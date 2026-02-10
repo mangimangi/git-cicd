@@ -2,7 +2,7 @@
 # Creates a GitHub Release when a version tag is pushed.
 #
 # Triggered by version-bump.yml which creates and pushes v* tags.
-# This is repo-only — not installed to consumer repos.
+# Supports both root tags (v1.0.0) and subdirectory tags (frontend/v1.0.0).
 
 name: Release
 
@@ -10,6 +10,7 @@ on:
   push:
     tags:
       - 'v*'
+      - '*/v*'
 
 permissions:
   contents: write
