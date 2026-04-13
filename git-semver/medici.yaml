@@ -1,4 +1,3 @@
-prefix: gsv
 description: "Automated semantic versioning via GitHub workflows"
 docs: [AGENTS.md, README.md, docs/]
 eval:

@@ -1,0 +1,10 @@
+description: "Automated semantic versioning via GitHub workflows"
+docs: [AGENTS.md, README.md, docs/]
+providers:
+  issues:
+    name: pearls
+    config: "prl configure"
+    docs: "prl docs"
+  docs:
+    name: repo
+    docs: "cat docs/README.md"
