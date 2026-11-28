@@ -2,6 +2,11 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.4.2] - 2026-11-28
+
+### Added
+- git-host.requires.json (format 1 of mangimangi/git-host) states what git-cicd requires of its host: main requires the Verdict / git-cicd:verdict status, and scheduled CI runs are enabled. install.sh installs it next to the tool (.vendored/pkg/git-cicd/git-host.requires.json) and lists it in the manifest; install.sh now copies every file from VENDOR_CHECKOUT when git-vendored gives one. No behaviour of git-cicd changes.
+
 ## [0.4.1] - 2026-11-28
 
 ### Changed

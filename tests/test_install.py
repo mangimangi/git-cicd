@@ -12,7 +12,7 @@ from tests.conftest import git_cicd
 
 ROOT = Path(__file__).parent.parent
 INSTALL_SH = ROOT / "install.sh"
-SHIPPED = ["git-cicd", "templates/workflows/open.yml",
+SHIPPED = ["git-cicd", "git-host.requires.json", "templates/workflows/open.yml",
            "templates/workflows/merge.yml", "templates/workflows/cron.yml",
            "templates/workflows/manual.yml",
            "templates/config.json",
@@ -186,6 +186,7 @@ def test_manifest_lists_installed_files(tmp_path, project):
     assert result.returncode == 0
     files = manifest.read_text().splitlines()
     assert files == [f"{INSTALL_DIR}/git-cicd",
+                     f"{INSTALL_DIR}/git-host.requires.json",
                      f"{INSTALL_DIR}/templates/workflows/open.yml",
                      f"{INSTALL_DIR}/templates/workflows/merge.yml",
                      f"{INSTALL_DIR}/templates/workflows/cron.yml",
@@ -199,6 +200,45 @@ def test_manifest_lists_installed_files(tmp_path, project):
     assert CONFIG not in files
     for f in files:
         assert (project / f).is_file()
+
+
+def test_host_requirements_copied_from_the_vendor_checkout(tmp_path, project):
+    """The real install.sh, as git-vendored runs it with VENDOR_CHECKOUT set
+    to a checkout of the vendor (here this one): git-host.requires.json lands
+    next to the tool and is in the manifest, copied, nothing downloaded."""
+    stubs = tmp_path / "stubs"
+    stubs.mkdir()
+    for tool in ("curl", "gh"):
+        stub = stubs / tool
+        stub.write_text(f"#!/bin/sh\necho '{tool} called' >&2\nexit 99\n")
+        stub.chmod(0o755)
+    manifest = tmp_path / "manifest.txt"
+    result = run_install(project, INSTALL_SH, env={
+        "VENDOR_CHECKOUT": str(ROOT), "VENDOR_MANIFEST": str(manifest),
+        "GH_TOKEN": "unused", "PATH": f"{stubs}:{os.environ['PATH']}"})
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "called" not in result.stderr
+    installed = project / INSTALL_DIR / "git-host.requires.json"
+    assert installed.read_bytes() == (ROOT / "git-host.requires.json").read_bytes()
+    files = manifest.read_text().splitlines()
+    assert f"{INSTALL_DIR}/git-host.requires.json" in files
+    for rel in ("git-cicd", "templates/workflows/open.yml"):
+        assert ((project / INSTALL_DIR / rel).read_bytes()
+                == (ROOT / rel).read_bytes())
+
+
+def test_vendor_checkout_without_a_file_fails(tmp_path, project):
+    """A checkout missing a shipped file fails the install, never a partial
+    one that looks complete."""
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    (checkout / "git-cicd").write_bytes((ROOT / "git-cicd").read_bytes())
+    result = run_install(project, INSTALL_SH,
+                         env={"VENDOR_CHECKOUT": str(checkout)})
+    assert result.returncode != 0
+    assert ("git-host.requires.json not found in the vendor checkout"
+            in result.stderr)
+    assert not (project / INSTALL_DIR / "git-host.requires.json").exists()
 
 
 def test_upgrade_drops_workflows_from_an_older_manifest(tmp_path, project):

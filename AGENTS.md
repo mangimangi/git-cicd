@@ -108,6 +108,7 @@ undo anything it reports.
 - `git-cicd` — the tool (validate, decide, run-job, generate, verify, report, check)
 - `templates/workflows/<trigger>.yml` — the workflow templates, one per generated trigger (`open.yml`); `templates/config.json`, `templates/config.schema` — installed config and schema
 - `install.sh` — the git-vendored installer
+- `git-host.requires.json` — what git-cicd requires of its host (read by `git-host check`, installed next to the tool)
 - `ci/` — this repository's own job scripts (`setup.sh`, `test.sh`, `vendor-check.sh`, `update-vendored.sh`); `.vendored/configs/git-cicd.json` — its own config
 - `tests/` — pytest suite; `tests/bats/` — bats tests of `install.sh` and the `ci/` scripts (shared `helper.bash`)
 
