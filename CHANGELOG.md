@@ -2,6 +2,13 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.4.2] - 2026-11-28
+
+### Changed
+- implement gcd-5538: ship git-host.requires.json and install it next to the tool
+- pearls: estimate gcd-5538
+- create issue gcd-5538: Ship git-host.requires.json: what git-cicd requires of its host
+
 ## [0.4.1] - 2026-11-28
 
 ### Changed
