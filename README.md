@@ -637,8 +637,9 @@ run's verdict is its `Report / git-cicd:report` check run, which fails on a
 FAILED verdict, and its job summary.
 
 **Wait on the `Verdict / git-cicd:verdict` status.** In branch protection,
-require `Verdict / git-cicd:verdict` (a required check matches a status of
-that name). A script should read the commit's statuses
+require `Verdict / git-cicd:verdict` on `main` (a required check matches a
+status of that name; `git-host.requires.json` states it, see "What the host
+must provide" under Installing). A script should read the commit's statuses
 (`GET /repos/{owner}/{repo}/commits/{ref}/status`, or `statusCheckRollup` in
 `gh pr view --json statusCheckRollup`, where it is a `StatusContext` with that
 `context`), and wait while it is pending or absent. The check runs are for
@@ -931,6 +932,10 @@ The cron workflow (`Cron`):
   the removal), and `verify` fails while it is still there: GitHub needs an
   event under `on:`, and a schedule must never fire with nothing to run. The
   template is installed either way.
+- **Schedules must be enabled.** GitHub disables a scheduled workflow after
+  a period without activity, and a cron job then silently never runs; re-enable
+  it from the Actions tab (`git-host check` reports it, as
+  `ci.schedules_enabled`).
 - **GitHub runs schedules only from the default branch's copy of the file**,
   on the default branch's ref. A schedule added on another branch does
   nothing until it reaches the default branch, and decide reads the default
@@ -1061,6 +1066,7 @@ What lands where:
 | Path | What | On upgrade |
 |---|---|---|
 | `.vendored/pkg/git-cicd/git-cicd` | the tool | replaced |
+| `.vendored/pkg/git-cicd/git-host.requires.json` | what git-cicd requires of its host (below) | replaced |
 | `.vendored/pkg/git-cicd/templates/workflows/<trigger>.yml` | the templates `generate` fills, one per generated trigger | replaced |
 | `.vendored/manifests/git-cicd.schema` | the config schema, for `.vendored/audit` | replaced |
 | `.vendored/configs/git-cicd.json` | your config: the jobs | **created once**, only when missing; never overwritten |
@@ -1082,6 +1088,16 @@ branch, which the vendor check accepts. (A repository registered before this
 pattern keeps the editable list it was registered with; add
 `.github/workflows/git-cicd-*.yml` to `_vendor.allowed` in
 `.vendored/configs/git-cicd.json`.)
+
+**What the host must provide.** Two settings of the place the repository is
+hosted, which git cannot hold: `main` requires the `Verdict / git-cicd:verdict`
+status before a change lands (without it a failed verdict holds nothing back),
+and scheduled CI runs are enabled (without them a job with `cron` in `on`,
+such as the weekly vendor update, silently never runs). The same two are
+stated in `git-host.requires.json`, which ships at this repository's root and
+is installed next to the tool; `git-host check` (`mangimangi/git-host`) reads
+it from each repository and compares the host with it. git-cicd itself never
+reads the file and does not depend on git-host.
 
 **Whoever changes the config runs**
 
