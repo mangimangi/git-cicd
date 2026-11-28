@@ -12,13 +12,17 @@
 #   VENDOR_INSTALL_DIR - Where to install code files (required;
 #                        .vendored/pkg/git-cicd under git-vendored)
 #   VENDOR_MANIFEST    - Path to write installed file manifest (optional)
+#   VENDOR_CHECKOUT    - A checkout of the vendor at the version (optional;
+#                        set by git-vendored): files are copied from it, and
+#                        nothing is downloaded
 #   GH_TOKEN           - Used for gh api downloads (required for private repos).
 #                        Falls back to curl for public repos when not set.
 #
 # Behavior:
-#   - Always updates: git-cicd (the tool) and the workflow templates
-#     (templates/workflows/<trigger>.yml) under VENDOR_INSTALL_DIR, and the
-#     config schema
+#   - Always updates: git-cicd (the tool), git-host.requires.json (what
+#     git-cicd requires of its host, read by `git-host check`) and the
+#     workflow templates (templates/workflows/<trigger>.yml) under
+#     VENDOR_INSTALL_DIR, and the config schema
 #   - Preserves .vendored/configs/git-cicd.json (only creates if missing; a
 #     new config lists .github/workflows/git-cicd-*.yml as allowed, so the
 #     vendor check lets a pull request regenerate every per-trigger workflow,
@@ -41,13 +45,20 @@ CONFIG=".vendored/configs/git-cicd.json"
 # The triggers whose workflow git-cicd generates (see WORKFLOWS in git-cicd).
 TRIGGERS=(open merge cron manual)
 
-# File download helper - uses gh api when GH_TOKEN is set, curl otherwise
+# File helper - copies from VENDOR_CHECKOUT when git-vendored gave one, else
+# downloads: gh api when GH_TOKEN is set, curl otherwise
 fetch_file() {
     local repo_path="$1"
     local dest="$2"
     local ref="${3:-v$VERSION}"
 
-    if [ -n "${GH_TOKEN:-}" ] && command -v gh &>/dev/null; then
+    if [ -n "${VENDOR_CHECKOUT:-}" ] && [ -d "$VENDOR_CHECKOUT" ]; then
+        if [ ! -f "$VENDOR_CHECKOUT/$repo_path" ]; then
+            echo "Error: $repo_path not found in the vendor checkout" >&2
+            return 1
+        fi
+        cat "$VENDOR_CHECKOUT/$repo_path" > "$dest"
+    elif [ -n "${GH_TOKEN:-}" ] && command -v gh &>/dev/null; then
         gh api "repos/$REPO/contents/$repo_path?ref=$ref" --jq '.content' | base64 -d > "$dest"
     else
         local base="https://raw.githubusercontent.com/$REPO"
@@ -66,6 +77,11 @@ echo "Downloading git-cicd..."
 fetch_file "git-cicd" "$INSTALL_DIR/git-cicd"
 chmod +x "$INSTALL_DIR/git-cicd"
 INSTALLED_FILES+=("$INSTALL_DIR/git-cicd")
+
+# What git-cicd requires of its host, next to the tool (git-host check reads
+# it; git-cicd itself never does)
+fetch_file "git-host.requires.json" "$INSTALL_DIR/git-host.requires.json"
+INSTALLED_FILES+=("$INSTALL_DIR/git-host.requires.json")
 
 # Templates of earlier versions, replaced by templates/workflows/
 rm -f "$INSTALL_DIR/templates/workflow.yml"
