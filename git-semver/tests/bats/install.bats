@@ -194,6 +194,7 @@ printf "gh:%s\n" "${2#repos/*/contents/}" | base64'
     [ "$status" -eq 0 ]
     [ "$(cat "$VENDOR_MANIFEST")" = ".vendored/pkg/git-semver/git-semver
 .vendored/pkg/git-semver/release
+.vendored/pkg/git-semver/git-host.requires.json
 .vendored/manifests/git-semver.schema" ]
 }
 
@@ -207,6 +208,7 @@ printf "gh:%s\n" "${2#repos/*/contents/}" | base64'
     [ "$(cat .github/workflows/version-bump.yml)" = mine ]
     [ "$(cat "$VENDOR_MANIFEST")" = ".vendored/pkg/git-semver/git-semver
 .vendored/pkg/git-semver/release
+.vendored/pkg/git-semver/git-host.requires.json
 .vendored/manifests/git-semver.schema
 .github/workflows/version-bump.yml" ]
 }
@@ -281,6 +283,7 @@ write_cicd() {
     [ "$status" -eq 0 ]
     [ "$(cat "$VENDOR_MANIFEST")" = ".vendored/pkg/git-semver/git-semver
 .vendored/pkg/git-semver/release
+.vendored/pkg/git-semver/git-host.requires.json
 .vendored/manifests/git-semver.schema
 .github/workflows/version-bump.yml" ]
 }
@@ -292,10 +295,42 @@ write_cicd() {
     run bash "$ROOT/install.sh" 1.2.3
     [ "$(cat "$VENDOR_MANIFEST")" = ".vendored/pkg/git-semver/git-semver
 .vendored/pkg/git-semver/release
+.vendored/pkg/git-semver/git-host.requires.json
 .vendored/manifests/git-semver.schema" ]
 }
 
 @test "writes no manifest when VENDOR_MANIFEST is not set" {
     run bash "$ROOT/install.sh" 1.2.3
     [ ! -e manifest ] && [ -z "$(ls "$BATS_TEST_TMPDIR" | grep -x manifest)" ]
+}
+
+@test "with VENDOR_CHECKOUT, files are copied from the checkout: no curl, no gh" {
+    gh_stub
+    export GH_TOKEN=t
+    export VENDOR_CHECKOUT="$ROOT"
+    export VENDOR_MANIFEST="$BATS_TEST_TMPDIR/manifest"
+    run bash "$ROOT/install.sh" 1.2.3
+    [ "$status" -eq 0 ]
+    [ "$(cat .vendored/pkg/git-semver/git-semver)" = "$(cat "$ROOT/git-semver")" ]
+    [ "$(cat .vendored/pkg/git-semver/git-host.requires.json)" = "$(cat "$ROOT/git-host.requires.json")" ]
+    [ "$(cat .vendored/manifests/git-semver.schema)" = "$(cat "$ROOT/templates/config.schema")" ]
+    grep -qxF .vendored/pkg/git-semver/git-host.requires.json "$VENDOR_MANIFEST"
+    not_logged "curl "
+    not_logged "gh "
+}
+
+@test "installs git-host.requires.json next to the tool" {
+    run bash "$ROOT/install.sh" 1.2.3
+    [ "$status" -eq 0 ]
+    [ "$(cat .vendored/pkg/git-semver/git-host.requires.json)" = "curl:$RAW/v1.2.3/git-host.requires.json" ]
+}
+
+@test "a file missing from VENDOR_CHECKOUT fails the install, naming it" {
+    mkdir -p "$BATS_TEST_TMPDIR/checkout"
+    cp "$ROOT/git-semver" "$BATS_TEST_TMPDIR/checkout/"
+    export VENDOR_CHECKOUT="$BATS_TEST_TMPDIR/checkout"
+    run bash "$ROOT/install.sh" 1.2.3
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"Error: release not found in the vendor checkout"* ]]
+    not_logged "curl "
 }

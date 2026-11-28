@@ -41,6 +41,7 @@ your-project/
 ├── .semver/
 │   ├── git-semver         # Core versioning script (don't edit)
 │   ├── release            # CI orchestration script (don't edit)
+│   ├── git-host.requires.json  # What git-semver requires of its host
 │   └── config.json        # Your config (edit this!)
 └── .github/
     └── workflows/
@@ -565,6 +566,15 @@ It reads the run from git-cicd's variables when they are set and from the GitHub
 | What is tagged | the bump commit, which ran no pull request checks | the merged commit, which did |
 | `latest` tag | not created or moved | not created or moved |
 | Branch protection | the workflow must be able to push to the default branch; when it cannot, the bump falls back to a pull request opened with the workflow's own token, which starts no checks and has to be merged by hand | needs no write access to the branch, only to push tags; turn on "require branches to be up to date before merging" so two pull requests that bump to the same version cannot both land (if one does, the release refuses it loudly instead of tagging) |
+
+### What the host must provide
+
+Two settings of the place the repository is hosted, which git itself cannot hold:
+
+- **Version tags cannot be moved or deleted** (`v*`, and `*/v*` for [subdirectory components](#subdirectory-configs-monorepo-support)); creating them stays allowed, since the release creates them. git-semver reads tags as the record of what was released and never moves or deletes one (see [No `latest` tag](#no-latest-tag)).
+- **With `"bump_on": "pull_request"`, `main` must be up to date before a merge** ("require branches to be up to date before merging"), so two pull requests cannot both raise the version to the same number (the second one's release would fail).
+
+The same requirements are stated, for checking, in [`git-host.requires.json`](git-host.requires.json) (format 1 of [git-host](https://github.com/mangimangi/git-host)), which `install.sh` installs next to the tool as `.vendored/pkg/git-semver/git-host.requires.json`; `git-host check`, run from an owner's workspace, reads it and compares the host with it. git-semver does not use git-host. `CICD_WRITE_TOKEN` is not among them: without it `check-bump` only checks (see [Authentication](#authentication)).
 
 ### No `latest` tag
 

@@ -9,11 +9,13 @@
 #   VENDOR_REPO       - Source repo (falls back to mangimangi/git-semver)
 #   VENDOR_INSTALL_DIR - Where to install code files
 #   VENDOR_MANIFEST   - Path to write installed file manifest (optional)
+#   VENDOR_CHECKOUT   - Vendor checkout at the version (optional): when it is a
+#                        directory, files are copied from it (no gh, no curl)
 #   GH_TOKEN          - Used for gh api downloads (required for private repos).
 #                        Falls back to curl for public repos when not set.
 #
 # Behavior:
-#   - Always updates: git-semver (core script), release
+#   - Always updates: git-semver (core script), release, git-host.requires.json
 #   - First install only: workflow template to .github/workflows/ (version-bump).
 #     Never on an upgrade (an earlier install is recorded), never when the file
 #     is present, and never when the repository releases through git-cicd (its
@@ -28,13 +30,20 @@ VERSION="${VERSION#v}"  # strip v prefix if present (VENDOR_REF includes it)
 SEMVER_REPO="${VENDOR_REPO:-mangimangi/git-semver}"
 INSTALL_DIR="${VENDOR_INSTALL_DIR:?VENDOR_INSTALL_DIR is required}"
 
-# File download helper - uses gh api when GH_TOKEN is set, curl otherwise
+# File download helper - copies from VENDOR_CHECKOUT when it is a directory,
+# else uses gh api when GH_TOKEN is set, curl otherwise
 fetch_file() {
     local repo_path="$1"
     local dest="$2"
     local ref="${3:-v$VERSION}"
 
-    if [ -n "${GH_TOKEN:-}" ] && command -v gh &>/dev/null; then
+    if [ -n "${VENDOR_CHECKOUT:-}" ] && [ -d "$VENDOR_CHECKOUT" ]; then
+        if [ ! -f "$VENDOR_CHECKOUT/$repo_path" ]; then
+            echo "Error: $repo_path not found in the vendor checkout" >&2
+            return 1
+        fi
+        cat "$VENDOR_CHECKOUT/$repo_path" > "$dest"
+    elif [ -n "${GH_TOKEN:-}" ] && command -v gh &>/dev/null; then
         gh api "repos/$SEMVER_REPO/contents/$repo_path?ref=$ref" --jq '.content' | base64 -d > "$dest"
     else
         local base="https://raw.githubusercontent.com/$SEMVER_REPO"
@@ -75,6 +84,10 @@ INSTALLED_FILES+=("$INSTALL_DIR/git-semver")
 fetch_file "release" "$INSTALL_DIR/release"
 chmod +x "$INSTALL_DIR/release"
 INSTALLED_FILES+=("$INSTALL_DIR/release")
+
+# What git-semver requires of its host, read by `git-host check`
+fetch_file "git-host.requires.json" "$INSTALL_DIR/git-host.requires.json"
+INSTALLED_FILES+=("$INSTALL_DIR/git-host.requires.json")
 
 # Clean up old script names from prior versions
 rm -f "$INSTALL_DIR/bump-and-release" "$INSTALL_DIR/semver"

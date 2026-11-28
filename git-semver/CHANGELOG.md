@@ -2,6 +2,11 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.5.0] - 2026-11-28
+
+### Added
+- git-host.requires.json: what git-semver requires of its host (version tags v* and */v* never moved or deleted; main up to date before a merge with bump_on pull_request), in git-host format 1; install.sh installs it next to the tool and lists it in the manifest, and copies files from VENDOR_CHECKOUT when the framework gives one
+
 ## [0.4.0] - 2026-11-28
 
 ### Changed

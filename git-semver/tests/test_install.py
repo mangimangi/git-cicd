@@ -16,6 +16,7 @@ TEMPLATE_CONFIG = (ROOT / "templates" / "semver" / "config.json").read_text()
 TEMPLATE_SCHEMA = (ROOT / "templates" / "config.schema").read_text()
 CORE_SCRIPT = (ROOT / "git-semver").read_text()
 RELEASE_SCRIPT = (ROOT / "release").read_text()
+HOST_REQUIRES = (ROOT / "git-host.requires.json").read_text()
 
 
 def _stub_install_sh(tmp_path: Path) -> Path:
@@ -30,6 +31,7 @@ def _stub_install_sh(tmp_path: Path) -> Path:
     # Populate the local repo mirror with template files
     (repo_dir / "git-semver").write_text(CORE_SCRIPT)
     (repo_dir / "release").write_text(RELEASE_SCRIPT)
+    (repo_dir / "git-host.requires.json").write_text(HOST_REQUIRES)
     templates = repo_dir / "templates"
     (templates / "github" / "workflows").mkdir(parents=True)
     (templates / "github" / "workflows" / "version-bump.yml").write_text(TEMPLATE_VERSION_BUMP)
@@ -534,3 +536,30 @@ class TestWorkflowTemplateConditions:
         steps = self.wf["jobs"]["publish"]["steps"]
         run_steps = [s for s in steps if "run" in s]
         assert any("release publish" in s["run"] for s in run_steps)
+
+
+class TestInstallHostRequirements:
+    """install.sh ships git-host.requires.json next to the tool."""
+
+    def test_installs_requirements_from_the_vendor_checkout(self, tmp_path):
+        repo = tmp_path / "scratch"
+        repo.mkdir()
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        env = {k: v for k, v in os.environ.items() if k != "GH_TOKEN"}
+        env.update({
+            "VENDOR_CHECKOUT": str(ROOT),
+            "VENDOR_INSTALL_DIR": ".vendored/pkg/git-semver",
+            "VENDOR_MANIFEST": ".vendored/manifests/git-semver.files",
+            # No network: a fetch outside the checkout would fail.
+            "PATH": os.environ["PATH"],
+        })
+        result = subprocess.run(
+            ["bash", str(INSTALL_SH), "1.2.3"],
+            cwd=repo, capture_output=True, text=True, env=env,
+        )
+        assert result.returncode == 0, result.stderr
+        installed = repo / ".vendored" / "pkg" / "git-semver" / "git-host.requires.json"
+        assert installed.read_text() == HOST_REQUIRES
+        assert (repo / ".vendored" / "pkg" / "git-semver" / "git-semver").read_text() == CORE_SCRIPT
+        manifest = (repo / ".vendored" / "manifests" / "git-semver.files").read_text().splitlines()
+        assert ".vendored/pkg/git-semver/git-host.requires.json" in manifest

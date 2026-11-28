@@ -9,6 +9,7 @@ Config-driven semantic versioning for git repos. By default file changes trigger
 | `git-semver` | Core Python script — `version`, `check`, `check-bump` (with fixing mode: commits and pushes a missing patch bump), `bump`, `bump-all`, `tag`, `released`, `releasable`, `build-name` (prints `dev-<12 hex>` for a build of an unreleased commit), `label`/`unlabel`/`labels` (write and list `git-deps.labels.json` in the working tree; never commit or push) subcommands |
 | `release` | CI orchestration — with no subcommand decides bump, publish or nothing, or with `bump_on: pull_request` tags the landed commit (called by the git-cicd `release` job); `bump`/`publish` are called by `version-bump.yml` |
 | `install.sh` | Installs git-semver into consumer repos |
+| `git-host.requires.json` | What git-semver requires of its host (git-host format 1), installed next to the tool by `install.sh` and read by `git-host check`; the README section "What the host must provide" is its prose form |
 | `templates/labels.schema` | JSON Schema of `git-deps.labels.json` (format 1), the labels file `git-semver` reads and writes at a repository's root; the README section "Labels" is the contract |
 | `.vendored/configs/git-semver.json` | Versioning config for this repo (dogfooded) |
 | `.vendored/configs/git-cicd.json` | Pull request checks (including `version-check`, which declares `CICD_WRITE_TOKEN`), the `release` job and `update-vendored` for this repo, run by git-cicd |
