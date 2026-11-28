@@ -3,6 +3,7 @@
 import importlib.machinery
 import importlib.util
 import json
+import os
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -28,6 +29,14 @@ def _import_extensionless(name, filename):
 
 _import_extensionless("git_semver", "git-semver")
 _import_extensionless("semver_script", "release")
+
+
+# ── Dependency overrides ────────────────────────────────────────────────────
+
+# No test inherits a git-deps override from the environment the suite runs in
+# (cleared once, for every test and every subprocess a test starts); a test
+# of the refusal sets it itself.
+os.environ.pop("GIT_DEPS_OVERRIDES", None)
 
 
 # ── Token guard ─────────────────────────────────────────────────────────────

@@ -2,6 +2,11 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.4.0] - 2026-11-28
+
+### Changed
+- tag, a tagging bump or bump-all, and release with or without a subcommand refuse (non-zero, one message naming GIT_DEPS_OVERRIDES, nothing tagged, pushed or released) while the git-deps override variable GIT_DEPS_OVERRIDES is set to a non-empty value; unset or empty, and for read-only commands and --no-push bumps, nothing changes
+
 ## [0.3.0] - 2026-11-28
 
 ### Added
