@@ -91,6 +91,8 @@ git-semver bump [patch|minor|major] [opts]            # Bump version, commit, ta
 git-semver bump-all --since <commit> [opts]           # Check all components, bump all triggered
 git-semver tag [--push] [--subdir <name>]             # Create version tags from VERSION files
 git-semver released [<ref>]                           # Print the version tags released at a commit
+git-semver releasable [<ref>]                         # Exit 0 when a commit is on the default branch (may be tagged)
+git-semver build-name [<ref>] [--semver]              # Print the name of a build of an unreleased commit
 git-semver label <version> defect --reason "..."      # Label a released version in git-deps.labels.json
 git-semver unlabel <version> <name>                   # Withdraw a label
 git-semver labels [<version>] [--json]                # List labels
@@ -128,6 +130,8 @@ The complete version release operation:
 | `--subdir <name>` | Bump a specific subdirectory instead of root |
 | `--description "..."` | Override auto-collected changelog with a curated description |
 
+A bump that tags (no `--no-push`, no `--no-commit`) refuses, before it writes anything, unless `HEAD` is on the [default branch](#only-the-default-branch-is-released) and the checked-out branch is the default branch (the bump commit is made and pushed there). On any other branch, bump with `--no-push` and let the version be tagged once it lands.
+
 ### `git-semver bump-all --since <commit>`
 
 Checks all configured components (root + subdirectories) for changed files and bumps all triggered ones in a single commit with individual tags. Used by the workflow for automatic on-push bumps.
@@ -137,6 +141,8 @@ Checks all configured components (root + subdirectories) for changed files and b
 | `--since <commit>` | Required — commit ref to diff against |
 | `--no-push` | Commit only (no tag, no push) |
 | `--no-commit` | Update files only |
+
+Like `bump`, a `bump-all` that tags refuses off the [default branch](#only-the-default-branch-is-released) before it writes anything.
 
 ### `git-semver tag [--push]`
 
@@ -155,6 +161,8 @@ Creates version tags from VERSION files without modifying any files. Reads the c
 
 Idempotent: if a version tag already exists (at any commit), it is skipped. In a monorepo this is the expected state for untouched components — only the bumped component has a new version that needs tagging.
 
+When it has a tag to create, `tag` refuses (exit 1, nothing tagged or pushed) unless `HEAD` is on the [default branch](#only-the-default-branch-is-released).
+
 ### `git-semver released [<ref>]`
 
 Prints the version tags pointing at a commit (default `HEAD`), one per line, sorted, as full tag names: `vX.Y.Z` for the root, `<subdir>/vX.Y.Z` for a subdirectory. Never prints `latest` or any other non-version tag. When no version was released at the commit it prints nothing and exits 0; a ref that is not a commit is an error (exit 1).
@@ -165,6 +173,21 @@ Read-only and local: it reads only the repository's tags, so it needs no config 
 git-semver released              # e.g. v1.4.0
 git-semver released "$CICD_HEAD" # ask about a specific commit
 ```
+
+### `git-semver releasable [<ref>]`
+
+Exits 0 and prints `<12 hex> is on the default branch <branch>` when a commit (default `HEAD`) is on the [default branch](#only-the-default-branch-is-released), the only commits a version may tag; otherwise prints the refusal on one line and exits 1. It is the check `tag`, a tagging `bump` and `release` make, for a script that tags or releases by other means. It reads the config when there is one.
+
+### `git-semver build-name [<ref>] [--semver]`
+
+Prints the name of a build made from a commit (default `HEAD`) that is not released, on one line and nothing else:
+
+| Form | Example |
+|------|---------|
+| (default) | `dev-3f9a1c2b7e4d` — `dev-` and the first 12 characters of the commit hash |
+| `--semver` | `0.0.0-dev.3f9a1c2b7e4d` — a semver pre-release of `0.0.0`, below every release, for a format that insists on a version |
+
+The name comes from the commit alone: no user, no branch, nothing from `VERSION`, no environment variable. It is never created as a git tag. For a released commit (a version tag points at it) it says so on stderr and exits 1, so a build step cannot give a released commit a dev name by mistake; `git-semver released` prints that commit's version. See [Builds before the merge](#builds-before-the-merge).
 
 ### `git-semver label <version> defect --reason "..." [--fixed-in <version>]`
 
@@ -397,6 +420,10 @@ Pattern matching for updates:
 - Pattern containing `=`: matches `pattern + quoted_version`, replaces with `pattern + "new_version"` (preserves quote style)
 - Pattern without `=`: matches `pattern + version`, replaces with `pattern + new_version`
 
+**`default_branch`** (default: the remote's `HEAD`)
+
+The branch whose commits may be tagged and released (see [Only the default branch is released](#only-the-default-branch-is-released)), as a branch name such as `"main"`. When absent, it is `origin/HEAD` (the local `refs/remotes/origin/HEAD`, else what `git ls-remote --symref origin HEAD` says). A repository that releases from a branch other than the remote's default states that branch here.
+
 **`push_bump`** (default: `true` with `"bump_on": "pull_request"`; ignored otherwise)
 
 With `bump_on: pull_request`: `git-semver check-bump` raises a missing version by a patch and pushes it to the pull request branch with `CICD_WRITE_TOKEN` (see [`check-bump`](#git-semver-check-bump---base-rev---head-rev---fix--no-fix)). `false` = check only, as before. `--fix`/`--no-fix` override it for one run.
@@ -544,6 +571,33 @@ It reads the run from git-cicd's variables when they are set and from the GitHub
 No git-semver path creates, moves or pushes a `latest` tag, and tags are never force-pushed: `bump`, `bump-all`, `tag --push` and `release` push each version tag they create by name (`git push origin <tag>`), so a tag held elsewhere is never overwritten. A moved tag made `git fetch --tags` fail in every clone that held the old one ("would clobber existing tag"); a version tag, once pushed, never moves.
 
 A `latest` tag an older git-semver left in a repository is left alone and ignored wherever tags are read as versions (it is never released, never used as a bump baseline and never printed by `git-semver released`). Deleting it is the owner's choice: `git push origin :refs/tags/latest` and `git tag -d latest` in each clone. Anything that read from the `latest` ref pins a version tag (`vX.Y.Z`) or reads the default branch instead; a reader that wants the newest usable version computes it as the newest version no [label](#labels-git-depslabelsjson) rules out.
+
+### Only the default branch is released
+
+A version exists only for a commit on the default branch. Every path that creates a version tag (`vX.Y.Z` or `<subdir>/vX.Y.Z`) or a release — `git-semver tag`, `bump` and `bump-all` when they tag, and `release` in every mode — first checks that the commit it would tag is reachable from the default branch's tip as the remote has it (`git merge-base --is-ancestor`). When it is not, the command says so in one line naming the commit and the branch, exits non-zero, and nothing is tagged, pushed or released. There is no flag that turns this off.
+
+- **The default branch** is the config's [`default_branch`](#keys) when stated, else `origin/HEAD`: the local `refs/remotes/origin/HEAD` (set by `git clone`), else the remote's own `HEAD` (`git ls-remote --symref origin HEAD`, which is how a CI checkout without `origin/HEAD` learns it). When neither answers, the command refuses and says to set `default_branch`; it does not guess. No platform API is called.
+- **The tip** is asked of the remote (`git ls-remote origin refs/heads/<branch>`); when the remote cannot be reached, the remote-tracking ref from the last fetch answers. A clone that lacks the tip fetches it, and a shallow clone that cannot answer is deepened (`git fetch --unshallow`).
+- The tip itself and any older commit of the branch can be tagged. A release job's checkout (detached `HEAD` at the merged commit, shallow or not) is on the branch, so it releases as before.
+- Raising `VERSION` on a branch is expected (`check-bump` and the bump it pushes to a pull request branch are unchanged); tagging it is not. `released` still prints nothing for a commit with no tag.
+
+### Builds before the merge
+
+With `bump_on: pull_request` a branch carries the next release's version before anything is released, but that number is the release's, not the branch's: a build made before the merge is named by [`git-semver build-name`](#git-semver-build-name-ref---semver) (`dev-<12 hex>`, or `0.0.0-dev.<12 hex>` with `--semver`) and is short-lived, unlike the default branch's versions. Nothing derives a build's name from `VERSION`. A publish step that runs on any commit asks `released` first and falls back to the build name:
+
+```bash
+#!/bin/bash
+# ci/publish-image.sh
+set -euo pipefail
+semver=.vendored/pkg/git-semver/git-semver
+names=$("$semver" released)                 # vX.Y.Z on a released commit
+[ -n "$names" ] || names=$("$semver" build-name)   # dev-<12 hex> otherwise
+for name in $names; do
+    echo "publishing $name"
+    # build and push the image as $name; a dev-* image is short-lived:
+    # expire it, never promote it
+done
+```
 
 ### Bumping in the pull request (`bump_on: pull_request`)
 

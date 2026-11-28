@@ -103,4 +103,10 @@ def mock_git(monkeypatch):
         return result
 
     monkeypatch.setattr(git_semver, "git", _git)
+    # A mocked git has no default branch to ask: every commit counts as on
+    # it (tests/test_default_branch.py tests the refusal with real repos).
+    monkeypatch.setattr(git_semver, "require_on_default_branch",
+                        lambda config, rev="HEAD": "main")
+    monkeypatch.setattr(git_semver, "require_bump_tags_default_branch",
+                        lambda config: "main")
     return calls, mock

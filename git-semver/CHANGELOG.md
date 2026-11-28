@@ -2,6 +2,16 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.3.0] - 2026-11-28
+
+### Added
+- build-name subcommand: prints dev-<12 hex> (or 0.0.0-dev.<12 hex> with --semver) for a build of an unreleased commit, from the commit alone, and refuses a released commit
+- releasable subcommand: exits 0 when a commit is on the default branch, the check every tagging path makes
+- default_branch config key: the branch whose commits may be tagged (default: the remote's HEAD)
+
+### Changed
+- tag, a tagging bump or bump-all, and release in every mode refuse (non-zero, nothing tagged, pushed or released) a commit that is not reachable from the default branch's tip as the remote has it; a command that used to tag on any branch now refuses off the default branch, and a repository that releases from another branch sets default_branch
+
 ## [0.2.0] - 2026-11-28
 
 ### Added

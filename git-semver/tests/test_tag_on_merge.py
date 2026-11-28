@@ -44,8 +44,13 @@ def tags_at(repo, rev="HEAD"):
 
 
 @pytest.fixture
-def repo(tmp_path, monkeypatch):
-    """A repo in bump_on: pull_request mode at 1.0.0, tagged v1.0.0."""
+def repo(tmp_path, tmp_path_factory, monkeypatch):
+    """A repo in bump_on: pull_request mode at 1.0.0, tagged v1.0.0.
+
+    Its `origin` is a local bare repository holding main (HEAD -> main), as
+    a clone made by actions/checkout has it: no local origin/HEAD, so the
+    default branch is the remote's HEAD. `merge` pushes main there.
+    """
     for key in [k for k in os.environ if k.startswith(("CICD_", "GITHUB_", "INPUT_"))]:
         monkeypatch.delenv(key, raising=False)
     monkeypatch.chdir(tmp_path)
@@ -59,6 +64,10 @@ def repo(tmp_path, monkeypatch):
     write(tmp_path, "src/app.py", "a\n")
     commit(tmp_path, "initial")
     g(tmp_path, "tag", "-a", "v1.0.0", "-m", "v1.0.0")
+    origin = tmp_path_factory.mktemp("origin") / "repo.git"
+    g(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
+    g(tmp_path, "remote", "add", "origin", str(origin))
+    g(tmp_path, "push", "-q", "origin", "main")
     monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
     return tmp_path
 
@@ -95,6 +104,7 @@ def merge(repo, monkeypatch, version=None, files=None):
     if version:
         write(repo, "VERSION", version + "\n")
     landed = commit(repo, "feat: a change")
+    g(repo, "push", "-q", "origin", "HEAD:refs/heads/main")
     monkeypatch.setenv("CICD_TRIGGER", "merge")
     monkeypatch.setenv("CICD_BASE", base)
     monkeypatch.setenv("CICD_HEAD", landed)
@@ -231,6 +241,7 @@ class TestTagOnMerge:
         base = g(repo, "rev-parse", "HEAD")
         write(repo, "VERSION", "1.0.1\n")
         landed = commit(repo, "chore: install something")
+        g(repo, "push", "-q", "origin", "HEAD:refs/heads/main")
         monkeypatch.setenv("CICD_TRIGGER", "merge")
         monkeypatch.setenv("CICD_BASE", base)
         monkeypatch.setenv("CICD_HEAD", landed)
@@ -253,6 +264,7 @@ class TestTagOnManual:
                                             monkeypatch):
         write(repo, "VERSION", "1.2.0\n")
         head = commit(repo, "bump")
+        g(repo, "push", "-q", "origin", "HEAD:refs/heads/main")
         monkeypatch.setenv("CICD_TRIGGER", "manual")
         bar.cmd_auto()
         assert tags_at(repo, head) == ["v1.2.0"]

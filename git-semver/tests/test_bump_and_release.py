@@ -246,6 +246,8 @@ class TestHandlePushBump:
 
         # Check git-semver was called with --no-push first, then tag --push
         semver_calls = [c for c in original_calls if c[0] == bar.SEMVER_SCRIPT]
+        assert semver_calls[0] == (bar.SEMVER_SCRIPT, "releasable", "HEAD")
+        semver_calls = semver_calls[1:]
         assert len(semver_calls) == 2
         assert "--no-push" in semver_calls[0]
         assert "--since" in semver_calls[0]
@@ -375,6 +377,8 @@ class TestHandleDispatchBump:
         bar.handle_dispatch_bump(automerge=True)
 
         semver_calls = [c for c in calls if c[0] == bar.SEMVER_SCRIPT]
+        assert semver_calls[0] == (bar.SEMVER_SCRIPT, "releasable", "HEAD")
+        semver_calls = semver_calls[1:]
         assert len(semver_calls) == 2
         # First call: bump --no-push
         assert "--no-push" in semver_calls[0]
@@ -408,7 +412,7 @@ class TestHandleDispatchBump:
 
         bar.handle_dispatch_bump(automerge=True)
 
-        semver_calls = [c for c in calls if c[0] == bar.SEMVER_SCRIPT]
+        semver_calls = [c for c in calls if c[0] == bar.SEMVER_SCRIPT][1:]
         assert (
             bar.SEMVER_SCRIPT, "bump", "major", "--no-push",
             "--subdir", "frontend",
@@ -465,7 +469,7 @@ class TestHandleDispatchBump:
 
         bar.handle_dispatch_bump(automerge=True)
 
-        semver_calls = [c for c in calls if c[0] == bar.SEMVER_SCRIPT]
+        semver_calls = [c for c in calls if c[0] == bar.SEMVER_SCRIPT][1:]
         assert "patch" in semver_calls[0]
 
     def test_dispatch_protected_branch_falls_back_no_tag(self, mock_run, env):
@@ -778,6 +782,7 @@ class TestAutoMerge:
         calls = auto("feat: add thing (#5)")
 
         assert _semver(calls) == [
+            ("releasable", "HEAD"),
             ("bump-all", "--since", "base123", "--no-push"),
             ("tag", "--push"),
         ]
@@ -788,7 +793,8 @@ class TestAutoMerge:
         env(CICD_TRIGGER="merge", CICD_BASE="base", CICD_HEAD="head")
         calls = auto("docs: typo", bumped=False)
 
-        assert _semver(calls) == [("bump-all", "--since", "base", "--no-push")]
+        assert _semver(calls) == [("releasable", "HEAD"),
+                                  ("bump-all", "--since", "base", "--no-push")]
         assert _pushes(calls) == []
         assert _gh(calls) == []
 
@@ -832,7 +838,7 @@ class TestAutoMerge:
         calls = auto("feat: x")
 
         assert ("git", "log", "-1", "--format=%s", "sha1") in calls
-        assert _semver(calls)[0] == ("bump-all", "--since", "before1", "--no-push")
+        assert _semver(calls)[1] == ("bump-all", "--since", "before1", "--no-push")
 
     def test_github_push_bump_commit_publishes(self, auto, env, config):
         env(GITHUB_EVENT_NAME="push", GITHUB_EVENT_BEFORE="before1",
@@ -849,7 +855,7 @@ class TestAutoMerge:
         calls = auto("feat: x")
 
         assert ("git", "log", "-1", "--format=%s", "cicd_head") in calls
-        assert _semver(calls)[0] == ("bump-all", "--since", "cicd_base", "--no-push")
+        assert _semver(calls)[1] == ("bump-all", "--since", "cicd_base", "--no-push")
 
     def test_sync_uses_cicd_target_branch(self, auto, env, config):
         env(CICD_TRIGGER="merge", CICD_BASE="b", CICD_HEAD="h",
@@ -867,7 +873,7 @@ class TestAutoManual:
             CICD_INPUT_SUBDIRECTORY="", CICD_INPUT_CHANGELOG_DESCRIPTION="")
         calls = auto()
 
-        assert _semver(calls)[0] == ("bump", bump_type, "--no-push")
+        assert _semver(calls)[1] == ("bump", bump_type, "--no-push")
 
     def test_cicd_subdirectory_and_description(self, auto, env, config):
         env(CICD_TRIGGER="manual", CICD_INPUT_BUMP_TYPE="minor",
@@ -875,7 +881,7 @@ class TestAutoManual:
             CICD_INPUT_CHANGELOG_DESCRIPTION="New API")
         calls = auto()
 
-        assert _semver(calls)[0] == (
+        assert _semver(calls)[1] == (
             "bump", "minor", "--no-push",
             "--subdir", "backend", "--description", "New API")
         assert len(_pushes(calls)) == 1
@@ -885,20 +891,20 @@ class TestAutoManual:
         env(CICD_TRIGGER="manual")
         calls = auto()
 
-        assert _semver(calls)[0] == ("bump", "patch", "--no-push")
+        assert _semver(calls)[1] == ("bump", "patch", "--no-push")
 
     def test_empty_bump_type_defaults_to_patch(self, auto, env, config):
         env(CICD_TRIGGER="manual", CICD_INPUT_BUMP_TYPE="")
         calls = auto()
 
-        assert _semver(calls)[0] == ("bump", "patch", "--no-push")
+        assert _semver(calls)[1] == ("bump", "patch", "--no-push")
 
     def test_github_dispatch_inputs(self, auto, env, config):
         env(GITHUB_EVENT_NAME="workflow_dispatch", INPUT_BUMP_TYPE="major",
             INPUT_SUBDIRECTORY="web", INPUT_CHANGELOG_DESCRIPTION="Big")
         calls = auto()
 
-        assert _semver(calls)[0] == (
+        assert _semver(calls)[1] == (
             "bump", "major", "--no-push",
             "--subdir", "web", "--description", "Big")
 
@@ -908,7 +914,7 @@ class TestAutoManual:
             INPUT_BUMP_TYPE="major", INPUT_SUBDIRECTORY="web")
         calls = auto()
 
-        assert _semver(calls)[0] == ("bump", "minor", "--no-push")
+        assert _semver(calls)[1] == ("bump", "minor", "--no-push")
 
     def test_automerge_false_opens_pr(self, auto, env, config):
         config({"automerge": False})
@@ -925,7 +931,7 @@ class TestAutoTrigger:
             GITHUB_EVENT_BEFORE="before")
         calls = auto()
 
-        assert _semver(calls)[0][0] == "bump"
+        assert _semver(calls)[1][0] == "bump"
 
     @pytest.mark.parametrize("trigger", ["open", "cron"])
     def test_other_cicd_triggers_refused(self, auto, env, config, capsys, trigger):
