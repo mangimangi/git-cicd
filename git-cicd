@@ -645,11 +645,60 @@ def holds_nothing(job, trigger):
 
 def own_runner_jobs(config, trigger):
     """The jobs that can run on the trigger and declare a secret or a
-    permission beyond its default, in config order: each has a runner job
-    of its own (`run-<job>`), so the code of a job that holds nothing never
+    permission beyond its default, in config order: each runs in a runner
+    job of its own or in one it shares with the jobs that declare exactly
+    the same (runner_groups), so the code of a job that holds nothing never
     shares a machine with a token."""
     return [name for name, job in config["jobs"].items()
             if runs_on(job, trigger) and not holds_nothing(job, trigger)]
+
+
+def held_set(job, trigger):
+    """What a job holds on the trigger: its declared secrets (as a set) and
+    its effective permissions. Jobs that hold the same share a runner job."""
+    return (tuple(sorted(set(job.get("secrets") or []))),
+            tuple(effective_permissions(job, trigger).items()))
+
+
+def runner_groups(config, trigger):
+    """[(runner job id, [jobs])] for the jobs of own_runner_jobs: the jobs
+    that hold exactly the same (held_set) in one group, in config order,
+    the groups in the order of their first job. A group runs in one runner
+    job (runner_job_id), its jobs one after another; jobs that hold anything
+    different never share one, and the jobs that hold nothing are never in
+    a group (they run in decide)."""
+    groups = {}
+    for name in own_runner_jobs(config, trigger):
+        groups.setdefault(held_set(config["jobs"][name], trigger),
+                          []).append(name)
+    return [(runner_job_id(members), members) for members in groups.values()]
+
+
+def runner_job_id(members):
+    """The runner job id of a group: `run-` and its jobs' validated names
+    joined by `-` (`run-<job>` for a group of one), so a reader finds a job's
+    runner job by its name and a group of one keeps the id it always had;
+    validate refuses a config where two runner jobs would get the same id."""
+    return "run-" + "-".join(members)
+
+
+def group_of(config, trigger, name):
+    """The members of the group the job runs in on the trigger, or None for
+    a job that holds nothing (or does not run on the trigger)."""
+    for _, members in runner_groups(config, trigger):
+        if name in members:
+            return members
+    return None
+
+
+def group_row(config, repo, members):
+    """The row name of a group's runner job: a job's own row for a group of
+    one, else `<name> + <name> / <repo>:<job>+<job>`."""
+    if len(members) == 1:
+        return job_row(config, repo, members[0])
+    return row_name(" + ".join(config["jobs"][n].get("title")
+                               or default_title(n) for n in members),
+                    repo, "+".join(members))
 
 
 def _validate_limit(prefix, value):
@@ -891,6 +940,7 @@ def validate_config(data, root, path=None):
 
     errors.extend(_validate_manual_form(jobs))
     errors.extend(_validate_own_rows(jobs))
+    errors.extend(_validate_runner_ids(jobs))
 
     if errors:
         raise ConfigError(errors)
@@ -1001,6 +1051,23 @@ def _validate_own_rows(jobs):
                           "which GitHub would evaluate in the row name of "
                           "the job's own runner job (it declares secrets or "
                           f"permissions); remove {EXPRESSION_MARK}")
+    return errors
+
+
+def _validate_runner_ids(jobs):
+    """Two runner jobs of one workflow must not get the same id
+    (runner_job_id joins job names with `-`, which a job name may hold)."""
+    errors = []
+    config = {"jobs": jobs}
+    for trigger in ALL_TRIGGERS:
+        seen = {}
+        for rid, members in runner_groups(config, trigger):
+            if rid in seen:
+                errors.append(
+                    f"jobs {', '.join(seen[rid] + members)}: their runner "
+                    f"jobs on {trigger} would both have the id {rid}; rename "
+                    "one of the jobs")
+            seen.setdefault(rid, members)
     return errors
 
 
@@ -1365,11 +1432,15 @@ def needed_own_jobs(config, decision):
 
 def write_github_output(decision, config):
     """Append the outputs the generated workflow reads, when in Actions:
-    `own`, the needed jobs that run in a runner job of their own (a job-level
-    `if` of each), and `own_any`, whether there is one (then the last job
-    reports, otherwise decide does); on cron also `own_branches` (job ->
-    branches, each such job's matrix), `heads` (branch -> commit) and
-    `max_parallel`."""
+    `own`, the needed jobs that run in a runner job of their own or of their
+    group (runner_groups; the job-level `if` of each runner job and, in a
+    group of several, the step-level `if` of each job), and `own_any`,
+    whether there is one (then the last job reports, otherwise decide does);
+    on cron also `own_branches` (job -> branches: a job of its own's matrix,
+    and in a group the branches each job runs on), `group_branches` (the
+    runner job id of a group of several -> the branches any of its needed
+    jobs runs on, in decision order: the group's matrix), `heads` (branch ->
+    commit) and `max_parallel`."""
     path = os.environ.get("GITHUB_OUTPUT")
     if not path:
         return
@@ -1381,7 +1452,14 @@ def write_github_output(decision, config):
             branches = {n: [r["branch"] for r in decision["runs"]
                             if r["job"] == n] for n in own}
             heads = {b: sha for b, sha in decision["heads"].items() if sha}
+            groups = {}
+            for rid, members in runner_groups(config, "cron"):
+                if len(members) > 1 and any(m in own for m in members):
+                    groups[rid] = list(dict.fromkeys(
+                        r["branch"] for r in decision["runs"]
+                        if r["job"] in members))
             f.write(f"own_branches={json.dumps(branches)}\n")
+            f.write(f"group_branches={json.dumps(groups)}\n")
             f.write(f"heads={json.dumps(heads)}\n")
             f.write(f"max_parallel={decision['max_parallel']}\n")
 
@@ -1840,12 +1918,16 @@ def form_block(config, repo):
     return "\n".join(lines) + "\n"
 
 
-# The template's `run` job is the prototype of a job's own runner job and
-# `verdict` the report job that goes with them: both are written only when a
-# job on the trigger declares a secret or a permission (own_runner_jobs).
+# The template's `run` job is the prototype of each group's runner job
+# (runner_groups) and `verdict` the report job that goes with them: both are
+# written only when a job on the trigger declares a secret or a permission
+# (own_runner_jobs). The `run` job's steps from RUN_STEP on are one job's
+# steps; a group of several repeats them for each of its jobs.
 RUN_JOB_RE = re.compile(r"\n  run:\n.*?(?=\n  verdict:\n)", re.S)
 REPORT_JOB_RE = re.compile(r"\n  verdict:\n.*\Z", re.S)
 OWN_NEEDS = "__OWN_NEEDS__"
+RUN_STEP = "      - name: Run job\n"
+UPLOAD_STEP = "      - name: Upload result\n        if: always()\n"
 
 
 # YAML words a plain scalar would not read as the string
@@ -1876,37 +1958,75 @@ def template_trigger(template):
     return m.group(1) if m else None
 
 
-def own_job_id(name):
-    """The runner job id of a job of its own: `run-` and the validated job
-    name."""
-    return f"run-{name}"
+def _own_condition(name):
+    """The expression that is true when decide's `own` output names the
+    job (its name is a validated word, written literally)."""
+    return f"contains(needs.decide.outputs.own, '\"{name}\"')"
+
+
+def _member_steps(steps, trigger, name, grouped):
+    """One job's steps in its runner job: the template's, with the job's
+    name. In a group of several each job's steps run only when the job is
+    needed (on cron: on the matrix entry's branch), after a job before it
+    failed too, and write and upload a result file of the job's own."""
+    text = steps
+    if grouped:
+        needed = (f"contains(fromJSON(needs.decide.outputs.own_branches)"
+                  f"['{name}'], matrix.branch)" if trigger == "cron"
+                  else _own_condition(name))
+        text = text.replace(RUN_STEP, (
+            f"      - name: Run job {name}\n"
+            f"        if: ${{{{ !cancelled() && {needed} }}}}\n"), 1)
+        text = text.replace(UPLOAD_STEP, (
+            f"      - name: Upload the result of {name}\n"
+            f"        if: ${{{{ always() && {needed} }}}}\n"), 1)
+        text = text.replace("git-cicd/result.json",
+                            f"git-cicd/result-{name}.json")
+    return text.replace("__JOB__", name)
 
 
 def own_jobs_block(config, template, trigger, repo):
-    """The runner job of each job that declares a secret or a permission
-    (own_runner_jobs): the template's `run` job with its id, its row name
-    (job_row, a JSON string, which is a YAML double-quoted scalar; validate
-    refuses ${{ in such a job's name), its job name (a validated word), its
-    permissions (the trigger's default plus the declaration, written
-    literally from validated words) and one env line per declared secret
-    (a documented name) filled in."""
+    """The runner job of each group of jobs that declare the same secrets
+    and permissions (runner_groups): the template's `run` job with the
+    group's id (runner_job_id), its row name (group_row, a JSON string,
+    which is a YAML double-quoted scalar; validate refuses ${{ in such a
+    job's name), its permissions (the trigger's default plus the
+    declaration, written literally from validated words) and, for each of
+    its jobs, the job's steps (_member_steps) with one env line per declared
+    secret (a documented name). A group of one is written exactly as a job
+    of its own always was."""
     m = RUN_JOB_RE.search(template)
     if m is None or trigger not in TRIGGER_PERMISSIONS:
         return ""
+    proto = m.group(0)
+    cut = proto.index("\n" + RUN_STEP) + 1
+    head, steps = proto[:cut], proto[cut:]
     blocks = []
-    for name in own_runner_jobs(config, trigger):
-        job = config["jobs"][name]
-        text = m.group(0).replace("\n  run:\n", f"\n  {own_job_id(name)}:\n",
-                                  1)
-        text = text.replace("__ROW__", json.dumps(job_row(config, repo,
-                                                          name)))
+    for rid, members in runner_groups(config, trigger):
+        first = config["jobs"][members[0]]
+        key = rid[len("run-"):]
+        text = head.replace("\n  run:\n", f"\n  {rid}:\n", 1)
+        text = text.replace("__ROW__", json.dumps(group_row(config, repo,
+                                                            members)))
         text = text.replace("__PERMISSIONS__\n", "".join(
             f"      {s}: {lv}\n"
-            for s, lv in effective_permissions(job, trigger).items()))
-        text = text.replace("__SECRETS__\n", "".join(
-            f"          {n}: ${{{{ secrets.{n} }}}}\n"
-            for n in job.get("secrets") or []))
-        blocks.append(text.replace("__JOB__", name))
+            for s, lv in effective_permissions(first, trigger).items()))
+        if len(members) > 1:
+            text = text.replace(f"    if: {_own_condition('__JOB__')}\n",
+                                "    if: " + " || ".join(
+                                    _own_condition(n) for n in members)
+                                + "\n")
+            text = text.replace(
+                "fromJSON(needs.decide.outputs.own_branches)['__JOB__']",
+                f"fromJSON(needs.decide.outputs.group_branches)['{rid}']")
+        text = text.replace("__JOB__", key)
+        parts = []
+        for name in members:
+            part = _member_steps(steps, trigger, name, len(members) > 1)
+            parts.append(part.replace("__SECRETS__\n", "".join(
+                f"          {n}: ${{{{ secrets.{n} }}}}\n"
+                for n in config["jobs"][name].get("secrets") or [])))
+        blocks.append(text + "\n".join(parts))
     return "".join(blocks)
 
 
@@ -1916,15 +2036,16 @@ def render_workflow(config, tool, template, trigger=None, repo=None):
     schedule block, which only the cron template holds (`__SCHEDULE__`), the
     form, which only the manual template holds (`__FORM__`), the push
     branches, which only the merge template holds (`__BRANCHES__`,
-    branches_block), and the runner job of each job that declares a secret
-    or a permission (own_jobs_block) with the report job and its needs
+    branches_block), and the runner job of each group of jobs that declare
+    the same secrets and permissions (own_jobs_block) with the report job
+    and its needs
     (`__OWN_NEEDS__`), both left out when there is no such job. The tool
     path depends on where the tool is installed, the form and the rows of
     the jobs of their own on the repository's name (repo_name; without one,
     the config's `repository`, else `repository`)."""
     trigger = trigger or template_trigger(template)
     repo = repo or config.get("repository") or "repository"
-    own = own_runner_jobs(config, trigger) if trigger in \
+    own = runner_groups(config, trigger) if trigger in \
         TRIGGER_PERMISSIONS else []
     text = template
     m = RUN_JOB_RE.search(text)
@@ -1932,8 +2053,8 @@ def render_workflow(config, tool, template, trigger=None, repo=None):
         text = (text[:m.start()] + own_jobs_block(config, template, trigger,
                                                   repo) + text[m.end():])
     if own:
-        text = text.replace(OWN_NEEDS, "".join(f", {own_job_id(n)}"
-                                               for n in own))
+        text = text.replace(OWN_NEEDS, "".join(f", {rid}"
+                                               for rid, _ in own))
     else:
         text = REPORT_JOB_RE.sub("", text)
     text = text.replace("__RUNNER__", runner_text(config))
@@ -2248,6 +2369,21 @@ def short_head(root, head):
     return head
 
 
+def _runner_of(config, repo, trigger, name):
+    """Where a job runs: `decide` for a job that holds nothing, `own` for a
+    job with a runner job of its own, else the row of its group's runner
+    job (group_row); None when the trigger is not known or the job does not
+    run on it."""
+    if trigger not in TRIGGER_PERMISSIONS:
+        return None
+    if holds_nothing(config["jobs"][name], trigger):
+        return "decide"
+    members = group_of(config, trigger, name)
+    if members is None or len(members) == 1:
+        return "own"
+    return group_row(config, repo, members)
+
+
 def job_rows(config, decision, results, root=None, repo=None):
     """One row per declared job, in config order."""
     repo = repo or (repo_name(root, config) if root is not None
@@ -2263,9 +2399,7 @@ def job_rows(config, decision, results, root=None, repo=None):
                "blocking": job["blocking"], "seconds": None,
                "children": [], "setup_skipped": False, "notes": [],
                "output": [],
-               "runner": (None if trigger not in TRIGGER_PERMISSIONS
-                          else "decide" if holds_nothing(job, trigger)
-                          else "own")}
+               "runner": _runner_of(config, repo, trigger, name)}
         if d is None:
             row.update(state="could not run", detail="no decision")
         elif not d["needed"]:
@@ -2441,8 +2575,9 @@ def format_markdown(rows, verdict, workflow_text, setup_note=False,
     for r in rows:
         state = r["state"] + ("" if r["blocking"] else " (non-blocking)")
         time_text = _secs(r["seconds"]) if r["seconds"] is not None else ""
+        runner = r.get("runner")
         ran = "" if r["state"] == "not needed" else \
-            RUNNER_TEXT.get(r.get("runner"), "")
+            RUNNER_TEXT.get(runner, _md_code(runner) if runner else "")
         lines.append(f"| {_md_code(r['display'])} | {_md(state)} | "
                      f"{time_text} | {ran} | {_md(r['detail'])} |")
         for label, seconds, result in r["children"]:
@@ -2612,6 +2747,29 @@ def default_source(root):
 def default_target(root, source):
     """The upstream's branch name if one is set (and it is not the branch's
     own remote copy), else the remote default branch, else main."""
+    return guess_target(root, source)[0]
+
+
+TARGET_ENV = "CICD_TARGET_BRANCH"
+
+
+def check_target(root, source, target=None):
+    """(target, where it came from) for a local check: --target, else a
+    non-empty CICD_TARGET_BRANCH (the fact the generated workflows hand
+    every job), else the guess (guess_target). No platform variable is
+    read."""
+    if target:
+        return target, "the --target argument"
+    value = os.environ.get(TARGET_ENV)
+    if value:
+        return value, TARGET_ENV
+    return guess_target(root, source)
+
+
+def guess_target(root, source):
+    """(target, where it came from): the upstream's branch name if one is
+    set (and it is not the branch's own remote copy), else the remote
+    default branch, else main."""
     if source and source != "HEAD":
         upstream = _git_out(root, "rev-parse", "--abbrev-ref",
                             "--symbolic-full-name", "@{upstream}")
@@ -2622,12 +2780,13 @@ def default_target(root, source):
             if remote and remote != "." and name.startswith(remote + "/"):
                 name = name[len(remote) + 1:]
             if name != source:
-                return name
+                return name, f"the upstream of {source}"
     origin_head = _git_out(root, "symbolic-ref", "--quiet", "--short",
                            "refs/remotes/origin/HEAD")
     if origin_head.startswith("origin/"):
-        return origin_head[len("origin/"):]
-    return "main"
+        return origin_head[len("origin/"):], "the remote default branch " \
+            "(origin/HEAD)"
+    return "main", "neither an upstream nor origin/HEAD is set, so main"
 
 
 def default_base(root, target):
@@ -2646,7 +2805,9 @@ def check(config, root, target=None, source=None, base=None, head=None,
         raise UsageError(f"unknown job {job!r} (declared: "
                          f"{', '.join(config['jobs']) or 'none'})")
     source = source or default_source(root)
-    target = target or default_target(root, source)
+    target, origin = check_target(root, source, target)
+    print(f"git-cicd check: target {target} (from {origin}; pass --target "
+          f"or set {TARGET_ENV} to name another)", flush=True)
     base = base or default_base(root, target)
     head = head or "HEAD"
     base_sha = resolve_commit(root, base) or base
@@ -2981,8 +3142,9 @@ def build_parser():
 
     p = add("check", cmd_check, "decide, run the needed jobs one after "
             "another and report, locally (no GitHub needed)")
-    p.add_argument("--target", help="target branch (default: the upstream's "
-                   "branch, else origin/HEAD, else main)")
+    p.add_argument("--target", help="target branch (default: "
+                   f"${TARGET_ENV} when it is set and not empty, else the "
+                   "upstream's branch, else origin/HEAD, else main)")
     p.add_argument("--source", help="source branch (default: the current "
                    "branch)")
     p.add_argument("--base", help="base revision (default: origin/<target> "

@@ -215,7 +215,8 @@ def test_jobs_of_their_own_render_in_config_order(tool_repo):
     text = generated(tool_repo, {
         "i": job(permissions={"issues": "write"}),
         "p": job(permissions={"packages": "write"}),
-        "q": job(permissions={"packages": "write"})})[MERGE]
+        "q": job(permissions={"packages": "write"},
+                 secrets=["CICD_READ_TOKEN"])})[MERGE]
     assert text.index("\n  run-i:\n") < text.index("\n  run-p:\n") < \
         text.index("\n  run-q:\n") < text.index("\n  verdict:\n")
     assert "    needs: [decide, run-i, run-p, run-q]\n" in text
