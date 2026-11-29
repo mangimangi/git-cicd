@@ -230,7 +230,7 @@ jobs:
         run: |
           python3 __TOOL__ run-jobs \
             --decisions="$RUNNER_TEMP/git-cicd/decisions.json" \
-            --results="$RUNNER_TEMP/git-cicd/results" --setup
+            --results="$RUNNER_TEMP/git-cicd/results" --setup --log-groups
 
       - name: Upload decisions and results
         if: always() && steps.decide.outputs.own_any == 'true'
@@ -304,7 +304,7 @@ __SECRETS__
           mkdir -p "$RUNNER_TEMP/git-cicd"
           python3 __TOOL__ run-job __JOB__ --trigger=manual --target="$BRANCH" \
             --source="$BRANCH" --base="$HEAD_SHA" --head="$HEAD_SHA" \
-            --setup --result="$RUNNER_TEMP/git-cicd/result.json"
+            --setup --log-groups --result="$RUNNER_TEMP/git-cicd/result.json"
 
       - name: Upload result
         if: always()

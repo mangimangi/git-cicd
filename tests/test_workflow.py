@@ -159,7 +159,7 @@ def test_workflow_contract(tool_repo):
     text = generate(tool_repo, own_config())
     jobs = job_blocks(text)
     assert set(jobs) == {"decide", "run-deploy", "verdict"}
-    assert "--setup --result=" in jobs["run-deploy"]
+    assert "--setup --log-groups --result=" in jobs["run-deploy"]
     assert "name: git-cicd-result-deploy\n" in jobs["run-deploy"]
     assert "    needs: [decide, run-deploy]\n" in jobs["verdict"]
     assert ("    if: always() && needs.decide.outputs.own_any == 'true'\n"
@@ -1686,7 +1686,7 @@ def test_merge_jobs_have_full_history_and_tags(tool_repo):
         assert "fetch-depth: 0" in checkout and "fetch-tags: true" in checkout
         # the landed commit (github.sha) on its branch, so a release can push
         assert "ref:" not in checkout
-    assert "--setup --result=" in jobs["run-deploy"]
+    assert "--setup --log-groups --result=" in jobs["run-deploy"]
 
 
 @pytest.mark.parametrize("path", [WORKFLOW, MERGE, MANUAL, CRON])

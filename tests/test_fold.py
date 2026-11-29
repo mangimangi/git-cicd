@@ -316,3 +316,19 @@ def test_a_job_of_its_own_name_must_not_hold_an_expression(tool_repo):
     # a job that holds nothing is never written: its name may hold it
     tool_repo.config({"jobs": {"d": job(name="D ${{ x }}", manual=False)}})
     assert tool_repo.run("validate").returncode == 0
+
+
+def test_run_jobs_puts_each_job_in_its_log_group(tool_repo, tmp_path):
+    tool_repo.config({"jobs": {"a": job(name="Aa"), "b": job()}})
+    _, decision = decide_outputs(tool_repo, "open", tmp_path)
+    decisions = tmp_path / "decisions.json"
+    decisions.write_text(json.dumps(decision))
+    result = run_jobs(tool_repo, decisions, tmp_path / "r", "--log-groups",
+                      env={"LOG": str(tmp_path / "log")})
+    lines = result.stdout.splitlines()
+    assert lines[0] == "::group::Aa / repo:a"
+    assert [l for l in lines if l.startswith("::")] == [
+        "::group::Aa / repo:a", "::endgroup::",
+        "::group::B / repo:b", "::endgroup::"]
+    assert lines[lines.index("::endgroup::") + 1].startswith(
+        "==> git-cicd: job a: passed")

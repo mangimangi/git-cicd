@@ -206,9 +206,9 @@ def test_summary_written_when_set(config, repo, tmp_path, monkeypatch):
     run_report(config, repo, decision(test=(True, "r")), {"test": r})
     md = summary.read_text()
     assert md.startswith("## Verdict / git-cicd:verdict: FAILED")
-    assert "| Job | State | Time | Detail |" in md
-    assert "| `Test / repo:test` | failed | 6.2s | step ci/cov.sh, exit 4 |" \
-        in md
+    assert "| Job | State | Time | Ran in | Detail |" in md
+    assert ("| `Test / repo:test` | failed | 6.2s | Decide / git-cicd:decide "
+            "| step ci/cov.sh, exit 4 |") in md
     assert "↳ `Test / repo:test:setup.sh` | passed | 1.2s" in md
     assert "↳ `Test / repo:test:cov.sh`" in md
     assert "| `Lint / repo:lint` | not needed (non-blocking) |" in md
@@ -290,7 +290,7 @@ def test_report_command_merge(config, repo, tmp_path):
     assert result.returncode == 1, result.stdout + result.stderr
     assert "not built yet" not in result.stdout + result.stderr
     assert out.read_text().splitlines() == [
-        "failure", "FAILED - 1 of 3 jobs needed, 1 failed"]
+        "failure", "FAILED - failed: test; 1 of 3 jobs needed, 1 failed"]
 
 
 def test_report_manual_refusal_fails_with_the_reason(config, repo, tmp_path):
@@ -376,7 +376,7 @@ def test_verdict_out_failed_job(config, repo, tmp_path):
     assert result.returncode == 1
     state, description = out.read_text().splitlines()
     assert state == "failure"
-    assert description == "FAILED - 1 of 3 jobs needed, 1 failed"
+    assert description == "FAILED - failed: test; 1 of 3 jobs needed, 1 failed"
 
 
 def test_verdict_out_stale_workflow_fails(config, repo, tmp_path):
@@ -670,7 +670,7 @@ def test_cron_one_verdict_per_branch(cron_config, repo, tmp_path):
     assert result.returncode == 1, result.stdout + result.stderr
     assert lines == [
         [MAIN_SHA, "success", "PASSED - 1 of 2 jobs needed, 1 passed"],
-        [DEV_SHA, "failure", "FAILED - 1 of 2 jobs needed, 1 failed"]]
+        [DEV_SHA, "failure", "FAILED - failed: nightly; 1 of 2 jobs needed, 1 failed"]]
     assert "git-cicd report: repository on main at aaaaaaa" in result.stdout \
         or " on main at aaaaaaa" in result.stdout
     assert " on dev at bbbbbbb" in result.stdout
@@ -692,7 +692,7 @@ def test_cron_missing_result_fails_its_branch(cron_config, repo, tmp_path):
         cron_result("main", MAIN_SHA)])
     assert result.returncode == 1
     assert lines[1] == [DEV_SHA, "failure",
-                        "FAILED - 1 of 2 jobs needed, 1 could not run"]
+                        "FAILED - failed: nightly; 1 of 2 jobs needed, 1 could not run"]
 
 
 def test_cron_missing_branch_fails(cron_config, repo, tmp_path):
@@ -714,7 +714,7 @@ def test_cron_branches_at_one_commit_share_a_failed_status(cron_config, repo,
         cron_result("main", MAIN_SHA, state="failed"),
         cron_result("dev", MAIN_SHA)])
     assert lines == [[MAIN_SHA, "failure",
-                      "FAILED - 1 of 2 jobs needed, 1 failed"]]
+                      "FAILED - failed: nightly; 1 of 2 jobs needed, 1 failed"]]
 
 
 def test_cron_nothing_scheduled_passes_without_statuses(cron_config, repo,
@@ -936,3 +936,164 @@ def test_secret_value_never_printed(repo, tmp_path):
     everything = (run.stdout + run.stderr + result_file.read_text()
                   + rep.stdout + rep.stderr + summary.read_text())
     assert "s3cret" not in everything
+
+
+# ── the rows of a shared runner job: summary, description, output ──────────
+
+def summary_of(config, repo, dec, results, monkeypatch, tmp_path):
+    summary = tmp_path / "summary.md"
+    if summary.exists():
+        summary.unlink()
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    rows = []
+    ok, verdict, text = run_report(config, repo, dec, results, rows_out=rows)
+    return ok, verdict, text, summary.read_text(), rows
+
+
+def failed_result(name, output):
+    r = passed_result(name, ("ci/test.sh", "ci/cov.sh"))
+    r.update(state="failed", failed_step="ci/cov.sh", exit_code=2)
+    r["steps"][1].update(exit_code=2, output=output)
+    return r
+
+
+ALL = dict(test=(True, "r"), lint=(True, "r"), docs=(True, "r"))
+
+
+def test_summary_and_description_all_passed(config, repo, monkeypatch,
+                                            tmp_path):
+    results = {n: passed_result(n) for n in ("test", "lint", "docs")}
+    ok, verdict, _, md, rows = summary_of(config, repo, decision(**ALL),
+                                          results, monkeypatch, tmp_path)
+    assert ok
+    for name in ("Test / repo:test", "Lint / repo:lint", "Docs / repo:docs"):
+        assert (f"| `{name}` | passed{'' if 'lint' not in name else ' (non-blocking)'} "
+                f"| 6.2s | Decide / git-cicd:decide |") in md
+    assert "###" not in md
+    assert git_cicd.status_description(
+        verdict, git_cicd.failed_jobs(rows)) == \
+        "PASSED - 3 of 3 jobs needed, 3 passed"
+
+
+def test_summary_and_description_one_failed_among_several(
+        config, repo, monkeypatch, tmp_path):
+    results = {"test": failed_result("test", ["collected 3 items",
+                                              "E   assert 1 == 2",
+                                              "1 failed ```x```"]),
+               "lint": passed_result("lint"), "docs": passed_result("docs")}
+    ok, verdict, text, md, rows = summary_of(config, repo, decision(**ALL),
+                                             results, monkeypatch, tmp_path)
+    assert not ok
+    assert ("| `Test / repo:test` | failed | 6.2s | Decide / git-cicd:decide "
+            "| step ci/cov.sh, exit 2 |") in md
+    # the failed job's section with the last lines of its output, fenced
+    # so that nothing in them can break out
+    section = md.split("### `Test / repo:test` failed\n", 1)[1]
+    assert section.startswith("\nstep ci/cov.sh, exit 2.\n\n"
+                              "The last lines of its output:\n\n````text\n"
+                              "collected 3 items\nE   assert 1 == 2\n"
+                              "1 failed ```x```\n````\n")
+    assert md.count("### ") == 1
+    # the text report carries the same lines
+    assert "    the last lines of its output:\n    | collected 3 items\n" \
+        "    | E   assert 1 == 2\n" in text
+    assert git_cicd.status_description(
+        verdict, git_cicd.failed_jobs(rows)) == \
+        "FAILED - failed: test; 3 of 3 jobs needed, 2 passed, 1 failed"
+
+
+def test_summary_and_description_nothing_needed(config, repo, monkeypatch,
+                                                tmp_path):
+    ok, verdict, _, md, rows = summary_of(config, repo, decision(), {},
+                                          monkeypatch, tmp_path)
+    assert ok
+    assert "| `Test / repo:test` | not needed |  |  | no changed file " \
+        "matches paths |" in md
+    assert git_cicd.failed_jobs(rows) == []
+    assert git_cicd.status_description(verdict, []) == verdict
+
+
+def test_summary_and_description_mix_of_shared_and_own_runner_jobs(
+        repo, monkeypatch, tmp_path):
+    """A job that holds nothing ran in decide; a job with a secret or a
+    permission in its own runner job, which the summary says."""
+    for name in ("ci/a.sh", "ci/b.sh"):
+        repo.script(name)
+    repo.config({"jobs": {
+        "unit": {"on": ["open"], "branches": ["**"], "steps": ["ci/a.sh"]},
+        "contract": {"on": ["open"], "branches": ["**"],
+                     "steps": ["ci/b.sh"], "secrets": ["CICD_READ_TOKEN"]},
+        "pkg": {"on": ["open"], "branches": ["**"], "steps": ["ci/b.sh"],
+                "permissions": {"packages": "read"}}}})
+    config = git_cicd.load_config(str(repo.path))
+    dec = {"trigger": "open", "target": "main", "source": "f", "base": "b",
+           "head": "h", "changed_files": [],
+           "jobs": [{"name": n, "needed": True, "reason": "r",
+                     "blocking": True} for n in ("unit", "contract", "pkg")]}
+    results = {"unit": passed_result("unit", ("ci/a.sh",), setup=False),
+               "contract": failed_result("contract", ["no access"]),
+               "pkg": passed_result("pkg", ("ci/b.sh",), setup=False)}
+    ok, verdict, _, md, rows = summary_of(config, repo, dec, results,
+                                          monkeypatch, tmp_path)
+    assert not ok
+    assert "| `Unit / repo:unit` | passed | 6.2s | Decide / git-cicd:decide |" \
+        in md
+    assert ("| `Contract / repo:contract` | failed | 6.2s | its own runner "
+            "job |") in md
+    assert "| `Pkg / repo:pkg` | passed | 6.2s | its own runner job |" in md
+    assert "### `Contract / repo:contract` failed" in md
+    assert git_cicd.status_description(
+        verdict, git_cicd.failed_jobs(rows)).startswith(
+        "FAILED - failed: contract; 3 of 3 jobs needed")
+
+
+def test_description_names_the_failed_jobs_within_its_limit():
+    limit = git_cicd.STATUS_DESCRIPTION_MAX
+    verdict = "FAILED - 40 of 40 jobs needed, 0 passed, 40 failed"
+    failed = [f"a-rather-long-job-name-{i}" for i in range(40)]
+    text = git_cicd.status_description(verdict, failed)
+    assert len(text) <= limit
+    assert text.startswith("FAILED - failed: a-rather-long-job-name-0, "
+                           "a-rather-long-job-name-1, ")
+    shown = text.split("failed: ", 1)[1].split(" +", 1)[0].split(", ")
+    assert text.split(" +", 1)[1].startswith(f"{40 - len(shown)} more")
+    # a few short names leave room for the verdict
+    assert git_cicd.status_description(verdict, ["a", "b"]) == \
+        f"FAILED - failed: a, b; {verdict[9:]}"
+    # one name too long for the limit is cut, never dropped
+    text = git_cicd.status_description(verdict, ["x" * 300])
+    assert len(text) == limit and text.startswith("FAILED - failed: xxx")
+    # a verdict without a dash
+    assert git_cicd.status_description("FAILED", ["a"]) == \
+        "FAILED - failed: a"
+
+
+def test_report_command_writes_the_failed_jobs_into_the_description(
+        config, repo, tmp_path):
+    decisions = tmp_path / "decisions.json"
+    decisions.write_text(json.dumps(decision(**ALL)))
+    results = tmp_path / "results" / "git-cicd-result-test"
+    results.mkdir(parents=True)
+    (results / "result.json").write_text(json.dumps(
+        dict(failed_result("test", ["boom"]), job="test")))
+    verdict = tmp_path / "verdict.txt"
+    repo.install_tool()
+    assert repo.run("generate").returncode == 0
+    result = repo.run("report", f"--decisions={decisions}",
+                      f"--results={tmp_path / 'results'}",
+                      f"--verdict-out={verdict}")
+    assert result.returncode == 1
+    state, description = verdict.read_text().splitlines()
+    assert state == "failure"
+    # lint and docs have no result: they could not run, and are named too
+    assert description.startswith(
+        "FAILED - failed: test, lint, docs; 3 of 3 jobs needed")
+
+
+def test_failed_setup_output_is_shown(config, repo):
+    r = passed_result("test")
+    r.update(state="could not run", exit_code=1, steps=[])
+    r["setup"].update(exit_code=1, output=["pip: no such package"])
+    _, _, text = run_report(config, repo, decision(test=(True, "r")),
+                            {"test": r})
+    assert "    | pip: no such package" in text

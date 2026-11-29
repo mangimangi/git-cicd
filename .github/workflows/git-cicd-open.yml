@@ -161,7 +161,7 @@ jobs:
         run: |
           python3 git-cicd run-jobs \
             --decisions="$RUNNER_TEMP/git-cicd/decisions.json" \
-            --results="$RUNNER_TEMP/git-cicd/results" --setup
+            --results="$RUNNER_TEMP/git-cicd/results" --setup --log-groups
 
       - name: Upload decisions and results
         if: always() && steps.decide.outputs.own_any == 'true'

@@ -20,6 +20,7 @@ Subcommands:
 """
 
 import argparse
+import collections
 import difflib
 import json
 import os
@@ -1422,20 +1423,47 @@ def secret_notes(absent):
     return [f"declared secret {n} is not set" for n in absent]
 
 
+OUTPUT_TAIL_LINES = 20  # the lines of a failed step's output the report shows
+
+
+def redact(text, env):
+    """Text with the value of every documented secret and of GITHUB_TOKEN
+    that env holds replaced by ***, so no value reaches a report."""
+    for name in DECLARABLE_SECRETS + ("GITHUB_TOKEN",):
+        value = env.get(name)
+        if value:
+            text = text.replace(value, "***")
+    return text
+
+
 def _run_script(argv, root, env, header):
-    """Run one script directly (list argv, no shell), streaming its output.
-    Return (exit_code or None, error or None, seconds)."""
+    """Run one script directly (list argv, no shell), streaming its output
+    (stdout and stderr, in order) and keeping its last lines. Return
+    (exit_code or None, error or None, seconds, last lines)."""
     print(f"==> git-cicd: {header}", flush=True)
     sys.stderr.flush()
     start = time.monotonic()
+    tail = collections.deque(maxlen=OUTPUT_TAIL_LINES)
     try:
-        code = subprocess.run(argv, cwd=root, env=env).returncode
-        error = None
+        proc = subprocess.Popen(argv, cwd=root, env=env,
+                                stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT)
     except OSError as e:
         code, error = None, f"cannot execute {argv[0]}: {e.strerror or e}"
         print(f"==> git-cicd: {error}", flush=True)
+    else:
+        out = getattr(sys.stdout, "buffer", None)
+        for line in proc.stdout:
+            if out is not None:
+                out.write(line)
+                out.flush()
+            else:  # a text stream without a buffer (a StringIO)
+                sys.stdout.write(line.decode("utf-8", "replace"))
+            tail.append(line.decode("utf-8", "replace").rstrip("\r\n"))
+        proc.stdout.close()
+        code, error = proc.wait(), None
     seconds = round(time.monotonic() - start, 3)
-    return code, error, seconds
+    return code, error, seconds, [redact(t, env) for t in tail]
 
 
 def run_job(config, root, name, facts, setup=False, files=None):
@@ -1484,11 +1512,13 @@ def run_job(config, root, name, facts, setup=False, files=None):
     start = time.monotonic()
     try:
         if setup and job["setup"]:
-            code, error, seconds = _run_script(
+            code, error, seconds, tail = _run_script(
                 [os.path.join(root, job["setup"])], root, env,
                 f"job {name}: setup {job['setup']}")
             result["setup"] = {"script": job["setup"], "seconds": seconds,
                                "exit_code": code, "error": error}
+            if code != 0:
+                result["setup"]["output"] = tail
             if code != 0:
                 result.update(state="could not run", exit_code=code,
                               error=error)
@@ -1497,11 +1527,13 @@ def run_job(config, root, name, facts, setup=False, files=None):
         for i, step in enumerate(job["steps"], 1):
             label = shlex.join(step)
             argv = [os.path.join(root, step[0]), *step[1:]]
-            code, error, seconds = _run_script(
+            code, error, seconds, tail = _run_script(
                 argv, root, env, f"job {name}: step {i}/{total} {label}")
             result["steps"].append({"step": label, "file": step[0],
                                     "seconds": seconds,
                                     "exit_code": code, "error": error})
+            if code != 0:
+                result["steps"][-1]["output"] = tail
             if code != 0:
                 result.update(state="failed", failed_step=label,
                               exit_code=code, error=error)
@@ -1577,7 +1609,18 @@ def _run_in_worktree(root, name, facts, setup, result_path):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def run_jobs(config, root, decision, results_dir, setup=False):
+def log_group(config, root, name):
+    """The line that opens a job's collapsible group in the log: the job's
+    row, `<name> / <repo>:<job>` (the name itself when the config has no
+    such job). Printed only when the caller asks (--log-groups, which the
+    generated workflows pass): the tool never looks at the platform."""
+    if name in config["jobs"]:
+        name = job_row(config, repo_name(root, config), name)
+    return f"::group::{name}"
+
+
+def run_jobs(config, root, decision, results_dir, setup=False,
+             log_groups=False):
     """Run every needed job that holds nothing (shared_runs), one after
     another: each with its own setup and result, a failing job never
     stopping the jobs after it. Write each result to
@@ -1590,6 +1633,8 @@ def run_jobs(config, root, decision, results_dir, setup=False):
         out_dir = os.path.join(results_dir, f"git-cicd-result-{key}")
         os.makedirs(out_dir, exist_ok=True)
         path = os.path.join(out_dir, "result.json")
+        if log_groups:
+            print(log_group(config, root, name), flush=True)
         if facts["trigger"] == "cron" and facts["head"] != head:
             result = _run_in_worktree(root, name, facts, setup, path)
         else:
@@ -1603,6 +1648,8 @@ def run_jobs(config, root, decision, results_dir, setup=False):
         with open(path, "w", encoding="utf-8") as f:
             json.dump(result, f, indent=2)
             f.write("\n")
+        if log_groups:
+            print("::endgroup::", flush=True)
         print(result_line(result), flush=True)
         results.append(result)
     return results
@@ -2170,10 +2217,15 @@ def job_rows(config, decision, results, root=None, repo=None):
     for name, job in config["jobs"].items():
         title = job.get("title") or default_title(name)
         d = by_name.get(name)
+        trigger = (decision or {}).get("trigger")
         row = {"name": name, "title": title,
                "display": row_name(title, repo, name),
                "blocking": job["blocking"], "seconds": None,
-               "children": [], "setup_skipped": False, "notes": []}
+               "children": [], "setup_skipped": False, "notes": [],
+               "output": [],
+               "runner": (None if trigger not in TRIGGER_PERMISSIONS
+                          else "decide" if holds_nothing(job, trigger)
+                          else "own")}
         if d is None:
             row.update(state="could not run", detail="no decision")
         elif not d["needed"]:
@@ -2211,6 +2263,9 @@ def job_rows(config, decision, results, root=None, repo=None):
                          step.get("seconds"),
                          _child_result(step.get("exit_code"),
                                        step.get("error"))))
+                for part in [setup or {}] + list(r.get("steps") or []):
+                    if isinstance(part.get("output"), list):
+                        row["output"] = [str(x) for x in part["output"]]
                 state = r.get("state")
                 if state == "passed":
                     row.update(state="passed", detail="")
@@ -2297,6 +2352,9 @@ def format_report(rows, verdict, workflow_text, setup_note=False,
         if setup_note and r["setup_skipped"]:
             lines.append("    setup skipped (pass --setup to run it)")
         lines += [f"    {note}" for note in r.get("notes", ())]
+        if r["state"] != "passed" and r.get("output"):
+            lines.append("    the last lines of its output:")
+            lines += [f"    | {line}" for line in r["output"]]
     lines += [f"  {note}" for note in notes]
     lines.append(workflow_text)
     lines.append(verdict)
@@ -2317,28 +2375,54 @@ def _md_code(text):
     return f"{fence}{pad}{text}{pad}{fence}"
 
 
+RUNNER_TEXT = {"decide": "Decide / git-cicd:decide",
+               "own": "its own runner job"}
+
+
+def _md_block(lines):
+    """Lines as a fenced text block, shown literally whatever they hold."""
+    text = "\n".join(lines)
+    fence = "```"
+    while fence in text:
+        fence += "`"
+    return [f"{fence}text", text, fence]
+
+
 def format_markdown(rows, verdict, workflow_text, setup_note=False,
                     header="git-cicd report", notes=()):
+    """The job summary: one row per job with its state, time, the runner job
+    it ran in and the detail; then, for each job that failed, the last lines
+    of its output."""
     word = verdict.split(" ", 1)[0]
     lines = [f"## {VERDICT_STATUS}: {word}", "", f"**{_md(verdict)}**", "",
              _md(header), "",
-             "| Job | State | Time | Detail |", "|---|---|---|---|"]
+             "| Job | State | Time | Ran in | Detail |",
+             "|---|---|---|---|---|"]
     for r in rows:
         state = r["state"] + ("" if r["blocking"] else " (non-blocking)")
         time_text = _secs(r["seconds"]) if r["seconds"] is not None else ""
+        ran = "" if r["state"] == "not needed" else \
+            RUNNER_TEXT.get(r.get("runner"), "")
         lines.append(f"| {_md_code(r['display'])} | {_md(state)} | "
-                     f"{time_text} | {_md(r['detail'])} |")
+                     f"{time_text} | {ran} | {_md(r['detail'])} |")
         for label, seconds, result in r["children"]:
             lines.append(f"| &nbsp;&nbsp;↳ {_md_code(label)} | {_md(result)} "
-                         f"| {_secs(seconds)} | |")
+                         f"| {_secs(seconds)} | | |")
         if setup_note and r["setup_skipped"]:
-            lines.append("| &nbsp;&nbsp;↳ setup | skipped | | pass --setup "
+            lines.append("| &nbsp;&nbsp;↳ setup | skipped | | | pass --setup "
                          "to run it |")
         for note in r.get("notes", ()):
-            lines.append(f"| &nbsp;&nbsp;↳ secrets | {_md(note)} | | |")
+            lines.append(f"| &nbsp;&nbsp;↳ secrets | {_md(note)} | | | |")
     if notes:
         lines.append("")
         lines += [f"- {_md(note)}" for note in notes]
+    for r in rows:
+        if r["state"] in ("failed", "could not run"):
+            lines += ["", f"### {_md_code(r['display'])} {r['state']}", "",
+                      f"{_md(r['detail'])}."]
+            if r.get("output"):
+                lines += ["", "The last lines of its output:", ""]
+                lines += _md_block(r["output"])
     lines += ["", f"Workflow: {_md(workflow_text)}", ""]
     return "\n".join(lines)
 
@@ -2382,7 +2466,8 @@ def branch_decision(decision, branch):
 def report_cron(config, root, decision, result_list, workflow_ok, out):
     """A cron report: one section and one verdict per branch the run is for,
     then the run's verdict. Return (passed, verdict line, verdicts), the
-    verdicts being (sha, passed, verdict line) per branch head."""
+    verdicts being (sha, passed, verdict line, failed jobs) per branch
+    head."""
     workflow_text = _workflow_text(root, workflow_ok)
     repo = repo_name(root, config)
     heads = decision.get("heads") or {}
@@ -2401,7 +2486,7 @@ def report_cron(config, root, decision, result_list, workflow_ok, out):
             passed, verdict = False, f"FAILED - {why}"
         else:
             passed, verdict = verdict_line(rows, part, workflow_ok)
-            verdicts.append((sha, passed, verdict))
+            verdicts.append((sha, passed, verdict, failed_jobs(rows)))
         if not passed:
             failed.append(branch)
         header = header_text(repo, short_head(root, sha) if sha else
@@ -2429,10 +2514,18 @@ def report_cron(config, root, decision, result_list, workflow_ok, out):
     return word == "PASSED", verdict, verdicts
 
 
+def failed_jobs(rows):
+    """The names of the jobs that failed or could not run, in config
+    order."""
+    return [r["name"] for r in rows if r["state"] in ("failed",
+                                                     "could not run")
+            and r["detail"] != "no decision"]
+
+
 def report(config, root, decision, results, workflow=None, setup_note=False,
-           out=None):
+           out=None, rows_out=None):
     """Print the report, append it to GITHUB_STEP_SUMMARY when set, and
-    return (passed, verdict line)."""
+    return (passed, verdict line). rows_out, a list, receives the rows."""
     out = out or sys.stdout
     if workflow is None:
         workflow = verify_workflow(config, root)
@@ -2440,6 +2533,8 @@ def report(config, root, decision, results, workflow=None, setup_note=False,
     workflow_text = _workflow_text(root, workflow_ok)
     repo = repo_name(root, config)
     rows = job_rows(config, decision, results, root=root, repo=repo)
+    if rows_out is not None:
+        rows_out.extend(rows)
     passed, verdict = verdict_line(rows, decision, workflow_ok)
     header = header_text(repo, short_head(root, (decision or {}).get("head")))
     notes = (decision or {}).get("ignored")
@@ -2599,8 +2694,14 @@ def result_line(result):
 
 def cmd_run_job(args, root):
     config = load_config(root, args.config)
-    result = run_job(config, root, args.job, facts_from_args(args),
-                     setup=args.setup)
+    if args.log_groups:
+        print(log_group(config, root, args.job), flush=True)
+    try:
+        result = run_job(config, root, args.job, facts_from_args(args),
+                         setup=args.setup)
+    finally:
+        if args.log_groups:
+            print("::endgroup::", flush=True)
     print(result_line(result), flush=True)
     if args.result:
         with open(args.result, "w", encoding="utf-8") as f:
@@ -2616,7 +2717,8 @@ def cmd_run_jobs(args, root):
     decision = load_decisions(args.decisions)
     if decision is None:
         raise UsageError(f"cannot read the decisions in {args.decisions}")
-    run_jobs(config, root, decision, args.results, setup=args.setup)
+    run_jobs(config, root, decision, args.results, setup=args.setup,
+             log_groups=args.log_groups)
     return 0
 
 
@@ -2655,16 +2757,31 @@ def cmd_verify(args, root):
 STATUS_DESCRIPTION_MAX = 140  # GitHub's limit on a commit status description
 
 
-def status_description(verdict):
+def status_description(verdict, failed=()):
     """The verdict line as a commit status description: one line, at most
-    STATUS_DESCRIPTION_MAX characters."""
+    STATUS_DESCRIPTION_MAX characters. When jobs failed, their names come
+    first (`FAILED - failed: test, lint; <the rest of the verdict>`), as
+    many as fit and `+N more` for the rest, so a reader of the status finds
+    each failed job's row by `<repo>:<job>`; the rest of the verdict is
+    shortened first."""
     text = " ".join(str(verdict).split())
+    if failed:
+        word, _, rest = text.partition(" - ")
+        shown = list(failed)
+        while True:
+            more = len(failed) - len(shown)
+            names = ", ".join(shown) + (f" +{more} more" if more else "")
+            head = f"{word} - failed: {names}"
+            if len(head) <= STATUS_DESCRIPTION_MAX or len(shown) <= 1:
+                break
+            shown.pop()
+        text = head + (f"; {rest}" if rest else "")
     if len(text) > STATUS_DESCRIPTION_MAX:
         text = text[:STATUS_DESCRIPTION_MAX - 3].rstrip() + "..."
     return text
 
 
-def write_verdict(path, passed, verdict):
+def write_verdict(path, passed, verdict, failed=()):
     """Write the commit status state (success or failure) and description,
     one per line, for the workflow step that sets the
     `Verdict / git-cicd:verdict` status."""
@@ -2675,7 +2792,7 @@ def write_verdict(path, passed, verdict):
         os.makedirs(parent, exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         f.write(("success" if passed else "failure") + "\n"
-                + status_description(verdict) + "\n")
+                + status_description(verdict, failed) + "\n")
 
 
 def write_cron_verdicts(path, verdicts):
@@ -2685,18 +2802,18 @@ def write_cron_verdicts(path, verdicts):
     if not path:
         return
     by_sha = {}
-    for sha, passed, verdict in verdicts:
+    for sha, passed, verdict, *failed in verdicts:
         if sha in by_sha and not by_sha[sha][0]:
             continue
         if sha not in by_sha or not passed:
-            by_sha[sha] = (passed, verdict)
+            by_sha[sha] = (passed, verdict, failed[0] if failed else ())
     parent = os.path.dirname(path)
     if parent:
         os.makedirs(parent, exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
-        for sha, (passed, verdict) in by_sha.items():
+        for sha, (passed, verdict, failed) in by_sha.items():
             f.write(f"{sha}\t{'success' if passed else 'failure'}\t"
-                    f"{status_description(verdict)}\n")
+                    f"{status_description(verdict, failed)}\n")
 
 
 def cmd_report(args, root):
@@ -2719,12 +2836,13 @@ def cmd_report(args, root):
             verify_workflow(config, root)[0], sys.stdout)
         write_cron_verdicts(args.verdict_out, verdicts)
         return 0 if passed else 1
+    rows = []
     passed, verdict = report(config, root, decision,
-                             load_results(args.results))
+                             load_results(args.results), rows_out=rows)
     if args.trigger == "cron":
         write_cron_verdicts(args.verdict_out, [])
     else:
-        write_verdict(args.verdict_out, passed, verdict)
+        write_verdict(args.verdict_out, passed, verdict, failed_jobs(rows))
     return 0 if passed else 1
 
 
@@ -2783,6 +2901,9 @@ def build_parser():
                    help="run the job's setup script first")
     p.add_argument("--result", metavar="PATH",
                    help="write the job's result JSON to PATH")
+    p.add_argument("--log-groups", action="store_true",
+                   help="put the job's output in a collapsible log group "
+                        "named by its row (::group:: ... ::endgroup::)")
 
     p = add("run-jobs", cmd_run_jobs,
             "run every needed job that declares no secret and no permission "
@@ -2795,6 +2916,9 @@ def build_parser():
                         "DIR/git-cicd-result-<key>/result.json")
     p.add_argument("--setup", action="store_true",
                    help="run each job's setup script first")
+    p.add_argument("--log-groups", action="store_true",
+                   help="put each job's output in a collapsible log group "
+                        "named by its row (::group:: ... ::endgroup::)")
 
     add("generate", cmd_generate,
         f"write {', '.join(generated_paths())} from the config (and remove "

@@ -655,3 +655,67 @@ def test_run_job_runs_an_included_job(repo, log):
     assert result.returncode == 0, result.stdout + result.stderr
     assert logged(log) == ["a.sh x"]
     assert "==> git-cicd: job inc: step 1/1 ci/a.sh x" in result.stdout
+
+
+def test_a_failed_step_keeps_the_last_lines_of_its_output(repo, log,
+                                                          tmp_path):
+    lines = "".join(f'echo "line {i}"\n' for i in range(30))
+    repo.script("ci/a.sh", lines + 'echo "to stderr $CICD_WRITE_TOKEN" >&2\n'
+                "exit 5\n")
+    repo.script("ci/setup.sh", "echo setup broke\nexit 1\n")
+    base, head = setup_repo(repo, {
+        "t": {"on": ["open"], "branches": ["**"], "steps": ["ci/a.sh"],
+              "secrets": ["CICD_WRITE_TOKEN"]},
+        "s": {"on": ["open"], "branches": ["**"], "setup": "ci/setup.sh",
+              "steps": ["ci/a.sh"]}}, log)
+    out = tmp_path / "result.json"
+    result = run_job(repo, "t", base, head, "--result", str(out),
+                     env=env_for(log, CICD_WRITE_TOKEN="tok-value"))
+    assert result.returncode == 1
+    # the output is still streamed, stdout and stderr in order
+    assert "line 0\n" in result.stdout and "to stderr" in result.stdout
+    step = json.loads(out.read_text())["steps"][0]
+    assert len(step["output"]) == git_cicd.OUTPUT_TAIL_LINES
+    assert step["output"][-2:] == ["line 29", "to stderr ***"]
+    assert "tok-value" not in out.read_text()
+    result = run_job(repo, "s", base, head, "--setup", "--result", str(out),
+                     env=env_for(log))
+    assert json.loads(out.read_text())["setup"]["output"] == ["setup broke"]
+
+
+def test_a_passing_step_keeps_no_output(repo, log, tmp_path):
+    repo.script("ci/a.sh", "echo fine\n")
+    base, head = setup_repo(repo, {"t": {"on": ["open"], "branches": ["**"],
+                                         "steps": ["ci/a.sh"]}}, log)
+    out = tmp_path / "result.json"
+    assert run_job(repo, "t", base, head, "--result", str(out)).returncode == 0
+    assert "output" not in json.loads(out.read_text())["steps"][0]
+
+
+def test_run_script_writes_to_a_text_stream(repo, monkeypatch):
+    import io
+    repo.script("ci/a.sh", "echo hello\n")
+    buf = io.StringIO()
+    monkeypatch.setattr(git_cicd.sys, "stdout", buf)
+    code, error, _, tail = git_cicd._run_script(
+        [str(repo.path / "ci/a.sh")], str(repo.path), dict(os.environ), "h")
+    assert (code, error, tail) == (0, None, ["hello"])
+    assert buf.getvalue() == "==> git-cicd: h\nhello\n"
+
+
+def test_log_groups_wrap_the_job_in_its_row(repo, log, tmp_path):
+    repo.script("ci/a.sh", "echo inside\n")
+    base, head = setup_repo(repo, {"t": {"name": "Tee", "on": ["open"],
+                                         "branches": ["**"],
+                                         "steps": ["ci/a.sh"]}}, log)
+    result = run_job(repo, "t", base, head, "--log-groups")
+    lines = result.stdout.splitlines()
+    assert lines[0] == "::group::Tee / repo:t"
+    assert lines.index("inside") < lines.index("::endgroup::")
+    assert lines[-1].startswith("==> git-cicd: job t: passed")
+    # without the flag, no group: the tool never asks the platform
+    result = run_job(repo, "t", base, head)
+    assert "::group::" not in result.stdout
+    # an unknown job still closes the group it opened
+    result = run_job(repo, "nope", base, head, "--log-groups")
+    assert result.stdout.splitlines() == ["::group::nope", "::endgroup::"]
