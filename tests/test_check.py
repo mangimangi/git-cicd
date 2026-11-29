@@ -113,20 +113,181 @@ def test_single_job_force_ignores_paths(project):
     result = check(project, "--job", "docs", "--force")
     assert result.returncode == 0
     assert logged(project) == ["docs a.sh"]
-    assert "forced with --force (paths ignored)" in result.stdout
+    assert "docs: needed (forced with --force (branches and paths not " \
+        "applied))" in result.stdout
 
 
-def test_force_still_bound_by_branches(project):
+FORCE_NOTE = ("--force: branches and paths were not applied, so this "
+              "verdict is not the one the host would compute")
+
+
+def test_without_force_branches_and_paths_bind(project):
+    """No flag, no change: a job whose branches do not match the target, or
+    whose paths match no changed file, stays not needed."""
+    result = check(project, "--target", "plan/x", "--base", "main")
+    assert result.returncode == 0
+    assert logged(project) == []
+    assert "first: not needed (target plan/x does not match branches)" \
+        in result.stdout
+    assert FORCE_NOTE not in result.stdout
+    result = check(project)
+    assert "docs: not needed (no changed file matches paths)" in result.stdout
+    assert FORCE_NOTE not in result.stdout
+
+
+def test_force_runs_every_open_job_whatever_branches_and_paths(project):
+    result = check(project, "--force", "--target", "plan/x", "--base", "main")
+    assert result.returncode == 0, result.stdout + result.stderr
+    # first and second: branches main; docs: also its paths do not match
+    assert logged(project) == ["first a.sh", "first b.sh", "second b.sh",
+                               "docs a.sh"]
+    assert "release: not needed (not an open job)" in result.stdout
+    lines = result.stdout.splitlines()
+    report = lines[lines.index(next(x for x in lines
+                                    if x.startswith("git-cicd report"))):]
+    assert f"  {FORCE_NOTE}" in report
+    assert lines[-1] == "PASSED - 3 of 4 jobs needed, 3 passed"
+
+
+def test_force_runs_a_job_whose_paths_do_not_match(project):
+    result = check(project, "--force")
+    assert result.returncode == 0
+    assert "docs a.sh" in logged(project)
+    assert FORCE_NOTE in result.stdout
+
+
+def test_force_with_several_jobs_runs_exactly_those(project):
+    result = check(project, "--force", "--job", "first", "--job", "docs",
+                   "--target", "plan/x", "--base", "main")
+    assert result.returncode == 0, result.stdout
+    assert logged(project) == ["first a.sh", "first b.sh", "docs a.sh"]
+    assert "second: not needed (not selected (--job first, --job docs))" \
+        in result.stdout
+    assert result.stdout.strip().splitlines()[-1] == \
+        "PASSED - 2 of 4 jobs needed, 2 passed"
+
+
+def test_several_jobs_without_force(project):
+    result = check(project, "--job", "first", "--job", "docs", "--job",
+                   "first")
+    assert logged(project) == ["first a.sh", "first b.sh"]
+    assert "docs: not needed (no changed file matches paths)" in result.stdout
+    assert "second: not needed (not selected (--job first, --job docs))" \
+        in result.stdout
+
+
+def test_job_without_force_is_bound_by_branches(project):
+    result = check(project, "--job", "docs", "--target", "dev",
+                   "--base", "main")
+    assert result.returncode == 0
+    assert logged(project) == []
+    assert "docs: not needed (target dev does not match branches)" \
+        in result.stdout
+    assert result.stdout.strip().splitlines()[-1] == (
+        "PASSED - nothing was run: no job is for target dev (run with "
+        "--force to run them anyway)")
+
+
+def test_job_with_force_runs_whatever_its_branches(project):
     result = check(project, "--job", "docs", "--force", "--target", "dev",
                    "--base", "main")
+    assert result.returncode == 0
+    assert logged(project) == ["docs a.sh"]
+
+
+def test_nothing_run_because_of_branches_names_the_flag(project):
+    result = check(project, "--target", "plan/x", "--base", "main")
+    assert result.returncode == 0
+    assert result.stdout.strip().splitlines()[-1] == (
+        "PASSED - nothing was run: no job is for target plan/x (run with "
+        "--force to run them anyway)")
+
+
+def test_nothing_run_because_of_paths_says_so(project):
+    project.git("checkout", "-q", "-b", "notes", "main")
+    project.write("notes.md", "x\n")
+    project.commit("only needs_nothing")
+    result = check(project)
+    assert result.returncode == 0
     assert logged(project) == []
-    assert "target dev does not match branches" in result.stdout
+    assert result.stdout.strip().splitlines()[-1] == (
+        "PASSED - nothing was run: only needs_nothing files changed (run "
+        "with --force to run them anyway)")
 
 
-def test_force_needs_job(project):
-    result = check(project, "--force")
-    assert result.returncode == 2
-    assert "--force needs --job" in result.stderr
+def test_nothing_run_because_no_selected_job_matches_paths(project):
+    result = check(project, "--job", "docs")
+    assert result.stdout.strip().splitlines()[-1] == (
+        "PASSED - nothing was run: no changed file matches a job's paths "
+        "(run with --force to run them anyway)")
+
+
+def test_nothing_run_when_no_selected_job_is_an_open_job(project):
+    for flags in ([], ["--force"]):
+        result = check(project, "--job", "release", *flags)
+        assert result.returncode == 0
+        assert logged(project) == []
+        assert result.stdout.strip().splitlines()[-1] == \
+            "PASSED - nothing was run: no selected job runs on open"
+
+
+def test_nothing_run_when_no_job_is_an_open_job(repo, tmp_path):
+    repo.script("ci/a.sh", LOG)
+    repo.config({"jobs": {"release": {"on": ["merge"], "branches": ["main"],
+                                      "steps": ["ci/a.sh"]}}})
+    repo.install_tool()
+    assert repo.run("generate").returncode == 0
+    repo.commit("base")
+    repo.log = tmp_path / "log.txt"
+    result = check(repo, "--force")
+    assert result.stdout.strip().splitlines()[-1] == \
+        "PASSED - nothing was run: no job runs on open"
+
+
+def test_nothing_run_when_no_job_is_declared(repo, tmp_path):
+    repo.config({"jobs": {}})
+    repo.install_tool()
+    assert repo.run("generate").returncode == 0
+    repo.commit("base")
+    repo.log = tmp_path / "log.txt"
+    result = check(repo)
+    assert result.returncode == 0
+    assert result.stdout.strip().splitlines()[-1] == \
+        "PASSED - nothing was run: no jobs are declared"
+
+
+def test_mixed_reasons_name_the_paths_reason(project):
+    """One job is left out by its branches, another by its paths: the
+    reason named is the paths one, with the flag."""
+    cfg = json.loads((project.path / git_cicd.CONFIG_PATH).read_text())
+    cfg["jobs"]["first"]["branches"] = ["plan/*"]
+    project.config(cfg)
+    assert project.run("generate").returncode == 0
+    project.commit("first is for plan branches")
+    project.git("checkout", "-q", "-b", "notes", "feature")
+    project.write("notes.md", "x\n")
+    project.commit("notes")
+    result = check(project, "--base", "feature", "--job", "first",
+                   "--job", "docs")
+    assert "first: not needed (target main does not match branches)" \
+        in result.stdout
+    assert result.stdout.strip().splitlines()[-1] == (
+        "PASSED - nothing was run: only needs_nothing files changed (run "
+        "with --force to run them anyway)")
+
+
+def test_force_leaves_the_generated_workflows_as_they_were(project):
+    """--force is a local flag only: the generated workflows are byte for
+    byte what they were, and verify agrees."""
+    workflows = project.path / ".github/workflows"
+    before = {p.name: p.read_bytes() for p in workflows.iterdir()}
+    result = check(project, "--force", "--target", "plan/x", "--base",
+                   "main")
+    assert "workflows match config" in result.stdout
+    assert project.run("generate").returncode == 0
+    after = {p.name: p.read_bytes() for p in workflows.iterdir()}
+    assert after == before
+    assert project.run("verify").returncode == 0
 
 
 def test_unknown_job(project):

@@ -440,6 +440,11 @@ any sequence without `/` (so `*.md` is Markdown at the repository root only),
   `needs_nothing`; or when the diff cannot be computed or is empty. So "not
   needed" only happens on purpose. `branches` always binds; forcing overrides
   `paths` only.
+- `branches` is what is run for a target, on the host and in a local
+  `git-cicd check` alike: one field, one meaning. Only the local command can
+  set it aside, with `check --force`, which runs the jobs whatever their
+  `branches` and `paths` say and says so in the report
+  ([Running the checks locally](#running-the-checks-locally)).
 - The changed files are `git diff --name-only --no-renames BASE...HEAD`: what
   the branch changed since it left the base (both paths of a rename count).
 - A file in `needs_nothing` never makes a job needed, unless it is the config,
@@ -1424,7 +1429,7 @@ same report and verdict as the `Verdict / git-cicd:verdict` status.
 
 ```
 git-cicd check [--target BRANCH] [--source BRANCH] [--base REV] [--head REV]
-               [--job NAME [--force]] [--setup]
+               [--job NAME ...] [--force] [--setup]
 ```
 
 Defaults, chosen so that a branch is checked against its target without
@@ -1457,14 +1462,42 @@ so a wrong guess is visible:
 git-cicd check: target plan/x (from CICD_TARGET_BRANCH; pass --target or set CICD_TARGET_BRANCH to name another)
 ```
 
+**A repository that keeps its host runs to `main`** (its jobs say
+`"branches": ["main"]`, so pull requests into an integration branch spend no
+runner minutes) still checks a change locally before it is pushed: with
+`--target plan/x` no job is for that target, and `--force` runs them anyway.
+Name the jobs to leave out one that is only about `main`, such as a version
+check that would fail the unit for not raising the version:
+
+```bash
+git-cicd check --target plan/x --force --job test --job vendor-check
+```
+
+`branches` stays what the host runs; `--force` changes only this local run,
+and its report says `branches` and `paths` were not applied.
+
 - `--setup` runs each job's `setup` script first. It is off by default because
   locally setup installs things for real; without it the report notes
   `setup skipped (pass --setup to run it)` for every job that declares one.
   Pass it the first time.
-- `--job NAME` runs that single job. It stays bound by the job's `branches` and
-  by the decision: a job the change does not need is reported as not needed.
-  Add `--force` to run it regardless of its `paths` (`branches` still binds).
-  An unknown job name exits 2.
+- `--job NAME` considers only that job; give it more than once
+  (`--job test --job vendor-check`) and exactly those jobs are considered,
+  every other one is reported as not selected. Without `--force` each stays
+  bound by its `branches` and by the decision: a job the change does not need
+  is reported as not needed. An unknown job name exits 2.
+- `--force` runs the jobs (with `--job`, exactly those) of the `open` trigger
+  whatever their `branches` and their `paths` say. The report says so on a
+  line of its own (`--force: branches and paths were not applied, so this
+  verdict is not the one the host would compute`), and each forced job's
+  reason is `forced with --force (branches and paths not applied)`. Without
+  the flag nothing changes. A job that is not an `open` job is never run.
+- A local check that runs no job says so on its last line, with the reason,
+  and names `--force` when the jobs were left out by their `branches` or
+  `paths`; the exit status stays 0. For example
+  `PASSED - nothing was run: no job is for target plan/x (run with --force to
+  run them anyway)`, or `PASSED - nothing was run: no changed file matches a
+  job's paths (run with --force to run them anyway)`. The host's verdict
+  keeps its wording (`0 of N jobs needed: ...`).
 - Scripts get the same environment as in CI: every `CICD_` variable, and
   `GITHUB_TOKEN` passed through unchanged when it is set. A documented secret
   (`CICD_WRITE_TOKEN`, `CICD_READ_TOKEN`, `VENDOR_PAT`) in the caller's
@@ -1490,7 +1523,7 @@ Exit codes:
 | `run-job JOB --trigger open\|merge\|cron\|manual --target … --head SHA [--setup] [--result PATH]` | setup when asked, then the steps; result JSON with the times |
 | `generate` / `verify` | write / check the generated workflows (`.github/workflows/git-cicd-open.yml`, `.github/workflows/git-cicd-merge.yml` when a job has `merge` in `on`, `.github/workflows/git-cicd-cron.yml` when a job has `cron` in `on`, and `.github/workflows/git-cicd-manual-<job>.yml` for each job that allows manual runs); `generate` removes, and `verify` fails on, every git-cicd workflow the config does not generate: a `git-cicd-manual-*.yml` no job accounts for, the old single `git-cicd-manual.yml` and the old `.github/workflows/git-cicd.yml` |
 | `report --decisions FILE --results DIR [--trigger open\|merge\|cron\|manual] [--verdict-out PATH]` | the report and verdict from `decide --json` and `run-job --result` files; `--verdict-out` writes the status state (`success`/`failure`) and description, one per line (on cron one line per branch head: `<sha> TAB <state> TAB <description>`) |
-| `check […]` | the local command above |
+| `check [--target B] [--job NAME …] [--force] [--setup] […]` | the local command above; `--job` (repeatable) considers exactly the named jobs, `--force` runs them whatever their `branches` and `paths` say |
 | `start JOB [--repo URL] [--branch NAME] [--input NAME=VALUE …]` | start one manual run of JOB in this repository (its `origin`) or the one at URL, on NAME (default: its default branch), with `CICD_WRITE_TOKEN`; decides nothing about the target ([Starting a job from a script or another repository](#starting-a-job-from-a-script-or-another-repository)) |
 
 ## Not built yet
