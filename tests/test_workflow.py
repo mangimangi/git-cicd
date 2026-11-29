@@ -992,8 +992,7 @@ def test_hostile_declarations_cannot_change_the_files(tool_repo):
             assert value not in manual
     # the rest of the file is the template's
     loaded = git_cicd.load_config(str(tool_repo.path))
-    form = git_cicd.form_block(
-        git_cicd.manual_config(loaded, "zz-hostile_job"), "repo")
+    form = git_cicd.form_block(loaded, "zz-hostile_job")
     template = (TEMPLATES / "manual.yml").read_text().replace(
         "__FILE__", manual_path("zz-hostile_job")).replace(
         "__KEY__", "zz-hostile_job").replace(
@@ -1061,7 +1060,7 @@ FORM_CONFIG = {"jobs": {
                         "job": {}}},
     "update": {"on": [], "branches": ["main"], "steps": ["ci/other.sh"],
                "inputs": {
-                   "dry_run": {"description": "Ignored: release's is shown",
+                   "dry_run": {"description": "Update's own dry run",
                                "choices": ["true", "false"],
                                "default": "false"},
                    "vendor": {"default": "all"},
@@ -1094,7 +1093,7 @@ FORM = (
 # the form of update's manual workflow
 UPDATE_FORM = (
     '      dry_run:\n'
-    '        description: "Ignored: release\'s is shown"\n'
+    '        description: "Update\'s own dry run"\n'
     '        required: false\n'
     '        default: "false"\n'
     '        type: choice\n'
@@ -1108,7 +1107,7 @@ UPDATE_FORM = (
     '        type: string\n'
     '      token:\n'
     '        description: ""\n'
-    '        required: false\n'
+    '        required: true\n'
     '        type: string\n')
 
 
@@ -1125,22 +1124,55 @@ def test_manual_form_lists_manual_jobs_and_their_inputs(tool_repo):
     assert tool_repo.run("verify").returncode == 0
 
 
-def test_manual_form_names_every_job_of_a_shared_input(tool_repo):
+def test_each_job_gets_its_own_field_of_a_shared_input_name(tool_repo):
+    """Two jobs declaring an input of one name with different descriptions,
+    defaults and choices each get their own field in their own file, with
+    no names of jobs appended; a job without inputs has no form fields."""
     def job(inputs):
         return {"on": [], "branches": ["main"], "steps": ["ci/test.sh"],
                 "inputs": inputs}
-    config = {"jobs": {"a": job({"shared": {"description": "S"}, "a": {}}),
-                       "b": job({"shared": {"description": "S"}, "b": {}}),
-                       "c": job({})}}
-    tool_repo.config(config)
-    form = git_cicd.form_block(git_cicd.load_config(str(tool_repo.path)), "r")
-    assert ('      shared:\n        description: "S (A / r:a, B / r:b)"\n'
-            in form)
-    assert '      a:\n        description: "(A / r:a)"\n' in form
-    del config["jobs"]["c"]
-    tool_repo.config(config)
-    form = git_cicd.form_block(git_cicd.load_config(str(tool_repo.path)), "r")
-    assert '      shared:\n        description: "S"\n' in form
+    config = {"jobs": {
+        "a": job({"shared": {"description": "For a", "default": "x"},
+                  "a": {}}),
+        "b": job({"shared": {"description": "For b",
+                             "choices": ["p", "q"], "required": True}}),
+        "c": job({})}}
+    generate(tool_repo, config)
+    fields = {n: form_fields((tool_repo.path / manual_path(n)).read_text())
+              for n in "abc"}
+    assert fields["a"] == {
+        "shared": {"description": "For a", "required": False,
+                   "default": "x", "type": "string"},
+        "a": {"description": "", "required": False, "type": "string"}}
+    assert fields["b"] == {
+        "shared": {"description": "For b", "required": True,
+                   "type": "choice", "options": ["p", "q"]}}
+    assert fields["c"] == {}
+    assert "    inputs:" not in (tool_repo.path / manual_path("c")).read_text()
+    assert tool_repo.run("verify").returncode == 0
+
+
+def test_form_is_the_declared_inputs_in_order(tool_repo):
+    """Text, default, required and choice inputs, in the order declared."""
+    tool_repo.config({"jobs": {"j": {
+        "on": [], "branches": ["main"], "steps": ["ci/test.sh"],
+        "inputs": {"zeta": {"choices": ["1", "2"], "default": "2",
+                            "description": "Z"},
+                   "alpha": {"required": True, "description": "A"},
+                   "mid": {"default": "m"},
+                   "text": {}}}}})
+    form = git_cicd.form_block(git_cicd.load_config(str(tool_repo.path)), "j")
+    assert form == (
+        "    inputs:\n"
+        "      zeta:\n        description: \"Z\"\n        required: false\n"
+        "        default: \"2\"\n        type: choice\n        options:\n"
+        "          - \"1\"\n          - \"2\"\n"
+        "      alpha:\n        description: \"A\"\n        required: true\n"
+        "        type: string\n"
+        "      mid:\n        description: \"\"\n        required: false\n"
+        "        default: \"m\"\n        type: string\n"
+        "      text:\n        description: \"\"\n        required: false\n"
+        "        type: string\n")
 
 
 def test_no_manual_job_no_manual_file(tool_repo):
@@ -1392,13 +1424,13 @@ def test_generate_without_templates_names_the_missing_template(repo):
 def test_form_block_is_empty_without_manual_jobs():
     config = {"jobs": {"t": {"manual": False, "inputs": {}, "on": ["open"],
                              "cron": None}}}
-    assert git_cicd.form_block(config, "r") == ""
+    assert git_cicd.form_block(config, "t") == ""
     assert git_cicd.rendered_triggers(config) == ["open"]
     assert git_cicd.stale_triggers(config) == ["merge", "cron"]
     assert git_cicd.generated_paths(config) == [WORKFLOW]
     # a job without inputs has a form with no fields (and no `inputs:`)
     config["jobs"]["t"]["manual"] = True
-    assert git_cicd.form_block(config, "r") == ""
+    assert git_cicd.form_block(config, "t") == ""
 
 
 # ── the repository's name in the Manual form ────────────────────────────────

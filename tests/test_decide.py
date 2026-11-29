@@ -645,11 +645,23 @@ def decide_inputs(repo, form, job="release"):
 def test_manual_inputs_accepted(repo):
     setup_repo(repo, jobs=INPUT_JOBS)
     data = decide_inputs(repo, json.dumps({
-        "job": "release", "bump_type": "minor", "note": "x",
-        "vendor": "all", "private": "false", "free": ""}))
+        "bump_type": "minor", "note": "x"}))
     assert data["refused"] is None
     assert data["ignored"] == []
+    # the old `job` field and empty fields of other jobs are not noted
+    data = decide_inputs(repo, json.dumps({
+        "job": "release", "note": "x", "free": ""}))
+    assert data["refused"] is None and data["ignored"] == []
     assert data["jobs"][0]["needed"] is True
+
+
+def test_a_null_form_is_no_values(repo):
+    """toJSON(inputs) of a workflow without inputs may be null: the job of
+    a form with no fields takes its defaults."""
+    setup_repo(repo, jobs=INPUT_JOBS)
+    data = decide_inputs(repo, "null", job="update")
+    assert data["refused"] is None and data["ignored"] == []
+    assert data["jobs"][1]["needed"] is True
 
 
 def test_manual_fields_of_other_jobs_are_ignored_and_noted(repo):

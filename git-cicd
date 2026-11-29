@@ -128,21 +128,24 @@ JOB_NAME_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 INPUT_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 # Every declared input reaches a script as CICD_INPUT_<NAME upper-cased>.
 INPUT_ENV_PREFIX = "CICD_INPUT_"
-# The values of a manual run: the Manual workflow's form as one JSON object
-# of strings (`toJSON(inputs)`, set in a fixed env line), every field of
-# every manual job plus `job`. Read by the tool, never passed on.
+# The values of a manual run: the job's manual workflow's form as one JSON
+# object of strings (`toJSON(inputs)`, set in a fixed env line), one field
+# per input the job declares. Read by the tool, never passed on.
 MANUAL_FORM_ENV = "CICD_MANUAL_FORM"
 GLOB_CHARS = ("*", "?", "[")
-# The most inputs a workflow_dispatch workflow may have, the Manual form's
-# `job` field included (so at most MANUAL_FORM_LIMIT - 1 input fields).
+# The most inputs a workflow_dispatch workflow may have, so the most inputs
+# a job that allows manual runs may declare (each job's manual workflow has
+# a form of its own, with no field but the job's inputs).
 # Source: GitHub changelog 2025-12-04, "Actions workflow_dispatch workflows
 # now support 25 inputs"
 # (https://github.blog/changelog/2025-12-04-actions-workflow-dispatch-workflows-now-support-25-inputs/),
 # re-checked 2026-11-28; the limit was 10 before.
 MANUAL_FORM_LIMIT = 25
-# Input names a job that allows manual runs cannot declare: the Manual form's
-# own field.
-MANUAL_FORM_RESERVED = ("job",)
+# The field of the single Manual workflow of git-cicd 0.4 that named the
+# job; a script may still send it. It is no input name the form reserves
+# (a job may declare an input `job`), and when the job does not declare it
+# it is ignored without a note.
+OLD_FORM_JOB_FIELD = "job"
 # GitHub evaluates `${{ ... }}` in every workflow string and YAML has no
 # escape for it, so it is refused in what the form writes from the config.
 EXPRESSION_MARK = "${{"
@@ -402,22 +405,21 @@ def input_values(job, given=None):
 
 def manual_input_values(config, job):
     """The values of a manual run of the job, from the form in
-    MANUAL_FORM_ENV - the one path a manual run's values take. The form
-    shows every manual job's fields: the job gets only those it declares
-    (`job` itself names the job, which comes from --job). Every other field
-    is ignored, and noted when its value is not the field's form default.
-    Return (values, ignored notes, None) or (None, [], why)."""
+    MANUAL_FORM_ENV - the one path a manual run's values take. The job's
+    manual workflow's form is the job's own inputs, so every field is one it
+    declares; a field it does not declare (a script may send one) is
+    ignored, and noted unless it is empty or the old `job` field
+    (OLD_FORM_JOB_FIELD). Return (values, ignored notes, None) or
+    (None, [], why)."""
     form, why = parse_manual_form(os.environ.get(MANUAL_FORM_ENV))
     if why:
         return None, [], why
     declared = job.get("inputs") or {}
-    defaults = {key: (_form_default(decl) or (decl["choices"] or [""])[0])
-                for key, decl, _ in manual_form_fields(config["jobs"])}
     given, ignored = {}, []
     for key, value in form.items():
         if key in declared:
             given[key] = value
-        elif key != "job" and value != defaults.get(key, ""):
+        elif key != OLD_FORM_JOB_FIELD and value != "":
             ignored.append(f"ignored input {key} (job {job['name']} does "
                            "not declare it)")
     values, why = input_values(job, given)
@@ -978,27 +980,12 @@ def _form_default(decl):
     return decl["default"] or ""
 
 
-def manual_form_fields(jobs):
-    """The input fields of the Manual workflow's form: [(input name,
-    declaration of the first job declaring it, [job names using it])], in
-    first-seen order over the jobs that allow manual runs."""
-    fields = {}
-    for name, job in jobs.items():
-        if not job["manual"]:
-            continue
-        for key, decl in (job.get("inputs") or {}).items():
-            if key in fields:
-                fields[key][1].append(name)
-            else:
-                fields[key] = (decl, [name])
-    return [(key, decl, users) for key, (decl, users) in fields.items()]
-
-
 def _validate_manual_form(jobs):
-    """The Manual workflow's form shows every manual job's inputs at once:
-    one field per input name, so declarations of one name must be able to
-    share a field, none may be named like the form's own fields, and the form
-    must fit the platform's limit."""
+    """Each job that allows manual runs has a manual workflow of its own,
+    named by the job's row and with a form of the job's own inputs: none of
+    it may hold ${{, and the form must fit the platform's limit. Two jobs may
+    declare inputs of one name with different descriptions, defaults or
+    choices: each form has its own."""
     errors = []
     manual = {n: j for n, j in jobs.items() if j["manual"]}
     for name, job in manual.items():
@@ -1008,7 +995,8 @@ def _validate_manual_form(jobs):
                           "job's manual workflow; remove "
                           f"{EXPRESSION_MARK}, or set \"manual\": false on "
                           "the job")
-        for key, decl in (job.get("inputs") or {}).items():
+        inputs = job.get("inputs") or {}
+        for key, decl in inputs.items():
             texts = [("description", decl["description"]),
                      ("default", decl["default"] or "")]
             texts += [("choice", c) for c in decl["choices"] or []]
@@ -1016,41 +1004,16 @@ def _validate_manual_form(jobs):
                                       if EXPRESSION_MARK in t):
                 errors.append(f"job {name}: input {key}: the {what} "
                               f"contains {EXPRESSION_MARK}, which GitHub "
-                              "would evaluate in the Manual workflow's form; "
-                              f"remove {EXPRESSION_MARK}, or set "
-                              "\"manual\": false on the job")
-            if key in MANUAL_FORM_RESERVED:
-                errors.append(f"job {name}: input {key}: the name {key} is "
-                              "reserved for the Manual workflow's own field; "
-                              "rename the input, or set \"manual\": false on "
-                              "the job")
-    first = {}
-    for name, job in manual.items():
-        for key, decl in (job.get("inputs") or {}).items():
-            if key not in first:
-                first[key] = (name, decl)
-                continue
-            other, seen = first[key]
-            what = []
-            if seen["choices"] != decl["choices"]:
-                what.append("choices")
-            if _form_default(seen) != _form_default(decl):
-                what.append("defaults")
-            if what:
-                errors.append(f"input {key} is declared by jobs {other} and "
-                              f"{name} with different {' and '.join(what)}; "
-                              "the Manual workflow's form shows one field per "
-                              "input name: give them the same choices and "
-                              "default, or rename one")
-    count = len(first) + 1
-    if count > MANUAL_FORM_LIMIT:
-        errors.append(f"config: the Manual workflow's form would have "
-                      f"{count} fields (job and {len(first)} distinct input "
-                      f"names); GitHub allows at most {MANUAL_FORM_LIMIT} "
-                      f"inputs in a manually started workflow, so at most "
-                      f"{MANUAL_FORM_LIMIT - 1} distinct input names: use "
-                      "fewer distinct input names, or set \"manual\": false "
-                      "on a job")
+                              "would evaluate in the form of the job's "
+                              f"manual workflow; remove {EXPRESSION_MARK}, "
+                              "or set \"manual\": false on the job")
+        if len(inputs) > MANUAL_FORM_LIMIT:
+            errors.append(f"job {name}: its manual workflow's form would have "
+                          f"{len(inputs)} fields (one per input); GitHub "
+                          f"allows at most {MANUAL_FORM_LIMIT} inputs in a "
+                          "manually started workflow: declare at most "
+                          f"{MANUAL_FORM_LIMIT} inputs, or set \"manual\": "
+                          "false on the job")
     return errors
 
 
@@ -1212,7 +1175,7 @@ def _actor_label(actor):
 
 def role_refusal(config, role, actor):
     """Why the person who started a manual run (`actor`, with the role the
-    Manual workflow read for them, `role`) may not start it, or None. The
+    job's manual workflow read for them, `role`) may not start it, or None. The
     config's `manual_role` is the lowest role allowed; an empty or unknown
     role is refused (fail closed)."""
     required = config.get("manual_role", DEFAULT_MANUAL_ROLE)
@@ -1233,7 +1196,7 @@ def decide_manual(config, target, source, base, head, job):
     needs_nothing are ignored); every other job is not needed. A refusal is
     recorded in the decision record, never raised, so the report shows it.
     The person who started the run must hold the config's `manual_role`
-    (MANUAL_ROLE_ENV, supplied by the Manual workflow); `run-job` does not
+    (MANUAL_ROLE_ENV, supplied by the job's manual workflow); `run-job` does not
     ask, so a local run is not refused for it."""
     refused = role_refusal(config, os.environ.get(MANUAL_ROLE_ENV, ""),
                            os.environ.get(MANUAL_ACTOR_ENV, ""))
@@ -1883,10 +1846,6 @@ def job_row(config, repo, name):
     return row_name(job.get("title") or default_title(name), repo, name)
 
 
-def _used_by(config, repo, users):
-    return f"({', '.join(job_row(config, repo, u) for u in users)})"
-
-
 def manual_job_key(config, repo, value):
     """The config job a manual run names: the bare config key (what each
     per-job manual workflow passes), or the row name the single Manual
@@ -1900,27 +1859,24 @@ def manual_job_key(config, repo, value):
     return value
 
 
-def form_block(config, repo):
-    """The form of a manual workflow, the `inputs:` of its
-    `workflow_dispatch`: one field per distinct declared input of the jobs
-    that allow manual runs in `config` (render_workflows passes the config
-    of the workflow's one job), in first-seen order; nothing at all when
-    there is no input (GitHub refuses an empty `inputs:`). There is no `job`
-    field: the job is the workflow's. Every field is optional in the form;
-    the tool enforces `required`. Names are validated identifiers, written
-    bare; every description, default and option is written with json.dumps
-    (a JSON string is a YAML double-quoted scalar), so it cannot leave its
-    place."""
-    names = manual_job_names(config)
+def form_block(config, name):
+    """The form of the manual workflow of job `name`, the `inputs:` of its
+    `workflow_dispatch`: one field per input the job declares, in the order
+    declared, each with its description, default, `required` and, for
+    choices, a dropdown; nothing at all when the job declares no input
+    (GitHub refuses an empty `inputs:`). There is no `job` field: the job is
+    the workflow's. The tool still enforces `required` (an empty value is
+    missing). Names are validated identifiers, written bare; every
+    description, default and option is written with json.dumps (a JSON
+    string is a YAML double-quoted scalar), so it cannot leave its place."""
+    inputs = config["jobs"][name].get("inputs") or {}
+    if not inputs:
+        return ""
     lines = ["    inputs:"]
-    for key, decl, users in manual_form_fields(config["jobs"]):
-        description = decl["description"]
-        if len(users) < len(names):
-            description = " ".join(
-                p for p in (description, _used_by(config, repo, users)) if p)
+    for key, decl in inputs.items():
         lines += [f"      {key}:",
-                  f"        description: {json.dumps(description)}",
-                  "        required: false"]
+                  f"        description: {json.dumps(decl['description'])}",
+                  f"        required: {'true' if decl['required'] else 'false'}"]
         if _form_default(decl):
             lines.append(f"        default: {json.dumps(_form_default(decl))}")
         if decl["choices"] is not None:
@@ -1928,8 +1884,6 @@ def form_block(config, repo):
             lines += [f"          - {json.dumps(c)}" for c in decl["choices"]]
         else:
             lines.append("        type: string")
-    if len(lines) == 1:
-        return ""
     return "\n".join(lines) + "\n"
 
 
@@ -2087,7 +2041,8 @@ def render_workflow(config, tool, template, trigger=None, repo=None,
     if "__BRANCHES__" in template:
         text = text.replace("__BRANCHES__", branches_block(config))
     if "__FORM__\n" in template:
-        text = text.replace("__FORM__\n", form_block(config, repo))
+        text = text.replace("__FORM__\n", form_block(config, job) if job
+                            else "")
     return text.replace("__TOOL__", tool)
 
 
