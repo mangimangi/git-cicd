@@ -25,7 +25,7 @@ git-cicd generates one Manual workflow for all jobs that allow a manual run (`WO
 
 ## What ships
 
-- A workflow is generated for each manual job, and only for those
+- A workflow is generated for each manual job, and only for those — **gcd-d30f.1**
   - vehicle: type: issue
   - source repo: git-cicd
   - target repo: git-cicd
@@ -33,7 +33,7 @@ git-cicd generates one Manual workflow for all jobs that allow a manual run (`WO
   - shape: `render_workflows` yields, for the manual trigger, one file per job that allows a manual run, in config order, each rendered from the one template `templates/workflows/manual.yml` for that job: its name, its form, its runner job or jobs, and the job it runs written as a fixed, validated word (no form value selects the job). `generated_paths` (and whatever lists the generated files) is computed from the config instead of being a fixed list. `generate` writes every such file, removes every `git-cicd-manual-*.yml` that no job now accounts for, and removes the old single `git-cicd-manual.yml`; it prints each file it wrote and each it removed. A config with no manual job generates none. Rendering stays deterministic byte for byte.
   - acceptance criteria: tests that render for configs with zero, one and three manual jobs, a job with `"manual": false`, a job that gains and a job that loses manual runs between two `generate` runs (files appear and disappear; the old single file is removed); the job name in each file is the config key and nothing from the form reaches a command.
 
-- Each form carries only its own job's inputs
+- Each form carries only its own job's inputs — **gcd-d30f.2** (blocked by gcd-d30f.1)
   - vehicle: type: issue
   - source repo: git-cicd
   - target repo: git-cicd
@@ -41,7 +41,7 @@ git-cicd generates one Manual workflow for all jobs that allow a manual run (`WO
   - shape: A job's form is its declared inputs in the order declared, each with its description, default, `required` and, for choices, a dropdown; a job with no inputs has a form with no fields. The `job` dropdown and the "used by these jobs" notes in descriptions are gone. The limit on the number of fields applies per job, and validation says which job exceeds it; the reserved name `job` is no longer reserved unless the template still needs it (say which in the pull request). The values reach the tool as they do today (`CICD_MANUAL_FORM` and `manual_input_values`), now for the one job. `decide --trigger manual --job <key>` is what each workflow calls; the row-name form of the job value (`Release / <repo>:release`) that the old dropdown passed stays accepted by `manual_job_key` for scripts that still send it.
   - acceptance criteria: tests for a job with no inputs, with text, default, required and choice inputs; two jobs declaring an input of the same name with different descriptions each get their own; the per-job limit and its message; `${{` in a description, default or option still refused by validate.
 
-- `verify`, the queue and the install agree with the new set of files
+- `verify`, the queue and the install agree with the new set of files — **gcd-d30f.3** (blocked by gcd-d30f.1)
   - vehicle: type: issue
   - source repo: git-cicd
   - target repo: git-cicd
@@ -49,7 +49,7 @@ git-cicd generates one Manual workflow for all jobs that allow a manual run (`WO
   - shape: `verify` compares every expected manual workflow whole and names each file that is missing, stale or left over (including the old single `git-cicd-manual.yml`), with the one command to run; CI fails the verdict the same way. The one-at-a-time wait selects earlier runs of `git-cicd-merge.yml` and of every `git-cicd-manual-*.yml` on the branch (and the old `git-cicd-manual.yml`, for a run still queued across an upgrade). An install or upgrade of git-cicd regenerates the workflows as it does today, so the install pull request of this version arrives with the per-job files and without the single one. This repository's own workflows are regenerated and committed.
   - acceptance criteria: tests of `verify` for a missing per-job file, a stale one, a leftover one and the leftover single file; a test that the wait's selection matches `git-cicd-manual-<job>.yml` and not another repository workflow; an install test that upgrading a scratch repository from 0.4.2 leaves exactly the expected files; on this unit's own pull request `Upgrade Check` passes (it upgrades a scratch repository from each baseline to this commit and runs `verify`).
 
-- The documents say how a manual run is started now
+- The documents say how a manual run is started now — **gcd-d30f.4** (blocked by gcd-d30f.1, .2, .3)
   - vehicle: type: issue
   - source repo: git-cicd
   - target repo: git-cicd
@@ -71,3 +71,14 @@ git-cicd generates one Manual workflow for all jobs that allow a manual run (`WO
 - Changing which jobs allow manual runs in any repository's config, or adding jobs.
 - Starting a job in another repository (the plan's roll-out job, in git-dev).
 - Moving the runner-specific parts of `git-cicd` behind one named place in the code.
+
+## Refinement decisions
+
+- **The `job` dropdown is removed in the generation issue, the form semantics in the form issue** (gcd-d30f.1, gcd-d30f.2): gcd-d30f.1 renders each per-job file with its job fixed and the form restricted to that job's inputs; gcd-d30f.2 removes cross-job field sharing, the "used by these jobs" notes, makes the limit per job and unreserves `job`. Reason: the first deliverable already says each file carries "its form" and no form value selects the job, so the dropdown cannot survive it.
+- **Every issue whose change alters generated output regenerates and commits this repository's workflows** (gcd-d30f.1, gcd-d30f.2, gcd-d30f.3). Reason: the verdict fails while committed workflows disagree with `generate`, so each pull request must stay green on its own.
+- **gcd-d30f.1 may carry the minimal wait-selection change if needed** (gcd-d30f.1, gcd-d30f.3): if per-job files land before the queue's path selection is updated, the one-at-a-time rule would silently break; gcd-d30f.3 owns the final selection and its tests. Reason: the one-at-a-time rule "still holds" is not to be reopened.
+- **`job` is no longer a reserved input name unless the template still needs it; the per-job limit stays 25** (gcd-d30f.2). Reason: the doc allows unreserving when the template no longer has a `job` field; GitHub's 25-input cap per workflow is the only constraint once no `job` field is counted.
+- **The wait matches by exact `git-cicd-merge.yml`/`git-cicd-manual.yml` or prefix `git-cicd-manual-` + suffix `.yml` with no `/`** (gcd-d30f.3). Reason: it must match every per-job file and no other workflow; `<job>` is a validated word.
+- **The upgrade-from-0.4.2 test goes in the existing install suites (`tests/test_install.py`, `tests/bats/install.bats`)** (gcd-d30f.3). Reason: following existing test patterns.
+- **The changelog entry is written by hand under `[Unreleased]`, no `git-semver bump`** (gcd-d30f.4). Reason: `VERSION` stays 0.4.2 on the integration branch; the integration PR into `main` bumps once.
+- **Dependencies: .2 and .3 blocked by .1; .4 blocked by .1, .2, .3** (all). Reason: the form and verify work build on the per-job files; docs describe the finished behaviour.
