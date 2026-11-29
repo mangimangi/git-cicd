@@ -2860,11 +2860,9 @@ def check(config, root, target=None, source=None, base=None, head=None,
     exit code (0 passed, 1 failed).
 
     job is None (every job) or a list of job names (exactly those are
-    considered; a single name is accepted too). With force, every
-    considered job of the open trigger runs whatever its branches and its
-    paths say, and the report says so on a line of its own."""
-    if isinstance(job, str):
-        job = [job]
+    considered). With force, every considered job of the open trigger runs
+    whatever its branches and its paths say, and the report says so on a
+    line of its own."""
     selected = list(dict.fromkeys(job or []))
     for name in selected:
         if name not in config["jobs"]:
