@@ -11,7 +11,7 @@ from tests.test_workflow import TOOL, bare
 
 MERGE = ".github/workflows/git-cicd-merge.yml"
 CRON = ".github/workflows/git-cicd-cron.yml"
-MANUAL = ".github/workflows/git-cicd-manual.yml"
+MANUAL = ".github/workflows/git-cicd-manual-publish.yml"
 OPEN = ".github/workflows/git-cicd-open.yml"
 
 

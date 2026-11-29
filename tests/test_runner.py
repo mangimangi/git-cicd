@@ -12,7 +12,8 @@ from tests.test_workflow import TOOL
 PATHS = [".github/workflows/git-cicd-open.yml",
          ".github/workflows/git-cicd-merge.yml",
          ".github/workflows/git-cicd-cron.yml",
-         ".github/workflows/git-cicd-manual.yml"]
+         ".github/workflows/git-cicd-manual-plain.yml",
+         ".github/workflows/git-cicd-manual-deploy.yml"]
 ERROR = ("config: runner must be a runner label (letters, digits, ., _ and "
          "-; for example ubuntu-latest) or a non-empty array of them; it is "
          "written as runs-on of every generated job")
@@ -47,11 +48,16 @@ def runs_on(text):
     return re.findall(r"(?m)^    runs-on: (.*)$", text)
 
 
+def runner_jobs(path):
+    """decide, the job of its own and the report job; the manual workflow
+    of the job that holds nothing is decide alone."""
+    return 1 if path.endswith("-manual-plain.yml") else 3
+
+
 def test_default_is_ubuntu_latest(tool_repo):
     files = generated(tool_repo, config())
     for path, text in files.items():
-        # decide, the job of its own and the report job
-        assert runs_on(text) == ["ubuntu-latest"] * 3, path
+        assert runs_on(text) == ["ubuntu-latest"] * runner_jobs(path), path
     assert git_cicd.load_config(str(tool_repo.path))["runner"] == \
         "ubuntu-latest"
 
@@ -66,7 +72,7 @@ def test_default_is_ubuntu_latest(tool_repo):
 def test_a_label_or_a_list_is_every_jobs_runs_on(tool_repo, value, written):
     files = generated(tool_repo, config(runner=value))
     for path, text in files.items():
-        assert runs_on(text) == [written] * 3, path
+        assert runs_on(text) == [written] * runner_jobs(path), path
         assert "__RUNNER__" not in text
     assert tool_repo.run("verify").returncode == 0
 
@@ -136,7 +142,8 @@ def test_every_template_job_runs_on_the_runner():
 
 
 def test_this_repository_runs_on_the_default():
-    assert git_cicd.load_config(str(ROOT))["runner"] == "ubuntu-latest"
-    for path in PATHS:
+    config = git_cicd.load_config(str(ROOT))
+    assert config["runner"] == "ubuntu-latest"
+    for path in git_cicd.generated_paths(config):
         text = (ROOT / path).read_text()
         assert set(runs_on(text)) == {"ubuntu-latest"}, path

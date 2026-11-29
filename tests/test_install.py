@@ -21,7 +21,15 @@ INSTALL_DIR = ".vendored/pkg/git-cicd"
 CONFIG = ".vendored/configs/git-cicd.json"
 WORKFLOW = ".github/workflows/git-cicd-open.yml"
 MERGE = ".github/workflows/git-cicd-merge.yml"
+# the single Manual workflow of git-cicd 0.4; each job that allows manual
+# runs now has its own, git-cicd-manual-<job>.yml
 MANUAL = ".github/workflows/git-cicd-manual.yml"
+
+
+def manual_workflows(project):
+    """Every manual workflow on disk, the single old one included."""
+    return sorted(p.name for p in (project / ".github/workflows").glob(
+        "git-cicd-manual*.yml"))
 CRON = ".github/workflows/git-cicd-cron.yml"
 WORKFLOWS_ALLOWED = ".github/workflows/git-cicd-*.yml"
 LEGACY = ".github/workflows/git-cicd.yml"
@@ -92,7 +100,7 @@ def test_code_lands_under_install_dir(tmp_path, project):
     # the starter config declares no job: none is on merge, none allows a
     # manual run
     assert not (project / MERGE).exists()
-    assert not (project / MANUAL).exists()
+    assert manual_workflows(project) == []
     assert "Installing git-cicd v1.2.3 from mangimangi/git-cicd" in result.stdout
 
 
@@ -198,7 +206,7 @@ def test_manifest_lists_installed_files(tmp_path, project):
     assert (project / WORKFLOW).is_file()
     assert not (project / MERGE).exists()
     assert not (project / CRON).exists()
-    assert not (project / MANUAL).exists()
+    assert manual_workflows(project) == []
     assert CONFIG not in files
     for f in files:
         assert (project / f).is_file()
@@ -264,8 +272,9 @@ def test_upgrade_drops_workflows_from_an_older_manifest(tmp_path, project):
     files = manifest.read_text().splitlines()
     assert files[-1] == ".vendored/manifests/git-cicd.schema"
     assert not any(f.startswith(".github/workflows/") for f in files)
-    for workflow in (WORKFLOW, CRON, MANUAL):
+    for workflow in (WORKFLOW, CRON):
         assert (project / workflow).is_file()
+    assert manual_workflows(project) == ["git-cicd-manual-n.yml"]
     assert not (project / MERGE).exists()
     assert '    - cron: "0 4 * * *"' in (project / CRON).read_text()
 

@@ -2,17 +2,17 @@
 #
 # The workflow for the `cron` trigger (a schedule fires), named `Cron`, so
 # GitHub shows every row as `Cron / <row>`. git-cicd generates one workflow
-# per trigger, each its own file with its own GitHub event, permissions and
-# overlap rule:
+# per trigger, and one per job that allows manual runs, each its own file
+# with its own GitHub event, permissions and overlap rule:
 #
-#   open    Open    .github/workflows/git-cicd-open.yml    (generated)
-#   merge   Merge   .github/workflows/git-cicd-merge.yml   (generated when a job has merge in on)
-#   cron    Cron    .github/workflows/git-cicd-cron.yml    (generated when a job has cron in on)
-#   manual  Manual  .github/workflows/git-cicd-manual.yml  (generated when a job allows manual runs)
+#   open    Open    .github/workflows/git-cicd-open.yml          (generated)
+#   merge   Merge   .github/workflows/git-cicd-merge.yml         (generated when a job has merge in on)
+#   cron    Cron    .github/workflows/git-cicd-cron.yml          (generated when a job has cron in on)
+#   manual  <row>   .github/workflows/git-cicd-manual-<job>.yml  (one per job that allows manual runs)
 #
 # Every generated file is fixed text except this file's schedule block (one
 # entry per distinct cron expression among the config's jobs with cron in
-# on), the manual workflow's form, the merge workflow's `branches` and, in
+# on), the manual workflows' names, jobs and forms, the merge workflow's `branches` and, in
 # every workflow, the runner job of each group of config jobs that declare
 # the same secrets and permissions (below) with the report job that goes with them: the only
 # parts of any generated file that vary with the config. With

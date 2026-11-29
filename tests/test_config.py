@@ -648,7 +648,7 @@ def test_duplicate_secret_refused(scripts):
 def test_expressions_are_refused_in_a_manual_jobs_name(scripts):
     refused(scripts, {"jobs": {"t": job(name="Run ${{ github.token }}")}},
             "job t: the name contains ${{, which GitHub would evaluate in "
-            "the Manual workflow's job dropdown", '"manual": false')
+            "the name of the job's manual workflow", '"manual": false')
     scripts.config({"jobs": {"t": job(name="Run ${{ x }}", manual=False)}})
     assert scripts.run("validate").returncode == 0
 

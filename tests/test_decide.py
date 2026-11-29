@@ -887,7 +887,7 @@ def test_cron_text_lists_each_branch_and_run(repo):
     assert f"  run nightly on main at {heads['main']}" in lines
 
 
-# ── manual: the form's options are row names ────────────────────────────────
+# ── manual: each workflow is named by its job's row ──────────────────────────────
 
 ROW_JOBS = {
     # no `name`: the row shows the job name in title case
@@ -902,21 +902,29 @@ ROW_JOBS = {
 }
 
 
-def test_manual_form_options_map_to_jobs_both_ways(repo):
-    """Each option of the generated form is the job's row name; choosing it
-    runs that job, and the bare config key still does. A job without `name`
-    and two jobs sharing an input are both covered."""
+def test_manual_workflows_are_named_for_their_jobs_and_map_both_ways(repo):
+    """Each job that allows manual runs has a workflow of its own, named by
+    the job's row name, that passes the bare config key to decide; the row
+    name (what the single Manual workflow's dropdown of 0.4 passed) still
+    names the job, and the bare key does. A job without `name` and two jobs
+    sharing an input are both covered."""
     setup_repo(repo, jobs=ROW_JOBS)
     repo.install_tool()
     assert repo.run("generate").returncode == 0
-    from tests.test_workflow import form_fields
-    fields = form_fields(
-        (repo.path / ".github/workflows/git-cicd-manual.yml").read_text())
     rows = ["Update Vendored / repo:update-vendored",
             "Ship It / repo:release"]
-    assert fields["job"]["options"] == rows
-    # the shared input is used by every manual job: no names appended
-    assert fields["vendor"]["description"] == ""
+    for row, key in zip(rows, ("update-vendored", "release")):
+        text = (repo.path / f".github/workflows/git-cicd-manual-{key}.yml"
+                ).read_text()
+        assert f"\nname: {json.dumps(row)}\n" in text
+        assert f"decide --trigger=manual --job={key} " in text
+        # each form is the job's own field, with no names of jobs appended
+        form = text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+        assert "      vendor:\n" in form and "job:" not in form
+        assert '        description: ""\n' in form
+    assert not (repo.path / ".github/workflows/git-cicd-manual-lint.yml"
+                ).exists()
+    assert not (repo.path / ".github/workflows/git-cicd-manual.yml").exists()
     config = git_cicd.load_config(str(repo.path))
     for row, key in zip(rows, ("update-vendored", "release")):
         # option -> job, and job -> option

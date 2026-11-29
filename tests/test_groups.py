@@ -14,8 +14,9 @@ from tests.test_workflow import TOOL
 
 PATHS = {"open": ".github/workflows/git-cicd-open.yml",
          "merge": ".github/workflows/git-cicd-merge.yml",
-         "cron": ".github/workflows/git-cicd-cron.yml",
-         "manual": ".github/workflows/git-cicd-manual.yml"}
+         "cron": ".github/workflows/git-cicd-cron.yml"}
+# The triggers of one workflow for all jobs, where jobs are grouped; on
+# manual every job has a workflow of its own (test below).
 TRIGGERS = tuple(PATHS)
 CRON_EXPR = "0 3 * * *"
 
@@ -201,6 +202,29 @@ def test_an_included_job_is_grouped_by_what_it_declares(tool_repo, trigger):
                         {"own": ["CICD_WRITE_TOKEN"],
                          "inc": ["CICD_WRITE_TOKEN"]}),
         "run-low": (["low"], perms(trigger), {"low": ["CICD_WRITE_TOKEN"]})}
+
+
+def test_each_manual_workflow_runs_its_one_job_alone(tool_repo):
+    """On manual each job has a workflow of its own, so jobs that declare
+    the same secrets are never grouped: each is `run-<job>` alone in its own
+    file, with its own secrets; a job that holds nothing is decide alone."""
+    generated(tool_repo, {
+        "vc": job(name="Version Check", secrets=["CICD_WRITE_TOKEN"]),
+        "ri": job(name="Real Install", secrets=["CICD_WRITE_TOKEN"]),
+        "plain": job()})
+    texts = {n: (tool_repo.path /
+                 f".github/workflows/git-cicd-manual-{n}.yml").read_text()
+             for n in ("vc", "ri", "plain")}
+    assert shape(texts["vc"]) == {"run-vc": (
+        ["vc"], perms("manual"), {"vc": ["CICD_WRITE_TOKEN"]})}
+    assert shape(texts["ri"]) == {"run-ri": (
+        ["ri"], perms("manual"), {"ri": ["CICD_WRITE_TOKEN"]})}
+    assert '    name: "Real Install / repo:ri"\n' in texts["ri"]
+    assert shape(texts["plain"]) == {}
+    config = git_cicd.load_config(str(tool_repo.path))
+    assert git_cicd.runner_groups(config, "manual") == [
+        ("run-vc", ["vc"]), ("run-ri", ["ri"])]
+    assert git_cicd._runner_of(config, "r", "manual", "ri") == "own"
 
 
 def test_a_permission_the_trigger_already_grants_groups_with_none(tool_repo):

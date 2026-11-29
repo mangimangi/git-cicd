@@ -13,8 +13,13 @@ from tests.test_workflow import job_blocks
 OPEN = ".github/workflows/git-cicd-open.yml"
 MERGE = ".github/workflows/git-cicd-merge.yml"
 CRON = ".github/workflows/git-cicd-cron.yml"
-MANUAL = ".github/workflows/git-cicd-manual.yml"
-PATHS = {"open": OPEN, "merge": MERGE, "cron": CRON, "manual": MANUAL}
+# the manual workflows are one per job: the one of the job of its own when
+# there is one, else the first job's
+PATHS = {"open": OPEN, "merge": MERGE, "cron": CRON, "manual": None}
+
+
+def manual_path(name):
+    return f".github/workflows/git-cicd-manual-{name}.yml"
 LOG_STEP = 'echo "$CICD_JOB $CICD_TARGET_BRANCH" >> "$LOG"\n'
 
 
@@ -50,7 +55,9 @@ def generated(repo, jobs):
     repo.config({"jobs": jobs})
     result = repo.run("generate")
     assert result.returncode == 0, result.stderr
-    return {t: (repo.path / p).read_text() for t, p in PATHS.items()}
+    own = [n for kind, names in OWN.items() for n in names if n in jobs]
+    paths = dict(PATHS, manual=manual_path((own or list(jobs))[0]))
+    return {t: (repo.path / p).read_text() for t, p in paths.items()}
 
 
 @pytest.mark.parametrize("trigger", list(PATHS))
@@ -78,10 +85,27 @@ def test_runner_jobs_of_each_kind_of_config(tool_repo, trigger, kind):
         assert ("    needs: [decide, " + ", ".join(f"run-{n}" for n in own)
                 + "]\n") in jobs["verdict"]
     # the jobs that hold nothing are never named in the file: decide runs
-    # them from its decisions
+    # them from its decisions (a manual workflow names its one job)
     body = text.split("\njobs:\n", 1)[1]
     if trigger != "manual":
         assert "lint" not in body and "unit" not in body
+    else:
+        names = [n for n in CONFIGS[kind] if f"--job={n} " in body]
+        assert names == [(own or list(CONFIGS[kind]))[0]]
+
+
+@pytest.mark.parametrize("kind", list(CONFIGS))
+def test_each_manual_workflow_holds_its_own_jobs_runner(tool_repo, kind):
+    """A manual workflow is one job's: a job that holds nothing is decide
+    alone, one that declares a secret or permission gets `run-<job>` and
+    the report job; no workflow has a runner job of another job."""
+    generated(tool_repo, CONFIGS[kind])
+    for name in CONFIGS[kind]:
+        jobs = job_blocks((tool_repo.path / manual_path(name)).read_text())
+        expected = {"decide"}
+        if name in OWN[kind]:
+            expected |= {f"run-{name}", "verdict"}
+        assert set(jobs) == expected
 
 
 def decide_outputs(repo, trigger, tmp_path, job_name=None, change=True):

@@ -9,12 +9,22 @@ from tests.conftest import ROOT, git_cicd
 
 WORKFLOW = ".github/workflows/git-cicd-open.yml"
 MERGE = ".github/workflows/git-cicd-merge.yml"
-MANUAL = ".github/workflows/git-cicd-manual.yml"
+# the manual workflow of base_config()'s release job (each job that allows
+# manual runs has its own)
+MANUAL = ".github/workflows/git-cicd-manual-release.yml"
+MANUAL_TEST = ".github/workflows/git-cicd-manual-test.yml"
+MANUAL_DEPLOY = ".github/workflows/git-cicd-manual-deploy.yml"
+# the single Manual workflow of git-cicd 0.4 and earlier
+OLD_MANUAL = ".github/workflows/git-cicd-manual.yml"
 CRON = ".github/workflows/git-cicd-cron.yml"
 TEMPLATES = ROOT / "templates" / "workflows"
 LEGACY = ".github/workflows/git-cicd.yml"
 TEMPLATE = ROOT / "templates" / "workflows" / "open.yml"
 TOOL = ".vendored/pkg/git-cicd/git-cicd"
+
+
+def manual_path(job):
+    return f".github/workflows/git-cicd-manual-{job}.yml"
 
 
 def base_config(**top):
@@ -96,6 +106,8 @@ def test_no_expressions_inside_run_blocks(tool_repo, path, count):
     for block in blocks:
         assert "${{" not in block, block
     generate(tool_repo, own_config())
+    if path == MANUAL:
+        path = MANUAL_DEPLOY  # the manual workflow of the job of its own
     blocks = run_blocks((tool_repo.path / path).read_text())
     assert len(blocks) == count + 4  # the job of its own, then the report
     for block in blocks:
@@ -275,14 +287,22 @@ def test_non_cron_differences_generate_identical_files(tool_repo):
     }, "needs_nothing": [".pearls/**", "*.md"], "max_parallel": 7}
     generate(tool_repo, b_config)
     files_b = generated_files(tool_repo)
-    assert sorted(files_a) == ["git-cicd-manual.yml", "git-cicd-merge.yml",
-                               "git-cicd-open.yml"]
+    assert sorted(files_a) == ["git-cicd-manual-release.yml",
+                               "git-cicd-manual-test.yml",
+                               "git-cicd-merge.yml", "git-cicd-open.yml"]
+    assert sorted(files_b) == ["git-cicd-manual-other.yml",
+                               "git-cicd-manual-release.yml",
+                               "git-cicd-merge.yml", "git-cicd-open.yml"]
     assert files_b["git-cicd-open.yml"] == files_a["git-cicd-open.yml"]
     assert files_b["git-cicd-merge.yml"] == files_a["git-cicd-merge.yml"]
-    # the Manual form lists the manual jobs: both configs have two
-    assert files_b["git-cicd-manual.yml"] == files_a[
-        "git-cicd-manual.yml"].replace('- "Test / repo:test"',
-                                       '- "Something Else / repo:other"')
+    # a manual workflow differs only in its job's name, key and file
+    assert files_b["git-cicd-manual-release.yml"] == \
+        files_a["git-cicd-manual-release.yml"]
+    assert files_b["git-cicd-manual-other.yml"] == (
+        files_a["git-cicd-manual-test.yml"]
+        .replace('"Test / repo:test"', '"Something Else / repo:other"')
+        .replace("git-cicd-manual-test.yml", "git-cicd-manual-other.yml")
+        .replace("`test`", "`other`").replace("--job=test", "--job=other"))
 
 
 def test_cron_jobs_do_not_change_the_open_file(tool_repo):
@@ -371,8 +391,9 @@ def test_verify_fails_while_the_old_file_is_there(tool_repo):
     result = tool_repo.run("verify")
     assert result.returncode == 1
     assert f"{LEGACY} is still there" in result.stdout
-    assert (f"run: {TOOL} generate and commit {WORKFLOW}, {MERGE}, {MANUAL} "
-            f"and the removal of {LEGACY}") in result.stdout
+    assert (f"run: {TOOL} generate and commit {WORKFLOW}, {MERGE}, "
+            f"{MANUAL_TEST}, {MANUAL} and the removal of {LEGACY}") in \
+        result.stdout
 
 
 def test_generated_files_are_named_for_their_triggers():
@@ -383,17 +404,21 @@ def test_generated_files_are_named_for_their_triggers():
         "open": ("Open", ".github/workflows/git-cicd-open.yml"),
         "merge": ("Merge", ".github/workflows/git-cicd-merge.yml"),
         "cron": ("Cron", ".github/workflows/git-cicd-cron.yml"),
-        "manual": ("Manual", ".github/workflows/git-cicd-manual.yml"),
     }
     assert git_cicd.GENERATED_TRIGGERS == ("open", "merge", "cron", "manual")
     templates = sorted(p.stem for p in (ROOT / "templates" / "workflows")
                        .glob("*.yml"))
     assert templates == sorted(git_cicd.GENERATED_TRIGGERS)
-    for trigger in git_cicd.GENERATED_TRIGGERS:
+    for trigger in git_cicd.WORKFLOWS:
         name, path = git_cicd.WORKFLOWS[trigger]
         text = (ROOT / "templates" / "workflows" / f"{trigger}.yml").read_text()
         assert text.startswith(f"# {path} - GENERATED")
         assert f"\nname: {name}\n" in text
+    # manual: one file per job, named by the job's row name
+    text = (TEMPLATES / "manual.yml").read_text()
+    assert text.startswith("# __FILE__ - GENERATED")
+    assert "\nname: __NAME__\n" in text
+    assert git_cicd.manual_workflow_path("release") == manual_path("release")
 
 
 def test_this_repository_is_migrated():
@@ -401,7 +426,10 @@ def test_this_repository_is_migrated():
     config = git_cicd.load_config(str(ROOT))
     rendered = git_cicd.render_workflows(config, "git-cicd")
     assert config["repository"] == "git-cicd"
-    assert list(rendered) == [WORKFLOW, MERGE, CRON, MANUAL]
+    assert list(rendered) == [WORKFLOW, MERGE, CRON, manual_path("release"),
+                              manual_path("update-vendored"),
+                              manual_path("upgrade-check")]
+    assert not (ROOT / OLD_MANUAL).exists()
     for path, text in rendered.items():
         assert (ROOT / path).read_text() == text, path
 
@@ -657,8 +685,8 @@ def test_no_merge_job_no_merge_file(tool_repo):
     tool_repo.config(config)
     result = tool_repo.run("verify")
     assert result.returncode == 1
-    assert f"{MERGE} is still there, but no job has merge in on" in \
-        result.stdout
+    assert (f"{MERGE} is still there, but it is not generated (no job has "
+            "merge in on; generate removes it)") in result.stdout
     result = tool_repo.run("generate")
     assert result.returncode == 0
     assert f"removed {MERGE} (no job has merge in on" in result.stdout
@@ -695,6 +723,7 @@ def test_merge_queue_waits_for_earlier_runs_on_the_branch(tool_repo):
     assert 'select(.status != "completed")' in queue
     assert '.github/workflows/git-cicd-merge.yml' in queue
     assert '.github/workflows/git-cicd-manual.yml' in queue
+    assert 'startswith(".github/workflows/git-cicd-manual-")' in queue
     assert "select(.id < (env.GITHUB_RUN_ID | tonumber))" in queue
     assert "actions: read" in jobs["decide"]
 
@@ -776,34 +805,32 @@ def generate_manual(repo):
     return (repo.path / MANUAL).read_text()
 
 
-def test_manual_file_is_written_with_the_dispatch_and_job_input(tool_repo):
+def test_manual_file_is_written_with_the_dispatch_and_its_job(tool_repo):
     text = generate_manual(tool_repo)
     assert text.startswith(f"# {MANUAL} - GENERATED")
-    assert "\nname: Manual\n" in text
+    assert '\nname: "Release / repo:release"\n' in text
     on = text.split("\non:\n", 1)[1].split("\npermissions:")[0]
-    assert on.startswith(
-        '  workflow_dispatch:\n    inputs:\n      job:\n'
-        '        description: "The config job to run"\n'
-        '        required: true\n        type: choice\n        options:\n'
-        '          - "Test / repo:test"\n'
-        '          - "Release / repo:release"\n')
+    # a job without inputs: the dispatch has no form at all
+    assert on == "  workflow_dispatch:\n"
     assert "push" not in on and "schedule" not in on
-    assert "JOB: ${{ inputs.job }}" in text
-    assert (f'python3 {TOOL} decide --trigger=manual --job="$JOB"') in text
+    assert "inputs.job" not in text and "JOB:" not in text
+    assert (f'python3 {TOOL} decide --trigger=manual --job=release ') in text
     assert f"python3 {TOOL} run-jobs" in text
     assert f"python3 {TOOL} report --trigger=manual" in text
-    assert "__TOOL__" not in text
+    for mark in ("__TOOL__", "__KEY__", "__NAME__", "__FILE__", "__FORM__"):
+        assert mark not in text
     # the input appears only in env: entries
     for block in run_blocks(text):
         assert "inputs." not in block
     generate(tool_repo, own_config())
-    text = (tool_repo.path / MANUAL).read_text()
+    text = (tool_repo.path / MANUAL_DEPLOY).read_text()
     assert f"python3 {TOOL} run-job deploy --trigger=manual" in text
+    assert "run-job release" not in text
 
 
 def test_manual_permissions_queue_and_checkout(tool_repo):
     generate(tool_repo, own_config())
-    text = (tool_repo.path / MANUAL).read_text()
+    text = (tool_repo.path / MANUAL_DEPLOY).read_text()
     jobs = job_blocks(text)
     assert set(jobs) == {"decide", "run-deploy", "verdict"}
     assert text.split("\njobs:\n", 1)[0].endswith(
@@ -816,7 +843,8 @@ def test_manual_permissions_queue_and_checkout(tool_repo):
     writes = re.findall(r"^\s*([a-z-]+):\s*write\s*$", text, re.M)
     assert sorted(writes) == ["contents", "contents", "pull-requests",
                               "pull-requests", "statuses", "statuses"]
-    assert "concurrency" not in text.split("\nname: Manual\n", 1)[1]
+    assert "concurrency" not in text.split(
+        '\nname: "Deploy / repo:deploy"\n', 1)[1]
     merge = job_blocks((tool_repo.path / MERGE).read_text())
     queue = steps_of(jobs["decide"])[1]
     assert queue.startswith("Wait for earlier Merge and Manual runs")
@@ -829,7 +857,7 @@ def test_manual_permissions_queue_and_checkout(tool_repo):
 
 def test_manual_verdict_pending_first_and_final_last(tool_repo):
     generate(tool_repo, own_config())
-    jobs = job_blocks((tool_repo.path / MANUAL).read_text())
+    jobs = job_blocks((tool_repo.path / MANUAL_DEPLOY).read_text())
     merge = job_blocks((tool_repo.path / MERGE).read_text())
     first = steps_of(jobs["decide"])[0]
     assert first.startswith(
@@ -847,8 +875,8 @@ def test_manual_verdict_pending_first_and_final_last(tool_repo):
 
 def test_verify_fails_on_a_hand_edit_of_the_manual_file(tool_repo):
     text = generate_manual(tool_repo)
-    (tool_repo.path / MANUAL).write_text(text.replace("required: true",
-                                                      "required: false"))
+    (tool_repo.path / MANUAL).write_text(text.replace("--job=release",
+                                                      "--job=test"))
     result = tool_repo.run("verify")
     assert result.returncode == 1
     assert f"{MANUAL} (committed)" in result.stdout
@@ -856,7 +884,7 @@ def test_verify_fails_on_a_hand_edit_of_the_manual_file(tool_repo):
 
 def test_manual_file_carries_the_form_as_json_through_env(tool_repo):
     generate(tool_repo, own_config())
-    text = (tool_repo.path / MANUAL).read_text()
+    text = (tool_repo.path / MANUAL_DEPLOY).read_text()
     template = (TEMPLATES / "manual.yml").read_text()
     for t in (text, template):
         assert "CICD_MANUAL_INPUTS" not in t and "inputs.inputs" not in t
@@ -868,7 +896,7 @@ def test_manual_file_carries_the_form_as_json_through_env(tool_repo):
                  "Run the jobs that hold nothing"):
         assert entry in steps_of(jobs["decide"])[names.index(name)]
     assert entry in steps_of(jobs["run-deploy"])[1]
-    header = text.split("\nname: Manual\n")[0]
+    header = text.split('\nname: "Deploy / repo:deploy"\n')[0]
     assert text.count("CICD_MANUAL_FORM") == 3 + header.count(
         "CICD_MANUAL_FORM")
     for block in run_blocks(text):
@@ -907,7 +935,10 @@ def form_fields(text):
     """{field: {key: value}} of the Manual workflow's workflow_dispatch
     inputs, each scalar read with json.loads; asserts every line of the
     block has the shape the generator writes."""
-    on = text.split("\non:\n  workflow_dispatch:\n    inputs:\n", 1)[1]
+    on = text.split("\non:\n  workflow_dispatch:\n", 1)[1]
+    if not on.startswith("    inputs:\n"):
+        return {}
+    on = on[len("    inputs:\n"):]
     block = on.split("\npermissions:")[0].rstrip("\n").split("\n")
     fields, field, key = {}, None, None
     for line in block:
@@ -942,32 +973,39 @@ def test_hostile_declarations_cannot_change_the_files(tool_repo):
     config = hostile_config()
     generate(tool_repo, config)
     files = generated_files(tool_repo)
-    fields = form_fields(files["git-cicd-manual.yml"])
-    assert list(fields) == ["job", "first", "second", "third", "fourth"]
-    assert fields["job"]["options"] == [
-        "Zz Hostile Job / repo:zz-hostile_job", "True / repo:true",
-        "Nightly Hostile / repo:nightly-hostile"]
-    assert fields["first"]["description"] == \
-        f"{HOSTILE[0]} (Zz Hostile Job / repo:zz-hostile_job)"
+    hostile = files["git-cicd-manual-zz-hostile_job.yml"]
+    fields = form_fields(hostile)
+    assert list(fields) == ["first", "second", "third"]
+    assert fields["first"]["description"] == HOSTILE[0]
     assert fields["first"]["default"] == HOSTILE[1]
     assert fields["second"]["options"] == HOSTILE + HOSTILE_LINES
     assert fields["second"]["default"] == HOSTILE_LINES[0]
     assert fields["third"]["default"] == HOSTILE_LINES[1]
+    fields = form_fields(files["git-cicd-manual-true.yml"])
+    assert list(fields) == ["fourth"]
     assert fields["fourth"]["default"] == HOSTILE_LINES[2]
+    assert form_fields(files["git-cicd-manual-nightly-hostile.yml"]) == {}
     # every value stays on its one line
-    manual = files["git-cicd-manual.yml"]
-    for value in HOSTILE_LINES:
-        assert value not in manual
+    for name in ("zz-hostile_job", "true", "nightly-hostile"):
+        manual = files[f"git-cicd-manual-{name}.yml"]
+        for value in HOSTILE_LINES:
+            assert value not in manual
     # the rest of the file is the template's
-    form = git_cicd.form_block(git_cicd.load_config(str(tool_repo.path)),
-                               "repo")
-    assert manual.replace(form, "__FORM__\n", 1) == \
-        bare((TEMPLATES / "manual.yml").read_text())
+    loaded = git_cicd.load_config(str(tool_repo.path))
+    form = git_cicd.form_block(
+        git_cicd.manual_config(loaded, "zz-hostile_job"), "repo")
+    template = (TEMPLATES / "manual.yml").read_text().replace(
+        "__FILE__", manual_path("zz-hostile_job")).replace(
+        "__KEY__", "zz-hostile_job").replace(
+        "__NAME__", '"Zz Hostile Job / repo:zz-hostile_job"')
+    assert hostile.replace(form, "__FORM__\n", 1) == bare(template)
     # no run: block of any generated file holds a value from the config
-    values = set(HOSTILE + HOSTILE_LINES) | {"zz-hostile_job",
-                                            "nightly-hostile"}
+    values = set(HOSTILE + HOSTILE_LINES)
     values |= {v.strip() for v in values}
-    assert sorted(files) == ["git-cicd-cron.yml", "git-cicd-manual.yml",
+    assert sorted(files) == ["git-cicd-cron.yml",
+                             "git-cicd-manual-nightly-hostile.yml",
+                             "git-cicd-manual-true.yml",
+                             "git-cicd-manual-zz-hostile_job.yml",
                              "git-cicd-merge.yml", "git-cicd-open.yml"]
     for name, text in files.items():
         for block in run_blocks(text):
@@ -975,6 +1013,11 @@ def test_hostile_declarations_cannot_change_the_files(tool_repo):
                 assert value not in block, (name, value)
                 for line in value.split("\n"):
                     assert not line.strip() or line not in block, (name, line)
+            # a job's key, a validated word, is written only as the job its
+            # own manual workflow decides for
+            for key in ("zz-hostile_job", "nightly-hostile"):
+                rest = block.replace(f"--job={key} ", "")
+                assert key not in rest, (name, key)
     assert tool_repo.run("verify").returncode == 0
 
 
@@ -988,14 +1031,16 @@ def test_declared_inputs_change_only_the_manual_form(tool_repo):
     files_b = generated_files(tool_repo)
     assert sorted(files_b) == sorted(files_a)
     for name in files_a:
-        if name != "git-cicd-manual.yml":
+        if name != "git-cicd-manual-release.yml":
             assert files_b[name] == files_a[name], name
-    field = ('      bump_type:\n'
-             '        description: "(Release / repo:release)"\n'
+    field = ('    inputs:\n'
+             '      bump_type:\n'
+             '        description: ""\n'
              '        required: false\n        default: "patch"\n'
              '        type: choice\n        options:\n'
              '          - "patch"\n          - "minor"\n')
-    a, b = files_a["git-cicd-manual.yml"], files_b["git-cicd-manual.yml"]
+    a = files_a["git-cicd-manual-release.yml"]
+    b = files_b["git-cicd-manual-release.yml"]
     assert b.count(field) == 1
     assert b.replace(field, "", 1) == a
 
@@ -1023,16 +1068,10 @@ FORM_CONFIG = {"jobs": {
                    "token": {"required": True}}},
 }}
 
+# the form of release's manual workflow
 FORM = (
-    '      job:\n'
-    '        description: "The config job to run"\n'
-    '        required: true\n'
-    '        type: choice\n'
-    '        options:\n'
-    '          - "Release / repo:release"\n'
-    '          - "Update / repo:update"\n'
     '      bump_type:\n'
-    '        description: "Version bump type (Release / repo:release)"\n'
+    '        description: "Version bump type"\n'
     '        required: false\n'
     '        default: "patch"\n'
     '        type: choice\n'
@@ -1049,16 +1088,26 @@ FORM = (
     '          - "true"\n'
     '          - "false"\n'
     '      note:\n'
-    '        description: "A note (Release / repo:release)"\n'
+    '        description: "A note"\n'
     '        required: false\n'
-    '        type: string\n'
+    '        type: string\n')
+# the form of update's manual workflow
+UPDATE_FORM = (
+    '      dry_run:\n'
+    '        description: "Ignored: release\'s is shown"\n'
+    '        required: false\n'
+    '        default: "false"\n'
+    '        type: choice\n'
+    '        options:\n'
+    '          - "true"\n'
+    '          - "false"\n'
     '      vendor:\n'
-    '        description: "(Update / repo:update)"\n'
+    '        description: ""\n'
     '        required: false\n'
     '        default: "all"\n'
     '        type: string\n'
     '      token:\n'
-    '        description: "(Update / repo:update)"\n'
+    '        description: ""\n'
     '        required: false\n'
     '        type: string\n')
 
@@ -1067,8 +1116,12 @@ def test_manual_form_lists_manual_jobs_and_their_inputs(tool_repo):
     generate(tool_repo, FORM_CONFIG)
     text = (tool_repo.path / MANUAL).read_text()
     on = text.split("\non:\n", 1)[1].split("\npermissions:")[0]
-    assert on.startswith("  workflow_dispatch:\n    inputs:\n" + FORM)
-    assert "only" not in on and "repo:test" not in on
+    assert on == "  workflow_dispatch:\n    inputs:\n" + FORM
+    text = (tool_repo.path / manual_path("update")).read_text()
+    on = text.split("\non:\n", 1)[1].split("\npermissions:")[0]
+    assert on == "  workflow_dispatch:\n    inputs:\n" + UPDATE_FORM
+    # test says "manual": false: no workflow of its own
+    assert not (tool_repo.path / manual_path("test")).exists()
     assert tool_repo.run("verify").returncode == 0
 
 
@@ -1099,13 +1152,17 @@ def test_no_manual_job_no_manual_file(tool_repo):
     tool_repo.config(config)
     result = tool_repo.run("verify")
     assert result.returncode == 1
-    assert (f"{MANUAL} is still there, but no job allows manual runs "
-            "(generate removes it)") in result.stdout
+    assert (f"{MANUAL} is still there, but it is not generated (no job "
+            "release allows manual runs; generate removes it)") in \
+        result.stdout
     assert f"run: {TOOL} generate and commit" in result.stdout
     assert f"and the removal of {MANUAL}" in result.stdout
     result = tool_repo.run("generate")
     assert result.returncode == 0
-    assert f"removed {MANUAL} (no job allows manual runs" in result.stdout
+    assert f"removed {MANUAL} (no job release allows manual runs" in \
+        result.stdout
+    assert f"removed {MANUAL_TEST} (no job test allows manual runs" in \
+        result.stdout
     assert not (tool_repo.path / MANUAL).exists()
     assert tool_repo.run("verify").returncode == 0
     assert sorted(generated_files(tool_repo)) == ["git-cicd-merge.yml",
@@ -1128,7 +1185,13 @@ def test_verify_fails_until_the_form_is_regenerated(tool_repo, change):
     tool_repo.config(config)
     result = tool_repo.run("verify")
     assert result.returncode == 1
-    assert f"{MANUAL} (committed)" in result.stdout
+    if change == "new_job":
+        assert f"{manual_path('another')} is missing" in result.stdout
+    elif change == "not_manual":
+        assert (f"{manual_path('update')} is still there, but it is not "
+                "generated") in result.stdout
+    else:
+        assert f"{MANUAL} (committed)" in result.stdout
     assert f"run: {TOOL} generate and commit {WORKFLOW}" in result.stdout
     assert tool_repo.run("generate").returncode == 0
     assert tool_repo.run("verify").returncode == 0
@@ -1263,7 +1326,8 @@ def test_generate_removes_a_cron_file_without_cron_jobs(tool_repo):
     tool_repo.config(base_config())
     result = tool_repo.run("verify")
     assert result.returncode == 1
-    assert f"{CRON} is still there, but no job has cron in on" in result.stdout
+    assert (f"{CRON} is still there, but it is not generated (no job has "
+            "cron in on; generate removes it)") in result.stdout
     assert f"and the removal of {CRON}" in result.stdout
     result = tool_repo.run("generate")
     assert result.returncode == 0
@@ -1330,7 +1394,11 @@ def test_form_block_is_empty_without_manual_jobs():
                              "cron": None}}}
     assert git_cicd.form_block(config, "r") == ""
     assert git_cicd.rendered_triggers(config) == ["open"]
-    assert git_cicd.stale_triggers(config) == ["merge", "cron", "manual"]
+    assert git_cicd.stale_triggers(config) == ["merge", "cron"]
+    assert git_cicd.generated_paths(config) == [WORKFLOW]
+    # a job without inputs has a form with no fields (and no `inputs:`)
+    config["jobs"]["t"]["manual"] = True
+    assert git_cicd.form_block(config, "r") == ""
 
 
 # ── the repository's name in the Manual form ────────────────────────────────
@@ -1339,11 +1407,11 @@ def test_form_uses_the_configured_repository_over_origin(tool_repo):
     tool_repo.git("remote", "add", "origin",
                   "https://example.invalid/someone/from-origin.git")
     generate(tool_repo, base_config())
-    text = (tool_repo.path / MANUAL).read_text()
-    assert '          - "Test / from-origin:test"\n' in text
+    text = (tool_repo.path / MANUAL_TEST).read_text()
+    assert '\nname: "Test / from-origin:test"\n' in text
     generate(tool_repo, base_config(repository="chosen"))
-    text = (tool_repo.path / MANUAL).read_text()
-    assert '          - "Test / chosen:test"\n' in text
+    text = (tool_repo.path / MANUAL_TEST).read_text()
+    assert '\nname: "Test / chosen:test"\n' in text
     assert "from-origin" not in text
 
 
@@ -1351,13 +1419,13 @@ def test_no_environment_variable_names_the_repository(tool_repo):
     """generate and verify resolve the name the same way with or without
     the platform's variables: a file generated outside CI verifies inside."""
     generate(tool_repo, base_config())
-    before = (tool_repo.path / MANUAL).read_text()
+    before = (tool_repo.path / MANUAL_TEST).read_text()
     env = {"GITHUB_REPOSITORY": "someone/else", "GITHUB_ACTIONS": "true",
            "CI": "true"}
     result = tool_repo.run("verify", env=env)
     assert result.returncode == 0, result.stdout + result.stderr
     assert tool_repo.run("generate", env=env).returncode == 0
-    assert (tool_repo.path / MANUAL).read_text() == before
+    assert (tool_repo.path / MANUAL_TEST).read_text() == before
     assert "/ else:" not in before and "/ repo:test" in before
 
 
@@ -1380,30 +1448,37 @@ def test_verify_says_when_only_the_repository_name_differs(tool_repo):
 def test_verify_gives_a_diff_when_more_than_the_name_differs(tool_repo):
     generate(tool_repo, base_config())
     path = tool_repo.path / MANUAL
-    path.write_text(path.read_text().replace("name: Manual", "name: Other"))
+    path.write_text(path.read_text().replace("\nname: ", "\nname: Other",
+                                             1))
     tool_repo.git("remote", "add", "origin", "git@example.invalid:o/moved.git")
     result = tool_repo.run("verify")
     assert result.returncode == 1
-    assert "differs only in the repository's name" not in result.stdout
-    assert "-name: Other" in result.stdout
+    assert f"{MANUAL} differs only in the repository's name" not in \
+        result.stdout
+    assert '-name: Other"Release / repo:release"' in result.stdout
 
 
-def test_committed_repo_reads_the_first_option():
+def test_committed_repo_reads_the_workflow_name():
     config = {"jobs": {
         "a": {"title": "A", "manual": True},
         "b": {"title": "B", "manual": True}}}
-    text = ('          - "not \\q json"\n'
-            '          - "Other / x:a"\n'
-            '          - 7\n'
-            '          - "B / old:b"\n'
-            '          - "A / old:a"\n')
-    assert git_cicd._committed_repo(config, text, "new") == "old"
-    assert git_cicd._committed_repo(config, text, "old") is None
-    assert git_cicd._committed_repo(config, '          - "A / :a"\n',
-                                    "new") is None
-    assert git_cicd._committed_repo(config, "", "new") is None
-    assert git_cicd._committed_repo(
-        {"jobs": {"a": {"title": "A", "manual": False}}}, text, "n") is None
+    text = '# name: "A / no:a"\non:\nname: "A / old:a"\n'
+    assert git_cicd._committed_repo(config, text, "new", "a") == "old"
+    assert git_cicd._committed_repo(config, text, "old", "a") is None
+    # another job's name, or not a row of the job
+    assert git_cicd._committed_repo(config, text, "new", "b") is None
+    assert git_cicd._committed_repo(config, 'name: "Other / x:a"\n', "new",
+                                    "a") is None
+    assert git_cicd._committed_repo(config, 'name: "A / :a"\n', "new",
+                                    "a") is None
+    assert git_cicd._committed_repo(config, 'name: "not \\q json"\n',
+                                    "new", "a") is None
+    assert git_cicd._committed_repo(config, "name: Open\n", "new",
+                                    "a") is None
+    assert git_cicd._committed_repo(config, "", "new", "a") is None
+    # not a manual workflow, or a job the config does not have
+    assert git_cicd._committed_repo(config, text, "new") is None
+    assert git_cicd._committed_repo(config, text, "new", "gone") is None
 
 
 @pytest.mark.parametrize("name", ["${{ github.token }}", "a\nb"])
@@ -1419,11 +1494,11 @@ def test_a_repository_name_that_cannot_be_written_is_refused(name):
 def test_render_without_a_repo_uses_the_config_or_a_placeholder():
     config = {"jobs": {"t": {"title": "T", "manual": True, "inputs": {},
                              "on": [], "cron": None, "permissions": {}}}}
-    text = git_cicd.render_workflows(config, "git-cicd")[MANUAL]
-    assert '- "T / repository:t"' in text
+    text = git_cicd.render_workflows(config, "git-cicd")[manual_path("t")]
+    assert '\nname: "T / repository:t"\n' in text
     config["repository"] = "named"
-    text = git_cicd.render_workflows(config, "git-cicd")[MANUAL]
-    assert '- "T / named:t"' in text
+    text = git_cicd.render_workflows(config, "git-cicd")[manual_path("t")]
+    assert '\nname: "T / named:t"\n' in text
 
 
 def test_manual_decide_reads_the_role_with_the_workflows_own_token(tool_repo):
@@ -1488,7 +1563,7 @@ def test_manual_role_step_maps_the_permission(tmp_path, answer, code, role):
 # ── included jobs ───────────────────────────────────────────────────────────
 
 SHARED = "shared/jobs.json"
-ALL_FILES = (WORKFLOW, MERGE, CRON, MANUAL)
+ALL_FILES = (WORKFLOW, MERGE, CRON)
 
 
 def write_shared(repo, jobs):
@@ -1500,8 +1575,9 @@ def generated(repo, config):
     repo.config(config)
     result = repo.run("generate")
     assert result.returncode == 0, result.stderr
-    return {p: (repo.path / p).read_text() for p in ALL_FILES
-            if (repo.path / p).exists()}
+    return {f".github/workflows/{p.name}": p.read_text()
+            for p in sorted((repo.path / ".github" / "workflows")
+                            .glob("*.yml"))}
 
 
 INCLUDED_JOBS = {
@@ -1527,8 +1603,9 @@ def test_included_jobs_generate_as_declared_jobs(tool_repo):
     direct = base_config()
     direct["jobs"].update(INCLUDED_JOBS)
     expected = generated(tool_repo, direct)
-    assert set(expected) == set(ALL_FILES)
-    for path in ALL_FILES:
+    assert set(expected) == set(ALL_FILES) | {
+        manual_path(n) for n in ("test", "release", "publish", "nightly")}
+    for path in expected:
         (tool_repo.path / path).unlink()
     write_shared(tool_repo, INCLUDED_JOBS)
     assert generated(tool_repo, base_config(include=[INCLUDE_LINE])) == \
@@ -1548,15 +1625,17 @@ def test_included_merge_job_makes_the_merge_workflow(tool_repo):
     assert CRON not in files
 
 
-def test_included_manual_job_is_in_the_manual_form(tool_repo):
+def test_included_manual_job_has_its_manual_workflow(tool_repo):
     write_shared(tool_repo, INCLUDED_JOBS)
-    text = generated(tool_repo, base_config(include=[INCLUDE_LINE],
-                                            repository="repo"))[MANUAL]
+    files = generated(tool_repo, base_config(include=[INCLUDE_LINE],
+                                             repository="repo"))
+    text = files[manual_path("publish")]
+    assert '\nname: "Publish / repo:publish"\n' in text
     on = text.split("\non:\n", 1)[1].split("\npermissions:")[0]
-    assert '          - "Publish / repo:publish"\n' in on
-    assert '          - "Nightly / repo:nightly"\n' in on
     assert "      channel:\n" in on
-    assert '        description: "Channel (Publish / repo:publish)"\n' in on
+    assert '        description: "Channel"\n' in on
+    assert '\nname: "Nightly / repo:nightly"\n' in \
+        files[manual_path("nightly")]
 
 
 def test_verify_follows_a_change_to_an_included_job(tool_repo):
@@ -1607,7 +1686,8 @@ def test_secret_declarations_give_the_job_its_own_runner(tool_repo):
     a runner job of its own whose step carries exactly the secrets it
     declares, and decide's job carries none."""
     plain = generate(tool_repo, base_config())
-    texts = {p: (tool_repo.path / p).read_text() for p in (MERGE, MANUAL)}
+    texts = {p: (tool_repo.path / p).read_text()
+             for p in (MERGE, MANUAL, MANUAL_TEST)}
     config = base_config()
     config["jobs"]["test"]["secrets"] = ["CICD_READ_TOKEN"]
     config["jobs"]["release"]["secrets"] = ["CICD_WRITE_TOKEN", "VENDOR_PAT"]
@@ -1623,10 +1703,12 @@ def test_secret_declarations_give_the_job_its_own_runner(tool_repo):
     assert [line for line in merge["run-release"].splitlines()
             if "secrets." in line] == secret_lines(["CICD_WRITE_TOKEN",
                                                     "VENDOR_PAT"])
-    manual = (tool_repo.path / MANUAL).read_text()
-    assert manual != texts[MANUAL]
-    assert set(job_blocks(manual)) == {"decide", "run-test", "run-release",
-                                       "verdict"}
+    # each manual workflow has the runner job of its own job only
+    for path, name in ((MANUAL, "release"), (MANUAL_TEST, "test")):
+        manual = (tool_repo.path / path).read_text()
+        assert manual != texts[path]
+        assert set(job_blocks(manual)) == {"decide", f"run-{name}",
+                                           "verdict"}
 
 
 DECIDE_CONCURRENCY = (
@@ -1690,7 +1772,7 @@ def test_merge_jobs_have_full_history_and_tags(tool_repo):
     assert "--setup --log-groups --result=" in jobs["run-deploy"]
 
 
-@pytest.mark.parametrize("path", [WORKFLOW, MERGE, MANUAL, CRON])
+@pytest.mark.parametrize("path", [WORKFLOW, MERGE, MANUAL_DEPLOY, CRON])
 def test_a_job_of_its_own_is_skipped_under_its_row_name(tool_repo, path):
     """A job of its own runs only when decide's `own` names it: a job-level
     `if`, which is safe because its name is literal text (GitHub shows a
@@ -1719,3 +1801,136 @@ def test_a_job_of_its_own_is_skipped_under_its_row_name(tool_repo, path):
 
 # DELETE test_run_job_is_never_skipped_and_skips_the_placeholder
 
+
+
+# ── manual: one workflow per job that allows manual runs ────────────────────
+
+def manual_job(**extra):
+    return dict({"on": [], "branches": ["main"], "steps": ["ci/test.sh"]},
+                **extra)
+
+
+def manual_files(repo):
+    return sorted(p.name for p in (repo.path / ".github" / "workflows")
+                  .glob("git-cicd-manual*.yml"))
+
+
+@pytest.mark.parametrize("names", [[], ["one"], ["one", "two", "three"]])
+def test_one_manual_workflow_per_manual_job(tool_repo, names):
+    """Zero, one and three jobs that allow manual runs: one file each, in
+    config order; a job with "manual": false has none."""
+    jobs = {"test": dict(base_config()["jobs"]["test"], manual=False),
+            "off": manual_job(manual=False)}
+    jobs.update({n: manual_job(inputs={f"{n}_in": {}}) for n in names})
+    tool_repo.config({"jobs": jobs})
+    result = tool_repo.run("generate")
+    assert result.returncode == 0, result.stderr
+    assert manual_files(tool_repo) == sorted(
+        f"git-cicd-manual-{n}.yml" for n in names)
+    loaded = git_cicd.load_config(str(tool_repo.path))
+    assert git_cicd.generated_paths(loaded) == [WORKFLOW] + [
+        manual_path(n) for n in names]
+    wrote = [line for line in result.stdout.splitlines()
+             if line.startswith("wrote ")]
+    assert wrote == [f"wrote {p}" for p in git_cicd.generated_paths(loaded)]
+    for n in names:
+        text = (tool_repo.path / manual_path(n)).read_text()
+        assert text.startswith(f"# {manual_path(n)} - GENERATED")
+        assert f'\nname: "{n.title()} / repo:{n}"\n' in text
+        # the form is the job's own inputs only
+        assert list(form_fields(text)) == [f"{n}_in"]
+    assert tool_repo.run("verify").returncode == 0
+
+
+def test_a_job_gains_and_a_job_loses_manual_runs(tool_repo):
+    """Between two generate runs one job starts and one stops allowing
+    manual runs: their files appear and disappear, the old single file is
+    removed, and generate prints each file it wrote and removed."""
+    config = {"jobs": {"keep": manual_job(), "lose": manual_job(),
+                       "gain": manual_job(manual=False),
+                       "test": dict(base_config()["jobs"]["test"],
+                                    manual=False)}}
+    tool_repo.config(config)
+    assert tool_repo.run("generate").returncode == 0
+    assert manual_files(tool_repo) == ["git-cicd-manual-keep.yml",
+                                       "git-cicd-manual-lose.yml"]
+    (tool_repo.path / OLD_MANUAL).write_text("name: Manual\n")
+    config["jobs"]["lose"]["manual"] = False
+    config["jobs"]["gain"]["manual"] = True
+    tool_repo.config(config)
+    result = tool_repo.run("verify")
+    assert result.returncode == 1
+    assert f"{manual_path('gain')} is missing" in result.stdout
+    assert f"{manual_path('lose')} is still there" in result.stdout
+    assert f"{OLD_MANUAL} is still there" in result.stdout
+    result = tool_repo.run("generate")
+    assert result.returncode == 0, result.stderr
+    lines = result.stdout.splitlines()
+    assert lines == [
+        f"wrote {WORKFLOW}", f"wrote {manual_path('keep')}",
+        f"wrote {manual_path('gain')}",
+        f"removed {manual_path('lose')} (no job lose allows manual runs; "
+        "commit the removal)",
+        f"removed {OLD_MANUAL} (the single Manual workflow of earlier "
+        "git-cicd versions, replaced by one workflow per job that allows "
+        "manual runs; commit the removal)"]
+    assert manual_files(tool_repo) == ["git-cicd-manual-gain.yml",
+                                       "git-cicd-manual-keep.yml"]
+    assert tool_repo.run("verify").returncode == 0
+
+
+def test_a_manual_file_no_job_names_is_removed(tool_repo):
+    """Every git-cicd-manual-*.yml no job accounts for goes, a name that is
+    no job name too; other workflows stay."""
+    generate(tool_repo, base_config())
+    workflows = tool_repo.path / ".github" / "workflows"
+    (workflows / "git-cicd-manual-x.y.yml").write_text("x\n")
+    (workflows / "ci.yml").write_text("name: CI\n")
+    result = tool_repo.run("verify")
+    assert result.returncode == 1
+    assert (".github/workflows/git-cicd-manual-x.y.yml is still there, but "
+            "it is not generated (no job allows manual runs from it") in \
+        result.stdout
+    result = tool_repo.run("generate")
+    assert "removed .github/workflows/git-cicd-manual-x.y.yml" in \
+        result.stdout
+    assert (workflows / "ci.yml").exists()
+    assert tool_repo.run("verify").returncode == 0
+
+
+def test_the_job_is_the_config_key_and_no_form_value_reaches_a_command(
+        tool_repo):
+    config = own_config()
+    config["jobs"]["release"]["inputs"] = {
+        "bump_type": {"choices": ["patch", "minor"], "default": "patch"}}
+    config["jobs"]["deploy"]["inputs"] = {"target": {"default": "prod"}}
+    generate(tool_repo, config)
+    for name in ("test", "release", "deploy"):
+        text = (tool_repo.path / manual_path(name)).read_text()
+        assert "inputs.job" not in text
+        assert re.findall(r"--job=(\S+)", text) == [name]
+        runs = re.findall(r"run-job (\S+)", text)
+        assert runs == ([name] if name == "deploy" else [])
+        for block in run_blocks(text):
+            assert "inputs" not in block and "${{" not in block
+            for line in block.splitlines():
+                if "--job" in line or "run-job " in line:
+                    assert "$" not in line.split("--job=")[-1].split()[0]
+        # the form reaches the tool only as CICD_MANUAL_FORM, in env lines
+        for line in text.splitlines():
+            if "inputs" in line and not line.lstrip().startswith("#"):
+                assert line in ("    inputs:",
+                                "          CICD_MANUAL_FORM: "
+                                "${{ toJSON(inputs) }}"), line
+
+
+def test_rendering_is_deterministic_byte_for_byte(tool_repo):
+    tool_repo.config(dict(FORM_CONFIG, **{"jobs": dict(
+        FORM_CONFIG["jobs"], **own_config()["jobs"])}))
+    loaded = git_cicd.load_config(str(tool_repo.path))
+    a = git_cicd.render_workflows(loaded, TOOL, repo="repo")
+    b = git_cicd.render_workflows(git_cicd.load_config(str(tool_repo.path)),
+                                  TOOL, repo="repo")
+    assert list(a) == list(b)
+    assert all(a[p].encode() == b[p].encode() for p in a)
+    assert manual_path("release") in a and manual_path("update") in a

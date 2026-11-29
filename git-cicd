@@ -41,8 +41,19 @@ WORKFLOWS = {
     "open": ("Open", ".github/workflows/git-cicd-open.yml"),
     "merge": ("Merge", ".github/workflows/git-cicd-merge.yml"),
     "cron": ("Cron", ".github/workflows/git-cicd-cron.yml"),
-    "manual": ("Manual", ".github/workflows/git-cicd-manual.yml"),
 }
+# The manual trigger has one workflow per job that allows manual runs,
+# rendered from the one template templates/workflows/manual.yml for that job:
+# `git-cicd-manual-<job>.yml` (<job> the config key, a validated word, so the
+# file matches the `git-cicd-*.yml` pattern the vendor check allows), named by
+# the job's row name. The job a run is for is written into its file; no form
+# value selects it.
+MANUAL_WORKFLOW_PREFIX = ".github/workflows/git-cicd-manual-"
+MANUAL_WORKFLOW_SUFFIX = ".yml"
+# The single Manual workflow of git-cicd 0.4 and earlier, for every manual
+# job (picked from a `job` dropdown in its form); generate removes it and
+# verify fails while it is there.
+OLD_MANUAL_WORKFLOW_PATH = ".github/workflows/git-cicd-manual.yml"
 GENERATED_TRIGGERS = ("open", "merge", "cron", "manual")
 # The single workflow file of git-cicd before the per-trigger files; generate
 # removes it and verify fails while it is there.
@@ -354,6 +365,8 @@ def parse_manual_form(text):
         data = json.loads(text)
     except ValueError as e:
         return None, f"the manual run's form values are not valid JSON ({e})"
+    if data is None:  # the form of a job without inputs
+        return {}, None
     if not isinstance(data, dict) or not all(
             isinstance(v, str) for v in data.values()):
         return None, ("the manual run's form values must be a JSON object "
@@ -666,9 +679,13 @@ def runner_groups(config, trigger):
     the groups in the order of their first job. A group runs in one runner
     job (runner_job_id), its jobs one after another; jobs that hold anything
     different never share one, and the jobs that hold nothing are never in
-    a group (they run in decide)."""
+    a group (they run in decide). On manual every job has a workflow of its
+    own, so each such job is a group of one."""
     groups = {}
     for name in own_runner_jobs(config, trigger):
+        if trigger == "manual":
+            groups[name] = [name]
+            continue
         groups.setdefault(held_set(config["jobs"][name], trigger),
                           []).append(name)
     return [(runner_job_id(members), members) for members in groups.values()]
@@ -987,8 +1004,8 @@ def _validate_manual_form(jobs):
     for name, job in manual.items():
         if EXPRESSION_MARK in job["title"]:
             errors.append(f"job {name}: the name contains {EXPRESSION_MARK}, "
-                          "which GitHub would evaluate in the Manual "
-                          "workflow's job dropdown; remove "
+                          "which GitHub would evaluate in the name of the "
+                          "job's manual workflow; remove "
                           f"{EXPRESSION_MARK}, or set \"manual\": false on "
                           "the job")
         for key, decl in (job.get("inputs") or {}).items():
@@ -1860,7 +1877,8 @@ def manual_job_names(config):
 
 def job_row(config, repo, name):
     """The row name of a config job, `<name> / <repo>:<job>`: what a pull
-    request's checks, the report and the Manual form's dropdown show."""
+    request's checks and the report show, and the name of the job's manual
+    workflow."""
     job = config["jobs"][name]
     return row_name(job.get("title") or default_title(name), repo, name)
 
@@ -1870,9 +1888,10 @@ def _used_by(config, repo, users):
 
 
 def manual_job_key(config, repo, value):
-    """The config job a manual run names: the bare config key, or the row
-    name the Manual form's dropdown shows for a job that allows manual runs.
-    Anything else comes back unchanged, so the refusal names it."""
+    """The config job a manual run names: the bare config key (what each
+    per-job manual workflow passes), or the row name the single Manual
+    workflow's `job` dropdown of git-cicd 0.4 passed for a job that allows
+    manual runs, still taken for scripts that send it. Anything else comes back unchanged, so the refusal names it."""
     if value in config["jobs"]:
         return value
     for name in manual_job_names(config):
@@ -1882,24 +1901,18 @@ def manual_job_key(config, repo, value):
 
 
 def form_block(config, repo):
-    """The Manual workflow's form, the `inputs:` entries of its
-    `workflow_dispatch`: `job`, a dropdown of the jobs that allow manual runs
-    in config order, each shown by its row name (job_row), then one field per distinct declared input of those
-    jobs, in first-seen order. Every field but `job` is optional in the form,
-    since the form shows every job's fields; the tool enforces `required` for
-    the chosen job. Names are validated identifiers, written bare; every
-    description, default and option is written with json.dumps (a JSON
-    string is a YAML double-quoted scalar), so it cannot leave its place."""
+    """The form of a manual workflow, the `inputs:` of its
+    `workflow_dispatch`: one field per distinct declared input of the jobs
+    that allow manual runs in `config` (render_workflows passes the config
+    of the workflow's one job), in first-seen order; nothing at all when
+    there is no input (GitHub refuses an empty `inputs:`). There is no `job`
+    field: the job is the workflow's. Every field is optional in the form;
+    the tool enforces `required`. Names are validated identifiers, written
+    bare; every description, default and option is written with json.dumps
+    (a JSON string is a YAML double-quoted scalar), so it cannot leave its
+    place."""
     names = manual_job_names(config)
-    if not names:
-        return ""
-    lines = ["      job:",
-             f"        description: {json.dumps('The config job to run')}",
-             "        required: true",
-             "        type: choice",
-             "        options:"]
-    lines += [f"          - {json.dumps(job_row(config, repo, n))}"
-              for n in names]
+    lines = ["    inputs:"]
     for key, decl, users in manual_form_fields(config["jobs"]):
         description = decl["description"]
         if len(users) < len(names):
@@ -1915,6 +1928,8 @@ def form_block(config, repo):
             lines += [f"          - {json.dumps(c)}" for c in decl["choices"]]
         else:
             lines.append("        type: string")
+    if len(lines) == 1:
+        return ""
     return "\n".join(lines) + "\n"
 
 
@@ -2030,7 +2045,8 @@ def own_jobs_block(config, template, trigger, repo):
     return "".join(blocks)
 
 
-def render_workflow(config, tool, template, trigger=None, repo=None):
+def render_workflow(config, tool, template, trigger=None, repo=None,
+                    job=None):
     """One workflow file from its template, deterministic byte for byte. A
     template is fixed text; the only parts that depend on the config are the
     schedule block, which only the cron template holds (`__SCHEDULE__`), the
@@ -2042,9 +2058,18 @@ def render_workflow(config, tool, template, trigger=None, repo=None):
     (`__OWN_NEEDS__`), both left out when there is no such job. The tool
     path depends on where the tool is installed, the form and the rows of
     the jobs of their own on the repository's name (repo_name; without one,
-    the config's `repository`, else `repository`)."""
+    the config's `repository`, else `repository`). With `job` (the manual
+    template), the file is that job's manual workflow: the config is
+    narrowed to the job (manual_config), and the template's `__KEY__` is
+    the job's validated name, `__NAME__` its row name as a JSON string and
+    `__FILE__` the file's path."""
     trigger = trigger or template_trigger(template)
     repo = repo or config.get("repository") or "repository"
+    if job is not None:
+        name = json.dumps(job_row(config, repo, job))
+        config = manual_config(config, job)
+        template = (template.replace("__FILE__", manual_workflow_path(job))
+                    .replace("__KEY__", job).replace("__NAME__", name))
     own = runner_groups(config, trigger) if trigger in \
         TRIGGER_PERMISSIONS else []
     text = template
@@ -2078,11 +2103,32 @@ def has_merge_jobs(config):
     return any("merge" in j["on"] for j in config["jobs"].values())
 
 
+def manual_workflow_path(name):
+    """The manual workflow of a job that allows manual runs."""
+    return MANUAL_WORKFLOW_PREFIX + name + MANUAL_WORKFLOW_SUFFIX
+
+
+def manual_path_job(rel):
+    """The job a path names as `git-cicd-manual-<job>.yml` (the middle a
+    valid job name, so no `/`), else None."""
+    if not (rel.startswith(MANUAL_WORKFLOW_PREFIX)
+            and rel.endswith(MANUAL_WORKFLOW_SUFFIX)):
+        return None
+    name = rel[len(MANUAL_WORKFLOW_PREFIX):-len(MANUAL_WORKFLOW_SUFFIX)]
+    return name if JOB_NAME_RE.match(name) else None
+
+
+def manual_config(config, name):
+    """The config one job's manual workflow is rendered from: the config
+    with that job only, so the form, the runner jobs and the report job are
+    the job's own."""
+    return dict(config, jobs={name: config["jobs"][name]})
+
+
 # Why a trigger's workflow is not generated, for generate and verify.
 NOT_GENERATED = {
     "merge": "no job has merge in on",
     "cron": "no job has cron in on",
-    "manual": "no job allows manual runs",
 }
 
 
@@ -2091,8 +2137,8 @@ def rendered_triggers(config):
     merge when no job has merge in on (a push must not start a run that can
     never need anything), cron when no job has cron in on (GitHub needs an event under on:, and a
     schedule must never fire with nothing to run), and manual when no job
-    allows manual runs (the form's `job` dropdown needs an option, and a
-    workflow with nothing to run must not exist)."""
+    allows manual runs (each manual workflow is one job's; a workflow with
+    nothing to run must not exist)."""
     present = {"merge": has_merge_jobs(config),
                "cron": has_cron_jobs(config),
                "manual": has_manual_jobs(config)}
@@ -2100,16 +2146,30 @@ def rendered_triggers(config):
 
 
 def stale_triggers(config):
-    """The triggers whose workflow the config no longer generates (generate
-    removes their files, verify fails while one is there): merge when no job
-    has merge in on, cron when no job has cron in on, manual when no job allows manual runs."""
-    return [t for t in GENERATED_TRIGGERS
-            if t not in rendered_triggers(config)]
+    """The triggers of one workflow file (WORKFLOWS) whose workflow the
+    config no longer generates (generate removes their files, verify fails
+    while one is there): merge when no job has merge in on, cron when no job
+    has cron in on. The manual workflows are one per job (stale_paths)."""
+    return [t for t in WORKFLOWS if t not in rendered_triggers(config)]
+
+
+def generated_files(config):
+    """[(trigger, job, path)] of every workflow the config generates, in
+    trigger order, the manual workflows one per job that allows manual runs
+    in config order (job None for the other triggers)."""
+    files = []
+    for trigger in rendered_triggers(config):
+        if trigger == "manual":
+            files += [("manual", n, manual_workflow_path(n))
+                      for n in manual_job_names(config)]
+        else:
+            files.append((trigger, None, WORKFLOWS[trigger][1]))
+    return files
 
 
 def render_workflows(config, tool, templates=None, repo=None):
-    """{path: text} for every workflow the config generates, in trigger
-    order."""
+    """{path: text} for every workflow the config generates
+    (generated_files), in that order."""
     if repo is not None and (EXPRESSION_MARK in repo or not all(
             ch.isprintable() for ch in repo)):
         raise UsageError(f"the repository's name {repo!r} cannot be written "
@@ -2117,17 +2177,63 @@ def render_workflows(config, tool, templates=None, repo=None):
                          f"{EXPRESSION_MARK}); set \"repository\" in the "
                          "config to the repository's name")
     out = {}
-    for trigger in rendered_triggers(config):
+    for trigger, job, rel in generated_files(config):
         template = (templates or {}).get(trigger)
         if template is None:
             template = template_text(trigger)
-        out[WORKFLOWS[trigger][1]] = render_workflow(config, tool, template,
-                                                     trigger, repo)
+        out[rel] = render_workflow(config, tool, template, trigger, repo,
+                                   job)
     return out
 
 
-def generated_paths():
-    return [WORKFLOWS[m][1] for m in GENERATED_TRIGGERS]
+def generated_paths(config):
+    """The paths of every workflow the config generates."""
+    return [rel for _, _, rel in generated_files(config)]
+
+
+# What generate writes, for the help text (which reads no config).
+GENERATED_PATTERN = (".github/workflows/git-cicd-<trigger>.yml (open, merge, "
+                     "cron) and git-cicd-manual-<job>.yml for each job that "
+                     "allows manual runs")
+
+
+def stale_paths(config, root):
+    """[(path, why)] of every git-cicd workflow in the checkout that the
+    config does not generate: the file of a trigger no job uses
+    (stale_triggers), every `git-cicd-manual-*.yml` that no job allowing
+    manual runs accounts for, the single Manual workflow of 0.4 and earlier
+    and the single workflow before the per-trigger files. generate removes
+    each one; verify fails while one is there."""
+    out = []
+    for trigger in stale_triggers(config):
+        rel = WORKFLOWS[trigger][1]
+        if os.path.lexists(os.path.join(root, rel)):
+            out.append((rel, NOT_GENERATED[trigger]))
+    expected = set(generated_paths(config))
+    directory = os.path.dirname(MANUAL_WORKFLOW_PREFIX)
+    try:
+        entries = sorted(os.listdir(os.path.join(root, directory)))
+    except OSError:
+        entries = []
+    prefix = os.path.basename(MANUAL_WORKFLOW_PREFIX)
+    for entry in entries:
+        rel = f"{directory}/{entry}"
+        if entry.startswith(prefix) and entry.endswith(
+                MANUAL_WORKFLOW_SUFFIX) and rel not in expected:
+            name = manual_path_job(rel)
+            why = (f"no job {name} allows manual runs" if name else
+                   "no job allows manual runs from it")
+            out.append((rel, why))
+    if os.path.lexists(os.path.join(root, OLD_MANUAL_WORKFLOW_PATH)):
+        out.append((OLD_MANUAL_WORKFLOW_PATH,
+                    "the single Manual workflow of earlier git-cicd "
+                    "versions, replaced by one workflow per job that allows "
+                    "manual runs"))
+    if os.path.lexists(os.path.join(root, LEGACY_WORKFLOW_PATH)):
+        out.append((LEGACY_WORKFLOW_PATH,
+                    "the single workflow of earlier git-cicd versions, "
+                    "replaced by the per-trigger workflows"))
+    return out
 
 
 def generate_command(tool):
@@ -2135,8 +2241,9 @@ def generate_command(tool):
 
 
 def verify_workflow(config, root, tool=None):
-    """Regenerate every workflow in memory and compare each whole file; the
-    single file of earlier versions must be gone.
+    """Regenerate every workflow in memory and compare each whole file;
+    every git-cicd workflow the config does not generate (stale_paths) must
+    be gone.
 
     Return (ok, message); message holds a unified diff per file that differs
     and the command to run when anything does not match."""
@@ -2156,7 +2263,7 @@ def verify_workflow(config, root, tool=None):
         if actual is None:
             problems.append(f"{rel} is missing\n")
             continue
-        other = _committed_repo(config, actual, repo)
+        other = _committed_repo(config, actual, repo, manual_path_job(rel))
         if other is not None and render_workflows(
                 config, tool, repo=other).get(rel) == actual:
             problems.append(
@@ -2174,18 +2281,10 @@ def verify_workflow(config, root, tool=None):
                 tofile=f"{rel} (generated from the config)")))
     commit = ", ".join(rendered)
     removals = []
-    for trigger in stale_triggers(config):
-        rel = WORKFLOWS[trigger][1]
-        if os.path.lexists(os.path.join(root, rel)):
-            problems.append(f"{rel} is still there, but "
-                            f"{NOT_GENERATED[trigger]} (generate removes "
-                            "it)\n")
-            removals.append(rel)
-    if os.path.lexists(os.path.join(root, LEGACY_WORKFLOW_PATH)):
-        problems.append(f"{LEGACY_WORKFLOW_PATH} is still there (the single "
-                        "workflow of earlier git-cicd versions; generate "
-                        "removes it)\n")
-        removals.append(LEGACY_WORKFLOW_PATH)
+    for rel, why in stale_paths(config, root):
+        problems.append(f"{rel} is still there, but it is not generated "
+                        f"({why}; generate removes it)\n")
+        removals.append(rel)
     if removals:
         commit += f" and the removal of {', '.join(removals)}"
     if not problems:
@@ -2263,27 +2362,26 @@ def repo_name(root, config=None):
     return repo_identity(root, config)[0]
 
 
-def _committed_repo(config, text, repo):
-    """The repository name a committed Manual workflow was generated for,
-    read from its first `job` option, when it is not `repo`; else None."""
-    names = manual_job_names(config)
-    if not names:
+def _committed_repo(config, text, repo, job=None):
+    """The repository name a committed manual workflow of `job` was
+    generated for, read from its workflow name (the job's row name), when it
+    is not `repo`; else None (and for every other workflow)."""
+    if job is None or job not in config["jobs"]:
         return None
-    first = names[0]
-    title = config["jobs"][first].get("title") or default_title(first)
-    prefix, suffix = f"{title} / ", f":{first}"
-    for line in text.splitlines():
-        m = re.fullmatch(r"          - (\".*\")", line)
-        if not m:
-            continue
-        try:
-            value = json.loads(m.group(1))
-        except ValueError:
-            continue
-        if value.startswith(prefix) and value.endswith(suffix):
-            other = value[len(prefix):-len(suffix)]
-            if other and other != repo:
-                return other
+    title = config["jobs"][job].get("title") or default_title(job)
+    prefix, suffix = f"{title} / ", f":{job}"
+    m = re.search(r"^name: (\".*\")$", text, re.M)
+    if not m:
+        return None
+    try:
+        value = json.loads(m.group(1))
+    except ValueError:
+        return None
+    if isinstance(value, str) and value.startswith(prefix) and \
+            value.endswith(suffix):
+        other = value[len(prefix):-len(suffix)]
+        if other and other != repo:
+            return other
     return None
 
 
@@ -2934,17 +3032,9 @@ def cmd_generate(args, root):
         print(f"wrote {rel}")
         if rel == WORKFLOWS["merge"][1] and branches_note(config):
             print(branches_note(config))
-    for trigger in stale_triggers(config):
-        rel = WORKFLOWS[trigger][1]
-        if os.path.lexists(os.path.join(root, rel)):
-            os.remove(os.path.join(root, rel))
-            print(f"removed {rel} ({NOT_GENERATED[trigger]}; commit the "
-                  "removal)")
-    legacy = os.path.join(root, LEGACY_WORKFLOW_PATH)
-    if os.path.lexists(legacy):
-        os.remove(legacy)
-        print(f"removed {LEGACY_WORKFLOW_PATH} (replaced by the per-trigger "
-              "workflows; commit the removal)")
+    for rel, why in stale_paths(config, root):
+        os.remove(os.path.join(root, rel))
+        print(f"removed {rel} ({why}; commit the removal)")
     return 0
 
 
@@ -3122,11 +3212,11 @@ def build_parser():
                         "named by its row (::group:: ... ::endgroup::)")
 
     add("generate", cmd_generate,
-        f"write {', '.join(generated_paths())} from the config (and remove "
-        f"{LEGACY_WORKFLOW_PATH})")
+        f"write {GENERATED_PATTERN} from the config, and remove every "
+        "git-cicd workflow it does not generate")
     add("verify", cmd_verify,
-        f"check that {', '.join(generated_paths())} match what the config "
-        f"generates and {LEGACY_WORKFLOW_PATH} is gone")
+        f"check that {GENERATED_PATTERN} match what the config generates "
+        "and no other git-cicd workflow is there")
 
     p = add("report", cmd_report, "one line per job with times, and one "
             "verdict")

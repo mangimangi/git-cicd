@@ -91,9 +91,10 @@ JSON
     [ ! -e "$INSTALL_DIR/templates/workflow.yml" ]
     [ ! -e .github/workflows/git-cicd.yml ]
     grep -q "0 3 \* \* \*" .github/workflows/git-cicd-cron.yml
-    for trigger in open cron manual; do
+    for trigger in open cron; do
         [ -f ".github/workflows/git-cicd-$trigger.yml" ]
     done
+    [ -f .github/workflows/git-cicd-manual-nightly.yml ]  # one per manual job
     [ ! -e .github/workflows/git-cicd-merge.yml ]  # no job has merge
     grep -qx "$INSTALL_DIR/git-cicd" "$MANIFEST"
     ! grep -q '^\.github/workflows/' "$MANIFEST"
