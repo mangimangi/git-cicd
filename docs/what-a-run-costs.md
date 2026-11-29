@@ -191,5 +191,70 @@ and Merge since 0.3.0 one minute per merge instead of three.
 
 ## After
 
-(Added by gcd-c316.5, measured on the runs of the epic's own pull request
-with the new workflows.)
+### Runs read
+
+**None yet, of any kind.** On 2026-11-29, when gcd-c316.2-.4 were committed
+(branch `gcd-c316/impl`, commits 00866c5, 12a8e3c and cee5e6e), the branch
+had not been pushed and the epic had no pull request: the host read API
+returned no workflow run for `gcd-c316/impl` and no pull request from it.
+
+- **Open**: the first Open run of the new workflows is the epic's pull
+  request into `plan/git-dev-4ed0`, which this session did not open.
+- **Merge**: none until a merge job runs on a branch with the new workflow
+  (here only `main`, after the integration pull request is merged).
+- **Manual**: none until the owner starts one from `main` with the new
+  workflow.
+- **Cron**: none; the schedule (`0 9 * * 1`) runs only from `main`'s copy,
+  and has not fired with the old one either.
+
+So the numbers below are **projected, not measured**: the same runs read
+for "Before", with each run's step times (not its runner jobs) added up as
+the folded workflow runs them, one after another in one runner job. The
+projection leaves out the few seconds each folded job no longer spends
+setting up a runner and checking out, and it leaves out queueing: a run
+then waits once for a runner instead of once per job. Replace this section
+with the measured runs (ids and dates) once the epic's pull request has run.
+
+### Before and after, per kind of run
+
+Successful first attempts only. "Wall" is from the first runner job's start
+to the last one's end; "after" wall is the sum of the step times.
+
+| kind of run | runs | runner jobs before | billed before | wall before | runner jobs after | billed after (projected) | wall after (projected) |
+|---|---|---|---|---|---|---|---|
+| open, needing nothing | 2 | 3 | 3.0 | 22 s | 1 | 1.0 | 8 s |
+| open, needing 1 job | 6 | 3 | 3.0 | 54 s | 1 | 1.0 | 36 s |
+| open, needing 2 jobs | 15 | 4 | 5.0 | 117 s | 1 | 2.0 | 96 s |
+| open, needing 3 jobs | 15 | 5 | 6.3 | 129 s | 1 | 2.6 | 127 s |
+| open, needing 4 jobs (today's PR: test, version-check, vendor-check, upgrade-check) | 5 | 6 | 8.2 | 147 s | 1 | 3.8 | 201 s |
+| merge on `main` (`release`) | 20 | 3 | 3.0 | 27 s | 1 | 1.0 | 15 s |
+| merge needing nothing (stopped by 0.3.0) | 113 | 3 | 3.0 | 51 s | 1 | 1.0 | 10 s |
+| manual `update-vendored` (a secret: runs alone) | 8 | 3 | 3.1 | 44 s | 3 | 3 | about 44 s |
+| manual `release` or `upgrade-check` | 0 | 3 | 3 | - | 1 | 1 | - |
+| cron `update-vendored` (a secret: runs alone) | 0 | 3 | 3 | - | 3 | 3 | - |
+
+**What the fold costs in time.** Jobs that ran side by side now run one
+after another. A run whose jobs are short gets faster (no runner to set up
+per job, no queue per job); a run with several long jobs gets slower by
+about the length of all but its longest job. This repository's Open run
+needing all four jobs - `test` (about 105 s) and `upgrade-check` (about
+100 s) are the long ones - goes from about 2.5 minutes to about 3.4 minutes
+of wall time, while its billed minutes go from 8 to 4.
+
+### Conclusion
+
+Projected from git-cicd's own 219 runs of 2026-11-27 to 2026-11-29 and to be
+confirmed by the first runs of the new workflows: since the fold, a
+git-cicd run whose needed jobs declare no secret and no permission is one
+runner job instead of two plus one per job, so it bills its total time
+rounded up once - 1 minute instead of 3 for a run that needs nothing or a
+merge into `main`, and about 2 to 4 minutes instead of 5 to 8 for a pull
+request that needs two to four jobs (roughly half, or 89 instead of 249 of
+the Open minutes of 2026-11-28). A job that declares a secret or a
+permission still runs alone, so runs like a scheduled or manual
+`update-vendored` still bill 3 minutes. The price is wall time: jobs that
+held nothing now run one after another, so a pull request with several
+long jobs takes about the sum of their times instead of the longest of
+them (about a minute more for this repository). The Merge minutes that
+matched Open minutes on 2026-11-28 came from Merge then running on every
+branch (fixed in 0.3.0), not from the queue's wait, which bills seconds.
