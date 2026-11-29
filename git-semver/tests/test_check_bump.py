@@ -306,7 +306,7 @@ class TestCheckBumpFix:
         write(pr_repo, "src/app.py", "b\n")
         commit(pr_repo, "feat: change app")
         before = count(pr_repo)
-        rc, out = run_check(capsys, base="main")
+        rc, out = run_check(capsys, base="main", fix=True)
         assert rc == 1
         assert count(pr_repo) == before + 1
         assert (pr_repo / "VERSION").read_text() == "1.2.4\n"
@@ -325,6 +325,20 @@ class TestCheckBumpFix:
         # The fixed head now passes the check.
         assert run_check(capsys, base="main")[0] == 0
 
+    def test_default_without_token_changes_nothing(self, pr_repo, capsys):
+        """A local run (no token, no origin) makes no commit it cannot push."""
+        write(pr_repo, "src/app.py", "b\n")
+        head = commit(pr_repo, "feat: change app")
+        rc, out = run_check(capsys, base="main")
+        assert rc == 1
+        assert g(pr_repo, "rev-parse", "HEAD") == head
+        assert g(pr_repo, "status", "--porcelain") == ""
+        assert (pr_repo / "VERSION").read_text() == "1.2.3\n"
+        assert "Not making the bump: it could not be pushed: no " \
+            "CICD_WRITE_TOKEN" in out
+        assert "  fix: run `git-semver bump patch --no-push` on the branch " \
+            "and push the commit" in out
+
     def test_root_and_subdir_one_commit(self, pr_repo, capsys):
         set_config(pr_repo, bump_on="pull_request",
                    backend={"version_file": "backend/VERSION",
@@ -339,7 +353,7 @@ class TestCheckBumpFix:
         write(pr_repo, "backend/x.py", "b\n")
         commit(pr_repo)
         before = count(pr_repo)
-        rc, out = run_check(capsys, base="main")
+        rc, out = run_check(capsys, base="main", fix=True)
         assert rc == 1
         assert count(pr_repo) == before + 1
         assert g(pr_repo, "log", "-1", "--format=%s") == (
@@ -360,7 +374,7 @@ class TestCheckBumpFix:
         write(pr_repo, "VERSION", "1.3.0\n")
         write(pr_repo, "backend/x.py", "b\n")
         commit(pr_repo)
-        rc, out = run_check(capsys, base="main")
+        rc, out = run_check(capsys, base="main", fix=True)
         assert rc == 1
         assert g(pr_repo, "log", "-1", "--format=%s") == \
             "chore: bump version (backend 0.3.0 -> 0.3.1)"
@@ -452,14 +466,14 @@ class TestCheckBumpFix:
         commit(pr_repo)
         with pytest.raises(git_semver.SemverError,
                            match=f"head is {bad}, HEAD is "):
-            git_semver.cmd_check_bump(args(base="main", head=bad))
+            git_semver.cmd_check_bump(args(base="main", head=bad, fix=True))
 
     def test_unrelated_worktree_changes_not_committed(self, pr_repo, capsys):
         write(pr_repo, "src/app.py", "b\n")
         commit(pr_repo)
         write(pr_repo, "README.md", "dirty\n")
         write(pr_repo, "untracked.txt", "x\n")
-        run_check(capsys, base="main")
+        run_check(capsys, base="main", fix=True)
         files = g(pr_repo, "show", "--name-only", "--format=", "HEAD").split()
         assert "README.md" not in files and "untracked.txt" not in files
         status = g(pr_repo, "status", "--porcelain")
@@ -469,7 +483,7 @@ class TestCheckBumpFix:
         g(pr_repo, "tag", "v1.2.7")
         write(pr_repo, "src/app.py", "b\n")
         commit(pr_repo)
-        run_check(capsys, base="main")
+        run_check(capsys, base="main", fix=True)
         assert (pr_repo / "VERSION").read_text() == "1.2.8\n"
 
     def test_configured_identity_is_used(self, pr_repo, capsys):
@@ -477,7 +491,7 @@ class TestCheckBumpFix:
         g(pr_repo, "config", "user.email", "someone@example.com")
         write(pr_repo, "src/app.py", "b\n")
         commit(pr_repo)
-        run_check(capsys, base="main")
+        run_check(capsys, base="main", fix=True)
         assert g(pr_repo, "log", "-1", "--format=%ae") == "someone@example.com"
 
     def test_fallback_identity_without_config(self, pr_repo, capsys,
@@ -486,7 +500,7 @@ class TestCheckBumpFix:
         monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
         write(pr_repo, "src/app.py", "b\n")
         commit(pr_repo)
-        run_check(capsys, base="main")
+        run_check(capsys, base="main", fix=True)
         assert g(pr_repo, "log", "-1", "--format=%ae") == \
             "git-semver@users.noreply.github.com"
 
@@ -562,12 +576,40 @@ class TestCheckBumpPush:
         assert calls == []
 
     def _refused(self, capsys, push_boundary, reason, pushes=0, **kwargs):
+        """The fix cannot be pushed for `reason`.
+
+        With pushes=0 the refusal is known before anything is written: by
+        default nothing changes, and with --fix the commit is made and is
+        said not to be pushed. With pushes=1 the push itself fails, after
+        the commit.
+        """
         calls, _ = push_boundary
+        repo = Path.cwd()
+        fix_line = "  fix: run `git-semver bump patch --no-push` on the branch"
+        if pushes == 0:
+            head = g(repo, "rev-parse", "HEAD")
+            index = (repo / ".git" / "index").read_bytes()
+            rc, out = run_check(capsys, base="main", **kwargs)
+            assert rc == 1
+            assert calls == []
+            assert g(repo, "rev-parse", "HEAD") == head
+            assert g(repo, "status", "--porcelain") == ""
+            assert (repo / ".git" / "index").read_bytes() == index
+            assert (repo / "VERSION").read_text() == "1.2.3\n"
+            assert f"Not making the bump: it could not be pushed: {reason}" in out
+            assert "pass --fix to make the commit here anyway" in out
+            assert fix_line in out
+            assert "Raised" not in out and "Made commit" not in out
+            kwargs["fix"] = True
         rc, out = run_check(capsys, base="main", **kwargs)
         assert rc == 1
         assert len(calls) == pushes
+        sha = g(repo, "rev-parse", "HEAD")
+        assert g(repo, "log", "-1", "--format=%s") == \
+            "chore: bump version (root 1.2.3 -> 1.2.4)"
         assert f"Not pushing the bump: {reason}" in out
-        assert "  fix: run `git-semver bump patch --no-push` on the branch" in out
+        assert f"Commit {sha} was made here and not pushed" in out
+        assert fix_line in out
         return out
 
     def test_no_token(self, origin_pr, push_boundary, capsys, monkeypatch):
@@ -723,6 +765,16 @@ class TestCheckBumpProcess:
         assert "Raised root: 1.2.3 -> 1.2.4" in result.stdout
         assert g(pr_repo, "log", "-1", "--format=%s") == \
             "chore: bump version (root 1.2.3 -> 1.2.4)"
+
+    def test_default_mode_without_token_changes_nothing(self, pr_repo):
+        write(pr_repo, "src/app.py", "b\n")
+        head = commit(pr_repo)
+        result = self._run(pr_repo, "--base", "main")
+        assert result.returncode == 1, result.stderr
+        assert "Not making the bump: it could not be pushed" in result.stdout
+        assert "git-semver bump patch --no-push" in result.stdout
+        assert g(pr_repo, "rev-parse", "HEAD") == head
+        assert g(pr_repo, "status", "--porcelain") == ""
 
     def test_fixing_mode_pushes(self, origin_pr):
         result = self._run(origin_pr, "--base", "main", "--source-branch", "pr",

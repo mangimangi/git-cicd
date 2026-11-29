@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "git-deps.labels.json",
-  "description": "Labels a publisher puts on its released versions, at the root of the repository's default branch. Written by git-semver label/unlabel; read by git-deps. Unknown label names, label fields and top-level keys are allowed: a reader keeps and ignores what it does not know.",
+  "description": "Labels a publisher puts on its released versions, at the root of the repository's default branch. Written by git-semver label/unlabel; read by an installer (git-vendored first) before it installs a version. Unknown label names, label fields and top-level keys are allowed: a reader keeps and ignores what it does not know.",
   "type": "object",
   "required": ["format", "versions"],
   "additionalProperties": true,

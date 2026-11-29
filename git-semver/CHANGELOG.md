@@ -2,6 +2,29 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.5.1] - 2026-11-29
+
+### Changed
+- gsv-4fd1: check-bump makes no commit it is not going to push (#139)
+- gsv-3405: the README stops pointing at git-deps (#138)
+- chore: install git-dev v0.1.1 (#137)
+- chore: install git-vendored v0.2.3 (#136)
+- Revert "git-dev is a private vendor: say so in its config" (#135)
+- git-dev is a private vendor: say so in its config (#134)
+- Every pull request runs the upgrade check (plan git-dev-0b7f) (#133)
+- chore: install git-dev v0.1.0 (#131)
+- chore: install git-semver v0.5.0, git-vendored v0.2.1 (#130)
+- chore: install git-deps v0.2.0 (#129)
+- chore: install git-cicd v0.4.2, git-semver v0.3.0, git-vendored v0.1.0 (#128)
+
+## [Unreleased]
+
+### Fixed
+- check-bump in fixing mode decides whether the bump could be pushed (token, source branch on origin, not the target or a release branch, not moved on) before writing anything; by default, when it cannot, it makes no commit and changes no file, fails with the reason and the git-semver bump command, so a local run (git-cicd check) no longer leaves an unpushed bump commit in the checkout. An explicit --fix still makes the commit and says it was not pushed; --no-fix and CI pushes are unchanged
+
+### Changed
+- README, AGENTS.md, the labels schema's description and the code comments no longer point at git-deps: git-deps.labels.json is described as what an installer (git-vendored first) reads before it installs a version, and GIT_DEPS_OVERRIDES as the variable under which an installer installs a tool at an unreleased ref for one run; both names are historical and kept. Behaviour, file name, variable name and file format are unchanged
+
 ## [0.5.0] - 2026-11-28
 
 ### Added
