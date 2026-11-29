@@ -554,9 +554,15 @@ report, not in the list of checks**:
   git-cicd:decide`, its own runner job, or the row of the runner job it
   shared with the jobs declaring the same, such as `Version Check + Real
   Install / git-vendored:version-check+real-install`) and the reason; then, for every
-  job that failed or could not run, a section with the last lines of its
-  output (at most 20, with the values of the documented secrets and of
-  `GITHUB_TOKEN` replaced by `***`).
+  job that failed or could not run, a section with the lines of its failed
+  step's output that carry the failure and its last lines: the last 20
+  lines, and before them up to 10 earlier lines that carry a failure (a
+  line starting with `FAILED `, `ERROR `, `E   ` or `not ok `, or containing
+  `Traceback (most recent call last)` or `AssertionError`: pytest's and
+  bats' failure lines), in the order they were printed, then `...` when
+  lines between them were skipped; output with no such line shows only its
+  last 20 lines. The values of the documented secrets and of `GITHUB_TOKEN`
+  are replaced by `***` in all of them.
 - **The status description** of `Verdict / git-cicd:verdict` names the
   failed jobs first, by job name (`FAILED - failed: test, lint; 3 of 4 jobs
   needed, 1 passed, 2 failed`), within GitHub's 140 characters (as many
@@ -580,7 +586,8 @@ report, not in the list of checks**:
   has no check run any more).
 
 `git-cicd check` prints the same table locally: every job by its row, its
-result and time, and for a failed job the last lines of its output.
+result and time, and for a failed job the lines of its output that carry
+the failure and its last lines (the same excerpt as the job summary).
 
 ### The report
 

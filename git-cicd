@@ -1499,6 +1499,48 @@ def secret_notes(absent):
 
 
 OUTPUT_TAIL_LINES = 20  # the lines of a failed step's output the report shows
+# Besides its last lines, the report shows up to OUTPUT_MARKER_LINES earlier
+# lines of a failed step's output that carry a failure: a line that starts
+# with one of OUTPUT_MARKER_PREFIXES or contains one of OUTPUT_MARKER_TEXTS
+# (pytest's and bats' failure lines), so a failure followed by many passing
+# lines is still shown.
+OUTPUT_MARKER_LINES = 10
+OUTPUT_MARKER_PREFIXES = ("FAILED ", "ERROR ", "E   ", "not ok ")
+OUTPUT_MARKER_TEXTS = ("Traceback (most recent call last)", "AssertionError")
+OUTPUT_ELISION = "..."
+
+
+def is_failure_line(line):
+    """Whether a line of a step's output carries a failure."""
+    return (line.startswith(OUTPUT_MARKER_PREFIXES)
+            or any(t in line for t in OUTPUT_MARKER_TEXTS))
+
+
+class _Excerpt:
+    """The excerpt of a step's output the report shows: up to
+    OUTPUT_MARKER_LINES failure lines that fell out of the last
+    OUTPUT_TAIL_LINES, in output order, then "..." when lines between them
+    and the last lines were skipped, then the last lines. Output with no
+    such line shows only its last lines."""
+
+    def __init__(self):
+        self.tail = collections.deque()  # (index, line)
+        self.marked = []                 # (index, line), out of the tail
+        self.count = 0
+
+    def add(self, line):
+        self.tail.append((self.count, line))
+        self.count += 1
+        if len(self.tail) > OUTPUT_TAIL_LINES:
+            index, old = self.tail.popleft()
+            if len(self.marked) < OUTPUT_MARKER_LINES and is_failure_line(old):
+                self.marked.append((index, old))
+
+    def lines(self):
+        out = [line for _, line in self.marked]
+        if self.marked and self.tail[0][0] > self.marked[-1][0] + 1:
+            out.append(OUTPUT_ELISION)
+        return out + [line for _, line in self.tail]
 
 
 def redact(text, env):
@@ -1513,12 +1555,13 @@ def redact(text, env):
 
 def _run_script(argv, root, env, header):
     """Run one script directly (list argv, no shell), streaming its output
-    (stdout and stderr, in order) and keeping its last lines. Return
-    (exit_code or None, error or None, seconds, last lines)."""
+    (stdout and stderr, in order) and keeping the excerpt the report shows
+    (_Excerpt). Return (exit_code or None, error or None, seconds, excerpt
+    lines)."""
     print(f"==> git-cicd: {header}", flush=True)
     sys.stderr.flush()
     start = time.monotonic()
-    tail = collections.deque(maxlen=OUTPUT_TAIL_LINES)
+    excerpt = _Excerpt()
     try:
         proc = subprocess.Popen(argv, cwd=root, env=env,
                                 stdout=subprocess.PIPE,
@@ -1534,11 +1577,11 @@ def _run_script(argv, root, env, header):
                 out.flush()
             else:  # a text stream without a buffer (a StringIO)
                 sys.stdout.write(line.decode("utf-8", "replace"))
-            tail.append(line.decode("utf-8", "replace").rstrip("\r\n"))
+            excerpt.add(line.decode("utf-8", "replace").rstrip("\r\n"))
         proc.stdout.close()
         code, error = proc.wait(), None
     seconds = round(time.monotonic() - start, 3)
-    return code, error, seconds, [redact(t, env) for t in tail]
+    return code, error, seconds, [redact(t, env) for t in excerpt.lines()]
 
 
 def run_job(config, root, name, facts, setup=False, files=None):
@@ -2585,7 +2628,8 @@ def format_report(rows, verdict, workflow_text, setup_note=False,
             lines.append("    setup skipped (pass --setup to run it)")
         lines += [f"    {note}" for note in r.get("notes", ())]
         if r["state"] != "passed" and r.get("output"):
-            lines.append("    the last lines of its output:")
+            lines.append("    the lines of its output that carry the failure, "
+                         "and its last lines:")
             lines += [f"    | {line}" for line in r["output"]]
     lines += [f"  {note}" for note in notes]
     lines.append(workflow_text)
@@ -2623,8 +2667,8 @@ def _md_block(lines):
 def format_markdown(rows, verdict, workflow_text, setup_note=False,
                     header="git-cicd report", notes=()):
     """The job summary: one row per job with its state, time, the runner job
-    it ran in and the detail; then, for each job that failed, the last lines
-    of its output."""
+    it ran in and the detail; then, for each job that failed, the lines of
+    its output that carry the failure and its last lines."""
     word = verdict.split(" ", 1)[0]
     lines = [f"## {VERDICT_STATUS}: {word}", "", f"**{_md(verdict)}**", "",
              _md(header), "",
@@ -2654,7 +2698,8 @@ def format_markdown(rows, verdict, workflow_text, setup_note=False,
             lines += ["", f"### {_md_code(r['display'])} {r['state']}", "",
                       f"{_md(r['detail'])}."]
             if r.get("output"):
-                lines += ["", "The last lines of its output:", ""]
+                lines += ["", "The lines of its output that carry the "
+                          "failure, and its last lines:", ""]
                 lines += _md_block(r["output"])
     lines += ["", f"Workflow: {_md(workflow_text)}", ""]
     return "\n".join(lines)

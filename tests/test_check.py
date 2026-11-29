@@ -427,7 +427,8 @@ def test_check_job_runs_an_included_job(project):
 def test_check_prints_the_table_the_job_summary_shows(project, tmp_path):
     """Locally, check prints the same rows as the job summary of a host
     run: every job by `<name> / <repo>:<job>` with its result and time, and
-    for a failed job the last lines of its output."""
+    for a failed job the lines of its output that carry the failure and its
+    last lines."""
     project.script("ci/fail.sh", LOG + 'echo "it broke here"\nexit 1\n')
     cfg = git_cicd.json.loads(
         (project.path / ".vendored/configs/git-cicd.json").read_text())
@@ -449,8 +450,8 @@ def test_check_prints_the_table_the_job_summary_shows(project, tmp_path):
         assert state.split(" (")[0] in text[0] and seconds in text[0]
     assert "### `Second / repo:second` failed" in md
     assert "it broke here" in md.split("### `Second / repo:second`", 1)[1]
-    assert "    the last lines of its output:\n    | it broke here\n" in \
-        report
+    assert ("    the lines of its output that carry the failure, and its last "
+            "lines:\n    | it broke here\n") in report
 
 
 # ── the target check reads ──────────────────────────────────────────────────

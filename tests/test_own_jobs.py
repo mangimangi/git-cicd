@@ -469,18 +469,20 @@ def test_updates_of_the_owners_tools_merge_on_green(monkeypatch):
     """The installed .vendored/install reads `automerge` as true for each of
     the owner's tools installed here, keeps it as the repository's own field
     on an update, and so requests auto-merge for an update of any of them.
-    git-deps (about to be removed) is left as it was."""
+    An update that also changes a vendor that does not allow auto-merge (a
+    made-up entry in this test's own data, not an installed vendor, so the
+    test holds whichever other vendors are installed) does not request it."""
     install = _installed_install()
     monkeypatch.chdir(ROOT)
     vendors = install.load_config()["vendors"]
     for name in OWNERS_TOOLS:
         assert vendors[name]["automerge"] is True, name
-    assert "automerge" not in vendors["git-deps"]
     assert "automerge" in install.REPO_OWNED_FIELDS
     changed = [{"vendor": n} for n in OWNERS_TOOLS]
     assert install._automerge_decision(changed, vendors)[0] is True
+    with_other = dict(vendors, **{"made-up-vendor": {}})
     assert install._automerge_decision(
-        changed + [{"vendor": "git-deps"}], vendors)[0] is False
+        changed + [{"vendor": "made-up-vendor"}], with_other)[0] is False
 
 
 def test_the_vendor_check_does_not_protect_a_registry(monkeypatch):

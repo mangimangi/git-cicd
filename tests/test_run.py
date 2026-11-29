@@ -720,3 +720,56 @@ def test_log_groups_wrap_the_job_in_its_row(repo, log, tmp_path):
     # an unknown job still closes the group it opened
     result = run_job(repo, "nope", base, head, "--log-groups")
     assert result.stdout.splitlines() == ["::group::nope", "::endgroup::"]
+
+
+def _excerpt_of(lines):
+    excerpt = git_cicd._Excerpt()
+    for line in lines:
+        excerpt.add(line)
+    return excerpt.lines()
+
+
+def test_a_failure_followed_by_many_passing_lines_is_kept(repo, log,
+                                                          tmp_path):
+    """A step that runs pytest then bats (one step, as ci/test.sh does):
+    the pytest failure is far above the last lines, and the result keeps it
+    before the last lines, after a "..." line."""
+    passing = "".join(f'echo "ok {i} passes"\n' for i in range(30))
+    repo.script("ci/a.sh", 'echo "collected 3 items"\n'
+                'echo "FAILED tests/x.py::t - AssertionError $CICD_WRITE_TOKEN"\n'
+                'echo "1 failed, 2 passed"\n' + passing + "exit 1\n")
+    base, head = setup_repo(repo, {
+        "t": {"on": ["open"], "branches": ["**"], "steps": ["ci/a.sh"],
+              "secrets": ["CICD_WRITE_TOKEN"]}}, log)
+    out = tmp_path / "result.json"
+    result = run_job(repo, "t", base, head, "--result", str(out),
+                     env=env_for(log, CICD_WRITE_TOKEN="tok-value"))
+    assert result.returncode == 1
+    output = json.loads(out.read_text())["steps"][0]["output"]
+    assert output[:2] == ["FAILED tests/x.py::t - AssertionError ***", "..."]
+    assert output[2:] == [f"ok {i} passes" for i in range(10, 30)]
+    assert "tok-value" not in out.read_text()
+
+
+def test_the_excerpt_rule():
+    tail = git_cicd.OUTPUT_TAIL_LINES
+    # no failure line: only the last lines, as before, no "..."
+    lines = [f"line {i}" for i in range(50)]
+    assert _excerpt_of(lines) == lines[-tail:]
+    # each marker, in output order; a marker still in the tail is not
+    # repeated; no "..." when nothing between was skipped
+    markers = ["FAILED a", "ERROR b", "E   c", "not ok 1 d",
+               "Traceback (most recent call last):", "x AssertionError y"]
+    lines = markers + [f"line {i}" for i in range(tail - 1)] + ["FAILED z"]
+    assert _excerpt_of(lines) == markers + lines[len(markers):]
+    lines = ["FAILED a", "skipped"] + [f"line {i}" for i in range(tail)]
+    assert _excerpt_of(lines) == ["FAILED a", "..."] + lines[2:]
+    # at most OUTPUT_MARKER_LINES markers
+    cap = git_cicd.OUTPUT_MARKER_LINES
+    lines = [f"FAILED t{i}" for i in range(cap + 5)] + \
+        [f"line {i}" for i in range(tail)]
+    assert _excerpt_of(lines) == [f"FAILED t{i}" for i in range(cap)] + \
+        ["..."] + lines[-tail:]
+    # short output: everything
+    assert _excerpt_of(["FAILED a", "b"]) == ["FAILED a", "b"]
+    assert _excerpt_of([]) == []
