@@ -713,7 +713,9 @@ def test_log_groups_wrap_the_job_in_its_row(repo, log, tmp_path):
     lines = result.stdout.splitlines()
     assert lines[0] == "::group::Tee / repo:t"
     assert lines.index("inside") < lines.index("::endgroup::")
-    assert lines[-1].startswith("==> git-cicd: job t: passed")
+    assert lines[-1].startswith("==> git-cicd: job t: passed in ")
+    # the group closes on the job's result line, printed again after it
+    assert lines[-3:] == [lines[-1], "::endgroup::", lines[-1]]
     # without the flag, no group: the tool never asks the platform
     result = run_job(repo, "t", base, head)
     assert "::group::" not in result.stdout

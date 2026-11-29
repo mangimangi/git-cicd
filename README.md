@@ -512,7 +512,7 @@ request they are:
 
 | Row | What | Kind |
 |---|---|---|
-| `Decide / git-cicd:decide` | posts the pending status, decides which jobs the change needs, runs every needed job that holds nothing (no secret, no permission beyond the default) and, when no job runs alone, reports and posts the final status | check run (a job) |
+| `Checks / git-cicd:run` | posts the pending status, decides which jobs the change needs, runs every needed job that holds nothing (no secret, no permission beyond the default) and, when no job runs alone, reports and posts the final status | check run (a job) |
 | `<name> / <repo>:<job>` | in the report of the job that reported: one row per needed job, for example `Unit Tests / medici:unit-tests`; a check run of its own only for a job that declares a secret or a permission and is the only job declaring exactly that (it runs alone) | a row of the report; check run for a job that runs alone |
 | `<name> + <name> / <repo>:<job>+<job>` | the runner job of jobs that declare the same secrets and permissions, for example `Version Check + Real Install / git-vendored:version-check+real-install`; each of its jobs is a row of the report, which names this runner job | check run (a job) |
 | `Report / git-cicd:report` | only in a run with a job that runs alone or in a group: collects every result, writes the report, posts the final status | check run (a job) |
@@ -522,8 +522,8 @@ git-cicd owns its own three; a config job's row has the job's display name
 (its job name in title case when it has none) and `<repo>`, the name of the
 repository the workflow runs in. GitHub shows a check run after its
 workflow's name, which is the trigger's (`Open / Unit Tests / medici:unit-tests`,
-`Open / Decide / git-cicd:decide`, and on a push `Merge / Unit Tests /
-medici:unit-tests`, `Merge / Decide / git-cicd:decide`,
+`Open / Checks / git-cicd:run`, and on a push `Merge / Unit Tests /
+medici:unit-tests`, `Merge / Checks / git-cicd:run`,
 `Merge / Report / git-cicd:report`, `Cron / ...` for a schedule, and `<name> / <repo>:<job> / ...` for a manual run, whose workflow is named by the job's row); a status has no workflow and shows as
 `Verdict / git-cicd:verdict`. No row or status name carries a version: it is
 what branch protection and anything else that waits on a check refers to, and
@@ -531,7 +531,7 @@ it does not change when a tool is upgraded.
 
 **A run that needs no job** (on any trigger: a pull request that changes only
 `needs_nothing` files, a push to a branch no `merge` job names, a schedule
-with nothing to run) is the one `Decide / git-cicd:decide` job, green, and
+with nothing to run) is the one `Checks / git-cicd:run` job, green, and
 the `Verdict / git-cicd:verdict` status as always (for example
 `PASSED - 0 of 3 jobs needed: only needs_nothing files changed`). So is a run
 whose needed jobs all hold nothing: one runner job, one check run. A job
@@ -543,15 +543,16 @@ is skipped too when no job runs alone.
 ### Where a job's row is (for someone who watched per-job check rows)
 
 Up to git-cicd 0.4.2 every needed job was a check run of its own, next to
-`Decide` and `Report`. Now the jobs that hold nothing run one after another
-in the `Decide / git-cicd:decide` runner job, so **their rows are in the
+`Decide` and `Report` (the first job is `Checks / git-cicd:run` since
+0.5.x; see "Upgrading from 0.5.x"). Now the jobs that hold nothing run one after another
+in the `Checks / git-cicd:run` runner job, so **their rows are in the
 report, not in the list of checks**:
 
-- **The job summary** of the job that reported (`Decide / git-cicd:decide`,
+- **The job summary** of the job that reported (`Checks / git-cicd:run`,
   or `Report / git-cicd:report` when a job ran alone; open the run, then the
   job, then *Summary*) has one row per job: `<name> / <repo>:<job>`, its
-  result, how long it took, which runner job it ran in (`Decide /
-  git-cicd:decide`, its own runner job, or the row of the runner job it
+  result, how long it took, which runner job it ran in (`Checks /
+  git-cicd:run`, its own runner job, or the row of the runner job it
   shared with the jobs declaring the same, such as `Version Check + Real
   Install / git-vendored:version-check+real-install`) and the reason; then, for every
   job that failed or could not run, a section with the lines of its failed
@@ -572,7 +573,10 @@ report, not in the list of checks**:
   collapsible group named by its row (`Unit Tests / medici:unit-tests`;
   the workflows pass `--log-groups` to `run-jobs` and `run-job`, which print
   `::group::` and `::endgroup::`: the tool itself never asks which platform
-  it runs on), with the job's one-line result after the group.
+  it runs on). The group closes on the job's one-line result (its result
+  and how long it took, `==> git-cicd: job test: passed in 41.2s`), and the
+  same line is printed once more after the group, so a collapsed group
+  still shows it.
 - A job that declares a secret or a permission still runs apart from the
   jobs that hold nothing: alone, with its own check run
   `<name> / <repo>:<job>`, as before, or, when other jobs declare exactly
@@ -640,7 +644,7 @@ verdict:
   `PASSED - 0 of 3 jobs needed: only needs_nothing files changed`.
 
 In GitHub Actions the report is also written to the job summary of the job
-that reported (`Decide / git-cicd:decide`, or `Report / git-cicd:report` in
+that reported (`Checks / git-cicd:run`, or `Report / git-cicd:report` in
 a run with a job that runs alone; see
 [Where a job's row is](#where-a-jobs-row-is-for-someone-who-watched-per-job-check-rows)),
 and the verdict is the one always-present status with the fixed name
@@ -650,9 +654,9 @@ and the verdict is the one always-present status with the fixed name
 a *commit status* on the pull request's head commit, not a job: GitHub
 creates a job's check run only when the job is queued, and the job that
 reports is queued after every other job, so a job could not be present from
-the start. The first step of the first job (`Decide / git-cicd:decide`) sets
-the status to **pending**; the last step of the run (of `Decide /
-git-cicd:decide`, or of `Report / git-cicd:report` when a job ran alone)
+the start. The first step of the first job (`Checks / git-cicd:run`) sets
+the status to **pending**; the last step of the run (of `Checks /
+git-cicd:run`, or of `Report / git-cicd:report` when a job ran alone)
 sets it to **success** or **failure** with the verdict line as its
 description (for example `PASSED - 0 of 3 jobs needed: only needs_nothing
 files changed`; when jobs failed, their names come first), and to failure
@@ -662,7 +666,7 @@ name: no job's check run is called `Verdict / git-cicd:verdict`.
 What a reader can rely on, and from when:
 
 - From the moment GitHub creates the run for a push, the head commit has a
-  `Decide / git-cicd:decide` check (queued, then in progress), and a few
+  `Checks / git-cicd:run` check (queued, then in progress), and a few
   seconds later, when that job's first step runs, the pending
   `Verdict / git-cicd:verdict` status. This holds when the push supersedes an
   older run too: the newer run's `decide` cancels the older one's (a
@@ -689,8 +693,8 @@ same status (the last writer wins, so a `Merge` run that needs nothing could
 turn a failed `Open` verdict green). So a run of any trigger but `open` posts
 the status, pending and final, **only when no open pull request has that
 commit as its head**. Otherwise the `Open` run owns the status, and the other
-run's verdict is the check run of the job that reported (`Decide /
-git-cicd:decide`, or `Report / git-cicd:report`), which fails on a FAILED
+run's verdict is the check run of the job that reported (`Checks /
+git-cicd:run`, or `Report / git-cicd:report`), which fails on a FAILED
 verdict, and its job summary.
 
 **Wait on the `Verdict / git-cicd:verdict` status.** In branch protection,
@@ -744,10 +748,34 @@ configs that differ only in jobs that are neither `cron` nor manual (or only
 in their `paths`, `steps` or `name`, or in the `branches` of jobs not on
 `merge`) generate the same files.
 
-**One runner job where it can be.** GitHub bills every runner job rounded up
+### The names a run's page shows
+
+The names of the runner jobs and their steps are part of the runner
+adapter (the templates); the tool's rows (`<name> / <repo>:<job>`) keep
+their form. Every generated workflow has these runner jobs, and no others:
+
+| Runner job | Id | What it does | Steps, in the order they run |
+|---|---|---|---|
+| `Checks / git-cicd:run` | `decide` | always runs: decides which jobs are needed, runs every needed job that holds nothing (each in its own log group) and, when no job runs in a runner job of its own or of a group, reports and posts the verdict | `Mark the verdict pending`, `Wait for earlier runs on this branch to finish` (merge and manual only), `Check out the commit`, `Decide which jobs this change needs` (cron: `... this schedule needs`; manual: `Read the starter's role`, `Decide whether the job may run`), `Stop if a newer push replaced this run` (open only), `Run the config's jobs (each in its own log group)`, `Upload decisions and results`, `Check the workflows match the config`, `Write the report`, `Post the verdict` (cron marks the verdict pending after deciding, once it knows the branches) |
+| the row, `<name> / <repo>:<job>`, or `<name> + <name> / <repo>:<job>+<job>` for a group | `run-<job>`, `run-<job>-<job>` | runs a job that declares a secret or a permission, or a group of jobs declaring the same | `Check out the commit`, then for each job `Run <job> (its own log group)` and `Upload its result` (in a group of several: `Upload the result of <job>`) |
+| `Report / git-cicd:report` | `verdict` | only in a run with such a runner job: collects every result, reports and posts the verdict | `Check out the commit`, `Download decisions and results`, `Check the workflows match the config`, `Write the report`, `Post the verdict` |
+
+The first job's id stays `decide`: `needs: decide` and
+`needs.decide.outputs` name it, and the run's page shows only the name.
+The config's jobs are not steps of their own: which jobs a run needs is
+decided when it runs, after the workflow file was generated, so one step
+runs them all. A job's row is the name of its log group in that step (the
+group closes on its result line), a row of the job summary and a row of the
+report. **A job's name is never the thing to require or wait on**: require
+and wait on the commit status `Verdict / git-cicd:verdict`, which keeps its
+name and meaning.
+
+### One runner job where it can be
+
+GitHub bills every runner job rounded up
 to a whole minute, so a run is one runner job where it can be
 ([what a run costs](docs/what-a-run-costs.md)). The first job,
-`Decide / git-cicd:decide`, posts the pending status, decides, then runs
+`Checks / git-cicd:run`, posts the pending status, decides, then runs
 every needed job that **holds nothing** (declares no `secrets` and no
 `permissions` beyond its trigger's default) one after another in the same
 runner job (`git-cicd run-jobs`, each job with its own setup and its own
@@ -776,8 +804,8 @@ template's `run` job:
   so a reader finds a job's runner job by the job's name; `validate`
   refuses a config where two runner jobs would get the same id), with the
   row `<name> + <name> / <repo>:<job>+<job>`. Its jobs run one after
-  another in it, each in its own steps (`Run job <job>` and `Upload the
-  result of <job>`) that run only when decide needed that job, with its own
+  another in it, each in its own steps (`Run <job> (its own log group)` and
+  `Upload the result of <job>`) that run only when decide needed that job, with its own
   setup and its own result; a job that fails does not stop the jobs after
   it. They share the checkout, as the jobs in decide do.
 
@@ -810,7 +838,7 @@ The `open` workflow (`Open`):
 
 - Event: `pull_request` (opened, synchronize, reopened), every target
   branch; `branches` are decided by the tool.
-- Token: `contents: read` at the top level. `Decide / git-cicd:decide` and
+- Token: `contents: read` at the top level. `Checks / git-cicd:run` and
   `Report / git-cicd:report` also get `statuses: write`, the one write
   permission on `open`, to set the `Verdict / git-cicd:verdict` status
   (pending at the start, the verdict at the end); the jobs that hold nothing
@@ -872,7 +900,7 @@ The `merge` workflow (`Merge`):
   runner job of a job of its own or of a group, plus what its jobs declare
   in `permissions`. Both check out
   the landed commit on its branch with full history and tags
-  (`fetch-depth: 0`, `fetch-tags: true`). Decide also gets
+  (`fetch-depth: 0`, `fetch-tags: true`). `Checks / git-cicd:run` also gets
   `statuses: write` and `actions: read` for the queue;
   `Report / git-cicd:report` gets `statuses: write` and
   `pull-requests: read` (to see whether an open pull request owns the
@@ -1027,7 +1055,7 @@ do.
   on the repository starts a manual run. `"write"` lets anyone with write
   access start one (what every version before 0.4.0 did).
 - **How.** `manual_role` applies to every per-job manual workflow: the
-  `Decide` job of each reads the repository
+  `Checks / git-cicd:run` job of each reads the repository
   permission of the person who started the run (`github.triggering_actor`)
   with the workflow's own token, and passes it to `decide` in
   `CICD_ACTOR_ROLE` (`admin`, `write`, `read`, or empty when it could not be
@@ -1207,6 +1235,18 @@ workflows, run `generate` and commit what it writes). Then:
   longer a reserved input name, and the 25-input limit is per job.
 - A run of the old `git-cicd-manual.yml` still queued across the upgrade
   keeps its place in the one-at-a-time queue.
+
+### Upgrading from 0.5.x: the first job is `Checks / git-cicd:run`
+
+The first runner job of every generated workflow, `Decide /
+git-cicd:decide` up to 0.5.1, is now `Checks / git-cicd:run` (its id stays
+`decide`), and the steps of every runner job are named for what they do
+(see [The names a run's page shows](#the-names-a-runs-page-shows)). Run
+`generate` and commit what it writes, as for every upgrade. Nothing else
+changes: the commit status `Verdict / git-cicd:verdict` keeps its name and
+meaning. A branch rule or a script that required or waited on the
+`Decide / git-cicd:decide` check requires `Verdict / git-cicd:verdict`
+instead (a job's name is never the thing to require).
 
 ## Starting a job from a script or another repository
 
