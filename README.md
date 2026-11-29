@@ -1503,7 +1503,7 @@ Exit codes:
 
 git-cicd checks, releases and updates itself with itself. Its workflows run
 the root `./git-cicd`, so CI tests the code in the pull request. Its own
-config declares five jobs, and takes a sixth, `upgrade-check`, from an
+config declares six jobs, and takes a seventh, `upgrade-check`, from an
 included file (below):
 
 | Job | Row | Trigger | Script | What |
@@ -1512,13 +1512,27 @@ included file (below):
 | `vendor-check` | `Open / Check Vendor Files / git-cicd:vendor-check` | `open`, every branch; not by hand (`"manual": false`) | `ci/vendor-check.sh` | `python3 .vendored/check --base "$CICD_BASE"`; it sets `GITHUB_HEAD_REF` from `CICD_SOURCE_BRANCH` when unset, so a local `check` lets `chore/install-*` branches through like Actions does |
 | `version-check` | `Open / Version Check / git-cicd:version-check` | `open`, pull requests into `main`; not by hand (`"manual": false`) | `.vendored/pkg/git-semver/git-semver check-bump` | fails a pull request that changes a file in git-semver's `files` (`.vendored/configs/git-semver.json`) without raising `VERSION` above the base's |
 | `release` | `Merge / Release / git-cicd:release` | `merge` on `main`; by hand (no inputs) | `.vendored/pkg/git-semver/release` | git-semver's `release` with no subcommand; with `"bump_on": "pull_request"` it tags the landed commit with the version in `VERSION` when that version has no tag yet, pushes the tag and creates its GitHub release. It never bumps, commits or pushes to `main` |
-| `update-vendored` | `Cron / Install Vendored / git-cicd:update-vendored` | `cron` `0 9 * * 1` on `main`; by hand with the inputs `vendor` (default all), `version` (default latest), `private` (true or false; default false) | `ci/update-vendored.sh` | `python3 .vendored/install <vendor> --version <version> --pr --deps=install` (plus `--private`), with `GH_TOKEN` set to `CICD_WRITE_TOKEN` when set, else `VENDOR_PAT`, else `GITHUB_TOKEN`; the job declares the secrets `CICD_WRITE_TOKEN` and `VENDOR_PAT` (kept until the repository's secret is renamed); only CI runs it |
+| `update-vendored` | `Install Vendored / git-cicd:update-vendored` | started, never scheduled (`"on": []`): by the workspace's roll-out, `git-cicd start update-vendored` or by hand, on `main`, with the inputs `vendor` (default all), `version` (default latest), `private` (true or false; default false) | `ci/update-vendored.sh` | `python3 .vendored/install <vendor> --version <version> --pr --deps=install` (plus `--private`), with `GH_TOKEN` set to `CICD_WRITE_TOKEN` when set, else `VENDOR_PAT`, else `GITHUB_TOKEN`; the job declares the secrets `CICD_WRITE_TOKEN` and `VENDOR_PAT` (kept until the repository's secret is renamed); only CI runs it |
+| `remove-vendored` | `Remove Vendored / git-cicd:remove-vendored` | started, never scheduled (`"on": []`): by hand or `git-cicd start remove-vendored`, on `main`, with the one required input `vendor` | `ci/remove-vendored.sh` | `python3 .vendored/remove <vendor> --pr` (the vendor one argument, never part of a shell string; an empty value or one starting with `-` is refused), which pushes `chore/remove-<vendor>` and opens the removal pull request with `CICD_WRITE_TOKEN` (also `GH_TOKEN`); it never requests auto-merge; only CI runs it |
 
-`update-vendored` declares the secrets `CICD_WRITE_TOKEN` and `VENDOR_PAT`;
-`test`, `vendor-check`, `version-check` and `release` declare no secrets and
+`update-vendored` declares the secrets `CICD_WRITE_TOKEN` and `VENDOR_PAT`,
+`remove-vendored` the secret `CICD_WRITE_TOKEN`; `test`, `vendor-check`, `version-check` and `release` declare no secrets and
 no permissions, so `release` runs with `merge`'s default token and no secret.
 
-**Every pull request runs the upgrade check.** A sixth job,
+**How this repository is updated.** Nothing here runs on a schedule: the
+workspace's roll-out (git-dev's, which looks daily for newer releases) starts
+`update-vendored` in the repositories that need it, and the owner can start
+it by hand. **Updates of the owner's tools merge on green:** the registries
+of git-vendored, git-semver and git-dev (`.vendored/manifests/<vendor>.registry`)
+say `"automerge": true`, a field the repository owns and every install keeps,
+so an install pull request that changes only those vendors requests
+auto-merge and merges once its verdict is green; an update that also changes
+another vendor waits for the owner. **A vendor is removed** by starting
+`remove-vendored` (the workflow **Remove Vendored /
+git-cicd:remove-vendored**, its `vendor` field the vendor's name, for example
+`git-deps`); the owner merges the removal pull request.
+
+**Every pull request runs the upgrade check.** A seventh job,
 `upgrade-check` (row `Open / Upgrade Check / git-cicd:upgrade-check`, `open`
 on every branch), is taken from `.vendored/pkg/git-dev/jobs.json` with an
 include line whose limit is empty (`"jobs": {"upgrade-check": {}}`), so it
@@ -1555,7 +1569,9 @@ version whose release did not run; it takes no fields. Start an update the
 same way from the workflow **Install Vendored / git-cicd:update-vendored**
 and its own fields: `vendor` (for example `mangimangi/git-semver`),
 `version` and `private` (a dropdown of true, false). From the command line:
-`gh workflow run git-cicd-manual-update-vendored.yml --ref main -f vendor=mangimangi/git-semver`.
+`gh workflow run git-cicd-manual-update-vendored.yml --ref main -f vendor=mangimangi/git-semver`,
+and a removal from **Remove Vendored / git-cicd:remove-vendored**
+(`gh workflow run git-cicd-manual-remove-vendored.yml --ref main -f vendor=git-deps`).
 `test`, `version-check` and `vendor-check` run on pull requests and have no
 manual workflow (`"manual": false`). `upgrade-check` has one too (the
 workflow **Upgrade Check / git-cicd:upgrade-check**, no fields), since its

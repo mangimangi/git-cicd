@@ -1,5 +1,5 @@
 """git-cicd's own jobs: the config declares test, version-check, release,
-vendor-check and update-vendored, takes upgrade-check from git-dev's
+vendor-check, update-vendored and remove-vendored, takes upgrade-check from git-dev's
 jobs.json with an include line, and their steps call the vendored tools the
 way the workflows they replace did. The tools are replaced by fakes that log
 their argv and environment: no test runs .vendored/install or the git-semver
@@ -19,7 +19,8 @@ def test_this_repository_declares_its_own_jobs():
     config = git_cicd.load_config(str(ROOT))
     jobs = config["jobs"]
     assert list(jobs) == ["test", "version-check", "release", "vendor-check",
-                          "update-vendored", "upgrade-check"]
+                          "update-vendored", "remove-vendored",
+                          "upgrade-check"]
 
     version = jobs["version-check"]
     assert version["title"] == "Version Check"
@@ -50,13 +51,27 @@ def test_this_repository_declares_its_own_jobs():
 
     update = jobs["update-vendored"]
     assert update["title"] == "Install Vendored"
-    assert update["on"] == ["cron"] and update["cron"] == "0 9 * * 1"
+    # started (by hand, or by the workspace's roll-out), never scheduled
+    assert update["on"] == [] and update["cron"] is None
+    assert update["manual"] is True
     assert update["branches"] == ["main"]
     assert update["steps"] == [["ci/update-vendored.sh"]]
     assert {k: (v["choices"], v["default"])
             for k, v in update["inputs"].items()} == {
         "vendor": (None, "all"), "version": (None, "latest"),
         "private": (["true", "false"], "false")}
+
+    remove = jobs["remove-vendored"]
+    assert remove["title"] == "Remove Vendored"
+    assert remove["on"] == [] and remove["cron"] is None
+    assert remove["manual"] is True and remove["branches"] == ["main"]
+    assert remove["steps"] == [["ci/remove-vendored.sh"]]
+    assert {k: (v["description"], v["required"])
+            for k, v in remove["inputs"].items()} == {
+        "vendor": ("Vendor to remove", True)}
+    # no job is scheduled: the workspace's roll-out starts the update
+    assert not any("cron" in j["on"] for j in jobs.values())
+    assert not (ROOT / ".github/workflows/git-cicd-cron.yml").exists()
 
 
 def test_upgrade_check_is_included_from_git_dev_with_an_empty_limit():
@@ -77,13 +92,15 @@ def test_upgrade_check_is_included_from_git_dev_with_an_empty_limit():
 def test_each_manual_job_has_its_own_workflow_and_form():
     """The committed manual workflows, as generate writes them from this
     repository's config: one per job that allows manual runs, named by its
-    row, update-vendored's form its three named fields, release's and
-    upgrade-check's none; no job dropdown."""
+    row, update-vendored's form its three named fields, remove-vendored's its
+    one required vendor, release's and upgrade-check's none; no job
+    dropdown."""
     from tests.test_workflow import form_fields
     config = git_cicd.load_config(str(ROOT))
     rendered = git_cicd.render_workflows(config, "git-cicd")
     paths = {n: f".github/workflows/git-cicd-manual-{n}.yml"
-             for n in ("release", "update-vendored", "upgrade-check")}
+             for n in ("release", "update-vendored", "remove-vendored",
+                       "upgrade-check")}
     assert [p for p in rendered if "-manual" in p] == list(paths.values())
     assert not (ROOT / ".github/workflows/git-cicd-manual.yml").exists()
     assert config["manual_role"] == "admin"  # the default: admins only
@@ -97,6 +114,10 @@ def test_each_manual_job_has_its_own_workflow_and_form():
         assert f"\nname: {json.dumps(row)}\n" in texts[name]
     assert form_fields(texts["release"]) == {}
     assert form_fields(texts["upgrade-check"]) == {}
+    assert form_fields(texts["remove-vendored"]) == {
+        "vendor": {"description": "Vendor to remove", "required": True,
+                   "type": "string"},
+    }
     assert form_fields(texts["update-vendored"]) == {
         "vendor": {"description": "Vendor to update (or all)",
                    "required": False, "default": "all", "type": "string"},
@@ -138,8 +159,8 @@ with open(os.environ["LOG"], "a") as f:
 def own(repo, tmp_path):
     """A repository with this repository's ci/ scripts and config, and fake
     vendored tools."""
-    for name in ("vendor-check.sh", "update-vendored.sh", "setup.sh",
-                 "test.sh"):
+    for name in ("vendor-check.sh", "update-vendored.sh",
+                 "remove-vendored.sh", "setup.sh", "test.sh"):
         dest = repo.path / "ci" / name
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / "ci" / name, dest)
@@ -148,7 +169,8 @@ def own(repo, tmp_path):
         repo.write(config, (ROOT / config).read_text())
     for fake in (".vendored/pkg/git-semver/release",
                  ".vendored/pkg/git-semver/git-semver", ".vendored/install",
-                 ".vendored/check", ".vendored/pkg/git-dev/upgrade-check"):
+                 ".vendored/check", ".vendored/remove",
+                 ".vendored/pkg/git-dev/upgrade-check"):
         repo.write(fake, FAKE, executable=True)
     repo.log = tmp_path / "calls.jsonl"
     return repo
@@ -276,9 +298,10 @@ def test_vendor_check_keeps_the_platform_head_ref(own):
     assert calls(own)[0]["env"]["GITHUB_HEAD_REF"] == "from-pr"
 
 
-def test_update_vendored_on_the_schedule(own):
+def test_update_vendored_started_with_the_defaults(own):
     sha = own.commit("head")
-    result = run_job(own, "update-vendored", "cron", sha, VENDOR_PAT="")
+    result = run_job(own, "update-vendored", "manual", sha, inputs={},
+                     VENDOR_PAT="")
     assert result.returncode == 0, result.stdout + result.stderr
     (call,) = calls(own)
     assert call["tool"].endswith(".vendored/install")
@@ -310,23 +333,47 @@ def test_update_vendored_prefers_cicd_write_token(own):
     assert call["env"]["GH_TOKEN"] == "write_token"
 
 
+def test_remove_vendored_by_hand_proposes_the_removal(own):
+    sha = own.commit("head")
+    result = run_job(own, "remove-vendored", "manual", sha,
+                     inputs={"vendor": "git-deps"},
+                     CICD_WRITE_TOKEN="write_token")
+    assert result.returncode == 0, result.stdout + result.stderr
+    (call,) = calls(own)
+    assert call["tool"].endswith(".vendored/remove")
+    assert call["argv"] == ["git-deps", "--pr"]
+    assert call["env"]["CICD_WRITE_TOKEN"] == "write_token"
+    assert call["env"]["GH_TOKEN"] == "write_token"
+    assert "write_token" not in result.stdout + result.stderr
+
+
+def test_remove_vendored_needs_the_vendor(own):
+    sha = own.commit("head")
+    result = run_job(own, "remove-vendored", "manual", sha, inputs={})
+    assert result.returncode != 0
+    assert "input vendor is required" in result.stdout + result.stderr
+    assert calls(own) == []
+
+
 ALL_TOKENS = {"CICD_WRITE_TOKEN": "write_token",
               "CICD_READ_TOKEN": "read_token", "VENDOR_PAT": "pat_token"}
 
 
 @pytest.mark.parametrize("job,trigger,expected", [
-    ("update-vendored", "cron", {"CICD_WRITE_TOKEN", "VENDOR_PAT"}),
     ("update-vendored", "manual", {"CICD_WRITE_TOKEN", "VENDOR_PAT"}),
+    ("remove-vendored", "manual", {"CICD_WRITE_TOKEN"}),
     ("release", "merge", set()),
     ("release", "manual", set()),
 ])
 def test_own_jobs_get_only_what_they_declare(own, job, trigger, expected):
     """With all three secrets in the caller's environment, update-vendored
-    sees CICD_WRITE_TOKEN and VENDOR_PAT, release none of them."""
+    sees CICD_WRITE_TOKEN and VENDOR_PAT, remove-vendored CICD_WRITE_TOKEN
+    only, release none of them."""
     before = own.commit("before")
     sha = own.commit("head")
     result = run_job(own, job, trigger, sha, base=before,
-                     inputs={} if trigger == "manual" else None,
+                     inputs=({"vendor": "git-deps"} if job == "remove-vendored"
+                             else {} if trigger == "manual" else None),
                      **ALL_TOKENS)
     assert result.returncode == 0, result.stdout + result.stderr
     (call,) = calls(own)
@@ -343,12 +390,12 @@ def test_own_declarations():
         "test": ([], {}), "version-check": ([], {}), "release": ([], {}),
         "vendor-check": ([], {}),
         "update-vendored": (["CICD_WRITE_TOKEN", "VENDOR_PAT"], {}),
+        "remove-vendored": (["CICD_WRITE_TOKEN"], {}),
         "upgrade-check": ([], {}),
     }
 
 
-@pytest.mark.parametrize("trigger,job", [("cron", None),
-                                         ("manual", "update-vendored"),
+@pytest.mark.parametrize("trigger,job", [("manual", "update-vendored"),
                                          ("merge", None),
                                          ("manual", "release")])
 def test_generated_workflows_give_update_vendored_its_two_secrets(
@@ -373,8 +420,7 @@ def test_generated_workflows_give_update_vendored_its_two_secrets(
     sha = own.commit("head")
     own.git("update-ref", "refs/remotes/origin/main", sha)
     out = tmp_path / "out"
-    args = {"cron": ["--trigger=cron", "--cron=0 9 * * 1"],
-            "merge": ["--trigger=merge", "--target=main", "--source=main",
+    args = {"merge": ["--trigger=merge", "--target=main", "--source=main",
                       f"--base={sha}", f"--head={sha}"],
             "manual": ["--trigger=manual", f"--job={job}", "--target=main",
                        "--source=main", f"--base={sha}", f"--head={sha}"]}
@@ -387,5 +433,72 @@ def test_generated_workflows_give_update_vendored_its_two_secrets(
         ["update-vendored"]
     assert json.loads(values["own"]) == expected
 def test_scripts_are_executable_and_named_by_the_config():
-    for name in ("vendor-check.sh", "update-vendored.sh"):
+    for name in ("vendor-check.sh", "update-vendored.sh",
+                 "remove-vendored.sh"):
         assert os.access(ROOT / "ci" / name, os.X_OK), name
+
+
+def test_remove_vendored_workflow_gives_it_only_the_write_token():
+    """The committed manual workflow of remove-vendored gives its runner job
+    CICD_WRITE_TOKEN and no other secret."""
+    from tests.test_workflow import job_blocks, secret_lines
+    text = (ROOT / git_cicd.manual_workflow_path("remove-vendored")
+            ).read_text()
+    jobs = job_blocks(text)
+    used = [line for line in text.splitlines() if "secrets." in line]
+    assert set(jobs) == {"decide", "run-remove-vendored", "verdict"}
+    assert used == secret_lines(["CICD_WRITE_TOKEN"])
+    assert all(line in jobs["run-remove-vendored"] for line in used)
+
+
+OWNERS_TOOLS = ("git-vendored", "git-semver", "git-dev")
+
+
+def _installed_install():
+    import importlib.machinery
+    import importlib.util
+    loader = importlib.machinery.SourceFileLoader(
+        "vendored_install", str(ROOT / ".vendored/install"))
+    spec = importlib.util.spec_from_loader("vendored_install", loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+def test_updates_of_the_owners_tools_merge_on_green(monkeypatch):
+    """The installed .vendored/install reads `automerge` as true for each of
+    the owner's tools installed here, keeps it as the repository's own field
+    on an update, and so requests auto-merge for an update of any of them.
+    git-deps (about to be removed) is left as it was."""
+    install = _installed_install()
+    monkeypatch.chdir(ROOT)
+    vendors = install.load_config()["vendors"]
+    for name in OWNERS_TOOLS:
+        assert vendors[name]["automerge"] is True, name
+    assert "automerge" not in vendors["git-deps"]
+    assert "automerge" in install.REPO_OWNED_FIELDS
+    changed = [{"vendor": n} for n in OWNERS_TOOLS]
+    assert install._automerge_decision(changed, vendors)[0] is True
+    assert install._automerge_decision(
+        changed + [{"vendor": "git-deps"}], vendors)[0] is False
+
+
+def test_the_vendor_check_does_not_protect_a_registry(monkeypatch):
+    """A registry is the repository's file: the installed `.vendored/check`
+    protects what each manifest lists and its .files, .version, .commit and
+    .schema, never a .registry."""
+    import importlib.machinery
+    import importlib.util
+    loader = importlib.machinery.SourceFileLoader(
+        "vendored_check", str(ROOT / ".vendored/check"))
+    spec = importlib.util.spec_from_loader("vendored_check", loader)
+    check = importlib.util.module_from_spec(spec)
+    loader.exec_module(check)
+    monkeypatch.chdir(ROOT)
+    vendors = check.load_config()["vendors"]
+    registries = [f".vendored/manifests/{n}.registry" for n in vendors]
+    for name, registry in vendors.items():
+        protected = check.get_protected_files(name, registry)
+        for path in registries:
+            assert not check.matches_any_pattern(path, protected), \
+                (name, path)
