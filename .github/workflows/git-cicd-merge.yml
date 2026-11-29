@@ -2,16 +2,17 @@
 #
 # The workflow for the `merge` trigger (a change lands on a branch: a push),
 # named `Merge`, so GitHub shows every row as `Merge / <row>`. git-cicd
-# generates one workflow per trigger, each its own file with its own GitHub
-# event, permissions and overlap rule:
+# generates one workflow per trigger, and one per job that allows manual
+# runs, each its own file with its own GitHub event, permissions and overlap
+# rule:
 #
-#   open    Open    .github/workflows/git-cicd-open.yml    (generated)
-#   merge   Merge   .github/workflows/git-cicd-merge.yml   (generated when a job has merge in on)
-#   cron    Cron    .github/workflows/git-cicd-cron.yml    (generated when a job has cron in on)
-#   manual  Manual  .github/workflows/git-cicd-manual.yml  (generated when a job allows manual runs)
+#   open    Open    .github/workflows/git-cicd-open.yml          (generated)
+#   merge   Merge   .github/workflows/git-cicd-merge.yml         (generated when a job has merge in on)
+#   cron    Cron    .github/workflows/git-cicd-cron.yml          (generated when a job has cron in on)
+#   manual  <row>   .github/workflows/git-cicd-manual-<job>.yml  (one per job that allows manual runs)
 #
 # Every generated file is fixed text except the cron workflow's schedule
-# block, the manual workflow's form, this workflow's `branches` (below) and,
+# block, the manual workflows' names, jobs and forms, this workflow's `branches` (below) and,
 # in every workflow, the runner job of each group of config jobs that
 # declare the same secrets and permissions (below) with the report job that goes with them;
 # without such a job this file varies with the config only in its
@@ -105,9 +106,11 @@
 # cancelled. There is no `concurrency` key: a GitHub concurrency group keeps
 # only one pending run and cancels the one before it when a newer run joins,
 # even with cancel-in-progress off. Instead decide, after posting pending,
-# waits until no earlier run (lower run id) of git-cicd-merge.yml or
-# git-cicd-manual.yml on the same branch is queued or in progress, so a
-# manual run of a release job shares the queue. The wait is a billed step;
+# waits until no earlier run (lower run id) of git-cicd-merge.yml, of any
+# per-job manual workflow git-cicd-manual-<job>.yml or of the single
+# git-cicd-manual.yml of earlier versions (a run still queued across an
+# upgrade) on the same branch is queued or in progress, so a manual run of a
+# release job shares the queue. The wait is a billed step;
 # measured, it is seconds on a branch that takes one merge at a time
 # (docs/what-a-run-costs.md).
 #
@@ -168,7 +171,7 @@ jobs:
           while :; do
             EARLIER="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/runs" \
               -f branch="$BRANCH" -F per_page=100 \
-              --jq '.workflow_runs[] | select(.status != "completed") | select(.path == ".github/workflows/git-cicd-merge.yml" or .path == ".github/workflows/git-cicd-manual.yml") | select(.id < (env.GITHUB_RUN_ID | tonumber)) | .id')"
+              --jq '.workflow_runs[] | select(.status != "completed") | select(.path == ".github/workflows/git-cicd-merge.yml" or .path == ".github/workflows/git-cicd-manual.yml" or (.path | startswith(".github/workflows/git-cicd-manual-") and endswith(".yml") and (ltrimstr(".github/workflows/git-cicd-manual-") | contains("/") | not))) | select(.id < (env.GITHUB_RUN_ID | tonumber)) | .id')"
             if [ -z "$EARLIER" ]; then
               break
             fi

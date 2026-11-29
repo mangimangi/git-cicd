@@ -532,7 +532,7 @@ def test_outside_a_git_repository_is_a_usage_error(repo, tmp_path):
         "git-cicd: not inside a git repository: fatal:")
 
 
-# ── The Manual workflow's form ──────────────────────────────────────────────
+# ── The manual workflows' forms ─────────────────────────────────────────────
 
 def test_shared_identical_inputs_validate(scripts):
     decl = {"choices": ["a", "b"], "default": "b", "description": "one"}
@@ -546,20 +546,21 @@ def test_shared_identical_inputs_validate(scripts):
     assert result.returncode == 0, result.stderr
 
 
-@pytest.mark.parametrize("a,b,what", [
-    ({"choices": ["a", "b"]}, {"choices": ["a", "c"]}, "choices"),
-    ({"choices": ["a", "b"]}, {}, "choices"),
-    ({"default": "x"}, {"default": "y"}, "defaults"),
-    ({"default": "x"}, {}, "defaults"),
-    ({"choices": ["a", "b"], "default": "a"}, {"default": "b"},
-     "choices and defaults"),
+@pytest.mark.parametrize("a,b", [
+    ({"choices": ["a", "b"]}, {"choices": ["a", "c"]}),
+    ({"choices": ["a", "b"]}, {}),
+    ({"default": "x"}, {"default": "y"}),
+    ({"default": "x"}, {}),
+    ({"choices": ["a", "b"], "default": "a"}, {"default": "b"}),
+    ({"description": "one"}, {"description": "two", "required": True}),
 ])
-def test_shared_incompatible_inputs_are_refused(scripts, a, b, what):
-    refused(scripts, {"jobs": {"first": job(inputs={"mode": a}),
-                               "second": job(inputs={"mode": b})}},
-            f"input mode is declared by jobs first and second with "
-            f"different {what}",
-            "give them the same choices and default, or rename one")
+def test_inputs_of_one_name_may_differ_between_jobs(scripts, a, b):
+    """Each manual job's form is its own: two jobs may declare an input of
+    one name with different descriptions, defaults or choices."""
+    scripts.config({"jobs": {"first": job(inputs={"mode": a}),
+                             "second": job(inputs={"mode": b})}})
+    result = scripts.run("validate")
+    assert result.returncode == 0, result.stderr
 
 
 def test_incompatible_inputs_of_a_job_not_run_by_hand_validate(scripts):
@@ -570,27 +571,31 @@ def test_incompatible_inputs_of_a_job_not_run_by_hand_validate(scripts):
     assert scripts.run("validate").returncode == 0
 
 
-@pytest.mark.parametrize("name", ["job"])
-def test_form_field_names_are_reserved_on_manual_jobs(scripts, name):
-    refused(scripts, {"jobs": {"t": job(inputs={name: {}})}},
-            f"job t: input {name}: the name {name} is reserved for the "
-            "Manual workflow's own field",
-            '"manual": false')
-    scripts.config({"jobs": {"t": job(inputs={name: {}}, manual=False)}})
+def test_job_is_no_reserved_input_name(scripts):
+    """The per-job form has no `job` field, so a job may declare `job`."""
+    assert not hasattr(git_cicd, "MANUAL_FORM_RESERVED")
+    scripts.config({"jobs": {"t": job(inputs={"job": {}})}})
     assert scripts.run("validate").returncode == 0
 
 
-def test_form_limit(scripts):
-    inputs = {f"in{i}": {} for i in range(24)}
-    scripts.config({"jobs": {"a": job(inputs=dict(list(inputs.items())[:12])),
-                             "b": job(inputs=dict(list(inputs.items())[12:]))}})
-    assert scripts.run("validate").returncode == 0, "24 inputs fit"
-    inputs["in24"] = {}
-    refused(scripts, {"jobs": {"a": job(inputs=inputs)}},
-            "the Manual workflow's form would have 26 fields (job and 25 "
-            "distinct input names)",
-            "at most 25 inputs", "at most 24 distinct input names",
-            "use fewer distinct input names, or set \"manual\": false")
+def test_form_limit_is_per_job(scripts):
+    inputs = {f"in{i}": {} for i in range(25)}
+    scripts.config({"jobs": {"a": job(inputs=inputs)}})
+    assert scripts.run("validate").returncode == 0, "25 inputs fit"
+    # jobs that together exceed 25, each within it, validate
+    scripts.config({"jobs": {
+        "a": job(inputs=inputs),
+        "b": job(inputs={f"other{i}": {} for i in range(20)})}})
+    assert scripts.run("validate").returncode == 0
+    inputs["in25"] = {}
+    refused(scripts, {"jobs": {"ok": job(inputs={"x": {}}),
+                               "big": job(inputs=inputs)}},
+            "job big: its manual workflow's form would have 26 fields (one "
+            "per input); GitHub allows at most 25 inputs in a manually "
+            "started workflow: declare at most 25 inputs, or set "
+            "\"manual\": false on the job")
+    result = scripts.run("validate")
+    assert "job ok:" not in result.stderr
     scripts.config({"jobs": {"a": job(inputs=inputs, manual=False)}})
     assert scripts.run("validate").returncode == 0
 
@@ -604,7 +609,7 @@ def test_expressions_are_refused_in_manual_jobs_form_values(scripts, decl,
                                                             what):
     refused(scripts, {"jobs": {"t": job(inputs={"x": decl})}},
             f"job t: input x: the {what} contains ${{{{, which GitHub would "
-            "evaluate in the Manual workflow's form",
+            "evaluate in the form of the job's manual workflow",
             '"manual": false')
     scripts.config({"jobs": {"t": job(inputs={"x": decl}, manual=False)}})
     assert scripts.run("validate").returncode == 0
@@ -648,7 +653,7 @@ def test_duplicate_secret_refused(scripts):
 def test_expressions_are_refused_in_a_manual_jobs_name(scripts):
     refused(scripts, {"jobs": {"t": job(name="Run ${{ github.token }}")}},
             "job t: the name contains ${{, which GitHub would evaluate in "
-            "the Manual workflow's job dropdown", '"manual": false')
+            "the name of the job's manual workflow", '"manual": false')
     scripts.config({"jobs": {"t": job(name="Run ${{ x }}", manual=False)}})
     assert scripts.run("validate").returncode == 0
 
@@ -987,9 +992,9 @@ def test_include_with_invalid_own_jobs_still_checked(scripts):
 
 def test_included_jobs_join_the_manual_form_checks(scripts):
     shared_file(scripts, {"upgrade-check": job(inputs={
-        "job": {"description": "clash"}})})
+        "x": {"description": "say ${{ github.token }}"}})})
     refused(scripts, including(None, line()),
-            "job upgrade-check: input job: the name job is reserved")
+            "job upgrade-check: input x: the description contains ${{")
 
 
 def test_reading_an_included_file_runs_no_tool(scripts, monkeypatch):
