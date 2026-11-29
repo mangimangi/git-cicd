@@ -58,7 +58,12 @@ TRIGGERS = ("open", "merge", "cron")
 DEFAULT_MAX_PARALLEL = 3
 
 TOP_LEVEL_FIELDS = ("_vendor", "jobs", "needs_nothing", "max_parallel",
-                    "repository", "manual_role", "include")
+                    "repository", "manual_role", "include", "runner")
+# `runner`: the label (or labels) the runner adapter, the generated
+# workflows, writes as runs-on of every runner job. A plain label only, so
+# no expression or YAML can reach a workflow from the config.
+DEFAULT_RUNNER = "ubuntu-latest"
+RUNNER_LABEL_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 # An include line (`include`: an array of these): a file in the repository
 # and the jobs taken from it, each with the most it may ask for (its limit).
 INCLUDE_FIELDS = ("path", "jobs")
@@ -857,6 +862,16 @@ def validate_config(data, root, path=None):
                       "as rows show it in <name> / <repo>:<job>")
         repository = None
 
+    runner = data.get("runner", DEFAULT_RUNNER)
+    labels = runner if isinstance(runner, list) else [runner]
+    if not labels or not all(isinstance(lb, str) and RUNNER_LABEL_RE.match(lb)
+                             for lb in labels):
+        errors.append("config: runner must be a runner label (letters, "
+                      "digits, ., _ and -; for example ubuntu-latest) or a "
+                      "non-empty array of them; it is written as runs-on of "
+                      "every generated job")
+        runner = DEFAULT_RUNNER
+
     manual_role = data.get("manual_role", DEFAULT_MANUAL_ROLE)
     if manual_role not in MANUAL_ROLES:
         errors.append("config: manual_role must be one of "
@@ -886,6 +901,7 @@ def validate_config(data, root, path=None):
         "max_parallel": max_parallel,
         "repository": repository,
         "manual_role": manual_role,
+        "runner": list(runner) if isinstance(runner, list) else runner,
     }
 
 
@@ -1832,6 +1848,29 @@ REPORT_JOB_RE = re.compile(r"\n  verdict:\n.*\Z", re.S)
 OWN_NEEDS = "__OWN_NEEDS__"
 
 
+# YAML words a plain scalar would not read as the string
+YAML_WORDS = {"true", "false", "yes", "no", "on", "off", "y", "n", "null",
+              "~"}
+
+
+def _runner_label(label):
+    """A validated label as YAML: bare when YAML reads it as that string,
+    else single-quoted (a label like 1.0 or on)."""
+    if re.fullmatch(r"[A-Za-z][A-Za-z0-9._-]*", label) and \
+            label.lower() not in YAML_WORDS:
+        return label
+    return _yaml_single(label)
+
+
+def runner_text(config):
+    """`runs-on` of every generated runner job: the config's `runner`, a
+    label or a flow list of labels; absent, ubuntu-latest."""
+    runner = config.get("runner") or DEFAULT_RUNNER
+    if isinstance(runner, list):
+        return "[" + ", ".join(_runner_label(lb) for lb in runner) + "]"
+    return _runner_label(runner)
+
+
 def template_trigger(template):
     m = re.search(r"--trigger=([a-z]+)", template)
     return m.group(1) if m else None
@@ -1897,6 +1936,7 @@ def render_workflow(config, tool, template, trigger=None, repo=None):
                                                for n in own))
     else:
         text = REPORT_JOB_RE.sub("", text)
+    text = text.replace("__RUNNER__", runner_text(config))
     text = text.replace("__SCHEDULE__\n", schedule_block(config))
     if "__BRANCHES__" in template:
         text = text.replace("__BRANCHES__", branches_block(config))

@@ -48,6 +48,7 @@ def bare(template, tool=TOOL, branches="['main']"):
     permission renders it: the `run` prototype and the report job left out,
     the Merge trigger's branches and the tool path filled in."""
     template = template.replace("__BRANCHES__", branches)
+    template = template.replace("__RUNNER__", "ubuntu-latest")
     template = re.sub(r"\n  run:\n.*\Z", "", template, flags=re.S)
     return template.replace("__TOOL__", tool)
 

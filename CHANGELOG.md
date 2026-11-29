@@ -2,6 +2,18 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [Unreleased]
+
+### Changed
+- A run is one runner job where it can be (GitHub bills every runner job rounded up to a whole minute; docs/what-a-run-costs.md measures it). The first job, `Decide / git-cicd:decide`, posts the pending verdict, decides, runs every needed job that declares no secret and no permission beyond its trigger's default one after another (new command `git-cicd run-jobs`, each job with its own setup and result; a failing job does not stop the next), and reports and posts the final verdict itself. A run whose jobs all hold nothing, and a run that needs nothing, is that one runner job; the `Nothing needed / <repo>:(nothing)` placeholder is gone. A job that declares a secret or a permission runs alone in a runner job of its own, `run-<job>` (no longer one per permission set, `run-<scope>-<level>`), with only its own secrets, and a last `Report / git-cicd:report` job reports over every result; it exists only in runs that have such a job. decide's outputs are now `own` and `own_any` (on cron also `own_branches`, `heads`, `max_parallel`); `max_parallel` now limits only the branches of one such cron job. Merge and manual runs keep their one-at-a-time queue.
+- The report carries the rows of the jobs that share the runner job: the job summary lists every job with its result, time and the runner job it ran in, and for a failed job the last lines of its output (secrets redacted); the `Verdict / git-cicd:verdict` description names the failed jobs first, within 140 characters; each job's log output is a collapsible group named by its row (`--log-groups`, passed by the workflows); `git-cicd check` prints the same lines. The verdict is still the commit status `Verdict / git-cicd:verdict`; branch protection that required a job's own check run requires the verdict instead.
+
+### Added
+- `runner` (top level of the config): the label, or an array of labels, written as `runs-on` of every generated runner job (default `ubuntu-latest`), so a self-hosted or smaller runner is a config change. A setting of the runner adapter; validated as plain labels.
+
+### Upgrading
+- The install pull request regenerates the workflows (`generate`): a repository whose jobs hold nothing sees one runner job per run instead of 2 + one per job; a job with a secret or a permission keeps its own check run. Nothing else is to be done unless branch protection named a job's check run.
+
 ## [0.4.2] - 2026-11-28
 
 ### Added

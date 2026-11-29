@@ -55,6 +55,7 @@ Top level:
 | `max_parallel` | positive integer | `3` | on cron, how many branches of one job with a runner job of its own run at once |
 | `repository` | string (letters, digits, `.`, `-`, `_`) | none | the repository's name as rows show it (`<repo>` in `<name> / <repo>:<job>`); without it, the last path segment of the `origin` remote's URL, else the checkout's directory name (see [Rows](#rows)) |
 | `manual_role` | `"admin"` or `"write"` | `"admin"` | who may start a manual run: only an admin of the repository, or anyone who can write to it; see [Who can start a manual run](#who-can-start-a-manual-run) |
+| `runner` | a label, or a non-empty array of labels (letters, digits, `.`, `_`, `-`) | `"ubuntu-latest"` | **a setting of the runner adapter**: `runs-on` of every generated runner job; see [The runner](#the-runner) |
 | `include` | array of include lines | none | jobs taken from files in the repository, each with the most it may ask for; see [Inheriting a job from a file (include)](#inheriting-a-job-from-a-file-include) |
 | `_vendor` | anything | | git-vendored's registry key; ignored by git-cicd |
 
@@ -911,6 +912,30 @@ The manual workflow (`Manual`):
   merge runs on one branch go one at a time, never cancelled. A manual run
   of a job that holds nothing is one runner job; a job with a secret (such
   as `update-vendored`) runs alone, between decide and the report.
+
+### The runner
+
+`runner` is **a setting of the runner adapter, the generated workflows**, not
+of the tool: git-cicd itself never reads it to decide anything. It is the one
+setting that names something of the runner. Its value is written as
+`runs-on` of every generated runner job (decide, each job of its own and the
+report job, in all four workflows); absent, it is `ubuntu-latest`.
+
+```json
+"runner": "ubuntu-24.04-arm"
+"runner": ["self-hosted", "linux", "x64"]
+```
+
+A smaller or larger hosted runner takes its label; a self-hosted runner
+takes the labels it was registered with, as an array (GitHub then picks a
+runner that has every label). Each label is letters, digits, `.`, `_` and
+`-` only, validated before anything is written, so no expression or YAML
+can reach a workflow from the config: `validate` refuses anything else
+(`config: runner must be a runner label ... or a non-empty array of them`).
+A list is written as a YAML flow list (`runs-on: [self-hosted, linux,
+x64]`), a label YAML would read as something else (`1.0`, `on`) in single
+quotes. Changing it means running `generate` and committing; `verify` fails,
+naming the command, until you do. There is no runner per job.
 
 ### Who can start a manual run
 

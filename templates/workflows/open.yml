@@ -21,6 +21,11 @@
 # and commits what it writes in the same pull request. CI regenerates the
 # files, compares them whole and fails the verdict when they differ.
 #
+# The runner: every job's `runs-on` is the config's top-level `runner` (a
+# label, or a flow list of labels, each letters, digits, `.`, `_` and `-`
+# only, validated before it is written), ubuntu-latest when it is absent.
+# It is the one setting of this file that names something of the runner.
+#
 # One runner job where it can be. The platform bills every runner job
 # rounded up to a whole minute, so the first job, `decide`, does the whole
 # run when it can: it posts the pending verdict, decides, then runs every
@@ -102,7 +107,7 @@ permissions:
 jobs:
   decide:
     name: Decide / git-cicd:decide
-    runs-on: ubuntu-latest
+    runs-on: __RUNNER__
     permissions:
       contents: read
       statuses: write
@@ -208,7 +213,7 @@ jobs:
     name: __ROW__
     needs: decide
     if: contains(needs.decide.outputs.own, '"__JOB__"')
-    runs-on: ubuntu-latest
+    runs-on: __RUNNER__
     permissions:
 __PERMISSIONS__
     concurrency:
@@ -247,7 +252,7 @@ __SECRETS__
     name: Report / git-cicd:report
     needs: [decide__OWN_NEEDS__]
     if: always() && needs.decide.outputs.own_any == 'true'
-    runs-on: ubuntu-latest
+    runs-on: __RUNNER__
     permissions:
       contents: read
       statuses: write

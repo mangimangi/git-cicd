@@ -36,6 +36,11 @@
 # `github.sha`); a push that created its branch has an all-zero `before`,
 # and the tool then needs every merge job whose branches match.
 #
+# The runner: every job's `runs-on` is the config's top-level `runner` (a
+# label, or a flow list of labels, each letters, digits, `.`, `_` and `-`
+# only, validated before it is written), ubuntu-latest when it is absent.
+# It is the one setting of this file that names something of the runner.
+#
 # One runner job where it can be. The platform bills every runner job
 # rounded up to a whole minute, so the first job, `decide`, does the whole
 # run when it can: it posts the pending verdict, decides, then runs every
@@ -121,7 +126,7 @@ jobs:
   decide:
     name: Decide / git-cicd:decide
     if: ${{ !github.event.deleted }}
-    runs-on: ubuntu-latest
+    runs-on: __RUNNER__
     permissions:
       contents: write
       pull-requests: write
@@ -242,7 +247,7 @@ jobs:
     name: __ROW__
     needs: decide
     if: contains(needs.decide.outputs.own, '"__JOB__"')
-    runs-on: ubuntu-latest
+    runs-on: __RUNNER__
     permissions:
 __PERMISSIONS__
     steps:
@@ -277,7 +282,7 @@ __SECRETS__
     name: Report / git-cicd:report
     needs: [decide__OWN_NEEDS__]
     if: always() && !github.event.deleted && needs.decide.outputs.own_any == 'true'
-    runs-on: ubuntu-latest
+    runs-on: __RUNNER__
     permissions:
       contents: read
       statuses: write
