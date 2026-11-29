@@ -35,8 +35,7 @@
     },
     "update-vendored": {
       "name": "Install Vendored",
-      "on": ["cron"],
-      "cron": "0 9 * * 1",
+      "on": [],
       "branches": ["main"],
       "paths": ["**"],
       "steps": ["ci/update-vendored.sh"],
@@ -54,6 +53,20 @@
           "description": "Vendor repo is private (only needed when adding a new vendor)",
           "choices": ["true", "false"],
           "default": "false"
+        }
+      }
+    },
+    "remove-vendored": {
+      "name": "Remove Vendored",
+      "on": [],
+      "branches": ["main"],
+      "paths": ["**"],
+      "steps": ["ci/remove-vendored.sh"],
+      "secrets": ["CICD_WRITE_TOKEN"],
+      "inputs": {
+        "vendor": {
+          "description": "Vendor to remove",
+          "required": true
         }
       }
     }

@@ -11,7 +11,7 @@
     "templates/config.schema",
     "templates/labels.schema"
   ],
-  "changelog": true,
+  "changelog": {"enabled": true},
   "bump_on": "pull_request",
   "default_branch": "main"
 }
