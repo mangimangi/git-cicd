@@ -2,10 +2,28 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.4.3] - 2026-11-29
+
+### Changed
+- pearls: estimate gcd-2a70
+- create issue gcd-2a70: Jobs that declare the same secrets and permissions share one runner job; check reads the target it is given
+- A run is one runner job where it can be (gcd-c316, plan git-dev-4ed0) (#51)
+- chore: install git-dev v0.1.1 (#50)
+- chore: install git-vendored v0.2.3 (#49)
+- Revert "git-dev is a private vendor: say so in its config" (#48)
+- git-dev is a private vendor: say so in its config (#47)
+- gcd-8925: every pull request runs the upgrade check (#45) (#46)
+- chore: install git-dev v0.1.0 (#44)
+- chore: install git-vendored v0.2.1 (#43)
+- chore: install git-semver v0.5.0, git-vendored v0.1.0 (#41)
+- chore: install git-deps v0.2.0 (#42)
+
 ## [Unreleased]
 
 ### Changed
 - A run is one runner job where it can be (GitHub bills every runner job rounded up to a whole minute; docs/what-a-run-costs.md measures it). The first job, `Decide / git-cicd:decide`, posts the pending verdict, decides, runs every needed job that declares no secret and no permission beyond its trigger's default one after another (new command `git-cicd run-jobs`, each job with its own setup and result; a failing job does not stop the next), and reports and posts the final verdict itself. A run whose jobs all hold nothing, and a run that needs nothing, is that one runner job; the `Nothing needed / <repo>:(nothing)` placeholder is gone. A job that declares a secret or a permission runs alone in a runner job of its own, `run-<job>` (no longer one per permission set, `run-<scope>-<level>`), with only its own secrets, and a last `Report / git-cicd:report` job reports over every result; it exists only in runs that have such a job. decide's outputs are now `own` and `own_any` (on cron also `own_branches`, `heads`, `max_parallel`); `max_parallel` now limits only the branches of one such cron job. Merge and manual runs keep their one-at-a-time queue.
+- Jobs that declare the same secrets and permissions share a runner job; nothing that holds less ever shares with something that holds more. Jobs whose declared secrets (as a set) and effective permissions (the trigger's default merged with the declaration) are identical run one after another in one runner job, each in its own steps with its own setup and result (a failing job does not stop the next); an included job is grouped by what it declares. A group of one keeps its id `run-<job>` and its row, so a repository whose jobs all declare different things sees no change; a group of several is `run-<job>-<job>` with the row `<name> + <name> / <repo>:<job>+<job>`, and validate refuses a config where two runner jobs would get the same id. The report's "Ran in" names the group's runner job. On cron a group runs as one matrix over the branches any of its jobs runs on (decide's new `group_branches` output), `max_parallel` still bounding the branches of one runner job.
+- `git-cicd check` reads the target it is given: without `--target`, a non-empty `CICD_TARGET_BRANCH` is the target (an empty one is ignored), else the old guess (the upstream, `origin/HEAD`, `main`). `check` prints the target it used and where it came from.
 - The report carries the rows of the jobs that share the runner job: the job summary lists every job with its result, time and the runner job it ran in, and for a failed job the last lines of its output (secrets redacted); the `Verdict / git-cicd:verdict` description names the failed jobs first, within 140 characters; each job's log output is a collapsible group named by its row (`--log-groups`, passed by the workflows); `git-cicd check` prints the same lines. The verdict is still the commit status `Verdict / git-cicd:verdict`; branch protection that required a job's own check run requires the verdict instead.
 
 ### Added
