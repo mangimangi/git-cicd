@@ -3,5 +3,6 @@
   "install_branch": "chore/install-git-vendored",
   "protected": [
     ".vendored/**"
-  ]
+  ],
+  "automerge": true
 }

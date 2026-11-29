@@ -430,9 +430,13 @@ def test_this_repository_is_migrated():
     config = git_cicd.load_config(str(ROOT))
     rendered = git_cicd.render_workflows(config, "git-cicd")
     assert config["repository"] == "git-cicd"
-    assert list(rendered) == [WORKFLOW, MERGE, CRON, manual_path("release"),
+    # no job here is scheduled (the workspace's roll-out starts
+    # update-vendored), so there is no cron workflow
+    assert list(rendered) == [WORKFLOW, MERGE, manual_path("release"),
                               manual_path("update-vendored"),
+                              manual_path("remove-vendored"),
                               manual_path("upgrade-check")]
+    assert not (ROOT / CRON).exists()
     assert not (ROOT / OLD_MANUAL).exists()
     for path, text in rendered.items():
         assert (ROOT / path).read_text() == text, path
@@ -1236,7 +1240,8 @@ def test_verify_fails_until_the_form_is_regenerated(tool_repo, change):
 def test_open_merge_cron_ignore_inputs_and_manual_flags(tool_repo):
     """Only the manual template holds the form: the open, merge and cron
     files are what their templates give, whatever the inputs and flags, and
-    this repository's committed copies are what the templates give."""
+    this repository's committed copies are what the templates give (it has
+    no cron job, so no cron file)."""
     config = json.loads(json.dumps(FORM_CONFIG))
     config["jobs"]["nightly"] = {"on": ["cron"], "branches": ["main"],
                                  "cron": "0 3 * * *", "steps": ["ci/test.sh"]}
@@ -1253,6 +1258,9 @@ def test_open_merge_cron_ignore_inputs_and_manual_flags(tool_repo):
         assert git_cicd.render_workflow(loaded, TOOL, template) == \
             git_cicd.render_workflow(bare, TOOL, template), trigger
         path = git_cicd.WORKFLOWS[trigger][1]
+        if trigger == "cron":
+            assert not (ROOT / path).exists()
+            continue
         assert git_cicd.render_workflow(own, "git-cicd", template) == \
             (ROOT / path).read_text(), path
 
