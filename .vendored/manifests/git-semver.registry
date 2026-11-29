@@ -7,5 +7,6 @@
   ],
   "allowed": [
     ".vendored/configs/git-semver.json"
-  ]
+  ],
+  "automerge": true
 }
