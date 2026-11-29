@@ -52,7 +52,7 @@ Top level:
 |---|---|---|---|
 | `jobs` | object | required | job name → job. Names: letters, digits, `-`, `_` (they become runner and artifact names) |
 | `needs_nothing` | array of patterns | `[]` | files that need no job: documents, tracker records |
-| `max_parallel` | positive integer | `3` | on cron, how many branches of one job with a runner job of its own run at once |
+| `max_parallel` | positive integer | `3` | on cron, how many branches of one runner job (a job's own, or a group's) run at once |
 | `repository` | string (letters, digits, `.`, `-`, `_`) | none | the repository's name as rows show it (`<repo>` in `<name> / <repo>:<job>`); without it, the last path segment of the `origin` remote's URL, else the checkout's directory name (see [Rows](#rows)) |
 | `manual_role` | `"admin"` or `"write"` | `"admin"` | who may start a manual run: only an admin of the repository, or anyone who can write to it; see [Who can start a manual run](#who-can-start-a-manual-run) |
 | `runner` | a label, or a non-empty array of labels (letters, digits, `.`, `_`, `-`) | `"ubuntu-latest"` | **a setting of the runner adapter**: `runs-on` of every generated runner job; see [The runner](#the-runner) |
@@ -151,13 +151,19 @@ beyond the trigger's default, in GitHub's own syntax (scope → level):
   higher level winning, so a job on several triggers declares one set; a
   declaration that adds nothing changes nothing. A job that declares none
   keeps its trigger's default.
-- **No other job gains anything from it**: a job that declares a secret or
-  a permission beyond its trigger's default runs in a runner job of its own,
-  with its own permissions and only its own secrets, and never shares a
-  machine with the jobs that hold nothing (see
-  [The generated workflows](#the-generated-workflows)). Changing a
-  declaration means running `generate` and committing; `verify` fails until
-  you do.
+- **No other job gains anything from it.** The rule: jobs that declare the
+  same secrets and permissions share a runner job; nothing that holds less
+  ever shares with something that holds more. A job that declares a secret
+  or a permission beyond its trigger's default runs in a runner job with
+  exactly its permissions and only its secrets: alone, or with the other
+  jobs that declare exactly the same secrets (as a set) and end up with the
+  same permissions (the default merged with the declaration), one after
+  another, each with its own setup and result. It never shares a machine
+  with the jobs that hold nothing, nor with a job that holds anything
+  different (see [The generated workflows](#the-generated-workflows)).
+  Changing a declaration means running `generate` and committing; `verify`
+  fails until you do, since it may also change which jobs share a runner
+  job.
 - **No `write` on a job with `open` in `on`.** `open` runs a pull request's
   own code (and GitHub gives a fork's pull request a read-only token
   anyway). A pull request job that must write, such as one that pushes a
@@ -503,8 +509,9 @@ request they are:
 | Row | What | Kind |
 |---|---|---|
 | `Decide / git-cicd:decide` | posts the pending status, decides which jobs the change needs, runs every needed job that holds nothing (no secret, no permission beyond the default) and, when no job runs alone, reports and posts the final status | check run (a job) |
-| `<name> / <repo>:<job>` | in the report of the job that reported: one row per needed job, for example `Unit Tests / medici:unit-tests`; a check run of its own only for a job that declares a secret or a permission (it runs alone) | a row of the report; check run for a job that runs alone |
-| `Report / git-cicd:report` | only in a run with a job that runs alone: collects every result, writes the report, posts the final status | check run (a job) |
+| `<name> / <repo>:<job>` | in the report of the job that reported: one row per needed job, for example `Unit Tests / medici:unit-tests`; a check run of its own only for a job that declares a secret or a permission and is the only job declaring exactly that (it runs alone) | a row of the report; check run for a job that runs alone |
+| `<name> + <name> / <repo>:<job>+<job>` | the runner job of jobs that declare the same secrets and permissions, for example `Version Check + Real Install / git-vendored:version-check+real-install`; each of its jobs is a row of the report, which names this runner job | check run (a job) |
+| `Report / git-cicd:report` | only in a run with a job that runs alone or in a group: collects every result, writes the report, posts the final status | check run (a job) |
 | `Verdict / git-cicd:verdict` | the verdict: **the one object a reader waits on** | commit status |
 
 git-cicd owns its own three; a config job's row has the job's display name
@@ -540,7 +547,9 @@ report, not in the list of checks**:
   or `Report / git-cicd:report` when a job ran alone; open the run, then the
   job, then *Summary*) has one row per job: `<name> / <repo>:<job>`, its
   result, how long it took, which runner job it ran in (`Decide /
-  git-cicd:decide`, or its own runner job) and the reason; then, for every
+  git-cicd:decide`, its own runner job, or the row of the runner job it
+  shared with the jobs declaring the same, such as `Version Check + Real
+  Install / git-vendored:version-check+real-install`) and the reason; then, for every
   job that failed or could not run, a section with the last lines of its
   output (at most 20, with the values of the documented secrets and of
   `GITHUB_TOKEN` replaced by `***`).
@@ -554,8 +563,10 @@ report, not in the list of checks**:
   the workflows pass `--log-groups` to `run-jobs` and `run-job`, which print
   `::group::` and `::endgroup::`: the tool itself never asks which platform
   it runs on), with the job's one-line result after the group.
-- A job that declares a secret or a permission still runs alone and still
-  has its own check run, `<name> / <repo>:<job>`, as before.
+- A job that declares a secret or a permission still runs apart from the
+  jobs that hold nothing: alone, with its own check run
+  `<name> / <repo>:<job>`, as before, or, when other jobs declare exactly
+  the same, in their shared runner job, whose row lists their names.
 - **A tool that reads the verdict changes nothing**: it reads the commit
   status `Verdict / git-cicd:verdict`, as before, pending from the first
   step of the run and success or failure from its last, never green for a
@@ -727,31 +738,54 @@ that one runner job, and so is a run that needs nothing. This is a rule, not
 a setting. The jobs share the machine and the checkout, one after another:
 what one job leaves in the working tree or installs, the next one sees.
 
-**A job that holds a secret or a permission runs alone.** For every job on
-a trigger that declares a secret, or a permission beyond the trigger's
-default, `generate` writes a runner job of its own, `run-<job>`, from the
-template's `run` job: its row name `<name> / <repo>:<job>` (literal text,
-a JSON string; `validate` refuses `${{` in such a job's name), its
+**Jobs that declare the same secrets and permissions share a runner job;
+nothing that holds less ever shares with something that holds more.** The
+jobs on a trigger that declare a secret, or a permission beyond the
+trigger's default, are put in groups: jobs whose declared secrets (as a
+set) and effective permissions (the default merged with the declaration)
+are identical are one group, and jobs that differ in anything are in
+different groups; an included job is grouped by what it declares (within
+its include line's limit), like any other. The jobs that hold nothing are
+never in a group. For every group `generate` writes one runner job from the
+template's `run` job:
+
+- A group of one is the job's runner job of its own, `run-<job>`, with its
+  row name `<name> / <repo>:<job>`, exactly as before: a repository whose
+  jobs all declare different things sees no change.
+- A group of several is `run-<job>-<job>...`, its jobs' names in config
+  order joined by `-` (derived from the members rather than from the set,
+  so a reader finds a job's runner job by the job's name; `validate`
+  refuses a config where two runner jobs would get the same id), with the
+  row `<name> + <name> / <repo>:<job>+<job>`. Its jobs run one after
+  another in it, each in its own steps (`Run job <job>` and `Upload the
+  result of <job>`) that run only when decide needed that job, with its own
+  setup and its own result; a job that fails does not stop the jobs after
+  it. They share the checkout, as the jobs in decide do.
+
+Each runner job gets its row name (literal text, a JSON string; `validate`
+refuses `${{` in the name of a job that declares something), its
 `permissions` (the default plus the declaration, the higher level winning,
 written literally from the validated scope and level words: GitHub takes no
-expression in a job's `permissions`) and one env line per secret it
-declares,
+expression in a job's `permissions`; the same for every job of a group) and,
+in each job's steps, one env line per secret that job declares (the same
+set for every job of a group),
 
 ```yaml
 CICD_WRITE_TOKEN: ${{ secrets.CICD_WRITE_TOKEN }}
 ```
 
 from the documented set only; the tool still removes every documented name
-the job does not declare, and an empty one, before a script runs. The job
-runs only when decide's `own` output names it (a job-level `if`, which is
-safe because its name holds no expression: a skipped job shows its row name).
-Then the last job, `Report / git-cicd:report`, needs decide and every such
-job, collects every result (the shared job's are uploaded as the
+the job does not declare, and an empty one, before a script runs. A runner
+job runs only when decide's `own` output names one of its jobs (a job-level
+`if`, which is safe because the names hold no expression: a skipped job
+shows its row name). Then the last job, `Report / git-cicd:report`, needs
+decide and every such runner job, collects every result (the shared job's are uploaded as the
 `git-cicd-shared` artifact) and reports; it runs only when decide's
 `own_any` output is true, so it exists only in runs that have such a job,
 and decide does not report then. A config without such a declaration
 generates neither job. `generate` writes them and `verify` fails when a
-declaration was added, changed or removed without regenerating.
+declaration was added, changed or removed without regenerating, and so when
+the grouping changed, naming the command to run.
 
 The `open` workflow (`Open`):
 
@@ -768,15 +802,18 @@ The `open` workflow (`Open`):
   [What a script is given](#what-a-script-is-given)).
 - Overlap: a newer push to the same pull request supersedes the older run.
   It cancels the older run's decide (a `concurrency` group per pull request)
-  and its jobs of their own (a group per pull request and job); there is
+  and its runner jobs of jobs that declare something (a group per pull
+  request and runner job, so the jobs of one group are cancelled together);
+  there is
   none on the workflow, so the newer run's decide shows as queued at once.
   `decide` also stops when the pull request's head has moved on.
 - `decide` works out the needed jobs (its `own` and `own_any` outputs name
-  the jobs of their own), runs the ones that hold nothing with setup, and
-  without a job of its own verifies the workflows, reports and sets the
-  `Verdict / git-cicd:verdict` status; otherwise each job of its own runs on
-  its own runner (`ubuntu-latest`), always with setup, and `verdict`
-  (`Report / git-cicd:report`) does the reporting.
+  the jobs that declare something), runs the ones that hold nothing with
+  setup, and without such a job verifies the workflows, reports and sets the
+  `Verdict / git-cicd:verdict` status; otherwise each runner job of a job of
+  its own or of a group runs on its own runner (`ubuntu-latest`), always
+  with setup, and `verdict` (`Report / git-cicd:report`) does the
+  reporting.
 - Only GitHub's own `actions/checkout`, `actions/upload-artifact` and
   `actions/download-artifact`; no Python version is written anywhere: setup
   scripts install the Python they need (for example from `requires-python`).
@@ -812,8 +849,9 @@ The `merge` workflow (`Merge`):
 - Token: `contents: read` at the top level. The jobs that run the config's
   scripts get the trigger's default, `contents: write` and
   `pull-requests: write` (a release pushes a commit and tags, or opens a
-  pull request): decide, which runs the jobs that hold nothing, and each job
-  of its own, plus what that job declares in `permissions`. Both check out
+  pull request): decide, which runs the jobs that hold nothing, and each
+  runner job of a job of its own or of a group, plus what its jobs declare
+  in `permissions`. Both check out
   the landed commit on its branch with full history and tags
   (`fetch-depth: 0`, `fetch-tags: true`). Decide also gets
   `statuses: write` and `actions: read` for the queue;
@@ -828,12 +866,14 @@ The `merge` workflow (`Merge`):
   `git-cicd-merge.yml` or `git-cicd-manual.yml` on the same branch is queued
   or in progress (it polls `repos/{owner}/{repo}/actions/runs` for the
   branch's latest 100 runs), so a manual run of a release job shares the
-  queue. The wait is a billed step of decide; measured, it takes seconds on
+  queue. The jobs of a group run one after another in their runner job, so
+  they too go one at a time and are never cancelled. The wait is a billed
+  step of decide; measured, it takes seconds on
   a branch that takes one merge at a time
   ([what a run costs](docs/what-a-run-costs.md)).
 - Jobs as on `open`: `decide` runs the jobs that hold nothing and reports,
-  or a job of its own runs alone and `verdict` (`Report / git-cicd:report`)
-  reports; the verdict is the status on the landed commit under the rule
+  or a job of its own runs alone, or a group in its runner job, and
+  `verdict` (`Report / git-cicd:report`) reports; the verdict is the status on the landed commit under the rule
   above.
 
 The manual workflow (`Manual`):
@@ -1023,10 +1063,18 @@ The cron workflow (`Cron`):
   config. A job of its own runs as a matrix over its branches (decide's
   `own_branches` output; its row is the job's row name with the branch
   appended), at most `max_parallel` at once, each checking out its branch's
-  head.
+  head. A group's runner job runs as a matrix over the branches any of its
+  needed jobs runs on (decide's `group_branches` output), at most
+  `max_parallel` entries at once; in each entry, on that branch's head, its
+  jobs whose branches include that branch run one after another, each with
+  its own result, and the others' steps are skipped. So branches and groups
+  combine as one runner job per branch and group, never one per job, and
+  `max_parallel` still bounds how many branches of one runner job run at
+  once.
 - Token: write permissions (`contents: write`, `pull-requests: write`, plus a
-  job's declared `permissions` on its own runner job) on the jobs that run
-  the config's scripts (decide and each job of its own), which check out
+  job's declared `permissions` on its runner job) on the jobs that run
+  the config's scripts (decide and each runner job of a job of its own or
+  of a group), which check out
   with full history and tags; decide and report get `statuses: write`, and
   report `pull-requests: read`.
 - No queue: a schedule event carries the default branch's ref, not the job's
@@ -1211,12 +1259,28 @@ arguments:
 |---|---|
 | `--source` | the current branch (`git rev-parse --abbrev-ref HEAD`) |
 | `--head` | `HEAD` |
-| `--target` | the upstream's branch name if one is set (and it is not the branch's own remote copy), else the remote default branch (`origin/HEAD`), else `main` |
+| `--target` | `CICD_TARGET_BRANCH` when it is set and not empty, else the upstream's branch name if one is set (and it is not the branch's own remote copy), else the remote default branch (`origin/HEAD`), else `main` |
 | `--base` | `origin/<target>` if it exists, else `<target>` |
 
 Revisions are resolved to commits with `git rev-parse` before deciding. The
 changed files are `git diff BASE...HEAD`: what the branch changed since it
 left the target.
+
+**A change going into an integration branch** (a unit branch whose pull
+request targets `plan/x`, not `main`) passes `--target plan/x`, or sets
+`CICD_TARGET_BRANCH=plan/x`: a unit branch that tracks only its own remote
+copy has no upstream to guess from, so without either the target is the
+remote default branch, and jobs whose `branches` name only `main` (a version
+check) run although the change is not going there. `--target` wins over the
+variable; an empty variable is ignored. `CICD_TARGET_BRANCH` is the neutral
+fact the generated workflows hand every job, so a `check` started from
+inside a job checks against that job's target; no platform variable is read
+for this. `check` prints the target it used and where it came from first,
+so a wrong guess is visible:
+
+```
+git-cicd check: target plan/x (from CICD_TARGET_BRANCH; pass --target or set CICD_TARGET_BRANCH to name another)
+```
 
 - `--setup` runs each job's `setup` script first. It is off by default because
   locally setup installs things for real; without it the report notes
@@ -1246,7 +1310,7 @@ Exit codes:
 | Command | What |
 |---|---|
 | `validate [--config PATH]` | load and validate the config: `config ok: N jobs` or every error |
-| `decide --trigger open\|merge\|manual --target B --source B --base SHA --head SHA [--job NAME] [--json] [--changed-files-out PATH]`, or `decide --trigger cron --cron EXPR [--json]` | one decision per declared job, with the reason; `--job` names the job of a manual run (required with `--trigger manual`, refused with any other); `--cron` is the schedule that fired (required with `--trigger cron`, refused with any other); in Actions also writes `own` (the needed jobs that declare a secret or a permission, each of which runs in a runner job of its own) and `own_any` to `GITHUB_OUTPUT`, and on cron `own_branches` (job → branches), `heads` (branch → commit) and `max_parallel` |
+| `decide --trigger open\|merge\|manual --target B --source B --base SHA --head SHA [--job NAME] [--json] [--changed-files-out PATH]`, or `decide --trigger cron --cron EXPR [--json]` | one decision per declared job, with the reason; `--job` names the job of a manual run (required with `--trigger manual`, refused with any other); `--cron` is the schedule that fired (required with `--trigger cron`, refused with any other); in Actions also writes `own` (the needed jobs that declare a secret or a permission, each of which runs in a runner job of its own or of its group) and `own_any` to `GITHUB_OUTPUT`, and on cron `own_branches` (job → branches), `group_branches` (runner job id of a group of several → the branches any of its needed jobs runs on), `heads` (branch → commit) and `max_parallel` |
 | `run-jobs --decisions FILE --results DIR [--setup]` | run every needed job that holds nothing (no secret, no permission beyond the trigger's default), one after another, each with its own result in `DIR/git-cicd-result-<key>/result.json`; a failing job does not stop the next; exits 0 whatever the results (the report gives the verdict) |
 | `run-job JOB --trigger open\|merge\|cron\|manual --target … --head SHA [--setup] [--result PATH]` | setup when asked, then the steps; result JSON with the times |
 | `generate` / `verify` | write / check the generated workflows (`.github/workflows/git-cicd-open.yml`, `.github/workflows/git-cicd-merge.yml` when a job has `merge` in `on`, `.github/workflows/git-cicd-manual.yml` when a job allows manual runs, and `.github/workflows/git-cicd-cron.yml` when a job has `cron` in `on`); `generate` removes, and `verify` fails on, the old `.github/workflows/git-cicd.yml` |

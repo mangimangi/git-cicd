@@ -13,8 +13,8 @@
 # Every generated file is fixed text except this file's schedule block (one
 # entry per distinct cron expression among the config's jobs with cron in
 # on), the manual workflow's form, the merge workflow's `branches` and, in
-# every workflow, the runner job of each config job that declares a secret
-# or a permission (below) with the report job that goes with them: the only
+# every workflow, the runner job of each group of config jobs that declare
+# the same secrets and permissions (below) with the report job that goes with them: the only
 # parts of any generated file that vary with the config. With
 # no such job this file is not generated (GitHub needs an event under on:,
 # and a schedule must never fire with nothing to run); generate removes it
@@ -51,26 +51,33 @@
 # working tree the next one sees.
 #
 # A job that declares a secret or a permission beyond the default never
-# shares a runner with the jobs that hold nothing: it has a runner job of
-# its own, `run-<job>`, one per such config job, written by generate from the
-# template's `run` job with the job's row name, its permissions (the
-# default plus the declaration, the higher level winning, written
-# literally: GitHub takes no expression in a job's `permissions`) and one
-# env line per secret it declares (the secret of that name only; names
-# from the documented set CICD_WRITE_TOKEN, CICD_READ_TOKEN and the
-# deprecated VENDOR_PAT); a script sees a secret only when its job declares
-# it and it is set (the tool removes every other documented name).
-# GITHUB_TOKEN reaches every job. The job runs only when decide's `own`
-# output names it (a job-level `if`; its name is literal text, so a skipped
-# job shows its row, never an expression). Then the last job,
-# `Report / git-cicd:report`, reports over every result, the shared job's
-# included, and posts the final verdict; it runs only when decide's
-# `own_any` output is true, so it exists only in runs that have such a job.
-# Without such a job in the config neither is written, and the file is
-# fixed text.
+# shares a runner with the jobs that hold nothing. Jobs that declare the
+# same secrets and permissions share a runner job; nothing that holds less
+# ever shares with something that holds more: the jobs whose declared
+# secrets (as a set) and permissions (the default plus the declaration, the
+# higher level winning) are identical are one group, and generate writes
+# one runner job per group from the template's `run` job. A group of one is
+# `run-<job>` with the job's row name; a group of several is
+# `run-<job>-<job>` with the row `<name> + <name> / <repo>:<job>+<job>`, its
+# jobs one after another, each in its own steps (`Run job <job>`, `Upload
+# the result of <job>`) that run only when decide needed that job, even
+# after a job before it failed. The runner job has the group's permissions
+# (written literally: GitHub takes no expression in a job's `permissions`)
+# and each job's steps one env line per secret it declares (the secret of
+# that name only; names from the documented set CICD_WRITE_TOKEN,
+# CICD_READ_TOKEN and the deprecated VENDOR_PAT); a script sees a secret
+# only when its job declares it and it is set (the tool removes every other
+# documented name). GITHUB_TOKEN reaches every job. A runner job runs only
+# when decide's `own` output names one of its jobs (a job-level `if`; the
+# names are literal text, so a skipped job shows its row, never an
+# expression). Then the last job, `Report / git-cicd:report`, reports over
+# every result, the shared job's included, and posts the final verdict; it
+# runs only when decide's `own_any` output is true, so it exists only in
+# runs that have such a job. Without such a job in the config neither is
+# written, and the file is fixed text.
 #
-# The row name of a job of its own is written into this file from the
-# config: `<name> / <repo>:<job>` as a JSON string (a YAML double-quoted
+# The row name of a runner job of a group is written into this file from
+# the config: `<name> / <repo>:<job>` as a JSON string (a YAML double-quoted
 # scalar), the job name a validated word, and validate refuses a name
 # holding ${{ on such a job. Every fact about the change reaches the tool as
 # an environment variable or through decide's decisions file, never spliced
@@ -79,14 +86,17 @@
 # Rows: `Decide / git-cicd:decide` is the runner job that decides, runs the
 # jobs that hold nothing and, without a job of its own, reports; the jobs it
 # ran are rows of its report (the job summary and the status description),
-# not checks. A job of its own is its own row, `<name> / <repo>:<job>`, and
-# `Report / git-cicd:report` reports when there is one.
+# not checks. A group's runner job is its own row (the job's row for a
+# group of one), and `Report / git-cicd:report` reports when there is one.
 #
 # A job that holds nothing runs once per branch in `decide`: on a branch
 # whose head is the commit `decide` checked out, in that checkout; on any
 # other branch, in a git worktree of that branch's head, with the git-cicd
-# and config of that commit. A job of its own runs once per branch as a
-# matrix over its branches (decide's `own_branches` output; the row is the
+# and config of that commit. A group of several runs as one matrix over the
+# branches any of its needed jobs runs on (decide's `group_branches`
+# output), each entry running the group's jobs that run on that branch, at
+# most `max_parallel` entries at once. A job of its own runs once per branch
+# as a matrix over its branches (decide's `own_branches` output; the row is the
 # job's row name with the branch appended), at most `max_parallel` at once,
 # each entry checking out its branch's head.
 #
@@ -132,6 +142,7 @@ jobs:
       own: ${{ steps.decide.outputs.own }}
       own_any: ${{ steps.decide.outputs.own_any }}
       own_branches: ${{ steps.decide.outputs.own_branches }}
+      group_branches: ${{ steps.decide.outputs.group_branches }}
       heads: ${{ steps.decide.outputs.heads }}
       max_parallel: ${{ steps.decide.outputs.max_parallel }}
     steps:

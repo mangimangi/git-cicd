@@ -314,3 +314,31 @@ declares a secret or a permission (a scheduled or manual `update-vendored`)
 still runs alone and bills 3. The Merge minutes that matched Open minutes on
 2026-11-28 came from Merge then running on every branch (fixed in 0.3.0),
 not from the queue's wait, which bills seconds.
+
+## Jobs that declare the same secret share a runner job (gcd-2a70)
+
+Since gcd-2a70, jobs whose declared secrets (as a set) and effective
+permissions are identical run one after another in one runner job
+(`run-<job>-<job>`), as the jobs that hold nothing share decide. Jobs that
+hold anything different stay apart, and nothing that holds less shares with
+something that holds more.
+
+**Projected, not measured.** This unit's own pull request produces no such
+run: in this repository only `update-vendored` declares secrets, so every
+runner job here is a group of one and the generated jobs are unchanged. The
+example is git-vendored's pull request into `main`, which runs
+`version-check` and `real-install`, both declaring `CICD_WRITE_TOKEN` and no
+permission, with the jobs that hold nothing in decide. Each runner job is
+billed rounded up to a whole minute; the projection assumes each of the two
+jobs, with its runner job's setup and checkout, takes under a minute (their
+lengths are not measured here).
+
+| kind of run | runner jobs before | billed before | runner jobs after | billed after |
+|---|---|---|---|---|
+| open into `main`, two jobs declaring `CICD_WRITE_TOKEN` (projected) | 4 (decide, `run-version-check`, `run-real-install`, report) | 4 | 3 (decide, `run-version-check-real-install`, report) | 3 |
+
+In general K jobs that declare the same thing go from K runner jobs, each
+billed at least a minute, to one, billed at their total time rounded up
+once: a saving of up to K - 1 minutes per run, paid for in wall time (the
+jobs run one after another instead of side by side). A run whose jobs all
+declare different things is unchanged.
