@@ -2,6 +2,23 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.5.0] - 2026-11-29
+
+### Changed
+- gcd-e135: git-cicd start — start a job's manual run in this repository or another (#54)
+- One generated workflow per manual job (gcd-d30f) (#53)
+- gcd-2a70: jobs that declare the same secrets and permissions share one runner job; check reads the target it is given (#52)
+- A run is one runner job where it can be (gcd-c316, plan git-dev-4ed0) (#51)
+- chore: install git-dev v0.1.1 (#50)
+- chore: install git-vendored v0.2.3 (#49)
+- Revert "git-dev is a private vendor: say so in its config" (#48)
+- git-dev is a private vendor: say so in its config (#47)
+- gcd-8925: every pull request runs the upgrade check (#45) (#46)
+- chore: install git-dev v0.1.0 (#44)
+- chore: install git-vendored v0.2.1 (#43)
+- chore: install git-semver v0.5.0, git-vendored v0.1.0 (#41)
+- chore: install git-deps v0.2.0 (#42)
+
 ## [Unreleased]
 
 ### Changed
