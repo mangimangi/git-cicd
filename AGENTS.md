@@ -17,7 +17,13 @@ The checks run with the tool itself, the same way CI runs them:
 
 `check` compares the current branch against its target (upstream, else
 `origin/HEAD`, else `main`), runs the needed jobs one after another and exits
-non-zero on a failed verdict. Run a single job with `--job test`.
+non-zero on a failed verdict. Run a single job with `--job test` (repeat
+`--job` to name several). `--force` runs the named jobs (or every job)
+whatever their `branches` and `paths` say, and the report says they were
+not applied: for example `./git-cicd check --target plan/x --force --job test
+--job vendor-check` checks a unit going into an integration branch without
+the `main`-only version check. A local check that ran nothing says so on its
+last line (`PASSED - nothing was run: ...`).
 The `test` job measures line coverage of `git-cicd`, including the runs tests
 start as subprocesses (`pyproject.toml` `[tool.coverage]`), and prints one
 `git-cicd` row with the missing lines. It fails below 99% line coverage of
