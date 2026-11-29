@@ -27,12 +27,16 @@
 #     new config lists .github/workflows/git-cicd-*.yml as allowed, so the
 #     vendor check lets a pull request regenerate every per-trigger workflow,
 #     the ones still to come included)
-#   - Always (re)generates the per-trigger workflows
-#     (.github/workflows/git-cicd-<trigger>.yml) from the config, and removes
-#     the single .github/workflows/git-cicd.yml of earlier versions. The
-#     generated workflows are the repository's to commit (allowed, never
-#     protected), so they are not in the manifest: it lists only what
-#     git-cicd owns, the tool, its templates and the schema
+#   - Always (re)generates the workflows from the config: one per trigger
+#     (.github/workflows/git-cicd-<trigger>.yml) and one per job that allows
+#     manual runs (.github/workflows/git-cicd-manual-<job>.yml), and removes
+#     every git-cicd workflow the config does not generate, among them the
+#     single git-cicd-manual.yml of 0.4 and earlier and the single
+#     git-cicd.yml before the per-trigger files, so the install pull request
+#     carries the new set. The generated workflows match
+#     .github/workflows/git-cicd-*.yml and are the repository's to commit
+#     (allowed, never protected), so they are not in the manifest: it lists
+#     only what git-cicd owns, the tool, its templates and the schema
 #
 set -euo pipefail
 
@@ -42,7 +46,8 @@ REPO="${VENDOR_REPO:-mangimangi/git-cicd}"
 INSTALL_DIR="${VENDOR_INSTALL_DIR:?VENDOR_INSTALL_DIR is required}"
 
 CONFIG=".vendored/configs/git-cicd.json"
-# The triggers whose workflow git-cicd generates (see WORKFLOWS in git-cicd).
+# The templates, one per trigger (see WORKFLOWS in git-cicd); manual.yml is
+# rendered once per job that allows manual runs.
 TRIGGERS=(open merge cron manual)
 
 # File helper - copies from VENDOR_CHECKOUT when git-vendored gave one, else
@@ -102,7 +107,9 @@ fetch_file "templates/config.schema" ".vendored/manifests/git-cicd.schema"
 INSTALLED_FILES+=(".vendored/manifests/git-cicd.schema")
 
 # Workflows - regenerated on every install from the config (generate also
-# removes the single workflow file of earlier versions). They are the
+# removes every git-cicd workflow it no longer generates: the single
+# git-cicd-manual.yml and git-cicd.yml of earlier versions, and the manual
+# workflow of a job that no longer allows manual runs). They are the
 # repository's to commit, not git-cicd's, so they stay out of the manifest.
 python3 "$INSTALL_DIR/git-cicd" generate
 

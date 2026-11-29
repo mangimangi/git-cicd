@@ -47,7 +47,8 @@ install() {
     [ -f .github/workflows/git-cicd-open.yml ]
     [ ! -e .github/workflows/git-cicd-merge.yml ]  # no job has merge
     [ ! -e .github/workflows/git-cicd-cron.yml ]   # no job has cron
-    [ ! -e .github/workflows/git-cicd-manual.yml ] # no job allows manual runs
+    # no job allows manual runs: no manual workflow at all
+    [ -z "$(find .github/workflows -name 'git-cicd-manual*.yml')" ]
     [ "$(cat "$MANIFEST")" = "$(printf '%s\n' \
         "$INSTALL_DIR/git-cicd" \
         "$INSTALL_DIR/git-host.requires.json" \
@@ -71,6 +72,11 @@ install() {
     echo "old tool" > "$INSTALL_DIR/git-cicd"
     echo "old template" > "$INSTALL_DIR/templates/workflow.yml"
     echo "old workflow" > .github/workflows/git-cicd.yml
+    # the single Manual workflow of 0.4.2, and a manual workflow of a job
+    # that is gone
+    echo "old manual workflow" > .github/workflows/git-cicd-manual.yml
+    echo "gone" > .github/workflows/git-cicd-manual-gone.yml
+    echo "not git-cicd's" > .github/workflows/ci.yml
     mkdir -p ci
     printf '#!/bin/sh\nexit 0\n' > ci/nightly.sh
     chmod +x ci/nightly.sh
@@ -91,11 +97,14 @@ JSON
     [ ! -e "$INSTALL_DIR/templates/workflow.yml" ]
     [ ! -e .github/workflows/git-cicd.yml ]
     grep -q "0 3 \* \* \*" .github/workflows/git-cicd-cron.yml
-    for trigger in open cron; do
-        [ -f ".github/workflows/git-cicd-$trigger.yml" ]
-    done
-    [ -f .github/workflows/git-cicd-manual-nightly.yml ]  # one per manual job
-    [ ! -e .github/workflows/git-cicd-merge.yml ]  # no job has merge
+    # exactly the expected files: one per trigger the config uses and one
+    # per manual job; the single Manual workflow and the gone job's are
+    # removed, a workflow that is not git-cicd's is left alone
+    [ "$(ls .github/workflows)" = "$(printf '%s\n' ci.yml git-cicd-cron.yml \
+        git-cicd-manual-nightly.yml git-cicd-open.yml)" ]
+    [[ "$output" == *"removed .github/workflows/git-cicd-manual.yml"* ]]
+    [[ "$output" == *"removed .github/workflows/git-cicd-manual-gone.yml"* ]]
+    python3 "$INSTALL_DIR/git-cicd" verify
     grep -qx "$INSTALL_DIR/git-cicd" "$MANIFEST"
     ! grep -q '^\.github/workflows/' "$MANIFEST"
 }

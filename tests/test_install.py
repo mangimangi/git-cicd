@@ -35,28 +35,38 @@ WORKFLOWS_ALLOWED = ".github/workflows/git-cicd-*.yml"
 LEGACY = ".github/workflows/git-cicd.yml"
 
 
-def _mirror(tmp_path):
-    """A local copy of the files install.sh fetches."""
-    repo_dir = tmp_path / "mirror"
+def _shipped(rel, ref=None):
+    """A shipped file of this checkout, or of the commit `ref`."""
+    if ref is None:
+        return (ROOT / rel).read_bytes()
+    return subprocess.run(["git", "show", f"{ref}:{rel}"], cwd=ROOT,
+                          capture_output=True, check=True).stdout
+
+
+def _mirror(tmp_path, ref=None):
+    """A local copy of the files install.sh fetches (of `ref` when given)."""
+    repo_dir = tmp_path / ("mirror" if ref is None else f"mirror-{ref}")
     for rel in SHIPPED:
         dest = repo_dir / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes((ROOT / rel).read_bytes())
+        dest.write_bytes(_shipped(rel, ref))
     return repo_dir
 
 
-def stub_install_sh(tmp_path):
-    """install.sh with fetch_file replaced by a copy from the local mirror."""
-    mirror = _mirror(tmp_path)
+def stub_install_sh(tmp_path, ref=None):
+    """install.sh with fetch_file replaced by a copy from the local mirror
+    (install.sh and the mirror of the commit `ref` when given)."""
+    mirror = _mirror(tmp_path, ref)
+    source = _shipped("install.sh", ref).decode()
     stub_fetch = f'''fetch_file() {{
     local repo_path="$1"
     local dest="$2"
     cp "{mirror}/$repo_path" "$dest"
 }}'''
     modified = re.sub(r"^fetch_file\(\) \{.*?^\}", stub_fetch,
-                      INSTALL_SH.read_text(), flags=re.MULTILINE | re.DOTALL)
-    assert modified != INSTALL_SH.read_text()
-    script = tmp_path / "install.sh"
+                      source, flags=re.MULTILINE | re.DOTALL)
+    assert modified != source
+    script = tmp_path / ("install.sh" if ref is None else f"install-{ref}.sh")
     script.write_text(modified)
     script.chmod(0o755)
     return script
@@ -404,3 +414,45 @@ base64 -w0 "{mirror}/$path"
         log.read_text()
     assert (project / INSTALL_DIR / "git-cicd").read_bytes() == \
         (ROOT / "git-cicd").read_bytes()
+
+
+def test_upgrade_from_0_4_2_replaces_the_manual_workflow_by_one_per_job(
+        tmp_path, project):
+    """A repository on git-cicd 0.4.2 has the single git-cicd-manual.yml;
+    installing this version regenerates the workflows, so the install pull
+    request carries exactly the per-job files and not the single one."""
+    if subprocess.run(["git", "rev-parse", "-q", "--verify",
+                       "v0.4.2^{commit}"], cwd=ROOT,
+                      capture_output=True).returncode != 0:
+        pytest.skip("tag v0.4.2 is not in this checkout")
+    for name in ("bump", "nightly", "lint"):
+        ci = project / "ci" / f"{name}.sh"
+        ci.parent.mkdir(exist_ok=True)
+        ci.write_text("#!/bin/sh\n")
+        ci.chmod(0o755)
+    (project / ".vendored/configs").mkdir(parents=True)
+    (project / CONFIG).write_text(json.dumps({"jobs": {
+        "release": {"name": "Release", "on": ["merge"], "branches": ["main"],
+                    "steps": ["ci/bump.sh"],
+                    "inputs": {"bump_type": {"choices": ["patch", "minor"],
+                                             "default": "patch"}}},
+        "nightly": {"on": ["cron"], "branches": ["main"],
+                    "cron": "0 4 * * *", "steps": ["ci/nightly.sh"],
+                    "secrets": ["CICD_WRITE_TOKEN"]},
+        "lint": {"on": ["open"], "branches": ["**"], "steps": ["ci/lint.sh"],
+                 "manual": False}}}))
+    old = run_install(project, stub_install_sh(tmp_path, "v0.4.2"),
+                      version="0.4.2")
+    assert old.returncode == 0, old.stdout + old.stderr
+    assert manual_workflows(project) == ["git-cicd-manual.yml"]
+    result = run_install(project, stub_install_sh(tmp_path))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert sorted(p.name for p in (project / ".github/workflows").iterdir()) \
+        == ["git-cicd-cron.yml", "git-cicd-manual-nightly.yml",
+            "git-cicd-manual-release.yml", "git-cicd-merge.yml",
+            "git-cicd-open.yml"]
+    assert f"removed {MANUAL} (the single Manual workflow" in result.stdout
+    tool = project / INSTALL_DIR / "git-cicd"
+    verify = subprocess.run(["python3", str(tool), "verify"], cwd=project,
+                            capture_output=True, text=True)
+    assert verify.returncode == 0, verify.stdout + verify.stderr

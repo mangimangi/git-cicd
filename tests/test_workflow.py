@@ -1,7 +1,11 @@
 """Tests for generating and verifying the GitHub Actions workflows."""
 
+import io
 import json
+import os
 import re
+import shutil
+import subprocess
 
 import pytest
 
@@ -1966,3 +1970,147 @@ def test_rendering_is_deterministic_byte_for_byte(tool_repo):
     assert list(a) == list(b)
     assert all(a[p].encode() == b[p].encode() for p in a)
     assert manual_path("release") in a and manual_path("update") in a
+
+
+# ── verify names every manual workflow that is missing, stale or left over ──
+
+def manual_config():
+    """release and deploy allow manual runs; test does not."""
+    config = base_config()
+    config["jobs"]["test"]["manual"] = False
+    config["jobs"]["deploy"] = {"on": [], "branches": ["main"],
+                                "steps": ["ci/bump.sh"]}
+    return config
+
+
+def verify_says(repo):
+    result = repo.run("verify")
+    assert result.returncode == 1, result.stdout
+    assert result.stdout.rstrip("\n").splitlines()[-1].startswith(
+        f"the workflows do not match the config; run: {TOOL} generate and "
+        "commit ")
+    return result.stdout
+
+
+def test_verify_names_a_missing_manual_workflow(tool_repo):
+    generate(tool_repo, manual_config())
+    (tool_repo.path / MANUAL_DEPLOY).unlink()
+    out = verify_says(tool_repo)
+    assert f"{MANUAL_DEPLOY} is missing\n" in out
+    assert MANUAL_DEPLOY in out.splitlines()[-1]
+
+
+def test_verify_names_a_stale_manual_workflow(tool_repo):
+    generate(tool_repo, manual_config())
+    path = tool_repo.path / MANUAL_DEPLOY
+    path.write_text(path.read_text().replace("--job=deploy", "--job=other"))
+    out = verify_says(tool_repo)
+    assert f"--- {MANUAL_DEPLOY} (committed)\n" in out
+    assert f"+++ {MANUAL_DEPLOY} (generated from the config)\n" in out
+    assert "--job=other" in out
+    # only the stale file is diffed
+    assert f"--- {MANUAL} (committed)" not in out
+
+
+def test_verify_names_a_left_over_manual_workflow(tool_repo):
+    generate(tool_repo, manual_config())
+    config = manual_config()
+    config["jobs"]["deploy"]["manual"] = False
+    tool_repo.config(config)
+    out = verify_says(tool_repo)
+    assert (f"{MANUAL_DEPLOY} is still there, but it is not generated (no "
+            "job deploy allows manual runs; generate removes it)\n") in out
+    assert out.splitlines()[-1].endswith(
+        f"and the removal of {MANUAL_DEPLOY}")
+    assert tool_repo.run("generate").returncode == 0
+    assert tool_repo.run("verify").returncode == 0
+
+
+def test_verify_names_the_left_over_single_manual_workflow(tool_repo):
+    generate(tool_repo, manual_config())
+    (tool_repo.path / OLD_MANUAL).write_text("name: Manual\n")
+    out = verify_says(tool_repo)
+    assert (f"{OLD_MANUAL} is still there, but it is not generated (the "
+            "single Manual workflow of earlier git-cicd versions, replaced "
+            "by one workflow per job that allows manual runs; generate "
+            "removes it)\n") in out
+    assert out.splitlines()[-1].endswith(f"and the removal of {OLD_MANUAL}")
+
+
+def test_a_left_over_manual_workflow_fails_the_verdict(tool_repo):
+    generate(tool_repo, manual_config())
+    (tool_repo.path / OLD_MANUAL).write_text("name: Manual\n")
+    root = str(tool_repo.path)
+    config = git_cicd.load_config(root)
+    workflow = git_cicd.verify_workflow(config, root, tool=TOOL)
+    assert not workflow[0] and OLD_MANUAL in workflow[1]
+    out = io.StringIO()
+    passed, verdict = git_cicd.report(config, root,
+                                      {"trigger": "open", "jobs": []}, {},
+                                      workflow=workflow, out=out)
+    assert not passed
+    assert verdict.endswith("; the workflows do not match the config")
+    assert "workflows do not match config: run " in out.getvalue()
+    # the same through the command CI runs
+    result = tool_repo.run("verify")
+    assert result.returncode == 1 and OLD_MANUAL in result.stdout
+
+
+# ── the one-at-a-time wait selects the merge and manual workflows only ──────
+
+WAIT_PATHS = {
+    ".github/workflows/git-cicd-merge.yml": True,
+    ".github/workflows/git-cicd-manual.yml": True,
+    ".github/workflows/git-cicd-manual-release.yml": True,
+    ".github/workflows/git-cicd-manual-update-vendored.yml": True,
+    ".github/workflows/git-cicd-manual-a_b.yml": True,
+    ".github/workflows/git-cicd-manual-x/other.yml": False,
+    ".github/workflows/git-cicd-manual-.yaml": False,
+    ".github/workflows/git-cicd-manual-a.yaml": False,
+    ".github/workflows/ci.yml": False,
+    ".github/workflows/git-cicd-open.yml": False,
+    ".github/workflows/git-cicd-cron.yml": False,
+    ".github/workflows/git-cicd.yml": False,
+    ".github/workflows/my-git-cicd-manual-a.yml": False,
+    "other/.github/workflows/git-cicd-manual-a.yml": False,
+}
+
+
+def wait_filter(text):
+    """The jq program of the wait step of a generated workflow."""
+    m = re.search(r"--jq '(\.workflow_runs\[\][^']*)'", text)
+    assert m, "no wait step"
+    return m.group(1)
+
+
+@pytest.mark.skipif(shutil.which("jq") is None, reason="jq is not installed")
+@pytest.mark.parametrize("path", [MERGE, MANUAL])
+def test_the_wait_selects_merge_and_every_manual_workflow_only(tool_repo,
+                                                               path):
+    generate(tool_repo, manual_config())
+    program = wait_filter((tool_repo.path / path).read_text())
+    runs = [{"id": i + 1, "status": "queued", "path": p}
+            for i, p in enumerate(WAIT_PATHS)]
+    result = subprocess.run(
+        ["jq", program], input=json.dumps({"workflow_runs": runs}),
+        capture_output=True, text=True,
+        env={**os.environ, "GITHUB_RUN_ID": str(len(runs) + 1)})
+    assert result.returncode == 0, result.stderr
+    ids = {int(i) for i in result.stdout.split()}
+    assert {r["path"] for r in runs if r["id"] in ids} == {
+        p for p, waits in WAIT_PATHS.items() if waits}
+    # a run that is done, or a later one, is never waited for
+    runs = [{"id": 1, "status": "completed", "path": MERGE},
+            {"id": 9, "status": "queued", "path": MANUAL}]
+    result = subprocess.run(
+        ["jq", program], input=json.dumps({"workflow_runs": runs}),
+        capture_output=True, text=True,
+        env={**os.environ, "GITHUB_RUN_ID": "5"})
+    assert result.stdout == ""
+
+
+def test_the_wait_is_the_same_in_merge_and_every_manual_workflow(tool_repo):
+    generate(tool_repo, manual_config())
+    programs = {wait_filter((tool_repo.path / p).read_text())
+                for p in (MERGE, MANUAL, MANUAL_DEPLOY)}
+    assert len(programs) == 1
