@@ -39,7 +39,7 @@ workflows (`.github/workflows/git-cicd-<trigger>.yml`, one per trigger;
 
 ## This repository's jobs
 
-`.vendored/configs/git-cicd.json` declares five jobs: `test` (`open`; the
+`.vendored/configs/git-cicd.json` declares five jobs (and includes a sixth, `upgrade-check`, below): `test` (`open`; the
 pytest suite), `version-check` (`open`, pull requests into `main`;
 `.vendored/pkg/git-semver/git-semver check-bump`), `vendor-check` (`open`;
 `ci/vendor-check.sh` runs `.vendored/check`), `release` (`merge` on `main`;
@@ -49,6 +49,17 @@ pytest suite), `version-check` (`open`, pull requests into `main`;
 declares: `update-vendored` declares the secrets `CICD_WRITE_TOKEN` and
 `VENDOR_PAT` (its script uses the first that is set, else `GITHUB_TOKEN`);
 the other four declare nothing.
+
+Every pull request also runs the upgrade check: a sixth job, `upgrade-check`
+(`open`, every branch), taken from `.vendored/pkg/git-dev/jobs.json` by the
+config's `include` line with an empty limit (no secret, no permission). It is
+vendored from `mangimangi/git-dev` and updated by the `update-vendored` job.
+In a scratch repository it installs baselines of the tools, upgrades them with
+`.vendored/install all` as the update job does, then upgrades git-cicd to the
+commit under test, and after each step proves the versions, the vendor check,
+`generate`/`verify`, `decide`, git-semver and that a second update changes
+nothing; it pushes nothing. Run it by hand from the repository's root:
+`.vendored/pkg/git-dev/upgrade-check`.
 
 ## Releasing
 
@@ -72,7 +83,9 @@ default): job `release` takes no fields (it tags the current commit's
 version if it is not tagged yet), job `update-vendored` takes `vendor`
 (default all, for example `mangimangi/git-semver`), `version` (default
 latest) and `private` (true, false; default false). `test`, `version-check`
-and `vendor-check` say `"manual": false` and are not in the dropdown. The
+and `vendor-check` say `"manual": false` and are not in the dropdown. `upgrade-check` is in the dropdown too (job
+`Upgrade Check / git-cicd:upgrade-check`, no fields), since its included
+file does not say `"manual": false`. The
 Manual workflow's form is generated from the config: a change to a job's
 inputs or its `manual` means `./git-cicd generate` and committing
 `.github/workflows/git-cicd-manual.yml` in the same pull request.

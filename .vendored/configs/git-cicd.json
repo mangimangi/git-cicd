@@ -44,5 +44,9 @@
       }
     }
   },
+  "include": [{
+    "path": ".vendored/pkg/git-dev/jobs.json",
+    "jobs": {"upgrade-check": {}}
+  }],
   "needs_nothing": [".pearls/**", ".madreperla/**", "*.md", "LICENSE", "docs/**"]
 }

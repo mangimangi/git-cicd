@@ -1186,7 +1186,8 @@ Exit codes:
 
 git-cicd checks, releases and updates itself with itself. Its workflows run
 the root `./git-cicd`, so CI tests the code in the pull request. Its own
-config declares five jobs:
+config declares five jobs, and takes a sixth, `upgrade-check`, from an
+included file (below):
 
 | Job | Row | Trigger | Script | What |
 |---|---|---|---|---|
@@ -1199,6 +1200,22 @@ config declares five jobs:
 `update-vendored` declares the secrets `CICD_WRITE_TOKEN` and `VENDOR_PAT`;
 `test`, `vendor-check`, `version-check` and `release` declare no secrets and
 no permissions, so `release` runs with `merge`'s default token and no secret.
+
+**Every pull request runs the upgrade check.** A sixth job,
+`upgrade-check` (row `Open / Upgrade Check / git-cicd:upgrade-check`, `open`
+on every branch), is taken from `.vendored/pkg/git-dev/jobs.json` with an
+include line whose limit is empty (`"jobs": {"upgrade-check": {}}`), so it
+gets no secret and no permission. It is vendored from `mangimangi/git-dev`
+and updated by the `update-vendored` job like any other vendor. In a scratch
+repository it installs each baseline of the tools, upgrades them to the
+newest releases with `.vendored/install all` as the update job does, then
+upgrades git-cicd to the commit under test, and after each step proves the
+versions, the vendor check, `git-cicd generate` and `verify`, `decide`,
+git-semver, and that a second update changes nothing; it changes nothing
+outside its scratch directory and pushes nothing. Run it by hand from the
+repository's root with `.vendored/pkg/git-dev/upgrade-check` (without a
+token, a baseline that needs `gh` to read vendors reports "could not be
+checked").
 
 **How a release happens.** git-cicd's version is raised in the pull request,
 not after the merge (`"bump_on": "pull_request"` in
@@ -1223,7 +1240,9 @@ it takes no fields. Start an update the same way with job
 description names the job that uses it. From the command line:
 `gh workflow run git-cicd-manual.yml --ref main -f job=update-vendored -f vendor=mangimangi/git-semver`.
 `test`, `version-check` and `vendor-check` run on pull requests and are not
-in the dropdown (`"manual": false`). A change to a job's inputs (or its
+in the dropdown (`"manual": false`). `upgrade-check` is in the dropdown too (job
+`Upgrade Check / git-cicd:upgrade-check`, no fields), since its included
+file does not say `"manual": false`. A change to a job's inputs (or its
 `manual`) changes the Manual workflow: run `./git-cicd generate` and commit
 it with the change.
 
