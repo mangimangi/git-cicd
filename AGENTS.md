@@ -128,7 +128,7 @@ undo anything it reports.
 
 ## Layout
 
-- `git-cicd` — the tool (validate, decide, run-job, generate, verify, report, check)
+- `git-cicd` — the tool (validate, decide, run-job, run-jobs, generate, verify, report, check, start); `start <job> [--repo <url>] [--branch <name>] [--input <name>=<value>]` starts one manual run of a job in this repository or another with `CICD_WRITE_TOKEN` (README, "Starting a job from a script or another repository"); everything specific to the runner it uses is in the delimited runner-adapter section of `git-cicd`
 - `templates/workflows/<trigger>.yml` — the workflow templates, one per generated trigger (`open.yml`); `templates/config.json`, `templates/config.schema` — installed config and schema
 - `install.sh` — the git-vendored installer
 - `git-host.requires.json` — what git-cicd requires of its host (read by `git-host check`, installed next to the tool)

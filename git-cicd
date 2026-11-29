@@ -17,6 +17,7 @@ Subcommands:
   verify     check that the generated workflows match the config
   report     one line per job with times, and one verdict
   check      decide, run and report locally, without GitHub
+  start      start a job's manual run in this repository or another
 """
 
 import argparse
@@ -2892,6 +2893,242 @@ def check(config, root, target=None, source=None, base=None, head=None,
     return 0 if passed else 1
 
 
+# ── Start (a manual run, in this repository or another) ─────────────────────
+#
+# `git-cicd start <job>` starts one manual run of a job in a repository and
+# decides nothing about it: it reads no config of the target, checks no
+# manual_role and validates no input. The target's own run does that with
+# its own git-cicd, as for a run a person starts; the run is started as the
+# token's owner, and the target applies its rule to that actor. Which
+# repositories to start runs in is the caller's list, never the tool's.
+#
+# This part is the runner's neutral side: the repository URL, the branch,
+# the inputs and the token. Everything specific to a runner (its host, its
+# API, how a job's manual workflow is named and how inputs are sent) is in
+# the runner adapter section below, used only by this command.
+
+# The one secret start reads (a git-cicd job's script holds it only when the
+# job declares it). No other variable is read for this.
+START_TOKEN_ENV = "CICD_WRITE_TOKEN"
+# A remote URL: scheme://[user@]host[:port]/path, or scp-like
+# [user@]host:path (git's own two forms of a hosted URL).
+_URL_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://(?:[^@/]*@)?([^/:]+)"
+                     r"(?::\d*)?/(.*)$")
+_SCP_RE = re.compile(r"^(?:[^@/:]+@)?([^/:]+):(?!/)(.*)$")
+
+
+class StartError(Exception):
+    """A run could not be started; the message says why in plain words."""
+
+
+def remote_location(url):
+    """(host, path) of a hosted repository's URL, the host lower-cased and
+    the path without `.git` and surrounding slashes; None when the URL names
+    no host (a local path or file:// URL)."""
+    if url.startswith("file:"):
+        return None
+    m = _URL_RE.match(url) or _SCP_RE.match(url)
+    if not m:
+        return None
+    path = m.group(2).strip("/")
+    if path.endswith(".git"):
+        path = path[:-len(".git")]
+    return m.group(1).lower(), path.strip("/")
+
+
+def shown_url(url):
+    """The URL as messages show it: without the credentials a scheme URL
+    may carry (`https://user:secret@host/...`)."""
+    return re.sub(r"^([A-Za-z][A-Za-z0-9+.-]*://)[^@/]*@", r"\1", url)
+
+
+def parse_start_inputs(values):
+    """The --input NAME=VALUE pairs as a dict of strings, in order. The
+    names and values are passed on as given; the target validates them."""
+    inputs = {}
+    for item in values or []:
+        name, sep, value = item.partition("=")
+        if not sep or not name:
+            raise UsageError(f"--input {item!r}: expected NAME=VALUE")
+        if name in inputs:
+            raise UsageError(f"--input {name} is given twice")
+        inputs[name] = value
+    return inputs
+
+
+def default_branch(root, url, this_repo):
+    """The target's default branch: for this repository its origin/HEAD
+    when the checkout knows it, else what the remote's HEAD points at
+    (`git ls-remote --symref`)."""
+    if this_repo:
+        local = _git_out(root, "symbolic-ref", "--quiet", "--short",
+                         "refs/remotes/origin/HEAD")
+        if local.startswith("origin/"):
+            return local[len("origin/"):]
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+    result = subprocess.run(["git", "ls-remote", "--symref", url, "HEAD"],
+                            cwd=root, capture_output=True, text=True, env=env)
+    for line in result.stdout.splitlines():
+        ref, _, name = line.partition("\t")
+        if name == "HEAD" and ref.startswith("ref: refs/heads/"):
+            return ref[len("ref: refs/heads/"):]
+    reason = result.stderr.strip().splitlines()
+    raise StartError(
+        f"could not read the default branch of {shown_url(url)}"
+        + (f" ({reason[-1]})" if reason else "")
+        + "; pass --branch")
+
+
+def http_send(method, url, headers, body):
+    """The one boundary through which start makes a request (standard
+    library only): (status, response text). Tests replace it, and the suite
+    refuses every connection."""
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+    req = urllib.request.Request(url, data=body, headers=headers,
+                                 method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            return resp.status, resp.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode("utf-8", "replace")
+    except (urllib.error.URLError, OSError) as e:
+        reason = getattr(e, "reason", e)
+        host = urllib.parse.urlsplit(url).hostname
+        raise StartError(f"could not reach {host}: {reason}") from None
+
+
+def start_run(root, job, repo=None, branch=None, inputs=None, env=None):
+    """Start one manual run of `job`; the line naming what was started.
+    Raises StartError when it could not be started."""
+    env = os.environ if env is None else env
+    if not JOB_NAME_RE.match(job):
+        raise UsageError(f"job {job!r}: a job is its config key (letters, "
+                         "digits, - and _)")
+    this_repo = repo is None
+    if this_repo:
+        if root is None:
+            raise UsageError("not inside a git repository: pass --repo <url>")
+        repo = _git_out(root, "config", "--get", "remote.origin.url")
+        if not repo:
+            raise StartError("this repository has no origin remote: pass "
+                             "--repo <url>")
+    location = remote_location(repo)
+    if location is None:
+        raise StartError(f"{shown_url(repo)} names no host: start needs "
+                         "the URL of a hosted repository "
+                         "(https://<host>/<path> or <host>:<path>)")
+    host, path = location
+    adapter = START_ADAPTERS.get(host)
+    if adapter is None:
+        raise StartError(
+            f"git-cicd has no runner adapter for {host}, so it cannot start "
+            f"a run in {shown_url(repo)} (it can for: "
+            f"{', '.join(sorted(START_ADAPTERS))})")
+    token = env.get(START_TOKEN_ENV, "")
+    if not token:
+        raise StartError(f"no token: {START_TOKEN_ENV} is not set (a git-cicd "
+                         "job holds it only when it declares the secret)")
+    if not branch:
+        branch = default_branch(root, repo, this_repo)
+    where = f"{host}/{path}"
+    try:
+        watch = adapter(path, job, branch, inputs or {}, token)
+    except StartError as e:
+        raise StartError(str(e).replace(token, "***")) from None
+    line = f"started {job} in {where} on {branch}"
+    return line + (f": {watch}" if watch else
+                   " (the runner gave no link to the run)")
+
+
+# ═══ BEGIN runner adapter: GitHub Actions, starting a manual run ═════════
+#
+# The one act of the runner adapter that git-cicd performs itself (every
+# other act is a run the adapter receives: the generated workflows). It is
+# used only by `start`. Providing another runner takes one function with
+# this signature, added to START_ADAPTERS under its host:
+#
+#   start(path, job, branch, inputs, token) -> the URL to watch, or None
+#
+# raising StartError with the reason in plain words when the run could not
+# be started. Nothing outside this section names GitHub's host or API.
+
+GITHUB_HOST = "github.com"
+GITHUB_API = "https://api.github.com"
+# POST, with the job's manual workflow file by name: the workflow_dispatch
+# event. `return_run_details` asks for the run's id and link in the answer
+# (200); without them GitHub answers 204.
+GITHUB_DISPATCH_PATH = "/repos/{path}/actions/workflows/{workflow}/dispatches"
+# The token's permission, in GitHub's words (and the README's).
+GITHUB_PERMISSION = ('the repository permission "Actions: Read and write" '
+                     "(a fine-grained token) or the repo scope (a classic "
+                     "token)")
+
+
+def _github_message(text):
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return text.strip()[:200]
+    return str(data.get("message", "")) if isinstance(data, dict) else ""
+
+
+def github_start_run(path, job, branch, inputs, token):
+    """Dispatch the job's manual workflow (git-cicd-manual-<job>.yml) on
+    `branch` with `inputs` as its form."""
+    if path.count("/") != 1:
+        raise StartError(f"{GITHUB_HOST}/{path} is not a repository URL "
+                         f"(expected {GITHUB_HOST}/<owner>/<repo>)")
+    workflow = os.path.basename(manual_workflow_path(job))
+    url = GITHUB_API + GITHUB_DISPATCH_PATH.format(path=path,
+                                                   workflow=workflow)
+    body = json.dumps({"ref": branch, "inputs": inputs,
+                       "return_run_details": True}).encode()
+    headers = {"Accept": "application/vnd.github+json",
+               "Authorization": f"Bearer {token}",
+               "Content-Type": "application/json",
+               "User-Agent": "git-cicd",
+               "X-GitHub-Api-Version": "2022-11-28"}
+    status, text = http_send("POST", url, headers, body)
+    where = f"{GITHUB_HOST}/{path}"
+    message = _github_message(text)
+    said = f" ({GITHUB_HOST} said: {message})" if message else ""
+    if status in (200, 201, 204):
+        try:
+            data = json.loads(text) if text.strip() else {}
+        except ValueError:
+            data = {}
+        watch = data.get("html_url") if isinstance(data, dict) else None
+        return watch if isinstance(watch, str) and watch else None
+    if status == 401:
+        raise StartError(f"{GITHUB_HOST} did not accept the token in "
+                         f"{START_TOKEN_ENV} (wrong or expired){said}")
+    if status == 403:
+        raise StartError(f"the token may not start runs in {where}: it needs "
+                         f"{GITHUB_PERMISSION} on {where}{said}")
+    if status == 404:
+        raise StartError(
+            f"{where} has no manual workflow for the job {job} "
+            f"(.github/workflows/{workflow}): the job may not allow manual "
+            "runs (it says \"manual\": false, or there is no such job), or "
+            "the repository is on a git-cicd older than per-job manual "
+            "workflows (0.4.2 or earlier); a token that cannot see a private "
+            f"repository gets the same answer{said}")
+    if status == 422:
+        raise StartError(f"{GITHUB_HOST} refused to start {job} in {where} "
+                         f"on {branch}: {message or 'no reason given'} (an "
+                         "input the workflow does not take, a value it "
+                         "refuses, or a branch it does not have)")
+    raise StartError(f"{GITHUB_HOST} answered HTTP {status} when asked to "
+                     f"start {job} in {where}{said}")
+
+
+START_ADAPTERS = {GITHUB_HOST: github_start_run}
+
+# ═══ END runner adapter: GitHub Actions, starting a manual run ═══════════
+
+
 # ── Commands ────────────────────────────────────────────────────────────────
 
 def cmd_validate(args, root):
@@ -3092,6 +3329,17 @@ def cmd_report(args, root):
     return 0 if passed else 1
 
 
+def cmd_start(args, root):
+    try:
+        line = start_run(root, args.job, repo=args.repo, branch=args.branch,
+                         inputs=parse_start_inputs(args.input))
+    except StartError as e:
+        print(f"git-cicd start: {e}", file=sys.stderr)
+        return 1
+    print(line)
+    return 0
+
+
 def cmd_check(args, root):
     config = load_config(root, args.config)
     return check(config, root, target=args.target, source=args.source,
@@ -3201,6 +3449,21 @@ def build_parser():
                    help="with --job: run it regardless of its paths")
     p.add_argument("--setup", action="store_true",
                    help="run setup scripts (they install things for real)")
+
+    p = sub.add_parser(
+        "start", help="start a job's manual run in this repository or "
+        "another", description="Start one manual run of JOB (its config key "
+        "in the target repository) as the owner of the token in "
+        f"${START_TOKEN_ENV}. Decides nothing: the target's own run checks "
+        "who may start it and its inputs.")
+    p.set_defaults(func=cmd_start, outside_repo=True)
+    p.add_argument("job", metavar="JOB")
+    p.add_argument("--repo", metavar="URL", help="a URL git can fetch "
+                   "(default: this repository's origin)")
+    p.add_argument("--branch", metavar="NAME", help="the branch to run on "
+                   "(default: the target's default branch)")
+    p.add_argument("--input", action="append", metavar="NAME=VALUE",
+                   help="an input of the job (may repeat)")
     return parser
 
 
@@ -3208,7 +3471,12 @@ def main(argv=None):
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
-        root = repo_root()
+        try:
+            root = repo_root()
+        except UsageError:
+            if not getattr(args, "outside_repo", False):
+                raise
+            root = None
         return args.func(args, root)
     except ConfigError as e:
         for line in e.errors:

@@ -1196,6 +1196,128 @@ workflows, run `generate` and commit what it writes). Then:
 - A run of the old `git-cicd-manual.yml` still queued across the upgrade
   keeps its place in the one-at-a-time queue.
 
+## Starting a job from a script or another repository
+
+A person starts a manual run from the host's page. A script starts one with
+`git-cicd start`, in this repository or in another:
+
+```
+git-cicd start <job> [--repo <url>] [--branch <name>] [--input <name>=<value> ...]
+```
+
+- `<job>` is the job's config key in the target repository.
+- `--repo` is a URL git can fetch (`https://<host>/<owner>/<repo>`,
+  `git@<host>:<owner>/<repo>.git`, ...); absent, this repository's `origin`.
+- `--branch` is the branch the run is on; absent, the target's default
+  branch (this checkout's `origin/HEAD` when it knows it, else what the
+  remote's `HEAD` points at, read with `git ls-remote`).
+- `--input` may repeat; each name and value is passed as one of the job's
+  declared inputs, as given.
+
+It prints one line naming what it started and exits 0:
+
+```
+started update-vendored in github.com/acme/web on main: https://github.com/acme/web/actions/runs/123
+```
+
+(the link is there when the runner gives one). When it could not start the
+run it exits 1 with the reason in plain words: no token, the token may not
+start runs there, the repository has no manual workflow for the job (the job
+may not allow manual runs, or the repository is on a git-cicd older than
+per-job manual workflows), an input or branch the runner refused, or a host
+git-cicd has no runner adapter for. A malformed `--input` exits 2. It never
+prints the token, nor credentials in a URL.
+
+**The token** is `CICD_WRITE_TOKEN` from the environment and nothing else
+(a git-cicd job's script holds it only when the job declares it). It must
+be allowed to start runs in the target repository; the permission's name on
+each host is under [The runner adapter](#the-runner-adapter-starting-a-run)
+below. A repository that only *receives* such runs needs nothing new: the
+permission is on the caller's token, and `git-host.requires.json` does not
+change.
+
+**It decides nothing about the target.** It does not read the target's
+config, check its `manual_role` or validate the inputs: the target's own
+run does all of that with its own git-cicd, exactly as for a run a person
+starts. It is no way round `manual_role`: the run is started as the token's
+owner, and the target applies its rule to that actor (a run started with a
+token of someone holding only `write` is refused by a job that requires
+`admin`).
+
+**The tool starts one run; which repositories is the caller's list.** A
+roll-out over many repositories is a few lines the caller owns, around this
+command.
+
+### Example: rolling a vendor out over a workspace
+
+A workspace repository declares a job that only runs by hand (no trigger in
+`on`; manual runs on `main`), with one input and the secret:
+
+```json
+"roll-out": {
+  "name": "Roll Out",
+  "on": [],
+  "branches": ["main"],
+  "steps": ["ci/roll-out.sh"],
+  "inputs": {"vendor": {"description": "the vendor to update, for example mangimangi/git-cicd", "required": true}},
+  "secrets": ["CICD_WRITE_TOKEN"]
+}
+```
+
+and its step loops over the repositories it keeps, goes on past a
+repository that fails, and fails at the end if any did:
+
+```bash
+#!/bin/bash
+# ci/roll-out.sh - start update-vendored for one vendor in every repository
+# of the workspace.
+set -uo pipefail
+
+REPOS=(
+    https://github.com/acme/web
+    https://github.com/acme/api
+    https://github.com/acme/tools
+)
+
+failed=0
+for url in "${REPOS[@]}"; do
+    .vendored/pkg/git-cicd/git-cicd start update-vendored --repo "$url" \
+        --input "vendor=$CICD_INPUT_VENDOR" || failed=1
+done
+exit "$failed"
+```
+
+A person starts **Roll Out** once instead of starting **Install Vendored**
+in each repository; each target still checks who may update it.
+
+### The runner adapter: starting a run
+
+Until `start`, the runner adapter (the generated workflows) only received
+runs. Starting one is the one act git-cicd performs against a runner itself,
+so everything specific to the runner (its host, its API, how a job's manual
+workflow is named for it and how inputs are sent) is kept in one delimited
+section of `git-cicd`, used only by `start`. Which adapter is used is decided
+by the host in the repository's URL; no environment variable decides it.
+The request is made with Python's standard library.
+
+**GitHub** (`github.com`): `start` dispatches the job's manual workflow,
+`.github/workflows/git-cicd-manual-<job>.yml`, with `--branch` as the ref and
+the inputs as its form (`POST /repos/<owner>/<repo>/actions/workflows/<file>/dispatches`
+on `api.github.com`); GitHub answers with the run's link. The token in
+`CICD_WRITE_TOKEN` needs, on the target repository, the repository
+permission **"Actions: Read and write"** (a fine-grained token) or the
+**repo** scope (a classic token). The run's actor is the token's owner, and
+the manual workflow reads that person's role for `manual_role`. A token that
+cannot see a private repository gets the same answer as a repository
+without the workflow, and the message says so. GitHub Enterprise Server
+hosts have no adapter yet.
+
+**Another runner** takes one function that starts a manual run
+(`start(path, job, branch, inputs, token)`, returning the run's link or
+nothing, and raising with the reason in plain words), registered under its
+host in that section. Any other host is refused plainly:
+`git-cicd has no runner adapter for <host>`.
+
 ## Installing
 
 **Install and upgrade git-cicd by running the repository's Install Vendored
@@ -1369,6 +1491,7 @@ Exit codes:
 | `generate` / `verify` | write / check the generated workflows (`.github/workflows/git-cicd-open.yml`, `.github/workflows/git-cicd-merge.yml` when a job has `merge` in `on`, `.github/workflows/git-cicd-cron.yml` when a job has `cron` in `on`, and `.github/workflows/git-cicd-manual-<job>.yml` for each job that allows manual runs); `generate` removes, and `verify` fails on, every git-cicd workflow the config does not generate: a `git-cicd-manual-*.yml` no job accounts for, the old single `git-cicd-manual.yml` and the old `.github/workflows/git-cicd.yml` |
 | `report --decisions FILE --results DIR [--trigger open\|merge\|cron\|manual] [--verdict-out PATH]` | the report and verdict from `decide --json` and `run-job --result` files; `--verdict-out` writes the status state (`success`/`failure`) and description, one per line (on cron one line per branch head: `<sha> TAB <state> TAB <description>`) |
 | `check […]` | the local command above |
+| `start JOB [--repo URL] [--branch NAME] [--input NAME=VALUE …]` | start one manual run of JOB in this repository (its `origin`) or the one at URL, on NAME (default: its default branch), with `CICD_WRITE_TOKEN`; decides nothing about the target ([Starting a job from a script or another repository](#starting-a-job-from-a-script-or-another-repository)) |
 
 ## Not built yet
 
