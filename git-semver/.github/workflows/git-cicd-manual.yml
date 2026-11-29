@@ -129,6 +129,7 @@ on:
         options:
           - "Release / git-semver:release"
           - "Install Vendored / git-semver:update-vendored"
+          - "Upgrade Check / git-semver:upgrade-check"
       vendor:
         description: "Vendor to update (or all) (Install Vendored / git-semver:update-vendored)"
         required: false

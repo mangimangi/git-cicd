@@ -12,7 +12,7 @@ Config-driven semantic versioning for git repos. By default file changes trigger
 | `git-host.requires.json` | What git-semver requires of its host (git-host format 1), installed next to the tool by `install.sh` and read by `git-host check`; the README section "What the host must provide" is its prose form |
 | `templates/labels.schema` | JSON Schema of `git-deps.labels.json` (format 1), the labels file `git-semver` reads and writes at a repository's root; the README section "Labels" is the contract |
 | `.vendored/configs/git-semver.json` | Versioning config for this repo (dogfooded) |
-| `.vendored/configs/git-cicd.json` | Pull request checks (including `version-check`, which declares `CICD_WRITE_TOKEN`), the `release` job and `update-vendored` for this repo, run by git-cicd |
+| `.vendored/configs/git-cicd.json` | Pull request checks (including `version-check`, which declares `CICD_WRITE_TOKEN`, and `upgrade-check`, taken from `.vendored/pkg/git-dev/jobs.json` with `include`), the `release` job and `update-vendored` for this repo, run by git-cicd |
 | `ci/setup.sh`, `ci/test.sh` | Setup and step of the `test` job |
 | `ci/update-vendored.sh` | Step of the `update-vendored` job: runs `.vendored/install` with the job's inputs |
 | `tests/bats/` | bats tests of `install.sh` and the `ci/` scripts |
@@ -26,7 +26,9 @@ Scripts need Python 3.11 or later (`requires-python = ">=3.11"` in `pyproject.to
 
 ### Running Checks
 
-Pull request checks are git-cicd jobs declared in `.vendored/configs/git-cicd.json`: `test` (pytest under coverage on the Python floor `requires-python` names in `pyproject.toml`, then the bats tests in `tests/bats/`), `vendor-check` (`.vendored/check`) and, on pull requests into `main`, `version-check` (the root `git-semver check-bump`).
+Pull request checks are git-cicd jobs declared in `.vendored/configs/git-cicd.json`: `test` (pytest under coverage on the Python floor `requires-python` names in `pyproject.toml`, then the bats tests in `tests/bats/`), `vendor-check` (`.vendored/check`), `upgrade-check` (below) and, on pull requests into `main`, `version-check` (the root `git-semver check-bump`).
+
+Every pull request runs the upgrade check (`upgrade-check`), vendored from `mangimangi/git-dev` at `.vendored/pkg/git-dev/` and updated by the `update-vendored` job like the other tools (never edit it here). It proves the tools upgrade the way the update job does them: in a scratch repository it installs each baseline in `baselines.json`, upgrades to the newest releases with `.vendored/install all`, then upgrades git-semver to the commit under test, and after each step checks the versions, the vendor check, `git-cicd generate`/`verify`, `decide`, git-semver and that a second update changes nothing; it prints one line per baseline and changes nothing outside its scratch directory. The config takes the job with an `include` line whose limit is empty (no secret, no permission); do not widen it to make a newer job fit without deciding to. Run it by hand from the repository's root: `.vendored/pkg/git-dev/upgrade-check` (without a token, a baseline starting from an old git-vendored reports "could not be checked").
 
 Coverage measures `git-semver` and `release` (including runs a test starts as a subprocess) and the job fails when the total or either file is below 99%. A new behaviour of either script needs a test; a line is excluded only when no test can reach it, with a comment on the line saying why. A behaviour of `install.sh` or a `ci/` script needs a bats test. Run them locally the way CI does:
 
