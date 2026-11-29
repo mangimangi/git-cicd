@@ -23,7 +23,7 @@ executes: `open` (pull requests), `merge` (a change lands on a branch),
 | Path | Owner | What |
 |---|---|---|
 | `.vendored/configs/git-cicd.json` | the repository | the config: jobs, `include` (jobs taken from files in the repository), `needs_nothing`, `max_parallel` |
-| `.github/workflows/git-cicd-<trigger>.yml` | generated | the GitHub Actions workflows, one per trigger (`git-cicd-open.yml`, `git-cicd-merge.yml` when a job has `merge` in `on`, `git-cicd-manual.yml` when a job allows manual runs, and `git-cicd-cron.yml` when a job has `cron` in `on`); generated, committed |
+| `.github/workflows/git-cicd-<trigger>.yml` | generated | the GitHub Actions workflows, one per trigger (`git-cicd-open.yml`, `git-cicd-merge.yml` when a job has `merge` in `on`, and `git-cicd-cron.yml` when a job has `cron` in `on`) and one per job that allows manual runs (`git-cicd-manual-<job>.yml`, named `<name> / <repo>:<job>`); generated, committed |
 | your scripts (e.g. `ci/`) | the repository | setup and step scripts, wherever the repository keeps them; git-cicd installs none |
 | `.vendored/pkg/git-cicd/` | git-cicd | the tool and its workflow template, installed by `install.sh` |
 
@@ -73,7 +73,7 @@ in the README.
 | `setup` | one repository path | none | the job's own setup script |
 | `steps` | non-empty ordered array | **required** | each step is a file (`"ci/test.sh"`) or a file plus fixed arguments (`["ci/test.sh", "--fast"]`), run directly, never through a shell |
 | `cron` | five-field cron expression | | required when `on` contains `cron`, refused otherwise |
-| `manual` | boolean | `true` | the job can be run by hand: it is listed in the `Manual` workflow's `job` dropdown and its inputs are fields of that form |
+| `manual` | boolean | `true` | the job can be run by hand: it has a generated workflow of its own, `.github/workflows/git-cicd-manual-<job>.yml`, named by its row, whose form is its inputs |
 | `blocking` | boolean | `true` | `false` makes the job non-blocking: its failure is reported and does not fail the verdict |
 | `inputs` | object | `{}` | the inputs a manual run of the job takes, input name → declaration; see [Declared inputs](#declared-inputs) |
 | `secrets` | array of `CICD_WRITE_TOKEN`, `CICD_READ_TOKEN`, `VENDOR_PAT` | `[]` | the secrets the job's scripts receive; nothing undeclared is passed; see [Declared secrets and permissions](#declared-secrets-and-permissions) |
@@ -237,56 +237,53 @@ string. Inherited `CICD_INPUT_*` variables the job does not declare are
 removed from the script's environment, so the declared inputs are the only
 channel.
 
-**Giving values.** The `Manual` workflow's form is generated from the config
-(see [The generated workflows](#the-generated-workflows)): `job` is a dropdown
-of the jobs that allow manual runs, each shown by its row name
-`<name> / <repo>:<job>` exactly as a pull request's checks show it, and every declared input of those jobs is
-a named field with its description, its default and, for an input with
-`choices`, a dropdown of them. The owner picks the job and fills the fields;
-from the command line, one `-f <name>=<value>` per input
-(`gh workflow run git-cicd-manual.yml --ref main -f job=release -f bump_type=minor`;
-`job` takes the row name the dropdown shows or the bare config key).
+**Giving values.** Each job that allows manual runs has a generated
+workflow of its own, `.github/workflows/git-cicd-manual-<job>.yml`, named by
+the job's row name `<name> / <repo>:<job>` exactly as a pull request's checks
+show it (see [The generated workflows](#the-generated-workflows)). Its form
+carries only that job's declared inputs, in the order declared: each a named
+field with its description, its default, `required` and, for an input with
+`choices`, a dropdown of them. There is no `job` field: the job is the
+workflow's. The owner picks the workflow named for the job and fills its
+fields; from the command line, one `-f <name>=<value>` per input to the job's
+own workflow file
+(`gh workflow run git-cicd-manual-release.yml --ref main -f bump_type=minor`).
 The form reaches the tool only as one `env:` entry, `CICD_MANUAL_FORM`
 (`${{ toJSON(inputs) }}`, a JSON object of strings), which the tool reads on a
 manual run and removes from the scripts' environment. A value typed into a
 field reaches the script exactly, quotes, `$`, backticks and newlines
 included.
 
-**One form for every job.** The form shows every manual job's fields at once,
-so:
+**One form per job.** Each manual workflow's form is its job's own, so:
 
-- an input declared under one name by several manual jobs is **one field**.
-  Their declarations must be able to share it: the same `choices` and the
-  same `default` (an absent default and `""` are the same). Their
-  descriptions may differ; the field shows the first job's. A field not used
-  by every manual job says which jobs use it by their row names, for example
-  `Version bump type (Release / medici:release)`;
-- a run passes the chosen job **only the fields it declares**. Any other field
-  is ignored, not an error; when its value is not the field's form default
-  (its default, else the first choice, else empty) the report says so, for
-  example `ignored input vendor (job release does not declare it)`;
-- every input field is optional in the form, since the owner fills only the
-  chosen job's; the tool enforces `required` for the chosen job, and an empty
-  value counts as missing;
-- `job` is the form's own field: a job that allows manual runs cannot declare
-  an input named `job`;
+- two jobs may declare an input of the same name with different
+  descriptions, defaults or choices: each form has its own field;
+- a run passes the job **only the fields it declares**. A field it does not
+  declare (a script may still send one) is ignored, not an error; when its
+  value is not empty the report says so, for example
+  `ignored input vendor (job release does not declare it)`. The `job` field
+  of the old single Manual workflow is ignored without a note;
+- the tool enforces `required` too, and an empty value counts as missing;
+- no input name is reserved: a job may declare an input named `job`;
 - GitHub allows at most 25 inputs in a manually started workflow
   ([changelog, 2025-12-04](https://github.blog/changelog/2025-12-04-actions-workflow-dispatch-workflows-now-support-25-inputs/)),
-  `job` included, so the manual jobs together have at most 24 distinct input
-  names;
+  so a job that allows manual runs declares at most 25 inputs (the jobs
+  together may have more);
 - GitHub evaluates `${{ ... }}` in every workflow string, and YAML has no
-  escape for it, so a description, default or choice of a manual job cannot
-  contain `${{`. Every other character is written safely (as a JSON string).
+  escape for it, so a manual job's name, or a description, default or choice
+  of its inputs, cannot contain `${{`. Every other character is written
+  safely (as a JSON string).
 
 These rules apply only to jobs that allow manual runs: a job with
-`"manual": false` is not in the form, and its inputs are not checked against
-the others'.
+`"manual": false` has no manual workflow, and its inputs are not checked
+for one.
 
 **Changing inputs means regenerating.** Adding, changing or removing a
-manual job's input, adding or removing a job that allows manual runs, or
-changing a job's `manual` changes the `Manual` workflow: run `generate` and
-commit `.github/workflows/git-cicd-manual.yml` in the same pull request;
-`verify` (and with it the verdict) fails until you do.
+manual job's input changes that job's manual workflow, and adding or
+removing a job that allows manual runs, or changing a job's `manual`, adds or
+removes one: run `generate` and commit what it writes and removes under
+`.github/workflows/git-cicd-manual-*.yml` in the same pull request; `verify`
+(and with it the verdict) fails until you do.
 
 **On every other trigger** (`open`, `merge`, `cron`, and local `check`) each
 declared input is its default, or the empty string (a required input too).
@@ -297,7 +294,7 @@ the same `CICD_MANUAL_FORM` variable; without it every input is its default
 
 **Failures.** A manual run is refused, with the reason in the report and the
 status description, when `CICD_MANUAL_FORM` is not a JSON object of strings,
-a required input of the chosen job is missing or empty, or a value is outside
+a required input of the job is missing or empty, or a value is outside
 the input's `choices`. `validate` refuses a malformed declaration naming the
 job, the input and the reason (for example
 `job release: input bump_type: default 'huge' is not one of the choices
@@ -305,12 +302,11 @@ job, the input and the reason (for example
 default that is not a string, a default outside the choices, empty, duplicate
 or non-string choices, a `required` that is not a boolean or comes with a
 default, or `inputs` that is not an object. For the jobs that allow manual
-runs it also refuses one input name declared with different choices or
-defaults (`input bump_type is declared by jobs release and other with
-different choices; ... give them the same choices and default, or rename
-one`), an input named `job`, `${{` in a description, default or choice, and
-a form of more than 25 fields (it gives the count and the limit); each
-message says what to change, `"manual": false` on a job among the options.
+runs it also refuses `${{` in a job's name or in a description, default or
+choice, and a job with more than 25 inputs (`job big: its manual workflow's
+form would have 26 fields (one per input); GitHub allows at most 25 inputs
+...`, naming the job); each message says what to change, `"manual": false` on
+the job among the options.
 
 ### Inheriting a job from a file (include)
 
@@ -430,7 +426,8 @@ any sequence without `/` (so `*.md` is Markdown at the repository root only),
   branch's head commit; `paths` and `needs_nothing` do not apply (a schedule
   has no change). A branch that does not exist fails the run with
   `branch <b> does not exist`, never silently.
-- **manual**: someone runs one named job by hand (the `Manual` workflow).
+- **manual**: someone runs one named job by hand (the job's own manual
+  workflow, `git-cicd-manual-<job>.yml`).
   Every job may be run by hand unless it says `"manual": false`; `branches`
   still binds, against the branch the run is started on; `paths` and
   `needs_nothing` are ignored (a manual run has no change). An unknown job, a
@@ -490,12 +487,14 @@ Every decision carries a reason, and the report shows it.
   values of declared inputs reach a script only as environment variables or
   a file; an input value never becomes part of a command line. The generated workflow
   follows the same rule: every fact is an `env:` entry, referenced in `run:`
-  only as a quoted shell variable, never `${{ }}` inside `run:`. The Manual
+  only as a quoted shell variable, never `${{ }}` inside `run:`. A manual
   workflow's form passes every value in one `env:` entry,
-  `CICD_MANUAL_FORM`; what the form writes from the config (job and input
-  names, which are validated identifiers, and descriptions, defaults and
-  choices, written as JSON strings, `${{` refused) sits only under
-  `workflow_dispatch`, never in a `run:` block.
+  `CICD_MANUAL_FORM`; what the form writes from the config (input names,
+  which are validated identifiers, and descriptions, defaults and choices,
+  written as JSON strings, `${{` refused) sits only under
+  `workflow_dispatch`, never in a `run:` block. The job's name reaches a
+  command only as its validated config key (`--job=<key>`), never from the
+  form.
 - A change to the config or to a job's scripts makes every job run, and the
   report says so.
 
@@ -520,7 +519,7 @@ repository the workflow runs in. GitHub shows a check run after its
 workflow's name, which is the trigger's (`Open / Unit Tests / medici:unit-tests`,
 `Open / Decide / git-cicd:decide`, and on a push `Merge / Unit Tests /
 medici:unit-tests`, `Merge / Decide / git-cicd:decide`,
-`Merge / Report / git-cicd:report`, and `Cron / ...` or `Manual / ...` for a schedule or a manual run); a status has no workflow and shows as
+`Merge / Report / git-cicd:report`, `Cron / ...` for a schedule, and `<name> / <repo>:<job> / ...` for a manual run, whose workflow is named by the job's row); a status has no workflow and shows as
 `Verdict / git-cicd:verdict`. No row or status name carries a version: it is
 what branch protection and anything else that waits on a check refers to, and
 it does not change when a tool is upgraded.
@@ -614,8 +613,8 @@ checkout's top-level directory. No environment variable is read for it (not
 `decide`, `run-job` and the report resolve the same name on every machine.
 A check row's name in Actions is written by the workflow from
 `github.event.repository.name`; set `repository` when a checkout's `origin`
-does not end in the repository's name. When the committed Manual workflow
-differs from the config only in that name, `verify` says so and names both:
+does not end in the repository's name. When a committed manual workflow
+differs from the config only in that name (read from its workflow name), `verify` says so and names both:
 set `repository` to the committed one, or regenerate.
 
 After the jobs: whether the generated workflows match the config, then one
@@ -705,17 +704,25 @@ overlap rule, and each named for its trigger, so a row reads
 | `open` | `Open` | `.github/workflows/git-cicd-open.yml` | yes |
 | `merge` | `Merge` | `.github/workflows/git-cicd-merge.yml` | yes, when a job has `merge` in `on` |
 | `cron` | `Cron` | `.github/workflows/git-cicd-cron.yml` | yes, when a job has `cron` in `on` |
-| manual | `Manual` | `.github/workflows/git-cicd-manual.yml` | yes, when a job allows manual runs |
+| manual | the job's row, `<name> / <repo>:<job>` (e.g. `Release / medici:release`) | `.github/workflows/git-cicd-manual-<job>.yml`, `<job>` the config key | one per job that allows manual runs |
 
-The names and file names are fixed for good: each trigger was built by
-adding its own file, changing no other. The names are the trigger words
+A repository whose config has a `merge` job, a `cron` job and two jobs that
+allow manual runs, `release` and `update-vendored`, gets
+`git-cicd-open.yml`, `git-cicd-merge.yml`, `git-cicd-cron.yml`,
+`git-cicd-manual-release.yml` and `git-cicd-manual-update-vendored.yml`; a job
+that says `"manual": false` gets no manual workflow. Every file matches
+`.github/workflows/git-cicd-*.yml`, the pattern the vendor check allows, so
+regenerating them is an ordinary pull request.
+
+The trigger names and file names are fixed for good: each trigger was built
+by adding its own file, changing no other. The names are the trigger words
 (not `CI`/`CD`): the config already says `"on": ["open"]`, and a trigger is
 not a kind of job.
 
 `git-cicd generate` writes every generated file. **Every generated file is
 fixed text except the cron workflow's schedule block** (one entry per distinct
-cron expression in the config), **the Manual workflow's form** (which jobs
-its `job` dropdown lists and which named input fields it has), **the Merge
+cron expression in the config), **each manual workflow's name, job and form**
+(its job's row name, config key and input fields), **the Merge
 workflow's push `branches`** (the branches of the `merge` jobs, below) **and
 the runner job of each job that declares a secret or a permission** (below),
 and the tool path, which follows where git-cicd is installed. Jobs are
@@ -863,8 +870,10 @@ The `merge` workflow (`Merge`):
   one pending run, and cancels the pending one when a newer run joins, even
   with `cancel-in-progress: false`. Instead `decide`, right after posting
   pending, waits until no earlier run (a lower run id) of
-  `git-cicd-merge.yml` or `git-cicd-manual.yml` on the same branch is queued
-  or in progress (it polls `repos/{owner}/{repo}/actions/runs` for the
+  `git-cicd-merge.yml`, of every per-job manual workflow
+  `git-cicd-manual-<job>.yml`, or of the single `git-cicd-manual.yml` of
+  0.4 and earlier (a run still queued across an upgrade) on the same branch
+  is queued or in progress, and of no other workflow (it polls `repos/{owner}/{repo}/actions/runs` for the
   branch's latest 100 runs), so a manual run of a release job shares the
   queue. The jobs of a group run one after another in their runner job, so
   they too go one at a time and are never cancelled. The wait is a billed
@@ -876,34 +885,36 @@ The `merge` workflow (`Merge`):
   `verdict` (`Report / git-cicd:report`) reports; the verdict is the status on the landed commit under the rule
   above.
 
-The manual workflow (`Manual`):
+The manual workflows, one per job that allows manual runs
+(`git-cicd-manual-<job>.yml`, named `<name> / <repo>:<job>`):
 
-- Start one from the Actions tab: pick **Manual**, choose *Run workflow*,
-  pick the branch to run on, pick the job in the `job` dropdown and fill the
-  fields of that job (leave the other jobs' fields as they are). From the
-  command line, one `-f` per field:
-  `gh workflow run git-cicd-manual.yml --ref main -f job=release -f bump_type=minor`.
-- Event: `workflow_dispatch` with the form generated from the config: `job`,
-  a required dropdown of the jobs that allow manual runs, in config order,
-  each option the job's row name (`<name> / <repo>:<job>`, as a pull
-  request's checks show it; the tool maps it back to the job), then one optional field per distinct [declared input](#declared-inputs) of
-  those jobs, in first-seen order. For a config with a `release` job (inputs
+- Start one from the Actions tab: pick the workflow named for the job (for
+  example **Release / medici:release**), choose *Run workflow*, pick the
+  branch to run on and fill the job's own fields. From the command line, the
+  job's workflow file and one `-f` per field:
+  `gh workflow run git-cicd-manual-release.yml --ref main -f bump_type=minor`.
+- **Through 0.4.2 there was one `Manual` workflow** (`git-cicd-manual.yml`)
+  with a `job` dropdown. It no longer exists: a script that started that
+  file with a `job` value runs `gh workflow run git-cicd-manual-<job>.yml
+  -f ...` instead, with no `job` field (a manual workflow has none, and
+  GitHub refuses an input the workflow does not declare). Branch protection or anything else
+  that names the `Manual` workflow names the job's workflow.
+- Event: `workflow_dispatch`, for the one job written into the file as its
+  config key (`--job=<key>`, a validated word; no form value selects the
+  job), with the form generated from the job's [declared inputs](#declared-inputs),
+  in the order declared. For a config with a `release` job (inputs
   `bump_type` and `changelog_description`) and an `update-vendored` job
-  (input `vendor`, no `name`) in a repository named `medici` the form is:
+  (input `vendor`, no `name`) in a repository named `medici`,
+  `git-cicd-manual-release.yml` is named and starts:
 
   ```yaml
+  name: "Release / medici:release"
+
   on:
     workflow_dispatch:
       inputs:
-        job:
-          description: "The config job to run"
-          required: true
-          type: choice
-          options:
-            - "Release / medici:release"
-            - "Update Vendored / medici:update-vendored"
         bump_type:
-          description: "Version bump type (Release / medici:release)"
+          description: "Version bump type"
           required: false
           default: "patch"
           type: choice
@@ -912,24 +923,36 @@ The manual workflow (`Manual`):
             - "minor"
             - "major"
         changelog_description:
-          description: "Changelog entry (Release / medici:release)"
+          description: "Changelog entry"
           required: false
           type: string
+  ```
+
+  and `git-cicd-manual-update-vendored.yml`:
+
+  ```yaml
+  name: "Update Vendored / medici:update-vendored"
+
+  on:
+    workflow_dispatch:
+      inputs:
         vendor:
-          description: "Vendor to update (or all) (Update Vendored / medici:update-vendored)"
+          description: "Vendor to update (or all)"
           required: false
           default: "all"
           type: string
   ```
 
-  Names are validated identifiers, written bare; descriptions, defaults and
-  options are JSON strings, so no character in them can change the file
-  (`${{` is refused by `validate`). The values reach the tool only as the
-  one `env:` entry `CICD_MANUAL_FORM: ${{ toJSON(inputs) }}`, never
-  `${{ }}` inside `run:`; the env lines are fixed text, only the form
-  varies. `decide --trigger manual --job NAME` decides (`NAME` is the
-  option's row name or the bare config key; anything else is an unknown
-  job, refused with the reason): the job is needed
+  A job without inputs has a workflow with no form fields (no `inputs:`).
+  Names are validated identifiers, written bare; the workflow's name,
+  descriptions, defaults and options are JSON strings, so no character in
+  them can change the file (`${{` is refused by `validate`). The values
+  reach the tool only as the one `env:` entry
+  `CICD_MANUAL_FORM: ${{ toJSON(inputs) }}`, never `${{ }}` inside `run:`;
+  the env lines are fixed text. `decide --trigger manual --job NAME` decides
+  (`NAME` is the bare config key the workflow passes, or the row name the old
+  dropdown passed, still taken for scripts that send it; anything else is an
+  unknown job, refused with the reason): the job is needed
   (`manual run`) when the person who started the run holds the config's
   `manual_role` (see [Who can start a manual run](#who-can-start-a-manual-run)),
   and the job exists, allows manual runs and its `branches` match
@@ -937,21 +960,25 @@ The manual workflow (`Manual`):
   Inputs that fail (see [Declared inputs](#declared-inputs)) are refused the
   same way. A refusal is recorded in the decisions (`refused`), needs no job,
   and the report is `FAILED - <reason>` in the report, the job summary and the
-  status description. Fields the chosen job does not declare are recorded
-  (`ignored`) and listed in the report when not at their form default.
-- **No manual job, no file.** With no job that allows manual runs (every job
-  says `"manual": false`, or there is none), `generate` writes no
-  `git-cicd-manual.yml` and removes an existing one (saying so; commit the
-  removal), and `verify` fails while it is still there: the `job` dropdown
-  needs an option, and a workflow with nothing to run must not exist.
-- `verify` covers the form like the schedule block: a change to a manual
+  status description. Fields the job does not declare are recorded
+  (`ignored`) and listed in the report when not empty.
+- **No manual job, no file.** `generate` writes a manual workflow for each
+  job that allows manual runs and removes every `git-cicd-manual-*.yml` no
+  job accounts for (a job that now says `"manual": false`, or is gone) and
+  the single `git-cicd-manual.yml` of earlier versions, printing each file it
+  writes and removes (commit them); `verify` fails while one is missing,
+  stale or left over, naming each file and `run: <tool> generate and commit
+  ...`. With no job that allows manual runs there is no manual workflow: a
+  workflow with nothing to run must not exist.
+- `verify` covers the forms like the schedule block: a change to a manual
   job's inputs, a new manual job or a changed `manual` without `generate`
-  fails the verdict with the diff and `run: <tool> generate and commit ...`.
+  fails the verdict with the diff or the file named.
 - Token, checkout, queue and verdict as on `Merge`: write permissions on the
   jobs that run the config's scripts, full history and tags, and manual and
   merge runs on one branch go one at a time, never cancelled. A manual run
   of a job that holds nothing is one runner job; a job with a secret (such
-  as `update-vendored`) runs alone, between decide and the report.
+  as `update-vendored`) runs alone in its own runner job, between decide and
+  the report, in its own workflow.
 
 ### The runner
 
@@ -959,7 +986,7 @@ The manual workflow (`Manual`):
 of the tool: git-cicd itself never reads it to decide anything. It is the one
 setting that names something of the runner. Its value is written as
 `runs-on` of every generated runner job (decide, each job of its own and the
-report job, in all four workflows); absent, it is `ubuntu-latest`.
+report job, in every generated workflow); absent, it is `ubuntu-latest`.
 
 ```json
 "runner": "ubuntu-24.04-arm"
@@ -980,14 +1007,15 @@ naming the command, until you do. There is no runner per job.
 ### Who can start a manual run
 
 The tool holds the rule and the config names it in words that belong to no
-platform (`manual_role`); only the generated `Manual` workflow, the
+platform (`manual_role`); only the generated manual workflows, the
 platform's adapter, knows how GitHub says who started a run and what they may
 do.
 
 - **The default, `"manual_role": "admin"`**: only someone with the admin role
   on the repository starts a manual run. `"write"` lets anyone with write
   access start one (what every version before 0.4.0 did).
-- **How.** The `Decide` job of the `Manual` workflow reads the repository
+- **How.** `manual_role` applies to every per-job manual workflow: the
+  `Decide` job of each reads the repository
   permission of the person who started the run (`github.triggering_actor`)
   with the workflow's own token, and passes it to `decide` in
   `CICD_ACTOR_ROLE` (`admin`, `write`, `read`, or empty when it could not be
@@ -1013,30 +1041,30 @@ do.
   where the workflow file cannot be changed without review.
 - **Upgrading to 0.4.0.** The default changed: a repository whose writers
   who are not admins start manual runs sets `"manual_role": "write"`. Either
-  way, run `generate` and commit `git-cicd-manual.yml` (`verify` fails until
-  you do).
+  way, run `generate` and commit what it writes (then `git-cicd-manual.yml`;
+  after 0.4.2 the per-job `git-cicd-manual-<job>.yml`; `verify` fails until you
+  do).
 
 **Upgrading from a version with the two free-text fields** (`job` and
-`inputs`): run `generate` and commit the new `git-cicd-manual.yml` (`verify`
+`inputs`; historical, before the `job` dropdown of 0.3 and the per-job
+workflows after 0.4.2): run `generate` and commit what it writes (`verify`
 fails until you do). The `inputs` field, `-f inputs='{...}'` and
 `CICD_MANUAL_INPUTS` no longer exist: anything that starts a run with
 `gh workflow run git-cicd-manual.yml ... -f inputs='{"bump_type": "minor"}'`
 switches to one `-f <name>=<value>` per input
-(`-f job=release -f bump_type=minor`), and a script that read
-`CICD_MANUAL_INPUTS` reads its `CICD_INPUT_<NAME>` variables. Every job is
-in the `job` dropdown unless it says `"manual": false`: set that on jobs that
-should not be started by hand (for example jobs that only check pull
-requests). If `validate` now refuses the config, two manual jobs declare one
-input name differently, or a job declares an input named `job`: rename one
-or set `"manual": false`.
+(after 0.4.2, `gh workflow run git-cicd-manual-release.yml -f bump_type=minor`),
+and a script that read `CICD_MANUAL_INPUTS` reads its `CICD_INPUT_<NAME>`
+variables. Every job gets a manual workflow unless it says
+`"manual": false`: set that on jobs that should not be started by hand (for
+example jobs that only check pull requests).
 
 The cron workflow (`Cron`):
 
 - Event: `schedule`, one entry per distinct `cron` expression among the
   config's jobs with `cron` in `on`, sorted and quoted
-  (`    - cron: "0 9 * * 1"`). This schedule block and the Manual workflow's
-  form are the only parts of any generated file that vary with the config;
-  `verify` fails when either and the config disagree.
+  (`    - cron: "0 9 * * 1"`). This schedule block and the manual workflows'
+  names, jobs and forms are among the parts of the generated files that vary
+  with the config; `verify` fails when any of them and the config disagree.
 - **No cron job, no file.** With no job that has `cron` in `on`, `generate`
   writes no `git-cicd-cron.yml` and removes an existing one (saying so; commit
   the removal), and `verify` fails while it is still there: GitHub needs an
@@ -1078,7 +1106,7 @@ The cron workflow (`Cron`):
   with full history and tags; decide and report get `statuses: write`, and
   report `pull-requests: read`.
 - No queue: a schedule event carries the default branch's ref, not the job's
-  branch, so cron runs do not join the `Merge`/`Manual` queue (the one cron
+  branch, so cron runs do not join the queue of `Merge` and the manual workflows (the one cron
   job planned, a weekly update, only opens pull requests).
 - Verdict: one `Verdict / git-cicd:verdict` status on the head commit of
   **each branch** the run is for, set to pending as soon as decide has
@@ -1140,10 +1168,33 @@ is the job's row name, `<name> / <repo>:<job>` (for example
 `Install Vendored / git-cicd:update-vendored`), as a pull request's checks
 show it, and an input field's description names its jobs the same way
 instead of `(job <key>)`. After upgrading, **run `generate`** and commit the
-Manual workflow. A run started from the command line may keep passing the
-bare config key (`-f job=release`). `<repo>` no longer comes from
+Manual workflow. A run started from the command line could keep passing the
+bare config key as the `job` value (through 0.4.2; later versions have one workflow per
+job and no `job` field). `<repo>` no longer comes from
 `GITHUB_REPOSITORY`: it is the config's new `repository` key when set, else
 the `origin` remote's last path segment, else the directory's name.
+
+### Upgrading from 0.4.2: one workflow per manual job
+
+The single `Manual` workflow (`git-cicd-manual.yml`, a `job` dropdown over
+every manual job's fields) is replaced by one workflow per job that allows
+manual runs, `git-cicd-manual-<job>.yml`, named `<name> / <repo>:<job>`, whose
+form is only that job's inputs. Nothing in the config changes. `generate`
+writes the new files and removes `git-cicd-manual.yml`; the install pull
+request of this version carries both (or, when it arrives without the
+workflows, run `generate` and commit what it writes). Then:
+
+- A person starts a job by picking the workflow named for it in the Actions
+  tab, instead of **Manual** and the dropdown.
+- **A script that starts manual runs must change**: the old file and its
+  `job` value no longer exist. Start the job's own file instead and drop
+  the `job` field, for example
+  `gh workflow run git-cicd-manual-release.yml --ref main -f bump_type=minor`.
+  `decide --job` still takes the row name the dropdown passed.
+- Two jobs may now declare an input of one name differently, `job` is no
+  longer a reserved input name, and the 25-input limit is per job.
+- A run of the old `git-cicd-manual.yml` still queued across the upgrade
+  keeps its place in the one-at-a-time queue.
 
 ## Installing
 
@@ -1157,11 +1208,13 @@ to install or upgrade it.
 2. The workflow opens the install pull request from the branch
    `chore/install-git-cicd`. That pull request carries the tool, the
    templates, the schema and the config when it is missing. The install also
-   regenerates the per-trigger workflows
+   regenerates the workflows
    (`.github/workflows/git-cicd-open.yml`, `git-cicd-merge.yml` when a job
-   has `merge` in `on`, `git-cicd-manual.yml` when a job allows manual runs, and
-   `git-cicd-cron.yml` when a job has `cron` in `on`; on the first upgrade from the single file, also the deletion of
-   `.github/workflows/git-cicd.yml`), but the pull request may arrive without
+   has `merge` in `on`, `git-cicd-cron.yml` when a job has `cron` in `on`,
+   and `git-cicd-manual-<job>.yml` for each job that allows manual runs; on
+   the first upgrade from the single file, also the deletion of
+   `.github/workflows/git-cicd.yml`, and on the upgrade from 0.4.2 the deletion
+   of the single `git-cicd-manual.yml`), but the pull request may arrive without
    them: one pushed with a token that may not write workflow files leaves
    them out. Review and merge it like any other.
 3. Then, if the workflows are missing or stale (`git-cicd verify` fails),
@@ -1313,7 +1366,7 @@ Exit codes:
 | `decide --trigger open\|merge\|manual --target B --source B --base SHA --head SHA [--job NAME] [--json] [--changed-files-out PATH]`, or `decide --trigger cron --cron EXPR [--json]` | one decision per declared job, with the reason; `--job` names the job of a manual run (required with `--trigger manual`, refused with any other); `--cron` is the schedule that fired (required with `--trigger cron`, refused with any other); in Actions also writes `own` (the needed jobs that declare a secret or a permission, each of which runs in a runner job of its own or of its group) and `own_any` to `GITHUB_OUTPUT`, and on cron `own_branches` (job → branches), `group_branches` (runner job id of a group of several → the branches any of its needed jobs runs on), `heads` (branch → commit) and `max_parallel` |
 | `run-jobs --decisions FILE --results DIR [--setup]` | run every needed job that holds nothing (no secret, no permission beyond the trigger's default), one after another, each with its own result in `DIR/git-cicd-result-<key>/result.json`; a failing job does not stop the next; exits 0 whatever the results (the report gives the verdict) |
 | `run-job JOB --trigger open\|merge\|cron\|manual --target … --head SHA [--setup] [--result PATH]` | setup when asked, then the steps; result JSON with the times |
-| `generate` / `verify` | write / check the generated workflows (`.github/workflows/git-cicd-open.yml`, `.github/workflows/git-cicd-merge.yml` when a job has `merge` in `on`, `.github/workflows/git-cicd-manual.yml` when a job allows manual runs, and `.github/workflows/git-cicd-cron.yml` when a job has `cron` in `on`); `generate` removes, and `verify` fails on, the old `.github/workflows/git-cicd.yml` |
+| `generate` / `verify` | write / check the generated workflows (`.github/workflows/git-cicd-open.yml`, `.github/workflows/git-cicd-merge.yml` when a job has `merge` in `on`, `.github/workflows/git-cicd-cron.yml` when a job has `cron` in `on`, and `.github/workflows/git-cicd-manual-<job>.yml` for each job that allows manual runs); `generate` removes, and `verify` fails on, every git-cicd workflow the config does not generate: a `git-cicd-manual-*.yml` no job accounts for, the old single `git-cicd-manual.yml` and the old `.github/workflows/git-cicd.yml` |
 | `report --decisions FILE --results DIR [--trigger open\|merge\|cron\|manual] [--verdict-out PATH]` | the report and verdict from `decide --json` and `run-job --result` files; `--verdict-out` writes the status state (`success`/`failure`) and description, one per line (on cron one line per branch head: `<sha> TAB <state> TAB <description>`) |
 | `check […]` | the local command above |
 
@@ -1373,19 +1426,19 @@ that leaves `VERSION` at a version already tagged releases nothing. Two pull
 requests that raise to the same version: the second merge is refused by
 `release` (nothing tagged); raise the version again in a new pull request.
 
-Run `release` by hand from the Actions tab (**Manual**, *Run workflow* on
-`main`, job `Release / git-cicd:release`) to tag a merged version whose release did not run;
-it takes no fields. Start an update the same way with job
-`Install Vendored / git-cicd:update-vendored` and its named fields: `vendor` (for example `mangimangi/git-semver`),
-`version` and `private` (a dropdown of true, false). Each field's
-description names the job that uses it. From the command line:
-`gh workflow run git-cicd-manual.yml --ref main -f job=update-vendored -f vendor=mangimangi/git-semver`.
-`test`, `version-check` and `vendor-check` run on pull requests and are not
-in the dropdown (`"manual": false`). `upgrade-check` is in the dropdown too (job
-`Upgrade Check / git-cicd:upgrade-check`, no fields), since its included
-file does not say `"manual": false`. A change to a job's inputs (or its
-`manual`) changes the Manual workflow: run `./git-cicd generate` and commit
-it with the change.
+Run `release` by hand from the Actions tab (the workflow
+**Release / git-cicd:release**, *Run workflow* on `main`) to tag a merged
+version whose release did not run; it takes no fields. Start an update the
+same way from the workflow **Install Vendored / git-cicd:update-vendored**
+and its own fields: `vendor` (for example `mangimangi/git-semver`),
+`version` and `private` (a dropdown of true, false). From the command line:
+`gh workflow run git-cicd-manual-update-vendored.yml --ref main -f vendor=mangimangi/git-semver`.
+`test`, `version-check` and `vendor-check` run on pull requests and have no
+manual workflow (`"manual": false`). `upgrade-check` has one too (the
+workflow **Upgrade Check / git-cicd:upgrade-check**, no fields), since its
+included file does not say `"manual": false`. A change to a job's inputs
+(or its `manual`) changes that job's manual workflow: run
+`./git-cicd generate` and commit what it writes and removes with the change.
 
 The vendor-installed workflows these jobs replace (`version-bump.yml`,
 `check-vendor.yml`, `install-vendored.yml`) are removed from this repository;
