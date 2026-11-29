@@ -189,72 +189,128 @@ once; a run with K jobs that hold a secret or a permission is 1 + K + 1. The
 open runs of 2026-11-28 would have billed about 89 minutes instead of 249,
 and Merge since 0.3.0 one minute per merge instead of three.
 
-## After
+## After (git-cicd at commit 0dcee70 on `gcd-c316/impl`, read 2026-11-29)
 
 ### Runs read
 
-**None yet, of any kind.** On 2026-11-29, when gcd-c316.2-.4 were committed
-(branch `gcd-c316/impl`, commits 00866c5, 12a8e3c and cee5e6e), the branch
-had not been pushed and the epic had no pull request: the host read API
-returned no workflow run for `gcd-c316/impl` and no pull request from it.
+- **Open**: **46249978667**, the Open run of the epic's pull request #51
+  (`gcd-c316/impl` into `plan/git-dev-4ed0`), event `pull_request`, attempt
+  1, head 0dcee7021435f2d70e36c32a5190bc3b9323e6ac, created
+  2026-11-29T09:58:19Z, completed 10:03:41Z, `success`. It is the only run
+  of the new workflows so far: `gh api
+  "repos/mangimangi/git-cicd/actions/runs?branch=gcd-c316/impl"` lists no
+  other, of any workflow.
+- **Merge**: none. The new Merge workflow starts only on a push to the
+  branches a merge job names (`release`: `main`), and the new workflow
+  reaches `main` only when the integration pull request of plan
+  `git-dev-4ed0` is merged.
+- **Manual**: none. The owner starts Manual from `main`'s copy of the
+  workflow, which is still the old one; starting it on the epic branch would
+  run `release` or `update-vendored` from an unmerged branch, which only the
+  owner does.
+- **Cron**: none. A schedule runs only `main`'s copy of the workflow, and
+  the schedule (`0 9 * * 1`) has not fired with the old one either.
 
-- **Open**: the first Open run of the new workflows is the epic's pull
-  request into `plan/git-dev-4ed0`, which this session did not open.
-- **Merge**: none until a merge job runs on a branch with the new workflow
-  (here only `main`, after the integration pull request is merged).
-- **Manual**: none until the owner starts one from `main` with the new
-  workflow.
-- **Cron**: none; the schedule (`0 9 * * 1`) runs only from `main`'s copy,
-  and has not fired with the old one either.
+Measured as for "Before": `gh api
+repos/mangimangi/git-cicd/actions/runs/46249978667/jobs?filter=all` for the
+runner jobs, their `started_at`/`completed_at` and each step's duration, and
+the job's log (`/actions/jobs/141305791101/logs`) for the time of each config
+job inside the shared runner job (`==> git-cicd: job <name>: passed in`).
 
-So the numbers below are **projected, not measured**: the same runs read
-for "Before", with each run's step times (not its runner jobs) added up as
-the folded workflow runs them, one after another in one runner job. The
-projection leaves out the few seconds each folded job no longer spends
-setting up a runner and checking out, and it leaves out queueing: a run
-then waits once for a runner instead of once per job. Replace this section
-with the measured runs (ids and dates) once the epic's pull request has run.
+### The Open run, measured
+
+The change needed `test`, `vendor-check` and `upgrade-check` (3 of 6 jobs;
+`version-check` was not needed: "target plan/git-dev-4ed0 does not match
+branches"). All three hold nothing, so the run is **one runner job**:
+
+| runner job | started | completed | seconds | billed |
+|---|---|---|---|---|
+| `Decide / git-cicd:decide` | 09:58:22Z | 10:03:40Z | 318 | 6 |
+
+| step of that runner job | seconds |
+|---|---|
+| set up job, pending status, checkout, decide, superseded check | 3 |
+| run the jobs that hold nothing (`run-jobs`) | 309 |
+| - `test` (setup `ci/setup.sh` 10 s, 768 tests in 165 s, 35 bats tests) | 183.6 |
+| - `vendor-check` | 0.1 |
+| - `upgrade-check` (4 baselines) | 125.0 |
+| upload decisions and results | skipped (it runs only when a job holding a secret or permission has a runner job of its own) |
+| verify, report, final status, post checkout | 1 |
+
+No `Report` runner job, no placeholder, no runner job per config job: the
+`Upload decisions and results` step was skipped because nothing else runs.
+
+**The verdict status (gcd-c316.2's criterion).** The commit's statuses
+(`gh api repos/mangimangi/git-cicd/commits/0dcee70.../statuses`) show
+`Verdict / git-cicd:verdict` **pending** at 09:58:24Z ("waiting for the
+verdict", posted by the first step of the runner job) and **success** at
+10:03:35Z ("PASSED - 3 of 6 jobs needed, 3 passed", posted by its last).
+The criterion names a run needing only `test` and `vendor-check`; in this
+repository no pull request needs only those two any more, because
+`upgrade-check` (included from git-dev, no `paths`) is needed by every pull
+request. This run needs those two and `upgrade-check`, all holding nothing,
+and is one runner job, so it meets the criterion with one job to spare.
 
 ### Before and after, per kind of run
 
-Successful first attempts only. "Wall" is from the first runner job's start
-to the last one's end; "after" wall is the sum of the step times.
+"Wall" is from the first runner job's start to the last one's end. The
+"before" Open row is the most recent "before" run that needed the same three
+jobs: **46215442362** (2026-11-29T02:21:55Z, `plan/git-dev-0b7f`): decide,
+vendor-check, test, upgrade-check, report.
 
-| kind of run | runs | runner jobs before | billed before | wall before | runner jobs after | billed after (projected) | wall after (projected) |
+| kind of run | runs | runner jobs before | billed before | wall before | runner jobs after | billed after | wall after |
 |---|---|---|---|---|---|---|---|
-| open, needing nothing | 2 | 3 | 3.0 | 22 s | 1 | 1.0 | 8 s |
-| open, needing 1 job | 6 | 3 | 3.0 | 54 s | 1 | 1.0 | 36 s |
-| open, needing 2 jobs | 15 | 4 | 5.0 | 117 s | 1 | 2.0 | 96 s |
-| open, needing 3 jobs | 15 | 5 | 6.3 | 129 s | 1 | 2.6 | 127 s |
-| open, needing 4 jobs (today's PR: test, version-check, vendor-check, upgrade-check) | 5 | 6 | 8.2 | 147 s | 1 | 3.8 | 201 s |
-| merge on `main` (`release`) | 20 | 3 | 3.0 | 27 s | 1 | 1.0 | 15 s |
-| merge needing nothing (stopped by 0.3.0) | 113 | 3 | 3.0 | 51 s | 1 | 1.0 | 10 s |
-| manual `update-vendored` (a secret: runs alone) | 8 | 3 | 3.1 | 44 s | 3 | 3 | about 44 s |
-| manual `release` or `upgrade-check` | 0 | 3 | 3 | - | 1 | 1 | - |
-| cron `update-vendored` (a secret: runs alone) | 0 | 3 | 3 | - | 3 | 3 | - |
+| open, needing test, vendor-check, upgrade-check | 46215442362 / **46249978667** | 5 | 7 | 158 s | **1** | **6** (measured) | **318 s** (measured) |
+| open, needing nothing | 2 before / none after | 3 | 3.0 | 22 s | 1 | 1 (projected) | about 8 s (projected) |
+| merge on `main` (`release`) | 20 before / none after | 3 | 3.0 | 27 s | 1 | 1 (projected) | about 15 s (projected) |
+| merge needing nothing (stopped by 0.3.0) | 113 before / none after | 3 | 3.0 | 51 s | 1 | 1 (projected) | about 10 s (projected) |
+| manual `update-vendored` (a secret: runs alone) | 8 before / none after | 3 | 3.1 | 44 s | 3 | 3 (projected) | about 44 s (projected) |
+| manual `release` or `upgrade-check` | none either | 3 | 3 | - | 1 | 1 (projected) | - |
+| cron `update-vendored` (a secret: runs alone) | none either | 3 | 3 | - | 3 | 3 (projected) | - |
 
-**What the fold costs in time.** Jobs that ran side by side now run one
-after another. A run whose jobs are short gets faster (no runner to set up
-per job, no queue per job); a run with several long jobs gets slower by
-about the length of all but its longest job. This repository's Open run
-needing all four jobs - `test` (about 105 s) and `upgrade-check` (about
-100 s) are the long ones - goes from about 2.5 minutes to about 3.4 minutes
-of wall time, while its billed minutes go from 8 to 4.
+The projected rows are the projection made before any run of the new
+workflows existed: the "before" runs' step times added up as the folded
+workflow runs them, one after another in one runner job. They stay
+projections until Merge, Manual and Cron have run with the new workflows
+(above: why each has none yet).
+
+**The jobs got longer between the two runs, the runner jobs did not.** The
+"before" run's jobs were shorter than this run's: `test` ran 678 tests in
+107 s (121 s with setup), this one 768 tests in 165 s (184 s with setup;
+the epic added 90 tests), and `upgrade-check` checked 2 baselines in 52 s,
+this one 4 in 125 s (git-dev 0.1.1). The same jobs at today's length under
+the old workflows would have been 5 runner jobs billed about 10 minutes
+(decide 1, test 4, vendor-check 1, upgrade-check 3, report 1) in about 200 s
+of wall time. That is also why the projection made before this run (3 jobs:
+2.6 billed, 127 s) is below what was measured: it used the old job lengths.
+
+**What the fold costs in time.** The three jobs ran one after another:
+184 + 0.1 + 125 s, plus about 9 s of the runner job's own setup, decide and report, is the run's 318 s. Side
+by side, as before, the run takes about as long as its longest job plus
+about 20 s for decide, the report and a runner per job: about 200 s for
+today's jobs. So this run took about 2 minutes longer than it would have,
+and billed 6 minutes instead of about 10. A run whose jobs are short (one
+job, or nothing needed) gets faster as well as cheaper; a run with several
+long jobs trades wall time for minutes, by about the length of all but its
+longest job.
 
 ### Conclusion
 
-Projected from git-cicd's own 219 runs of 2026-11-27 to 2026-11-29 and to be
-confirmed by the first runs of the new workflows: since the fold, a
-git-cicd run whose needed jobs declare no secret and no permission is one
-runner job instead of two plus one per job, so it bills its total time
-rounded up once - 1 minute instead of 3 for a run that needs nothing or a
-merge into `main`, and about 2 to 4 minutes instead of 5 to 8 for a pull
-request that needs two to four jobs (roughly half, or 89 instead of 249 of
-the Open minutes of 2026-11-28). A job that declares a secret or a
-permission still runs alone, so runs like a scheduled or manual
-`update-vendored` still bill 3 minutes. The price is wall time: jobs that
-held nothing now run one after another, so a pull request with several
-long jobs takes about the sum of their times instead of the longest of
-them (about a minute more for this repository). The Merge minutes that
-matched Open minutes on 2026-11-28 came from Merge then running on every
-branch (fixed in 0.3.0), not from the queue's wait, which bills seconds.
+Measured on the first run of the new workflows (Open run 46249978667 of pull
+request #51, 2026-11-29) against git-cicd's own 219 runs of 2026-11-27 to
+2026-11-29: since the fold, a git-cicd run whose needed jobs declare no
+secret and no permission is one runner job instead of two plus one per job,
+and it bills its total time rounded up once. The pull request that needed
+`test`, `vendor-check` and `upgrade-check` ran as one runner job and billed
+6 minutes in 318 seconds, where the same three jobs at the same length as
+five runner jobs would bill about 10 (the last such run before the fold,
+with shorter jobs, billed 7). The verdict status went pending then success
+from that one runner job. The price is wall time: the jobs run one after
+another, so that run took about the sum of its jobs (318 s) instead of its
+longest job plus overhead (about 200 s). Projected, not yet measured
+because no such run has used the new workflows: a run that needs nothing,
+or a merge into `main`, bills 1 minute instead of 3, and a job that
+declares a secret or a permission (a scheduled or manual `update-vendored`)
+still runs alone and bills 3. The Merge minutes that matched Open minutes on
+2026-11-28 came from Merge then running on every branch (fixed in 0.3.0),
+not from the queue's wait, which bills seconds.
