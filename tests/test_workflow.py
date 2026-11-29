@@ -433,9 +433,9 @@ def test_this_repository_is_migrated():
     # no job here is scheduled (the workspace's roll-out starts
     # update-vendored), so there is no cron workflow
     assert list(rendered) == [WORKFLOW, MERGE, manual_path("release"),
+                              manual_path("upgrade-check"),
                               manual_path("update-vendored"),
-                              manual_path("remove-vendored"),
-                              manual_path("upgrade-check")]
+                              manual_path("remove-vendored")]
     assert not (ROOT / CRON).exists()
     assert not (ROOT / OLD_MANUAL).exists()
     for path, text in rendered.items():
@@ -445,12 +445,15 @@ def test_this_repository_is_migrated():
 def test_open_file_is_unchanged_from_the_committed_copy(tool_repo):
     """The open workflow stays byte-identical as the other triggers are
     built: the committed copy in this repository is what the template
-    renders, and the template is untouched."""
+    renders, the template's fixed text followed by the runner job of
+    version-check (it declares CICD_WRITE_TOKEN) and the report job."""
     committed = (ROOT / WORKFLOW).read_text()
+    fixed = committed.split("\n  run-version-check:\n", 1)[0]
+    assert fixed != committed
     text = generate(tool_repo, base_config())
-    assert text == committed.replace("python3 git-cicd ", f"python3 {TOOL} ") \
+    assert text == fixed.replace("python3 git-cicd ", f"python3 {TOOL} ") \
         .replace("#   git-cicd generate", f"#   {TOOL} generate")
-    assert bare(TEMPLATE.read_text(), "git-cicd") == committed
+    assert bare(TEMPLATE.read_text(), "git-cicd") == fixed
 
 
 def test_verify_missing_file(tool_repo):
