@@ -147,7 +147,9 @@ def test_schema_installed(tmp_path, project):
     assert fields["needs_nothing"]["type"] == "array"
     assert fields["max_parallel"]["type"] == "integer"
     for name, field in fields.items():
-        extra = {"properties"} if name == "jobs" else set()
+        extra = {"properties"} if name == "jobs" else \
+            {"pattern", "items", "min_items", "default"} \
+            if name == "runner" else set()
         assert set(field) == {"type", "required", "description"} | extra
     secrets = fields["jobs"]["properties"]["secrets"]
     assert secrets["items"]["enum"] == list(git_cicd.DECLARABLE_SECRETS)

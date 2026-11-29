@@ -261,3 +261,32 @@ def test_check_job_runs_an_included_job(project):
     assert result.returncode == 0, result.stdout + result.stderr
     assert logged(project) == ["inc a.sh"]
     assert "PASSED - 1 of 5 jobs needed" in result.stdout
+
+
+def test_check_prints_the_table_the_job_summary_shows(project, tmp_path):
+    """Locally, check prints the same rows as the job summary of a host
+    run: every job by `<name> / <repo>:<job>` with its result and time, and
+    for a failed job the last lines of its output."""
+    project.script("ci/fail.sh", LOG + 'echo "it broke here"\nexit 1\n')
+    cfg = git_cicd.json.loads(
+        (project.path / ".vendored/configs/git-cicd.json").read_text())
+    cfg["jobs"]["second"]["steps"] = ["ci/fail.sh"]
+    project.config(cfg)
+    summary = tmp_path / "summary.md"
+    result = check(project, GITHUB_STEP_SUMMARY=str(summary))
+    assert result.returncode == 1
+    report = result.stdout.split("git-cicd report:", 1)[1]
+    md = summary.read_text()
+    rows = [line for line in md.splitlines() if line.startswith("| `")]
+    assert len(rows) == 4
+    for line in rows:
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        name, state, seconds = cells[0].strip("`"), cells[1], cells[2]
+        text = [l for l in report.splitlines()
+                if l.strip().startswith(name)]
+        assert text, name
+        assert state.split(" (")[0] in text[0] and seconds in text[0]
+    assert "### `Second / repo:second` failed" in md
+    assert "it broke here" in md.split("### `Second / repo:second`", 1)[1]
+    assert "    the last lines of its output:\n    | it broke here\n" in \
+        report

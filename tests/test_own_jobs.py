@@ -353,15 +353,22 @@ def test_own_declarations():
                                          ("manual", "release")])
 def test_generated_workflows_give_update_vendored_its_two_secrets(
         own, tmp_path, trigger, job):
-    """The committed workflows select each secret by decide's `secrets`
-    output, which (from this repository's config) gives update-vendored's
-    matrix entry CICD_WRITE_TOKEN and VENDOR_PAT and release none."""
-    from tests.test_workflow import secret_lines
+    """The committed workflows give update-vendored a runner job of its own
+    whose step reads CICD_WRITE_TOKEN and VENDOR_PAT, and no other job a
+    secret; decide's `own` (from this repository's config) names
+    update-vendored when it runs and nothing for release, which runs in
+    decide's runner job."""
+    from tests.test_workflow import job_blocks, secret_lines
     path = git_cicd.WORKFLOWS[trigger][1]
     text = (ROOT / path).read_text()
-    matrix = "matrix.entry.job" if trigger == "cron" else "matrix.job"
-    for line in secret_lines(matrix):
-        assert line in text.splitlines(), line
+    jobs = job_blocks(text)
+    used = [line for line in text.splitlines() if "secrets." in line]
+    if trigger == "merge":
+        assert set(jobs) == {"decide"} and used == []
+    else:
+        assert set(jobs) == {"decide", "run-update-vendored", "verdict"}
+        assert used == secret_lines(["CICD_WRITE_TOKEN", "VENDOR_PAT"])
+        assert all(line in jobs["run-update-vendored"] for line in used)
     sha = own.commit("head")
     own.git("update-ref", "refs/remotes/origin/main", sha)
     out = tmp_path / "out"
@@ -371,15 +378,13 @@ def test_generated_workflows_give_update_vendored_its_two_secrets(
             "manual": ["--trigger=manual", f"--job={job}", "--target=main",
                        "--source=main", f"--base={sha}", f"--head={sha}"]}
     result = own.run("decide", *args[trigger],
-                     env={"GITHUB_OUTPUT": str(out)})
+                     env={"GITHUB_OUTPUT": str(out),
+                          "CICD_ACTOR_ROLE": "admin"})
     assert result.returncode == 0, result.stderr
     values = dict(l.split("=", 1) for l in out.read_text().splitlines())
-    secrets = json.loads(values["secrets"])
-    assert secrets["update-vendored"] == ["CICD_WRITE_TOKEN", "VENDOR_PAT"]
-    assert secrets["release"] == []
-    assert all(v == [] for k, v in secrets.items() if k != "update-vendored")
-
-
+    expected = [] if trigger == "merge" or job == "release" else \
+        ["update-vendored"]
+    assert json.loads(values["own"]) == expected
 def test_scripts_are_executable_and_named_by_the_config():
     for name in ("vendor-check.sh", "update-vendored.sh"):
         assert os.access(ROOT / "ci" / name, os.X_OK), name

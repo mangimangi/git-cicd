@@ -1,5 +1,5 @@
-"""Tests for a job's `permissions`: validation, the run job of each
-permission group in the generated workflows, decide's outputs, verify."""
+"""Tests for a job's `permissions`: validation, the runner job of its own
+in the generated workflows, decide's outputs, verify."""
 
 import json
 import re
@@ -119,39 +119,32 @@ def test_effective_permissions_higher_level_wins(tool_repo):
         "contents": "write", "pull-requests": "write", "packages": "write"}
 
 
-def test_declaration_adding_nothing_stays_in_run(tool_repo):
+def test_declaration_adding_nothing_holds_nothing(tool_repo):
     config = load(tool_repo, {"r": job(permissions={"contents": "read"})})
-    assert git_cicd.permission_groups(config, "merge") == {}
+    assert git_cicd.own_runner_jobs(config, "merge") == []
+    assert git_cicd.holds_nothing(config["jobs"]["r"], "merge")
 
 
-def test_same_effective_set_shares_one_group(tool_repo):
+def test_each_job_with_a_permission_or_a_secret_has_its_own(tool_repo):
     config = load(tool_repo, {
         "a": job(permissions={"packages": "write"}),
         "plain": job(),
         "b": job(permissions={"packages": "write", "contents": "read"}),
         "c": job(permissions={"issues": "write"}),
+        "s": job(secrets=["CICD_WRITE_TOKEN"]),
     })
-    groups = git_cicd.permission_groups(config, "merge")
-    assert list(groups) == ["run-packages-write", "run-issues-write"]
-    assert groups["run-packages-write"]["jobs"] == ["a", "b"]
-    assert groups["run-issues-write"]["jobs"] == ["c"]
+    assert git_cicd.own_runner_jobs(config, "merge") == ["a", "b", "c", "s"]
 
 
-def test_groups_only_hold_jobs_of_the_trigger(tool_repo):
+def test_own_runner_jobs_only_hold_jobs_of_the_trigger(tool_repo):
     config = load(tool_repo, {
         "m": job(permissions={"packages": "write"}, manual=False),
         "o": job(on=["open"], permissions={"packages": "read"}),
     })
-    assert list(git_cicd.permission_groups(config, "merge")) == [
-        "run-packages-write"]
-    assert git_cicd.permission_groups(config, "manual") == {
-        "run-packages-read": {"permissions": {
-            "contents": "write", "pull-requests": "write",
-            "packages": "read"}, "jobs": ["o"]}}
-    assert git_cicd.permission_groups(config, "open") == {
-        "run-packages-read": {"permissions": {
-            "contents": "read", "packages": "read"}, "jobs": ["o"]}}
-    assert git_cicd.permission_groups(config, "cron") == {}
+    assert git_cicd.own_runner_jobs(config, "merge") == ["m"]
+    assert git_cicd.own_runner_jobs(config, "manual") == ["o"]
+    assert git_cicd.own_runner_jobs(config, "open") == ["o"]
+    assert git_cicd.own_runner_jobs(config, "cron") == []
 
 
 # ── generate ────────────────────────────────────────────────────────────────
@@ -172,55 +165,40 @@ def generated(repo, jobs):
             if (repo.path / p).exists()}
 
 
-@pytest.mark.parametrize("path,source", [
-    (MERGE, "job: ${{ fromJSON(needs.decide.outputs.groups)"
-            "['run-packages-write'] }}"),
-    (CRON, "entry: ${{ fromJSON(needs.decide.outputs.groups)"
-           "['run-packages-write'] }}"),
-    (MANUAL, "job: ${{ fromJSON(needs.decide.outputs.groups)"
-             "['run-packages-write'] }}")])
-def test_declared_packages_write_and_sibling_without(tool_repo, path,
-                                                     source):
+@pytest.mark.parametrize("path", [MERGE, CRON, MANUAL])
+def test_declared_packages_write_and_sibling_without(tool_repo, path):
     text = generated(tool_repo, SIBLINGS)[path]
-    group = job_block(text, "run-packages-write")
-    assert permissions_of(group) == {"contents": "write",
-                                     "pull-requests": "write",
-                                     "packages": "write"}
-    assert source in group
-    run = job_block(text, "run")
-    assert permissions_of(run) == {"contents": "write",
-                                   "pull-requests": "write"}
-    assert "packages" not in run
-    assert "groups" not in run
-    assert "      groups: ${{ steps.decide.outputs.groups }}\n" in text
-    assert "    needs: [decide, run, run-packages-write]\n" in text
-    # the group job is the run job with only those parts changed
-    placeholder = "(nothing:run-packages-write)"
-    assert f"!= '{placeholder}'" in group and "'(nothing)'" not in group
-    assert group.replace(f"'{placeholder}'", "'(nothing)'").replace(
-        source.split(": ", 1)[1],
-        "${{ fromJSON(needs.decide.outputs."
-        f"{'runs' if path == CRON else 'jobs'}) }}}}").replace(
-        "      packages: write\n", "") == run
-    # no config job's name is written outside the Manual form
-    if path != MANUAL:
-        assert "publish" not in text
+    own = job_block(text, "run-publish")
+    assert permissions_of(own) == {"contents": "write",
+                                   "pull-requests": "write",
+                                   "packages": "write"}
+    assert "    name: \"Publish / repo:publish\"\n" in own
+    assert "    if: contains(needs.decide.outputs.own, '\"publish\"')\n" \
+        in own
+    assert "run-job publish " in own
+    # the sibling holds nothing: no runner job of its own, it runs in decide
+    assert "run-release" not in text
+    assert "    needs: [decide, run-publish]\n" in text
+    decide = job_block(text, "decide")
+    assert "run-jobs" in decide
+    assert "packages" not in decide
 
 
-def test_open_group_gets_the_read_level(tool_repo):
+def test_open_job_of_its_own_gets_the_read_level(tool_repo):
     text = generated(tool_repo, {
         "contract": job(on=["open"], branches=["**"],
                         permissions={"packages": "read"}),
         "unit": job(on=["open"], branches=["**"])})[OPEN]
-    group = job_block(text, "run-packages-read")
-    assert permissions_of(group) == {"contents": "read", "packages": "read"}
-    assert permissions_of(job_block(text, "run")) is None
-    # the group job keeps the run job's concurrency group
+    own = job_block(text, "run-contract")
+    assert permissions_of(own) == {"contents": "read", "packages": "read"}
+    assert "run-unit" not in text
+    # the job keeps the concurrency group of its pull request and job
     assert "group: git-cicd-open-${{ github.event.pull_request.number }}-" \
-        "${{ matrix.job }}" in group
+        "contract\n" in own
 
 
-def test_no_declarations_generate_the_template_unchanged(tool_repo):
+def test_no_declarations_generate_the_template_without_its_own_jobs(
+        tool_repo):
     files = generated(tool_repo, {"release": job(manual=True),
                                   "plain": job(on=["open"])})
     from tests.test_workflow import TEMPLATES
@@ -230,19 +208,17 @@ def test_no_declarations_generate_the_template_unchanged(tool_repo):
         if trigger == "manual":
             continue  # the form varies
         assert text == bare(template), path
-    assert not re.search(r"(?m)^  run-", files[MERGE])
+        assert not re.search(r"(?m)^  (run|verdict)", text), path
 
 
-def test_two_groups_render_in_first_seen_order(tool_repo):
+def test_jobs_of_their_own_render_in_config_order(tool_repo):
     text = generated(tool_repo, {
         "i": job(permissions={"issues": "write"}),
         "p": job(permissions={"packages": "write"}),
         "q": job(permissions={"packages": "write"})})[MERGE]
-    assert text.index("\n  run-issues-write:\n") < \
-        text.index("\n  run-packages-write:\n")
-    assert "    needs: [decide, run, run-issues-write, run-packages-write]\n" \
-        in text
-    assert text.count("\n  run-packages-write:\n") == 1
+    assert text.index("\n  run-i:\n") < text.index("\n  run-p:\n") < \
+        text.index("\n  run-q:\n") < text.index("\n  verdict:\n")
+    assert "    needs: [decide, run-i, run-p, run-q]\n" in text
 
 
 def test_render_workflow_infers_the_trigger(tool_repo):
@@ -251,9 +227,9 @@ def test_render_workflow_infers_the_trigger(tool_repo):
     template = (TEMPLATES / "merge.yml").read_text()
     assert git_cicd.render_workflow(config, TOOL, template) == \
         git_cicd.render_workflow(config, TOOL, template, "merge")
-    # a template without a trigger or a run job gets no group job
-    assert git_cicd.render_workflow(config, TOOL, "x\n__GROUP_JOBS__\n") \
-        == "x\n"
+    # a template without a trigger or a run job gets no job of its own
+    assert git_cicd.render_workflow(config, TOOL, "x\n") == "x\n"
+    assert git_cicd.own_jobs_block(config, "x\n", "merge", "r") == ""
 
 
 # ── decide ──────────────────────────────────────────────────────────────────
@@ -263,7 +239,7 @@ def outputs(path):
                 path.read_text().splitlines())
 
 
-def test_decide_lists_each_job_in_exactly_one_group(tool_repo, tmp_path):
+def test_decide_names_the_needed_jobs_of_their_own(tool_repo, tmp_path):
     tool_repo.config({"jobs": {
         "publish": job(permissions={"packages": "write"}),
         "release": job(),
@@ -278,40 +254,23 @@ def test_decide_lists_each_job_in_exactly_one_group(tool_repo, tmp_path):
                            f"--head={head}",
                            env={"GITHUB_OUTPUT": str(out)})
     assert result.returncode == 0, result.stderr
-    values = outputs(out)
-    assert json.loads(values["jobs"]) == ["release"]
-    groups = json.loads(values["groups"])
-    assert groups == {"run-packages-write": ["publish"],
-                      "run-issues-write": ["(nothing:run-issues-write)"]}
-    names = json.loads(values["names"])
-    assert names["(nothing:run-issues-write)"] == "Nothing needed"
-    assert names["(nothing:run-packages-write)"] == "Nothing needed"
+    assert outputs(out) == {"own": '["publish"]', "own_any": "true"}
 
 
-def test_decide_without_groups_writes_no_groups_output(tool_repo, tmp_path):
-    tool_repo.config({"jobs": {"release": job()}})
-    sha = tool_repo.commit("base")
-    out = tmp_path / "out"
-    result = tool_repo.run("decide", "--trigger=merge", "--target=main",
-                           "--source=main", f"--base={sha}", f"--head={sha}",
-                           env={"GITHUB_OUTPUT": str(out)})
-    assert result.returncode == 0, result.stderr
-    assert "groups" not in outputs(out)
-
-
-def test_cron_decide_splits_runs_by_group(tool_repo, tmp_path):
+def test_cron_decide_gives_a_job_of_its_own_its_branches(tool_repo,
+                                                         tmp_path):
     tool_repo.config({"jobs": SIBLINGS})
-    tool_repo.commit("base")
+    sha = tool_repo.commit("base")
     tool_repo.git("update-ref", "refs/remotes/origin/main", "HEAD")
     out = tmp_path / "out"
     result = tool_repo.run("decide", "--trigger=cron", "--cron=0 3 * * *",
                            env={"GITHUB_OUTPUT": str(out)})
     assert result.returncode == 0, result.stderr
     values = outputs(out)
-    assert [r["job"] for r in json.loads(values["runs"])] == ["release"]
-    groups = json.loads(values["groups"])
-    assert [r["job"] for r in groups["run-packages-write"]] == ["publish"]
-    # a schedule where the group has nothing gets its placeholder entry
+    assert json.loads(values["own"]) == ["publish"]
+    assert json.loads(values["own_branches"]) == {"publish": ["main"]}
+    assert json.loads(values["heads"]) == {"main": sha}
+    # a schedule where the job of its own has nothing: decide reports
     tool_repo.config({"jobs": dict(SIBLINGS, publish=job(
         on=["merge", "cron"], cron="0 4 * * *",
         permissions={"packages": "write"}))})
@@ -319,24 +278,23 @@ def test_cron_decide_splits_runs_by_group(tool_repo, tmp_path):
     result = tool_repo.run("decide", "--trigger=cron", "--cron=0 3 * * *",
                            env={"GITHUB_OUTPUT": str(out)})
     assert result.returncode == 0, result.stderr
-    assert json.loads(outputs(out)["groups"]) == {"run-packages-write": [
-        {"job": "(nothing:run-packages-write)", "branch": "", "sha": "",
-         "key": "(nothing:run-packages-write)"}]}
+    assert outputs(out)["own_any"] == "false"
 
 
-def test_manual_decide_puts_the_chosen_job_in_its_group(tool_repo, tmp_path):
+def test_manual_decide_names_the_chosen_job_of_its_own(tool_repo, tmp_path):
     tool_repo.config({"jobs": SIBLINGS})
     sha = tool_repo.commit("base")
     out = tmp_path / "out"
-    result = tool_repo.run("decide", "--trigger=manual", "--job=publish",
-                           "--target=main", "--source=main",
-                           f"--base={sha}", f"--head={sha}",
-                           env={"GITHUB_OUTPUT": str(out),
-                                "CICD_ACTOR_ROLE": "admin"})
-    assert result.returncode == 0, result.stderr
-    values = outputs(out)
-    assert json.loads(values["jobs"]) == ["(nothing)"]
-    assert json.loads(values["groups"]) == {"run-packages-write": ["publish"]}
+    for chosen, own in (("publish", '["publish"]'), ("release", "[]")):
+        result = tool_repo.run("decide", "--trigger=manual",
+                               f"--job={chosen}", "--target=main",
+                               "--source=main", f"--base={sha}",
+                               f"--head={sha}",
+                               env={"GITHUB_OUTPUT": str(out),
+                                    "CICD_ACTOR_ROLE": "admin"})
+        assert result.returncode == 0, result.stderr
+        assert outputs(out)["own"] == own
+        out.unlink()
 
 
 # ── verify ──────────────────────────────────────────────────────────────────
@@ -364,7 +322,7 @@ def test_verify_fails_until_a_declaration_is_regenerated(tool_repo, change):
     assert tool_repo.run("verify").returncode == 0
 
 
-def test_an_included_jobs_permissions_join_the_same_group(tool_repo):
+def test_an_included_jobs_permissions_give_it_its_own_runner(tool_repo):
     tool_repo.write("shared/jobs.json", json.dumps({"jobs": {
         "inc": job(permissions={"packages": "write"})}}))
     own = job(permissions={"packages": "write"})
@@ -372,8 +330,4 @@ def test_an_included_jobs_permissions_join_the_same_group(tool_repo):
         {"path": "shared/jobs.json",
          "jobs": {"inc": {"permissions": {"packages": "write"}}}}]})
     config = git_cicd.load_config(str(tool_repo.path))
-    groups = git_cicd.permission_groups(config, "merge")
-    assert groups == {"run-packages-write": {
-        "permissions": {"contents": "write", "pull-requests": "write",
-                        "packages": "write"},
-        "jobs": ["own", "inc"]}}
+    assert git_cicd.own_runner_jobs(config, "merge") == ["own", "inc"]

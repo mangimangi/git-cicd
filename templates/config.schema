@@ -39,7 +39,7 @@
             ]
           },
           "default": {},
-          "description": "Permissions of the workflow's own token (GITHUB_TOKEN) the job needs beyond its trigger's default (open: contents read; merge, cron, manual: contents write and pull-requests write), e.g. {\"packages\": \"write\"} for a release that publishes packages. The job gets its trigger's default merged with this, the higher level winning, in a generated run job of its own per distinct permission set; a sibling job gains nothing. A write level is refused on a job whose on contains open: open runs a pull request's own code, and a job that must write there declares the CICD_WRITE_TOKEN secret instead."
+          "description": "Permissions of the workflow's own token (GITHUB_TOKEN) the job needs beyond its trigger's default (open: contents read; merge, cron, manual: contents write and pull-requests write), e.g. {\"packages\": \"write\"} for a release that publishes packages. The job gets its trigger's default merged with this, the higher level winning, in a generated runner job of its own (a job that declares secrets has one too); a sibling job gains nothing and never shares its machine. A write level is refused on a job whose on contains open: open runs a pull request's own code, and a job that must write there declares the CICD_WRITE_TOKEN secret instead."
         }
       }
     },
@@ -51,7 +51,7 @@
     "max_parallel": {
       "type": "integer",
       "required": false,
-      "description": "How many job runners run at once (positive integer, default: 3)"
+      "description": "On cron, how many branches of one job that runs in a runner job of its own (a job that declares secrets or permissions) run at once (positive integer, default: 3). The jobs that hold nothing run one after another in the runner job that decides."
     },
     "repository": {
       "type": "string",
@@ -67,6 +67,21 @@
       "type": "array",
       "required": false,
       "description": "Jobs taken from files in the repository (default: none). Each entry is an include line, an object with exactly path and jobs: path (required, non-empty; a file in the repository, relative to its root; absolute paths and .. segments are refused) and jobs (required, non-empty object: the name of each job taken from the file -> its limit, the most that job may ask for, an object with secrets (array of distinct names from CICD_WRITE_TOKEN, CICD_READ_TOKEN and VENDOR_PAT; default none) and permissions (object, scope -> read or write, as a job's permissions; default none)). The file is read from the repository's working tree with a plain read (no network, no git, no other tool; git-cicd does not care how it got there) and has the shape {\"jobs\": {job name -> job}}, each job written exactly as a job in this config, with no other top-level key. Only the named jobs are read and validated, as jobs of this config are; a job in the file that no include line names does not exist for the repository. The taken jobs follow the config's own jobs, in include-line order and, within a line, in the order of its jobs keys. A taken job that declares a secret not in its limit, or a permission not in its limit or wider than it (write where the limit says read), is refused, so a change to the file cannot give a job a secret or permission, or start a new job, without an edit to this config. Each of these is an invalid config (exit 2) and its error names this config, the included file and the job: the file is missing or unreadable, not valid JSON, or not of that shape; a named job is absent from the file; a named job has the name of one of this config's own jobs or of a job another include line takes; a job asks for more than its limit; a job fails any check of a job (such as a step or setup file that is not in the repository); the path leaves the repository. A change to an included file makes the jobs needed as a change to this config does, and a change to a taken job means running generate and committing."
+    },
+    "runner": {
+      "type": [
+        "string",
+        "array"
+      ],
+      "required": false,
+      "pattern": "^[A-Za-z0-9._-]+$",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9._-]+$"
+      },
+      "min_items": 1,
+      "default": "ubuntu-latest",
+      "description": "A setting of the runner adapter (the generated workflows): the runner label written as runs-on of every generated runner job, or a non-empty array of labels (a self-hosted runner's labels, e.g. [\"self-hosted\", \"linux\"], or a smaller or larger hosted runner's label). Each label is letters, digits, ., _ and -; anything else is refused by validate, so no expression or YAML reaches a workflow. Default: ubuntu-latest. Changing it means running generate and committing."
     }
   }
 }
