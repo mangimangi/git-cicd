@@ -2,6 +2,37 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.5.0] - 2026-11-29
+
+### Changed
+- gcd-e135: git-cicd start — start a job's manual run in this repository or another (#54)
+- One generated workflow per manual job (gcd-d30f) (#53)
+- gcd-2a70: jobs that declare the same secrets and permissions share one runner job; check reads the target it is given (#52)
+- A run is one runner job where it can be (gcd-c316, plan git-dev-4ed0) (#51)
+- chore: install git-dev v0.1.1 (#50)
+- chore: install git-vendored v0.2.3 (#49)
+- Revert "git-dev is a private vendor: say so in its config" (#48)
+- git-dev is a private vendor: say so in its config (#47)
+- gcd-8925: every pull request runs the upgrade check (#45) (#46)
+- chore: install git-dev v0.1.0 (#44)
+- chore: install git-vendored v0.2.1 (#43)
+- chore: install git-semver v0.5.0, git-vendored v0.1.0 (#41)
+- chore: install git-deps v0.2.0 (#42)
+
+## [Unreleased]
+
+### Changed
+- A run is one runner job where it can be (GitHub bills every runner job rounded up to a whole minute; docs/what-a-run-costs.md measures it). The first job, `Decide / git-cicd:decide`, posts the pending verdict, decides, runs every needed job that declares no secret and no permission beyond its trigger's default one after another (new command `git-cicd run-jobs`, each job with its own setup and result; a failing job does not stop the next), and reports and posts the final verdict itself. A run whose jobs all hold nothing, and a run that needs nothing, is that one runner job; the `Nothing needed / <repo>:(nothing)` placeholder is gone. A job that declares a secret or a permission runs alone in a runner job of its own, `run-<job>` (no longer one per permission set, `run-<scope>-<level>`), with only its own secrets, and a last `Report / git-cicd:report` job reports over every result; it exists only in runs that have such a job. decide's outputs are now `own` and `own_any` (on cron also `own_branches`, `heads`, `max_parallel`); `max_parallel` now limits only the branches of one such cron job. Merge and manual runs keep their one-at-a-time queue.
+- The report carries the rows of the jobs that share the runner job: the job summary lists every job with its result, time and the runner job it ran in, and for a failed job the last lines of its output (secrets redacted); the `Verdict / git-cicd:verdict` description names the failed jobs first, within 140 characters; each job's log output is a collapsible group named by its row (`--log-groups`, passed by the workflows); `git-cicd check` prints the same lines. The verdict is still the commit status `Verdict / git-cicd:verdict`; branch protection that required a job's own check run requires the verdict instead.
+
+### Added
+- `git-cicd start <job> [--repo <url>] [--branch <name>] [--input <name>=<value> ...]` starts one manual run of a job, in this repository (its `origin`) or another, with the token in `CICD_WRITE_TOKEN` (no other secret is read), and prints one line naming the repository, the job, the branch and the run's link; it exits non-zero with the reason in plain words when the run could not be started (no token, the token may not start runs there, no manual workflow for the job, an input or branch the runner refused, a host without a runner adapter), and never prints the token. It decides nothing about the target: the target's own run checks `manual_role` (for the token's owner) and the inputs. Starting a run is a new act of the runner adapter, kept in one delimited section of `git-cicd` (GitHub: the job's `git-cicd-manual-<job>.yml` is dispatched; the token needs "Actions: Read and write" on the target). README: "Starting a job from a script or another repository", with a workspace roll-out example. A repository that only receives such runs needs nothing new.
+- `runner` (top level of the config): the label, or an array of labels, written as `runs-on` of every generated runner job (default `ubuntu-latest`), so a self-hosted or smaller runner is a config change. A setting of the runner adapter; validated as plain labels.
+
+### Upgrading
+- **A script that starts manual runs must change.** The single `Manual` workflow, `.github/workflows/git-cicd-manual.yml`, and its `job` dropdown are gone: each job that allows manual runs has a generated workflow of its own, `.github/workflows/git-cicd-manual-<job>.yml`, named by the job's row (`<name> / <repo>:<job>`), whose form is only that job's inputs; a job with `"manual": false` has none. Replace `gh workflow run git-cicd-manual.yml` with a `job` value by the job's own file without one (`gh workflow run git-cicd-manual-release.yml --ref main -f bump_type=minor`); a person picks the workflow named for the job in the Actions tab. `generate` writes the per-job files and removes the old one (the install pull request carries both), `verify` names every manual workflow that is missing, stale or left over, and the one-at-a-time queue of Merge and manual runs covers every `git-cicd-manual-*.yml` (and the old file, for a run queued across the upgrade). The config does not change; two jobs may now declare an input of one name differently, `job` is no longer a reserved input name, and the 25-input limit applies per job.
+- The install pull request regenerates the workflows (`generate`): a repository whose jobs hold nothing sees one runner job per run instead of 2 + one per job; a job with a secret or a permission keeps its own check run. Nothing else is to be done unless branch protection named a job's check run.
+
 ## [0.4.2] - 2026-11-28
 
 ### Added

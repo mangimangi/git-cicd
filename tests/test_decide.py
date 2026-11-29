@@ -429,11 +429,9 @@ def test_github_output_written(repo, tmp_path):
                       env={"GITHUB_OUTPUT": str(out)})
     assert result.returncode == 0, result.stderr
     lines = out.read_text().splitlines()
-    assert lines == ["previous=1", 'jobs=["test"]',
-                     'names={"test": "Test", "lint": "Lint", "release": "Release", '
-                     '"(nothing)": "Nothing needed"}',
-                     'secrets={"test": [], "lint": [], "release": []}',
-                     "any=true", "max_parallel=2"]
+    # test holds nothing: it runs in decide's runner job, so no job needs a
+    # runner job of its own and decide reports
+    assert lines == ["previous=1", "own=[]", "own_any=false"]
 
 
 def test_github_output_none_needed(repo, tmp_path):
@@ -445,23 +443,24 @@ def test_github_output_none_needed(repo, tmp_path):
                       "--source", "feature", "--base", base, "--head", head,
                       env={"GITHUB_OUTPUT": str(out)})
     assert result.returncode == 0
-    assert out.read_text().splitlines() == [
-        'jobs=["(nothing)"]',
-        'names={"test": "Test", "lint": "Lint", "release": "Release", '
-        '"(nothing)": "Nothing needed"}',
-        'secrets={"test": [], "lint": [], "release": []}',
-        "any=false", "max_parallel=3"]
+    assert out.read_text().splitlines() == ["own=[]", "own_any=false"]
 
 
-def test_github_output_names_title_case_default_and_written(repo, tmp_path):
-    """The row names the workflow reads: the job name in title case without
-    `name`, a written `name` exactly as written."""
+def test_github_output_names_the_needed_jobs_of_their_own(repo, tmp_path):
+    """`own` lists the needed jobs that declare a secret or a permission
+    beyond the default, in config order; a job that holds nothing, and one
+    that is not needed, is not in it."""
     repo.script("ci/t.sh")
     repo.config({"jobs": {
-        "unit-tests": {"on": ["open"], "branches": ["**"],
-                       "steps": ["ci/t.sh"]},
-        "pypi": {"name": "PyPI", "on": ["open"], "branches": ["**"],
-                 "steps": ["ci/t.sh"]}}})
+        "plain": {"on": ["open"], "branches": ["**"], "steps": ["ci/t.sh"]},
+        "pkg": {"on": ["open"], "branches": ["**"], "steps": ["ci/t.sh"],
+                "permissions": {"packages": "read"}},
+        "same": {"on": ["open"], "branches": ["**"], "steps": ["ci/t.sh"],
+                 "permissions": {"contents": "read"}},
+        "tok": {"on": ["open"], "branches": ["**"], "steps": ["ci/t.sh"],
+                "secrets": ["CICD_READ_TOKEN"]},
+        "later": {"on": ["merge"], "branches": ["**"],
+                  "steps": ["ci/t.sh"], "secrets": ["CICD_READ_TOKEN"]}}})
     base = repo.commit("base")
     repo.write("x", "1\n")
     head = repo.commit("x")
@@ -470,9 +469,8 @@ def test_github_output_names_title_case_default_and_written(repo, tmp_path):
                       "--source", "feature", "--base", base, "--head", head,
                       env={"GITHUB_OUTPUT": str(out)})
     assert result.returncode == 0, result.stderr
-    assert ('names={"unit-tests": "Unit Tests", "pypi": "PyPI", '
-            '"(nothing)": "Nothing needed"}') in \
-        out.read_text().splitlines()
+    assert out.read_text().splitlines() == ['own=["pkg", "tok"]',
+                                            "own_any=true"]
 
 
 def test_changed_files_out_and_human_output(repo, tmp_path):
@@ -593,7 +591,7 @@ def test_manual_refusal_outputs_need_no_job(repo, tmp_path):
     assert result.returncode == 0
     assert "refused: job lint cannot be run by hand" in result.stdout
     outputs = dict(line.split("=", 1) for line in out.read_text().splitlines())
-    assert outputs["jobs"] == '["(nothing)"]' and outputs["any"] == "false"
+    assert outputs == {"own": "[]", "own_any": "false"}
 
 
 def test_manual_needs_job(repo):
@@ -647,11 +645,23 @@ def decide_inputs(repo, form, job="release"):
 def test_manual_inputs_accepted(repo):
     setup_repo(repo, jobs=INPUT_JOBS)
     data = decide_inputs(repo, json.dumps({
-        "job": "release", "bump_type": "minor", "note": "x",
-        "vendor": "all", "private": "false", "free": ""}))
+        "bump_type": "minor", "note": "x"}))
     assert data["refused"] is None
     assert data["ignored"] == []
+    # the old `job` field and empty fields of other jobs are not noted
+    data = decide_inputs(repo, json.dumps({
+        "job": "release", "note": "x", "free": ""}))
+    assert data["refused"] is None and data["ignored"] == []
     assert data["jobs"][0]["needed"] is True
+
+
+def test_a_null_form_is_no_values(repo):
+    """toJSON(inputs) of a workflow without inputs may be null: the job of
+    a form with no fields takes its defaults."""
+    setup_repo(repo, jobs=INPUT_JOBS)
+    data = decide_inputs(repo, "null", job="update")
+    assert data["refused"] is None and data["ignored"] == []
+    assert data["jobs"][1]["needed"] is True
 
 
 def test_manual_fields_of_other_jobs_are_ignored_and_noted(repo):
@@ -780,38 +790,47 @@ def test_cron_missing_branch_is_recorded(repo):
 
 
 def test_cron_outputs(repo, tmp_path):
+    """On cron, a job of its own gets its branches (its matrix) and the heads
+    they run on; a job that holds nothing runs in decide's runner job."""
     setup_cron(repo)
+    config = json.loads(
+        (repo.path / ".vendored/configs/git-cicd.json").read_text())
+    config["jobs"]["nightly"]["secrets"] = ["CICD_WRITE_TOKEN"]
+    repo.config(config)
+    repo.commit("nightly holds a secret")
     out = tmp_path / "out"
     data, _ = decide_cron(repo, "0 3 * * *", env={"GITHUB_OUTPUT": str(out)})
     outputs = dict(line.split("=", 1) for line in out.read_text().splitlines())
-    assert json.loads(outputs["runs"]) == data["runs"]
-    assert outputs["any"] == "true"
-    assert json.loads(outputs["names"])["nightly"] == "Nightly"
-    # the other triggers' outputs carry no runs
+    assert json.loads(outputs["own"]) == ["nightly"]
+    assert outputs["own_any"] == "true"
+    assert json.loads(outputs["own_branches"]) == {"nightly": ["main", "dev"]}
+    assert json.loads(outputs["heads"]) == data["heads"]
+    assert outputs["max_parallel"] == "3"
+    # the other triggers' outputs carry no cron outputs
     base = repo.git("rev-parse", "HEAD")
     out.write_text("")
     repo.run("decide", "--trigger=open", "--target=main", "--source=f",
              f"--base={base}", f"--head={base}", env={"GITHUB_OUTPUT": str(out)})
-    assert "runs=" not in out.read_text()
+    assert "own_branches=" not in out.read_text()
 
 
-def test_cron_outputs_nothing_to_run_is_the_placeholder(repo, tmp_path):
-    """A schedule with no run gives the matrix the one placeholder entry, so
-    the workflow's `run` job is never skipped (a skipped matrix job shows its
-    `name:` expression unexpanded)."""
-    setup_cron(repo)
+def test_cron_outputs_nothing_of_its_own(repo, tmp_path):
+    """A schedule whose jobs hold nothing, or with no run at all, needs no
+    runner job of its own: decide runs and reports. A missing branch has no
+    head in the outputs."""
+    setup_cron(repo, branches=("main",))
     out = tmp_path / "out"
+    data, _ = decide_cron(repo, "0 3 * * *", env={"GITHUB_OUTPUT": str(out)})
+    assert data["runs"]
+    outputs = dict(line.split("=", 1) for line in out.read_text().splitlines())
+    assert outputs["own"] == "[]" and outputs["own_any"] == "false"
+    assert json.loads(outputs["own_branches"]) == {}
+    assert json.loads(outputs["heads"]) == {"main": data["heads"]["main"]}
+    out.write_text("")
     data, _ = decide_cron(repo, "0 4 * * *", env={"GITHUB_OUTPUT": str(out)})
     assert data["runs"] == []
     outputs = dict(line.split("=", 1) for line in out.read_text().splitlines())
-    assert outputs["any"] == "false"
-    assert json.loads(outputs["runs"]) == [
-        {"job": "(nothing)", "branch": "", "sha": "", "key": "(nothing)"}]
-    assert json.loads(outputs["names"])["(nothing)"] == "Nothing needed"
-
-
-def test_placeholder_is_no_valid_job_name():
-    assert not git_cicd.JOB_NAME_RE.match(git_cicd.NOTHING_JOB)
+    assert outputs["own"] == "[]" and outputs["own_any"] == "false"
 
 
 def test_cron_needs_cron(repo):
@@ -880,7 +899,7 @@ def test_cron_text_lists_each_branch_and_run(repo):
     assert f"  run nightly on main at {heads['main']}" in lines
 
 
-# ── manual: the form's options are row names ────────────────────────────────
+# ── manual: each workflow is named by its job's row ──────────────────────────────
 
 ROW_JOBS = {
     # no `name`: the row shows the job name in title case
@@ -895,21 +914,29 @@ ROW_JOBS = {
 }
 
 
-def test_manual_form_options_map_to_jobs_both_ways(repo):
-    """Each option of the generated form is the job's row name; choosing it
-    runs that job, and the bare config key still does. A job without `name`
-    and two jobs sharing an input are both covered."""
+def test_manual_workflows_are_named_for_their_jobs_and_map_both_ways(repo):
+    """Each job that allows manual runs has a workflow of its own, named by
+    the job's row name, that passes the bare config key to decide; the row
+    name (what the single Manual workflow's dropdown of 0.4 passed) still
+    names the job, and the bare key does. A job without `name` and two jobs
+    sharing an input are both covered."""
     setup_repo(repo, jobs=ROW_JOBS)
     repo.install_tool()
     assert repo.run("generate").returncode == 0
-    from tests.test_workflow import form_fields
-    fields = form_fields(
-        (repo.path / ".github/workflows/git-cicd-manual.yml").read_text())
     rows = ["Update Vendored / repo:update-vendored",
             "Ship It / repo:release"]
-    assert fields["job"]["options"] == rows
-    # the shared input is used by every manual job: no names appended
-    assert fields["vendor"]["description"] == ""
+    for row, key in zip(rows, ("update-vendored", "release")):
+        text = (repo.path / f".github/workflows/git-cicd-manual-{key}.yml"
+                ).read_text()
+        assert f"\nname: {json.dumps(row)}\n" in text
+        assert f"decide --trigger=manual --job={key} " in text
+        # each form is the job's own field, with no names of jobs appended
+        form = text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+        assert "      vendor:\n" in form and "job:" not in form
+        assert '        description: ""\n' in form
+    assert not (repo.path / ".github/workflows/git-cicd-manual-lint.yml"
+                ).exists()
+    assert not (repo.path / ".github/workflows/git-cicd-manual.yml").exists()
     config = git_cicd.load_config(str(repo.path))
     for row, key in zip(rows, ("update-vendored", "release")):
         # option -> job, and job -> option
@@ -1062,7 +1089,7 @@ def test_manual_role_refusal_is_reported_failed(repo, tmp_path):
     decisions.write_text(result.stdout)
     values = dict(line.split("=", 1)
                   for line in out.read_text().splitlines())
-    assert values["jobs"] == '["(nothing)"]' and values["any"] == "false"
+    assert values == {"own": "[]", "own_any": "false"}
     verdict = tmp_path / "verdict.txt"
     result = repo.run("report", "--trigger=manual",
                       f"--decisions={decisions}",

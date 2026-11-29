@@ -74,37 +74,37 @@ def test_upgrade_check_is_included_from_git_dev_with_an_empty_limit():
     assert ".vendored/pkg/git-dev/jobs.json" in config["includes"]
 
 
-def test_the_manual_form_lists_release_and_update_vendored():
-    """The committed Manual workflow's form, as generate writes it from this
-    repository's config: the job dropdown and update-vendored's three named
-    fields (release takes none)."""
+def test_each_manual_job_has_its_own_workflow_and_form():
+    """The committed manual workflows, as generate writes them from this
+    repository's config: one per job that allows manual runs, named by its
+    row, update-vendored's form its three named fields, release's and
+    upgrade-check's none; no job dropdown."""
     from tests.test_workflow import form_fields
-    text = (ROOT / ".github/workflows/git-cicd-manual.yml").read_text()
     config = git_cicd.load_config(str(ROOT))
-    assert text == git_cicd.render_workflows(config, "git-cicd")[
-        ".github/workflows/git-cicd-manual.yml"]
+    rendered = git_cicd.render_workflows(config, "git-cicd")
+    paths = {n: f".github/workflows/git-cicd-manual-{n}.yml"
+             for n in ("release", "update-vendored", "upgrade-check")}
+    assert [p for p in rendered if "-manual" in p] == list(paths.values())
+    assert not (ROOT / ".github/workflows/git-cicd-manual.yml").exists()
     assert config["manual_role"] == "admin"  # the default: admins only
-    assert ("          CICD_ACTOR_ROLE: ${{ steps.role.outputs.role }}\n"
-            in text)
-    fields = form_fields(text)
-    assert fields == {
-        "job": {"description": "The config job to run", "required": True,
-                "type": "choice",
-                "options": ["Release / git-cicd:release",
-                            "Install Vendored / git-cicd:update-vendored",
-                            "Upgrade Check / git-cicd:upgrade-check"]},
-        "vendor": {"description": "Vendor to update (or all) "
-                                  "(Install Vendored / "
-                                  "git-cicd:update-vendored)",
+    texts = {}
+    for name, path in paths.items():
+        texts[name] = (ROOT / path).read_text()
+        assert texts[name] == rendered[path]
+        assert ("          CICD_ACTOR_ROLE: ${{ steps.role.outputs.role }}\n"
+                in texts[name])
+        row = git_cicd.job_row(config, "git-cicd", name)
+        assert f"\nname: {json.dumps(row)}\n" in texts[name]
+    assert form_fields(texts["release"]) == {}
+    assert form_fields(texts["upgrade-check"]) == {}
+    assert form_fields(texts["update-vendored"]) == {
+        "vendor": {"description": "Vendor to update (or all)",
                    "required": False, "default": "all", "type": "string"},
-        "version": {"description": "Version to install (default: latest) "
-                                   "(Install Vendored / "
-                                   "git-cicd:update-vendored)",
+        "version": {"description": "Version to install (default: latest)",
                     "required": False, "default": "latest",
                     "type": "string"},
         "private": {"description": "Vendor repo is private (only needed when "
-                                   "adding a new vendor) (Install Vendored / "
-                                   "git-cicd:update-vendored)",
+                                   "adding a new vendor)",
                     "required": False, "default": "false", "type": "choice",
                     "options": ["true", "false"]},
     }
@@ -353,15 +353,23 @@ def test_own_declarations():
                                          ("manual", "release")])
 def test_generated_workflows_give_update_vendored_its_two_secrets(
         own, tmp_path, trigger, job):
-    """The committed workflows select each secret by decide's `secrets`
-    output, which (from this repository's config) gives update-vendored's
-    matrix entry CICD_WRITE_TOKEN and VENDOR_PAT and release none."""
-    from tests.test_workflow import secret_lines
-    path = git_cicd.WORKFLOWS[trigger][1]
+    """The committed workflows give update-vendored a runner job of its own
+    whose step reads CICD_WRITE_TOKEN and VENDOR_PAT, and no other job a
+    secret; decide's `own` (from this repository's config) names
+    update-vendored when it runs and nothing for release, which runs in
+    decide's runner job."""
+    from tests.test_workflow import job_blocks, secret_lines
+    path = (git_cicd.manual_workflow_path(job) if trigger == "manual"
+            else git_cicd.WORKFLOWS[trigger][1])
     text = (ROOT / path).read_text()
-    matrix = "matrix.entry.job" if trigger == "cron" else "matrix.job"
-    for line in secret_lines(matrix):
-        assert line in text.splitlines(), line
+    jobs = job_blocks(text)
+    used = [line for line in text.splitlines() if "secrets." in line]
+    if trigger == "merge" or job == "release":
+        assert set(jobs) == {"decide"} and used == []
+    else:
+        assert set(jobs) == {"decide", "run-update-vendored", "verdict"}
+        assert used == secret_lines(["CICD_WRITE_TOKEN", "VENDOR_PAT"])
+        assert all(line in jobs["run-update-vendored"] for line in used)
     sha = own.commit("head")
     own.git("update-ref", "refs/remotes/origin/main", sha)
     out = tmp_path / "out"
@@ -371,15 +379,13 @@ def test_generated_workflows_give_update_vendored_its_two_secrets(
             "manual": ["--trigger=manual", f"--job={job}", "--target=main",
                        "--source=main", f"--base={sha}", f"--head={sha}"]}
     result = own.run("decide", *args[trigger],
-                     env={"GITHUB_OUTPUT": str(out)})
+                     env={"GITHUB_OUTPUT": str(out),
+                          "CICD_ACTOR_ROLE": "admin"})
     assert result.returncode == 0, result.stderr
     values = dict(l.split("=", 1) for l in out.read_text().splitlines())
-    secrets = json.loads(values["secrets"])
-    assert secrets["update-vendored"] == ["CICD_WRITE_TOKEN", "VENDOR_PAT"]
-    assert secrets["release"] == []
-    assert all(v == [] for k, v in secrets.items() if k != "update-vendored")
-
-
+    expected = [] if trigger == "merge" or job == "release" else \
+        ["update-vendored"]
+    assert json.loads(values["own"]) == expected
 def test_scripts_are_executable_and_named_by_the_config():
     for name in ("vendor-check.sh", "update-vendored.sh"):
         assert os.access(ROOT / "ci" / name, os.X_OK), name

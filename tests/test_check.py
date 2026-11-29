@@ -261,3 +261,89 @@ def test_check_job_runs_an_included_job(project):
     assert result.returncode == 0, result.stdout + result.stderr
     assert logged(project) == ["inc a.sh"]
     assert "PASSED - 1 of 5 jobs needed" in result.stdout
+
+
+def test_check_prints_the_table_the_job_summary_shows(project, tmp_path):
+    """Locally, check prints the same rows as the job summary of a host
+    run: every job by `<name> / <repo>:<job>` with its result and time, and
+    for a failed job the last lines of its output."""
+    project.script("ci/fail.sh", LOG + 'echo "it broke here"\nexit 1\n')
+    cfg = git_cicd.json.loads(
+        (project.path / ".vendored/configs/git-cicd.json").read_text())
+    cfg["jobs"]["second"]["steps"] = ["ci/fail.sh"]
+    project.config(cfg)
+    summary = tmp_path / "summary.md"
+    result = check(project, GITHUB_STEP_SUMMARY=str(summary))
+    assert result.returncode == 1
+    report = result.stdout.split("git-cicd report:", 1)[1]
+    md = summary.read_text()
+    rows = [line for line in md.splitlines() if line.startswith("| `")]
+    assert len(rows) == 4
+    for line in rows:
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        name, state, seconds = cells[0].strip("`"), cells[1], cells[2]
+        text = [l for l in report.splitlines()
+                if l.strip().startswith(name)]
+        assert text, name
+        assert state.split(" (")[0] in text[0] and seconds in text[0]
+    assert "### `Second / repo:second` failed" in md
+    assert "it broke here" in md.split("### `Second / repo:second`", 1)[1]
+    assert "    the last lines of its output:\n    | it broke here\n" in \
+        report
+
+
+# ── the target check reads ──────────────────────────────────────────────────
+
+def test_the_target_argument_wins_over_the_variable(project):
+    project.git("branch", "plan/x", "main")
+    result = check(project, "--target", "plan/x",
+                   CICD_TARGET_BRANCH="other")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert ("git-cicd check: target plan/x (from the --target argument; "
+            "pass --target or set CICD_TARGET_BRANCH to name another)"
+            in result.stdout)
+    assert "target plan/x, source feature" in result.stdout
+
+
+def test_the_variable_wins_over_the_guess(project):
+    project.git("branch", "plan/x", "main")
+    project.git("branch", "--set-upstream-to=main")  # the guess: main
+    result = check(project, CICD_TARGET_BRANCH="plan/x")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert ("git-cicd check: target plan/x (from CICD_TARGET_BRANCH;"
+            in result.stdout)
+    assert "target plan/x, source feature" in result.stdout
+    # first and second name only main: on plan/x nothing is needed
+    assert logged(project) == []
+
+
+def test_an_empty_variable_is_ignored(project):
+    result = check(project, CICD_TARGET_BRANCH="")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert ("git-cicd check: target main (from neither an upstream nor "
+            "origin/HEAD is set, so main;" in result.stdout)
+    assert logged(project) == ["first a.sh", "first b.sh", "second b.sh"]
+
+
+def test_the_printed_line_names_the_guessed_source(project, tmp_path,
+                                                   monkeypatch):
+    root = str(project.path)
+    project.git("checkout", "-q", "-b", "plan/x", "main")
+    project.git("checkout", "-q", "-b", "unit", "--track", "plan/x")
+    assert git_cicd.check_target(root, "unit") == ("plan/x",
+                                                   "the upstream of unit")
+    assert git_cicd.check_target(root, "unit", "t") == (
+        "t", "the --target argument")
+    monkeypatch.setenv("CICD_TARGET_BRANCH", "v")
+    assert git_cicd.check_target(root, "unit") == ("v", "CICD_TARGET_BRANCH")
+    monkeypatch.setenv("CICD_TARGET_BRANCH", "")
+    assert git_cicd.check_target(root, "unit")[0] == "plan/x"
+    (tmp_path / "remote").mkdir()
+    remote = tmp_path / "remote" / "repo.git"
+    project.git("init", "-q", "--bare", str(remote))
+    project.git("remote", "add", "origin", str(remote))
+    project.git("push", "-q", "origin", "main")
+    project.git("remote", "set-head", "origin", "main")
+    project.git("checkout", "-q", "feature")
+    assert git_cicd.check_target(root, "feature") == (
+        "main", "the remote default branch (origin/HEAD)")
