@@ -2,6 +2,14 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.5.1] - 2026-11-29
+
+### Changed
+- gcd-1f7f: git-cicd check --force runs the jobs locally whatever their branches and paths say (#60)
+- gcd-c52e: owner's tools merge on green; manual remove-vendored job; update-vendored started, not scheduled (#58)
+- chore: install git-dev v0.2.0, git-vendored v0.3.1 (#57)
+- chore: install git-semver v0.5.1, git-vendored v0.3.0 (#56)
+
 ## [0.5.0] - 2026-11-29
 
 ### Changed
