@@ -119,6 +119,31 @@ def no_tokens(monkeypatch):
             monkeypatch.delenv(key)
 
 
+class ConnectionRefusedByTests(AssertionError):
+    """A test tried to open a network connection."""
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    """No test reaches the network: every IP connection made in the pytest
+    process fails the test (git-cicd start's request is replaced at its one
+    boundary, git_cicd.http_send). Local sockets (AF_UNIX) still work."""
+    import socket
+    real_connect = socket.socket.connect
+    real_connect_ex = socket.socket.connect_ex
+
+    def refuse(self, address, real):
+        if self.family in (socket.AF_INET, socket.AF_INET6):
+            raise ConnectionRefusedByTests(
+                f"a test tried to connect to {address!r}")
+        return real(self, address)
+
+    monkeypatch.setattr(socket.socket, "connect",
+                        lambda self, a: refuse(self, a, real_connect))
+    monkeypatch.setattr(socket.socket, "connect_ex",
+                        lambda self, a: refuse(self, a, real_connect_ex))
+
+
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
     path = tmp_path / "repo"
