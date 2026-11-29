@@ -1,5 +1,6 @@
 """git-cicd's own jobs: the config declares test, version-check, release,
-vendor-check and update-vendored, and their steps call the vendored tools the
+vendor-check and update-vendored, takes upgrade-check from git-dev's
+jobs.json with an include line, and their steps call the vendored tools the
 way the workflows they replace did. The tools are replaced by fakes that log
 their argv and environment: no test runs .vendored/install or the git-semver
 release. The version check also runs the real `git-semver check-bump`, which
@@ -18,7 +19,7 @@ def test_this_repository_declares_its_own_jobs():
     config = git_cicd.load_config(str(ROOT))
     jobs = config["jobs"]
     assert list(jobs) == ["test", "version-check", "release", "vendor-check",
-                          "update-vendored"]
+                          "update-vendored", "upgrade-check"]
 
     version = jobs["version-check"]
     assert version["title"] == "Version Check"
@@ -58,6 +59,21 @@ def test_this_repository_declares_its_own_jobs():
         "private": (["true", "false"], "false")}
 
 
+def test_upgrade_check_is_included_from_git_dev_with_an_empty_limit():
+    """Every pull request runs git-dev's upgrade check: the job is taken from
+    the vendored jobs.json by an include line that grants nothing."""
+    data = json.loads((ROOT / ".vendored/configs/git-cicd.json").read_text())
+    assert data["include"] == [{"path": ".vendored/pkg/git-dev/jobs.json",
+                                "jobs": {"upgrade-check": {}}}]
+    config = git_cicd.load_config(str(ROOT))
+    upgrade = config["jobs"]["upgrade-check"]
+    assert upgrade["title"] == "Upgrade Check"
+    assert upgrade["on"] == ["open"] and upgrade["branches"] == ["**"]
+    assert upgrade["steps"] == [[".vendored/pkg/git-dev/upgrade-check"]]
+    assert upgrade["secrets"] == [] and upgrade["permissions"] == {}
+    assert ".vendored/pkg/git-dev/jobs.json" in config["includes"]
+
+
 def test_the_manual_form_lists_release_and_update_vendored():
     """The committed Manual workflow's form, as generate writes it from this
     repository's config: the job dropdown and update-vendored's three named
@@ -75,7 +91,8 @@ def test_the_manual_form_lists_release_and_update_vendored():
         "job": {"description": "The config job to run", "required": True,
                 "type": "choice",
                 "options": ["Release / git-cicd:release",
-                            "Install Vendored / git-cicd:update-vendored"]},
+                            "Install Vendored / git-cicd:update-vendored",
+                            "Upgrade Check / git-cicd:upgrade-check"]},
         "vendor": {"description": "Vendor to update (or all) "
                                   "(Install Vendored / "
                                   "git-cicd:update-vendored)",
@@ -126,11 +143,12 @@ def own(repo, tmp_path):
         dest = repo.path / "ci" / name
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / "ci" / name, dest)
-    repo.write(".vendored/configs/git-cicd.json",
-               (ROOT / ".vendored/configs/git-cicd.json").read_text())
+    for config in (".vendored/configs/git-cicd.json",
+                   ".vendored/pkg/git-dev/jobs.json"):
+        repo.write(config, (ROOT / config).read_text())
     for fake in (".vendored/pkg/git-semver/release",
                  ".vendored/pkg/git-semver/git-semver", ".vendored/install",
-                 ".vendored/check"):
+                 ".vendored/check", ".vendored/pkg/git-dev/upgrade-check"):
         repo.write(fake, FAKE, executable=True)
     repo.log = tmp_path / "calls.jsonl"
     return repo
@@ -325,6 +343,7 @@ def test_own_declarations():
         "test": ([], {}), "version-check": ([], {}), "release": ([], {}),
         "vendor-check": ([], {}),
         "update-vendored": (["CICD_WRITE_TOKEN", "VENDOR_PAT"], {}),
+        "upgrade-check": ([], {}),
     }
 
 
