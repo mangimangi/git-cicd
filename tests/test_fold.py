@@ -354,5 +354,9 @@ def test_run_jobs_puts_each_job_in_its_log_group(tool_repo, tmp_path):
     assert [l for l in lines if l.startswith("::")] == [
         "::group::Aa / repo:a", "::endgroup::",
         "::group::B / repo:b", "::endgroup::"]
-    assert lines[lines.index("::endgroup::") + 1].startswith(
-        "==> git-cicd: job a: passed")
+    # each group closes on the job's result line (result and time), which
+    # is printed once more after the group so a collapsed group shows it
+    end = lines.index("::endgroup::")
+    assert lines[end - 1] == lines[end + 1]
+    assert lines[end + 1].startswith("==> git-cicd: job a: passed in ")
+    assert lines[end + 1].endswith("s")

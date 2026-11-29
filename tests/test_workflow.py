@@ -232,9 +232,9 @@ def test_superseded_run_stops_after_deciding(tool_repo):
     text = generate(tool_repo, base_config())
     steps = job_blocks(text)["decide"].split("      - name: ")[1:]
     names = [s.split("\n", 1)[0] for s in steps]
-    assert names.index("Stop if a newer push superseded this run") == \
-        names.index("Decide which jobs the change needs") + 1
-    guard = steps[names.index("Stop if a newer push superseded this run")]
+    assert names.index("Stop if a newer push replaced this run") == \
+        names.index("Decide which jobs this change needs") + 1
+    guard = steps[names.index("Stop if a newer push replaced this run")]
     assert "PR_NUMBER: ${{ github.event.pull_request.number }}" in guard
     assert 'git ls-remote origin "refs/pull/$PR_NUMBER/head"' in guard
     assert '"$LATEST" != "$HEAD_SHA"' in guard and "exit 1" in guard
@@ -250,7 +250,7 @@ def test_verdict_status_pending_first_and_final_last(tool_repo):
     assert "needs:" not in jobs["decide"]
     decide_steps = steps_of(jobs["decide"])
     assert decide_steps[0].startswith(
-        "Set the Verdict / git-cicd:verdict status to pending\n")
+        "Mark the verdict pending\n")
     assert "if:" not in decide_steps[0]
     assert "-f state=pending" in decide_steps[0]
     assert '-f context="Verdict / git-cicd:verdict"' in decide_steps[0]
@@ -258,7 +258,7 @@ def test_verdict_status_pending_first_and_final_last(tool_repo):
                                         "'true'"),
                          (steps_of(jobs["verdict"]), None)):
         last = steps[-1]
-        assert last.startswith("Set the Verdict / git-cicd:verdict status\n")
+        assert last.startswith("Post the verdict\n")
         assert (f"        if: always() && {guard}\n" if guard else
                 "        if: always()\n") in last
         assert "STATE=failure" in last
@@ -433,9 +433,9 @@ def test_this_repository_is_migrated():
     # no job here is scheduled (the workspace's roll-out starts
     # update-vendored), so there is no cron workflow
     assert list(rendered) == [WORKFLOW, MERGE, manual_path("release"),
+                              manual_path("upgrade-check"),
                               manual_path("update-vendored"),
-                              manual_path("remove-vendored"),
-                              manual_path("upgrade-check")]
+                              manual_path("remove-vendored")]
     assert not (ROOT / CRON).exists()
     assert not (ROOT / OLD_MANUAL).exists()
     for path, text in rendered.items():
@@ -445,12 +445,15 @@ def test_this_repository_is_migrated():
 def test_open_file_is_unchanged_from_the_committed_copy(tool_repo):
     """The open workflow stays byte-identical as the other triggers are
     built: the committed copy in this repository is what the template
-    renders, and the template is untouched."""
+    renders, the template's fixed text followed by the runner job of
+    version-check (it declares CICD_WRITE_TOKEN) and the report job."""
     committed = (ROOT / WORKFLOW).read_text()
+    fixed = committed.split("\n  run-version-check:\n", 1)[0]
+    assert fixed != committed
     text = generate(tool_repo, base_config())
-    assert text == committed.replace("python3 git-cicd ", f"python3 {TOOL} ") \
+    assert text == fixed.replace("python3 git-cicd ", f"python3 {TOOL} ") \
         .replace("#   git-cicd generate", f"#   {TOOL} generate")
-    assert bare(TEMPLATE.read_text(), "git-cicd") == committed
+    assert bare(TEMPLATE.read_text(), "git-cicd") == fixed
 
 
 def test_verify_missing_file(tool_repo):
@@ -514,7 +517,7 @@ def test_run_row_is_display_name_repo_and_job(tool_repo):
     JSON string, and no version; git-cicd's own rows are fixed."""
     jobs = job_blocks(generate(tool_repo, own_config()))
     assert '    name: "Deploy / repo:deploy"\n' in jobs["run-deploy"]
-    assert "    name: Decide / git-cicd:decide\n" in jobs["decide"]
+    assert "    name: Checks / git-cicd:run\n" in jobs["decide"]
     assert "    name: Report / git-cicd:report\n" in jobs["verdict"]
     assert "version" not in jobs["run-deploy"].split("\n")[1]
 
@@ -722,9 +725,9 @@ def test_merge_queue_waits_for_earlier_runs_on_the_branch(tool_repo):
     steps = steps_of(jobs["decide"])
     names = [s.split("\n", 1)[0] for s in steps]
     assert names[:4] == [
-        "Set the Verdict / git-cicd:verdict status to pending",
-        "Wait for earlier Merge and Manual runs on this branch",
-        "Checkout repository", "Decide which jobs the change needs"]
+        "Mark the verdict pending",
+        "Wait for earlier runs on this branch to finish",
+        "Check out the commit", "Decide which jobs this change needs"]
     queue = steps[1]
     assert '"repos/$GITHUB_REPOSITORY/actions/runs"' in queue
     assert '-f branch="$BRANCH"' in queue
@@ -742,12 +745,12 @@ def test_merge_verdict_status_pending_first_and_final_last(tool_repo):
     jobs = job_blocks(text)
     first = steps_of(jobs["decide"])[0]
     assert first.startswith(
-        "Set the Verdict / git-cicd:verdict status to pending\n")
+        "Mark the verdict pending\n")
     assert "-f state=pending" in first
     assert 'statuses/$HEAD_SHA"' in first
     for job in ("decide", "verdict"):
         last = steps_of(jobs[job])[-1]
-        assert last.startswith("Set the Verdict / git-cicd:verdict status\n")
+        assert last.startswith("Post the verdict\n")
         assert "        if: always()" in last
         assert "STATE=failure" in last
         assert "--verdict-out=" in steps_of(jobs[job])[-2]
@@ -776,7 +779,7 @@ def test_merge_rows_and_actions(tool_repo):
     text = (tool_repo.path / MERGE).read_text()
     jobs = job_blocks(text)
     assert '    name: "Deploy / repo:deploy"\n' in jobs["run-deploy"]
-    assert "    name: Decide / git-cicd:decide\n" in jobs["decide"]
+    assert "    name: Checks / git-cicd:run\n" in jobs["decide"]
     assert "    name: Report / git-cicd:report\n" in jobs["verdict"]
     uses = re.findall(r"(?m)^\s*(?:- )?uses:\s*(\S+)", text)
     assert uses and all(re.fullmatch(
@@ -855,11 +858,11 @@ def test_manual_permissions_queue_and_checkout(tool_repo):
         '\nname: "Deploy / repo:deploy"\n', 1)[1]
     merge = job_blocks((tool_repo.path / MERGE).read_text())
     queue = steps_of(jobs["decide"])[1]
-    assert queue.startswith("Wait for earlier Merge and Manual runs")
+    assert queue.startswith("Wait for earlier runs on this branch")
     assert queue == steps_of(merge["decide"])[1]
     for job in ("decide", "run-deploy"):
         checkout = [s for s in steps_of(jobs[job])
-                    if s.startswith("Checkout repository")][0]
+                    if s.startswith("Check out the commit")][0]
         assert "fetch-depth: 0" in checkout and "fetch-tags: true" in checkout
 
 
@@ -869,12 +872,12 @@ def test_manual_verdict_pending_first_and_final_last(tool_repo):
     merge = job_blocks((tool_repo.path / MERGE).read_text())
     first = steps_of(jobs["decide"])[0]
     assert first.startswith(
-        "Set the Verdict / git-cicd:verdict status to pending\n")
+        "Mark the verdict pending\n")
     # the same no-open-pull-request rule as Merge
     assert first == steps_of(merge["decide"])[0]
     for job in ("decide", "verdict"):
         last = steps_of(jobs[job])[-1]
-        assert last.startswith("Set the Verdict / git-cicd:verdict status\n")
+        assert last.startswith("Post the verdict\n")
         assert "        if: always()" in last
         assert last == steps_of(merge[job])[-1]
     assert "    if: always() && needs.decide.outputs.own_any == 'true'\n" \
@@ -901,7 +904,7 @@ def test_manual_file_carries_the_form_as_json_through_env(tool_repo):
     entry = "          CICD_MANUAL_FORM: ${{ toJSON(inputs) }}\n"
     names = [s.split("\n", 1)[0] for s in steps_of(jobs["decide"])]
     for name in ("Decide whether the job may run",
-                 "Run the jobs that hold nothing"):
+                 "Run the config's jobs (each in its own log group)"):
         assert entry in steps_of(jobs["decide"])[names.index(name)]
     assert entry in steps_of(jobs["run-deploy"])[1]
     header = text.split('\nname: "Deploy / repo:deploy"\n')[0]
@@ -1341,15 +1344,15 @@ def test_cron_permissions_and_no_queue(tool_repo):
 def test_cron_verdict_per_branch_pending_then_final_last(tool_repo):
     jobs = job_blocks(generate_cron(tool_repo, own_config()))
     names = [s.split("\n", 1)[0] for s in steps_of(jobs["decide"])]
-    assert names[:3] == ["Checkout repository",
-                         "Decide which jobs the schedule needs",
-                         "Set the Verdict / git-cicd:verdict status to pending"]
+    assert names[:3] == ["Check out the commit",
+                         "Decide which jobs this schedule needs",
+                         "Mark the verdict pending"]
     pending = steps_of(jobs["decide"])[2]
     assert "jq -r '.heads[] | select(. != null)'" in pending
     assert "-f state=pending" in pending
     for job in ("decide", "verdict"):
         last = steps_of(jobs[job])[-1]
-        assert last.startswith("Set the Verdict / git-cicd:verdict status\n")
+        assert last.startswith("Post the verdict\n")
         assert "        if: always()" in last
         assert "read -r HEAD_SHA STATE DESCRIPTION" in last
         assert "tfailure\\tFAILED - the report did not run to the end" in last
@@ -1553,7 +1556,7 @@ def test_manual_decide_reads_the_role_with_the_workflows_own_token(tool_repo):
     jobs = job_blocks(text)
     steps = steps_of(jobs["decide"])
     role, decide = steps[3], steps[4]
-    assert role.startswith("Read the role of the person who started the run")
+    assert role.startswith("Read the starter's role")
     assert "          GH_TOKEN: ${{ github.token }}\n" in role
     assert "          ACTOR: ${{ github.triggering_actor }}\n" in role
     assert ('gh api "repos/$GITHUB_REPOSITORY/collaborators/$ACTOR/permission"'
@@ -1809,7 +1812,7 @@ def test_merge_jobs_have_full_history_and_tags(tool_repo):
     jobs = job_blocks((tool_repo.path / MERGE).read_text())
     for job in ("decide", "run-deploy"):
         checkout = [s for s in steps_of(jobs[job])
-                    if s.startswith("Checkout repository")][0]
+                    if s.startswith("Check out the commit")][0]
         assert "fetch-depth: 0" in checkout and "fetch-tags: true" in checkout
         # the landed commit (github.sha) on its branch, so a release can push
         assert "ref:" not in checkout
@@ -1833,13 +1836,13 @@ def test_a_job_of_its_own_is_skipped_under_its_row_name(tool_repo, path):
     assert '    name: "Deploy / repo:deploy"\n' in header
     steps = steps_of(run)
     assert [s.split("\n", 1)[0] for s in steps] == [
-        "Checkout repository", "Run job", "Upload result"]
+        "Check out the commit", "Run deploy (its own log group)", "Upload its result"]
     assert "        if:" not in steps[0] + steps[1]
     assert steps[2].split("\n")[1] == "        if: always()"
     body = text.split("\njobs:\n", 1)[1]
     assert "(nothing" not in body and "Nothing needed" not in body
     # every other row keeps its name
-    assert "    name: Decide / git-cicd:decide\n" in text
+    assert "    name: Checks / git-cicd:run\n" in text
     assert "    name: Report / git-cicd:report\n" in text
 
 
@@ -2122,3 +2125,78 @@ def test_the_wait_is_the_same_in_merge_and_every_manual_workflow(tool_repo):
     programs = {wait_filter((tool_repo.path / p).read_text())
                 for p in (MERGE, MANUAL, MANUAL_DEPLOY)}
     assert len(programs) == 1
+
+
+# ── the names a run's page shows (the runner adapter's contract) ────────────
+
+CHECKS_STEPS = {
+    WORKFLOW: ["Mark the verdict pending", "Check out the commit",
+               "Decide which jobs this change needs",
+               "Stop if a newer push replaced this run",
+               "Run the config's jobs (each in its own log group)",
+               "Upload decisions and results",
+               "Check the workflows match the config", "Write the report",
+               "Post the verdict"],
+    MERGE: ["Mark the verdict pending",
+            "Wait for earlier runs on this branch to finish",
+            "Check out the commit", "Decide which jobs this change needs",
+            "Run the config's jobs (each in its own log group)",
+            "Upload decisions and results",
+            "Check the workflows match the config", "Write the report",
+            "Post the verdict"],
+    CRON: ["Check out the commit", "Decide which jobs this schedule needs",
+           "Mark the verdict pending",
+           "Run the config's jobs (each in its own log group)",
+           "Upload decisions and results",
+           "Check the workflows match the config", "Write the report",
+           "Post the verdict"],
+    MANUAL_DEPLOY: ["Mark the verdict pending",
+                    "Wait for earlier runs on this branch to finish",
+                    "Check out the commit", "Read the starter's role",
+                    "Decide whether the job may run",
+                    "Run the config's jobs (each in its own log group)",
+                    "Upload decisions and results",
+                    "Check the workflows match the config",
+                    "Write the report", "Post the verdict"],
+}
+REPORT_STEPS = ["Check out the commit", "Download decisions and results",
+                "Check the workflows match the config", "Write the report",
+                "Post the verdict"]
+
+
+def step_names(job_text):
+    return [s.split("\n", 1)[0] for s in steps_of(job_text)]
+
+
+@pytest.mark.parametrize("path", [WORKFLOW, MERGE, CRON, MANUAL_DEPLOY])
+def test_each_trigger_names_its_runner_jobs_and_steps(tool_repo, path):
+    """Every generated workflow's first runner job is `Checks /
+    git-cicd:run` (id `decide`), its steps named for what each does in the
+    order they run; a group's runner job is its row, with each job's run
+    and upload steps; the report job is `Report / git-cicd:report`."""
+    config = dict(cron_config(), jobs=dict(cron_config()["jobs"],
+                                           **own_config()["jobs"]))
+    config["jobs"]["ship"] = dict(config["jobs"]["deploy"], name="Ship")
+    generate(tool_repo, config)
+    text = (tool_repo.path / path).read_text()
+    jobs = job_blocks(text)
+    assert "    name: Checks / git-cicd:run\n" in jobs["decide"]
+    assert step_names(jobs["decide"]) == CHECKS_STEPS[path]
+    assert "    name: Report / git-cicd:report\n" in jobs["verdict"]
+    assert step_names(jobs["verdict"]) == REPORT_STEPS
+    if path == MANUAL_DEPLOY:
+        # narrowed to the one job: a group of one
+        assert set(jobs) == {"decide", "run-deploy", "verdict"}
+        assert '    name: "Deploy / repo:deploy"\n' in jobs["run-deploy"]
+        assert step_names(jobs["run-deploy"]) == [
+            "Check out the commit", "Run deploy (its own log group)",
+            "Upload its result"]
+    else:
+        assert set(jobs) == {"decide", "run-deploy-ship", "verdict"}
+        group = jobs["run-deploy-ship"]
+        assert '    name: "Deploy + Ship / repo:deploy+ship"\n' in group
+        assert step_names(group) == [
+            "Check out the commit", "Run deploy (its own log group)",
+            "Upload the result of deploy", "Run ship (its own log group)",
+            "Upload the result of ship"]
+    assert "Decide /" not in text
