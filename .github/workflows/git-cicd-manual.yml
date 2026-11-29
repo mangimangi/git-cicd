@@ -129,6 +129,7 @@ on:
         options:
           - "Release / git-cicd:release"
           - "Install Vendored / git-cicd:update-vendored"
+          - "Upgrade Check / git-cicd:upgrade-check"
       vendor:
         description: "Vendor to update (or all) (Install Vendored / git-cicd:update-vendored)"
         required: false
