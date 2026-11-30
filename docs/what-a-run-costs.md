@@ -223,6 +223,10 @@ The change needed `test`, `vendor-check` and `upgrade-check` (3 of 6 jobs;
 `version-check` was not needed: "target plan/git-dev-4ed0 does not match
 branches"). All three hold nothing, so the run is **one runner job**:
 
+(Measured before the rename: the first runner job is now named `Checks /
+git-cicd:run`, its steps renamed for what they do; the figures stand as
+measured.)
+
 | runner job | started | completed | seconds | billed |
 |---|---|---|---|---|
 | `Decide / git-cicd:decide` | 09:58:22Z | 10:03:40Z | 318 | 6 |

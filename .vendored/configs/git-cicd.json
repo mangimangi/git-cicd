@@ -5,7 +5,7 @@
       "name": "Unit Tests",
       "on": ["open"],
       "branches": ["**"],
-      "paths": ["git-cicd", "install.sh", "templates/**", "tests/**", "pyproject.toml", "ci/**"],
+      "paths": ["git-cicd", "install.sh", "templates/**", "tests/**", "pyproject.toml", "ci/**", ".vendored/pkg/git-vendored/jobs.json"],
       "setup": "ci/setup.sh",
       "steps": ["ci/test.sh"],
       "manual": false
@@ -15,6 +15,7 @@
       "on": ["open"],
       "branches": ["main"],
       "steps": [[".vendored/pkg/git-semver/git-semver", "check-bump"]],
+      "secrets": ["CICD_WRITE_TOKEN"],
       "manual": false
     },
     "release": {
@@ -29,33 +30,17 @@
       "branches": ["**"],
       "steps": ["ci/vendor-check.sh"],
       "manual": false
-    },
-    "update-vendored": {
-      "name": "Install Vendored",
-      "on": [],
-      "branches": ["main"],
-      "steps": ["ci/update-vendored.sh"],
-      "secrets": ["CICD_WRITE_TOKEN", "VENDOR_PAT"],
-      "inputs": {
-        "vendor": {"description": "Vendor to update (or all)", "default": "all"},
-        "version": {"description": "Version to install (default: latest)", "default": "latest"},
-        "private": {"description": "Vendor repo is private (only needed when adding a new vendor)", "choices": ["true", "false"], "default": "false"}
-      }
-    },
-    "remove-vendored": {
-      "name": "Remove Vendored",
-      "on": [],
-      "branches": ["main"],
-      "steps": ["ci/remove-vendored.sh"],
-      "secrets": ["CICD_WRITE_TOKEN"],
-      "inputs": {
-        "vendor": {"description": "Vendor to remove", "required": true}
-      }
     }
   },
   "include": [{
     "path": ".vendored/pkg/git-dev/jobs.json",
     "jobs": {"upgrade-check": {}}
+  }, {
+    "path": ".vendored/pkg/git-vendored/jobs.json",
+    "jobs": {
+      "update-vendored": {"secrets": ["CICD_WRITE_TOKEN"]},
+      "remove-vendored": {"secrets": ["CICD_WRITE_TOKEN"]}
+    }
   }],
   "needs_nothing": [".pearls/**", ".madreperla/**", "*.md", "LICENSE", "docs/**"]
 }
