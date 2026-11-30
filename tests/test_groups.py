@@ -62,9 +62,9 @@ def secret_lines(block):
     """The secret env lines of a runner job, per config job it runs."""
     out = {}
     for name, step in re.findall(
-            r"(?ms)^      - name: Run job ?(\S*)\n(.*?)(?=^      - |\Z)",
+            r"(?ms)^      - name: Run (\S+) \(its own log group\)\n(.*?)(?=^      - |\Z)",
             block):
-        out[name or jobs_run(step)[0]] = re.findall(
+        out[name] = re.findall(
             r"(?m)^          ([A-Z_]+): \$\{\{ secrets\.\1 \}\}$", step)
     return out
 
@@ -135,8 +135,8 @@ def test_the_same_secret_with_different_permissions_stays_apart(
     # a group of one is written exactly as a job of its own always was
     block = runner_jobs(text)["run-a"]
     assert '    name: "A / repo:a"\n' in block
-    assert "      - name: Run job\n        env:\n" in block
-    assert "      - name: Upload result\n        if: always()\n" in block
+    assert "      - name: Run a (its own log group)\n        env:\n" in block
+    assert "      - name: Upload its result\n        if: always()\n" in block
     assert "result-a.json" not in block
 
 
@@ -322,10 +322,10 @@ def test_cron_decide_gives_a_group_the_union_of_its_branches(tool_repo,
 # ── a group's run ───────────────────────────────────────────────────────────
 
 def run_steps(block):
-    """[(job, if, env names, run body)] of each job's `Run job` step."""
+    """[(job, if, env names, run body)] of each job's `Run <job> (its own log group)` step."""
     steps = []
     for name, step in re.findall(
-            r"(?ms)^      - name: Run job (\S+)\n(.*?)(?=^      - |\Z)",
+            r"(?ms)^      - name: Run (\S+) \(its own log group\)\n(.*?)(?=^      - |\Z)",
             block):
         cond = re.search(r"(?m)^        if: (.*)$", step).group(1)
         body = re.search(r"(?ms)^        run: \|\n(.*?)(?=^\s*$|\Z)",
@@ -402,7 +402,7 @@ def test_a_failed_job_in_a_group_does_not_stop_the_next(tool_repo,
                      + re.escape(group) + r" \|", md), md
     # plain holds nothing: it ran in decide (no result here: could not run)
     assert "| `Plain / repo:plain` | could not run |" in md
-    assert "| Decide / git-cicd:decide |" in md
+    assert "| Checks / git-cicd:run |" in md
 
 
 def test_the_report_names_each_jobs_runner_job(tool_repo):

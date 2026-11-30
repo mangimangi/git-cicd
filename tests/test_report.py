@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 
 import pytest
 
@@ -207,7 +208,7 @@ def test_summary_written_when_set(config, repo, tmp_path, monkeypatch):
     md = summary.read_text()
     assert md.startswith("## Verdict / git-cicd:verdict: FAILED")
     assert "| Job | State | Time | Ran in | Detail |" in md
-    assert ("| `Test / repo:test` | failed | 6.2s | Decide / git-cicd:decide "
+    assert ("| `Test / repo:test` | failed | 6.2s | Checks / git-cicd:run "
             "| step ci/cov.sh, exit 4 |") in md
     assert "↳ `Test / repo:test:setup.sh` | passed | 1.2s" in md
     assert "↳ `Test / repo:test:cov.sh`" in md
@@ -968,7 +969,7 @@ def test_summary_and_description_all_passed(config, repo, monkeypatch,
     assert ok
     for name in ("Test / repo:test", "Lint / repo:lint", "Docs / repo:docs"):
         assert (f"| `{name}` | passed{'' if 'lint' not in name else ' (non-blocking)'} "
-                f"| 6.2s | Decide / git-cicd:decide |") in md
+                f"| 6.2s | Checks / git-cicd:run |") in md
     assert "###" not in md
     assert git_cicd.status_description(
         verdict, git_cicd.failed_jobs(rows)) == \
@@ -984,18 +985,20 @@ def test_summary_and_description_one_failed_among_several(
     ok, verdict, text, md, rows = summary_of(config, repo, decision(**ALL),
                                              results, monkeypatch, tmp_path)
     assert not ok
-    assert ("| `Test / repo:test` | failed | 6.2s | Decide / git-cicd:decide "
+    assert ("| `Test / repo:test` | failed | 6.2s | Checks / git-cicd:run "
             "| step ci/cov.sh, exit 2 |") in md
-    # the failed job's section with the last lines of its output, fenced
+    # the failed job's section with the lines of its output, fenced
     # so that nothing in them can break out
     section = md.split("### `Test / repo:test` failed\n", 1)[1]
     assert section.startswith("\nstep ci/cov.sh, exit 2.\n\n"
-                              "The last lines of its output:\n\n````text\n"
+                              "The lines of its output that carry the failure, and its "
+                              "last lines:\n\n````text\n"
                               "collected 3 items\nE   assert 1 == 2\n"
                               "1 failed ```x```\n````\n")
     assert md.count("### ") == 1
     # the text report carries the same lines
-    assert "    the last lines of its output:\n    | collected 3 items\n" \
+    assert "    the lines of its output that carry the failure, and its last " \
+        "lines:\n    | collected 3 items\n" \
         "    | E   assert 1 == 2\n" in text
     assert git_cicd.status_description(
         verdict, git_cicd.failed_jobs(rows)) == \
@@ -1036,7 +1039,7 @@ def test_summary_and_description_mix_of_shared_and_own_runner_jobs(
     ok, verdict, _, md, rows = summary_of(config, repo, dec, results,
                                           monkeypatch, tmp_path)
     assert not ok
-    assert "| `Unit / repo:unit` | passed | 6.2s | Decide / git-cicd:decide |" \
+    assert "| `Unit / repo:unit` | passed | 6.2s | Checks / git-cicd:run |" \
         in md
     assert ("| `Contract / repo:contract` | failed | 6.2s | its own runner "
             "job |") in md
@@ -1097,3 +1100,34 @@ def test_failed_setup_output_is_shown(config, repo):
     _, _, text = run_report(config, repo, decision(test=(True, "r")),
                             {"test": r})
     assert "    | pip: no such package" in text
+
+
+def test_a_failure_far_above_the_last_lines_is_in_both_reports(
+        config, repo, monkeypatch, tmp_path):
+    """A failed step whose pytest failure is followed by many passing (bats)
+    lines: the text report and the job summary show the failing line, then
+    "...", then the last lines."""
+    script = repo.path / "ci" / "many.sh"
+    script.parent.mkdir(exist_ok=True)
+    script.write_text("#!/bin/sh\necho 'collected 3 items'\n"
+                      "echo 'FAILED tests/x.py::t - AssertionError'\n"
+                      + "".join(f"echo 'ok {i} passes'\n" for i in range(30))
+                      + "exit 1\n")
+    script.chmod(0o755)
+    code, _, _, output = git_cicd._run_script(
+        [str(script)], str(repo.path), {"PATH": os.environ["PATH"]}, "h")
+    assert code == 1
+    last = [f"ok {i} passes" for i in range(10, 30)]
+    assert output == ["FAILED tests/x.py::t - AssertionError", "..."] + last
+    results = {"test": failed_result("test", output),
+               "lint": passed_result("lint"), "docs": passed_result("docs")}
+    _, _, text, md, _ = summary_of(config, repo, decision(**ALL), results,
+                                   monkeypatch, tmp_path)
+    assert ("    | FAILED tests/x.py::t - AssertionError\n    | ...\n"
+            "    | ok 10 passes\n") in text
+    assert "    | ok 29 passes\n" in text
+    assert "collected 3 items" not in text
+    section = md.split("### `Test / repo:test` failed\n", 1)[1]
+    assert ("```text\nFAILED tests/x.py::t - AssertionError\n...\n"
+            "ok 10 passes\n") in section
+    assert "ok 29 passes\n```" in section
