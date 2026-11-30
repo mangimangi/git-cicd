@@ -797,23 +797,23 @@ Both run this repository's own scripts (the root `git-semver` and `release`, not
 
 ### How vendored tools are updated here
 
-The vendored tools (git-vendored, git-semver, git-cicd, git-dev) are updated by the `update-vendored` job in `.vendored/configs/git-cicd.json`, and removed by the `remove-vendored` job:
+The vendored tools (git-vendored, git-semver, git-cicd, git-dev) are updated by the `update-vendored` job and removed by the `remove-vendored` job. Both come from git-vendored: `.vendored/configs/git-cicd.json` takes them from `.vendored/pkg/git-vendored/jobs.json` with an `include` line, each limited to `{"secrets": ["CICD_WRITE_TOKEN"]}`, and their steps are the scripts git-vendored ships next to it (git-vendored's README, "The jobs git-vendored ships", describes and tests them). This repository writes neither job nor its script:
 
 | Job | Row | Runs |
 |-----|-----|------|
-| `update-vendored` | `Manual / Install Vendored / git-semver:update-vendored` | `ci/update-vendored.sh`: `.vendored/install <vendor> --version <version> --pr --deps=install` (plus `--private` when `private` is `true`) |
-| `remove-vendored` | `Manual / Remove Vendored / git-semver:remove-vendored` | `ci/remove-vendored.sh`: `.vendored/remove <vendor> --pr` |
+| `update-vendored` | `Manual / Update Vendored / git-semver:update-vendored` | `.vendored/pkg/git-vendored/update-vendored.sh`: `.vendored/install <vendor> --version <version> --pr --deps=install` (plus `--private` when `private` is `true`) |
+| `remove-vendored` | `Manual / Remove Vendored / git-semver:remove-vendored` | `.vendored/pkg/git-vendored/remove-vendored.sh`: `.vendored/remove <vendor> --pr` |
 
 `update-vendored` is started, not scheduled (`"on": []`, no `cron`):
 
 - **By the workspace's roll-out**: git-dev's roll-out job looks for newer releases every day and starts `update-vendored` (`git-cicd start update-vendored`) only in the repositories that need it, with the defaults (all vendors at their latest version). The schedule lives there, not here.
-- **By hand**: Actions tab → **Install Vendored / git-semver:update-vendored** (`git-cicd-manual-update-vendored.yml`) → *Run workflow* on `main`, filling its named fields: `vendor` (default `all`), `version` (default `latest`) and `private` (a `true`/`false` dropdown, default `false`, described as "Vendor repo is private (only needed when adding a new vendor)"). `private` is not a choice of token: the job's `secrets` decide which tokens exist. It only says the vendor's repository is private, which matters when a new vendor is added; an installed vendor already has `private` in its registry.
+- **By hand**: Actions tab → **Update Vendored / git-semver:update-vendored** (`git-cicd-manual-update-vendored.yml`) → *Run workflow* on `main`, filling its named fields: `vendor` (default `all`), `version` (default `latest`) and `private` (a `false`/`true` dropdown, default `false`). `private` is not a choice of token: the job's `secrets` decide which tokens exist. It only says the vendor's repository is private, which matters when a new vendor is added; an installed vendor already has `private` in its registry.
 
-The inputs reach the script as `CICD_INPUT_*` variables and are passed to `.vendored/install` as separate arguments, never through a shell. The job declares `"secrets": ["CICD_WRITE_TOKEN", "VENDOR_PAT"]` (git-cicd gives a job only the secrets it declares). `GH_TOKEN` is the `CICD_WRITE_TOKEN` secret when it is set, else the deprecated `VENDOR_PAT`, else the workflow's `GITHUB_TOKEN`; set `CICD_WRITE_TOKEN` so the install pull requests get their checks (a pull request opened with `GITHUB_TOKEN` starts no workflow). The script never prints a token.
+The job declares `"secrets": ["CICD_WRITE_TOKEN"]` (git-cicd gives a job only the secrets it declares); set it so the install pull requests get their checks (a pull request opened with `GITHUB_TOKEN` starts no workflow).
 
 **Updates of the owner's tools merge on green.** git-vendored, git-semver, git-cicd and git-dev have `"automerge": true` in their registry (`.vendored/manifests/<vendor>.registry`). The field belongs to the repository: every install keeps it as it is, and `.vendored/check` does not protect a registry. An install pull request that changes only vendors with `"automerge": true` requests auto-merge, so it merges by itself once its verdict is green (every pull request runs the [upgrade check](#upgrade-check), and git-vendored refuses a release labelled `defect`); one that changes any other vendor waits for the owner.
 
-**Removing a vendor.** Actions tab → **Remove Vendored / git-semver:remove-vendored** (`git-cicd-manual-remove-vendored.yml`) → *Run workflow* on `main`, filling `vendor` (required, "Vendor to remove"). `ci/remove-vendored.sh` refuses an empty value, passes the vendor to `.vendored/remove` as one argument, never through a shell, and prints no token; the job declares `"secrets": ["CICD_WRITE_TOKEN"]`, which `.vendored/remove --pr` needs to push `chore/remove-<vendor>` (the branch on which the vendor check accepts a complete removal) and open the pull request. Auto-merge is never requested for a removal: the owner merges it.
+**Removing a vendor.** Actions tab → **Remove Vendored / git-semver:remove-vendored** (`git-cicd-manual-remove-vendored.yml`) → *Run workflow* on `main`, filling `vendor` (required, "Vendor to remove"). The job declares `"secrets": ["CICD_WRITE_TOKEN"]`, which `.vendored/remove --pr` needs to push `chore/remove-<vendor>` (the branch on which the vendor check accepts a complete removal) and open the pull request. Auto-merge is never requested for a removal: the owner merges it.
 
 ### Vendor lifecycle
 

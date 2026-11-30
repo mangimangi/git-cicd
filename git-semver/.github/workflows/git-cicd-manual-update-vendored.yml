@@ -144,13 +144,13 @@
 # reported (`Decide / git-cicd:decide`, or `Report / git-cicd:report` when
 # there is one), which fails on a FAILED verdict, and its job summary.
 
-name: "Install Vendored / git-semver:update-vendored"
+name: "Update Vendored / git-semver:update-vendored"
 
 on:
   workflow_dispatch:
     inputs:
       vendor:
-        description: "Vendor to update (or all)"
+        description: "Vendor to update, or all"
         required: false
         default: "all"
         type: string
@@ -165,8 +165,8 @@ on:
         default: "false"
         type: choice
         options:
-          - "true"
           - "false"
+          - "true"
 
 permissions:
   contents: read
@@ -312,7 +312,7 @@ jobs:
             --silent
 
   run-update-vendored:
-    name: "Install Vendored / git-semver:update-vendored"
+    name: "Update Vendored / git-semver:update-vendored"
     needs: decide
     if: contains(needs.decide.outputs.own, '"update-vendored"')
     runs-on: ubuntu-latest
@@ -333,7 +333,6 @@ jobs:
           HEAD_SHA: ${{ github.sha }}
           GITHUB_TOKEN: ${{ github.token }}
           CICD_WRITE_TOKEN: ${{ secrets.CICD_WRITE_TOKEN }}
-          VENDOR_PAT: ${{ secrets.VENDOR_PAT }}
         run: |
           mkdir -p "$RUNNER_TEMP/git-cicd"
           python3 .vendored/pkg/git-cicd/git-cicd run-job update-vendored --trigger=manual --target="$BRANCH" \
