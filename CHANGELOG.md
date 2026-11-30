@@ -2,6 +2,12 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.5.2] - 2026-11-30
+
+### Changed
+- Runner jobs named for what they do; the repository takes git-vendored's jobs; its tests survive a vendor's removal (gcd-0297) (#63)
+- chore: install git-vendored v0.3.2 (#62)
+
 ## [0.5.1] - 2026-11-29
 
 ### Changed
