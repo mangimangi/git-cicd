@@ -30,6 +30,7 @@ While working, run the tests for what you changed. Run `ci/test.sh` for the pack
 ## What ships
 
 - git-semver's files under `git-semver/`, versioned, tested and checked as part of this repository
+  - issue: gcd-86ca.1
   - vehicle: type: issue
   - source repo: git-cicd
   - target repo: git-cicd
@@ -38,6 +39,7 @@ While working, run the tests for what you changed. Run `ci/test.sh` for the pack
   - acceptance criteria: `ci/test.sh` passes all three packages, each at its own gate, with at least as many git-semver tests as `mangimangi/git-semver` `main` has before entry 3 removes any (state both numbers); `.vendored/pkg/git-semver/git-semver version --subdir git-semver` prints `0.6.0`; `check-bump --base origin/plan/git-dev-f30c --no-fix` passes; a change under `git-semver/` alone requires a bump of that component only (shown on a scratch commit); `python3 git-cicd/git-cicd verify` passes.
 
 - The package installs as a package
+  - issue: gcd-86ca.4
   - vehicle: type: issue
   - source repo: git-cicd
   - target repo: git-cicd
@@ -46,6 +48,7 @@ While working, run the tests for what you changed. Run `ci/test.sh` for the pack
   - acceptance criteria: a test that builds a scratch repository and a local vendor repository reached by `file://` (a copy of this checkout committed and tagged `git-semver/v0.6.0` and `git-semver/v0.6.1` in the test): `.vendored/install mangimangi/git-cicd:git-semver` with the package's git-vendored installs the files `mangimangi/git-semver`'s installer installs at 0.5.1, less what entry 3 removes (compare the manifests in the test), then updates 0.6.0 to 0.6.1, and a second run changes nothing. `git-vendored/ci/real-install.sh` gains nothing; if one of its `package` cases can take `git-semver` as a second real package without new machinery, say so in the pull request and leave it.
 
 - What no repository uses is removed
+  - issue: gcd-86ca.2
   - vehicle: type: issue
   - source repo: git-cicd
   - target repo: git-cicd
@@ -54,6 +57,7 @@ While working, run the tests for what you changed. Run `ci/test.sh` for the pack
   - acceptance criteria: the pull request lists each thing removed with the evidence that nothing used it; `release` on a merge and by hand behaves as today for `bump_on: pull_request` (its existing tests pass unchanged); a config with `bump_on: merge` or none fails with the stated message; the changelog's 0.6.0 entry says what was removed and what a repository on the old flow does.
 
 - Two small defects
+  - issue: gcd-86ca.3
   - vehicle: type: issue
   - source repo: git-cicd
   - target repo: git-cicd
@@ -62,6 +66,7 @@ While working, run the tests for what you changed. Run `ci/test.sh` for the pack
   - acceptance criteria: a test for each that fails before and passes after; nothing else changes.
 
 - The documents say where git-semver lives
+  - issue: gcd-86ca.5
   - vehicle: type: issue
   - source repo: git-cicd
   - target repo: git-cicd
@@ -80,3 +85,25 @@ While working, run the tests for what you changed. Run `ci/test.sh` for the pack
 - Releasing; any change in `mangimangi/git-semver`; any handover from it.
 - This repository running the package it holds instead of the git-semver it has installed.
 - Any rename; shipping `check-version` and `release` as jobs a repository includes (a later unit); any other fix.
+
+## Issues
+
+| Issue | Entry | Blocked by |
+|---|---|---|
+| gcd-86ca.1 | git-semver's files come in as `git-semver/` with history; CI, config, workflows, AGENTS.md | — |
+| gcd-86ca.2 | removals (bump-on-merge, `release bump`/`publish`, `version-bump.yml`, `.semver/`, `templates/semver/`, `templates/AGENTS.md`, `install` object) | gcd-86ca.1 |
+| gcd-86ca.3 | two defects (invalid JSON config; `changelog` in `config.schema`) | gcd-86ca.1 |
+| gcd-86ca.4 | `git-semver/install.sh` as the package installer | gcd-86ca.1, gcd-86ca.2 |
+| gcd-86ca.5 | documents name `mangimangi/git-cicd:git-semver` | gcd-86ca.2, gcd-86ca.4 |
+
+Facts re-checked at refinement (mangimangi/git-semver `main` fd3565d, 0.5.1): 576 pytest and 62 bats tests; the doc's file list holds (`ci/` has `setup.sh`, `test.sh`; `tests/bats/` has `guard`, `install`, `setup`, `test`); no copied idea or headache name collides with one here.
+
+## Refinement decisions
+
+- `templates/semver/config.json` is moved to `git-semver/templates/config.json`, not deleted (gcd-86ca.2, gcd-86ca.4): it is the default config and the only file holding the `_vendor` registry, which entry 2 requires the package to ship; the path follows `git-cicd/templates/config.json`.
+- The bump-on-merge refusal is made only where the code reads `bump_on` today (`release`'s `read_bump_on`, git-semver's `push_bump` default and `check-bump`); other commands are unchanged (gcd-86ca.2): the doc says nothing else about what git-semver does changes.
+- `install` stays a reserved config key after the `install` object is removed from schema and docs (gcd-86ca.2): otherwise an old config's `install` object would be read as a subdirectory component, a behaviour change the doc does not ask for.
+- The `changelog` field of `config.schema` loses its `type` and its description says object or (deprecated) boolean (gcd-86ca.3): git-vendored's audit format has one type per field and no union, and skips a field without one; the doc forbids changing the code.
+- `git-semver/ci/test.sh`'s setup hint becomes `git-cicd/git-cicd check --setup (from the repository's root)` (gcd-86ca.1), as `git-vendored/ci/test.sh` line 20 does; the package's own gate (99% total and per file of `git-semver`, `release`) is kept.
+- git-semver's tags are not fetched or pushed with the subtree (gcd-86ca.1): this repository's root tags `vX.Y.Z` belong to its root component.
+- Order: removals (gcd-86ca.2) before the installer (gcd-86ca.4) because the installer's manifest test compares against 0.5.1 less the removals; documents (gcd-86ca.5) last so they describe what exists.
