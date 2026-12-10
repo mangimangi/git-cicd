@@ -4,8 +4,11 @@ git-cicd decides which of a repository's jobs a change needs, runs them and repo
 (`git-cicd/README.md` describes its interface). It is one Python 3 file, `git-cicd/git-cicd`
 (standard library and git only), installed through git-vendored as the package
 `mangimangi/git-cicd:git-cicd` with `git-cicd/install.sh` and `git-cicd/templates/`. It is the
-package `git-cicd/` of this repository; git-vendored and git-semver are to come in beside it
-(rule 1). `README.md` at the root lists the packages.
+package `git-cicd/` of this repository. git-vendored, which installs, updates, removes and protects
+the vendors under `.vendored/`, is the package `git-vendored/` beside it (brought from
+`mangimangi/git-vendored` with its history; that repository stays the released source until the
+package is released from here); git-semver is to come in (rule 1). `README.md` at the root lists
+the packages.
 
 ## Where things are
 
@@ -15,6 +18,10 @@ package `git-cicd/` of this repository; git-vendored and git-semver are to come 
 - `git-cicd/install.sh` — the package's git-vendored installer; `install.sh` (root) — hands installs made before the package over to it; `git-cicd/git-host.requires.json` — what git-cicd requires of the place a repository is hosted.
 - `.vendored/configs/git-cicd.json` — this repository's jobs; `ci/` — their scripts (`setup.sh`, `test.sh`, `vendor-check.sh`); `.vendored/configs/git-semver.json` — the versions (the root and the component `git-cicd`).
 - `git-cicd/tests/` — the pytest suite; `git-cicd/tests/bats/` — bats tests of both `install.sh` files and `ci/`.
+- `git-vendored/` — the package git-vendored: `templates/` (`install`, `check`, `remove`, `audit`, `feedback`, `lib/`, `config.json`, `jobs.json`, `github/`, `update-vendored.sh`, `remove-vendored.sh`) is the source `git-vendored/install.sh` ships; `git-vendored/validate` checks a vendor repository's contract; `git-vendored/ci/` holds its own job scripts (`setup.sh`, `test.sh`, `real-install.sh`, `validate.sh`); `git-vendored/ci/real-install.sh` lists its cases at its top.
+- `git-vendored/tests/` — pytest, each test in an empty directory of its own (`git-vendored/tests/conftest.py`); bats under `git-vendored/tests/bats/` (stubs, no network). Its gate is 99% line coverage of `templates/install`, `check`, `remove`, `audit`, `feedback` and `validate`, in total and per file (`git-vendored/pyproject.toml`).
+- `real-install` (and `upgrade-check`) fetch the commit under test from GitHub, so run locally they pass only once the branch is pushed; the session sets `PYTHONUNBUFFERED=1`, so run `env -u PYTHONUNBUFFERED bash git-vendored/ci/real-install.sh` to see output-buffering bugs CI hits.
+- git-vendored's own renames, read today beside the old names (rule 12): `GIT_DEPS_OVERRIDES` → `VENDORED_OVERRIDES`, the labels file `git-deps.labels.json` → `release-labels.json`; jobs `real-install` → `check-install`, `validate` → `check-vendor-contract`.
 - `.pearls/docs/` — planning, ideas, headaches; `.pearls/issues.jsonl` — issues (`prl list`, `prl show <id>`).
 
 Run the checks the way CI does, from the repository's root: `git-cicd/git-cicd check --setup`

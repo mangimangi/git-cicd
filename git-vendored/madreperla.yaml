@@ -1,5 +1,0 @@
-description: "Automated vendor install control for repo-embedded tools via GitHub workflows"
-docs: [AGENTS.md, README.md, docs/]
-providers:
-  issues: pearls
-  docs: pearls
