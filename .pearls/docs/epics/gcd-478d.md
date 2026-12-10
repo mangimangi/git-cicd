@@ -51,3 +51,18 @@ While working, run the tests for what you changed. Run `ci/test.sh` for a packag
 ## Out of scope
 
 - Any rename; any change to `mangimangi/git-vendored`, `git-semver`, `git-host` or `git-dev`; folding git-host in; consumers.
+
+## Issues
+
+- gcd-478d.1: An installed vendor can be pointed at a package of another repository, by a documented command (entry 1): find out what the 0.5.0 bootstrap plus `.vendored/install mangimangi/git-cicd:git-semver` / `:git-cicd` do to an install of git-vendored 0.4.1, git-semver 0.5.1 and git-cicd 0.6.1; the README section "Moving an install to the packages", one `real-install` case, and a git-vendored change with a bump only if needed.
+- gcd-478d.2: This repository is moved with those commands (entry 2). Blocked by gcd-478d.1.
+- gcd-478d.3: The root installer and the root version go when nothing needs them (entry 3). Blocked by gcd-478d.1.
+
+## Refinement decisions
+
+- gcd-478d.2: git-cicd is installed fresh here, not moved. Re-checked at main 6b22813, `.vendored/manifests/` has no git-cicd vendor and the workflows run the source `git-cicd/git-cicd`. The end state the doc states (a `git-cicd.registry` naming `mangimangi/git-cicd:git-cicd` at 0.6.1) does not change.
+- gcd-478d.2: the installer runs are an owner step. The session does the config, AGENTS.md and README parts, then runs `madp stop` with the exact commands. Reason: AGENTS.md forbids a session from running `.vendored/install` or writing vendor-protected files, and the headache vendor-bootstrap-planned-as-implement-task.md records that this fails when planned as implement work.
+- gcd-478d.1: the scenario's git-cicd 0.6.1 is the root vendor of `mangimangi/git-cicd` (tag v0.6.1, through the root `install.sh`). Reason: that is how git-cicd was installed before the package existed.
+- gcd-478d.2, gcd-478d.3: both are blocked by gcd-478d.1. Reason: they use its documented commands, and its real-install case is the evidence they need.
+- gcd-478d.3: removing the root component keeps the top-level `bump_on: pull_request`. Reason: git-semver 0.6.0 refuses a config without it.
+- All three are issues in the existing epic gcd-478d, one per entry of "What ships". Reason: the doc names one vehicle (`type: issue`) for each entry, all in this repository.
