@@ -2,6 +2,11 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.6.0] - 2026-12-10
+
+### Changed
+- git-cicd is the package `git-cicd/` of mangimangi/git-cicd, with its own tags `git-cicd/vX.Y.Z` (gcd-3617). For an adopter there is nothing to do: the next update of an install of mangimangi/git-cicd installs 0.6.0, the files installed are the same (`.vendored/pkg/git-cicd/`, the schema, the generated workflows), and from then on the vendor follows the package's tags `git-cicd/vX.Y.Z` (its registry names `"package": "git-cicd"`; a new install is `mangimangi/git-cicd:git-cicd`). A repository whose git-vendored is older than 0.4.0 (which cannot install a package) stays on 0.6.0 until it updates git-vendored.
+
 ## [0.5.2] - 2026-11-30
 
 ### Changed

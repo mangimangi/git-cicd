@@ -1,18 +1,28 @@
 {
   "version_file": "VERSION",
   "files": [
-    "git-cicd",
-    "install.sh",
-    "git-host.requires.json",
-    "templates/workflows/open.yml",
-    "templates/workflows/merge.yml",
-    "templates/workflows/cron.yml",
-    "templates/workflows/manual.yml",
-    "templates/config.json",
-    "templates/config.schema"
+    "install.sh"
   ],
   "changelog": {
-    "enabled": true
+    "enabled": false
   },
-  "bump_on": "pull_request"
+  "bump_on": "pull_request",
+  "git-cicd": {
+    "version_file": "git-cicd/VERSION",
+    "files": [
+      "git-cicd/git-cicd",
+      "git-cicd/install.sh",
+      "git-cicd/git-host.requires.json",
+      "git-cicd/templates/workflows/open.yml",
+      "git-cicd/templates/workflows/merge.yml",
+      "git-cicd/templates/workflows/cron.yml",
+      "git-cicd/templates/workflows/manual.yml",
+      "git-cicd/templates/config.json",
+      "git-cicd/templates/config.schema"
+    ],
+    "changelog": {
+      "enabled": true,
+      "file": "git-cicd/CHANGELOG.md"
+    }
+  }
 }

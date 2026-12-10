@@ -11,16 +11,18 @@ testpaths = ["tests"]
 [tool.coverage.run]
 # Measure the tool wherever it runs: in the pytest process, and in every
 # `python3 git-cicd ...` a test starts as a subprocess (coverage >= 7.10).
-# Tests run the root script and copies of it installed into temporary
-# repositories (tests/conftest.py Repo.install_tool); the absolute pattern
-# matches both whatever the subprocess's working directory is.
+# Tests run the package's script (git-cicd/git-cicd) and copies of it
+# installed into temporary repositories (tests/conftest.py
+# Repo.install_tool); the absolute pattern matches both whatever the
+# subprocess's working directory is.
 include = ["*/git-cicd"]
 patch = ["subprocess"]
 parallel = true
 
 [tool.coverage.paths]
-# Report every copy of the script as the root git-cicd: one row. Aliases map
-# directories: the root first, then the install directories the tests copy the
+# Report every copy of the script as the package's git-cicd: one row. ci/test.sh
+# runs pytest from the package directory (git-cicd/), so "./" is the package's
+# script. Aliases map directories: the package first, then the install directories the tests copy the
 # script into: Repo.install_tool's default (install.sh's too) and the
 # tools/ directories of tests/test_workflow.py. A pattern may not end with a
 # wildcard, so each directory is named.

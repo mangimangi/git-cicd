@@ -6,7 +6,7 @@ load helper
 setup() {
     common_setup
     # A floor no host has, so the runner's tool cache never answers.
-    sed -i 's/^requires-python = .*/requires-python = ">=3.99"/' pyproject.toml
+    sed -i 's/^requires-python = .*/requires-python = ">=3.99"/' git-cicd/pyproject.toml
     fake_python "$STUBS/python3"
     stub uv 1         # uv cannot install the floor
     stub curl 1       # no network
@@ -29,10 +29,10 @@ SH
 }
 
 @test "an unreadable requires-python is an error" {
-    sed -i '/^requires-python/d' pyproject.toml
+    sed -i '/^requires-python/d' git-cicd/pyproject.toml
     run bash ci/setup.sh
     [ "$status" -eq 1 ]
-    [ "$output" = 'ci/setup.sh: cannot read requires-python (">=X.Y") from pyproject.toml' ]
+    [ "$output" = 'ci/setup.sh: cannot read requires-python (">=X.Y") from git-cicd/pyproject.toml' ]
     [ -z "$(logged)" ]
 }
 
