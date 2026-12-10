@@ -18,7 +18,9 @@ SHIPPED = ["git-cicd", "git-host.requires.json", "templates/workflows/open.yml",
            "templates/workflows/merge.yml", "templates/workflows/cron.yml",
            "templates/workflows/manual.yml",
            "templates/config.json",
-           "templates/config.schema"]
+           "templates/config.schema", "VERSION"]
+# the version an install says: git-cicd's at the commit installed
+VERSION = (ROOT / "VERSION").read_text().strip()
 INSTALL_DIR = ".vendored/pkg/git-cicd"
 CONFIG = ".vendored/configs/git-cicd.json"
 WORKFLOW = ".github/workflows/git-cicd-open.yml"
@@ -113,14 +115,15 @@ def test_code_lands_under_install_dir(tmp_path, project):
     # manual run
     assert not (project / MERGE).exists()
     assert manual_workflows(project) == []
-    assert "Installing git-cicd v1.2.3 from mangimangi/git-cicd" in result.stdout
+    assert f"Installing git-cicd v{VERSION} from mangimangi/git-cicd" in \
+        result.stdout
 
 
 def test_v_prefix_and_vendor_ref(tmp_path, project):
     result = run_install(project, stub_install_sh(tmp_path), version="x",
                          env={"VENDOR_REF": "v2.0.0"})
     assert result.returncode == 0
-    assert "git-cicd v2.0.0" in result.stdout
+    assert f"git-cicd v{VERSION}" in result.stdout
 
 
 def test_config_created_when_missing_and_valid(tmp_path, project):
@@ -170,7 +173,8 @@ TEMPLATE_VENDOR = json.loads((ROOT / "templates" / "config.json")
 @pytest.mark.parametrize("how", ["VENDOR_REF", "argument"])
 def test_version_forms(tmp_path, project, given, how):
     """The package's tag (VENDOR_REF of a package vendor), a root tag
-    (VENDOR_REF of a root install) and a bare version all install 1.2.3."""
+    (VENDOR_REF of a root install) and a bare version all install; the
+    version said is git-cicd/VERSION's, not the string given."""
     if how == "VENDOR_REF":
         result = run_install(project, stub_install_sh(tmp_path), version="x",
                              env={"VENDOR_REF": given})
@@ -178,9 +182,9 @@ def test_version_forms(tmp_path, project, given, how):
         result = run_install(project, stub_install_sh(tmp_path),
                              version=given)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "Installing git-cicd v1.2.3 from mangimangi/git-cicd" in \
+    assert f"Installing git-cicd v{VERSION} from mangimangi/git-cicd" in \
         result.stdout
-    assert "Done! git-cicd v1.2.3 installed." in result.stdout
+    assert f"Done! git-cicd v{VERSION} installed." in result.stdout
 
 
 def test_template_registry_names_the_package():
@@ -325,8 +329,8 @@ def test_vendor_checkout_without_a_file_fails(tmp_path, project):
     one that looks complete."""
     checkout = tmp_path / "checkout"
     (checkout / "git-cicd").mkdir(parents=True)
-    (checkout / "git-cicd" / "git-cicd").write_bytes(
-        (ROOT / "git-cicd").read_bytes())
+    for rel in ("git-cicd", "VERSION"):
+        (checkout / "git-cicd" / rel).write_bytes((ROOT / rel).read_bytes())
     result = run_install(project, INSTALL_SH,
                          env={"VENDOR_CHECKOUT": str(checkout)})
     assert result.returncode != 0
@@ -473,7 +477,7 @@ def test_real_fetch_file_with_curl(tmp_path, project):
     curl.write_text(f"""#!/bin/bash
 # curl -fsSL <url> -o <dest>
 url="$2"; dest="$4"
-prefix="https://raw.githubusercontent.com/owner/fork/refs/tags/git-cicd/v9.9.9/git-cicd/"
+prefix="https://raw.githubusercontent.com/owner/fork/refs/tags/v9.9.9/git-cicd/"
 case "$url" in "$prefix"*) ;; *) echo "unexpected $url" >&2; exit 22;; esac
 cp "{mirror}/${{url#$prefix}}" "$dest"
 """)
@@ -501,11 +505,11 @@ path="${{path%%\\?ref=*}}"
 base64 -w0 "{mirror}/$path"
 """)
     gh.chmod(0o755)
-    result = run_install(project, INSTALL_SH,
+    result = run_install(project, INSTALL_SH, version="git-cicd/v1.2.3",
                          env={"PATH": f"{bin_dir}:{os.environ['PATH']}",
                               "GH_TOKEN": "t"})
     assert result.returncode == 0, result.stdout + result.stderr
-    # the package's files (git-cicd/<path>) at its tag git-cicd/vX.Y.Z
+    # the package's files (git-cicd/<path>) at the tag given, git-cicd/vX.Y.Z
     calls = log.read_text().splitlines()
     assert "repos/mangimangi/git-cicd/contents/git-cicd/git-cicd" \
         "?ref=git-cicd/v1.2.3" in calls
@@ -674,7 +678,7 @@ def test_add_installs_the_package_with_the_files_of_a_root_install(
     url, env = vendor_world
     package = consumer(tmp_path / "package", env)
     result = vendored_install(package, env, f"{url}:git-cicd")
-    assert "Installing git-cicd v0.6.0" in result.stdout
+    assert f"Installing git-cicd v{VERSION}" in result.stdout
     assert installed(package, "version") == "0.6.0"
     assert installed(package, "registry") == TEMPLATE_VENDOR
     assert_verifies(package, env)

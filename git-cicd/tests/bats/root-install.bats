@@ -96,7 +96,9 @@ SH
     [ "$status" -eq 0 ]
     [ "$stderr" = "$HANDOVER" ]
     grep -qx "gh repos/mangimangi/git-cicd/contents/git-cicd/install.sh?ref=v0.6.0" "$LOG"
-    [ "$(args)" = 0.6.0 ]
+    # the package's installer is given the checked tag
+    [ "$(args)" = v0.6.0 ]
+    [ "$(env_of VENDOR_REF)" = v0.6.0 ]
     ! grep -q "call curl" "$LOG"
 }
 
@@ -113,6 +115,6 @@ SH
     chmod +x "$STUBS/curl"
     VENDOR_REPO=owner/fork run --separate-stderr bash "$alone/install.sh" 0.6.0
     [ "$status" -eq 0 ]
-    grep -qx "curl https://raw.githubusercontent.com/owner/fork/v0.6.0/git-cicd/install.sh" "$LOG"
+    grep -qx "curl https://raw.githubusercontent.com/owner/fork/refs/tags/v0.6.0/git-cicd/install.sh" "$LOG"
     [ "$(env_of VENDOR_REPO)" = owner/fork ]
 }
