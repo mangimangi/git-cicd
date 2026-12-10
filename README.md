@@ -31,4 +31,4 @@ directory (the list `PACKAGES` in it). From the root,
 `git-cicd/git-cicd check`, runs them as CI does. The root `install.sh` hands
 installs of `mangimangi/git-cicd` made before git-cicd was a package over to
 the package; its version is the root `VERSION`, whose last release is
-`v0.6.0`. `AGENTS.md` has the rest.
+`v0.6.1`. `AGENTS.md` has the rest.

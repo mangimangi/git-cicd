@@ -1410,7 +1410,16 @@ installs the package from the same commit and ships the registry that names
 it (`"package": "git-cicd"`), so the next update of such an install brings it
 to 0.6.0 and from then on it follows `git-cicd/vX.Y.Z`; nobody edits
 anything. A repository whose git-vendored is older than 0.4.0 (which cannot
-install a package) stays on 0.6.0 until it updates git-vendored.
+install a package) takes the repository's newest release, whichever package's
+tag it is, and stays a root vendor until it updates git-vendored. From 0.6.1
+both installers take what such a git-vendored hands them: a version
+(`X.Y.Z`, `vX.Y.Z`), the package's tag (`git-cicd/vX.Y.Z`, also as the
+`vgit-cicd/vX.Y.Z` it puts in `VENDOR_REF`) or another package's tag
+(`<package>/vX.Y.Z`, which installs git-cicd as it is at that commit and says
+on stderr that updating git-vendored to 0.4.0 or later stops it); a full
+commit id (an override of git-vendored) is taken as given. Anything else
+fails, naming what was given. The version an install reports is
+`git-cicd/VERSION` at the commit it installs.
 
 **The one exception is git-vendored itself.** A repository with no `.vendored/`
 yet gets git-vendored once from git-vendored's documented bootstrap (the
@@ -1668,7 +1677,7 @@ the templates) raises the package's version in the same pull request: run
 branch, which updates `git-cicd/VERSION` and `git-cicd/CHANGELOG.md` and
 commits them, and push that commit. The root component keeps the series of
 the root `install.sh` alone (`VERSION`, its changelog off); its last release
-is `v0.6.0`. `version-check` fails the pull request until the version is
+is `v0.6.1`. `version-check` fails the pull request until the version is
 higher than `main`'s. Merging into `main` runs `release`, which tags the
 merged commit with that version (`git-cicd/vX.Y.Z`) and publishes its GitHub
 release; nothing is pushed to `main` and no `latest` tag is moved. A merge

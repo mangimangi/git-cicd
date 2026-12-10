@@ -2,7 +2,7 @@
 (git-semver's component `git-cicd` in .vendored/configs/git-semver.json:
 git-cicd/VERSION, git-cicd/CHANGELOG.md, tags git-cicd/vX.Y.Z); the root
 keeps its series for the root install.sh alone, whose last release is
-v0.6.0.
+v0.6.1 (the fix of its handover for a git-vendored older than 0.4.0).
 
 Each test works in a scratch copy of this repository's working tree, run
 with the installed git-semver (.vendored/pkg/git-semver/git-semver, copied
@@ -57,14 +57,15 @@ def tags(repo):
     return set(repo.git("tag", "-l").split())
 
 
-def test_both_series_are_at_0_6_0():
-    """The root's last release and the package's first are 0.6.0: the two
-    series meet there, so a root install updated to v0.6.0 finds itself
+def test_both_series_meet_at_0_6():
+    """The two series meet at 0.6.0 (the move) and were both raised to 0.6.1
+    (the fix of the root install.sh for a git-vendored older than 0.4.0), the
+    root's last release: a root install updated to v0.6.1 finds itself
     current in the package series."""
-    assert read(REPO_ROOT / "VERSION") == "0.6.0"
+    assert read(REPO_ROOT / "VERSION") == "0.6.1"
     package = tuple(int(part) for part in
                     read(REPO_ROOT / "git-cicd" / "VERSION").split("."))
-    assert package >= (0, 6, 0)
+    assert package >= (0, 6, 1)
 
 
 def test_versions_are_read_per_component(scratch):
