@@ -19,7 +19,7 @@
 # `branches`, and otherwise only with the git-cicd version (and the tool
 # path, which is where git-cicd is installed).
 # Whoever upgrades git-cicd, or changes the config, runs
-#   git-cicd generate
+#   git-cicd/git-cicd generate
 # and commits what it writes in the same pull request. CI regenerates the
 # files, compares them whole and fails the verdict when they differ.
 #
@@ -203,7 +203,7 @@ jobs:
           HEAD_SHA: ${{ github.sha }}
         run: |
           mkdir -p "$RUNNER_TEMP/git-cicd"
-          python3 git-cicd decide --trigger=merge --target="$BRANCH" \
+          python3 git-cicd/git-cicd decide --trigger=merge --target="$BRANCH" \
             --source="$BRANCH" --base="$BASE" --head="$HEAD_SHA" \
             --json > "$RUNNER_TEMP/git-cicd/decisions.json"
           cat "$RUNNER_TEMP/git-cicd/decisions.json"
@@ -212,7 +212,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          python3 git-cicd run-jobs \
+          python3 git-cicd/git-cicd run-jobs \
             --decisions="$RUNNER_TEMP/git-cicd/decisions.json" \
             --results="$RUNNER_TEMP/git-cicd/results" --setup --log-groups
 
@@ -227,13 +227,13 @@ jobs:
       - name: Check the workflows match the config
         if: always() && steps.decide.outputs.own_any != 'true'
         continue-on-error: true
-        run: python3 git-cicd verify
+        run: python3 git-cicd/git-cicd verify
 
       - name: Write the report
         if: always() && steps.decide.outputs.own_any != 'true'
         run: |
           mkdir -p "$RUNNER_TEMP/git-cicd/results"
-          python3 git-cicd report --trigger=merge \
+          python3 git-cicd/git-cicd report --trigger=merge \
             --decisions="$RUNNER_TEMP/git-cicd/decisions.json" \
             --results="$RUNNER_TEMP/git-cicd/results" \
             --verdict-out="$RUNNER_TEMP/git-cicd/verdict.txt"

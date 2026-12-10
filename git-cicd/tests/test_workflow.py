@@ -9,7 +9,7 @@ import subprocess
 
 import pytest
 
-from tests.conftest import ROOT, git_cicd
+from tests.conftest import REPO_ROOT, ROOT, git_cicd
 
 WORKFLOW = ".github/workflows/git-cicd-open.yml"
 MERGE = ".github/workflows/git-cicd-merge.yml"
@@ -25,6 +25,8 @@ TEMPLATES = ROOT / "templates" / "workflows"
 LEGACY = ".github/workflows/git-cicd.yml"
 TEMPLATE = ROOT / "templates" / "workflows" / "open.yml"
 TOOL = ".vendored/pkg/git-cicd/git-cicd"
+# where this repository's own workflows call the tool: the package's script
+OWN_TOOL = "git-cicd/git-cicd"
 
 
 def manual_path(job):
@@ -426,9 +428,9 @@ def test_generated_files_are_named_for_their_triggers():
 
 
 def test_this_repository_is_migrated():
-    assert not (ROOT / LEGACY).exists()
-    config = git_cicd.load_config(str(ROOT))
-    rendered = git_cicd.render_workflows(config, "git-cicd")
+    assert not (REPO_ROOT / LEGACY).exists()
+    config = git_cicd.load_config(str(REPO_ROOT))
+    rendered = git_cicd.render_workflows(config, OWN_TOOL)
     assert config["repository"] == "git-cicd"
     # no job here is scheduled (the workspace's roll-out starts
     # update-vendored), so there is no cron workflow
@@ -436,10 +438,10 @@ def test_this_repository_is_migrated():
                               manual_path("upgrade-check"),
                               manual_path("update-vendored"),
                               manual_path("remove-vendored")]
-    assert not (ROOT / CRON).exists()
-    assert not (ROOT / OLD_MANUAL).exists()
+    assert not (REPO_ROOT / CRON).exists()
+    assert not (REPO_ROOT / OLD_MANUAL).exists()
     for path, text in rendered.items():
-        assert (ROOT / path).read_text() == text, path
+        assert (REPO_ROOT / path).read_text() == text, path
 
 
 def test_open_file_is_unchanged_from_the_committed_copy(tool_repo):
@@ -447,13 +449,13 @@ def test_open_file_is_unchanged_from_the_committed_copy(tool_repo):
     built: the committed copy in this repository is what the template
     renders, the template's fixed text followed by the runner job of
     version-check (it declares CICD_WRITE_TOKEN) and the report job."""
-    committed = (ROOT / WORKFLOW).read_text()
+    committed = (REPO_ROOT / WORKFLOW).read_text()
     fixed = committed.split("\n  run-version-check:\n", 1)[0]
     assert fixed != committed
     text = generate(tool_repo, base_config())
-    assert text == fixed.replace("python3 git-cicd ", f"python3 {TOOL} ") \
-        .replace("#   git-cicd generate", f"#   {TOOL} generate")
-    assert bare(TEMPLATE.read_text(), "git-cicd") == fixed
+    assert text == fixed.replace(f"python3 {OWN_TOOL} ", f"python3 {TOOL} ") \
+        .replace(f"#   {OWN_TOOL} generate", f"#   {TOOL} generate")
+    assert bare(TEMPLATE.read_text(), OWN_TOOL) == fixed
 
 
 def test_verify_missing_file(tool_repo):
@@ -484,6 +486,7 @@ def test_tool_path_follows_install_location(repo):
 
 
 def test_root_script_tool_path():
+    assert git_cicd.tool_path(str(REPO_ROOT)) == OWN_TOOL
     assert git_cicd.tool_path(str(ROOT)) == "git-cicd"
 
 
@@ -1254,7 +1257,7 @@ def test_open_merge_cron_ignore_inputs_and_manual_flags(tool_repo):
     for job in bare["jobs"].values():
         job["inputs"] = {}
         job["manual"] = False
-    own = git_cicd.load_config(str(ROOT))
+    own = git_cicd.load_config(str(REPO_ROOT))
     for trigger in ("open", "merge", "cron"):
         template = (TEMPLATES / f"{trigger}.yml").read_text()
         assert "__FORM__" not in template
@@ -1262,10 +1265,10 @@ def test_open_merge_cron_ignore_inputs_and_manual_flags(tool_repo):
             git_cicd.render_workflow(bare, TOOL, template), trigger
         path = git_cicd.WORKFLOWS[trigger][1]
         if trigger == "cron":
-            assert not (ROOT / path).exists()
+            assert not (REPO_ROOT / path).exists()
             continue
-        assert git_cicd.render_workflow(own, "git-cicd", template) == \
-            (ROOT / path).read_text(), path
+        assert git_cicd.render_workflow(own, OWN_TOOL, template) == \
+            (REPO_ROOT / path).read_text(), path
 
 
 # ── cron: the Cron workflow ─────────────────────────────────────────────────

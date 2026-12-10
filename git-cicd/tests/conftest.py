@@ -11,7 +11,11 @@ from pathlib import Path
 
 import pytest
 
+# ROOT is the package directory (git-cicd/: the script, its templates, its
+# tests); REPO_ROOT is the repository that holds it (.vendored/, .github/,
+# ci/ and the repository's config stay there).
 ROOT = Path(__file__).parent.parent
+REPO_ROOT = ROOT.parent
 SCRIPT = ROOT / "git-cicd"
 
 
@@ -115,7 +119,7 @@ def vendor_check(repo_path, base, branch):
 def copy_committed_vendored(dest):
     """Copy `.vendored/` as this repository's HEAD commits it into dest."""
     archive = subprocess.run(["git", "archive", "HEAD", ".vendored"],
-                             cwd=ROOT, capture_output=True, check=True)
+                             cwd=REPO_ROOT, capture_output=True, check=True)
     subprocess.run(["tar", "-x", "-C", str(dest)], input=archive.stdout,
                    check=True)
 
@@ -175,3 +179,18 @@ def repo(tmp_path, monkeypatch):
             monkeypatch.delenv(key)
     monkeypatch.chdir(path)
     return Repo(path)
+
+
+def copy_working_tree(dest):
+    """Copy this repository's working tree into dest as git would commit it
+    (tracked and untracked files not ignored; deleted files left out)."""
+    listed = subprocess.run(
+        ["git", "ls-files", "-z", "-co", "--exclude-standard"], cwd=REPO_ROOT,
+        capture_output=True, check=True).stdout.decode().split("\0")
+    for rel in sorted({rel for rel in listed if rel}):
+        source = REPO_ROOT / rel
+        if not source.is_file():
+            continue
+        target = dest / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)

@@ -5,7 +5,7 @@
       "name": "Unit Tests",
       "on": ["open"],
       "branches": ["**"],
-      "paths": ["git-cicd", "install.sh", "templates/**", "tests/**", "pyproject.toml", "ci/**", ".vendored/pkg/git-vendored/jobs.json"],
+      "paths": ["git-cicd/**", "install.sh", "ci/**", ".vendored/pkg/git-vendored/jobs.json"],
       "setup": "ci/setup.sh",
       "steps": ["ci/test.sh"],
       "manual": false
@@ -42,5 +42,5 @@
       "remove-vendored": {"secrets": ["CICD_WRITE_TOKEN"]}
     }
   }],
-  "needs_nothing": [".pearls/**", ".madreperla/**", "*.md", "LICENSE", "docs/**"]
+  "needs_nothing": [".pearls/**", ".madreperla/**", "*.md", "git-cicd/*.md", "LICENSE", "git-cicd/docs/**"]
 }

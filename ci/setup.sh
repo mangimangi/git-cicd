@@ -1,21 +1,23 @@
 #!/bin/bash
-# ci/setup.sh - setup for git-cicd's own `test` job.
+# ci/setup.sh - setup for this repository's own `test` job.
 #
-# Reads the Python floor from requires-python in pyproject.toml, uses that
+# Reads the Python floor from requires-python in git-cicd/pyproject.toml (the
+# git-cicd package's), uses that
 # Python if present (python3.X, the runner tool cache) or installs it with uv
 # (itself installed into a small venv when missing), and installs the test-only dependencies into a
 # virtualenv the test step finds on disk. No Python version is written in the
 # workflow or the config: this script is the only place that decides it.
 #
-# It also installs bats-core (the shell tests under tests/bats/) into the
+# It also installs bats-core (the shell tests under <package>/tests/bats/) into the
 # cache when `bats` is not on PATH: the pinned release's npm tarball (bats-core
 # publishes itself to npm as `bats`), checked against its sha256. Setup may
 # download; the tests themselves use no network.
 set -euo pipefail
 
-FLOOR="$(sed -n 's/^requires-python *= *">= *\([0-9][0-9.]*\)".*/\1/p' pyproject.toml | head -n1)"
+PYPROJECT=git-cicd/pyproject.toml
+FLOOR="$(sed -n 's/^requires-python *= *">= *\([0-9][0-9.]*\)".*/\1/p' "$PYPROJECT" | head -n1)"
 if [ -z "$FLOOR" ]; then
-    echo "ci/setup.sh: cannot read requires-python (\">=X.Y\") from pyproject.toml" >&2
+    echo "ci/setup.sh: cannot read requires-python (\">=X.Y\") from $PYPROJECT" >&2
     exit 1
 fi
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/git-cicd"

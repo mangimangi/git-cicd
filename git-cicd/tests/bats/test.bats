@@ -19,7 +19,7 @@ pytest_call() {
     [ "$status" -eq 0 ]
     [ "$(pytest_call)" = "call python -m pytest tests/ -v --cov --cov-report=term-missing --cov-config=pyproject.toml" ]
     grep -qx "call bats" "$LOG"
-    grep -qx "arg tests/bats/" "$LOG"
+    grep -qx "arg git-cicd/tests/bats/" "$LOG"
 }
 
 @test "coverage data goes to a fresh directory that is removed afterwards" {
@@ -94,7 +94,7 @@ SH
     only_tools bash sed head mktemp rm mkdir cp dirname
     PATH="$ONLY_PATH" run bash ci/test.sh
     [ "$status" -eq 0 ]
-    grep -qx "call cached-bats tests/bats/" "$LOG"
+    grep -qx "call cached-bats git-cicd/tests/bats/" "$LOG"
 }
 
 @test "locally without bats, the step says how to install it" {

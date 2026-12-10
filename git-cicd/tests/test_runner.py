@@ -6,7 +6,7 @@ import re
 
 import pytest
 
-from tests.conftest import ROOT, git_cicd
+from tests.conftest import REPO_ROOT, ROOT, git_cicd
 from tests.test_workflow import TOOL
 
 PATHS = [".github/workflows/git-cicd-open.yml",
@@ -142,8 +142,8 @@ def test_every_template_job_runs_on_the_runner():
 
 
 def test_this_repository_runs_on_the_default():
-    config = git_cicd.load_config(str(ROOT))
+    config = git_cicd.load_config(str(REPO_ROOT))
     assert config["runner"] == "ubuntu-latest"
     for path in git_cicd.generated_paths(config):
-        text = (ROOT / path).read_text()
+        text = (REPO_ROOT / path).read_text()
         assert set(runs_on(text)) == {"ubuntu-latest"}, path

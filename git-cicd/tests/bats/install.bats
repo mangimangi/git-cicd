@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# install.sh: what it writes where, on a first install and on an upgrade.
+# git-cicd/install.sh: what it writes where, on a first install and on an upgrade.
 # fetch_file is replaced by a copy from this checkout (a local mirror), as
 # tests/test_install.py's stub_install_sh does; nothing is downloaded.
 
@@ -93,7 +93,15 @@ JSON
     [ "$status" -eq 0 ]
     [[ "$output" != *"Created .vendored/configs/git-cicd.json"* ]]
     cmp "$ROOT/git-cicd" "$INSTALL_DIR/git-cicd"
-    cmp "$BATS_TEST_TMPDIR/config.before" .vendored/configs/git-cicd.json
+    # the repository's keys are kept; the registry block this version ships
+    # (_vendor) is set, so git-vendored takes it (and strips it again)
+    python3 - "$BATS_TEST_TMPDIR/config.before" .vendored/configs/git-cicd.json \
+        "$ROOT/templates/config.json" <<'PY'
+import json, sys
+before, after, template = (json.load(open(p)) for p in sys.argv[1:])
+assert after.pop("_vendor") == template["_vendor"]
+assert after == before, after
+PY
     [ ! -e "$INSTALL_DIR/templates/workflow.yml" ]
     [ ! -e .github/workflows/git-cicd.yml ]
     grep -q "0 3 \* \* \*" .github/workflows/git-cicd-cron.yml

@@ -1,26 +1,32 @@
 # git-cicd — Agent Context
 
 git-cicd decides which of a repository's jobs a change needs, runs them and reports one verdict
-(`README.md` describes its interface). It is one Python 3 file, `git-cicd` (standard library and
-git only), installed through git-vendored with `install.sh` and `templates/`. It is to become a
-package (a directory) of `mangimangi/git-cicd`, next to git-vendored and git-semver (rule 1).
+(`git-cicd/README.md` describes its interface). It is one Python 3 file, `git-cicd/git-cicd`
+(standard library and git only), installed through git-vendored as the package
+`mangimangi/git-cicd:git-cicd` with `git-cicd/install.sh` and `git-cicd/templates/`. It is the
+package `git-cicd/` of this repository; git-vendored and git-semver are to come in beside it
+(rule 1). `README.md` at the root lists the packages.
 
 ## Where things are
 
-- `git-cicd` — the tool; everything specific to the CI runner is in its delimited runner-adapter section.
-- `templates/workflows/*.yml`, `templates/config.json`, `templates/config.schema` — what an adopter gets installed.
-- `install.sh` — the git-vendored installer; `git-host.requires.json` — what git-cicd requires of the place a repository is hosted.
-- `.vendored/configs/git-cicd.json` — this repository's jobs; `ci/` — their scripts (`setup.sh`, `test.sh`, `vendor-check.sh`).
-- `tests/` — the pytest suite; `tests/bats/` — bats tests of `install.sh` and `ci/`.
+- `git-cicd/` — the package: `VERSION`, `CHANGELOG.md`, `README.md`, `docs/`, `pyproject.toml`.
+- `git-cicd/git-cicd` — the tool; everything specific to the CI runner is in its delimited runner-adapter section.
+- `git-cicd/templates/workflows/*.yml`, `git-cicd/templates/config.json`, `git-cicd/templates/config.schema` — what an adopter gets installed.
+- `git-cicd/install.sh` — the package's git-vendored installer; `install.sh` (root) — hands installs made before the package over to it; `git-cicd/git-host.requires.json` — what git-cicd requires of the place a repository is hosted.
+- `.vendored/configs/git-cicd.json` — this repository's jobs; `ci/` — their scripts (`setup.sh`, `test.sh`, `vendor-check.sh`); `.vendored/configs/git-semver.json` — the versions (the root and the component `git-cicd`).
+- `git-cicd/tests/` — the pytest suite; `git-cicd/tests/bats/` — bats tests of both `install.sh` files and `ci/`.
 - `.pearls/docs/` — planning, ideas, headaches; `.pearls/issues.jsonl` — issues (`prl list`, `prl show <id>`).
 
-Run the checks the way CI does: `./git-cicd check --setup` the first time (`ci/setup.sh` installs
-pytest, coverage and bats), then `./git-cicd check`; one job with `--job test`; into a branch
-other than `main`, `./git-cicd check --target <branch> --force --job test --job vendor-check`.
-The `test` job fails below 99% line coverage of `git-cicd` (`fail_under` in `pyproject.toml`); a
-change adds its tests in the same pull request. After changing `.vendored/configs/git-cicd.json`
-or a template under `templates/workflows/`, run `./git-cicd generate` and commit what it writes
-and removes under `.github/workflows/`. `.vendored/pkg/git-dev/upgrade-check` runs the upgrade check by hand.
+Run the checks the way CI does, from the repository's root: `git-cicd/git-cicd check --setup`
+the first time (`ci/setup.sh` installs pytest, coverage and bats), then `git-cicd/git-cicd check`;
+one job with `--job test`; into a branch other than `main`,
+`git-cicd/git-cicd check --target <branch> --force --job test --job vendor-check`. `ci/test.sh`
+runs each package's tests from that package's directory (the list `PACKAGES` in it). The `test`
+job fails below 99% line coverage of `git-cicd/git-cicd` (`fail_under` in
+`git-cicd/pyproject.toml`); a change adds its tests in the same pull request. After changing
+`.vendored/configs/git-cicd.json` or a template under `git-cicd/templates/workflows/`, run
+`git-cicd/git-cicd generate` and commit what it writes and removes under `.github/workflows/`.
+`.vendored/pkg/git-dev/upgrade-check` runs the upgrade check by hand.
 
 Names in use today stay as they are until the agreed renames are built in one go (rule 12). To be
 renamed: `upgrade-check` → `check-upgrade`, `version-check` → `check-version`, `vendor-check` →
@@ -52,7 +58,7 @@ When the rules are silent, or a boundary is unclear, stop and ask the owner; do 
 
 - A session never adds, changes or deletes a vendor-protected file (under `.vendored/`, and the workflows vendors install) and never runs `.vendored/install` by hand; the editable configs under `.vendored/configs/` may change. Before finishing, run `python3 .vendored/check --base origin/<pr-target>` and undo what it reports.
 - Vendors are updated only by the `update-vendored` job (removed only by `remove-vendored`), started by the owner or the workspace; a task that needs one installed finishes the rest, then stops and says so (`madp stop "<question>"`).
-- A release is made by raising the version in the pull request: a change to a file in `files` of `.vendored/configs/git-semver.json` runs `.vendored/pkg/git-semver/git-semver bump patch --no-push`; `version-check` fails a pull request into `main` without it.
+- A release is made by raising the version in the pull request: a change to a file in `files` of the component `git-cicd` of `.vendored/configs/git-semver.json` runs `.vendored/pkg/git-semver/git-semver bump patch --subdir git-cicd --no-push`; `version-check` fails a pull request into `main` without it.
 - The thing to wait on is the `Verdict / git-cicd:verdict` commit status.
 
 ## From incidents
