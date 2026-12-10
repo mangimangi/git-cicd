@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.conftest import Repo, git_cicd, vendor_check
+from tests.conftest import Repo, copy_working_tree, git_cicd, vendor_check
 
 ROOT = Path(__file__).parent.parent
 REPO_ROOT = ROOT.parent  # the repository: .vendored/ is there
@@ -574,15 +574,6 @@ HANDOVER = ("git-cicd: this install now follows the git-cicd package "
             "(mangimangi/git-cicd:git-cicd)")
 
 
-def _tracked_files(root):
-    """The files of the working tree git would commit (deleted ones left
-    out), relative to root."""
-    listed = subprocess.run(
-        ["git", "ls-files", "-z", "-co", "--exclude-standard"], cwd=root,
-        capture_output=True, check=True).stdout.decode().split("\0")
-    return sorted({rel for rel in listed if rel and (root / rel).is_file()})
-
-
 @pytest.fixture(scope="module")
 def vendor_world(tmp_path_factory):
     """(file URL of the vendor repository, environment for the consumers'
@@ -617,10 +608,7 @@ def vendor_world(tmp_path_factory):
     for rel in vgit("ls-files", "-o").split("\n"):
         if rel:
             (vendor / rel).unlink()
-    for rel in _tracked_files(REPO_ROOT):
-        dest = vendor / rel
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(REPO_ROOT / rel, dest)
+    copy_working_tree(vendor)
     vgit("add", "-A")
     vgit("commit", "-q", "--allow-empty", "-m", "the change under test")
     for tag in vgit("tag", "-l").split():

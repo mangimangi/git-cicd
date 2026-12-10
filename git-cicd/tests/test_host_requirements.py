@@ -99,5 +99,5 @@ def test_required_status_is_the_one_git_cicd_posts():
 def test_semver_counts_the_file_as_shipped():
     """A change to the file raises the version, like the tool's."""
     files = json.loads((REPO_ROOT / ".vendored/configs/git-semver.json")
-                       .read_text())["files"]
-    assert "git-host.requires.json" in files
+                       .read_text())["git-cicd"]["files"]
+    assert "git-cicd/git-host.requires.json" in files

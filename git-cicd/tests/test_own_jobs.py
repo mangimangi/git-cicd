@@ -232,10 +232,25 @@ def test_semver_bumps_in_the_pull_request():
 
 
 def test_semver_files_list_every_template():
-    files = json.loads((REPO_ROOT / ".vendored/configs/git-semver.json")
-                       .read_text())["files"]
+    """The package git-cicd is git-semver's component `git-cicd` (its own
+    version file, changelog and tags git-cicd/vX.Y.Z); its files are what
+    the package ships, every template among them. The root keeps only the
+    root install.sh, which hands root installs over to the package."""
+    config = json.loads((REPO_ROOT / ".vendored/configs/git-semver.json")
+                        .read_text())
+    component = config["git-cicd"]
+    assert component["version_file"] == "git-cicd/VERSION"
+    assert component["changelog"] == {"enabled": True,
+                                      "file": "git-cicd/CHANGELOG.md"}
+    files = component["files"]
     for trigger in git_cicd.GENERATED_TRIGGERS:
-        assert f"templates/workflows/{trigger}.yml" in files
+        assert f"git-cicd/templates/workflows/{trigger}.yml" in files
+    for rel in ("git-cicd", "install.sh", "templates/config.json",
+                "templates/config.schema"):
+        assert f"git-cicd/{rel}" in files
+    assert config["version_file"] == "VERSION"
+    assert config["files"] == ["install.sh"]
+    assert config["changelog"] == {"enabled": False}
 
 
 FAKE = """#!/usr/bin/env python3
@@ -341,7 +356,8 @@ def semver(own):
     tool = repo.path / ".vendored/pkg/git-semver/git-semver"
     shutil.copy2(REPO_ROOT / ".vendored/pkg/git-semver/git-semver", tool)
     repo.write("VERSION", "1.0.0\n")
-    repo.write("git-cicd", "old\n")
+    repo.write("git-cicd/VERSION", "1.0.0\n")
+    repo.write("git-cicd/git-cicd", "old\n")
     repo.base = repo.commit("base")
     repo.git("checkout", "-q", "-b", "feature")
     return repo
@@ -355,16 +371,16 @@ def version_check(repo):
 
 
 def test_version_check_fails_a_change_that_keeps_the_version(semver):
-    semver.write("git-cicd", "new\n")
+    semver.write("git-cicd/git-cicd", "new\n")
     result = version_check(semver)
     assert result.returncode == 1, result.stdout + result.stderr
-    assert "the version was not raised: VERSION is still 1.0.0" in \
-        result.stdout
+    assert "the version was not raised: git-cicd/VERSION is still 1.0.0" \
+        in result.stdout
 
 
 def test_version_check_passes_a_change_that_raises_the_version(semver):
-    semver.write("git-cicd", "new\n")
-    semver.write("VERSION", "1.0.1\n")
+    semver.write("git-cicd/git-cicd", "new\n")
+    semver.write("git-cicd/VERSION", "1.0.1\n")
     result = version_check(semver)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "FAIL" not in result.stdout
