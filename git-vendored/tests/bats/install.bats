@@ -933,13 +933,88 @@ PY
 }
 
 @test "registry: an existing registry file is never overwritten" {
+    # Any registry but one naming the old repository with no package (moved:
+    # the tests below).
+    for registry in '{"repo": "someone/git-vendored", "automerge": true}' \
+            '{"repo": "mangimangi/git-vendored", "package": "git-vendored", "automerge": true}' \
+            '{"repo": "mangimangi/git-cicd", "package": "git-vendored"}' \
+            '["mangimangi/git-vendored"]' 'not json'; do
+        rm -rf .vendored .github
+        mkdir -p .vendored/manifests
+        echo "$registry" > .vendored/manifests/git-vendored.registry
+        run_install 0.5.0
+        [ "$status" -eq 0 ]
+        [ "$(registry_of)" = "$registry" ]
+        [[ "$output" != *"Registered git-vendored"* ]]
+        [[ "$output" != *"Moved git-vendored"* ]]
+        [ ! -e .vendored/configs/git-vendored.json ]
+    done
+}
+
+@test "registry: a registry naming the old repository and no package is moved to the package, its other fields kept" {
+    for repo in mangimangi/git-vendored https://github.com/mangimangi/git-vendored.git \
+            https://github.com/Mangimangi/git-vendored/ git@github.com:mangimangi/git-vendored.git; do
+        rm -rf .vendored .github
+        mkdir -p .vendored/manifests
+        printf '{"repo": "%s", "install_branch": "chore/install-git-vendored", "protected": [".vendored/**"], "automerge": true}\n' "$repo" \
+            > .vendored/manifests/git-vendored.registry
+        run_install 0.5.0
+        [ "$status" -eq 0 ]
+        [[ "$output" == *"Moved git-vendored to the package: .vendored/manifests/git-vendored.registry names mangimangi/git-cicd, package git-vendored (was $repo)"* ]]
+        [[ "$output" != *"Registered git-vendored"* ]]
+        python3 - <<'PY'
+import json
+registry = json.load(open(".vendored/manifests/git-vendored.registry"))
+assert registry == {
+    "repo": "mangimangi/git-cicd", "package": "git-vendored",
+    "install_branch": "chore/install-git-vendored",
+    "protected": [".vendored/**"], "automerge": True}, registry
+assert list(registry)[:2] == ["repo", "package"], registry
+PY
+        [ ! -e .vendored/configs/git-vendored.json ]
+        ! grep -q registry .vendored/manifests/git-vendored.files
+    done
+}
+
+@test "registry: the moved registry names the repository installed from; a rerun changes nothing" {
     mkdir -p .vendored/manifests
-    echo '{"repo": "mangimangi/git-vendored", "automerge": true}' > .vendored/manifests/git-vendored.registry
+    echo '{"repo": "mangimangi/git-vendored"}' > .vendored/manifests/git-vendored.registry
+    run_install 0.5.0 file:///tmp/tools
+    [ "$status" -eq 0 ]
+    [ "$(python3 -c 'import json; print(json.load(open(".vendored/manifests/git-vendored.registry"))["repo"])')" = file:///tmp/tools ]
+    before="$(registry_of)"
+    run_install 0.5.0 file:///tmp/tools
+    [ "$status" -eq 0 ]
+    [[ "$output" != *"Moved git-vendored"* ]]
+    [ "$(registry_of)" = "$before" ]
+}
+
+@test "registry: installing from the old repository itself leaves its registry as it is" {
+    mkdir -p .vendored/manifests
+    echo '{"repo": "mangimangi/git-vendored"}' > .vendored/manifests/git-vendored.registry
+    run_install 0.5.0 https://github.com/mangimangi/git-vendored.git
+    [ "$status" -eq 0 ]
+    [ "$(registry_of)" = '{"repo": "mangimangi/git-vendored"}' ]
+    [[ "$output" != *"Moved git-vendored"* ]]
+}
+
+@test "registry: a checkout laid out as the old repository leaves its registry as it is" {
+    make_gv_checkout  # laid out as the old repository: its files at the root
+    mkdir -p .vendored/manifests
+    echo '{"repo": "mangimangi/git-vendored"}' > .vendored/manifests/git-vendored.registry
+    VENDOR_CHECKOUT="$CO" run_install 0.5.0
+    [ "$status" -eq 0 ]
+    [ "$(registry_of)" = '{"repo": "mangimangi/git-vendored"}' ]
+    [[ "$output" != *"Moved git-vendored"* ]]
+}
+
+@test "registry: without python3 a registry naming the old repository is left as it is" {
+    mkdir -p .vendored/manifests
+    echo '{"repo": "mangimangi/git-vendored"}' > .vendored/manifests/git-vendored.registry
+    use_system_tools  # no python3 on PATH
     run_install 0.5.0
     [ "$status" -eq 0 ]
-    [ "$(registry_of)" = '{"repo": "mangimangi/git-vendored", "automerge": true}' ]
-    [[ "$output" != *"Registered git-vendored"* ]]
-    [ ! -e .vendored/configs/git-vendored.json ]
+    [ "$(registry_of)" = '{"repo": "mangimangi/git-vendored"}' ]
 }
 
 @test "registry: a config naming a repo (in _vendor or at its top) is a registry; nothing is written" {

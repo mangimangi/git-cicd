@@ -54,7 +54,11 @@
 #     naming $VENDOR_REPO (mangimangi/git-cicd) and the package git-vendored,
 #     and a `{}` .vendored/configs/git-vendored.json when that is missing, so
 #     the next update hands over within the package's own tag series. An
-#     existing registry is never overwritten. Neither file is in the manifest.
+#     existing registry is never overwritten, but a registry file naming the
+#     old repository mangimangi/git-vendored and no package (an install of a
+#     release of that repository) is moved to the package: its repo and
+#     package rewritten, its other fields kept. Neither file is in the
+#     manifest.
 #   - Cleans up old .vendored/add and .vendored/update (merged into install)
 #   - Cleans up deprecated .vendored/.version (replaced by manifests)
 #
@@ -287,7 +291,13 @@ install_workflow "check-vendor.yml" ".vendored/check"
 # resolves git-vendored in the package's tag series ($PACKAGE/vX.Y.Z) of
 # $VENDORED_REPO, not in mangimangi/git-vendored's (an older release). An
 # existing registry, in either place the installer reads one, is never
-# overwritten.
+# overwritten, but for one: a registry file naming git-vendored's old
+# repository (mangimangi/git-vendored, as owner/repo or its github.com URL)
+# and no package, left by a release of that repository, is moved to the
+# package when installing from it: its repo becomes $VENDORED_REPO and its
+# package git-vendored, its other fields kept. Without that, the next update
+# would resolve git-vendored in the old repository's tags and hand over to
+# an older release (gcd-478d.1: moving an install to the packages).
 REGISTRY_FILE=".vendored/manifests/$PACKAGE.registry"
 REGISTRY_CONFIG=".vendored/configs/$PACKAGE.json"
 registry_installed() {
@@ -315,6 +325,45 @@ json_string() {
     s="${s//\"/\\\"}"
     printf '"%s"' "$s"
 }
+# move_old_registry: the registry file, when it names the old repository
+# and no package, rewritten to name $VENDORED_REPO and the package. Only
+# when installing the package (not from a checkout laid out as the old
+# repository) of another repository than the old one; without python3 it is
+# left as it is.
+OLD_REPO="mangimangi/git-vendored"
+move_old_registry() {
+    [ -f "$REGISTRY_FILE" ] && [ -n "$SOURCE_DIR" ] || return 0
+    command -v python3 &>/dev/null || return 0
+    python3 - "$REGISTRY_FILE" "$OLD_REPO" "$VENDORED_REPO" "$PACKAGE" <<'PY'
+import json, sys
+path, old, repo, package = sys.argv[1:]
+def key(r):
+    r = str(r or "").strip().rstrip("/")
+    if r.endswith(".git"):
+        r = r[:-4]
+    for prefix in ("https://github.com/", "http://github.com/",
+                   "git@github.com:", "ssh://git@github.com/"):
+        if r.lower().startswith(prefix):
+            r = r[len(prefix):]
+    return r.lower()
+try:
+    with open(path) as f:
+        registry = json.load(f)
+except (OSError, ValueError):
+    sys.exit(0)  # unreadable: not this installer's to replace
+if (not isinstance(registry, dict) or registry.get("package")
+        or key(registry.get("repo")) != key(old) or key(repo) == key(old)):
+    sys.exit(0)
+moved = {"repo": repo, "package": package}
+moved.update((k, v) for k, v in registry.items() if k not in moved)
+with open(path, "w") as f:
+    json.dump(moved, f, indent=2)
+    f.write("\n")
+print(f"Moved git-vendored to the package: {path} names {repo}, "
+      f"package {package} (was {registry.get('repo')})")
+PY
+}
+move_old_registry
 if ! registry_installed; then
     {
         echo "{"

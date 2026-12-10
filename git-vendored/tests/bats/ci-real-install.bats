@@ -6,8 +6,9 @@
 # scratch, failures, that a sentinel token never reaches the output, and the
 # eight cases (install, labelled, override, remove (with --pr), registry,
 # upgrade, first, unreadable), the two regenerate cases (regenerate,
-# regenerate-control) and the four package cases (package,
-# package-labelled, package-override, package-bare) with their failures.
+# regenerate-control), the four package cases (package,
+# package-labelled, package-override, package-bare) and the move case with
+# their failures.
 
 load ci-helpers
 
@@ -28,6 +29,7 @@ setup() {
 echo "install.sh [$*] checkout=$VENDOR_CHECKOUT cwd=$PWD" >> "$STUB_LOG"
 # The registry a bootstrap writes: the package of this repository.
 mkdir -p .vendored/manifests
+echo "${STUB_BOOTSTRAP_RECORDS:-$1}" > .vendored/manifests/git-vendored.version
 [ -n "${STUB_NO_PKG_REGISTRY:-}" ] || \
     echo "{\"repo\": \"${STUB_PKG_REGISTRY_REPO:-mangimangi/git-cicd}\", \"package\": \"${STUB_PKG_REGISTRY_PACKAGE-git-vendored}\"}" \
     > .vendored/manifests/git-vendored.registry
@@ -88,6 +90,12 @@ case "$*" in
         v="${4#refs/tags/v}"; v="${v%^\{\}}"
         printf 'sha-tag-%s\trefs/tags/v%s\n' "$v" "$v"
         printf 'sha-commit-%s\trefs/tags/v%s^{}\n' "$v" "$v" ;;
+    "ls-remote --tags https://github.com/mangimangi/git-cicd.git refs/tags/"*)
+        # A package's tag of this repository (the move case).
+        t="${4#refs/tags/}"; t="${t%^\{\}}"
+        [ "$t" = "${STUB_NO_PACKAGE_TAG:-}" ] && exit 0
+        printf 'sha-tag-%s\trefs/tags/%s\n' "$t" "$t"
+        printf 'sha-commit-%s\trefs/tags/%s^{}\n' "$t" "$t" ;;
     "clone -q --depth 1 --branch v"*)
         [ -n "${STUB_CLONE_FAIL:-}" ] && exit 128
         dest="${!#}"; version="${6#v}"
@@ -98,6 +106,8 @@ echo "release install.sh [$*] checkout=$VENDOR_CHECKOUT" >> "$STUB_LOG"
 mkdir -p .vendored/manifests
 echo "$1" > .vendored/manifests/git-vendored.version
 echo "# git-vendored $1" > .vendored/install
+printf '%s\n' .vendored/install .vendored/pkg/git-vendored/jobs.json \
+    > .vendored/manifests/git-vendored.files
 mkdir -p .vendored/pkg/git-vendored
 if [ -n "${STUB_SAME_JOBS:-}" ]; then
     echo "# jobs under test" > .vendored/pkg/git-vendored/jobs.json
@@ -234,7 +244,42 @@ esac
 CICD
                 chmod +x .vendored/pkg/git-cicd/git-cicd
                 exit 0 ;;
+            "mangimangi/git-cicd --version 0.6.1")
+                # The move case: git-cicd 0.6.1 through the root installer,
+                # which leaves it the package git-cicd.
+                m=.vendored/manifests/git-cicd
+                mkdir -p .vendored/pkg/git-cicd .vendored/manifests
+                printf '#!/bin/bash\necho "git-cicd $*" >> "$STUB_LOG"\nexit "${STUB_MOVE_VERIFY_STATUS:-0}"\n' \
+                    > .vendored/pkg/git-cicd/git-cicd
+                chmod +x .vendored/pkg/git-cicd/git-cicd
+                echo .vendored/pkg/git-cicd/git-cicd > "$m.files"
+                echo 0.6.1 > "$m.version"
+                echo "sha-commit-git-cicd/v0.6.1" > "$m.commit"
+                echo '{"repo": "mangimangi/git-cicd", "package": "git-cicd"}' > "$m.registry"
+                exit 0 ;;
+            "mangimangi/git-cicd:git-semver  ")
+                # The move of git-semver to the package.
+                [ -n "${STUB_MOVE_FAIL:-}" ] && exit 6
+                m=.vendored/manifests/git-semver
+                echo "${STUB_MOVED_SEMVER:-0.6.0}" > "$m.version"
+                echo "sha-commit-git-semver/v0.6.0" > "$m.commit"
+                echo .vendored/pkg/git-semver/git-semver > "$m.files"
+                [ -n "${STUB_MOVE_KEEPS_OLD:-}" ] || rm -f .github/workflows/version-bump.yml
+                [ -n "${STUB_MOVE_UNLISTS:-}" ] && : > "$m.files"
+                [ -n "${STUB_MOVE_NO_REGISTRY:-}" ] || \
+                    echo '{"repo": "https://github.com/mangimangi/git-cicd.git", "package": "git-semver"}' > "$m.registry"
+                exit 0 ;;
+            "mangimangi/git-cicd:git-cicd  ")
+                exit 0 ;;
             "all  ")
+                if grep -qs '"package": "git-cicd"' .vendored/manifests/git-cicd.registry; then
+                    # After the move: nothing to change.
+                    echo "all after the move" >> "$STUB_LOG"
+                    [ -n "${STUB_MOVE_ALL_CHANGES:-}" ] && touch .changed
+                    echo "results=[]"
+                    echo "changed_count=${STUB_MOVE_ALL_COUNT:-0}"
+                    exit 0
+                fi
                 echo "all overrides=${VENDORED_OVERRIDES:-} old=${GIT_DEPS_OVERRIDES:-} direct=$DIRECT no_regenerate=${GIT_VENDORED_NO_REGENERATE:-}" >> "$STUB_LOG"
                 [ -n "${STUB_ALL_FAIL:-}" ] && exit 4
                 m=.vendored/manifests/git-vendored
@@ -305,6 +350,12 @@ CICD
             > .vendored/manifests/git-semver.registry
         printf '%s\n' .vendored/pkg/git-semver/git-semver ${STUB_EXTRA_FILE:-} \
             > .vendored/manifests/git-semver.files
+        if [ "$version" = 0.5.1 ] && [ -z "${STUB_NO_BUMP_WORKFLOW:-}" ]; then
+            # The move case's git-semver 0.5.1 ships the bump workflow.
+            mkdir -p .github/workflows
+            echo bump > .github/workflows/version-bump.yml
+            echo .github/workflows/version-bump.yml >> .vendored/manifests/git-semver.files
+        fi
         ;;
     */templates/install)
         echo "overrides=$VENDORED_OVERRIDES old=${GIT_DEPS_OVERRIDES:-}" >> "$STUB_LOG"
@@ -333,6 +384,9 @@ CICD
             [ -n "${STUB_WIDEN_UNNAMED:-}" ] || \
                 echo ".vendored/manifests/git-semver.registry changes vendor-owned field: allowed"
             exit "${STUB_WIDEN_STATUS:-1}"
+        fi
+        if [ "$CICD_SOURCE_BRANCH" = chore/install-vendors ]; then
+            exit "${STUB_MOVE_CHECK_STATUS:-0}"
         fi
         exit "${STUB_CHECK_STATUS:-0}"
         ;;
@@ -387,13 +441,13 @@ no_scratch_left() { ! ls -d "$WORK"/.real-install.* >/dev/null 2>&1; }
     logged "python3 [.vendored/check] [--base] [install-commit-sha]"
     logged "check branch=chore/install-git-semver head=chore/install-git-semver"
     logged "git init -q ."
-    [ "$(count 'python3 [.vendored/install]')" -eq 28 ]
+    [ "$(count 'python3 [.vendored/install]')" -eq 34 ]
     ! logged "gh_token=$SENTINEL"
-    [ "$(count 'gh_token=<unset> others=')" -eq 76 ]
-    [ "$(count 'commit -q -m')" -eq 46 ]
-    # the candidate is bootstrapped in eleven cases (upgrade and unreadable
+    [ "$(count 'gh_token=<unset> others=')" -eq 86 ]
+    [ "$(count 'commit -q -m')" -eq 49 ]
+    # the candidate is bootstrapped in twelve cases (upgrade and unreadable
     # start from it), from the package directory
-    [ "$(count 'install.sh [7.8.9]')" -eq 11 ]
+    [ "$(count 'install.sh [7.8.9]')" -eq 12 ]
     no_scratch_left
 }
 
@@ -406,10 +460,10 @@ no_scratch_left() { ! ls -d "$WORK"/.real-install.* >/dev/null 2>&1; }
     [[ "$output" != *"anonymous run only"* ]]
     [[ "$output" != *"$SENTINEL"* ]]
     [[ "$output" != *outer* ]]
-    [ "$(count 'gh_token=<unset> others=')" -eq 76 ]
-    [ "$(count "gh_token=$SENTINEL others=")" -eq 76 ]
+    [ "$(count 'gh_token=<unset> others=')" -eq 86 ]
+    [ "$(count "gh_token=$SENTINEL others=")" -eq 86 ]
     ! logged "others=outer"
-    [ "$(count 'install.sh [7.8.9]')" -eq 22 ]
+    [ "$(count 'install.sh [7.8.9]')" -eq 24 ]
     no_scratch_left
 }
 
@@ -417,14 +471,14 @@ no_scratch_left() { ! ls -d "$WORK"/.real-install.* >/dev/null 2>&1; }
     run_step CICD_WRITE_TOKEN=
     [ "$status" -eq 0 ]
     [[ "$output" == *"anonymous run only"* ]]
-    [ "$(count 'install.sh [7.8.9]')" -eq 11 ]
+    [ "$(count 'install.sh [7.8.9]')" -eq 12 ]
 }
 
 @test "the checkout's extraheader is copied into the scratch, its value never printed" {
     run_step CICD_WRITE_TOKEN="$SENTINEL"
     [ "$status" -eq 0 ]
     logged "git -C $WORK get-regexp"
-    [ "$(wc -l < "$STUB_GIT_CONFIG")" -eq 28 ]
+    [ "$(wc -l < "$STUB_GIT_CONFIG")" -eq 30 ]
     while IFS=$'\t' read -r dir key value; do
         [[ "$dir" == "$WORK/.real-install."* ]]
         [ "$key" = "http.https://github.com/.extraheader" ]
@@ -1096,3 +1150,87 @@ no_scratch_left() { ! ls -d "$WORK"/.real-install.* >/dev/null 2>&1; }
     [[ "$output" == *"case install, failed"* ]]
     no_scratch_left
 }
+
+# ── move ────────────────────────────────────────────────────────────────
+
+@test "move: the old releases installed, then the README's three commands; the result checked" {
+    run_step
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"real-install: anonymous run, case move, passed"* ]]
+    logged "release install.sh [0.4.1]"
+    logged "register handover=0.4.1 version=0.4.1"
+    logged "python3 [.vendored/install] [mangimangi/git-semver] [--version] [0.5.1]"
+    logged "python3 [.vendored/install] [mangimangi/git-cicd] [--version] [0.6.1]"
+    logged "python3 [.vendored/install] [mangimangi/git-cicd:git-semver] cwd="
+    logged "python3 [.vendored/install] [mangimangi/git-cicd:git-cicd] cwd="
+    logged "check branch=chore/install-vendors head=chore/install-vendors"
+    logged "git-cicd verify"
+    logged "all after the move"
+    # The bootstrap, then the two installs, in the README's order.
+    run grep -n "install.sh \[7.8.9\]\|git-cicd:git-semver\]\|git-cicd:git-cicd\]\|all after the move" "$STUB_LOG"
+    [[ "$(tail -n 4 <<< "$output" | cut -d: -f2-)" == "install.sh [7.8.9]"*"git-cicd:git-semver]"*"git-cicd:git-cicd]"*"all after the move" ]]
+}
+
+@test "move: the doc's commands and the case's are the same" {
+    readme="$ROOT/README.md"
+    grep -qF 'VENDOR_CHECKOUT=<tmpdir> bash <tmpdir>/git-vendored/install.sh <X.Y.Z>' "$readme"
+    grep -qF '.vendored/install mangimangi/git-cicd:git-semver' "$readme"
+    grep -qF '.vendored/install mangimangi/git-cicd:git-cicd' "$readme"
+}
+
+move_fails() {
+    run_step "$@"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"::error::real-install: anonymous run, case move, failed (exit 1)"* ]]
+    no_scratch_left
+}
+
+@test "move: a registry left on the old repository fails the case" {
+    move_fails STUB_MOVE_NO_REGISTRY=1
+    [[ "$output" == *"::error::real-install: .vendored/manifests/git-semver.registry does not name https://github.com/mangimangi/git-cicd.git and the package git-semver"* ]]
+}
+
+@test "move: git-vendored not at the candidate fails the case" {
+    move_fails STUB_BOOTSTRAP_RECORDS=0.4.1
+    [[ "$output" == *"::error::real-install: git-vendored is at 0.4.1, expected 7.8.9"* ]]
+}
+
+@test "move: a version with no tag in the package's series fails the case" {
+    move_fails STUB_NO_PACKAGE_TAG=git-semver/v0.6.0
+    [[ "$output" == *"::error::real-install: git-semver is at 0.6.0: no tag git-semver/v0.6.0 in https://github.com/mangimangi/git-cicd.git"* ]]
+}
+
+@test "move: a commit not the tag's fails the case" {
+    move_fails STUB_MOVED_SEMVER=0.6.1
+    [[ "$output" == *"::error::real-install: git-semver's commit is sha-commit-git-semver/v0.6.0, its tag git-semver/v0.6.1 names sha-commit-git-semver/v0.6.1"* ]]
+}
+
+@test "move: an old file left that the new install does not list fails the case" {
+    move_fails STUB_MOVE_KEEPS_OLD=1
+    [[ "$output" == *"::error::real-install: .github/workflows/version-bump.yml of the old git-semver install is left, not listed by the new one"* ]]
+}
+
+@test "move: an old release without the bump workflow fails the case" {
+    move_fails STUB_NO_BUMP_WORKFLOW=1
+    [[ "$output" == *"::error::real-install: git-semver 0.5.1 installed no .github/workflows/version-bump.yml"* ]]
+}
+
+@test "move: a failing move fails the case" {
+    move_fails STUB_MOVE_FAIL=1
+    [[ "$output" == *"::error::real-install: .vendored/install mangimangi/git-cicd:git-semver failed"* ]]
+}
+
+@test "move: a failing vendor check or git-cicd verify fails the case" {
+    move_fails STUB_MOVE_CHECK_STATUS=1
+    [[ "$output" == *"::error::real-install: .vendored/check fails on the move"* ]]
+    move_fails STUB_MOVE_VERIFY_STATUS=1
+    [[ "$output" == *"::error::real-install: git-cicd verify fails after the move"* ]]
+}
+
+@test "move: an all that changes something after the move fails the case" {
+    move_fails STUB_MOVE_ALL_CHANGES=1
+    [[ "$output" == *"::error::real-install: all after the move changed:  M changed"* ]]
+    move_fails STUB_MOVE_ALL_COUNT=1
+    [[ "$output" == *"::error::real-install: expected in the output: changed_count=0"* ]]
+}
+
