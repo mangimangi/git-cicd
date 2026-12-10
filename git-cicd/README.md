@@ -1372,14 +1372,21 @@ host in that section. Any other host is refused plainly:
 
 ## Installing
 
-**Install and upgrade git-cicd by running the repository's Install Vendored
-workflow, with `mangimangi/git-cicd` as the vendor.** Nothing else is the way
-to install or upgrade it.
+**git-cicd is the package `git-cicd` of `mangimangi/git-cicd`: its vendor
+address is `mangimangi/git-cicd:git-cicd`.** It is installed and updated by
+[git-vendored](https://github.com/mangimangi/git-vendored) (0.4.0 or later,
+which installs a package from `git-cicd/install.sh` at the package's tags
+`git-cicd/vX.Y.Z`), through git-vendored's `update-vendored` job. Nothing else
+is the way to install or upgrade it.
 
-1. In the repository, open the Actions tab, pick **Install Vendored**
-   (`.github/workflows/install-vendored.yml`), choose *Run workflow* and enter
-   `mangimangi/git-cicd` as the vendor (the version defaults to the latest).
-2. The workflow opens the install pull request from the branch
+1. A repository takes the `update-vendored` job from git-vendored's
+   `.vendored/pkg/git-vendored/jobs.json` with an `include` line in its
+   config (this repository's is described under
+   [Developing git-cicd](#developing-git-cicd)). Start it (the workflow
+   **Update Vendored / <repo>:update-vendored**, *Run workflow* on `main`, or
+   `git-cicd start update-vendored`) with `mangimangi/git-cicd:git-cicd` as
+   the vendor (the version defaults to the latest).
+2. The job opens the install pull request from the branch
    `chore/install-git-cicd`. That pull request carries the tool, the
    templates, the schema and the config when it is missing. The install also
    regenerates the workflows
@@ -1393,24 +1400,32 @@ to install or upgrade it.
    them out. Review and merge it like any other.
 3. Then, if the workflows are missing or stale (`git-cicd verify` fails),
    run `generate` and commit what it writes, from any branch (see below).
-4. Upgrades are the same run (the workflow's weekly schedule also updates every
-   vendor); each one opens a new install pull request.
+4. Upgrades are the same job, started with the vendor `git-cicd` (or `all`);
+   each one opens a new install pull request.
+
+**An existing install follows by itself.** Before 0.6.0 git-cicd was released
+at the root of `mangimangi/git-cicd` (tags `vX.Y.Z`), and installs made then
+are root vendors of `mangimangi/git-cicd`. The last root release, `v0.6.0`,
+installs the package from the same commit and ships the registry that names
+it (`"package": "git-cicd"`), so the next update of such an install brings it
+to 0.6.0 and from then on it follows `git-cicd/vX.Y.Z`; nobody edits
+anything. A repository whose git-vendored is older than 0.4.0 (which cannot
+install a package) stays on 0.6.0 until it updates git-vendored.
 
 **The one exception is git-vendored itself.** A repository with no `.vendored/`
 yet gets git-vendored once from git-vendored's documented bootstrap (the
-`curl ... install.sh | bash` in git-vendored's README), because that bootstrap
-is what delivers the Install Vendored workflow. Everything after it, git-cicd
-included, goes through the workflow.
+`curl ... install.sh | bash` in git-vendored's README). Everything after it,
+git-cicd included, goes through the `update-vendored` job.
 
 **Do not run `.vendored/install` by hand in a checkout to install or upgrade.**
-The workflow runs `python3 .vendored/install mangimangi/git-cicd --pr` for you;
+The job runs `.vendored/install` with `--pr` for you;
 run by hand and pushed from an ordinary branch, the same command produces a
 pull request that `.vendored/check` (the Check Vendor Files job) rejects with
 "Protected vendor files were modified": the check lets vendor-managed files
 through only from the vendor's own install branch (`chore/install-git-cicd`).
 An agent session never writes, copies or edits a vendor-protected file at all;
 when a task needs a vendored tool installed or upgraded, that is a step for the
-repository's owner (running the workflow), and the session stops and says so.
+repository's owner (starting the job), and the session stops and says so.
 
 What lands where:
 
@@ -1445,8 +1460,8 @@ hosted, which git cannot hold: `main` requires the `Verdict / git-cicd:verdict`
 status before a change lands (without it a failed verdict holds nothing back),
 and scheduled CI runs are enabled (without them a job with `cron` in `on`,
 such as the weekly vendor update, silently never runs). The same two are
-stated in `git-host.requires.json`, which ships at this repository's root and
-is installed next to the tool; `git-host check` (`mangimangi/git-host`) reads
+stated in `git-host.requires.json`, which ships in the package's directory
+(`git-cicd/git-host.requires.json`) and is installed next to the tool; `git-host check` (`mangimangi/git-host`) reads
 it from each repository and compares the host with it. git-cicd itself never
 reads the file and does not depend on git-host.
 
@@ -1467,7 +1482,7 @@ variables):
 
 ```bash
 .vendored/pkg/git-cicd/git-cicd check            # in a repository that installed git-cicd
-./git-cicd check                                 # in git-cicd itself
+git-cicd/git-cicd check                          # in git-cicd itself
 ```
 
 `check` decides which jobs the change needs (the `open` trigger), runs the
@@ -1581,18 +1596,24 @@ Exit codes:
 
 ## Developing git-cicd
 
-git-cicd checks, releases and updates itself with itself. Its workflows run
-the root `./git-cicd`, so CI tests the code in the pull request. Its own
+git-cicd checks, releases and updates itself with itself. It is the package
+`git-cicd/` of the repository `mangimangi/git-cicd` (the script
+`git-cicd/git-cicd`, its installer `git-cicd/install.sh`, templates under
+`git-cicd/templates/`, tests under `git-cicd/tests/` and
+`git-cicd/tests/bats/`); the job scripts are in `ci/` at the repository's
+root, and so is the root `install.sh`, which hands installs made before the
+package over to it. Its workflows run the package's script,
+`git-cicd/git-cicd`, so CI tests the code in the pull request. Its own
 config declares four jobs and takes three from included files (below):
 `upgrade-check` from git-dev's `jobs.json`, and `update-vendored` and
 `remove-vendored` from git-vendored's:
 
 | Job | Row | Trigger | Script | What |
 |---|---|---|---|---|
-| `test` | `Open / Unit Tests / git-cicd:test` | `open`, every branch, `paths` the code; not by hand (`"manual": false`) | `ci/setup.sh`, `ci/test.sh` | setup installs pytest, pytest-cov and coverage (7.10 or later) for the Python floor (`>=3.11` in `pyproject.toml`), and bats-core when `bats` is not on PATH; the step runs the pytest suite, prints the line coverage of `git-cicd` with its missing lines and fails below 99%, then runs the bats tests of `install.sh` and the `ci/` scripts (`tests/bats/`) |
+| `test` | `Open / Unit Tests / git-cicd:test` | `open`, every branch, `paths` the code; not by hand (`"manual": false`) | `ci/setup.sh`, `ci/test.sh` | setup installs pytest, pytest-cov and coverage (7.10 or later) for the Python floor (`>=3.11` in `git-cicd/pyproject.toml`), and bats-core when `bats` is not on PATH; the step runs, for each package of the repository (the list `PACKAGES` in `ci/test.sh`, today `git-cicd`) and from that package's directory, its pytest suite, prints the line coverage of its script with the missing lines and fails below 99%, then runs its bats tests (`git-cicd/tests/bats/`: both `install.sh` files and the `ci/` scripts) |
 | `vendor-check` | `Open / Check Vendor Files / git-cicd:vendor-check` | `open`, every branch; not by hand (`"manual": false`) | `ci/vendor-check.sh` | `python3 .vendored/check --base "$CICD_BASE"`; it sets `GITHUB_HEAD_REF` from `CICD_SOURCE_BRANCH` when unset, so a local `check` lets `chore/install-*` branches through like Actions does |
-| `version-check` | `Open / Version Check / git-cicd:version-check` | `open`, pull requests into `main`; not by hand (`"manual": false`) | `.vendored/pkg/git-semver/git-semver check-bump` | fails a pull request that changes a file in git-semver's `files` (`.vendored/configs/git-semver.json`) without raising `VERSION` above the base's |
-| `release` | `Merge / Release / git-cicd:release` | `merge` on `main`; by hand (no inputs) | `.vendored/pkg/git-semver/release` | git-semver's `release` with no subcommand; with `"bump_on": "pull_request"` it tags the landed commit with the version in `VERSION` when that version has no tag yet, pushes the tag and creates its GitHub release. It never bumps, commits or pushes to `main` |
+| `version-check` | `Open / Version Check / git-cicd:version-check` | `open`, pull requests into `main`; not by hand (`"manual": false`) | `.vendored/pkg/git-semver/git-semver check-bump` | fails a pull request that changes a file of a component in `.vendored/configs/git-semver.json` without raising that component's version above the base's: the component `git-cicd` (the package's files, `git-cicd/VERSION`) or the root (the root `install.sh`, `VERSION`) |
+| `release` | `Merge / Release / git-cicd:release` | `merge` on `main`; by hand (no inputs) | `.vendored/pkg/git-semver/release` | git-semver's `release` with no subcommand; with `"bump_on": "pull_request"` it tags the landed commit with each component's version that has no tag yet (`git-cicd/vX.Y.Z` from `git-cicd/VERSION`, `vX.Y.Z` from the root `VERSION`), pushes the tag and creates its GitHub release. It never bumps, commits or pushes to `main` |
 | `update-vendored` | `Update Vendored / git-cicd:update-vendored` | git-vendored's, included from `.vendored/pkg/git-vendored/jobs.json` with the limit `{"secrets": ["CICD_WRITE_TOKEN"]}`; started, never scheduled (`"on": []`): by the workspace's roll-out, `git-cicd start update-vendored` or by hand, on `main`, with the inputs `vendor` (default all), `version` (default latest), `private` (false or true; default false) | `.vendored/pkg/git-vendored/update-vendored.sh` (shipped by git-vendored) | runs `.vendored/install` for the vendor and opens the install pull request with `CICD_WRITE_TOKEN` (git-vendored's README, "The jobs git-vendored ships"); only CI runs it |
 | `remove-vendored` | `Remove Vendored / git-cicd:remove-vendored` | git-vendored's, included like `update-vendored` with the same limit; started, never scheduled (`"on": []`): by hand or `git-cicd start remove-vendored`, on `main`, with the one required input `vendor` | `.vendored/pkg/git-vendored/remove-vendored.sh` (shipped by git-vendored) | runs `.vendored/remove <vendor> --pr`, which pushes `chore/remove-<vendor>` and opens the removal pull request with `CICD_WRITE_TOKEN`; it never requests auto-merge; only CI runs it |
 
@@ -1637,14 +1658,19 @@ checked").
 
 **How a release happens.** git-cicd's version is raised in the pull request,
 not after the merge (`"bump_on": "pull_request"` in
-`.vendored/configs/git-semver.json`). A change to a file in git-semver's
-`files` (the tool, `install.sh` and the templates) raises the version in the
-same pull request: run `.vendored/pkg/git-semver/git-semver bump patch
---no-push` (or `minor`, `major`; `--description "..."` sets the changelog
-entry) on the branch, which updates `VERSION` and `CHANGELOG.md` and commits
-them, and push that commit. `version-check` fails the pull request until the
-version is higher than `main`'s. Merging into `main` runs `release`, which
-tags the merged commit with that version (`vX.Y.Z`) and publishes its GitHub
+`.vendored/configs/git-semver.json`). The package is git-semver's component
+`git-cicd` there, with its own version (`git-cicd/VERSION`), changelog
+(`git-cicd/CHANGELOG.md`) and tags (`git-cicd/vX.Y.Z`). A change to one of
+its `files` (the tool, `git-cicd/install.sh`, `git-host.requires.json` and
+the templates) raises the package's version in the same pull request: run
+`.vendored/pkg/git-semver/git-semver bump patch --subdir git-cicd --no-push`
+(or `minor`, `major`; `--description "..."` sets the changelog entry) on the
+branch, which updates `git-cicd/VERSION` and `git-cicd/CHANGELOG.md` and
+commits them, and push that commit. The root component keeps the series of
+the root `install.sh` alone (`VERSION`, its changelog off); its last release
+is `v0.6.0`. `version-check` fails the pull request until the version is
+higher than `main`'s. Merging into `main` runs `release`, which tags the
+merged commit with that version (`git-cicd/vX.Y.Z`) and publishes its GitHub
 release; nothing is pushed to `main` and no `latest` tag is moved. A merge
 that leaves `VERSION` at a version already tagged releases nothing. Two pull
 requests that raise to the same version: the second merge is refused by
@@ -1664,35 +1690,37 @@ manual workflow (`"manual": false`). `upgrade-check` has one too (the
 workflow **Upgrade Check / git-cicd:upgrade-check**, no fields), since its
 included file does not say `"manual": false`. A change to a job's inputs
 (or its `manual`) changes that job's manual workflow: run
-`./git-cicd generate` and commit what it writes and removes with the change.
+`git-cicd/git-cicd generate` and commit what it writes and removes with the change.
 
-The vendor-installed workflows these jobs replace (`version-bump.yml`,
-`check-vendor.yml`, `install-vendored.yml`) are removed from this repository;
+The vendor-installed workflows these jobs replace (git-semver's version bump
+workflow, git-vendored's vendor check and install workflows) are removed from
+this repository;
 git-semver and git-vendored still install them into other repositories.
 
 The `test` step measures line coverage of `git-cicd` in the pytest process
 and in every `python3 git-cicd …` a test starts as a subprocess, including
-the copies tests install into temporary repositories; `pyproject.toml`
+the copies tests install into temporary repositories; `git-cicd/pyproject.toml`
 (`[tool.coverage]`) maps them onto one `git-cicd` row. Each run writes its
 data into a fresh temporary directory, so two runs give the same figure.
 The step fails below 99% line coverage of `git-cicd` (`fail_under` in
-`pyproject.toml`, so a local `coverage report` reads the same rule): a change
+`git-cicd/pyproject.toml`, so a local `coverage report` reads the same rule): a change
 that lowers coverage below 99% fails the verdict and adds its tests in the
 same pull request. A line is excluded (`# pragma: no cover`) only when no test
 can reach it, with a comment on that line saying why. Without pytest-cov the
 step fails in CI; locally (no `--setup`) it runs the suite and says coverage
 was not checked.
 
-The bats tests (`tests/bats/*.bats`, with `tests/bats/helper.bash`) run each
-`ci/` script and `install.sh` in a temporary git repository with fake
+The bats tests (`git-cicd/tests/bats/*.bats`, with
+`git-cicd/tests/bats/helper.bash`) run each `ci/` script, the package's
+`install.sh` and the root `install.sh` in a temporary git repository with fake
 vendored tools that log their arguments and environment, and use no network.
 `ci/setup.sh` installs bats-core 1.11.1 (its npm tarball, checked against a
 pinned sha256) into `${XDG_CACHE_HOME:-~/.cache}/git-cicd/bats` when `bats`
 is not on PATH. The step runs pytest and then bats, and fails when either
-fails; without bats it fails in CI and, locally, says to run
-`./git-cicd check --setup`.
+fails; without bats it fails in CI and, locally, says to run setup, from
+the repository's root:
 
 ```bash
-./git-cicd check --setup     # the first time
-./git-cicd check
+git-cicd/git-cicd check --setup     # the first time
+git-cicd/git-cicd check
 ```
