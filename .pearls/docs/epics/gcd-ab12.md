@@ -28,6 +28,7 @@ While working, run the tests for what you changed. Run `ci/test.sh` for the pack
 ## What ships
 
 - git-vendored's files, with history, under `git-vendored/`
+  - issue: gcd-ab12.1
   - vehicle: type: issue
   - source repo: git-cicd
   - target repo: git-cicd
@@ -36,6 +37,7 @@ While working, run the tests for what you changed. Run `ci/test.sh` for the pack
   - acceptance criteria: `git log --oneline -- git-vendored/templates/install` shows git-vendored's commits from before the move (or the pull request says why not, as decision 2 allows); none of the repository-level files listed is under `git-vendored/`; every kept idea and headache of git-vendored is under this repository's `.pearls/docs/`.
 
 - The package is versioned, tested and checked as part of this repository
+  - issue: gcd-ab12.2
   - vehicle: type: issue
   - source repo: git-cicd
   - target repo: git-cicd
@@ -44,6 +46,7 @@ While working, run the tests for what you changed. Run `ci/test.sh` for the pack
   - acceptance criteria: `ci/test.sh` passes both packages, each at its own gate, with at least as many git-vendored tests as `mangimangi/git-vendored` `main` has (state both numbers), none skipped or deleted; `.vendored/pkg/git-semver/git-semver version --subdir git-vendored` prints `0.5.0`; `check-bump --base origin/main --no-fix` passes; a change under `git-vendored/` alone requires a bump of that component only and one under `git-cicd/` alone of that one only (shown on scratch commits); `python3 git-cicd/git-cicd verify` passes.
 
 - The package installs, bootstraps and updates itself as a package
+  - issue: gcd-ab12.3
   - vehicle: type: issue
   - source repo: git-cicd
   - target repo: git-cicd
@@ -52,6 +55,7 @@ While working, run the tests for what you changed. Run `ci/test.sh` for the pack
   - acceptance criteria: tests that build their own scratch repositories and a local vendor repository reached by `file://` (a copy of this checkout committed and tagged `git-vendored/v0.5.0` and `git-vendored/v0.5.1` inside the test): a bootstrap from the checkout installs the same files into the same places as `mangimangi/git-vendored`'s installer does at 0.4.1 (compare the manifests in the test), with the registry naming the package; `.vendored/install git-vendored` then updates 0.5.0 to 0.5.1 through the handover, running the 0.5.1 installer, and a second run changes nothing; a label on `git-vendored/v0.5.1` is honoured; a repository whose registry names `mangimangi/git-vendored` and no package behaves exactly as before (the existing handover tests pass unchanged).
 
 - `real-install` proves the package on the real path
+  - issue: gcd-ab12.4
   - vehicle: type: issue
   - source repo: git-cicd
   - target repo: git-cicd
@@ -60,6 +64,7 @@ While working, run the tests for what you changed. Run `ci/test.sh` for the pack
   - acceptance criteria: the `real-install` job passes on the pull request and prints a `passed` line for every case it keeps, in both runs; the pull request lists the cases kept, changed and dropped, each with its reason.
 
 - The documents say where git-vendored lives
+  - issue: gcd-ab12.5
   - vehicle: type: issue
   - source repo: git-cicd
   - target repo: git-cicd
@@ -80,3 +85,29 @@ While working, run the tests for what you changed. Run `ci/test.sh` for the pack
 - This repository running the package it holds instead of the git-vendored it has installed.
 - Any rename, any fix to git-vendored's behaviour, any change to git-cicd.
 - Which release of this repository the host marks as "latest" (settled with the git-semver package).
+
+## Issues
+
+Order: gcd-ab12.1 → gcd-ab12.2 → gcd-ab12.3 → gcd-ab12.4 and gcd-ab12.5 (each blocked by the one before; .4 and .5 by .3).
+
+| Issue | Entry |
+|---|---|
+| gcd-ab12.1 | git-vendored's files, with history, under `git-vendored/`; its ideas/headaches; its `AGENTS.md` lines |
+| gcd-ab12.2 | `git-vendored/VERSION` 0.5.0, git-semver component, `ci/test.sh`/`ci/setup.sh`, jobs `real-install` and `validate`, regenerated workflows |
+| gcd-ab12.3 | `git-vendored/install.sh` as package installer and bootstrap; handover from a package registry |
+| gcd-ab12.4 | `git-vendored/ci/real-install.sh` against the package candidate |
+| gcd-ab12.5 | `git-vendored/README.md`, root `README.md`, `AGENTS.md`, `git-vendored/CHANGELOG.md` |
+
+Facts re-checked at refinement (2026-12-10) against `mangimangi/git-vendored` `main` `cbafc35` (0.4.1): `GIT_VENDORED_REGISTRY` at `templates/install` 2705-2711 (`repo` at 2706), `unregistered_git_vendored` 2722 (called in `main` at 2999), `_HV_DEFAULT_REPO` 3130, `_hv_registry` 3199, `_hv_resolve` 3303, `handover` 3368 (called at 3921); `templates/config.json` is `{"vendors": {}}` (no registry there); `install.sh` writes no registry. Test baseline: 1342 pytest tests collected, 292 bats tests. One headache name collides: `create-issue-long-body-argument.md`.
+
+## Refinement decisions
+
+- **History move keeps git-vendored's `ci/setup.sh` and `ci/test.sh` under `git-vendored/ci/`, not `ci/vendor-check.sh`** (gcd-ab12.1): they hold what the root `ci/test.sh` does not (pyyaml, coverage `.pth` subprocess hook, `GIT_VENDORED_ROOT`, per-file 99% check), which the doc says comes across as the package's own; `vendor-check.sh` is the repository's and exists here already.
+- **Root `.gitignore` gains `.real-install.*/`** (gcd-ab12.1): git-vendored's `.gitignore` is not brought across, but `real-install.sh` makes scratch repositories under the checkout with that name.
+- **Root `ci/test.sh`/`ci/setup.sh` hand a package with its own `<package>/ci/test.sh`/`setup.sh` to them, from the package directory; git-cicd keeps the generic path** (gcd-ab12.2): the doc requires each package at its own gate, and git-vendored's gate (per-file check, subprocess hook, pyyaml) differs from git-cicd's pytest-cov run; delegating keeps it exactly without loosening.
+- **Tests of root `ci/` under `git-cicd/tests/bats/` may change in gcd-ab12.2** (gcd-ab12.2): `ci/test.sh` changes need tests in the same pull request (AGENTS.md) and those tests live there; they are not in the `git-cicd` component's semver `files`, so no git-cicd bump.
+- **No `git-vendored/*.md` or `git-vendored/docs/**` in `needs_nothing`** (gcd-ab12.2): git-vendored's tests read its README and docs, so a docs change must run them.
+- **`real-install` job may land together with gcd-ab12.4 in one pull request** (gcd-ab12.2, gcd-ab12.4): the job is added in .2 but its script is only adapted in .4; the epic's acceptance is on the one pull request.
+- **The bootstrap writes `.vendored/manifests/git-vendored.registry` naming `mangimangi/git-cicd` + package `git-vendored` when no registry exists; `GIT_VENDORED_REGISTRY` (line 2706) and `_HV_DEFAULT_REPO` (line 3130) keep `mangimangi/git-vendored`** (gcd-ab12.3): the doc wants a bootstrap that leaves "the registry naming the package" and an unregistered repository that keeps today's default source; the handover runs before `main` registers an unregistered git-vendored, so without a registry from the bootstrap a 0.5.0 install would hand over to `mangimangi/git-vendored`'s 0.4.1. Writing it only when absent changes nothing for existing installs.
+- **0.4.1's installer for the manifest comparison is taken from the history brought across, not the network** (gcd-ab12.3): rule 13; the test builds its world.
+- **`git-vendored/VERSION` stays 0.5.0 through all five issues** (gcd-ab12.2–.5): owner decision 1 names 0.5.0 as the release; nothing is released by this unit.
