@@ -3,12 +3,13 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from tests.conftest import git_cicd
+from tests.conftest import Repo, git_cicd, vendor_check
 
 ROOT = Path(__file__).parent.parent
 INSTALL_SH = ROOT / "install.sh"
@@ -289,30 +290,51 @@ def test_upgrade_drops_workflows_from_an_older_manifest(tmp_path, project):
     assert '    - cron: "0 4 * * *"' in (project / CRON).read_text()
 
 
-def _vendor_check_allows(path, allowed):
-    """The vendor check's own matching (.vendored/check)."""
-    import importlib.machinery
-    import importlib.util
-    loader = importlib.machinery.SourceFileLoader(
-        "vendored_check", str(ROOT / ".vendored" / "check"))
-    spec = importlib.util.spec_from_loader("vendored_check", loader)
-    module = importlib.util.module_from_spec(spec)
-    loader.exec_module(module)
-    return module.matches_any_pattern(path, allowed)
+ALLOWED_WORKFLOWS = [f".github/workflows/git-cicd-{trigger}.yml"
+                     for trigger in ("open", "merge", "cron", "manual")]
+OTHER_WORKFLOWS = [".github/workflows/version-bump.yml",
+                   ".github/workflows/check-vendor.yml",
+                   ".github/workflows/sub/git-cicd-open.yml"]
 
 
-def test_allowed_covers_every_per_trigger_workflow():
+def test_allowed_covers_every_per_trigger_workflow(tmp_path):
     """The editable list covers the generated files, those still to come
-    included, and nothing else under .github/workflows."""
+    included, and nothing else under .github/workflows: in a scratch
+    repository where a vendor's manifest protects each of them and its
+    `allowed` is the template's, the installed `.vendored/check` command
+    passes a change to the per-trigger files and fails a change to any
+    other."""
     allowed = json.loads((ROOT / "templates" / "config.json").read_text())[
         "_vendor"]["allowed"]
-    for trigger in ("open", "merge", "cron", "manual"):
-        assert _vendor_check_allows(f".github/workflows/git-cicd-{trigger}.yml",
-                                    allowed), trigger
-    for other in (".github/workflows/version-bump.yml",
-                  ".github/workflows/check-vendor.yml",
-                  ".github/workflows/sub/git-cicd-open.yml"):
-        assert not _vendor_check_allows(other, allowed), other
+    path = tmp_path / "scratch"
+    path.mkdir()
+    repo = Repo(path)
+    (path / ".vendored").mkdir()
+    shutil.copy2(ROOT / ".vendored" / "check", path / ".vendored" / "check")
+    workflows = ALLOWED_WORKFLOWS + OTHER_WORKFLOWS
+    repo.write(".vendored/configs/git-cicd.json", json.dumps({"_vendor": {
+        "repo": "mangimangi/git-cicd",
+        "install_branch": "chore/install-git-cicd",
+        "allowed": allowed}}) + "\n")
+    repo.write(".vendored/manifests/git-cicd.files",
+               "".join(f"{w}\n" for w in workflows))
+    for workflow in workflows:
+        repo.write(workflow, "on: push\n")
+    base = repo.commit("installed")
+
+    def change(files, branch):
+        repo.git("checkout", "-q", "-B", branch, base)
+        for workflow in files:
+            repo.write(workflow, "on: pull_request\n")
+        repo.commit(branch)
+        return vendor_check(path, base, branch)
+
+    result = change(ALLOWED_WORKFLOWS, "owner/per-trigger")
+    assert result.returncode == 0, result.stdout + result.stderr
+    for other in OTHER_WORKFLOWS:
+        result = change([other], "owner/other")
+        assert result.returncode != 0, other
+        assert other in result.stdout, other
 
 
 def test_upgrade_from_the_single_workflow_file(tmp_path, project):

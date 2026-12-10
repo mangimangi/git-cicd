@@ -98,6 +98,28 @@ class Repo:
                               text=True, env=run_env)
 
 
+def vendor_check(repo_path, base, branch):
+    """Run the scratch repository's own `.vendored/check --base <base>` (its
+    documented command) as the change from `branch` would be checked: with
+    CICD_SOURCE_BRANCH and GITHUB_HEAD_REF set to that branch, and no other
+    GITHUB_*, CICD_* or token variable from the caller's environment."""
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith(("GITHUB_", "CICD_")) and k not in TOKEN_NAMES}
+    env["CICD_SOURCE_BRANCH"] = branch
+    env["GITHUB_HEAD_REF"] = branch
+    return subprocess.run([sys.executable, ".vendored/check", "--base", base],
+                          cwd=repo_path, capture_output=True, text=True,
+                          env=env)
+
+
+def copy_committed_vendored(dest):
+    """Copy `.vendored/` as this repository's HEAD commits it into dest."""
+    archive = subprocess.run(["git", "archive", "HEAD", ".vendored"],
+                             cwd=ROOT, capture_output=True, check=True)
+    subprocess.run(["tar", "-x", "-C", str(dest)], input=archive.stdout,
+                   check=True)
+
+
 # The token names no test may read from the caller's environment. ci/test.sh
 # sets each to a sentinel value; the autouse fixture below removes them before
 # every test, and tests/test_token_guard.py fails while one is set.
