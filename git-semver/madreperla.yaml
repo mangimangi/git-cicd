@@ -1,0 +1,5 @@
+description: "Automated semantic versioning via GitHub workflows"
+docs: [AGENTS.md, README.md, docs/]
+providers:
+  issues: pearls
+  docs: pearls

@@ -1,0 +1,62 @@
+# Changelog
+
+All notable changes to git-semver are recorded here.
+
+## [0.5.1] - 2026-11-29
+
+### Changed
+- gsv-4fd1: check-bump makes no commit it is not going to push (#139)
+- gsv-3405: the README stops pointing at git-deps (#138)
+- chore: install git-dev v0.1.1 (#137)
+- chore: install git-vendored v0.2.3 (#136)
+- Revert "git-dev is a private vendor: say so in its config" (#135)
+- git-dev is a private vendor: say so in its config (#134)
+- Every pull request runs the upgrade check (plan git-dev-0b7f) (#133)
+- chore: install git-dev v0.1.0 (#131)
+- chore: install git-semver v0.5.0, git-vendored v0.2.1 (#130)
+- chore: install git-deps v0.2.0 (#129)
+- chore: install git-cicd v0.4.2, git-semver v0.3.0, git-vendored v0.1.0 (#128)
+
+## [Unreleased]
+
+### Fixed
+- check-bump in fixing mode decides whether the bump could be pushed (token, source branch on origin, not the target or a release branch, not moved on) before writing anything; by default, when it cannot, it makes no commit and changes no file, fails with the reason and the git-semver bump command, so a local run (git-cicd check) no longer leaves an unpushed bump commit in the checkout. An explicit --fix still makes the commit and says it was not pushed; --no-fix and CI pushes are unchanged
+
+### Changed
+- README, AGENTS.md, the labels schema's description and the code comments no longer point at git-deps: git-deps.labels.json is described as what an installer (git-vendored first) reads before it installs a version, and GIT_DEPS_OVERRIDES as the variable under which an installer installs a tool at an unreleased ref for one run; both names are historical and kept. Behaviour, file name, variable name and file format are unchanged
+
+## [0.5.0] - 2026-11-28
+
+### Added
+- git-host.requires.json: what git-semver requires of its host (version tags v* and */v* never moved or deleted; main up to date before a merge with bump_on pull_request), in git-host format 1; install.sh installs it next to the tool and lists it in the manifest, and copies files from VENDOR_CHECKOUT when the framework gives one
+
+## [0.4.0] - 2026-11-28
+
+### Changed
+- tag, a tagging bump or bump-all, and release with or without a subcommand refuse (non-zero, one message naming GIT_DEPS_OVERRIDES, nothing tagged, pushed or released) while the git-deps override variable GIT_DEPS_OVERRIDES is set to a non-empty value; unset or empty, and for read-only commands and --no-push bumps, nothing changes
+
+## [0.3.0] - 2026-11-28
+
+### Added
+- build-name subcommand: prints dev-<12 hex> (or 0.0.0-dev.<12 hex> with --semver) for a build of an unreleased commit, from the commit alone, and refuses a released commit
+- releasable subcommand: exits 0 when a commit is on the default branch, the check every tagging path makes
+- default_branch config key: the branch whose commits may be tagged (default: the remote's HEAD)
+
+### Changed
+- tag, a tagging bump or bump-all, and release in every mode refuse (non-zero, nothing tagged, pushed or released) a commit that is not reachable from the default branch's tip as the remote has it; a command that used to tag on any branch now refuses off the default branch, and a repository that releases from another branch sets default_branch
+
+## [0.2.0] - 2026-11-28
+
+### Added
+- git-deps.labels.json: a documented, versioned labels file (format 1) git-semver reads and writes
+- label, unlabel and labels subcommands record, withdraw and list labels of released versions
+
+### Changed
+- latest is no longer created or moved on any path and tags are never force-pushed; a repository or script that fetched from the latest ref names a version tag (vX.Y.Z) or the default branch instead, and an existing latest tag is left in place and ignored
+
+## [0.1.2] - 2026-11-28
+
+### Changed
+- Python 3.11 or later is required (requires-python >=3.11; 3.10 reached end of life), and the test job runs on 3.11; the bats tests of ci/setup.sh no longer depend on the Pythons or tool cache of the machine running them
+- check-bump fixing mode: with bump_on pull_request (push_bump, --fix/--no-fix) it commits a missing patch bump and pushes it to the pull request branch with CICD_WRITE_TOKEN, refusing target/release branches, forks and moved-on branches; the test suite strips real tokens
+

@@ -1,0 +1,3922 @@
+#!/usr/bin/env python3
+"""Unified vendor install command.
+
+Idempotent: handles both first-time add and update flows. If the vendor is not
+registered, pre-validates the repo and post-validates the config entry. If
+already registered, resolves the target version and skips if already current.
+
+Usage:
+    python3 .vendored/install <url|owner/repo|vendor|all> [--version <version>]
+                              [--force] [--pr] [--name <name>]
+                              [--allow-labelled]
+
+    A vendor is named by a URL git can fetch (https://, ssh://,
+    git@host:path, file://) or the owner/repo shorthand for github.com. It is
+    fetched once with git at its version's tag. A repository that is already
+    registered updates it. Surrounding whitespace is trimmed from the
+    arguments.
+
+    `all` and `git-vendored` also cover a git-vendored that is installed
+    (.vendored/install or .vendored/manifests/git-vendored.version) but not
+    registered, as after a bootstrap with install.sh: it is updated first
+    and registered (.vendored/manifests/git-vendored.registry, and
+    .vendored/configs/git-vendored.json as `{}` when missing).
+
+Output (key=value lines for workflow consumption):
+    vendor=<name>
+    old_version=<version>
+    new_version=<version>
+    changed=true|false
+
+Environment:
+    CICD_WRITE_TOKEN - In --pr mode, pushes the install branch when it
+                       carries workflow files (needs workflow write
+                       permission), opens the PR and requests auto-merge,
+                       so the PR's checks run. Also reads private vendors
+                       when CICD_READ_TOKEN is not set. Under CI
+                       (GITHUB_ACTIONS set), --pr fails before changing
+                       anything when it is missing, unless
+                       --allow-workflow-token is given.
+    CICD_READ_TOKEN  - Reads private vendor repos (vendor.private: true);
+                       needs no write permission
+    VENDOR_PAT       - Old name of CICD_READ_TOKEN / CICD_WRITE_TOKEN: still
+                       read when CICD_WRITE_TOKEN (for writing) or both new
+                       names (for reading) are unset, and said once on
+                       stderr naming the new one
+    GITHUB_TOKEN     - Auth for public repos; opens the PR in --pr mode when
+                       no write token is set (such a PR gets no checks)
+    GH_TOKEN         - Fallback auth token
+    A private vendor is read with CICD_READ_TOKEN, CICD_WRITE_TOKEN, then
+    VENDOR_PAT; a public one with GITHUB_TOKEN, then GH_TOKEN.
+    VENDORED_OVERRIDES - Installs vendors at an unreleased ref, for one
+                       run (a test). Read by this installer: a
+                       comma-separated list of <name-or-source>=<ref>
+                       pairs when the value contains `=` (each split on
+                       its last `=`), else the path of a JSON file holding
+                       an object of strings. A key names a vendor by its
+                       name or its source URL, with or without `git:`. A
+                       40-hex ref is a commit (fetched to confirm it); any
+                       other ref is a tag (an annotated tag's commit), then
+                       a branch, looked up with `git ls-remote`. The vendor
+                       is fetched at that commit, no label is consulted, a
+                       warning names the ref and the sha, and its manifest
+                       records the ref (the bare X.Y.Z for a vX.Y.Z tag)
+                       and the sha. A key that names no vendor of the run is
+                       said once; a malformed value or a ref the source does
+                       not have stops the run with nothing changed. --pr is
+                       refused while it is set (an empty value is unset).
+    GIT_DEPS_OVERRIDES - Old name of VENDORED_OVERRIDES: read when that has
+                       no value (said once on stderr); --pr is refused
+                       while either is set.
+
+    The arguments can also be given through the environment (command-line
+    arguments win):
+    VENDORED_VENDOR  - target, used when no positional target is given
+    VENDORED_VERSION - version, used when --version is not given
+    VENDORED_PRIVATE - true/1/yes sets --private; false/0/no/empty does not
+
+Versions: resolved from the vendor's version tags and its publisher's
+labels (release-labels.json, format 1, at the root of the vendor's
+default branch, read through git; else its old name git-deps.labels.json,
+which git-semver writes today, said once on stderr), so `latest` is
+the newest version no `defect` or `eol` label rules out (each newer one is
+named with its labels), and a version named with --version that a label
+rules out is refused unless --allow-labelled is given (never for
+`latest`; `all` goes on with the other vendors and exits non-zero). A
+vendor whose labels file cannot be read is not installed; one with no
+labels file has no labels.
+
+Handover: run as the installed .vendored/install for the normal update
+(`all`, `git-vendored`, or git-vendored's repo), it first resolves the
+target git-vendored (--version, default latest) through git, from its
+tags and labels or at a VENDORED_OVERRIDES override, exactly as above
+(a labelled version is refused here too), and, when that is not the
+installed version, runs that version's installer with the same arguments
+instead of its own code, so a defect in an installed version does not
+stop the update. git-vendored never calls, installs or requires git-deps;
+a git-deps installed as a vendor is an ordinary vendor.
+    GIT_VENDORED_HANDOVER - Set (to the target version) for the target's
+                            run; when set, no handover is made
+"""
+
+import argparse
+import base64
+import collections
+import contextlib
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+
+CONFIG_PATH = ".vendored/config.json"
+CONFIGS_DIR = ".vendored/configs"
+MANIFESTS_DIR = ".vendored/manifests"
+
+# Branch used when one run updates more than one vendor. `.vendored/check`
+# accepts changes to protected files on it; keep the two in sync.
+MULTI_VENDOR_INSTALL_BRANCH = "chore/install-vendors"
+
+# Registry fields managed by the framework (stored under _vendor key)
+REGISTRY_FIELDS = {"repo", "package", "install_branch", "protected",
+                   "allowed", "private", "automerge", "dogfood",
+                   "dependency_mode", "support"}
+
+# Registry fields the vendor owns: replaced by what the installed version
+# ships on every install (add or update). They describe the vendor's files
+# and identity.
+VENDOR_OWNED_FIELDS = {"repo", "package", "install_branch", "protected",
+                       "allowed", "dogfood", "support"}
+
+# Registry fields the consuming repository owns: its own choices about auth,
+# merging and dependencies. An update keeps them as they are.
+REPO_OWNED_FIELDS = REGISTRY_FIELDS - VENDOR_OWNED_FIELDS
+
+
+# ── Config helpers ────────────────────────────────────────────────────────
+
+def read_registry(vendor_name):
+    """Read vendor registry from .vendored/manifests/<vendor>.registry.
+
+    Returns parsed dict or None if no .registry file exists.
+    """
+    registry_path = os.path.join(MANIFESTS_DIR, f"{vendor_name}.registry")
+    if not os.path.isfile(registry_path):
+        return None
+    with open(registry_path) as f:
+        return json.load(f)
+
+
+def _extract_vendor_registry(raw, vendor_name=None):
+    """Extract registry fields from a per-vendor config file's contents.
+
+    A file under .vendored/configs/ is a vendor only when a registry says
+    so: a .vendored/manifests/<vendor>.registry file, a _vendor block in
+    the file, or (the pre-_vendor form) top-level registry fields that
+    include `repo`. Returns None for any other file: it is the repository's
+    own configuration (for example a tool's job config in its own repo).
+    """
+    if vendor_name:
+        registry = read_registry(vendor_name)
+        if registry is not None:
+            return registry
+    if "_vendor" in raw:
+        return dict(raw["_vendor"])
+    if "repo" in raw:
+        return dict(raw)
+    return None
+
+
+def load_config(config_path=CONFIG_PATH):
+    """Load and return the vendored config.
+
+    Scans .vendored/configs/ for per-vendor <vendor>.json files first.
+    Falls back to monolithic config.json if configs/ dir doesn't exist
+    or has no .json files.
+
+    Return format: {"vendors": {"name": {...}, ...}}
+
+    Registry fields are read from .vendored/manifests/<vendor>.registry
+    when available, falling back to _vendor key in the config file.
+    """
+    # Try per-vendor configs first
+    if os.path.isdir(CONFIGS_DIR):
+        json_files = [f for f in os.listdir(CONFIGS_DIR) if f.endswith(".json")]
+        if json_files:
+            vendors = {}
+            for filename in sorted(json_files):
+                vendor_name = filename[:-5]  # strip .json
+                filepath = os.path.join(CONFIGS_DIR, filename)
+                with open(filepath) as f:
+                    raw = json.load(f)
+                registry = _extract_vendor_registry(raw, vendor_name)
+                if registry is not None:
+                    vendors[vendor_name] = registry
+            return {"vendors": vendors}
+
+    # Fallback to monolithic config.json
+    if not os.path.isfile(config_path):
+        print(f"::error::Config not found: {config_path}")
+        sys.exit(1)
+    with open(config_path) as f:
+        return json.load(f)
+
+
+def write_registry(vendor_name, registry):
+    """Write vendor registry metadata to .vendored/manifests/<vendor>.registry."""
+    os.makedirs(MANIFESTS_DIR, exist_ok=True)
+    registry_path = os.path.join(MANIFESTS_DIR, f"{vendor_name}.registry")
+    with open(registry_path, "w") as f:
+        json.dump(registry, f, indent=2)
+        f.write("\n")
+
+
+def save_vendor_config(vendor_name, vendor_config):
+    """Write a single vendor's config to configs/<vendor>.json and registry.
+
+    Registry fields are written to .vendored/manifests/<vendor>.registry.
+    The config file retains only project config (no _vendor key).
+    For backwards compatibility, _vendor is also kept in the config file
+    until all consumers have migrated.
+    """
+    os.makedirs(CONFIGS_DIR, exist_ok=True)
+    filepath = os.path.join(CONFIGS_DIR, f"{vendor_name}.json")
+
+    # Read existing file to preserve project config keys
+    existing = {}
+    if os.path.isfile(filepath):
+        with open(filepath) as f:
+            existing = json.load(f)
+
+    # Build registry dict from the vendor_config
+    registry = {k: v for k, v in vendor_config.items() if k in REGISTRY_FIELDS}
+
+    # Write registry to dedicated .registry file
+    write_registry(vendor_name, registry)
+
+    # Start with existing top-level keys (project config), excluding _vendor
+    merged = {k: v for k, v in existing.items() if k != "_vendor"}
+    # Remove any registry fields that leaked to top level (from flat configs)
+    for key in REGISTRY_FIELDS:
+        merged.pop(key, None)
+
+    # Strip _vendor from config (registry now lives in .registry file)
+    # Config file becomes purely user-owned project config
+
+    with open(filepath, "w") as f:
+        json.dump(merged, f, indent=2)
+        f.write("\n")
+
+
+def delete_vendor_config(vendor_name):
+    """Delete a vendor's config file from configs/."""
+    filepath = os.path.join(CONFIGS_DIR, f"{vendor_name}.json")
+    if os.path.isfile(filepath):
+        os.remove(filepath)
+
+
+def save_config(config):
+    """Write config back to disk.
+
+    If per-vendor configs/ is in use, writes individual files.
+    Otherwise writes monolithic config.json.
+    """
+    if os.path.isdir(CONFIGS_DIR):
+        json_files = [f for f in os.listdir(CONFIGS_DIR) if f.endswith(".json")]
+        if json_files:
+            for vendor_name, vendor_config in config.get("vendors", {}).items():
+                save_vendor_config(vendor_name, vendor_config)
+            return
+
+    with open(CONFIG_PATH, "w") as f:
+        json.dump(config, f, indent=2)
+        f.write("\n")
+
+
+# ── A vendor that cannot be read ──────────────────────────────────────────
+
+class VendorUnreadable(SystemExit):
+    """A vendor's version could not be resolved or the vendor fetched.
+
+    Raised (after the error is printed) before anything of the vendor is
+    written. It is a SystemExit with code 1, so a run for one vendor fails
+    as it always has; the `all` loop catches it and goes on with the other
+    vendors. `reason` is the error in one line, for the pull request body.
+    """
+
+    def __init__(self, reason):
+        super().__init__(1)
+        self.reason = reason
+
+
+PRIVATE_HINT = (
+    "{name}: a \"not found\" answer usually means a private repository; "
+    "mark it private by running the update for that vendor once with the "
+    "private flag: .vendored/install {name} --private (or the "
+    "update-vendored job with vendor={name} private=true)")
+
+
+# ── Auth helpers ──────────────────────────────────────────────────────────
+
+WRITE_TOKEN_ENV = "CICD_WRITE_TOKEN"
+READ_TOKEN_ENV = "CICD_READ_TOKEN"
+LEGACY_TOKEN_ENV = "VENDOR_PAT"  # deprecated; still read
+ALLOW_WORKFLOW_TOKEN_FLAG = "--allow-workflow-token"
+
+
+def _legacy_token(new):
+    """VENDOR_PAT's value; when it is used, said once naming `new`."""
+    token = os.environ.get(LEGACY_TOKEN_ENV, "")
+    if token:
+        old_name_notice(LEGACY_TOKEN_ENV, new)
+    return token
+
+
+def write_token():
+    """Token that may propose changes: CICD_WRITE_TOKEN, else VENDOR_PAT."""
+    return (os.environ.get(WRITE_TOKEN_ENV, "")
+            or _legacy_token(WRITE_TOKEN_ENV))
+
+
+def read_token():
+    """Token that may read private vendors.
+
+    CICD_READ_TOKEN, CICD_WRITE_TOKEN, then VENDOR_PAT (its old name, said
+    once on stderr naming CICD_READ_TOKEN).
+    """
+    return (os.environ.get(READ_TOKEN_ENV, "")
+            or os.environ.get(WRITE_TOKEN_ENV, "")
+            or _legacy_token(READ_TOKEN_ENV))
+
+
+def get_auth_token(vendor_config=None, private=False):
+    """Get the appropriate auth token for a vendor."""
+    if private or (vendor_config and vendor_config.get("private")):
+        token = read_token()
+        if not token:
+            print(f"::error::{READ_TOKEN_ENV} (or {WRITE_TOKEN_ENV}) required "
+                  "for private vendor repos")
+            raise VendorUnreadable(f"{READ_TOKEN_ENV} (or {WRITE_TOKEN_ENV}) "
+                                   "is required for a private vendor")
+        return token
+    return os.environ.get("GITHUB_TOKEN", "") or os.environ.get("GH_TOKEN", "")
+
+
+# ── Git access ────────────────────────────────────────────────────────────
+
+GITHUB_URL = "https://github.com/{}.git"
+
+
+def _is_url(repo):
+    """True if `repo` is a git URL rather than the owner/repo shorthand."""
+    return "://" in repo or ":" in repo
+
+
+def vendor_git_url(repo):
+    """Return a URL git can fetch for a configured vendor `repo`.
+
+    The owner/repo shorthand (exactly one '/', no ':', no scheme) means that
+    repository on github.com. Anything else (https://, ssh://, git@host:path,
+    file://) is passed to git unchanged.
+    """
+    if not _is_url(repo) and repo.count("/") == 1:
+        return GITHUB_URL.format(repo)
+    return repo
+
+
+# A package's name: a tag prefix (<name>/vX.Y.Z), a directory
+# (<name>/install.sh) and a vendor name, so safe in all three.
+PACKAGE_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\Z")
+
+
+class AddressError(ValueError):
+    """An address whose package part is not a valid package name."""
+
+
+def parse_address(text):
+    """Split a vendor address into (repo, package), package None for root.
+
+    `owner/repo:package` (or `<url>:package`) names one package of a
+    repository; `owner/repo` (or a URL) names the repository's root vendor.
+    The package is what follows a colon that comes after the last `/`, so
+    `git@github.com:owner/repo:package` and
+    `https://host/owner/repo.git:package` parse, while the scp-style colon
+    of `git@github.com:owner/repo` (and of `git@host:repo`, which has no
+    `/` at all) is never read as one. The single place an address is split:
+    a registry stores the two parts as `repo` and `package`. Raises
+    AddressError when the part after that colon is not a package name
+    (`[A-Za-z0-9][A-Za-z0-9._-]*`).
+    """
+    slash = text.rfind("/")
+    if slash < 0:
+        return text, None
+    colon = text.find(":", slash + 1)
+    if colon < 0:
+        return text, None
+    repo, package = text[:colon], text[colon + 1:]
+    if not PACKAGE_NAME_RE.match(package):
+        raise AddressError(
+            f"{package!r} after the ':' of {text!r} is not a package name "
+            "(letters, digits, '.', '_', '-', starting with a letter or "
+            "digit)")
+    return repo, package
+
+
+def format_address(repo, package=None):
+    """The address of a vendor as it is typed: repo, or repo:package."""
+    return f"{repo}:{package}" if package else repo
+
+
+def vendor_name_for(repo, package=None):
+    """Default vendor name: the package's, else the repository's.
+
+    For a package vendor it is the package's name. Otherwise the last path
+    component, `.git` stripped: owner/tool, https://host/team/tool.git,
+    git@host:team/tool.git and file:///srv/git/tool all give `tool`.
+    """
+    if package:
+        return package
+    name = repo.rstrip("/").split("/")[-1].split(":")[-1]
+    if name.endswith(".git"):
+        name = name[:-4]
+    return name
+
+
+def _auth_env(env, url, header=None):
+    """Add an http extra header for `url` to `env` through GIT_CONFIG_*.
+
+    `http.extraHeader` is multi-valued and git sends every value that
+    applies, so a header inherited from the working repository's local
+    config (actions/checkout leaves one for github.com there) or from the
+    caller's GIT_CONFIG_* would be sent next to, or instead of, the
+    installer's own. An empty value resets the list: it is added first,
+    under the exact URL (the most specific match there is, and read after
+    every config file), then `header` when given. The caller's
+    GIT_CONFIG_PARAMETERS (the `-c` of a parent git) is read after
+    GIT_CONFIG_COUNT and would come after the reset, so it is dropped.
+    The header never goes in argv, a URL or a config file.
+    """
+    env.pop("GIT_CONFIG_PARAMETERS", None)
+    # Appended after any GIT_CONFIG_* entries already in the environment.
+    try:
+        n = int(env.get("GIT_CONFIG_COUNT", "0"))
+    except ValueError:
+        n = 0
+    key = f"http.{url}.extraHeader" if url else "http.extraHeader"
+    values = [""] + ([header] if header else [])
+    for i, value in enumerate(values):
+        env[f"GIT_CONFIG_KEY_{n + i}"] = key
+        env[f"GIT_CONFIG_VALUE_{n + i}"] = value
+    env["GIT_CONFIG_COUNT"] = str(n + len(values))
+    return env
+
+
+def _git_env(token, url=None):
+    """Environment that hands `token` to git for one command only.
+
+    The token goes in as an http.extraHeader through GIT_CONFIG_COUNT /
+    GIT_CONFIG_KEY_<n> / GIT_CONFIG_VALUE_<n>: never in argv or a URL, never
+    written to a git config file. With `url`, the header is scoped to that
+    URL (`http.<url>.extraHeader`), so it is sent to the vendor's host and
+    nowhere else. Every header that would otherwise apply is reset first
+    (see _auth_env), so git sends exactly the installer's one header, or
+    none and reads anonymously when there is no token.
+    GIT_TERMINAL_PROMPT=0 makes a missing credential fail instead of hang.
+    """
+    env = os.environ.copy()
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    header = None
+    if token:
+        basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+        header = f"Authorization: Basic {basic}"
+    return _auth_env(env, url, header)
+
+
+def ls_remote(repo, token):
+    """List a vendor's tags: (tags, None), or (None, git's message).
+
+    git's stderr is kept so a failure can say why; it never holds the token
+    (git does not echo headers), and it is scrubbed of it all the same.
+    """
+    url = vendor_git_url(repo)
+    result = subprocess.run(
+        ["git", "ls-remote", "--tags", url],
+        capture_output=True, text=True, env=_git_env(token, url),
+    )
+    if result.returncode != 0:
+        return None, _scrub(result.stderr, token)
+    return _parse_ls_remote(result.stdout), None
+
+
+def ls_remote_tags(repo, token):
+    """List a vendor's tags with `git ls-remote --tags`.
+
+    Returns a dict tag -> commit, or None when the repo cannot be read.
+    """
+    return ls_remote(repo, token)[0]
+
+
+def list_tags(repo, token):
+    """Tag -> commit for a vendor, or exit when the repo cannot be read."""
+    tags, detail = ls_remote(repo, token)
+    if tags is None:
+        print(f"::error::Cannot access repo: {repo}")
+        if detail:
+            print(detail)
+        print(f"Ensure the repo exists; a private vendor needs "
+              f"{READ_TOKEN_ENV} (or {WRITE_TOKEN_ENV}).")
+        raise VendorUnreadable(f"cannot access repo {repo}")
+    return tags
+
+
+# ── Vendor checkout ───────────────────────────────────────────────────────
+
+def _fetch_commit(url, commit, checkout, token):
+    """Fetch exactly `commit` of `url` into `checkout` and check it out.
+
+    `git init` + `git fetch --depth 1 <url> <commit>` + a checkout of
+    FETCH_HEAD: how an override is fetched, so the installed commit is the
+    override named, whether its ref is a branch, a tag or a sha.
+    """
+    env = _git_env(token, url)
+    for cmd in (["git", "init", "-q", checkout],
+                ["git", "-C", checkout, "fetch", "--depth", "1", "--quiet",
+                 url, commit],
+                ["git", "-C", checkout, "-c", "advice.detachedHead=false",
+                 "checkout", "-q", "FETCH_HEAD"]):
+        result = subprocess.run(cmd, capture_output=True, text=True, env=env)
+        if result.returncode != 0:
+            return result
+    return result
+
+
+@contextlib.contextmanager
+def fetch_vendor(repo, tag, token, commit=None, by_commit=False):
+    """Fetch a vendor once with git at `tag`; yield the checkout's path.
+
+    A shallow clone of that one ref into a temporary directory outside the
+    repository, removed afterwards (also when the install exits with an
+    error). The token is handed to git for this one command only. With
+    `commit`, the checkout's HEAD must be that commit (the tag did not move
+    between listing and fetching), so the recorded commit is the installed one.
+    With `by_commit` (an override), `commit` itself is fetched (`tag` is
+    the override's ref, for messages).
+    """
+    checkout = tempfile.mkdtemp(prefix="gv-vendor-")
+    try:
+        url = vendor_git_url(repo)
+        if by_commit:
+            result = _fetch_commit(url, commit, checkout, token)
+        else:
+            result = subprocess.run(
+                ["git", "clone", "--depth", "1", "--branch", tag, "--quiet",
+                 "-c", "advice.detachedHead=false", url, checkout],
+                capture_output=True, text=True, env=_git_env(token, url),
+            )
+        if result.returncode != 0:
+            at = f"{tag} ({commit})" if by_commit else tag
+            print(f"::error::Failed to fetch {repo} at {at}")
+            detail = _scrub(result.stderr, token)
+            if detail:
+                print(detail)
+            raise VendorUnreadable(f"failed to fetch {repo} at {at}")
+        if commit:
+            head = subprocess.run(
+                ["git", "-C", checkout, "rev-parse", "HEAD"],
+                capture_output=True, text=True,
+            ).stdout.strip()
+            if head != commit:
+                print(f"::error::{repo}: tag {tag} moved while fetching: "
+                      f"listed at {commit}, fetched {head}")
+                sys.exit(1)
+        yield checkout
+    finally:
+        shutil.rmtree(checkout, ignore_errors=True)
+
+
+def installer_path(package=None):
+    """The vendor's installer in its repository: <package>/install.sh for a
+    package vendor, install.sh at the root for a root vendor."""
+    return f"{package}/install.sh" if package else "install.sh"
+
+
+def package_names(tags):
+    """The packages a repository releases: each <name> of a tag series
+    <name>/vX.Y.Z (a valid package name, one path segment), sorted."""
+    names = set()
+    for tag in tags:
+        name, sep, rest = tag.partition("/")
+        if (sep and PACKAGE_NAME_RE.match(name)
+                and version_tags({rest: ""}) != {}):
+            names.add(name)
+    return sorted(names)
+
+
+def refuse_packages_only(repo, tags):
+    """For a root address of a repository that releases only packages:
+    print the packages found and the form to use, and stop the vendor
+    (VendorUnreadable, exit 1 for a run of one vendor).
+
+    `tags` is the repository's tag -> commit. Returns (does nothing) when
+    no package series is found, so the caller's own error stands. Never
+    installs them.
+    """
+    names = package_names(tags)
+    if not names:
+        return
+    print(f"::error::{repo} has no installer at its root (install.sh); it "
+          f"releases packages: {', '.join(names)}")
+    print("Name the package to install with owner/repo:<package>:")
+    for name in names:
+        print(f"  .vendored/install {format_address(repo, name)}")
+    print("Nothing was installed.")
+    raise VendorUnreadable(f"{repo} releases only packages "
+                           f"({', '.join(names)}); name one")
+
+
+def check_install_sh(checkout, repo, package=None, token=None):
+    """Verify the vendor has its installer at the fetched tag.
+
+    install.sh at the repository's root for a root vendor, <package>/
+    install.sh for a package vendor. A root vendor of a repository that
+    releases only packages is told which (refuse_packages_only).
+    """
+    path = installer_path(package)
+    if not os.path.isfile(os.path.join(checkout, path)):
+        if package is None:
+            # Only a hint: when the tags cannot be listed, today's error.
+            tags, _ = ls_remote(repo, token)
+            if tags:
+                refuse_packages_only(repo, tags)
+        print(f"::error::Repo does not implement git-vendored: "
+              f"{format_address(repo, package)}")
+        if package:
+            print(f"Expected {path} for package {package}.")
+        else:
+            print("Expected install.sh at repository root.")
+        sys.exit(1)
+
+
+def _read_json(path):
+    """Parse a JSON file, or None when it is missing or not valid JSON."""
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+# ── Version resolution ────────────────────────────────────────────────────
+
+# version: what install.sh is given (and, unless overridden, recorded); tag:
+# the ref fetched (VENDOR_REF); commit: its sha. override: for an install at
+# a VENDORED_OVERRIDES ref, what the manifest records (the ref, or the bare
+# X.Y.Z of a vX.Y.Z tag ref), else None; it is fetched by commit.
+Resolved = collections.namedtuple("Resolved", "version tag commit override",
+                                  defaults=(None,))
+
+
+def package_prefix(package):
+    """The tag prefix of a package's series (`<name>/`), '' for the root."""
+    return f"{package}/" if package else ""
+
+
+def shown_version(version, prefix=""):
+    """A version as messages print it: the full tag for a package."""
+    return f"{prefix}v{version}" if prefix else version
+
+
+def recorded_version(resolved):
+    """What the manifest records: the override's ref, else the version."""
+    return resolved.override or resolved.version
+
+
+def pick_version(tags, requested_version, prefix=""):
+    """Resolve a requested version against tag -> commit, labels aside.
+
+    Returns (Resolved, None) or (None, reason): choose_version with no
+    labels. `latest` (or empty) is the highest version tag by numeric
+    order; an explicit version X is tag `<prefix>vX` if it exists, else
+    `<prefix>X`. validate resolves with it.
+    """
+    choice = choose_version(tags, {}, requested_version, prefix)
+    if choice.problem == "no-tag":
+        return None, f"no tag for {requested_version}"
+    if choice.problem:
+        return None, "no version tags found"
+    return Resolved(choice.version, choice.tag, choice.commit), None
+
+
+ALLOW_LABELLED_FLAG = "--allow-labelled"
+
+
+class LabelledVersionRefused(Exception):
+    """A label rules the version out: the vendor is not installed.
+
+    Raised before anything is fetched or written, so the `all` loop can go
+    on with the other vendors; a single-vendor run exits 1.
+    """
+
+    def __init__(self, vendor_name, version):
+        super().__init__(f"{vendor_name} {version}")
+        self.vendor_name = vendor_name
+        self.version = version
+
+
+def _say_passed_over(vendor_name, choice, token, prefix=""):
+    """Name each version newer than `latest`'s choice, and the labels why.
+
+    A package's versions are printed as full tags (`<name>/vX.Y.Z`).
+    """
+    for version, ruling in choice.passed:
+        why = "; ".join(label_text(label) for label in ruling)
+        print(f"{vendor_name}: passed over {shown_version(version, prefix)} "
+              f"(newer than {shown_version(choice.version, prefix)}): "
+              f"{_scrub(why, token)}")
+
+
+def _labelled(vendor_name, repo, requested_version, choice, token,
+              allow_labelled, prefix=""):
+    """A version a label rules out: refuse it, or with --allow-labelled
+    install it.
+
+    For a version asked for by name, prints the version and each label
+    (name, reason, fixing version) and the flag that would install it, then
+    raises LabelledVersionRefused; with --allow-labelled it prints the same
+    labels as warnings and returns the version. For `latest` (every version
+    is ruled out) it always refuses: the flag does not apply to `latest`.
+    """
+    where = f"{labels_file_of(vendor_git_url(repo))} of {repo}"
+    if choice.problem == "all-labelled":
+        print(f"::error::Every version of {vendor_name} is ruled out by a "
+              f"label ({where}); nothing was installed")
+        for version, ruling in choice.passed:
+            for label in ruling:
+                print(f"  {shown_version(version, prefix)}: "
+                      f"{_scrub(label_text(label), token)}")
+        if allow_labelled:
+            print(f"{ALLOW_LABELLED_FLAG} does not apply to latest: name a "
+                  "version with --version to install it anyway.")
+        raise LabelledVersionRefused(vendor_name, "latest")
+    labels = [_scrub(label_text(label), token) for label in choice.ruling]
+    named = choice.tag if prefix else requested_version
+    if allow_labelled:
+        print(f"::warning::{vendor_name} "
+              f"{choice.tag if prefix else choice.version} is ruled out by "
+              f"a label; installing it because {ALLOW_LABELLED_FLAG} was "
+              "given:")
+        for line in labels:
+            print(f"::warning::  {line}")
+        return Resolved(choice.version, choice.tag, choice.commit)
+    print(f"::error::{vendor_name} {named} is ruled out by a "
+          f"label ({where}):")
+    for line in labels:
+        print(f"  {line}")
+    print(f"To install it anyway, name it with --version {requested_version} "
+          f"{ALLOW_LABELLED_FLAG}. Nothing was changed.")
+    raise LabelledVersionRefused(vendor_name, requested_version)
+
+
+def vendor_override(name, repo, token, package=None):
+    """Resolved at VENDORED_OVERRIDES's ref for this vendor, or None.
+
+    The ref's commit is fetched by sha; the manifest records the bare
+    version for a vX.Y.Z tag ref, else the ref, and the sha as the commit.
+    No label is consulted. A malformed value or a ref the source does not
+    have stops the run (exit 1) before anything of the vendor is written.
+    """
+    if not overrides_set():
+        return None
+    found, why = find_override(name, vendor_git_url(repo), token, package)
+    if found is None and why is None:
+        return None
+    if found is None:
+        print(f"::error::{_scrub(why, token)}")
+        print("Nothing was installed.")
+        sys.exit(1)
+    ref, sha = found
+    version = override_version(ref, package)
+    print(f"::warning::{name}: installing override {ref} ({sha}), "
+          "not a release; labels not consulted")
+    sys.stdout.flush()
+    return Resolved(version, ref, sha, version)
+
+
+def prepare_overrides(run_vendors):
+    """Check VENDORED_OVERRIDES before anything changes; say unused keys.
+
+    (Or its old name GIT_DEPS_OVERRIDES, when only that is set.)
+
+    `run_vendors` is [(name, vendor_config)] of the vendors the run names.
+    A malformed value, or a ref one of them does not have, stops the run
+    (exit 1) with nothing changed. A key that names none of them is said
+    once and is not an error.
+    """
+    env_name, value = overrides_value()
+    overrides, why = parse_overrides(value, env_name)
+    if overrides is None:
+        print(f"::error::{why}")
+        print("Nothing was changed.")
+        sys.exit(1)
+    used = set()
+    for name, vendor_config in run_vendors:
+        repo = vendor_config.get("repo")
+        if not repo:
+            continue
+        url = vendor_git_url(repo)
+        package = vendor_config.get("package")
+        keys = [k for k in overrides
+                if override_matches(k, name, url, package)]
+        if not keys:
+            continue
+        used.update(keys)
+        try:
+            token = get_auth_token(vendor_config)
+        except VendorUnreadable:
+            sys.exit(1)
+        found, why = find_override(name, url, token, package)
+        if found is None:
+            print(f"::error::{_scrub(why, token)}")
+            print("Nothing was changed.")
+            sys.exit(1)
+    for key in overrides:
+        if key not in used:
+            print(f"{env_name}: {key} names no vendor of this run; "
+                  "it is not used")
+
+
+def resolve_version(vendor_name, repo, requested_version, token, prefix="",
+                    allow_labelled=False, name=None, package=None):
+    """Resolve the version, tag and commit to install for a vendor.
+
+    The single place a requested version becomes a tag and a commit: from
+    the vendor's version tags (`git ls-remote --tags`) and its publisher's
+    labels (read_labels, choose_version), for the root series and a
+    component's prefixed tags alike (a label's key is the full tag name).
+    `latest` is the newest version no `defect` or `eol` label rules out,
+    and each newer one is named with its labels. A version a label rules
+    out raises LabelledVersionRefused, unless it was named and
+    `allow_labelled` is set (--allow-labelled). A labels file that cannot
+    be read stops the vendor (VendorUnreadable): it is never resolved from
+    its tags alone. A vendor VENDORED_OVERRIDES names (by `name`, else
+    `vendor_name`, or by its source) is resolved at the override's commit
+    instead (vendor_override).
+
+    For a package vendor (`package`) every question is asked of the series
+    `<package>/vX.Y.Z` (the prefix), its labels are those keyed by that
+    full tag, and messages print the full tag; a requested `vX` is `X`.
+    """
+    if package:
+        prefix = package_prefix(package)
+    # Messages print a package's full tags (a bare prefix= call, as tests
+    # and callers outside the package path make, keeps bare versions).
+    shown = prefix if package else ""
+    override = vendor_override(name or vendor_name, repo, token, package)
+    if override is not None:
+        return override
+    if (requested_version and requested_version.startswith("v")
+            and _parse_version(requested_version[1:]) is not None):
+        requested_version = requested_version[1:]
+    tags = list_tags(repo, token)
+    labels, why = read_labels(vendor_git_url(repo), token)
+    if labels is None:
+        print(f"::error::Cannot read the labels of {repo} "
+              f"({labels_file_of(vendor_git_url(repo))}), "
+              f"so {vendor_name} is not installed (labels must be read to "
+              "resolve a version)")
+        print(_scrub(why, token))
+        raise VendorUnreadable(f"cannot read the labels of {repo}")
+    choice = choose_version(tags, labels, requested_version, prefix)
+    if choice.problem == "no-tag":
+        wanted = (f" ({shown_version(requested_version, shown)})"
+                  if shown else "")
+        print(f"::error::Version {requested_version} of {vendor_name} "
+              f"has no tag{wanted} in {repo}")
+        raise VendorUnreadable(f"version {requested_version} has no tag in "
+                               f"{repo}")
+    if choice.problem == "no-versions":
+        if not package and not prefix:
+            refuse_packages_only(repo, tags)
+        print(f"::error::{repo} has no version tags "
+              f"(expected tags like {prefix}v1.0.0)")
+        raise VendorUnreadable(f"{repo} has no {prefix}version tags")
+    if choice.problem:
+        return _labelled(vendor_name, repo, requested_version, choice, token,
+                         allow_labelled, shown)
+    _say_passed_over(vendor_name, choice, token, shown)
+    return Resolved(choice.version, choice.tag, choice.commit)
+
+
+# ── Manifest helpers ──────────────────────────────────────────────────────
+
+def read_manifest(vendor_name):
+    """Read a vendor's manifest file. Returns list of paths, or None if missing."""
+    manifest_path = os.path.join(MANIFESTS_DIR, f"{vendor_name}.files")
+    if not os.path.isfile(manifest_path):
+        return None
+    with open(manifest_path) as f:
+        return [line.strip() for line in f if line.strip()]
+
+
+def write_manifest(vendor_name, files):
+    """Write a vendor's manifest file (one path per line)."""
+    os.makedirs(MANIFESTS_DIR, exist_ok=True)
+    manifest_path = os.path.join(MANIFESTS_DIR, f"{vendor_name}.files")
+    with open(manifest_path, "w") as f:
+        for path in sorted(files):
+            f.write(f"{path}\n")
+
+
+def read_manifest_version(vendor_name):
+    """Read a vendor's version from manifest storage."""
+    version_path = os.path.join(MANIFESTS_DIR, f"{vendor_name}.version")
+    if os.path.isfile(version_path):
+        return open(version_path).read().strip()
+    return None
+
+
+def write_manifest_version(vendor_name, version):
+    """Write a vendor's version to manifest storage."""
+    os.makedirs(MANIFESTS_DIR, exist_ok=True)
+    version_path = os.path.join(MANIFESTS_DIR, f"{vendor_name}.version")
+    with open(version_path, "w") as f:
+        f.write(f"{version}\n")
+
+
+def read_manifest_commit(vendor_name):
+    """Read the commit recorded for a vendor's installed version, or None."""
+    commit_path = os.path.join(MANIFESTS_DIR, f"{vendor_name}.commit")
+    if os.path.isfile(commit_path):
+        return open(commit_path).read().strip() or None
+    return None
+
+
+def write_manifest_commit(vendor_name, commit):
+    """Record the commit of a vendor's installed version tag."""
+    os.makedirs(MANIFESTS_DIR, exist_ok=True)
+    commit_path = os.path.join(MANIFESTS_DIR, f"{vendor_name}.commit")
+    with open(commit_path, "w") as f:
+        f.write(f"{commit}\n")
+
+
+def validate_manifest(files):
+    """Validate that all files listed in manifest exist on disk."""
+    missing = [f for f in files if not os.path.isfile(f)]
+    if missing:
+        print("::error::Manifest lists files that don't exist on disk:")
+        for f in missing:
+            print(f"  - {f}")
+        sys.exit(1)
+
+
+# ── Dependency helpers ────────────────────────────────────────────────────
+
+def write_deps(vendor_name, dep_names):
+    """Write a vendor's resolved deps to .vendored/manifests/<vendor>.deps."""
+    os.makedirs(MANIFESTS_DIR, exist_ok=True)
+    deps_path = os.path.join(MANIFESTS_DIR, f"{vendor_name}.deps")
+    with open(deps_path, "w") as f:
+        for name in sorted(dep_names):
+            f.write(f"{name}\n")
+
+
+def read_deps(vendor_name):
+    """Read a vendor's cached deps. Returns list of dep names, or None."""
+    deps_path = os.path.join(MANIFESTS_DIR, f"{vendor_name}.deps")
+    if not os.path.isfile(deps_path):
+        return None
+    with open(deps_path) as f:
+        return [line.strip() for line in f if line.strip()]
+
+
+def _package_file(checkout, package, *parts):
+    """A vendor file of the checkout: under <package>/ first for a package
+    vendor, then at the repository's root."""
+    if package:
+        path = os.path.join(checkout, package, *parts)
+        if os.path.isfile(path):
+            return path
+    return os.path.join(checkout, *parts)
+
+
+def _for_package(package):
+    """`package=` for a call that reads a package's files; nothing for a
+    root vendor, so a root vendor's calls are made as they always were."""
+    return {"package": package} if package else {}
+
+
+def download_deps(checkout, package=None):
+    """Read deps.json from a vendor checkout (<package>/deps.json first).
+
+    Returns parsed dict or None if no (valid) deps.json exists.
+    """
+    return _read_json(_package_file(checkout, package, "deps.json"))
+
+
+def download_schema(checkout, package=None):
+    """Read templates/config.schema from a vendor checkout
+    (<package>/templates/config.schema first).
+
+    Returns parsed dict or None if no (valid) schema exists.
+    """
+    return _read_json(_package_file(checkout, package, "templates",
+                                    "config.schema"))
+
+
+def write_schema(vendor_name, schema):
+    """Write a vendor's config schema to .vendored/manifests/<vendor>.schema."""
+    os.makedirs(MANIFESTS_DIR, exist_ok=True)
+    schema_path = os.path.join(MANIFESTS_DIR, f"{vendor_name}.schema")
+    with open(schema_path, "w") as f:
+        json.dump(schema, f, indent=2)
+        f.write("\n")
+
+
+def check_deps(deps):
+    """Check which declared deps are satisfied.
+
+    For each dep, checks if the vendor is installed by file existence:
+    .vendored/configs/<dep_name>.json or .vendored/manifests/<dep_name>.version.
+
+    Returns (satisfied, missing) where each is a list of (dep_name, dep_info).
+    """
+    satisfied = []
+    missing = []
+    for dep_name, dep_info in deps.items():
+        config_exists = os.path.isfile(
+            os.path.join(CONFIGS_DIR, f"{dep_name}.json")
+        )
+        version_exists = os.path.isfile(
+            os.path.join(MANIFESTS_DIR, f"{dep_name}.version")
+        )
+        if config_exists or version_exists:
+            satisfied.append((dep_name, dep_info))
+        else:
+            missing.append((dep_name, dep_info))
+    return satisfied, missing
+
+
+def resolve_deps(deps, token, mode, installing_set=None, private=False):
+    """Apply dependency mode for resolved deps.
+
+    Modes:
+      - "error": exit if any deps missing (default)
+      - "warn": print warning for missing deps, continue
+      - "skip": no-op
+      - "install": auto-install missing deps (with cycle detection)
+    """
+    if mode == "skip":
+        return
+    if deps is None:
+        return
+
+    satisfied, missing = check_deps(deps)
+
+    if not missing:
+        return
+
+    if mode == "warn":
+        print("  Warning: missing dependencies:")
+        for dep_name, dep_info in missing:
+            print(f"    - {dep_name} ({_dep_address(dep_info)})")
+        return
+
+    if mode == "install":
+        if installing_set is None:
+            installing_set = []
+        for dep_name, dep_info in missing:
+            dep_repo = dep_info.get("repo")
+            if not dep_repo:
+                print(f"::error::Dependency '{dep_name}' has no repo field")
+                sys.exit(1)
+            dep_repo, dep_package = _dep_target(dep_name, dep_info)
+            # Per-dep private field in deps.json, falling back to parent's flag
+            dep_private = dep_info.get("private", private)
+            dep_token = get_auth_token(private=dep_private) if dep_private != private else token
+            print(f"  {dep_name}: not installed, auto-installing...")
+            result = install_new_vendor(dep_repo, "latest", dep_token,
+                                        name=dep_name,
+                                        deps_mode="install",
+                                        installing_set=installing_set,
+                                        private=dep_private,
+                                        package=dep_package)
+            print(f"  Added vendor: {dep_name}")
+        return
+
+    # mode == "error" (default)
+    print("::error::Missing vendor dependencies:")
+    for dep_name, dep_info in missing:
+        address = _dep_address(dep_info)
+        print(f"  - {dep_name} ({address})")
+        print(f"    Install with: python3 .vendored/install {address}")
+    sys.exit(1)
+
+
+def _dep_target(dep_name, dep_info):
+    """(repo, package) of a deps.json entry.
+
+    `repo` may be typed as an address (owner/repo:package); a `package`
+    field names the package too, and wins. Exits on an invalid address.
+    """
+    try:
+        repo, package = parse_address(dep_info["repo"])
+    except AddressError as e:
+        print(f"::error::Dependency '{dep_name}': {e}")
+        sys.exit(1)
+    return repo, dep_info.get("package") or package
+
+
+def _dep_address(dep_info):
+    """A deps.json entry as an address, for messages."""
+    repo = dep_info.get("repo", "unknown")
+    package = dep_info.get("package")
+    if package and not repo.endswith(f":{package}"):
+        return format_address(repo, package)
+    return repo
+
+
+def _get_dep_mode(args_deps, vendor_config):
+    """Resolve dependency mode: CLI flag > per-vendor config > default 'error'."""
+    if args_deps is not None:
+        return args_deps
+    if vendor_config:
+        return vendor_config.get("dependency_mode", "error")
+    return "error"
+
+
+def topological_sort(vendors):
+    """Sort vendors by dependency graph (deps first).
+
+    Reads cached .vendored/manifests/<vendor>.deps for each vendor.
+    Returns sorted list of vendor names.
+    Falls back to alphabetical order if no deps exist.
+    Detects cycles and exits with error.
+    """
+    vendor_names = sorted(vendors.keys())
+
+    # Build adjacency: edges from dep -> dependent
+    # in_degree[v] = number of deps v has among installed vendors
+    in_degree = {name: 0 for name in vendor_names}
+    dependents = {name: [] for name in vendor_names}  # dep -> list of dependents
+    vendor_set = set(vendor_names)
+
+    for name in vendor_names:
+        deps = read_deps(name)
+        if not deps:
+            continue
+        for dep_name in deps:
+            if dep_name in vendor_set:
+                in_degree[name] += 1
+                dependents[dep_name].append(name)
+
+    # Kahn's algorithm
+    queue = sorted([n for n in vendor_names if in_degree[n] == 0])
+    result = []
+
+    while queue:
+        node = queue.pop(0)
+        result.append(node)
+        for dependent in sorted(dependents[node]):
+            in_degree[dependent] -= 1
+            if in_degree[dependent] == 0:
+                queue.append(dependent)
+                queue.sort()  # maintain alphabetical order among peers
+
+    if len(result) != len(vendor_names):
+        # Cycle detected — find the cycle members
+        cycle = [n for n in vendor_names if n not in result]
+        print(f"::error::Circular dependency detected among vendors: {', '.join(cycle)}")
+        sys.exit(1)
+
+    return result
+
+
+# ── Version detection ─────────────────────────────────────────────────────
+
+def get_current_version(vendor_name, vendor_config=None):
+    """Read the currently installed version for a vendor.
+
+    Checks manifest storage first, then falls back to legacy detection.
+    """
+    # Check manifest storage first
+    version = read_manifest_version(vendor_name)
+    if version:
+        return version
+
+    # Legacy fallback: scan config patterns
+    if not vendor_config:
+        return None
+
+    candidates = []
+
+    for pattern in vendor_config.get("allowed", []):
+        if ".version" in pattern or "prl-version" in pattern:
+            if "*" not in pattern and "?" not in pattern:
+                candidates.append(pattern)
+
+    for pattern in vendor_config.get("protected", []):
+        if pattern.endswith("/**"):
+            base_dir = pattern[:-3]
+            candidates.append(f"{base_dir}/.version")
+            break
+
+    for path in candidates:
+        if os.path.isfile(path):
+            return open(path).read().strip()
+
+    return None
+
+
+# ── Install execution ─────────────────────────────────────────────────────
+
+def download_and_run_install(repo, version, token, vendor_name=None,
+                             vendor_config=None, checkout=None, ref=None,
+                             package=None):
+    """Run the vendor's install.sh from its checkout.
+
+    Runs `bash <checkout>/install.sh <version>` in the adopting repository;
+    for a package vendor `bash <checkout>/<package>/install.sh <version>`,
+    with VENDOR_PACKAGE=<package> and VENDOR_REF its full tag
+    (<package>/vX.Y.Z). VENDOR_CHECKOUT is the repository's root either
+    way; for a root vendor VENDOR_PACKAGE is removed from the environment.
+    Sets VENDOR_REPO (the repo as configured), VENDOR_REF (the tag),
+    VENDOR_MANIFEST, VENDOR_INSTALL_DIR, VENDOR_LIB and VENDOR_CHECKOUT (the
+    checkout's absolute path) for the v2 contract. Still passes version as
+    positional arg for v1 backwards compat.
+
+    VENDOR_INSTALL_DIR is set to .vendored/pkg/<vendor>/ unless the vendor
+    has dogfood: true (dogfood vendors install into framework paths).
+
+    Returns: list of manifest files if install.sh wrote a manifest, else None.
+    """
+    ref = ref or f"{package_prefix(package)}v{version}"
+    script_path = os.path.join(checkout, installer_path(package))
+
+    # Create a temp file for the manifest
+    manifest_fd, manifest_path = tempfile.mkstemp(suffix=".manifest")
+    os.close(manifest_fd)
+
+    # Determine install dir (skip for dogfood vendors)
+    install_dir = None
+    is_dogfood = vendor_config.get("dogfood", False) if vendor_config else False
+    if vendor_name and not is_dogfood:
+        install_dir = f".vendored/pkg/{vendor_name}"
+        os.makedirs(install_dir, exist_ok=True)
+
+    try:
+        run_env = os.environ.copy()
+        run_env["GH_TOKEN"] = token if token else run_env.get("GH_TOKEN", "")
+        # v2 contract env vars
+        run_env["VENDOR_REPO"] = repo
+        run_env["VENDOR_REF"] = ref
+        run_env["VENDOR_MANIFEST"] = manifest_path
+        run_env["VENDOR_CHECKOUT"] = os.path.abspath(checkout)
+        if package:
+            run_env["VENDOR_PACKAGE"] = package
+        else:
+            # An inherited value would send fetch_file into a package dir.
+            run_env.pop("VENDOR_PACKAGE", None)
+        if install_dir:
+            run_env["VENDOR_INSTALL_DIR"] = install_dir
+        # Provide vendor helper library path
+        lib_path = os.path.abspath(".vendored/lib/vendor-helpers.sh")
+        if os.path.isfile(lib_path):
+            run_env["VENDOR_LIB"] = lib_path
+
+        run_result = subprocess.run(
+            ["bash", script_path, version],
+            capture_output=True, text=True, env=run_env
+        )
+        if run_result.stdout:
+            print(run_result.stdout, end="")
+        if run_result.stderr:
+            print(run_result.stderr, end="", file=sys.stderr)
+        if run_result.returncode != 0:
+            print(f"::error::{installer_path(package)} failed for "
+                  f"{format_address(repo, package)} "
+                  f"(exit {run_result.returncode})")
+            sys.exit(1)
+
+        # Read manifest if install.sh wrote one
+        manifest_files = None
+        if os.path.isfile(manifest_path) and os.path.getsize(manifest_path) > 0:
+            with open(manifest_path) as mf:
+                manifest_files = [line.strip() for line in mf if line.strip()]
+
+        return manifest_files
+    finally:
+        if os.path.isfile(manifest_path):
+            os.unlink(manifest_path)
+
+
+# ── Post-install hooks ─────────────────────────────────────────────────────
+
+def run_post_install_hook(vendor_name, install_dir, version):
+    """Run post-install.sh if it exists and .git/ is present.
+
+    After install.sh completes, checks for hooks/post-install.sh in the
+    vendor's install directory. Runs it with VENDOR_NAME, VENDOR_PKG_DIR,
+    and PROJECT_DIR set. Writes a version stamp to manifests.
+
+    Skipped for dogfood vendors (no install_dir) or non-git contexts.
+    """
+    if not install_dir:
+        return
+
+    hook_path = os.path.join(install_dir, "hooks", "post-install.sh")
+    if not os.path.isfile(hook_path):
+        return
+
+    if not os.path.isdir(".git"):
+        return
+
+    project_dir = os.path.abspath(".")
+    pkg_dir = os.path.abspath(install_dir)
+
+    env = os.environ.copy()
+    env["VENDOR_NAME"] = vendor_name
+    env["VENDOR_PKG_DIR"] = pkg_dir
+    env["PROJECT_DIR"] = project_dir
+
+    print(f"  Running post-install hook for {vendor_name}...")
+    result = subprocess.run(
+        ["bash", hook_path],
+        capture_output=True, text=True, env=env,
+        cwd=project_dir,
+    )
+    if result.stdout:
+        print(result.stdout, end="")
+    if result.stderr:
+        print(result.stderr, end="", file=sys.stderr)
+    if result.returncode != 0:
+        print(f"::error::post-install.sh failed for {vendor_name} "
+              f"(exit {result.returncode})")
+        sys.exit(1)
+
+    # Write version stamp
+    os.makedirs(MANIFESTS_DIR, exist_ok=True)
+    stamp_path = os.path.join(MANIFESTS_DIR, f"{vendor_name}.post-installed")
+    with open(stamp_path, "w") as f:
+        f.write(f"{version}\n")
+
+
+# ── Post-validation (add path) ────────────────────────────────────────────
+
+def find_new_entry(before_vendors, after_vendors):
+    """Find the vendor key that was added between before and after configs."""
+    new_keys = set(after_vendors.keys()) - set(before_vendors.keys())
+    if not new_keys:
+        return None, None
+    key = next(iter(new_keys))
+    return key, after_vendors[key]
+
+
+def validate_entry(vendor_name, entry):
+    """Validate that a new vendor entry has all required fields."""
+    required = ["repo", "protected", "install_branch"]
+    missing = [f for f in required if f not in entry]
+    if missing:
+        print(f"::error::Vendor '{vendor_name}' missing required fields: {', '.join(missing)}")
+        print("install.sh must self-register with: repo, protected, install_branch")
+        sys.exit(1)
+
+
+# ── Registry refresh (update path) ────────────────────────────────────────
+
+def _read_bytes(path):
+    """Return a file's bytes, or None if it does not exist."""
+    if not os.path.isfile(path):
+        return None
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def snapshot_vendor_state(vendor_name):
+    """Snapshot what an install may rewrite: the vendor's config and registry.
+
+    Taken before install.sh runs so refresh_registry() can tell what the
+    installed version shipped from what the repository already had.
+    """
+    config_path = os.path.join(CONFIGS_DIR, f"{vendor_name}.json")
+    registry_path = os.path.join(MANIFESTS_DIR, f"{vendor_name}.registry")
+    return {
+        "config": _read_bytes(config_path),
+        "registry": _read_bytes(registry_path),
+        "legacy": _read_bytes(CONFIG_PATH),
+    }
+
+
+def _shipped_registry(vendor_name, snapshot):
+    """Return the registry the installed version shipped, or None.
+
+    Looked for in the same places the add path reads: the `_vendor` block of
+    .vendored/configs/<vendor>.json, the vendor's entry under `vendors` in the
+    legacy .vendored/config.json, or a .vendored/manifests/<vendor>.registry
+    install.sh wrote. A block left over from before the install (the file is
+    byte-for-byte what it was) is not counted as shipped, unless no registry
+    file existed, in which case it is the registry in use anyway.
+    """
+    config_path = os.path.join(CONFIGS_DIR, f"{vendor_name}.json")
+    after = _read_bytes(config_path)
+    if after is not None:
+        raw = json.loads(after)
+        changed = after != snapshot["config"]
+        if "_vendor" in raw and (changed or snapshot["registry"] is None):
+            return dict(raw["_vendor"])
+
+    after = _read_bytes(CONFIG_PATH)
+    if after is not None and after != snapshot["legacy"]:
+        entry = json.loads(after).get("vendors", {}).get(vendor_name)
+        if entry is not None:
+            return {k: v for k, v in entry.items() if k in REGISTRY_FIELDS}
+
+    registry_path = os.path.join(MANIFESTS_DIR, f"{vendor_name}.registry")
+    after = _read_bytes(registry_path)
+    if after is not None and after != snapshot["registry"]:
+        return json.loads(after)
+    return None
+
+
+def _restore_project_config(vendor_name, snapshot):
+    """Keep the repository's own .vendored/configs/<vendor>.json.
+
+    The repository's keys keep the values they had before the install; a key
+    install.sh added that the repository did not have is kept. `_vendor` and
+    registry fields are stripped, as save_vendor_config() does. When nothing
+    but `_vendor` changed, the file is restored byte for byte.
+    """
+    config_path = os.path.join(CONFIGS_DIR, f"{vendor_name}.json")
+    after = _read_bytes(config_path)
+    before = snapshot["config"]
+    if after is None:
+        if before is not None:
+            with open(config_path, "wb") as f:
+                f.write(before)
+        return
+    old = json.loads(before) if before is not None else {}
+    new = json.loads(after)
+    merged = {k: v for k, v in new.items()
+              if k != "_vendor" and k not in REGISTRY_FIELDS}
+    for k, v in old.items():
+        if k != "_vendor" and k not in REGISTRY_FIELDS:
+            merged[k] = v
+    old_project = {k: v for k, v in old.items()
+                   if k != "_vendor" and k not in REGISTRY_FIELDS}
+    if before is not None and merged == old and old == old_project:
+        data = before
+    else:
+        data = (json.dumps(merged, indent=2) + "\n").encode()
+    if data != after:
+        with open(config_path, "wb") as f:
+            f.write(data)
+
+
+def _clean_legacy_entry(vendor_name, snapshot):
+    """Drop an entry install.sh wrote into the legacy config.json.
+
+    Only when the vendor already has its per-vendor config (it is registered
+    there) and the entry is new, as the add path does after migrating it.
+    """
+    after = _read_bytes(CONFIG_PATH)
+    if after is None or after == snapshot["legacy"]:
+        return
+    if not os.path.isfile(os.path.join(CONFIGS_DIR, f"{vendor_name}.json")):
+        return
+    before = json.loads(snapshot["legacy"]) if snapshot["legacy"] else {}
+    if vendor_name in before.get("vendors", {}):
+        return
+    raw_config = json.loads(after)
+    raw_vendors = raw_config.get("vendors", {})
+    if vendor_name not in raw_vendors:
+        return
+    del raw_vendors[vendor_name]
+    if not raw_vendors:
+        del raw_config["vendors"]
+    with open(CONFIG_PATH, "w") as f:
+        json.dump(raw_config, f, indent=2)
+        f.write("\n")
+
+
+def refresh_registry(vendor_name, old_registry, snapshot):
+    """Make the registry that of the installed version.
+
+    Vendor-owned fields (VENDOR_OWNED_FIELDS) are replaced by what the
+    installed version shipped; one it no longer ships is removed, so a vendor
+    can drop entries from `allowed`. Repository-owned fields
+    (REPO_OWNED_FIELDS) keep the values the registry had. The repository's
+    .vendored/configs/<vendor>.json is not overwritten. When the installed
+    version ships no registry, the existing one is kept as it is.
+
+    Returns the registry now in force.
+    """
+    old_registry = {k: v for k, v in (old_registry or {}).items()
+                    if k in REGISTRY_FIELDS}
+    shipped = _shipped_registry(vendor_name, snapshot)
+    _restore_project_config(vendor_name, snapshot)
+    _clean_legacy_entry(vendor_name, snapshot)
+    if shipped is None:
+        # Keep the registry in force; write it out when it lived only in
+        # the config file, whose registry fields were just stripped.
+        registry_path = os.path.join(MANIFESTS_DIR, f"{vendor_name}.registry")
+        if snapshot["registry"] is not None:
+            with open(registry_path, "wb") as f:
+                f.write(snapshot["registry"])
+        elif old_registry:
+            write_registry(vendor_name, old_registry)
+        return old_registry
+
+    registry = {k: v for k, v in shipped.items() if k in VENDOR_OWNED_FIELDS}
+    # The vendor's identity, (repo, package): a block that names no repo
+    # keeps both; one that names the same repo and no package keeps the
+    # package (an installer need not repeat it); one that names another
+    # repo, or ships a package, moves the vendor there.
+    if "repo" not in registry:
+        for k in ("repo", "package"):
+            if k in old_registry and k not in registry:
+                registry[k] = old_registry[k]
+    elif ("package" not in registry and "package" in old_registry
+          and registry["repo"] == old_registry.get("repo")):
+        registry["package"] = old_registry["package"]
+    for k in REPO_OWNED_FIELDS:
+        if k in old_registry:
+            registry[k] = old_registry[k]
+    write_registry(vendor_name, registry)
+    return registry
+
+
+# ── Core install logic ────────────────────────────────────────────────────
+
+def install_new_vendor(repo, version, token, name=None, deps_mode=None,
+                       installing_set=None, private=False,
+                       allow_labelled=False, package=None):
+    """First-time add: pre-validate, run install.sh, post-validate.
+
+    `package` names a package of `repo` (owner/repo:package); None is the
+    repository's root vendor.
+    """
+    if not name:
+        name = vendor_name_for(repo, package)
+    if installing_set is None:
+        installing_set = []
+    address = format_address(repo, package)
+    if address in installing_set:
+        chain = " -> ".join(installing_set) + " -> " + address
+        print(f"::error::Circular dependency detected: {chain}")
+        sys.exit(1)
+    installing_set.append(address)
+
+    # Pre-validate: the version's tag, then that tag has an installer
+    # A root vendor's messages name its repo, as before; a package's name
+    # the vendor (one repo has several).
+    resolved = resolve_version(name if package else repo, repo, version,
+                               token, allow_labelled=allow_labelled,
+                               name=name, package=package)
+    with fetch_vendor(repo, resolved.tag, token, resolved.commit,
+                      by_commit=bool(resolved.override)) as checkout:
+        check_install_sh(checkout, repo, package, token)
+        return _add_from_checkout(repo, resolved, token, name, deps_mode,
+                                  installing_set, private, checkout,
+                                  package=package)
+
+
+def _add_from_checkout(repo, resolved, token, name, deps_mode,
+                       installing_set, private, checkout, package=None):
+    """The add path once the vendor is fetched at the resolved tag."""
+    resolved_version = resolved.version
+    ref = resolved.tag
+
+    # Check dependencies
+    deps = download_deps(checkout, **_for_package(package))
+    if deps:
+        mode = deps_mode if deps_mode is not None else "error"
+        resolve_deps(deps, token, mode, installing_set, private=private)
+
+    config = load_config()
+    vendors = config.get("vendors", {})
+
+    # Check not already registered
+    if name in vendors:
+        print(f"::error::Vendor '{name}' is already registered.")
+        print("Use .vendored/install <vendor> to update existing vendors.")
+        sys.exit(1)
+
+    # One vendor per (repo, package): two packages of one repository, or a
+    # package and the repository's root vendor, are separate vendors.
+    for vname, vcfg in vendors.items():
+        if vcfg.get("repo") == repo and vcfg.get("package") == package:
+            print(f"::error::Vendor '{vname}' already registered for "
+                  f"{format_address(repo, package)}; it cannot be added "
+                  f"again as '{name}'.")
+            print("Use .vendored/install <vendor> to update existing vendors.")
+            sys.exit(1)
+
+    # Snapshot config before
+    before_vendors = dict(vendors)
+
+    # Run install.sh (no vendor_config for new vendors — they don't have one yet)
+    print(f"Adding {format_address(repo, package)} "
+          f"{resolved.override or (ref if package else 'v' + resolved_version)}"
+          "...")
+    manifest_files = download_and_run_install(repo, resolved_version, token,
+                                              vendor_name=name,
+                                              checkout=checkout, ref=ref,
+                                              package=package)
+
+    # Post-validate: reload config and find new entry
+    after_config = load_config()
+    after_vendors = after_config.get("vendors", {})
+
+    new_key, new_entry = find_new_entry(before_vendors, after_vendors)
+
+    # install.sh writes to config.json (monolithic), but load_config() may be
+    # reading from configs/ (per-vendor). Check config.json directly as fallback.
+    if new_key is None and os.path.isfile(CONFIG_PATH):
+        with open(CONFIG_PATH) as f:
+            raw_config = json.load(f)
+        raw_vendors = raw_config.get("vendors", {})
+        new_key, new_entry = find_new_entry(before_vendors, raw_vendors)
+        if new_key and new_entry:
+            # Migrate the new entry into per-vendor config
+            save_vendor_config(new_key, new_entry)
+            # Clean up from config.json
+            del raw_config["vendors"][new_key]
+            if not raw_config["vendors"]:
+                del raw_config["vendors"]
+            with open(CONFIG_PATH, "w") as f:
+                json.dump(raw_config, f, indent=2)
+                f.write("\n")
+
+    # Auto-register: if install.sh didn't write a config or wrote one without
+    # _vendor fields, the framework generates the registry entry from what it
+    # already knows (repo, manifest files, vendor name).
+    if new_key is None:
+        # install.sh wrote no config — derive vendor name from repo
+        new_key = name if name else vendor_name_for(repo, package)
+        new_entry = {}
+
+    # Fill in missing registry fields
+    if "repo" not in new_entry:
+        new_entry["repo"] = repo
+    if package and "package" not in new_entry:
+        new_entry["package"] = package
+    if "install_branch" not in new_entry:
+        new_entry["install_branch"] = f"chore/install-{new_key}"
+    if "protected" not in new_entry:
+        # Derive from manifest: collect unique directory prefixes
+        protected = set()
+        if manifest_files:
+            for f in manifest_files:
+                # Use the top-level directory as a glob pattern
+                parts = f.split("/")
+                if len(parts) > 1:
+                    protected.add(f"{parts[0]}/**")
+                else:
+                    protected.add(f)
+        if not protected:
+            protected = {f".vendored/pkg/{new_key}/**"}
+        new_entry["protected"] = sorted(protected)
+    if private:
+        # Repository-owned: kept by every later update (refresh_registry).
+        new_entry["private"] = True
+
+    save_vendor_config(new_key, new_entry)
+
+    # Process manifest if install.sh wrote one
+    if manifest_files:
+        validate_manifest(manifest_files)
+        write_manifest(new_key, manifest_files)
+        write_manifest_version(new_key, recorded_version(resolved))
+        write_manifest_commit(new_key, resolved.commit)
+
+    # Cache resolved deps
+    if deps:
+        write_deps(new_key, list(deps.keys()))
+
+    # Install the schema if the vendor provides one
+    schema = download_schema(checkout, **_for_package(package))
+    if schema:
+        write_schema(new_key, schema)
+
+    # Run post-install hook
+    install_dir = f".vendored/pkg/{new_key}" if not new_entry.get("dogfood") else None
+    run_post_install_hook(new_key, install_dir, resolved_version)
+
+    print(f"\nAdded vendor: {new_key}")
+    print(f"  repo: {new_entry['repo']}")
+    if new_entry.get("package"):
+        print(f"  package: {new_entry['package']}")
+    print(f"  version: {recorded_version(resolved)}")
+    if manifest_files:
+        print(f"  manifest: {len(manifest_files)} files")
+    print(f"  protected: {', '.join(new_entry.get('protected', []))}")
+    if new_entry.get("allowed"):
+        print(f"  allowed: {', '.join(new_entry['allowed'])}")
+
+    return _result(new_key, "none", resolved, True)
+
+
+def _result(vendor_name, old_version, resolved, changed,
+            install_branch=None):
+    """One vendor's result; `overridden` marks an install at an override.
+
+    `install_branch` is the registry's install_branch as it was before an
+    update (see install_branch_for).
+    """
+    result = {
+        "vendor": vendor_name,
+        "old_version": old_version,
+        "new_version": recorded_version(resolved),
+        "changed": changed,
+    }
+    if install_branch:
+        result["install_branch"] = install_branch
+    if resolved.override:
+        result["overridden"] = True
+    return result
+
+
+def install_branch_for(result, vendors):
+    """The branch prefix a pull request for this result is pushed on.
+
+    An update takes it from the vendor's registry as it was before the
+    update (kept in the result), not from the one the installed version
+    shipped: .vendored/check reads install_branch from the registry at the
+    pull request's base, so an update that changes install_branch must
+    still land on a branch the base accepts. A new vendor (nothing before
+    it) uses the registry now on disk.
+    """
+    name = result["vendor"]
+    if result.get("install_branch"):
+        return result["install_branch"]
+    return vendors.get(name, {}).get("install_branch", f"chore/install-{name}")
+
+
+def install_existing_vendor(vendor_name, vendor_config, requested_version,
+                            force=False, deps_mode=None, installing_set=None,
+                            post_install_only=False, allow_labelled=False):
+    """Update path: resolve version, skip if current, run install.sh."""
+    if installing_set is None:
+        installing_set = []
+    repo = vendor_config.get("repo")
+    if not repo:
+        print(f"::error::Vendor '{vendor_name}' has no repo in its registry "
+              f"(.vendored/manifests/{vendor_name}.registry)")
+        sys.exit(1)
+    address = format_address(repo, vendor_config.get("package"))
+    if address in installing_set:
+        chain = " -> ".join(installing_set) + " -> " + address
+        print(f"::error::Circular dependency detected: {chain}")
+        sys.exit(1)
+    installing_set.append(address)
+
+    token = get_auth_token(vendor_config)
+    package = vendor_config.get("package")
+    resolved = resolve_version(vendor_name, repo, requested_version, token,
+                               allow_labelled=allow_labelled, package=package)
+    target_version = recorded_version(resolved)
+    current_version = get_current_version(vendor_name, vendor_config)
+    recorded = read_manifest_commit(vendor_name)
+
+    if resolved.override:
+        # A branch moves: at the override only when the ref and the commit
+        # are both the recorded ones.
+        current = (current_version == target_version
+                   and recorded == resolved.commit)
+        at = f"override {resolved.override} ({resolved.commit})"
+    else:
+        current = current_version == target_version
+        at = resolved.tag if package else f"v{target_version}"
+        if current and recorded and recorded != resolved.commit:
+            print(f"::warning::{vendor_name}: tag {resolved.tag} now points "
+                  f"at {resolved.commit}, recorded {recorded}")
+
+    if current and not force:
+        print(f"{vendor_name}: already at {at}, skipping")
+        return _result(vendor_name, current_version or "none", resolved,
+                       False)
+
+    ref = resolved.tag
+    with fetch_vendor(repo, ref, token, resolved.commit,
+                      by_commit=bool(resolved.override)) as checkout:
+        check_install_sh(checkout, repo, package, token)
+
+        # Check dependencies for the target version
+        deps = download_deps(checkout, **_for_package(package))
+        if deps:
+            mode = _get_dep_mode(deps_mode, vendor_config)
+            resolve_deps(deps, token, mode, installing_set)
+
+        print(f"{vendor_name}: {current_version or 'none'} -> {target_version}")
+        snapshot = snapshot_vendor_state(vendor_name)
+        coordinator = _coordinator_hash()
+        manifest_files = download_and_run_install(repo, resolved.version,
+                                                  token,
+                                                  vendor_name=vendor_name,
+                                                  vendor_config=vendor_config,
+                                                  checkout=checkout, ref=ref,
+                                                  package=package)
+        # Read now: the checkout is removed before a re-exec below.
+        schema = download_schema(checkout, **_for_package(package))
+
+    # The registry and manifest become those of the installed version.
+    # Done before a re-exec so the new coordinator sees them.
+    registry = refresh_registry(vendor_name, vendor_config, snapshot)
+
+    # Process manifest if install.sh wrote one: it replaces the old one.
+    if manifest_files:
+        validate_manifest(manifest_files)
+        write_manifest(vendor_name, manifest_files)
+        write_manifest_version(vendor_name, target_version)
+        write_manifest_commit(vendor_name, resolved.commit)
+
+    print(f"  protected: {', '.join(registry.get('protected', []))}")
+    if registry.get("allowed"):
+        print(f"  allowed: {', '.join(registry['allowed'])}")
+
+    # Self-bootstrap: if install.sh updated the coordinator on disk,
+    # re-exec so post-install steps use the new code.
+    if not post_install_only:
+        _maybe_reexec(coordinator)
+
+    # Cache resolved deps
+    if deps:
+        write_deps(vendor_name, list(deps.keys()))
+
+    # Install the schema if the vendor provides one
+    if schema:
+        write_schema(vendor_name, schema)
+
+    # Run post-install hook
+    is_dogfood = vendor_config.get("dogfood", False)
+    install_dir = f".vendored/pkg/{vendor_name}" if not is_dogfood else None
+    run_post_install_hook(vendor_name, install_dir, resolved.version)
+
+    return _result(vendor_name, current_version or "none", resolved, True,
+                   vendor_config.get("install_branch"))
+
+
+# ── Output ────────────────────────────────────────────────────────────────
+
+def write_github_output(pairs):
+    """Write key=value pairs to $GITHUB_OUTPUT file if env var is set."""
+    output_file = os.environ.get("GITHUB_OUTPUT")
+    if not output_file:
+        return
+    with open(output_file, "a") as f:
+        for key, value in pairs.items():
+            f.write(f"{key}={value}\n")
+
+
+def output_result(result):
+    """Output a single vendor result as key=value lines."""
+    print(f"vendor={result['vendor']}")
+    print(f"old_version={result['old_version']}")
+    print(f"new_version={result['new_version']}")
+    print(f"changed={str(result['changed']).lower()}")
+
+    config = load_config()
+    install_branch = install_branch_for(result, config.get("vendors", {}))
+
+    write_github_output({
+        "vendor": result["vendor"],
+        "old_version": result["old_version"],
+        "new_version": result["new_version"],
+        "changed": str(result["changed"]).lower(),
+        "install_branch": install_branch,
+    })
+
+
+def output_results(results):
+    """Output results. For single vendor, key=value. For multiple, JSON."""
+    changed = [r for r in results if r["changed"]]
+    if len(results) == 1:
+        output_result(results[0])
+    else:
+        print(f"results={json.dumps(changed)}")
+        print(f"changed_count={len(changed)}")
+
+        write_github_output({
+            "changed_vendors": json.dumps(changed),
+            "changed_count": str(len(changed)),
+            "changed": str(len(changed) > 0).lower(),
+        })
+
+
+# ── PR creation ───────────────────────────────────────────────────────────
+
+def get_pr_metadata(results, skipped=None):
+    """Determine PR branch, title, and body from install results.
+
+    `skipped` (one line per vendor an `all` run did not install, with why)
+    is listed at the end of the body.
+    """
+    meta = _pr_metadata(results)
+    if meta is not None and skipped:
+        meta["body"] += ("\n\n**Skipped** (not installed; the run failed "
+                         "for them):\n"
+                         + "".join(f"\n- {line}" for line in skipped))
+    return meta
+
+
+def _automerge_decision(changed, vendors):
+    """Whether to request auto-merge, and the body line saying so.
+
+    One rule for one vendor and for several: requested when every vendor
+    the pull request changes has `"automerge": true` in its config, not
+    when any one of them has it false or unset. Only the changed vendors
+    decide (one an `all` run skipped, or found current, does not count).
+    """
+    names = [r["vendor"] for r in changed]
+    refusing = [n for n in names
+                if vendors.get(n, {}).get("automerge") is not True]
+    if not refusing:
+        return True, (f"**Auto-merge:** requested: every updated vendor "
+                      f"({', '.join(names)}) allows it (`automerge` is "
+                      "`true`).")
+    verb = "does" if len(refusing) == 1 else "do"
+    return False, (f"**Auto-merge:** not requested: {', '.join(refusing)} "
+                   f"{verb} not allow it (`automerge` is not `true`).")
+
+
+def _pr_metadata(results):
+    changed = [r for r in results if r["changed"]]
+    if not changed:
+        return None
+
+    config = load_config()
+    vendors = config.get("vendors", {})
+    automerge, automerge_line = _automerge_decision(changed, vendors)
+
+    if len(results) == 1:
+        r = changed[0]
+        install_branch = install_branch_for(r, vendors)
+        return {
+            "branch": f"{install_branch}-v{r['new_version']}",
+            "title": f"chore: install {r['vendor']} v{r['new_version']}",
+            "body": (
+                f"Automated vendor update for **{r['vendor']}**.\n\n"
+                f"**Version:** `{r['old_version']}` \u2192 `{r['new_version']}`"
+                f"\n\n{automerge_line}"
+            ),
+            "automerge": automerge,
+        }
+    else:
+        vendor_versions = ", ".join(
+            f"{r['vendor']} v{r['new_version']}" for r in changed
+        )
+        return {
+            "branch": MULTI_VENDOR_INSTALL_BRANCH,
+            "title": f"chore: install {vendor_versions}",
+            "body": (f"Automated vendor updates.\n\n**Updated:** "
+                     f"{vendor_versions}\n\n{automerge_line}"),
+            "automerge": automerge,
+        }
+
+
+WORKFLOWS_DIR = ".github/workflows/"
+
+
+def staged_workflow_files():
+    """Return the staged paths under .github/workflows/ (written or removed)."""
+    result = subprocess.run(
+        ["git", "diff", "--cached", "--name-only", "--no-renames", "--",
+         WORKFLOWS_DIR],
+        capture_output=True, text=True,
+    )
+    out = result.stdout if isinstance(result.stdout, str) else ""
+    return sorted(line.strip() for line in out.splitlines() if line.strip())
+
+
+def unstage_workflow_files():
+    """Unstage .github/workflows/ (the files stay on disk)."""
+    subprocess.run(
+        ["git", "reset", "HEAD", "--", WORKFLOWS_DIR],
+        capture_output=True,
+    )
+
+
+# git-cicd, when the repository has it installed: the program and the
+# config it generates the workflows from (gv-5bd7).
+GIT_CICD_PROGRAM = ".vendored/pkg/git-cicd/git-cicd"
+GIT_CICD_CONFIG = ".vendored/configs/git-cicd.json"
+# For a test only: with a value, the workflows are not regenerated (the
+# real-install control case shows what that leaves).
+NO_REGENERATE_ENV = "GIT_VENDORED_NO_REGENERATE"
+
+
+def git_cicd_installed():
+    """True when git-cicd is installed: its program and its config exist."""
+    return (os.path.isfile(GIT_CICD_PROGRAM)
+            and os.path.isfile(GIT_CICD_CONFIG))
+
+
+def workflow_snapshot():
+    """{path: content} of the files directly under .github/workflows/."""
+    found = {}
+    if os.path.isdir(WORKFLOWS_DIR):
+        for name in os.listdir(WORKFLOWS_DIR):
+            path = WORKFLOWS_DIR + name
+            if os.path.isfile(path):
+                with open(path, "rb") as f:
+                    found[path] = f.read()
+    return found
+
+
+def regenerate_workflows():
+    """Run `git-cicd generate` when git-cicd is installed; None, or why not.
+
+    A vendor's install, update or removal may change a jobs file the
+    repository's git-cicd config includes, so the generated workflows are
+    written again from the config, from the repository's root, with the
+    git-cicd installed now. Says in one line which workflows changed, or
+    that none did. Without git-cicd nothing is run and nothing is said.
+    When generate fails, its output and the reason are printed on stderr
+    and the reason is returned (the caller still proposes the change and
+    exits non-zero).
+    """
+    if not git_cicd_installed():
+        return None
+    if os.environ.get(NO_REGENERATE_ENV):
+        print(f"git-cicd generate: not run ({NO_REGENERATE_ENV} is set, "
+              "for a test)")
+        return None
+    before = workflow_snapshot()
+    try:
+        result = subprocess.run([GIT_CICD_PROGRAM, "generate"],
+                                capture_output=True, text=True)
+        output = ((result.stdout or "") + (result.stderr or "")).strip()
+        code = result.returncode
+    except OSError as e:
+        output, code = str(e), None
+    if code != 0:
+        lines = [line for line in output.splitlines() if line.strip()]
+        why = lines[-1].strip() if lines else f"exit {code}"
+        if output:
+            print(output, file=sys.stderr)
+        print(f"::error::The workflows could not be regenerated: "
+              f"{GIT_CICD_PROGRAM} generate failed: {why}", file=sys.stderr)
+        return why
+    after = workflow_snapshot()
+    changed = sorted(path for path in set(before) | set(after)
+                     if before.get(path) != after.get(path))
+    if changed:
+        print("git-cicd generate: workflows changed: " + ", ".join(changed))
+    else:
+        print("git-cicd generate: no workflow changed")
+    return None
+
+
+def regeneration_note(why):
+    """Pull request body section: the workflows could not be regenerated."""
+    return "\n".join([
+        "",
+        "",
+        "### Workflows not regenerated",
+        "",
+        f"`{GIT_CICD_PROGRAM} generate` failed after this change, so the "
+        "workflows under `.github/workflows/` were not regenerated from "
+        f"`{GIT_CICD_CONFIG}` and git-cicd's check fails here until they "
+        "are:",
+        "",
+        "```",
+        why,
+        "```",
+        "",
+        f"Fix the cause, then run `{GIT_CICD_PROGRAM} generate` on this "
+        "branch and commit `.github/workflows/`.",
+    ])
+
+
+def _auth_header(token):
+    """The HTTP header value git sends to authenticate with `token`."""
+    basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+    return f"AUTHORIZATION: basic {basic}"
+
+
+def _scrub(text, token):
+    """Remove a token (and its header form) from text that is printed."""
+    text = (text or "").strip()
+    if token:
+        for secret in (token, _auth_header(token).split()[-1]):
+            text = text.replace(secret, "***")
+    return text
+
+
+def _push_url():
+    """origin's push URL, or github.com's root when it cannot be read."""
+    result = subprocess.run(
+        ["git", "remote", "get-url", "--push", "origin"],
+        capture_output=True, text=True,
+    )
+    url = (result.stdout or "").strip() if result.returncode == 0 else ""
+    return url or "https://github.com/"
+
+
+def push_branch(branch, token=None):
+    """Push `branch` to origin, with `token` when given.
+
+    --force-with-lease: install branches are ephemeral automation
+    artifacts; a stale remote ref from a prior run must not block the push.
+    (.vendored/remove --pr pushes only a branch origin does not have.)
+
+    With a token (the write token), it is passed as an http.extraHeader for
+    origin's push URL through GIT_CONFIG_* (see _auth_env): never in argv,
+    never printed, never written to .git/config. actions/checkout persists
+    its own GITHUB_TOKEN header in the local config, so the headers are reset
+    first and git sends the token's header alone. Without a token, git
+    pushes with what the checkout configured.
+    """
+    env = None
+    if token:
+        env = _auth_env(os.environ.copy(), _push_url(), _auth_header(token))
+    return subprocess.run(
+        ["git", "push", "--force-with-lease", "-u", "origin", branch],
+        capture_output=True, text=True, env=env,
+    )
+
+
+def _gh_env(token):
+    """The environment gh runs in: GH_TOKEN set to `token` when given."""
+    env = os.environ.copy()
+    if token:
+        env["GH_TOKEN"] = token
+    return env
+
+
+def open_pull_request(title, body, head, base, env):
+    """Open a pull request of `head` into `base` with gh (the host act)."""
+    return subprocess.run(
+        ["gh", "pr", "create", "--title", title, "--body", body,
+         "--head", head, "--base", base],
+        capture_output=True, text=True, env=env,
+    )
+
+
+def workflow_files_note(results, paths):
+    """PR body section listing workflow files left out, and how to add them."""
+    changed = [r["vendor"] for r in results if r["changed"]]
+    owners = []
+    for vendor in changed:
+        manifest = set(read_manifest(vendor) or [])
+        if vendor == "git-cicd" or manifest.intersection(paths):
+            owners.append(vendor)
+    if not owners:
+        owners = changed
+    lines = [
+        "",
+        "",
+        "### Workflow files not included",
+        "",
+        "This branch was pushed with a token that may not write workflow "
+        "files, so these changes were left out:",
+        "",
+    ]
+    lines += [f"- `{path}`" for path in paths]
+    lines += ["", "To add them, on this branch:", ""]
+    for vendor in owners:
+        if vendor == "git-cicd":
+            lines.append(f"- {vendor}: run `.vendored/pkg/git-cicd/git-cicd "
+                         "generate` and commit `.github/workflows/`")
+        else:
+            lines.append(f"- {vendor}: run `python3 .vendored/install "
+                         f"{vendor} --force` with a token that may write "
+                         "workflow files and commit `.github/workflows/`")
+    lines += ["", f"Set a `{WRITE_TOKEN_ENV}` secret with workflow write "
+              "permission, declared by the job that runs the install, to "
+              "carry them in future install PRs."]
+    return "\n".join(lines)
+
+
+def require_write_token_in_ci(allow_workflow_token=False):
+    """Fail --pr under CI when no write token is set, before anything changes.
+
+    Without CICD_WRITE_TOKEN (or the deprecated VENDOR_PAT) the pull request
+    would be opened with the workflow's own GITHUB_TOKEN: GitHub starts no
+    workflows for it, so it gets no checks and cannot merge where a verdict
+    is required, and where Actions may not open pull requests the run fails
+    after pushing its branch. Outside CI (GITHUB_ACTIONS unset), or with
+    --allow-workflow-token, nothing is checked. run() calls it after
+    refuse_pr_under_override, so under an override that refusal is the one
+    given.
+    """
+    if allow_workflow_token or not os.environ.get("GITHUB_ACTIONS"):
+        return
+    if write_token():
+        return
+    print(f"::error::--pr needs a {WRITE_TOKEN_ENV} secret in CI: without it "
+          "the pull request would be opened with the workflow's own token, "
+          "so no checks would run on it (and where GitHub Actions may not "
+          "open pull requests, the run would fail after pushing its branch).")
+    print(f"Add a {WRITE_TOKEN_ENV} secret (a token that may push branches, "
+          "open pull requests and write workflow files) and declare it in "
+          "the git-cicd job that runs this install, so the job is given it.")
+    print(f"To open the pull request with the workflow's own token on "
+          f"purpose, pass {ALLOW_WORKFLOW_TOKEN_FLAG}. Nothing was changed.")
+    sys.exit(1)
+
+
+def refuse_pr_under_override():
+    """Fail --pr while VENDORED_OVERRIDES (or GIT_DEPS_OVERRIDES) is set.
+
+    Before anything changes. An override installs a vendor at an unreleased
+    ref, for a test workspace: such an install is never proposed to a
+    repository. A variable counts as set when its value is not empty
+    (refuse_pr_while_overridden).
+    """
+    refuse_pr_while_overridden()
+
+
+NO_CHECKS_NOTE = (
+    "\n\nOpened with the workflow's own token, so no checks will run on "
+    f"this pull request; a `{WRITE_TOKEN_ENV}` secret changes that.")
+
+
+def create_pull_request(results, skipped=None, regen_failure=None):
+    """Create a PR with vendor install changes.
+
+    `skipped` names the vendors an `all` run could not install, for the body.
+    `regen_failure` is why `git-cicd generate` failed after the install, for
+    the body (regenerate_after_install).
+
+    Never for a vendor installed at an override: that is refused before
+    any branch is made or pushed.
+    """
+    overridden = [r["vendor"] for r in results if r.get("overridden")]
+    if overridden:
+        print(f"::error::No pull request: {', '.join(overridden)} "
+              "installed at a VENDORED_OVERRIDES override (an unreleased "
+              "ref, for a "
+              "test); nothing was pushed.")
+        sys.exit(1)
+    meta = get_pr_metadata(results, skipped)
+    if meta is None:
+        print("No vendor changes to create PR for")
+        return
+
+    branch = meta["branch"]
+    title = meta["title"]
+    body = meta["body"]
+
+    # The pull request is opened (and auto-merge requested) with the write
+    # token (CICD_WRITE_TOKEN, else the deprecated VENDOR_PAT) when it is set:
+    # GitHub starts no workflows for a pull request opened with a workflow's
+    # own GITHUB_TOKEN, so it would get no checks.
+    pat = write_token()
+    pr_token = pat or os.environ.get("GITHUB_TOKEN", "")
+    gh_env = _gh_env(pr_token)
+
+    subprocess.run(
+        ["git", "config", "user.name", "github-actions[bot]"],
+        check=True, capture_output=True,
+    )
+    subprocess.run(
+        ["git", "config", "user.email",
+         "github-actions[bot]@users.noreply.github.com"],
+        check=True, capture_output=True,
+    )
+
+    subprocess.run(
+        ["git", "checkout", "-b", branch],
+        check=True, capture_output=True,
+    )
+    subprocess.run(["git", "add", "-A"], check=True, capture_output=True)
+
+    # Workflow files (.github/workflows/) this install wrote or removed.
+    # The workflow's own GITHUB_TOKEN may not push them (it lacks the
+    # `workflows` permission), so they are kept only when a write token is set
+    # and the push is made with it; otherwise they are unstaged and the PR
+    # body lists them with what to run and commit.
+    workflow_files = staged_workflow_files()
+    keep_workflows = bool(workflow_files and pat)
+    left_out = []
+    if not keep_workflows:
+        unstage_workflow_files()
+        left_out = workflow_files
+
+    diff_result = subprocess.run(["git", "diff", "--cached", "--quiet"])
+    if diff_result.returncode == 0:
+        print("No changes to commit")
+        if left_out:
+            print(f"Workflow files changed but were left out (set "
+                  f"{WRITE_TOKEN_ENV} to a token that may write workflows "
+                  "to carry them):")
+            for path in left_out:
+                print(f"  {path}")
+        return
+
+    # Skip git hooks: the install script is the authorized mechanism
+    # for modifying vendor files. The check guard rejects manual edits,
+    # not automated installs.
+    subprocess.run(
+        ["git", "commit", "--no-verify", "-m", title],
+        check=True, capture_output=True,
+    )
+    # Fetch the remote branch (if it exists) so --force-with-lease has a
+    # valid baseline.  On a fresh CI clone the remote ref is unknown,
+    # causing --force-with-lease to reject the push with "stale info".
+    subprocess.run(
+        ["git", "fetch", "origin", branch],
+        capture_output=True,
+    )
+    # Every push is made with the write token when it is set, not only one
+    # that carries workflow files: a push with the checkout's GITHUB_TOKEN
+    # to a branch whose pull request already exists starts no checks there
+    # (gv-27ec: a later `all` run updated chore/install-vendors as
+    # github-actions[bot], and the new head got no verdict).
+    push_result = push_branch(branch, pat)
+    if (push_result.returncode != 0 and keep_workflows
+            and "workflow" in (push_result.stderr or "").lower()):
+        # The write token may not write workflow files: leave them out and push
+        # the rest, so the install still ends with a pull request.
+        print("Push with workflow files was refused (the token may not "
+              "write workflows); retrying without them")
+        subprocess.run(["git", "reset", "--soft", "HEAD~1"],
+                       check=True, capture_output=True)
+        unstage_workflow_files()
+        left_out = workflow_files
+        diff_result = subprocess.run(["git", "diff", "--cached", "--quiet"])
+        if diff_result.returncode == 0:
+            print("Only workflow files changed and they could not be "
+                  "pushed; no PR created:")
+            for path in left_out:
+                print(f"  {path}")
+            return
+        subprocess.run(
+            ["git", "commit", "--no-verify", "-m", title],
+            check=True, capture_output=True,
+        )
+        push_result = push_branch(branch, pat)
+    if push_result.returncode != 0:
+        print(f"git push failed (exit {push_result.returncode}):")
+        print(f"  stdout: {_scrub(push_result.stdout, pat)}")
+        print(f"  stderr: {_scrub(push_result.stderr, pat)}")
+        sys.exit(1)
+
+    if left_out:
+        body += workflow_files_note(results, left_out)
+    if regen_failure:
+        body += regeneration_note(regen_failure)
+    if not pat:
+        body += NO_CHECKS_NOTE
+
+    pr_result = open_pull_request(title, body, branch, "main", gh_env)
+
+    if pr_result.returncode != 0:
+        output = pr_result.stdout + pr_result.stderr
+        if "already exists" in output:
+            print(f"PR already exists for {branch}")
+            return
+        print(f"Failed to create PR: {_scrub(output, pr_token)}")
+        print(f"The branch {branch} was pushed but has no pull request. "
+              "Open it by hand:")
+        print(f"  gh pr create --head {branch} --base main --fill")
+        if not pat:
+            print("If GitHub Actions may not create pull requests here, set "
+                  f"a {WRITE_TOKEN_ENV} secret so the pull request is opened "
+                  "with it.")
+        sys.exit(1)
+
+    pr_url = pr_result.stdout.strip()
+    print(f"Created PR: {pr_url}")
+
+    if meta["automerge"]:
+        merge_result = subprocess.run(
+            ["gh", "pr", "merge", pr_url, "--auto", "--squash"],
+            capture_output=True, text=True, env=gh_env,
+        )
+        if merge_result.returncode == 0:
+            print(f"Auto-merge requested for {pr_url}")
+        else:
+            # Not a failure: where the host does not allow auto-merge the
+            # request is ignored and the pull request stays open.
+            reason = _scrub((merge_result.stdout or "")
+                            + (merge_result.stderr or ""), pr_token)
+            print(f"Auto-merge could not be requested for {pr_url} (the "
+                  f"host may not allow auto-merge here): {reason}; the pull "
+                  "request stays open for a person to merge")
+
+    return pr_url
+
+
+# ── Config migration ──────────────────────────────────────────────────────
+
+def migrate_config(raw_config):
+    """Split monolithic config.json vendors into individual configs/<vendor>.json.
+
+    Called when config.json has a 'vendors' key and configs/ has no .json files.
+    Writes configs with _vendor namespace key.
+    Idempotent: running twice doesn't duplicate or corrupt data.
+    """
+    vendors = raw_config.get("vendors", {})
+    if not vendors:
+        return
+
+    os.makedirs(CONFIGS_DIR, exist_ok=True)
+    for vendor_name, vendor_config in vendors.items():
+        filepath = os.path.join(CONFIGS_DIR, f"{vendor_name}.json")
+        # Extract registry fields and write to .registry file
+        registry = {k: v for k, v in vendor_config.items() if k in REGISTRY_FIELDS}
+        write_registry(vendor_name, registry)
+        # Config file gets only non-registry fields (empty for pure-registry configs)
+        project_keys = {k: v for k, v in vendor_config.items() if k not in REGISTRY_FIELDS}
+        with open(filepath, "w") as f:
+            json.dump(project_keys, f, indent=2)
+            f.write("\n")
+        print(f"  Migrated config: {vendor_name} -> {filepath}", file=sys.stderr)
+
+    # Remove vendors key from config.json (file remains for framework-level use)
+    del raw_config["vendors"]
+    with open(CONFIG_PATH, "w") as f:
+        json.dump(raw_config, f, indent=2)
+        f.write("\n")
+
+    print(f"Config migration complete: {len(vendors)} vendor(s) split into {CONFIGS_DIR}/",
+          file=sys.stderr)
+
+
+def _should_migrate_config():
+    """Check if config migration is needed."""
+    if not os.path.isfile(CONFIG_PATH):
+        return False
+    # Check if configs/ already has .json files
+    if os.path.isdir(CONFIGS_DIR):
+        json_files = [f for f in os.listdir(CONFIGS_DIR) if f.endswith(".json")]
+        if json_files:
+            return False
+    # Check if monolithic config has vendors
+    with open(CONFIG_PATH) as f:
+        raw = json.load(f)
+    return "vendors" in raw and bool(raw["vendors"])
+
+
+def migrate_project_configs():
+    """Merge legacy per-vendor project configs into configs/<vendor>.json.
+
+    For each vendor with a per-vendor config file, checks if a legacy project
+    config exists at .<vendor-name>/config.json. If found, merges its contents
+    into the top level of configs/<vendor>.json (never overwrites _vendor key).
+    Removes the old config file after successful merge.
+
+    Idempotent: if top-level project keys already exist and legacy file is gone,
+    this is a no-op.
+    """
+    if not os.path.isdir(CONFIGS_DIR):
+        return
+
+    json_files = [f for f in os.listdir(CONFIGS_DIR) if f.endswith(".json")]
+    if not json_files:
+        return
+
+    for filename in sorted(json_files):
+        vendor_name = filename[:-5]  # strip .json
+        # Look for legacy project config at .<vendor>/config.json
+        legacy_path = os.path.join(f".{vendor_name}", "config.json")
+        if not os.path.isfile(legacy_path):
+            continue
+
+        # Read legacy project config
+        with open(legacy_path) as f:
+            try:
+                project_config = json.load(f)
+            except json.JSONDecodeError:
+                print(f"  Warning: could not parse {legacy_path}, skipping",
+                      file=sys.stderr)
+                continue
+
+        # Read current vendor config
+        vendor_filepath = os.path.join(CONFIGS_DIR, filename)
+        with open(vendor_filepath) as f:
+            vendor_data = json.load(f)
+        if _extract_vendor_registry(vendor_data, vendor_name) is None:
+            # The repository's own config, not a vendor's: leave it alone
+            continue
+
+        # Merge: project config keys go to top level, never overwrite _vendor
+        for key, value in project_config.items():
+            if key != "_vendor":
+                vendor_data[key] = value
+
+        # Write merged config back
+        with open(vendor_filepath, "w") as f:
+            json.dump(vendor_data, f, indent=2)
+            f.write("\n")
+
+        # Remove legacy config file
+        os.remove(legacy_path)
+        print(f"  Merged project config: {legacy_path} -> {vendor_filepath}",
+              file=sys.stderr)
+
+        # Clean up empty dot-directory.
+        # After code migrates to pkg/<vendor>/ and config merges into
+        # configs/<vendor>.json, the dot-directory may still contain vendor
+        # data files (e.g. .pearls/issues.jsonl, .semver/.version) and git
+        # infrastructure (.gitattributes, .gitignore). These stay in the
+        # dot-directory — data files are vendor-owned, not framework-managed.
+        # Only remove the directory if it's truly empty.
+        dotdir = os.path.dirname(legacy_path)
+        try:
+            os.rmdir(dotdir)
+            print(f"  Removed empty directory: {dotdir}", file=sys.stderr)
+        except OSError:
+            pass  # Directory has data files — retained as vendor data zone
+
+
+def _should_migrate_project_configs():
+    """Check if any legacy project configs need migrating."""
+    if not os.path.isdir(CONFIGS_DIR):
+        return False
+    json_files = [f for f in os.listdir(CONFIGS_DIR) if f.endswith(".json")]
+    for filename in json_files:
+        vendor_name = filename[:-5]
+        legacy_path = os.path.join(f".{vendor_name}", "config.json")
+        if os.path.isfile(legacy_path):
+            return True
+    return False
+
+
+# ── Self-bootstrap ────────────────────────────────────────────────────────
+
+# _maybe_reexec's default: whether the install changed the coordinator is
+# not known, so only the running and on-disk installers are compared.
+_UNKNOWN = object()
+
+def _file_hash(path):
+    """Return SHA-256 hex digest of a file's contents."""
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(8192), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _coordinator_hash():
+    """SHA-256 of the on-disk .vendored/install, or None when it is absent."""
+    if not os.path.isfile(_HV_INSTALLED):
+        return None
+    return _file_hash(_HV_INSTALLED)
+
+
+def _maybe_reexec(before=_UNKNOWN):
+    """Re-exec with the new on-disk coordinator if this install wrote it.
+
+    After git-vendored's install.sh writes a new .vendored/install, the
+    in-memory coordinator is stale.  Re-exec so post-install steps (PR
+    creation, output) run using the new code.
+
+    `before` is _coordinator_hash() taken before the install: when the
+    on-disk coordinator is the same as then, this install did not write it
+    and nothing is re-executed (another vendor's install never makes the
+    older .vendored/install the one to run). Never under a handover
+    (GIT_VENDORED_HANDOVER set): the running installer is the target
+    version's, from its checkout, and .vendored/install on disk is the older
+    one it is replacing (gv-27ec: re-executing it after the first vendor
+    left git-vendored itself at the old version).
+
+    Only called when --post-install-only is NOT already set (guards
+    against infinite re-exec).
+    """
+    if os.environ.get(HANDOVER_ENV):
+        return
+    install_on_disk = _HV_INSTALLED
+    if not os.path.isfile(install_on_disk):
+        return
+    if before is not _UNKNOWN and _file_hash(install_on_disk) == before:
+        return
+
+    running_script = os.path.abspath(__file__)
+    on_disk_abs = os.path.abspath(install_on_disk)
+
+    # If we ARE the on-disk file (e.g. during tests or local dev), skip
+    if running_script == on_disk_abs:
+        return
+
+    if _file_hash(running_script) == _file_hash(on_disk_abs):
+        return
+
+    # Coordinator changed — re-exec with --post-install-only
+    new_argv = [sys.executable, on_disk_abs]
+    # Forward original args, add --post-install-only
+    for arg in sys.argv[1:]:
+        new_argv.append(arg)
+    new_argv.append("--post-install-only")
+
+    print("Coordinator updated on disk, re-executing with new version...")
+    # execv replaces the process without flushing Python's buffers: when
+    # stdout is a pipe or a file (CI, a log) everything printed so far
+    # (the override line among it) would be lost.
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os.execv(sys.executable, new_argv)
+
+
+# ── CLI ───────────────────────────────────────────────────────────────────
+
+# Environment form of the arguments, for jobs that pass declared inputs
+# without building a command line. Command-line arguments win.
+ENV_VENDOR = "VENDORED_VENDOR"
+ENV_VERSION = "VENDORED_VERSION"
+ENV_PRIVATE = "VENDORED_PRIVATE"
+_TRUE_VALUES = {"true", "1", "yes"}
+_FALSE_VALUES = {"false", "0", "no", ""}
+
+
+def _given(argv, flag):
+    """True if `flag` was given on the command line (also as flag=value)."""
+    return any(a == flag or a.startswith(flag + "=") for a in argv)
+
+
+def apply_env_args(args, argv):
+    """Fill the target, --version and --private from the environment.
+
+    VENDORED_VENDOR is used when no target was given, VENDORED_VERSION when
+    --version was not given, VENDORED_PRIVATE (true/1/yes, false/0/no or
+    empty) when --private was not given.
+    """
+    if args.target is None and os.environ.get(ENV_VENDOR) is not None:
+        args.target = os.environ[ENV_VENDOR]
+    if not _given(argv, "--version") and os.environ.get(ENV_VERSION):
+        args.version = os.environ[ENV_VERSION]
+    if not args.private and os.environ.get(ENV_PRIVATE) is not None:
+        value = os.environ[ENV_PRIVATE].strip().lower()
+        if value in _TRUE_VALUES:
+            args.private = True
+        elif value not in _FALSE_VALUES:
+            print(f"::error::Invalid {ENV_PRIVATE} "
+                  f"{os.environ[ENV_PRIVATE]!r}: expected true/1/yes or "
+                  "false/0/no")
+            sys.exit(1)
+
+
+def validate_target(target):
+    """Return what is wrong with a (trimmed) target, or None if it is fine."""
+    if not target:
+        return "it is empty"
+    if any(c.isspace() for c in target):
+        return "it contains whitespace"
+    try:
+        target, _ = parse_address(target)
+    except AddressError as e:
+        return str(e)
+    if _is_url(target):
+        if not vendor_name_for(target):
+            return "the URL names no repository"
+        return None
+    if _is_repo_spec(target):
+        parts = target.split("/")
+        if len(parts) != 2:
+            return "owner/repo must contain exactly one '/'"
+        if not parts[0]:
+            return "the owner part of owner/repo is empty"
+        if not parts[1]:
+            return "the repo part of owner/repo is empty"
+    return None
+
+
+def registered_vendor_for_repo(repo, vendors, name=None, package=None):
+    """Return the registered vendor name for (`repo`, `package`), or None.
+
+    A vendor whose registry `repo` is `repo` and whose `package` is
+    `package` (both absent for a root vendor) matches. Exits with an error
+    when --name names another vendor than the one registered for it (the
+    same package cannot be added twice), or when the name the add path
+    would use (--name, the package's name or the repo's basename) is
+    registered for a different repo or package.
+    """
+    address = format_address(repo, package)
+    for vname, vcfg in vendors.items():
+        if vcfg.get("repo") == repo and vcfg.get("package") == package:
+            if name and name != vname:
+                print(f"::error::Vendor '{vname}' is already registered "
+                      f"for {address}; it cannot be added again as "
+                      f"'{name}'.")
+                print(f"Use .vendored/install {vname} to update it.")
+                sys.exit(1)
+            return vname
+    key = name or vendor_name_for(repo, package)
+    if key in vendors:
+        other = format_address(vendors[key].get("repo", "(no repo recorded)"),
+                               vendors[key].get("package"))
+        print(f"::error::Vendor '{key}' is already registered for {other}, "
+              f"not {address}.")
+        print("Use --name <name> to add it under another name.")
+        sys.exit(1)
+    return None
+
+
+def _is_repo_spec(arg):
+    """Check if an argument names a repository: owner/repo or a git URL.
+
+    Either may carry a package (owner/repo:package, <url>:package).
+    """
+    if arg.startswith("-"):
+        return False
+    return "/" in arg or _is_url(arg)
+
+
+# git-vendored's own registry, as this repository's install carries it
+# (.vendored/manifests/git-vendored.registry). Used to register a
+# git-vendored that is installed but has no registry or config: install.sh
+# does not self-register, so a bootstrapped repository has none.
+GIT_VENDORED = "git-vendored"
+GIT_VENDORED_REGISTRY = {
+    "repo": "mangimangi/git-vendored",
+    "install_branch": "chore/install-git-vendored",
+    "protected": [".vendored/**", ".github/workflows/install-vendored.yml",
+                  ".github/workflows/check-vendor.yml"],
+    "allowed": [".vendored/config.json"],
+}
+
+
+def _repo_key(repo):
+    """A repo spec compared loosely: its git URL, `.git` and `/` stripped."""
+    url = vendor_git_url(str(repo or "").strip()).rstrip("/")
+    if url.endswith(".git"):
+        url = url[:-4]
+    return url.lower()
+
+
+def unregistered_git_vendored(vendors):
+    """git-vendored's registry when it is installed but not registered.
+
+    Installed: .vendored/install is a file or
+    .vendored/manifests/git-vendored.version exists. Registered: a vendor
+    has the key `git-vendored` (whatever its repo: it is not overwritten) or
+    a repo naming git-vendored. Returns None when there is nothing to
+    register.
+    """
+    installed = (os.path.isfile(".vendored/install") or os.path.isfile(
+        os.path.join(MANIFESTS_DIR, f"{GIT_VENDORED}.version")))
+    if not installed or GIT_VENDORED in vendors:
+        return None
+    ours = _repo_key(GIT_VENDORED_REGISTRY["repo"])
+    for vcfg in vendors.values():
+        # A package of that repository is another vendor, not git-vendored.
+        if _repo_key(vcfg.get("repo")) == ours and not vcfg.get("package"):
+            return None
+    return dict(GIT_VENDORED_REGISTRY)
+
+
+def register_git_vendored(registry):
+    """Register git-vendored: its .registry and a `{}` config when missing.
+
+    Written before the update, so it is registered also when it is already
+    at the target version (and skipped); an update then makes the registry
+    that of the installed version (refresh_registry).
+    """
+    print(f"{GIT_VENDORED} is installed but not registered; registering it "
+          f"({registry['repo']})")
+    write_registry(GIT_VENDORED, registry)
+    config_path = os.path.join(CONFIGS_DIR, f"{GIT_VENDORED}.json")
+    if not os.path.isfile(config_path):
+        os.makedirs(CONFIGS_DIR, exist_ok=True)
+        with open(config_path, "w") as f:
+            f.write("{}\n")
+
+
+def _marked(vendor_name, vendor_config, private):
+    """The vendor's registry, marked private first when `private` is set.
+
+    For an update of one existing vendor with the private flag: its
+    registry gets `"private": true` (written now, so it is kept also when
+    the vendor is already current and skipped), and the update reads it
+    with the read token. Without the flag the registry is left as it is.
+    """
+    if not private or vendor_config.get("private") is True:
+        return vendor_config
+    registry = read_registry(vendor_name)
+    if registry is None:
+        registry = {k: v for k, v in vendor_config.items()
+                    if k in REGISTRY_FIELDS}
+    registry["private"] = True
+    write_registry(vendor_name, registry)
+    print(f"{vendor_name}: marked private in "
+          f"{MANIFESTS_DIR}/{vendor_name}.registry")
+    return {**vendor_config, "private": True}
+
+
+def list_vendors():
+    """List installed vendors in dependency order, one per line.
+
+    Scans .vendored/manifests/ for .version files to find installed vendors,
+    then topologically sorts by dependency order.
+    """
+    if not os.path.isdir(MANIFESTS_DIR):
+        return
+
+    vendor_names = []
+    for filename in os.listdir(MANIFESTS_DIR):
+        if filename.endswith(".version"):
+            vendor_names.append(filename[:-8])  # strip .version
+
+    if not vendor_names:
+        return
+
+    # Build a minimal vendors dict for topological_sort
+    vendors = {name: {} for name in vendor_names}
+    for name in topological_sort(vendors):
+        print(name)
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Install or update vendored tools"
+    )
+    parser.add_argument(
+        "target", nargs="?", default=None,
+        help='git URL or owner/repo, either optionally :package (new '
+             'vendor), vendor name, or "all"'
+    )
+    parser.add_argument(
+        "--version", default="latest",
+        help="Version to install (default: latest, or $VENDORED_VERSION)"
+    )
+    parser.add_argument(
+        "--force", action="store_true",
+        help="Force reinstall even if already at target version"
+    )
+    parser.add_argument(
+        "--pr", action="store_true",
+        help="Create a PR with the changes (for CI use)"
+    )
+    parser.add_argument(
+        "--name", default=None,
+        help="Override the vendor key name (new vendor only)"
+    )
+    parser.add_argument(
+        "--deps", default=None,
+        choices=["error", "warn", "install", "skip"],
+        help="Dependency handling mode (default: from config or 'error')"
+    )
+    parser.add_argument(
+        "--post-install-only", action="store_true",
+        help="Skip install, only run post-install steps (used by self-bootstrap)"
+    )
+    parser.add_argument(
+        "--list", action="store_true", dest="list_vendors",
+        help="List installed vendors in dependency order"
+    )
+    parser.add_argument(
+        "--private", action="store_true",
+        help="Treat vendor as private (read it with CICD_READ_TOKEN, "
+             "else CICD_WRITE_TOKEN)"
+    )
+    parser.add_argument(
+        ALLOW_WORKFLOW_TOKEN_FLAG, action="store_true",
+        dest="allow_workflow_token",
+        help="With --pr under CI and no CICD_WRITE_TOKEN, open the pull "
+             "request with the workflow's own token anyway (it gets no checks)"
+    )
+    parser.add_argument(
+        ALLOW_LABELLED_FLAG, action="store_true", dest="allow_labelled",
+        help="Install a version named with --version even though its "
+             "publisher's label (defect, eol) rules it out; never applies "
+             "to latest"
+    )
+    args = parser.parse_args()
+    try:
+        run(args, parser)
+    except LabelledVersionRefused:
+        sys.exit(1)
+
+
+def _run_vendors(args, vendors, registered_name, gv_registry):
+    """[(name, vendor_config)] of the vendors this run names, as run() does."""
+    target = args.target
+    if target == "all":
+        named = list(vendors.items())
+        if gv_registry:
+            named.insert(0, (GIT_VENDORED, gv_registry))
+        return named
+    if _is_repo_spec(target):
+        if registered_name:
+            return [(registered_name, vendors[registered_name])]
+        repo, package = parse_address(target)
+        vendor_config = {"repo": repo, "private": bool(args.private)}
+        if package:
+            vendor_config["package"] = package
+        return [(args.name or vendor_name_for(repo, package), vendor_config)]
+    if gv_registry:
+        return [(GIT_VENDORED, gv_registry)]
+    if target in vendors:
+        return [(target, vendors[target])]
+    return []
+
+
+def regenerate_after_install(results, post_install_only=False):
+    """Regenerate git-cicd's workflows after the run's installs (gv-5bd7).
+
+    None, or why `git-cicd generate` failed (regenerate_workflows). Nothing
+    is run without git-cicd installed, or when no vendor changed. When
+    git-cicd is the last vendor this run changed, its own installer has just
+    generated them and nothing is run again; a --post-install-only re-exec
+    does not know the order of the installs, so it always runs generate.
+    """
+    if not git_cicd_installed():
+        return None
+    changed = [r["vendor"] for r in results if r.get("changed")]
+    if not changed:
+        return None
+    if changed[-1] == "git-cicd" and not post_install_only:
+        print("git-cicd generate: not run again (git-cicd's own installer "
+              "ran it, after every other vendor this run installed)")
+        return None
+    return regenerate_workflows()
+
+
+def run(args, parser):
+    """main() once the arguments are parsed."""
+    # A run reads each source's labels and override refs afresh.
+    _LABELS_READ.clear()
+    _LABELS_FROM.clear()
+    _OVERRIDE_SHAS.clear()
+
+    # Query commands: --list doesn't need a target
+    if args.list_vendors:
+        list_vendors()
+        return
+
+    apply_env_args(args, sys.argv[1:])
+    if args.version is not None:
+        args.version = args.version.strip()
+    if args.name is not None:
+        args.name = args.name.strip()
+    if not args.version:
+        args.version = "latest"
+
+    if args.target is None:
+        parser.error("target is required (unless using --list); give it as "
+                     f"an argument or in {ENV_VENDOR}")
+    raw_target = args.target
+    args.target = args.target.strip()
+    target_error = validate_target(args.target)
+    if target_error:
+        print(f"::error::Invalid vendor argument {raw_target!r}: {target_error}")
+        print("Expected one of: <vendor> (a registered vendor name), "
+              "a git URL, owner/repo, or all")
+        sys.exit(1)
+
+    if args.pr:
+        # The override refusal comes first: with an override active, --pr is
+        # refused because of it, in CI or not and with a token or without.
+        refuse_pr_under_override()
+        require_write_token_in_ci(args.allow_workflow_token)
+
+    # Migrate monolithic config.json to per-vendor configs/ if needed
+    if _should_migrate_config():
+        with open(CONFIG_PATH) as f:
+            raw = json.load(f)
+        migrate_config(raw)
+
+    # Merge legacy project configs (.<vendor>/config.json) into configs/
+    if _should_migrate_project_configs():
+        migrate_project_configs()
+
+    config = load_config()
+    vendors = config.get("vendors", {})
+
+    if args.post_install_only:
+        # Self-bootstrap re-exec: install already happened, just do
+        # post-install steps (output, PR creation) with the new coordinator.
+        # Build results for ALL vendors with manifest versions — the initial
+        # install may have written deps to disk before re-exec triggered.
+        results = []
+        for vname in vendors:
+            ver = read_manifest_version(vname)
+            if ver:
+                r = {
+                    "vendor": vname,
+                    "old_version": "unknown",
+                    "new_version": ver,
+                    "changed": True,
+                }
+                output_result(r)
+                results.append(r)
+        if not results:
+            print(f"::error::No manifest versions found for post-install")
+            sys.exit(1)
+        regen_failure = regenerate_after_install(results,
+                                                 post_install_only=True)
+        if args.pr:
+            create_pull_request(results, regen_failure=regen_failure)
+        if regen_failure:
+            sys.exit(1)
+        return
+
+    registered_name = None
+    repo, package = parse_address(args.target)
+    if args.target != "all" and _is_repo_spec(args.target):
+        registered_name = registered_vendor_for_repo(repo, vendors,
+                                                     args.name, package)
+
+    # An installed git-vendored with no registry or config is treated as
+    # registered: `all` and `git-vendored` by name update and register it.
+    gv_registry = None
+    if args.target in ("all", GIT_VENDORED):
+        gv_registry = unregistered_git_vendored(vendors)
+    prepare_overrides(_run_vendors(args, vendors, registered_name,
+                                   gv_registry))
+    if gv_registry:
+        register_git_vendored(gv_registry)
+
+    if args.target == "all":
+        # Update all registered vendors
+        if not vendors and not gv_registry:
+            print("No vendors configured in .vendored/config.json")
+            sys.exit(0)
+        sorted_names = topological_sort(vendors)
+        if gv_registry:
+            # git-vendored first, before the rest in dependency order
+            vendors = {GIT_VENDORED: gv_registry, **vendors}
+            sorted_names = [GIT_VENDORED] + sorted_names
+        results = []
+        refused = []
+        unreadable = []
+        for name in sorted_names:
+            vcfg = vendors[name]
+            try:
+                results.append(
+                    install_existing_vendor(
+                        name, vcfg, args.version, args.force,
+                        deps_mode=args.deps,
+                        allow_labelled=args.allow_labelled))
+            except LabelledVersionRefused as e:
+                refused.append(e)
+            except VendorUnreadable as e:
+                # Nothing of it was written: go on with the other vendors.
+                print(f"::error::{PRIVATE_HINT.format(name=name)}")
+                unreadable.append((name, e.reason))
+        if results:
+            output_results(results)
+        regen_failure = regenerate_after_install(results)
+        if refused or unreadable:
+            # The vendors that updated still get their pull request, which
+            # names the ones skipped; the run then fails, naming each.
+            skipped = [f"{e.vendor_name} {e.version}: refused, a "
+                       "publisher's label rules it out" for e in refused]
+            skipped += [f"{name}: could not be read ({reason})"
+                        for name, reason in unreadable]
+            if args.pr and results:
+                create_pull_request(results, skipped, regen_failure=regen_failure)
+            for e in refused:
+                print(f"::error::{e.vendor_name} {e.version} was refused: a "
+                      "label rules it out (see above); it was not installed")
+            for name, reason in unreadable:
+                print(f"::error::{name} could not be read ({reason}); it was "
+                      "not installed")
+            sys.exit(1)
+    elif _is_repo_spec(args.target) and registered_name:
+        # Repo (URL or owner/repo) of a registered vendor — update path
+        name = registered_name
+        print(f"{args.target} is registered as vendor '{name}'; updating it")
+        result = install_existing_vendor(
+            name, _marked(name, vendors[name], args.private), args.version,
+            args.force,
+            deps_mode=args.deps,
+            allow_labelled=args.allow_labelled
+        )
+        output_result(result)
+        results = [result]
+    elif _is_repo_spec(args.target):
+        # New vendor (URL or owner/repo) — add path
+        token = get_auth_token(private=args.private)
+        result = install_new_vendor(repo, args.version, token, args.name,
+                                    deps_mode=args.deps,
+                                    private=args.private,
+                                    allow_labelled=args.allow_labelled,
+                                    package=package)
+        output_result(result)
+        results = [result]
+    elif gv_registry:
+        # git-vendored by name, installed but just registered — update path
+        result = install_existing_vendor(
+            GIT_VENDORED, _marked(GIT_VENDORED, gv_registry, args.private),
+            args.version, args.force,
+            deps_mode=args.deps,
+            allow_labelled=args.allow_labelled
+        )
+        output_result(result)
+        results = [result]
+    elif args.target in vendors:
+        # Existing vendor by name — update path
+        result = install_existing_vendor(
+            args.target, _marked(args.target, vendors[args.target],
+                                 args.private),
+            args.version, args.force,
+            deps_mode=args.deps,
+            allow_labelled=args.allow_labelled
+        )
+        output_result(result)
+        results = [result]
+    elif os.path.isfile(os.path.join(CONFIGS_DIR, f"{args.target}.json")):
+        # The repository's own config (no registry): not a vendor
+        print(f"::error::'{args.target}' is not a registered vendor: "
+              f"{CONFIGS_DIR}/{args.target}.json has no registry")
+        sys.exit(1)
+    else:
+        print(f"::error::Unknown vendor: {args.target}")
+        print(f"Registered vendors: {', '.join(sorted(vendors.keys()))}")
+        print("To add a new vendor, use: .vendored/install <url|owner/repo>")
+        sys.exit(1)
+
+    if args.target != "all":
+        regen_failure = regenerate_after_install(results)
+    if args.pr:
+        create_pull_request(results, regen_failure=regen_failure)
+    if regen_failure:
+        sys.exit(1)
+
+
+# ── Handover to the target git-vendored ───────────────────────────────────
+#
+# Run from the __main__ block before main(): before argparse, the config
+# migrations and load_config. The repository's normal update (`all`, or
+# git-vendored by name or by its repo) brings git-vendored to the target
+# version and installs everything with *that* version's code, so a defect
+# in this installer proper (fetching vendors, manifests, pull requests)
+# cannot stop the update. Deliberately self-contained (stdlib only): it
+# calls nothing above this line, and has its own tag listing, shallow clone
+# and auth environment. It resolves the target through the same functions
+# the installer proper uses, in the "Labels and overrides" section below
+# (find_override, read_labels, choose_version), which are self-contained
+# too: so a version a label rules out is refused here as there, and an
+# override is honoured here as there.
+
+HANDOVER_ENV = "GIT_VENDORED_HANDOVER"
+_HV_NAME = "git-vendored"
+_HV_DEFAULT_REPO = "mangimangi/git-vendored"
+_HV_INSTALLED = ".vendored/install"
+_HV_VERSION_FILE = ".vendored/manifests/git-vendored.version"
+_HV_REGISTRY_FILE = ".vendored/manifests/git-vendored.registry"
+_HV_CONFIG_FILE = ".vendored/configs/git-vendored.json"
+# Options of main() that take a value (the handover reads only --version).
+_HV_VALUE_OPTIONS = {"--version", "--name", "--deps"}
+# A flag with no value: a version a label rules out may be handed over to.
+_HV_ALLOW_LABELLED = "--allow-labelled"
+_HV_SKIP_OPTIONS = {"--list", "--post-install-only", "-h", "--help"}
+_HV_REPAIR = (
+    "Repair with the bootstrap installer, from the repository's root:\n"
+    "  git clone --depth 1 --branch v<X.Y.Z> <git-vendored URL> <tmpdir>\n"
+    "  VENDOR_CHECKOUT=<tmpdir> bash <tmpdir>/install.sh <X.Y.Z>"
+)
+
+
+def _hv_parse(argv):
+    """(target, version, force, allow_labelled) from main()'s argv, or None.
+
+    Mirrors main()'s arguments without argparse: the first positional is
+    the target (else VENDORED_VENDOR), --version (else VENDORED_VERSION,
+    else latest), --force and --allow-labelled. None (no handover) for
+    --list, --post-install-only, --help or no target.
+    """
+    target = None
+    version = None
+    force = False
+    allow_labelled = False
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        name = arg.split("=", 1)[0]
+        if name in _HV_SKIP_OPTIONS:
+            return None
+        if arg == "--force":
+            force = True
+        elif arg == _HV_ALLOW_LABELLED:
+            allow_labelled = True
+        elif name in _HV_VALUE_OPTIONS:
+            if "=" in arg:
+                value = arg.split("=", 1)[1]
+            else:
+                i += 1
+                value = argv[i] if i < len(argv) else ""
+            if name == "--version":
+                version = value
+        elif not arg.startswith("-") and target is None:
+            target = arg
+        i += 1
+    if target is None:
+        target = os.environ.get("VENDORED_VENDOR")
+    if version is None:
+        version = os.environ.get("VENDORED_VERSION") or ""
+    target = (target or "").strip()
+    version = version.strip() or "latest"
+    if not target:
+        return None
+    return target, version, force, allow_labelled
+
+
+def _hv_url(repo):
+    """owner/repo means github.com; any other spec is a URL git takes."""
+    repo = repo.strip()
+    if "://" not in repo and ":" not in repo and repo.count("/") == 1:
+        return f"https://github.com/{repo}.git"
+    return repo
+
+
+def _hv_registry():
+    """git-vendored's registry: the .registry file, else its config's."""
+    for path, key in ((_HV_REGISTRY_FILE, None), (_HV_CONFIG_FILE, "_vendor")):
+        try:
+            with open(path) as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        if key:
+            data = data.get(key) if isinstance(data.get(key), dict) else data
+        if data.get("repo"):
+            return data
+    return {}
+
+
+def _hv_token(private):
+    """The token to read git-vendored with, in get_auth_token's order.
+
+    Private: CICD_READ_TOKEN, CICD_WRITE_TOKEN, VENDOR_PAT (read_token, which
+    says once that VENDOR_PAT is an old name); then, or for a public
+    repository, GITHUB_TOKEN, GH_TOKEN.
+    """
+    token = read_token() if private else ""
+    return (token or os.environ.get("GITHUB_TOKEN", "")
+            or os.environ.get("GH_TOKEN", ""))
+
+
+def _hv_git_env(token, url):
+    """Env for one git command: only the handover's own header, if any.
+
+    As _auth_env: GIT_CONFIG_PARAMETERS is dropped, then an empty
+    `http.<url>.extraHeader` resets every inherited header (actions/checkout
+    leaves one in the repository's local config) and the token's header
+    follows. The token never goes in argv, a URL or a config file.
+    """
+    env = os.environ.copy()
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    env.pop("GIT_CONFIG_PARAMETERS", None)
+    try:
+        n = int(env.get("GIT_CONFIG_COUNT", "0"))
+    except ValueError:
+        n = 0
+    values = [""]
+    if token:
+        basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+        values.append(f"Authorization: Basic {basic}")
+    for i, value in enumerate(values):
+        env[f"GIT_CONFIG_KEY_{n + i}"] = f"http.{url}.extraHeader"
+        env[f"GIT_CONFIG_VALUE_{n + i}"] = value
+    env["GIT_CONFIG_COUNT"] = str(n + len(values))
+    return env
+
+
+def _hv_scrub(text, token):
+    """git's message with the token (and its header form) removed."""
+    text = (text or "").strip()
+    if token:
+        basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+        text = text.replace(basic, "***").replace(token, "***")
+    return text
+
+
+def _hv_fail(repo, what, detail):
+    print(f"::error::git-vendored handover: cannot {what} {repo}")
+    if detail:
+        print(detail)
+    print("The installed installer is not used in its place.")
+    print(_HV_REPAIR)
+    sys.exit(1)
+
+
+_HV_COMMIT_FILE = ".vendored/manifests/git-vendored.commit"
+
+
+def _hv_read(path):
+    """A manifest file's stripped text, or "" when it cannot be read."""
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def _hv_fetch_commit(url, sha, checkout, token):
+    """Fetch exactly `sha` into `checkout` (an override): init, fetch, checkout."""
+    env = _hv_git_env(token, url)
+    for cmd in (["git", "init", "-q", checkout],
+                ["git", "-C", checkout, "fetch", "--depth", "1", "--quiet",
+                 url, sha],
+                ["git", "-C", checkout, "-c", "advice.detachedHead=false",
+                 "checkout", "-q", "FETCH_HEAD"]):
+        result = subprocess.run(cmd, capture_output=True, text=True, env=env)
+        if result.returncode != 0:
+            return result
+    return result
+
+
+def _hv_lines(labels, token):
+    """Labels as `  name: reason (fixed in X)` lines, the token scrubbed."""
+    return ["  " + _hv_scrub(label_text(label), token) for label in labels]
+
+
+def _hv_resolve(repo, url, requested, token, allow_labelled=False):
+    """(version, tag, sha) to hand over to; exits through _hv_fail.
+
+    sha is None except under an override (VENDORED_OVERRIDES naming
+    git-vendored, find_override): then the version is what the manifest
+    records for the ref and the commit sha is fetched; no label is
+    consulted. Otherwise the target is chosen from the tags and
+    git-vendored's labels (read_labels, choose_version): `latest` is the
+    newest version no label rules out; a named version a label rules out
+    is refused, naming the labels and --allow-labelled, unless
+    --allow-labelled is given (then handed over to with the labels as
+    warnings). For `latest` with every version ruled out the flag does not
+    apply. Labels that cannot be read are never skipped.
+    """
+    found, why = find_override(_HV_NAME, url, token)
+    if why:
+        _hv_fail(repo, f"use {overrides_value()[0]} for",
+                 _hv_scrub(why, token))
+    if found:
+        ref, sha = found
+        print(f"::warning::git-vendored: handing over to override {ref} "
+              f"({sha}), not a release; labels not consulted")
+        return override_version(ref), ref, sha
+    listed = subprocess.run(["git", "ls-remote", "--tags", url],
+                            capture_output=True, text=True,
+                            env=_hv_git_env(token, url))
+    if listed.returncode != 0:
+        _hv_fail(repo, "list the tags of", _hv_scrub(listed.stderr, token))
+    labels, why = read_labels(url, token)
+    if labels is None:
+        _hv_fail(repo, f"read the labels ({labels_file_of(url)}) of",
+                 _hv_scrub(why, token))
+    bare = requested
+    if requested != "latest" and requested.startswith("v"):
+        bare = requested[1:]
+    choice = choose_version(_parse_ls_remote(listed.stdout), labels, bare)
+    if choice.problem in ("no-tag", "no-versions"):
+        _hv_fail(repo, f"find version {requested} in", "")
+    if choice.problem == "all-labelled":
+        lines = []
+        for version, ruling in choice.passed:
+            lines += [f"{version}: {line.strip()}"
+                      for line in _hv_lines(ruling, token)]
+        _hv_fail(repo, "find a version no label rules out of",
+                 "\n".join("  " + line for line in lines))
+    if choice.problem == "labelled":
+        lines = _hv_lines(choice.ruling, token)
+        if not allow_labelled:
+            _hv_fail(repo, f"install version {requested} (ruled out by a "
+                     "label) of", "\n".join(lines + [
+                         f"To install it anyway, name it with --version "
+                         f"{requested} {_HV_ALLOW_LABELLED}. Nothing was "
+                         "changed."]))
+        print(f"::warning::git-vendored {choice.version} is ruled out by a "
+              f"label; handing over to it because {_HV_ALLOW_LABELLED} was "
+              "given:")
+        for line in lines:
+            print(f"::warning::{line}")
+    for version, ruling in choice.passed:
+        why = "; ".join(line.strip() for line in _hv_lines(ruling, token))
+        print(f"git-vendored: passed over {version} (newer than "
+              f"{choice.version}): {why}")
+    return choice.version, choice.tag, None
+
+
+def handover(argv=None):
+    """Hand the update over to the target git-vendored; None when not needed.
+
+    Only the installed .vendored/install hands over, only for the normal
+    update (`all`, `git-vendored`, or git-vendored's repo), not when
+    GIT_VENDORED_HANDOVER is set (it is set for the target's run, so there
+    is no loop). The target version is the requested one (latest by
+    default), resolved from git-vendored's tags and labels, or at an
+    override (_hv_resolve: `latest` is never a version a label rules out);
+    when it is the installed version (and no --force) nothing is fetched.
+    Otherwise git-vendored is cloned at v<X.Y.Z> into a temporary
+    directory outside the repository, its templates/install runs with the
+    same arguments in this directory, the checkout is removed and its exit
+    code is this run's. A failure to list or fetch exits non-zero naming the
+    bootstrap repair; it never falls back to this installer.
+    """
+    if argv is None:
+        argv = sys.argv[1:]
+    if os.environ.get(HANDOVER_ENV):
+        return None
+    running = os.path.realpath(__file__)
+    if running != os.path.realpath(_HV_INSTALLED):
+        return None
+    parsed = _hv_parse(argv)
+    if parsed is None:
+        return None
+    target, requested, force, allow_labelled = parsed
+    registry = _hv_registry()
+    repo = str(registry.get("repo") or _HV_DEFAULT_REPO)
+    url = _hv_url(repo)
+    if target not in ("all", _HV_NAME) and _hv_url(target) != url:
+        return None
+    if "--pr" in argv:
+        # As main()'s refuse_pr_under_override, before handing over: the
+        # target's installer may predate the rule. A non-empty value is set.
+        refuse_pr_while_overridden()
+    installed = _hv_read(_HV_VERSION_FILE)
+    bare = requested[1:] if requested.startswith("v") else requested
+    if requested != "latest" and bare == installed and not force:
+        return None
+    token = _hv_token(bool(registry.get("private")))
+    version, tag, sha = _hv_resolve(repo, url, requested, token,
+                                    allow_labelled)
+    if version == installed and not force and (
+            sha is None or _hv_read(_HV_COMMIT_FILE) == sha):
+        return None
+    shown = f"{tag} ({sha})" if sha else f"v{version}"
+    checkout = tempfile.mkdtemp(prefix="gv-handover-")
+    try:
+        if sha is None:
+            cloned = subprocess.run(
+                ["git", "clone", "--depth", "1", "--branch", tag,
+                 "--quiet", "-c", "advice.detachedHead=false", url, checkout],
+                capture_output=True, text=True, env=_hv_git_env(token, url))
+        else:
+            cloned = _hv_fetch_commit(url, sha, checkout, token)
+        if cloned.returncode != 0:
+            _hv_fail(repo, f"fetch {shown} of",
+                     _hv_scrub(cloned.stderr, token))
+        script = os.path.join(checkout, "templates", "install")
+        if not os.path.isfile(script):
+            _hv_fail(repo, f"find templates/install at {shown} of", "")
+        print(f"git-vendored {installed or '(none)'} -> {version}: handing "
+              f"the update over to git-vendored {shown}")
+        sys.stdout.flush()
+        env = dict(os.environ, **{HANDOVER_ENV: version})
+        name, value = overrides_value()
+        if name == OVERRIDES_ENV and value.strip():
+            # A target released before the rename reads only the old name.
+            env[OLD_OVERRIDES_ENV] = value
+        code = subprocess.run([sys.executable, script, *argv],
+                              env=env).returncode
+    finally:
+        shutil.rmtree(checkout, ignore_errors=True)
+    sys.exit(code)
+
+
+
+# ── Labels and overrides ──────────────────────────────────────────────────
+#
+# How a version is chosen, by the installer proper (resolve_version) and by
+# the handover alike: from a source's version tags and the labels its
+# publisher wrote, unless VENDORED_OVERRIDES names the source for this run.
+# git-vendored reads both itself: the labels file through git (one shallow
+# fetch of the source's default branch), the variable from the
+# environment. Stdlib only, and it uses nothing above the handover section
+# but the handover's own git helpers (_hv_git_env, _hv_scrub), so the
+# handover stays self-contained; the installer proper calls these too
+# (names resolve at run time).
+#
+# The labels file is `release-labels.json` at the root of the source's
+# default branch (else, for one release, its old name `git-deps.labels.json`,
+# which git-semver writes today, said once on stderr), format 1: {"format": 1, "versions": {"<tag>":
+# [{"name", "reason", "date", "commit", "fixed_in"?}, ...]}}. Keys are full
+# tag names (`vX.Y.Z`, or `<prefix>vX.Y.Z` for a component). `defect` and
+# `eol` rule a version out; any other name rules nothing out. Unknown
+# names, fields and top-level keys are kept and ignored; a format other
+# than 1 is refused. A source with no such file has no labels; one whose
+# file cannot be read is not installed (never resolved from tags alone).
+
+LABELS_FILE = "release-labels.json"
+OLD_LABELS_FILE = "git-deps.labels.json"  # old name; still read
+LABELS_FORMAT = 1
+RULES_OUT = ("defect", "eol")
+OVERRIDES_ENV = "VENDORED_OVERRIDES"
+OLD_OVERRIDES_ENV = "GIT_DEPS_OVERRIDES"  # old name; still read
+# url -> labels already read this run (each source's file is fetched once).
+_LABELS_READ = {}
+# url -> the name of the labels file read from it.
+_LABELS_FROM = {}
+# (old, new) names already said on stderr this run: each at most once.
+_OLD_NAMES_SAID = set()
+
+
+def old_name_notice(old, new, where=""):
+    """Say once a run, on stderr, that the old name `old` was read.
+
+    Renamed variables and files are read under their old name for one
+    release; the first time one is found this way the new name is given.
+    """
+    if (old, new) in _OLD_NAMES_SAID:
+        return
+    _OLD_NAMES_SAID.add((old, new))
+    print(f"git-vendored: {old}{where} is the old name of {new}; it is "
+          f"still read for this release: use {new} instead", file=sys.stderr)
+
+
+def labels_file_of(url):
+    """The labels file named in messages about `url`'s labels."""
+    return _LABELS_FROM.get(url, f"{LABELS_FILE} or {OLD_LABELS_FILE}")
+
+
+def _parse_ls_remote(stdout):
+    """Tag -> commit from `git ls-remote --tags` output.
+
+    For an annotated tag the peeled `refs/tags/X^{}` line gives the commit;
+    a lightweight tag's own sha is its commit.
+    """
+    tags = {}
+    peeled = {}
+    for line in stdout.splitlines():
+        parts = line.split("\t")
+        if len(parts) != 2 or not parts[1].startswith("refs/tags/"):
+            continue
+        sha, ref = parts[0].strip(), parts[1].strip()[len("refs/tags/"):]
+        if ref.endswith("^{}"):
+            peeled[ref[:-3]] = sha
+        else:
+            tags[ref] = sha
+    tags.update(peeled)
+    return tags
+
+
+def _parse_version(text):
+    """Return a version's numeric parts as a tuple, or None if not a version."""
+    parts = text.split(".")
+    if not parts or not all(p.isdigit() for p in parts):
+        return None
+    return tuple(int(p) for p in parts)
+
+
+def version_tags(tags, prefix=""):
+    """Version tags of one series: {version: (tag, commit)}.
+
+    A version tag is `<prefix>vX.Y.Z` or `<prefix>X.Y.Z` with numeric parts.
+    With no prefix (the vendor's root series), tags containing '/' are a
+    component's series (`<subdir>/vX.Y.Z`) and are left out. Tags that are
+    not versions (such as `latest`) are ignored. When both `vX` and `X`
+    exist, `vX` wins.
+    """
+    found = {}
+    for tag, commit in tags.items():
+        if not tag.startswith(prefix):
+            continue
+        rest = tag[len(prefix):]
+        if "/" in rest:
+            continue
+        bare = rest[1:] if rest.startswith("v") else rest
+        if _parse_version(bare) is None:
+            continue
+        if bare in found and not rest.startswith("v"):
+            continue
+        found[bare] = (tag, commit)
+    return found
+
+
+def _git_quiet(cmd, env):
+    """Run one git command, capturing its output."""
+    return subprocess.run(cmd, capture_output=True, text=True, env=env)
+
+
+def parse_labels(text, name=LABELS_FILE):
+    """{tag: [label, ...]} from a labels file's text: (labels, None).
+
+    (None, why) when it is not valid JSON, not an object, its `format` is
+    not 1, or `versions` is not an object of lists of objects. Unknown
+    top-level keys and label fields are ignored. `name` is the file's name
+    in the reason.
+    """
+    try:
+        data = json.loads(text)
+    except ValueError as e:
+        return None, f"{name} is not valid JSON ({e})"
+    if not isinstance(data, dict):
+        return None, f"{name} is not a JSON object"
+    fmt = data.get("format")
+    if fmt != LABELS_FORMAT or isinstance(fmt, bool):
+        return None, (f"{name} has format {fmt!r}; this installer "
+                      f"reads format {LABELS_FORMAT}")
+    versions = data.get("versions", {})
+    if not isinstance(versions, dict):
+        return None, f"{name}: \"versions\" is not an object"
+    for tag, labels in versions.items():
+        if not (isinstance(labels, list)
+                and all(isinstance(label, dict) for label in labels)):
+            return None, (f"{name}: the labels of {tag} are not a "
+                          "list of objects")
+    return versions, None
+
+
+def read_labels(url, token):
+    """A source's labels, {tag: [label, ...]}: (labels, None) or (None, why).
+
+    The one reader of a publisher's labels: `release-labels.json` at the
+    root of `url`'s default branch, else its old name `git-deps.labels.json`
+    (said once on stderr; when both are there the old one is not read),
+    fetched with git (`git fetch --depth 1 <url> HEAD` into a temporary
+    repository, removed afterwards) under the same authorization the tag
+    listing uses (the token as the URL's scoped header, never in argv;
+    every inherited header reset). Neither file, or no default branch, is
+    no labels ({}). Read once a run per source; labels_file_of(url) names
+    the file read. The reason never holds the token.
+    """
+    if url in _LABELS_READ:
+        return _LABELS_READ[url], None
+    env = _hv_git_env(token, url)
+    scratch = tempfile.mkdtemp(prefix="gv-labels-")
+    try:
+        _git_quiet(["git", "init", "-q", scratch], env)
+        fetched = _git_quiet(["git", "-C", scratch, "fetch", "--depth", "1",
+                              "--quiet", url, "HEAD"], env)
+        if fetched.returncode != 0:
+            head = _git_quiet(["git", "ls-remote", url, "HEAD"], env)
+            if head.returncode != 0 or head.stdout.strip():
+                return None, (f"cannot fetch the default branch of {url}: "
+                              f"{_hv_scrub(fetched.stderr, token)}")
+            labels = {}  # no default branch, so no labels file
+        else:
+            listed = _git_quiet(["git", "-C", scratch, "ls-tree",
+                                 "--name-only", "FETCH_HEAD", "--",
+                                 LABELS_FILE, OLD_LABELS_FILE], env)
+            names = listed.stdout.split()
+            name = next((n for n in (LABELS_FILE, OLD_LABELS_FILE)
+                         if n in names), None)
+            if name is None:
+                labels = {}
+            else:
+                _LABELS_FROM[url] = name
+                if name == OLD_LABELS_FILE:
+                    old_name_notice(OLD_LABELS_FILE, LABELS_FILE,
+                                    f" (read from {url})")
+                shown = _git_quiet(["git", "-C", scratch, "show",
+                                    f"FETCH_HEAD:{name}"], env)
+                labels, why = parse_labels(shown.stdout, name)
+                if labels is None:
+                    return None, why
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+    _LABELS_READ[url] = labels
+    return labels, None
+
+
+def ruling_labels(labels, tag):
+    """The labels of `tag` that rule it out (`defect`, `eol`)."""
+    return [label for label in labels.get(tag, [])
+            if label.get("name") in RULES_OUT]
+
+
+def label_text(label):
+    """One label as its publisher wrote it: `name: reason (fixed in X)`."""
+    if not isinstance(label, dict):
+        return str(label)
+    text = (f"{label.get('name') or 'label'}: "
+            f"{label.get('reason') or '(no reason given)'}")
+    if label.get("fixed_in"):
+        text += f" (fixed in {label['fixed_in']})"
+    return text
+
+
+# version, tag, commit: the choice (None when there is none). problem: None,
+# "no-tag" (the named version has no tag), "no-versions" (no version tags),
+# "labelled" (the named version is ruled out; ruling holds its labels) or
+# "all-labelled" (`latest`, and every version is ruled out). passed: for
+# `latest`, [(version, labels)] of each newer version passed over, newest
+# first (every version, for "all-labelled").
+Choice = collections.namedtuple(
+    "Choice", "version tag commit problem ruling passed",
+    defaults=(None, (), ()))
+
+
+def choose_version(tags, labels, requested, prefix=""):
+    """Choose a version from a source's tags and labels: a Choice.
+
+    `tags` is tag -> commit (_parse_ls_remote), `labels` what read_labels
+    gave. A version named (X) is tag `<prefix>vX` if it exists, else
+    `<prefix>X`; it is "labelled" when a label of that tag rules it out.
+    `latest` (or empty) is the highest version tag (version_tags) no label
+    rules out; the newer ones are `passed`.
+    """
+    if requested and requested != "latest":
+        for tag in (f"{prefix}v{requested}", f"{prefix}{requested}"):
+            if tag in tags:
+                ruling = ruling_labels(labels, tag)
+                return Choice(requested, tag, tags[tag],
+                              "labelled" if ruling else None, ruling)
+        return Choice(None, None, None, "no-tag")
+    versions = version_tags(tags, prefix)
+    if not versions:
+        return Choice(None, None, None, "no-versions")
+    passed = []
+    for version in sorted(versions, key=_parse_version, reverse=True):
+        tag, commit = versions[version]
+        ruling = ruling_labels(labels, tag)
+        if not ruling:
+            return Choice(version, tag, commit, None, (), passed)
+        passed.append((version, ruling))
+    return Choice(None, None, None, "all-labelled", (), passed)
+
+
+# ── Overrides for one run (VENDORED_OVERRIDES) ────────────────────────────
+#
+# The variable is VENDORED_OVERRIDES; for one release its old name
+# GIT_DEPS_OVERRIDES is read when the new one has no value (said once on
+# stderr). The value is a comma-separated list of `<name-or-source>=<ref>` pairs when
+# it contains `=` (each split on its last `=`), else the path of a JSON file
+# holding an object of strings. A key names a vendor by its name or by its
+# source URL, with or without a `git:` prefix. A 40-character lowercase hex
+# ref is a commit, confirmed by fetching it; any other ref is looked up with
+# `git ls-remote` as a tag (an annotated tag's commit), then as a branch. An
+# empty value is no value. An override installs at its commit, records the
+# ref and the sha, consults no label, and is never proposed (--pr is
+# refused while the value is non-empty).
+
+_SHA_DIGITS = set("0123456789abcdef")
+# (url, ref) -> sha already looked up this run.
+_OVERRIDE_SHAS = {}
+
+
+def overrides_names_set():
+    """The override variables that have a value: new name first."""
+    return [name for name in (OVERRIDES_ENV, OLD_OVERRIDES_ENV)
+            if os.environ.get(name, "").strip()]
+
+
+def overrides_value():
+    """(name, value) of the override variable this run reads.
+
+    VENDORED_OVERRIDES when it has a value; else GIT_DEPS_OVERRIDES when it
+    has one (its old name, said once on stderr); else (VENDORED_OVERRIDES,
+    ""). An empty value is no value.
+    """
+    names = overrides_names_set()
+    if names == [OLD_OVERRIDES_ENV]:
+        old_name_notice(OLD_OVERRIDES_ENV, OVERRIDES_ENV)
+    name = names[0] if names else OVERRIDES_ENV
+    return name, os.environ.get(name, "")
+
+
+def overrides_set():
+    """True when an override variable has a value (empty is no value)."""
+    return bool(overrides_value()[1].strip())
+
+
+def refuse_pr_while_overridden():
+    """Fail --pr (exit 1) while an override variable has a value.
+
+    The message names each variable set, so unsetting them opens the pull
+    request. The installer proper and the handover both refuse with it.
+    """
+    if not overrides_set():
+        return
+    names = overrides_names_set()
+    shown = " and ".join(names)
+    verb = "are" if len(names) > 1 else "is"
+    print(f"::error::--pr is refused while {shown} {verb} set: an "
+          "override installs a vendor at an unreleased ref, for a test, and "
+          "such an install is never proposed in a pull request.")
+    print(f"Unset {shown} to open a pull request. Nothing was changed.")
+    sys.exit(1)
+
+
+def parse_overrides(value, name=OVERRIDES_ENV):
+    """{key: ref} from an override variable's value: (overrides, None).
+
+    (None, why) for a malformed value: a pair without a key or a ref, a
+    file that cannot be read, is not valid JSON or is not an object of
+    non-empty strings. An empty value is {}. `name` is the variable named
+    in the reason.
+    """
+    value = (value or "").strip()
+    if not value:
+        return {}, None
+    overrides = {}
+    if "=" in value:
+        for pair in value.split(","):
+            key, sep, ref = pair.rpartition("=")
+            key, ref = key.strip(), ref.strip()
+            if not sep or not key or not ref:
+                return None, (f"{name}: {pair.strip()!r} is not a "
+                              "<name-or-source>=<ref> pair")
+            overrides[key] = ref
+        return overrides, None
+    try:
+        with open(value) as f:
+            data = json.load(f)
+    except OSError as e:
+        return None, (f"{name}: cannot read the file {value!r} "
+                      f"({e.strerror or e})")
+    except ValueError as e:
+        return None, f"{name}: {value!r} is not valid JSON ({e})"
+    if not isinstance(data, dict):
+        return None, f"{name}: {value!r} does not hold a JSON object"
+    for key, ref in data.items():
+        if not (isinstance(ref, str) and ref.strip() and key.strip()):
+            return None, (f"{name}: {value!r}: {key!r} is not a "
+                          "non-empty name or source with a non-empty ref "
+                          "string")
+        overrides[key.strip()] = ref.strip()
+    return overrides, None
+
+
+def override_matches(key, name, url, package=None):
+    """True when `key` names the vendor `name` whose source is `url`.
+
+    A key naming a source (its URL, owner/repo) covers every vendor
+    installed from it: its root vendor and each of its packages. A key
+    naming a package of a source (`<source>:<package>`, the colon after
+    the last `/`) covers that package's vendor only. A key naming a vendor
+    covers that vendor only. The split is done here, not by parse_address,
+    so the handover stays self-contained.
+    """
+    bare = key[len("git:"):] if key.startswith("git:") else key
+    if bare == name:
+        return True
+    source, key_package = bare, None
+    slash = bare.rfind("/")
+    colon = bare.find(":", slash + 1) if slash >= 0 else -1
+    if colon >= 0:
+        source, key_package = bare[:colon], bare[colon + 1:]
+    if key_package is not None and key_package != package:
+        return False
+    return source == url or _hv_url(source) == url
+
+
+def override_ref(overrides, name, url, package=None):
+    """(key, ref) of the override naming this vendor, or None.
+
+    (None, why) when two keys name it with different refs.
+    """
+    found = [(key, ref) for key, ref in overrides.items()
+             if override_matches(key, name, url, package)]
+    if len({ref for _, ref in found}) > 1:
+        keys = ", ".join(key for key, _ in found)
+        return None, (f"{overrides_value()[0]}: {keys} name {name} with "
+                      "different refs")
+    return (found[0] if found else None), None
+
+
+def resolve_override_ref(url, ref, token):
+    """The commit `ref` names in `url`: (sha, None) or (None, why).
+
+    A 40-character lowercase hex ref is a commit: it is fetched (`git
+    fetch --depth 1 <url> <sha>` into a temporary repository) to confirm
+    the source has it. Any other ref is a tag (an annotated tag's peeled
+    commit), else a branch, as `git ls-remote` lists them. A short sha is
+    neither, so it is not found.
+    """
+    if (url, ref) in _OVERRIDE_SHAS:
+        return _OVERRIDE_SHAS[(url, ref)], None
+    env = _hv_git_env(token, url)
+    if len(ref) == 40 and set(ref) <= _SHA_DIGITS:
+        scratch = tempfile.mkdtemp(prefix="gv-override-")
+        try:
+            _git_quiet(["git", "init", "-q", scratch], env)
+            fetched = _git_quiet(["git", "-C", scratch, "fetch", "--depth",
+                                  "1", "--quiet", url, ref], env)
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
+        if fetched.returncode != 0:
+            return None, (f"{url} has no commit {ref}: "
+                          f"{_hv_scrub(fetched.stderr, token)}")
+        sha = ref
+    else:
+        listed = _git_quiet(["git", "ls-remote", url, f"refs/tags/{ref}",
+                             f"refs/tags/{ref}^{{}}", f"refs/heads/{ref}"],
+                            env)
+        if listed.returncode != 0:
+            return None, (f"cannot list the refs of {url}: "
+                          f"{_hv_scrub(listed.stderr, token)}")
+        refs = {}
+        for line in listed.stdout.splitlines():
+            parts = line.split("\t")
+            if len(parts) == 2:
+                refs[parts[1].strip()] = parts[0].strip()
+        sha = (refs.get(f"refs/tags/{ref}^{{}}")
+               or refs.get(f"refs/tags/{ref}")
+               or refs.get(f"refs/heads/{ref}"))
+        if not sha:
+            return None, (f"{url} has no tag or branch {ref} (a commit is "
+                          "named by its full 40-character sha)")
+    _OVERRIDE_SHAS[(url, ref)] = sha
+    return sha, None
+
+
+def override_version(ref, package=None):
+    """What an override records: the bare X.Y.Z for a vX.Y.Z tag, else ref.
+
+    For a package vendor its own tag `<package>/vX.Y.Z` records X.Y.Z too.
+    """
+    if package and ref.startswith(f"{package}/"):
+        rest = ref[len(package) + 1:]
+        if rest.startswith("v") and _parse_version(rest[1:]) is not None:
+            return rest[1:]
+    bare = ref[1:] if ref.startswith("v") else None
+    if bare and _parse_version(bare) is not None:
+        return bare
+    return ref
+
+
+def find_override(name, url, token, package=None):
+    """The override naming this vendor this run: (ref, sha), or None.
+
+    Reads VENDORED_OVERRIDES, else GIT_DEPS_OVERRIDES (overrides_value,
+    parse_overrides, override_ref) and looks the ref up
+    (resolve_override_ref): the one place both the installer and the
+    handover take an override from. (None, why) on a malformed value or a
+    ref the source does not have.
+    """
+    env_name, value = overrides_value()
+    overrides, why = parse_overrides(value, env_name)
+    if overrides is None:
+        return None, why
+    found, why = override_ref(overrides, name, url, package)
+    if found is None:
+        return None, why
+    key, ref = found
+    sha, why = resolve_override_ref(url, ref, token)
+    if sha is None:
+        return None, f"{env_name}: {key}={ref}: {why}"
+    return (ref, sha), None
+
+
+if __name__ == "__main__":
+    handover()
+    main()
