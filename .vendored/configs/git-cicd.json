@@ -5,7 +5,7 @@
       "name": "Unit Tests",
       "on": ["open"],
       "branches": ["**"],
-      "paths": ["git-cicd/**", "ci/**", ".vendored/pkg/git-vendored/jobs.json"],
+      "paths": ["git-cicd/**", "install.sh", "ci/**", ".vendored/pkg/git-vendored/jobs.json"],
       "setup": "ci/setup.sh",
       "steps": ["ci/test.sh"],
       "manual": false

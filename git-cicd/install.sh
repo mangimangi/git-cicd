@@ -1,32 +1,45 @@
 #!/bin/bash
-# git-cicd/install.sh - Install or update git-cicd in a project
+# git-cicd/install.sh - Install or update git-cicd in a project: the
+# installer of the package git-cicd of mangimangi/git-cicd
 #
 # Usage:
-#   install.sh <version>
+#   install.sh <version>     (git-cicd/vX.Y.Z, vX.Y.Z or X.Y.Z)
 #
-# Run by git-vendored: python3 .vendored/install mangimangi/git-cicd
+# Run by git-vendored (0.4.0 or later) for the vendor address
+# mangimangi/git-cicd:git-cicd, as `bash <checkout>/git-cicd/install.sh
+# <version>`; the repository's root install.sh (an install made before
+# git-cicd was a package) runs it too.
 #
 # Environment:
-#   VENDOR_REF         - Version to install (falls back to positional $1)
+#   VENDOR_REF         - Version to install (falls back to positional $1):
+#                        the package's tag git-cicd/vX.Y.Z, or vX.Y.Z, X.Y.Z
 #   VENDOR_REPO        - Source repo (falls back to mangimangi/git-cicd)
 #   VENDOR_INSTALL_DIR - Where to install code files (required;
 #                        .vendored/pkg/git-cicd under git-vendored)
 #   VENDOR_MANIFEST    - Path to write installed file manifest (optional)
-#   VENDOR_CHECKOUT    - A checkout of the vendor at the version (optional;
-#                        set by git-vendored): files are copied from it, and
-#                        nothing is downloaded
+#   VENDOR_CHECKOUT    - A checkout of the repository at the version (the
+#                        repository's root; optional, set by git-vendored):
+#                        files are copied from its git-cicd/, and nothing is
+#                        downloaded
 #   GH_TOKEN           - Used for gh api downloads (required for private repos).
 #                        Falls back to curl for public repos when not set.
+#                        Without a checkout, files are read from git-cicd/
+#                        at the package's tag git-cicd/vX.Y.Z.
 #
 # Behavior:
 #   - Always updates: git-cicd (the tool), git-host.requires.json (what
 #     git-cicd requires of its host, read by `git-host check`) and the
 #     workflow templates (templates/workflows/<trigger>.yml) under
 #     VENDOR_INSTALL_DIR, and the config schema
-#   - Preserves .vendored/configs/git-cicd.json (only creates if missing; a
-#     new config lists .github/workflows/git-cicd-*.yml as allowed, so the
-#     vendor check lets a pull request regenerate every per-trigger workflow,
-#     the ones still to come included)
+#   - Preserves .vendored/configs/git-cicd.json (created from the template
+#     only if missing; a new config lists .github/workflows/git-cicd-*.yml
+#     as allowed, so the vendor check lets a pull request regenerate every
+#     per-trigger workflow, the ones still to come included). On every
+#     install its `_vendor` block (the registry git-cicd ships: repo,
+#     package git-cicd, install_branch, protected, allowed) is set to the
+#     template's, every other key left as it is, so git-vendored takes the
+#     registry of the installed version; git-vendored restores the
+#     repository's own file afterwards
 #   - Always (re)generates the workflows from the config: one per trigger
 #     (.github/workflows/git-cicd-<trigger>.yml) and one per job that allows
 #     manual runs (.github/workflows/git-cicd-manual-<job>.yml), and removes
@@ -40,8 +53,12 @@
 #
 set -euo pipefail
 
+PACKAGE=git-cicd
 VERSION="${VENDOR_REF:-${1:?Usage: install.sh <version>}}"
-VERSION="${VERSION#v}"  # strip v prefix if present (VENDOR_REF includes it)
+# git-cicd/vX.Y.Z (the package's tag, VENDOR_REF of a package vendor),
+# vX.Y.Z (VENDOR_REF of a root install) or X.Y.Z
+VERSION="${VERSION#"$PACKAGE"/}"
+VERSION="${VERSION#v}"
 REPO="${VENDOR_REPO:-mangimangi/git-cicd}"
 INSTALL_DIR="${VENDOR_INSTALL_DIR:?VENDOR_INSTALL_DIR is required}"
 
@@ -50,12 +67,13 @@ CONFIG=".vendored/configs/git-cicd.json"
 # rendered once per job that allows manual runs.
 TRIGGERS=(open merge cron manual)
 
-# File helper - copies from VENDOR_CHECKOUT when git-vendored gave one, else
-# downloads: gh api when GH_TOKEN is set, curl otherwise
+# File helper - a path of the package (relative to git-cicd/ of the
+# repository): copied from VENDOR_CHECKOUT when git-vendored gave one, else
+# downloaded at the package's tag: gh api when GH_TOKEN is set, curl otherwise
 fetch_file() {
-    local repo_path="$1"
+    local repo_path="$PACKAGE/$1"
     local dest="$2"
-    local ref="${3:-v$VERSION}"
+    local ref="$PACKAGE/v$VERSION"
 
     if [ -n "${VENDOR_CHECKOUT:-}" ] && [ -d "$VENDOR_CHECKOUT" ]; then
         if [ ! -f "$VENDOR_CHECKOUT/$repo_path" ]; then
@@ -67,7 +85,7 @@ fetch_file() {
         gh api "repos/$REPO/contents/$repo_path?ref=$ref" --jq '.content' | base64 -d > "$dest"
     else
         local base="https://raw.githubusercontent.com/$REPO"
-        curl -fsSL "$base/$ref/$repo_path" -o "$dest"
+        curl -fsSL "$base/refs/tags/$ref/$repo_path" -o "$dest"
     fi
 }
 
@@ -96,10 +114,33 @@ for trigger in "${TRIGGERS[@]}"; do
     INSTALLED_FILES+=("$INSTALL_DIR/templates/workflows/$trigger.yml")
 done
 
-# Config - only created if missing (user-owned; not listed in the manifest)
+# Config - only created if missing (user-owned; not listed in the manifest).
+# An existing one gets the template's _vendor block (the registry this
+# version ships), its other keys untouched: git-vendored counts a registry
+# as shipped only when the config changed during the install, and restores
+# the repository's own file afterwards.
 if [ ! -f "$CONFIG" ]; then
     fetch_file "templates/config.json" "$CONFIG"
     echo "Created $CONFIG (declare your jobs, then run $INSTALL_DIR/git-cicd generate)"
+else
+    TEMPLATE="$(mktemp)"
+    trap 'rm -f "$TEMPLATE"' EXIT
+    fetch_file "templates/config.json" "$TEMPLATE"
+    python3 - "$CONFIG" "$TEMPLATE" <<'PY'
+import json, sys
+config_path, template_path = sys.argv[1:]
+with open(config_path) as f:
+    config = json.load(f)
+with open(template_path) as f:
+    shipped = json.load(f)["_vendor"]
+if "_vendor" in config:
+    config["_vendor"] = shipped
+else:
+    config = {"_vendor": shipped, **config}
+with open(config_path, "w") as f:
+    json.dump(config, f, indent=2)
+    f.write("\n")
+PY
 fi
 
 # Config schema for vendor audit validation
