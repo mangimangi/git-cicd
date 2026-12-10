@@ -222,7 +222,7 @@ class TestV2EnvVars:
         result = _run_install(tmp_path, script)
 
         assert result.returncode == 0, f"stderr: {result.stderr}"
-        assert "from mangimangi/git-semver" in result.stdout
+        assert "from mangimangi/git-cicd" in result.stdout
 
     def test_vendor_install_dir_for_code_files(self, tmp_path):
         script = _stub_install_sh(tmp_path)
@@ -390,7 +390,8 @@ class TestInstallHostRequirements:
         subprocess.run(["git", "init", "-q", str(repo)], check=True)
         env = {k: v for k, v in os.environ.items() if k != "GH_TOKEN"}
         env.update({
-            "VENDOR_CHECKOUT": str(ROOT),
+            # The repository holding the package (its git-semver/).
+            "VENDOR_CHECKOUT": str(ROOT.parent),
             "VENDOR_INSTALL_DIR": ".vendored/pkg/git-semver",
             "VENDOR_MANIFEST": ".vendored/manifests/git-semver.files",
             # No network: a fetch outside the checkout would fail.
