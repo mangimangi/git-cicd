@@ -43,6 +43,12 @@ def args(**kwargs):
     return SimpleNamespace(**defaults)
 
 
+# bump_on must be "pull_request" (bump-on-merge was removed in 0.6.0);
+# push_bump false keeps check-bump check-only by default, as these tests
+# had it before 0.6.0, when their config (no bump_on) meant check only.
+CHECK_ONLY = {"bump_on": "pull_request", "push_bump": False}
+
+
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
     """A repo on `main` with root files ["src/**"] at 1.2.3, and a branch `pr`."""
@@ -52,7 +58,7 @@ def repo(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     g(tmp_path, "init", "-q", "-b", "main")
     write(tmp_path, CONFIG, json.dumps({
-        "version_file": "VERSION", "files": ["src/**"],
+        "version_file": "VERSION", "files": ["src/**"], **CHECK_ONLY,
     }))
     write(tmp_path, "VERSION", "1.2.3\n")
     write(tmp_path, "src/app.py", "a\n")
@@ -151,7 +157,7 @@ class TestCheckBumpRoot:
             monkeypatch.delenv(key, raising=False)
         monkeypatch.chdir(tmp_path)
         g(tmp_path, "init", "-q", "-b", "main")
-        write(tmp_path, CONFIG, json.dumps({"files": ["src/**"]}))
+        write(tmp_path, CONFIG, json.dumps({"files": ["src/**"], **CHECK_ONLY}))
         commit(tmp_path, "initial")
         g(tmp_path, "checkout", "-q", "-b", "pr")
         write(tmp_path, "src/app.py", "a\n")
@@ -174,7 +180,7 @@ class TestCheckBumpRoot:
         assert "root: no configured file changed" in out
 
     def test_no_files_configured_is_skipped(self, repo, capsys):
-        write(repo, CONFIG, json.dumps({"files": []}))
+        write(repo, CONFIG, json.dumps({"files": [], **CHECK_ONLY}))
         write(repo, "src/app.py", "b\n")
         commit(repo)
         rc, out = run_check(capsys, base="main")
@@ -186,7 +192,7 @@ class TestCheckBumpSubdir:
     @pytest.fixture
     def mono(self, repo):
         write(repo, CONFIG, json.dumps({
-            "version_file": "VERSION", "files": ["src/**"],
+            "version_file": "VERSION", "files": ["src/**"], **CHECK_ONLY,
             "backend": {"version_file": "backend/VERSION",
                         "files": ["backend/**"]},
         }))
@@ -278,7 +284,8 @@ class TestCheckBumpInputs:
 
 
 def set_config(repo, **extra):
-    cfg = {"version_file": "VERSION", "files": ["src/**"]}
+    cfg = {"version_file": "VERSION", "files": ["src/**"],
+           "bump_on": "pull_request"}
     cfg.update(extra)
     write(repo, CONFIG, json.dumps(cfg))
 
@@ -442,15 +449,7 @@ class TestCheckBumpFix:
         assert run_check(capsys, base="main")[0] == 1
         assert count(pr_repo) == before
 
-    def test_merge_mode_default_checks_only(self, repo, capsys):
-        set_config(repo, push_bump=True)
-        write(repo, "src/app.py", "b\n")
-        commit(repo)
-        before = count(repo)
-        assert run_check(capsys, base="main")[0] == 1
-        assert count(repo) == before
-
-    def test_fix_overrides_merge_mode(self, repo, capsys):
+    def test_fix_overrides_push_bump_false(self, repo, capsys):
         write(repo, "src/app.py", "b\n")
         commit(repo)
         before = count(repo)
@@ -729,6 +728,43 @@ class TestCheckBumpPush:
         for secret in (FAKE_TOKEN, FAKE_BASIC):
             assert secret not in text
         assert "extraheader" not in text
+
+
+class TestCheckBumpRefusesBumpOnMerge:
+    """bump-on-merge was removed in 0.6.0: check-bump refuses a config whose
+    "bump_on" is not "pull_request", or that has none, saying what to do."""
+
+    @pytest.mark.parametrize("config, said", [
+        ({"bump_on": "merge"}, 'sets "bump_on" to "merge"'),
+        ({}, 'has no "bump_on"'),
+    ])
+    @pytest.mark.parametrize("fix", [None, True, False])
+    def test_refused_with_what_to_do(self, repo, capsys, config, said, fix):
+        write(repo, CONFIG, json.dumps({"files": ["src/**"], **config}))
+        write(repo, "src/app.py", "b\n")
+        head = commit(repo)
+        with pytest.raises(git_semver.SemverError) as exc:
+            git_semver.cmd_check_bump(args(base="main", fix=fix))
+        message = str(exc.value)
+        assert message.startswith(f"{CONFIG} {said}: ")
+        assert "bump-on-merge was removed in git-semver 0.6.0" in message
+        assert '"bump_on": "pull_request"' in message
+        assert "git-semver bump <patch|minor|major> --no-push" in message
+        assert g(repo, "rev-parse", "HEAD") == head
+        assert g(repo, "status", "--porcelain") == ""
+
+    def test_refused_as_a_process_exit_1_without_traceback(self, repo):
+        import os
+        write(repo, CONFIG, json.dumps({"files": ["src/**"],
+                                        "bump_on": "merge"}))
+        env = {k: v for k, v in os.environ.items()
+               if not k.startswith(("CICD_", "GITHUB_", "INPUT_"))}
+        result = subprocess.run(
+            [sys.executable, GIT_SEMVER, "check-bump", "--base", "main"],
+            cwd=repo, env=env, capture_output=True, text=True, check=False)
+        assert result.returncode == 1
+        assert "bump-on-merge was removed in git-semver 0.6.0" in result.stderr
+        assert "Traceback" not in result.stderr
 
 
 class TestCheckBumpProcess:

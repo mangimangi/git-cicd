@@ -5,14 +5,12 @@ import subprocess
 from pathlib import Path
 
 import pytest
-import yaml
 
 ROOT = Path(__file__).parent.parent
 INSTALL_SH = ROOT / "install.sh"
 
 # Template content that install.sh would fetch from the repo
-TEMPLATE_VERSION_BUMP = (ROOT / "templates" / "github" / "workflows" / "version-bump.yml").read_text()
-TEMPLATE_CONFIG = (ROOT / "templates" / "semver" / "config.json").read_text()
+TEMPLATE_CONFIG = (ROOT / "templates" / "config.json").read_text()
 TEMPLATE_SCHEMA = (ROOT / "templates" / "config.schema").read_text()
 CORE_SCRIPT = (ROOT / "git-semver").read_text()
 RELEASE_SCRIPT = (ROOT / "release").read_text()
@@ -33,10 +31,8 @@ def _stub_install_sh(tmp_path: Path) -> Path:
     (repo_dir / "release").write_text(RELEASE_SCRIPT)
     (repo_dir / "git-host.requires.json").write_text(HOST_REQUIRES)
     templates = repo_dir / "templates"
-    (templates / "github" / "workflows").mkdir(parents=True)
-    (templates / "github" / "workflows" / "version-bump.yml").write_text(TEMPLATE_VERSION_BUMP)
-    (templates / "semver").mkdir(parents=True)
-    (templates / "semver" / "config.json").write_text(TEMPLATE_CONFIG)
+    templates.mkdir()
+    (templates / "config.json").write_text(TEMPLATE_CONFIG)
     (templates / "config.schema").write_text(TEMPLATE_SCHEMA)
 
     # Read original install.sh and replace fetch_file with local copy
@@ -66,8 +62,8 @@ def _run_install(tmp_path: Path, install_script: Path, version: str = "1.2.3",
     project = tmp_path / "project"
     project.mkdir(exist_ok=True)
     run_env = os.environ.copy()
-    # VENDOR_INSTALL_DIR is required by install.sh; default to .semver for tests
-    run_env.setdefault("VENDOR_INSTALL_DIR", ".semver")
+    # VENDOR_INSTALL_DIR is required by install.sh; default to where git-vendored installs it
+    run_env.setdefault("VENDOR_INSTALL_DIR", ".vendored/pkg/git-semver")
     if env:
         run_env.update(env)
     return subprocess.run(
@@ -82,36 +78,28 @@ def _run_install(tmp_path: Path, install_script: Path, version: str = "1.2.3",
 class TestInstallFreshProject:
     """Tests for installing into a project with no prior git-semver."""
 
-    def test_creates_semver_directory_and_files(self, tmp_path):
+    def test_creates_install_directory_and_files(self, tmp_path):
         script = _stub_install_sh(tmp_path)
         result = _run_install(tmp_path, script)
         project = tmp_path / "project"
 
         assert result.returncode == 0, f"stderr: {result.stderr}"
-        assert (project / ".semver" / "git-semver").exists()
-        assert (project / ".semver" / "release").exists()
+        assert (project / ".vendored/pkg/git-semver" / "git-semver").exists()
+        assert (project / ".vendored/pkg/git-semver" / "release").exists()
         assert (project / ".vendored" / "configs" / "git-semver.json").exists()
         # .version file should NOT be created (v2 contract)
-        assert not (project / ".semver" / ".version").exists()
+        assert not (project / ".vendored/pkg/git-semver" / ".version").exists()
 
     def test_core_script_is_executable(self, tmp_path):
         script = _stub_install_sh(tmp_path)
         _run_install(tmp_path, script)
         project = tmp_path / "project"
 
-        mode = (project / ".semver" / "git-semver").stat().st_mode
+        mode = (project / ".vendored/pkg/git-semver" / "git-semver").stat().st_mode
         assert mode & 0o111, "git-semver should be executable"
 
-        mode = (project / ".semver" / "release").stat().st_mode
+        mode = (project / ".vendored/pkg/git-semver" / "release").stat().st_mode
         assert mode & 0o111, "release should be executable"
-
-    def test_installs_workflow_templates(self, tmp_path):
-        script = _stub_install_sh(tmp_path)
-        result = _run_install(tmp_path, script)
-        project = tmp_path / "project"
-
-        assert result.returncode == 0, f"stderr: {result.stderr}"
-        assert (project / ".github" / "workflows" / "version-bump.yml").exists()
 
     def test_installs_config_schema(self, tmp_path):
         script = _stub_install_sh(tmp_path)
@@ -139,29 +127,6 @@ class TestInstallFreshProject:
 class TestInstallExistingProject:
     """Tests for re-installing / upgrading when files already exist."""
 
-    def test_skips_existing_workflows(self, tmp_path):
-        script = _stub_install_sh(tmp_path)
-        project = tmp_path / "project"
-        project.mkdir()
-
-        # Pre-create workflow files with custom content
-        wf_dir = project / ".github" / "workflows"
-        wf_dir.mkdir(parents=True)
-        (wf_dir / "version-bump.yml").write_text("custom: true\n")
-
-        result = subprocess.run(
-            ["bash", str(script), "1.2.3"],
-            cwd=project,
-            capture_output=True,
-            text=True,
-            env={**os.environ, "VENDOR_INSTALL_DIR": ".semver"},
-        )
-
-        assert result.returncode == 0, f"stderr: {result.stderr}"
-        # Existing files should be preserved
-        assert (wf_dir / "version-bump.yml").read_text() == "custom: true\n"
-        assert "already exists, skipping" in result.stdout
-
     def test_preserves_existing_config(self, tmp_path):
         script = _stub_install_sh(tmp_path)
         project = tmp_path / "project"
@@ -177,7 +142,7 @@ class TestInstallExistingProject:
             cwd=project,
             capture_output=True,
             text=True,
-            env={**os.environ, "VENDOR_INSTALL_DIR": ".semver"},
+            env={**os.environ, "VENDOR_INSTALL_DIR": ".vendored/pkg/git-semver"},
         )
 
         assert result.returncode == 0, f"stderr: {result.stderr}"
@@ -189,8 +154,8 @@ class TestInstallExistingProject:
         project.mkdir()
 
         # Pre-create with old content
-        semver_dir = project / ".semver"
-        semver_dir.mkdir()
+        semver_dir = project / ".vendored" / "pkg" / "git-semver"
+        semver_dir.mkdir(parents=True)
         (semver_dir / "git-semver").write_text("old script")
 
         result = subprocess.run(
@@ -198,7 +163,7 @@ class TestInstallExistingProject:
             cwd=project,
             capture_output=True,
             text=True,
-            env={**os.environ, "VENDOR_INSTALL_DIR": ".semver"},
+            env={**os.environ, "VENDOR_INSTALL_DIR": ".vendored/pkg/git-semver"},
         )
 
         assert result.returncode == 0, f"stderr: {result.stderr}"
@@ -219,7 +184,7 @@ class TestInstallUsage:
             cwd=project,
             capture_output=True,
             text=True,
-            env={**os.environ, "VENDOR_INSTALL_DIR": ".semver"},
+            env={**os.environ, "VENDOR_INSTALL_DIR": ".vendored/pkg/git-semver"},
         )
 
         assert result.returncode != 0
@@ -302,47 +267,6 @@ class TestV2EnvVars:
         assert "VENDOR_INSTALL_DIR" in result.stderr
 
 
-class TestWorkflowInstallDirInterpolation:
-    """Tests that install.sh substitutes __INSTALL_DIR__ in the workflow template."""
-
-    def test_workflow_uses_custom_install_dir(self, tmp_path):
-        """Installed workflow must reference VENDOR_INSTALL_DIR, not hardcoded path."""
-        script = _stub_install_sh(tmp_path)
-        project = tmp_path / "project"
-        project.mkdir(exist_ok=True)
-
-        custom_dir = "vendor/git-semver"
-        result = subprocess.run(
-            ["bash", str(script), "1.2.3"],
-            cwd=project,
-            capture_output=True,
-            text=True,
-            env={**os.environ, "VENDOR_INSTALL_DIR": custom_dir},
-        )
-
-        assert result.returncode == 0, f"stderr: {result.stderr}"
-        wf = (project / ".github" / "workflows" / "version-bump.yml").read_text()
-        assert f"python3 {custom_dir}/release bump" in wf
-        assert f"python3 {custom_dir}/release publish" in wf
-        assert "__INSTALL_DIR__" not in wf
-
-    def test_workflow_uses_default_install_dir(self, tmp_path):
-        """Default .semver install dir substitutes into workflow run commands."""
-        script = _stub_install_sh(tmp_path)
-        _run_install(tmp_path, script)
-        project = tmp_path / "project"
-
-        wf = (project / ".github" / "workflows" / "version-bump.yml").read_text()
-        assert "python3 .semver/release bump" in wf
-        assert "python3 .semver/release publish" in wf
-        assert "__INSTALL_DIR__" not in wf
-
-    def test_template_has_placeholder(self):
-        """Template ships with __INSTALL_DIR__ placeholder, not a hardcoded path."""
-        assert "__INSTALL_DIR__/release" in TEMPLATE_VERSION_BUMP
-        assert ".vendored/pkg/git-semver/release" not in TEMPLATE_VERSION_BUMP
-
-
 class TestV2Manifest:
     """Tests for VENDOR_MANIFEST emission."""
 
@@ -357,17 +281,17 @@ class TestV2Manifest:
             cwd=project,
             capture_output=True,
             text=True,
-            env={**os.environ, "VENDOR_INSTALL_DIR": ".semver",
+            env={**os.environ, "VENDOR_INSTALL_DIR": ".vendored/pkg/git-semver",
                  "VENDOR_MANIFEST": str(manifest_path)},
         )
 
         assert result.returncode == 0, f"stderr: {result.stderr}"
         assert manifest_path.exists()
         lines = manifest_path.read_text().strip().split("\n")
-        # Should include code files and workflow (fresh install)
-        assert ".semver/git-semver" in lines
-        assert ".semver/release" in lines
-        assert ".github/workflows/version-bump.yml" in lines
+        # Should include code files and nothing under .github/
+        assert ".vendored/pkg/git-semver/git-semver" in lines
+        assert ".vendored/pkg/git-semver/release" in lines
+        assert not [line for line in lines if line.startswith(".github/")]
 
     def test_manifest_not_written_when_env_var_unset(self, tmp_path):
         script = _stub_install_sh(tmp_path)
@@ -389,7 +313,7 @@ class TestV2Manifest:
             cwd=project,
             capture_output=True,
             text=True,
-            env={**os.environ, "VENDOR_INSTALL_DIR": ".semver",
+            env={**os.environ, "VENDOR_INSTALL_DIR": ".vendored/pkg/git-semver",
                  "VENDOR_MANIFEST": str(manifest_path)},
         )
 
@@ -419,30 +343,6 @@ class TestV2Manifest:
         assert f"{custom_dir}/git-semver" in lines
         assert f"{custom_dir}/release" in lines
 
-    def test_manifest_excludes_existing_workflow(self, tmp_path):
-        """Workflow not in manifest when it already existed (wasn't installed)."""
-        script = _stub_install_sh(tmp_path)
-        project = tmp_path / "project"
-        project.mkdir(exist_ok=True)
-        manifest_path = tmp_path / "manifest.txt"
-
-        # Pre-create workflow
-        wf_dir = project / ".github" / "workflows"
-        wf_dir.mkdir(parents=True)
-        (wf_dir / "version-bump.yml").write_text("custom: true\n")
-
-        result = subprocess.run(
-            ["bash", str(script), "1.2.3"],
-            cwd=project,
-            capture_output=True,
-            text=True,
-            env={**os.environ, "VENDOR_INSTALL_DIR": ".semver",
-                 "VENDOR_MANIFEST": str(manifest_path)},
-        )
-
-        assert result.returncode == 0, f"stderr: {result.stderr}"
-        content = manifest_path.read_text()
-        assert "version-bump.yml" not in content
 
 
 class TestV2NoSelfRegistration:
@@ -465,7 +365,7 @@ class TestV2NoSelfRegistration:
             cwd=project,
             capture_output=True,
             text=True,
-            env={**os.environ, "VENDOR_INSTALL_DIR": ".semver"},
+            env={**os.environ, "VENDOR_INSTALL_DIR": ".vendored/pkg/git-semver"},
         )
 
         assert result.returncode == 0, f"stderr: {result.stderr}"
@@ -479,63 +379,6 @@ class TestV2NoSelfRegistration:
         # Should not modify the vendor registry (.vendored/config.json)
         # Note: .vendored/configs/ (with 's') is the config *storage* dir, which is fine
         assert "Registered git-semver" not in content
-
-
-class TestWorkflowTemplateConditions:
-    """Tests for the version-bump.yml two-job if conditions."""
-
-    @pytest.fixture(autouse=True)
-    def load_workflow(self):
-        self.wf = yaml.safe_load(TEMPLATE_VERSION_BUMP)
-
-    def test_has_bump_and_publish_jobs(self):
-        assert "bump" in self.wf["jobs"]
-        assert "publish" in self.wf["jobs"]
-
-    def test_bump_condition_allows_workflow_dispatch(self):
-        cond = self.wf["jobs"]["bump"]["if"]
-        assert "workflow_dispatch" in cond
-
-    def test_bump_condition_allows_non_bump_push(self):
-        cond = self.wf["jobs"]["bump"]["if"]
-        assert "github.event_name == 'push'" in cond
-        assert "chore: bump version" in cond
-        assert "!startsWith" in cond
-
-    def test_bump_condition_skips_install_commits(self):
-        cond = self.wf["jobs"]["bump"]["if"]
-        assert "chore: install" in cond
-
-    def test_publish_condition_requires_push(self):
-        cond = self.wf["jobs"]["publish"]["if"]
-        assert "github.event_name == 'push'" in cond
-
-    def test_publish_condition_requires_bump_commit(self):
-        cond = self.wf["jobs"]["publish"]["if"]
-        assert "startsWith(github.event.head_commit.message, 'chore: bump version')" in cond
-
-    def test_publish_excludes_dispatch(self):
-        """Publish should never run on dispatch."""
-        cond = self.wf["jobs"]["publish"]["if"]
-        assert "workflow_dispatch" not in cond
-
-    def test_bump_and_publish_are_mutually_exclusive(self):
-        """When publish triggers (bump commit push), bump must not trigger, and vice versa."""
-        bump_cond = self.wf["jobs"]["bump"]["if"]
-        publish_cond = self.wf["jobs"]["publish"]["if"]
-        # Bump excludes bump-version commits, publish requires them
-        assert "!startsWith(github.event.head_commit.message, 'chore: bump version')" in bump_cond
-        assert "startsWith(github.event.head_commit.message, 'chore: bump version')" in publish_cond
-
-    def test_bump_calls_release_bump(self):
-        steps = self.wf["jobs"]["bump"]["steps"]
-        run_steps = [s for s in steps if "run" in s]
-        assert any("release bump" in s["run"] for s in run_steps)
-
-    def test_publish_calls_release_publish(self):
-        steps = self.wf["jobs"]["publish"]["steps"]
-        run_steps = [s for s in steps if "run" in s]
-        assert any("release publish" in s["run"] for s in run_steps)
 
 
 class TestInstallHostRequirements:
@@ -563,3 +406,25 @@ class TestInstallHostRequirements:
         assert (repo / ".vendored" / "pkg" / "git-semver" / "git-semver").read_text() == CORE_SCRIPT
         manifest = (repo / ".vendored" / "manifests" / "git-semver.files").read_text().splitlines()
         assert ".vendored/pkg/git-semver/git-host.requires.json" in manifest
+
+
+class TestDefaultConfig:
+    """templates/config.json: the config a first install writes and the
+    registry the package ships (bump-on-merge removed in 0.6.0)."""
+
+    def test_default_config_bumps_in_the_pull_request(self):
+        import json
+        config = json.loads(TEMPLATE_CONFIG)
+        assert config["bump_on"] == "pull_request"
+        assert "install" not in config
+
+    def test_registry_protects_no_workflow(self):
+        import json
+        protected = json.loads(TEMPLATE_CONFIG)["_vendor"]["protected"]
+        assert protected == [".vendored/pkg/git-semver/**"]
+
+    def test_fresh_install_writes_nothing_under_github(self, tmp_path):
+        script = _stub_install_sh(tmp_path)
+        result = _run_install(tmp_path, script)
+        assert result.returncode == 0, result.stderr
+        assert not (tmp_path / "project" / ".github").exists()

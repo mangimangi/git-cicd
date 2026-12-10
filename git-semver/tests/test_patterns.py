@@ -84,8 +84,8 @@ class TestMatchesPattern:
 
     def test_doublestar_with_yml_suffix(self):
         assert git_semver.matches_pattern(
-            "templates/github/workflows/version-bump.yml",
-            "templates/github/workflows/*.yml",
+            "templates/workflows/open.yml",
+            "templates/workflows/*.yml",
         ) is True
 
 

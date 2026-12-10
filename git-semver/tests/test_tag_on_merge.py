@@ -294,16 +294,31 @@ class TestTagOnManual:
 
 
 class TestBumpOnSetting:
-    def test_invalid_value_errors_naming_allowed(self, repo, monkeypatch,
-                                                 capsys):
-        write(repo, CONFIG, json.dumps({"bump_on": "push"}))
-        monkeypatch.setenv("CICD_TRIGGER", "merge")
+    """bump-on-merge was removed in 0.6.0: any "bump_on" other than
+    "pull_request", or none, is refused on a merge and on a manual run."""
+
+    @pytest.mark.parametrize("trigger", ["merge", "manual"])
+    @pytest.mark.parametrize("config", [
+        {"bump_on": "merge"}, {"bump_on": "push"}, {}, {"files": ["src/**"]},
+    ])
+    def test_other_than_pull_request_refused_saying_what_to_do(
+            self, repo, monkeypatch, capsys, trigger, config):
+        write(repo, CONFIG, json.dumps(config))
+        monkeypatch.setenv("CICD_TRIGGER", trigger)
+        monkeypatch.setattr(bar, "handle_tag_landed",
+                            lambda t: pytest.fail("released anyway"))
         with pytest.raises(SystemExit) as exc:
             bar.cmd_auto()
         assert exc.value.code == 1
         err = capsys.readouterr().err
-        assert "bump_on is 'push'" in err
-        assert '"merge", "pull_request"' in err
+        assert "bump-on-merge was removed in git-semver 0.6.0" in err
+        assert '"bump_on": "pull_request"' in err
+        assert CONFIG in err
+        assert "git-semver bump <patch|minor|major> --no-push" in err
+        if "bump_on" in config:
+            assert f'sets "bump_on" to "{config["bump_on"]}"' in err
+        else:
+            assert 'has no "bump_on"' in err
 
     def test_invalid_json_errors(self, repo, monkeypatch, capsys):
         write(repo, CONFIG, "{nope")
@@ -312,26 +327,24 @@ class TestBumpOnSetting:
             bar.cmd_auto()
         assert "is not valid JSON" in capsys.readouterr().err
 
-    def test_absent_config_is_merge(self, tmp_path, monkeypatch):
+    def test_absent_config_refused(self, tmp_path, monkeypatch, capsys):
         monkeypatch.setattr(bar, "SEMVER_CONFIG_PATH",
                             str(tmp_path / "missing.json"))
-        assert bar.read_bump_on(bar.read_semver_config()) == "merge"
+        with pytest.raises(SystemExit) as exc:
+            bar.read_bump_on(bar.read_semver_config())
+        assert exc.value.code == 1
+        assert 'has no "bump_on"' in capsys.readouterr().err
 
-    def test_non_object_config_is_merge(self, tmp_path, monkeypatch):
+    def test_non_object_config_refused(self, tmp_path, monkeypatch, capsys):
         cfg = tmp_path / "c.json"
         cfg.write_text("[]")
         monkeypatch.setattr(bar, "SEMVER_CONFIG_PATH", str(cfg))
-        assert bar.read_bump_on(bar.read_semver_config()) == "merge"
+        with pytest.raises(SystemExit):
+            bar.read_bump_on(bar.read_semver_config())
+        assert "bump-on-merge was removed" in capsys.readouterr().err
 
-    def test_merge_value_takes_old_path(self, repo, monkeypatch):
-        write(repo, CONFIG, json.dumps({"bump_on": "merge"}))
-        monkeypatch.setenv("CICD_TRIGGER", "merge")
-        called = []
-        monkeypatch.setattr(bar, "handle_merge", lambda: called.append(1))
-        monkeypatch.setattr(bar, "handle_tag_landed",
-                            lambda t: pytest.fail("new mode used"))
-        bar.cmd_auto()
-        assert called == [1]
+    def test_pull_request_is_read(self, repo):
+        assert bar.read_bump_on(bar.read_semver_config()) == "pull_request"
 
     def test_open_trigger_still_refused(self, repo, monkeypatch, capsys):
         monkeypatch.setenv("CICD_TRIGGER", "open")

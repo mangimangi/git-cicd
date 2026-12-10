@@ -52,11 +52,11 @@ class TestGitSemverProcess:
 
 
 class TestReleaseProcess:
-    def test_unknown_subcommand_exits_1_with_usage(self, tmp_path):
+    def test_any_subcommand_exits_1_saying_release_takes_none(self, tmp_path):
         result = _run(tmp_path, RELEASE, "frobnicate")
         assert result.returncode == 1
-        assert "Unknown subcommand: frobnicate" in result.stderr
-        assert "Usage: release [bump|publish]" in result.stderr
+        assert "release takes no subcommand (given 'frobnicate')" in result.stderr
+        assert "removed in git-semver 0.6.0" in result.stderr
 
     def test_no_subcommand_without_trigger_exits_1(self, tmp_path):
         result = _run(tmp_path, RELEASE)

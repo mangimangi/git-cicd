@@ -146,7 +146,7 @@ def assert_no_latest(origin, clone, gh_log):
     assert "latest" not in (gh_log.read_text() if gh_log.exists() else "")
 
 
-class TestBumpOnMerge:
+class TestGitSemverPushesTags:
     def test_git_semver_bump_pushes_tag_by_name_no_latest(self, world):
         origin, clone, env, gh_log = world
         change(clone)
@@ -156,37 +156,6 @@ class TestBumpOnMerge:
         assert tag_sha(origin, "v1.0.1") == g(clone, "rev-parse", "HEAD")
         assert pushed_refs(origin)[-2:] == ["refs/heads/main", "refs/tags/v1.0.1"]
         assert_no_latest(origin, clone, gh_log)
-
-    def test_release_bump_no_latest(self, world):
-        origin, clone, env, gh_log = world
-        before = change(clone)
-        run([RELEASE, "bump"], clone, env, GITHUB_EVENT_NAME="push",
-            GITHUB_EVENT_BEFORE=before, GITHUB_REF="refs/heads/main")
-        head = g(clone, "rev-parse", "HEAD")
-        assert tag_sha(origin, "v1.0.1") == head
-        assert g(origin, "rev-parse", "main") == head
-        assert "release create v1.0.1" in gh_log.read_text()
-        assert_no_latest(origin, clone, gh_log)
-
-    def test_release_no_subcommand_merge_no_latest(self, world):
-        origin, clone, env, gh_log = world
-        before = change(clone)
-        run([RELEASE], clone, env, CICD_TRIGGER="merge", CICD_BASE=before,
-            CICD_TARGET_BRANCH="main")
-        assert tag_sha(origin, "v1.0.1") == g(clone, "rev-parse", "HEAD")
-        assert_no_latest(origin, clone, gh_log)
-
-    def test_existing_latest_left_alone(self, world):
-        origin, clone, env, gh_log = world
-        old, local = stale_latest(origin, clone)
-        before = change(clone)
-        run([RELEASE, "bump"], clone, env, GITHUB_EVENT_NAME="push",
-            GITHUB_EVENT_BEFORE=before, GITHUB_REF="refs/heads/main")
-        assert tag_sha(origin, "v1.0.1") == g(clone, "rev-parse", "HEAD")
-        assert tag_sha(origin, "latest") == old
-        assert tag_sha(clone, "latest") == local
-        assert "refs/tags/latest" not in pushed_refs(origin)
-        assert "latest" not in gh_log.read_text()
 
     def test_tag_push_existing_latest_left_alone(self, world):
         origin, clone, env, gh_log = world

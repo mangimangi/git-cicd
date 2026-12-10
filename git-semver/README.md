@@ -1,16 +1,15 @@
 # git-semver
 
-Config-driven semantic versioning for git repos. Declare which files matter, get automatic patch bumps on merge. Zero dependencies beyond Python 3.11 or later and git.
+Config-driven semantic versioning for git repos. Declare which files matter: a pull request that changes them raises the version, and the merge tags it. Zero dependencies beyond Python 3.11 or later and git.
 
 ## Features
 
 - **File-driven, not commit-driven** — declare which file changes constitute a release, no commit conventions required
 - **Single script** — one Python file, zero dependencies
-- **Config-driven** — `.semver/config.json` controls everything
+- **Config-driven** — `.vendored/configs/git-semver.json` controls everything
 - **Monorepo support** — subdirectory configs for independent versioning of multiple artifacts
-- **Automatic patch bumps** — on merge to main when configured files change
-- **Manual minor/major** — deliberate releases via `workflow_dispatch`
-- **Protected branch support** — auto-detects branch protection and falls back to PR mode
+- **Bumped in the pull request** — `git-semver check-bump` fails a pull request that changes configured files without raising the version, and can push the missing patch bump itself; minor and major are the author's choice
+- **Tagged on merge** — `release` tags the merged commit and creates its GitHub Release; nothing is pushed to the branch
 - **Changelog generation** — from commit messages, with configurable noise filters
 - **No PAT required** — core versioning uses `GITHUB_TOKEN`
 - **CI-agnostic core** — the script works anywhere git and Python are available
@@ -25,8 +24,6 @@ curl -fsSL https://raw.githubusercontent.com/mangimangi/git-semver/main/install.
 
 `<version>` is a release such as `0.1.0` (see the repository's tags); the installer fetches that version's files from its tag. The script is read from `main`, the default branch; git-semver keeps no `latest` tag (see [No `latest` tag](#no-latest-tag)).
 
-`version-bump.yml` is installed only on a first install: when no earlier git-semver install is recorded in the repository (no `.vendored/manifests/git-semver.version` or `git-semver.files`, and no installed `git-semver` script) and the file is absent. An upgrade never adds it, so a repository that removed it keeps it removed, and an existing `version-bump.yml` is left as it is. A repository that releases through git-cicd does not get it even on a first install: when `.vendored/configs/git-cicd.json` has a job step that runs git-semver's `release`, or `.vendored/configs/git-semver.json` sets `"bump_on": "pull_request"`, the installer skips the workflow and says why in one line. The installed-file manifest lists the workflow only when that install wrote it or an earlier install did and it is still there; it never lists a file that is not on disk.
-
 ### Via GitHub Actions (ongoing updates)
 
 The `install-vendored.yml` workflow handles updates for all vendored tools (including git-semver):
@@ -38,49 +35,45 @@ The `install-vendored.yml` workflow handles updates for all vendored tools (incl
 
 ```
 your-project/
-├── .semver/
-│   ├── git-semver         # Core versioning script (don't edit)
-│   ├── release            # CI orchestration script (don't edit)
-│   ├── git-host.requires.json  # What git-semver requires of its host
-│   └── config.json        # Your config (edit this!)
-└── .github/
-    └── workflows/
-        └── version-bump.yml          # Auto-bump + release on merge (first install only; not with git-cicd)
+└── .vendored/
+    ├── pkg/git-semver/
+    │   ├── git-semver              # Core versioning script (don't edit)
+    │   ├── release                 # Tags and releases the merged commit (don't edit)
+    │   └── git-host.requires.json  # What git-semver requires of its host
+    ├── configs/git-semver.json     # Your config (edit this! created only when missing)
+    └── manifests/git-semver.schema # The config's schema, read by git-vendored's audit
 ```
 
-`version-bump.yml` is written by a first install only, never by an upgrade, and not into a repository that releases through git-cicd (see [Installation](#installation)).
-
-When installed via the git-vendored v2 framework, code files (`git-semver`, `release`) may live in `.vendored/pkg/git-semver/` instead of `.semver/`. Config lives at `.vendored/configs/git-semver.json`.
-
-The workflow is a thin shell — all logic lives in the scripts. Updates to versioning behavior are delivered via `install-vendored.yml` without modifying the workflow file.
-
-> **Protected branches work automatically.** If the main branch is protected, the bump job detects the push failure and falls back to creating a PR. No configuration needed — see [Protected Branch Support](#protected-branch-support) for details.
+Nothing is installed under `.github/`: the version is checked in pull requests and released on merge by jobs of [git-cicd](https://github.com/mangimangi/git-cicd) (see [Releasing with git-cicd](#releasing-with-git-cicd)).
 
 ## Quick Start
 
 ```bash
-# 1. Install git-semver (creates .semver/ and workflow files)
+# 1. Install git-semver (creates .vendored/pkg/git-semver/ and, when missing,
+#    .vendored/configs/git-semver.json from the default config)
 
-# 2. Configure .semver/config.json
-cat > .semver/config.json << 'EOF'
+# 2. Configure .vendored/configs/git-semver.json
+cat > .vendored/configs/git-semver.json << 'EOF'
 {
   "version_file": "VERSION",
+  "bump_on": "pull_request",
   "files": [
     "src/**/*.py",
     "lib/*.js"
   ],
   "updates": {
-    "VERSION": "file",
     "src/version.py": ["VERSION = "]
   },
-  "changelog": true
+  "changelog": {"enabled": true}
 }
 EOF
 
 # 3. Create a VERSION file
 echo "0.1.0" > VERSION
 
-# 4. Commit and push — version-bump.yml handles the rest
+# 4. Add the version-check and release jobs to git-cicd (see "Releasing with
+#    git-cicd"); a pull request then raises the version with
+#    `git-semver bump patch --no-push` and its merge is tagged
 ```
 
 ## Commands
@@ -104,7 +97,7 @@ All commands accept `--config <path>` to specify a non-default config file.
 
 ### `git-semver version`
 
-Reads `version_file` from `.semver/config.json` and prints the current version. Use `--subdir <name>` to read a subdirectory's version instead.
+Reads `version_file` from `.vendored/configs/git-semver.json` and prints the current version. Use `--subdir <name>` to read a subdirectory's version instead.
 
 ### `git-semver check [--since <commit>]`
 
@@ -135,7 +128,7 @@ A bump that tags (no `--no-push`, no `--no-commit`) refuses, before it writes an
 
 ### `git-semver bump-all --since <commit>`
 
-Checks all configured components (root + subdirectories) for changed files and bumps all triggered ones in a single commit with individual tags. Used by the workflow for automatic on-push bumps.
+Checks all configured components (root + subdirectories) for changed files and bumps all triggered ones in a single commit with individual tags.
 
 | Flag | Behavior |
 |------|----------|
@@ -304,14 +297,16 @@ Fails a pull request that changes configured files without raising the version. 
 |------|----------|
 | `--base <rev>` | Commit to compare with; default `$CICD_BASE`. Required from one or the other |
 | `--head <rev>` | Commit under test; default `$CICD_HEAD`, else `HEAD` |
-| `--fix` / `--no-fix` | Force fixing mode on or off (see below); default the [`push_bump`](#keys) key, which is on with `"bump_on": "pull_request"` |
+| `--fix` / `--no-fix` | Force fixing mode on or off (see below); default the [`push_bump`](#keys) key, on unless set to `false` |
 | `--source-branch <name>` | Pull request branch the fix is pushed to; default `$CICD_SOURCE_BRANCH` |
 | `--target-branch <name>` | Branch the pull request goes into; default `$CICD_TARGET_BRANCH` |
 | `--config <path>` | Specify a non-default config file |
 
-The check itself is local: it needs no token and no network. With fixing mode off (`"push_bump": false`, `--no-fix`, or `bump_on` other than `pull_request` without `--fix`) it writes nothing (no file edits, commits or tags).
+The check itself is local: it needs no token and no network. With fixing mode off (`"push_bump": false` or `--no-fix`) it writes nothing (no file edits, commits or tags).
 
-**Fixing mode** (on by default with `"bump_on": "pull_request"`). When the only failures are components whose version is *unchanged* from the base's, the check first decides whether a fix could be pushed (the cases in the table below, except a failing `git push`). **By default it never leaves a commit it is not going to push**: when the fix cannot be pushed (a local run with no `CICD_WRITE_TOKEN`, for one), nothing in the working tree, the index or the history changes; it prints `Not making the bump: it could not be pushed: <reason>`, a hint to pass `--fix`, and the `fix:` command, and exits 1. To make the commit in a local checkout anyway, pass `--fix` explicitly: the commit is made and the run says `Not pushing the bump: <reason>` and `Commit <sha> was made here and not pushed`. When the fix can be pushed (or with `--fix`), the check raises each of them by a **patch** the way `git-semver bump` does (version file, `updates`, changelog entry) and makes one commit on top of the commit under test, `chore: bump version (root 0.1.1 -> 0.1.2, backend 0.3.0 -> 0.3.1)`, holding only the files the bump wrote (other changes in the worktree stay out). The commit under test must be the checked-out `HEAD`; otherwise it is an error naming both. When git has no committer identity (a CI runner), the commit is made as `git-semver <git-semver@users.noreply.github.com>`.
+The config must set `"bump_on": "pull_request"`. A config with any other value, or without the key, is refused before anything is compared: one error naming the config file, saying that bump-on-merge was removed in 0.6.0 and what to do (set `"bump_on": "pull_request"` and raise the version in the pull request), exit 1.
+
+**Fixing mode** (on by default). When the only failures are components whose version is *unchanged* from the base's, the check first decides whether a fix could be pushed (the cases in the table below, except a failing `git push`). **By default it never leaves a commit it is not going to push**: when the fix cannot be pushed (a local run with no `CICD_WRITE_TOKEN`, for one), nothing in the working tree, the index or the history changes; it prints `Not making the bump: it could not be pushed: <reason>`, a hint to pass `--fix`, and the `fix:` command, and exits 1. To make the commit in a local checkout anyway, pass `--fix` explicitly: the commit is made and the run says `Not pushing the bump: <reason>` and `Commit <sha> was made here and not pushed`. When the fix can be pushed (or with `--fix`), the check raises each of them by a **patch** the way `git-semver bump` does (version file, `updates`, changelog entry) and makes one commit on top of the commit under test, `chore: bump version (root 0.1.1 -> 0.1.2, backend 0.3.0 -> 0.3.1)`, holding only the files the bump wrote (other changes in the worktree stay out). The commit under test must be the checked-out `HEAD`; otherwise it is an error naming both. When git has no committer identity (a CI runner), the commit is made as `git-semver <git-semver@users.noreply.github.com>`.
 
 - A component already raised by any amount (patch, minor or major) is left alone: a minor or major bump stays a person's decision. With nothing to fix no commit is made.
 - A version that went down, is malformed or is missing is an error, never fixed; when any component is in that state no commit is made at all.
@@ -373,30 +368,28 @@ A local run on a branch that lacks the bump (including `git-cicd check`) makes t
 
 ## Configuration
 
-### `.semver/config.json`
+### `.vendored/configs/git-semver.json`
 
 ```json
 {
   "version_file": "VERSION",
+  "bump_on": "pull_request",
   "files": [
     "src/**/*.py",
     "lib/*.js",
     "templates/**/*"
   ],
   "updates": {
-    "VERSION": "file",
     "src/version.py": ["VERSION = "]
   },
   "changelog": {
     "file": "CHANGELOG.md",
     "ignore_prefixes": ["chore:", "docs:"]
-  },
-  "install": {
-    "on_merge": true,
-    "automerge": true,
   }
 }
 ```
+
+The keys and what each accepts are in the config's schema, [`templates/config.schema`](templates/config.schema) (installed as `.vendored/manifests/git-semver.schema`); the default config a first install writes is [`templates/config.json`](templates/config.json).
 
 ### Keys
 
@@ -406,7 +399,7 @@ Path to the file holding the current version string. Read before a bump, written
 
 **`files`** (required for root, or per subdirectory)
 
-Glob patterns for files whose changes trigger an automatic **patch** bump on merge to main. Supports `*`, `**`, and `?` patterns. Only patches are automatic — minor and major bumps are always manual via `workflow_dispatch`.
+Glob patterns for files whose changes need a version bump in the pull request (checked by [`check-bump`](#git-semver-check-bump---base-rev---head-rev---fix--no-fix)). Supports `*`, `**`, and `?` patterns. The bump `check-bump` can make itself is a patch; a minor or major bump is the author's, with `git-semver bump minor --no-push` (or `major`).
 
 **`updates`** (required for root, or per subdirectory)
 
@@ -425,13 +418,13 @@ Pattern matching for updates:
 
 The branch whose commits may be tagged and released (see [Only the default branch is released](#only-the-default-branch-is-released)), as a branch name such as `"main"`. When absent, it is `origin/HEAD` (the local `refs/remotes/origin/HEAD`, else what `git ls-remote --symref origin HEAD` says). A repository that releases from a branch other than the remote's default states that branch here.
 
-**`push_bump`** (default: `true` with `"bump_on": "pull_request"`; ignored otherwise)
+**`push_bump`** (default: `true`)
 
-With `bump_on: pull_request`: `git-semver check-bump` raises a missing version by a patch and pushes it to the pull request branch with `CICD_WRITE_TOKEN` (see [`check-bump`](#git-semver-check-bump---base-rev---head-rev---fix--no-fix)). `false` = check only, as before. `--fix`/`--no-fix` override it for one run.
+`git-semver check-bump` raises a missing version by a patch and pushes it to the pull request branch with `CICD_WRITE_TOKEN` (see [`check-bump`](#git-semver-check-bump---base-rev---head-rev---fix--no-fix)). `false` = check only, as before. `--fix`/`--no-fix` override it for one run.
 
-**`bump_on`** (default: `"merge"`)
+**`bump_on`** (required: `"pull_request"`)
 
-When the version is bumped. `"merge"` (also when the key is absent) is the bump-on-merge path: `release` bumps after a change lands. `"pull_request"` moves the bump into the pull request: `git-semver check-bump` fails a pull request that changes configured files without raising the version (and, unless `push_bump` is `false`, pushes the missing patch bump to its branch), and `release` with no subcommand only tags the landed commit and publishes it (see [Bumping in the pull request](#bumping-in-the-pull-request-bump_on-pull_request)). Any other value is an error naming the allowed values.
+The version is bumped in the pull request: `git-semver check-bump` fails a pull request that changes configured files without raising the version (and, unless `push_bump` is `false`, pushes the missing patch bump to its branch), and `release` only tags the landed commit and publishes it (see [Bumping in the pull request](#bumping-in-the-pull-request)). `"pull_request"` is the only value accepted: bump-on-merge (`"merge"`, also what an absent key meant) was removed in 0.6.0, and `release` and `check-bump` refuse a config without `"bump_on": "pull_request"`, naming the file and what to do. Commands that do not read the key (`version`, `bump`, `tag`, `released`, `releasable`, `build-name`, the label commands) are unaffected.
 
 **`changelog`** (default: enabled)
 
@@ -449,12 +442,7 @@ Example: `{"enabled": true, "file": "CHANGES.md", "ignore_prefixes": ["chore:", 
 
 When enabled, collects commit messages since the last tag, filters out noise prefixes, and prepends a dated entry under `## [version] - date`.
 
-**`install`** — controls installed workflow behavior:
-
-| Key | Default | Description |
-|-----|---------|-------------|
-| `on_merge` | `true` | Auto-trigger patch bump when `files` change on merge to main. When `false`, bumps are manual-only |
-| `automerge` | `true` | Attempt direct push first. When `false`, always create a PR. Note: protected branches are auto-detected — direct push falls back to PR automatically, so this setting is less relevant when branch protection is enabled |
+An `install` object left in a config by an older git-semver is ignored (it is never read as a subdirectory component).
 
 ### Subdirectory configs (monorepo support)
 
@@ -502,77 +490,39 @@ This config produces:
 - Frontend changes → tag `frontend/v1.0.1`
 - Backend changes → tag `backend/v2.3.0`
 
-Each component is versioned and tagged independently. On merge, `bump-all` checks all components and bumps whichever ones had matching file changes. Manual dispatch via `workflow_dispatch` lets you bump a specific subdirectory with `minor` or `major`.
+Each component is versioned and tagged independently. `check-bump` checks every component of a pull request, and a bump of one component is made with `git-semver bump <patch|minor|major> --no-push --subdir <name>`; on merge, `release` tags each component whose version has no tag yet.
 
-## GitHub Actions
+## Releasing
 
-### version-bump.yml (Bump & Release)
+### `release`
 
-A two-job workflow that handles version bumping and GitHub Release creation. The two jobs are mutually exclusive, preventing loops.
+`release` takes no subcommand. It works out the case from the run and does it:
 
-The workflow is a **thin shell** that passes GitHub context to `.semver/release`. All orchestration logic (config reading, bump mode selection, PR creation, release creation) lives in the script, which is updated via the vendor install pipeline — no workflow modifications needed after initial install.
+| Run | What `release` does |
+|-----|---------------------|
+| merge (a change landed on a branch) | tags the landed commit with each version it raised and creates their GitHub Releases (see [Bumping in the pull request](#bumping-in-the-pull-request)) |
+| manual (started by hand) | the same, for the current commit |
+| any other trigger (`open`, `cron`, another GitHub event, or none) | refused with a reason, non-zero exit |
 
-#### Bump job
-
-Runs when a non-bump commit lands on main (push) or on manual trigger (workflow_dispatch). Calls `semver bump`.
-
-- **Push trigger**: Skips `chore: bump version` and `chore: install` commits. Runs `git-semver bump-all --no-push` then attempts `git push`. If push fails due to branch protection, falls back to creating a PR.
-- **Manual trigger**: `workflow_dispatch` with `bump_type`, optional `subdirectory`, and optional `changelog_description`.
-- **Auto bumps are patches only.** Minor and major require manual dispatch.
-- **Protected branches**: auto-detected. If `git push` fails with a protection error (`GH006`), the bump job creates a branch and PR instead. No configuration needed.
-- **PR mode**: when `automerge: false`, skips the push attempt and goes straight to PR.
-
-#### Publish job
-
-Runs when a `chore: bump version` commit lands on main (either direct push or merged PR). Calls `semver publish`.
-
-- Creates version tags via `git-semver tag --push`
-- Creates GitHub Releases for each version tag (skips `latest`)
-- Handles monorepo: creates releases for all component tags
-
-The bump and publish jobs never run together — their `if` conditions are mutually exclusive.
-
-### `release` with no subcommand
-
-`release` can also be called with no subcommand. It then works out for itself which case the run is in and does it, so the bump-or-publish decision needs no workflow `if` conditions and no per-repo wrapper script:
-
-| Run | Landed commit's subject | What `release` does |
-|-----|-------------------------|---------------------|
-| merge (a change landed on a branch) | starts with `chore: bump version` | publish: `git-semver tag --push` and a GitHub Release per version tag (as `release publish`) |
-| merge | starts with `chore: install` | nothing, exit 0 |
-| merge | anything else | bump, as `release bump` on push: honours `on_merge` and `automerge`, falls back to a PR on a protected branch, and tags and releases in the same run when the direct push worked |
-| manual (started by hand) | — | bump, as `release bump` on `workflow_dispatch`, with `bump_type` (default `patch`), `subdirectory` and `changelog_description` |
-| any other trigger (`open`, `cron`, another GitHub event, or none) | — | refused with a reason, non-zero exit |
+Before it does anything on a merge or a manual run it reads `"bump_on"` from `.vendored/configs/git-semver.json` and refuses (exit 1, with what to do) unless it is `"pull_request"`. A subcommand (`release bump`, `release publish`, removed in 0.6.0, or any other) is refused too.
 
 It reads the run from git-cicd's variables when they are set and from the GitHub Actions variables otherwise; whenever both are set (a git-cicd job on Actions), git-cicd's win:
 
 | git-cicd | GitHub Actions | Meaning |
 |----------|----------------|---------|
 | `CICD_TRIGGER` (`merge`, `manual`) | `GITHUB_EVENT_NAME` (`push`, `workflow_dispatch`) | Which case |
-| `CICD_BASE` | `GITHUB_EVENT_BEFORE` | Commit before the push (what `bump-all --since` diffs against) |
-| `CICD_HEAD` | `GITHUB_SHA` (else `HEAD`) | Landed commit whose subject is tested |
-| `CICD_TARGET_BRANCH` | `GITHUB_REF` | Branch fast-forwarded to before bumping or tagging |
-| `CICD_INPUT_BUMP_TYPE`, `CICD_INPUT_SUBDIRECTORY`, `CICD_INPUT_CHANGELOG_DESCRIPTION` | `INPUT_BUMP_TYPE`, `INPUT_SUBDIRECTORY`, `INPUT_CHANGELOG_DESCRIPTION` | Manual-run inputs |
+| `CICD_BASE` | `GITHUB_EVENT_BEFORE` | Commit before the merge (whether the merge changed a version file) |
+| `CICD_HEAD` | `GITHUB_SHA` (else `HEAD`) | Landed commit, the one tagged |
+| `CICD_INPUT_BUMP_TYPE`, `CICD_INPUT_SUBDIRECTORY`, `CICD_INPUT_CHANGELOG_DESCRIPTION` | `INPUT_BUMP_TYPE`, `INPUT_SUBDIRECTORY`, `INPUT_CHANGELOG_DESCRIPTION` | Manual-run inputs: refused when given |
 
-`gh` reads its token from `GH_TOKEN` or `GITHUB_TOKEN` (git-cicd's merge and manual workflows pass `GITHUB_TOKEN`). `release bump` and `release publish` are unchanged; `version-bump.yml` keeps calling them.
-
-### Two ways to release
-
-| | Bump on merge (default) | Bump in the pull request |
-|-|-------------------------|--------------------------|
-| Setting | `bump_on` absent or `"merge"` | `"bump_on": "pull_request"` |
-| Runs | `version-bump.yml` (the default install), or a git-cicd job calling `release` with no subcommand | git-cicd: an `open` job running `git-semver check-bump` on pull requests into the release branch, and a `merge` job calling `release` with no subcommand |
-| Who bumps | the release run, after the merge: a `chore: bump version` commit | the pull request's author, with `git-semver bump patch --no-push` (or `minor`/`major`); the check fails until they do |
-| What is tagged | the bump commit, which ran no pull request checks | the merged commit, which did |
-| `latest` tag | not created or moved | not created or moved |
-| Branch protection | the workflow must be able to push to the default branch; when it cannot, the bump falls back to a pull request opened with the workflow's own token, which starts no checks and has to be merged by hand | needs no write access to the branch, only to push tags; turn on "require branches to be up to date before merging" so two pull requests that bump to the same version cannot both land (if one does, the release refuses it loudly instead of tagging) |
+`gh` reads its token from `GH_TOKEN` or `GITHUB_TOKEN` (git-cicd's merge and manual workflows pass `GITHUB_TOKEN`).
 
 ### What the host must provide
 
 Two settings of the place the repository is hosted, which git itself cannot hold:
 
 - **Version tags cannot be moved or deleted** (`v*`, and `*/v*` for [subdirectory components](#subdirectory-configs-monorepo-support)); creating them stays allowed, since the release creates them. git-semver reads tags as the record of what was released and never moves or deletes one (see [No `latest` tag](#no-latest-tag)).
-- **With `"bump_on": "pull_request"`, `main` must be up to date before a merge** ("require branches to be up to date before merging"), so two pull requests cannot both raise the version to the same number (the second one's release would fail).
+- **`main` must be up to date before a merge** ("require branches to be up to date before merging"), so two pull requests cannot both raise the version to the same number (the second one's release would fail).
 
 The same requirements are stated, for checking, in [`git-host.requires.json`](git-host.requires.json) (format 1 of [git-host](https://github.com/mangimangi/git-host)), which `install.sh` installs next to the tool as `.vendored/pkg/git-semver/git-host.requires.json`; `git-host check`, run from an owner's workspace, reads it and compares the host with it. git-semver does not use git-host. `CICD_WRITE_TOKEN` is not among them: without it `check-bump` only checks (see [Authentication](#authentication)).
 
@@ -595,7 +545,7 @@ A version exists only for a commit on the default branch. Every path that create
 
 ### Builds before the merge
 
-With `bump_on: pull_request` a branch carries the next release's version before anything is released, but that number is the release's, not the branch's: a build made before the merge is named by [`git-semver build-name`](#git-semver-build-name-ref---semver) (`dev-<12 hex>`, or `0.0.0-dev.<12 hex>` with `--semver`) and is short-lived, unlike the default branch's versions. Nothing derives a build's name from `VERSION`. A publish step that runs on any commit asks `released` first and falls back to the build name:
+A branch carries the next release's version before anything is released, but that number is the release's, not the branch's: a build made before the merge is named by [`git-semver build-name`](#git-semver-build-name-ref---semver) (`dev-<12 hex>`, or `0.0.0-dev.<12 hex>` with `--semver`) and is short-lived, unlike the default branch's versions. Nothing derives a build's name from `VERSION`. A publish step that runs on any commit asks `released` first and falls back to the build name:
 
 ```bash
 #!/bin/bash
@@ -611,9 +561,9 @@ for name in $names; do
 done
 ```
 
-### Bumping in the pull request (`bump_on: pull_request`)
+### Bumping in the pull request
 
-With `"bump_on": "pull_request"` in `.vendored/configs/git-semver.json`, the bump (version file, changelog, `updates`) is part of the pull request, checked by a [`git-semver check-bump`](#git-semver-check-bump---base-rev---head-rev---fix--no-fix) job (which, with `CICD_WRITE_TOKEN` declared, pushes a missing patch bump to the pull request's branch itself, so the author need not remember it), and `release` with no subcommand, on a merge, does not bump, commit or push to the branch. For the root and each subdirectory it reads the version at the landed commit (`CICD_HEAD`, else `GITHUB_SHA`, else `HEAD`) and:
+With `"bump_on": "pull_request"` in `.vendored/configs/git-semver.json` (the only value accepted), the bump (version file, changelog, `updates`) is part of the pull request, checked by a [`git-semver check-bump`](#git-semver-check-bump---base-rev---head-rev---fix--no-fix) job (which, with `CICD_WRITE_TOKEN` declared, pushes a missing patch bump to the pull request's branch itself, so the author need not remember it), and `release`, on a merge, does not bump, commit or push to the branch. For the root and each subdirectory it reads the version at the landed commit (`CICD_HEAD`, else `GITHUB_SHA`, else `HEAD`) and:
 
 | The version's tag (`vX.Y.Z` or `<subdir>/vX.Y.Z`) | What `release` does |
 |------------------------------------------------|---------------------|
@@ -625,15 +575,14 @@ With `"bump_on": "pull_request"` in `.vendored/configs/git-semver.json`, the bum
 Every component is checked before any tag is made, so a failure creates nothing. The new tags are then pushed one by one by name (`git push origin <tag>`, never `--force`, so a tag held elsewhere is never overwritten), with one `gh release create <tag> --generate-notes` each. When every version is already tagged it says so and exits 0, so a second run at the same commit does nothing. Whether the merge changed the version file is read from `CICD_BASE` (else `GITHUB_EVENT_BEFORE`); without one, or with the all-zero SHA, the file counts as changed, so a version already tagged elsewhere fails loudly rather than passing.
 
 - The `latest` tag is not created or moved, here or on any other path (see [No `latest` tag](#no-latest-tag)).
-- The commit-subject rules (`chore: bump version`, `chore: install`) are not consulted.
+- The landed commit's subject is not consulted.
 - A manual run releases the current commit the same way. The bump inputs do not apply: a non-empty `bump_type`, `subdirectory` or `changelog_description` is refused with the reason and the command to use instead (`git-semver bump <type> --no-push` on a branch). Declare no inputs on such a job.
 - Two pull requests can each bump to the same version without a git conflict; the second to merge fails here. Turn on "require branches to be up to date before merging" on the release branch so the second has to re-run `check-bump` against the first.
 
-`release bump`, `release publish` and the default `bump_on: merge` behave as before.
 
-### Releasing with git-cicd (instead of version-bump.yml)
+### Releasing with git-cicd
 
-`version-bump.yml` stays the default install. A repository that runs its CI through [git-cicd](https://github.com/mangimangi/git-cicd) can instead release with a git-cicd job that calls `release` with no subcommand; the job replaces `version-bump.yml` (remove that workflow when you add the job, so a merge is not released twice). Declare it in `.vendored/configs/git-cicd.json`:
+A repository runs git-semver through [git-cicd](https://github.com/mangimangi/git-cicd) jobs declared in `.vendored/configs/git-cicd.json`: a `version-check` job on pull requests (see [`check-bump`](#git-semver-check-bump---base-rev---head-rev---fix--no-fix) for its declaration) and a `release` job on merge:
 
 ```json
 "release": {
@@ -641,30 +590,15 @@ Every component is checked before any tag is made, so a failure creates nothing.
   "on": ["merge"],
   "branches": ["main"],
   "paths": ["**"],
-  "steps": [".vendored/pkg/git-semver/release"],
-  "inputs": {
-    "bump_type": {
-      "description": "Version bump type",
-      "choices": ["patch", "minor", "major"],
-      "default": "patch"
-    },
-    "subdirectory": {
-      "description": "Subdirectory to bump (leave empty for root)",
-      "default": ""
-    },
-    "changelog_description": {
-      "description": "Changelog entry text (leave empty to collect from commits)",
-      "default": ""
-    }
-  }
+  "steps": [".vendored/pkg/git-semver/release"]
 }
 ```
 
-then run `.vendored/pkg/git-cicd/git-cicd generate` and commit the generated `git-cicd-merge.yml` and `git-cicd-manual.yml`.
+then run `.vendored/pkg/git-cicd/git-cicd generate` and commit the generated workflows.
 
-- **On merge** to `main`, `release` tests the landed commit: a bump commit is tagged and released, an install commit is left alone, anything else is bumped (see [`release` with no subcommand](#release-with-no-subcommand)). `paths: ["**"]` makes every merge reach `release`; whether a bump is needed is `git-semver bump-all`'s decision. Keep `VERSION` out of `needs_nothing`, or a bump commit would need no job and never be published.
-- **By hand**, the Actions tab's **Manual** workflow runs the job: pick `release` in its `job` dropdown and fill the named fields the job declares (for example `bump_type` = `minor`, `subdirectory` = `backend`); the inputs reach `release` as `CICD_INPUT_BUMP_TYPE`, `CICD_INPUT_SUBDIRECTORY` and `CICD_INPUT_CHANGELOG_DESCRIPTION`.
-- git-cicd's merge and manual workflows already give the job `contents: write` and `pull-requests: write`, fetch all history and tags, pass `GITHUB_TOKEN` (which `gh` reads) and run one after another, as `version-bump.yml`'s concurrency group does.
+- **On merge** to `main`, `release` tags the merged commit with each version it raised and releases it. `paths: ["**"]` makes every merge reach `release`; a merge that raised no version releases nothing.
+- **By hand**, the Actions tab's **Manual** workflow runs the job (pick `release` in its `job` dropdown) and releases the current commit the same way. Declare no inputs: a minor or major bump is made in a pull request.
+- git-cicd's merge and manual workflows already give the job `contents: write`, fetch all history and tags, pass `GITHUB_TOKEN` (which `gh` reads) and run one after another.
 
 ### Publishing after a release
 
@@ -694,33 +628,15 @@ for tag in $tags; do
 done
 ```
 
-With an unprotected branch, the run for the merged change bumps, pushes, tags and releases in one go, so its later step sees the new version. With a protected branch, the run for the merged change only opens the bump pull request and its later step sees nothing; the version is seen by the later step of the run for the merged bump commit (`chore: bump version ...`), which is the run that tags and releases.
-
-### Protected Branch Support
-
-Protected branches work automatically with no configuration changes. The flow adapts based on whether `git push` succeeds:
-
-**Unprotected branch (default):**
-```
-push to main → bump job: bump + push → publish job: tag + release
-```
-
-**Protected branch (auto-detected):**
-```
-push to main → bump job: bump + PR → PR merged → publish job: tag + release
-```
-
-The bump job always uses `git-semver bump-all --no-push` (which creates the commit but no tags), then attempts `git push`. If push fails due to branch protection (`GH006` error), it creates a branch and PR with the bump commit. When the PR merges, the publish job detects the `chore: bump version` commit and creates tags + releases.
-
-Squash merges work correctly: GitHub uses the PR title as the squash commit message, which preserves the `chore: bump version` prefix that triggers the publish job.
+The run for a merge that raised a version tags and releases it, so its later step sees the new version.
 
 ### Authentication
 
 | Workflow | Auth | Notes |
 |----------|------|-------|
-| `version-bump.yml` | `GITHUB_TOKEN` | No PAT required |
+| git-cicd release job (`release`) | `GITHUB_TOKEN` | No PAT required |
 | `install-vendored.yml` | `GITHUB_TOKEN` / `CICD_WRITE_TOKEN` | `CICD_WRITE_TOKEN` (the deprecated `VENDOR_PAT` is still accepted) only needed for private vendor repos |
-| git-cicd version check job (`git-semver check-bump`, `bump_on: pull_request`) | `CICD_WRITE_TOKEN` | Optional; lets the check push the missing patch bump to the pull request branch. Needs Contents: read and write on the repository (fine-grained PAT or App token; a `GITHUB_TOKEN` push starts no workflow). Declare it with `"secrets": ["CICD_WRITE_TOKEN"]` on the job. Without it the check only fails and names the command |
+| git-cicd version check job (`git-semver check-bump`) | `CICD_WRITE_TOKEN` | Optional; lets the check push the missing patch bump to the pull request branch. Needs Contents: read and write on the repository (fine-grained PAT or App token; a `GITHUB_TOKEN` push starts no workflow). Declare it with `"secrets": ["CICD_WRITE_TOKEN"]` on the job. Without it the check only fails and names the command |
 
 ## Vendor Management
 
@@ -840,17 +756,7 @@ vendor removal → remove-vendored job → PR → owner merges
 | `.vendored/check` | Implementation | No — update via install-vendored |
 | `.vendored/config.json` | Config | Yes — vendor registry |
 | `.vendored/manifests/*` | Meta | Auto-managed |
-| `.github/workflows/version-bump.yml` | Workflow | No — installed by git-semver |
 | `.github/workflows/check-vendor.yml` | Workflow | No — installed by git-vendored |
-
-## Commit Message Conventions
-
-Workflows rely on commit message prefixes for loop prevention:
-
-| Prefix | Purpose |
-|--------|---------|
-| `chore: bump version` | Version bump commit — skipped by Bump & Release workflow |
-| `chore: install` | Install PR commits — skipped by Bump & Release workflow |
 
 ## How it Differs
 
@@ -860,10 +766,10 @@ Workflows rely on commit message prefixes for loop prevention:
 | Config model | File patterns trigger bump | Commit conventions trigger bump | Commit conventions trigger bump |
 | Commit format | Any (doesn't parse commits) | Conventional Commits required | Conventional Commits required |
 | Changelog | Optional, from commit messages | Plugin-based | Automatic |
-| Auto bump level | Patch only (minor/major manual) | Derived from commit type | Derived from commit type |
+| Bump level | Chosen in the pull request (check-bump's own fix is a patch) | Derived from commit type | Derived from commit type |
 | CI platform | GitHub Actions (v1), extensible | Multiple | GitHub only |
 
-The key difference: **file-driven, not commit-driven.** You don't adopt a commit convention — you declare which file changes constitute a release. Patch automation is safe; minor/major releases are semantic decisions that should be deliberate.
+The key difference: **file-driven, not commit-driven.** You don't adopt a commit convention — you declare which file changes constitute a release. A patch can be made for you; minor/major releases are semantic decisions that should be deliberate.
 
 ## License
 

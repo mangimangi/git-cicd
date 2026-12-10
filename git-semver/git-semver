@@ -41,7 +41,9 @@ from pathlib import Path
 CONFIG_PATH = ".vendored/configs/git-semver.json"
 DEFAULT_VERSION_FILE = "VERSION"
 
-# Keys reserved for root-level config (not subdirectory names)
+# Keys reserved for root-level config (not subdirectory names). "install" is
+# no longer read, but an old config's install object stays reserved so it is
+# never read as a subdirectory component.
 RESERVED_KEYS = frozenset({
     "version_file", "files", "updates", "changelog", "install", "bump_on",
     "push_bump", "default_branch",
@@ -751,17 +753,37 @@ def bump_fix_command(subdir=None):
     return fix
 
 
+BUMP_ON = "pull_request"
+
+
+def bump_on_refusal(value, config_path):
+    """The message refusing a "bump_on" other than "pull_request"."""
+    given = ("has no \"bump_on\"" if value is None
+             else f"sets \"bump_on\" to {json.dumps(value)}")
+    return (f"{config_path} {given}: bump-on-merge was removed in git-semver "
+            f"0.6.0, and the version is always bumped in the pull request. "
+            f"Set \"bump_on\": \"pull_request\" in {config_path} and raise "
+            f"the version in each pull request with `git-semver bump "
+            f"<patch|minor|major> --no-push` (checked by `git-semver "
+            f"check-bump`); release then tags the merged commit.")
+
+
+def require_bump_on(config, config_path=None):
+    """Raise SemverError unless the config sets "bump_on": "pull_request"."""
+    value = config.get("bump_on")
+    if value != BUMP_ON:
+        raise SemverError(bump_on_refusal(value, config_path or CONFIG_PATH))
+
+
 def resolve_fix_mode(args, config):
     """Whether check-bump runs in fixing mode.
 
-    --fix / --no-fix win. Otherwise the `push_bump` key decides, and it only
-    applies with `"bump_on": "pull_request"`, where it defaults to true.
+    --fix / --no-fix win. Otherwise the `push_bump` key decides; it defaults
+    to true.
     """
     forced = getattr(args, "fix", None)
     if forced is not None:
         return bool(forced)
-    if config.get("bump_on") != "pull_request":
-        return False
     return bool(config.get("push_bump", True))
 
 
@@ -1104,8 +1126,10 @@ def cmd_check_bump(args):
     head defaults to HEAD) for the root and every subdirectory component.
     The check itself is local and needs no token or network.
 
-    Fixing mode (--fix/--no-fix, else `push_bump`, default on with
-    `"bump_on": "pull_request"`): when every failing component failed only
+    The config must set `"bump_on": "pull_request"`; any other value, or
+    none, is refused (bump-on-merge was removed in 0.6.0).
+
+    Fixing mode (--fix/--no-fix, else `push_bump`, default on): when every failing component failed only
     because its version equals the base's, each is raised by a patch the
     way `bump` does it and one commit is made on top of the checked-out
     head. A component already raised by any amount is left alone. A version
@@ -1128,6 +1152,7 @@ def cmd_check_bump(args):
     bump, and the pushed commit's own run is the one that can pass).
     """
     config = load_config(args.config)
+    require_bump_on(config, args.config)
     base = getattr(args, "base", None) or os.environ.get("CICD_BASE", "")
     head = getattr(args, "head", None) or os.environ.get("CICD_HEAD", "") or "HEAD"
     if not base:
@@ -1722,8 +1747,8 @@ def build_parser():
     fix_group.add_argument(
         "--fix", dest="fix", action="store_true", default=None,
         help="Raise a missing version by a patch and commit it, even when "
-             "it cannot be pushed (default: push_bump, on with bump_on "
-             "pull_request, which commits only a bump it can push)",
+             "it cannot be pushed (default: push_bump, on unless set to "
+             "false, which commits only a bump it can push)",
     )
     fix_group.add_argument(
         "--no-fix", dest="fix", action="store_false",

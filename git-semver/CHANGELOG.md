@@ -7,6 +7,16 @@ All notable changes to git-semver are recorded here.
 ### Changed
 - gcd-86ca: git-semver's files come into [`mangimangi/git-cicd`](https://github.com/mangimangi/git-cicd) as its package `git-semver/`, with their history up to 0.5.1 (brought across from `mangimangi/git-semver` `main` at `fd3565d`). The package is versioned by `git-semver/VERSION` (the component `git-semver` of that repository's `.vendored/configs/git-semver.json`) and tested by that repository's `test` job at its own gate (99% line coverage of `git-semver` and `release`, in total and per file). `ci/test.sh` names `git-cicd/git-cicd check --setup` (from the repository's root) as the setup to run.
 
+### Removed
+- gcd-86ca: **bump-on-merge.** The version is always bumped in the pull request. `"bump_on"` is accepted only as `"pull_request"`; `release` (on a merge or a manual run) and `git-semver check-bump` refuse a config with any other value, or with no `"bump_on"`, with one error naming the config file, saying bump-on-merge was removed in 0.6.0 and what to do, and exit 1. Commands that never read `bump_on` (`version`, `bump`, `bump-all`, `tag`, `released`, `releasable`, `build-name`, the label commands) are unchanged.
+- **`release bump` and `release publish`**, and the code only they used (the merge bump: `bump-all` after a merge, the push-or-pull-request fallback on a protected branch, publishing a `chore: bump version` commit). `release` takes no subcommand and refuses one; with none it tags the landed commit exactly as before for `"bump_on": "pull_request"`.
+- **`templates/github/workflows/version-bump.yml`** and everything in `install.sh` that installed it or reasoned about it (first-install detection, the git-cicd release detection); the registry no longer protects `.github/workflows/version-bump.yml`. `install.sh` installs nothing under `.github/`.
+- **The `.semver/` location**: `release` no longer reads `.semver/config.json`, and `install.sh` no longer looks for `.semver/git-semver`.
+- **`templates/AGENTS.md`**, and the `install` config object (`on_merge`, `automerge`) from the schema and the README. An `install` object left in a config is ignored as before (it stays a reserved key, never read as a subdirectory component).
+- `templates/semver/` is gone: the default config and registry it held is now `templates/config.json`, which `install.sh` reads; the default config sets `"bump_on": "pull_request"`.
+
+**A repository on the old flow** (bump on merge, `version-bump.yml`): set `"bump_on": "pull_request"` in `.vendored/configs/git-semver.json`; run `git-semver check-bump` in pull requests (a git-cicd `version-check` job on `open`) and `release` with no subcommand on merge (a git-cicd `release` job on `merge`), as the README's "Releasing with git-cicd" shows; delete `.github/workflows/version-bump.yml`; raise the version in each pull request with `git-semver bump <patch|minor|major> --no-push`.
+
 ## [0.5.1] - 2026-11-29
 
 ### Changed
