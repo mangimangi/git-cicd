@@ -263,8 +263,10 @@ def test_semver_bumps_in_the_pull_request():
 def test_semver_files_list_every_template():
     """The package git-cicd is git-semver's component `git-cicd` (its own
     version file, changelog and tags git-cicd/vX.Y.Z); its files are what
-    the package ships, every template among them. The root keeps only the
-    root install.sh, which hands root installs over to the package."""
+    the package ships, every template among them. The root has no
+    component: no version file, files or changelog of its own (gcd-478d.3:
+    mangimangi/git-cicd is installed only by package), only the top-level
+    bump_on, which git-semver reads for the whole config."""
     config = json.loads((REPO_ROOT / ".vendored/configs/git-semver.json")
                         .read_text())
     component = config["git-cicd"]
@@ -277,9 +279,20 @@ def test_semver_files_list_every_template():
     for rel in ("git-cicd", "install.sh", "templates/config.json",
                 "templates/config.schema"):
         assert f"git-cicd/{rel}" in files
-    assert config["version_file"] == "VERSION"
-    assert config["files"] == ["install.sh"]
-    assert config["changelog"] == {"enabled": False}
+    for key in ("version_file", "files", "changelog"):
+        assert key not in config, key
+    assert [k for k in config if k != "bump_on"] == [
+        "git-cicd", "git-vendored", "git-semver"]
+    assert not (REPO_ROOT / "VERSION").exists()
+    assert not (REPO_ROOT / "install.sh").exists()
+
+
+def test_test_job_watches_no_root_installer():
+    """The test job's paths are the packages and ci/; the root install.sh is
+    gone (gcd-478d.3)."""
+    config = json.loads((REPO_ROOT / ".vendored/configs/git-cicd.json")
+                        .read_text())
+    assert "install.sh" not in config["jobs"]["test"]["paths"]
 
 
 FAKE = """#!/usr/bin/env python3

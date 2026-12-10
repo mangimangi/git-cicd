@@ -1,11 +1,4 @@
 {
-  "version_file": "VERSION",
-  "files": [
-    "install.sh"
-  ],
-  "changelog": {
-    "enabled": false
-  },
   "bump_on": "pull_request",
   "git-cicd": {
     "version_file": "git-cicd/VERSION",
