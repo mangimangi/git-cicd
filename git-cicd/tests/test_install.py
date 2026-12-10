@@ -566,7 +566,9 @@ def test_upgrade_from_0_4_2_replaces_the_manual_workflow_by_one_per_job(
 # A local vendor repository stands in for mangimangi/git-cicd: a clone of
 # this checkout (its history, so v0.5.2, the last root release before the
 # move, is there) with the working tree under test committed on top and
-# tagged v0.6.0 and git-cicd/v0.6.0 (every later tag removed). git reaches it
+# tagged git-cicd/v0.6.0 (every later tag removed). The root install.sh
+# that handed a root install over to the package is gone (gcd-478d.3; the
+# root tags keep it), so this world has no root release after v0.5.2. git reaches it
 # by file://, and by the address mangimangi/git-cicd through a url.insteadOf
 # of a scratch global git config (the registry the installer ships names
 # mangimangi/git-cicd). The consumers run this repository's installed
@@ -574,8 +576,6 @@ def test_upgrade_from_0_4_2_replaces_the_manual_workflow_by_one_per_job(
 # push, no token.
 
 LAST_ROOT_RELEASE = "v0.5.2"
-HANDOVER = ("git-cicd: this install now follows the git-cicd package "
-            "(mangimangi/git-cicd:git-cicd)")
 
 
 @pytest.fixture(scope="module")
@@ -618,7 +618,6 @@ def vendor_world(tmp_path_factory):
     for tag in vgit("tag", "-l").split():
         if tag != LAST_ROOT_RELEASE:
             vgit("tag", "-d", tag)
-    vgit("tag", "v0.6.0")
     vgit("tag", "git-cicd/v0.6.0")
     return f"file://{vendor}", env
 
@@ -694,39 +693,3 @@ def test_add_installs_the_package_with_the_files_of_a_root_install(
     assert len(installed(package, "files")) == 7
     for rel in installed(package, "files"):
         assert (package / rel).is_file(), rel
-
-
-def test_a_root_install_follows_the_package_by_an_update(tmp_path,
-                                                         vendor_world):
-    """(b) A root install of the last release before the move, updated with
-    `.vendored/install git-cicd`, ends at 0.6.0 with the registry naming the
-    package and the handover said on stderr; a second update finds it
-    current in the package series and changes nothing; (c) git-cicd verify
-    passes after each."""
-    _, env = vendor_world
-    path = consumer(tmp_path / "consumer", env)
-    vendored_install(path, env, "mangimangi/git-cicd", "--version",
-                     LAST_ROOT_RELEASE[1:])
-    assert installed(path, "version") == LAST_ROOT_RELEASE[1:]
-    assert "package" not in installed(path, "registry")
-    config_before = (path / CONFIG).read_bytes()
-    commit_all(path, env, "git-cicd 0.5.2")
-
-    update = vendored_install(path, env, "git-cicd")
-    assert HANDOVER in update.stderr.splitlines()
-    assert "new_version=0.6.0" in update.stdout
-    assert installed(path, "version") == "0.6.0"
-    assert installed(path, "registry") == TEMPLATE_VENDOR
-    # the repository's config is its own: restored byte for byte
-    assert (path / CONFIG).read_bytes() == config_before
-    assert_verifies(path, env)
-    commit_all(path, env, "git-cicd 0.6.0")
-
-    again = vendored_install(path, env, "git-cicd")
-    assert "already at git-cicd/v0.6.0" in again.stdout
-    assert "changed=false" in again.stdout
-    assert HANDOVER not in again.stderr
-    status = subprocess.run(["git", "status", "--porcelain"], cwd=path,
-                            capture_output=True, text=True, env=env)
-    assert status.stdout == ""
-    assert_verifies(path, env)

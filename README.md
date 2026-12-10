@@ -18,7 +18,13 @@ A package is installed and updated by git-vendored (0.4.0 or later) from the
 vendor address `mangimangi/git-cicd:<package>`, e.g.
 `mangimangi/git-cicd:git-cicd`; git-vendored runs the package's
 `<package>/install.sh` at its tag `<package>/vX.Y.Z`. The package's README
-says what it installs and how it is configured. Until git-vendored is
+says what it installs and how it is configured. `mangimangi/git-cicd` is
+installed only by package: it has no root vendor any more (the root
+`install.sh` that handed root installs over to the package, and the root
+`VERSION`, ended with the root tag `v0.6.1`, which keeps them). An install
+made before the packages is moved to them with the commands of
+[git-vendored/README.md](git-vendored/README.md), "Moving an install to the
+packages". Until git-vendored is
 released from here (its first tag `git-vendored/v0.5.0`), installs come from
 [mangimangi/git-vendored](https://github.com/mangimangi/git-vendored), which
 stays its released source, and a repository that installed it from there
@@ -39,7 +45,6 @@ scripts in `ci/`; `ci/test.sh` runs each package's tests from that package's
 directory (the list `PACKAGES` in it), and hands a package that has its own
 `<package>/ci/test.sh` (git-vendored, git-semver) to it. From the root,
 `git-cicd/git-cicd check --setup` the first time, then
-`git-cicd/git-cicd check`, runs them as CI does. The root `install.sh` hands
-installs of `mangimangi/git-cicd` made before git-cicd was a package over to
-the package; its version is the root `VERSION`, whose last release is
-`v0.6.1`. `AGENTS.md` has the rest.
+`git-cicd/git-cicd check`, runs them as CI does. The root has no version of
+its own: each package's version is raised in the pull request that changes
+it. `AGENTS.md` has the rest.
