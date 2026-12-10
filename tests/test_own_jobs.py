@@ -17,6 +17,72 @@ from tests.conftest import ROOT, git_cicd
 
 
 GIT_VENDORED_JOBS = ".vendored/pkg/git-vendored/jobs.json"
+GIT_DEV_JOBS = ".vendored/pkg/git-dev/jobs.json"
+
+
+# What an included job is (its name, triggers, steps, inputs and their
+# descriptions, defaults and choices) is the shipping package's, and changes
+# with its releases: the tests read it from the installed jobs file rather
+# than copy it. What is this repository's own (the include lines and their
+# limits, its own jobs) is asserted literally.
+
+def shipped(path):
+    """The job declarations of an installed jobs file."""
+    return json.loads((ROOT / path).read_text())["jobs"]
+
+
+def included():
+    """{job: declaration} of each job this repository's include lines take,
+    read from the installed jobs file the line names."""
+    data = json.loads((ROOT / ".vendored/configs/git-cicd.json").read_text())
+    return {name: shipped(line["path"])[name]
+            for line in data["include"] for name in line["jobs"]}
+
+
+def shipped_steps(declared):
+    """A declaration's steps as the config holds them: a string step is a
+    file alone."""
+    return [[step] if isinstance(step, str) else list(step)
+            for step in declared["steps"]]
+
+
+def expected_form(declared):
+    """The manual form a declaration states: one field per input, in the
+    order declared, with its description, required flag, default (when not
+    empty) and, for choices, a dropdown of them."""
+    form = {}
+    for key, decl in (declared.get("inputs") or {}).items():
+        field = {"description": decl.get("description", ""),
+                 "required": decl.get("required", False)}
+        if decl.get("default"):
+            field["default"] = decl["default"]
+        if "choices" in decl:
+            field["type"] = "choice"
+            field["options"] = list(decl["choices"])
+        else:
+            field["type"] = "string"
+        form[key] = field
+    return form
+
+
+def filled(declared):
+    """A value for each input a declaration takes: one of the choices, or a
+    made-up string."""
+    return {key: (decl["choices"][-1] if "choices" in decl
+                  else f"made-up-{key}")
+            for key, decl in (declared.get("inputs") or {}).items()}
+
+
+def required_only(declared):
+    """A value for each required input alone."""
+    values = filled(declared)
+    return {key: values[key]
+            for key, decl in (declared.get("inputs") or {}).items()
+            if decl.get("required")}
+
+
+def input_env(key):
+    return "CICD_INPUT_" + key.upper()
 
 
 def test_this_repository_declares_its_own_jobs():
@@ -67,10 +133,16 @@ def test_this_repository_declares_its_own_jobs():
         assert job["manual"] is True and job["branches"] == ["main"]
         assert job["secrets"] == ["CICD_WRITE_TOKEN"]
         assert job["permissions"] == {}
-        assert job["steps"] == [[f".vendored/pkg/git-vendored/{name}.sh"]]
-        assert set(job["inputs"]) == set(shipped[name]["inputs"])
-    assert jobs["update-vendored"]["title"] == "Update Vendored"
-    assert jobs["remove-vendored"]["inputs"]["vendor"]["required"] is True
+        assert job["steps"] == shipped_steps(shipped[name])
+        assert all(step[0].startswith(".vendored/pkg/git-vendored/")
+                   for step in job["steps"])
+        assert list(job["inputs"]) == list(shipped[name]["inputs"])
+        for key, decl in shipped[name]["inputs"].items():
+            assert job["inputs"][key] == {
+                "description": decl.get("description", ""),
+                "required": decl.get("required", False),
+                "default": decl.get("default"),
+                "choices": decl.get("choices")}, (name, key)
     # this repository has no update or removal script of its own
     assert not (ROOT / "ci" / "update-vendored.sh").exists()
     assert not (ROOT / "ci" / "remove-vendored.sh").exists()
@@ -88,9 +160,11 @@ def test_upgrade_check_is_included_from_git_dev_with_an_empty_limit():
                                   "jobs": {"upgrade-check": {}}}
     config = git_cicd.load_config(str(ROOT))
     upgrade = config["jobs"]["upgrade-check"]
-    assert upgrade["title"] == "Upgrade Check"
-    assert upgrade["on"] == ["open"] and upgrade["branches"] == ["**"]
-    assert upgrade["steps"] == [[".vendored/pkg/git-dev/upgrade-check"]]
+    declared = shipped(GIT_DEV_JOBS)["upgrade-check"]
+    assert upgrade["title"] == declared["name"]
+    assert upgrade["on"] == declared["on"]
+    assert upgrade["branches"] == declared["branches"]
+    assert upgrade["steps"] == shipped_steps(declared)
     assert upgrade["secrets"] == [] and upgrade["permissions"] == {}
     assert ".vendored/pkg/git-dev/jobs.json" in config["includes"]
 
@@ -110,9 +184,10 @@ def test_update_and_remove_vendored_are_included_from_git_vendored():
 def test_each_manual_job_has_its_own_workflow_and_form():
     """The committed manual workflows, as generate writes them from this
     repository's config: one per job that allows manual runs, named by its
-    row, update-vendored's form its three named fields, remove-vendored's its
-    one required vendor, release's and upgrade-check's none; no job
-    dropdown."""
+    row; release's form (this repository's own job) has no field, and each
+    included job's form carries every input of the installed jobs file it
+    was generated from, input by input, with its description, default,
+    required flag and choices as that file states them; no job dropdown."""
     from tests.test_workflow import form_fields
     config = git_cicd.load_config(str(ROOT))
     rendered = git_cicd.render_workflows(config, "git-cicd")
@@ -131,22 +206,21 @@ def test_each_manual_job_has_its_own_workflow_and_form():
         row = git_cicd.job_row(config, "git-cicd", name)
         assert f"\nname: {json.dumps(row)}\n" in texts[name]
     assert form_fields(texts["release"]) == {}
-    assert form_fields(texts["upgrade-check"]) == {}
-    assert form_fields(texts["remove-vendored"]) == {
-        "vendor": {"description": "Vendor to remove", "required": True,
-                   "type": "string"},
-    }
-    assert form_fields(texts["update-vendored"]) == {
-        "vendor": {"description": "Vendor to update, or all",
-                   "required": False, "default": "all", "type": "string"},
-        "version": {"description": "Version to install (default: latest)",
-                    "required": False, "default": "latest",
-                    "type": "string"},
-        "private": {"description": "Vendor repo is private (only needed when "
-                                   "adding a new vendor)",
-                    "required": False, "default": "false", "type": "choice",
-                    "options": ["false", "true"]},
-    }
+    declared = included()
+    assert set(declared) == {"upgrade-check", "update-vendored",
+                             "remove-vendored"}
+    for name, decl in declared.items():
+        form = form_fields(texts[name])
+        expected = expected_form(decl)
+        # field by field, in the order the jobs file declares them
+        assert list(form) == list(expected), name
+        for key in expected:
+            assert form[key] == expected[key], (name, key)
+    # the included jobs this repository runs by hand take inputs, and
+    # remove-vendored at least one it cannot run without
+    assert form_fields(texts["update-vendored"])
+    assert any(f["required"]
+               for f in form_fields(texts["remove-vendored"]).values())
 
 
 def test_semver_bumps_in_the_pull_request():
@@ -185,12 +259,13 @@ def own(repo, tmp_path):
     for config in (".vendored/configs/git-cicd.json",
                    ".vendored/pkg/git-dev/jobs.json", GIT_VENDORED_JOBS):
         repo.write(config, (ROOT / config).read_text())
-    for fake in (".vendored/pkg/git-semver/release",
-                 ".vendored/pkg/git-semver/git-semver", ".vendored/install",
-                 ".vendored/check", ".vendored/remove",
-                 ".vendored/pkg/git-dev/upgrade-check",
-                 ".vendored/pkg/git-vendored/update-vendored.sh",
-                 ".vendored/pkg/git-vendored/remove-vendored.sh"):
+    fakes = [".vendored/pkg/git-semver/release",
+             ".vendored/pkg/git-semver/git-semver", ".vendored/install",
+             ".vendored/check", ".vendored/remove"]
+    # the included jobs' step files, as the installed jobs files name them
+    fakes += [step[0] for decl in included().values()
+              for step in shipped_steps(decl)]
+    for fake in fakes:
         repo.write(fake, FAKE, executable=True)
     repo.log = tmp_path / "calls.jsonl"
     return repo
@@ -322,52 +397,66 @@ def test_update_vendored_runs_the_shipped_script_with_its_inputs(own):
     """This repository's use of the included job: started by hand, it runs
     git-vendored's shipped script with the form's values (the script's own
     behaviour is git-vendored's to test)."""
+    declared = included()["update-vendored"]
+    values = filled(declared)
+    assert values
     sha = own.commit("head")
-    result = run_job(own, "update-vendored", "manual", sha,
-                     inputs={"vendor": "mangimangi/git-semver",
-                             "version": "1.2.0", "private": "true"},
+    result = run_job(own, "update-vendored", "manual", sha, inputs=values,
                      CICD_WRITE_TOKEN="write_token")
     assert result.returncode == 0, result.stdout + result.stderr
     (call,) = calls(own)
-    assert call["tool"].endswith(
-        ".vendored/pkg/git-vendored/update-vendored.sh")
+    assert call["tool"].endswith(shipped_steps(declared)[0][0])
     env = call["env"]
-    assert (env["CICD_INPUT_VENDOR"], env["CICD_INPUT_VERSION"],
-            env["CICD_INPUT_PRIVATE"]) == ("mangimangi/git-semver", "1.2.0",
-                                           "true")
+    for key, value in values.items():
+        assert env[input_env(key)] == value, key
     assert env["CICD_WRITE_TOKEN"] == "write_token"
     assert "write_token" not in result.stdout + result.stderr
 
 
 def test_update_vendored_started_with_the_defaults(own):
+    """Started with an empty form, each input takes the default the
+    installed jobs file declares ("" when it declares none)."""
+    inputs = included()["update-vendored"]["inputs"]
     sha = own.commit("head")
     result = run_job(own, "update-vendored", "manual", sha, inputs={})
     assert result.returncode == 0, result.stdout + result.stderr
     (call,) = calls(own)
     env = call["env"]
-    assert (env["CICD_INPUT_VENDOR"], env["CICD_INPUT_VERSION"],
-            env["CICD_INPUT_PRIVATE"]) == ("all", "latest", "false")
+    for key, decl in inputs.items():
+        assert env[input_env(key)] == (decl.get("default") or ""), key
+    # at least one input has a default to take
+    assert any(decl.get("default") for decl in inputs.values())
 
 
 def test_remove_vendored_runs_the_shipped_script(own):
+    declared = included()["remove-vendored"]
+    values = filled(declared)
     sha = own.commit("head")
-    result = run_job(own, "remove-vendored", "manual", sha,
-                     inputs={"vendor": "made-up-vendor"},
+    result = run_job(own, "remove-vendored", "manual", sha, inputs=values,
                      CICD_WRITE_TOKEN="write_token")
     assert result.returncode == 0, result.stdout + result.stderr
     (call,) = calls(own)
-    assert call["tool"].endswith(
-        ".vendored/pkg/git-vendored/remove-vendored.sh")
-    assert call["env"]["CICD_INPUT_VENDOR"] == "made-up-vendor"
+    assert call["tool"].endswith(shipped_steps(declared)[0][0])
+    for key, value in values.items():
+        assert call["env"][input_env(key)] == value, key
     assert call["env"]["CICD_WRITE_TOKEN"] == "write_token"
 
 
-def test_remove_vendored_needs_the_vendor(own):
+def test_remove_vendored_needs_its_required_inputs(own):
+    """Each input the installed jobs file marks required is refused when
+    left out, and the script is not run."""
+    declared = included()["remove-vendored"]
+    required = required_only(declared)
+    assert required
     sha = own.commit("head")
-    result = run_job(own, "remove-vendored", "manual", sha, inputs={})
-    assert result.returncode != 0
-    assert "input vendor is required" in result.stdout + result.stderr
-    assert calls(own) == []
+    for key in required:
+        missing = {k: v for k, v in required.items() if k != key}
+        result = run_job(own, "remove-vendored", "manual", sha,
+                         inputs=missing)
+        assert result.returncode != 0
+        assert (f"input {key} is required"
+                in result.stdout + result.stderr), key
+        assert calls(own) == []
 
 
 ALL_TOKENS = {"CICD_WRITE_TOKEN": "write_token",
@@ -388,8 +477,8 @@ def test_own_jobs_get_only_what_they_declare(own, job, trigger, expected):
     before = own.commit("before")
     sha = own.commit("head")
     result = run_job(own, job, trigger, sha, base=before,
-                     inputs=({"vendor": "made-up-vendor"}
-                             if job == "remove-vendored"
+                     inputs=(required_only(included()[job])
+                             if job in included()
                              else {} if trigger == "manual" else None),
                      **ALL_TOKENS)
     assert result.returncode == 0, result.stdout + result.stderr
@@ -452,9 +541,12 @@ def test_generated_workflows_give_update_vendored_the_write_token(
 
 
 def test_scripts_are_executable_and_named_by_the_config():
-    for path in ("ci/vendor-check.sh",
-                 ".vendored/pkg/git-vendored/update-vendored.sh",
-                 ".vendored/pkg/git-vendored/remove-vendored.sh"):
+    """ci/vendor-check.sh and each step file of the included jobs, as the
+    installed jobs files name them."""
+    paths = ["ci/vendor-check.sh"]
+    paths += [step[0] for decl in included().values()
+              for step in shipped_steps(decl)]
+    for path in paths:
         assert os.access(ROOT / path, os.X_OK), path
 
 
