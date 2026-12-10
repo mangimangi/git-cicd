@@ -16,9 +16,8 @@
       "description": "File path to update action mapping for version bumps"
     },
     "changelog": {
-      "type": "object",
       "required": false,
-      "description": "Changelog generation config (enabled, file, ignore_prefixes)"
+      "description": "Changelog generation config: an object (enabled, file, ignore_prefixes) or a boolean (deprecated; true = enabled with defaults, false = disabled). No type is given because the format has no type for both"
     },
     "bump_on": {
       "type": "string",

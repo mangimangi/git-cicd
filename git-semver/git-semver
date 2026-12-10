@@ -64,7 +64,10 @@ def load_config(config_path=None):
     if not path.exists():
         raise SemverError(f"Config not found: {path}")
     with open(path) as f:
-        raw = json.load(f)
+        try:
+            raw = json.load(f)
+        except json.JSONDecodeError as e:
+            raise SemverError(f"{path}: invalid JSON: {e}") from None
 
     # Filter out framework-owned _vendor key
     config = {k: v for k, v in raw.items() if k != "_vendor"}
