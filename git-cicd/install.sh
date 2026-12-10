@@ -19,7 +19,9 @@
 #                        e.g. git-vendored/vX.Y.Z) installs git-cicd as it is
 #                        at that commit, with a warning; git-vendored before
 #                        0.4.0 sets VENDOR_REF to v<tag> and $1 to the tag,
-#                        and the tag is taken. Anything else fails: no ref is
+#                        and the tag is taken. A full commit id (an override
+#                        of git-vendored) is taken as given. Anything else
+#                        fails: no ref is
 #                        built from an unchecked string
 #   VENDOR_REPO        - Source repo (falls back to mangimangi/git-cicd)
 #   VENDOR_INSTALL_DIR - Where to install code files (required;
@@ -76,13 +78,15 @@ fi
 # TAG: the tag of the repository to install from, checked, never glued
 if [[ "$GIVEN" =~ ^v?($SEMVER)$ ]]; then
     TAG="v${BASH_REMATCH[1]}"  # a root release
+elif [[ "$GIVEN" =~ ^[0-9a-f]{40}$ ]]; then
+    TAG="$GIVEN"  # a commit (git-vendored's override installs one)
 elif [[ "$GIVEN" =~ ^($NAME)/v$SEMVER$ ]]; then
     TAG="$GIVEN"
     if [ "${BASH_REMATCH[1]}" != "$PACKAGE" ]; then
         echo "git-cicd: install.sh was given $GIVEN, a tag of the package ${BASH_REMATCH[1]}, not of git-cicd; installing git-cicd as it is at that commit (updating git-vendored to 0.4.0 or later stops this)" >&2
     fi
 else
-    echo "Error: install.sh was given '$GIVEN', which is neither a version (X.Y.Z or vX.Y.Z) nor a tag of a package of this repository (<package>/vX.Y.Z)" >&2
+    echo "Error: install.sh was given '$GIVEN', which is neither a version (X.Y.Z or vX.Y.Z) nor a tag of a package of this repository (<package>/vX.Y.Z) nor a commit id" >&2
     exit 1
 fi
 REPO="${VENDOR_REPO:-mangimangi/git-cicd}"
@@ -111,7 +115,11 @@ fetch_file() {
         gh api "repos/$REPO/contents/$repo_path?ref=$ref" --jq '.content' | base64 -d > "$dest"
     else
         local base="https://raw.githubusercontent.com/$REPO"
-        curl -fsSL "$base/refs/tags/$ref/$repo_path" -o "$dest"
+        if [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then
+            curl -fsSL "$base/$ref/$repo_path" -o "$dest"
+        else
+            curl -fsSL "$base/refs/tags/$ref/$repo_path" -o "$dest"
+        fi
     fi
 }
 

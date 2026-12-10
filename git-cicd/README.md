@@ -1416,8 +1416,9 @@ both installers take what such a git-vendored hands them: a version
 (`X.Y.Z`, `vX.Y.Z`), the package's tag (`git-cicd/vX.Y.Z`, also as the
 `vgit-cicd/vX.Y.Z` it puts in `VENDOR_REF`) or another package's tag
 (`<package>/vX.Y.Z`, which installs git-cicd as it is at that commit and says
-on stderr that updating git-vendored to 0.4.0 or later stops it). Anything
-else fails, naming what was given. The version an install reports is
+on stderr that updating git-vendored to 0.4.0 or later stops it); a full
+commit id (an override of git-vendored) is taken as given. Anything else
+fails, naming what was given. The version an install reports is
 `git-cicd/VERSION` at the commit it installs.
 
 **The one exception is git-vendored itself.** A repository with no `.vendored/`

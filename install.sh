@@ -7,8 +7,9 @@
 # next update of the install follows the package's tags git-cicd/vX.Y.Z.
 # With no checkout it downloads that installer at the tag it was given (a
 # version X.Y.Z or vX.Y.Z is the tag vX.Y.Z; any tag <name>/vX.Y.Z is taken
-# as given, and git-vendored before 0.4.0's v<tag> in VENDOR_REF is read as
-# the tag in $1) and fails on anything else, never gluing a ref together.
+# as given, so is a full commit id, and git-vendored before 0.4.0's v<tag> in
+# VENDOR_REF is read as the tag in $1) and fails on anything else, never
+# gluing a ref together.
 set -euo pipefail
 
 CHECKOUT="${VENDOR_CHECKOUT:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
@@ -26,12 +27,16 @@ if [ -z "${VENDOR_CHECKOUT:-}" ] && [ ! -f "$INSTALLER" ]; then
         GIVEN="$1"
     fi
     # REF: a tag of this repository, checked, never glued onto a string
+    URL_REF="refs/tags/"
     if [[ "$GIVEN" =~ ^v?($SEMVER)$ ]]; then
         REF="v${BASH_REMATCH[1]}"
     elif [[ "$GIVEN" =~ ^$NAME/v$SEMVER$ ]]; then
         REF="$GIVEN"
+    elif [[ "$GIVEN" =~ ^[0-9a-f]{40}$ ]]; then
+        REF="$GIVEN"  # a commit (git-vendored's override installs one)
+        URL_REF=""
     else
-        echo "Error: install.sh was given '$GIVEN', which is neither a version (X.Y.Z or vX.Y.Z) nor a tag of a package of this repository (<package>/vX.Y.Z)" >&2
+        echo "Error: install.sh was given '$GIVEN', which is neither a version (X.Y.Z or vX.Y.Z) nor a tag of a package of this repository (<package>/vX.Y.Z) nor a commit id" >&2
         exit 1
     fi
     REPO="${VENDOR_REPO:-mangimangi/git-cicd}"
@@ -39,7 +44,7 @@ if [ -z "${VENDOR_CHECKOUT:-}" ] && [ ! -f "$INSTALLER" ]; then
     if [ -n "${GH_TOKEN:-}" ] && command -v gh &>/dev/null; then
         gh api "repos/$REPO/contents/git-cicd/install.sh?ref=$REF" --jq '.content' | base64 -d > "$INSTALLER"
     else
-        curl -fsSL "https://raw.githubusercontent.com/$REPO/refs/tags/$REF/git-cicd/install.sh" -o "$INSTALLER"
+        curl -fsSL "https://raw.githubusercontent.com/$REPO/$URL_REF$REF/git-cicd/install.sh" -o "$INSTALLER"
     fi
     export VENDOR_REF="$REF"
     set -- "$REF" "${@:2}"

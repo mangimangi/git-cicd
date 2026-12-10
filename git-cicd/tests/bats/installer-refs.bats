@@ -13,8 +13,9 @@ load helper
 
 INSTALL_DIR=.vendored/pkg/git-cicd
 HANDOVER="git-cicd: this install now follows the git-cicd package (mangimangi/git-cicd:git-cicd)"
-# the tags of the repository in this world
-TAGS="v0.6.0 v0.6.1 git-cicd/v0.6.0 git-cicd/v0.6.1 git-vendored/v0.5.0 git-semver/v0.6.0"
+# the tags of the repository in this world, and a commit of it (an override)
+COMMIT=cb2e1390f1b6ee9794099ac81360744f73114f81
+TAGS="v0.6.0 v0.6.1 git-cicd/v0.6.0 git-cicd/v0.6.1 git-vendored/v0.5.0 git-semver/v0.6.0 $COMMIT"
 
 setup() {
     common_setup
@@ -52,9 +53,14 @@ echo "gh: No commit found for the ref $ref (HTTP 404)" >&2
 exit 1
 SH
     # curl -fsSL https://raw.githubusercontent.com/<repo>/refs/tags/<tag>/<path> -o <dest>
+    # (a commit: .../<repo>/<commit>/<path>)
     cat > "$STUBS/curl" <<'SH'
 #!/bin/bash
-rest="${2#https://raw.githubusercontent.com/mangimangi/git-cicd/refs/tags/}"
+rest="${2#https://raw.githubusercontent.com/mangimangi/git-cicd/}"
+case "$rest" in
+    refs/tags/*) rest="${rest#refs/tags/}" ;;
+    *) TAGS="$(echo "$TAGS" | tr ' ' '\n' | grep -E '^[0-9a-f]{40}$')" ;;
+esac
 for tag in $TAGS; do
     case "$rest" in
         "$tag"/*)
@@ -187,6 +193,10 @@ each() {
     each git-cicd/v0.6.0 -- VENDOR_REF=vgit-cicd/v0.6.0 -- git-cicd/v0.6.0
 }
 
+@test "a full commit id (git-vendored's override) installs from that commit" {
+    each "$COMMIT" -- VENDOR_REF="$COMMIT" -- "$COMMIT"
+}
+
 @test "another package's tag (git-vendored/v0.5.0) installs git-cicd at that commit and says so" {
     each git-vendored/v0.5.0 git-vendored/v0.5.0 -- VENDOR_REF=vgit-vendored/v0.5.0 -- git-vendored/v0.5.0
     each git-vendored/v0.5.0 git-vendored/v0.5.0 -- -- git-vendored/v0.5.0
@@ -199,7 +209,8 @@ each() {
 @test "a string that is neither a version nor a tag fails, naming it, and asks for no ref" {
     local given which where token
     for given in latest 1.2 vgit-cicd/v0.6.0 'git-cicd/v0.6.0/../x' \
-        'v0.6.1;x' 'Git-Cicd/v0.6.1' '../v0.6.1' 'git-cicd/0.6.1' ''; do
+        'v0.6.1;x' 'Git-Cicd/v0.6.1' '../v0.6.1' 'git-cicd/0.6.1' cb2e139 \
+        "v$COMMIT" "${COMMIT^^}" ''; do
         for which in root package; do
             for where in checkout alone; do
                 for token in token none; do
@@ -207,7 +218,7 @@ each() {
                     run_installer "$which" "$where" "$token" "VENDOR_REF=$given" -- "$given"
                     [ "$status" -ne 0 ] || { echo "$which $where $token accepted '$given'" >&2; return 1; }
                     if [ -n "$given" ]; then
-                        [[ "$stderr" == *"Error: install.sh was given '$given', which is neither a version (X.Y.Z or vX.Y.Z) nor a tag of a package of this repository (<package>/vX.Y.Z)"* ]]
+                        [[ "$stderr" == *"Error: install.sh was given '$given', which is neither a version (X.Y.Z or vX.Y.Z) nor a tag of a package of this repository (<package>/vX.Y.Z) nor a commit id"* ]]
                     fi
                     [ -z "$(refs)" ]
                     [ ! -e "$INSTALL_DIR/git-cicd" ]
