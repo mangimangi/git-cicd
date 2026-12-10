@@ -1,0 +1,15 @@
+{
+  "version_file": "VERSION",
+  "files": [
+    "install.sh",
+    "git-host.requires.json",
+    "validate",
+    "templates/**",
+    "docs/**",
+    "AGENTS.md",
+    "README.md"
+  ],
+  "updates": {},
+  "changelog": {},
+  "bump_on": "pull_request"
+}

@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.claude/skills/
+commands/
+.coverage
+.coverage.*
+.claude/worktrees/
+.real-install.*/
