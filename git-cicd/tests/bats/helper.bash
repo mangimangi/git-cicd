@@ -1,13 +1,18 @@
-# tests/bats/helper.bash - shared setup for the bats tests of install.sh and
-# the ci/ scripts.
+# git-cicd/tests/bats/helper.bash - shared setup for the bats tests of
+# install.sh and the ci/ scripts.
 #
 # Each test gets a temporary git repository ($REPO, the working directory)
-# holding copies of this repository's ci/ scripts and pyproject.toml, an
+# laid out as this one: copies of the repository's ci/ scripts at its root
+# and the git-cicd package's pyproject.toml under git-cicd/ (beside an empty
+# git-cicd/tests/bats/), an
 # empty cache (XDG_CACHE_HOME) and a stub directory ($STUBS) first on PATH.
 # Fake tools log their argv (one `arg` line per element) and the environment
 # they were given (`env` lines) to $LOG. Nothing touches the network.
 
+# ROOT: the git-cicd package (its script, install.sh, templates);
+# REPO_ROOT: the repository holding it (ci/ is there).
 ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+REPO_ROOT="$(cd "$ROOT/.." && pwd)"
 
 common_setup() {
     # Nothing from the caller's environment decides a test.
@@ -34,8 +39,9 @@ common_setup() {
     git -C "$REPO" config user.name Test
     git -C "$REPO" config commit.gpgsign false
     mkdir -p "$REPO/ci"
-    cp "$ROOT"/ci/*.sh "$REPO/ci/"
-    cp "$ROOT/pyproject.toml" "$REPO/"
+    cp "$REPO_ROOT"/ci/*.sh "$REPO/ci/"
+    mkdir -p "$REPO/git-cicd/tests/bats"
+    cp "$ROOT/pyproject.toml" "$REPO/git-cicd/"
     cd "$REPO"
 }
 

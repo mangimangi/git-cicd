@@ -12,6 +12,7 @@ import pytest
 from tests.conftest import Repo, git_cicd, vendor_check
 
 ROOT = Path(__file__).parent.parent
+REPO_ROOT = ROOT.parent  # the repository: .vendored/ is there
 INSTALL_SH = ROOT / "install.sh"
 SHIPPED = ["git-cicd", "git-host.requires.json", "templates/workflows/open.yml",
            "templates/workflows/merge.yml", "templates/workflows/cron.yml",
@@ -310,7 +311,7 @@ def test_allowed_covers_every_per_trigger_workflow(tmp_path):
     path.mkdir()
     repo = Repo(path)
     (path / ".vendored").mkdir()
-    shutil.copy2(ROOT / ".vendored" / "check", path / ".vendored" / "check")
+    shutil.copy2(REPO_ROOT / ".vendored" / "check", path / ".vendored" / "check")
     workflows = ALLOWED_WORKFLOWS + OTHER_WORKFLOWS
     repo.write(".vendored/configs/git-cicd.json", json.dumps({"_vendor": {
         "repo": "mangimangi/git-cicd",

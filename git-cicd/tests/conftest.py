@@ -11,7 +11,11 @@ from pathlib import Path
 
 import pytest
 
+# ROOT is the package directory (git-cicd/: the script, its templates, its
+# tests); REPO_ROOT is the repository that holds it (.vendored/, .github/,
+# ci/ and the repository's config stay there).
 ROOT = Path(__file__).parent.parent
+REPO_ROOT = ROOT.parent
 SCRIPT = ROOT / "git-cicd"
 
 
@@ -115,7 +119,7 @@ def vendor_check(repo_path, base, branch):
 def copy_committed_vendored(dest):
     """Copy `.vendored/` as this repository's HEAD commits it into dest."""
     archive = subprocess.run(["git", "archive", "HEAD", ".vendored"],
-                             cwd=ROOT, capture_output=True, check=True)
+                             cwd=REPO_ROOT, capture_output=True, check=True)
     subprocess.run(["tar", "-x", "-C", str(dest)], input=archive.stdout,
                    check=True)
 

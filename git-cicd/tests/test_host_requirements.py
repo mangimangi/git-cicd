@@ -12,6 +12,7 @@ from pathlib import Path
 from tests.conftest import git_cicd
 
 ROOT = Path(__file__).parent.parent
+REPO_ROOT = ROOT.parent  # the repository: .vendored/ is there
 REQUIRES = ROOT / "git-host.requires.json"
 
 # The vocabulary of format 1 (git-host README, "The vocabulary of format 1"):
@@ -97,6 +98,6 @@ def test_required_status_is_the_one_git_cicd_posts():
 
 def test_semver_counts_the_file_as_shipped():
     """A change to the file raises the version, like the tool's."""
-    files = json.loads((ROOT / ".vendored/configs/git-semver.json")
+    files = json.loads((REPO_ROOT / ".vendored/configs/git-semver.json")
                        .read_text())["files"]
     assert "git-host.requires.json" in files
