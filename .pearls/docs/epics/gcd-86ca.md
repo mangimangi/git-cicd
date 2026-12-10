@@ -107,3 +107,11 @@ Facts re-checked at refinement (mangimangi/git-semver `main` fd3565d, 0.5.1): 57
 - `git-semver/ci/test.sh`'s setup hint becomes `git-cicd/git-cicd check --setup (from the repository's root)` (gcd-86ca.1), as `git-vendored/ci/test.sh` line 20 does; the package's own gate (99% total and per file of `git-semver`, `release`) is kept.
 - git-semver's tags are not fetched or pushed with the subtree (gcd-86ca.1): this repository's root tags `vX.Y.Z` belong to its root component.
 - Order: removals (gcd-86ca.2) before the installer (gcd-86ca.4) because the installer's manifest test compares against 0.5.1 less the removals; documents (gcd-86ca.5) last so they describe what exists.
+
+## For the pull request
+
+State in the pull request's body (gcd-86ca.1's acceptance criteria, gcd-86ca.7):
+
+- git-semver's tests before the removals (gcd-86ca.2): source `mangimangi/git-semver` `main` fd3565d, 576 pytest and 62 bats (install 35, setup 14, test 9, guard 4); here at 5f75679 (gcd-86ca.1, `git-semver/`), the same 576 pytest and 62 bats (`python -m pytest --collect-only -q tests` with git-semver's CI venv; `grep -c '^@test' tests/bats/*.bats`).
+- `ci/test.sh` from the root, `git-cicd/git-cicd check --setup --job test` on a full checkout at e9bf81a (after gcd-86ca.6): passed. git-cicd 907 pytest, 52 bats, 100% of `git-cicd`; git-vendored 1373 pytest, 311 bats, 100% of its six scripts; git-semver 526 pytest, 54 bats, 100% of `git-semver` and `release` (fewer than 576/62 because gcd-86ca.2 removed bump-on-merge, `release bump`/`publish` and the `.semver/` location with their tests).
+- gcd-86ca.6: git-vendored's `released_commit()` (`git-vendored/tests/conftest.py`) did not find the pre-move releases 0.1.0, 0.2.0 and 0.4.1 through the merge 5b719d6 (no file changes) without `--full-history`; that failed 1 test and errored 9 on any full checkout, `plan/git-dev-f30c` included.
