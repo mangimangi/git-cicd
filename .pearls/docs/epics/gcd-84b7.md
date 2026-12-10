@@ -1,0 +1,82 @@
+# git-semver comes into this repository as the package `git-semver/`
+
+> Unit B4c of plan `git-dev-f30c` (the owner's planning workspace `mangimangi/git-dev`, private). Agreed with the owner on 2026-12-10. Facts below were read at git-semver `main` (0.5.1) and this repository's `plan/git-dev-f30c` (git-vendored already a package) and must be re-checked before use.
+
+## Problem
+
+The suite's three tools are becoming three packages of this repository (rule 1 in `AGENTS.md`). `git-cicd/` and `git-vendored/` are packages already. git-semver still lives in `mangimangi/git-semver` and releases on that repository's root tags.
+
+This unit brings git-semver's code into `git-semver/` here and makes it a package like the other two. It also removes the parts of git-semver no repository will use (entry 3) and fixes two small, certain defects (entry 4). Nothing else about what git-semver does changes.
+
+Nothing is released by this unit. The owner releases `git-vendored/v0.5.0` and `git-semver/v0.6.0` together later; until then this repository goes on running the git-semver it has installed from `mangimangi/git-semver`.
+
+## The rules this unit is held to
+
+The fifteen rules in `AGENTS.md`. In particular: no behaviour, name or interface changes beyond what is stated here (the agreed renames are a later unit); packages meet only through documented files, the repository's config, or an optional call; tests build the world they describe; read how the code does a thing before changing it. Never edit a file under `.vendored/`. When this document is silent or a boundary is unclear, stop and ask (`madp stop "<question>"`); do not decide by building.
+
+Follow what `git-vendored/` did in this repository (commit `e7f3cf7`) wherever this document does not say otherwise: where its `ci/` scripts live, how `ci/test.sh` and `ci/setup.sh` hand over to a package, how its component and jobs are written.
+
+## How to work
+
+While working, run the tests for what you changed. Run `ci/test.sh` for the package once before pushing. Do not run `real-install` or the upgrade check locally: the pull request's checks run them.
+
+## Decided by the owner (do not reopen)
+
+1. The package is `git-semver`, in `git-semver/`. `git-semver/VERSION` is `0.6.0`, to be tagged `git-semver/v0.6.0` when the owner releases.
+2. History does not come across: this repository only squashes, so it would be lost at the merge anyway. Bring the files as a copy; the package's changelog entry for 0.6.0 names the commit of `mangimangi/git-semver` they came from. That repository keeps the history.
+3. The old update path of consumers (git-vendored 0.0.31, git-semver 0.1.x) is not supported: do not add or keep anything for it.
+4. What git-semver installs into a repository does not move (`.vendored/pkg/git-semver/…`, its config at `.vendored/configs/git-semver.json`).
+
+## What ships
+
+- git-semver's files under `git-semver/`, versioned, tested and checked as part of this repository
+  - vehicle: type: issue
+  - source repo: git-cicd
+  - target repo: git-cicd
+  - affected surface: new `git-semver/` holding from `mangimangi/git-semver` `main`: `git-semver`, `release`, `install.sh`, `git-host.requires.json`, `templates/`, `pyproject.toml`, `README.md`, `CHANGELOG.md`, `VERSION`, `docs/`, `tests/`, and its own `ci/` scripts as `git-semver/ci/`; `.vendored/configs/git-semver.json` (a `git-semver` component); `.vendored/configs/git-cicd.json`; `ci/test.sh`, `ci/setup.sh`; the generated workflows; `AGENTS.md`
+  - shape: what belongs to a repository and not to a package does not come in (`.github/`, `.vendored/`, `.pearls/`, `.madreperla/`, `.codex`, `.gitignore`, `LICENSE`, `AGENTS.md`, `madreperla.yaml`, `pearls.yaml`, any labels file). git-semver's kept ideas and headaches (`.pearls/docs/ideas/`, `headaches/`, not the archive) are copied into this repository's `.pearls/docs/`, with `git-semver-` before a file name only where one of that name exists; its tracker is not copied. git-semver's config here gains the component `git-semver` (`version_file` `git-semver/VERSION`, the `files` the package ships, its changelog). `ci/test.sh` runs the package's pytest and bats suites at git-semver's own coverage gate; the `test` job's `paths` cover the package. The existing `version-check` and `release` jobs of this repository are not changed: they keep running the installed git-semver. Workflows are regenerated with `python3 git-cicd/git-cicd generate` and committed. `AGENTS.md` gains the few lines a session working on the package needs.
+  - acceptance criteria: `ci/test.sh` passes all three packages, each at its own gate, with at least as many git-semver tests as `mangimangi/git-semver` `main` has before entry 3 removes any (state both numbers); `.vendored/pkg/git-semver/git-semver version --subdir git-semver` prints `0.6.0`; `check-bump --base origin/plan/git-dev-f30c --no-fix` passes; a change under `git-semver/` alone requires a bump of that component only (shown on a scratch commit); `python3 git-cicd/git-cicd verify` passes.
+
+- The package installs as a package
+  - vehicle: type: issue
+  - source repo: git-cicd
+  - target repo: git-cicd
+  - affected surface: `git-semver/install.sh`, its tests; the registry it ships
+  - shape: `git-semver/install.sh` is the package's installer under the package contract, written the way `git-cicd/install.sh` and `git-vendored/install.sh` are (files taken from `$VENDOR_CHECKOUT/git-semver/…`; a version given as `git-semver/vX.Y.Z`, `vX.Y.Z` or `X.Y.Z`, checked, never built by gluing a prefix onto a string). The registry it ships names `"repo": "mangimangi/git-cicd", "package": "git-semver"` with today's other fields. No root installer and nothing for installs made from `mangimangi/git-semver`: those move by the owner's migration guide.
+  - acceptance criteria: a test that builds a scratch repository and a local vendor repository reached by `file://` (a copy of this checkout committed and tagged `git-semver/v0.6.0` and `git-semver/v0.6.1` in the test): `.vendored/install mangimangi/git-cicd:git-semver` with the package's git-vendored installs the files `mangimangi/git-semver`'s installer installs at 0.5.1, less what entry 3 removes (compare the manifests in the test), then updates 0.6.0 to 0.6.1, and a second run changes nothing. `git-vendored/ci/real-install.sh` gains nothing; if one of its `package` cases can take `git-semver` as a second real package without new machinery, say so in the pull request and leave it.
+
+- What no repository uses is removed
+  - vehicle: type: issue
+  - source repo: git-cicd
+  - target repo: git-cicd
+  - affected surface: `git-semver/release`, `git-semver/git-semver`, `git-semver/templates/`, `git-semver/install.sh`, the package's tests, README, `templates/config.schema`
+  - shape: removed, with their tests and every mention: `bump_on: merge` (the version is always bumped in the pull request; `bump_on` stays accepted only with the value `pull_request`, any other value is refused with a message saying bump-on-merge was removed in 0.6.0 and what to do), `release bump` and `release publish`, `templates/github/workflows/version-bump.yml`, the `.semver/` config location and `templates/semver/`, `templates/AGENTS.md`, the `install` config object (`on_merge`, `automerge`) if nothing else reads it. Before removing each, show with `grep` across this repository and the checkouts of `mangimangi/git-vendored`, `git-semver`, `git-host` that nothing configured there uses it; if something does, leave that one and say so. Do not remove anything not named here.
+  - acceptance criteria: the pull request lists each thing removed with the evidence that nothing used it; `release` on a merge and by hand behaves as today for `bump_on: pull_request` (its existing tests pass unchanged); a config with `bump_on: merge` or none fails with the stated message; the changelog's 0.6.0 entry says what was removed and what a repository on the old flow does.
+
+- Two small defects
+  - vehicle: type: issue
+  - source repo: git-cicd
+  - target repo: git-cicd
+  - affected surface: `git-semver/git-semver`, `git-semver/release`, `git-semver/templates/config.schema`, tests
+  - shape: (a) a config file that is not valid JSON is reported by every command that reads it as one named error (the file, the parse error, non-zero exit), never a traceback; reproduce it first. (b) `templates/config.schema` describes `changelog` as the code accepts it: check whether the code accepts a boolean as well as an object; make the schema say exactly what the code accepts, and do not change the code. If either turns out not to be a defect at this commit, say so and change nothing for it.
+  - acceptance criteria: a test for each that fails before and passes after; nothing else changes.
+
+- The documents say where git-semver lives
+  - vehicle: type: issue
+  - source repo: git-cicd
+  - target repo: git-cicd
+  - affected surface: `git-semver/README.md`, the root `README.md`, `AGENTS.md`, `git-semver/CHANGELOG.md`
+  - shape: install and update instructions name `mangimangi/git-cicd:git-semver`. The root README lists the package.
+  - acceptance criteria: every path and command the documents name exists at the commit.
+
+## Acceptance criteria
+
+- Every entry's criteria hold. No test is skipped or loosened; tests deleted are only those of what entry 3 removes.
+- On the pull request: `Verdict / git-cicd:verdict` is success with `test`, `real-install`, `vendor-check` and `upgrade-check` among the jobs that ran.
+- `git diff --stat` shows nothing under `git-cicd/` or `git-vendored/` except what an entry names.
+
+## Out of scope
+
+- Releasing; any change in `mangimangi/git-semver`; any handover from it.
+- This repository running the package it holds instead of the git-semver it has installed.
+- Any rename; shipping `check-version` and `release` as jobs a repository includes (a later unit); any other fix.
