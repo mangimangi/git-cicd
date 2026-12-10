@@ -767,7 +767,7 @@ no_scratch_left() { ! ls -d "$WORK"/.real-install.* >/dev/null 2>&1; }
     run_step
     [ "$status" -eq 0 ]
     logged "git -C $WORK rev-parse HEAD"
-    logged "all overrides=https://github.com/mangimangi/git-cicd.git=$CHECKOUT_SHA old= direct= "
+    logged "all overrides=https://github.com/mangimangi/git-cicd.git:git-vendored=$CHECKOUT_SHA old= direct= "
     [[ "$output" == *"all from the bootstrapped package git-vendored 7.8.9 handed over within https://github.com/mangimangi/git-cicd.git and ended at $CHECKOUT_SHA"* ]]
     [[ "$output" == *"anonymous run, case upgrade, passed"* ]]
     # No release of mangimangi/git-vendored is cloned for it: only first
@@ -1047,8 +1047,8 @@ no_scratch_left() { ! ls -d "$WORK"/.real-install.* >/dev/null 2>&1; }
     # its registry pointed at the package, the candidate run from the
     # checkout installs this repository's commit under test
     logged "python3 [$WORK/git-vendored/templates/install] [all]"
-    logged "all overrides=https://github.com/mangimangi/git-cicd.git=$CHECKOUT_SHA old= direct=1 no_regenerate="
-    logged "all overrides=https://github.com/mangimangi/git-cicd.git=$CHECKOUT_SHA old= direct=1 no_regenerate=1"
+    logged "all overrides=https://github.com/mangimangi/git-cicd.git:git-vendored=$CHECKOUT_SHA old= direct=1 no_regenerate="
+    logged "all overrides=https://github.com/mangimangi/git-cicd.git:git-vendored=$CHECKOUT_SHA old= direct=1 no_regenerate=1"
     logged "commit -q -m git-vendored's registry names https://github.com/mangimangi/git-cicd.git:git-vendored"
     logged "check branch=chore/install-git-vendored head=chore/install-git-vendored"
     [[ "$output" == *"all from git-vendored 0.3.3 to $CHECKOUT_SHA regenerated .github/workflows/git-cicd-manual-update-vendored.yml in the update's commit; git-cicd verify and the vendor check pass"* ]]

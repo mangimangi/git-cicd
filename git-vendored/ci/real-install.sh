@@ -107,8 +107,10 @@
 #              $VENDOR_SPEC is installed at $INSTALL_VERSION (it sorts
 #              before git-vendored and has an update), and
 #              `.vendored/install all` runs with VENDORED_OVERRIDES setting
-#              this repository's source ($SOURCE_URL) to the commit under
-#              test (the checkout's HEAD): the installed installer hands
+#              the package git-vendored of this repository
+#              ($SOURCE_URL:git-vendored, so no other vendor of the
+#              repository is overridden) to the commit under test (the
+#              checkout's HEAD): the installed installer hands
 #              over to git-vendored/templates/install at that commit of
 #              this repository, which installs the package there.
 #              git-vendored must end at that commit (version and .commit
@@ -136,8 +138,8 @@
 #              $VENDOR_SPEC at $INSTALL_VERSION (a real vendor with an
 #              update) and $UNREADABLE_NAME, registered with a URL that
 #              cannot be read ($UNREADABLE_URL). `.vendored/install all`
-#              with this repository's source overridden to the commit
-#              under test (as in `upgrade`) must
+#              with the package overridden to the commit under test (as in
+#              `upgrade`) must
 #              exit non-zero, update git-vendored to that commit and
 #              $VENDOR_NAME past $INSTALL_VERSION, and name
 #              $UNREADABLE_NAME with the hint on marking a private vendor.
@@ -153,8 +155,10 @@
 #              includes git-vendored's shipped jobs, the workflows generated
 #              and committed. The candidate's installer, run from the
 #              checkout (git-vendored/templates/install all), with
-#              VENDORED_OVERRIDES setting this repository's source to the
-#              commit under test: it installs the package at that commit
+#              VENDORED_OVERRIDES setting the package
+#              ($SOURCE_URL:git-vendored; the released git-cicd installed
+#              beside it is another vendor of this repository and is not
+#              overridden) to the commit under test: it installs the package at that commit
 #              over the release, and runs `git-cicd generate` after the
 #              installs, saying that
 #              $REGEN_WORKFLOW changed. The update is committed: that
@@ -670,7 +674,7 @@ case_upgrade() {
     check_installed "$INSTALL_VERSION"
     commit "install $VENDOR_NAME $INSTALL_VERSION"
     sha="$(git -C "$CHECKOUT" rev-parse HEAD)"
-    VENDORED_OVERRIDES="$SOURCE_URL=$sha" run_logged "$log" python3 .vendored/install all \
+    VENDORED_OVERRIDES="$SOURCE_URL:$PACKAGE=$sha" run_logged "$log" python3 .vendored/install all \
         || fail "all from git-vendored $CANDIDATE to $sha failed"
     expect_in "$log" "handing over to override $sha ($sha)"
     expect_gv "$sha" "$sha" "$log"
@@ -713,7 +717,7 @@ case_unreadable() {
         > ".vendored/manifests/$UNREADABLE_NAME.registry"
     commit "install $VENDOR_NAME $INSTALL_VERSION, register $UNREADABLE_NAME"
     sha="$(git -C "$CHECKOUT" rev-parse HEAD)"
-    if VENDORED_OVERRIDES="$SOURCE_URL=$sha" run_logged "$log" python3 .vendored/install all; then
+    if VENDORED_OVERRIDES="$SOURCE_URL:$PACKAGE=$sha" run_logged "$log" python3 .vendored/install all; then
         fail "all with the unreadable $UNREADABLE_NAME exited 0"
     fi
     expect_in "$log" "::error::$UNREADABLE_NAME could not be read"
@@ -760,7 +764,7 @@ case_regenerate() {
     regen_setup
     base="$(git rev-parse HEAD)"
     sha="$(git -C "$CHECKOUT" rev-parse HEAD)"
-    VENDORED_OVERRIDES="$SOURCE_URL=$sha" run_logged "$log" \
+    VENDORED_OVERRIDES="$SOURCE_URL:$PACKAGE=$sha" run_logged "$log" \
         python3 "$PACKAGE_DIR/templates/install" all \
         || fail "all from git-vendored $REGEN_FROM to $sha failed"
     expect_in "$log" "git-vendored: installing override $sha ($sha)"
@@ -783,7 +787,7 @@ case_regenerate_control() {
     local sha log="$SCRATCH_LOG"
     regen_setup
     sha="$(git -C "$CHECKOUT" rev-parse HEAD)"
-    GIT_VENDORED_NO_REGENERATE=1 VENDORED_OVERRIDES="$SOURCE_URL=$sha" \
+    GIT_VENDORED_NO_REGENERATE=1 VENDORED_OVERRIDES="$SOURCE_URL:$PACKAGE=$sha" \
         run_logged "$log" python3 "$PACKAGE_DIR/templates/install" all \
         || fail "all from git-vendored $REGEN_FROM to $sha failed"
     expect_in "$log" "git-cicd generate: not run (GIT_VENDORED_NO_REGENERATE is set, for a test)"
