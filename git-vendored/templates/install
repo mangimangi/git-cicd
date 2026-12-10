@@ -22,7 +22,7 @@ Usage:
     mangimangi/git-cicd the vendor git-cicd) moves that vendor to the
     package: the package's latest (or --version) is installed in its place,
     its registry becomes the one the package ships (the repository's own
-    fields, as automerge, kept), its config keeps the repository's values,
+    fields, as automerge, kept), its config is the repository's as it was,
     and the files of its old install that the package's install does not
     list are removed.
 
@@ -1754,9 +1754,10 @@ def install_existing_vendor(vendor_name, vendor_config, requested_version,
     `moving`: the vendor is being moved to the (repo, package) of
     `vendor_config` from another source (move_vendor): its config file is
     set aside while install.sh runs, so the installer writes the one it
-    ships (with its registry) as on a first install, and the repository's
-    values are put back over it (refresh_registry); then the files of the
-    old manifest the new one does not list are removed.
+    ships (with its registry) as on a first install; the registry is taken
+    from it (refresh_registry) and the repository's file is put back byte
+    for byte; then the files of the old manifest the new one does not list
+    are removed.
     """
     if installing_set is None:
         installing_set = []
@@ -1835,6 +1836,11 @@ def install_existing_vendor(vendor_name, vendor_config, requested_version,
     # The registry and manifest become those of the installed version.
     # Done before a re-exec so the new coordinator sees them.
     registry = refresh_registry(vendor_name, vendor_config, snapshot)
+    if moving and snapshot["config"] is not None:
+        # The repository's config, byte for byte: only the registry the
+        # package's installer shipped in it was taken.
+        with open(config_path, "wb") as f:
+            f.write(snapshot["config"])
 
     # Process manifest if install.sh wrote one: it replaces the old one.
     if manifest_files:

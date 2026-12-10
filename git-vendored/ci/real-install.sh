@@ -205,7 +205,11 @@
 #              is gone); committed, `.vendored/check --base <before>` passes
 #              as on chore/install-vendors and `git-cicd verify` passes; a
 #              second `.vendored/install all` then changes nothing (`git
-#              status --porcelain` unchanged, changed_count=0).
+#              status --porcelain` unchanged, changed_count=0), run with
+#              $SOURCE_URL read from a local stand-in for it as released
+#              (its tags, and the commit under test tagged
+#              git-vendored/v$CANDIDATE: until then the newest release is
+#              older than the candidate and `all` would go back to it).
 #
 # The cases run once with no token (GH_TOKEN, GITHUB_TOKEN, CICD_READ_TOKEN,
 # CICD_WRITE_TOKEN and VENDOR_PAT unset), then, when the job's declared
@@ -1059,6 +1063,24 @@ PY
     echo "real-install: $name is the package $name of $SOURCE_URL at $version"
 }
 
+# as_released: $AS_RELEASED, a bare copy of this repository as the release
+# of the commit under test will leave it: its tags (read from $SOURCE_URL),
+# the checkout's HEAD as its main (its default branch, where labels are
+# read), and that commit tagged $PACKAGE/v$CANDIDATE unless the tag exists.
+# Nothing is pushed or tagged anywhere real.
+AS_RELEASED=".git/as-released.git"
+as_released() {
+    git init -q --bare "$AS_RELEASED"
+    git -C "$AS_RELEASED" fetch -q "$SOURCE_URL" '+refs/tags/*:refs/tags/*' \
+        || fail "cannot fetch the tags of $SOURCE_URL"
+    git -C "$AS_RELEASED" fetch -q "$CHECKOUT" HEAD \
+        || fail "cannot fetch the commit under test from the checkout"
+    git -C "$AS_RELEASED" update-ref refs/heads/main FETCH_HEAD
+    git -C "$AS_RELEASED" symbolic-ref HEAD refs/heads/main
+    git -C "$AS_RELEASED" rev-parse -q --verify "refs/tags/$PACKAGE/v$CANDIDATE" >/dev/null \
+        || git -C "$AS_RELEASED" tag "$PACKAGE/v$CANDIDATE" FETCH_HEAD
+}
+
 case_move() {
     local base name file before log="$SCRATCH_LOG"
     bootstrap_release "$MOVE_GV"
@@ -1096,8 +1118,15 @@ case_move() {
         python3 .vendored/check --base "$base" || fail ".vendored/check fails on the move"
     "$CICD" verify || fail "git-cicd verify fails after the move"
 
+    # Until it is released, `all` would resolve the newest released
+    # git-vendored and go back to it: a local copy stands in for this
+    # repository as the release will leave it.
+    as_released
     before="$(git status --porcelain)"
-    run_logged "$log" python3 .vendored/install all || fail "all after the move failed"
+    run_logged "$log" env GIT_CONFIG_COUNT=1 \
+        GIT_CONFIG_KEY_0="url.file://$PWD/$AS_RELEASED.insteadOf" \
+        GIT_CONFIG_VALUE_0="$SOURCE_URL" \
+        python3 .vendored/install all || fail "all after the move failed"
     expect_in "$log" "changed_count=0"
     [ "$(git status --porcelain)" = "$before" ] || fail "all after the move changed: $(git status --porcelain)"
     echo "real-install: git-vendored $MOVE_GV, git-semver $MOVE_SEMVER and git-cicd $MOVE_CICD moved to the packages of $SOURCE_URL"

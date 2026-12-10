@@ -96,6 +96,9 @@ case "$*" in
         [ "$t" = "${STUB_NO_PACKAGE_TAG:-}" ] && exit 0
         printf 'sha-tag-%s\trefs/tags/%s\n' "$t" "$t"
         printf 'sha-commit-%s\trefs/tags/%s^{}\n' "$t" "$t" ;;
+    "-C .git/as-released.git fetch -q https://github.com/mangimangi/git-cicd.git "*)
+        # The move case's stand-in for this repository as released.
+        exit "${STUB_AS_RELEASED_STATUS:-0}" ;;
     "clone -q --depth 1 --branch v"*)
         [ -n "${STUB_CLONE_FAIL:-}" ] && exit 128
         dest="${!#}"; version="${6#v}"
@@ -274,7 +277,7 @@ CICD
             "all  ")
                 if grep -qs '"package": "git-cicd"' .vendored/manifests/git-cicd.registry; then
                     # After the move: nothing to change.
-                    echo "all after the move" >> "$STUB_LOG"
+                    echo "all after the move with ${GIT_CONFIG_KEY_0:-}=${GIT_CONFIG_VALUE_0:-}" >> "$STUB_LOG"
                     [ -n "${STUB_MOVE_ALL_CHANGES:-}" ] && touch .changed
                     echo "results=[]"
                     echo "changed_count=${STUB_MOVE_ALL_COUNT:-0}"
@@ -1165,10 +1168,15 @@ no_scratch_left() { ! ls -d "$WORK"/.real-install.* >/dev/null 2>&1; }
     logged "python3 [.vendored/install] [mangimangi/git-cicd:git-cicd] cwd="
     logged "check branch=chore/install-vendors head=chore/install-vendors"
     logged "git-cicd verify"
-    logged "all after the move"
+    logged "git init -q --bare .git/as-released.git"
+    logged "git -C .git/as-released.git fetch -q https://github.com/mangimangi/git-cicd.git +refs/tags/*:refs/tags/*"
+    logged "git -C .git/as-released.git fetch -q $WORK HEAD"
+    logged "git -C .git/as-released.git update-ref refs/heads/main FETCH_HEAD"
+    logged "all after the move with url.file://$WORK/.real-install."
+    logged "/.git/as-released.git.insteadOf=https://github.com/mangimangi/git-cicd.git"
     # The bootstrap, then the two installs, in the README's order.
     run grep -n "install.sh \[7.8.9\]\|git-cicd:git-semver\]\|git-cicd:git-cicd\]\|all after the move" "$STUB_LOG"
-    [[ "$(tail -n 4 <<< "$output" | cut -d: -f2-)" == "install.sh [7.8.9]"*"git-cicd:git-semver]"*"git-cicd:git-cicd]"*"all after the move" ]]
+    [[ "$(tail -n 4 <<< "$output" | cut -d: -f2-)" == "install.sh [7.8.9]"*"git-cicd:git-semver]"*"git-cicd:git-cicd]"*"all after the move with "* ]]
 }
 
 @test "move: the doc's commands and the case's are the same" {
@@ -1232,5 +1240,10 @@ move_fails() {
     [[ "$output" == *"::error::real-install: all after the move changed:  M changed"* ]]
     move_fails STUB_MOVE_ALL_COUNT=1
     [[ "$output" == *"::error::real-install: expected in the output: changed_count=0"* ]]
+}
+
+@test "move: a stand-in release that cannot be built fails the case" {
+    move_fails STUB_AS_RELEASED_STATUS=1
+    [[ "$output" == *"::error::real-install: cannot fetch the tags of https://github.com/mangimangi/git-cicd.git"* ]]
 }
 

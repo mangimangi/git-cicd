@@ -181,6 +181,7 @@ class TestMove:
         old = old_repo(vendor_repo)
         new = package_repo(vendor_repo)
         install_old(adopter, monkeypatch, old, automerge=True)
+        config_before = read(adopter, ".vendored/configs/tool.json")
         capsys.readouterr()
 
         _main(monkeypatch, f"{new.url}:tool")
@@ -201,9 +202,10 @@ class TestMove:
             "protected": [".vendored/pkg/tool/**"],
             "allowed": [".vendored/configs/tool.json"],
             "automerge": True}
-        # The repository's values kept, the key the package adds added.
-        assert config(adopter) == {"mode": "mine", "shared": "old",
-                                   "added": "package"}
+        # The repository's config as it was, byte for byte (the package's
+        # template, with its key "added", only lent the registry).
+        assert read(adopter, ".vendored/configs/tool.json") == config_before
+        assert config(adopter) == {"mode": "mine", "shared": "old"}
         assert manifest(adopter, "tool", "version") == "2.0.0"
         assert manifest(adopter, "tool", "commit") == new.rev("tool/v2.0.0")
         assert manifest(adopter, "tool", "files") == ".vendored/pkg/tool/tool.sh"
