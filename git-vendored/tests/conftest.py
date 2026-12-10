@@ -142,10 +142,15 @@ def released_commit(version):
     git-vendored/VERSION reads `version` (each was the squash-merged pull
     request that raised it, the commit the old tag named). None when the
     history is not in this checkout (a shallow clone).
+
+    --full-history: the brought history joins this repository's through a
+    merge that changes no file (5b719d6), and git log's default history
+    simplification follows only that merge's TREESAME first parent, so
+    without it the log lists none of the pre-move releases.
     """
     log = subprocess.run(
-        ["git", "-C", str(REPO_ROOT), "log", "--reverse", "--format=%H",
-         "HEAD", "--", "git-vendored/VERSION"],
+        ["git", "-C", str(REPO_ROOT), "log", "--reverse", "--full-history",
+         "--format=%H", "HEAD", "--", "git-vendored/VERSION"],
         capture_output=True, text=True)
     for commit in log.stdout.split():
         shown = subprocess.run(
