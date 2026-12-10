@@ -1,7 +1,9 @@
 #!/bin/bash
 # ci/validate.sh - the step of git-vendored's own `validate` job: check
-# whether a repository implements the vendor contract, with this
-# repository's own `validate` (nothing is installed).
+# whether a repository implements the vendor contract, with the package's
+# own `validate` (git-vendored/validate, beside this script's ci/; nothing is
+# installed). git-cicd runs the step from the repository's root as
+# git-vendored/ci/validate.sh.
 #
 # git-cicd hands the job's declared inputs to the step as CICD_INPUT_
 # variables: CICD_INPUT_REPO (a git URL, or owner/repo for github.com,
@@ -15,4 +17,5 @@ if [ -z "${CICD_INPUT_REPO:-}" ]; then
          'inputs like {"repo": "owner/repo"}' >&2
     exit 2
 fi
-exec python3 validate "$CICD_INPUT_REPO" --version "${CICD_INPUT_VERSION:-latest}"
+PACKAGE_DIR="$(dirname "$(dirname "$0")")"
+exec python3 "$PACKAGE_DIR/validate" "$CICD_INPUT_REPO" --version "${CICD_INPUT_VERSION:-latest}"

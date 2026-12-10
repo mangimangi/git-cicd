@@ -435,6 +435,7 @@ def test_this_repository_is_migrated():
     # no job here is scheduled (the workspace's roll-out starts
     # update-vendored), so there is no cron workflow
     assert list(rendered) == [WORKFLOW, MERGE, manual_path("release"),
+                              manual_path("validate"),
                               manual_path("upgrade-check"),
                               manual_path("update-vendored"),
                               manual_path("remove-vendored")]
@@ -448,9 +449,10 @@ def test_open_file_is_unchanged_from_the_committed_copy(tool_repo):
     """The open workflow stays byte-identical as the other triggers are
     built: the committed copy in this repository is what the template
     renders, the template's fixed text followed by the runner job of
-    version-check (it declares CICD_WRITE_TOKEN) and the report job."""
+    version-check and real-install (both declare CICD_WRITE_TOKEN, so they
+    share one) and the report job."""
     committed = (REPO_ROOT / WORKFLOW).read_text()
-    fixed = committed.split("\n  run-version-check:\n", 1)[0]
+    fixed = committed.split("\n  run-version-check-real-install:\n", 1)[0]
     assert fixed != committed
     text = generate(tool_repo, base_config())
     assert text == fixed.replace(f"python3 {OWN_TOOL} ", f"python3 {TOOL} ") \

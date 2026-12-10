@@ -5,7 +5,7 @@
       "name": "Unit Tests",
       "on": ["open"],
       "branches": ["**"],
-      "paths": ["git-cicd/**", "install.sh", "ci/**", ".vendored/pkg/git-vendored/jobs.json"],
+      "paths": ["git-cicd/**", "git-vendored/**", "install.sh", "ci/**", ".vendored/pkg/git-vendored/jobs.json"],
       "setup": "ci/setup.sh",
       "steps": ["ci/test.sh"],
       "manual": false
@@ -30,6 +30,31 @@
       "branches": ["**"],
       "steps": ["ci/vendor-check.sh"],
       "manual": false
+    },
+    "real-install": {
+      "name": "Real Install",
+      "on": ["open"],
+      "branches": ["**"],
+      "paths": ["git-vendored/**", "ci/**"],
+      "secrets": ["CICD_WRITE_TOKEN"],
+      "steps": ["git-vendored/ci/real-install.sh"],
+      "manual": false
+    },
+    "validate": {
+      "name": "Validate Vendor",
+      "on": [],
+      "branches": ["**"],
+      "inputs": {
+        "repo": {
+          "description": "GitHub repo to validate (owner/repo)",
+          "required": true
+        },
+        "version": {
+          "description": "Version to validate against (default: latest)",
+          "default": "latest"
+        }
+      },
+      "steps": ["git-vendored/ci/validate.sh"]
     }
   },
   "include": [{

@@ -3,6 +3,11 @@
 Asserts that user-facing shipped files are covered by the file patterns and
 that internal/repo-only files are not — so a future edit cannot silently
 drop coverage of the install payload, validate CLI, or docs.
+
+git-vendored is the package git-vendored/ of mangimangi/git-cicd: the
+patterns are the `files` of the component `git-vendored` in that
+repository's .vendored/configs/git-semver.json, read with the repository's
+installed git-semver, and the paths are the repository's.
 """
 
 import importlib.machinery
@@ -13,9 +18,12 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).parent.parent
+from conftest import REPO_ROOT
+
+ROOT = REPO_ROOT
 GIT_SEMVER_BIN = ROOT / ".vendored" / "pkg" / "git-semver" / "git-semver"
 CONFIG_PATH = ROOT / ".vendored" / "configs" / "git-semver.json"
+COMPONENT = "git-vendored"
 
 
 def _load_matches_pattern():
@@ -33,32 +41,31 @@ matches_pattern = _load_matches_pattern()
 
 def _patterns():
     with CONFIG_PATH.open() as f:
-        return json.load(f)["files"]
+        return json.load(f)[COMPONENT]["files"]
 
 
 @pytest.mark.parametrize(
     "filepath",
     [
         # Top-level shipped artifacts
-        "install.sh",
-        "validate",
-        "git-host.requires.json",
+        "git-vendored/install.sh",
+        "git-vendored/validate",
+        "git-vendored/git-host.requires.json",
         # Install-payload (fetched by install.sh into consumer .vendored/)
-        "templates/install",
-        "templates/check",
-        "templates/audit",
-        "templates/feedback",
-        "templates/remove",
-        "templates/config.json",
-        "templates/lib/vendor-helpers.sh",
-        "templates/github/workflows/check-vendor.yml",
-        "templates/github/workflows/install-vendored.yml",
+        "git-vendored/templates/install",
+        "git-vendored/templates/check",
+        "git-vendored/templates/audit",
+        "git-vendored/templates/feedback",
+        "git-vendored/templates/remove",
+        "git-vendored/templates/config.json",
+        "git-vendored/templates/lib/vendor-helpers.sh",
+        "git-vendored/templates/github/workflows/check-vendor.yml",
+        "git-vendored/templates/github/workflows/install-vendored.yml",
         # User-facing docs
-        "docs/README.md",
-        "docs/adoption.md",
-        "docs/vendor-install-dir-guide.md",
-        "AGENTS.md",
-        "README.md",
+        "git-vendored/docs/README.md",
+        "git-vendored/docs/adoption.md",
+        "git-vendored/docs/vendor-install-dir-guide.md",
+        "git-vendored/README.md",
     ],
 )
 def test_user_facing_file_is_covered(filepath):
@@ -73,21 +80,27 @@ def test_user_facing_file_is_covered(filepath):
     [
         # Repo-internal config / metadata
         "LICENSE",
-        "VERSION",
+        "git-vendored/VERSION",
         "medici.yaml",
         "pearls.yaml",
         "madreperla.yaml",
+        # The repository's agent context, no longer the package's (the
+        # component's files leave it out)
+        "AGENTS.md",
         # Tracker / session artifacts
         ".pearls/issues.jsonl",
         ".madreperla/sessions.jsonl",
         # Repo's own CI (consumers don't ship these)
         ".github/workflows/git-cicd-open.yml",
-        "pyproject.toml",
-        "ci/setup.sh",
+        "git-vendored/pyproject.toml",
+        "git-vendored/ci/setup.sh",
         # Tests aren't shipped to consumers
-        "tests/test_install.py",
+        "git-vendored/tests/test_install.py",
         # Vendor configs themselves
         ".vendored/configs/git-semver.json",
+        # The other packages of the repository
+        "git-cicd/git-cicd",
+        "git-cicd/install.sh",
     ],
 )
 def test_internal_file_is_not_covered(filepath):

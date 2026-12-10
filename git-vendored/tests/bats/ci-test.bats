@@ -52,14 +52,14 @@ run_test_sh() { run env PATH="$BIN" "$@" bash "$ROOT/ci/test.sh"; }
     fake_python "$BIN/python3"
     run_test_sh STUB_IMPORT_STATUS=1
     [ "$status" -eq 1 ]
-    [[ "$output" == *"ci/test.sh: pytest, pyyaml or coverage is not installed; run: .vendored/pkg/git-cicd/git-cicd check --setup"* ]]
+    [[ "$output" == *"ci/test.sh: pytest, pyyaml or coverage is not installed; run: git-cicd/git-cicd check --setup (from the repository's root)"* ]]
     ! logged "coverage run"
 }
 
 @test "a venv without coverage: error, exit 1" {
     run_test_sh STUB_COVERAGE_STATUS=1
     [ "$status" -eq 1 ]
-    [[ "$output" == *"ci/test.sh: coverage is not installed in $VENV/bin/python; run: .vendored/pkg/git-cicd/git-cicd check --setup"* ]]
+    [[ "$output" == *"ci/test.sh: coverage is not installed in $VENV/bin/python; run: git-cicd/git-cicd check --setup (from the repository's root)"* ]]
     ! logged "coverage run"
 }
 
@@ -90,7 +90,7 @@ run_test_sh() { run env PATH="$BIN" "$@" bash "$ROOT/ci/test.sh"; }
     [ "$status" -eq 1 ]
     [[ "$output" == *"ci/test.sh: templates/check is at 98.69% line coverage, below 99%; missing lines: 3-5, 9, 165"* ]]
     [[ "$output" != *"validate is at"* ]]
-    [[ "$output" == *"ci/test.sh: add tests for those lines in this pull request (see Coverage in AGENTS.md)"* ]]
+    [[ "$output" == *"ci/test.sh: add tests for those lines in this pull request (the gate is described in AGENTS.md, git-vendored/tests/)"* ]]
     [[ "$output" == *"REPORT-OUTPUT"* ]]
 }
 
@@ -144,6 +144,6 @@ STUB
     rm "$BIN/bats"
     run_test_sh
     [ "$status" -eq 1 ]
-    [[ "$output" == *"ci/test.sh: bats is not installed; run: .vendored/pkg/git-cicd/git-cicd check --setup"* ]]
+    [[ "$output" == *"ci/test.sh: bats is not installed; run: git-cicd/git-cicd check --setup (from the repository's root)"* ]]
     ! logged "coverage run"
 }

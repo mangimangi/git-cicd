@@ -12,6 +12,12 @@
 # cache when `bats` is not on PATH: the pinned release's npm tarball (bats-core
 # publishes itself to npm as `bats`), checked against its sha256. Setup may
 # download; the tests themselves use no network.
+#
+# Then, for each package that has its own <package>/ci/setup.sh (git-vendored:
+# pyyaml, coverage with a subprocess hook, in its own virtualenv under
+# $XDG_CACHE_HOME/git-vendored-ci), runs that script from the package's
+# directory, as ci/test.sh runs the package's own <package>/ci/test.sh. A
+# failing package setup fails this one.
 set -euo pipefail
 
 PYPROJECT=git-cicd/pyproject.toml
@@ -96,3 +102,10 @@ install_bats() {
 }
 
 install_bats
+
+for PACKAGE_SETUP in */ci/setup.sh; do
+    [ -f "$PACKAGE_SETUP" ] || continue
+    PACKAGE="${PACKAGE_SETUP%%/*}"
+    echo "ci/setup.sh: $PACKAGE has its own ci/setup.sh; running $PACKAGE_SETUP"
+    (cd "$PACKAGE" && bash ci/setup.sh)
+done

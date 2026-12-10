@@ -4,8 +4,10 @@ templates/jobs.json is installed as .vendored/pkg/git-vendored/jobs.json
 with its step scripts, templates/update-vendored.sh and
 templates/remove-vendored.sh. A repository takes the jobs with an include
 line in its own git-cicd config. These tests run git-cicd's own validation
-(the copy installed in this repository) on a scratch repository that does
-so, so git-vendored's file and git-cicd's format cannot drift unnoticed.
+(`git-cicd validate`, the command of the git-cicd package beside this one in
+mangimangi/git-cicd, which runs this repository's checks) on a scratch
+repository that does so, so git-vendored's file and git-cicd's format cannot
+drift unnoticed.
 git-vendored itself never runs git-cicd.
 """
 
@@ -19,10 +21,10 @@ from pathlib import Path
 
 import pytest
 
-from conftest import GIT_ISOLATION_ENV, with_coverage_env
+from conftest import GIT_ISOLATION_ENV, REPO_ROOT, with_coverage_env
 
 ROOT = Path(__file__).resolve().parent.parent
-GIT_CICD = ROOT / ".vendored" / "pkg" / "git-cicd" / "git-cicd"
+GIT_CICD = REPO_ROOT / "git-cicd" / "git-cicd"
 JOBS = ROOT / "templates" / "jobs.json"
 PKG = ".vendored/pkg/git-vendored"
 SCRIPTS = ("update-vendored.sh", "remove-vendored.sh")

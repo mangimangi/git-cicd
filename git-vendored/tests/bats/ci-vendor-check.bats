@@ -1,5 +1,9 @@
 #!/usr/bin/env bats
 # ci/vendor-check.sh: hands git-cicd's CICD_ facts to .vendored/check.
+# The script is the repository's (ci/vendor-check.sh at the root of
+# mangimangi/git-cicd), not the package's: git-vendored's own copy stayed with
+# mangimangi/git-vendored, and these tests prove the root one keeps its
+# behaviour.
 
 load ci-helpers
 
@@ -13,7 +17,7 @@ STUB
     chmod +x "$BIN/python3"
 }
 
-run_vendor_check() { run env PATH="$BIN" "$@" bash "$ROOT/ci/vendor-check.sh"; }
+run_vendor_check() { run env PATH="$BIN" "$@" bash "$ROOT/../ci/vendor-check.sh"; }
 
 @test "no CICD facts: runs .vendored/check with no arguments" {
     run_vendor_check

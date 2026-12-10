@@ -1,5 +1,10 @@
 """Guard the jobs in .vendored/configs/git-cicd.json (gv-05c2.5).
 
+git-vendored is the package git-vendored/ of mangimangi/git-cicd: the config
+read is that repository's, which holds git-vendored's own jobs (`test` runs
+its suite beside git-cicd's; `real-install` and `validate` run its scripts
+under git-vendored/ci/) beside the repository's.
+
 The repository's own CI, release, vendor update and vendor validation run as
 git-cicd jobs; these tests keep their triggers, inputs and steps from
 drifting, and check that the steps they name exist and are executable.
@@ -12,7 +17,10 @@ import json
 import os
 from pathlib import Path
 
-ROOT = Path(__file__).parent.parent
+from conftest import REPO_ROOT
+
+ROOT = REPO_ROOT
+PACKAGE = "git-vendored"
 CONFIG_PATH = ROOT / ".vendored" / "configs" / "git-cicd.json"
 SHIPPED_JOBS = ".vendored/pkg/git-vendored/jobs.json"
 SEMVER_CONFIG_PATH = ROOT / ".vendored" / "configs" / "git-semver.json"
@@ -84,16 +92,28 @@ def test_every_step_is_an_executable_file():
 
 def test_real_install_job():
     """A real install through git inside the CI checkout runs on every pull
-    request the unit tests run on, before anything is released (gv-deff.3)."""
+    request that changes git-vendored or the repository's ci/, each a change
+    the unit tests run on too, before anything is released (gv-deff.3)."""
     jobs = _jobs()
     job = jobs["real-install"]
     assert job["name"] == "Real Install"
     assert job["on"] == ["open"]
     assert job["branches"] == ["**"]
-    assert job["paths"] == jobs["test"]["paths"]
+    assert job["paths"] == [f"{PACKAGE}/**", "ci/**"]
+    assert set(job["paths"]) <= set(jobs["test"]["paths"])
     assert job["manual"] is False
-    assert job["steps"] == ["ci/real-install.sh"]
+    assert job["steps"] == [f"{PACKAGE}/ci/real-install.sh"]
     assert "setup" not in job
+
+
+def test_test_job_runs_on_a_change_to_the_package():
+    """`test` runs git-vendored's suite (ci/test.sh hands it to
+    git-vendored/ci/test.sh), so a change under git-vendored/ runs it."""
+    job = _jobs()["test"]
+    assert f"{PACKAGE}/**" in job["paths"]
+    assert job["steps"] == ["ci/test.sh"]
+    assert job["setup"] == "ci/setup.sh"
+    assert PACKAGE in (ROOT / "ci" / "test.sh").read_text()
 
 
 def test_version_check_job():
@@ -102,7 +122,8 @@ def test_version_check_job():
     job = _jobs()["version-check"]
     assert job["on"] == ["open"]
     assert job["branches"] == ["main"]
-    assert job["paths"] == ["**"]
+    # no paths: every change (git-cicd's default, the old ["**"])
+    assert job.get("paths", ["**"]) == ["**"]
     assert job["steps"] == [[".vendored/pkg/git-semver/git-semver", "check-bump"]]
 
 
@@ -124,9 +145,13 @@ def test_semver_files_are_not_needs_nothing():
     with SEMVER_CONFIG_PATH.open() as f:
         semver = json.load(f)
     assert semver["bump_on"] == "pull_request"
-    for pattern in semver["files"]:
+    for pattern in semver[PACKAGE]["files"]:
         assert pattern not in needs_nothing
-    assert "*.md" not in needs_nothing
+    # The package's README and docs are among those files and its tests read
+    # them: no needs_nothing pattern covers them (*.md is the root's only).
+    for pattern in needs_nothing:
+        assert not pattern.startswith(f"{PACKAGE}/"), pattern
+        assert not pattern.startswith("**"), pattern
 
 
 def test_update_vendored_job():
@@ -161,7 +186,7 @@ def test_validate_job_is_manual_only():
     job = _jobs()["validate"]
     assert job["on"] == []
     assert job.get("manual", True) is True
-    assert job["steps"] == ["ci/validate.sh"]
+    assert job["steps"] == [f"{PACKAGE}/ci/validate.sh"]
     inputs = job["inputs"]
     assert set(inputs) == {"repo", "version"}
     assert inputs["repo"]["required"] is True

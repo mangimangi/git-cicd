@@ -17,7 +17,7 @@ set -euo pipefail
 
 FLOOR="$(sed -n 's/^requires-python *= *">= *\([0-9][0-9.]*\)".*/\1/p' pyproject.toml | head -n1)"
 VENV="${XDG_CACHE_HOME:-$HOME/.cache}/git-vendored-ci/venv-$FLOOR"
-SETUP_HINT="run: .vendored/pkg/git-cicd/git-cicd check --setup"
+SETUP_HINT="run: git-cicd/git-cicd check --setup (from the repository's root)"
 BATS_VERSION="$(sed -n 's/^BATS_VERSION="\(.*\)"$/\1/p' ci/setup.sh | head -n1)"
 BATS_CACHED="${XDG_CACHE_HOME:-$HOME/.cache}/git-vendored-ci/bats-$BATS_VERSION/bin/bats"
 
@@ -89,7 +89,7 @@ for name, pct, missing in low:
           f"missing lines: {ranges(missing)}", file=sys.stderr)
 if low:
     print("ci/test.sh: add tests for those lines in this pull request "
-          "(see Coverage in AGENTS.md)", file=sys.stderr)
+          "(the gate is described in AGENTS.md, git-vendored/tests/)", file=sys.stderr)
 sys.exit(1 if low else 0)
 PY
 

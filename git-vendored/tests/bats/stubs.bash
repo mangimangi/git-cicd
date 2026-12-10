@@ -22,6 +22,22 @@
 
 REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
 
+# released_commit <X.Y.Z>: the commit of the repository holding the package
+# that is git-vendored's release X.Y.Z from before 0.5.0 (tagged vX.Y.Z in
+# mangimangi/git-vendored, whose history is under git-vendored/ here, where
+# the root vX.Y.Z tags are git-cicd's): the first commit whose
+# git-vendored/VERSION reads X.Y.Z, as tests/conftest.py's released_commit.
+# Prints nothing when the history is not in the checkout.
+released_commit() {
+    local commit
+    for commit in $(git -C "$REPO_ROOT" log --reverse --format=%H HEAD -- VERSION 2>/dev/null); do
+        if [ "$(git -C "$REPO_ROOT" show "$commit:git-vendored/VERSION" 2>/dev/null)" = "$1" ]; then
+            echo "$commit"
+            return 0
+        fi
+    done
+}
+
 stubs_setup() {
     export LC_ALL=C
     export HOME="$BATS_TEST_TMPDIR/home"

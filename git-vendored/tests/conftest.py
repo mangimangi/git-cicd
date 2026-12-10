@@ -125,6 +125,37 @@ subprocess.Popen.__init__ = _popen_init
 
 GIT_ISOLATION_ENV = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
 
+# git-vendored is the package git-vendored/ of mangimangi/git-cicd: PACKAGE is
+# its directory, REPO_ROOT the repository holding it (its .vendored/, its
+# configs, the git-cicd package beside it).
+PACKAGE = Path(__file__).resolve().parent.parent
+REPO_ROOT = PACKAGE.parent
+
+
+def released_commit(version):
+    """The commit of this repository that is git-vendored's release `version`.
+
+    git-vendored's releases before 0.5.0 were tagged vX.Y.Z in
+    mangimangi/git-vendored; that history was brought into this repository
+    under git-vendored/ (gcd-ab12.1), where the root vX.Y.Z tags are
+    git-cicd's. Each such release is the first commit whose
+    git-vendored/VERSION reads `version` (each was the squash-merged pull
+    request that raised it, the commit the old tag named). None when the
+    history is not in this checkout (a shallow clone).
+    """
+    log = subprocess.run(
+        ["git", "-C", str(REPO_ROOT), "log", "--reverse", "--format=%H",
+         "HEAD", "--", "git-vendored/VERSION"],
+        capture_output=True, text=True)
+    for commit in log.stdout.split():
+        shown = subprocess.run(
+            ["git", "-C", str(REPO_ROOT), "show",
+             f"{commit}:git-vendored/VERSION"],
+            capture_output=True, text=True)
+        if shown.returncode == 0 and shown.stdout.strip() == version:
+            return commit
+    return None
+
 
 class VendorRepo:
     """A local git repository used as a vendor, addressed by a file:// URL.

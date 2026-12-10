@@ -737,11 +737,13 @@ expect_shipped() {
 }
 
 @test "shipped jobs: an upgrade from 0.3.1 adds them; the 0.3.1 files are still installed" {
-    git -C "$REPO_ROOT" rev-parse --verify --quiet "v0.3.1^{commit}" >/dev/null \
-        || skip "tag v0.3.1 is not in this checkout (CI fetches tags)"
+    local release
+    release="$(released_commit 0.3.1)"
+    [ -n "$release" ] \
+        || skip "git-vendored's release 0.3.1 is not in this checkout's history (CI fetches it all)"
     OLD="$BATS_TEST_TMPDIR/gv-0.3.1"
     mkdir -p "$OLD"
-    git -C "$REPO_ROOT" archive v0.3.1 | tar -x -C "$OLD"
+    git -C "$REPO_ROOT" archive "$release" | tar -x -C "$OLD"
     run env PATH="$RUN_PATH" VENDOR_CHECKOUT="$OLD" bash "$OLD/install.sh" 0.3.1
     [ "$status" -eq 0 ]
     [ "$(cat .vendored/manifests/git-vendored.version)" = "0.3.1" ]

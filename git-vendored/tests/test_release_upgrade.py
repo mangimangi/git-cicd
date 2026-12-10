@@ -6,7 +6,9 @@ re-executed the old .vendored/install (it differed from the running,
 handed-over installer): git-vendored stayed at 0.1.0 and was reported as
 changed. Here git-vendored is a local repository with three releases: the
 released v0.1.0 (its handover as 0.1.0 has it) and v0.2.0 (the defect), read
-from this repository's tags, and the new one, this commit's code. Each run
+from this repository's history (git-vendored's releases before 0.5.0, brought
+in under git-vendored/; conftest.released_commit finds each), and the new one,
+this commit's code. Each run
 installs an old release in a scratch repository with its own install.sh,
 installs one other vendor, registers git-vendored (or not), and runs
 `.vendored/install all` as a program, as the update job does.
@@ -24,7 +26,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import GIT_ISOLATION_ENV
+from conftest import GIT_ISOLATION_ENV, REPO_ROOT, released_commit
 
 ROOT = Path(__file__).resolve().parent.parent
 OLD, MIDDLE, NEW = "0.1.0", "0.2.0", "0.2.1"
@@ -47,17 +49,18 @@ printf '%s\\n' "$VENDOR_INSTALL_DIR/tool.sh" > "$VENDOR_MANIFEST"
 
 
 def _released(tag, path):
-    """`path` at `tag` in this repository, or None if that release lacks it.
+    """`path` of git-vendored's release `tag` (vX.Y.Z) in this repository's
+    history, or None if that release lacks it.
 
-    Fails when the tag itself is missing.
+    Fails when the release itself is missing.
     """
-    found = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--verify",
-                            "--quiet", f"{tag}^{{commit}}"],
-                           capture_output=True)
-    if found.returncode != 0:
-        pytest.fail(f"tag {tag} is not in this repository (a checkout "
-                    "without tags? CI checks out with fetch-depth: 0)")
-    result = subprocess.run(["git", "-C", str(ROOT), "show", f"{tag}:{path}"],
+    commit = released_commit(tag[1:])
+    if commit is None:
+        pytest.fail(f"git-vendored's release {tag} is not in this "
+                    "repository's history (a shallow checkout? CI checks "
+                    "out with fetch-depth: 0)")
+    result = subprocess.run(["git", "-C", str(REPO_ROOT), "show",
+                             f"{commit}:git-vendored/{path}"],
                             capture_output=True)
     return result.stdout if result.returncode == 0 else None
 

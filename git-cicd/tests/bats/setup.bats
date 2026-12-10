@@ -87,3 +87,38 @@ SH
     [[ "$output" == *"ci/setup.sh: bats 1.11.1 does not match its pinned sha256"* ]]
     [ ! -e "$XDG_CACHE_HOME/git-cicd/bats" ]
 }
+
+# package_setup_sh <package> [exit code]: the package's own ci/setup.sh, which
+# logs the directory it ran in.
+package_setup_sh() {
+    mkdir -p "$1/ci"
+    cat > "$1/ci/setup.sh" <<SH
+#!/bin/bash
+echo "call package-setup.sh \$(basename "\$PWD")/ci/setup.sh" >> "\$LOG"
+exit ${2:-0}
+SH
+}
+
+@test "a package's own ci/setup.sh runs from its directory after the generic setup" {
+    package_setup_sh git-vendored
+    run bash ci/setup.sh
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"ci/setup.sh: git-vendored has its own ci/setup.sh; running git-vendored/ci/setup.sh"* ]]
+    grep -qx "call package-setup.sh git-vendored/ci/setup.sh" "$LOG"
+    # after the generic setup's virtualenv
+    [ "$(grep -n -e "^call python -m venv" -e "^call package-setup.sh" "$LOG" | tail -n1 | cut -d: -f2-)" = "call package-setup.sh git-vendored/ci/setup.sh" ]
+}
+
+@test "a package without its own ci/setup.sh only gets the generic setup" {
+    run bash ci/setup.sh
+    [ "$status" -eq 0 ]
+    [ -z "$(grep "package-setup" "$LOG")" ]
+    [[ "$output" != *"has its own ci/setup.sh"* ]]
+}
+
+@test "a failing package ci/setup.sh fails setup" {
+    package_setup_sh git-vendored 4
+    run bash ci/setup.sh
+    [ "$status" -eq 4 ]
+    grep -qx "call package-setup.sh git-vendored/ci/setup.sh" "$LOG"
+}
