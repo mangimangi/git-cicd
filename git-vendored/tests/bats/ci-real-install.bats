@@ -16,13 +16,21 @@ HEADER_VALUE="AUTHORIZATION: basic c2VjcmV0LWhlYWRlci12YWx1ZQ=="
 
 setup() {
     ci_setup
-    echo "7.8.9" > "$WORK/VERSION"
+    # The candidate: the package git-vendored/ of the checkout.
+    PKG_DIR="$WORK/git-vendored"
+    mkdir -p "$PKG_DIR"
+    echo "7.8.9" > "$PKG_DIR/VERSION"
     export STUB_GIT_CONFIG="$BATS_TEST_TMPDIR/git-config.log"
     : > "$STUB_GIT_CONFIG"
     export STUB_HEADERS="http.https://github.com/.extraheader $HEADER_VALUE"
     # The candidate's install.sh: logs how it was run.
-    cat > "$WORK/install.sh" <<'STUB'
+    cat > "$PKG_DIR/install.sh" <<'STUB'
 echo "install.sh [$*] checkout=$VENDOR_CHECKOUT cwd=$PWD" >> "$STUB_LOG"
+# The registry a bootstrap writes: the package of this repository.
+mkdir -p .vendored/manifests
+[ -n "${STUB_NO_PKG_REGISTRY:-}" ] || \
+    echo "{\"repo\": \"${STUB_PKG_REGISTRY_REPO:-mangimangi/git-cicd}\", \"package\": \"${STUB_PKG_REGISTRY_PACKAGE-git-vendored}\"}" \
+    > .vendored/manifests/git-vendored.registry
 # The files it ships for git-cicd, unless a test leaves one out.
 pkg=.vendored/pkg/git-vendored
 mkdir -p "$pkg" .vendored/manifests
@@ -126,6 +134,14 @@ stub_package() {
     echo "$4" > "$m.commit"
     printf '{"repo": "%s", "package": "%s"}\n' "$1" "${STUB_PKG_RECORDS:-$2}" > "$m.registry"
 }
+# The candidate's installer run from the checkout for `all` acts out `all`
+# as the installed one does, but installs the override rather than handing
+# over to it.
+DIRECT=""
+if [[ "$1" == */git-vendored/templates/install ]] && [ "${2:-}" = all ]; then
+    DIRECT=1
+    set -- .vendored/install all
+fi
 case "$1" in
     -c|-) exec "$REAL_PYTHON3" "$@" ;;
     .vendored/install)
@@ -219,14 +235,20 @@ CICD
                 chmod +x .vendored/pkg/git-cicd/git-cicd
                 exit 0 ;;
             "all  ")
-                echo "all overrides=${GIT_DEPS_OVERRIDES:-} no_regenerate=${GIT_VENDORED_NO_REGENERATE:-}" >> "$STUB_LOG"
+                echo "all overrides=${VENDORED_OVERRIDES:-} old=${GIT_DEPS_OVERRIDES:-} direct=$DIRECT no_regenerate=${GIT_VENDORED_NO_REGENERATE:-}" >> "$STUB_LOG"
                 [ -n "${STUB_ALL_FAIL:-}" ] && exit 4
                 m=.vendored/manifests/git-vendored
-                if [ -n "${GIT_DEPS_OVERRIDES:-}" ]; then
-                    # The released installer hands over to the commit under
-                    # test, which installs itself.
-                    sha="${GIT_DEPS_OVERRIDES##*=}"
-                    echo "::warning::git-vendored: handing over to override $sha ($sha), not a release; labels not consulted"
+                overrides="${VENDORED_OVERRIDES:-${GIT_DEPS_OVERRIDES:-}}"
+                if [ -n "$overrides" ]; then
+                    # The installed installer hands over to the commit
+                    # under test (the candidate run from the checkout
+                    # installs it), which installs itself.
+                    sha="${overrides##*=}"
+                    if [ -n "$DIRECT" ]; then
+                        echo "::warning::git-vendored: installing override $sha ($sha), not a release; labels not consulted"
+                    else
+                        echo "::warning::git-vendored: handing over to override $sha ($sha), not a release; labels not consulted"
+                    fi
                     if [ -f .vendored/manifests/no-such-vendor.registry ]; then
                         # The unreadable case: the others update, the run
                         # fails naming the vendor it could not read.
@@ -342,10 +364,10 @@ STUB
     export STUB_LABELS='{"format": 1, "versions": {"v0.2.0": [{"name": "defect"}], "v0.1.0": [{"name": "slow"}]}}'
     export HEAD_SHA="0123456789abcdef0123456789abcdef01234567"
     export CHECKOUT_SHA="fedcba9876543210fedcba9876543210fedcba98"
-    export CHECKOUT_DIR="$WORK"
-    mkdir -p "$WORK/templates"
-    echo "# the installer under test" > "$WORK/templates/install"
-    echo "# jobs under test" > "$WORK/templates/jobs.json"
+    export CHECKOUT_DIR="$PKG_DIR"
+    mkdir -p "$PKG_DIR/templates"
+    echo "# the installer under test" > "$PKG_DIR/templates/install"
+    echo "# jobs under test" > "$PKG_DIR/templates/jobs.json"
 }
 
 run_step() { run env PATH="$BIN" "$@" bash "$ROOT/ci/real-install.sh"; }
@@ -365,11 +387,13 @@ no_scratch_left() { ! ls -d "$WORK"/.real-install.* >/dev/null 2>&1; }
     logged "python3 [.vendored/check] [--base] [install-commit-sha]"
     logged "check branch=chore/install-git-semver head=chore/install-git-semver"
     logged "git init -q ."
-    [ "$(count 'python3 [.vendored/install]')" -eq 32 ]
+    [ "$(count 'python3 [.vendored/install]')" -eq 28 ]
     ! logged "gh_token=$SENTINEL"
-    [ "$(count 'gh_token=<unset> others=')" -eq 60 ]
-    [ "$(count 'commit -q -m')" -eq 42 ]
-    [ "$(count 'install.sh [7.8.9]')" -eq 9 ]
+    [ "$(count 'gh_token=<unset> others=')" -eq 76 ]
+    [ "$(count 'commit -q -m')" -eq 46 ]
+    # the candidate is bootstrapped in eleven cases (upgrade and unreadable
+    # start from it), from the package directory
+    [ "$(count 'install.sh [7.8.9]')" -eq 11 ]
     no_scratch_left
 }
 
@@ -382,10 +406,10 @@ no_scratch_left() { ! ls -d "$WORK"/.real-install.* >/dev/null 2>&1; }
     [[ "$output" != *"anonymous run only"* ]]
     [[ "$output" != *"$SENTINEL"* ]]
     [[ "$output" != *outer* ]]
-    [ "$(count 'gh_token=<unset> others=')" -eq 60 ]
-    [ "$(count "gh_token=$SENTINEL others=")" -eq 60 ]
+    [ "$(count 'gh_token=<unset> others=')" -eq 76 ]
+    [ "$(count "gh_token=$SENTINEL others=")" -eq 76 ]
     ! logged "others=outer"
-    [ "$(count 'install.sh [7.8.9]')" -eq 18 ]
+    [ "$(count 'install.sh [7.8.9]')" -eq 22 ]
     no_scratch_left
 }
 
@@ -393,7 +417,7 @@ no_scratch_left() { ! ls -d "$WORK"/.real-install.* >/dev/null 2>&1; }
     run_step CICD_WRITE_TOKEN=
     [ "$status" -eq 0 ]
     [[ "$output" == *"anonymous run only"* ]]
-    [ "$(count 'install.sh [7.8.9]')" -eq 9 ]
+    [ "$(count 'install.sh [7.8.9]')" -eq 11 ]
 }
 
 @test "the checkout's extraheader is copied into the scratch, its value never printed" {
@@ -571,8 +595,8 @@ no_scratch_left() { ! ls -d "$WORK"/.real-install.* >/dev/null 2>&1; }
     run_step
     [ "$status" -eq 0 ]
     logged "git ls-remote https://github.com/mangimangi/git-vendored.git refs/heads/main"
-    logged "python3 [$WORK/templates/install] [git-vendored] [--pr]"
-    logged "python3 [$WORK/templates/install] [git-vendored] cwd="
+    logged "python3 [$WORK/git-vendored/templates/install] [git-vendored] [--pr]"
+    logged "python3 [$WORK/git-vendored/templates/install] [git-vendored] cwd="
     # The new name: this commit's installer reads it; the old is not set.
     logged "overrides=https://github.com/mangimangi/git-vendored.git=$HEAD_SHA old="
     [[ "$output" == *"git-vendored installed at override $HEAD_SHA"* ]]
@@ -739,33 +763,39 @@ no_scratch_left() { ! ls -d "$WORK"/.real-install.* >/dev/null 2>&1; }
 
 # ── from an installed release (gv-27ec) ───────────────────────────────────
 
-@test "upgrade: the newest release, registered, hands over to the commit under test" {
+@test "upgrade: the bootstrapped package hands over within this repository to the commit under test" {
     run_step
     [ "$status" -eq 0 ]
-    logged "git clone -q --depth 1 --branch v0.2.0 -c advice.detachedHead=false https://github.com/mangimangi/git-vendored.git .git/gv-release"
-    logged "release install.sh [0.2.0] checkout=$WORK/.real-install."
-    logged "register handover=0.2.0 version=0.2.0"
     logged "git -C $WORK rev-parse HEAD"
-    logged "all overrides=https://github.com/mangimangi/git-vendored.git=$CHECKOUT_SHA"
-    [[ "$output" == *"all from registered git-vendored 0.2.0 ended at $CHECKOUT_SHA"* ]]
+    logged "all overrides=https://github.com/mangimangi/git-cicd.git=$CHECKOUT_SHA old= direct= "
+    [[ "$output" == *"all from the bootstrapped package git-vendored 7.8.9 handed over within https://github.com/mangimangi/git-cicd.git and ended at $CHECKOUT_SHA"* ]]
     [[ "$output" == *"anonymous run, case upgrade, passed"* ]]
-    # The override is set for that run and the unreadable case's.
+    # No release of mangimangi/git-vendored is cloned for it: only first
+    # and the regenerate cases start from one.
+    [ "$(grep -c "^release install.sh \[0.2.0\]" "$STUB_LOG")" -eq 0 ]
+    # The override is set for that run, the unreadable case's and the two
+    # regenerate cases'.
     [ "$(grep -c "^all overrides=https" "$STUB_LOG")" -eq 4 ]
-    # Between the release's registration and the first overridden all (the
-    # upgrade case's), git-semver 0.1.2 is installed: a vendor that sorts
-    # before git-vendored, as the update job meets one.
-    run awk '/register handover=0.2.0 version=0.2.0/ { sem = "missing" }
+    # Between the bootstrap and the first overridden all (the upgrade
+    # case's), git-semver 0.1.2 is installed: a vendor that sorts before
+    # git-vendored, as the update job meets one.
+    run awk '/^install.sh \[7.8.9\]/ { sem = "missing" }
              /python3 \[.vendored\/install\] \[mangimangi\/git-semver\] \[--version\] \[0.1.2\]/ && sem { sem = "ordered" }
              /^all overrides=https/ { print sem; exit }' "$STUB_LOG"
     [ "$output" = ordered ]
-    [ "$(grep -cx "all overrides= no_regenerate=" "$STUB_LOG")" -eq 1 ]
+    [ "$(grep -cx "all overrides= old= direct= no_regenerate=" "$STUB_LOG")" -eq 1 ]
 }
 
-@test "upgrade: the newest release is the highest v<X.Y.Z> tag" {
-    run_step STUB_NEWEST=0.12.3 STUB_GV_INSTALLS=0.12.3
+@test "upgrade: a registry that does not name the package fails the step" {
+    run_step STUB_PKG_REGISTRY_PACKAGE=
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"git-vendored.registry does not name https://github.com/mangimangi/git-cicd.git and the package git-vendored"* ]]
+}
+
+@test "first: the newest release is the highest v<X.Y.Z> tag" {
+    run_step STUB_NEWEST=0.12.3 STUB_FIXED=1 STUB_GV_INSTALLS=0.12.3
     [ "$status" -eq 0 ]
-    logged "release install.sh [0.12.3]"
-    logged "register handover=0.12.3 version=0.12.3"
+    [[ "$output" == *"all from registered git-vendored 0.1.0 ended at 0.12.3"* ]]
 }
 
 @test "no release tags fails the step (labelled, the first case to read them)" {
@@ -775,23 +805,23 @@ no_scratch_left() { ! ls -d "$WORK"/.real-install.* >/dev/null 2>&1; }
     no_scratch_left
 }
 
-@test "a failing clone of a release fails the step (upgrade, the first case to clone)" {
+@test "a failing clone of a release fails the step (first, the first case to clone)" {
     run_step STUB_CLONE_FAIL=1
     [ "$status" -eq 1 ]
-    [[ "$output" == *"cannot clone git-vendored v0.2.0"* ]]
-    [[ "$output" == *"case upgrade, failed"* ]]
+    [[ "$output" == *"cannot clone git-vendored v0.1.0"* ]]
+    [[ "$output" == *"case first, failed"* ]]
 }
 
 @test "a release that does not register itself fails the step" {
     run_step STUB_NO_REGISTER=1
     [ "$status" -eq 1 ]
-    [[ "$output" == *"git-vendored 0.2.0 did not register itself"* ]]
+    [[ "$output" == *"git-vendored 0.1.0 did not register itself"* ]]
 }
 
 @test "a failing all fails the step (upgrade, the first case to run all)" {
     run_step STUB_ALL_FAIL=1
     [ "$status" -eq 1 ]
-    [[ "$output" == *"all from git-vendored 0.2.0 to $CHECKOUT_SHA failed"* ]]
+    [[ "$output" == *"all from git-vendored 7.8.9 to $CHECKOUT_SHA failed"* ]]
 }
 
 @test "upgrade: git-vendored left at another version fails the step" {
@@ -1014,8 +1044,12 @@ no_scratch_left() { ! ls -d "$WORK"/.real-install.* >/dev/null 2>&1; }
     logged "release install.sh [0.3.3]"
     logged "register handover=0.3.3 version=0.3.3"
     logged "python3 [.vendored/install] [mangimangi/git-cicd]"
-    logged "all overrides=https://github.com/mangimangi/git-vendored.git=$CHECKOUT_SHA no_regenerate="
-    logged "all overrides=https://github.com/mangimangi/git-vendored.git=$CHECKOUT_SHA no_regenerate=1"
+    # its registry pointed at the package, the candidate run from the
+    # checkout installs this repository's commit under test
+    logged "python3 [$WORK/git-vendored/templates/install] [all]"
+    logged "all overrides=https://github.com/mangimangi/git-cicd.git=$CHECKOUT_SHA old= direct=1 no_regenerate="
+    logged "all overrides=https://github.com/mangimangi/git-cicd.git=$CHECKOUT_SHA old= direct=1 no_regenerate=1"
+    logged "commit -q -m git-vendored's registry names https://github.com/mangimangi/git-cicd.git:git-vendored"
     logged "check branch=chore/install-git-vendored head=chore/install-git-vendored"
     [[ "$output" == *"all from git-vendored 0.3.3 to $CHECKOUT_SHA regenerated .github/workflows/git-cicd-manual-update-vendored.yml in the update's commit; git-cicd verify and the vendor check pass"* ]]
     [[ "$output" == *"without the regeneration, git-cicd verify fails after the same update (control)"* ]]
@@ -1045,4 +1079,20 @@ no_scratch_left() { ! ls -d "$WORK"/.real-install.* >/dev/null 2>&1; }
     [ "$status" -eq 1 ]
     [[ "$output" == *"git-cicd verify passes without the regeneration: the regenerate case proves nothing"* ]]
     [[ "$output" == *"case regenerate-control, failed"* ]]
+}
+
+@test "labelled and override: the registry is pointed back at the released source first" {
+    run_step
+    [ "$status" -eq 0 ]
+    # in labelled, override and nowhere else in the run
+    [ "$(count "commit -q -m git-vendored's registry names https://github.com/mangimangi/git-vendored.git")" -eq 2 ]
+    [ "$(count "commit -q -m git-vendored's registry names https://github.com/mangimangi/git-cicd.git:git-vendored")" -eq 2 ]
+}
+
+@test "a bootstrap that registers no package fails the step" {
+    run_step STUB_NO_PKG_REGISTRY=1
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"does not name https://github.com/mangimangi/git-cicd.git and the package git-vendored"* ]]
+    [[ "$output" == *"case install, failed"* ]]
+    no_scratch_left
 }
