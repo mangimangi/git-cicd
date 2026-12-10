@@ -79,10 +79,15 @@ def test_versions_are_read_per_component(scratch):
 
 def test_tag_creates_the_root_and_the_package_tag(scratch):
     """On the merge into main the release tags each component whose version
-    is untagged: exactly v<VERSION> and git-cicd/v<git-cicd/VERSION>
-    (v0.6.0 and git-cicd/v0.6.0 at the move), and nothing else."""
+    is untagged: exactly v<VERSION>, git-cicd/v<git-cicd/VERSION>,
+    git-vendored/v<git-vendored/VERSION> and git-semver/v<git-semver/VERSION>
+    (v0.6.0 and git-cicd/v0.6.0 at the move of git-cicd; git-vendored/v0.5.0
+    and git-semver/v0.6.0 when they are first released from here), and
+    nothing else."""
     expected = {f"v{read(scratch.path / 'VERSION')}",
-                f"git-cicd/v{read(scratch.path / 'git-cicd/VERSION')}"}
+                f"git-cicd/v{read(scratch.path / 'git-cicd/VERSION')}",
+                f"git-vendored/v{read(scratch.path / 'git-vendored/VERSION')}",
+                f"git-semver/v{read(scratch.path / 'git-semver/VERSION')}"}
     for tag in expected & tags(scratch):  # made by a release already
         scratch.git("tag", "-d", tag)
     before = tags(scratch)
@@ -114,6 +119,7 @@ def test_a_change_to_the_package_needs_the_package_bump_only(scratch):
     assert any(line.startswith("git-cicd: FAIL: configured files changed "
                                "(git-cicd/git-cicd)") for line in lines)
     assert not any(line.startswith("root: FAIL") for line in lines)
+    assert "git-vendored: no configured file changed" in lines
 
     version = scratch.path / "git-cicd" / "VERSION"
     major, minor, patch = read(version).split(".")
@@ -137,3 +143,38 @@ def test_a_change_to_the_root_installer_needs_the_root_bump(scratch):
     assert any(line.startswith("root: FAIL: configured files changed "
                                "(install.sh)") for line in lines)
     assert "git-cicd: no configured file changed" in lines
+    assert "git-vendored: no configured file changed" in lines
+
+
+def test_a_change_to_git_vendored_needs_its_bump_only(scratch):
+    """The package git-vendored is git-semver's component `git-vendored`: a
+    change to a file under git-vendored/ alone fails check-bump for that
+    component only, and passes once git-vendored/VERSION alone is raised."""
+    installer = scratch.path / "git-vendored" / "templates" / "install"
+    installer.write_text(installer.read_text() + "# a change\n")
+    scratch.commit("change git-vendored")
+    result = check_bump(scratch)
+    assert result.returncode == 1, result.stdout + result.stderr
+    lines = result.stdout.splitlines()
+    assert "root: no configured file changed" in lines
+    assert "git-cicd: no configured file changed" in lines
+    assert any(line.startswith("git-vendored: FAIL: configured files changed "
+                               "(git-vendored/templates/install)")
+               for line in lines)
+
+    version = scratch.path / "git-vendored" / "VERSION"
+    major, minor, patch = read(version).split(".")
+    version.write_text(f"{major}.{minor}.{int(patch) + 1}\n")
+    scratch.commit("raise git-vendored's version")
+    result = check_bump(scratch)
+    assert result.returncode == 0, result.stdout + result.stderr
+    lines = result.stdout.splitlines()
+    assert "root: no configured file changed" in lines
+    assert "git-cicd: no configured file changed" in lines
+    assert "git-vendored: version raised" in result.stdout
+
+
+def test_git_vendored_version_is_read_from_its_component(scratch):
+    result = semver(scratch, "version", "--subdir", "git-vendored")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == read(scratch.path / "git-vendored/VERSION")

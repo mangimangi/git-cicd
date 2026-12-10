@@ -1,0 +1,356 @@
+#!/usr/bin/env python3
+"""release — CI orchestration for git-semver.
+
+Usage:
+    release           Tag and release the versions the landed commit raised
+
+release runs on a merge (a change landed on a branch) or a manual run (a
+run started by hand), from a git-cicd job. The version is bumped in the
+pull request ("bump_on": "pull_request" in git-semver's config,
+.vendored/configs/git-semver.json, checked by `git-semver check-bump`);
+release tags the landed commit: for each component whose version has no tag
+yet, an annotated tag at the landed commit, pushed by name, and one GitHub
+release per new tag. It never bumps, commits or pushes to the branch, and
+refuses (non-zero) a version that the merge set but that is already tagged
+at another commit. Any other trigger (open, cron, ...) is refused, non-zero.
+
+A config without "bump_on", or with any value other than "pull_request",
+is refused (non-zero) with what to do: bump-on-merge, and the `release
+bump` / `release publish` subcommands with it, were removed in git-semver
+0.6.0.
+
+No mode runs while a dependency override is active: with GIT_DEPS_OVERRIDES
+set to a non-empty value, release exits non-zero before it tags, pushes or
+releases anything.
+
+Only a commit on the default branch is tagged or released: release asks
+`git-semver releasable` first and fails, with nothing tagged, pushed or
+released, for a commit that is not reachable from the default branch's tip
+as the remote has it.
+
+No path creates, moves or pushes a `latest` tag, and tags are never
+force-pushed: each new version tag is pushed by name. A `latest` tag left
+in a repository by an older git-semver is left alone and never released.
+
+git-cicd's CICD_* variables win over the GitHub Actions ones whenever they
+are set, because inside a git-cicd job on Actions both exist and git-cicd's
+describe the job.
+
+Environment variables (set by git-cicd or GitHub Actions):
+    CICD_TRIGGER                "merge" or "manual" (wins over
+                                GITHUB_EVENT_NAME)
+    CICD_BASE                   Commit before the merge (wins over
+                                GITHUB_EVENT_BEFORE)
+    CICD_HEAD                   Landed commit (wins over GITHUB_SHA)
+    CICD_INPUT_BUMP_TYPE, CICD_INPUT_SUBDIRECTORY,
+    CICD_INPUT_CHANGELOG_DESCRIPTION
+                                Manual inputs (win over INPUT_*); refused
+                                when given, since a manual run only releases
+    GITHUB_EVENT_NAME           "push" or "workflow_dispatch"
+    GITHUB_EVENT_BEFORE         Before-SHA for push events
+    GITHUB_SHA                  Current commit SHA
+    INPUT_BUMP_TYPE, INPUT_SUBDIRECTORY, INPUT_CHANGELOG_DESCRIPTION
+                                Manual inputs (refused when given)
+    GH_TOKEN / GITHUB_TOKEN     GitHub token (gh reads either; git-cicd's
+                                merge and manual workflows pass GITHUB_TOKEN)
+    GITHUB_REPOSITORY           owner/repo (for gh release create)
+"""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+SEMVER_SCRIPT = str(Path(__file__).parent / "git-semver")
+SEMVER_CONFIG_PATH = ".vendored/configs/git-semver.json"
+BUMP_ON = "pull_request"
+DEFAULT_VERSION_FILE = "VERSION"
+# Top-level git-semver config keys that are not subdirectory components
+# (git-semver's RESERVED_KEYS). "install" is no longer read, but an old
+# config's install object stays reserved so it is never read as a component.
+SEMVER_RESERVED_KEYS = frozenset({
+    "version_file", "files", "updates", "changelog", "install", "bump_on",
+    "push_bump", "default_branch",
+})
+ZERO_SHA = "0" * 40
+
+
+# ── Helpers ────────────────────────────────────────────────────────────────
+
+def run(*cmd, check=True, capture=True):
+    """Run a command and return the CompletedProcess."""
+    result = subprocess.run(
+        list(cmd), capture_output=capture, text=True, check=False,
+    )
+    if check and result.returncode != 0:
+        stderr = result.stderr.strip() if capture else ""
+        print(f"Command failed: {' '.join(cmd)}", file=sys.stderr)
+        if stderr:
+            print(stderr, file=sys.stderr)
+        sys.exit(1)
+    return result
+
+
+def configure_git():
+    """Set git user for automated commits."""
+    run("git", "config", "user.name", "github-actions[bot]")
+    run("git", "config", "user.email", "github-actions[bot]@users.noreply.github.com")
+
+
+def git_semver(*args):
+    """Call git-semver (installed beside release) with arguments."""
+    return run(SEMVER_SCRIPT, *args, capture=False)
+
+
+def require_releasable(rev="HEAD"):
+    """Exit non-zero (git-semver says why) unless `rev` is on the default branch."""
+    git_semver("releasable", rev)
+
+
+def first_env(*names):
+    """The value of the first of `names` that is set and non-empty, else ""."""
+    for name in names:
+        value = os.environ.get(name, "")
+        if value:
+            return value
+    return ""
+
+
+def read_input(name):
+    """A manual-run input: CICD_INPUT_<name> when set, else INPUT_<name>.
+
+    A declared git-cicd input is always set, possibly empty, so its presence
+    (not its value) decides which variable is read.
+    """
+    cicd = f"CICD_INPUT_{name}"
+    if cicd in os.environ:
+        return os.environ[cicd]
+    return os.environ.get(f"INPUT_{name}", "")
+
+
+# ── Decide what the run does ─────────────────────────────────────────────
+
+GITHUB_EVENT_TRIGGERS = {"push": "merge", "workflow_dispatch": "manual"}
+
+
+def resolve_trigger():
+    """Return (trigger, source) for this run.
+
+    CICD_TRIGGER wins when set; otherwise GITHUB_EVENT_NAME is mapped
+    (push -> merge, workflow_dispatch -> manual). An unmapped GitHub event
+    is returned as-is so the caller can name it in the refusal.
+    """
+    cicd = os.environ.get("CICD_TRIGGER", "")
+    if cicd:
+        return cicd, "CICD_TRIGGER"
+    event = os.environ.get("GITHUB_EVENT_NAME", "")
+    if event:
+        return GITHUB_EVENT_TRIGGERS.get(event, event), "GITHUB_EVENT_NAME"
+    return "", ""
+
+
+def cmd_auto():
+    """Work out what this run does: tag the landed commit, or refuse."""
+    trigger, source = resolve_trigger()
+    if trigger in ("merge", "manual"):
+        read_bump_on(read_semver_config())
+        handle_tag_landed(trigger)
+    elif not trigger:
+        print("Error: release with no subcommand needs CICD_TRIGGER (merge or "
+              "manual) or GITHUB_EVENT_NAME (push or workflow_dispatch); "
+              "neither is set", file=sys.stderr)
+        sys.exit(1)
+    else:
+        print(f"Error: release does not run for trigger {trigger!r} (from "
+              f"{source}); it runs on a merge or a manual run", file=sys.stderr)
+        sys.exit(1)
+
+
+# ── Tag the landed commit ─────────────────────────────────────────────
+
+def read_semver_config():
+    """git-semver's config as a dict ({} when the file is absent)."""
+    path = Path(SEMVER_CONFIG_PATH)
+    if not path.exists():
+        return {}
+    try:
+        config = json.loads(path.read_text())
+    except json.JSONDecodeError as e:
+        print(f"Error: {SEMVER_CONFIG_PATH} is not valid JSON: {e}",
+              file=sys.stderr)
+        sys.exit(1)
+    return config if isinstance(config, dict) else {}
+
+
+def bump_on_refusal(value, config_path):
+    """The message refusing a "bump_on" other than "pull_request"."""
+    given = ("has no \"bump_on\"" if value is None
+             else f"sets \"bump_on\" to {json.dumps(value)}")
+    return (f"{config_path} {given}: bump-on-merge was removed in git-semver "
+            f"0.6.0, and the version is always bumped in the pull request. "
+            f"Set \"bump_on\": \"pull_request\" in {config_path} and raise "
+            f"the version in each pull request with `git-semver bump "
+            f"<patch|minor|major> --no-push` (checked by `git-semver "
+            f"check-bump`); release then tags the merged commit.")
+
+
+def read_bump_on(config):
+    """The "bump_on" setting, which must be "pull_request"; exits otherwise."""
+    value = config.get("bump_on")
+    if value != BUMP_ON:
+        print(f"Error: {bump_on_refusal(value, SEMVER_CONFIG_PATH)}",
+              file=sys.stderr)
+        sys.exit(1)
+    return value
+
+
+def semver_components(config):
+    """[(subdir or None, version_file)] for the root and each subdirectory."""
+    components = [(None, config.get("version_file", DEFAULT_VERSION_FILE))]
+    for key, value in config.items():
+        if key.startswith("_") or key in SEMVER_RESERVED_KEYS:
+            continue
+        if isinstance(value, dict):
+            components.append(
+                (key, value.get("version_file", DEFAULT_VERSION_FILE)))
+    return components
+
+
+def format_tag(version, subdir=None):
+    """vX.Y.Z for the root, <subdir>/vX.Y.Z for a subdirectory."""
+    return f"{subdir}/v{version}" if subdir else f"v{version}"
+
+
+def is_version(text):
+    parts = text.split(".")
+    return len(parts) == 3 and all(p.isdigit() for p in parts)
+
+
+def version_file_changed(base, landed, version_file):
+    """Did base..landed change version_file? True when it cannot be told."""
+    if not base or base == ZERO_SHA:
+        return True
+    result = run("git", "diff", "--quiet", base, landed, "--", version_file,
+                 check=False)
+    return result.returncode != 0
+
+
+def plan_tags(config, landed, base):
+    """Work out the tags to create at `landed`. Returns (new, errors)."""
+    new, errors = [], []
+    for subdir, version_file in semver_components(config):
+        label = subdir or "root"
+        shown = run("git", "show", f"{landed}:{version_file}", check=False)
+        if shown.returncode != 0:
+            print(f"{label}: no {version_file} at {landed[:12]}, skipping")
+            continue
+        version = shown.stdout.strip()
+        if not is_version(version):
+            errors.append(f"{label}: {version_file} holds {version!r}, "
+                          "not a valid X.Y.Z version")
+            continue
+        tag = format_tag(version, subdir)
+        held = run("git", "rev-parse", "--verify", "--quiet",
+                   f"refs/tags/{tag}^{{commit}}", check=False)
+        if held.returncode != 0:
+            print(f"{label}: {tag} is not tagged yet, tagging {landed[:12]}")
+            new.append(tag)
+            continue
+        holder = held.stdout.strip()
+        if holder == landed or run(
+                "git", "merge-base", "--is-ancestor", holder, landed,
+                check=False).returncode == 0:
+            print(f"{label}: {tag} is already released (at {holder[:12]})")
+            continue
+        if not version_file_changed(base, landed, version_file):
+            print(f"{label}: {tag} is tagged at {holder[:12]} and this merge "
+                  f"did not change {version_file}; nothing to release")
+            continue
+        fix = "git-semver bump patch --no-push" + (
+            f" --subdir {subdir}" if subdir else "")
+        errors.append(
+            f"{label}: this merge set {version_file} to {version}, but {tag} "
+            f"is already tagged at {holder}, which is not this commit or an "
+            f"ancestor of it (two pull requests bumped to the same version?). "
+            f"Raise the version to one that is not tagged in a new pull "
+            f"request (`{fix}`) and merge it.")
+    return new, errors
+
+
+def handle_tag_landed(trigger):
+    """Tag and release the landed commit's versions."""
+    if trigger == "manual":
+        given = [name.lower() for name in
+                 ("BUMP_TYPE", "SUBDIRECTORY", "CHANGELOG_DESCRIPTION")
+                 if read_input(name)]
+        if given:
+            print(f"Error: input(s) {', '.join(given)} do not apply: this "
+                  "repository bumps the version in the pull request "
+                  f"(bump_on: pull_request in {SEMVER_CONFIG_PATH}). Run "
+                  "`git-semver bump <patch|minor|major> --no-push` on a "
+                  "branch and merge its pull request; a manual run only "
+                  "releases the current commit.", file=sys.stderr)
+            sys.exit(1)
+
+    head = first_env("CICD_HEAD", "GITHUB_SHA") or "HEAD"
+    landed = run("git", "rev-parse", f"{head}^{{commit}}").stdout.strip()
+    base = first_env("CICD_BASE", "GITHUB_EVENT_BEFORE")
+    print(f"bump_on is pull_request: releasing {landed[:12]} ({trigger})")
+
+    new, errors = plan_tags(read_semver_config(), landed, base)
+    if errors:
+        for error in errors:
+            print(f"Error: {error}", file=sys.stderr)
+        print("Nothing was tagged or pushed.", file=sys.stderr)
+        sys.exit(1)
+    if not new:
+        print("Nothing to release: every version is already tagged")
+        return
+    require_releasable(landed)
+
+    configure_git()
+    for tag in new:
+        run("git", "tag", "-a", tag, "-m", tag, landed)
+    for tag in new:
+        run("git", "push", "origin", tag)
+    repo = os.environ.get("GITHUB_REPOSITORY", "")
+    for tag in new:
+        print(f"Creating release for {tag}")
+        run("gh", "release", "create", tag,
+            "--repo", repo, "--title", tag, "--generate-notes")
+    print(f"Released {', '.join(new)} at {landed[:12]}")
+
+
+# ── Main ──────────────────────────────────────────────────────────────────
+
+OVERRIDES_VAR = "GIT_DEPS_OVERRIDES"
+
+
+def require_no_override():
+    """Exit non-zero, before anything runs, while a dependency override is active.
+
+    Every mode of release can tag or release, so none runs while
+    GIT_DEPS_OVERRIDES is set to a non-empty value (git-semver's rule; the
+    value is neither parsed nor printed).
+    """
+    if os.environ.get(OVERRIDES_VAR):
+        print(f"Error: refusing to tag or release: a dependency override is "
+              f"active ({OVERRIDES_VAR} is set); run again without "
+              f"{OVERRIDES_VAR}", file=sys.stderr)
+        sys.exit(1)
+
+
+def main():
+    require_no_override()
+    if len(sys.argv) > 1:
+        print(f"Error: release takes no subcommand (given {sys.argv[1]!r}); "
+              "`release bump` and `release publish` were removed in "
+              "git-semver 0.6.0. Run release with no arguments from a "
+              "git-cicd job on a merge or a manual run.", file=sys.stderr)
+        sys.exit(1)
+    cmd_auto()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,38 @@
+{
+  "fields": {
+    "version_file": {
+      "type": "string",
+      "required": false,
+      "description": "Path to file storing the current version string (default: VERSION)"
+    },
+    "files": {
+      "type": "array",
+      "required": false,
+      "description": "Glob patterns for files whose changes need a version bump in the pull request (checked by git-semver check-bump)"
+    },
+    "updates": {
+      "type": "object",
+      "required": false,
+      "description": "File path to update action mapping for version bumps"
+    },
+    "changelog": {
+      "required": false,
+      "description": "Changelog generation config: an object (enabled, file, ignore_prefixes) or a boolean (deprecated; true = enabled with defaults, false = disabled). No type is given because the format has no type for both"
+    },
+    "bump_on": {
+      "type": "string",
+      "required": false,
+      "description": "Must be \"pull_request\": the pull request bumps the version, checked by git-semver check-bump; release tags the landed commit and pushes nothing to the branch. Any other value, or none, is refused by release and check-bump (bump-on-merge was removed in 0.6.0)"
+    },
+    "default_branch": {
+      "type": "string",
+      "required": false,
+      "description": "The branch whose commits may be tagged and released, as a branch name such as \"main\" (default: the remote's HEAD, origin/HEAD); every path that creates a version tag refuses a commit not reachable from its tip"
+    },
+    "push_bump": {
+      "type": "boolean",
+      "required": false,
+      "description": "check-bump raises a missing version by a patch and pushes it to the pull request branch (default true); false = check only"
+    }
+  }
+}

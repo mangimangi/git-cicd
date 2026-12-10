@@ -24,5 +24,36 @@
       "enabled": true,
       "file": "git-cicd/CHANGELOG.md"
     }
+  },
+  "git-vendored": {
+    "version_file": "git-vendored/VERSION",
+    "files": [
+      "git-vendored/install.sh",
+      "git-vendored/git-host.requires.json",
+      "git-vendored/validate",
+      "git-vendored/templates/**",
+      "git-vendored/docs/**",
+      "git-vendored/README.md"
+    ],
+    "changelog": {
+      "enabled": true,
+      "file": "git-vendored/CHANGELOG.md"
+    }
+  },
+  "git-semver": {
+    "version_file": "git-semver/VERSION",
+    "files": [
+      "git-semver/git-semver",
+      "git-semver/release",
+      "git-semver/install.sh",
+      "git-semver/git-host.requires.json",
+      "git-semver/templates/**",
+      "git-semver/docs/**",
+      "git-semver/README.md"
+    ],
+    "changelog": {
+      "enabled": true,
+      "file": "git-semver/CHANGELOG.md"
+    }
   }
 }
