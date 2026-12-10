@@ -24,7 +24,8 @@ Options:
                 Refused, with nothing changed, when the working tree is not
                 clean, HEAD is not on a branch, the branch already exists
                 (locally or on origin), no write token is set, or
-                GIT_DEPS_OVERRIDES is set. If the push or the pull request
+                VENDORED_OVERRIDES (or its old name GIT_DEPS_OVERRIDES)
+                is set. If the push or the pull request
                 call fails, the starting branch is checked out again with
                 the working tree as it was, and the failure is printed.
 
@@ -33,7 +34,8 @@ Environment (--pr):
                        through GIT_CONFIG_*, never in argv, output or
                        .git/config) and opens the pull request (GH_TOKEN for
                        gh), so that its checks run. As .vendored/install --pr.
-    VENDOR_PAT       - Deprecated: read when CICD_WRITE_TOKEN is unset.
+    VENDOR_PAT       - Old name of CICD_WRITE_TOKEN: read when that is
+                       unset, said once on stderr.
 """
 
 import argparse
@@ -63,18 +65,62 @@ REMOVE_BRANCH_PREFIX = "chore/remove-"
 
 WRITE_TOKEN_ENV = "CICD_WRITE_TOKEN"
 LEGACY_TOKEN_ENV = "VENDOR_PAT"
-OVERRIDES_ENV = "GIT_DEPS_OVERRIDES"
+OVERRIDES_ENV = "VENDORED_OVERRIDES"
+OLD_OVERRIDES_ENV = "GIT_DEPS_OVERRIDES"
 WORKFLOWS_DIR = ".github/workflows/"
+_OLD_NAMES_SAID = set()
+
+
+def old_name_notice(old, new, where=""):
+    """Say once a run, on stderr, that the old name `old` was read.
+
+    Renamed variables and files are read under their old name for one
+    release; the first time one is found this way the new name is given.
+    """
+    if (old, new) in _OLD_NAMES_SAID:
+        return
+    _OLD_NAMES_SAID.add((old, new))
+    print(f"git-vendored: {old}{where} is the old name of {new}; it is "
+          f"still read for this release: use {new} instead", file=sys.stderr)
+
+
+def _legacy_token(new):
+    """VENDOR_PAT's value; when it is used, said once naming `new`."""
+    token = os.environ.get(LEGACY_TOKEN_ENV, "")
+    if token:
+        old_name_notice(LEGACY_TOKEN_ENV, new)
+    return token
+
 
 def write_token():
     """Token that may propose changes: CICD_WRITE_TOKEN, else VENDOR_PAT."""
     return (os.environ.get(WRITE_TOKEN_ENV, "")
-            or os.environ.get(LEGACY_TOKEN_ENV, ""))
+            or _legacy_token(WRITE_TOKEN_ENV))
+
+
+def overrides_names_set():
+    """The override variables that have a value: new name first."""
+    return [name for name in (OVERRIDES_ENV, OLD_OVERRIDES_ENV)
+            if os.environ.get(name, "").strip()]
+
+
+def overrides_value():
+    """(name, value) of the override variable this run reads.
+
+    VENDORED_OVERRIDES when it has a value; else GIT_DEPS_OVERRIDES when it
+    has one (its old name, said once on stderr); else (VENDORED_OVERRIDES,
+    ""). An empty value is no value.
+    """
+    names = overrides_names_set()
+    if names == [OLD_OVERRIDES_ENV]:
+        old_name_notice(OLD_OVERRIDES_ENV, OVERRIDES_ENV)
+    name = names[0] if names else OVERRIDES_ENV
+    return name, os.environ.get(name, "")
 
 
 def overrides_set():
-    """True when GIT_DEPS_OVERRIDES has a value (empty is no value)."""
-    return bool(os.environ.get(OVERRIDES_ENV, "").strip())
+    """True when an override variable has a value (empty is no value)."""
+    return bool(overrides_value()[1].strip())
 
 
 def staged_workflow_files():
@@ -94,6 +140,98 @@ def unstage_workflow_files():
         ["git", "reset", "HEAD", "--", WORKFLOWS_DIR],
         capture_output=True,
     )
+
+
+# git-cicd, when the repository has it installed: the program and the
+# config it generates the workflows from (gv-5bd7).
+GIT_CICD_PROGRAM = ".vendored/pkg/git-cicd/git-cicd"
+GIT_CICD_CONFIG = ".vendored/configs/git-cicd.json"
+# For a test only: with a value, the workflows are not regenerated (the
+# real-install control case shows what that leaves).
+NO_REGENERATE_ENV = "GIT_VENDORED_NO_REGENERATE"
+
+
+def git_cicd_installed():
+    """True when git-cicd is installed: its program and its config exist."""
+    return (os.path.isfile(GIT_CICD_PROGRAM)
+            and os.path.isfile(GIT_CICD_CONFIG))
+
+
+def workflow_snapshot():
+    """{path: content} of the files directly under .github/workflows/."""
+    found = {}
+    if os.path.isdir(WORKFLOWS_DIR):
+        for name in os.listdir(WORKFLOWS_DIR):
+            path = WORKFLOWS_DIR + name
+            if os.path.isfile(path):
+                with open(path, "rb") as f:
+                    found[path] = f.read()
+    return found
+
+
+def regenerate_workflows():
+    """Run `git-cicd generate` when git-cicd is installed; None, or why not.
+
+    A vendor's install, update or removal may change a jobs file the
+    repository's git-cicd config includes, so the generated workflows are
+    written again from the config, from the repository's root, with the
+    git-cicd installed now. Says in one line which workflows changed, or
+    that none did. Without git-cicd nothing is run and nothing is said.
+    When generate fails, its output and the reason are printed on stderr
+    and the reason is returned (the caller still proposes the change and
+    exits non-zero).
+    """
+    if not git_cicd_installed():
+        return None
+    if os.environ.get(NO_REGENERATE_ENV):
+        print(f"git-cicd generate: not run ({NO_REGENERATE_ENV} is set, "
+              "for a test)")
+        return None
+    before = workflow_snapshot()
+    try:
+        result = subprocess.run([GIT_CICD_PROGRAM, "generate"],
+                                capture_output=True, text=True)
+        output = ((result.stdout or "") + (result.stderr or "")).strip()
+        code = result.returncode
+    except OSError as e:
+        output, code = str(e), None
+    if code != 0:
+        lines = [line for line in output.splitlines() if line.strip()]
+        why = lines[-1].strip() if lines else f"exit {code}"
+        if output:
+            print(output, file=sys.stderr)
+        print(f"::error::The workflows could not be regenerated: "
+              f"{GIT_CICD_PROGRAM} generate failed: {why}", file=sys.stderr)
+        return why
+    after = workflow_snapshot()
+    changed = sorted(path for path in set(before) | set(after)
+                     if before.get(path) != after.get(path))
+    if changed:
+        print("git-cicd generate: workflows changed: " + ", ".join(changed))
+    else:
+        print("git-cicd generate: no workflow changed")
+    return None
+
+
+def regeneration_note(why):
+    """Pull request body section: the workflows could not be regenerated."""
+    return "\n".join([
+        "",
+        "",
+        "### Workflows not regenerated",
+        "",
+        f"`{GIT_CICD_PROGRAM} generate` failed after this change, so the "
+        "workflows under `.github/workflows/` were not regenerated from "
+        f"`{GIT_CICD_CONFIG}` and git-cicd's check fails here until they "
+        "are:",
+        "",
+        "```",
+        why,
+        "```",
+        "",
+        f"Fix the cause, then run `{GIT_CICD_PROGRAM} generate` on this "
+        "branch and commit `.github/workflows/`.",
+    ])
 
 
 def _auth_env(env, url, header=None):
@@ -349,6 +487,7 @@ def get_files_to_remove(vendor_name):
         os.path.join(MANIFESTS_DIR, f"{vendor_name}.deps"),
         os.path.join(MANIFESTS_DIR, f"{vendor_name}.schema"),
         os.path.join(MANIFESTS_DIR, f"{vendor_name}.registry"),
+        os.path.join(MANIFESTS_DIR, f"{vendor_name}.post-installed"),
     ]
     shared = get_shared_files(vendor_name)
     return ([f for f in manifest_files if f not in shared]
@@ -433,10 +572,13 @@ def prepare_pr(vendor):
     """
     branch = f"{REMOVE_BRANCH_PREFIX}{vendor}"
     if overrides_set():
-        _refuse(f"--pr is refused while {OVERRIDES_ENV} is set: an override "
+        names = overrides_names_set()
+        shown = " and ".join(names)
+        verb = "are" if len(names) > 1 else "is"
+        _refuse(f"--pr is refused while {shown} {verb} set: an override "
                 "is for a test workspace, and nothing made under one is "
                 "proposed in a pull request.",
-                f"Unset {OVERRIDES_ENV} to open a pull request.")
+                f"Unset {shown} to open a pull request.")
     token = write_token()
     if not token:
         _refuse(f"--pr needs a write token: set {WRITE_TOKEN_ENV} (a token "
@@ -557,10 +699,11 @@ def _commit_or_fail(result, start, branch):
 
 
 def propose_removal(vendor, start, branch, token, version, commit, count,
-                    kept):
+                    kept, regen_failure=None):
     """Commit the removal on `branch`, push it, open its pull request.
 
-    The removal is already in the working tree. Returns the pull request's
+    The removal is already in the working tree. `regen_failure` is why
+    `git-cicd generate` failed after it, for the body. Returns the pull request's
     URL, with `start` checked out again; on a failure after the branch was
     made, `start` is checked out again as it was, and it exits non-zero.
     """
@@ -606,6 +749,8 @@ def propose_removal(vendor, start, branch, token, version, commit, count,
     body = removal_body(vendor, branch, version, commit, count, kept)
     if left_out:
         body += removal_workflow_note(vendor, left_out)
+    if regen_failure:
+        body += regeneration_note(regen_failure)
     pr_result = open_pull_request(title, body, branch, start, _gh_env(token))
     if pr_result.returncode != 0:
         output = (pr_result.stdout or "") + (pr_result.stderr or "")
@@ -702,14 +847,20 @@ def main():
     save_config(config, removed=[args.vendor])
 
     print(f"\nRemoved vendor: {args.vendor} ({removed} files deleted)")
+    # The config may include a jobs file the vendor shipped (gv-5bd7).
+    regen_failure = regenerate_workflows()
     if args.pr:
         url = propose_removal(args.vendor, start, branch, token, version,
-                              commit, removed, kept)
+                              commit, removed, kept, regen_failure)
         print(f"Created PR: {url}")
         print(f"The removal is committed on {branch} and proposed into "
               f"{start}; auto-merge was not requested: the repository's "
               f"owner merges it. Checked out {start} again.")
+        if regen_failure:
+            sys.exit(1)
         return
+    if regen_failure:
+        sys.exit(1)
     print(f"Commit this on a branch named {REMOVE_BRANCH_PREFIX}{args.vendor}: "
           f"the vendor check accepts the removal there.")
     print("The change goes in a pull request the repository's owner merges.")
