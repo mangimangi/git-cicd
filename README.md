@@ -10,9 +10,7 @@ tag series (`<package>/vX.Y.Z`).
 |---|---|---|---|
 | git-cicd | [`git-cicd/`](git-cicd/) | decides which of a repository's jobs a change needs, runs them and reports one verdict | [git-cicd/README.md](git-cicd/README.md) |
 | git-vendored | [`git-vendored/`](git-vendored/) | installs, updates, removes and protects the tools a repository embeds under `.vendored/` (vendors, a vendor may be a package of a repository) | [git-vendored/README.md](git-vendored/README.md) |
-
-git-semver is to come in beside them as a package of its own, in a directory
-named after it.
+| git-semver | [`git-semver/`](git-semver/) | checks that a pull request raises a repository's version where configured files changed, and tags and releases the merged commit | [git-semver/README.md](git-semver/README.md) |
 
 ## Installing a package
 
@@ -26,14 +24,20 @@ released from here (its first tag `git-vendored/v0.5.0`), installs come from
 stays its released source, and a repository that installed it from there
 keeps updating from there until that repository's last release hands it over
 to the package `mangimangi/git-cicd:git-vendored`
-([git-vendored/README.md](git-vendored/README.md), "Quick Start").
+([git-vendored/README.md](git-vendored/README.md), "Quick Start"). Likewise,
+until git-semver is released from here (its first tag `git-semver/v0.6.0`),
+installs come from [mangimangi/git-semver](https://github.com/mangimangi/git-semver),
+its released source, and a repository that installed it from there keeps
+updating from there until it is moved to the package
+`mangimangi/git-cicd:git-semver`
+([git-semver/README.md](git-semver/README.md), "Installation").
 
 ## Working on this repository
 
 The repository's own jobs are in `.vendored/configs/git-cicd.json` and their
 scripts in `ci/`; `ci/test.sh` runs each package's tests from that package's
 directory (the list `PACKAGES` in it), and hands a package that has its own
-`<package>/ci/test.sh` (git-vendored) to it. From the root,
+`<package>/ci/test.sh` (git-vendored, git-semver) to it. From the root,
 `git-cicd/git-cicd check --setup` the first time, then
 `git-cicd/git-cicd check`, runs them as CI does. The root `install.sh` hands
 installs of `mangimangi/git-cicd` made before git-cicd was a package over to

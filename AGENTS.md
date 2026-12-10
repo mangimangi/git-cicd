@@ -7,7 +7,9 @@ git-cicd decides which of a repository's jobs a change needs, runs them and repo
 package `git-cicd/` of this repository. git-vendored, which installs, updates, removes and protects
 the vendors under `.vendored/`, is the package `git-vendored/` beside it (brought from
 `mangimangi/git-vendored` with its history; that repository stays the released source until the
-package is released from here); git-semver is to come in (rule 1). `README.md` at the root lists
+package is released from here); git-semver, which tells versions and releases, is the package
+`git-semver/` (brought from `mangimangi/git-semver` with its history; that repository stays the
+released source until the package is released from here). `README.md` at the root lists
 the packages.
 
 ## Where things are
@@ -16,10 +18,11 @@ the packages.
 - `git-cicd/git-cicd` — the tool; everything specific to the CI runner is in its delimited runner-adapter section.
 - `git-cicd/templates/workflows/*.yml`, `git-cicd/templates/config.json`, `git-cicd/templates/config.schema` — what an adopter gets installed.
 - `git-cicd/install.sh` — the package's git-vendored installer; `install.sh` (root) — hands installs made before the package over to it; `git-cicd/git-host.requires.json` — what git-cicd requires of the place a repository is hosted.
-- `.vendored/configs/git-cicd.json` — this repository's jobs (git-vendored's own `real-install` and `validate` among them); `ci/` — their scripts (`setup.sh`, `test.sh`, `vendor-check.sh`; `setup.sh` and `test.sh` hand a package with its own `<package>/ci/setup.sh`/`test.sh` to it); `.vendored/configs/git-semver.json` — the versions (the root and the components `git-cicd` and `git-vendored`).
+- `.vendored/configs/git-cicd.json` — this repository's jobs (git-vendored's own `real-install` and `validate` among them); `ci/` — their scripts (`setup.sh`, `test.sh`, `vendor-check.sh`; `setup.sh` and `test.sh` hand a package with its own `<package>/ci/setup.sh`/`test.sh` to it); `.vendored/configs/git-semver.json` — the versions (the root and the components `git-cicd`, `git-vendored` and `git-semver`).
 - `git-cicd/tests/` — the pytest suite; `git-cicd/tests/bats/` — bats tests of both `install.sh` files and `ci/`.
 - `git-vendored/` — the package git-vendored: `templates/` (`install`, `check`, `remove`, `audit`, `feedback`, `lib/`, `config.json`, `jobs.json`, `github/`, `update-vendored.sh`, `remove-vendored.sh`) is the source `git-vendored/install.sh` ships; `git-vendored/validate` checks a vendor repository's contract; `git-vendored/ci/` holds its own job scripts (`setup.sh`, `test.sh`, `real-install.sh`, `validate.sh`); `git-vendored/ci/real-install.sh` lists its cases at its top.
 - `git-vendored/tests/` — pytest, each test in an empty directory of its own (`git-vendored/tests/conftest.py`); bats under `git-vendored/tests/bats/` (stubs, no network). Its gate is 99% line coverage of `templates/install`, `check`, `remove`, `audit`, `feedback` and `validate`, in total and per file (`git-vendored/pyproject.toml`).
+- `git-semver/` — the package git-semver: `git-semver` and `release` (the tools), `install.sh` (the package's git-vendored installer, address `mangimangi/git-cicd:git-semver`), `templates/` (`config.json`: the default config and the registry it ships; `config.schema`, `labels.schema`), `ci/` (its own `setup.sh`, `test.sh`), `tests/` (pytest, `tests/test_package_install.py` installing it through this checkout's git-vendored; bats under `tests/bats/`). Its gate is 99% line coverage of `git-semver` and `release`, in total and per file (`git-semver/ci/test.sh`). This repository's `version-check` and `release` jobs run the installed `.vendored/pkg/git-semver/`, not this source (rule 7).
 - `real-install` (and `upgrade-check`) fetch the commit under test from GitHub, so run locally they pass only once the branch is pushed; the session sets `PYTHONUNBUFFERED=1`, so run `env -u PYTHONUNBUFFERED bash git-vendored/ci/real-install.sh` to see output-buffering bugs CI hits.
 - git-vendored's own renames, read today beside the old names (rule 12): `GIT_DEPS_OVERRIDES` → `VENDORED_OVERRIDES`, the labels file `git-deps.labels.json` → `release-labels.json`; jobs `real-install` → `check-install`, `validate` → `check-vendor-contract`.
 - `.pearls/docs/` — planning, ideas, headaches; `.pearls/issues.jsonl` — issues (`prl list`, `prl show <id>`).
@@ -66,7 +69,7 @@ When the rules are silent, or a boundary is unclear, stop and ask the owner; do 
 
 - A session never adds, changes or deletes a vendor-protected file (under `.vendored/`, and the workflows vendors install) and never runs `.vendored/install` by hand; the editable configs under `.vendored/configs/` may change. Before finishing, run `python3 .vendored/check --base origin/<pr-target>` and undo what it reports.
 - Vendors are updated only by the `update-vendored` job (removed only by `remove-vendored`), started by the owner or the workspace; a task that needs one installed finishes the rest, then stops and says so (`madp stop "<question>"`).
-- A release is made by raising the version in the pull request: a change to a file in `files` of the component `git-cicd` (or `git-vendored`) of `.vendored/configs/git-semver.json` runs `.vendored/pkg/git-semver/git-semver bump patch --subdir git-cicd --no-push` (`--subdir git-vendored`); `version-check` fails a pull request into `main` without it. `git-vendored/VERSION` is 0.5.0, to be tagged `git-vendored/v0.5.0` when the owner releases it.
+- A release is made by raising the version in the pull request: a change to a file in `files` of the component `git-cicd` (or `git-vendored`, `git-semver`) of `.vendored/configs/git-semver.json` runs `.vendored/pkg/git-semver/git-semver bump patch --subdir git-cicd --no-push` (`--subdir git-vendored`, `--subdir git-semver`); `version-check` fails a pull request into `main` without it. `git-vendored/VERSION` is 0.5.0, to be tagged `git-vendored/v0.5.0`, and `git-semver/VERSION` is 0.6.0, to be tagged `git-semver/v0.6.0`, when the owner releases them.
 - The thing to wait on is the `Verdict / git-cicd:verdict` commit status.
 
 ## From incidents

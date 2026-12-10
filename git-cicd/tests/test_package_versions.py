@@ -79,13 +79,15 @@ def test_versions_are_read_per_component(scratch):
 
 def test_tag_creates_the_root_and_the_package_tag(scratch):
     """On the merge into main the release tags each component whose version
-    is untagged: exactly v<VERSION>, git-cicd/v<git-cicd/VERSION> and
-    git-vendored/v<git-vendored/VERSION> (v0.6.0 and git-cicd/v0.6.0 at the
-    move of git-cicd; git-vendored/v0.5.0 when git-vendored is first
-    released from here), and nothing else."""
+    is untagged: exactly v<VERSION>, git-cicd/v<git-cicd/VERSION>,
+    git-vendored/v<git-vendored/VERSION> and git-semver/v<git-semver/VERSION>
+    (v0.6.0 and git-cicd/v0.6.0 at the move of git-cicd; git-vendored/v0.5.0
+    and git-semver/v0.6.0 when they are first released from here), and
+    nothing else."""
     expected = {f"v{read(scratch.path / 'VERSION')}",
                 f"git-cicd/v{read(scratch.path / 'git-cicd/VERSION')}",
-                f"git-vendored/v{read(scratch.path / 'git-vendored/VERSION')}"}
+                f"git-vendored/v{read(scratch.path / 'git-vendored/VERSION')}",
+                f"git-semver/v{read(scratch.path / 'git-semver/VERSION')}"}
     for tag in expected & tags(scratch):  # made by a release already
         scratch.git("tag", "-d", tag)
     before = tags(scratch)

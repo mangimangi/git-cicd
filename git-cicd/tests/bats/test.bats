@@ -8,6 +8,7 @@ setup() {
     VENV="$XDG_CACHE_HOME/git-cicd/venv-3.11"
     stub bats
     package_test_sh git-vendored
+    package_test_sh git-semver
 }
 
 # package_test_sh <package>: the package's own ci/test.sh, which logs where
@@ -154,6 +155,8 @@ SH
     [ "$status" -eq 0 ]
     [[ "$output" == *"ci/test.sh: git-vendored has its own ci/test.sh; running git-vendored/ci/test.sh"* ]]
     grep -qx "call package-test.sh git-vendored/ci/test.sh" "$LOG"
+    [[ "$output" == *"ci/test.sh: git-semver has its own ci/test.sh; running git-semver/ci/test.sh"* ]]
+    grep -qx "call package-test.sh git-semver/ci/test.sh" "$LOG"
     for name in CICD_WRITE_TOKEN CICD_READ_TOKEN VENDOR_PAT GH_TOKEN GITHUB_TOKEN; do
         grep -qx "package-token $name=git-cicd-test-sentinel" "$LOG"
     done
@@ -163,6 +166,7 @@ SH
     [ "$(grep -c "^call python -m pytest" "$LOG")" -eq 1 ]
     grep -qx "arg git-cicd/tests/bats/" "$LOG"
     [ -z "$(grep -x "arg git-vendored/tests/bats/" "$LOG")" ]
+    [ -z "$(grep -x "arg git-semver/tests/bats/" "$LOG")" ]
 }
 
 @test "a failing package ci/test.sh fails the step, after the other packages ran" {
