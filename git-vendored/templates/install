@@ -3142,6 +3142,13 @@ _HV_REPAIR = (
     "  git clone --depth 1 --branch v<X.Y.Z> <git-vendored URL> <tmpdir>\n"
     "  VENDOR_CHECKOUT=<tmpdir> bash <tmpdir>/install.sh <X.Y.Z>"
 )
+# The same, when git-vendored is a package of the repository its registry
+# names (`package`, as `git-vendored` of mangimangi/git-cicd).
+_HV_PACKAGE_REPAIR = (
+    "Repair with the bootstrap installer, from the repository's root:\n"
+    "  git clone --depth 1 --branch {package}/v<X.Y.Z> <repository URL> <tmpdir>\n"
+    "  VENDOR_CHECKOUT=<tmpdir> bash <tmpdir>/{package}/install.sh <X.Y.Z>"
+)
 
 
 def _hv_parse(argv):
@@ -3260,12 +3267,13 @@ def _hv_scrub(text, token):
     return text
 
 
-def _hv_fail(repo, what, detail):
+def _hv_fail(repo, what, detail, package=None):
     print(f"::error::git-vendored handover: cannot {what} {repo}")
     if detail:
         print(detail)
     print("The installed installer is not used in its place.")
-    print(_HV_REPAIR)
+    print(_HV_PACKAGE_REPAIR.format(package=package) if package
+          else _HV_REPAIR)
     sys.exit(1)
 
 
@@ -3300,8 +3308,16 @@ def _hv_lines(labels, token):
     return ["  " + _hv_scrub(label_text(label), token) for label in labels]
 
 
-def _hv_resolve(repo, url, requested, token, allow_labelled=False):
+def _hv_resolve(repo, url, requested, token, allow_labelled=False,
+                package=None):
     """(version, tag, sha) to hand over to; exits through _hv_fail.
+
+    With a `package` (git-vendored is that package of `repo`, as its
+    registry says), every question is asked of the package's tag series
+    `<package>/vX.Y.Z`: the versions, a named version (`X`, `vX` or the
+    full tag), the labels keyed by its full tags, and an override that
+    names the source, the package or the vendor; the version is still the
+    bare X.Y.Z. Without one, the root series `vX.Y.Z`, as before.
 
     sha is None except under an override (VENDORED_OVERRIDES naming
     git-vendored, find_override): then the version is what the manifest
@@ -3314,37 +3330,42 @@ def _hv_resolve(repo, url, requested, token, allow_labelled=False):
     warnings). For `latest` with every version ruled out the flag does not
     apply. Labels that cannot be read are never skipped.
     """
-    found, why = find_override(_HV_NAME, url, token)
+    found, why = find_override(_HV_NAME, url, token, package)
     if why:
         _hv_fail(repo, f"use {overrides_value()[0]} for",
-                 _hv_scrub(why, token))
+                 _hv_scrub(why, token), package)
     if found:
         ref, sha = found
         print(f"::warning::git-vendored: handing over to override {ref} "
               f"({sha}), not a release; labels not consulted")
-        return override_version(ref), ref, sha
+        return override_version(ref, package), ref, sha
     listed = subprocess.run(["git", "ls-remote", "--tags", url],
                             capture_output=True, text=True,
                             env=_hv_git_env(token, url))
     if listed.returncode != 0:
-        _hv_fail(repo, "list the tags of", _hv_scrub(listed.stderr, token))
+        _hv_fail(repo, "list the tags of", _hv_scrub(listed.stderr, token),
+                 package)
     labels, why = read_labels(url, token)
     if labels is None:
         _hv_fail(repo, f"read the labels ({labels_file_of(url)}) of",
-                 _hv_scrub(why, token))
+                 _hv_scrub(why, token), package)
+    prefix = f"{package}/" if package else ""
     bare = requested
-    if requested != "latest" and requested.startswith("v"):
-        bare = requested[1:]
-    choice = choose_version(_parse_ls_remote(listed.stdout), labels, bare)
+    if prefix and bare.startswith(prefix):
+        bare = bare[len(prefix):]
+    if bare != "latest" and bare.startswith("v"):
+        bare = bare[1:]
+    choice = choose_version(_parse_ls_remote(listed.stdout), labels, bare,
+                            prefix)
     if choice.problem in ("no-tag", "no-versions"):
-        _hv_fail(repo, f"find version {requested} in", "")
+        _hv_fail(repo, f"find version {requested} in", "", package)
     if choice.problem == "all-labelled":
         lines = []
         for version, ruling in choice.passed:
             lines += [f"{version}: {line.strip()}"
                       for line in _hv_lines(ruling, token)]
         _hv_fail(repo, "find a version no label rules out of",
-                 "\n".join("  " + line for line in lines))
+                 "\n".join("  " + line for line in lines), package)
     if choice.problem == "labelled":
         lines = _hv_lines(choice.ruling, token)
         if not allow_labelled:
@@ -3352,7 +3373,7 @@ def _hv_resolve(repo, url, requested, token, allow_labelled=False):
                      "label) of", "\n".join(lines + [
                          f"To install it anyway, name it with --version "
                          f"{requested} {_HV_ALLOW_LABELLED}. Nothing was "
-                         "changed."]))
+                         "changed."]), package)
         print(f"::warning::git-vendored {choice.version} is ruled out by a "
               f"label; handing over to it because {_HV_ALLOW_LABELLED} was "
               "given:")
@@ -3380,6 +3401,11 @@ def handover(argv=None):
     same arguments in this directory, the checkout is removed and its exit
     code is this run's. A failure to list or fetch exits non-zero naming the
     bootstrap repair; it never falls back to this installer.
+
+    When the registry names a `package` (git-vendored is that package of
+    the repository it names), the target is resolved in the package's tag
+    series and its installer is <package>/templates/install of the
+    repository cloned at <package>/vX.Y.Z (or at an override's commit).
     """
     if argv is None:
         argv = sys.argv[1:]
@@ -3394,24 +3420,34 @@ def handover(argv=None):
     target, requested, force, allow_labelled = parsed
     registry = _hv_registry()
     repo = str(registry.get("repo") or _HV_DEFAULT_REPO)
+    package = str(registry.get("package") or "") or None
     url = _hv_url(repo)
-    if target not in ("all", _HV_NAME) and _hv_url(target) != url:
+    if package:
+        # git-vendored is the package: named by its address, not the
+        # repository's (that is the repository's root vendor)
+        ours = target in (f"{repo}:{package}", f"{url}:{package}")
+    else:
+        ours = _hv_url(target) == url
+    if target not in ("all", _HV_NAME) and not ours:
         return None
     if "--pr" in argv:
         # As main()'s refuse_pr_under_override, before handing over: the
         # target's installer may predate the rule. A non-empty value is set.
         refuse_pr_while_overridden()
     installed = _hv_read(_HV_VERSION_FILE)
-    bare = requested[1:] if requested.startswith("v") else requested
+    bare = requested
+    if package and bare.startswith(f"{package}/"):
+        bare = bare[len(package) + 1:]
+    bare = bare[1:] if bare.startswith("v") else bare
     if requested != "latest" and bare == installed and not force:
         return None
     token = _hv_token(bool(registry.get("private")))
     version, tag, sha = _hv_resolve(repo, url, requested, token,
-                                    allow_labelled)
+                                    allow_labelled, package)
     if version == installed and not force and (
             sha is None or _hv_read(_HV_COMMIT_FILE) == sha):
         return None
-    shown = f"{tag} ({sha})" if sha else f"v{version}"
+    shown = f"{tag} ({sha})" if sha else (tag if package else f"v{version}")
     checkout = tempfile.mkdtemp(prefix="gv-handover-")
     try:
         if sha is None:
@@ -3423,10 +3459,12 @@ def handover(argv=None):
             cloned = _hv_fetch_commit(url, sha, checkout, token)
         if cloned.returncode != 0:
             _hv_fail(repo, f"fetch {shown} of",
-                     _hv_scrub(cloned.stderr, token))
-        script = os.path.join(checkout, "templates", "install")
+                     _hv_scrub(cloned.stderr, token), package)
+        installer = (f"{package}/templates/install" if package
+                     else "templates/install")
+        script = os.path.join(checkout, *installer.split("/"))
         if not os.path.isfile(script):
-            _hv_fail(repo, f"find templates/install at {shown} of", "")
+            _hv_fail(repo, f"find {installer} at {shown} of", "", package)
         print(f"git-vendored {installed or '(none)'} -> {version}: handing "
               f"the update over to git-vendored {shown}")
         sys.stdout.flush()

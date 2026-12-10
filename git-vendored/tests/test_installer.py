@@ -384,3 +384,58 @@ class TestWorkflowTemplate:
         """PR creation logic is in the script, not a separate workflow step."""
         step_names = [s.get("name", "") for s in self.steps]
         assert not any("Create Pull Request" in n for n in step_names)
+
+
+class TestPackageInstaller:
+    """The real install.sh as the package's installer (gcd-ab12.3): run from
+    a checkout of the repository holding git-vendored/, it reads the files
+    there, and with no registry installed registers git-vendored as the
+    package of the repository it was installed from."""
+
+    @pytest.fixture
+    def checkout(self, tmp_path):
+        repo = tmp_path / "suite"
+        package = repo / "git-vendored"
+        package.mkdir(parents=True)
+        for name in ("install.sh", "git-host.requires.json"):
+            (package / name).write_bytes((ROOT / name).read_bytes())
+        import shutil
+        shutil.copytree(ROOT / "templates", package / "templates",
+                        ignore=shutil.ignore_patterns("__pycache__"))
+        return repo
+
+    def _run(self, checkout, *args):
+        env = {k: v for k, v in os.environ.items()
+               if not k.startswith("VENDOR_")}
+        env["VENDOR_CHECKOUT"] = str(checkout)
+        return subprocess.run(
+            ["bash", str(checkout / "git-vendored" / "install.sh"), *args],
+            capture_output=True, text=True, env=env)
+
+    def test_bootstrap_registers_the_package(self, checkout, tmp_repo):
+        result = self._run(checkout, "git-vendored/v0.5.0")
+        assert result.returncode == 0, result.stderr
+        assert (tmp_repo / ".vendored/install").read_bytes() == \
+            (ROOT / "templates/install").read_bytes()
+        registry = json.loads((tmp_repo / ".vendored/manifests/"
+                               "git-vendored.registry").read_text())
+        assert registry["repo"] == "mangimangi/git-cicd"
+        assert registry["package"] == "git-vendored"
+        assert (tmp_repo / ".vendored/manifests/git-vendored.version"
+                ).read_text() == "0.5.0\n"
+
+    def test_rerun_keeps_the_registry(self, checkout, tmp_repo):
+        assert self._run(checkout, "0.5.0", "o/r").returncode == 0
+        path = tmp_repo / ".vendored/manifests/git-vendored.registry"
+        before = path.read_text()
+        assert json.loads(before)["repo"] == "o/r"
+        result = self._run(checkout, "0.5.0")
+        assert result.returncode == 0, result.stderr
+        assert path.read_text() == before
+        assert "Registered" not in result.stdout
+
+    def test_refuses_another_packages_tag(self, checkout, tmp_repo):
+        result = self._run(checkout, "git-cicd/v0.6.1")
+        assert result.returncode != 0
+        assert "a tag of the package git-cicd" in result.stderr
+        assert not (tmp_repo / ".vendored").exists()

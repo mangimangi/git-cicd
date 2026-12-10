@@ -214,3 +214,29 @@ class TestRegistered:
         assert inst._repo_key("mangimangi/git-vendored") == \
             inst._repo_key("https://github.com/mangimangi/git-vendored")
         assert inst._repo_key(None) == ""
+
+
+class TestBootstrappedAsAPackage:
+    """A bootstrap by the package's install.sh (gcd-ab12.3) leaves the
+    registry naming the repository and the package git-vendored: it is
+    registered, so `all` neither re-registers it nor points it at the
+    default source."""
+
+    def test_package_registry_is_registered(self, bootstrapped):
+        manifests = bootstrapped / ".vendored" / "manifests"
+        registry = dict(inst.GIT_VENDORED_REGISTRY,
+                        repo="mangimangi/git-cicd", package="git-vendored")
+        (manifests / "git-vendored.registry").write_text(json.dumps(registry))
+        (bootstrapped / ".vendored/configs").mkdir()
+        (bootstrapped / ".vendored/configs/git-vendored.json").write_text(
+            "{}\n")
+        vendors = inst.load_config()["vendors"]
+        assert vendors["git-vendored"]["package"] == "git-vendored"
+        assert inst.unregistered_git_vendored(vendors) is None
+
+    def test_default_source_is_still_the_old_repository(self):
+        # A repository with no registry keeps today's source until that
+        # repository's last release points it here.
+        assert inst.GIT_VENDORED_REGISTRY["repo"] == "mangimangi/git-vendored"
+        assert "package" not in inst.GIT_VENDORED_REGISTRY
+        assert inst._HV_DEFAULT_REPO == "mangimangi/git-vendored"

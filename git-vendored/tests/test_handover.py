@@ -873,3 +873,177 @@ class TestOldLabelsName:
         out = capsys.readouterr().out
         assert ("cannot read the labels (git-deps.labels.json) of") in out
         assert "git-deps.labels.json is not valid JSON" in out
+
+
+# ── git-vendored as a package of a repository (gcd-ab12.3) ────────────────
+
+@pytest.fixture
+def gv_package(vendor_repo, adopter):
+    """A repository holding git-vendored as its package `git-vendored`:
+    tags git-vendored/v0.5.0 and git-vendored/v0.5.1 (annotated), a root
+    series of its own (v9.9.9) and another package's tag; the registry
+    names the repository and the package."""
+    repo = vendor_repo("suite")
+    repo.write("git-vendored/templates/install", RECORDER)
+    repo.write("templates/install", "raise SystemExit('the root ran')\n")
+    repo.commit("one")
+    repo.tag("git-vendored/v0.5.0")
+    repo.commit("two")
+    repo.tag("git-vendored/v0.5.1", annotated=True)
+    repo.tag("v9.9.9")
+    repo.tag("git-semver/v1.0.0")
+    register(adopter, repo.url, package="git-vendored")
+    return repo
+
+
+class TestPackage:
+    def test_latest_of_the_package_series_runs_its_installer(
+            self, gv_package, adopter, monkeypatch, capsys, fresh_run):
+        made = spy_mkdtemp(monkeypatch)
+        assert run_handover(["all"]) == 0
+        rec = log(adopter)
+        assert rec["handover"] == "0.5.1"
+        assert rec["argv"] == ["all"]
+        assert rec["script"] == os.path.join(made[-1], "git-vendored",
+                                             "templates", "install")
+        assert ("0.0.1 -> 0.5.1: handing the update over to git-vendored "
+                "git-vendored/v0.5.1") in capsys.readouterr().out
+
+    @pytest.mark.parametrize("named", ["0.5.0", "v0.5.0",
+                                       "git-vendored/v0.5.0"])
+    def test_a_named_version_in_any_form(self, gv_package, adopter, named,
+                                         fresh_run):
+        assert run_handover(["git-vendored", "--version", named]) == 0
+        assert log(adopter)["handover"] == "0.5.0"
+
+    def test_named_installed_version_does_nothing(self, gv_package, adopter,
+                                                  fresh_run):
+        (adopter / ".vendored/manifests/git-vendored.version").write_text(
+            "0.5.0\n")
+        assert inst.handover(["all", "--version",
+                              "git-vendored/v0.5.0"]) is None
+        assert log(adopter) is None
+
+    def test_by_its_address(self, gv_package, adopter, fresh_run):
+        assert run_handover([f"{gv_package.url}:git-vendored"]) == 0
+        assert log(adopter)["handover"] == "0.5.1"
+
+    def test_the_repository_alone_is_its_root_vendor_not_git_vendored(
+            self, gv_package, adopter, fresh_run):
+        assert inst.handover([gv_package.url]) is None
+        assert inst.handover([f"{gv_package.url}:git-semver"]) is None
+        assert log(adopter) is None
+
+    def test_a_root_version_is_not_one_of_the_package(self, gv_package,
+                                                      adopter, capsys,
+                                                      fresh_run):
+        assert run_handover(["all", "--version", "9.9.9"]) == 1
+        out = capsys.readouterr().out
+        assert "cannot find version 9.9.9 in" in out
+        assert ("--branch git-vendored/v<X.Y.Z> <repository URL>" in out
+                and "<tmpdir>/git-vendored/install.sh" in out)
+
+    def test_a_label_on_the_package_tag_rules_it_out(self, gv_package,
+                                                     adopter, capsys,
+                                                     fresh_run):
+        label_gv(gv_package, {"git-vendored/v0.5.1": [
+            ("defect", "broken update", "0.5.2")]})
+        assert run_handover(["all"]) == 0
+        assert log(adopter)["handover"] == "0.5.0"
+        assert "passed over 0.5.1" in capsys.readouterr().out
+        os.remove(os.environ["HANDOVER_TEST_LOG"])
+        assert run_handover(["all", "--version", "0.5.1"]) == 1
+        assert "--allow-labelled" in capsys.readouterr().out
+        assert log(adopter) is None
+        assert run_handover(["all", "--version", "0.5.1",
+                             "--allow-labelled"]) == 0
+        assert log(adopter)["handover"] == "0.5.1"
+
+    def test_an_override_by_the_repository_runs_the_package_installer(
+            self, gv_package, adopter, monkeypatch, fresh_run, capsys):
+        sha = gv_package.rev("git-vendored/v0.5.0^{commit}")
+        monkeypatch.setenv(OV, f"{gv_package.url}={sha}")
+        made = spy_mkdtemp(monkeypatch)
+        assert run_handover(["git-vendored"]) == 0
+        rec = log(adopter)
+        assert rec["handover"] == sha
+        assert rec["script"] == os.path.join(made[-1], "git-vendored",
+                                             "templates", "install")
+
+    def test_an_override_by_the_package_tag_records_its_version(
+            self, gv_package, adopter, monkeypatch, fresh_run):
+        monkeypatch.setenv(OV, f"{gv_package.url}:git-vendored="
+                               "git-vendored/v0.5.0")
+        assert run_handover(["all"]) == 0
+        assert log(adopter)["handover"] == "0.5.0"
+
+    def test_a_bad_override_names_the_package_repair(
+            self, gv_package, adopter, monkeypatch, fresh_run, capsys):
+        monkeypatch.setenv(OV, f"{gv_package.url}=no-such-ref")
+        assert run_handover(["all"]) == 1
+        out = capsys.readouterr().out
+        assert "no tag or branch no-such-ref" in out
+        assert "<tmpdir>/git-vendored/install.sh" in out
+
+    def test_no_package_installer_at_the_tag(self, vendor_repo, adopter,
+                                             capsys, fresh_run):
+        repo = vendor_repo("suite")
+        repo.write("templates/install", RECORDER)
+        repo.commit("root only")
+        repo.tag("git-vendored/v0.5.0")
+        register(adopter, repo.url, package="git-vendored")
+        assert run_handover(["all"]) == 1
+        out = capsys.readouterr().out
+        assert ("cannot find git-vendored/templates/install at "
+                "git-vendored/v0.5.0 of") in out
+        assert log(adopter) is None
+
+    def test_unreadable_repository_names_the_package_repair(
+            self, adopter, tmp_path, capsys, fresh_run):
+        register(adopter, (tmp_path / "missing").as_uri(),
+                 package="git-vendored")
+        assert run_handover(["all"]) == 1
+        out = capsys.readouterr().out
+        assert "cannot list the tags of" in out
+        assert "--branch git-vendored/v<X.Y.Z>" in out
+
+    def test_unreadable_labels_name_the_package_repair(
+            self, gv_package, adopter, capsys, fresh_run):
+        gv_package.write(LABELS, "{not json")
+        gv_package.commit("bad labels")
+        assert run_handover(["all"]) == 1
+        out = capsys.readouterr().out
+        assert "cannot read the labels" in out
+        assert "<tmpdir>/git-vendored/install.sh" in out
+
+    def test_every_version_ruled_out_names_the_package_repair(
+            self, gv_package, adopter, capsys, fresh_run):
+        label_gv(gv_package, {
+            "git-vendored/v0.5.1": [("defect", "one", None)],
+            "git-vendored/v0.5.0": [("eol", "two", None)]})
+        assert run_handover(["all"]) == 1
+        out = capsys.readouterr().out
+        assert "find a version no label rules out" in out
+        assert "<tmpdir>/git-vendored/install.sh" in out
+
+    def test_clone_failure_names_the_package_repair(
+            self, gv_package, adopter, monkeypatch, capsys, fresh_run):
+        real = subprocess.run
+
+        def failing_clone(cmd, *args, **kwargs):
+            if cmd[:2] == ["git", "clone"]:
+                return subprocess.CompletedProcess(cmd, 128, "", "no clone")
+            return real(cmd, *args, **kwargs)
+        monkeypatch.setattr(inst.subprocess, "run", failing_clone)
+        assert run_handover(["all"]) == 1
+        out = capsys.readouterr().out
+        assert "cannot fetch git-vendored/v0.5.1 of" in out
+        assert "<tmpdir>/git-vendored/install.sh" in out
+
+    def test_a_registry_without_a_package_is_as_before(self, gv, adopter,
+                                                       monkeypatch,
+                                                       fresh_run):
+        made = spy_mkdtemp(monkeypatch)
+        assert run_handover(["all"]) == 0
+        assert log(adopter)["script"] == os.path.join(made[-1], "templates",
+                                                      "install")

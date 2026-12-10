@@ -1,21 +1,38 @@
 #!/bin/bash
 # git-vendored/install.sh - Install or update git-vendored in a project
 #
+# git-vendored is the package git-vendored/ of mangimangi/git-cicd, released
+# as tags git-vendored/vX.Y.Z of that repository. This is the package's
+# installer under git-vendored's package contract, and the bootstrap a person
+# runs from a checkout of the repository.
+#
 # Usage:
 #   install.sh <version> [<repo>]
 #
 # Bootstrap with git (any host), from the target repo's root:
-#   git clone --depth 1 --branch v<X.Y.Z> <git-vendored URL> <tmpdir>
-#   VENDOR_CHECKOUT=<tmpdir> bash <tmpdir>/install.sh <X.Y.Z>
+#   git clone --depth 1 --branch git-vendored/v<X.Y.Z> <repository URL> <tmpdir>
+#   VENDOR_CHECKOUT=<tmpdir> bash <tmpdir>/git-vendored/install.sh <X.Y.Z>
+#
+# The version is given as git-vendored/vX.Y.Z (the package's tag), vX.Y.Z or
+# X.Y.Z, or as a 40-character commit id (an override installs one); anything
+# else, another package's tag among it, is refused naming what was given. It
+# is checked, never glued onto: the tag a download reads is
+# git-vendored/vX.Y.Z (or the commit), and the version recorded X.Y.Z (or
+# the commit).
 #
 # Environment (v2 contract — preferred):
 #   VENDOR_REF       - Git ref (version) to install at. Falls back to $1.
-#   VENDOR_CHECKOUT  - git-vendored checked out at that version: files are
-#                      copied from it (content only; no gh, no curl). Set by
-#                      the framework on an upgrade; set it by hand to
-#                      bootstrap with git.
+#   VENDOR_CHECKOUT  - The repository holding git-vendored, checked out at
+#                      that version: files are copied from its git-vendored/
+#                      (content only; no gh, no curl). Set by the framework
+#                      on an upgrade; set it by hand to bootstrap with git. A
+#                      checkout laid out as git-vendored's own repository
+#                      (mangimangi/git-vendored, its files at the root: no
+#                      git-vendored/install.sh in it) is read from its root.
+#   VENDOR_PACKAGE   - Set by the framework for a package vendor: the
+#                      package, which must be git-vendored.
 #   VENDOR_REPO      - owner/repo to download from when no VENDOR_CHECKOUT
-#                      is given. Falls back to $2 / default.
+#                      is given. Falls back to $2 / mangimangi/git-cicd.
 #   GH_TOKEN         - Without VENDOR_CHECKOUT: used for gh api downloads
 #                      (required for private repos). Falls back to curl
 #                      for public repos when not set.
@@ -31,15 +48,61 @@
 #     the repository's git-cicd config already runs; an upgrade never adds one
 #   - Preserves .vendored/config.json (only creates if missing)
 #   - Writes manifest to $VENDOR_MANIFEST and .vendored/manifests/ (v2 contract)
+#   - Registers git-vendored when nothing does yet (no
+#     .vendored/manifests/git-vendored.registry and no
+#     .vendored/configs/git-vendored.json naming a repo): writes the registry
+#     naming $VENDOR_REPO (mangimangi/git-cicd) and the package git-vendored,
+#     and a `{}` .vendored/configs/git-vendored.json when that is missing, so
+#     the next update hands over within the package's own tag series. An
+#     existing registry is never overwritten. Neither file is in the manifest.
 #   - Cleans up old .vendored/add and .vendored/update (merged into install)
 #   - Cleans up deprecated .vendored/.version (replaced by manifests)
 #
 set -euo pipefail
 
-# v2 contract: read env vars, fall back to positional args for backwards compat
-VERSION="${VENDOR_REF:-${1:?Usage: install.sh <version> [<repo>]}}"
-VERSION="${VERSION#v}"  # strip v prefix if present (VENDOR_REF includes it)
-VENDORED_REPO="${VENDOR_REPO:-${2:-mangimangi/git-vendored}}"
+PACKAGE=git-vendored
+SEMVER='[0-9]+\.[0-9]+\.[0-9]+'
+NAME='[a-uw-z0-9][a-z0-9._-]*'  # not v...: a v glued onto a tag (vgit-vendored/v0.5.0) is no tag
+GIVEN="${VENDOR_REF:-${1:?Usage: install.sh <version> [<repo>]}}"
+# git-vendored before 0.4.0 passes a package's tag <name>/vX.Y.Z as $1 and
+# v<tag> as VENDOR_REF (vgit-vendored/v0.5.0, not a ref): the tag is $1
+if [ "${VENDOR_REF:-}" = "v${1:-}" ] && [[ "${1:-}" =~ ^$NAME/v$SEMVER$ ]]; then
+    GIVEN="$1"
+fi
+# TAG: the tag (or commit) of the repository to install from; VERSION: what
+# is recorded. Both checked, never glued onto the string given.
+if [[ "$GIVEN" =~ ^v?($SEMVER)$ ]]; then
+    VERSION="${BASH_REMATCH[1]}"
+    TAG="$PACKAGE/v$VERSION"
+elif [[ "$GIVEN" =~ ^[0-9a-f]{40}$ ]]; then
+    VERSION="$GIVEN"
+    TAG="$GIVEN"  # a commit (git-vendored's override installs one)
+elif [[ "$GIVEN" =~ ^($NAME)/v($SEMVER)$ ]]; then
+    if [ "${BASH_REMATCH[1]}" != "$PACKAGE" ]; then
+        echo "Error: install.sh was given '$GIVEN', a tag of the package ${BASH_REMATCH[1]}, not of $PACKAGE" >&2
+        exit 1
+    fi
+    VERSION="${BASH_REMATCH[2]}"
+    TAG="$GIVEN"
+else
+    echo "Error: install.sh was given '$GIVEN', which is neither a version (X.Y.Z or vX.Y.Z) nor a tag of $PACKAGE ($PACKAGE/vX.Y.Z) nor a commit id" >&2
+    exit 1
+fi
+if [ -n "${VENDOR_PACKAGE:-}" ] && [ "$VENDOR_PACKAGE" != "$PACKAGE" ]; then
+    echo "Error: install.sh is $PACKAGE's installer, but VENDOR_PACKAGE is '$VENDOR_PACKAGE'" >&2
+    exit 1
+fi
+VENDORED_REPO="${VENDOR_REPO:-${2:-mangimangi/git-cicd}}"
+
+# Where the package's files are, relative to the repository: under
+# git-vendored/, unless VENDOR_CHECKOUT is laid out as git-vendored's own
+# repository (its files at the root, as mangimangi/git-vendored's releases).
+SOURCE_DIR="$PACKAGE/"
+if [ -z "${VENDOR_PACKAGE:-}" ] && [ -n "${VENDOR_CHECKOUT:-}" ] \
+        && [ -d "$VENDOR_CHECKOUT" ] && [ ! -e "$VENDOR_CHECKOUT/$PACKAGE/install.sh" ] \
+        && [ -f "$VENDOR_CHECKOUT/install.sh" ] && [ -f "$VENDOR_CHECKOUT/templates/install" ]; then
+    SOURCE_DIR=""
+fi
 
 # Track installed files for manifest
 INSTALLED_FILES=()
@@ -48,9 +111,9 @@ INSTALLED_FILES=()
 # only, so modes are what a download gives); otherwise gh api when GH_TOKEN
 # is set, curl otherwise
 fetch_file() {
-    local repo_path="$1"
+    local repo_path="$SOURCE_DIR$1"
     local dest="$2"
-    local ref="${3:-v$VERSION}"
+    local ref="$TAG"
 
     if [ -n "${VENDOR_CHECKOUT:-}" ] && [ -d "$VENDOR_CHECKOUT" ]; then
         local src="$VENDOR_CHECKOUT/$repo_path"
@@ -63,7 +126,11 @@ fetch_file() {
         gh api "repos/$VENDORED_REPO/contents/$repo_path?ref=$ref" --jq '.content' | base64 -d > "$dest"
     else
         local base="https://raw.githubusercontent.com/$VENDORED_REPO"
-        curl -fsSL "$base/$ref/$repo_path" -o "$dest"
+        if [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then
+            curl -fsSL "$base/$ref/$repo_path" -o "$dest"
+        else
+            curl -fsSL "$base/refs/tags/$ref/$repo_path" -o "$dest"
+        fi
     fi
 }
 
@@ -214,6 +281,61 @@ install_workflow "check-vendor.yml" ".vendored/check"
 
 # v2 contract: install.sh does NOT self-register in config.json.
 # The framework handles registration after reading the manifest.
+#
+# But the registry: with none installed (the bootstrap), write git-vendored's
+# own, naming this repository and the package, so the next update's handover
+# resolves git-vendored in the package's tag series ($PACKAGE/vX.Y.Z) of
+# $VENDORED_REPO, not in mangimangi/git-vendored's (an older release). An
+# existing registry, in either place the installer reads one, is never
+# overwritten.
+REGISTRY_FILE=".vendored/manifests/$PACKAGE.registry"
+REGISTRY_CONFIG=".vendored/configs/$PACKAGE.json"
+registry_installed() {
+    [ -e "$REGISTRY_FILE" ] && return 0
+    [ -f "$REGISTRY_CONFIG" ] || return 1
+    # A config file: does it name a repo (in its _vendor block, else at its
+    # top level)? Without python3 to read it, it is left as it is.
+    command -v python3 &>/dev/null || return 0
+    python3 - "$REGISTRY_CONFIG" <<'PY'
+import json, sys
+try:
+    with open(sys.argv[1]) as f:
+        data = json.load(f)
+except (OSError, ValueError):
+    sys.exit(0)  # unreadable: not this installer's to replace
+if not isinstance(data, dict):
+    sys.exit(0)
+block = data.get("_vendor") if isinstance(data.get("_vendor"), dict) else data
+sys.exit(0 if block.get("repo") else 1)
+PY
+}
+json_string() {
+    local s="$1"
+    s="${s//\\/\\\\}"
+    s="${s//\"/\\\"}"
+    printf '"%s"' "$s"
+}
+if ! registry_installed; then
+    {
+        echo "{"
+        echo "  \"repo\": $(json_string "$VENDORED_REPO"),"
+        echo "  \"package\": \"$PACKAGE\","
+        echo "  \"install_branch\": \"chore/install-git-vendored\","
+        echo "  \"protected\": ["
+        echo "    \".vendored/**\","
+        echo "    \".github/workflows/install-vendored.yml\","
+        echo "    \".github/workflows/check-vendor.yml\""
+        echo "  ],"
+        echo "  \"allowed\": ["
+        echo "    \".vendored/config.json\""
+        echo "  ]"
+        echo "}"
+    } > "$REGISTRY_FILE"
+    if [ ! -e "$REGISTRY_CONFIG" ]; then
+        echo "{}" > "$REGISTRY_CONFIG"
+    fi
+    echo "Registered git-vendored: $REGISTRY_FILE names $VENDORED_REPO, package $PACKAGE"
+fi
 
 # Write manifest (v2 contract)
 write_manifest() {
