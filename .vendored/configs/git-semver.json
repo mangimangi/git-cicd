@@ -24,5 +24,20 @@
       "enabled": true,
       "file": "git-cicd/CHANGELOG.md"
     }
+  },
+  "git-vendored": {
+    "version_file": "git-vendored/VERSION",
+    "files": [
+      "git-vendored/install.sh",
+      "git-vendored/git-host.requires.json",
+      "git-vendored/validate",
+      "git-vendored/templates/**",
+      "git-vendored/docs/**",
+      "git-vendored/README.md"
+    ],
+    "changelog": {
+      "enabled": true,
+      "file": "git-vendored/CHANGELOG.md"
+    }
   }
 }

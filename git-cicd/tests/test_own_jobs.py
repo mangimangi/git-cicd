@@ -1,5 +1,7 @@
 """git-cicd's own jobs: the config declares test, version-check, release and
-vendor-check, takes upgrade-check from git-dev's jobs.json and
+vendor-check, and git-vendored's own real-install and validate (the package
+git-vendored/ of this repository; their scripts are under git-vendored/ci/
+and git-vendored's tests prove them), takes upgrade-check from git-dev's jobs.json and
 update-vendored and remove-vendored from git-vendored's jobs.json with
 include lines, and their steps call the vendored tools the way the
 workflows they replace did. The tools are replaced by fakes that log
@@ -91,8 +93,29 @@ def test_this_repository_declares_its_own_jobs():
     jobs = config["jobs"]
     # the config's own, then the included ones in include order
     assert list(jobs) == ["test", "version-check", "release", "vendor-check",
+                          "real-install", "validate",
                           "upgrade-check", "update-vendored",
                           "remove-vendored"]
+
+    # the package git-vendored's own jobs, under their names of today: a
+    # real install on every pull request that changes the package or ci/,
+    # with the write token for its token run, and the vendor contract check
+    # by hand only
+    real = jobs["real-install"]
+    assert real["title"] == "Real Install"
+    assert real["on"] == ["open"] and real["branches"] == ["**"]
+    assert real["paths"] == ["git-vendored/**", "ci/**"]
+    assert real["manual"] is False
+    assert real["secrets"] == ["CICD_WRITE_TOKEN"]
+    assert real["steps"] == [["git-vendored/ci/real-install.sh"]]
+    validate = jobs["validate"]
+    assert validate["title"] == "Validate Vendor"
+    assert validate["on"] == [] and validate["manual"] is True
+    assert validate["secrets"] == []
+    assert validate["steps"] == [["git-vendored/ci/validate.sh"]]
+    assert list(validate["inputs"]) == ["repo", "version"]
+    # the test job runs both packages' suites
+    assert "git-vendored/**" in jobs["test"]["paths"]
 
     version = jobs["version-check"]
     assert version["title"] == "Version Check"
@@ -194,8 +217,8 @@ def test_each_manual_job_has_its_own_workflow_and_form():
     # the workflows call the package's script, git-cicd/git-cicd
     rendered = git_cicd.render_workflows(config, "git-cicd/git-cicd")
     paths = {n: f".github/workflows/git-cicd-manual-{n}.yml"
-             for n in ("release", "upgrade-check", "update-vendored",
-                       "remove-vendored")}
+             for n in ("release", "validate", "upgrade-check",
+                       "update-vendored", "remove-vendored")}
     assert [p for p in rendered if "-manual" in p] == list(paths.values())
     assert not (REPO_ROOT / ".github/workflows/git-cicd-manual.yml").exists()
     assert config["manual_role"] == "admin"  # the default: admins only
@@ -208,6 +231,12 @@ def test_each_manual_job_has_its_own_workflow_and_form():
         row = git_cicd.job_row(config, "git-cicd", name)
         assert f"\nname: {json.dumps(row)}\n" in texts[name]
     assert form_fields(texts["release"]) == {}
+    # validate is this repository's own job (git-vendored's): its form is
+    # the config's inputs
+    own_validate = json.loads(
+        (REPO_ROOT / ".vendored/configs/git-cicd.json").read_text()
+    )["jobs"]["validate"]
+    assert form_fields(texts["validate"]) == expected_form(own_validate)
     declared = included()
     assert set(declared) == {"upgrade-check", "update-vendored",
                              "remove-vendored"}
@@ -278,7 +307,9 @@ def own(repo, tmp_path):
         repo.write(config, (REPO_ROOT / config).read_text())
     fakes = [".vendored/pkg/git-semver/release",
              ".vendored/pkg/git-semver/git-semver", ".vendored/install",
-             ".vendored/check", ".vendored/remove"]
+             ".vendored/check", ".vendored/remove",
+             # the package git-vendored's own job scripts
+             "git-vendored/ci/real-install.sh", "git-vendored/ci/validate.sh"]
     # the included jobs' step files, as the installed jobs files name them
     fakes += [step[0] for decl in included().values()
               for step in shipped_steps(decl)]
@@ -513,6 +544,7 @@ def test_own_declarations():
     assert declared == {
         "test": ([], {}), "version-check": (["CICD_WRITE_TOKEN"], {}),
         "release": ([], {}), "vendor-check": ([], {}),
+        "real-install": (["CICD_WRITE_TOKEN"], {}), "validate": ([], {}),
         "update-vendored": (["CICD_WRITE_TOKEN"], {}),
         "remove-vendored": (["CICD_WRITE_TOKEN"], {}),
         "upgrade-check": ([], {}),
@@ -570,14 +602,18 @@ def test_scripts_are_executable_and_named_by_the_config():
 
 def test_version_check_has_a_runner_job_with_the_write_token():
     """version-check declares CICD_WRITE_TOKEN, so on open it runs in a
-    runner job of its own whose step reads that secret alone."""
+    runner job whose steps read that secret alone, shared with real-install
+    (git-vendored's, which declares the same secret and nothing else)."""
     from tests.test_workflow import job_blocks, secret_lines
     text = (REPO_ROOT / git_cicd.WORKFLOWS["open"][1]).read_text()
     jobs = job_blocks(text)
-    assert set(jobs) == {"decide", "run-version-check", "verdict"}
+    assert set(jobs) == {"decide", "run-version-check-real-install",
+                         "verdict"}
     used = [line for line in text.splitlines() if "secrets." in line]
-    assert used == secret_lines(["CICD_WRITE_TOKEN"])
-    assert all(line in jobs["run-version-check"] for line in used)
+    # one step per job of the group, each with the write token alone
+    assert used == secret_lines(["CICD_WRITE_TOKEN"]) * 2
+    assert all(line in jobs["run-version-check-real-install"]
+               for line in used)
 
 
 def test_remove_vendored_workflow_gives_it_only_the_write_token():

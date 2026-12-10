@@ -7,6 +7,21 @@ setup() {
     common_setup
     VENV="$XDG_CACHE_HOME/git-cicd/venv-3.11"
     stub bats
+    package_test_sh git-vendored
+}
+
+# package_test_sh <package>: the package's own ci/test.sh, which logs where
+# it ran and the token values it was given, and exits $FAKE_PACKAGE_TEST_EXIT.
+package_test_sh() {
+    mkdir -p "$1/ci"
+    cat > "$1/ci/test.sh" <<'SH'
+#!/bin/bash
+echo "call package-test.sh $(basename "$PWD")/ci/test.sh" >> "$LOG"
+for name in CICD_WRITE_TOKEN CICD_READ_TOKEN VENDOR_PAT GH_TOKEN GITHUB_TOKEN; do
+    echo "package-token $name=${!name-unset}" >> "$LOG"
+done
+exit "${FAKE_PACKAGE_TEST_EXIT:-0}"
+SH
 }
 
 pytest_call() {
@@ -131,4 +146,39 @@ SH
     for name in CICD_WRITE_TOKEN CICD_READ_TOKEN VENDOR_PAT GH_TOKEN GITHUB_TOKEN; do
         grep -qx "token $name=git-cicd-test-sentinel" "$LOG"
     done
+}
+
+@test "a package with its own ci/test.sh is handed to it, from its directory, with the sentinels" {
+    fake_python "$VENV/bin/python"
+    run bash ci/test.sh
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"ci/test.sh: git-vendored has its own ci/test.sh; running git-vendored/ci/test.sh"* ]]
+    grep -qx "call package-test.sh git-vendored/ci/test.sh" "$LOG"
+    for name in CICD_WRITE_TOKEN CICD_READ_TOKEN VENDOR_PAT GH_TOKEN GITHUB_TOKEN; do
+        grep -qx "package-token $name=git-cicd-test-sentinel" "$LOG"
+    done
+    # git-cicd still takes the generic path, and the handed-over package's
+    # bats tests are its own script's to run
+    [ -n "$(pytest_call)" ]
+    [ "$(grep -c "^call python -m pytest" "$LOG")" -eq 1 ]
+    grep -qx "arg git-cicd/tests/bats/" "$LOG"
+    [ -z "$(grep -x "arg git-vendored/tests/bats/" "$LOG")" ]
+}
+
+@test "a failing package ci/test.sh fails the step, after the other packages ran" {
+    export FAKE_PACKAGE_TEST_EXIT=3
+    fake_python "$VENV/bin/python"
+    run bash ci/test.sh
+    [ "$status" -eq 3 ]
+    [ -n "$(pytest_call)" ]
+    grep -qx "call bats" "$LOG"
+    grep -qx "call package-test.sh git-vendored/ci/test.sh" "$LOG"
+}
+
+@test "a listed package that is missing fails the step" {
+    rm -rf git-vendored
+    fake_python "$VENV/bin/python"
+    run bash ci/test.sh
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"git-vendored"* ]]
 }

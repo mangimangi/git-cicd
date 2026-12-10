@@ -227,15 +227,15 @@ jobs:
             -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             --silent
 
-  run-version-check:
-    name: "Version Check / git-cicd:version-check"
+  run-version-check-real-install:
+    name: "Version Check + Real Install / git-cicd:version-check+real-install"
     needs: decide
-    if: contains(needs.decide.outputs.own, '"version-check"')
+    if: contains(needs.decide.outputs.own, '"version-check"') || contains(needs.decide.outputs.own, '"real-install"')
     runs-on: ubuntu-latest
     permissions:
       contents: read
     concurrency:
-      group: git-cicd-open-${{ github.event.pull_request.number }}-version-check
+      group: git-cicd-open-${{ github.event.pull_request.number }}-version-check-real-install
       cancel-in-progress: true
     steps:
       - name: Check out the commit
@@ -245,6 +245,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
 
       - name: Run version-check (its own log group)
+        if: ${{ !cancelled() && contains(needs.decide.outputs.own, '"version-check"') }}
         env:
           TARGET: ${{ github.base_ref }}
           SOURCE: ${{ github.head_ref }}
@@ -256,19 +257,42 @@ jobs:
           mkdir -p "$RUNNER_TEMP/git-cicd"
           python3 git-cicd/git-cicd run-job version-check --trigger=open --target="$TARGET" \
             --source="$SOURCE" --base="$BASE" --head="$HEAD_SHA" \
-            --setup --log-groups --result="$RUNNER_TEMP/git-cicd/result.json"
+            --setup --log-groups --result="$RUNNER_TEMP/git-cicd/result-version-check.json"
 
-      - name: Upload its result
-        if: always()
+      - name: Upload the result of version-check
+        if: ${{ always() && contains(needs.decide.outputs.own, '"version-check"') }}
         uses: actions/upload-artifact@v4
         with:
           name: git-cicd-result-version-check
-          path: ${{ runner.temp }}/git-cicd/result.json
+          path: ${{ runner.temp }}/git-cicd/result-version-check.json
+          if-no-files-found: ignore
+
+      - name: Run real-install (its own log group)
+        if: ${{ !cancelled() && contains(needs.decide.outputs.own, '"real-install"') }}
+        env:
+          TARGET: ${{ github.base_ref }}
+          SOURCE: ${{ github.head_ref }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GITHUB_TOKEN: ${{ github.token }}
+          CICD_WRITE_TOKEN: ${{ secrets.CICD_WRITE_TOKEN }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/git-cicd"
+          python3 git-cicd/git-cicd run-job real-install --trigger=open --target="$TARGET" \
+            --source="$SOURCE" --base="$BASE" --head="$HEAD_SHA" \
+            --setup --log-groups --result="$RUNNER_TEMP/git-cicd/result-real-install.json"
+
+      - name: Upload the result of real-install
+        if: ${{ always() && contains(needs.decide.outputs.own, '"real-install"') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: git-cicd-result-real-install
+          path: ${{ runner.temp }}/git-cicd/result-real-install.json
           if-no-files-found: ignore
 
   verdict:
     name: Report / git-cicd:report
-    needs: [decide, run-version-check]
+    needs: [decide, run-version-check-real-install]
     if: always() && needs.decide.outputs.own_any == 'true'
     runs-on: ubuntu-latest
     permissions:

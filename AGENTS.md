@@ -4,8 +4,11 @@ git-cicd decides which of a repository's jobs a change needs, runs them and repo
 (`git-cicd/README.md` describes its interface). It is one Python 3 file, `git-cicd/git-cicd`
 (standard library and git only), installed through git-vendored as the package
 `mangimangi/git-cicd:git-cicd` with `git-cicd/install.sh` and `git-cicd/templates/`. It is the
-package `git-cicd/` of this repository; git-vendored and git-semver are to come in beside it
-(rule 1). `README.md` at the root lists the packages.
+package `git-cicd/` of this repository. git-vendored, which installs, updates, removes and protects
+the vendors under `.vendored/`, is the package `git-vendored/` beside it (brought from
+`mangimangi/git-vendored` with its history; that repository stays the released source until the
+package is released from here); git-semver is to come in (rule 1). `README.md` at the root lists
+the packages.
 
 ## Where things are
 
@@ -13,8 +16,12 @@ package `git-cicd/` of this repository; git-vendored and git-semver are to come 
 - `git-cicd/git-cicd` — the tool; everything specific to the CI runner is in its delimited runner-adapter section.
 - `git-cicd/templates/workflows/*.yml`, `git-cicd/templates/config.json`, `git-cicd/templates/config.schema` — what an adopter gets installed.
 - `git-cicd/install.sh` — the package's git-vendored installer; `install.sh` (root) — hands installs made before the package over to it; `git-cicd/git-host.requires.json` — what git-cicd requires of the place a repository is hosted.
-- `.vendored/configs/git-cicd.json` — this repository's jobs; `ci/` — their scripts (`setup.sh`, `test.sh`, `vendor-check.sh`); `.vendored/configs/git-semver.json` — the versions (the root and the component `git-cicd`).
+- `.vendored/configs/git-cicd.json` — this repository's jobs (git-vendored's own `real-install` and `validate` among them); `ci/` — their scripts (`setup.sh`, `test.sh`, `vendor-check.sh`; `setup.sh` and `test.sh` hand a package with its own `<package>/ci/setup.sh`/`test.sh` to it); `.vendored/configs/git-semver.json` — the versions (the root and the components `git-cicd` and `git-vendored`).
 - `git-cicd/tests/` — the pytest suite; `git-cicd/tests/bats/` — bats tests of both `install.sh` files and `ci/`.
+- `git-vendored/` — the package git-vendored: `templates/` (`install`, `check`, `remove`, `audit`, `feedback`, `lib/`, `config.json`, `jobs.json`, `github/`, `update-vendored.sh`, `remove-vendored.sh`) is the source `git-vendored/install.sh` ships; `git-vendored/validate` checks a vendor repository's contract; `git-vendored/ci/` holds its own job scripts (`setup.sh`, `test.sh`, `real-install.sh`, `validate.sh`); `git-vendored/ci/real-install.sh` lists its cases at its top.
+- `git-vendored/tests/` — pytest, each test in an empty directory of its own (`git-vendored/tests/conftest.py`); bats under `git-vendored/tests/bats/` (stubs, no network). Its gate is 99% line coverage of `templates/install`, `check`, `remove`, `audit`, `feedback` and `validate`, in total and per file (`git-vendored/pyproject.toml`).
+- `real-install` (and `upgrade-check`) fetch the commit under test from GitHub, so run locally they pass only once the branch is pushed; the session sets `PYTHONUNBUFFERED=1`, so run `env -u PYTHONUNBUFFERED bash git-vendored/ci/real-install.sh` to see output-buffering bugs CI hits.
+- git-vendored's own renames, read today beside the old names (rule 12): `GIT_DEPS_OVERRIDES` → `VENDORED_OVERRIDES`, the labels file `git-deps.labels.json` → `release-labels.json`; jobs `real-install` → `check-install`, `validate` → `check-vendor-contract`.
 - `.pearls/docs/` — planning, ideas, headaches; `.pearls/issues.jsonl` — issues (`prl list`, `prl show <id>`).
 
 Run the checks the way CI does, from the repository's root: `git-cicd/git-cicd check --setup`
@@ -23,7 +30,8 @@ one job with `--job test`; into a branch other than `main`,
 `git-cicd/git-cicd check --target <branch> --force --job test --job vendor-check`. `ci/test.sh`
 runs each package's tests from that package's directory (the list `PACKAGES` in it). The `test`
 job fails below 99% line coverage of `git-cicd/git-cicd` (`fail_under` in
-`git-cicd/pyproject.toml`); a change adds its tests in the same pull request. After changing
+`git-cicd/pyproject.toml`) and of git-vendored's six scripts, in total and per file
+(`git-vendored/ci/test.sh`); a change adds its tests in the same pull request. After changing
 `.vendored/configs/git-cicd.json` or a template under `git-cicd/templates/workflows/`, run
 `git-cicd/git-cicd generate` and commit what it writes and removes under `.github/workflows/`.
 `.vendored/pkg/git-dev/upgrade-check` runs the upgrade check by hand.
@@ -58,7 +66,7 @@ When the rules are silent, or a boundary is unclear, stop and ask the owner; do 
 
 - A session never adds, changes or deletes a vendor-protected file (under `.vendored/`, and the workflows vendors install) and never runs `.vendored/install` by hand; the editable configs under `.vendored/configs/` may change. Before finishing, run `python3 .vendored/check --base origin/<pr-target>` and undo what it reports.
 - Vendors are updated only by the `update-vendored` job (removed only by `remove-vendored`), started by the owner or the workspace; a task that needs one installed finishes the rest, then stops and says so (`madp stop "<question>"`).
-- A release is made by raising the version in the pull request: a change to a file in `files` of the component `git-cicd` of `.vendored/configs/git-semver.json` runs `.vendored/pkg/git-semver/git-semver bump patch --subdir git-cicd --no-push`; `version-check` fails a pull request into `main` without it.
+- A release is made by raising the version in the pull request: a change to a file in `files` of the component `git-cicd` (or `git-vendored`) of `.vendored/configs/git-semver.json` runs `.vendored/pkg/git-semver/git-semver bump patch --subdir git-cicd --no-push` (`--subdir git-vendored`); `version-check` fails a pull request into `main` without it. `git-vendored/VERSION` is 0.5.0, to be tagged `git-vendored/v0.5.0` when the owner releases it.
 - The thing to wait on is the `Verdict / git-cicd:verdict` commit status.
 
 ## From incidents

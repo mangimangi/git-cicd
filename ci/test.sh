@@ -5,6 +5,14 @@
 # bats tests (<package>/tests/bats/, when it has them). Everything runs;
 # any failure fails the step.
 #
+# A package that has its own <package>/ci/test.sh (git-vendored: its gate is
+# a coverage run with a subprocess hook, pyyaml, GIT_VENDORED_ROOT and a
+# per-file 99% check besides the total) is handed to it instead: that script
+# runs from the package's directory, with the token sentinels below, and runs
+# the package's pytest and bats suites at the package's own gate; its exit
+# code counts like any other suite's. A package without one (git-cicd) takes
+# the generic path described next.
+#
 # Uses the virtualenv ci/setup.sh creates for the Python floor, read from the
 # package's pyproject.toml. When setup was skipped (a local `git-cicd check`
 # without --setup), falls back to a python3 that already has pytest.
@@ -29,7 +37,7 @@ set -euo pipefail
 
 # The packages whose tests run, each a directory of the repository holding
 # pyproject.toml and tests/.
-PACKAGES=(git-cicd)
+PACKAGES=(git-cicd git-vendored)
 
 for TOKEN in CICD_WRITE_TOKEN CICD_READ_TOKEN VENDOR_PAT GH_TOKEN GITHUB_TOKEN; do
     export "$TOKEN=git-cicd-test-sentinel"
@@ -49,6 +57,12 @@ fi
 STATUS=0
 for PACKAGE in "${PACKAGES[@]}"; do
     cd "$TOP/$PACKAGE"
+    if [ -f ci/test.sh ]; then
+        echo "ci/test.sh: $PACKAGE has its own ci/test.sh; running $PACKAGE/ci/test.sh"
+        bash ci/test.sh || STATUS=$?
+        cd "$TOP"
+        continue
+    fi
     FLOOR="$(sed -n 's/^requires-python *= *">= *\([0-9][0-9.]*\)".*/\1/p' pyproject.toml | head -n1)"
     VENV="$CACHE/venv-$FLOOR"
 
