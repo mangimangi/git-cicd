@@ -184,6 +184,32 @@
 #              and b at one commit; package-bare: `<url>` of a repository
 #              with packages only fails listing `<url>:a` and `<url>:b`.
 #              Each is described at its function below.
+#   move     - moving an install to the packages (gcd-478d.1), the
+#              commands of git-vendored's README section "Moving an install
+#              to the packages", from the old repositories' releases:
+#              git-vendored $MOVE_GV bootstrapped and registered from
+#              $GV_URL (as bootstrap_release does), git-semver
+#              $MOVE_SEMVER installed from $SEMVER_SPEC and git-cicd
+#              $MOVE_CICD from $CICD_SPEC (the root vendor of this
+#              repository, through its root install.sh), committed. Then,
+#              the three commands: the candidate's bootstrap
+#              (VENDOR_CHECKOUT=<checkout> bash
+#              <checkout>/git-vendored/install.sh $CANDIDATE), `.vendored/install
+#              $CICD_SPEC:git-semver` and `.vendored/install
+#              $CICD_SPEC:git-cicd`. After them each of the three registries
+#              names $SOURCE_URL and its package; git-vendored is at
+#              $CANDIDATE, git-semver and git-cicd at a version of their
+#              package's tag series (<package>/vX.Y.Z), their .commit that
+#              tag's; no file an old manifest listed is left unless the new
+#              one lists it (git-semver's .github/workflows/version-bump.yml
+#              is gone); committed, `.vendored/check --base <before>` passes
+#              as on chore/install-vendors and `git-cicd verify` passes; a
+#              second `.vendored/install all` then changes nothing (`git
+#              status --porcelain` unchanged, changed_count=0), run with
+#              $SOURCE_URL read from a local stand-in for it as released
+#              (its tags, and the commit under test tagged
+#              git-vendored/v$CANDIDATE: until then the newest release is
+#              older than the candidate and `all` would go back to it).
 #
 # The cases run once with no token (GH_TOKEN, GITHUB_TOKEN, CICD_READ_TOKEN,
 # CICD_WRITE_TOKEN and VENDOR_PAT unset), then, when the job's declared
@@ -234,6 +260,11 @@ REGEN_FROM="0.3.3"
 CICD_SPEC="mangimangi/git-cicd"
 CICD=".vendored/pkg/git-cicd/git-cicd"
 REGEN_WORKFLOW=".github/workflows/git-cicd-manual-update-vendored.yml"
+# move: the old repositories' releases an install is moved from.
+MOVE_GV="0.4.1"
+SEMVER_SPEC="mangimangi/git-semver"
+MOVE_SEMVER="0.5.1"
+MOVE_CICD="0.6.1"
 
 CHECKOUT="$(pwd)"
 PACKAGE_DIR="$CHECKOUT/$PACKAGE"
@@ -997,6 +1028,110 @@ case_package_bare() {
     echo "real-install: the bare address listed packages a and b, nothing installed"
 }
 
+# package_tag_commit <tag>: the commit tag <tag> of this repository names.
+package_tag_commit() {
+    local line
+    line="$(git ls-remote --tags "$SOURCE_URL" "refs/tags/$1^{}" "refs/tags/$1" | tail -n 1)"
+    echo "${line%%[[:space:]]*}"
+}
+
+# expect_moved <name>: vendor <name>'s registry names $SOURCE_URL and the
+# package <name>; unless it is git-vendored (bootstrapped: no .commit), its
+# version is one of the package's tags, and its .commit that tag's commit.
+expect_moved() {
+    local name="$1" manifest=".vendored/manifests/$1" version commit
+    python3 - "$manifest.registry" "$SOURCE_URL" "$name" <<'PY' \
+        || fail "$manifest.registry does not name $SOURCE_URL and the package $name"
+import json, sys
+path, url, package = sys.argv[1:]
+registry = json.load(open(path))
+repo = str(registry.get("repo") or "")
+if "://" not in repo and ":" not in repo and repo.count("/") == 1:
+    repo = f"https://github.com/{repo}.git"
+sys.exit(0 if (repo, registry.get("package")) == (url, package) else 1)
+PY
+    version="$(cat "$manifest.version")"
+    [ "$name" != "$PACKAGE" ] || {
+        [ "$version" = "$CANDIDATE" ] || fail "$name is at $version, expected $CANDIDATE"
+        echo "real-install: $name is the package $name of $SOURCE_URL at $version"
+        return 0
+    }
+    commit="$(package_tag_commit "$name/v$version")"
+    [ -n "$commit" ] || fail "$name is at $version: no tag $name/v$version in $SOURCE_URL"
+    [ "$(cat "$manifest.commit")" = "$commit" ] \
+        || fail "$name's commit is $(cat "$manifest.commit"), its tag $name/v$version names $commit"
+    echo "real-install: $name is the package $name of $SOURCE_URL at $version"
+}
+
+# as_released: $AS_RELEASED, a bare copy of this repository as the release
+# of the commit under test will leave it: its tags (read from $SOURCE_URL),
+# the checkout's HEAD as its main (its default branch, where labels are
+# read), and that commit tagged $PACKAGE/v$CANDIDATE unless the tag exists.
+# Nothing is pushed or tagged anywhere real.
+AS_RELEASED=".git/as-released.git"
+as_released() {
+    git init -q --bare "$AS_RELEASED"
+    git -C "$AS_RELEASED" fetch -q "$SOURCE_URL" '+refs/tags/*:refs/tags/*' \
+        || fail "cannot fetch the tags of $SOURCE_URL"
+    git -C "$AS_RELEASED" fetch -q "$CHECKOUT" HEAD \
+        || fail "cannot fetch the commit under test from the checkout"
+    git -C "$AS_RELEASED" update-ref refs/heads/main FETCH_HEAD
+    git -C "$AS_RELEASED" symbolic-ref HEAD refs/heads/main
+    git -C "$AS_RELEASED" rev-parse -q --verify "refs/tags/$PACKAGE/v$CANDIDATE" >/dev/null \
+        || git -C "$AS_RELEASED" tag "$PACKAGE/v$CANDIDATE" FETCH_HEAD
+}
+
+case_move() {
+    local base name file before log="$SCRATCH_LOG"
+    bootstrap_release "$MOVE_GV"
+    python3 .vendored/install "$SEMVER_SPEC" --version "$MOVE_SEMVER" \
+        || fail "install of $SEMVER_SPEC $MOVE_SEMVER failed"
+    python3 .vendored/install "$CICD_SPEC" --version "$MOVE_CICD" \
+        || fail "install of $CICD_SPEC $MOVE_CICD failed"
+    [ -f .github/workflows/version-bump.yml ] \
+        || fail "git-semver $MOVE_SEMVER installed no .github/workflows/version-bump.yml"
+    commit "git-vendored $MOVE_GV, git-semver $MOVE_SEMVER, git-cicd $MOVE_CICD"
+    base="$(git rev-parse HEAD)"
+    for name in git-vendored git-semver git-cicd; do
+        cp ".vendored/manifests/$name.files" ".git/move-$name.files"
+    done
+
+    # The commands of the README section "Moving an install to the packages".
+    VENDOR_CHECKOUT="$CHECKOUT" bash "$PACKAGE_DIR/install.sh" "$CANDIDATE"
+    python3 .vendored/install "$CICD_SPEC:git-semver" \
+        || fail ".vendored/install $CICD_SPEC:git-semver failed"
+    python3 .vendored/install "$CICD_SPEC:git-cicd" \
+        || fail ".vendored/install $CICD_SPEC:git-cicd failed"
+
+    for name in git-vendored git-semver git-cicd; do
+        expect_moved "$name"
+        while IFS= read -r file; do
+            [ -z "$file" ] || [ ! -e "$file" ] \
+                || grep -qxF -- "$file" ".vendored/manifests/$name.files" \
+                || fail "$file of the old $name install is left, not listed by the new one"
+        done < ".git/move-$name.files"
+    done
+    [ ! -e .github/workflows/version-bump.yml ] \
+        || fail "git-semver's old .github/workflows/version-bump.yml is left"
+    commit "move to the packages of $SOURCE_URL"
+    CICD_SOURCE_BRANCH=chore/install-vendors GITHUB_HEAD_REF=chore/install-vendors \
+        python3 .vendored/check --base "$base" || fail ".vendored/check fails on the move"
+    "$CICD" verify || fail "git-cicd verify fails after the move"
+
+    # Until it is released, `all` would resolve the newest released
+    # git-vendored and go back to it: a local copy stands in for this
+    # repository as the release will leave it.
+    as_released
+    before="$(git status --porcelain)"
+    run_logged "$log" env GIT_CONFIG_COUNT=1 \
+        GIT_CONFIG_KEY_0="url.file://$PWD/$AS_RELEASED.insteadOf" \
+        GIT_CONFIG_VALUE_0="$SOURCE_URL" \
+        python3 .vendored/install all || fail "all after the move failed"
+    expect_in "$log" "changed_count=0"
+    [ "$(git status --porcelain)" = "$before" ] || fail "all after the move changed: $(git status --porcelain)"
+    echo "real-install: git-vendored $MOVE_GV, git-semver $MOVE_SEMVER and git-cicd $MOVE_CICD moved to the packages of $SOURCE_URL"
+}
+
 # run_case <case> <label> [token]: one case in a fresh scratch repository.
 run_case() {
     local name="$1" label="$2" token="${3:-}" scratch status
@@ -1022,13 +1157,13 @@ run_case() {
     echo "real-install: $label run, case $name, passed"
 }
 
-# run_once <label> [token]: the eight cases, the two regenerate cases, then
-# the four package cases.
+# run_once <label> [token]: the eight cases, the two regenerate cases, the
+# four package cases, then the move.
 run_once() {
     local name
     for name in install labelled override remove registry upgrade first unreadable \
             regenerate regenerate-control \
-            package package-labelled package-override package-bare; do
+            package package-labelled package-override package-bare move; do
         run_case "$name" "$@"
     done
     echo "real-install: $1 run passed"

@@ -1,9 +1,10 @@
 #!/usr/bin/env bats
-# Both installers (the root install.sh and git-cicd/install.sh) given each
-# form of version an installer hands them: a root version or tag, the
-# package's tag, another package's tag, the v<tag> of git-vendored before
-# 0.4.0, and strings that are none of these. With and without
-# VENDOR_CHECKOUT, with and without GH_TOKEN. Stub gh and curl on PATH log
+# The installer git-cicd/install.sh given each form of version an installer
+# hands it: a root version or tag, the package's tag, another package's tag,
+# the v<tag> of git-vendored before 0.4.0, and strings that are none of
+# these. With and without VENDOR_CHECKOUT, with and without GH_TOKEN. (The
+# root install.sh that handed root installs over to it is gone, gcd-478d.3:
+# the root tags keep theirs.) Stub gh and curl on PATH log
 # the ref and path asked for and serve files from a local copy of this
 # checkout at the tags the test declares (TAGS); any other ref is a 404.
 # Nothing reads a real token or the network.
@@ -12,7 +13,6 @@ bats_require_minimum_version 1.5.0
 load helper
 
 INSTALL_DIR=.vendored/pkg/git-cicd
-HANDOVER="git-cicd: this install now follows the git-cicd package (mangimangi/git-cicd:git-cicd)"
 # the tags of the repository in this world, and a commit of it (an override)
 COMMIT=cb2e1390f1b6ee9794099ac81360744f73114f81
 TAGS="v0.6.0 v0.6.1 git-cicd/v0.6.0 git-cicd/v0.6.1 git-vendored/v0.5.0 git-semver/v0.6.0 $COMMIT"
@@ -20,19 +20,17 @@ TAGS="v0.6.0 v0.6.1 git-cicd/v0.6.0 git-cicd/v0.6.1 git-vendored/v0.5.0 git-semv
 setup() {
     common_setup
     export TAGS
-    # MIRROR: a local copy of this checkout (the root installer and the package)
+    # MIRROR: a local copy of this checkout (the package)
     MIRROR="$BATS_TEST_TMPDIR/mirror"
     mkdir -p "$MIRROR/git-cicd/templates"
-    cp "$REPO_ROOT/install.sh" "$MIRROR/"
     cp "$ROOT/install.sh" "$ROOT/VERSION" "$ROOT/git-cicd" \
         "$ROOT/git-host.requires.json" "$MIRROR/git-cicd/"
     cp -r "$ROOT/templates/." "$MIRROR/git-cicd/templates/"
     export MIRROR
     VERSION="$(cat "$ROOT/VERSION")"
-    # ALONE: each installer downloaded by itself (no checkout beside it)
+    # ALONE: the installer downloaded by itself (no checkout beside it)
     ALONE="$BATS_TEST_TMPDIR/alone"
-    mkdir -p "$ALONE/root" "$ALONE/package"
-    cp "$REPO_ROOT/install.sh" "$ALONE/root/install.sh"
+    mkdir -p "$ALONE/package"
     cp "$ROOT/install.sh" "$ALONE/package/install.sh"
 
     # gh api repos/<repo>/contents/<path>?ref=<ref> --jq .content
@@ -77,7 +75,7 @@ SH
     export VENDOR_INSTALL_DIR="$INSTALL_DIR"
 }
 
-# run_installer <root|package> <checkout|alone> <token|none> [VAR=value...] -- [args...]
+# run_installer package <checkout|alone> <token|none> [VAR=value...] -- [args...]
 run_installer() {
     local which="$1" where="$2" token="$3" script
     shift 3
@@ -89,7 +87,7 @@ run_installer() {
     rm -f "$VENDOR_MANIFEST"
     if [ "$where" = checkout ]; then
         envs+=("VENDOR_CHECKOUT=$MIRROR")
-        if [ "$which" = root ]; then script="$MIRROR/install.sh"; else script="$MIRROR/git-cicd/install.sh"; fi
+        script="$MIRROR/git-cicd/install.sh"
     else
         script="$ALONE/$which/install.sh"
     fi
@@ -137,12 +135,12 @@ assert_installed() {
     # the version said is git-cicd's at that commit, not the string given
     [[ "$output" == "Installing git-cicd v$VERSION from mangimangi/git-cicd"* ]]
     [[ "$output" == *"Done! git-cicd v$VERSION installed." ]]
-    # stderr: the handover (root), and one line when the tag is another package's
+    # stderr: one line when the tag is another package's
     local warn="git-cicd: install.sh was given $other, a tag of the package ${other%%/*}, not of git-cicd; installing git-cicd as it is at that commit (updating git-vendored to 0.4.0 or later stops this)"
     local line count=0
     while IFS= read -r line; do
         case "$line" in
-            ""|"$HANDOVER") ;;
+            "") ;;
             "$warn") count=$((count + 1)) ;;
             *) echo "unexpected stderr: $line" >&2; return 1 ;;
         esac
@@ -151,14 +149,14 @@ assert_installed() {
 }
 
 # each <expected ref without a checkout> [other package's tag] -- <env/args as run_installer>
-# runs both installers with and without a checkout and a token
+# runs the installer with and without a checkout and a token
 each() {
     local ref="$1" other=""
     shift
     if [ "$1" != "--" ]; then other="$1"; shift; fi
     shift
     local which where token
-    for which in root package; do
+    for which in package; do
         for where in checkout alone; do
             for token in token none; do
                 echo "# $which $where $token: $*" >&2
@@ -211,7 +209,7 @@ each() {
     for given in latest 1.2 vgit-cicd/v0.6.0 'git-cicd/v0.6.0/../x' \
         'v0.6.1;x' 'Git-Cicd/v0.6.1' '../v0.6.1' 'git-cicd/0.6.1' cb2e139 \
         "v$COMMIT" "${COMMIT^^}" ''; do
-        for which in root package; do
+        for which in package; do
             for where in checkout alone; do
                 for token in token none; do
                     # an empty VENDOR_REF falls back to the argument
@@ -230,7 +228,7 @@ each() {
 
 @test "a VENDOR_REF v<tag> that is not v\$1 is not taken for git-vendored 0.0.31's" {
     local which
-    for which in root package; do
+    for which in package; do
         run_installer "$which" alone none VENDOR_REF=vgit-cicd/v0.6.0 -- git-cicd/v0.6.1
         [ "$status" -eq 1 ]
         [[ "$stderr" == *"was given 'vgit-cicd/v0.6.0'"* ]]

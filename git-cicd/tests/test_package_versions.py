@@ -1,8 +1,9 @@
 """The package git-cicd has its own version, changelog and tag series
 (git-semver's component `git-cicd` in .vendored/configs/git-semver.json:
-git-cicd/VERSION, git-cicd/CHANGELOG.md, tags git-cicd/vX.Y.Z); the root
-keeps its series for the root install.sh alone, whose last release is
-v0.6.1 (the fix of its handover for a git-vendored older than 0.4.0).
+git-cicd/VERSION, git-cicd/CHANGELOG.md, tags git-cicd/vX.Y.Z). The root
+has no component any more (gcd-478d.3): its series ended at v0.6.1, the
+last root install.sh (the handover of root installs to the package), which
+the tag keeps; mangimangi/git-cicd is installed only by package.
 
 Each test works in a scratch copy of this repository's working tree, run
 with the installed git-semver (.vendored/pkg/git-semver/git-semver, copied
@@ -19,6 +20,8 @@ import pytest
 from tests.conftest import REPO_ROOT, Repo, copy_working_tree
 
 SEMVER = ".vendored/pkg/git-semver/git-semver"
+# What check-bump says of the root, which has no component.
+ROOT_SKIPPED = "root: skipped (no 'files' configured)"
 
 
 def read(path):
@@ -57,35 +60,30 @@ def tags(repo):
     return set(repo.git("tag", "-l").split())
 
 
-def test_both_series_meet_at_0_6():
-    """The two series meet at 0.6.0 (the move) and were both raised to 0.6.1
-    (the fix of the root install.sh for a git-vendored older than 0.4.0), the
-    root's last release: a root install updated to v0.6.1 finds itself
-    current in the package series."""
-    assert read(REPO_ROOT / "VERSION") == "0.6.1"
+def test_the_package_series_is_past_the_last_root_release():
+    """The root's last release, v0.6.1, and the package's git-cicd/v0.6.1
+    are the same version: a root install updated to v0.6.1 finds itself
+    current in the package series. The root has no VERSION of its own."""
+    assert not (REPO_ROOT / "VERSION").exists()
     package = tuple(int(part) for part in
                     read(REPO_ROOT / "git-cicd" / "VERSION").split("."))
     assert package >= (0, 6, 1)
 
 
 def test_versions_are_read_per_component(scratch):
-    root = semver(scratch, "version")
-    assert root.returncode == 0, root.stderr
-    assert root.stdout.strip() == read(scratch.path / "VERSION")
-    package = semver(scratch, "version", "--subdir", "git-cicd")
-    assert package.returncode == 0, package.stderr
-    assert package.stdout.strip() == read(scratch.path / "git-cicd/VERSION")
+    for name in ("git-cicd", "git-vendored", "git-semver"):
+        package = semver(scratch, "version", "--subdir", name)
+        assert package.returncode == 0, package.stderr
+        assert package.stdout.strip() == read(scratch.path / f"{name}/VERSION")
 
 
-def test_tag_creates_the_root_and_the_package_tag(scratch):
+def test_tag_creates_the_package_tags(scratch):
     """On the merge into main the release tags each component whose version
-    is untagged: exactly v<VERSION>, git-cicd/v<git-cicd/VERSION>,
+    is untagged: exactly git-cicd/v<git-cicd/VERSION>,
     git-vendored/v<git-vendored/VERSION> and git-semver/v<git-semver/VERSION>
-    (v0.6.0 and git-cicd/v0.6.0 at the move of git-cicd; git-vendored/v0.5.0
-    and git-semver/v0.6.0 when they are first released from here), and
-    nothing else."""
-    expected = {f"v{read(scratch.path / 'VERSION')}",
-                f"git-cicd/v{read(scratch.path / 'git-cicd/VERSION')}",
+    (git-vendored/v0.5.0 and git-semver/v0.6.0 when they were first released
+    from here), and nothing else: no root tag (the root has no VERSION)."""
+    expected = {f"git-cicd/v{read(scratch.path / 'git-cicd/VERSION')}",
                 f"git-vendored/v{read(scratch.path / 'git-vendored/VERSION')}",
                 f"git-semver/v{read(scratch.path / 'git-semver/VERSION')}"}
     for tag in expected & tags(scratch):  # made by a release already
@@ -115,7 +113,7 @@ def test_a_change_to_the_package_needs_the_package_bump_only(scratch):
     result = check_bump(scratch)
     assert result.returncode == 1, result.stdout + result.stderr
     lines = result.stdout.splitlines()
-    assert "root: no configured file changed" in lines
+    assert ROOT_SKIPPED in lines
     assert any(line.startswith("git-cicd: FAIL: configured files changed "
                                "(git-cicd/git-cicd)") for line in lines)
     assert not any(line.startswith("root: FAIL") for line in lines)
@@ -127,23 +125,22 @@ def test_a_change_to_the_package_needs_the_package_bump_only(scratch):
     scratch.commit("raise the package's version")
     result = check_bump(scratch)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "root: no configured file changed" in result.stdout.splitlines()
+    assert ROOT_SKIPPED in result.stdout.splitlines()
     assert "git-cicd: version raised" in result.stdout
 
 
-def test_a_change_to_the_root_installer_needs_the_root_bump(scratch):
-    """The root install.sh is the root component's only file: changing it
-    fails check-bump for the root alone."""
-    installer = scratch.path / "install.sh"
-    installer.write_text(installer.read_text() + "# a change\n")
-    scratch.commit("change the root installer")
+def test_a_change_outside_the_packages_needs_no_bump(scratch):
+    """The root has no component: a change to a file outside the packages
+    (the root README.md) needs no version raised."""
+    readme = scratch.path / "README.md"
+    readme.write_text(readme.read_text() + "a change\n")
+    scratch.commit("change the root README")
     result = check_bump(scratch)
-    assert result.returncode == 1, result.stdout + result.stderr
+    assert result.returncode == 0, result.stdout + result.stderr
     lines = result.stdout.splitlines()
-    assert any(line.startswith("root: FAIL: configured files changed "
-                               "(install.sh)") for line in lines)
-    assert "git-cicd: no configured file changed" in lines
-    assert "git-vendored: no configured file changed" in lines
+    assert ROOT_SKIPPED in lines
+    for name in ("git-cicd", "git-vendored", "git-semver"):
+        assert f"{name}: no configured file changed" in lines
 
 
 def test_a_change_to_git_vendored_needs_its_bump_only(scratch):
@@ -156,7 +153,7 @@ def test_a_change_to_git_vendored_needs_its_bump_only(scratch):
     result = check_bump(scratch)
     assert result.returncode == 1, result.stdout + result.stderr
     lines = result.stdout.splitlines()
-    assert "root: no configured file changed" in lines
+    assert ROOT_SKIPPED in lines
     assert "git-cicd: no configured file changed" in lines
     assert any(line.startswith("git-vendored: FAIL: configured files changed "
                                "(git-vendored/templates/install)")
@@ -169,7 +166,7 @@ def test_a_change_to_git_vendored_needs_its_bump_only(scratch):
     result = check_bump(scratch)
     assert result.returncode == 0, result.stdout + result.stderr
     lines = result.stdout.splitlines()
-    assert "root: no configured file changed" in lines
+    assert ROOT_SKIPPED in lines
     assert "git-cicd: no configured file changed" in lines
     assert "git-vendored: version raised" in result.stdout
 
