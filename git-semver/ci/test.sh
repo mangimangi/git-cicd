@@ -19,7 +19,7 @@ FLOOR="$(sed -n 's/^requires-python *= *">= *\([0-9][0-9.]*\)".*/\1/p' pyproject
 VENV="${XDG_CACHE_HOME:-$HOME/.cache}/git-semver-ci/venv-$FLOOR"
 MIN_COVERAGE=99
 COVERED=(git-semver release)
-SETUP_HINT="run: .vendored/pkg/git-cicd/git-cicd check --setup"
+SETUP_HINT="run: git-cicd/git-cicd check --setup (from the repository's root)"
 
 if [ -n "$FLOOR" ] && [ -x "$VENV/bin/python" ]; then
     PYTHON="$VENV/bin/python"

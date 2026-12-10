@@ -15,7 +15,9 @@
 #
 # Then, for each package that has its own <package>/ci/setup.sh (git-vendored:
 # pyyaml, coverage with a subprocess hook, in its own virtualenv under
-# $XDG_CACHE_HOME/git-vendored-ci), runs that script from the package's
+# $XDG_CACHE_HOME/git-vendored-ci; git-semver: pytest, coverage 7.10+, pyyaml
+# and a bats, in its own virtualenv under $XDG_CACHE_HOME/git-semver-ci),
+# runs that script from the package's
 # directory, as ci/test.sh runs the package's own <package>/ci/test.sh. A
 # failing package setup fails this one.
 set -euo pipefail

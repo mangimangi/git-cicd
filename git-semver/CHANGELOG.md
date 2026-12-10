@@ -2,6 +2,11 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.6.0] - 2026-12-10
+
+### Changed
+- gcd-86ca: git-semver's files come into [`mangimangi/git-cicd`](https://github.com/mangimangi/git-cicd) as its package `git-semver/`, with their history up to 0.5.1 (brought across from `mangimangi/git-semver` `main` at `fd3565d`). The package is versioned by `git-semver/VERSION` (the component `git-semver` of that repository's `.vendored/configs/git-semver.json`) and tested by that repository's `test` job at its own gate (99% line coverage of `git-semver` and `release`, in total and per file). `ci/test.sh` names `git-cicd/git-cicd check --setup` (from the repository's root) as the setup to run.
+
 ## [0.5.1] - 2026-11-29
 
 ### Changed

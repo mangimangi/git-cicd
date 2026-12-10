@@ -7,7 +7,9 @@
 #
 # A package that has its own <package>/ci/test.sh (git-vendored: its gate is
 # a coverage run with a subprocess hook, pyyaml, GIT_VENDORED_ROOT and a
-# per-file 99% check besides the total) is handed to it instead: that script
+# per-file 99% check besides the total; git-semver: coverage with subprocess
+# measurement, pyyaml, and a 99% check of git-semver and release in total and
+# per file) is handed to it instead: that script
 # runs from the package's directory, with the token sentinels below, and runs
 # the package's pytest and bats suites at the package's own gate; its exit
 # code counts like any other suite's. A package without one (git-cicd) takes
@@ -37,7 +39,7 @@ set -euo pipefail
 
 # The packages whose tests run, each a directory of the repository holding
 # pyproject.toml and tests/.
-PACKAGES=(git-cicd git-vendored)
+PACKAGES=(git-cicd git-vendored git-semver)
 
 for TOKEN in CICD_WRITE_TOKEN CICD_READ_TOKEN VENDOR_PAT GH_TOKEN GITHUB_TOKEN; do
     export "$TOKEN=git-cicd-test-sentinel"

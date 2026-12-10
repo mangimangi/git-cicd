@@ -1,5 +1,6 @@
 """Tests for git-deps.labels.json: reading, checking and writing labels."""
 
+import fnmatch
 import json
 import re
 import subprocess
@@ -207,9 +208,13 @@ class TestVersionTags:
             git_semver.split_version_tag(tag)
 
     def test_schema_listed_in_files(self):
+        # The package's component in the config of the repository holding
+        # it (mangimangi/git-cicd, the package's parent directory).
         config = json.loads(
-            (ROOT / ".vendored/configs/git-semver.json").read_text())
-        assert "templates/labels.schema" in config["files"]
+            (ROOT.parent / ".vendored/configs/git-semver.json").read_text())
+        assert any(fnmatch.fnmatchcase("git-semver/templates/labels.schema",
+                                       pattern)
+                   for pattern in config["git-semver"]["files"])
         schema = json.loads((ROOT / "templates/labels.schema").read_text())
         assert schema["properties"]["format"]["const"] == 1
 

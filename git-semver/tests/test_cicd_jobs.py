@@ -1,4 +1,5 @@
-"""This repository's update-vendored and remove-vendored jobs.
+"""The update-vendored and remove-vendored jobs of the repository holding
+this package (mangimangi/git-cicd, whose root is the package's parent).
 
 Both are taken from git-vendored's jobs.json with an include line in
 .vendored/configs/git-cicd.json (git-vendored tests the shipped scripts);
@@ -14,10 +15,12 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).parent.parent
+PACKAGE = Path(__file__).resolve().parent.parent
+ROOT = PACKAGE.parent
 CONFIG = ROOT / ".vendored" / "configs" / "git-cicd.json"
 GIT_VENDORED_JOBS = ".vendored/pkg/git-vendored/jobs.json"
-GIT_CICD = ROOT / ".vendored" / "pkg" / "git-cicd" / "git-cicd"
+# git-cicd is the package git-cicd/ of the repository, not a vendor of it.
+GIT_CICD = ROOT / "git-cicd" / "git-cicd"
 JOBS = ("update-vendored", "remove-vendored")
 
 
@@ -67,7 +70,7 @@ def test_job_declares_only_cicd_write_token(job):
 def test_no_own_script_for_either_job():
     for job in JOBS:
         assert not (ROOT / "ci" / f"{job}.sh").exists()
-        assert not (ROOT / "tests" / "bats" / f"{job}.bats").exists()
+        assert not (PACKAGE / "tests" / "bats" / f"{job}.bats").exists()
 
 
 def _git_cicd(*args, env=None):

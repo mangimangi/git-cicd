@@ -99,7 +99,7 @@ setup() {
     stub bats
     run bash "$ROOT/ci/test.sh"
     [ "$status" -eq 1 ]
-    [[ "$output" == *"pytest, pyyaml or coverage 7.10+ is not installed; run: .vendored/pkg/git-cicd/git-cicd check --setup"* ]]
+    [[ "$output" == *"pytest, pyyaml or coverage 7.10+ is not installed; run: git-cicd/git-cicd check --setup (from the repository's root)"* ]]
     not_logged "python3 -m coverage"
 }
 
@@ -107,6 +107,6 @@ setup() {
     rm "$VENV/bin/bats"
     run bash "$ROOT/ci/test.sh"
     [ "$status" -eq 1 ]
-    [[ "$output" == *"bats is not installed; run: .vendored/pkg/git-cicd/git-cicd check --setup"* ]]
+    [[ "$output" == *"bats is not installed; run: git-cicd/git-cicd check --setup (from the repository's root)"* ]]
     not_logged "python -m coverage"
 }
