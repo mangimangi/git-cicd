@@ -6,10 +6,14 @@ git-cicd decides which of a repository's jobs a change needs, runs them and repo
 `mangimangi/git-cicd:git-cicd` with `git-cicd/install.sh` and `git-cicd/templates/`. It is the
 package `git-cicd/` of this repository. git-vendored, which installs, updates, removes and protects
 the vendors under `.vendored/`, is the package `git-vendored/` beside it (brought from
-`mangimangi/git-vendored` with its history; that repository stays the released source until the
-package is released from here); git-semver, which tells versions and releases, is the package
-`git-semver/` (brought from `mangimangi/git-semver` with its history; that repository stays the
-released source until the package is released from here). `README.md` at the root lists
+`mangimangi/git-vendored` with its history; released from here as the tags `git-vendored/vX.Y.Z`
+since `git-vendored/v0.5.0`); git-semver, which tells versions and releases, is the package
+`git-semver/` (brought from `mangimangi/git-semver` with its history; released from here as the
+tags `git-semver/vX.Y.Z` since `git-semver/v0.6.0`). This repository runs its own released
+packages: `.vendored/` holds git-vendored, git-semver and git-cicd installed from the packages of
+`mangimangi/git-cicd` (their registries name it and the package), beside git-dev and git-host; a
+change to a package reaches `.vendored/` only by a release (the version raised in the pull
+request, the merge into `main` tags it) and then the `update-vendored` job. `README.md` at the root lists
 the packages.
 
 ## Where things are
@@ -69,7 +73,7 @@ When the rules are silent, or a boundary is unclear, stop and ask the owner; do 
 
 - A session never adds, changes or deletes a vendor-protected file (under `.vendored/`, and the workflows vendors install) and never runs `.vendored/install` by hand; the editable configs under `.vendored/configs/` may change. Before finishing, run `python3 .vendored/check --base origin/<pr-target>` and undo what it reports.
 - Vendors are updated only by the `update-vendored` job (removed only by `remove-vendored`), started by the owner or the workspace; a task that needs one installed finishes the rest, then stops and says so (`madp stop "<question>"`).
-- A release is made by raising the version in the pull request: a change to a file in `files` of the component `git-cicd` (or `git-vendored`, `git-semver`) of `.vendored/configs/git-semver.json` runs `.vendored/pkg/git-semver/git-semver bump patch --subdir git-cicd --no-push` (`--subdir git-vendored`, `--subdir git-semver`); `version-check` fails a pull request into `main` without it. `git-vendored/VERSION` is 0.5.0, to be tagged `git-vendored/v0.5.0`, and `git-semver/VERSION` is 0.6.0, to be tagged `git-semver/v0.6.0`, when the owner releases them.
+- A release is made by raising the version in the pull request: a change to a file in `files` of the component `git-cicd` (or `git-vendored`, `git-semver`) of `.vendored/configs/git-semver.json` runs `.vendored/pkg/git-semver/git-semver bump patch --subdir git-cicd --no-push` (`--subdir git-vendored`, `--subdir git-semver`); `version-check` fails a pull request into `main` without it. The merge into `main` tags the raised version (`<package>/vX.Y.Z`); the installed release reaches `.vendored/` by the `update-vendored` job, never by the pull request that changes the package (rule 7).
 - The thing to wait on is the `Verdict / git-cicd:verdict` commit status.
 
 ## From incidents

@@ -18,27 +18,27 @@ A package is installed and updated by git-vendored (0.4.0 or later) from the
 vendor address `mangimangi/git-cicd:<package>`, e.g.
 `mangimangi/git-cicd:git-cicd`; git-vendored runs the package's
 `<package>/install.sh` at its tag `<package>/vX.Y.Z`. The package's README
-says what it installs and how it is configured. `mangimangi/git-cicd` is
-installed only by package: it has no root vendor any more (the root
-`install.sh` that handed root installs over to the package, and the root
-`VERSION`, ended with the root tag `v0.6.1`, which keeps them). An install
+says what it installs and how it is configured. git-vendored is released
+from here since `git-vendored/v0.5.0`, git-semver since `git-semver/v0.6.0`.
+`mangimangi/git-cicd` is installed only by package: it has no root vendor
+any more (the root `install.sh` that handed root installs over to the
+package, and the root `VERSION`, ended with the root tag `v0.6.1`, which
+keeps them). An install
 made before the packages is moved to them with the commands of
 [git-vendored/README.md](git-vendored/README.md), "Moving an install to the
-packages". Until git-vendored is
-released from here (its first tag `git-vendored/v0.5.0`), installs come from
-[mangimangi/git-vendored](https://github.com/mangimangi/git-vendored), which
-stays its released source, and a repository that installed it from there
-keeps updating from there until that repository's last release hands it over
-to the package `mangimangi/git-cicd:git-vendored`
-([git-vendored/README.md](git-vendored/README.md), "Quick Start"). Likewise,
-until git-semver is released from here (its first tag `git-semver/v0.6.0`),
-installs come from [mangimangi/git-semver](https://github.com/mangimangi/git-semver),
-its released source, and a repository that installed it from there keeps
-updating from there until it is moved to the package
-`mangimangi/git-cicd:git-semver`
-([git-semver/README.md](git-semver/README.md), "Installation").
+packages" (an install from `mangimangi/git-vendored` or
+`mangimangi/git-semver` keeps updating from there until it is moved).
 
 ## Working on this repository
+
+This repository runs its own released packages: `.vendored/` holds
+git-vendored, git-semver and git-cicd installed from the packages of
+`mangimangi/git-cicd` (`.vendored/manifests/<package>.registry` names this
+repository and the package), so its jobs run the released tools, never the
+source under change. A change to a package reaches `.vendored/` by a
+release, then an update: the pull request raises the package's version, the
+merge into `main` tags it `<package>/vX.Y.Z`, and the `update-vendored` job
+installs that release here in a pull request of its own.
 
 The repository's own jobs are in `.vendored/configs/git-cicd.json` and their
 scripts in `ci/`; `ci/test.sh` runs each package's tests from that package's
