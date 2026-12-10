@@ -13,7 +13,8 @@ import shutil
 
 import pytest
 
-from tests.conftest import ROOT, git_cicd
+from tests.conftest import (ROOT, Repo, copy_committed_vendored, git_cicd,
+                            vendor_check)
 
 
 GIT_VENDORED_JOBS = ".vendored/pkg/git-vendored/jobs.json"
@@ -578,53 +579,74 @@ def test_remove_vendored_workflow_gives_it_only_the_write_token():
 OWNERS_TOOLS = ("git-vendored", "git-semver", "git-dev")
 
 
-def _installed_install():
-    import importlib.machinery
-    import importlib.util
-    loader = importlib.machinery.SourceFileLoader(
-        "vendored_install", str(ROOT / ".vendored/install"))
-    spec = importlib.util.spec_from_loader("vendored_install", loader)
-    module = importlib.util.module_from_spec(spec)
-    loader.exec_module(module)
-    return module
-
-
-def test_updates_of_the_owners_tools_merge_on_green(monkeypatch):
-    """The installed .vendored/install reads `automerge` as true for each of
-    the owner's tools installed here, keeps it as the repository's own field
-    on an update, and so requests auto-merge for an update of any of them.
-    An update that also changes a vendor that does not allow auto-merge (a
-    made-up entry in this test's own data, not an installed vendor, so the
-    test holds whichever other vendors are installed) does not request it."""
-    install = _installed_install()
-    monkeypatch.chdir(ROOT)
-    vendors = install.load_config()["vendors"]
+def test_updates_of_the_owners_tools_merge_on_green():
+    """Each of the owner's tools installed here says `"automerge": true` in
+    its registry (.vendored/manifests/<vendor>.registry, git-vendored's
+    documented file), which is what asks the installer to merge an update
+    of it on green. How the installer reads that field and decides is
+    git-vendored's, proved by its own tests; that an owner may change the
+    field is proved below through the vendor check's command."""
     for name in OWNERS_TOOLS:
-        assert vendors[name]["automerge"] is True, name
-    assert "automerge" in install.REPO_OWNED_FIELDS
-    changed = [{"vendor": n} for n in OWNERS_TOOLS]
-    assert install._automerge_decision(changed, vendors)[0] is True
-    with_other = dict(vendors, **{"made-up-vendor": {}})
-    assert install._automerge_decision(
-        changed + [{"vendor": "made-up-vendor"}], with_other)[0] is False
+        registry = json.loads(
+            (ROOT / f".vendored/manifests/{name}.registry").read_text())
+        assert registry.get("automerge") is True, name
 
 
-def test_the_vendor_check_does_not_protect_a_registry(monkeypatch):
-    """A registry is the repository's file: the installed `.vendored/check`
-    protects what each manifest lists and its .files, .version, .commit and
-    .schema, never a .registry."""
-    import importlib.machinery
-    import importlib.util
-    loader = importlib.machinery.SourceFileLoader(
-        "vendored_check", str(ROOT / ".vendored/check"))
-    spec = importlib.util.spec_from_loader("vendored_check", loader)
-    check = importlib.util.module_from_spec(spec)
-    loader.exec_module(check)
-    monkeypatch.chdir(ROOT)
-    vendors = check.load_config()["vendors"]
-    registries = [f".vendored/manifests/{n}.registry" for n in vendors]
-    for name, registry in vendors.items():
-        protected = check.get_protected_files(name, registry)
-        for path in registries:
-            assert not check.matches_any_pattern(path, protected), \
-                (name, path)
+# A branch an owner's ordinary pull request comes from: neither a vendor's
+# install branch nor the installer's or remover's chore/ branches.
+OWNER_BRANCH = "owner/edit-registry"
+
+
+def _registry_change(tmp_path, change):
+    """A scratch repository holding `.vendored/` as committed here: commit
+    it, branch to OWNER_BRANCH, let change(path, registry) edit the tree,
+    commit, and return the result of `.vendored/check --base <first commit>`
+    run as that branch's change."""
+    path = tmp_path / "scratch"
+    path.mkdir()
+    repo = Repo(path)
+    copy_committed_vendored(path)
+    base = repo.commit("vendored as committed")
+    repo.git("checkout", "-q", "-b", OWNER_BRANCH)
+    registry = path / ".vendored/manifests/git-semver.registry"
+    change(path, registry)
+    repo.commit("the owner's change")
+    return vendor_check(path, base, OWNER_BRANCH)
+
+
+def _edit_registry(registry, **fields):
+    data = json.loads(registry.read_text())
+    data.update(fields)
+    registry.write_text(json.dumps(data, indent=2) + "\n")
+
+
+def test_an_owner_may_change_a_registrys_repository_owned_field(tmp_path):
+    """A registry's `automerge` (like `private` and `dependency_mode`) is the
+    repository's: an owner's pull request that changes only that field in
+    one vendor's .registry passes the installed vendor check's command."""
+    def flip_automerge(path, registry):
+        before = json.loads(registry.read_text())["automerge"]
+        _edit_registry(registry, automerge=not before)
+
+    result = _registry_change(tmp_path, flip_automerge)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_an_owner_may_not_change_a_vendor_owned_field_and_its_files(tmp_path):
+    """A registry's `allowed` is the vendor's: a pull request that changes
+    it and edits a file the vendor protects fails the vendor check. (The
+    widened `allowed` here does not cover the edited file: the check
+    installed when this was written, git-vendored 0.3.3, reads `allowed`
+    from the head, so a branch that widens it over the file it edits still
+    passes there.)"""
+    protected = ".vendored/pkg/git-semver/release"
+
+    def widen_allowed_and_edit(path, registry):
+        allowed = json.loads(registry.read_text()).get("allowed", [])
+        _edit_registry(registry, allowed=allowed + ["docs/git-semver.md"])
+        with open(path / protected, "a") as f:
+            f.write("# edited\n")
+
+    result = _registry_change(tmp_path, widen_allowed_and_edit)
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert protected in result.stdout
