@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.0] - 2026-12-10
+
+### Changed
+- gcd-ab12: **git-vendored now lives in [`mangimangi/git-cicd`](https://github.com/mangimangi/git-cicd) as its package `git-vendored/`**, released as the tags `git-vendored/vX.Y.Z` of that repository (vendor address `mangimangi/git-cicd:git-vendored`). Its history up to 0.4.1 was brought across from `mangimangi/git-vendored` `main` at `cbafc35`.
+- **An adopter has nothing to do**: the files installed are the same, in the same places (`.vendored/install`, `check`, `remove`, `feedback`, `audit`, `lib/`, `pkg/git-vendored/`, the manifests), and no command, job, file or variable is renamed. A repository that installed git-vendored from `mangimangi/git-vendored` keeps updating from there (its registry names that repository) until that repository's last release hands it over to the package.
+- `git-vendored/install.sh` is the package's installer: run from a checkout of `mangimangi/git-cicd` it copies the files from its `git-vendored/` (a download reads the tag `git-vendored/vX.Y.Z`); it takes the version as `X.Y.Z`, `vX.Y.Z`, `git-vendored/vX.Y.Z` or a commit id and refuses anything else, naming what it was given. A bootstrap with no registry installed registers git-vendored as the package of the repository it came from (`.vendored/manifests/git-vendored.registry` with `"package": "git-vendored"`, and a `{}` `.vendored/configs/git-vendored.json`); an existing registry is never overwritten.
+- The update's handover follows a registry that names a package: the newest version (or the one named, its labels and an override) is resolved in that package's tag series, and `git-vendored/templates/install` of the repository at that tag runs. A registry with no package works as before.
+
 ## [0.4.1] - 2026-12-10
 
 ### Fixed
