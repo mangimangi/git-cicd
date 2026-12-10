@@ -3,47 +3,95 @@
   "jobs": {
     "test": {
       "name": "Unit Tests",
-      "on": ["open"],
-      "branches": ["**"],
-      "paths": ["git-cicd/**", "git-vendored/**", "git-semver/**", "ci/**", ".vendored/pkg/git-vendored/jobs.json"],
+      "on": [
+        "open"
+      ],
+      "branches": [
+        "**"
+      ],
+      "paths": [
+        "git-cicd/**",
+        "git-vendored/**",
+        "git-semver/**",
+        "ci/**",
+        ".vendored/pkg/git-vendored/jobs.json"
+      ],
       "setup": "ci/setup.sh",
-      "steps": ["ci/test.sh"],
+      "steps": [
+        "ci/test.sh"
+      ],
       "manual": false
     },
     "version-check": {
       "name": "Version Check",
-      "on": ["open"],
-      "branches": ["main"],
-      "steps": [[".vendored/pkg/git-semver/git-semver", "check-bump"]],
-      "secrets": ["CICD_WRITE_TOKEN"],
+      "on": [
+        "open"
+      ],
+      "branches": [
+        "main"
+      ],
+      "steps": [
+        [
+          ".vendored/pkg/git-semver/git-semver",
+          "check-bump"
+        ]
+      ],
+      "secrets": [
+        "CICD_WRITE_TOKEN"
+      ],
       "manual": false
     },
     "release": {
       "name": "Release",
-      "on": ["merge"],
-      "branches": ["main"],
-      "steps": [".vendored/pkg/git-semver/release"]
+      "on": [
+        "merge"
+      ],
+      "branches": [
+        "main"
+      ],
+      "steps": [
+        ".vendored/pkg/git-semver/release"
+      ]
     },
     "vendor-check": {
       "name": "Check Vendor Files",
-      "on": ["open"],
-      "branches": ["**"],
-      "steps": ["ci/vendor-check.sh"],
+      "on": [
+        "open"
+      ],
+      "branches": [
+        "**"
+      ],
+      "steps": [
+        "ci/vendor-check.sh"
+      ],
       "manual": false
     },
     "real-install": {
       "name": "Real Install",
-      "on": ["open"],
-      "branches": ["**"],
-      "paths": ["git-vendored/**", "ci/**"],
-      "secrets": ["CICD_WRITE_TOKEN"],
-      "steps": ["git-vendored/ci/real-install.sh"],
+      "on": [
+        "open"
+      ],
+      "branches": [
+        "**"
+      ],
+      "paths": [
+        "git-vendored/**",
+        "ci/**"
+      ],
+      "secrets": [
+        "CICD_WRITE_TOKEN"
+      ],
+      "steps": [
+        "git-vendored/ci/real-install.sh"
+      ],
       "manual": false
     },
     "validate": {
       "name": "Validate Vendor",
       "on": [],
-      "branches": ["**"],
+      "branches": [
+        "**"
+      ],
       "inputs": {
         "repo": {
           "description": "GitHub repo to validate (owner/repo)",
@@ -54,18 +102,40 @@
           "default": "latest"
         }
       },
-      "steps": ["git-vendored/ci/validate.sh"]
+      "steps": [
+        "git-vendored/ci/validate.sh"
+      ]
     }
   },
-  "include": [{
-    "path": ".vendored/pkg/git-dev/jobs.json",
-    "jobs": {"upgrade-check": {}}
-  }, {
-    "path": ".vendored/pkg/git-vendored/jobs.json",
-    "jobs": {
-      "update-vendored": {"secrets": ["CICD_WRITE_TOKEN"]},
-      "remove-vendored": {"secrets": ["CICD_WRITE_TOKEN"]}
+  "include": [
+    {
+      "path": ".vendored/pkg/git-dev/jobs.json",
+      "jobs": {
+        "upgrade-check": {}
+      }
+    },
+    {
+      "path": ".vendored/pkg/git-vendored/jobs.json",
+      "jobs": {
+        "update-vendored": {
+          "secrets": [
+            "CICD_WRITE_TOKEN"
+          ]
+        },
+        "remove-vendored": {
+          "secrets": [
+            "CICD_WRITE_TOKEN"
+          ]
+        }
+      }
     }
-  }],
-  "needs_nothing": [".pearls/**", ".madreperla/**", "*.md", "git-cicd/*.md", "LICENSE", "git-cicd/docs/**"]
+  ],
+  "needs_nothing": [
+    ".pearls/**",
+    ".madreperla/**",
+    "*.md",
+    "git-cicd/*.md",
+    "LICENSE",
+    "git-cicd/docs/**"
+  ]
 }

@@ -18,7 +18,7 @@
 # such a job this file does not vary with the config at all, only with the
 # git-cicd version (and the tool path, which is where git-cicd is installed).
 # Whoever upgrades git-cicd, or changes the config, runs
-#   git-cicd/git-cicd generate
+#   .vendored/pkg/git-cicd/git-cicd generate
 # and commits what it writes in the same pull request. CI regenerates the
 # files, compares them whole and fails the verdict when they differ.
 #
@@ -162,7 +162,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           mkdir -p "$RUNNER_TEMP/git-cicd"
-          python3 git-cicd/git-cicd decide --trigger=open --target="$TARGET" \
+          python3 .vendored/pkg/git-cicd/git-cicd decide --trigger=open --target="$TARGET" \
             --source="$SOURCE" --base="$BASE" --head="$HEAD_SHA" \
             --json > "$RUNNER_TEMP/git-cicd/decisions.json"
           cat "$RUNNER_TEMP/git-cicd/decisions.json"
@@ -182,7 +182,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          python3 git-cicd/git-cicd run-jobs \
+          python3 .vendored/pkg/git-cicd/git-cicd run-jobs \
             --decisions="$RUNNER_TEMP/git-cicd/decisions.json" \
             --results="$RUNNER_TEMP/git-cicd/results" --setup --log-groups
 
@@ -197,13 +197,13 @@ jobs:
       - name: Check the workflows match the config
         if: always() && steps.decide.outputs.own_any != 'true'
         continue-on-error: true
-        run: python3 git-cicd/git-cicd verify
+        run: python3 .vendored/pkg/git-cicd/git-cicd verify
 
       - name: Write the report
         if: always() && steps.decide.outputs.own_any != 'true'
         run: |
           mkdir -p "$RUNNER_TEMP/git-cicd/results"
-          python3 git-cicd/git-cicd report --trigger=open \
+          python3 .vendored/pkg/git-cicd/git-cicd report --trigger=open \
             --decisions="$RUNNER_TEMP/git-cicd/decisions.json" \
             --results="$RUNNER_TEMP/git-cicd/results" \
             --verdict-out="$RUNNER_TEMP/git-cicd/verdict.txt"
@@ -255,7 +255,7 @@ jobs:
           CICD_WRITE_TOKEN: ${{ secrets.CICD_WRITE_TOKEN }}
         run: |
           mkdir -p "$RUNNER_TEMP/git-cicd"
-          python3 git-cicd/git-cicd run-job version-check --trigger=open --target="$TARGET" \
+          python3 .vendored/pkg/git-cicd/git-cicd run-job version-check --trigger=open --target="$TARGET" \
             --source="$SOURCE" --base="$BASE" --head="$HEAD_SHA" \
             --setup --log-groups --result="$RUNNER_TEMP/git-cicd/result-version-check.json"
 
@@ -278,7 +278,7 @@ jobs:
           CICD_WRITE_TOKEN: ${{ secrets.CICD_WRITE_TOKEN }}
         run: |
           mkdir -p "$RUNNER_TEMP/git-cicd"
-          python3 git-cicd/git-cicd run-job real-install --trigger=open --target="$TARGET" \
+          python3 .vendored/pkg/git-cicd/git-cicd run-job real-install --trigger=open --target="$TARGET" \
             --source="$SOURCE" --base="$BASE" --head="$HEAD_SHA" \
             --setup --log-groups --result="$RUNNER_TEMP/git-cicd/result-real-install.json"
 
@@ -312,13 +312,13 @@ jobs:
 
       - name: Check the workflows match the config
         continue-on-error: true
-        run: python3 git-cicd/git-cicd verify
+        run: python3 .vendored/pkg/git-cicd/git-cicd verify
 
       - name: Write the report
         run: |
           DIR="$RUNNER_TEMP/git-cicd/artifacts"
           mkdir -p "$DIR"
-          python3 git-cicd/git-cicd report --trigger=open \
+          python3 .vendored/pkg/git-cicd/git-cicd report --trigger=open \
             --decisions="$DIR/git-cicd-shared/decisions.json" \
             --results="$DIR" --verdict-out="$RUNNER_TEMP/git-cicd/verdict.txt"
 
