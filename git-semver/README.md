@@ -16,20 +16,16 @@ Config-driven semantic versioning for git repos. Declare which files matter: a p
 
 ## Installation
 
-### Via curl (initial install)
+git-semver is the package `git-semver` of [`mangimangi/git-cicd`](https://github.com/mangimangi/git-cicd), in its directory `git-semver/`, released as the tags `git-semver/vX.Y.Z` of that repository. It is installed and updated by [git-vendored](https://github.com/mangimangi/git-cicd/tree/main/git-vendored) (0.4.0 or later) from the vendor address `mangimangi/git-cicd:git-semver`:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/mangimangi/git-semver/main/install.sh | bash -s <version>
+.vendored/install mangimangi/git-cicd:git-semver   # add it (the newest git-semver/vX.Y.Z)
+.vendored/install git-semver                        # update it later (or: .vendored/install all)
 ```
 
-`<version>` is a release such as `0.1.0` (see the repository's tags); the installer fetches that version's files from its tag. The script is read from `main`, the default branch; git-semver keeps no `latest` tag (see [No `latest` tag](#no-latest-tag)).
+git-vendored runs the package's installer, `git-semver/install.sh`, from a checkout of the repository at the tag. The installer takes the version as `X.Y.Z`, `vX.Y.Z` or `git-semver/vX.Y.Z` (or a 40-character commit id) and refuses anything else, another package's tag among it, naming what it was given; `install.sh`'s header lists its environment. The registry it ships (in [`templates/config.json`](templates/config.json)) names `mangimangi/git-cicd` and the package `git-semver`, so updates come from that package's tags.
 
-### Via GitHub Actions (ongoing updates)
-
-The `install-vendored.yml` workflow handles updates for all vendored tools (including git-semver):
-- Can be triggered manually from the Actions tab with an optional vendor + version
-- Creates a PR when updates are available
-- Requires [git-vendored](git-vendored/) to be installed first
+**Until the owner releases `git-semver/v0.6.0`** (the first release from `mangimangi/git-cicd`), installs come from [mangimangi/git-semver](https://github.com/mangimangi/git-semver), which stays git-semver's released source (`.vendored/install mangimangi/git-semver`, releases `vX.Y.Z` up to 0.5.1). A repository that installed git-semver from there keeps updating from there (its registry names that repository) until it is moved to the package.
 
 ### What gets installed
 
@@ -44,12 +40,13 @@ your-project/
     └── manifests/git-semver.schema # The config's schema, read by git-vendored's audit
 ```
 
-Nothing is installed under `.github/`: the version is checked in pull requests and released on merge by jobs of [git-cicd](https://github.com/mangimangi/git-cicd) (see [Releasing with git-cicd](#releasing-with-git-cicd)).
+Nothing is installed under `.github/`: the version is checked in pull requests and released on merge by jobs of [git-cicd](https://github.com/mangimangi/git-cicd) (see [Releasing with git-cicd](#releasing-with-git-cicd)). What the installed files are is the installer's manifest, `.vendored/manifests/git-semver.files`.
 
 ## Quick Start
 
 ```bash
-# 1. Install git-semver (creates .vendored/pkg/git-semver/ and, when missing,
+# 1. Install git-semver: .vendored/install mangimangi/git-cicd:git-semver
+#    (creates .vendored/pkg/git-semver/ and, when missing,
 #    .vendored/configs/git-semver.json from the default config)
 
 # 2. Configure .vendored/configs/git-semver.json
@@ -635,125 +632,23 @@ The run for a merge that raised a version tags and releases it, so its later ste
 | Workflow | Auth | Notes |
 |----------|------|-------|
 | git-cicd release job (`release`) | `GITHUB_TOKEN` | No PAT required |
-| `install-vendored.yml` | `GITHUB_TOKEN` / `CICD_WRITE_TOKEN` | `CICD_WRITE_TOKEN` (the deprecated `VENDOR_PAT` is still accepted) only needed for private vendor repos |
+| git-vendored's `update-vendored` job (`.vendored/install`) | `GITHUB_TOKEN` / `CICD_WRITE_TOKEN` | See git-vendored's README; a public `mangimangi/git-cicd` needs no token to read |
 | git-cicd version check job (`git-semver check-bump`) | `CICD_WRITE_TOKEN` | Optional; lets the check push the missing patch bump to the pull request branch. Needs Contents: read and write on the repository (fine-grained PAT or App token; a `GITHUB_TOKEN` push starts no workflow). Declare it with `"secrets": ["CICD_WRITE_TOKEN"]` on the job. Without it the check only fails and names the command |
 
-## Vendor Management
+## Working on git-semver
 
-git-semver uses git-vendored for unified install/protection across all vendored tools.
-
-### Installed vendor infrastructure
-
-```
-.vendored/
-├── config.json              # Vendor registry (edit this to add vendors)
-├── install                  # Vendored script — installs/updates vendors
-├── check                    # Vendored script — protects vendor files on PR
-├── configs/
-│   └── git-semver.json      # Your versioning config (edit this!)
-├── manifests/               # Version and schema tracking per vendor
-└── pkg/
-    ├── git-semver/          # Core scripts (git-semver, release)
-    ├── git-cicd/            # Runs this repo's pull request checks and release
-    └── git-dev/             # The upgrade check every pull request runs
-.github/workflows/
-├── git-cicd-open.yml        # Generated by git-cicd: pull request checks
-├── git-cicd-merge.yml       # Generated by git-cicd: release on merge to main
-└── git-cicd-manual-*.yml    # Generated by git-cicd: release, update-vendored, remove-vendored
-                             #   or upgrade-check by hand (no job is scheduled: no cron workflow)
-```
-
-### How it works
-
-1. **The `update-vendored` job** (see [How vendored tools are updated here](#how-vendored-tools-are-updated-here)) installs or updates the vendored tools and opens the install pull requests. In this repository it replaces `install-vendored.yml`, which git-vendored still installs elsewhere.
-2. **The `vendor-check` job** (below) runs `.vendored/check` on PRs to block unauthorized vendor file edits. In this repository it replaces `check-vendor.yml`, which git-vendored still installs elsewhere.
-
-### Pull request checks
-
-git-semver's own pull request checks (and its release, below) run through [git-cicd](https://github.com/mangimangi/git-cicd). They are declared as jobs in `.vendored/configs/git-cicd.json`:
-
-| Job | Row | Runs |
-|-----|-----|------|
-| `test` | `Open / Unit Tests / git-semver:test` | `ci/setup.sh` (installs the Python floor from `requires-python` in `pyproject.toml`, plus pytest, coverage and pyyaml, into a venv, and bats-core), then `ci/test.sh` (pytest under coverage, the coverage gate, then the bats tests in `tests/bats/`) |
-| `vendor-check` | `Open / Vendor Check / git-semver:vendor-check` | `.vendored/check` |
-| `version-check` | `Open / Version Check / git-semver:version-check` | `git-semver check-bump` at the repository root (pull requests into `main` only): fails when a file in `files` changed and `VERSION` was not raised; the job declares `"secrets": ["CICD_WRITE_TOKEN"]`, so with that secret set it pushes the missing patch bump to the pull request branch and the pushed commit's run is the one that passes |
-| `upgrade-check` | `Open / Upgrade Check / git-semver:upgrade-check` | `.vendored/pkg/git-dev/upgrade-check` (taken from `.vendored/pkg/git-dev/jobs.json` with `include`; see [Upgrade check](#upgrade-check)) |
-
-`test`, `vendor-check` and `version-check` only run on pull requests (`"manual": false`), so the Manual workflow does not offer them; it offers `upgrade-check`. Documents and tracker records (`*.md` at the root, `docs/**`, `commands/*.md`, `LICENSE`, `.pearls` issues, archive and docs, `.madreperla/sessions.jsonl`) need no job; a run that needs none shows the row `Nothing needed / git-semver:(nothing)`. The result is the `Verdict / git-cicd:verdict` commit status on the pull request's head commit.
-
-The `test` job measures line coverage of the two shipped Python scripts, `git-semver` and `release`, including runs a test starts as a subprocess, prints the per-file report with missing lines, and fails when the total or either file is below 99% (`[tool.coverage.*]` in `pyproject.toml`). `install.sh` and the scripts under `ci/` are tested with bats (`tests/bats/*.bats`); each test runs the script in a sandbox whose PATH holds only stubs and a few system tools and whose runner tool cache is an empty directory, so no test depends on the Pythons the machine has.
-
-Run the same checks locally:
-
-```bash
-.vendored/pkg/git-cicd/git-cicd check --setup   # installs what the jobs need, then runs them
-.vendored/pkg/git-cicd/git-cicd check           # later runs reuse that setup
-```
-
-#### Upgrade check
-
-Every pull request, into any branch, runs the upgrade check. It proves that a repository can upgrade the tools the way the update job does: in a scratch repository it installs each baseline of the tools the check's baselines name (`.vendored/pkg/git-dev/baselines.json`: the latest releases, and the versions consumers ran in November 2026), upgrades to the newest releases with `.vendored/install all`, then upgrades git-semver to the pull request's commit through an override, and after each step checks the versions, the vendor check, `git-cicd generate` and `verify`, `decide`, git-semver itself, and that a second update changes nothing. It prints one line per baseline at the end. It changes nothing outside its scratch directory, pushes nothing and opens no pull request. The check is vendored from [mangimangi/git-dev](https://github.com/mangimangi/git-dev) (`.vendored/pkg/git-dev/`) and updated by the `update-vendored` job like the other tools; the config takes its job with an `include` line whose limit is empty (`"jobs": {"upgrade-check": {}}`), so it gets no secret and no permission, and a later version of the job that asks for one makes the config invalid until that line is widened. Run it by hand from the repository's root with `.vendored/pkg/git-dev/upgrade-check`; without a token, a baseline that starts from an old git-vendored (which reads vendors through `gh`) reports that it could not be checked.
-
-`.github/workflows/git-cicd-open.yml`, `git-cicd-merge.yml` and the `git-cicd-manual-*.yml` files are generated (a `git-cicd-cron.yml` only when a job is scheduled, which none is here): after changing the config or upgrading git-cicd, run `.vendored/pkg/git-cicd/git-cicd generate` and commit what it writes and removes.
-
-### How a release happens here
-
-git-semver releases itself through git-cicd, bumping in the pull request (`"bump_on": "pull_request"` in `.vendored/configs/git-semver.json`):
-
-| Job | Row | Runs |
-|-----|-----|------|
-| `version-check` | `Open / Version Check / git-semver:version-check` | `git-semver check-bump` at the repository root, on pull requests into `main` |
-| `release` | `Merge / Release / git-semver:release`, `Manual / Release / git-semver:release` | `release` at the repository root, with no subcommand |
-
-Both run this repository's own scripts (the root `git-semver` and `release`, not the vendored copies under `.vendored/pkg/git-semver/`, which only get a new entry point once a release is installed back), so a change is checked and released by the code on its branch.
-
-- **In the pull request into `main`**: a change to a file listed in `files` bumps `VERSION` in the same pull request, with `./git-semver bump patch --no-push` (or `minor`/`major`). `version-check` fails until it does and prints that command; with the `CICD_WRITE_TOKEN` secret set it pushes the missing patch bump to the pull request branch itself. Pull requests into an integration branch (`plan/**`) are not checked; the pull request into `main` bumps once.
-- **On every merge to `main`** the job tags the merged commit with the version it carries (`vX.Y.Z`), pushes the tag and creates its GitHub Release. Nothing is pushed to `main`, and the `latest` tag is not moved. A merge whose version is already released does nothing; a merge that set a version already tagged at another commit fails and names it.
-- **By hand**: Actions tab → **Manual** → *Run workflow* on `main`, with `job` = `release`, releases the current commit the same way. The job declares no inputs; a minor or major bump is made in a pull request.
-
-### How vendored tools are updated here
-
-The vendored tools (git-vendored, git-semver, git-cicd, git-dev) are updated by the `update-vendored` job and removed by the `remove-vendored` job. Both come from git-vendored: `.vendored/configs/git-cicd.json` takes them from `.vendored/pkg/git-vendored/jobs.json` with an `include` line, each limited to `{"secrets": ["CICD_WRITE_TOKEN"]}`, and their steps are the scripts git-vendored ships next to it (git-vendored's README, "The jobs git-vendored ships", describes and tests them). This repository writes neither job nor its script:
-
-| Job | Row | Runs |
-|-----|-----|------|
-| `update-vendored` | `Manual / Update Vendored / git-semver:update-vendored` | `.vendored/pkg/git-vendored/update-vendored.sh`: `.vendored/install <vendor> --version <version> --pr --deps=install` (plus `--private` when `private` is `true`) |
-| `remove-vendored` | `Manual / Remove Vendored / git-semver:remove-vendored` | `.vendored/pkg/git-vendored/remove-vendored.sh`: `.vendored/remove <vendor> --pr` |
-
-`update-vendored` is started, not scheduled (`"on": []`, no `cron`):
-
-- **By the workspace's roll-out**: git-dev's roll-out job looks for newer releases every day and starts `update-vendored` (`git-cicd start update-vendored`) only in the repositories that need it, with the defaults (all vendors at their latest version). The schedule lives there, not here.
-- **By hand**: Actions tab → **Update Vendored / git-semver:update-vendored** (`git-cicd-manual-update-vendored.yml`) → *Run workflow* on `main`, filling its named fields: `vendor` (default `all`), `version` (default `latest`) and `private` (a `false`/`true` dropdown, default `false`). `private` is not a choice of token: the job's `secrets` decide which tokens exist. It only says the vendor's repository is private, which matters when a new vendor is added; an installed vendor already has `private` in its registry.
-
-The job declares `"secrets": ["CICD_WRITE_TOKEN"]` (git-cicd gives a job only the secrets it declares); set it so the install pull requests get their checks (a pull request opened with `GITHUB_TOKEN` starts no workflow).
-
-**Updates of the owner's tools merge on green.** git-vendored, git-semver, git-cicd and git-dev have `"automerge": true` in their registry (`.vendored/manifests/<vendor>.registry`). The field belongs to the repository: every install keeps it as it is, and `.vendored/check` does not protect a registry. An install pull request that changes only vendors with `"automerge": true` requests auto-merge, so it merges by itself once its verdict is green (every pull request runs the [upgrade check](#upgrade-check), and git-vendored refuses a release labelled `defect`); one that changes any other vendor waits for the owner.
-
-**Removing a vendor.** Actions tab → **Remove Vendored / git-semver:remove-vendored** (`git-cicd-manual-remove-vendored.yml`) → *Run workflow* on `main`, filling `vendor` (required, "Vendor to remove"). The job declares `"secrets": ["CICD_WRITE_TOKEN"]`, which `.vendored/remove --pr` needs to push `chore/remove-<vendor>` (the branch on which the vendor check accepts a complete removal) and open the pull request. Auto-merge is never requested for a removal: the owner merges it.
-
-### Vendor lifecycle
-
-```
-code change → release job → tag and GitHub Release
-              (git-semver, run by git-cicd)
-
-vendor update → update-vendored job → PR → merge on green (owner's tools)
-                (.vendored/install, started by the roll-out or by hand)
-
-vendor removal → remove-vendored job → PR → owner merges
-                 (.vendored/remove --pr, started by hand)
-```
+git-semver's source, tests and changelog are the directory `git-semver/` of [`mangimangi/git-cicd`](https://github.com/mangimangi/git-cicd), whose root `README.md` lists the packages and how they are tested, and whose `AGENTS.md` says what a session working on a package needs. The package's own checks are `ci/setup.sh` and `ci/test.sh` (pytest under coverage, at least 99% of `git-semver` and `release` in total and per file, then the bats tests in `tests/bats/`), which that repository's `test` job runs. Its version is `VERSION` (the component `git-semver` of that repository's `.vendored/configs/git-semver.json`), raised in the pull request that changes the package.
 
 ## File Classification
 
 | File | Type | Can Edit? |
 |------|------|-----------|
-| `.vendored/pkg/git-semver/git-semver` | Implementation | No — update via install-vendored |
-| `.vendored/pkg/git-semver/release` | Implementation | No — update via install-vendored |
+| `.vendored/pkg/git-semver/git-semver` | Implementation | No — updated by `.vendored/install` |
+| `.vendored/pkg/git-semver/release` | Implementation | No — updated by `.vendored/install` |
 | `.vendored/configs/git-semver.json` | Config | Yes — your versioning settings |
 | `.vendored/manifests/git-semver.schema` | Schema | No — installed by git-semver, used by `audit` |
-| `.vendored/install` | Implementation | No — update via install-vendored |
-| `.vendored/check` | Implementation | No — update via install-vendored |
+| `.vendored/install` | Implementation | No — updated by `.vendored/install` |
+| `.vendored/check` | Implementation | No — updated by `.vendored/install` |
 | `.vendored/config.json` | Config | Yes — vendor registry |
 | `.vendored/manifests/*` | Meta | Auto-managed |
 | `.github/workflows/check-vendor.yml` | Workflow | No — installed by git-vendored |
