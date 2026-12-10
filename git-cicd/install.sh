@@ -3,7 +3,8 @@
 # installer of the package git-cicd of mangimangi/git-cicd
 #
 # Usage:
-#   install.sh <version>     (git-cicd/vX.Y.Z, vX.Y.Z or X.Y.Z)
+#   install.sh <version>     (git-cicd/vX.Y.Z, vX.Y.Z or X.Y.Z; another
+#                             package's tag <name>/vX.Y.Z is taken too)
 #
 # Run by git-vendored (0.4.0 or later) for the vendor address
 # mangimangi/git-cicd:git-cicd, as `bash <checkout>/git-cicd/install.sh
@@ -12,7 +13,16 @@
 #
 # Environment:
 #   VENDOR_REF         - Version to install (falls back to positional $1):
-#                        the package's tag git-cicd/vX.Y.Z, or vX.Y.Z, X.Y.Z
+#                        the package's tag git-cicd/vX.Y.Z, or vX.Y.Z, X.Y.Z.
+#                        Another package's tag of the repository (an old
+#                        git-vendored takes the repository's newest release,
+#                        e.g. git-vendored/vX.Y.Z) installs git-cicd as it is
+#                        at that commit, with a warning; git-vendored before
+#                        0.4.0 sets VENDOR_REF to v<tag> and $1 to the tag,
+#                        and the tag is taken. A full commit id (an override
+#                        of git-vendored) is taken as given. Anything else
+#                        fails: no ref is
+#                        built from an unchecked string
 #   VENDOR_REPO        - Source repo (falls back to mangimangi/git-cicd)
 #   VENDOR_INSTALL_DIR - Where to install code files (required;
 #                        .vendored/pkg/git-cicd under git-vendored)
@@ -24,7 +34,10 @@
 #   GH_TOKEN           - Used for gh api downloads (required for private repos).
 #                        Falls back to curl for public repos when not set.
 #                        Without a checkout, files are read from git-cicd/
-#                        at the package's tag git-cicd/vX.Y.Z.
+#                        at the tag given (vX.Y.Z for a bare version X.Y.Z).
+#
+# The version in messages is git-cicd's at the commit installed (its
+# git-cicd/VERSION), never the string given.
 #
 # Behavior:
 #   - Always updates: git-cicd (the tool), git-host.requires.json (what
@@ -54,11 +67,28 @@
 set -euo pipefail
 
 PACKAGE=git-cicd
-VERSION="${VENDOR_REF:-${1:?Usage: install.sh <version>}}"
-# git-cicd/vX.Y.Z (the package's tag, VENDOR_REF of a package vendor),
-# vX.Y.Z (VENDOR_REF of a root install) or X.Y.Z
-VERSION="${VERSION#"$PACKAGE"/}"
-VERSION="${VERSION#v}"
+SEMVER='[0-9]+\.[0-9]+\.[0-9]+'
+NAME='[a-uw-z0-9][a-z0-9._-]*'  # not v...: a v glued onto a tag (vgit-cicd/v0.6.0) is no tag
+GIVEN="${VENDOR_REF:-${1:?Usage: install.sh <version>}}"
+# git-vendored before 0.4.0 passes a tag <name>/vX.Y.Z as $1 and v<tag> as
+# VENDOR_REF (vgit-cicd/v0.6.0, not a ref): the tag is $1
+if [ "${VENDOR_REF:-}" = "v${1:-}" ] && [[ "${1:-}" =~ ^$NAME/v$SEMVER$ ]]; then
+    GIVEN="$1"
+fi
+# TAG: the tag of the repository to install from, checked, never glued
+if [[ "$GIVEN" =~ ^v?($SEMVER)$ ]]; then
+    TAG="v${BASH_REMATCH[1]}"  # a root release
+elif [[ "$GIVEN" =~ ^[0-9a-f]{40}$ ]]; then
+    TAG="$GIVEN"  # a commit (git-vendored's override installs one)
+elif [[ "$GIVEN" =~ ^($NAME)/v$SEMVER$ ]]; then
+    TAG="$GIVEN"
+    if [ "${BASH_REMATCH[1]}" != "$PACKAGE" ]; then
+        echo "git-cicd: install.sh was given $GIVEN, a tag of the package ${BASH_REMATCH[1]}, not of git-cicd; installing git-cicd as it is at that commit (updating git-vendored to 0.4.0 or later stops this)" >&2
+    fi
+else
+    echo "Error: install.sh was given '$GIVEN', which is neither a version (X.Y.Z or vX.Y.Z) nor a tag of a package of this repository (<package>/vX.Y.Z) nor a commit id" >&2
+    exit 1
+fi
 REPO="${VENDOR_REPO:-mangimangi/git-cicd}"
 INSTALL_DIR="${VENDOR_INSTALL_DIR:?VENDOR_INSTALL_DIR is required}"
 
@@ -69,11 +99,11 @@ TRIGGERS=(open merge cron manual)
 
 # File helper - a path of the package (relative to git-cicd/ of the
 # repository): copied from VENDOR_CHECKOUT when git-vendored gave one, else
-# downloaded at the package's tag: gh api when GH_TOKEN is set, curl otherwise
+# downloaded at $TAG: gh api when GH_TOKEN is set, curl otherwise
 fetch_file() {
     local repo_path="$PACKAGE/$1"
     local dest="$2"
-    local ref="$PACKAGE/v$VERSION"
+    local ref="$TAG"
 
     if [ -n "${VENDOR_CHECKOUT:-}" ] && [ -d "$VENDOR_CHECKOUT" ]; then
         if [ ! -f "$VENDOR_CHECKOUT/$repo_path" ]; then
@@ -85,9 +115,24 @@ fetch_file() {
         gh api "repos/$REPO/contents/$repo_path?ref=$ref" --jq '.content' | base64 -d > "$dest"
     else
         local base="https://raw.githubusercontent.com/$REPO"
-        curl -fsSL "$base/refs/tags/$ref/$repo_path" -o "$dest"
+        if [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then
+            curl -fsSL "$base/$ref/$repo_path" -o "$dest"
+        else
+            curl -fsSL "$base/refs/tags/$ref/$repo_path" -o "$dest"
+        fi
     fi
 }
+
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
+# The version installed: git-cicd's at that commit, not the string given
+fetch_file "VERSION" "$WORK/VERSION"
+VERSION="$(tr -d '[:space:]' < "$WORK/VERSION")"
+if ! [[ "$VERSION" =~ ^$SEMVER$ ]]; then
+    echo "Error: git-cicd/VERSION at $TAG is not a version: '$VERSION'" >&2
+    exit 1
+fi
 
 echo "Installing git-cicd v$VERSION from $REPO"
 
@@ -123,8 +168,7 @@ if [ ! -f "$CONFIG" ]; then
     fetch_file "templates/config.json" "$CONFIG"
     echo "Created $CONFIG (declare your jobs, then run $INSTALL_DIR/git-cicd generate)"
 else
-    TEMPLATE="$(mktemp)"
-    trap 'rm -f "$TEMPLATE"' EXIT
+    TEMPLATE="$WORK/config.json"
     fetch_file "templates/config.json" "$TEMPLATE"
     python3 - "$CONFIG" "$TEMPLATE" <<'PY'
 import json, sys

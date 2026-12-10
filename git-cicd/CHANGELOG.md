@@ -2,6 +2,12 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.6.1] - 2026-12-10
+
+### Changed
+- Both installers take whatever tag of the repository an installer hands them (gcd-23dd): 0.6.0 failed every update by a git-vendored older than 0.4.0 (0.0.31 asked for the ref vgit-cicd/v0.6.0), so such repositories installed nothing.
+- A version, the package's tag or a commit id installs that commit, another package's tag installs git-cicd at that commit with a warning, anything else fails naming it; the version reported is git-cicd/VERSION at the commit.
+
 ## [0.6.0] - 2026-12-10
 
 ### Changed
