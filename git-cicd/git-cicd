@@ -3009,7 +3009,8 @@ def nothing_run_reason(decision):
 # This part is the runner's neutral side: the repository URL, the branch,
 # the inputs and the token. Everything specific to a runner (its host, its
 # API, how a job's manual workflow is named and how inputs are sent) is in
-# the runner adapter section below, used only by this command.
+# the platform adapter section below, which start_run reaches through its
+# registry of start functions, by host.
 
 # The one secret start reads (a git-cicd job's script holds it only when the
 # job declares it). No other variable is read for this.
@@ -3083,26 +3084,6 @@ def default_branch(root, url, this_repo):
         + "; pass --branch")
 
 
-def http_send(method, url, headers, body):
-    """The one boundary through which start makes a request (standard
-    library only): (status, response text). Tests replace it, and the suite
-    refuses every connection."""
-    import urllib.error
-    import urllib.parse
-    import urllib.request
-    req = urllib.request.Request(url, data=body, headers=headers,
-                                 method=method)
-    try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            return resp.status, resp.read().decode("utf-8", "replace")
-    except urllib.error.HTTPError as e:
-        return e.code, e.read().decode("utf-8", "replace")
-    except (urllib.error.URLError, OSError) as e:
-        reason = getattr(e, "reason", e)
-        host = urllib.parse.urlsplit(url).hostname
-        raise StartError(f"could not reach {host}: {reason}") from None
-
-
 def start_run(root, job, repo=None, branch=None, inputs=None, env=None):
     """Start one manual run of `job`; the line naming what was started.
     Raises StartError when it could not be started."""
@@ -3130,7 +3111,7 @@ def start_run(root, job, repo=None, branch=None, inputs=None, env=None):
             f"git-cicd has no runner adapter for {host}, so it cannot start "
             f"a run in {shown_url(repo)} (it can for: "
             f"{', '.join(sorted(START_ADAPTERS))})")
-    token = env.get(START_TOKEN_ENV, "")
+    token = platform_token(START_TOKEN_ENV, env)
     if not token:
         raise StartError(f"no token: {START_TOKEN_ENV} is not set (a git-cicd "
                          "job holds it only when it declares the secret)")
@@ -3154,7 +3135,7 @@ def start_run(root, job, repo=None, branch=None, inputs=None, env=None):
 # an owner says what they have chosen for their repositories
 # (git-cicd.workspace.json, at the workspace repository's root). The check
 # reads the host through one reader per platform (the section "runner
-# adapter: GitHub, reading host facts" below) and reports each difference,
+# adapter: GitHub" below, reading host facts) and reports each difference,
 # and each fact it could not read as unknown. It only reads.
 
 # Exit codes of workspace check (the table is in the README and in --help).
@@ -3627,7 +3608,7 @@ def adapter_for(url):
 
 def scrub(text, token=None):
     """`text` with the token's value (CICD_READ_TOKEN) replaced by ***."""
-    token = token if token is not None else os.environ.get(READ_TOKEN_ENV, "")
+    token = token if token is not None else platform_token(READ_TOKEN_ENV)
     if token:
         text = text.replace(token, "***")
     return text
@@ -3702,7 +3683,7 @@ class Fetched:
         env = {k: v for k, v in os.environ.items() if k not in GIT_PLACE}
         env["GIT_CEILING_DIRECTORIES"] = os.path.dirname(self.tmp)
         env["GIT_TERMINAL_PROMPT"] = "0"
-        if os.environ.get(READ_TOKEN_ENV):
+        if platform_token(READ_TOKEN_ENV):
             askpass = os.path.join(self.tmp, "askpass")
             with open(askpass, "w") as f:
                 f.write(ASKPASS)
@@ -4089,20 +4070,107 @@ def _workspace_fail(args, message):
 
 
 
-# ═══ BEGIN runner adapter: GitHub Actions, starting a manual run ═════════
+# ═══ BEGIN platform adapter: GitHub ═══════════════════════════════════════
 #
-# The one act of the runner adapter that git-cicd performs itself (every
-# other act is a run the adapter receives: the generated workflows). It is
-# used only by `start`. Providing another runner takes one function with
+# Everything in git-cicd that only the platform knows (rule 10): its host
+# name, its API's address, paths, headers and its names for its settings.
+# The rest of git-cicd reaches it only through named functions and
+# registries: START_ADAPTERS (start a manual run, used by `start`), ADAPTERS
+# (read host facts, used by `workspace check`), platform_token (read a token)
+# and PlatformError (a request that failed). Nothing outside this section
+# names the platform's host or API, builds one of its URLs or reads a token
+# from the environment.
+#
+# Inside it there is one client: every request goes through http_send (the
+# one boundary tests replace; the suite refuses every connection), every
+# token is read by platform_token, and every failed request is reported as
+# one PlatformError carrying the HTTP status (None: the host could not be
+# reached) and the host's message, from which start makes its StartError
+# text and the reader its unknown reason.
+#
+# Starting a manual run is the one act of the runner adapter that git-cicd
+# performs itself (every other act is a run the adapter receives: the
+# generated workflows). Providing another runner takes one function with
 # this signature, added to START_ADAPTERS under its host:
 #
 #   start(path, job, branch, inputs, token) -> the URL to watch, or None
 #
 # raising StartError with the reason in plain words when the run could not
-# be started. Nothing outside this section names GitHub's host or API.
+# be started. Reading host facts is one function per fact of the workspace
+# vocabulary, registered in ADAPTERS under the host (see "Reading host
+# facts" below).
 
 GITHUB_HOST = "github.com"
 GITHUB_API = "https://api.github.com"
+
+
+class PlatformError(StartError):
+    """A request to the platform failed: `status` is the HTTP status it
+    answered (None when the host could not be reached) and `message` the
+    host's message (or why it could not be reached). Start reports it as a
+    StartError; the reader turns it into an unknown reason. `reason` is the
+    message too, as for a network error."""
+
+    def __init__(self, host, status, message):
+        self.host = host
+        self.status = status
+        self.message = message
+        self.reason = message
+        if status is None:
+            text = f"could not reach {host}: {message}"
+        else:
+            text = f"{host} answered HTTP {status}" + (
+                f" ({host} said: {message})" if message else "")
+        super().__init__(text)
+
+
+def platform_token(name, env=None):
+    """The one place a token is read: the value of the variable `name`
+    (CICD_WRITE_TOKEN for start, CICD_READ_TOKEN for reading the host) in
+    `env` (default: the environment), or "" when it is not set."""
+    env = os.environ if env is None else env
+    return env.get(name, "")
+
+
+def http_send(method, url, headers, body, timeout=60):
+    """The one boundary through which git-cicd makes a request to the
+    platform (standard library only): (status, response text); an error
+    answer is returned like any other. Raises PlatformError (status None)
+    when the host cannot be reached. Tests replace it (start's) or
+    github_transport (the reader's GETs), and the suite refuses every
+    connection."""
+    req = urllib.request.Request(url, data=body, headers=headers,
+                                 method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status, resp.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode("utf-8", "replace")
+    except (urllib.error.URLError, OSError) as e:
+        reason = getattr(e, "reason", e)
+        host = urllib.parse.urlsplit(url).hostname
+        raise PlatformError(host, None, reason) from None
+
+
+def _github_message(text):
+    """The "message" of the host's answer: its JSON's "message", or the
+    start of a text that is not JSON."""
+    if isinstance(text, bytes):
+        text = text.decode("utf-8", "replace")
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return text.strip()[:200]
+    return str(data.get("message", "")) if isinstance(data, dict) else ""
+
+
+def github_failure(status, text):
+    """The answer `status`, `text` (not a success) as a PlatformError."""
+    return PlatformError(GITHUB_HOST, status, _github_message(text))
+
+
+# ── Starting a manual run ───────────────────────────────────────────────────
+
 # POST, with the job's manual workflow file by name: the workflow_dispatch
 # event. `return_run_details` asks for the run's id and link in the answer
 # (200); without them GitHub answers 204.
@@ -4111,14 +4179,6 @@ GITHUB_DISPATCH_PATH = "/repos/{path}/actions/workflows/{workflow}/dispatches"
 GITHUB_PERMISSION = ('the repository permission "Actions: Read and write" '
                      "(a fine-grained token) or the repo scope (a classic "
                      "token)")
-
-
-def _github_message(text):
-    try:
-        data = json.loads(text)
-    except ValueError:
-        return text.strip()[:200]
-    return str(data.get("message", "")) if isinstance(data, dict) else ""
 
 
 def github_start_run(path, job, branch, inputs, token):
@@ -4139,8 +4199,6 @@ def github_start_run(path, job, branch, inputs, token):
                "X-GitHub-Api-Version": "2022-11-28"}
     status, text = http_send("POST", url, headers, body)
     where = f"{GITHUB_HOST}/{path}"
-    message = _github_message(text)
-    said = f" ({GITHUB_HOST} said: {message})" if message else ""
     if status in (200, 201, 204):
         try:
             data = json.loads(text) if text.strip() else {}
@@ -4148,13 +4206,16 @@ def github_start_run(path, job, branch, inputs, token):
             data = {}
         watch = data.get("html_url") if isinstance(data, dict) else None
         return watch if isinstance(watch, str) and watch else None
-    if status == 401:
+    failure = github_failure(status, text)
+    message = failure.message
+    said = f" ({GITHUB_HOST} said: {message})" if message else ""
+    if failure.status == 401:
         raise StartError(f"{GITHUB_HOST} did not accept the token in "
                          f"{START_TOKEN_ENV} (wrong or expired){said}")
-    if status == 403:
+    if failure.status == 403:
         raise StartError(f"the token may not start runs in {where}: it needs "
                          f"{GITHUB_PERMISSION} on {where}{said}")
-    if status == 404:
+    if failure.status == 404:
         raise StartError(
             f"{where} has no manual workflow for the job {job} "
             f"(.github/workflows/{workflow}): the job may not allow manual "
@@ -4162,7 +4223,7 @@ def github_start_run(path, job, branch, inputs, token):
             "the repository is on a git-cicd older than per-job manual "
             "workflows (0.4.2 or earlier); a token that cannot see a private "
             f"repository gets the same answer{said}")
-    if status == 422:
+    if failure.status == 422:
         raise StartError(f"{GITHUB_HOST} refused to start {job} in {where} "
                          f"on {branch}: {message or 'no reason given'} (an "
                          "input the workflow does not take, a value it "
@@ -4173,19 +4234,14 @@ def github_start_run(path, job, branch, inputs, token):
 
 START_ADAPTERS = {GITHUB_HOST: github_start_run}
 
-# ═══ END runner adapter: GitHub Actions, starting a manual run ═══════════
 
-
-# ═══ BEGIN runner adapter: GitHub, reading host facts ═══════════════════
+# ── Reading host facts (workspace check) ───────────────────────────────────
 #
-# Everything platform-specific of workspace check lives between this line and
-# the end marker: the API's address, paths, headers and the platform's names
-# for its settings (the host name and the API's address are the start
-# section's GITHUB_HOST and GITHUB_API). Each function reads one fact for a
-# repository on github.com through the REST API (GET requests only, standard
-# library only), authenticated with CICD_READ_TOKEN when it is set, and
-# returns the fact in the vocabulary's neutral form or Unknown(reason). It
-# decides nothing: the comparison is the check's.
+# Each function reads one fact for a repository on github.com through the
+# REST API (GET requests only, through http_send), authenticated with
+# CICD_READ_TOKEN when it is set, and returns the fact in the vocabulary's
+# neutral form or Unknown(reason). It decides nothing: the comparison is the
+# check's.
 
 GITHUB_PAGE = 100           # items per page
 GITHUB_MAX_PAGES = 20       # a listing longer than this is cut short
@@ -4216,14 +4272,9 @@ GITHUB_ROLES = {2: "maintain", 4: "write", 5: "admin"}
 
 
 def github_transport(url, headers):
-    """GET `url`; return (status, body bytes). The only network access of
-    workspace check, and only ever a GET."""
-    request = urllib.request.Request(url, headers=headers, method="GET")
-    try:
-        with urllib.request.urlopen(request, timeout=GITHUB_TIMEOUT) as resp:
-            return resp.status, resp.read()
-    except urllib.error.HTTPError as exc:
-        return exc.code, exc.read()
+    """GET `url`; return (status, body). The reader's requests, every one a
+    GET, go through here to http_send (tests replace this)."""
+    return http_send("GET", url, headers, None, timeout=GITHUB_TIMEOUT)
 
 
 class _GitHubUnknown(Exception):
@@ -4256,20 +4307,21 @@ class GitHub:
             headers = {"Accept": "application/vnd.github+json",
                        "X-GitHub-Api-Version": "2022-11-28",
                        "User-Agent": "git-cicd"}
-            token = None if anonymous else os.environ.get(READ_TOKEN_ENV)
+            token = None if anonymous else platform_token(READ_TOKEN_ENV)
             if token:
                 headers["Authorization"] = f"Bearer {token}"
             try:
                 status, body = github_transport(url, headers)
-            except (OSError, ValueError) as exc:
+            except (PlatformError, OSError, ValueError) as exc:
                 reason = getattr(exc, "reason", exc)
                 raise _GitHubUnknown(scrub(
                     f"the host could not be reached reading {what}: "
                     f"{reason}")) from None
             self.cache[key] = (status, body)
         status, body = self.cache[key]
+        failure = None if status == 200 else github_failure(status, body)
         if status == 404 and ok_404:
-            return GitHubNotFound(_github_fact_message(body))
+            return GitHubNotFound(failure.message)
         if status in (401, 403, 404):
             raise _GitHubUnknown(
                 f"the token may not read {what} (HTTP {status}): it needs "
@@ -4311,15 +4363,6 @@ class GitHub:
 @dataclass(frozen=True)
 class GitHubNotFound:
     message: str
-
-
-def _github_fact_message(body):
-    """The "message" of an error answer, or ""."""
-    try:
-        message = json.loads(body).get("message", "")
-    except (ValueError, AttributeError):
-        return ""
-    return message if isinstance(message, str) else ""
 
 
 def github_repository_path(url):
@@ -4373,7 +4416,7 @@ def _setting(client, fact, key):
     more without the token; only when neither answer carries it is it
     unknown. A private repository is not seen without a token at all."""
     data = client.repo(fact)
-    if not isinstance(data.get(key), bool) and os.environ.get(READ_TOKEN_ENV):
+    if not isinstance(data.get(key), bool) and platform_token(READ_TOKEN_ENV):
         try:
             data = client.repo(fact, anonymous=True)
         except _GitHubUnknown:
@@ -4672,7 +4715,7 @@ def github_schedules_enabled(client, scope, fact):
 
 ADAPTERS[GITHUB_HOST] = GITHUB_ADAPTER
 
-# ═══ END runner adapter: GitHub, reading host facts ═════════════════════
+# ═══ END platform adapter: GitHub ═════════════════════════════════════════
 
 
 # ── Commands ────────────────────────────────────────────────────────────────

@@ -19,7 +19,7 @@ the packages.
 ## Where things are
 
 - `git-cicd/` — the package: `VERSION`, `CHANGELOG.md`, `README.md`, `docs/`, `pyproject.toml`.
-- `git-cicd/git-cicd` — the tool; everything specific to the CI runner is in its delimited runner-adapter section.
+- `git-cicd/git-cicd` — the tool; everything only the platform knows (starting a run, reading host facts for `workspace check`) is in its one delimited platform-adapter section, with one client, one token reader and one failure type.
 - `git-cicd/templates/workflows/*.yml`, `git-cicd/templates/config.json`, `git-cicd/templates/config.schema` — what an adopter gets installed.
 - `git-cicd/install.sh` — the package's git-vendored installer (`mangimangi/git-cicd` is installed only by package: the root `install.sh` and root `VERSION` are gone, the root tag `v0.6.1` keeps the last ones); `git-cicd/git-host.requires.json` — what git-cicd requires of the place a repository is hosted.
 - `.vendored/configs/git-cicd.json` — this repository's jobs (git-vendored's own `real-install` and `validate` among them); `ci/` — their scripts (`setup.sh`, `test.sh`, `vendor-check.sh`; `setup.sh` and `test.sh` hand a package with its own `<package>/ci/setup.sh`/`test.sh` to it); `.vendored/configs/git-semver.json` — the versions (the components `git-cicd`, `git-vendored` and `git-semver`; the root has none, only the top-level `bump_on`).

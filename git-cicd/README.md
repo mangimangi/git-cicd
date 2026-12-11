@@ -1348,7 +1348,10 @@ Until `start`, the runner adapter (the generated workflows) only received
 runs. Starting one is the one act git-cicd performs against a runner itself,
 so everything specific to the runner (its host, its API, how a job's manual
 workflow is named for it and how inputs are sent) is kept in one delimited
-section of `git-cicd`, used only by `start`. Which adapter is used is decided
+section of `git-cicd`, the platform adapter, which also holds the reading of
+host facts for [`workspace check`](#the-runner-adapter-reading-host-facts):
+one client sends every request, one function reads the token and one kind
+of failure is reported. Which adapter is used is decided
 by the host in the repository's URL; no environment variable decides it.
 The request is made with Python's standard library.
 
@@ -1646,7 +1649,8 @@ Exit 0, or 2 when the file or the command line is wrong.
 ### The runner adapter: reading host facts
 
 The host is read through one reader per platform, chosen by the host in a
-repository's URL, in one delimited section of `git-cicd`. This release has
+repository's URL, in the same delimited section of `git-cicd` as starting a
+run (the platform adapter), through the same client. This release has
 one, for **GitHub** (`github.com`).
 
 - It has one function per fact of the vocabulary. Each fetches its fact for

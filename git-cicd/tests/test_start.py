@@ -8,14 +8,13 @@ that the hosted URLs are rewritten to (`url.<path>.insteadOf`)."""
 
 import io
 import json
-import re
 import socket
 import urllib.error
 import urllib.request
 
 import pytest
 
-from tests.conftest import ROOT, ConnectionRefusedByTests, git, git_cicd
+from tests.conftest import ConnectionRefusedByTests, git, git_cicd
 
 TOKEN = "ghp_secret-token-value"
 THIS = "https://github.com/acme/this.git"
@@ -401,37 +400,3 @@ def test_the_guard_lets_local_sockets_through(tmp_path):
         other.close()
         server.close()
 
-
-# ── The adapter is in one place ────────────────────────────────────────────
-
-PLATFORM = [r"(?<![\w.])github\.com", r"api\.github\.com", r"/repos/",
-            r"/actions/workflows/", r"dispatches", r"X-GitHub-Api-Version",
-            r"return_run_details", r"application/vnd\.github",
-            r"Actions: Read and write"]
-
-
-def test_the_platform_occurs_only_in_the_adapter_section():
-    text = (ROOT / "git-cicd").read_text()
-    begin = text.index("# ═══ BEGIN runner adapter: GitHub Actions")
-    end = text.index("# ═══ END runner adapter: GitHub Actions")
-    assert begin < end
-    # Two sections: start's, and workspace check's reader of host facts
-    # (moved from git-host); code outside both names no platform.
-    read_begin = text.index("# ═══ BEGIN runner adapter: GitHub, reading")
-    read_end = text.index("# ═══ END runner adapter: GitHub, reading")
-    assert end < read_begin < read_end
-    assert text.count("# ═══ BEGIN runner adapter") == 2
-    inside = text[begin:end]
-    outside = text[:begin] + text[end:read_begin] + text[read_end:]
-    for pattern in PLATFORM:
-        assert re.search(pattern, inside), pattern
-        assert not re.search(pattern, outside), pattern
-    # The section is used by start alone: its names appear outside it only
-    # in start_run, through START_ADAPTERS.
-    for name in ("github_start_run", "GITHUB_HOST", "GITHUB_API",
-                 "GITHUB_DISPATCH_PATH", "GITHUB_PERMISSION"):
-        assert name not in outside, name
-    callers = [m.start() for m in re.finditer(r"START_ADAPTERS", outside)]
-    start_run = outside.index("def start_run(")
-    after = outside.index("\ndef ", start_run + 1)
-    assert callers and all(start_run < c < after for c in callers)

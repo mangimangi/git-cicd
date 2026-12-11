@@ -7,6 +7,9 @@ Releases of git-cicd. Each entry is written by `git-semver bump` in the pull req
 ### Added
 - `git-cicd workspace check [--file PATH] [--json]` and `git-cicd workspace list [--file PATH] [--json]` (gcd-36c3.1): git-host 0.1.2's `git-host check`, moved into git-cicd with its tests. The workspace file is `git-cicd.workspace.json` at the root of the workspace's checkout (format 1 of `git-host.json`, unchanged in meaning); the requirement files keep their name `git-host.requires.json`; the host and private repositories are read with `CICD_READ_TOKEN` (`GIT_HOST_TOKEN` is not read). Same report, exit codes (0, 1, 2, 3) and `--json` object as git-host 0.1.2, with its 0.1.1 fix (a public repository's merge settings are read without the token when the token's answer lacks them). git-host's `--repository` and `--version` are not carried. The formats' JSON Schemas are `templates/requires.schema` and `templates/workspace.schema`; the README's new section "A workspace" documents both commands.
 
+### Changed
+- One platform section in `git-cicd` (gcd-36c3.2): starting a manual run and reading host facts sit in one delimited section, `platform adapter: GitHub`, with one client (`http_send`, the only request; the reader's `github_transport` is a GET through it), one token reader (`platform_token`) and one failure type (`PlatformError`, carrying the HTTP status and the host's message, from which `start` makes its messages and `workspace check` its unknown reasons). Messages of `start` and of `workspace check` are unchanged.
+
 ## [0.6.1] - 2026-12-10
 
 ### Changed

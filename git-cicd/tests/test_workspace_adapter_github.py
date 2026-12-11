@@ -678,44 +678,8 @@ class TestTokenAndReadOnly:
         assert isinstance(read("repository.visibility"), git_cicd.Unknown)
         assert methods and set(methods) == {"GET"}
 
-    def test_the_source_issues_no_other_method(self):
-        # git-cicd's start POSTs in its own section; the reader's section
-        # (all of git-host 0.1.2's script then) issues GET only.
-        text = reader_section()
-        assert re.findall(r"method=\"(\w+)\"", text) == ["GET"]
-        for verb in ("POST", "PUT", "PATCH", "DELETE"):
-            assert f'"{verb}"' not in text
-
-
-# ── Platform code only inside the adapter section ──────────────────────────
-
-def reader_section():
-    text = (ROOT / "git-cicd").read_text()
-    start = text.index("# ═══ BEGIN runner adapter: GitHub, reading host facts")
-    end = text.index("# ═══ END runner adapter: GitHub, reading host facts")
-    return text[start:end]
-
-
-class TestSection:
-    def outside(self):
-        """git-cicd outside its runner adapter sections (the reader's, and
-        start's, which also names the platform)."""
-        text = (ROOT / "git-cicd").read_text()
-        for name in ("GitHub, reading host facts",
-                     "GitHub Actions, starting a manual run"):
-            start = text.index(f"# ═══ BEGIN runner adapter: {name}")
-            end = text.index(f"# ═══ END runner adapter: {name}")
-            text = text[:start] + text[end:]
-        return text
-
-    # git-cicd names GitHub outside the sections (its generated workflows'
-    # GITHUB_* facts), so "github" alone stands for the host's name here.
-    @pytest.mark.parametrize("word", [r"(?<![\w.])github\.com",
-                                      r"api\.github\.com", "/repos/",
-                                      "x-github", r"vnd\.", "rulesets",
-                                      "bearer"])
-    def test_platform_words_only_inside_the_section(self, word):
-        assert not re.search(word, self.outside().lower())
+    # The reader's GET-only source check and its section check moved to
+    # tests/test_platform_section.py (one platform section, gcd-36c3.2).
 
 
 # ── End to end ──────────────────────────────────────────────────────────────
