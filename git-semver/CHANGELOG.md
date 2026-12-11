@@ -2,6 +2,11 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.6.1] - 2026-12-11
+
+### Changed
+- README: the requirement file is read by git-cicd workspace check, not git-host (gcd-36c3.4)
+
 ## [0.6.0] - 2026-12-10
 
 ### Changed

@@ -41,7 +41,8 @@
 #
 # Behavior:
 #   - Always updates: git-cicd (the tool), git-host.requires.json (what
-#     git-cicd requires of its host, read by `git-host check`), jobs.json
+#     git-cicd requires of its host, read by `git-cicd workspace check` in a
+#     workspace that names the repository), jobs.json
 #     (the jobs git-cicd ships for a repository to include: check-host) and
 #     the workflow templates (templates/workflows/<trigger>.yml) under
 #     VENDOR_INSTALL_DIR, and the config schema
@@ -147,8 +148,9 @@ fetch_file "git-cicd" "$INSTALL_DIR/git-cicd"
 chmod +x "$INSTALL_DIR/git-cicd"
 INSTALLED_FILES+=("$INSTALL_DIR/git-cicd")
 
-# What git-cicd requires of its host, next to the tool (git-host check reads
-# it; git-cicd itself never does)
+# What git-cicd requires of its host, next to the tool (`git-cicd workspace
+# check` reads it from each repository a workspace names; the installed
+# git-cicd never reads its own)
 fetch_file "git-host.requires.json" "$INSTALL_DIR/git-host.requires.json"
 INSTALLED_FILES+=("$INSTALL_DIR/git-host.requires.json")
 

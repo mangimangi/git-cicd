@@ -115,7 +115,7 @@ environment variables, from a documented set:
 
 | Secret | What it is for | Fine-grained personal access token |
 |---|---|---|
-| `CICD_READ_TOKEN` | reads private repositories (a pull request job that checks a private repository's contract, a setup that clones a private vendor); it cannot write | Repository permissions **Contents: Read-only** (and **Metadata: Read-only**, which GitHub always includes) on the private repositories it reads |
+| `CICD_READ_TOKEN` | reads private repositories (a pull request job that checks a private repository's contract, a setup that clones a private vendor), and reads the host for `git-cicd workspace check` (the shipped job `check-host`); it cannot write | Repository permissions **Contents: Read-only** (and **Metadata: Read-only**, which GitHub always includes) on the private repositories it reads; for `workspace check`, what [Token permissions](#token-permissions) lists per fact (**Administration: Read-only**, **Secrets: Read-only**, **Actions: Read-only**) on the repositories the workspace names |
 | `CICD_WRITE_TOKEN` | proposes changes: pushes branches, opens pull requests, writes workflow files (an install or update job, a job that pushes a version bump) | **Contents: Read and write**, **Pull requests: Read and write**, **Workflows: Read and write** (to write files under `.github/workflows/`), plus **Metadata: Read-only**, on the repositories it changes |
 | `VENDOR_PAT` | **deprecated**: the old name of `CICD_WRITE_TOKEN`, still declarable so a repository can upgrade before it renames its secret | as `CICD_WRITE_TOKEN` |
 
@@ -1132,8 +1132,8 @@ The cron workflow (`Cron`):
   template is installed either way.
 - **Schedules must be enabled.** GitHub disables a scheduled workflow after
   a period without activity, and a cron job then silently never runs; re-enable
-  it from the Actions tab (`git-host check` reports it, as
-  `ci.schedules_enabled`).
+  it from the Actions tab (`git-cicd workspace check` reports it, as
+  `ci.schedules_enabled`; see [A workspace](#a-workspace)).
 - **GitHub runs schedules only from the default branch's copy of the file**,
   on the default branch's ref. A schedule added on another branch does
   nothing until it reaches the default branch, and decide reads the default
@@ -1433,6 +1433,26 @@ it writes nothing to any repository and nothing to the host, and the adapter
 issues only read requests. Changing a host's settings to match is left to the
 owner.
 
+### Running it: the check-host job
+
+A workspace runs the check with the job git-cicd ships, `check-host`
+(weekly, Mondays 06:00 UTC, on `main`, and by hand; see
+[The jobs git-cicd ships](#the-jobs-git-cicd-ships)), taken with this include
+line in its `.vendored/configs/git-cicd.json`:
+
+```
+"include": [{"path": ".vendored/pkg/git-cicd/jobs.json", "jobs": {"check-host": {"secrets": ["CICD_READ_TOKEN"]}}}]
+```
+
+then `git-cicd generate`, committed. Give the workspace the secret
+`CICD_READ_TOKEN`: a token that can read the covered repositories and what
+[Token permissions](#token-permissions) lists for the facts stated. The
+job's step is `.vendored/pkg/git-cicd/git-cicd workspace check`; it fails
+when anything differs or conflicts, or when facts are unknown (exit 1, 2 or
+3). By hand, from the workspace's checkout:
+
+    CICD_READ_TOKEN=... .vendored/pkg/git-cicd/git-cicd workspace check
+
 ### The formats
 
 Two files are declared, both JSON and both carrying `"format": 1`:
@@ -1443,8 +1463,7 @@ Two files are declared, both JSON and both carrying `"format": 1`:
 - **`git-cicd.workspace.json`**: the policy, what an owner has chosen for
   their repositories, which repositories it covers and where in each the
   installed tools' requirement files are found. It is kept in the owner's
-  private workspace. Its content is format 1 of the file git-host 0.1.2 read
-  as `git-host.json`, unchanged in meaning.
+  private workspace.
 
 Both are made of **statements**. A statement names a fact in neutral words,
 what the fact must be, and a `why` in one sentence. Each file is validated
@@ -1870,9 +1889,11 @@ status before a change lands (without it a failed verdict holds nothing back),
 and scheduled CI runs are enabled (without them a job with `cron` in `on`,
 such as the weekly vendor update, silently never runs). The same two are
 stated in `git-host.requires.json`, which ships in the package's directory
-(`git-cicd/git-host.requires.json`) and is installed next to the tool; `git-host check` (`mangimangi/git-host`) reads
-it from each repository and compares the host with it. git-cicd itself never
-reads the file and does not depend on git-host.
+(`git-cicd/git-host.requires.json`) and is installed next to the tool;
+`git-cicd workspace check`, run in an owner's workspace (the shipped job
+`check-host`), reads it from each repository the workspace names and compares
+the host with it (see [A workspace](#a-workspace)). git-cicd never reads the
+file in the repository it is installed in.
 
 **Whoever changes the config runs**
 
