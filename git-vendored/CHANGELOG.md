@@ -14,6 +14,7 @@
 ### Fixed
 - fixed: a first install (`.vendored/install <repo>`) writes only the vendor-owned registry fields: a `private`, `automerge` or `dependency_mode` the vendor's `install.sh` writes (in `.vendored/configs/<vendor>.json` or the legacy `.vendored/config.json`) is dropped, as an update already did, and one line names the dropped fields; `--private` still sets `"private": true` (gcd-56ee.8)
 - fixed: every reader of a public vendor uses the installer's order, `GITHUB_TOKEN` then `GH_TOKEN`: `vendor-helpers.sh` and the bootstrap `install.sh` hand `gh` the chosen token as `GH_TOKEN` (`gh` alone prefers `GH_TOKEN`), and `install.sh` now takes the `gh` path with `GITHUB_TOKEN` alone (before, it went to curl unauthenticated) (gcd-56ee.9)
+- fixed: the shipped `update-vendored` job declares `CICD_READ_TOKEN` beside `CICD_WRITE_TOKEN`, so under git-cicd a private vendor and a private vendor's dependencies are read with the read token; before, the job never saw it and read them with the write token, and a repository giving only a read token to its private vendors could not update them. The include line takes `{"update-vendored": {"secrets": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]}}` (gcd-56ee.7)
 
 ## [0.5.2] - 2026-12-11
 

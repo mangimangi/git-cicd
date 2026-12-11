@@ -125,3 +125,17 @@ setup() { shipped_setup update-vendored.sh .vendored/install; }
     ! grep -qi "git-deps\|cron" "$ROOT/templates/update-vendored.sh"
     grep -q "jobs.json" "$ROOT/templates/update-vendored.sh"
 }
+
+@test "CICD_READ_TOKEN reaches .vendored/install unchanged, beside the write token as GH_TOKEN" {
+    run_shipped CICD_WRITE_TOKEN=secret-write-value CICD_READ_TOKEN=secret-read-value
+    [ "$status" -eq 0 ]
+    logged "cicd_read_token=secret-read-value"
+    logged "gh_token=secret-write-value github_token=<unset> cicd_write_token=secret-write-value"
+    [[ "$output" != *secret-read-value* ]]
+}
+
+@test "without CICD_READ_TOKEN nothing sets it" {
+    run_shipped CICD_WRITE_TOKEN=secret-write-value
+    [ "$status" -eq 0 ]
+    logged "cicd_read_token=<unset>"
+}

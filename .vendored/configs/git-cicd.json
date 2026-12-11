@@ -119,7 +119,8 @@
       "jobs": {
         "update-vendored": {
           "secrets": [
-            "CICD_WRITE_TOKEN"
+            "CICD_WRITE_TOKEN",
+            "CICD_READ_TOKEN"
           ]
         },
         "remove-vendored": {

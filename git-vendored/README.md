@@ -170,7 +170,7 @@ The token reaches git only through its environment (the vendor URL's HTTP header
 
 ### Which token does what
 
-The install uses two secrets, split by what a token may do. A git-cicd job is given a secret only when it declares it, so the job that runs `.vendored/install --pr` must declare `CICD_WRITE_TOKEN` (and `CICD_READ_TOKEN` when it installs a private vendor).
+The install uses two secrets, split by what a token may do. A git-cicd job is given a secret only when it declares it, so the job that runs `.vendored/install --pr` must declare `CICD_WRITE_TOKEN` (and `CICD_READ_TOKEN` when it installs a private vendor). The shipped `update-vendored` job declares both, so `CICD_READ_TOKEN`, when the repository sets it, reads private vendors and their dependencies.
 
 | Token | What the install does with it | Read in this order | Fine-grained token permissions (on the repositories named) | Classic token scopes |
 |-------|-------------------------------|--------------------|-------------------------------------------------------------|----------------------|
@@ -251,12 +251,12 @@ The vendor check (`.vendored/check`) reads the vendors registered at the pull re
 Take them with an include line in `.vendored/configs/git-cicd.json` (git-cicd's README, "Inheriting a job from a file (include)"):
 
 ```json
-"include": [{"path": ".vendored/pkg/git-vendored/jobs.json", "jobs": {"update-vendored": {"secrets": ["CICD_WRITE_TOKEN"]}, "remove-vendored": {"secrets": ["CICD_WRITE_TOKEN"]}}}]
+"include": [{"path": ".vendored/pkg/git-vendored/jobs.json", "jobs": {"update-vendored": {"secrets": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]}, "remove-vendored": {"secrets": ["CICD_WRITE_TOKEN"]}}}]
 ```
 
-then run `.vendored/pkg/git-cicd/git-cicd generate` and commit the workflows it writes. The limit on each job is the most it may ask for: both ask for `CICD_WRITE_TOKEN` and no permission, and a later `jobs.json` that asks for more makes the config invalid until the line is widened. A config that has its own job named `update-vendored` or `remove-vendored` renames or removes it first: a job name is taken once.
+then run `.vendored/pkg/git-cicd/git-cicd generate` and commit the workflows it writes. The limit on each job is the most it may ask for: `update-vendored` asks for `CICD_WRITE_TOKEN` (the pull request) and `CICD_READ_TOKEN` (private vendors and their dependencies), `remove-vendored` for `CICD_WRITE_TOKEN` alone, and neither for a permission, and a later `jobs.json` that asks for more makes the config invalid until the line is widened. A config that has its own job named `update-vendored` or `remove-vendored` renames or removes it first: a job name is taken once.
 
-- **`update-vendored`** (Update Vendored): started, never scheduled (`"on": []`), on `main`, by hand (Actions tab -> **Manual** workflow) or from another repository (`git-cicd start update-vendored`). Its step runs `.vendored/install <vendor> --version <version> --pr --deps=install` from the repository's root, plus `--private` when `private` is `true`. Inputs: `vendor` (default `all`), `version` (default `latest`), `private` (`false` or `true`, default `false`; needed once, when adding a private vendor). `GH_TOKEN` is set from `CICD_WRITE_TOKEN` when it is set, so the pull request's checks run (see [`--pr` in CI needs `CICD_WRITE_TOKEN`](#--pr-in-ci-needs-cicd_write_token)). `--allow-labelled` is never passed.
+- **`update-vendored`** (Update Vendored): started, never scheduled (`"on": []`), on `main`, by hand (Actions tab -> **Manual** workflow) or from another repository (`git-cicd start update-vendored`). Its step runs `.vendored/install <vendor> --version <version> --pr --deps=install` from the repository's root, plus `--private` when `private` is `true`. Inputs: `vendor` (default `all`), `version` (default `latest`), `private` (`false` or `true`, default `false`; needed once, when adding a private vendor). It declares `CICD_WRITE_TOKEN` and `CICD_READ_TOKEN`: `CICD_READ_TOKEN` reaches `.vendored/install` unchanged and reads private vendors and their dependencies (else `CICD_WRITE_TOKEN` does); `GH_TOKEN` is set from `CICD_WRITE_TOKEN` when it is set, so the pull request's checks run (see [`--pr` in CI needs `CICD_WRITE_TOKEN`](#--pr-in-ci-needs-cicd_write_token)). `--allow-labelled` is never passed.
 - **`remove-vendored`** (Remove Vendored): started by hand only (`"on": []`), on `main`. Its step runs `.vendored/remove <vendor> --pr` from the repository's root, which commits the removal on `chore/remove-<vendor>`, pushes it and opens the pull request (never auto-merged; see [Removing a Vendor](#removing-a-vendor)). Input: `vendor` (required; an empty value is refused before anything runs). It hands `CICD_WRITE_TOKEN` to `.vendored/remove`, which also becomes `GH_TOKEN`.
 
 Each input reaches the command as one argument, never through a shell, so a value is passed verbatim and never executed; no token is printed.
@@ -271,7 +271,7 @@ Each input reaches the command as one argument, never through a shell, so a valu
   "branches": ["main"],
   "inputs": {"vendor": {"default": "all"}, "version": {"default": "latest"},
              "private": {"choices": ["false", "true"], "default": "false"}},
-  "secrets": ["CICD_WRITE_TOKEN"],
+  "secrets": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"],
   "steps": [".vendored/pkg/git-vendored/update-vendored.sh"]
 }
 ```

@@ -56,10 +56,12 @@ def test_job_set():
 
 def test_update_and_remove_jobs_are_included_from_git_vendored():
     """The two jobs come from the installed git-vendored, each limited to
-    CICD_WRITE_TOKEN, beside git-dev's include line (gv-7078)."""
+    CICD_WRITE_TOKEN, update-vendored also to CICD_READ_TOKEN (private
+    vendors, gcd-56ee.7), beside git-dev's include line (gv-7078)."""
     line = _include_line(SHIPPED_JOBS)
     assert line["jobs"] == {
-        "update-vendored": {"secrets": ["CICD_WRITE_TOKEN"]},
+        "update-vendored": {"secrets": ["CICD_WRITE_TOKEN",
+                                        "CICD_READ_TOKEN"]},
         "remove-vendored": {"secrets": ["CICD_WRITE_TOKEN"]},
     }
     _include_line(".vendored/pkg/git-dev/jobs.json")

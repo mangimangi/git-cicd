@@ -211,11 +211,13 @@ def test_upgrade_check_is_included_from_git_dev_with_an_empty_limit():
 
 def test_update_and_remove_vendored_are_included_from_git_vendored():
     """git-vendored ships the update and removal jobs; this repository takes
-    them by an include line whose limit is the write token alone."""
+    them by an include line whose limit is the write token, and for
+    update-vendored also the read token (private vendors, gcd-56ee.7)."""
     data = json.loads((REPO_ROOT / ".vendored/configs/git-cicd.json").read_text())
     assert data["include"][1:] == [{
         "path": GIT_VENDORED_JOBS,
-        "jobs": {"update-vendored": {"secrets": ["CICD_WRITE_TOKEN"]},
+        "jobs": {"update-vendored": {"secrets": ["CICD_WRITE_TOKEN",
+                                                 "CICD_READ_TOKEN"]},
                  "remove-vendored": {"secrets": ["CICD_WRITE_TOKEN"]}}}]
     assert "update-vendored" not in data["jobs"]
     assert "remove-vendored" not in data["jobs"]

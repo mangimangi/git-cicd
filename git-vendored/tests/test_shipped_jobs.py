@@ -28,8 +28,10 @@ GIT_CICD = REPO_ROOT / "git-cicd" / "git-cicd"
 JOBS = ROOT / "templates" / "jobs.json"
 PKG = ".vendored/pkg/git-vendored"
 SCRIPTS = ("update-vendored.sh", "remove-vendored.sh")
-# The include line the README gives.
-LIMIT = {"update-vendored": {"secrets": ["CICD_WRITE_TOKEN"]},
+# The include line the README gives: update-vendored reads private vendors
+# with CICD_READ_TOKEN (gcd-56ee.7); both propose with CICD_WRITE_TOKEN.
+LIMIT = {"update-vendored": {"secrets": ["CICD_WRITE_TOKEN",
+                                         "CICD_READ_TOKEN"]},
          "remove-vendored": {"secrets": ["CICD_WRITE_TOKEN"]}}
 INCLUDE = [{"path": f"{PKG}/jobs.json", "jobs": LIMIT}]
 
@@ -70,12 +72,17 @@ def test_jobs_json_passes_git_cicd_validation(tmp_path):
 
 @pytest.mark.parametrize("job", sorted(LIMIT))
 def test_a_job_asking_for_another_secret_fails(tmp_path, job):
+    """A jobs.json asking for a secret its limit does not give is refused:
+    each job's limit here is the write token alone, and the job asks for the
+    read token too."""
     jobs = _jobs()
-    jobs["jobs"][job]["secrets"].append("VENDOR_PAT")
-    result = _validate(_scratch(tmp_path, jobs))
+    jobs["jobs"][job]["secrets"] = ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]
+    include = copy.deepcopy(INCLUDE)
+    include[0]["jobs"][job] = {"secrets": ["CICD_WRITE_TOKEN"]}
+    result = _validate(_scratch(tmp_path, jobs, include))
     assert result.returncode != 0
-    assert f"job {job}: secret VENDOR_PAT is not in the include line's " \
-        "limit" in result.stderr
+    assert f"job {job}: secret CICD_READ_TOKEN is not in the include " \
+        "line's limit" in result.stderr
 
 
 @pytest.mark.parametrize("job", sorted(LIMIT))
@@ -107,7 +114,8 @@ def test_the_two_jobs():
     assert update["name"] == "Update Vendored"
     assert update["on"] == []
     assert update["branches"] == ["main"]
-    assert update["secrets"] == ["CICD_WRITE_TOKEN"]
+    # the read token reads private vendors and their dependencies
+    assert update["secrets"] == ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]
     assert update["steps"] == [f"{PKG}/update-vendored.sh"]
     inputs = update["inputs"]
     assert set(inputs) == {"vendor", "version", "private"}
@@ -147,6 +155,7 @@ def test_readme_gives_the_include_line():
     readme = (ROOT / "README.md").read_text()
     assert "## The jobs git-vendored ships" in readme
     line = ('"include": [{"path": ".vendored/pkg/git-vendored/jobs.json", '
-            '"jobs": {"update-vendored": {"secrets": ["CICD_WRITE_TOKEN"]}, '
+            '"jobs": {"update-vendored": {"secrets": ["CICD_WRITE_TOKEN", '
+            '"CICD_READ_TOKEN"]}, '
             '"remove-vendored": {"secrets": ["CICD_WRITE_TOKEN"]}}}]')
     assert line in readme
