@@ -112,9 +112,8 @@ JOB_FIELDS = ("name", "on", "branches", "paths", "setup", "steps", "cron", "manu
 # The secrets a job may declare. A script's environment holds one of them if
 # and only if its job declares it and it is set non-empty, on every trigger
 # and in a local check. CICD_WRITE_TOKEN pushes branches, opens pull requests
-# and writes workflow files; CICD_READ_TOKEN reads private repositories;
-# VENDOR_PAT is the deprecated name CICD_WRITE_TOKEN replaces.
-DECLARABLE_SECRETS = ("CICD_WRITE_TOKEN", "CICD_READ_TOKEN", "VENDOR_PAT")
+# and writes workflow files; CICD_READ_TOKEN reads private repositories.
+DECLARABLE_SECRETS = ("CICD_WRITE_TOKEN", "CICD_READ_TOKEN")
 # The permissions of the workflow's own token (GITHUB_TOKEN) a job may
 # declare, in GitHub's syntax (scope -> level), and the levels. A job's
 # effective permissions on a trigger are the trigger's default merged with

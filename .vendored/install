@@ -49,15 +49,11 @@ Environment:
                        --allow-workflow-token is given.
     CICD_READ_TOKEN  - Reads private vendor repos (vendor.private: true);
                        needs no write permission
-    VENDOR_PAT       - Old name of CICD_READ_TOKEN / CICD_WRITE_TOKEN: still
-                       read when CICD_WRITE_TOKEN (for writing) or both new
-                       names (for reading) are unset, and said once on
-                       stderr naming the new one
     GITHUB_TOKEN     - Auth for public repos; opens the PR in --pr mode when
                        no write token is set (such a PR gets no checks)
     GH_TOKEN         - Fallback auth token
-    A private vendor is read with CICD_READ_TOKEN, CICD_WRITE_TOKEN, then
-    VENDOR_PAT; a public one with GITHUB_TOKEN, then GH_TOKEN.
+    A private vendor is read with CICD_READ_TOKEN, then CICD_WRITE_TOKEN;
+    a public one with GITHUB_TOKEN, then GH_TOKEN.
     VENDORED_OVERRIDES - Installs vendors at an unreleased ref, for one
                        run (a test). Read by this installer: a
                        comma-separated list of <name-or-source>=<ref>
@@ -314,33 +310,21 @@ PRIVATE_HINT = (
 
 WRITE_TOKEN_ENV = "CICD_WRITE_TOKEN"
 READ_TOKEN_ENV = "CICD_READ_TOKEN"
-LEGACY_TOKEN_ENV = "VENDOR_PAT"  # deprecated; still read
 ALLOW_WORKFLOW_TOKEN_FLAG = "--allow-workflow-token"
 
 
-def _legacy_token(new):
-    """VENDOR_PAT's value; when it is used, said once naming `new`."""
-    token = os.environ.get(LEGACY_TOKEN_ENV, "")
-    if token:
-        old_name_notice(LEGACY_TOKEN_ENV, new)
-    return token
-
-
 def write_token():
-    """Token that may propose changes: CICD_WRITE_TOKEN, else VENDOR_PAT."""
-    return (os.environ.get(WRITE_TOKEN_ENV, "")
-            or _legacy_token(WRITE_TOKEN_ENV))
+    """Token that may propose changes: CICD_WRITE_TOKEN."""
+    return os.environ.get(WRITE_TOKEN_ENV, "")
 
 
 def read_token():
     """Token that may read private vendors.
 
-    CICD_READ_TOKEN, CICD_WRITE_TOKEN, then VENDOR_PAT (its old name, said
-    once on stderr naming CICD_READ_TOKEN).
+    CICD_READ_TOKEN, then CICD_WRITE_TOKEN.
     """
     return (os.environ.get(READ_TOKEN_ENV, "")
-            or os.environ.get(WRITE_TOKEN_ENV, "")
-            or _legacy_token(READ_TOKEN_ENV))
+            or os.environ.get(WRITE_TOKEN_ENV, ""))
 
 
 def get_auth_token(vendor_config=None, private=False):
@@ -1573,6 +1557,22 @@ def install_new_vendor(repo, version, token, name=None, deps_mode=None,
                                   package=package)
 
 
+def _without_repo_owned(vendor_name, entry):
+    """Return `entry` without the repository-owned registry fields.
+
+    A first install takes from what the vendor's installer wrote only the
+    fields the vendor owns (and the non-registry config keys, as before):
+    `private`, `automerge` and `dependency_mode` are the repository's own
+    choices, as on every update (refresh_registry). One line names the
+    fields dropped, so a vendor author sees why one did not stick.
+    """
+    dropped = sorted(k for k in REPO_OWNED_FIELDS if k in entry)
+    if dropped:
+        print(f"{vendor_name}: not taken from the vendor's installer "
+              f"(repository-owned): {', '.join(dropped)}")
+    return {k: v for k, v in entry.items() if k not in REPO_OWNED_FIELDS}
+
+
 def _add_from_checkout(repo, resolved, token, name, deps_mode,
                        installing_set, private, checkout, package=None):
     """The add path once the vendor is fetched at the resolved tag."""
@@ -1621,6 +1621,8 @@ def _add_from_checkout(repo, resolved, token, name, deps_mode,
     after_vendors = after_config.get("vendors", {})
 
     new_key, new_entry = find_new_entry(before_vendors, after_vendors)
+    if new_key is not None:
+        new_entry = _without_repo_owned(new_key, new_entry)
 
     # install.sh writes to config.json (monolithic), but load_config() may be
     # reading from configs/ (per-vendor). Check config.json directly as fallback.
@@ -1630,6 +1632,7 @@ def _add_from_checkout(repo, resolved, token, name, deps_mode,
         raw_vendors = raw_config.get("vendors", {})
         new_key, new_entry = find_new_entry(before_vendors, raw_vendors)
         if new_key and new_entry:
+            new_entry = _without_repo_owned(new_key, new_entry)
             # Migrate the new entry into per-vendor config
             save_vendor_config(new_key, new_entry)
             # Clean up from config.json
@@ -2022,7 +2025,7 @@ def unstage_workflow_files():
 GIT_CICD_PROGRAM = ".vendored/pkg/git-cicd/git-cicd"
 GIT_CICD_CONFIG = ".vendored/configs/git-cicd.json"
 # For a test only: with a value, the workflows are not regenerated (the
-# real-install control case shows what that leaves).
+# check-install control case shows what that leaves).
 NO_REGENERATE_ENV = "GIT_VENDORED_NO_REGENERATE"
 
 
@@ -2212,7 +2215,7 @@ def workflow_files_note(results, paths):
 def require_write_token_in_ci(allow_workflow_token=False):
     """Fail --pr under CI when no write token is set, before anything changes.
 
-    Without CICD_WRITE_TOKEN (or the deprecated VENDOR_PAT) the pull request
+    Without CICD_WRITE_TOKEN the pull request
     would be opened with the workflow's own GITHUB_TOKEN: GitHub starts no
     workflows for it, so it gets no checks and cannot merge where a verdict
     is required, and where Actions may not open pull requests the run fails
@@ -2280,7 +2283,7 @@ def create_pull_request(results, skipped=None, regen_failure=None):
     body = meta["body"]
 
     # The pull request is opened (and auto-merge requested) with the write
-    # token (CICD_WRITE_TOKEN, else the deprecated VENDOR_PAT) when it is set:
+    # token (CICD_WRITE_TOKEN) when it is set:
     # GitHub starts no workflows for a pull request opened with a workflow's
     # own GITHUB_TOKEN, so it would get no checks.
     pat = write_token()
@@ -3343,8 +3346,8 @@ def _hv_registry():
 def _hv_token(private):
     """The token to read git-vendored with, in get_auth_token's order.
 
-    Private: CICD_READ_TOKEN, CICD_WRITE_TOKEN, VENDOR_PAT (read_token, which
-    says once that VENDOR_PAT is an old name); then, or for a public
+    Private: CICD_READ_TOKEN, then CICD_WRITE_TOKEN (read_token); then, or
+    for a public
     repository, GITHUB_TOKEN, GH_TOKEN.
     """
     token = read_token() if private else ""
@@ -3592,7 +3595,8 @@ def handover(argv=None):
         name, value = overrides_value()
         if name == OVERRIDES_ENV and value.strip():
             # A target released before the rename reads only the old name.
-            env[OLD_OVERRIDES_ENV] = value
+            for old in OLD_OVERRIDES_ENVS:
+                env[old] = value
         code = subprocess.run([sys.executable, script, *argv],
                               env=env).returncode
     finally:
@@ -3624,11 +3628,19 @@ def handover(argv=None):
 # file cannot be read is not installed (never resolved from tags alone).
 
 LABELS_FILE = "release-labels.json"
-OLD_LABELS_FILE = "git-deps.labels.json"  # old name; still read
+# Old name still read (README, "Old names still read"), only when a source
+# has no release-labels.json: git-semver wrote it before 0.7.0 and git-dev's
+# upgrade check reads it until its unit B11. Deleting the name ends the
+# fallback.
+OLD_LABELS_FILES = ("git-deps.labels.json",)
 LABELS_FORMAT = 1
 RULES_OUT = ("defect", "eol")
 OVERRIDES_ENV = "VENDORED_OVERRIDES"
-OLD_OVERRIDES_ENV = "GIT_DEPS_OVERRIDES"  # old name; still read
+# Old names still read (README, "Old names still read"): each is read only
+# when its new name is absent, and said once on stderr. git-dev's upgrade
+# check sets GIT_DEPS_OVERRIDES until its unit B11. Deleting the name ends
+# its fallback; templates/remove holds the same line.
+OLD_OVERRIDES_ENVS = ("GIT_DEPS_OVERRIDES",)
 # url -> labels already read this run (each source's file is fetched once).
 _LABELS_READ = {}
 # url -> the name of the labels file read from it.
@@ -3652,7 +3664,7 @@ def old_name_notice(old, new, where=""):
 
 def labels_file_of(url):
     """The labels file named in messages about `url`'s labels."""
-    return _LABELS_FROM.get(url, f"{LABELS_FILE} or {OLD_LABELS_FILE}")
+    return _LABELS_FROM.get(url, " or ".join((LABELS_FILE, *OLD_LABELS_FILES)))
 
 
 def _parse_ls_remote(stdout):
@@ -3773,16 +3785,16 @@ def read_labels(url, token):
         else:
             listed = _git_quiet(["git", "-C", scratch, "ls-tree",
                                  "--name-only", "FETCH_HEAD", "--",
-                                 LABELS_FILE, OLD_LABELS_FILE], env)
+                                 LABELS_FILE, *OLD_LABELS_FILES], env)
             names = listed.stdout.split()
-            name = next((n for n in (LABELS_FILE, OLD_LABELS_FILE)
+            name = next((n for n in (LABELS_FILE, *OLD_LABELS_FILES)
                          if n in names), None)
             if name is None:
                 labels = {}
             else:
                 _LABELS_FROM[url] = name
-                if name == OLD_LABELS_FILE:
-                    old_name_notice(OLD_LABELS_FILE, LABELS_FILE,
+                if name != LABELS_FILE:
+                    old_name_notice(name, LABELS_FILE,
                                     f" (read from {url})")
                 shown = _git_quiet(["git", "-C", scratch, "show",
                                     f"FETCH_HEAD:{name}"], env)
@@ -3873,7 +3885,7 @@ _OVERRIDE_SHAS = {}
 
 def overrides_names_set():
     """The override variables that have a value: new name first."""
-    return [name for name in (OVERRIDES_ENV, OLD_OVERRIDES_ENV)
+    return [name for name in (OVERRIDES_ENV, *OLD_OVERRIDES_ENVS)
             if os.environ.get(name, "").strip()]
 
 
@@ -3885,8 +3897,8 @@ def overrides_value():
     ""). An empty value is no value.
     """
     names = overrides_names_set()
-    if names == [OLD_OVERRIDES_ENV]:
-        old_name_notice(OLD_OVERRIDES_ENV, OVERRIDES_ENV)
+    if names and names[0] != OVERRIDES_ENV:
+        old_name_notice(names[0], OVERRIDES_ENV)
     name = names[0] if names else OVERRIDES_ENV
     return name, os.environ.get(name, "")
 
