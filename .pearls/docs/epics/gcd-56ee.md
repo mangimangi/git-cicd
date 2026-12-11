@@ -134,3 +134,10 @@ All at `5f6991b`, pushed to `gcd-56ee/impl`, on 2026-12-11.
   - Results: git-cicd 1357 passed (100%); git-semver 545 passed (100%); bats suites passed.
   - git-vendored had 2 failures, both `_no_tmp_left` in `test_check_vendor_contract.py`. They ran while the first-state check ran its own suite at the same time (headache `parallel-ci-test-runs-trip-tmp-leak-check`). Rerun alone, `git-vendored/ci/test.sh` in the scratch gave 1400 passed, 100% coverage, and bats 1..340 passed, exit 0.
 - `python3 .vendored/check --base origin/plan/git-dev-f30c` printed "No vendor file violations detected."
+
+## Pull request (gcd-56ee.16)
+
+The pull request is mangimangi/git-cicd#93, `gcd-56ee/impl` into `plan/git-dev-f30c`.
+- Its body lists: the owner decisions (the include-limit choice for consumers with the old limit, git-dev's include line, and the rules.md correction); the two fallbacks kept; that `check-vendored` is not shipped; that Part 3 item 4 was already done in git-semver 0.6.0; the proof commands and results; and the owner steps after the merge.
+- `Verdict / git-cicd:verdict` on its head `708ef9c` was success: "PASSED - 4 of 9 jobs needed, 4 passed". It was written by run 48815095103, the pull request's run. Its jobs were Checks, Check Version + Check Install, and Report.
+- git-vendored's CHANGELOG 0.6.0 carries the adopter upgrade step ("Upgrading").
