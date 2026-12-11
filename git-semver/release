@@ -20,8 +20,8 @@ bump` / `release publish` subcommands with it, were removed in git-semver
 0.6.0.
 
 No mode runs while a dependency override is active: with VENDORED_OVERRIDES
-set to a non-empty value (or, while VENDORED_OVERRIDES is unset, its old name
-GIT_DEPS_OVERRIDES), release exits non-zero before it tags, pushes or
+or its old name GIT_DEPS_OVERRIDES set to a non-empty value (an empty
+VENDORED_OVERRIDES does not hide the old name), release exits non-zero before it tags, pushes or
 releases anything.
 
 Only a commit on the default branch is tagged or released: release asks
@@ -325,7 +325,9 @@ def handle_tag_landed(trigger):
 
 # ── Main ──────────────────────────────────────────────────────────────────
 
-# Read in order, the first one set deciding (git-semver's rule).
+# Read in order, the first one with a non-empty value deciding (git-semver's
+# rule, and git-vendored's installer's: an empty VENDORED_OVERRIDES does not
+# hide the old name).
 # GIT_DEPS_OVERRIDES, the old name, is last: git-dev's upgrade check sets it
 # until its unit B11 (README "Old names still read"); delete it from the
 # tuple then.
@@ -336,11 +338,11 @@ def require_no_override():
     """Exit non-zero, before anything runs, while a dependency override is active.
 
     Every mode of release can tag or release, so none runs while the first
-    of OVERRIDES_VARS that is set is non-empty (git-semver's rule; the value
-    is neither parsed nor printed).
+    of OVERRIDES_VARS is set non-empty; the first such name is the one named
+    (git-semver's rule; the value is neither parsed nor printed).
     """
-    name = next((n for n in OVERRIDES_VARS if n in os.environ), None)
-    if name and os.environ[name]:
+    name = next((n for n in OVERRIDES_VARS if os.environ.get(n)), None)
+    if name:
         print(f"Error: refusing to tag or release: a dependency override is "
               f"active ({name} is set); run again without {name}",
               file=sys.stderr)

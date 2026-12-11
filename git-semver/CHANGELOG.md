@@ -7,7 +7,7 @@ All notable changes to git-semver are recorded here.
 ### Changed
 - renamed: the README's example job `version-check` -> `check-version` (gcd-56ee.1)
 - renamed: git-deps.labels.json -> release-labels.json (old name still read) (gcd-56ee.5)
-- renamed: GIT_DEPS_OVERRIDES -> VENDORED_OVERRIDES (old name still read) (gcd-56ee.5)
+- renamed: GIT_DEPS_OVERRIDES -> VENDORED_OVERRIDES (old name still read) (gcd-56ee.5); the first of the two with a non-empty value decides, as git-vendored's installer reads them, so an empty VENDORED_OVERRIDES beside a set GIT_DEPS_OVERRIDES refuses, naming GIT_DEPS_OVERRIDES (gcd-56ee.14)
 
 ### Added
 - added: `templates/jobs.json` shipping the git-cicd jobs `check-version` (Check Version: `check-bump` on pull requests into `main`, with `CICD_WRITE_TOKEN`) and `release` (Release: on merge into `main`), installed as `.vendored/pkg/git-semver/jobs.json` and listed in the manifest; a repository takes them with the include line in the README's "The jobs git-semver ships" instead of writing them (gcd-56ee.6)

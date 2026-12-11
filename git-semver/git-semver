@@ -978,8 +978,10 @@ def require_on_default_branch(config, rev="HEAD"):
 # creates a release first asks require_no_override, which only checks that
 # the variable is non-empty (its value is neither parsed nor printed).
 #
-# The names are read in order and the first one set decides, so a
-# VENDORED_OVERRIDES set empty means no override whatever the old name holds.
+# The names are read in order and the first one with a non-empty value
+# decides (git-vendored's installer, overrides_value, reads them the same way),
+# so a VENDORED_OVERRIDES set empty does not hide the old name: an installer
+# would install that override, and the version is not released.
 # GIT_DEPS_OVERRIDES, the old name, is last: git-dev's upgrade check sets it
 # until its unit B11 (README "Old names still read"); delete it from the
 # tuple then.
@@ -987,11 +989,9 @@ OVERRIDES_VARS = ("VENDORED_OVERRIDES", "GIT_DEPS_OVERRIDES")
 
 
 def active_override():
-    """The override variable in force (set non-empty), else None."""
-    for name in OVERRIDES_VARS:
-        if name in os.environ:
-            return name if os.environ[name] else None
-    return None
+    """The first override variable set non-empty, else None."""
+    return next((name for name in OVERRIDES_VARS if os.environ.get(name)),
+                None)
 
 
 def override_refusal():
