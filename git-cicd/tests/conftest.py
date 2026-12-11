@@ -21,7 +21,7 @@ SCRIPT = ROOT / "git-cicd"
 
 def _import_extensionless(name, filename):
     """Import a script without .py extension as a Python module."""
-    filepath = str(ROOT / filename)
+    filepath = str(ROOT / filename)  # an absolute filename stays as it is
     loader = importlib.machinery.SourceFileLoader(name, filepath)
     spec = importlib.util.spec_from_loader(name, loader, origin=filepath)
     module = importlib.util.module_from_spec(spec)
@@ -32,6 +32,24 @@ def _import_extensionless(name, filename):
 
 
 git_cicd = _import_extensionless("git_cicd", "git-cicd")
+
+# where git-vendored installs git-cicd in this repository
+INSTALLED_SCRIPT = REPO_ROOT / ".vendored" / "pkg" / "git-cicd" / "git-cicd"
+
+
+def own_tool_path():
+    """The tool path this repository's own workflows are generated with.
+
+    generate writes the path of the copy that runs it (tool_path), and this
+    repository runs the installed release when there is one (rule 7): the
+    copy under .vendored/pkg/git-cicd/ when installed, the package's script
+    otherwise. The path is that copy's own tool_path, so the tests follow
+    git-cicd's rule instead of stating where the tool is."""
+    if INSTALLED_SCRIPT.is_file():
+        installed = _import_extensionless("git_cicd_installed",
+                                          INSTALLED_SCRIPT)
+        return installed.tool_path(str(REPO_ROOT))
+    return git_cicd.tool_path(str(REPO_ROOT))
 
 
 def git(repo, *args):

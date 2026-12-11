@@ -9,7 +9,7 @@ import subprocess
 
 import pytest
 
-from tests.conftest import REPO_ROOT, ROOT, git_cicd
+from tests.conftest import REPO_ROOT, ROOT, git_cicd, own_tool_path
 
 WORKFLOW = ".github/workflows/git-cicd-open.yml"
 MERGE = ".github/workflows/git-cicd-merge.yml"
@@ -25,8 +25,8 @@ TEMPLATES = ROOT / "templates" / "workflows"
 LEGACY = ".github/workflows/git-cicd.yml"
 TEMPLATE = ROOT / "templates" / "workflows" / "open.yml"
 TOOL = ".vendored/pkg/git-cicd/git-cicd"
-# where this repository's own workflows call the tool: the package's script
-OWN_TOOL = "git-cicd/git-cicd"
+# the tool path the package's script gives in this repository
+SOURCE_TOOL = "git-cicd/git-cicd"
 
 
 def manual_path(job):
@@ -430,7 +430,7 @@ def test_generated_files_are_named_for_their_triggers():
 def test_this_repository_is_migrated():
     assert not (REPO_ROOT / LEGACY).exists()
     config = git_cicd.load_config(str(REPO_ROOT))
-    rendered = git_cicd.render_workflows(config, OWN_TOOL)
+    rendered = git_cicd.render_workflows(config, own_tool_path())
     assert config["repository"] == "git-cicd"
     # no job here is scheduled (the workspace's roll-out starts
     # update-vendored), so there is no cron workflow
@@ -452,12 +452,13 @@ def test_open_file_is_unchanged_from_the_committed_copy(tool_repo):
     version-check and real-install (both declare CICD_WRITE_TOKEN, so they
     share one) and the report job."""
     committed = (REPO_ROOT / WORKFLOW).read_text()
+    own = own_tool_path()
     fixed = committed.split("\n  run-version-check-real-install:\n", 1)[0]
     assert fixed != committed
     text = generate(tool_repo, base_config())
-    assert text == fixed.replace(f"python3 {OWN_TOOL} ", f"python3 {TOOL} ") \
-        .replace(f"#   {OWN_TOOL} generate", f"#   {TOOL} generate")
-    assert bare(TEMPLATE.read_text(), OWN_TOOL) == fixed
+    assert text == fixed.replace(f"python3 {own} ", f"python3 {TOOL} ") \
+        .replace(f"#   {own} generate", f"#   {TOOL} generate")
+    assert bare(TEMPLATE.read_text(), own) == fixed
 
 
 def test_verify_missing_file(tool_repo):
@@ -488,7 +489,7 @@ def test_tool_path_follows_install_location(repo):
 
 
 def test_root_script_tool_path():
-    assert git_cicd.tool_path(str(REPO_ROOT)) == OWN_TOOL
+    assert git_cicd.tool_path(str(REPO_ROOT)) == SOURCE_TOOL
     assert git_cicd.tool_path(str(ROOT)) == "git-cicd"
 
 
@@ -1269,7 +1270,7 @@ def test_open_merge_cron_ignore_inputs_and_manual_flags(tool_repo):
         if trigger == "cron":
             assert not (REPO_ROOT / path).exists()
             continue
-        assert git_cicd.render_workflow(own, OWN_TOOL, template) == \
+        assert git_cicd.render_workflow(own, own_tool_path(), template) == \
             (REPO_ROOT / path).read_text(), path
 
 
