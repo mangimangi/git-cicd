@@ -16,7 +16,7 @@ import shutil
 import pytest
 
 from tests.conftest import (REPO_ROOT, Repo, copy_committed_vendored, git_cicd,
-                            vendor_check)
+                            own_tool_path, vendor_check)
 
 
 GIT_VENDORED_JOBS = ".vendored/pkg/git-vendored/jobs.json"
@@ -214,8 +214,7 @@ def test_each_manual_job_has_its_own_workflow_and_form():
     required flag and choices as that file states them; no job dropdown."""
     from tests.test_workflow import form_fields
     config = git_cicd.load_config(str(REPO_ROOT))
-    # the workflows call the package's script, git-cicd/git-cicd
-    rendered = git_cicd.render_workflows(config, "git-cicd/git-cicd")
+    rendered = git_cicd.render_workflows(config, own_tool_path())
     paths = {n: f".github/workflows/git-cicd-manual-{n}.yml"
              for n in ("release", "validate", "upgrade-check",
                        "update-vendored", "remove-vendored")}
