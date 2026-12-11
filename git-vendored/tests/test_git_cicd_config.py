@@ -10,7 +10,9 @@ git-cicd jobs; these tests keep their triggers, inputs and steps from
 drifting, and check that the steps they name exist and are executable.
 update-vendored and remove-vendored are not written here: they are taken
 with an include line from the installed git-vendored's
-.vendored/pkg/git-vendored/jobs.json (gv-7078), which git-vendored tests.
+.vendored/pkg/git-vendored/jobs.json (gv-7078), which git-vendored tests;
+check-version and release likewise from the installed git-semver's
+.vendored/pkg/git-semver/jobs.json.
 """
 
 import json
@@ -23,6 +25,7 @@ ROOT = REPO_ROOT
 PACKAGE = "git-vendored"
 CONFIG_PATH = ROOT / ".vendored" / "configs" / "git-cicd.json"
 SHIPPED_JOBS = ".vendored/pkg/git-vendored/jobs.json"
+SEMVER_JOBS = ".vendored/pkg/git-semver/jobs.json"
 SEMVER_CONFIG_PATH = ROOT / ".vendored" / "configs" / "git-semver.json"
 
 
@@ -48,10 +51,19 @@ def _included_jobs():
     return {name: shipped[name] for name in _include_line(SHIPPED_JOBS)["jobs"]}
 
 
+def _semver_jobs():
+    """The jobs the config takes from the installed git-semver."""
+    with (ROOT / SEMVER_JOBS).open() as f:
+        shipped = json.load(f)["jobs"]
+    return {name: shipped[name] for name in _include_line(SEMVER_JOBS)["jobs"]}
+
+
 def test_job_set():
     assert set(_jobs()) == {"test", "check-install", "check-vendored",
-                            "check-version", "release",
                             "check-vendor-contract", "check-upgrade"}
+    assert set(_semver_jobs()) == {"check-version", "release"}
+    assert _include_line(SEMVER_JOBS)["jobs"] == {
+        "check-version": {"secrets": ["CICD_WRITE_TOKEN"]}, "release": {}}
 
 
 def test_update_and_remove_jobs_are_included_from_git_vendored():
@@ -125,7 +137,7 @@ def test_test_job_runs_on_a_change_to_the_package():
 def test_check_version_job():
     """Pull requests into main must raise the version when they change a
     file git-semver watches (bump_on: pull_request)."""
-    job = _jobs()["check-version"]
+    job = _semver_jobs()["check-version"]
     assert job["on"] == ["open"]
     assert job["branches"] == ["main"]
     # no paths: every change (git-cicd's default, the old ["**"])
@@ -136,7 +148,7 @@ def test_check_version_job():
 def test_release_job():
     """release tags the landed commit: no subcommand, and none of the bump
     inputs, which git-semver refuses in bump_on: pull_request mode."""
-    job = _jobs()["release"]
+    job = _semver_jobs()["release"]
     assert job["on"] == ["merge"]
     assert job["branches"] == ["main"]
     assert job.get("manual", True) is True
@@ -175,7 +187,8 @@ def test_update_vendored_job():
 
 
 def test_no_job_is_scheduled():
-    for name, job in {**_jobs(), **_included_jobs()}.items():
+    for name, job in {**_jobs(), **_included_jobs(),
+                      **_semver_jobs()}.items():
         assert "cron" not in job.get("on", []), name
         assert "cron" not in job, name
 
@@ -206,7 +219,7 @@ def test_declared_secrets():
     check-install for its token run (the included update-vendored and
     remove-vendored declare only it too); no other job gets a secret, and
     no job declares permissions."""
-    jobs = _jobs()
+    jobs = {**_jobs(), **_semver_jobs()}
     assert jobs["check-version"]["secrets"] == ["CICD_WRITE_TOKEN"]
     assert jobs["check-install"]["secrets"] == ["CICD_WRITE_TOKEN"]
     for name in ("test", "check-vendored", "release",
@@ -221,7 +234,7 @@ def test_check_only_jobs_are_not_manual():
     offer them, except check-upgrade, which is also run by hand (as the
     upgrade check was); release, check-vendor-contract and the included
     update-vendored and remove-vendored stay manual."""
-    jobs = {**_jobs(), **_included_jobs()}
+    jobs = {**_jobs(), **_included_jobs(), **_semver_jobs()}
     for name, job in jobs.items():
         if "open" in job["on"] and name != "check-upgrade":
             assert job["manual"] is False, name

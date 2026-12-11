@@ -2040,22 +2040,27 @@ package over to it. Its workflows run the package's script,
 `git-cicd/git-cicd`, so CI tests the code in the pull request. Its own
 config declares the jobs below (with git-vendored's own `check-install` and
 `check-vendor-contract`, described in git-vendored's README) and takes
-`update-vendored` and `remove-vendored` from git-vendored's `jobs.json` with
-an include line:
+`update-vendored` and `remove-vendored` from git-vendored's `jobs.json`, and
+`check-version` and `release` from git-semver's
+(`.vendored/pkg/git-semver/jobs.json`, with the limits
+`{"check-version": {"secrets": ["CICD_WRITE_TOKEN"]}, "release": {}}`: what
+each declares), with include lines:
 
 | Job | Row | Trigger | Script | What |
 |---|---|---|---|---|
 | `test` | `Open / Unit Tests / git-cicd:test` | `open`, every branch, `paths` the code; not by hand (`"manual": false`) | `ci/setup.sh`, `ci/test.sh` | setup installs pytest, pytest-cov and coverage (7.10 or later) for the Python floor (`>=3.11` in `git-cicd/pyproject.toml`), and bats-core when `bats` is not on PATH; the step runs, for each package of the repository (the list `PACKAGES` in `ci/test.sh`, today `git-cicd`) and from that package's directory, its pytest suite, prints the line coverage of its script with the missing lines and fails below 99%, then runs its bats tests (`git-cicd/tests/bats/`: both `install.sh` files and the `ci/` scripts) |
 | `check-vendored` | `Open / Check Vendored / git-cicd:check-vendored` | `open`, every branch; not by hand (`"manual": false`) | `ci/check-vendored.sh` | `python3 .vendored/check --base "$CICD_BASE"`; it sets `GITHUB_HEAD_REF` from `CICD_SOURCE_BRANCH` when unset, so a local `check` lets `chore/install-*` branches through like Actions does |
-| `check-version` | `Open / Check Version / git-cicd:check-version` | `open`, pull requests into `main`; not by hand (`"manual": false`) | `.vendored/pkg/git-semver/git-semver check-bump` | fails a pull request that changes a file of a component in `.vendored/configs/git-semver.json` without raising that component's version above the base's: the component `git-cicd` (the package's files, `git-cicd/VERSION`) or the root (the root `install.sh`, `VERSION`) |
-| `release` | `Merge / Release / git-cicd:release` | `merge` on `main`; by hand (no inputs) | `.vendored/pkg/git-semver/release` | git-semver's `release` with no subcommand; with `"bump_on": "pull_request"` it tags the landed commit with each component's version that has no tag yet (`git-cicd/vX.Y.Z` from `git-cicd/VERSION`, `vX.Y.Z` from the root `VERSION`), pushes the tag and creates its GitHub release. It never bumps, commits or pushes to `main` |
+| `check-version` | `Open / Check Version / git-cicd:check-version` | git-semver's, included from `.vendored/pkg/git-semver/jobs.json` with the limit `{"secrets": ["CICD_WRITE_TOKEN"]}`; `open`, pull requests into `main`; not by hand (`"manual": false`) | `.vendored/pkg/git-semver/git-semver check-bump` | fails a pull request that changes a file of a component in `.vendored/configs/git-semver.json` without raising that component's version above the base's: the component `git-cicd` (the package's files, `git-cicd/VERSION`) or the root (the root `install.sh`, `VERSION`) |
+| `release` | `Merge / Release / git-cicd:release` | git-semver's, included from `.vendored/pkg/git-semver/jobs.json` with an empty limit; `merge` on `main`; by hand (no inputs) | `.vendored/pkg/git-semver/release` | git-semver's `release` with no subcommand; with `"bump_on": "pull_request"` it tags the landed commit with each component's version that has no tag yet (`git-cicd/vX.Y.Z` from `git-cicd/VERSION`, `vX.Y.Z` from the root `VERSION`), pushes the tag and creates its GitHub release. It never bumps, commits or pushes to `main` |
 | `check-upgrade` | `Open / Check Upgrade / git-cicd:check-upgrade` | `open`, every branch, `paths` the three packages and `ci/`; by hand too (no inputs); no secret | `ci/check-upgrade` | the upgrade check (below) |
 | `update-vendored` | `Update Vendored / git-cicd:update-vendored` | git-vendored's, included from `.vendored/pkg/git-vendored/jobs.json` with the limit `{"secrets": ["CICD_WRITE_TOKEN"]}`; started, never scheduled (`"on": []`): by the workspace's `update-vendored-workspace` (git-vendored's), `git-cicd start update-vendored` or by hand, on `main`, with the inputs `vendor` (default all), `version` (default latest), `private` (false or true; default false) | `.vendored/pkg/git-vendored/update-vendored.sh` (shipped by git-vendored) | runs `.vendored/install` for the vendor and opens the install pull request with `CICD_WRITE_TOKEN` (git-vendored's README, "The jobs git-vendored ships"); only CI runs it |
 | `remove-vendored` | `Remove Vendored / git-cicd:remove-vendored` | git-vendored's, included like `update-vendored` with the same limit; started, never scheduled (`"on": []`): by hand or `git-cicd start remove-vendored`, on `main`, with the one required input `vendor` | `.vendored/pkg/git-vendored/remove-vendored.sh` (shipped by git-vendored) | runs `.vendored/remove <vendor> --pr`, which pushes `chore/remove-<vendor>` and opens the removal pull request with `CICD_WRITE_TOKEN`; it never requests auto-merge; only CI runs it |
 
 This repository has no update or removal script of its own: git-vendored
 ships both jobs and tests their scripts, and this config takes them through
-its `include` (git-cicd the tool knows nothing of git-vendored).
+its `include` (git-cicd the tool knows nothing of git-vendored); git-semver
+ships `check-version` and `release` the same way, and this config writes
+neither by hand.
 `update-vendored`, `remove-vendored` and `check-version` declare the secret
 `CICD_WRITE_TOKEN` (`check-version` so that `git-semver check-bump` can push
 a missing bump; it runs in a runner job of its own on `open`); `test`, `check-vendored`, `check-upgrade` and `release` declare

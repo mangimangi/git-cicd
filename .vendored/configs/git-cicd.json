@@ -22,37 +22,6 @@
       ],
       "manual": false
     },
-    "check-version": {
-      "name": "Check Version",
-      "on": [
-        "open"
-      ],
-      "branches": [
-        "main"
-      ],
-      "steps": [
-        [
-          ".vendored/pkg/git-semver/git-semver",
-          "check-bump"
-        ]
-      ],
-      "secrets": [
-        "CICD_WRITE_TOKEN"
-      ],
-      "manual": false
-    },
-    "release": {
-      "name": "Release",
-      "on": [
-        "merge"
-      ],
-      "branches": [
-        "main"
-      ],
-      "steps": [
-        ".vendored/pkg/git-semver/release"
-      ]
-    },
     "check-vendored": {
       "name": "Check Vendored",
       "on": [
@@ -140,6 +109,17 @@
             "CICD_WRITE_TOKEN"
           ]
         }
+      }
+    },
+    {
+      "path": ".vendored/pkg/git-semver/jobs.json",
+      "jobs": {
+        "check-version": {
+          "secrets": [
+            "CICD_WRITE_TOKEN"
+          ]
+        },
+        "release": {}
       }
     }
   ],
