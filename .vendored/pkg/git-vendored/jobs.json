@@ -19,7 +19,7 @@
           "default": "false"
         }
       },
-      "secrets": ["CICD_WRITE_TOKEN"],
+      "secrets": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"],
       "steps": [".vendored/pkg/git-vendored/update-vendored.sh"]
     },
     "remove-vendored": {
