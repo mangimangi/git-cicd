@@ -1,8 +1,9 @@
 """git-host.requires.json: what git-cicd requires of its host.
 
-The file is read by `git-host check` (mangimangi/git-host, format 1), never by
-git-cicd. These tests hold it to that format's rules, as far as git-cicd's
-file uses them, and to naming no platform.
+The file is read by `git-cicd workspace check` (format 1, the format of
+git-host 0.1.2's requirement files), in a workspace that names a repository
+git-cicd is installed in. These tests hold it to that format's rules, as far
+as git-cicd's file uses them, and to naming no platform.
 """
 
 import json
@@ -15,7 +16,7 @@ ROOT = Path(__file__).parent.parent
 REPO_ROOT = ROOT.parent  # the repository: .vendored/ is there
 REQUIRES = ROOT / "git-host.requires.json"
 
-# The vocabulary of format 1 (git-host README, "The vocabulary of format 1"):
+# The vocabulary of format 1 (README, "A workspace", "The vocabulary of format 1"):
 # fact -> scope ("branch", "tag", "secret" or "repository").
 VOCABULARY = {
     "repository.visibility": "repository",

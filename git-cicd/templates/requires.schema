@@ -1,0 +1,539 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "git-host.requires.schema",
+  "title": "git-host.requires.json",
+  "description": "What one tool requires of the place a repository using it is hosted (format 1). Shipped at the tool's root. Facts are only added within one format.",
+  "type": "object",
+  "required": [
+    "format",
+    "tool",
+    "requires"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "format": {
+      "const": 1
+    },
+    "tool": {
+      "type": "string",
+      "minLength": 1
+    },
+    "requires": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/statement"
+      }
+    }
+  },
+  "$defs": {
+    "statement": {
+      "type": "object",
+      "required": [
+        "fact"
+      ],
+      "properties": {
+        "fact": {
+          "enum": [
+            "repository.visibility",
+            "merge.methods",
+            "merge.delete_source_branch",
+            "merge.auto_merge_allowed",
+            "branch.change_request_required",
+            "branch.required_statuses",
+            "branch.up_to_date_before_merge",
+            "branch.required_approvals",
+            "branch.force_push",
+            "branch.deletion",
+            "branch.bypass",
+            "tag.protected",
+            "secret.present",
+            "ci.may_open_change_requests",
+            "ci.schedules_enabled"
+          ]
+        }
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/repository.visibility"
+        },
+        {
+          "$ref": "#/$defs/merge.methods"
+        },
+        {
+          "$ref": "#/$defs/merge.delete_source_branch"
+        },
+        {
+          "$ref": "#/$defs/merge.auto_merge_allowed"
+        },
+        {
+          "$ref": "#/$defs/branch.change_request_required"
+        },
+        {
+          "$ref": "#/$defs/branch.required_statuses"
+        },
+        {
+          "$ref": "#/$defs/branch.up_to_date_before_merge"
+        },
+        {
+          "$ref": "#/$defs/branch.required_approvals"
+        },
+        {
+          "$ref": "#/$defs/branch.force_push"
+        },
+        {
+          "$ref": "#/$defs/branch.deletion"
+        },
+        {
+          "$ref": "#/$defs/branch.bypass"
+        },
+        {
+          "$ref": "#/$defs/tag.protected"
+        },
+        {
+          "$ref": "#/$defs/secret.present"
+        },
+        {
+          "$ref": "#/$defs/ci.may_open_change_requests"
+        },
+        {
+          "$ref": "#/$defs/ci.schedules_enabled"
+        }
+      ]
+    },
+    "repository.visibility": {
+      "title": "repository.visibility",
+      "description": "public or private",
+      "type": "object",
+      "properties": {
+        "fact": {
+          "const": "repository.visibility"
+        },
+        "why": {
+          "type": "string",
+          "minLength": 1
+        },
+        "is": {
+          "enum": [
+            "public",
+            "private"
+          ]
+        }
+      },
+      "required": [
+        "fact",
+        "why",
+        "is"
+      ],
+      "additionalProperties": false
+    },
+    "merge.methods": {
+      "title": "merge.methods",
+      "description": "the set of merge methods allowed",
+      "type": "object",
+      "properties": {
+        "fact": {
+          "const": "merge.methods"
+        },
+        "why": {
+          "type": "string",
+          "minLength": 1
+        },
+        "is": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "merge",
+              "squash",
+              "rebase"
+            ]
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "fact",
+        "why",
+        "is"
+      ],
+      "additionalProperties": false
+    },
+    "merge.delete_source_branch": {
+      "title": "merge.delete_source_branch",
+      "description": "the source branch is deleted when a change request merges",
+      "type": "object",
+      "properties": {
+        "fact": {
+          "const": "merge.delete_source_branch"
+        },
+        "why": {
+          "type": "string",
+          "minLength": 1
+        },
+        "is": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "fact",
+        "why",
+        "is"
+      ],
+      "additionalProperties": false
+    },
+    "merge.auto_merge_allowed": {
+      "title": "merge.auto_merge_allowed",
+      "description": "a change request may be set to merge itself once it can",
+      "type": "object",
+      "properties": {
+        "fact": {
+          "const": "merge.auto_merge_allowed"
+        },
+        "why": {
+          "type": "string",
+          "minLength": 1
+        },
+        "is": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "fact",
+        "why",
+        "is"
+      ],
+      "additionalProperties": false
+    },
+    "branch.change_request_required": {
+      "title": "branch.change_request_required",
+      "description": "changes arrive only by a reviewed request, not a direct push",
+      "type": "object",
+      "properties": {
+        "fact": {
+          "const": "branch.change_request_required"
+        },
+        "why": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pattern": {
+          "type": "string",
+          "minLength": 1
+        },
+        "is": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "fact",
+        "why",
+        "pattern",
+        "is"
+      ],
+      "additionalProperties": false
+    },
+    "branch.required_statuses": {
+      "title": "branch.required_statuses",
+      "description": "the statuses that must pass before a merge",
+      "type": "object",
+      "properties": {
+        "fact": {
+          "const": "branch.required_statuses"
+        },
+        "why": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pattern": {
+          "type": "string",
+          "minLength": 1
+        },
+        "is": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "exactly": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "fact",
+        "why",
+        "pattern",
+        "is"
+      ],
+      "additionalProperties": false
+    },
+    "branch.up_to_date_before_merge": {
+      "title": "branch.up_to_date_before_merge",
+      "description": "the source must hold the branch's latest commit to merge",
+      "type": "object",
+      "properties": {
+        "fact": {
+          "const": "branch.up_to_date_before_merge"
+        },
+        "why": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pattern": {
+          "type": "string",
+          "minLength": 1
+        },
+        "is": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "fact",
+        "why",
+        "pattern",
+        "is"
+      ],
+      "additionalProperties": false
+    },
+    "branch.required_approvals": {
+      "title": "branch.required_approvals",
+      "description": "the number of approving reviews required",
+      "type": "object",
+      "properties": {
+        "fact": {
+          "const": "branch.required_approvals"
+        },
+        "why": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pattern": {
+          "type": "string",
+          "minLength": 1
+        },
+        "is": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "fact",
+        "why",
+        "pattern",
+        "is"
+      ],
+      "additionalProperties": false
+    },
+    "branch.force_push": {
+      "title": "branch.force_push",
+      "description": "force pushes are allowed",
+      "type": "object",
+      "properties": {
+        "fact": {
+          "const": "branch.force_push"
+        },
+        "why": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pattern": {
+          "type": "string",
+          "minLength": 1
+        },
+        "is": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "fact",
+        "why",
+        "pattern",
+        "is"
+      ],
+      "additionalProperties": false
+    },
+    "branch.deletion": {
+      "title": "branch.deletion",
+      "description": "deleting the branch is allowed",
+      "type": "object",
+      "properties": {
+        "fact": {
+          "const": "branch.deletion"
+        },
+        "why": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pattern": {
+          "type": "string",
+          "minLength": 1
+        },
+        "is": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "fact",
+        "why",
+        "pattern",
+        "is"
+      ],
+      "additionalProperties": false
+    },
+    "branch.bypass": {
+      "title": "branch.bypass",
+      "description": "who may bypass the branch's rules; [] means nobody",
+      "type": "object",
+      "properties": {
+        "fact": {
+          "const": "branch.bypass"
+        },
+        "why": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pattern": {
+          "type": "string",
+          "minLength": 1
+        },
+        "is": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(user|team|role|app):.+$"
+          }
+        }
+      },
+      "required": [
+        "fact",
+        "why",
+        "pattern",
+        "is"
+      ],
+      "additionalProperties": false
+    },
+    "tag.protected": {
+      "title": "tag.protected",
+      "description": "whether creating, moving and deleting a matching tag is allowed",
+      "type": "object",
+      "anyOf": [
+        {
+          "required": [
+            "create"
+          ]
+        },
+        {
+          "required": [
+            "move"
+          ]
+        },
+        {
+          "required": [
+            "delete"
+          ]
+        }
+      ],
+      "properties": {
+        "fact": {
+          "const": "tag.protected"
+        },
+        "why": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pattern": {
+          "type": "string",
+          "minLength": 1
+        },
+        "create": {
+          "type": "boolean"
+        },
+        "move": {
+          "type": "boolean"
+        },
+        "delete": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "fact",
+        "why",
+        "pattern"
+      ],
+      "additionalProperties": false
+    },
+    "secret.present": {
+      "title": "secret.present",
+      "description": "a secret of that name is available to the repository's CI",
+      "type": "object",
+      "properties": {
+        "fact": {
+          "const": "secret.present"
+        },
+        "why": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "is": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "fact",
+        "why",
+        "name",
+        "is"
+      ],
+      "additionalProperties": false
+    },
+    "ci.may_open_change_requests": {
+      "title": "ci.may_open_change_requests",
+      "description": "the CI runner's own token may open change requests",
+      "type": "object",
+      "properties": {
+        "fact": {
+          "const": "ci.may_open_change_requests"
+        },
+        "why": {
+          "type": "string",
+          "minLength": 1
+        },
+        "is": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "fact",
+        "why",
+        "is"
+      ],
+      "additionalProperties": false
+    },
+    "ci.schedules_enabled": {
+      "title": "ci.schedules_enabled",
+      "description": "scheduled CI runs are enabled",
+      "type": "object",
+      "properties": {
+        "fact": {
+          "const": "ci.schedules_enabled"
+        },
+        "why": {
+          "type": "string",
+          "minLength": 1
+        },
+        "is": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "fact",
+        "why",
+        "is"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "jobs": {
+    "check-host": {
+      "name": "Check Host",
+      "on": ["cron"],
+      "cron": "0 6 * * 1",
+      "branches": ["main"],
+      "secrets": ["CICD_READ_TOKEN"],
+      "steps": [[".vendored/pkg/git-cicd/git-cicd", "workspace", "check"]]
+    }
+  }
+}

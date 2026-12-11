@@ -1,0 +1,13 @@
+{
+  "id": 45,
+  "name": "org tags",
+  "target": "tag",
+  "source_type": "Organization",
+  "source": "owner",
+  "enforcement": "active",
+  "conditions": {
+    "ref_name": {"include": ["~ALL"], "exclude": ["refs/tags/nightly-*"]},
+    "repository_name": {"include": ["~ALL"], "exclude": [], "protected": false}
+  },
+  "rules": [{"type": "creation"}]
+}

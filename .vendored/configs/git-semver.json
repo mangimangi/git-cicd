@@ -6,12 +6,15 @@
       "git-cicd/git-cicd",
       "git-cicd/install.sh",
       "git-cicd/git-host.requires.json",
+      "git-cicd/templates/jobs.json",
       "git-cicd/templates/workflows/open.yml",
       "git-cicd/templates/workflows/merge.yml",
       "git-cicd/templates/workflows/cron.yml",
       "git-cicd/templates/workflows/manual.yml",
       "git-cicd/templates/config.json",
-      "git-cicd/templates/config.schema"
+      "git-cicd/templates/config.schema",
+      "git-cicd/templates/requires.schema",
+      "git-cicd/templates/workspace.schema"
     ],
     "changelog": {
       "enabled": true,

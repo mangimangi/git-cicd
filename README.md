@@ -8,7 +8,7 @@ tag series (`<package>/vX.Y.Z`).
 
 | Package | Directory | What it does | README |
 |---|---|---|---|
-| git-cicd | [`git-cicd/`](git-cicd/) | decides which of a repository's jobs a change needs, runs them and reports one verdict | [git-cicd/README.md](git-cicd/README.md) |
+| git-cicd | [`git-cicd/`](git-cicd/) | decides which of a repository's jobs a change needs, runs them and reports one verdict; for a workspace (`git-cicd.workspace.json`), `git-cicd workspace check` reports where the hosts of the repositories an owner manages differ from what their tools require and the owner's policy, and `git-cicd workspace list` lists them | [git-cicd/README.md](git-cicd/README.md) |
 | git-vendored | [`git-vendored/`](git-vendored/) | installs, updates, removes and protects the tools a repository embeds under `.vendored/` (vendors, a vendor may be a package of a repository) | [git-vendored/README.md](git-vendored/README.md) |
 | git-semver | [`git-semver/`](git-semver/) | checks that a pull request raises a repository's version where configured files changed, and tags and releases the merged commit | [git-semver/README.md](git-semver/README.md) |
 
