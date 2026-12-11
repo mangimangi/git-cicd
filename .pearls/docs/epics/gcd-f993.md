@@ -94,3 +94,40 @@ git-vendored 0.7.0 (a new shipped job). git-semver: a patch if the release fix g
 - The local mode is built, reusing the `url.<copy>.insteadOf` redirect the as-released step already has; if it proves not simple, it is left and the three headaches kept (gcd-f993.5). Reason: the redirect exists, so the mode looks simple.
 - git-semver's `release` limit in the include is what the shipped job declares (none today) (gcd-f993.6). Reason: secrets no more than needed.
 - The release-page fix stays beside the existing `gh release create` in `git-semver/release`, checking with `gh release view`; the missing `git-cicd/v0.7.0` page (a tag of an older commit) is a one-time owner step (gcd-f993.7). Reason: the brief names `release` for the fix; the fix only covers tags of the commit a run releases.
+
+## Proof record (gcd-f993.8)
+
+For the pull request body. Runs made by the implement session on `gcd-f993/impl`, base `origin/plan/git-dev-f30c`. Steps 3 and 4 ran at 325baed (the last package change). Steps 1 and 2 ran again at 15b08e2, after the one fix the full run found.
+
+1. **The branch as it is** (git-dev's vendor present), in a clone at 15b08e2: `.vendored/pkg/git-cicd/git-cicd check --target plan/git-dev-f30c --force --job test --job check-vendored` → `PASSED - 2 of 9 jobs needed, 2 passed` (test 1041 s, check-vendored).
+   - Suites: git-cicd 1358 passed, `git-cicd` 100%; git-vendored 1460 pytest and every bats test passed, the seven scripts 100% each; git-semver 552 passed, 100%; `ci/tests/` 155 passed, `ci/check-upgrade` 909/909 lines (100%).
+   - `.vendored/pkg/git-cicd/git-cicd verify`: workflows match config.
+   - The source `git-cicd/git-cicd verify`/`check` reports a mismatch here, and it reported the same at the untouched base 076db68. The committed workflows are rendered by the installed tool, so this was there before the unit; it is recorded as a headache (`source-git-cicd-check-always-fails-workflows-mismatch.md`). That is why the check was run with the installed tool, which is the tool the workflows run.
+   - First full run (at 325baed): the step failed on `git-semver/tests/test_shipped_jobs.py` (2 tests still read the hand-written check-version/release that gcd-f993.6 removed), in both states. Fixed in gcd-f993.6's follow-up commit 15b08e2.
+   - One rerun failed 2 tests of git-vendored's `test_check_vendor_contract.py` (`_no_tmp_left`). The state-2 suite was running at the same time in the shared `/tmp`. Run alone, they pass. Recorded as a headache (`vendor-contract-tests-read-the-shared-tmp.md`).
+2. **A scratch clone with the built packages installed and git-dev removed** (at 15b08e2):
+   - Installs: git-vendored via `VENDOR_CHECKOUT=<clone> bash git-vendored/install.sh 0.7.0`; git-semver and git-cicd via `VENDORED_OVERRIDES=<vendor>=325baed… python3 .vendored/install <vendor>`.
+   - `.vendored/pkg/git-cicd/git-cicd generate`: no workflow changed.
+   - Removed `.vendored/pkg/git-dev/` and `.vendored/manifests/git-dev.*`.
+   - Result: `.vendored/pkg/git-cicd/git-cicd verify` reports the workflows match the config, and `bash ci/test.sh` exits 0, with the same counts and 100% coverage as step 1.
+3. **`python3 ci/check-upgrade --local --baseline released` and `--baseline previous`**, before a push of that commit: both pass (exit 0).
+   - `released` is git-vendored 0.6.0, git-semver 0.7.0, git-cicd 0.8.0; `previous` is 0.5.2, 0.6.1, 0.7.0.
+   - The as-released step rehearsed git-vendored/v0.7.0 and git-semver/v0.7.1.
+   - `git-cicd workspace check` found the three `git-host.requires.json` valid without a host.
+   - Without `--local`, an unpushed commit is "could not be checked" (`not our ref`), as before (gcd-f993.5 agent's run).
+4. **`env -u PYTHONUNBUFFERED bash git-vendored/ci/check-install.sh`** on the pushed branch: `check-install: passed` (exit 0), the `workspace` case among the cases. Anonymous run only: no `CICD_WRITE_TOKEN` was set in the session.
+5. **`python3 .vendored/check --base origin/plan/git-dev-f30c`**: `No vendor file violations detected.`
+6. **Versions:** git-vendored 0.6.0 → 0.7.0, git-semver 0.7.0 → 0.7.1, git-cicd unchanged at 0.8.0. `git-semver check-bump --base origin/plan/git-dev-f30c --head HEAD --no-fix` passes. The CHANGELOGs say what came from git-dev (git-vendored 0.7.0: `update-vendored-workspace` from `roll-out`) and only the fix (git-semver 0.7.1).
+
+**What check-upgrade deleted** (gcd-f993.3):
+- the baseline `tools-2026-11-28` and everything only for it: the oldest-git-vendored refusal, the newest-tag expectation for installers before labels, and the known-result path for old git-vendored;
+- git-host as a tool: TOOLS, its path, its proof, and `GIT_HOST_TOKEN`. The `git-host.requires.json` validity proof moved to `git-cicd workspace check --file <scratch> --json`, which reads no host;
+- the old repositories (`mangimangi/git-vendored`, `git-semver`, `git-host`) as sources. Nothing of `consumers-2026-11` remained;
+- `VERSION = 0.4.0`, its comment, its test and `--version`;
+- `VENDOR_PAT` from the token names;
+- the old names: it passes `VENDORED_OVERRIDES` and reads `release-labels.json`;
+- the tests of the deleted code.
+
+**Owner steps after the merge:**
+- start Remove Vendored for `git-dev`, and update-vendored to install git-vendored 0.7.0 and git-semver 0.7.1;
+- create the missing release page once: `gh release create git-cicd/v0.7.0 --title git-cicd/v0.7.0 --generate-notes` (gcd-f993.7).
