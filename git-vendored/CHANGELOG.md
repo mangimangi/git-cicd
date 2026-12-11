@@ -19,6 +19,8 @@
 ### Upgrading
 - An include line that limits `update-vendored` to `["CICD_WRITE_TOKEN"]` must be widened to `{"update-vendored": {"secrets": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]}}` (in `.vendored/configs/git-cicd.json`, then `git-cicd generate`), before the update or on its pull request (README, "Upgrading to 0.6.0"). A limit wider than the job asks for is allowed, so it can be widened while 0.5.x is installed. Without it the update still installs 0.6.0 and opens its pull request, but `git-cicd generate` refuses (`secret CICD_READ_TOKEN is not in the include line's limit`), the pull request carries a "Workflows not regenerated" section quoting that, and the run exits non-zero until the line is widened. git-vendored does not edit git-cicd's config or read the jobs files it ships (README, "The tools are not married"); declaring the secret needs no `CICD_READ_TOKEN` to be set (gcd-56ee.12)
 
+- `ci/check-install.sh`: the regenerate cases' scratch include line limits `update-vendored` to `["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]`, the line the README gives; the new case `regenerate-old-limit` updates a scratch with the old limit `["CICD_WRITE_TOKEN"]` and proves what such an adopter sees: 0.6.0 installed, the run non-zero with git-cicd's refusal naming `CICD_READ_TOKEN` and the installer's "could not be regenerated", then the line widened, `generate`, `git-cicd verify` and `.vendored/check` passing (gcd-56ee.11)
+
 ### Old names still read
 - `GIT_DEPS_OVERRIDES` (for `VENDORED_OVERRIDES`) and `git-deps.labels.json` (for `release-labels.json`), each only when its new name is absent, until git-dev's upgrade check moves in its unit B11 (README, "Old names still read"). No other old name is read.
 

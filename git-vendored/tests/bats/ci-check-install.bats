@@ -5,8 +5,8 @@
 # the anonymous and token runs, the copied extraheader, cleanup of the
 # scratch, failures, that a sentinel token never reaches the output, and the
 # eight cases (install, labelled, override, remove (with --pr), registry,
-# upgrade, first, unreadable), the two regenerate cases (regenerate,
-# regenerate-control), the four package cases (package,
+# upgrade, first, unreadable), the three regenerate cases (regenerate,
+# regenerate-old-limit, regenerate-control), the four package cases (package,
 # package-labelled, package-override, package-bare) and the move case with
 # their failures.
 
@@ -113,7 +113,7 @@ printf '%s\n' .vendored/install .vendored/pkg/git-vendored/jobs.json \
     > .vendored/manifests/git-vendored.files
 mkdir -p .vendored/pkg/git-vendored
 if [ -n "${STUB_SAME_JOBS:-}" ]; then
-    echo "# jobs under test" > .vendored/pkg/git-vendored/jobs.json
+    echo '# jobs under test "CICD_READ_TOKEN"' > .vendored/pkg/git-vendored/jobs.json
 else
     echo "# jobs $1" > .vendored/pkg/git-vendored/jobs.json
 fi
@@ -252,6 +252,14 @@ echo "git-cicd $*" >> "$STUB_LOG"
 wf=.github/workflows/git-cicd-manual-update-vendored.yml
 case "$1" in
     generate)
+        # git-cicd's refusal of a job asking for a secret its include
+        # line's limit leaves out (the old limit of regenerate-old-limit).
+        if grep -qF '"update-vendored": {"secrets": ["CICD_WRITE_TOKEN"]}' .vendored/configs/git-cicd.json \
+                && grep -qF CICD_READ_TOKEN .vendored/pkg/git-vendored/jobs.json \
+                && [ -z "${STUB_OLD_LIMIT_PASSES:-}" ]; then
+            echo ".vendored/configs/git-cicd.json: include .vendored/pkg/git-vendored/jobs.json: job update-vendored: secret CICD_READ_TOKEN is not in the include line's limit (allowed: CICD_WRITE_TOKEN); widening it is an edit to the include line" >&2
+            exit 1
+        fi
         mkdir -p .github/workflows
         cat .vendored/pkg/git-vendored/jobs.json > "$wf" ;;
     verify)
@@ -328,6 +336,7 @@ CICD
                         }
                         exit "${STUB_UNREADABLE_EXIT:-1}"
                     fi
+                    regen_failed=""
                     if [ -x .vendored/pkg/git-cicd/git-cicd ]; then
                         # The regenerate cases: the commit under test ships
                         # its jobs.json and regenerates git-cicd's workflows.
@@ -335,8 +344,13 @@ CICD
                         if [ -n "${GIT_VENDORED_NO_REGENERATE:-}" ]; then
                             echo "git-cicd generate: not run (GIT_VENDORED_NO_REGENERATE is set, for a test)"
                         elif [ -z "${STUB_NO_REGEN:-}" ]; then
-                            .vendored/pkg/git-cicd/git-cicd generate
-                            echo "git-cicd generate: workflows changed: .github/workflows/git-cicd-manual-update-vendored.yml"
+                            if .vendored/pkg/git-cicd/git-cicd generate; then
+                                echo "git-cicd generate: workflows changed: .github/workflows/git-cicd-manual-update-vendored.yml"
+                            else
+                                regen_failed=1
+                                [ -n "${STUB_REGEN_UNSAID:-}" ] || \
+                                    echo "::error::The workflows could not be regenerated: .vendored/pkg/git-cicd/git-cicd generate failed: x" >&2
+                            fi
                         fi
                     fi
                     echo "${STUB_UPGRADE_RECORDS:-$sha}" > "$m.version"
@@ -344,6 +358,7 @@ CICD
                     [ -n "${STUB_OLD_INSTALLER:-}" ] || cp "$CHECKOUT_DIR/templates/install" .vendored/install
                     echo "results=[{\"vendor\": \"git-vendored\", \"new_version\": \"${STUB_REPORTED:-$sha}\", \"changed\": true}]"
                     echo "changed_count=1"
+                    [ -n "$regen_failed" ] && exit 1
                     exit 0
                 fi
                 newest="${STUB_NEWEST:-0.2.0}"
@@ -442,7 +457,7 @@ STUB
     export CHECKOUT_DIR="$PKG_DIR"
     mkdir -p "$PKG_DIR/templates"
     echo "# the installer under test" > "$PKG_DIR/templates/install"
-    echo "# jobs under test" > "$PKG_DIR/templates/jobs.json"
+    echo '# jobs under test "CICD_READ_TOKEN"' > "$PKG_DIR/templates/jobs.json"
 }
 
 run_step() { run env PATH="$BIN" "$@" bash "$ROOT/ci/check-install.sh"; }
@@ -462,10 +477,10 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     logged "python3 [.vendored/check] [--base] [install-commit-sha]"
     logged "check branch=chore/install-git-semver head=chore/install-git-semver"
     logged "git init -q ."
-    [ "$(count 'python3 [.vendored/install]')" -eq 39 ]
+    [ "$(count 'python3 [.vendored/install]')" -eq 41 ]
     ! logged "gh_token=$SENTINEL"
-    [ "$(count 'gh_token=<unset> others=')" -eq 95 ]
-    [ "$(count 'commit -q -m')" -eq 60 ]
+    [ "$(count 'gh_token=<unset> others=')" -eq 102 ]
+    [ "$(count 'commit -q -m')" -eq 64 ]
     # the candidate is bootstrapped in fourteen cases (upgrade and unreadable
     # start from it), from the package directory
     [ "$(count 'install.sh [7.8.9]')" -eq 14 ]
@@ -481,8 +496,8 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     [[ "$output" != *"anonymous run only"* ]]
     [[ "$output" != *"$SENTINEL"* ]]
     [[ "$output" != *outer* ]]
-    [ "$(count 'gh_token=<unset> others=')" -eq 95 ]
-    [ "$(count "gh_token=$SENTINEL others=")" -eq 95 ]
+    [ "$(count 'gh_token=<unset> others=')" -eq 102 ]
+    [ "$(count "gh_token=$SENTINEL others=")" -eq 102 ]
     ! logged "others=outer"
     [ "$(count 'install.sh [7.8.9]')" -eq 28 ]
     no_scratch_left
@@ -499,7 +514,7 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     run_step CICD_WRITE_TOKEN="$SENTINEL"
     [ "$status" -eq 0 ]
     logged "git -C $WORK get-regexp"
-    [ "$(wc -l < "$STUB_GIT_CONFIG")" -eq 34 ]
+    [ "$(wc -l < "$STUB_GIT_CONFIG")" -eq 36 ]
     while IFS=$'\t' read -r dir key value; do
         [[ "$dir" == "$WORK/.check-install."* ]]
         [ "$key" = "http.https://github.com/.extraheader" ]
@@ -848,9 +863,9 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     # No release of mangimangi/git-vendored is cloned for it: only first
     # and the regenerate cases start from one.
     [ "$(grep -c "^release install.sh \[0.2.0\]" "$STUB_LOG")" -eq 0 ]
-    # The override is set for that run, the unreadable case's and the two
+    # The override is set for that run, the unreadable case's and the three
     # regenerate cases'.
-    [ "$(grep -c "^all overrides=https" "$STUB_LOG")" -eq 4 ]
+    [ "$(grep -c "^all overrides=https" "$STUB_LOG")" -eq 5 ]
     # Between the bootstrap and the first overridden all (the upgrade
     # case's), git-semver 0.1.2 is installed: a vendor that sorts before
     # git-vendored, as the update job meets one.
@@ -952,7 +967,7 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     logged "python3 [.vendored/install] [mangimangi/git-semver] [--version] [0.1.2]"
     [[ "$output" == *"all went past the unreadable no-such-vendor: git-semver 0.5.0 and git-vendored $CHECKOUT_SHA installed"* ]]
     [[ "$output" == *"anonymous run, case unreadable, passed"* ]]
-    [ "$(grep -c "^all overrides=https" "$STUB_LOG")" -eq 4 ]
+    [ "$(grep -c "^all overrides=https" "$STUB_LOG")" -eq 5 ]
 }
 
 @test "unreadable: all exiting 0 fails the step" {
@@ -1149,7 +1164,7 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
 @test "regenerate cases run by name in both runs" {
     run_step CICD_WRITE_TOKEN="$SENTINEL"
     [ "$status" -eq 0 ]
-    for name in regenerate regenerate-control; do
+    for name in regenerate regenerate-old-limit regenerate-control; do
         [[ "$output" == *"check-install: anonymous run, case $name, passed"* ]]
         [[ "$output" == *"check-install: token (CICD_WRITE_TOKEN) run, case $name, passed"* ]]
     done
@@ -1191,6 +1206,35 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     [[ "$output" == *".github/workflows/git-cicd-manual-update-vendored.yml is not in the update's commit"* ]]
 }
 
+@test "regenerate-old-limit: under the old limit the update installs, fails naming the secret; widened, it passes" {
+    run_step
+    [ "$status" -eq 0 ]
+    logged "commit -q -m update git-vendored to $CHECKOUT_SHA, widen update-vendored's limit"
+    [[ "$output" == *"secret CICD_READ_TOKEN is not in the include line's limit (allowed: CICD_WRITE_TOKEN)"* ]]
+    [[ "$output" == *"under the old limit, all from git-vendored 0.3.3 to $CHECKOUT_SHA installs it and fails naming CICD_READ_TOKEN; widening the include line, generate, git-cicd verify and the vendor check pass"* ]]
+}
+
+@test "regenerate-old-limit: an update passing under the old limit fails the step" {
+    run_step STUB_OLD_LIMIT_PASSES=1
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"passed under the old limit: git-cicd generate should refuse CICD_READ_TOKEN"* ]]
+    [[ "$output" == *"case regenerate-old-limit, failed"* ]]
+}
+
+@test "regenerate-old-limit: an update not saying the workflows were not regenerated fails the step" {
+    run_step STUB_REGEN_UNSAID=1
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"expected in the output: ::error::The workflows could not be regenerated"* ]]
+}
+
+@test "regenerate-old-limit: a jobs.json under test without CICD_READ_TOKEN fails the case" {
+    echo "# jobs under test" > "$PKG_DIR/templates/jobs.json"
+    run_step
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"case regenerate, passed"* ]]
+    [[ "$output" == *"declares no CICD_READ_TOKEN: the old limit shows nothing"* ]]
+}
+
 @test "regenerate-control: verify passing without the regeneration fails the step" {
     run_step STUB_VERIFY_PASSES=1
     [ "$status" -eq 1 ]
@@ -1203,7 +1247,7 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     [ "$status" -eq 0 ]
     # in labelled, override and nowhere else in the run
     [ "$(count "commit -q -m git-vendored's registry names https://github.com/mangimangi/git-vendored.git")" -eq 2 ]
-    [ "$(count "commit -q -m git-vendored's registry names https://github.com/mangimangi/git-cicd.git:git-vendored")" -eq 2 ]
+    [ "$(count "commit -q -m git-vendored's registry names https://github.com/mangimangi/git-cicd.git:git-vendored")" -eq 3 ]
 }
 
 @test "a bootstrap that registers no package fails the step" {

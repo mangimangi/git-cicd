@@ -165,6 +165,16 @@
 #              workflow is in the commit, `git-cicd verify` passes and
 #              `.vendored/check` is clean on it as on
 #              chore/install-git-vendored.
+#              The scratch's include line limits update-vendored to
+#              $REGEN_LIMIT, the line git-vendored's README gives.
+#   regenerate-old-limit - the same update for an adopter whose include
+#              line limits update-vendored to $REGEN_OLD_LIMIT, the line
+#              before 0.6.0 (README "Upgrading to 0.6.0"): the update
+#              installs the commit under test and exits non-zero, with
+#              git-cicd's refusal naming CICD_READ_TOKEN and the limit and
+#              the installer's "could not be regenerated"; widening the
+#              line to $REGEN_LIMIT and `git-cicd generate` then leave
+#              `git-cicd verify` and `.vendored/check` passing.
 #   regenerate-control - the same update with the regeneration switched off
 #              (GIT_VENDORED_NO_REGENERATE=1, a test-only switch the
 #              installer honours): the installer says it did not run, and
@@ -279,6 +289,10 @@ REGEN_FROM="0.3.3"
 CICD_SPEC="mangimangi/git-cicd"
 CICD=".vendored/pkg/git-cicd/git-cicd"
 REGEN_WORKFLOW=".github/workflows/git-cicd-manual-update-vendored.yml"
+# update-vendored's include-line limit: the line the README gives, and the
+# one before 0.6.0 (regenerate-old-limit).
+REGEN_LIMIT='["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]'
+REGEN_OLD_LIMIT='["CICD_WRITE_TOKEN"]'
 # move: the old repositories' releases an install is moved from.
 MOVE_GV="0.4.1"
 SEMVER_SPEC="mangimangi/git-semver"
@@ -780,28 +794,36 @@ case_unreadable() {
     echo "check-install: all went past the unreadable $UNREADABLE_NAME: $VENDOR_NAME $have and git-vendored $sha installed, the run failed naming it"
 }
 
-# regen_setup: git-vendored $REGEN_FROM registered, the released git-cicd
-# installed with a config including git-vendored's shipped jobs (as this
-# repository's own includes them), its workflows generated, all committed.
-regen_setup() {
-    bootstrap_release "$REGEN_FROM"
-    ! cmp -s .vendored/pkg/git-vendored/jobs.json "$PACKAGE_DIR/templates/jobs.json" \
-        || fail "git-vendored $REGEN_FROM ships the jobs.json of the commit under test: nothing to regenerate"
-    python3 .vendored/install "$CICD_SPEC" || fail "install of the released git-cicd failed"
-    [ -x "$CICD" ] || fail "the git-cicd install left no $CICD"
-    cat > .vendored/configs/git-cicd.json <<'JSON'
+# regen_config <update-vendored's secrets>: the scratch's git-cicd config,
+# including git-vendored's shipped jobs with that limit on update-vendored.
+regen_config() {
+    cat > .vendored/configs/git-cicd.json <<JSON
 {
   "jobs": {},
   "needs_nothing": [],
   "include": [{
     "path": ".vendored/pkg/git-vendored/jobs.json",
     "jobs": {
-      "update-vendored": {"secrets": ["CICD_WRITE_TOKEN"]},
+      "update-vendored": {"secrets": $1},
       "remove-vendored": {"secrets": ["CICD_WRITE_TOKEN"]}
     }
   }]
 }
 JSON
+}
+
+# regen_setup [update-vendored's secrets]: git-vendored $REGEN_FROM
+# registered, the released git-cicd installed with a config including
+# git-vendored's shipped jobs (as this repository's own includes them;
+# update-vendored limited to $REGEN_LIMIT, the line the README gives, unless
+# a limit is given), its workflows generated, all committed.
+regen_setup() {
+    bootstrap_release "$REGEN_FROM"
+    ! cmp -s .vendored/pkg/git-vendored/jobs.json "$PACKAGE_DIR/templates/jobs.json" \
+        || fail "git-vendored $REGEN_FROM ships the jobs.json of the commit under test: nothing to regenerate"
+    python3 .vendored/install "$CICD_SPEC" || fail "install of the released git-cicd failed"
+    [ -x "$CICD" ] || fail "the git-cicd install left no $CICD"
+    regen_config "${1:-$REGEN_LIMIT}"
     "$CICD" generate || fail "git-cicd generate failed on the scratch's config"
     [ -f "$REGEN_WORKFLOW" ] || fail "git-cicd generate wrote no $REGEN_WORKFLOW"
     "$CICD" verify || fail "git-cicd verify failed right after generate"
@@ -831,6 +853,38 @@ case_regenerate() {
         run_logged "$log" python3 .vendored/check --base "$base" \
         || fail "the vendor check fails on the update's commit"
     echo "check-install: all from git-vendored $REGEN_FROM to $sha regenerated $REGEN_WORKFLOW in the update's commit; git-cicd verify and the vendor check pass"
+}
+
+# regenerate-old-limit: what an adopter whose include line limits
+# update-vendored to CICD_WRITE_TOKEN alone (the line before 0.6.0) sees
+# when it updates to the commit under test (README "Upgrading to 0.6.0").
+case_regenerate_old_limit() {
+    local base sha log="$SCRATCH_LOG"
+    grep -qF '"CICD_READ_TOKEN"' "$PACKAGE_DIR/templates/jobs.json" \
+        || fail "the commit under test's jobs.json declares no CICD_READ_TOKEN: the old limit shows nothing"
+    regen_setup "$REGEN_OLD_LIMIT"
+    base="$(git rev-parse HEAD)"
+    sha="$(git -C "$CHECKOUT" rev-parse HEAD)"
+    if VENDORED_OVERRIDES="$SOURCE_URL:$PACKAGE=$sha" run_logged "$log" \
+            python3 "$PACKAGE_DIR/templates/install" all; then
+        fail "all from git-vendored $REGEN_FROM to $sha passed under the old limit: git-cicd generate should refuse CICD_READ_TOKEN"
+    fi
+    # Installed all the same, and the refusal names the secret and the limit.
+    expect_gv "$sha" "$sha" "$log"
+    expect_in "$log" "secret CICD_READ_TOKEN is not in the include line's limit (allowed: CICD_WRITE_TOKEN)"
+    expect_in "$log" "::error::The workflows could not be regenerated"
+    # The upgrade step: widen the line, generate, commit.
+    regen_config "$REGEN_LIMIT"
+    run_logged "$log" "$CICD" generate \
+        || fail "git-cicd generate fails after widening the include line"
+    commit "update git-vendored to $sha, widen update-vendored's limit"
+    run_logged "$log" "$CICD" verify \
+        || fail "git-cicd verify fails after widening the include line"
+    CICD_SOURCE_BRANCH="chore/install-git-vendored" \
+        GITHUB_HEAD_REF="chore/install-git-vendored" \
+        run_logged "$log" python3 .vendored/check --base "$base" \
+        || fail "the vendor check fails on the update with the widened line"
+    echo "check-install: under the old limit, all from git-vendored $REGEN_FROM to $sha installs it and fails naming CICD_READ_TOKEN; widening the include line, generate, git-cicd verify and the vendor check pass"
 }
 
 case_regenerate_control() {
@@ -1238,12 +1292,12 @@ run_case() {
     echo "check-install: $label run, case $name, passed"
 }
 
-# run_once <label> [token]: the eight cases, the two regenerate cases, the
+# run_once <label> [token]: the eight cases, the three regenerate cases, the
 # six package cases, then the move.
 run_once() {
     local name
     for name in install labelled override remove registry upgrade first unreadable \
-            regenerate regenerate-control \
+            regenerate regenerate-old-limit regenerate-control \
             package package-labelled package-override package-bare \
             package-old-labels package-old-override move; do
         run_case "$name" "$@"
