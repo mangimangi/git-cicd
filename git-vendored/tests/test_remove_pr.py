@@ -572,3 +572,14 @@ class TestSharedHelpers:
         monkeypatch.chdir(tmp_path)
         subprocess.run(["git", "init", "-q"], check=True)
         assert rem._push_url() == "https://github.com/"
+
+
+def test_the_old_override_name_is_said_once_a_run(monkeypatch, capsys):
+    """GIT_DEPS_OVERRIDES alone is read, and said on stderr once a run
+    however often it is read (README, "Old names still read")."""
+    monkeypatch.setenv("GIT_DEPS_OVERRIDES", "tool=main")
+    assert rem.overrides_value() == ("GIT_DEPS_OVERRIDES", "tool=main")
+    assert rem.overrides_set()
+    err = capsys.readouterr().err
+    assert err.count("GIT_DEPS_OVERRIDES is the old name of "
+                     "VENDORED_OVERRIDES") == 1
