@@ -13,6 +13,7 @@
 
 ### Fixed
 - fixed: a first install (`.vendored/install <repo>`) writes only the vendor-owned registry fields: a `private`, `automerge` or `dependency_mode` the vendor's `install.sh` writes (in `.vendored/configs/<vendor>.json` or the legacy `.vendored/config.json`) is dropped, as an update already did, and one line names the dropped fields; `--private` still sets `"private": true` (gcd-56ee.8)
+- fixed: every reader of a public vendor uses the installer's order, `GITHUB_TOKEN` then `GH_TOKEN`: `vendor-helpers.sh` and the bootstrap `install.sh` hand `gh` the chosen token as `GH_TOKEN` (`gh` alone prefers `GH_TOKEN`), and `install.sh` now takes the `gh` path with `GITHUB_TOKEN` alone (before, it went to curl unauthenticated) (gcd-56ee.9)
 
 ## [0.5.2] - 2026-12-11
 

@@ -83,6 +83,8 @@ STUB
 line="gh"
 for a in "$@"; do line+=" [$a]"; done
 printf '%s\n' "$line" >> "$STUB_LOG"
+# the token gh was handed (gh reads GH_TOKEN before GITHUB_TOKEN)
+printf '%s\n' "${GH_TOKEN:-}" >> "$STUB_LOG.gh-token"
 endpoint="$2" expr="$4"
 path="${endpoint#repos/*/*/contents/}"
 path="${path%%\?*}"

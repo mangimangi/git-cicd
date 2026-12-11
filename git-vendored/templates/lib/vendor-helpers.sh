@@ -41,8 +41,17 @@ set -euo pipefail
 
 # ── Internal helpers ─────────────────────────────────────────────────────
 
+_vendor_token() {
+    # The token the fallback mode reads with, in the installer's order: a
+    # private vendor's (CICD_READ_TOKEN, then CICD_WRITE_TOKEN), then a
+    # public one's (GITHUB_TOKEN, then GH_TOKEN). gh is handed this token as
+    # GH_TOKEN, so it does not pick its own (it prefers GH_TOKEN).
+    echo "${CICD_READ_TOKEN:-${CICD_WRITE_TOKEN:-${GITHUB_TOKEN:-${GH_TOKEN:-}}}}"
+}
+
 _vendor_auth_header() {
-    local token="${CICD_READ_TOKEN:-${CICD_WRITE_TOKEN:-${GITHUB_TOKEN:-${GH_TOKEN:-}}}}"
+    local token
+    token="$(_vendor_token)"
     if [ -n "$token" ]; then
         echo "Authorization: token $token"
     fi
@@ -123,7 +132,7 @@ _vendor_download() {
     # is the reliable fallback.
     if [ -n "$auth_header" ] && command -v gh &>/dev/null; then
         local gh_content
-        if gh_content=$(gh api "repos/$repo/contents/$repo_path?ref=$ref" --jq '.content' 2>/dev/null); then
+        if gh_content=$(GH_TOKEN="$(_vendor_token)" gh api "repos/$repo/contents/$repo_path?ref=$ref" --jq '.content' 2>/dev/null); then
             echo "$gh_content" | base64 -d > "$dest"
             return 0
         fi
@@ -245,7 +254,7 @@ _vendor_fetch_dir() {
 
     # Use gh API to list directory contents
     local entries
-    entries=$(gh api "repos/$repo/contents/$repo_path?ref=$ref" \
+    entries=$(GH_TOKEN="$(_vendor_token)" gh api "repos/$repo/contents/$repo_path?ref=$ref" \
         --jq '.[] | "\(.type)\t\(.path)\t\(.name)"' 2>/dev/null) || {
         echo "Error: failed to list directory $repo_path from $repo" >&2
         return 1

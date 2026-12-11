@@ -186,6 +186,27 @@ run_install() {
     refute_logged_match "[-H]"
 }
 
+@test "token order: GITHUB_TOKEN, then GH_TOKEN, is the token gh is handed (the installer's order)" {
+    export GITHUB_TOKEN=gt GH_TOKEN=tok
+    run_install 1.2.3 o/r
+    [ "$status" -eq 0 ]
+    [ "$(stub_calls curl)" -eq 0 ]
+    [ "$(sort -u "$STUB_LOG.gh-token")" = "gt" ]
+    rm -f "$STUB_LOG.gh-token"
+    unset GITHUB_TOKEN
+    run_install 1.2.3 o/r
+    [ "$status" -eq 0 ]
+    [ "$(sort -u "$STUB_LOG.gh-token")" = "tok" ]
+}
+
+@test "GITHUB_TOKEN alone takes the gh path" {
+    export GITHUB_TOKEN=gt
+    run_install 1.2.3 o/r
+    [ "$status" -eq 0 ]
+    [ "$(stub_calls curl)" -eq 0 ]
+    [ "$(stub_calls gh)" -gt 0 ]
+}
+
 @test "gh path (GH_TOKEN set, gh on PATH): gh api contents with ref, base64-decoded, curl unused" {
     export GH_TOKEN=tok
     run_install 1.2.3 o/r

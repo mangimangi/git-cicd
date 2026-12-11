@@ -30,6 +30,23 @@ run_lib() {
     [ "$output" = "Authorization: token read" ]
 }
 
+@test "token order: a public read is GITHUB_TOKEN, then GH_TOKEN (the installer's order)" {
+    export GITHUB_TOKEN=gt GH_TOKEN=tok
+    run_lib '_vendor_auth_header'
+    [ "$output" = "Authorization: token gt" ]
+    unset GITHUB_TOKEN
+    run_lib '_vendor_auth_header'
+    [ "$output" = "Authorization: token tok" ]
+}
+
+@test "token order: gh is handed the chosen token as GH_TOKEN, not left to pick its own" {
+    export GITHUB_TOKEN=gt GH_TOKEN=tok
+    run_lib '_vendor_download src/a.txt a.txt'
+    [ "$status" -eq 0 ]
+    [ "$(stub_calls gh)" -eq 1 ]
+    [ "$(cat "$STUB_LOG.gh-token")" = "gt" ]
+}
+
 @test "auth header: CICD_WRITE_TOKEN when CICD_READ_TOKEN is unset or empty" {
     export CICD_WRITE_TOKEN=write GITHUB_TOKEN=gt GH_TOKEN=tok
     run_lib '_vendor_auth_header'
