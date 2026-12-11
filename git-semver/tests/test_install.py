@@ -12,6 +12,7 @@ INSTALL_SH = ROOT / "install.sh"
 # Template content that install.sh would fetch from the repo
 TEMPLATE_CONFIG = (ROOT / "templates" / "config.json").read_text()
 TEMPLATE_SCHEMA = (ROOT / "templates" / "config.schema").read_text()
+TEMPLATE_JOBS = (ROOT / "templates" / "jobs.json").read_text()
 CORE_SCRIPT = (ROOT / "git-semver").read_text()
 RELEASE_SCRIPT = (ROOT / "release").read_text()
 HOST_REQUIRES = (ROOT / "git-host.requires.json").read_text()
@@ -34,6 +35,7 @@ def _stub_install_sh(tmp_path: Path) -> Path:
     templates.mkdir()
     (templates / "config.json").write_text(TEMPLATE_CONFIG)
     (templates / "config.schema").write_text(TEMPLATE_SCHEMA)
+    (templates / "jobs.json").write_text(TEMPLATE_JOBS)
 
     # Read original install.sh and replace fetch_file with local copy
     original = INSTALL_SH.read_text()
@@ -291,6 +293,10 @@ class TestV2Manifest:
         # Should include code files and nothing under .github/
         assert ".vendored/pkg/git-semver/git-semver" in lines
         assert ".vendored/pkg/git-semver/release" in lines
+        # the git-cicd jobs git-semver ships, beside the tool
+        assert ".vendored/pkg/git-semver/jobs.json" in lines
+        assert (project / ".vendored/pkg/git-semver/jobs.json").read_text() \
+            == TEMPLATE_JOBS
         assert not [line for line in lines if line.startswith(".github/")]
 
     def test_manifest_not_written_when_env_var_unset(self, tmp_path):
@@ -407,6 +413,9 @@ class TestInstallHostRequirements:
         assert (repo / ".vendored" / "pkg" / "git-semver" / "git-semver").read_text() == CORE_SCRIPT
         manifest = (repo / ".vendored" / "manifests" / "git-semver.files").read_text().splitlines()
         assert ".vendored/pkg/git-semver/git-host.requires.json" in manifest
+        assert ".vendored/pkg/git-semver/jobs.json" in manifest
+        assert (repo / ".vendored" / "pkg" / "git-semver" / "jobs.json"
+                ).read_text() == TEMPLATE_JOBS
 
 
 class TestDefaultConfig:

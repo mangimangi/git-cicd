@@ -35,12 +35,13 @@ your-project/
     ├── pkg/git-semver/
     │   ├── git-semver              # Core versioning script (don't edit)
     │   ├── release                 # Tags and releases the merged commit (don't edit)
-    │   └── git-host.requires.json  # What git-semver requires of its host
+    │   ├── git-host.requires.json  # What git-semver requires of its host
+    │   └── jobs.json               # The git-cicd jobs git-semver ships (check-version, release)
     ├── configs/git-semver.json     # Your config (edit this! created only when missing)
     └── manifests/git-semver.schema # The config's schema, read by git-vendored's audit
 ```
 
-Nothing is installed under `.github/`: the version is checked in pull requests and released on merge by jobs of [git-cicd](https://github.com/mangimangi/git-cicd) (see [Releasing with git-cicd](#releasing-with-git-cicd)). What the installed files are is the installer's manifest, `.vendored/manifests/git-semver.files`.
+Nothing is installed under `.github/`: the version is checked in pull requests and released on merge by jobs of [git-cicd](https://github.com/mangimangi/git-cicd) (see [The jobs git-semver ships](#the-jobs-git-semver-ships)). What the installed files are is the installer's manifest, `.vendored/manifests/git-semver.files`.
 
 ## Quick Start
 
@@ -68,8 +69,8 @@ EOF
 # 3. Create a VERSION file
 echo "0.1.0" > VERSION
 
-# 4. Add the check-version and release jobs to git-cicd (see "Releasing with
-#    git-cicd"); a pull request then raises the version with
+# 4. Take the check-version and release jobs git-semver ships into git-cicd
+#    (see "The jobs git-semver ships"); a pull request then raises the version with
 #    `git-semver bump patch --no-push` and its merge is tagged
 ```
 
@@ -326,18 +327,7 @@ The token is given to git for that one `ls-remote` and push only, through the en
 
 `CICD_WRITE_TOKEN` must be able to push to this repository: a fine-grained personal access token or a GitHub App token with **Contents: read and write** on it. `GITHUB_TOKEN` does not do: a push made with it starts no workflow, so the bumped commit would never be checked. To turn pushing off, set `"push_bump": false` (check only, as before) or pass `--no-fix`.
 
-It is meant as the step of a git-cicd `open` job, which sets `CICD_BASE` (the target branch tip), `CICD_HEAD` (the pull request head), `CICD_SOURCE_BRANCH` and `CICD_TARGET_BRANCH`. git-cicd gives a job a secret only when the job declares it, so the job lists `CICD_WRITE_TOKEN` under `secrets` (as git-cicd's README defines it); without the declaration the check fails naming the command, as before:
-
-```json
-"check-version": {
-  "name": "Check Version",
-  "on": ["open"],
-  "branches": ["main"],
-  "paths": ["**"],
-  "steps": [[".vendored/pkg/git-semver/git-semver", "check-bump"]],
-  "secrets": ["CICD_WRITE_TOKEN"]
-}
-```
+It is meant as the step of a git-cicd `open` job, which sets `CICD_BASE` (the target branch tip), `CICD_HEAD` (the pull request head), `CICD_SOURCE_BRANCH` and `CICD_TARGET_BRANCH`. git-cicd gives a job a secret only when the job declares it, so the job declares `CICD_WRITE_TOKEN` under `secrets` (as git-cicd's README defines it); without the declaration the check fails naming the command, as before. The `check-version` job git-semver ships does exactly this (see [The jobs git-semver ships](#the-jobs-git-semver-ships)).
 
 A local run on a branch that lacks the bump (including `git-cicd check`) makes the fix commit in your checkout too; it is pushed only when `CICD_WRITE_TOKEN` is exported. Pass `--no-fix` to only check.
 
@@ -579,21 +569,29 @@ Every component is checked before any tag is made, so a failure creates nothing.
 
 ### Releasing with git-cicd
 
-A repository runs git-semver through [git-cicd](https://github.com/mangimangi/git-cicd) jobs declared in `.vendored/configs/git-cicd.json`: a `check-version` job on pull requests (see [`check-bump`](#git-semver-check-bump---base-rev---head-rev---fix--no-fix) for its declaration) and a `release` job on merge:
+A repository runs git-semver through [git-cicd](https://github.com/mangimangi/git-cicd) jobs: a `check-version` job on pull requests (it runs [`check-bump`](#git-semver-check-bump---base-rev---head-rev---fix--no-fix)) and a `release` job on merge. git-semver ships both; a repository takes them as below and does not write them itself.
+
+#### The jobs git-semver ships
+
+`templates/jobs.json`, installed as `.vendored/pkg/git-semver/jobs.json` (and listed in git-semver's manifest), holds two git-cicd jobs:
+
+- `check-version` (Check Version): on `open`, pull requests into `main`; runs `.vendored/pkg/git-semver/git-semver check-bump`; declares `CICD_WRITE_TOKEN` (so `check-bump` can push a missing bump); no manual run.
+- `release` (Release): on `merge` into `main`, and by hand; runs `.vendored/pkg/git-semver/release`; declares no secret.
+
+A repository takes them with one include line in `.vendored/configs/git-cicd.json`:
 
 ```json
-"release": {
-  "name": "Release",
-  "on": ["merge"],
-  "branches": ["main"],
-  "paths": ["**"],
-  "steps": [".vendored/pkg/git-semver/release"]
-}
+"include": [
+  {"path": ".vendored/pkg/git-semver/jobs.json",
+   "jobs": {"check-version": {"secrets": ["CICD_WRITE_TOKEN"]}, "release": {}}}
+]
 ```
 
-then run `.vendored/pkg/git-cicd/git-cicd generate` and commit the generated workflows.
+then runs `.vendored/pkg/git-cicd/git-cicd generate` and commits the generated workflows. The limit gives `check-version` the write token and `release` nothing; git-cicd refuses a later release of the file that asks for more.
 
-- **On merge** to `main`, `release` tags the merged commit with each version it raised and releases it. `paths: ["**"]` makes every merge reach `release`; a merge that raised no version releases nothing.
+git-cicd's include line limits only a taken job's secrets and permissions (git-cicd's README, "Inheriting a job from a file (include)": the line has exactly `path` and `jobs`, and each job's limit holds `secrets` and `permissions`). A repository cannot change a taken job's `branches` or `paths`: one that needs other branches writes the job in its own config, under a name of its own, instead. Both shipped jobs run only on `main`, which is what a private repository wants.
+
+- **On merge** to `main`, `release` tags the merged commit with each version it raised and releases it. Every merge into `main` reaches `release` (it has no `paths`); a merge that raised no version releases nothing.
 - **By hand**, the Actions tab's **Manual** workflow runs the job (pick `release` in its `job` dropdown) and releases the current commit the same way. Declare no inputs: a minor or major bump is made in a pull request.
 - git-cicd's merge and manual workflows already give the job `contents: write`, fetch all history and tags, pass `GITHUB_TOKEN` (which `gh` reads) and run one after another.
 

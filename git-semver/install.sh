@@ -34,8 +34,10 @@
 #                        for public repos when not set.
 #
 # Behavior:
-#   - Always updates: git-semver (core script), release, git-host.requires.json
-#     and the config schema (.vendored/manifests/git-semver.schema)
+#   - Always updates: git-semver (core script), release, git-host.requires.json,
+#     jobs.json (the git-cicd jobs git-semver ships, check-version and
+#     release, which a repository takes with an include line) and the config
+#     schema (.vendored/manifests/git-semver.schema)
 #   - Preserves .vendored/configs/git-semver.json (only creates if missing,
 #     from templates/config.json, which holds the default config and the
 #     registry git-semver ships: repo mangimangi/git-cicd, package git-semver)
@@ -123,6 +125,10 @@ INSTALLED_FILES+=("$INSTALL_DIR/release")
 # What git-semver requires of its host, read by `git-host check`
 fetch_file "git-host.requires.json" "$INSTALL_DIR/git-host.requires.json"
 INSTALLED_FILES+=("$INSTALL_DIR/git-host.requires.json")
+
+# The git-cicd jobs git-semver ships (README, "The jobs git-semver ships")
+fetch_file "templates/jobs.json" "$INSTALL_DIR/jobs.json"
+INSTALLED_FILES+=("$INSTALL_DIR/jobs.json")
 
 # Clean up old script names from prior versions
 rm -f "$INSTALL_DIR/bump-and-release" "$INSTALL_DIR/semver"
