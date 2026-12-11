@@ -2,6 +2,11 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.7.1] - 2026-12-11
+
+### Fixed
+- `release` creates the GitHub release page of every version tag of the landed commit that has none, not only of the tags this run made (gcd-f993.7). A run that pushed a tag and then failed before `gh release create` left a tag with no page, and the next run at that commit said `already released` and created nothing; it happened to `git-cicd/v0.7.0`. Now, after the new tags are pushed, `release` asks `gh release view <tag> --repo <repo>` for each tag of the landed commit (new and already there) and runs the same `gh release create <tag> --generate-notes` for those gh reports `release not found` for; the line for such a tag says `tagged, no release page: creating it`, and nothing is tagged or pushed for it. Any other failure of `gh release view` fails the run (exit 1), naming the tag and gh's message. A tag at another commit is handled as before. The fix acts only on tags of the commit a run releases, so the missing page of `git-cicd/v0.7.0` (a tag of an older commit) is not created by it: that is a one-time step for the owner (`gh release create git-cicd/v0.7.0 --title git-cicd/v0.7.0 --generate-notes`).
+
 ## [0.7.0] - 2026-12-11
 
 ### Changed

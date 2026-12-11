@@ -555,11 +555,13 @@ With `"bump_on": "pull_request"` in `.vendored/configs/git-semver.json` (the onl
 | The version's tag (`vX.Y.Z` or `<subdir>/vX.Y.Z`) | What `release` does |
 |------------------------------------------------|---------------------|
 | does not exist | creates it, annotated, at the landed commit |
-| exists at the landed commit or an ancestor | nothing for that component |
+| exists at the landed commit, with a GitHub release page | nothing for that component |
+| exists at the landed commit, with no release page (an earlier run pushed the tag and stopped before creating its page) | creates the page (`gh release create`), says `tagged, no release page: creating it`; nothing is tagged or pushed |
+| exists at an ancestor of the landed commit | nothing for that component |
 | exists at another commit, and this merge did not change the version file | nothing to release for that component |
 | exists at another commit, and this merge changed the version file to that version | fails (exit 1), naming the tag, the commit that holds it and the fix: bump to a higher version in a new pull request |
 
-Every component is checked before any tag is made, so a failure creates nothing. The new tags are then pushed one by one by name (`git push origin <tag>`, never `--force`, so a tag held elsewhere is never overwritten), with one `gh release create <tag> --generate-notes` each. When every version is already tagged it says so and exits 0, so a second run at the same commit does nothing. Whether the merge changed the version file is read from `CICD_BASE` (else `GITHUB_EVENT_BEFORE`); without one, or with the all-zero SHA, the file counts as changed, so a version already tagged elsewhere fails loudly rather than passing.
+Every component is checked before any tag is made, so a failure creates nothing. The new tags are then pushed one by one by name (`git push origin <tag>`, never `--force`, so a tag held elsewhere is never overwritten), Then each version tag of the landed commit, the new ones and those already there, gets one release page if it has none: `release` asks `gh release view <tag> --repo <repo>` and runs `gh release create <tag> --generate-notes` for each tag gh reports `release not found` for; any other failure of `gh release view` fails the run (exit 1), naming the tag. When every version is already tagged and released it says so and exits 0, so a second run at the same commit does nothing, while a run after one that pushed a tag and failed before its page creates the page. Only tags of the landed commit are looked at: a tag of an older commit with no page is left for the owner (`gh release create <tag> --title <tag> --generate-notes`). Whether the merge changed the version file is read from `CICD_BASE` (else `GITHUB_EVENT_BEFORE`); without one, or with the all-zero SHA, the file counts as changed, so a version already tagged elsewhere fails loudly rather than passing.
 
 - The `latest` tag is not created or moved, here or on any other path (see [No `latest` tag](#no-latest-tag)).
 - The landed commit's subject is not consulted.

@@ -48,7 +48,10 @@ def release(cwd, *args, **env):
     fake_bin = Path(cwd).parent / "bin"
     fake_bin.mkdir(exist_ok=True)
     gh = fake_bin / "gh"
-    gh.write_text("#!/bin/sh\necho \"gh $*\" >> \"$GH_LOG\"\n")
+    # No release page exists: `gh release view` fails as gh does for one.
+    gh.write_text("#!/bin/sh\necho \"gh $*\" >> \"$GH_LOG\"\n"
+                  "if [ \"$1 $2\" = \"release view\" ]; then\n"
+                  "  echo 'release not found' >&2; exit 1\nfi\n")
     gh.chmod(0o755)
     log = Path(cwd).parent / "gh.log"
     env = clean_env(PATH=f"{fake_bin}:{os.environ['PATH']}", GH_LOG=str(log),
