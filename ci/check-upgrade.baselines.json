@@ -1,0 +1,21 @@
+{
+  "tools": {
+    "git-vendored": {"source": "https://github.com/mangimangi/git-cicd", "package": "git-vendored"},
+    "git-semver": {"source": "https://github.com/mangimangi/git-cicd", "package": "git-semver"},
+    "git-cicd": {"source": "https://github.com/mangimangi/git-cicd", "package": "git-cicd"}
+  },
+  "baselines": {
+    "released": {
+      "git-vendored": "latest",
+      "git-semver": "latest",
+      "git-cicd": "latest",
+      "registered": true
+    },
+    "previous": {
+      "git-vendored": "previous",
+      "git-semver": "previous",
+      "git-cicd": "previous",
+      "registered": true
+    }
+  }
+}
