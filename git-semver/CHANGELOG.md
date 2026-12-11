@@ -5,60 +5,15 @@ All notable changes to git-semver are recorded here.
 ## [0.7.0] - 2026-12-11
 
 ### Changed
-- chore: bump version to git-vendored/v0.6.0
-- pearls: gcd-56ee.7 implemented
-- pearls: gcd-56ee.4 implemented
-- pearls: gcd-56ee.9 implemented
-- pearls: gcd-56ee.2 implemented
-- pearls: gcd-56ee.8 implemented
-- pearls: gcd-56ee.3 implemented
-- gcd-56ee.3: cover templates/remove's once-a-run notice with the old override name
-- implement gcd-56ee.7: update-vendored reads private vendors and their dependencies with CICD_READ_TOKEN
-- implement gcd-56ee.4: VENDOR_PAT is no longer a declarable secret in git-cicd
-- implement gcd-56ee.9: one order for the public read token in every git-vendored reader
-- pearls: gcd-56ee.6 implemented
-- implement gcd-56ee.6: git-semver ships check-version and release in templates/jobs.json
-- implement gcd-56ee.8: first install writes only vendor-owned registry fields
-- implement gcd-56ee.3: git-vendored stops reading VENDOR_PAT; GIT_DEPS_OVERRIDES and git-deps.labels.json kept as one-deletion fallbacks
-- pearls: gcd-56ee.1 implemented
-- pearls: gcd-56ee.5 implemented
-- implement gcd-56ee.5: git-semver writes release-labels.json and reads VENDORED_OVERRIDES, old names as one-deletion fallbacks
-- implement gcd-56ee.2: rename git-vendored validate to check-vendor-contract (command, ci script, job, workflow)
-- implement gcd-56ee.1: rename jobs real-install -> check-install, vendor-check -> check-vendored, version-check -> check-version
-- estimate: finalization commit (uncommitted changes)
-- pearls: estimate gcd-56ee.9
-- pearls: estimate gcd-56ee.8
-- pearls: estimate gcd-56ee.7
-- pearls: estimate gcd-56ee.6
-- pearls: estimate gcd-56ee.5
-- pearls: estimate gcd-56ee.4
-- pearls: estimate gcd-56ee.3
-- pearls: estimate gcd-56ee.2
-- pearls: estimate gcd-56ee.1
-- refine: finalization commit (uncommitted changes)
-- refine gcd-56ee: ten issues, planning doc decisions
-- pearls: create issue gcd-56ee.10
-- pearls: create issue gcd-56ee.9
-- pearls: create issue gcd-56ee.8
-- pearls: create issue gcd-56ee.7
-- pearls: create issue gcd-56ee.6
-- pearls: create issue gcd-56ee.5
-- pearls: create issue gcd-56ee.4
-- pearls: create issue gcd-56ee.3
-- pearls: create issue gcd-56ee.2
-- pearls: create issue gcd-56ee.1
-- create epic gcd-56ee: The agreed names, and git-semver ships check-version and release
-- chore: install git-cicd v0.7.0, git-semver v0.6.1, git-vendored v0.5.2 (#92)
-
-## [Unreleased]
-
-### Changed
 - renamed: the README's example job `version-check` -> `check-version` (gcd-56ee.1)
 - renamed: git-deps.labels.json -> release-labels.json (old name still read) (gcd-56ee.5)
 - renamed: GIT_DEPS_OVERRIDES -> VENDORED_OVERRIDES (old name still read) (gcd-56ee.5)
 
 ### Added
 - added: `templates/jobs.json` shipping the git-cicd jobs `check-version` (Check Version: `check-bump` on pull requests into `main`, with `CICD_WRITE_TOKEN`) and `release` (Release: on merge into `main`), installed as `.vendored/pkg/git-semver/jobs.json` and listed in the manifest; a repository takes them with the include line in the README's "The jobs git-semver ships" instead of writing them (gcd-56ee.6)
+
+### Old names still read
+- `git-deps.labels.json` (for `release-labels.json`) and `GIT_DEPS_OVERRIDES` (for `VENDORED_OVERRIDES`), until git-dev's upgrade check moves in its unit B11 (README, "Old names still read").
 
 ## [0.6.1] - 2026-12-11
 

@@ -27,9 +27,9 @@ the packages.
 - `git-cicd/tests/` — the pytest suite; `git-cicd/tests/bats/` — bats tests of `git-cicd/install.sh` and `ci/`.
 - `git-vendored/` — the package git-vendored: `templates/` (`install`, `check`, `remove`, `audit`, `feedback`, `lib/`, `config.json`, `jobs.json`, `github/`, `update-vendored.sh`, `remove-vendored.sh`) is the source `git-vendored/install.sh` ships; `git-vendored/check-vendor-contract` checks a vendor repository's contract; `git-vendored/ci/` holds its own job scripts (`setup.sh`, `test.sh`, `check-install.sh`, `check-vendor-contract.sh`); `git-vendored/ci/check-install.sh` lists its cases at its top.
 - `git-vendored/tests/` — pytest, each test in an empty directory of its own (`git-vendored/tests/conftest.py`); bats under `git-vendored/tests/bats/` (stubs, no network). Its gate is 99% line coverage of `templates/install`, `check`, `remove`, `audit`, `feedback` and `check-vendor-contract`, in total and per file (`git-vendored/pyproject.toml`).
-- `git-semver/` — the package git-semver: `git-semver` and `release` (the tools), `install.sh` (the package's git-vendored installer, address `mangimangi/git-cicd:git-semver`), `templates/` (`config.json`: the default config and the registry it ships; `config.schema`, `labels.schema`), `ci/` (its own `setup.sh`, `test.sh`), `tests/` (pytest, `tests/test_package_install.py` installing it through this checkout's git-vendored; bats under `tests/bats/`). Its gate is 99% line coverage of `git-semver` and `release`, in total and per file (`git-semver/ci/test.sh`). This repository's `check-version` and `release` jobs run the installed `.vendored/pkg/git-semver/`, not this source (rule 7).
+- `git-semver/` — the package git-semver: `git-semver` and `release` (the tools), `install.sh` (the package's git-vendored installer, address `mangimangi/git-cicd:git-semver`), `templates/` (`config.json`: the default config and the registry it ships; `config.schema`, `labels.schema`; `jobs.json`: the jobs it ships, `check-version` and `release`, installed as `.vendored/pkg/git-semver/jobs.json`; this repository still writes both by hand until 0.7.0 is installed, then takes them by an include line), `ci/` (its own `setup.sh`, `test.sh`), `tests/` (pytest, `tests/test_package_install.py` installing it through this checkout's git-vendored; bats under `tests/bats/`). Its gate is 99% line coverage of `git-semver` and `release`, in total and per file (`git-semver/ci/test.sh`). This repository's `check-version` and `release` jobs run the installed `.vendored/pkg/git-semver/`, not this source (rule 7).
 - `check-install` (and `upgrade-check`) fetch the commit under test from GitHub, so run locally they pass only once the branch is pushed; the session sets `PYTHONUNBUFFERED=1`, so run `env -u PYTHONUNBUFFERED bash git-vendored/ci/check-install.sh` to see output-buffering bugs CI hits.
-- git-vendored's own renames, read today beside the old names (rule 12): `GIT_DEPS_OVERRIDES` → `VENDORED_OVERRIDES`, the labels file `git-deps.labels.json` → `release-labels.json`.
+- The agreed renames are made (git-vendored 0.6.0, git-semver 0.7.0, git-cicd 0.8.0): jobs `check-install`, `check-vendored`, `check-version`, `check-vendor-contract`; `VENDOR_PAT` is read and declarable nowhere (use `CICD_READ_TOKEN` and `CICD_WRITE_TOKEN`). Two old names are still read, each only when its new name is absent, until git-dev's upgrade check moves in its unit B11: `GIT_DEPS_OVERRIDES` (→ `VENDORED_OVERRIDES`) and `git-deps.labels.json` (→ `release-labels.json`); git-vendored's and git-semver's READMEs list them under "Old names still read".
 - `.pearls/docs/` — planning, ideas, headaches; `.pearls/issues.jsonl` — issues (`prl list`, `prl show <id>`).
 
 Run the checks the way CI does, from the repository's root: `git-cicd/git-cicd check --setup`
@@ -44,8 +44,8 @@ job fails below 99% line coverage of `git-cicd/git-cicd` (`fail_under` in
 `git-cicd/git-cicd generate` and commit what it writes and removes under `.github/workflows/`.
 `.vendored/pkg/git-dev/upgrade-check` runs the upgrade check by hand.
 
-Names in use today stay as they are until the agreed renames are built in one go (rule 12). To be
-renamed: `upgrade-check` → `check-upgrade`, `VENDOR_PAT` → `CICD_READ_TOKEN`.
+The agreed renames are built (rule 12); one remains, `upgrade-check` → `check-upgrade` (git-dev's
+installed job, unit B8).
 
 ## The rules
 

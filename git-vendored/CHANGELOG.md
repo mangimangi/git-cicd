@@ -3,53 +3,6 @@
 ## [0.6.0] - 2026-12-11
 
 ### Changed
-- pearls: gcd-56ee.7 implemented
-- pearls: gcd-56ee.4 implemented
-- pearls: gcd-56ee.9 implemented
-- pearls: gcd-56ee.2 implemented
-- pearls: gcd-56ee.8 implemented
-- pearls: gcd-56ee.3 implemented
-- gcd-56ee.3: cover templates/remove's once-a-run notice with the old override name
-- implement gcd-56ee.7: update-vendored reads private vendors and their dependencies with CICD_READ_TOKEN
-- implement gcd-56ee.4: VENDOR_PAT is no longer a declarable secret in git-cicd
-- implement gcd-56ee.9: one order for the public read token in every git-vendored reader
-- pearls: gcd-56ee.6 implemented
-- implement gcd-56ee.6: git-semver ships check-version and release in templates/jobs.json
-- implement gcd-56ee.8: first install writes only vendor-owned registry fields
-- implement gcd-56ee.3: git-vendored stops reading VENDOR_PAT; GIT_DEPS_OVERRIDES and git-deps.labels.json kept as one-deletion fallbacks
-- pearls: gcd-56ee.1 implemented
-- pearls: gcd-56ee.5 implemented
-- implement gcd-56ee.5: git-semver writes release-labels.json and reads VENDORED_OVERRIDES, old names as one-deletion fallbacks
-- implement gcd-56ee.2: rename git-vendored validate to check-vendor-contract (command, ci script, job, workflow)
-- implement gcd-56ee.1: rename jobs real-install -> check-install, vendor-check -> check-vendored, version-check -> check-version
-- estimate: finalization commit (uncommitted changes)
-- pearls: estimate gcd-56ee.9
-- pearls: estimate gcd-56ee.8
-- pearls: estimate gcd-56ee.7
-- pearls: estimate gcd-56ee.6
-- pearls: estimate gcd-56ee.5
-- pearls: estimate gcd-56ee.4
-- pearls: estimate gcd-56ee.3
-- pearls: estimate gcd-56ee.2
-- pearls: estimate gcd-56ee.1
-- refine: finalization commit (uncommitted changes)
-- refine gcd-56ee: ten issues, planning doc decisions
-- pearls: create issue gcd-56ee.10
-- pearls: create issue gcd-56ee.9
-- pearls: create issue gcd-56ee.8
-- pearls: create issue gcd-56ee.7
-- pearls: create issue gcd-56ee.6
-- pearls: create issue gcd-56ee.5
-- pearls: create issue gcd-56ee.4
-- pearls: create issue gcd-56ee.3
-- pearls: create issue gcd-56ee.2
-- pearls: create issue gcd-56ee.1
-- create epic gcd-56ee: The agreed names, and git-semver ships check-version and release
-- chore: install git-cicd v0.7.0, git-semver v0.6.1, git-vendored v0.5.2 (#92)
-
-## [Unreleased]
-
-### Changed
 - renamed: job `real-install` -> `check-install`, its script `git-vendored/ci/real-install.sh` -> `git-vendored/ci/check-install.sh` (scratch directories `.real-install.*` -> `.check-install.*`) (gcd-56ee.1)
 - renamed: `validate` -> `check-vendor-contract` (the command `git-vendored/check-vendor-contract`, the ci script `git-vendored/ci/check-vendor-contract.sh`, the job `check-vendor-contract` (Check Vendor Contract), its manual workflow `git-cicd-manual-check-vendor-contract.yml`); no alias: mangimangi/git-dev at main uses neither the command nor the job (gcd-56ee.2)
 - renamed: `GIT_DEPS_OVERRIDES` -> `VENDORED_OVERRIDES` (old name still read when the new one has no value, until git-dev's upgrade check moves in its unit B11; README "Old names still read") (gcd-56ee.3)
@@ -62,6 +15,9 @@
 - fixed: a first install (`.vendored/install <repo>`) writes only the vendor-owned registry fields: a `private`, `automerge` or `dependency_mode` the vendor's `install.sh` writes (in `.vendored/configs/<vendor>.json` or the legacy `.vendored/config.json`) is dropped, as an update already did, and one line names the dropped fields; `--private` still sets `"private": true` (gcd-56ee.8)
 - fixed: every reader of a public vendor uses the installer's order, `GITHUB_TOKEN` then `GH_TOKEN`: `vendor-helpers.sh` and the bootstrap `install.sh` hand `gh` the chosen token as `GH_TOKEN` (`gh` alone prefers `GH_TOKEN`), and `install.sh` now takes the `gh` path with `GITHUB_TOKEN` alone (before, it went to curl unauthenticated) (gcd-56ee.9)
 - fixed: the shipped `update-vendored` job declares `CICD_READ_TOKEN` beside `CICD_WRITE_TOKEN`, so under git-cicd a private vendor and a private vendor's dependencies are read with the read token; before, the job never saw it and read them with the write token, and a repository giving only a read token to its private vendors could not update them. The include line takes `{"update-vendored": {"secrets": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]}}` (gcd-56ee.7)
+
+### Old names still read
+- `GIT_DEPS_OVERRIDES` (for `VENDORED_OVERRIDES`) and `git-deps.labels.json` (for `release-labels.json`), each only when its new name is absent, until git-dev's upgrade check moves in its unit B11 (README, "Old names still read"). No other old name is read.
 
 ## [0.5.2] - 2026-12-11
 

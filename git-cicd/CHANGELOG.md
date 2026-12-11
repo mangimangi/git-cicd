@@ -5,56 +5,13 @@ Releases of git-cicd. Each entry is written by `git-semver bump` in the pull req
 ## [0.8.0] - 2026-12-11
 
 ### Changed
-- chore: bump version to git-semver/v0.7.0
-- chore: bump version to git-vendored/v0.6.0
-- pearls: gcd-56ee.7 implemented
-- pearls: gcd-56ee.4 implemented
-- pearls: gcd-56ee.9 implemented
-- pearls: gcd-56ee.2 implemented
-- pearls: gcd-56ee.8 implemented
-- pearls: gcd-56ee.3 implemented
-- gcd-56ee.3: cover templates/remove's once-a-run notice with the old override name
-- implement gcd-56ee.7: update-vendored reads private vendors and their dependencies with CICD_READ_TOKEN
-- implement gcd-56ee.4: VENDOR_PAT is no longer a declarable secret in git-cicd
-- implement gcd-56ee.9: one order for the public read token in every git-vendored reader
-- pearls: gcd-56ee.6 implemented
-- implement gcd-56ee.6: git-semver ships check-version and release in templates/jobs.json
-- implement gcd-56ee.8: first install writes only vendor-owned registry fields
-- implement gcd-56ee.3: git-vendored stops reading VENDOR_PAT; GIT_DEPS_OVERRIDES and git-deps.labels.json kept as one-deletion fallbacks
-- pearls: gcd-56ee.1 implemented
-- pearls: gcd-56ee.5 implemented
-- implement gcd-56ee.5: git-semver writes release-labels.json and reads VENDORED_OVERRIDES, old names as one-deletion fallbacks
-- implement gcd-56ee.2: rename git-vendored validate to check-vendor-contract (command, ci script, job, workflow)
-- implement gcd-56ee.1: rename jobs real-install -> check-install, vendor-check -> check-vendored, version-check -> check-version
-- estimate: finalization commit (uncommitted changes)
-- pearls: estimate gcd-56ee.9
-- pearls: estimate gcd-56ee.8
-- pearls: estimate gcd-56ee.7
-- pearls: estimate gcd-56ee.6
-- pearls: estimate gcd-56ee.5
-- pearls: estimate gcd-56ee.4
-- pearls: estimate gcd-56ee.3
-- pearls: estimate gcd-56ee.2
-- pearls: estimate gcd-56ee.1
-- refine: finalization commit (uncommitted changes)
-- refine gcd-56ee: ten issues, planning doc decisions
-- pearls: create issue gcd-56ee.10
-- pearls: create issue gcd-56ee.9
-- pearls: create issue gcd-56ee.8
-- pearls: create issue gcd-56ee.7
-- pearls: create issue gcd-56ee.6
-- pearls: create issue gcd-56ee.5
-- pearls: create issue gcd-56ee.4
-- pearls: create issue gcd-56ee.3
-- pearls: create issue gcd-56ee.2
-- pearls: create issue gcd-56ee.1
-- create epic gcd-56ee: The agreed names, and git-semver ships check-version and release
-- chore: install git-cicd v0.7.0, git-semver v0.6.1, git-vendored v0.5.2 (#92)
-
-## [Unreleased]
+- renamed: this repository's jobs, as the README's jobs table lists them (rule 12, verb first): `vendor-check` -> `check-vendored` (script `ci/vendor-check.sh` -> `ci/check-vendored.sh`, row Check Vendored), `version-check` -> `check-version` (Check Version), git-vendored's `real-install` -> `check-install` (Check Install) and `validate` -> `check-vendor-contract` (Check Vendor Contract, manual workflow `git-cicd-manual-check-vendor-contract.yml`); no alias for an old name (gcd-56ee.1, gcd-56ee.2)
 
 ### Removed
 - removed: `VENDOR_PAT` as a declarable secret: a job or an include line's limit that declares it is refused as an unknown secret (exit 2), naming the allowed `CICD_WRITE_TOKEN` and `CICD_READ_TOKEN`; the workflow templates, the config schema and the README name only those two, and a documented-secret guard no longer covers it. `GIT_HOST_TOKEN` is not read (since 0.7.0). This repository's tests that compare its committed workflows render them with the installed git-cicd, as `verify` does (rule 7), so a template change reaches `.github/workflows/` with the release's `update-vendored` (gcd-56ee.4)
+
+### Old names still read
+- None: `VENDOR_PAT` is no longer declarable, and `GIT_HOST_TOKEN` was never read by git-cicd.
 
 ## [0.7.0] - 2026-12-11
 
