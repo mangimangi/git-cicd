@@ -9,8 +9,10 @@ run started by hand), from a git-cicd job. The version is bumped in the
 pull request ("bump_on": "pull_request" in git-semver's config,
 .vendored/configs/git-semver.json, checked by `git-semver check-bump`);
 release tags the landed commit: for each component whose version has no tag
-yet, an annotated tag at the landed commit, pushed by name, and one GitHub
-release per new tag. It never bumps, commits or pushes to the branch, and
+yet, an annotated tag at the landed commit, pushed by name; then one GitHub
+release page for each version tag of the landed commit that has none, whether
+this run made the tag or an earlier run pushed it and stopped before its page
+was created. It never bumps, commits or pushes to the branch, and
 refuses (non-zero) a version that the merge set but that is already tagged
 at another commit. Any other trigger (open, cron, ...) is refused, non-zero.
 
@@ -54,7 +56,8 @@ Environment variables (set by git-cicd or GitHub Actions):
                                 Manual inputs (refused when given)
     GH_TOKEN / GITHUB_TOKEN     GitHub token (gh reads either; git-cicd's
                                 merge and manual workflows pass GITHUB_TOKEN)
-    GITHUB_REPOSITORY           owner/repo (for gh release create)
+    GITHUB_REPOSITORY           owner/repo (for gh release view and
+                                gh release create)
 """
 
 import json
@@ -238,8 +241,13 @@ def version_file_changed(base, landed, version_file):
 
 
 def plan_tags(config, landed, base):
-    """Work out the tags to create at `landed`. Returns (new, errors)."""
-    new, errors = [], []
+    """Work out the tags to create at `landed`. Returns (new, at_landed, errors).
+
+    `new` are the tags to create; `at_landed` the (label, tag) of version
+    tags already pointing at `landed`, whose release pages are checked
+    after the new tags are pushed.
+    """
+    new, at_landed, errors = [], [], []
     for subdir, version_file in semver_components(config):
         label = subdir or "root"
         shown = run("git", "show", f"{landed}:{version_file}", check=False)
@@ -259,7 +267,10 @@ def plan_tags(config, landed, base):
             new.append(tag)
             continue
         holder = held.stdout.strip()
-        if holder == landed or run(
+        if holder == landed:
+            at_landed.append((label, tag))
+            continue
+        if run(
                 "git", "merge-base", "--is-ancestor", holder, landed,
                 check=False).returncode == 0:
             print(f"{label}: {tag} is already released (at {holder[:12]})")
@@ -276,7 +287,28 @@ def plan_tags(config, landed, base):
             f"ancestor of it (two pull requests bumped to the same version?). "
             f"Raise the version to one that is not tagged in a new pull "
             f"request (`{fix}`) and merge it.")
-    return new, errors
+    return new, at_landed, errors
+
+
+# gh's message when a release does not exist (its ErrReleaseNotFound); gh
+# exits 1 for it as for any other failure, so the message tells them apart.
+GH_RELEASE_NOT_FOUND = "release not found"
+
+
+def has_release_page(tag, repo):
+    """Does `tag` have a GitHub release page? Exits naming the tag when gh
+    fails for any reason other than the release not existing."""
+    result = run("gh", "release", "view", tag, "--repo", repo, check=False)
+    if result.returncode == 0:
+        return True
+    stderr = (result.stderr or "").strip()
+    if GH_RELEASE_NOT_FOUND in stderr.lower():
+        return False
+    print(f"Error: cannot tell whether {tag} has a release page: "
+          f"`gh release view {tag} --repo {repo}` failed "
+          f"(exit {result.returncode}){': ' + stderr if stderr else ''}",
+          file=sys.stderr)
+    sys.exit(1)
 
 
 def handle_tag_landed(trigger):
@@ -299,13 +331,13 @@ def handle_tag_landed(trigger):
     base = first_env("CICD_BASE", "GITHUB_EVENT_BEFORE")
     print(f"bump_on is pull_request: releasing {landed[:12]} ({trigger})")
 
-    new, errors = plan_tags(read_semver_config(), landed, base)
+    new, at_landed, errors = plan_tags(read_semver_config(), landed, base)
     if errors:
         for error in errors:
             print(f"Error: {error}", file=sys.stderr)
         print("Nothing was tagged or pushed.", file=sys.stderr)
         sys.exit(1)
-    if not new:
+    if not new and not at_landed:
         print("Nothing to release: every version is already tagged")
         return
     require_releasable(landed)
@@ -316,11 +348,28 @@ def handle_tag_landed(trigger):
     for tag in new:
         run("git", "push", "origin", tag)
     repo = os.environ.get("GITHUB_REPOSITORY", "")
-    for tag in new:
-        print(f"Creating release for {tag}")
+    released = []
+    for label, tag in [(None, t) for t in new] + at_landed:
+        if has_release_page(tag, repo):
+            if label:
+                print(f"{label}: {tag} is already released "
+                      f"(at {landed[:12]})")
+            else:
+                print(f"{tag} already has a release page")
+            continue
+        if label:
+            print(f"{label}: {tag} is already tagged, no release page: "
+                  "creating it")
+        else:
+            print(f"Creating release for {tag}")
         run("gh", "release", "create", tag,
             "--repo", repo, "--title", tag, "--generate-notes")
-    print(f"Released {', '.join(new)} at {landed[:12]}")
+        released.append(tag)
+    if not released:
+        print("Nothing to release: every version is already tagged and "
+              "has a release page")
+        return
+    print(f"Released {', '.join(released)} at {landed[:12]}")
 
 
 # ── Main ──────────────────────────────────────────────────────────────────
