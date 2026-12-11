@@ -1,60 +1,111 @@
-"""The owner's tools merge on green (gv-e1e6).
+"""The installed .vendored/install reads automerge as the repository's (gv-e1e6).
 
-Each of git-vendored, git-semver, git-cicd and git-dev has the
-repository-owned field `"automerge": true` in its registry, as the installed
-.vendored/install reads it, so an update that changes only those vendors
-requests auto-merge. git-deps (retired) has no automerge.
+The owner's tools merge on green when the repository that installs them
+gives each one `"automerge": true` in its registry. That value is the
+repository's choice, so the installed .vendored/install (the release this
+repository runs, rule 7) must read it from the registry, keep it through an
+update whatever the vendor ships, and request auto-merge only when every
+changed vendor has it.
+
+Each test builds the registries it describes in its own empty directory
+(conftest's per-test working directory); nothing here reads this
+repository's own registries or says which vendors it installs, since this
+suite ships with git-vendored to every repository.
 """
 
 import importlib.machinery
 import importlib.util
+import json
 from pathlib import Path
 
 import pytest
 
 from conftest import REPO_ROOT
 
-# The repository whose installed .vendored/install and registries are read:
-# mangimangi/git-cicd, which holds git-vendored as its package git-vendored/.
-ROOT = REPO_ROOT
-OWNER_TOOLS = ["git-vendored", "git-semver", "git-cicd", "git-dev"]
-# mangimangi/git-cicd installs every owner's tool but git-cicd, which is its
-# own package git-cicd/ and runs from the source (not a vendor here).
-OWN_PACKAGE = "git-cicd"
-INSTALLED_HERE = [name for name in OWNER_TOOLS if name != OWN_PACKAGE]
+INSTALLED = REPO_ROOT / ".vendored" / "install"
 
 
 @pytest.fixture
-def installed(monkeypatch):
-    monkeypatch.chdir(ROOT)
+def installed():
     loader = importlib.machinery.SourceFileLoader(
-        "installed_vendored_install", str(ROOT / ".vendored" / "install"))
+        "installed_vendored_install", str(INSTALLED))
     spec = importlib.util.spec_from_loader(loader.name, loader)
     module = importlib.util.module_from_spec(spec)
     loader.exec_module(module)
     return module
 
 
-def test_installed_install_reads_automerge_true(installed):
-    vendors = installed.load_config()["vendors"]
-    for name in OWNER_TOOLS:
-        if name in vendors:
-            assert vendors[name].get("automerge") is True, name
-    assert set(INSTALLED_HERE) <= set(vendors)
-    assert OWN_PACKAGE not in vendors
+def _write(path, data):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2) + "\n")
+
+
+def _register(name, registry, config=None):
+    """A vendor as an install leaves it: its config and its registry."""
+    _write(f".vendored/configs/{name}.json", config or {})
+    _write(f".vendored/manifests/{name}.registry", registry)
 
 
 def test_automerge_is_a_field_the_repository_owns(installed):
+    assert "automerge" in installed.REGISTRY_FIELDS
     assert "automerge" in installed.REPO_OWNED_FIELDS
+    assert "automerge" not in installed.VENDOR_OWNED_FIELDS
 
 
-def test_an_update_of_only_the_owners_tools_requests_automerge(installed):
+def test_load_config_reads_automerge_from_the_registry(installed):
+    _register("tool-a", {"repo": "owner/tool-a", "automerge": True})
+    _register("tool-b", {"repo": "owner/tool-b", "automerge": False})
+    _register("tool-c", {"repo": "owner/tool-c"})
     vendors = installed.load_config()["vendors"]
-    changed = [{"vendor": n} for n in INSTALLED_HERE]
+    assert vendors["tool-a"]["automerge"] is True
+    assert vendors["tool-b"]["automerge"] is False
+    assert "automerge" not in vendors["tool-c"]
+
+
+@pytest.mark.parametrize("ours,shipped", [
+    (True, None),
+    (True, False),
+    (False, True),
+])
+def test_an_update_keeps_the_repositorys_automerge(installed, ours, shipped):
+    old = {"repo": "owner/tool", "protected": [".vendored/pkg/tool/**"],
+           "automerge": ours}
+    _register("tool", old)
+    snapshot = installed.snapshot_vendor_state("tool")
+    # What the new version's install.sh writes: its own registry.
+    new = {"repo": "owner/tool", "protected": [".vendored/pkg/tool/v2/**"]}
+    if shipped is not None:
+        new["automerge"] = shipped
+    _write(".vendored/manifests/tool.registry", new)
+
+    registry = installed.refresh_registry("tool", old, snapshot)
+
+    assert registry["automerge"] is ours
+    assert registry["protected"] == [".vendored/pkg/tool/v2/**"]
+    assert installed.load_config()["vendors"]["tool"]["automerge"] is ours
+
+
+def test_an_update_of_vendors_that_all_have_automerge_requests_it(installed):
+    _register("tool-a", {"repo": "owner/tool-a", "automerge": True})
+    _register("tool-b", {"repo": "owner/tool-b", "automerge": True})
+    vendors = installed.load_config()["vendors"]
+    changed = [{"vendor": "tool-a"}, {"vendor": "tool-b"}]
     assert installed._automerge_decision(changed, vendors)[0] is True
 
 
-def test_git_deps_is_left_alone(installed):
+@pytest.mark.parametrize("other", [{"automerge": False}, {}])
+def test_one_vendor_without_automerge_refuses_it(installed, other):
+    _register("tool-a", {"repo": "owner/tool-a", "automerge": True})
+    _register("tool-b", {"repo": "owner/tool-b", **other})
     vendors = installed.load_config()["vendors"]
-    if "git-deps" in vendors:
-        assert "automerge" not in vendors["git-deps"]
+    changed = [{"vendor": "tool-a"}, {"vendor": "tool-b"}]
+    assert installed._automerge_decision(changed, vendors)[0] is False
+
+
+def test_only_the_changed_vendors_decide(installed):
+    _register("tool-a", {"repo": "owner/tool-a", "automerge": True})
+    _register("tool-b", {"repo": "owner/tool-b"})
+    vendors = installed.load_config()["vendors"]
+    assert installed._automerge_decision(
+        [{"vendor": "tool-a"}], vendors)[0] is True
