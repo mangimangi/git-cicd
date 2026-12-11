@@ -383,11 +383,12 @@ fi
         assert result.returncode != 0
 
 
-class TestVendorPatAuth:
-    """Tests for VENDOR_PAT authentication, which should override GH_TOKEN."""
+class TestCicdTokenAuth:
+    """CICD_READ_TOKEN / CICD_WRITE_TOKEN authenticate, over GH_TOKEN."""
 
-    def test_vendor_pat_overrides_gh_token(self, tmp_repo, mock_server):
-        """When both VENDOR_PAT and GH_TOKEN are set, VENDOR_PAT should be used."""
+    def test_read_token_overrides_gh_token(self, tmp_repo, mock_server):
+        """When both CICD_READ_TOKEN and GH_TOKEN are set, CICD_READ_TOKEN
+        is used."""
         repo_dir, mock_bin = mock_server
         manifest = tmp_repo / "manifest.txt"
 
@@ -447,16 +448,16 @@ fi
             {
                 "VENDOR_MANIFEST": str(manifest),
                 "GH_TOKEN": "wrong-token",
-                "VENDOR_PAT": "correct-pat-token",
+                "CICD_READ_TOKEN": "correct-read-token",
             },
         )
         assert result.returncode == 0, result.stderr
         logged_header = auth_log.read_text().strip()
-        assert "correct-pat-token" in logged_header
+        assert "correct-read-token" in logged_header
         assert "wrong-token" not in logged_header
 
-    def test_vendor_pat_alone_works(self, tmp_repo, mock_server):
-        """When only VENDOR_PAT is set (no GH_TOKEN), auth should still work."""
+    def test_write_token_alone_works(self, tmp_repo, mock_server):
+        """When only CICD_WRITE_TOKEN is set (no GH_TOKEN), auth works."""
         repo_dir, mock_bin = mock_server
         manifest = tmp_repo / "manifest.txt"
 
@@ -513,12 +514,12 @@ fi
             'fetch_file "script.sh" "out/script.sh"',
             {
                 "VENDOR_MANIFEST": str(manifest),
-                "VENDOR_PAT": "my-pat-token",
+                "CICD_WRITE_TOKEN": "my-write-token",
             },
         )
         assert result.returncode == 0, result.stderr
         logged_header = auth_log.read_text().strip()
-        assert "my-pat-token" in logged_header
+        assert "my-write-token" in logged_header
 
 
 class TestVendorLibFallback:

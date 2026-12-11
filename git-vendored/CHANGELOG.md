@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.6.0] - 2026-12-11
+
+### Changed
+- renamed: job `real-install` -> `check-install`, its script `git-vendored/ci/real-install.sh` -> `git-vendored/ci/check-install.sh` (scratch directories `.real-install.*` -> `.check-install.*`) (gcd-56ee.1)
+- renamed: `validate` -> `check-vendor-contract` (the command `git-vendored/check-vendor-contract`, the ci script `git-vendored/ci/check-vendor-contract.sh`, the job `check-vendor-contract` (Check Vendor Contract), its manual workflow `git-cicd-manual-check-vendor-contract.yml`); no alias: mangimangi/git-dev at main uses neither the command nor the job (gcd-56ee.2)
+- renamed: `GIT_DEPS_OVERRIDES` -> `VENDORED_OVERRIDES` (old name still read when the new one has no value, until git-dev's upgrade check moves in its unit B11; README "Old names still read") (gcd-56ee.3)
+- renamed: `git-deps.labels.json` -> `release-labels.json` (old name still read when a source has no `release-labels.json`; README "Old names still read"). Each fallback is one name in one tuple of `templates/install` (`OLD_OVERRIDES_ENVS`, `OLD_LABELS_FILES`; `templates/remove` holds the same `OLD_OVERRIDES_ENVS`). `ci/check-install.sh` gains the cases `package-old-labels` and `package-old-override` and lists at its top the case proving each name (gcd-56ee.3)
+
+### Removed
+- removed: `VENDOR_PAT` is no longer read, for reading or for writing, by `.vendored/install`, `.vendored/remove`, `update-vendored.sh`, `remove-vendored.sh`, `vendor-helpers.sh`, `install-vendored.yml` or `check-vendor-contract`: set `CICD_READ_TOKEN` (reads private vendors) and `CICD_WRITE_TOKEN` (proposes; also reads when `CICD_READ_TOKEN` is unset). mangimangi/git-dev at main reads it nowhere of its own (gcd-56ee.3)
+
+### Fixed
+- fixed: a first install (`.vendored/install <repo>`) writes only the vendor-owned registry fields: a `private`, `automerge` or `dependency_mode` the vendor's `install.sh` writes (in `.vendored/configs/<vendor>.json` or the legacy `.vendored/config.json`) is dropped, as an update already did, and one line names the dropped fields; `--private` still sets `"private": true` (gcd-56ee.8)
+- fixed: every reader of a public vendor uses the installer's order, `GITHUB_TOKEN` then `GH_TOKEN`: `vendor-helpers.sh` and the bootstrap `install.sh` hand `gh` the chosen token as `GH_TOKEN` (`gh` alone prefers `GH_TOKEN`), and `install.sh` now takes the `gh` path with `GITHUB_TOKEN` alone (before, it went to curl unauthenticated) (gcd-56ee.9)
+- fixed: the shipped `update-vendored` job declares `CICD_READ_TOKEN` beside `CICD_WRITE_TOKEN`, so under git-cicd a private vendor and a private vendor's dependencies are read with the read token; before, the job never saw it and read them with the write token, and a repository giving only a read token to its private vendors could not update them. The include line takes `{"update-vendored": {"secrets": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]}}` (gcd-56ee.7)
+
+### Upgrading
+- An include line that limits `update-vendored` to `["CICD_WRITE_TOKEN"]` must be widened to `{"update-vendored": {"secrets": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]}}` (in `.vendored/configs/git-cicd.json`, then `git-cicd generate`), before the update or on its pull request (README, "Upgrading to 0.6.0"). A limit wider than the job asks for is allowed, so it can be widened while 0.5.x is installed. Without it the update still installs 0.6.0 and opens its pull request, but `git-cicd generate` refuses (`secret CICD_READ_TOKEN is not in the include line's limit`), the pull request carries a "Workflows not regenerated" section quoting that, and the run exits non-zero until the line is widened. git-vendored does not edit git-cicd's config or read the jobs files it ships (README, "The tools are not married"); declaring the secret needs no `CICD_READ_TOKEN` to be set (gcd-56ee.12)
+
+- `ci/check-install.sh`: the regenerate cases' scratch include line limits `update-vendored` to `["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]`, the line the README gives; the new case `regenerate-old-limit` updates a scratch with the old limit `["CICD_WRITE_TOKEN"]` and proves what such an adopter sees: 0.6.0 installed, the run non-zero with git-cicd's refusal naming `CICD_READ_TOKEN` and the installer's "could not be regenerated", then the line widened, `generate`, `git-cicd verify` and `.vendored/check` passing (gcd-56ee.11)
+
+### Old names still read
+- `GIT_DEPS_OVERRIDES` (for `VENDORED_OVERRIDES`) and `git-deps.labels.json` (for `release-labels.json`), each only when its new name is absent, until git-dev's upgrade check moves in its unit B11 (README, "Old names still read"). No other old name is read.
+
 ## [0.5.2] - 2026-12-11
 
 ### Changed

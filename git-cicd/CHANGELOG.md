@@ -2,6 +2,17 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.8.0] - 2026-12-11
+
+### Changed
+- renamed: this repository's jobs, as the README's jobs table lists them (rule 12, verb first): `vendor-check` -> `check-vendored` (script `ci/vendor-check.sh` -> `ci/check-vendored.sh`, row Check Vendored), `version-check` -> `check-version` (Check Version), git-vendored's `real-install` -> `check-install` (Check Install) and `validate` -> `check-vendor-contract` (Check Vendor Contract, manual workflow `git-cicd-manual-check-vendor-contract.yml`); no alias for an old name (gcd-56ee.1, gcd-56ee.2)
+
+### Removed
+- removed: `VENDOR_PAT` as a declarable secret: a job or an include line's limit that declares it is refused as an unknown secret (exit 2), naming the allowed `CICD_WRITE_TOKEN` and `CICD_READ_TOKEN`; the workflow templates, the config schema and the README name only those two, and a documented-secret guard no longer covers it. `GIT_HOST_TOKEN` is not read (since 0.7.0). This repository's tests that compare its committed workflows render them with the installed git-cicd, as `verify` does (rule 7), so a template change reaches `.github/workflows/` with the release's `update-vendored` (gcd-56ee.4)
+
+### Old names still read
+- None: `VENDOR_PAT` is no longer declarable, and `GIT_HOST_TOKEN` was never read by git-cicd.
+
 ## [0.7.0] - 2026-12-11
 
 ### Added

@@ -26,6 +26,8 @@ with open(os.environ["STUB_LOG"], "a") as log:
     log.write(f"argc={len(sys.argv) - 1}\n")
     names = ("GH_TOKEN", "GITHUB_TOKEN", "CICD_WRITE_TOKEN")
     log.write(" ".join(f"{n.lower()}={os.environ.get(n, '<unset>')}" for n in names) + "\n")
+    # the read token, on a line of its own (private vendors, gcd-56ee.7)
+    log.write(f"cicd_read_token={os.environ.get('CICD_READ_TOKEN', '<unset>')}\n")
 sys.exit(int(os.environ.get("STUB_STATUS", "0")))
 STANDIN
 }

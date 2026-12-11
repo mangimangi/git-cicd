@@ -1,0 +1,147 @@
+"""The git-cicd jobs git-semver ships (templates/jobs.json, installed as
+.vendored/pkg/git-semver/jobs.json): check-version and release, which a
+repository takes with an include line (gcd-56ee.6).
+
+Each test builds its world in a scratch repository of its own (rule 13):
+git init, this checkout's git-cicd copied in as the installer puts it, stub
+step files where git-semver installs its tools, and a config. Nothing of
+this repository's .vendored/ is run; the job definitions are read from the
+files (the shipped jobs.json, and this repository's own config for the
+hand-written jobs it holds today), never restated here.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+PACKAGE = Path(__file__).resolve().parent.parent       # git-semver/
+REPO_ROOT = PACKAGE.parent                              # the repository
+JOBS = PACKAGE / "templates" / "jobs.json"
+GIT_CICD = REPO_ROOT / "git-cicd"                       # the package git-cicd
+OWN_CONFIG = REPO_ROOT / ".vendored" / "configs" / "git-cicd.json"
+INSTALLED = ".vendored/pkg/git-semver/jobs.json"
+# The limit to copy into a repository's include line (README, "The jobs
+# git-semver ships").
+LIMIT = {"check-version": {"secrets": ["CICD_WRITE_TOKEN"]}, "release": {}}
+INCLUDE = {"path": INSTALLED, "jobs": LIMIT}
+
+
+def shipped():
+    return json.loads(JOBS.read_text())["jobs"]
+
+
+def _git(cwd, *args):
+    result = subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@t",
+         "-c", "commit.gpgsign=false", *args],
+        cwd=str(cwd), capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    return result.stdout
+
+
+class Scratch:
+    """A scratch repository with git-cicd installed and git-semver's tools
+    as stub step files."""
+
+    def __init__(self, path):
+        self.path = path
+        path.mkdir()
+        _git(path, "init", "-q", "-b", "main")
+        tool_dir = path / ".vendored" / "pkg" / "git-cicd"
+        shutil.copytree(GIT_CICD / "templates" / "workflows",
+                        tool_dir / "templates" / "workflows")
+        shutil.copy2(GIT_CICD / "git-cicd", tool_dir / "git-cicd")
+        self.tool = tool_dir / "git-cicd"
+        for step in ("git-semver", "release"):
+            stub = path / ".vendored" / "pkg" / "git-semver" / step
+            stub.parent.mkdir(parents=True, exist_ok=True)
+            stub.write_text("#!/bin/sh\nexit 0\n")
+            stub.chmod(0o755)
+        (path / INSTALLED).write_text(JOBS.read_text())
+
+    def config(self, data):
+        target = self.path / ".vendored" / "configs" / "git-cicd.json"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(data, indent=2) + "\n")
+
+    def run(self, *args):
+        env = {k: v for k, v in os.environ.items()
+               if not k.startswith(("GITHUB_", "CICD_"))}
+        return subprocess.run([sys.executable, str(self.tool), *args],
+                              cwd=self.path, capture_output=True, text=True,
+                              env=env)
+
+    def workflows(self):
+        """{file name: text} of what generate wrote."""
+        result = self.run("generate")
+        assert result.returncode == 0, result.stdout + result.stderr
+        folder = self.path / ".github" / "workflows"
+        return {p.name: p.read_text() for p in sorted(folder.iterdir())}
+
+
+@pytest.fixture
+def scratch(tmp_path):
+    return Scratch(tmp_path / "scratch")
+
+
+def test_the_file_holds_check_version_and_release():
+    data = json.loads(JOBS.read_text())
+    assert list(data) == ["jobs"]
+    assert list(data["jobs"]) == ["check-version", "release"]
+    # both run only on main, what a private repository wants
+    for job in data["jobs"].values():
+        assert job["branches"] == ["main"]
+
+
+def test_included_it_validates(scratch):
+    scratch.config({"jobs": {}, "include": [INCLUDE]})
+    result = scratch.run("validate")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "config ok: 2 jobs" in result.stdout
+
+
+def test_a_limit_without_the_write_token_is_refused(scratch):
+    scratch.config({"jobs": {}, "include": [
+        {"path": INSTALLED, "jobs": {"check-version": {}, "release": {}}}]})
+    result = scratch.run("validate")
+    assert result.returncode == 2
+    assert (f"include {INSTALLED}: job check-version: secret "
+            "CICD_WRITE_TOKEN is not in the include line's limit") \
+        in result.stderr
+
+
+def test_the_shipped_jobs_are_this_repositorys_hand_written_ones():
+    """What this repository writes by hand today is what git-semver ships,
+    so taking them by include changes nothing."""
+    own = json.loads(OWN_CONFIG.read_text())["jobs"]
+    assert {name: own[name] for name in shipped()} == shipped()
+
+
+def test_included_generates_the_same_workflows_as_hand_written(tmp_path):
+    """A config taking both jobs from the shipped file with the include line
+    generates the same workflows (steps, secrets, triggers, every byte) as
+    one holding this repository's hand-written check-version and release."""
+    own = json.loads(OWN_CONFIG.read_text())["jobs"]
+    by_hand = Scratch(tmp_path / "by-hand")
+    by_hand.config({"repository": "repo",
+                    "jobs": {name: own[name] for name in shipped()}})
+    included = Scratch(tmp_path / "included")
+    included.config({"repository": "repo", "jobs": {},
+                     "include": [INCLUDE]})
+    hand_written = by_hand.workflows()
+    taken = included.workflows()
+    assert set(taken) == {"git-cicd-open.yml", "git-cicd-merge.yml",
+                          "git-cicd-manual-release.yml"}
+    assert taken == hand_written
+    assert "CICD_WRITE_TOKEN: ${{ secrets.CICD_WRITE_TOKEN }}" \
+        in taken["git-cicd-open.yml"]
+    assert "secrets." not in taken["git-cicd-merge.yml"]
+    _git(included.path, "add", "-A")
+    _git(included.path, "commit", "-qm", "generate")
+    verify = included.run("verify")
+    assert verify.returncode == 0, verify.stdout + verify.stderr

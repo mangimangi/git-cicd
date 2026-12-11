@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Validate whether a repo implements the git-vendored vendor contract.
+"""check-vendor-contract: check whether a repo implements the git-vendored
+vendor contract.
 
 Standalone validation tool — does not install the vendor, just checks contract
 compliance. Eight checks covering the full v2 vendor contract.
@@ -10,17 +11,16 @@ into a temporary directory outside the repository, removed afterwards. Both
 come from templates/install, which this script ships next to.
 
 Usage:
-    python3 validate <url|owner/repo> [--version <version>]
+    python3 check-vendor-contract <url|owner/repo> [--version <version>]
 
     <url> is any URL git can fetch (https://, ssh://, git@host:path,
     file://); owner/repo means that repository on github.com.
 
 Environment:
     The token handed to git (and to the dry-run install.sh as GH_TOKEN) is
-    the first set of CICD_READ_TOKEN, CICD_WRITE_TOKEN, VENDOR_PAT (the old
-    name, said once on stderr), GITHUB_TOKEN, GH_TOKEN: the installer's
-    order for a private vendor, then for a public one (validate does not
-    know which the repository is). With none, git reads anonymously.
+    the first set of CICD_READ_TOKEN, CICD_WRITE_TOKEN, GITHUB_TOKEN,
+    GH_TOKEN: the installer's order for a private vendor, then for a public
+    one (check-vendor-contract does not know which the repository is). With none, git reads anonymously.
 """
 
 import argparse
@@ -41,8 +41,8 @@ HELPERS_LIB = os.path.join(HERE, "templates", "lib", "vendor-helpers.sh")
 def _load_install():
     """Load templates/install as a module: its tag listing and fetch."""
     path = os.path.join(HERE, "templates", "install")
-    loader = importlib.machinery.SourceFileLoader("gv_validate_install", path)
-    spec = importlib.util.spec_from_loader("gv_validate_install", loader)
+    loader = importlib.machinery.SourceFileLoader("gv_check_vendor_contract_install", path)
+    spec = importlib.util.spec_from_loader("gv_check_vendor_contract_install", loader)
     module = importlib.util.module_from_spec(spec)
     loader.exec_module(module)
     return module
@@ -56,9 +56,8 @@ INSTALL = _load_install()
 def get_auth_token():
     """The token to read the repository with, or None.
 
-    The installer's order: CICD_READ_TOKEN, CICD_WRITE_TOKEN, VENDOR_PAT
-    (its read_token, which says once that VENDOR_PAT is an old name), then
-    GITHUB_TOKEN, GH_TOKEN.
+    The installer's order: CICD_READ_TOKEN, CICD_WRITE_TOKEN (its
+    read_token), then GITHUB_TOKEN, GH_TOKEN.
     """
     return (INSTALL.read_token() or os.environ.get("GITHUB_TOKEN")
             or os.environ.get("GH_TOKEN") or None)
@@ -241,7 +240,7 @@ def run_dryrun_install(repo, version, script_content, token, result,
         result.failed("Manifest files exist", "skipped (no manifest)")
         return
 
-    sandbox = tempfile.mkdtemp(prefix="gv-validate-")
+    sandbox = tempfile.mkdtemp(prefix="gv-check-vendor-contract-")
     try:
         # Set up sandbox paths
         vendor_name = INSTALL.vendor_name_for(repo, package)
@@ -390,7 +389,8 @@ def validate(repo, requested_version=None):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Validate whether a repo implements the git-vendored "
+        prog="check-vendor-contract",
+        description="Check whether a repo implements the git-vendored "
                     "vendor contract.")
     parser.add_argument("repo", help="Repo to validate: a git URL, or "
                                      "owner/repo for github.com; either "

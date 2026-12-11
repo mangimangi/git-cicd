@@ -35,6 +35,9 @@ REPO_ROOT = ROOT.parent                             # the repository
 ADDRESS = "mangimangi/git-cicd:git-semver"
 GITHUB = "https://github.com/mangimangi/git-cicd.git"  # git-vendored's URL for it
 REMOVED_IN_0_6_0 = {".github/workflows/version-bump.yml"}
+# What this checkout's installer adds since (its package is tagged 0.6.0 and
+# 0.6.1 in the world below): the git-cicd jobs it ships.
+ADDED_SINCE = {".vendored/pkg/git-semver/jobs.json"}
 
 
 def _git(cwd, *args, env=None, check=True):
@@ -168,7 +171,7 @@ def test_installs_what_0_5_1_installed_less_the_removals_then_updates(
     result = run(world, sys.executable, ".vendored/install", ADDRESS,
                  "--version", "0.6.0")
     assert "Installing git-semver v0.6.0 from" in result.stdout
-    assert manifest(world) == expected - REMOVED_IN_0_6_0
+    assert manifest(world) == expected - REMOVED_IN_0_6_0 | ADDED_SINCE
     for rel in manifest(world):
         assert (world / rel).is_file(), rel
     assert not (world / ".github/workflows/version-bump.yml").exists()
@@ -185,12 +188,14 @@ def test_installs_what_0_5_1_installed_less_the_removals_then_updates(
     assert "_vendor" not in config
     assert (world / ".vendored/pkg/git-semver/release").read_bytes() == \
         (ROOT / "release").read_bytes()
+    assert (world / ".vendored/pkg/git-semver/jobs.json").read_bytes() == \
+        (ROOT / "templates" / "jobs.json").read_bytes()
     commit(world, "git-semver 0.6.0")
 
     # An update takes the package's newest release, 0.6.1.
     update = run(world, sys.executable, ".vendored/install", PACKAGE)
     assert versions.read_text().strip() == "0.6.1", update.stdout
-    assert manifest(world) == expected - REMOVED_IN_0_6_0
+    assert manifest(world) == expected - REMOVED_IN_0_6_0 | ADDED_SINCE
     commit(world, "git-semver 0.6.1")
 
     # A second run changes nothing.

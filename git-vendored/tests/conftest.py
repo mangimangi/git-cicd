@@ -165,7 +165,7 @@ def released_commit(version):
 class VendorRepo:
     """A local git repository used as a vendor, addressed by a file:// URL.
 
-    Nothing reaches the network: the installer, validate and the tests read
+    Nothing reaches the network: the installer, check-vendor-contract and the tests read
     it with git the way they would read a vendor on any host.
     """
 

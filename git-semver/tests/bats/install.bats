@@ -181,6 +181,7 @@ AT=refs/tags/git-semver
     [ "$(cat "$VENDOR_MANIFEST")" = ".vendored/pkg/git-semver/git-semver
 .vendored/pkg/git-semver/release
 .vendored/pkg/git-semver/git-host.requires.json
+.vendored/pkg/git-semver/jobs.json
 .vendored/manifests/git-semver.schema" ]
 }
 
@@ -206,6 +207,8 @@ AT=refs/tags/git-semver
     [ "$(cat .vendored/pkg/git-semver/git-host.requires.json)" = "$(cat "$ROOT/git-host.requires.json")" ]
     [ "$(cat .vendored/manifests/git-semver.schema)" = "$(cat "$ROOT/templates/config.schema")" ]
     grep -qxF .vendored/pkg/git-semver/git-host.requires.json "$VENDOR_MANIFEST"
+    [ "$(cat .vendored/pkg/git-semver/jobs.json)" = "$(cat "$ROOT/templates/jobs.json")" ]
+    grep -qxF .vendored/pkg/git-semver/jobs.json "$VENDOR_MANIFEST"
     not_logged "curl "
     not_logged "gh "
 }
@@ -214,6 +217,12 @@ AT=refs/tags/git-semver
     run bash "$ROOT/install.sh" 1.2.3
     [ "$status" -eq 0 ]
     [ "$(cat .vendored/pkg/git-semver/git-host.requires.json)" = "curl:$RAW/$AT/v1.2.3/git-semver/git-host.requires.json" ]
+}
+
+@test "installs jobs.json, the git-cicd jobs git-semver ships, next to the tool" {
+    run bash "$ROOT/install.sh" 1.2.3
+    [ "$status" -eq 0 ]
+    [ "$(cat .vendored/pkg/git-semver/jobs.json)" = "curl:$RAW/$AT/v1.2.3/git-semver/templates/jobs.json" ]
 }
 
 @test "a file missing from VENDOR_CHECKOUT fails the install, naming it" {

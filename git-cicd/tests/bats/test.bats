@@ -18,7 +18,7 @@ package_test_sh() {
     cat > "$1/ci/test.sh" <<'SH'
 #!/bin/bash
 echo "call package-test.sh $(basename "$PWD")/ci/test.sh" >> "$LOG"
-for name in CICD_WRITE_TOKEN CICD_READ_TOKEN VENDOR_PAT GH_TOKEN GITHUB_TOKEN; do
+for name in CICD_WRITE_TOKEN CICD_READ_TOKEN GH_TOKEN GITHUB_TOKEN; do
     echo "package-token $name=${!name-unset}" >> "$LOG"
 done
 exit "${FAKE_PACKAGE_TEST_EXIT:-0}"
@@ -137,14 +137,14 @@ SH
     fake_python "$VENV/bin/python"
     cat > "$STUBS/bats" <<'SH'
 #!/bin/bash
-for name in CICD_WRITE_TOKEN CICD_READ_TOKEN VENDOR_PAT GH_TOKEN GITHUB_TOKEN; do
+for name in CICD_WRITE_TOKEN CICD_READ_TOKEN GH_TOKEN GITHUB_TOKEN; do
     echo "token $name=${!name-unset}" >> "$LOG"
 done
 SH
     chmod +x "$STUBS/bats"
     run bash ci/test.sh
     [ "$status" -eq 0 ]
-    for name in CICD_WRITE_TOKEN CICD_READ_TOKEN VENDOR_PAT GH_TOKEN GITHUB_TOKEN; do
+    for name in CICD_WRITE_TOKEN CICD_READ_TOKEN GH_TOKEN GITHUB_TOKEN; do
         grep -qx "token $name=git-cicd-test-sentinel" "$LOG"
     done
 }
@@ -157,7 +157,7 @@ SH
     grep -qx "call package-test.sh git-vendored/ci/test.sh" "$LOG"
     [[ "$output" == *"ci/test.sh: git-semver has its own ci/test.sh; running git-semver/ci/test.sh"* ]]
     grep -qx "call package-test.sh git-semver/ci/test.sh" "$LOG"
-    for name in CICD_WRITE_TOKEN CICD_READ_TOKEN VENDOR_PAT GH_TOKEN GITHUB_TOKEN; do
+    for name in CICD_WRITE_TOKEN CICD_READ_TOKEN GH_TOKEN GITHUB_TOKEN; do
         grep -qx "package-token $name=git-cicd-test-sentinel" "$LOG"
     done
     # git-cicd still takes the generic path, and the handed-over package's

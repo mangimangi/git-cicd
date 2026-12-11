@@ -6,10 +6,11 @@ import os
 import re
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
-from tests.conftest import REPO_ROOT, ROOT, git_cicd, own_tool_path
+from tests.conftest import REPO_ROOT, ROOT, git_cicd, own_tool, own_tool_path
 
 WORKFLOW = ".github/workflows/git-cicd-open.yml"
 MERGE = ".github/workflows/git-cicd-merge.yml"
@@ -430,12 +431,12 @@ def test_generated_files_are_named_for_their_triggers():
 def test_this_repository_is_migrated():
     assert not (REPO_ROOT / LEGACY).exists()
     config = git_cicd.load_config(str(REPO_ROOT))
-    rendered = git_cicd.render_workflows(config, own_tool_path())
+    rendered = own_tool().render_workflows(config, own_tool_path())
     assert config["repository"] == "git-cicd"
     # no job here is scheduled (the workspace's roll-out starts
     # update-vendored), so there is no cron workflow
     assert list(rendered) == [WORKFLOW, MERGE, manual_path("release"),
-                              manual_path("validate"),
+                              manual_path("check-vendor-contract"),
                               manual_path("upgrade-check"),
                               manual_path("update-vendored"),
                               manual_path("remove-vendored")]
@@ -447,18 +448,25 @@ def test_this_repository_is_migrated():
 
 def test_open_file_is_unchanged_from_the_committed_copy(tool_repo):
     """The open workflow stays byte-identical as the other triggers are
-    built: the committed copy in this repository is what the template
-    renders, the template's fixed text followed by the runner job of
-    version-check and real-install (both declare CICD_WRITE_TOKEN, so they
+    built: the committed copy in this repository is what the installed
+    release's template renders (rule 7; the package's own template is the
+    same once released), the template's fixed text followed by the runner job of
+    check-version and check-install (both declare CICD_WRITE_TOKEN, so they
     share one) and the report job."""
     committed = (REPO_ROOT / WORKFLOW).read_text()
     own = own_tool_path()
-    fixed = committed.split("\n  run-version-check-real-install:\n", 1)[0]
+    from tests.test_own_jobs import CHECK_INSTALL, CHECK_VERSION, own_job
+    group = f"run-{own_job(CHECK_VERSION)}-{own_job(CHECK_INSTALL)}"
+    fixed = committed.split(f"\n  {group}:\n", 1)[0]
     assert fixed != committed
+    installed = Path(own_tool().__file__).parent / "templates" / "workflows"
+    tool_repo.install_tool()
+    shutil.copy2(installed / "open.yml", tool_repo.path / ".vendored" / "pkg"
+                 / "git-cicd" / "templates" / "workflows" / "open.yml")
     text = generate(tool_repo, base_config())
     assert text == fixed.replace(f"python3 {own} ", f"python3 {TOOL} ") \
         .replace(f"#   {own} generate", f"#   {TOOL} generate")
-    assert bare(TEMPLATE.read_text(), own) == fixed
+    assert bare((installed / "open.yml").read_text(), own) == fixed
 
 
 def test_verify_missing_file(tool_repo):
@@ -1261,6 +1269,7 @@ def test_open_merge_cron_ignore_inputs_and_manual_flags(tool_repo):
         job["inputs"] = {}
         job["manual"] = False
     own = git_cicd.load_config(str(REPO_ROOT))
+    committed_with = Path(own_tool().__file__).parent / "templates" / "workflows"
     for trigger in ("open", "merge", "cron"):
         template = (TEMPLATES / f"{trigger}.yml").read_text()
         assert "__FORM__" not in template
@@ -1270,7 +1279,8 @@ def test_open_merge_cron_ignore_inputs_and_manual_flags(tool_repo):
         if trigger == "cron":
             assert not (REPO_ROOT / path).exists()
             continue
-        assert git_cicd.render_workflow(own, own_tool_path(), template) == \
+        installed = (committed_with / f"{trigger}.yml").read_text()
+        assert own_tool().render_workflow(own, own_tool_path(), installed) == \
             (REPO_ROOT / path).read_text(), path
 
 
@@ -1730,7 +1740,7 @@ def own_config():
     config["jobs"]["deploy"] = {
         "name": "Deploy", "on": ["open", "merge", "cron"],
         "branches": ["main"], "cron": "0 5 * * *", "steps": ["ci/other.sh"],
-        "secrets": ["CICD_WRITE_TOKEN", "VENDOR_PAT"]}
+        "secrets": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]}
     return config
 
 
@@ -1743,7 +1753,8 @@ def test_secret_declarations_give_the_job_its_own_runner(tool_repo):
              for p in (MERGE, MANUAL, MANUAL_TEST)}
     config = base_config()
     config["jobs"]["test"]["secrets"] = ["CICD_READ_TOKEN"]
-    config["jobs"]["release"]["secrets"] = ["CICD_WRITE_TOKEN", "VENDOR_PAT"]
+    config["jobs"]["release"]["secrets"] = ["CICD_WRITE_TOKEN",
+                                         "CICD_READ_TOKEN"]
     text = generate(tool_repo, config)
     assert text != plain
     jobs = job_blocks(text)
@@ -1755,7 +1766,7 @@ def test_secret_declarations_give_the_job_its_own_runner(tool_repo):
     assert set(merge) == {"decide", "run-release", "verdict"}
     assert [line for line in merge["run-release"].splitlines()
             if "secrets." in line] == secret_lines(["CICD_WRITE_TOKEN",
-                                                    "VENDOR_PAT"])
+                                                    "CICD_READ_TOKEN"])
     # each manual workflow has the runner job of its own job only
     for path, name in ((MANUAL, "release"), (MANUAL_TEST, "test")):
         manual = (tool_repo.path / path).read_text()

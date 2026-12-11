@@ -1,4 +1,4 @@
-"""Tests for the validate script."""
+"""Tests for the check-vendor-contract script."""
 
 import base64
 import importlib.machinery
@@ -13,13 +13,13 @@ import subprocess as _real_subprocess
 
 import pytest
 
-# ── Import validate script as module ─────────────────────────────────────
+# ── Import check-vendor-contract script as module ─────────────────────────────────────
 
 ROOT = Path(__file__).parent.parent
 
 
 def _import_validate():
-    filepath = str(ROOT / "validate")
+    filepath = str(ROOT / "check-vendor-contract")
     loader = importlib.machinery.SourceFileLoader("vendored_validate", filepath)
     spec = importlib.util.spec_from_file_location("vendored_validate", filepath, loader=loader)
     module = importlib.util.module_from_spec(spec)
@@ -38,9 +38,8 @@ class TestGetAuthToken:
     @pytest.mark.parametrize("env, expected", [
         ({"GH_TOKEN": "gh-tok"}, "gh-tok"),
         ({"GH_TOKEN": "gh-tok", "GITHUB_TOKEN": "github-tok"}, "github-tok"),
-        ({"VENDOR_PAT": "o", "GITHUB_TOKEN": "github-tok"}, "o"),
-        ({"CICD_WRITE_TOKEN": "w", "VENDOR_PAT": "o"}, "w"),
-        ({"CICD_READ_TOKEN": "r", "CICD_WRITE_TOKEN": "w", "VENDOR_PAT": "o",
+        ({"CICD_WRITE_TOKEN": "w", "GITHUB_TOKEN": "github-tok"}, "w"),
+        ({"CICD_READ_TOKEN": "r", "CICD_WRITE_TOKEN": "w",
           "GITHUB_TOKEN": "github-tok", "GH_TOKEN": "gh-tok"}, "r"),
         ({"CICD_READ_TOKEN": "", "GITHUB_TOKEN": "", "GH_TOKEN": "gh-tok"},
          "gh-tok"),
@@ -58,18 +57,12 @@ class TestGetAuthToken:
         assert val.get_auth_token() == "r"
         assert capsys.readouterr().err == ""
 
-    def test_only_old_name_works_and_is_said_once(self, monkeypatch, capsys):
+    def test_old_name_vendor_pat_is_ignored(self, monkeypatch, capsys):
+        # VENDOR_PAT is retired (gcd-56ee.3): never read, nothing said.
         monkeypatch.setenv("VENDOR_PAT", "o")
-        assert val.get_auth_token() == "o"
-        assert val.get_auth_token() == "o"
-        assert capsys.readouterr().err.splitlines() == [
-            "git-vendored: VENDOR_PAT is the old name of CICD_READ_TOKEN; it "
-            "is still read for this release: use CICD_READ_TOKEN instead"]
-
-    def test_both_new_wins(self, monkeypatch, capsys):
-        monkeypatch.setenv("VENDOR_PAT", "o")
-        monkeypatch.setenv("CICD_READ_TOKEN", "r")
-        assert val.get_auth_token() == "r"
+        assert val.get_auth_token() is None
+        monkeypatch.setenv("GITHUB_TOKEN", "github-tok")
+        assert val.get_auth_token() == "github-tok"
         assert capsys.readouterr().err == ""
 
 
@@ -409,13 +402,13 @@ def _vendor(vendor_repo, script=GOOD_SCRIPT, tag="v1.2.0", name="tool"):
 
 def _no_tmp_left(before):
     after = {p for p in os.listdir(tempfile.gettempdir())
-             if p.startswith(("gv-vendor-", "gv-validate-"))}
+             if p.startswith(("gv-vendor-", "gv-check-vendor-contract-"))}
     return after <= before
 
 
 def _tmp_entries():
     return {p for p in os.listdir(tempfile.gettempdir())
-            if p.startswith(("gv-vendor-", "gv-validate-"))}
+            if p.startswith(("gv-vendor-", "gv-check-vendor-contract-"))}
 
 
 class TestValidateEndToEnd:
@@ -543,7 +536,7 @@ class TestValidateNoGh:
                     dst.symlink_to(src)
         env = dict(os.environ, PATH=str(bindir))
         proc = _real_subprocess.run(
-            [sys.executable, str(ROOT / "validate"), repo.url],
+            [sys.executable, str(ROOT / "check-vendor-contract"), repo.url],
             cwd=str(tmp_path), capture_output=True, text=True, env=env,
             timeout=120)
         assert proc.returncode == 0, proc.stdout + proc.stderr

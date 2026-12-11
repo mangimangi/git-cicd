@@ -33,9 +33,10 @@
 #                      package, which must be git-vendored.
 #   VENDOR_REPO      - owner/repo to download from when no VENDOR_CHECKOUT
 #                      is given. Falls back to $2 / mangimangi/git-cicd.
-#   GH_TOKEN         - Without VENDOR_CHECKOUT: used for gh api downloads
-#                      (required for private repos). Falls back to curl
-#                      for public repos when not set.
+#   GITHUB_TOKEN, GH_TOKEN - Without VENDOR_CHECKOUT: the first set is the
+#                      token for gh api downloads (the installer's order for
+#                      a public vendor; handed to gh as GH_TOKEN). With
+#                      neither, files come by curl (public repos only).
 #   VENDOR_MANIFEST  - Path to write manifest of installed files (v2 contract).
 #
 # Behavior:
@@ -112,8 +113,9 @@ fi
 INSTALLED_FILES=()
 
 # File download helper - copies from $VENDOR_CHECKOUT when given (content
-# only, so modes are what a download gives); otherwise gh api when GH_TOKEN
-# is set, curl otherwise
+# only, so modes are what a download gives); otherwise gh api when
+# GITHUB_TOKEN or GH_TOKEN is set (in that order, the installer's), curl
+# otherwise
 fetch_file() {
     local repo_path="$SOURCE_DIR$1"
     local dest="$2"
@@ -126,8 +128,8 @@ fetch_file() {
             return 1
         fi
         cat "$src" > "$dest"
-    elif [ -n "${GH_TOKEN:-}" ] && command -v gh &>/dev/null; then
-        gh api "repos/$VENDORED_REPO/contents/$repo_path?ref=$ref" --jq '.content' | base64 -d > "$dest"
+    elif [ -n "${GITHUB_TOKEN:-${GH_TOKEN:-}}" ] && command -v gh &>/dev/null; then
+        GH_TOKEN="${GITHUB_TOKEN:-${GH_TOKEN:-}}" gh api "repos/$VENDORED_REPO/contents/$repo_path?ref=$ref" --jq '.content' | base64 -d > "$dest"
     else
         local base="https://raw.githubusercontent.com/$VENDORED_REPO"
         if [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then

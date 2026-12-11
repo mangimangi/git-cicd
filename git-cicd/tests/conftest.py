@@ -52,6 +52,18 @@ def own_tool_path():
     return git_cicd.tool_path(str(REPO_ROOT))
 
 
+def own_tool():
+    """The git-cicd this repository's own workflows are generated with, as
+    a module: the installed release when there is one (rule 7), the
+    package's script otherwise. Its templates are the ones the committed
+    workflows come from, so a test comparing them renders with it: a change
+    to the package's templates reaches .github/workflows/ only once released
+    and installed, as `verify` (run by the installed copy) checks."""
+    if INSTALLED_SCRIPT.is_file():
+        return _import_extensionless("git_cicd_installed", INSTALLED_SCRIPT)
+    return git_cicd
+
+
 def git(repo, *args):
     """Run git in repo, raise on failure, return stdout."""
     result = subprocess.run(["git", *args], cwd=repo, capture_output=True,
@@ -145,7 +157,7 @@ def copy_committed_vendored(dest):
 # The token names no test may read from the caller's environment. ci/test.sh
 # sets each to a sentinel value; the autouse fixture below removes them before
 # every test, and tests/test_token_guard.py fails while one is set.
-TOKEN_NAMES = ("CICD_WRITE_TOKEN", "CICD_READ_TOKEN", "VENDOR_PAT", "GH_TOKEN",
+TOKEN_NAMES = ("CICD_WRITE_TOKEN", "CICD_READ_TOKEN", "GH_TOKEN",
                "GITHUB_TOKEN")
 
 

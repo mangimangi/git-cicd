@@ -69,9 +69,11 @@ def test_test_body_sees_no_override():
                                                "GIT_DEPS_OVERRIDES"}
 
 
-# ── the old token name VENDOR_PAT, read for one release (gv-38d8.4) ───────
+# ── the old token name VENDOR_PAT, retired (gcd-56ee.3) ──────────────────
 #
-# Every value here is a fake one the test sets itself.
+# It was read for one release (gv-38d8.4); now it is never read and nothing
+# is said about it. The guard above still removes it: an ambient secret must
+# never reach a test. Every value here is a fake one the test sets itself.
 
 def _load_install():
     path = str(TESTS_DIR.parent / "templates" / "install")
@@ -83,15 +85,6 @@ def _load_install():
 
 
 inst = _load_install()
-
-
-def notice(new):
-    return (f"git-vendored: VENDOR_PAT is the old name of {new}; it is "
-            f"still read for this release: use {new} instead")
-
-
-def naming(err, new):
-    return [line for line in err.splitlines() if new in line]
 
 
 def test_notice_reset_for_each_test_one():
@@ -109,21 +102,15 @@ class TestOldTokenName:
         assert inst.get_auth_token(private=True) == "fake-r"
         assert capsys.readouterr().err == ""
 
-    def test_only_old_works_and_is_said_once(self, monkeypatch, capsys):
+    def test_only_old_is_ignored(self, monkeypatch, capsys):
         monkeypatch.setenv("VENDOR_PAT", "fake-o")
-        for _ in range(3):
-            assert inst.get_auth_token(private=True) == "fake-o"
-            assert inst.read_token() == "fake-o"
-        assert naming(capsys.readouterr().err, "CICD_READ_TOKEN") == [
-            notice("CICD_READ_TOKEN")]
-
-    def test_only_old_as_write_token_names_the_write_token(self, monkeypatch,
-                                                            capsys):
-        monkeypatch.setenv("VENDOR_PAT", "fake-o")
-        assert inst.write_token() == "fake-o"
-        assert inst.write_token() == "fake-o"
-        assert capsys.readouterr().err.splitlines() == [
-            notice("CICD_WRITE_TOKEN")]
+        assert inst.read_token() == ""
+        assert inst.write_token() == ""
+        with pytest.raises(inst.VendorUnreadable):
+            inst.get_auth_token(private=True)
+        out = capsys.readouterr()
+        assert "VENDOR_PAT" not in out.out + out.err
+        assert "fake-o" not in out.out + out.err
 
     @pytest.mark.parametrize("new", ["CICD_READ_TOKEN", "CICD_WRITE_TOKEN"])
     def test_both_new_wins(self, monkeypatch, capsys, new):

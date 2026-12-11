@@ -7,5 +7,5 @@ __pycache__/
 /modes/
 # Written by medici at run time (daemon log, walker state)
 /.medici/
-# Scratch repositories git-vendored/ci/real-install.sh makes under the checkout
-.real-install.*/
+# Scratch repositories git-vendored/ci/check-install.sh makes under the checkout
+.check-install.*/

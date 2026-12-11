@@ -23,15 +23,32 @@ run_lib() {
 
 # ── _vendor_auth_header ─────────────────────────────────────────────────
 
-@test "auth header: CICD_READ_TOKEN first, over the write and old tokens" {
-    export CICD_READ_TOKEN=read CICD_WRITE_TOKEN=write VENDOR_PAT=pat GH_TOKEN=tok
+@test "auth header: CICD_READ_TOKEN first, over the write token" {
+    export CICD_READ_TOKEN=read CICD_WRITE_TOKEN=write GITHUB_TOKEN=gt GH_TOKEN=tok
     run_lib '_vendor_auth_header'
     [ "$status" -eq 0 ]
     [ "$output" = "Authorization: token read" ]
 }
 
+@test "token order: a public read is GITHUB_TOKEN, then GH_TOKEN (the installer's order)" {
+    export GITHUB_TOKEN=gt GH_TOKEN=tok
+    run_lib '_vendor_auth_header'
+    [ "$output" = "Authorization: token gt" ]
+    unset GITHUB_TOKEN
+    run_lib '_vendor_auth_header'
+    [ "$output" = "Authorization: token tok" ]
+}
+
+@test "token order: gh is handed the chosen token as GH_TOKEN, not left to pick its own" {
+    export GITHUB_TOKEN=gt GH_TOKEN=tok
+    run_lib '_vendor_download src/a.txt a.txt'
+    [ "$status" -eq 0 ]
+    [ "$(stub_calls gh)" -eq 1 ]
+    [ "$(cat "$STUB_LOG.gh-token")" = "gt" ]
+}
+
 @test "auth header: CICD_WRITE_TOKEN when CICD_READ_TOKEN is unset or empty" {
-    export CICD_WRITE_TOKEN=write VENDOR_PAT=pat GH_TOKEN=tok
+    export CICD_WRITE_TOKEN=write GITHUB_TOKEN=gt GH_TOKEN=tok
     run_lib '_vendor_auth_header'
     [ "$output" = "Authorization: token write" ]
     export CICD_READ_TOKEN=""
@@ -39,10 +56,14 @@ run_lib() {
     [ "$output" = "Authorization: token write" ]
 }
 
-@test "auth header: VENDOR_PAT when both new names are unset or empty" {
-    export CICD_READ_TOKEN="" CICD_WRITE_TOKEN="" VENDOR_PAT=pat GH_TOKEN=tok
-    run_lib '_vendor_auth_header'
-    [ "$output" = "Authorization: token pat" ]
+@test "auth header: the retired VENDOR_PAT is ignored, and nothing said about it" {
+    export VENDOR_PAT=pat
+    run env PATH="$RUN_PATH" bash -c 'source "$0"; _vendor_auth_header 2>&1' "$LIB"
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+    export GH_TOKEN=tok
+    run env PATH="$RUN_PATH" bash -c 'source "$0"; _vendor_auth_header 2>&1' "$LIB"
+    [ "$output" = "Authorization: token tok" ]
 }
 
 @test "download: CICD_READ_TOKEN alone selects the gh path" {
@@ -53,22 +74,15 @@ run_lib() {
     [ "$(stub_calls curl)" -eq 0 ]
 }
 
-@test "auth header: VENDOR_PAT overrides GH_TOKEN" {
-    export VENDOR_PAT=pat GH_TOKEN=tok
-    run_lib '_vendor_auth_header'
-    [ "$status" -eq 0 ]
-    [ "$output" = "Authorization: token pat" ]
-}
-
-@test "auth header: GH_TOKEN when VENDOR_PAT unset" {
+@test "auth header: GH_TOKEN alone" {
     export GH_TOKEN=tok
     run_lib '_vendor_auth_header'
     [ "$status" -eq 0 ]
     [ "$output" = "Authorization: token tok" ]
 }
 
-@test "auth header: GH_TOKEN when VENDOR_PAT empty" {
-    export VENDOR_PAT="" GH_TOKEN=tok
+@test "auth header: GH_TOKEN when the private names are empty" {
+    export CICD_READ_TOKEN="" CICD_WRITE_TOKEN="" GH_TOKEN=tok
     run_lib '_vendor_auth_header'
     [ "$output" = "Authorization: token tok" ]
 }
@@ -77,21 +91,9 @@ run_lib() {
     export GITHUB_TOKEN=gt GH_TOKEN=tok
     run_lib '_vendor_auth_header'
     [ "$output" = "Authorization: token gt" ]
-    export VENDOR_PAT=pat
+    export CICD_WRITE_TOKEN=write
     run_lib '_vendor_auth_header'
-    [ "$output" = "Authorization: token pat" ]
-}
-
-@test "auth header: VENDOR_PAT used, and nothing said about its old name" {
-    export VENDOR_PAT=pat
-    run env PATH="$RUN_PATH" bash -c 'source "$0"; _vendor_auth_header 2>&1' "$LIB"
-    [ "$output" = "Authorization: token pat" ]
-}
-
-@test "auth header: VENDOR_PAT alone" {
-    export VENDOR_PAT=pat
-    run_lib '_vendor_auth_header'
-    [ "$output" = "Authorization: token pat" ]
+    [ "$output" = "Authorization: token write" ]
 }
 
 @test "auth header: no token gives no header and status 0" {
@@ -101,7 +103,7 @@ run_lib() {
 }
 
 @test "auth header: empty tokens give no header" {
-    export VENDOR_PAT="" GH_TOKEN=""
+    export CICD_READ_TOKEN="" CICD_WRITE_TOKEN="" GITHUB_TOKEN="" GH_TOKEN=""
     run_lib '_vendor_auth_header'
     [ "$status" -eq 0 ]
     [ -z "$output" ]
@@ -161,8 +163,8 @@ run_lib() {
     cmp "$GH_CONTENT/src/big.txt" big.txt
 }
 
-@test "download: VENDOR_PAT alone selects the gh path" {
-    export VENDOR_PAT=pat
+@test "download: CICD_WRITE_TOKEN alone selects the gh path" {
+    export CICD_WRITE_TOKEN=write
     run_lib '_vendor_download src/a.txt a.txt'
     [ "$status" -eq 0 ]
     [ "$(stub_calls gh)" -eq 1 ]
@@ -179,11 +181,11 @@ run_lib() {
     [ "$(cat a.txt)" = "curl:$RAW/o/r/v1.0.0/src/a.txt" ]
 }
 
-@test "download: curl fallback uses VENDOR_PAT over GH_TOKEN" {
-    export GH_TOKEN=tok VENDOR_PAT=pat GH_FAIL="*"
+@test "download: curl fallback uses CICD_WRITE_TOKEN over GH_TOKEN" {
+    export GH_TOKEN=tok CICD_WRITE_TOKEN=write GH_FAIL="*"
     run_lib '_vendor_download src/a.txt a.txt'
     [ "$status" -eq 0 ]
-    assert_logged "curl [-fsSL] [-H] [Authorization: token pat] [$RAW/o/r/v1.0.0/src/a.txt] [-o] [a.txt]"
+    assert_logged "curl [-fsSL] [-H] [Authorization: token write] [$RAW/o/r/v1.0.0/src/a.txt] [-o] [a.txt]"
 }
 
 @test "download: token but no gh on PATH -> curl with the auth header" {

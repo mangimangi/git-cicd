@@ -35,12 +35,13 @@ your-project/
     ├── pkg/git-semver/
     │   ├── git-semver              # Core versioning script (don't edit)
     │   ├── release                 # Tags and releases the merged commit (don't edit)
-    │   └── git-host.requires.json  # What git-semver requires of its host
+    │   ├── git-host.requires.json  # What git-semver requires of its host
+    │   └── jobs.json               # The git-cicd jobs git-semver ships (check-version, release)
     ├── configs/git-semver.json     # Your config (edit this! created only when missing)
     └── manifests/git-semver.schema # The config's schema, read by git-vendored's audit
 ```
 
-Nothing is installed under `.github/`: the version is checked in pull requests and released on merge by jobs of [git-cicd](https://github.com/mangimangi/git-cicd) (see [Releasing with git-cicd](#releasing-with-git-cicd)). What the installed files are is the installer's manifest, `.vendored/manifests/git-semver.files`.
+Nothing is installed under `.github/`: the version is checked in pull requests and released on merge by jobs of [git-cicd](https://github.com/mangimangi/git-cicd) (see [The jobs git-semver ships](#the-jobs-git-semver-ships)). What the installed files are is the installer's manifest, `.vendored/manifests/git-semver.files`.
 
 ## Quick Start
 
@@ -68,8 +69,8 @@ EOF
 # 3. Create a VERSION file
 echo "0.1.0" > VERSION
 
-# 4. Add the version-check and release jobs to git-cicd (see "Releasing with
-#    git-cicd"); a pull request then raises the version with
+# 4. Take the check-version and release jobs git-semver ships into git-cicd
+#    (see "The jobs git-semver ships"); a pull request then raises the version with
 #    `git-semver bump patch --no-push` and its merge is tagged
 ```
 
@@ -84,7 +85,7 @@ git-semver tag [--push] [--subdir <name>]             # Create version tags from
 git-semver released [<ref>]                           # Print the version tags released at a commit
 git-semver releasable [<ref>]                         # Exit 0 when a commit is on the default branch (may be tagged)
 git-semver build-name [<ref>] [--semver]              # Print the name of a build of an unreleased commit
-git-semver label <version> defect --reason "..."      # Label a released version in git-deps.labels.json
+git-semver label <version> defect --reason "..."      # Label a released version in release-labels.json
 git-semver unlabel <version> <name>                   # Withdraw a label
 git-semver labels [<version>] [--json]                # List labels
 git-semver check-bump [--base <rev>] [--head <rev>] [--fix|--no-fix]  # Fail when configured files changed but the version was not raised; in fixing mode push the patch bump
@@ -182,7 +183,7 @@ The name comes from the commit alone: no user, no branch, nothing from `VERSION`
 
 ### `git-semver label <version> defect --reason "..." [--fixed-in <version>]`
 
-Labels a released version `defect` in [`git-deps.labels.json`](#labels-git-depslabelsjson) at the root of the working tree. `<version>` is `X.Y.Z` or `vX.Y.Z`; the label goes on its tag (`vX.Y.Z`, or `<subdir>/vX.Y.Z` with `--subdir`).
+Labels a released version `defect` in [`release-labels.json`](#labels-release-labelsjson) at the root of the working tree. `<version>` is `X.Y.Z` or `vX.Y.Z`; the label goes on its tag (`vX.Y.Z`, or `<subdir>/vX.Y.Z` with `--subdir`).
 
 - The version must be released: its tag must exist (`git rev-parse --verify refs/tags/<tag>^{commit}`), or it fails naming the tag. The label records the commit the tag points at as `commit`, and today's UTC date as `date`.
 - `defect` is the only label git-semver makes; any other name is refused. Labels of other names already in the file are kept and can be removed with `unlabel`.
@@ -196,7 +197,7 @@ Labels a released version `defect` in [`git-deps.labels.json`](#labels-git-depsl
 | `--fixed-in <version>` | The tagged, higher version that fixes it |
 | `--subdir <name>` | Label a subdirectory component's version (`<subdir>/vX.Y.Z`) |
 
-It prints what it did (`Labelled v0.1.2 defect ...` or `Updated defect on v0.1.2 ...`) and reminds you to commit the file. `label`, `unlabel` and `labels` change or read only `git-deps.labels.json` in the working tree: they never commit, tag or push, read no config file, and need no token and no network. The change reaches the default branch as any other change does (see [Labelling a release](#labelling-a-release)).
+It prints what it did (`Labelled v0.1.2 defect ...` or `Updated defect on v0.1.2 ...`) and reminds you to commit the file. `label`, `unlabel` and `labels` change or read only `release-labels.json` in the working tree: they never commit, tag or push, read no config file, and need no token and no network. The change reaches the default branch as any other change does (see [Labelling a release](#labelling-a-release)).
 
 ### `git-semver unlabel <version> <name>`
 
@@ -225,19 +226,19 @@ For a repository whose default branch is protected, a label reaches it through a
 ```bash
 git switch -c label-v0.1.2
 git-semver label 0.1.2 defect --reason "medici init fails on a fresh checkout" --fixed-in 0.1.3
-git add git-deps.labels.json
+git add release-labels.json
 git commit -m "label v0.1.2 defect"
 git push -u origin label-v0.1.2
 gh pr create --fill     # or open the pull request in the browser; merge it when it passes
 ```
 
-`git-deps.labels.json` is not one of the configured `files`, so labelling does not ask for a version bump (`check-bump` does not fire on it). Withdraw a label the same way with `git-semver unlabel 0.1.2 defect`.
+`release-labels.json` is not one of the configured `files`, so labelling does not ask for a version bump (`check-bump` does not fire on it). Withdraw a label the same way with `git-semver unlabel 0.1.2 defect`.
 
-### Labels (`git-deps.labels.json`)
+### Labels (`release-labels.json`)
 
 A **label** is something the publisher says about a version it already released. The first label is `defect`: the version should not be used (it cannot run, it broke its adopters), usually with the version that fixes it. A version tag is never moved or deleted to say this; the label sits beside it in a file.
 
-The file is `git-deps.labels.json` at the root of the repository, and what counts is the copy on the default branch: whoever keeps that branch vouches for it. An installer reads it through git before it installs a version, and nothing calls a platform: git-vendored, for one, has `latest` skip a version a `defect` label rules out, and refuses a labelled version named explicitly unless it is allowed. The names `git-deps.labels.json` and `GIT_DEPS_OVERRIDES` are historical and kept on purpose: the file and the [override variable](#only-the-default-branch-is-released) are read by installers, git-vendored first. This section is the contract such a reader relies on; [`templates/labels.schema`](templates/labels.schema) is the same format as a JSON Schema.
+The file is `release-labels.json` at the root of the repository, and what counts is the copy on the default branch: whoever keeps that branch vouches for it. An installer reads it through git before it installs a version, and nothing calls a platform: git-vendored, for one, has `latest` skip a version a `defect` label rules out, and refuses a labelled version named explicitly unless it is allowed. A repository that has only the file under its old name, `git-deps.labels.json`, keeps it: see [Old names still read](#old-names-still-read). This section is the contract such a reader relies on; [`templates/labels.schema`](templates/labels.schema) is the same format as a JSON Schema.
 
 ```json
 {
@@ -326,18 +327,7 @@ The token is given to git for that one `ls-remote` and push only, through the en
 
 `CICD_WRITE_TOKEN` must be able to push to this repository: a fine-grained personal access token or a GitHub App token with **Contents: read and write** on it. `GITHUB_TOKEN` does not do: a push made with it starts no workflow, so the bumped commit would never be checked. To turn pushing off, set `"push_bump": false` (check only, as before) or pass `--no-fix`.
 
-It is meant as the step of a git-cicd `open` job, which sets `CICD_BASE` (the target branch tip), `CICD_HEAD` (the pull request head), `CICD_SOURCE_BRANCH` and `CICD_TARGET_BRANCH`. git-cicd gives a job a secret only when the job declares it, so the job lists `CICD_WRITE_TOKEN` under `secrets` (as git-cicd's README defines it); without the declaration the check fails naming the command, as before:
-
-```json
-"version-check": {
-  "name": "Version Check",
-  "on": ["open"],
-  "branches": ["main"],
-  "paths": ["**"],
-  "steps": [[".vendored/pkg/git-semver/git-semver", "check-bump"]],
-  "secrets": ["CICD_WRITE_TOKEN"]
-}
-```
+It is meant as the step of a git-cicd `open` job, which sets `CICD_BASE` (the target branch tip), `CICD_HEAD` (the pull request head), `CICD_SOURCE_BRANCH` and `CICD_TARGET_BRANCH`. git-cicd gives a job a secret only when the job declares it, so the job declares `CICD_WRITE_TOKEN` under `secrets` (as git-cicd's README defines it); without the declaration the check fails naming the command, as before. The `check-version` job git-semver ships does exactly this (see [The jobs git-semver ships](#the-jobs-git-semver-ships)).
 
 A local run on a branch that lacks the bump (including `git-cicd check`) makes the fix commit in your checkout too; it is pushed only when `CICD_WRITE_TOKEN` is exported. Pass `--no-fix` to only check.
 
@@ -527,7 +517,7 @@ The same requirements are stated, for checking, in [`git-host.requires.json`](gi
 
 No git-semver path creates, moves or pushes a `latest` tag, and tags are never force-pushed: `bump`, `bump-all`, `tag --push` and `release` push each version tag they create by name (`git push origin <tag>`), so a tag held elsewhere is never overwritten. A moved tag made `git fetch --tags` fail in every clone that held the old one ("would clobber existing tag"); a version tag, once pushed, never moves.
 
-A `latest` tag an older git-semver left in a repository is left alone and ignored wherever tags are read as versions (it is never released, never used as a bump baseline and never printed by `git-semver released`). Deleting it is the owner's choice: `git push origin :refs/tags/latest` and `git tag -d latest` in each clone. Anything that read from the `latest` ref pins a version tag (`vX.Y.Z`) or reads the default branch instead; a reader that wants the newest usable version computes it as the newest version no [label](#labels-git-depslabelsjson) rules out.
+A `latest` tag an older git-semver left in a repository is left alone and ignored wherever tags are read as versions (it is never released, never used as a bump baseline and never printed by `git-semver released`). Deleting it is the owner's choice: `git push origin :refs/tags/latest` and `git tag -d latest` in each clone. Anything that read from the `latest` ref pins a version tag (`vX.Y.Z`) or reads the default branch instead; a reader that wants the newest usable version computes it as the newest version no [label](#labels-release-labelsjson) rules out.
 
 ### Only the default branch is released
 
@@ -538,7 +528,7 @@ A version exists only for a commit on the default branch. Every path that create
 - The tip itself and any older commit of the branch can be tagged. A release job's checkout (detached `HEAD` at the merged commit, shallow or not) is on the branch, so it releases as before.
 - Raising `VERSION` on a branch is expected (`check-bump` and the bump it pushes to a pull request branch are unchanged); tagging it is not. `released` still prints nothing for a commit with no tag.
 
-**No release while a dependency override is active.** When `GIT_DEPS_OVERRIDES` (the variable under which an installer, git-vendored, installs a tool at an unreleased ref for one run, for a test) is set to a non-empty value, the same paths — `git-semver tag`, `bump` and `bump-all` when they tag, and `release` in every mode — refuse before anything else: one line saying an override is active and naming `GIT_DEPS_OVERRIDES`, to be run again without it; exit non-zero; nothing tagged, pushed or released. git-semver only checks that the variable is non-empty: it calls no installer and does not parse the value or print it. Unset or empty, nothing changes, and commands that only read or change files (`version`, `check`, `check-bump`, a `--no-push` bump, `released`, `releasable`, `build-name`, the label commands) ignore it.
+**No release while a dependency override is active.** When `VENDORED_OVERRIDES` (the variable under which an installer, git-vendored, installs a tool at an unreleased ref for one run, for a test) is set to a non-empty value, the same paths — `git-semver tag`, `bump` and `bump-all` when they tag, and `release` in every mode — refuse before anything else: one line saying an override is active and naming the variable that is set, to be run again without it; exit non-zero; nothing tagged, pushed or released. git-semver only checks that the variable is non-empty: it calls no installer and does not parse the value or print it. Unset or empty, nothing changes, unless its old name has a value (see [Old names still read](#old-names-still-read)), and commands that only read or change files (`version`, `check`, `check-bump`, a `--no-push` bump, `released`, `releasable`, `build-name`, the label commands) ignore it.
 
 ### Builds before the merge
 
@@ -579,21 +569,29 @@ Every component is checked before any tag is made, so a failure creates nothing.
 
 ### Releasing with git-cicd
 
-A repository runs git-semver through [git-cicd](https://github.com/mangimangi/git-cicd) jobs declared in `.vendored/configs/git-cicd.json`: a `version-check` job on pull requests (see [`check-bump`](#git-semver-check-bump---base-rev---head-rev---fix--no-fix) for its declaration) and a `release` job on merge:
+A repository runs git-semver through [git-cicd](https://github.com/mangimangi/git-cicd) jobs: a `check-version` job on pull requests (it runs [`check-bump`](#git-semver-check-bump---base-rev---head-rev---fix--no-fix)) and a `release` job on merge. git-semver ships both; a repository takes them as below and does not write them itself.
+
+#### The jobs git-semver ships
+
+`templates/jobs.json`, installed as `.vendored/pkg/git-semver/jobs.json` (and listed in git-semver's manifest), holds two git-cicd jobs:
+
+- `check-version` (Check Version): on `open`, pull requests into `main`; runs `.vendored/pkg/git-semver/git-semver check-bump`; declares `CICD_WRITE_TOKEN` (so `check-bump` can push a missing bump); no manual run.
+- `release` (Release): on `merge` into `main`, and by hand; runs `.vendored/pkg/git-semver/release`; declares no secret.
+
+A repository takes them with one include line in `.vendored/configs/git-cicd.json`:
 
 ```json
-"release": {
-  "name": "Release",
-  "on": ["merge"],
-  "branches": ["main"],
-  "paths": ["**"],
-  "steps": [".vendored/pkg/git-semver/release"]
-}
+"include": [
+  {"path": ".vendored/pkg/git-semver/jobs.json",
+   "jobs": {"check-version": {"secrets": ["CICD_WRITE_TOKEN"]}, "release": {}}}
+]
 ```
 
-then run `.vendored/pkg/git-cicd/git-cicd generate` and commit the generated workflows.
+then runs `.vendored/pkg/git-cicd/git-cicd generate` and commits the generated workflows. The limit gives `check-version` the write token and `release` nothing; git-cicd refuses a later release of the file that asks for more.
 
-- **On merge** to `main`, `release` tags the merged commit with each version it raised and releases it. `paths: ["**"]` makes every merge reach `release`; a merge that raised no version releases nothing.
+git-cicd's include line limits only a taken job's secrets and permissions (git-cicd's README, "Inheriting a job from a file (include)": the line has exactly `path` and `jobs`, and each job's limit holds `secrets` and `permissions`). A repository cannot change a taken job's `branches` or `paths`: one that needs other branches writes the job in its own config, under a name of its own, instead. Both shipped jobs run only on `main`, which is what a private repository wants.
+
+- **On merge** to `main`, `release` tags the merged commit with each version it raised and releases it. Every merge into `main` reaches `release` (it has no `paths`); a merge that raised no version releases nothing.
 - **By hand**, the Actions tab's **Manual** workflow runs the job (pick `release` in its `job` dropdown) and releases the current commit the same way. Declare no inputs: a minor or major bump is made in a pull request.
 - git-cicd's merge and manual workflows already give the job `contents: write`, fetch all history and tags, pass `GITHUB_TOKEN` (which `gh` reads) and run one after another.
 
@@ -634,6 +632,13 @@ The run for a merge that raised a version tags and releases it, so its later ste
 | git-cicd release job (`release`) | `GITHUB_TOKEN` | No PAT required |
 | git-vendored's `update-vendored` job (`.vendored/install`) | `GITHUB_TOKEN` / `CICD_WRITE_TOKEN` | See git-vendored's README; a public `mangimangi/git-cicd` needs no token to read |
 | git-cicd version check job (`git-semver check-bump`) | `CICD_WRITE_TOKEN` | Optional; lets the check push the missing patch bump to the pull request branch. Needs Contents: read and write on the repository (fine-grained PAT or App token; a `GITHUB_TOKEN` push starts no workflow). Declare it with `"secrets": ["CICD_WRITE_TOKEN"]` on the job. Without it the check only fails and names the command |
+
+## Old names still read
+
+| Old name | New name | Kept because |
+|---|---|---|
+| `git-deps.labels.json` | `release-labels.json` | git-dev's upgrade check reads the old name from a source's default branch until its unit B11. A repository with only `git-deps.labels.json` has `label`, `unlabel` and `labels` read and edit that file, not a second one beside it, with one line on stderr naming the new name; a new file is always `release-labels.json`, and when both exist only `release-labels.json` is used. |
+| `GIT_DEPS_OVERRIDES` | `VENDORED_OVERRIDES` | git-dev's upgrade check sets the old name until its unit B11. The first of the two with a non-empty value decides, as git-vendored's installer reads them: `GIT_DEPS_OVERRIDES` set refuses a release while `VENDORED_OVERRIDES` is unset or empty (an empty `VENDORED_OVERRIDES` does not hide it, since the installer then installs the old name's override), and the refusal names the variable that has the value. |
 
 ## Working on git-semver
 

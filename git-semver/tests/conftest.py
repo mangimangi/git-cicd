@@ -33,9 +33,10 @@ _import_extensionless("semver_script", "release")
 
 # ── Dependency overrides ────────────────────────────────────────────────────
 
-# No test inherits a git-deps override from the environment the suite runs in
-# (cleared once, for every test and every subprocess a test starts); a test
-# of the refusal sets it itself.
+# No test inherits a dependency override from the environment the suite runs
+# in, under its name or its old one (cleared once, for every test and every
+# subprocess a test starts); a test of the refusal sets it itself.
+os.environ.pop("VENDORED_OVERRIDES", None)
 os.environ.pop("GIT_DEPS_OVERRIDES", None)
 
 
