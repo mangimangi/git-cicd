@@ -64,3 +64,33 @@ While working, run only the tests for what you changed. Run the full `ci/test.sh
 ## Release
 
 git-vendored 0.7.0 (a new shipped job). git-semver: a patch if the release fix goes in. git-cicd: a minor only if `workspace list` gains output, otherwise nothing. Each CHANGELOG says what came from git-dev.
+
+## Issues
+
+- **gcd-f993.1** (Part 1, B7) — git-vendored ships `update-vendored-workspace`: the job in `git-vendored/templates/jobs.json`, the script `git-vendored/templates/update-vendored-workspace` (list from `git-cicd workspace list --json`, packages, labels through the installer's own functions), shipped by `git-vendored/install.sh`, tests (roll-out.bats ported), coverage gate.
+- **gcd-f993.2** (Part 1, B7) — `check-install` case `workspace`, git-vendored README section, git-vendored 0.7.0 and CHANGELOG. Blocked by .1.
+- **gcd-f993.3** (Part 2, B8) — `ci/check-upgrade`, `ci/check-upgrade.baselines.json`, `ci/tests/` from git-dev's `checks/upgrade-check` and its tests; baselines `released` and `previous` over `mangimangi/git-cicd:<package>`; tools-2026-11-28, git-host, the old repositories and the VERSION line deleted.
+- **gcd-f993.4** (Part 2, B8) — own job `check-upgrade` (paths: three packages and `ci/`) replaces the git-dev include of `upgrade-check`; workflows regenerated; every test, script and document stops reading `.vendored/pkg/git-dev/`; tests pass with the vendor present and absent. Blocked by .3.
+- **gcd-f993.5** (Part 2, B8) — `check-upgrade --local`: redirect the source to the local checkout for the as-released and commit-under-test steps. Blocked by .3.
+- **gcd-f993.6** (Part 3) — `check-version` and `release` taken from `.vendored/pkg/git-semver/jobs.json` by an include line; hand-written copies removed; generate run, steps shown unchanged. Blocked by .4.
+- **gcd-f993.7** (Part 4) — `git-semver/release` creates the release page for every version tag of the landed commit that has none; tests; git-semver patch.
+- **gcd-f993.8** (Proof) — suites in both states, `git-cicd verify`, check-upgrade both baselines, check-install, `.vendored/check`, versions. Blocked by .1–.7.
+
+## Refinement decisions
+
+- `git-cicd workspace list --json` (`cmd_workspace_list`, git-cicd/git-cicd ~4046) already prints `{name: {url}}`, which is all the script needs: git-cicd gains nothing and is not released (gcd-f993.1, gcd-f993.8). Reason: the brief adds output only if missing.
+- The workspace script is Python (`git-vendored/templates/update-vendored-workspace`) and loads the installed `.vendored/install` as a module to call `list_tags`, `read_labels`, `choose_version` and `package_prefix` (gcd-f993.1). Reason: the brief forbids a second "latest" rule where the installer's can be called; the installer is Python.
+- The workspace itself is still started without `--repo`, added when `workspace list` does not name it (gcd-f993.1). Reason: "as today" in the brief; roll-out did so.
+- Reads use CICD_READ_TOKEN, starts CICD_WRITE_TOKEN; the job declares both, schedule `23 7 * * *` as roll-out's (gcd-f993.1). Reason: secrets by purpose; keep today's schedule.
+- A source whose labels cannot be read counts as unreadable: named and started (gcd-f993.1). Reason: the installer never resolves from tags alone.
+- The check-install case uses a stub git-cicd for `start` and the checkout's real `git-cicd/git-cicd` for `workspace list` (gcd-f993.2). Reason: proof through git against scratch repositories, no real workflow start.
+- check-upgrade's tests live in `ci/tests/` with a 99% coverage gate run by `ci/test.sh` (gcd-f993.3). Reason: the brief puts script, baselines and tests under `ci/`; git-dev's gate was 99%.
+- `UPGRADE_CHECK_BASELINES` becomes `CHECK_UPGRADE_BASELINES` with no old name read; the override is passed as `VENDORED_OVERRIDES` and labels read from `release-labels.json` (gcd-f993.3). Reason: no alias for old names; git-vendored 0.5.2 (the oldest `previous`) already reads VENDORED_OVERRIDES.
+- git-host's proof leaves check-upgrade; validity of `git-host.requires.json` is proved only if a git-cicd command can do it without a host, else dropped and said in the PR (gcd-f993.3). Reason: git-host is not a tool of the check any more.
+- `consumers-2026-11` is already gone at git-dev main 2fdb76e (git-dev-d673); only `tools-2026-11-28` is left to drop (gcd-f993.3). Reason: re-validated against git-dev.
+- The idea `a-read-of-what-is-outdated-that-respects-labels.md` lives in git-dev's `.pearls/docs/ideas/`, not here; its content is carried into gcd-f993.1. Reason: re-validated reference.
+- `check-upgrade` keeps only the `open` trigger and stays manual like upgrade-check, with no secrets (gcd-f993.4). Reason: no other change was asked; the include limit gave it none.
+- `git-cicd/README.md` examples that used git-dev's jobs.json are rewritten with git-semver's shipped jobs (gcd-f993.4). Reason: no document may read `.vendored/pkg/git-dev/`.
+- The local mode is built, reusing the `url.<copy>.insteadOf` redirect the as-released step already has; if it proves not simple, it is left and the three headaches kept (gcd-f993.5). Reason: the redirect exists, so the mode looks simple.
+- git-semver's `release` limit in the include is what the shipped job declares (none today) (gcd-f993.6). Reason: secrets no more than needed.
+- The release-page fix stays beside the existing `gh release create` in `git-semver/release`, checking with `gh release view`; the missing `git-cicd/v0.7.0` page (a tag of an older commit) is a one-time owner step (gcd-f993.7). Reason: the brief names `release` for the fix; the fix only covers tags of the commit a run releases.
