@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# ci/real-install.sh: a real install through git from inside the checkout,
+# ci/check-install.sh: a real install through git from inside the checkout,
 # here with git, python3 and the candidate's install.sh stubbed (nothing
 # reaches the network, nothing is installed). Checks the commands and pins,
 # the anonymous and token runs, the copied extraheader, cleanup of the
@@ -12,7 +12,7 @@
 
 load ci-helpers
 
-SENTINEL="sentinel-real-install-token-deff"
+SENTINEL="sentinel-check-install-token-deff"
 HEADER_VALUE="AUTHORIZATION: basic c2VjcmV0LWhlYWRlci12YWx1ZQ=="
 
 setup() {
@@ -188,7 +188,7 @@ case "$1" in
                 if [ "$version" = latest ]; then
                     version=1.1.0
                     if [ -n "$labelled" ] && [ -z "${STUB_LABEL_IGNORED:-}" ]; then
-                        echo "a: passed over a/v1.1.0 (newer than a/v1.0.0): defect: real-install label (fixed in 1.2.0)"
+                        echo "a: passed over a/v1.1.0 (newer than a/v1.0.0): defect: check-install label (fixed in 1.2.0)"
                         version=1.0.0
                     fi
                 fi
@@ -403,7 +403,7 @@ CICD
             # step's stub) with the write token, as templates/remove makes it.
             [ -n "${STUB_PR_FAIL:-}" ] && exit 7
             [ -n "${STUB_PR_PRINTS_TOKEN:-}" ] && echo "token: $CICD_WRITE_TOKEN"
-            [ -n "${STUB_PR_NO_CALL:-}" ] && { echo "Created PR: https://real-install.invalid/o/r/pull/1"; exit 0; }
+            [ -n "${STUB_PR_NO_CALL:-}" ] && { echo "Created PR: https://check-install.invalid/o/r/pull/1"; exit 0; }
             url="$(GH_TOKEN="${STUB_PR_TOKEN:-$CICD_WRITE_TOKEN}" gh pr create --title "chore: remove $2" \
                 --body "b" --head "chore/remove-$2" --base "${STUB_PR_BASE:-main}")"
             echo "Created PR: $url"
@@ -427,19 +427,19 @@ STUB
     echo "# jobs under test" > "$PKG_DIR/templates/jobs.json"
 }
 
-run_step() { run env PATH="$BIN" "$@" bash "$ROOT/ci/real-install.sh"; }
+run_step() { run env PATH="$BIN" "$@" bash "$ROOT/ci/check-install.sh"; }
 
 count() { grep -cF -- "$1" "$STUB_LOG" || true; }
 
-no_scratch_left() { ! ls -d "$WORK"/.real-install.* >/dev/null 2>&1; }
+no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
 
 @test "without a token: one anonymous run, with the pins, and the note" {
     run_step
     [ "$status" -eq 0 ]
     [[ "$output" == *"no CICD_WRITE_TOKEN (a pull request from a fork has none): anonymous run only"* ]]
-    [[ "$output" == *"real-install: passed"* ]]
-    logged "install.sh [7.8.9] checkout=$WORK cwd=$WORK/.real-install."
-    logged "python3 [.vendored/install] [mangimangi/git-semver] [--version] [0.1.2] cwd=$WORK/.real-install."
+    [[ "$output" == *"check-install: passed"* ]]
+    logged "install.sh [7.8.9] checkout=$WORK cwd=$WORK/.check-install."
+    logged "python3 [.vendored/install] [mangimangi/git-semver] [--version] [0.1.2] cwd=$WORK/.check-install."
     logged "python3 [.vendored/install] [git-semver] [--version] [0.2.0]"
     logged "python3 [.vendored/check] [--base] [install-commit-sha]"
     logged "check branch=chore/install-git-semver head=chore/install-git-semver"
@@ -458,8 +458,8 @@ no_scratch_left() { ! ls -d "$WORK"/.real-install.* >/dev/null 2>&1; }
     run_step CICD_WRITE_TOKEN="$SENTINEL" GH_TOKEN=outer GITHUB_TOKEN=outer \
         VENDOR_PAT=outer CICD_READ_TOKEN=outer
     [ "$status" -eq 0 ]
-    [[ "$output" == *"real-install: anonymous run passed"* ]]
-    [[ "$output" == *"real-install: token (CICD_WRITE_TOKEN) run passed"* ]]
+    [[ "$output" == *"check-install: anonymous run passed"* ]]
+    [[ "$output" == *"check-install: token (CICD_WRITE_TOKEN) run passed"* ]]
     [[ "$output" != *"anonymous run only"* ]]
     [[ "$output" != *"$SENTINEL"* ]]
     [[ "$output" != *outer* ]]
@@ -483,7 +483,7 @@ no_scratch_left() { ! ls -d "$WORK"/.real-install.* >/dev/null 2>&1; }
     logged "git -C $WORK get-regexp"
     [ "$(wc -l < "$STUB_GIT_CONFIG")" -eq 30 ]
     while IFS=$'\t' read -r dir key value; do
-        [[ "$dir" == "$WORK/.real-install."* ]]
+        [[ "$dir" == "$WORK/.check-install."* ]]
         [ "$key" = "http.https://github.com/.extraheader" ]
         [ "$value" = "$HEADER_VALUE" ]
     done < "$STUB_GIT_CONFIG"
@@ -501,8 +501,8 @@ no_scratch_left() { ! ls -d "$WORK"/.real-install.* >/dev/null 2>&1; }
 @test "a failing install fails the step and removes the scratch" {
     run_step STUB_FAIL_VERSION=0.1.2 CICD_WRITE_TOKEN="$SENTINEL"
     [ "$status" -eq 1 ]
-    [[ "$output" == *"::error::real-install: install of mangimangi/git-semver 0.1.2 failed"* ]]
-    [[ "$output" == *"::error::real-install: anonymous run, case install, failed (exit 1)"* ]]
+    [[ "$output" == *"::error::check-install: install of mangimangi/git-semver 0.1.2 failed"* ]]
+    [[ "$output" == *"::error::check-install: anonymous run, case install, failed (exit 1)"* ]]
     ! logged "[git-semver] [--version] [0.2.0]"
     [ "$(count 'install.sh [7.8.9]')" -eq 1 ]
     [[ "$output" != *"$SENTINEL"* ]]
@@ -699,15 +699,15 @@ no_scratch_left() { ! ls -d "$WORK"/.real-install.* >/dev/null 2>&1; }
     [ "$status" -eq 0 ]
     logged "git checkout -q -f main"
     logged "git branch -q -D chore/remove-git-semver"
-    logged "git init -q --bare $WORK/.real-install."
-    logged "git remote add origin $WORK/.real-install."
+    logged "git init -q --bare $WORK/.check-install."
+    logged "git remote add origin $WORK/.check-install."
     logged "python3 [.vendored/remove] [git-semver] [--pr]"
     logged "rev-parse refs/heads/chore/remove-git-semver~1"
     logged "git fetch -q origin chore/remove-git-semver"
     logged "git checkout -q --detach FETCH_HEAD"
     [ "$(count 'check branch=chore/remove-git-semver head=chore/remove-git-semver')" -eq 2 ]
     [[ "$output" == *"--pr pushed chore/remove-git-semver to a scratch origin (one commit, the vendor check passes), proposed it into main, back on main"* ]]
-    [[ "$output" != *"real-install-fake-write-token"* ]]
+    [[ "$output" != *"check-install-fake-write-token"* ]]
 }
 
 @test "remove: a failing --pr fails the step" {
@@ -719,7 +719,7 @@ no_scratch_left() { ! ls -d "$WORK"/.real-install.* >/dev/null 2>&1; }
 @test "remove: --pr printing the token fails the step" {
     run_step STUB_PR_PRINTS_TOKEN=1
     [ "$status" -eq 1 ]
-    [[ "$output" == *"not expected in the output: real-install-fake-write-token"* ]]
+    [[ "$output" == *"not expected in the output: check-install-fake-write-token"* ]]
 }
 
 @test "remove: --pr making no pull request call fails the step" {
@@ -962,8 +962,8 @@ no_scratch_left() { ! ls -d "$WORK"/.real-install.* >/dev/null 2>&1; }
     run_step CICD_WRITE_TOKEN="$SENTINEL"
     [ "$status" -eq 0 ]
     for name in package package-labelled package-override package-bare; do
-        [[ "$output" == *"real-install: anonymous run, case $name, passed"* ]]
-        [[ "$output" == *"real-install: token (CICD_WRITE_TOKEN) run, case $name, passed"* ]]
+        [[ "$output" == *"check-install: anonymous run, case $name, passed"* ]]
+        [[ "$output" == *"check-install: token (CICD_WRITE_TOKEN) run, case $name, passed"* ]]
     done
     [[ "$output" != *"$SENTINEL"* ]]
     no_scratch_left
@@ -972,16 +972,16 @@ no_scratch_left() { ! ls -d "$WORK"/.real-install.* >/dev/null 2>&1; }
 @test "package: added at 1.0.0, updated, removed; the check on each branch" {
     run_step
     [ "$status" -eq 0 ]
-    logged "git init -q -b main $WORK/.real-install."
-    logged "python3 [.vendored/install] [file://$WORK/.real-install."
+    logged "git init -q -b main $WORK/.check-install."
+    logged "python3 [.vendored/install] [file://$WORK/.check-install."
     logged "/.git/vendor-suite:a] [--version] [1.0.0]"
     logged "python3 [.vendored/install] [a] cwd="
     logged "check branch=chore/install-a head=chore/install-a"
     logged "remove a --force"
     logged "check branch=chore/remove-a head=chore/remove-a"
-    [[ "$output" == *"real-install: package a 1.0.0 installed, manifests complete"* ]]
-    [[ "$output" == *"real-install: package a 1.1.0 installed, manifests complete"* ]]
-    [[ "$output" == *"real-install: package a added, updated and removed through git"* ]]
+    [[ "$output" == *"check-install: package a 1.0.0 installed, manifests complete"* ]]
+    [[ "$output" == *"check-install: package a 1.1.0 installed, manifests complete"* ]]
+    [[ "$output" == *"check-install: package a added, updated and removed through git"* ]]
 }
 
 @test "package: an update to another version fails the step" {
@@ -1029,7 +1029,7 @@ no_scratch_left() { ! ls -d "$WORK"/.real-install.* >/dev/null 2>&1; }
     logged "/.git/vendor-suite] cwd="
     [[ "$output" == *"::error::a a/v1.1.0 is ruled out by a label"* ]]
     [[ "$output" == *"a: passed over a/v1.1.0 (newer than a/v1.0.0)"* ]]
-    [[ "$output" == *"real-install: a/v1.1.0 refused for a only; b and the root at 1.1.0"* ]]
+    [[ "$output" == *"check-install: a/v1.1.0 refused for a only; b and the root at 1.1.0"* ]]
 }
 
 @test "package-labelled: the labelled version installed fails the step" {
@@ -1090,8 +1090,8 @@ no_scratch_left() { ! ls -d "$WORK"/.real-install.* >/dev/null 2>&1; }
     run_step CICD_WRITE_TOKEN="$SENTINEL"
     [ "$status" -eq 0 ]
     for name in regenerate regenerate-control; do
-        [[ "$output" == *"real-install: anonymous run, case $name, passed"* ]]
-        [[ "$output" == *"real-install: token (CICD_WRITE_TOKEN) run, case $name, passed"* ]]
+        [[ "$output" == *"check-install: anonymous run, case $name, passed"* ]]
+        [[ "$output" == *"check-install: token (CICD_WRITE_TOKEN) run, case $name, passed"* ]]
     done
 }
 
@@ -1159,7 +1159,7 @@ no_scratch_left() { ! ls -d "$WORK"/.real-install.* >/dev/null 2>&1; }
 @test "move: the old releases installed, then the README's three commands; the result checked" {
     run_step
     [ "$status" -eq 0 ]
-    [[ "$output" == *"real-install: anonymous run, case move, passed"* ]]
+    [[ "$output" == *"check-install: anonymous run, case move, passed"* ]]
     logged "release install.sh [0.4.1]"
     logged "register handover=0.4.1 version=0.4.1"
     logged "python3 [.vendored/install] [mangimangi/git-semver] [--version] [0.5.1]"
@@ -1172,7 +1172,7 @@ no_scratch_left() { ! ls -d "$WORK"/.real-install.* >/dev/null 2>&1; }
     logged "git -C .git/as-released.git fetch -q https://github.com/mangimangi/git-cicd.git +refs/tags/*:refs/tags/*"
     logged "git -C .git/as-released.git fetch -q $WORK HEAD"
     logged "git -C .git/as-released.git update-ref refs/heads/main FETCH_HEAD"
-    logged "all after the move with url.file://$WORK/.real-install."
+    logged "all after the move with url.file://$WORK/.check-install."
     logged "/.git/as-released.git.insteadOf=https://github.com/mangimangi/git-cicd.git"
     # The bootstrap, then the two installs, in the README's order.
     run grep -n "install.sh \[7.8.9\]\|git-cicd:git-semver\]\|git-cicd:git-cicd\]\|all after the move" "$STUB_LOG"
@@ -1189,61 +1189,61 @@ no_scratch_left() { ! ls -d "$WORK"/.real-install.* >/dev/null 2>&1; }
 move_fails() {
     run_step "$@"
     [ "$status" -eq 1 ]
-    [[ "$output" == *"::error::real-install: anonymous run, case move, failed (exit 1)"* ]]
+    [[ "$output" == *"::error::check-install: anonymous run, case move, failed (exit 1)"* ]]
     no_scratch_left
 }
 
 @test "move: a registry left on the old repository fails the case" {
     move_fails STUB_MOVE_NO_REGISTRY=1
-    [[ "$output" == *"::error::real-install: .vendored/manifests/git-semver.registry does not name https://github.com/mangimangi/git-cicd.git and the package git-semver"* ]]
+    [[ "$output" == *"::error::check-install: .vendored/manifests/git-semver.registry does not name https://github.com/mangimangi/git-cicd.git and the package git-semver"* ]]
 }
 
 @test "move: git-vendored not at the candidate fails the case" {
     move_fails STUB_BOOTSTRAP_RECORDS=0.4.1
-    [[ "$output" == *"::error::real-install: git-vendored is at 0.4.1, expected 7.8.9"* ]]
+    [[ "$output" == *"::error::check-install: git-vendored is at 0.4.1, expected 7.8.9"* ]]
 }
 
 @test "move: a version with no tag in the package's series fails the case" {
     move_fails STUB_NO_PACKAGE_TAG=git-semver/v0.6.0
-    [[ "$output" == *"::error::real-install: git-semver is at 0.6.0: no tag git-semver/v0.6.0 in https://github.com/mangimangi/git-cicd.git"* ]]
+    [[ "$output" == *"::error::check-install: git-semver is at 0.6.0: no tag git-semver/v0.6.0 in https://github.com/mangimangi/git-cicd.git"* ]]
 }
 
 @test "move: a commit not the tag's fails the case" {
     move_fails STUB_MOVED_SEMVER=0.6.1
-    [[ "$output" == *"::error::real-install: git-semver's commit is sha-commit-git-semver/v0.6.0, its tag git-semver/v0.6.1 names sha-commit-git-semver/v0.6.1"* ]]
+    [[ "$output" == *"::error::check-install: git-semver's commit is sha-commit-git-semver/v0.6.0, its tag git-semver/v0.6.1 names sha-commit-git-semver/v0.6.1"* ]]
 }
 
 @test "move: an old file left that the new install does not list fails the case" {
     move_fails STUB_MOVE_KEEPS_OLD=1
-    [[ "$output" == *"::error::real-install: .github/workflows/version-bump.yml of the old git-semver install is left, not listed by the new one"* ]]
+    [[ "$output" == *"::error::check-install: .github/workflows/version-bump.yml of the old git-semver install is left, not listed by the new one"* ]]
 }
 
 @test "move: an old release without the bump workflow fails the case" {
     move_fails STUB_NO_BUMP_WORKFLOW=1
-    [[ "$output" == *"::error::real-install: git-semver 0.5.1 installed no .github/workflows/version-bump.yml"* ]]
+    [[ "$output" == *"::error::check-install: git-semver 0.5.1 installed no .github/workflows/version-bump.yml"* ]]
 }
 
 @test "move: a failing move fails the case" {
     move_fails STUB_MOVE_FAIL=1
-    [[ "$output" == *"::error::real-install: .vendored/install mangimangi/git-cicd:git-semver failed"* ]]
+    [[ "$output" == *"::error::check-install: .vendored/install mangimangi/git-cicd:git-semver failed"* ]]
 }
 
 @test "move: a failing vendor check or git-cicd verify fails the case" {
     move_fails STUB_MOVE_CHECK_STATUS=1
-    [[ "$output" == *"::error::real-install: .vendored/check fails on the move"* ]]
+    [[ "$output" == *"::error::check-install: .vendored/check fails on the move"* ]]
     move_fails STUB_MOVE_VERIFY_STATUS=1
-    [[ "$output" == *"::error::real-install: git-cicd verify fails after the move"* ]]
+    [[ "$output" == *"::error::check-install: git-cicd verify fails after the move"* ]]
 }
 
 @test "move: an all that changes something after the move fails the case" {
     move_fails STUB_MOVE_ALL_CHANGES=1
-    [[ "$output" == *"::error::real-install: all after the move changed:  M changed"* ]]
+    [[ "$output" == *"::error::check-install: all after the move changed:  M changed"* ]]
     move_fails STUB_MOVE_ALL_COUNT=1
-    [[ "$output" == *"::error::real-install: expected in the output: changed_count=0"* ]]
+    [[ "$output" == *"::error::check-install: expected in the output: changed_count=0"* ]]
 }
 
 @test "move: a stand-in release that cannot be built fails the case" {
     move_fails STUB_AS_RELEASED_STATUS=1
-    [[ "$output" == *"::error::real-install: cannot fetch the tags of https://github.com/mangimangi/git-cicd.git"* ]]
+    [[ "$output" == *"::error::check-install: cannot fetch the tags of https://github.com/mangimangi/git-cicd.git"* ]]
 }
 

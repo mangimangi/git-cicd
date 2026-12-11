@@ -1,5 +1,5 @@
 #!/bin/bash
-# ci/real-install.sh - the step of git-vendored's own `real-install` job: a
+# ci/check-install.sh - the step of git-vendored's own `check-install` job: a
 # real install through git from inside the CI checkout, on every pull
 # request, before anything is released. It is the only check that reaches
 # the network; the unit tests read local repositories only.
@@ -8,7 +8,7 @@
 # (gcd-ab12): the candidate is that package of this checkout
 # (git-vendored/install.sh, git-vendored/templates/install, the version in
 # git-vendored/VERSION). git-cicd runs the step from the checkout's root
-# (git-vendored/ci/real-install.sh); a released git-vendored still comes from
+# (git-vendored/ci/check-install.sh); a released git-vendored still comes from
 # mangimangi/git-vendored ($GV_URL), which stays the released source until
 # the package is released from here.
 #
@@ -248,11 +248,11 @@ SHIPPED=(.vendored/pkg/git-vendored/update-vendored.sh
 # A vendor whose repository does not exist: reading it fails as reading a
 # private one without its token does ("not found").
 UNREADABLE_NAME="no-such-vendor"
-UNREADABLE_URL="https://github.com/mangimangi/git-vendored-real-install-no-such-repo.git"
+UNREADABLE_URL="https://github.com/mangimangi/git-vendored-check-install-no-such-repo.git"
 # remove --pr: the write token it is given (fake: the push goes to a scratch
 # bare origin, the pull request call to a stub) and the URL the stub answers.
-FAKE_WRITE_TOKEN="real-install-fake-write-token"
-FAKE_PR_URL="https://real-install.invalid/o/r/pull/1"
+FAKE_WRITE_TOKEN="check-install-fake-write-token"
+FAKE_PR_URL="https://check-install.invalid/o/r/pull/1"
 # regenerate: the newest git-vendored release whose shipped jobs.json differs
 # from this commit's (0.3.3 words the `vendor` input differently), the
 # released git-cicd, and the workflow generated from that jobs file.
@@ -282,13 +282,13 @@ cleanup() {
 trap cleanup EXIT
 
 fail() {
-    echo "::error::real-install: $*" >&2
+    echo "::error::check-install: $*" >&2
     exit 1
 }
 
 commit() {
     git add -A
-    git -c user.name=real-install -c user.email=real-install@invalid \
+    git -c user.name=check-install -c user.email=check-install@invalid \
         -c commit.gpgsign=false commit -q -m "$1"
 }
 
@@ -303,7 +303,7 @@ copy_extraheaders() {
         git -C "$scratch" config --local --add "$key" "$value"
         count=$((count + 1))
     done <<< "$entries"
-    echo "real-install: copied $count http extraheader entr$([ "$count" = 1 ] && echo y || echo ies) from the checkout"
+    echo "check-install: copied $count http extraheader entr$([ "$count" = 1 ] && echo y || echo ies) from the checkout"
 }
 
 # check_installed <version>: the vendor's manifests after an install.
@@ -317,7 +317,7 @@ check_installed() {
     while IFS= read -r file; do
         [ -z "$file" ] || [ -e "$file" ] || fail "$file (in $manifest.files) is missing"
     done < "$manifest.files"
-    echo "real-install: $VENDOR_NAME $want installed, manifests complete"
+    echo "check-install: $VENDOR_NAME $want installed, manifests complete"
 }
 
 # run_logged <log> <cmd...>: run a command, its output shown and kept in
@@ -539,7 +539,7 @@ case_labelled() {
     expect_in "$log" "fixed in $FIXED_IN"
     [ "$(git status --porcelain)" = "$before" ] \
         || fail "the refused install changed the working tree"
-    echo "real-install: git-vendored $LABELLED_VERSION refused, nothing changed"
+    echo "check-install: git-vendored $LABELLED_VERSION refused, nothing changed"
     want="$(expected_latest)"
     [ -n "$want" ] || fail "no release of $GV_URL is free of labels"
     python3 .vendored/install git-vendored
@@ -548,7 +548,7 @@ case_labelled() {
         0.0.32|0.0.33) fail "latest installed the labelled git-vendored $have" ;;
     esac
     [ "$have" = "$want" ] || fail "git-vendored is at $have, its tags and labels give $want"
-    echo "real-install: latest git-vendored is $have, past the labelled history"
+    echo "check-install: latest git-vendored is $have, past the labelled history"
 }
 
 case_override() {
@@ -575,7 +575,7 @@ case_override() {
     [ "$have" = "$sha" ] || fail "git-vendored's version is $have, expected the override $sha"
     have="$(cat .vendored/manifests/git-vendored.commit)"
     [ "$have" = "$sha" ] || fail "git-vendored's commit is $have, expected $sha"
-    echo "real-install: git-vendored installed at override $sha"
+    echo "check-install: git-vendored installed at override $sha"
 }
 
 case_remove() {
@@ -600,7 +600,7 @@ case_remove() {
         run_logged "$log" python3 .vendored/check --base "$base"; then
         fail "the removal of $VENDOR_NAME passed the vendor check on another branch"
     fi
-    echo "real-install: $VENDOR_NAME removed on $branch, the vendor check passed there and only there"
+    echo "check-install: $VENDOR_NAME removed on $branch, the vendor check passed there and only there"
     remove_with_pr "$start" "$base" "$branch"
 }
 
@@ -613,8 +613,8 @@ case_remove() {
 # passes .vendored/check.
 remove_with_pr() {
     local start="$1" base="$2" branch="$3" log="$SCRATCH_LOG"
-    local origin="$PWD/.git/real-install-origin.git" bin="$PWD/.git/real-install-bin"
-    local gh_log="$PWD/.git/real-install-gh.log" now
+    local origin="$PWD/.git/check-install-origin.git" bin="$PWD/.git/check-install-bin"
+    local gh_log="$PWD/.git/check-install-gh.log" now
     git checkout -q -f "$start"
     git branch -q -D "$branch"
     git init -q --bare "$origin"
@@ -654,7 +654,7 @@ GH
     CICD_SOURCE_BRANCH="$branch" GITHUB_HEAD_REF="$branch" \
         run_logged "$log" python3 .vendored/check --base "$base" \
         || fail "the pushed $branch failed the vendor check"
-    echo "real-install: .vendored/remove $VENDOR_NAME --pr pushed $branch to a scratch origin (one commit, the vendor check passes), proposed it into $start, back on $start"
+    echo "check-install: .vendored/remove $VENDOR_NAME --pr pushed $branch to a scratch origin (one commit, the vendor check passes), proposed it into $start, back on $start"
 }
 
 # set_registry_field <vendor> <field> <python expression of the value, with
@@ -695,7 +695,7 @@ case_registry() {
         fail "widening allowed in $VENDOR_NAME's registry passed the vendor check"
     fi
     expect_in "$log" ".vendored/manifests/$VENDOR_NAME.registry changes vendor-owned field: allowed"
-    echo "real-install: $VENDOR_NAME's registry: automerge may change on an ordinary branch, allowed may not"
+    echo "check-install: $VENDOR_NAME's registry: automerge may change on an ordinary branch, allowed may not"
 }
 
 case_upgrade() {
@@ -712,7 +712,7 @@ case_upgrade() {
     cmp -s .vendored/install "$PACKAGE_DIR/templates/install" \
         || fail ".vendored/install is not the installer under test"
     check_registry "$SOURCE_URL" "$PACKAGE"
-    echo "real-install: all from the bootstrapped package git-vendored $CANDIDATE handed over within $SOURCE_URL and ended at $sha"
+    echo "check-install: all from the bootstrapped package git-vendored $CANDIDATE handed over within $SOURCE_URL and ended at $sha"
 }
 
 case_first() {
@@ -729,11 +729,11 @@ case_first() {
         # The known defect (gv-27ec), until a release with the fix exists.
         expect_in "$log" "Coordinator updated on disk, re-executing"
         expect_gv "$FIRST_RELEASE" "" "$log"
-        echo "real-install: known result: the newest release, $KNOWN_STUCK, leaves a registered $FIRST_RELEASE at $FIRST_RELEASE (gv-27ec; fixed in the next release)"
+        echo "check-install: known result: the newest release, $KNOWN_STUCK, leaves a registered $FIRST_RELEASE at $FIRST_RELEASE (gv-27ec; fixed in the next release)"
         return 0
     fi
     expect_gv "$newest" "$(tag_commit "$newest")" "$log"
-    echo "real-install: all from registered git-vendored $FIRST_RELEASE ended at $newest"
+    echo "check-install: all from registered git-vendored $FIRST_RELEASE ended at $newest"
 }
 
 case_unreadable() {
@@ -758,7 +758,7 @@ case_unreadable() {
     [ -n "$have" ] && [ "$have" != "$INSTALL_VERSION" ] \
         || fail "$VENDOR_NAME was not updated past $INSTALL_VERSION (it is at '$have')"
     check_installed "$have"
-    echo "real-install: all went past the unreadable $UNREADABLE_NAME: $VENDOR_NAME $have and git-vendored $sha installed, the run failed naming it"
+    echo "check-install: all went past the unreadable $UNREADABLE_NAME: $VENDOR_NAME $have and git-vendored $sha installed, the run failed naming it"
 }
 
 # regen_setup: git-vendored $REGEN_FROM registered, the released git-cicd
@@ -811,7 +811,7 @@ case_regenerate() {
         GITHUB_HEAD_REF="chore/install-git-vendored" \
         run_logged "$log" python3 .vendored/check --base "$base" \
         || fail "the vendor check fails on the update's commit"
-    echo "real-install: all from git-vendored $REGEN_FROM to $sha regenerated $REGEN_WORKFLOW in the update's commit; git-cicd verify and the vendor check pass"
+    echo "check-install: all from git-vendored $REGEN_FROM to $sha regenerated $REGEN_WORKFLOW in the update's commit; git-cicd verify and the vendor check pass"
 }
 
 case_regenerate_control() {
@@ -827,7 +827,7 @@ case_regenerate_control() {
         fail "git-cicd verify passes without the regeneration: the regenerate case proves nothing"
     fi
     expect_in "$log" "do not match"
-    echo "real-install: without the regeneration, git-cicd verify fails after the same update (control)"
+    echo "check-install: without the regeneration, git-cicd verify fails after the same update (control)"
 }
 
 # ── Package vendors (gv-38d8.5) ───────────────────────────────────────────
@@ -855,8 +855,8 @@ SH
 
 # suite_git <args...>: git in the scratch vendor repository.
 suite_git() {
-    git -C "$SUITE" -c user.name=real-install \
-        -c user.email=real-install@invalid -c commit.gpgsign=false \
+    git -C "$SUITE" -c user.name=check-install \
+        -c user.email=check-install@invalid -c commit.gpgsign=false \
         -c tag.gpgsign=false "$@"
 }
 
@@ -912,7 +912,7 @@ PY
         || fail "$name's tool.sh is not $name/tool.sh at $want"
     [ "$(cat ".vendored/pkg/$name/env.txt")" = "$name/v$want|$name" ] \
         || fail "$name's installer was not given VENDOR_REF=$name/v$want, VENDOR_PACKAGE=$name"
-    echo "real-install: package $name $want installed, manifests complete"
+    echo "check-install: package $name $want installed, manifests complete"
 }
 
 #   package  - add of package a at 1.0.0 (`<url>:a --version 1.0.0`),
@@ -944,7 +944,7 @@ case_package() {
     commit "remove a"
     CICD_SOURCE_BRANCH="chore/remove-a" GITHUB_HEAD_REF="chore/remove-a" \
         python3 .vendored/check --base "$base"
-    echo "real-install: package a added, updated and removed through git"
+    echo "check-install: package a added, updated and removed through git"
 }
 
 #   package-labelled - release-labels.json labels a/v1.1.0 `defect`:
@@ -957,7 +957,7 @@ case_package_labelled() {
     bootstrap
     make_suite root
     cat > "$SUITE/release-labels.json" <<'JSON'
-{"format": 1, "versions": {"a/v1.1.0": [{"name": "defect", "reason": "real-install label", "date": "2026-12-01", "commit": "0000000000000000000000000000000000000000", "fixed_in": "1.2.0"}]}}
+{"format": 1, "versions": {"a/v1.1.0": [{"name": "defect", "reason": "check-install label", "date": "2026-12-01", "commit": "0000000000000000000000000000000000000000", "fixed_in": "1.2.0"}]}}
 JSON
     suite_git add -A
     suite_git commit -q -m labels
@@ -977,7 +977,7 @@ JSON
     python3 .vendored/install "$SUITE_URL"
     [ "$(cat .vendored/manifests/vendor-suite.version)" = 1.1.0 ] \
         || fail "the root vendor is not at 1.1.0"
-    echo "real-install: a/v1.1.0 refused for a only; b and the root at 1.1.0"
+    echo "check-install: a/v1.1.0 refused for a only; b and the root at 1.1.0"
 }
 
 #   package-override - a and b installed and committed, then an unreleased
@@ -1006,7 +1006,7 @@ case_package_override() {
     done
     [ "$(cat .vendored/pkg/a/tool.sh)" = "echo unreleased" ] \
         || fail "a was not installed from the override's commit"
-    echo "real-install: one repository-URL override installed a and b at $sha"
+    echo "check-install: one repository-URL override installed a and b at $sha"
 }
 
 #   package-bare - a vendor repository with packages only (no root
@@ -1025,7 +1025,7 @@ case_package_bare() {
     expect_in "$log" ".vendored/install $SUITE_URL:b"
     [ "$(git status --porcelain)" = "$before" ] \
         || fail "the refused bare address changed the working tree"
-    echo "real-install: the bare address listed packages a and b, nothing installed"
+    echo "check-install: the bare address listed packages a and b, nothing installed"
 }
 
 # package_tag_commit <tag>: the commit tag <tag> of this repository names.
@@ -1053,14 +1053,14 @@ PY
     version="$(cat "$manifest.version")"
     [ "$name" != "$PACKAGE" ] || {
         [ "$version" = "$CANDIDATE" ] || fail "$name is at $version, expected $CANDIDATE"
-        echo "real-install: $name is the package $name of $SOURCE_URL at $version"
+        echo "check-install: $name is the package $name of $SOURCE_URL at $version"
         return 0
     }
     commit="$(package_tag_commit "$name/v$version")"
     [ -n "$commit" ] || fail "$name is at $version: no tag $name/v$version in $SOURCE_URL"
     [ "$(cat "$manifest.commit")" = "$commit" ] \
         || fail "$name's commit is $(cat "$manifest.commit"), its tag $name/v$version names $commit"
-    echo "real-install: $name is the package $name of $SOURCE_URL at $version"
+    echo "check-install: $name is the package $name of $SOURCE_URL at $version"
 }
 
 # as_released: $AS_RELEASED, a bare copy of this repository as the release
@@ -1129,22 +1129,22 @@ case_move() {
         python3 .vendored/install all || fail "all after the move failed"
     expect_in "$log" "changed_count=0"
     [ "$(git status --porcelain)" = "$before" ] || fail "all after the move changed: $(git status --porcelain)"
-    echo "real-install: git-vendored $MOVE_GV, git-semver $MOVE_SEMVER and git-cicd $MOVE_CICD moved to the packages of $SOURCE_URL"
+    echo "check-install: git-vendored $MOVE_GV, git-semver $MOVE_SEMVER and git-cicd $MOVE_CICD moved to the packages of $SOURCE_URL"
 }
 
 # run_case <case> <label> [token]: one case in a fresh scratch repository.
 run_case() {
     local name="$1" label="$2" token="${3:-}" scratch status
-    scratch="$(mktemp -d "$CHECKOUT/.real-install.XXXXXX")"
+    scratch="$(mktemp -d "$CHECKOUT/.check-install.XXXXXX")"
     SCRATCHES+=("$scratch")
-    echo "real-install: $label run, case $name"
+    echo "check-install: $label run, case $name"
     # The subshell is not in an `||` list, so `set -e` holds inside it.
     set +e
     (
         set -e
         cd "$scratch"
         # Inside .git: kept out of `git status`, removed with the scratch.
-        SCRATCH_LOG=".git/real-install.log"
+        SCRATCH_LOG=".git/check-install.log"
         if [ -n "$token" ]; then
             export GH_TOKEN="$token"
         fi
@@ -1154,7 +1154,7 @@ run_case() {
     set -e
     [ "$status" -eq 0 ] || fail "$label run, case $name, failed (exit $status)"
     rm -rf "$scratch"
-    echo "real-install: $label run, case $name, passed"
+    echo "check-install: $label run, case $name, passed"
 }
 
 # run_once <label> [token]: the eight cases, the two regenerate cases, the
@@ -1166,14 +1166,14 @@ run_once() {
             package package-labelled package-override package-bare move; do
         run_case "$name" "$@"
     done
-    echo "real-install: $1 run passed"
+    echo "check-install: $1 run passed"
 }
 
 run_once anonymous
 if [ -n "$TOKEN" ]; then
     run_once "token (CICD_WRITE_TOKEN)" "$TOKEN"
 else
-    echo "real-install: no CICD_WRITE_TOKEN (a pull request from a fork has none): anonymous run only"
+    echo "check-install: no CICD_WRITE_TOKEN (a pull request from a fork has none): anonymous run only"
 fi
 unset TOKEN
-echo "real-install: passed"
+echo "check-install: passed"

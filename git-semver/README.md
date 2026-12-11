@@ -68,7 +68,7 @@ EOF
 # 3. Create a VERSION file
 echo "0.1.0" > VERSION
 
-# 4. Add the version-check and release jobs to git-cicd (see "Releasing with
+# 4. Add the check-version and release jobs to git-cicd (see "Releasing with
 #    git-cicd"); a pull request then raises the version with
 #    `git-semver bump patch --no-push` and its merge is tagged
 ```
@@ -329,8 +329,8 @@ The token is given to git for that one `ls-remote` and push only, through the en
 It is meant as the step of a git-cicd `open` job, which sets `CICD_BASE` (the target branch tip), `CICD_HEAD` (the pull request head), `CICD_SOURCE_BRANCH` and `CICD_TARGET_BRANCH`. git-cicd gives a job a secret only when the job declares it, so the job lists `CICD_WRITE_TOKEN` under `secrets` (as git-cicd's README defines it); without the declaration the check fails naming the command, as before:
 
 ```json
-"version-check": {
-  "name": "Version Check",
+"check-version": {
+  "name": "Check Version",
   "on": ["open"],
   "branches": ["main"],
   "paths": ["**"],
@@ -579,7 +579,7 @@ Every component is checked before any tag is made, so a failure creates nothing.
 
 ### Releasing with git-cicd
 
-A repository runs git-semver through [git-cicd](https://github.com/mangimangi/git-cicd) jobs declared in `.vendored/configs/git-cicd.json`: a `version-check` job on pull requests (see [`check-bump`](#git-semver-check-bump---base-rev---head-rev---fix--no-fix) for its declaration) and a `release` job on merge:
+A repository runs git-semver through [git-cicd](https://github.com/mangimangi/git-cicd) jobs declared in `.vendored/configs/git-cicd.json`: a `check-version` job on pull requests (see [`check-bump`](#git-semver-check-bump---base-rev---head-rev---fix--no-fix) for its declaration) and a `release` job on merge:
 
 ```json
 "release": {

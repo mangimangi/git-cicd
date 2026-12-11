@@ -147,7 +147,7 @@ def unstage_workflow_files():
 GIT_CICD_PROGRAM = ".vendored/pkg/git-cicd/git-cicd"
 GIT_CICD_CONFIG = ".vendored/configs/git-cicd.json"
 # For a test only: with a value, the workflows are not regenerated (the
-# real-install control case shows what that leaves).
+# check-install control case shows what that leaves).
 NO_REGENERATE_ENV = "GIT_VENDORED_NO_REGENERATE"
 
 

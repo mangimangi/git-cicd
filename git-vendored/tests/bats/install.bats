@@ -439,14 +439,14 @@ run_install() {
 write_git_cicd_config() {
     use_real_python3
     mkdir -p .vendored/configs ci
-    cat > ci/vendor-check.sh <<'SH'
+    cat > ci/check-vendored.sh <<'SH'
 #!/bin/bash
 exec python3 .vendored/check --base "$CICD_BASE"
 SH
     cat > .vendored/configs/git-cicd.json <<'JSON'
 {"jobs": {
   "test": {"on": ["open"], "steps": ["ci/test.sh"]},
-  "vendor-check": {"on": ["open"], "steps": ["ci/vendor-check.sh"]},
+  "check-vendored": {"on": ["open"], "steps": ["ci/check-vendored.sh"]},
   "update-vendored": {"on": ["cron"], "steps": [["python3", ".vendored/install", "all", "--pr"]]}
 }}
 JSON
@@ -457,7 +457,7 @@ JSON
     run_install 1.0.0
     [ "$status" -eq 0 ]
     [[ "$output" == *"Not installing .github/workflows/install-vendored.yml: git-cicd job 'update-vendored' in .vendored/configs/git-cicd.json already runs .vendored/install"* ]]
-    [[ "$output" == *"Not installing .github/workflows/check-vendor.yml: git-cicd job 'vendor-check' in .vendored/configs/git-cicd.json already runs .vendored/check"* ]]
+    [[ "$output" == *"Not installing .github/workflows/check-vendor.yml: git-cicd job 'check-vendored' in .vendored/configs/git-cicd.json already runs .vendored/check"* ]]
     refute_logged_match "templates/github/workflows"
     [ ! -e .github/workflows/install-vendored.yml ]
     [ ! -e .github/workflows/check-vendor.yml ]
@@ -469,13 +469,13 @@ JSON
     mkdir -p .vendored/configs
     cat > .vendored/configs/git-cicd.json <<'JSON'
 {"jobs": {
-  "vendor-check": {"steps": ["python3 ./.vendored/check --base origin/main"]},
+  "check-vendored": {"steps": ["python3 ./.vendored/check --base origin/main"]},
   "other": {"steps": ["ci/missing.sh", ".vendored/installer"]}
 }}
 JSON
     run_install 1.0.0
     [ "$status" -eq 0 ]
-    [[ "$output" == *"Not installing .github/workflows/check-vendor.yml: git-cicd job 'vendor-check'"* ]]
+    [[ "$output" == *"Not installing .github/workflows/check-vendor.yml: git-cicd job 'check-vendored'"* ]]
     [[ "$output" == *"Installed .github/workflows/install-vendored.yml"* ]]
     [ ! -e .github/workflows/check-vendor.yml ]
     grep -qx .github/workflows/install-vendored.yml .vendored/manifests/git-vendored.files

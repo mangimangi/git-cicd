@@ -2,7 +2,7 @@
 
 git-vendored is the package git-vendored/ of mangimangi/git-cicd: the config
 read is that repository's, which holds git-vendored's own jobs (`test` runs
-its suite beside git-cicd's; `real-install` and `validate` run its scripts
+its suite beside git-cicd's; `check-install` and `validate` run its scripts
 under git-vendored/ci/) beside the repository's.
 
 The repository's own CI, release, vendor update and vendor validation run as
@@ -49,8 +49,8 @@ def _included_jobs():
 
 
 def test_job_set():
-    assert set(_jobs()) == {"test", "real-install", "vendor-check",
-                            "version-check", "release", "validate"}
+    assert set(_jobs()) == {"test", "check-install", "check-vendored",
+                            "check-version", "release", "validate"}
 
 
 def test_update_and_remove_jobs_are_included_from_git_vendored():
@@ -90,19 +90,19 @@ def test_every_step_is_an_executable_file():
             assert os.access(path, os.X_OK), f"job {name}: {path} is not executable"
 
 
-def test_real_install_job():
+def test_check_install_job():
     """A real install through git inside the CI checkout runs on every pull
     request that changes git-vendored or the repository's ci/, each a change
     the unit tests run on too, before anything is released (gv-deff.3)."""
     jobs = _jobs()
-    job = jobs["real-install"]
-    assert job["name"] == "Real Install"
+    job = jobs["check-install"]
+    assert job["name"] == "Check Install"
     assert job["on"] == ["open"]
     assert job["branches"] == ["**"]
     assert job["paths"] == [f"{PACKAGE}/**", "ci/**"]
     assert set(job["paths"]) <= set(jobs["test"]["paths"])
     assert job["manual"] is False
-    assert job["steps"] == [f"{PACKAGE}/ci/real-install.sh"]
+    assert job["steps"] == [f"{PACKAGE}/ci/check-install.sh"]
     assert "setup" not in job
 
 
@@ -116,10 +116,10 @@ def test_test_job_runs_on_a_change_to_the_package():
     assert PACKAGE in (ROOT / "ci" / "test.sh").read_text()
 
 
-def test_version_check_job():
+def test_check_version_job():
     """Pull requests into main must raise the version when they change a
     file git-semver watches (bump_on: pull_request)."""
-    job = _jobs()["version-check"]
+    job = _jobs()["check-version"]
     assert job["on"] == ["open"]
     assert job["branches"] == ["main"]
     # no paths: every change (git-cicd's default, the old ["**"])
@@ -139,7 +139,7 @@ def test_release_job():
 
 
 def test_semver_files_are_not_needs_nothing():
-    """A change to only a file git-semver watches still runs version-check."""
+    """A change to only a file git-semver watches still runs check-version."""
     with CONFIG_PATH.open() as f:
         needs_nothing = json.load(f)["needs_nothing"]
     with SEMVER_CONFIG_PATH.open() as f:
@@ -196,14 +196,14 @@ def test_validate_job_is_manual_only():
 
 def test_declared_secrets():
     """git-cicd 0.2.0 hands a job only the secrets it declares (gv-a509):
-    version-check needs the write token to push a missing bump and
-    real-install for its token run (the included update-vendored and
+    check-version needs the write token to push a missing bump and
+    check-install for its token run (the included update-vendored and
     remove-vendored declare only it too); no other job gets a secret, and
     no job declares permissions."""
     jobs = _jobs()
-    assert jobs["version-check"]["secrets"] == ["CICD_WRITE_TOKEN"]
-    assert jobs["real-install"]["secrets"] == ["CICD_WRITE_TOKEN"]
-    for name in ("test", "vendor-check", "release", "validate"):
+    assert jobs["check-version"]["secrets"] == ["CICD_WRITE_TOKEN"]
+    assert jobs["check-install"]["secrets"] == ["CICD_WRITE_TOKEN"]
+    for name in ("test", "check-vendored", "release", "validate"):
         assert "secrets" not in jobs[name], name
     for name, job in jobs.items():
         assert "permissions" not in job, name

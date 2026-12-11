@@ -91,14 +91,14 @@ def perms(trigger, **extra):
 def test_two_jobs_declaring_the_same_secret_share_one_runner_job(
         tool_repo, trigger):
     text = generated(tool_repo, {
-        "vc": job(name="Version Check", secrets=["CICD_WRITE_TOKEN"]),
-        "ri": job(name="Real Install", secrets=["CICD_WRITE_TOKEN"]),
+        "vc": job(name="Check Version", secrets=["CICD_WRITE_TOKEN"]),
+        "ri": job(name="Check Install", secrets=["CICD_WRITE_TOKEN"]),
         "plain": job()})[trigger]
     assert shape(text) == {"run-vc-ri": (
         ["vc", "ri"], perms(trigger),
         {"vc": ["CICD_WRITE_TOKEN"], "ri": ["CICD_WRITE_TOKEN"]})}
     block = runner_jobs(text)["run-vc-ri"]
-    assert ('    name: "Version Check + Real Install / repo:vc+ri"\n'
+    assert ('    name: "Check Version + Check Install / repo:vc+ri"\n'
             in block)
     assert ("    if: contains(needs.decide.outputs.own, '\"vc\"') || "
             "contains(needs.decide.outputs.own, '\"ri\"')\n") in block
@@ -209,8 +209,8 @@ def test_each_manual_workflow_runs_its_one_job_alone(tool_repo):
     the same secrets are never grouped: each is `run-<job>` alone in its own
     file, with its own secrets; a job that holds nothing is decide alone."""
     generated(tool_repo, {
-        "vc": job(name="Version Check", secrets=["CICD_WRITE_TOKEN"]),
-        "ri": job(name="Real Install", secrets=["CICD_WRITE_TOKEN"]),
+        "vc": job(name="Check Version", secrets=["CICD_WRITE_TOKEN"]),
+        "ri": job(name="Check Install", secrets=["CICD_WRITE_TOKEN"]),
         "plain": job()})
     texts = {n: (tool_repo.path /
                  f".github/workflows/git-cicd-manual-{n}.yml").read_text()
@@ -219,7 +219,7 @@ def test_each_manual_workflow_runs_its_one_job_alone(tool_repo):
         ["vc"], perms("manual"), {"vc": ["CICD_WRITE_TOKEN"]})}
     assert shape(texts["ri"]) == {"run-ri": (
         ["ri"], perms("manual"), {"ri": ["CICD_WRITE_TOKEN"]})}
-    assert '    name: "Real Install / repo:ri"\n' in texts["ri"]
+    assert '    name: "Check Install / repo:ri"\n' in texts["ri"]
     assert shape(texts["plain"]) == {}
     config = git_cicd.load_config(str(tool_repo.path))
     assert git_cicd.runner_groups(config, "manual") == [

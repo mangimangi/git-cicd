@@ -22,8 +22,8 @@
       ],
       "manual": false
     },
-    "version-check": {
-      "name": "Version Check",
+    "check-version": {
+      "name": "Check Version",
       "on": [
         "open"
       ],
@@ -53,8 +53,8 @@
         ".vendored/pkg/git-semver/release"
       ]
     },
-    "vendor-check": {
-      "name": "Check Vendor Files",
+    "check-vendored": {
+      "name": "Check Vendored",
       "on": [
         "open"
       ],
@@ -62,12 +62,12 @@
         "**"
       ],
       "steps": [
-        "ci/vendor-check.sh"
+        "ci/check-vendored.sh"
       ],
       "manual": false
     },
-    "real-install": {
-      "name": "Real Install",
+    "check-install": {
+      "name": "Check Install",
       "on": [
         "open"
       ],
@@ -82,7 +82,7 @@
         "CICD_WRITE_TOKEN"
       ],
       "steps": [
-        "git-vendored/ci/real-install.sh"
+        "git-vendored/ci/check-install.sh"
       ],
       "manual": false
     },

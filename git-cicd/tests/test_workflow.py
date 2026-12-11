@@ -449,11 +449,13 @@ def test_open_file_is_unchanged_from_the_committed_copy(tool_repo):
     """The open workflow stays byte-identical as the other triggers are
     built: the committed copy in this repository is what the template
     renders, the template's fixed text followed by the runner job of
-    version-check and real-install (both declare CICD_WRITE_TOKEN, so they
+    check-version and check-install (both declare CICD_WRITE_TOKEN, so they
     share one) and the report job."""
     committed = (REPO_ROOT / WORKFLOW).read_text()
     own = own_tool_path()
-    fixed = committed.split("\n  run-version-check-real-install:\n", 1)[0]
+    from tests.test_own_jobs import CHECK_INSTALL, CHECK_VERSION, own_job
+    group = f"run-{own_job(CHECK_VERSION)}-{own_job(CHECK_INSTALL)}"
+    fixed = committed.split(f"\n  {group}:\n", 1)[0]
     assert fixed != committed
     text = generate(tool_repo, base_config())
     assert text == fixed.replace(f"python3 {own} ", f"python3 {TOOL} ") \

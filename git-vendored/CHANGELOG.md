@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+- renamed: job `real-install` -> `check-install`, its script `git-vendored/ci/real-install.sh` -> `git-vendored/ci/check-install.sh` (scratch directories `.real-install.*` -> `.check-install.*`) (gcd-56ee.1)
+
 ## [0.5.2] - 2026-12-11
 
 ### Changed

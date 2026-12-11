@@ -2,6 +2,11 @@
 
 All notable changes to git-semver are recorded here.
 
+## [Unreleased]
+
+### Changed
+- renamed: the README's example job `version-check` -> `check-version` (gcd-56ee.1)
+
 ## [0.6.1] - 2026-12-11
 
 ### Changed
