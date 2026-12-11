@@ -30,6 +30,7 @@ from pathlib import Path
 PROG = "check-upgrade"
 TOOLS = ("git-vendored", "git-semver", "git-cicd")
 BASELINES_ENV = "CHECK_UPGRADE_BASELINES"
+LOCAL_ENV = "CHECK_UPGRADE_LOCAL"
 
 # The version requests a baseline resolves at run time: the newest release
 # no defect or eol label rules out (Tags.released), and the release before
@@ -79,6 +80,9 @@ SEMVER_VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
 # The branch of the stand-in release source its HEAD names (the commit
 # under test).
 RELEASE_BRANCH = "check-upgrade-release"
+# The branch of the local copy (--local) its HEAD names (the commit under
+# test).
+LOCAL_BRANCH = "check-upgrade-local"
 
 # The jobs a package ships for a repository's git-cicd config to include, as
 # a real repository does, each with the limit this repository's own config
@@ -164,6 +168,14 @@ scratch repository:
      commit under test ($CICD_HEAD, else HEAD) with VENDORED_OVERRIDES,
      which git-vendored reads itself; commit. Skipped, and said so, when the
      caller is not a checkout of that source.
+
+Steps 3 and 4 fetch the commit under test from the source, so without
+--local they pass only once it is pushed. With --local (or
+$CHECK_UPGRADE_LOCAL=1) they read it from the caller instead: the check
+builds a bare copy holding the source's tags and the caller's commit under
+test, and git reaches it wherever steps 3 and 4 name the source
+(url.<copy>.insteadOf, as the as-released copy is reached), so an unpushed
+commit can be proved. Steps 1 and 2 still read the source itself.
 
 After an update whose registry names a package, the package is followed
 into that series (one more .vendored/install all). After an update that
@@ -1065,17 +1077,22 @@ class Baseline:
     def to_commit_under_test(self):
         """Step 4: the caller's tools at the commit under test, installed
         through VENDORED_OVERRIDES naming their source, which git-vendored
-        reads itself (nothing else is installed for it); then the proofs."""
+        reads itself (nothing else is installed for it); then the proofs.
+        With --local the source is the local copy of the caller (git's
+        url.<copy>.insteadOf in the environment of every command)."""
         sha, source = self.ctx.sha, self.ctx.source
         label = self.ctx.label
         self.say(f"the caller is {label}: install "
                  + ("them" if len(self.ctx.tools) > 1 else "it")
                  + f" at the commit under test {sha}")
+        local = self.redirect(self.ctx.local_copy(self.step).url) \
+            if self.ctx.local else {}
         chooser = self.installed_version("git-vendored")
         probe = self.home / "commit-under-test"
         self.run("git", ["git", "init", "--quiet", str(probe)], cwd=self.home)
         fetch = ["git", "fetch", "--quiet", "--depth", "1", source, sha]
-        code, output = self.run(label, fetch, cwd=probe, check=False)
+        code, output = self.run(label, fetch, cwd=probe, check=False,
+                                env=local)
         shutil.rmtree(probe, ignore_errors=True)
         if code != 0:
             raise StepFailed(self.step, label, f"the commit under test {sha} "
@@ -1086,9 +1103,10 @@ class Baseline:
             f"{key}={sha}" for key in sorted(self.source_keys()))}
         self.say(f"run .vendored/install all with VENDORED_OVERRIDES naming "
                  f"{label} at {sha}")
+        env = dict(local, **overrides)
         base = self.head()
         output = self.install(["all"], what=".vendored/install all with the "
-                              "override failed", env=overrides)
+                              "override failed", env=env)
         silent = [tool for tool in self.ctx.tools
                   if f"{tool}: installing override" not in output]
         if silent:
@@ -1102,9 +1120,9 @@ class Baseline:
         commits = [(base, sha)] if sha else []
         # git-vendored at the commit under test makes this update itself.
         maker = None if "git-vendored" in self.ctx.tools else self.maker()
-        commits = self.follow(commits, overrides)
+        commits = self.follow(commits, env)
         commits = self.hold_workflows(commits, maker)
-        self.prove(commits, overrides, chooser=chooser, maker=maker)
+        self.prove(commits, overrides, chooser=chooser, maker=maker, env=env)
 
     def registry_repo(self, tool):
         repo = json_object(self.manifest(tool, "registry")).get("repo")
@@ -1419,14 +1437,16 @@ class Release:
         return out
 
     def make_copy(self, step):
-        """The bare copy of the source: every tag, and the commit under test
-        as its default branch."""
+        """The bare copy of the source (with --local, of the local copy of
+        the caller): every tag, and the commit under test as its default
+        branch."""
         source, sha = self.ctx.source, self.ctx.sha
+        where = self.ctx.local_copy(step).url if self.ctx.local else source
         self.path.mkdir()
         self.git(step, "no local copy could be made", "init", "--quiet",
                  "--bare")
         self.git(step, f"{display_url(source)} or the commit under test {sha} "
-                 "could not be fetched", "fetch", "--quiet", source,
+                 "could not be fetched", "fetch", "--quiet", where,
                  "+refs/tags/*:refs/tags/*", sha)
         self.git(step, "the commit under test is not in the copy",
                  "update-ref", f"refs/heads/{RELEASE_BRANCH}", sha)
@@ -1434,11 +1454,53 @@ class Release:
                  "symbolic-ref", "HEAD", f"refs/heads/{RELEASE_BRANCH}")
 
 
+class LocalCopy:
+    """With --local, the source as steps 3 and 4 reach it: a local bare copy
+    holding the source's tags (released tags are pushed) and the caller's
+    commit under test as its default branch, so that commit need not be
+    pushed. Built once per run in the scratch directory; the caller and the
+    source are never changed."""
+
+    def __init__(self, ctx):
+        self.ctx = ctx
+        self.path = ctx.scratch / "local.git"
+        self.url = f"file://{self.path}"
+
+    def build(self, step):
+        """Build the copy. StepFailed (could not be checked) when the
+        source's tags or the caller's commit cannot be fetched."""
+        ctx = self.ctx
+        source, sha = ctx.source, ctx.sha
+        self.path.mkdir()
+        for what, args in (
+                ("no local copy could be made", ["init", "--quiet", "--bare"]),
+                (f"the tags of {display_url(source)} could not be fetched",
+                 ["fetch", "--quiet", source, "+refs/tags/*:refs/tags/*"]),
+                (f"the commit under test {sha} could not be fetched from the "
+                 f"caller {ctx.caller}",
+                 ["fetch", "--quiet", str(ctx.caller), sha]),
+                ("the commit under test is not in the copy",
+                 ["update-ref", f"refs/heads/{LOCAL_BRANCH}", sha]),
+                ("the copy's default branch could not be set",
+                 ["symbolic-ref", "HEAD", f"refs/heads/{LOCAL_BRANCH}"])):
+            code, out = run_git(args, self.path, ctx.tags.env)
+            if code != 0:
+                raise StepFailed(step, ctx.label, "the local copy (--local) "
+                                 f"could not be built: {what}", ["git", *args],
+                                 out, unchecked=True)
+        return self
+
+
 class Context:
     """What every baseline of one run shares."""
 
-    def __init__(self, sources, environ, out, scratch, caller, packages=None):
+    def __init__(self, sources, environ, out, scratch, caller, packages=None,
+                 local=False):
         self.sources = sources
+        # Steps 3 and 4 read the commit under test from the caller
+        # (--local).
+        self.local = local
+        self.local_built = None  # the LocalCopy, or the StepFailed building it
         self.packages = packages or {}
         self.environ = environ
         self.out = out
@@ -1460,6 +1522,18 @@ class Context:
     def label(self):
         """The caller's tools, as a failure names them."""
         return ", ".join(self.tools)
+
+    def local_copy(self, step):
+        """The local copy of the caller (--local), built at the first call;
+        a failure to build it is raised to every baseline."""
+        if self.local_built is None:
+            try:
+                self.local_built = LocalCopy(self).build(step)
+            except StepFailed as failure:
+                self.local_built = failure
+        if isinstance(self.local_built, StepFailed):
+            raise self.local_built
+        return self.local_built
 
     def release(self, step):
         """The stand-in release of the commit under test, built at the first
@@ -1498,6 +1572,10 @@ def build_parser():
                         help="the baselines file to use instead of "
                         "check-upgrade.baselines.json beside the check (also "
                         f"${BASELINES_ENV}; this option wins)")
+    parser.add_argument("--local", action="store_true",
+                        help="steps 3 and 4 read the commit under test from "
+                        "the caller's checkout, not the source, so it need "
+                        f"not be pushed (also ${LOCAL_ENV}=1)")
     return parser
 
 
@@ -1529,7 +1607,9 @@ def run(args, environ, out):
                          "outside it")
     scratch = Path(tempfile.mkdtemp(prefix=f"{PROG}-"))
     try:
-        ctx = Context(sources, environ, out, scratch, caller, packages)
+        local = args.local or environ.get(LOCAL_ENV, "").strip().lower() in (
+            "1", "true", "yes")
+        ctx = Context(sources, environ, out, scratch, caller, packages, local)
         git_env = scratch_env(environ, scratch)
         tools, origin = caller_tools(caller, sources, git_env)
         if tools:
@@ -1537,11 +1617,18 @@ def run(args, environ, out):
             ctx.sha = commit_under_test(caller, environ, git_env)
             out.line(f"{PROG}: the caller is a checkout of {ctx.label} "
                      f"(origin {origin}); the commit under test is {ctx.sha}")
+            if local:
+                out.line(f"{PROG}: --local: steps 3 and 4 read the commit "
+                         "under test from the local checkout (a bare copy of "
+                         f"it with the tags of {display_url(ctx.source)}, "
+                         "reached by git in place of the source); steps 1 "
+                         "and 2 read the source")
         else:
             ctx.caller_desc = f"origin {origin}" if origin else "no origin remote"
             out.line(f"{PROG}: the caller ({ctx.caller_desc}) is not a "
                      "checkout of the packages' source; steps 3 and 4 are "
-                     "skipped")
+                     "skipped" + (" (--local changes nothing)" if local
+                                  else ""))
         out.line(f"baselines: {', '.join(baselines)} (from {path})")
         results = {}
         for name, requests in baselines.items():

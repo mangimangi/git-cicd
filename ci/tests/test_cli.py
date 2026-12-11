@@ -13,6 +13,10 @@ def test_help_prints_usage_and_the_steps():
     assert "check-upgrade.baselines.json" in result.stdout
     assert "$CHECK_UPGRADE_BASELINES" in result.stdout
     assert "VENDORED_OVERRIDES" in result.stdout
+    # The local mode: an unpushed commit, read from the caller's checkout.
+    assert "[--local]" in result.stdout
+    assert "$CHECK_UPGRADE_LOCAL=1" in result.stdout
+    assert "an unpushed\ncommit can be proved" in result.stdout
 
 
 def test_the_check_has_no_version_of_its_own():
