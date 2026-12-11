@@ -6,8 +6,8 @@ Each test builds its world in a scratch repository of its own (rule 13):
 git init, this checkout's git-cicd copied in as the installer puts it, stub
 step files where git-semver installs its tools, and a config. Nothing of
 this repository's .vendored/ is run; the job definitions are read from the
-files (the shipped jobs.json, and this repository's own config for the
-hand-written jobs it holds today), never restated here.
+files (the shipped jobs.json, and this repository's own config, which takes
+them with the include line), never restated here.
 """
 
 import json
@@ -115,21 +115,21 @@ def test_a_limit_without_the_write_token_is_refused(scratch):
         in result.stderr
 
 
-def test_the_shipped_jobs_are_this_repositorys_hand_written_ones():
-    """What this repository writes by hand today is what git-semver ships,
-    so taking them by include changes nothing."""
-    own = json.loads(OWN_CONFIG.read_text())["jobs"]
-    assert {name: own[name] for name in shipped()} == shipped()
+def test_this_repository_takes_the_shipped_jobs_by_the_include_line():
+    """This repository takes both jobs with the README's include line (the
+    limit is what each declares) and writes neither by hand (gcd-f993.6)."""
+    config = json.loads(OWN_CONFIG.read_text())
+    assert INCLUDE in config["include"]
+    assert not set(shipped()) & set(config["jobs"])
 
 
 def test_included_generates_the_same_workflows_as_hand_written(tmp_path):
     """A config taking both jobs from the shipped file with the include line
     generates the same workflows (steps, secrets, triggers, every byte) as
-    one holding this repository's hand-written check-version and release."""
-    own = json.loads(OWN_CONFIG.read_text())["jobs"]
+    one holding the same check-version and release written by hand, as this
+    repository held them before it took them by include."""
     by_hand = Scratch(tmp_path / "by-hand")
-    by_hand.config({"repository": "repo",
-                    "jobs": {name: own[name] for name in shipped()}})
+    by_hand.config({"repository": "repo", "jobs": shipped()})
     included = Scratch(tmp_path / "included")
     included.config({"repository": "repo", "jobs": {},
                      "include": [INCLUDE]})
