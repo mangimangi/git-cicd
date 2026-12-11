@@ -30,6 +30,7 @@ While working, run the tests for what you changed. Run `ci/test.sh` for the pack
 ## What ships
 
 - `git-cicd workspace check` and `workspace list`
+  - issue: gcd-36c3.1
   - vehicle: type: issue
   - source repo: git-cicd
   - target repo: git-cicd
@@ -38,6 +39,7 @@ While working, run the tests for what you changed. Run `ci/test.sh` for the pack
   - acceptance criteria: every test of git-host 0.1.2 has a counterpart here that passes (state both counts; list any test not carried, with its reason); `workspace check` against a stand-in host in a test gives byte for byte the report git-host 0.1.2 gives for the same policy and facts, apart from the tool's name and the file's name (a test that runs both, taking git-host's script from the read-only clone, or compares against outputs recorded from it and committed as fixtures: say which); `workspace list` round-trips the file's repositories; `--help` for both, with `FILES` and `EXIT STATUS`.
 
 - One platform section
+  - issue: gcd-36c3.2
   - vehicle: type: issue
   - source repo: git-cicd
   - target repo: git-cicd
@@ -46,6 +48,7 @@ While working, run the tests for what you changed. Run `ci/test.sh` for the pack
   - acceptance criteria: a test that fails if a platform host name, API path or token variable name appears in `git-cicd/git-cicd` outside the section (written the way the repository's existing structure tests are); `git-cicd start` behaves as before (its tests pass unchanged).
 
 - A shipped `check-host` job
+  - issue: gcd-36c3.3
   - vehicle: type: issue
   - source repo: git-cicd
   - target repo: git-cicd
@@ -54,6 +57,7 @@ While working, run the tests for what you changed. Run `ci/test.sh` for the pack
   - acceptance criteria: an install test shows the file installed and listed in the manifest; a test with a scratch config that includes it shows `git-cicd decide --trigger cron` choosing the job and `git-cicd verify` passing; without the include nothing changes for a repository (existing tests unchanged).
 
 - The token and the documents
+  - issue: gcd-36c3.4
   - vehicle: type: issue
   - source repo: git-cicd
   - target repo: git-cicd
@@ -73,3 +77,29 @@ The `git-cicd` component is raised by a minor (0.7.0); `git-vendored` and `git-s
 - Any change in `mangimangi/git-host` or `mangimangi/git-dev` (git-dev takes the file and the job in a later unit); removing git-host anywhere; the upgrade check's baselines.
 - `update-vendored-workspace`; the other agreed renames; applying anything to a host (the check reports and never applies).
 - A second platform.
+
+## Issues
+
+| Issue | Entry | Blocked by |
+|---|---|---|
+| gcd-36c3.1 | `git-cicd workspace check` and `workspace list` (code and tests moved from git-host 0.1.2; raises git-cicd to 0.7.0) | |
+| gcd-36c3.2 | One platform section (start and the host-fact reader: one client, one token reader, one failure report; structure test) | gcd-36c3.1 |
+| gcd-36c3.3 | A shipped `check-host` job (`git-cicd/templates/jobs.json`, installed as `.vendored/pkg/git-cicd/jobs.json`) | gcd-36c3.1 |
+| gcd-36c3.4 | The token and the documents (README "A workspace", git-host mentions in all three packages, changelog, two copied pearls docs) | gcd-36c3.1, gcd-36c3.3 |
+
+## Refinement decisions
+
+- Four issues, one per entry of "What ships", in the order the doc gives (gcd-36c3.1-.4). Reason: each entry is its own vehicle with its own criteria; .2-.4 need the moved code of .1.
+- gcd-36c3.1 brings git-host's GitHub reader into `git-cicd/git-cicd` in a delimited section of its own beside the start section, adjusting only the "one BEGIN runner adapter" count of `test_the_platform_occurs_only_in_the_adapter_section`; merging into one section is gcd-36c3.2. Reason: moved, not rewritten, then unified in the entry that asks for it.
+- gcd-36c3.1: the commands take only `--file` and `--json`; git-host's `--repository NAME` is not carried and its tests are listed as not carried. Reason: owner decision 2 states the interface, and the doc allows no interface beyond what it states.
+- gcd-36c3.1: the byte-for-byte comparison uses outputs recorded from git-host 0.1.2 and committed as fixtures, not git-host's script run from the clone. Reason: rule 13, the suite must not depend on a clone outside the repository.
+- gcd-36c3.1: tests not carried: `test_readme.py` (git-host's README), `test_vendored_registries.py` (git-host's own registries), `test_network_guard.py` (git-cicd's conftest has the same guard), `tests/bats/*` (git-host's installer and CI). Reason: they prove things of git-host's repository that do not come across.
+- gcd-36c3.1: git-cicd is raised by a minor to 0.7.0 in the first issue; .2-.4 add to that changelog entry without another raise. Reason: one release for the unit, as the doc states.
+- gcd-36c3.1: with no `--file` outside a git checkout, exit 2 asking for `--file`. Reason: the default is "the root of the checkout they run in", which then does not exist.
+- gcd-36c3.2: the merged section gets one banner naming both acts (e.g. `platform adapter: GitHub`), and the structure test moves from `test_start.py` to `git-cicd/tests/test_platform_section.py`, extended with the reader's API paths and token reads. Reason: one section, one count; the existing structure test is the pattern the doc names.
+- gcd-36c3.3: the step is written in array form `[".vendored/pkg/git-cicd/git-cicd", "workspace", "check"]`. Reason: `_validate_step` refuses a string step with whitespace; `include` needs nothing new.
+- gcd-36c3.3: `"branches": ["main"]`, schedule `"0 6 * * 1"`, manual runs allowed by default. Reason: as git-vendored's shipped jobs write the default branch; the doc says weekly and names no time.
+- gcd-36c3.3: `git-cicd/templates/jobs.json` is added to `files` of the component `git-cicd` in `.vendored/configs/git-semver.json`; this repository's own config does not include `check-host`. Reason: a shipped file is released with the package; this repository is not a workspace (git-dev takes the job later).
+- gcd-36c3.4: `git-vendored` and `git-semver` are raised by a patch, since their `README.md` are in their `files`. Reason: the doc's rule for the two components, and `version-check`.
+- gcd-36c3.4: AGENTS.md's "beside git-dev and git-host" stays, archived/other `.pearls/docs/` are not rewritten, and changelog history stays. Reason: they describe what is installed today or history; removing git-host anywhere is out of scope.
+- gcd-36c3.4: the two copied documents keep their names (no `git-host-` prefix). Reason: no file of either name existed in `.pearls/docs/` at refinement.
