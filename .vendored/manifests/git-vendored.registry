@@ -1,5 +1,6 @@
 {
-  "repo": "mangimangi/git-vendored",
+  "repo": "mangimangi/git-cicd",
+  "package": "git-vendored",
   "install_branch": "chore/install-git-vendored",
   "protected": [
     ".vendored/**"
