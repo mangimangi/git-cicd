@@ -1,0 +1,344 @@
+#!/usr/bin/env python3
+"""Stand-in .vendored/install: add or update vendors through git.
+
+Knobs (standin.json beside the checkout this came from, copied to
+.vendored/standin-git-vendored.json when installed):
+  version               this version
+  source                git-vendored's own source (the handover's target)
+  package               git-vendored's package of that source
+  handover              hands `all` / `git-vendored` over to the target
+                        git-vendored
+  regenerates           after an install, update or removal, runs the
+                        installed git-cicd's generate
+  crash_on_cicd_config  `all` crashes reading git-cicd's config
+  fails_on_update       cannot update a vendor that is already installed
+  no_override_line      installs an override without saying so
+  fake_override         says it installs an override, installs the release
+  touch_on_all          every `all` rewrites .vendored/last-run
+  skip_vendors          vendors `all` passes over
+  no_registry           an install writes no registry entry
+  ignores_labels        `latest` passes over no labelled version
+  refuses_tokens        exits 1 when any token variable is set in its
+                        environment (no token reaches a scratch repository)
+"""
+import argparse
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+KNOBS_FILE = HERE.parent / "standin.json"
+# Run from a git-vendored checkout (a handover's target), not as the
+# installed .vendored/install.
+FROM_CHECKOUT = KNOBS_FILE.is_file()
+if not FROM_CHECKOUT:
+    KNOBS_FILE = Path(".vendored/standin-git-vendored.json")
+KNOBS = json.loads(KNOBS_FILE.read_text())
+M = Path(".vendored/manifests")
+TOKENS = ("CICD_WRITE_TOKEN", "CICD_READ_TOKEN", "GH_TOKEN", "GITHUB_TOKEN")
+
+
+def git(*args, cwd=None):
+    return subprocess.run(["git", *args], cwd=cwd, capture_output=True,
+                          text=True)
+
+
+def vtuple(text):
+    return tuple(int(p) for p in text.lstrip("v").split("."))
+
+
+def read(path):
+    return path.read_text().strip() if path.is_file() else None
+
+
+def overridden_sha(name, source):
+    """The commit VENDORED_OVERRIDES names for this vendor (pairs
+    <name-or-source>=<40-hex sha>, read by the installer itself; a source
+    covers every vendor installed from it), or None."""
+    keys = {name, source, source + ".git", f"git:{source}"}
+    for pair in filter(None, os.environ.get("VENDORED_OVERRIDES", "").split(",")):
+        key, ref = pair.rsplit("=", 1)
+        if key in keys:
+            return ref
+    return None
+
+
+def labels_of(source):
+    """{tag: [label]} from release-labels.json on the source's default
+    branch, read through git (none with the knob ignores_labels)."""
+    if KNOBS.get("ignores_labels"):
+        return {}
+    with tempfile.TemporaryDirectory() as tmp:
+        git("init", "--quiet", tmp)
+        if git("fetch", "--quiet", "--depth", "1", source, "HEAD",
+               cwd=tmp).returncode != 0:
+            return {}
+        shown = git("show", "FETCH_HEAD:release-labels.json", cwd=tmp)
+        if shown.returncode != 0:
+            return {}
+        return json.loads(shown.stdout)["versions"]
+
+
+def series_version(tag, package):
+    """The X.Y.Z of a tag of the series (vX.Y.Z at the root,
+    <package>/vX.Y.Z for a package), or None."""
+    prefix = f"{package}/v" if package else "v"
+    rest = tag[len(prefix):] if tag.startswith(prefix) else None
+    if rest and "/" not in rest and all(p.isdigit() for p in rest.split(".")) \
+            and len(rest.split(".")) == 3:
+        return rest
+    return None
+
+
+def resolve(name, source, request, package=None):
+    """(version-or-ref, tag-or-ref, sha, overridden)."""
+    sha = overridden_sha(name, source)
+    if sha:
+        with tempfile.TemporaryDirectory() as tmp:
+            git("init", "--quiet", tmp)
+            r = git("fetch", "--quiet", "--depth", "1", source, sha, cwd=tmp)
+        if r.returncode != 0:
+            print(f"::error::{name}: {source} has no commit {sha}\n{r.stderr}")
+            sys.exit(1)
+        return sha, sha, sha, True
+    out = git("ls-remote", "--tags", source)
+    if out.returncode != 0:
+        print(f"::error::Cannot access repo: {source}\n{out.stdout}{out.stderr}")
+        sys.exit(1)
+    tags = {}
+    for line in out.stdout.splitlines():
+        sha, ref = line.split("\t")
+        tag = ref[len("refs/tags/"):]
+        bare = tag[:-3] if tag.endswith("^{}") else tag
+        tags.setdefault(bare, sha)
+        if tag.endswith("^{}"):
+            tags[bare] = sha
+    tags = {tag: sha for tag, sha in tags.items()
+            if series_version(tag, package)}
+    if request == "latest":
+        labels = labels_of(source)
+        ruled_out = {tag for tag, found in labels.items()
+                     if any(label.get("name") in ("defect", "eol")
+                            for label in found)}
+        tag = max((t for t in tags if t not in ruled_out),
+                  key=lambda t: vtuple(series_version(t, package)))
+    else:
+        tag = (f"{package}/v" if package else "v") + request.lstrip("v")
+        if tag not in tags:
+            print(f"::error::{name}: no tag {tag}")
+            sys.exit(1)
+    return series_version(tag, package), tag, tags[tag], False
+
+
+def fetch(source, ref, sha, overridden, dest):
+    if overridden:
+        git("init", "--quiet", str(dest))
+        r = git("fetch", "--quiet", "--depth", "1", source, sha, cwd=dest)
+        if r.returncode == 0:
+            r = git("checkout", "--quiet", "FETCH_HEAD", cwd=dest)
+    else:
+        r = git("-c", "advice.detachedHead=false", "clone", "--quiet",
+                "--depth", "1", "--branch", ref, source, str(dest))
+    if r.returncode != 0:
+        print(f"::error::Cannot access repo: {source}\n{r.stderr}")
+        sys.exit(1)
+
+
+def install_vendor(name, source, request, force=False, package=None):
+    version, ref, sha, overridden = resolve(name, source, request, package)
+    if overridden and KNOBS.get("fake_override"):
+        print(f"::warning::{name}: installing override {ref} ({sha}), not a "
+              "release; labels not consulted")
+        saved = os.environ.pop("VENDORED_OVERRIDES")
+        version, ref, sha, overridden = resolve(name, source, request,
+                                                package)
+        os.environ["VENDORED_OVERRIDES"] = saved
+    if read(M / f"{name}.version") == version and \
+            read(M / f"{name}.commit") == sha and not force:
+        print(f"{name}: already at {version}, skipping")
+        return False
+    if KNOBS.get("fails_on_update") and (M / f"{name}.version").is_file():
+        print(f"::error::Cannot access repo: {source}")
+        sys.exit(1)
+    if overridden and not KNOBS.get("no_override_line"):
+        print(f"::warning::{name}: installing override {ref} ({sha}), not a "
+              "release; labels not consulted")
+    with tempfile.TemporaryDirectory() as tmp:
+        checkout = Path(tmp) / name
+        fetch(source, ref, sha, overridden, checkout)
+        manifest = Path(tmp) / "manifest"
+        env = dict(os.environ, VENDOR_REPO=source, VENDOR_REF=ref,
+                   VENDOR_CHECKOUT=str(checkout), VENDOR_MANIFEST=str(manifest))
+        if name != "git-vendored":
+            env["VENDOR_INSTALL_DIR"] = f".vendored/pkg/{name}"
+        env.pop("VENDOR_PACKAGE", None)
+        if package:
+            env["VENDOR_PACKAGE"] = package
+        script = checkout / package / "install.sh" if package else \
+            checkout / "install.sh"
+        r = subprocess.run(["bash", str(script), version], env=env)
+        if r.returncode != 0:
+            print(f"::error::{name}: install.sh failed")
+            sys.exit(1)
+        M.mkdir(parents=True, exist_ok=True)
+        (M / f"{name}.files").write_text(manifest.read_text())
+    (M / f"{name}.version").write_text(version + "\n")
+    (M / f"{name}.commit").write_text(sha + "\n")
+    registry = M / f"{name}.registry"
+    if not registry.is_file() and not KNOBS.get("no_registry"):
+        entry = {"repo": source, "install_branch": f"chore/install-{name}"}
+        if package:
+            entry["package"] = package
+        registry.write_text(json.dumps(entry) + "\n")
+    print(f"{name}: installed {version}")
+    return True
+
+
+def registered():
+    return {p.stem: json.loads(p.read_text())["repo"]
+            for p in sorted(M.glob("*.registry"))}
+
+
+def package_of(name):
+    """The package a vendor is installed from: its registry's, else (for
+    git-vendored, not yet registered) the one its knobs name."""
+    registry = M / f"{name}.registry"
+    if registry.is_file():
+        return json.loads(registry.read_text()).get("package")
+    return KNOBS.get("package") if name == "git-vendored" else None
+
+
+def split_address(target):
+    """(source, package) of <source>:<package> (the colon after the last
+    /), else (target, None)."""
+    slash = target.rfind("/")
+    colon = target.find(":", slash + 1)
+    if colon >= 0:
+        return target[:colon], target[colon + 1:]
+    return target, None
+
+
+def name_of(target):
+    source, package = split_address(target)
+    if package:
+        return package
+    base = source.rstrip("/").split("/")[-1]
+    return base[:-4] if base.endswith(".git") else base
+
+
+HANDED_OVER = []
+
+
+def regenerate():
+    """What git-vendored does after an install, update or removal: the
+    installed git-cicd's generate (unless the knob regenerates is off)."""
+    cicd = Path(".vendored/pkg/git-cicd/git-cicd")
+    if KNOBS.get("regenerates") and not HANDED_OVER and cicd.is_file():
+        subprocess.run([sys.executable, str(cicd), "generate"], check=True)
+
+
+def main():
+    code = run()
+    if code == 0:
+        regenerate()
+    return code
+
+
+def run():
+    parser = argparse.ArgumentParser(prog="install")
+    parser.add_argument("target", nargs="?", default="all")
+    parser.add_argument("--version", default="latest")
+    parser.add_argument("--force", action="store_true")
+    parser.add_argument("--pr", action="store_true")
+    args = parser.parse_args()
+    if KNOBS.get("refuses_tokens") and any(os.environ.get(name)
+                                           for name in TOKENS):
+        print("::error::a token reached the installer")
+        return 1
+    if args.pr:
+        print("::error::the stand-in opens no pull request")
+        return 1
+    vendors = registered()
+    gv_source = vendors.get("git-vendored", KNOBS["source"])
+    gv_package = package_of("git-vendored")
+    self_target = args.target in ("all", "git-vendored", gv_source)
+    if KNOBS.get("handover") and self_target and \
+            not os.environ.get("GIT_VENDORED_HANDOVER"):
+        version, ref, sha, overridden = resolve(
+            "git-vendored", gv_source,
+            args.version if args.target != "all" else "latest", gv_package)
+        if read(M / "git-vendored.commit") != sha:
+            print(f"handing over to git-vendored {version}")
+            HANDED_OVER.append(version)
+            with tempfile.TemporaryDirectory() as tmp:
+                checkout = Path(tmp) / "git-vendored"
+                fetch(gv_source, ref, sha, overridden, checkout)
+                home = checkout / gv_package if gv_package else checkout
+                r = subprocess.run(
+                    [sys.executable, str(home / "templates/install"),
+                     *sys.argv[1:]],
+                    env=dict(os.environ, GIT_VENDORED_HANDOVER="1"))
+                return r.returncode
+    if os.environ.get("GIT_VENDORED_HANDOVER") and self_target and \
+            FROM_CHECKOUT:
+        # This is the handed-over installer: install git-vendored from the
+        # checkout it runs from, then the rest with this code.
+        checkout = HERE.parent
+        sha = git("rev-parse", "HEAD", cwd=checkout).stdout.strip()
+        ov = os.environ.get("VENDORED_OVERRIDES", "")
+        version = sha if sha in ov else KNOBS["version"]
+        if sha in ov:
+            print(f"::warning::git-vendored: installing override {sha} "
+                  f"({sha}), not a release; labels not consulted")
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = Path(tmp) / "manifest"
+            subprocess.run(["bash", str(checkout / "install.sh"), version],
+                           env=dict(os.environ, VENDOR_CHECKOUT=str(checkout),
+                                    VENDOR_MANIFEST=str(manifest)), check=True)
+            M.mkdir(parents=True, exist_ok=True)
+            (M / "git-vendored.files").write_text(manifest.read_text())
+        (M / "git-vendored.version").write_text(version + "\n")
+        (M / "git-vendored.commit").write_text(sha + "\n")
+        if "git-vendored" not in vendors:
+            entry = {"repo": gv_source,
+                     "install_branch": "chore/install-git-vendored"}
+            if gv_package:
+                entry["package"] = gv_package
+            (M / "git-vendored.registry").write_text(json.dumps(entry) + "\n")
+        vendors = registered()
+    if args.target == "all":
+        if KNOBS.get("crash_on_cicd_config"):
+            config = Path(".vendored/configs/git-cicd.json")
+            if config.is_file():
+                json.loads(config.read_text())["vendors"]["git-cicd"]
+        if KNOBS.get("touch_on_all"):
+            last = Path(".vendored/last-run")
+            last.write_text(str(int(read(last) or 0) + 1) + "\n")
+        for name, source in vendors.items():
+            if name == "git-vendored" and os.environ.get("GIT_VENDORED_HANDOVER"):
+                continue
+            if name in KNOBS.get("skip_vendors", []):
+                continue
+            install_vendor(name, source, "latest", args.force,
+                           package_of(name))
+        return 0
+    if os.environ.get("GIT_VENDORED_HANDOVER") and self_target and \
+            FROM_CHECKOUT:
+        return 0
+    # The installed installer, updating git-vendored by name (at its own
+    # version, GIT_VENDORED_HANDOVER set so there is no handover), installs
+    # it like any vendor and so registers it.
+    name = args.target if args.target in vendors else name_of(args.target)
+    source, package = split_address(args.target)
+    source = vendors.get(name, gv_source if name == "git-vendored"
+                         else source)
+    install_vendor(name, source, args.version, args.force,
+                   package or package_of(name))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

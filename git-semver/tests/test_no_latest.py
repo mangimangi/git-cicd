@@ -72,7 +72,10 @@ def world(tmp_path):
     gh_log = tmp_path / "gh.log"
     bin_dir.mkdir()
     gh = bin_dir / "gh"
-    gh.write_text(f'#!/bin/sh\necho "$*" >> "{gh_log}"\n')
+    # No release page exists: `gh release view` fails as gh does for one.
+    gh.write_text(f'#!/bin/sh\necho "$*" >> "{gh_log}"\n'
+                  'if [ "$1 $2" = "release view" ]; then\n'
+                  "  echo 'release not found' >&2; exit 1\nfi\n")
     gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
 
     g(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))

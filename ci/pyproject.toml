@@ -1,0 +1,22 @@
+# ci/ holds this repository's own checks; ci/check-upgrade is the one with
+# tests (ci/tests/), run by ci/test.sh from this directory.
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+# Line coverage of the check, by path (matched anywhere, as the check runs
+# from a caller directory outside this checkout). `patch = ["subprocess"]`
+# (coverage 7.10+) also measures the check when a test starts it as a
+# subprocess; each process writes its own data file, which pytest-cov
+# combines. ci/test.sh fails below fail_under, as git-cicd/pyproject.toml's
+# gate does.
+[tool.coverage.run]
+include = ["*/ci/check-upgrade"]
+patch = ["subprocess"]
+parallel = true
+
+[tool.coverage.report]
+fail_under = 99
+show_missing = true
+skip_empty = true
+precision = 1

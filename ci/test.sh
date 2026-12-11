@@ -30,9 +30,16 @@
 # In CI (CI set) a missing pytest-cov fails the step, so the gate is never
 # skipped; locally the suite still runs and says coverage was not checked.
 #
+# After the packages, the suite of this repository's own check under ci/,
+# ci/check-upgrade: ci/tests/, run the same way from ci/ (ci/pyproject.toml:
+# coverage of ci/check-upgrade, measured in the pytest process and in every
+# run of the check a test starts, failing below 99%), with the Python of
+# git-cicd/pyproject.toml's floor, the one ci/setup.sh installs.
+#
 # The suite never reads a real token: git-cicd/tests/conftest.py (an autouse
 # fixture) and git-cicd/tests/bats/helper.bash remove CICD_WRITE_TOKEN,
-# CICD_READ_TOKEN, GH_TOKEN and GITHUB_TOKEN before every test.
+# CICD_READ_TOKEN, GH_TOKEN and GITHUB_TOKEN before every test, as
+# ci/tests/conftest.py does for the check's suite.
 # This script sets each of them to a sentinel value first, and a test in each
 # suite fails while one is set, so removing the guard fails the step.
 set -euo pipefail
@@ -57,15 +64,12 @@ if [ -z "$BATS" ] && [ -x "$CACHE/bats/bin/bats" ]; then
 fi
 
 STATUS=0
-for PACKAGE in "${PACKAGES[@]}"; do
-    cd "$TOP/$PACKAGE"
-    if [ -f ci/test.sh ]; then
-        echo "ci/test.sh: $PACKAGE has its own ci/test.sh; running $PACKAGE/ci/test.sh"
-        bash ci/test.sh || STATUS=$?
-        cd "$TOP"
-        continue
-    fi
-    FLOOR="$(sed -n 's/^requires-python *= *">= *\([0-9][0-9.]*\)".*/\1/p' pyproject.toml | head -n1)"
+
+# pytest_suite FLOOR: run tests/ of the current directory under pytest, with
+# coverage by its pyproject.toml when pytest-cov is installed, with the
+# virtualenv of Python FLOOR (or a python3 that has pytest).
+pytest_suite() {
+    local FLOOR="$1" VENV PYTHON DATA COV
     VENV="$CACHE/venv-$FLOOR"
 
     if [ -x "$VENV/bin/python" ]; then
@@ -91,6 +95,17 @@ for PACKAGE in "${PACKAGES[@]}"; do
         echo "ci/test.sh: pytest-cov is not installed; coverage was not measured or checked (run: ./git-cicd check --setup)"
     fi
     "$PYTHON" -m pytest tests/ -v "${COV[@]}" || STATUS=$?
+}
+
+for PACKAGE in "${PACKAGES[@]}"; do
+    cd "$TOP/$PACKAGE"
+    if [ -f ci/test.sh ]; then
+        echo "ci/test.sh: $PACKAGE has its own ci/test.sh; running $PACKAGE/ci/test.sh"
+        bash ci/test.sh || STATUS=$?
+        cd "$TOP"
+        continue
+    fi
+    pytest_suite "$(sed -n 's/^requires-python *= *">= *\([0-9][0-9.]*\)".*/\1/p' pyproject.toml | head -n1)"
 
     cd "$TOP"
     if [ ! -d "$PACKAGE/tests/bats" ]; then
@@ -105,4 +120,13 @@ for PACKAGE in "${PACKAGES[@]}"; do
         echo "ci/test.sh: bats is not installed; the shell tests (tests/bats/) did not run (install it with: ./git-cicd check --setup)"
     fi
 done
+
+# This repository's own check, ci/check-upgrade: ci/tests/ from ci/ (when
+# there is such a suite).
+if [ -d "$TOP/ci/tests" ]; then
+    echo "ci/test.sh: the tests of ci/check-upgrade (ci/tests/)"
+    cd "$TOP/ci"
+    pytest_suite "$(sed -n 's/^requires-python *= *">= *\([0-9][0-9.]*\)".*/\1/p' "$TOP/git-cicd/pyproject.toml" | head -n1)"
+    cd "$TOP"
+fi
 exit "$STATUS"

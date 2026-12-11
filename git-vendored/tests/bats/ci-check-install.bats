@@ -7,8 +7,8 @@
 # eight cases (install, labelled, override, remove (with --pr), registry,
 # upgrade, first, unreadable), the three regenerate cases (regenerate,
 # regenerate-old-limit, regenerate-control), the four package cases (package,
-# package-labelled, package-override, package-bare) and the move case with
-# their failures.
+# package-labelled, package-override, package-bare), the move case and the
+# workspace case (update-vendored-workspace, gcd-f993.2) with their failures.
 
 load ci-helpers
 
@@ -36,10 +36,14 @@ echo "${STUB_BOOTSTRAP_RECORDS:-$1}" > .vendored/manifests/git-vendored.version
 # The files it ships for git-cicd, unless a test leaves one out.
 pkg=.vendored/pkg/git-vendored
 mkdir -p "$pkg" .vendored/manifests
-for f in update-vendored.sh remove-vendored.sh jobs.json; do
+for f in update-vendored.sh remove-vendored.sh update-vendored-workspace jobs.json; do
     [ "$f" = "${STUB_NOT_SHIPPED:-}" ] && continue
     echo "# $f" > "$pkg/$f"
-    case "$f" in *.sh) [ -n "${STUB_NOT_EXECUTABLE:-}" ] || chmod +x "$pkg/$f" ;; esac
+    # the workspace step is Python, run by its #! line (the python3 stub)
+    [ "$f" = update-vendored-workspace ] && printf '#!/usr/bin/env python3\n' > "$pkg/$f"
+    case "$f" in *.sh|update-vendored-workspace)
+        case "${STUB_NOT_EXECUTABLE:-}" in 1|"$f") ;; *) chmod +x "$pkg/$f" ;; esac ;;
+    esac
     [ "$f" = "${STUB_NOT_LISTED:-}" ] || echo "$pkg/$f" >> .vendored/manifests/git-vendored.files
 done
 exit "${STUB_BOOTSTRAP_STATUS:-0}"
@@ -69,7 +73,7 @@ case "$*" in
         printf '%s\n' "$STUB_LABELS"
         exit 0 ;;
     "init -q .") mkdir -p .git ;;
-    "init -q -b main "*/vendor-suite) mkdir -p "$5" ;;
+    "init -q -b main "*) mkdir -p "$5" ;;
     "-C "*"/vendor-suite "*" rev-parse "*) echo "suite-${!#}" ;;
     "rev-parse HEAD") echo "install-commit-sha" ;;
     "symbolic-ref --short HEAD") echo "${STUB_NOW_ON:-main}" ;;
@@ -406,6 +410,27 @@ CICD
         echo "$sha" > .vendored/manifests/git-vendored.commit
         echo "::warning::git-vendored: installing override $sha ($sha), not a release; labels not consulted"
         ;;
+    */update-vendored-workspace)
+        # The shipped workspace step, acted out: it reads the list through
+        # GIT_CICD (whose workspace list runs this checkout's git-cicd, so
+        # python3 again) and starts what the STUB_WS_ variables say.
+        echo "workspace step mode=${CICD_INPUT_MODE:-} git_cicd=$GIT_CICD" >> "$STUB_LOG"
+        cat git-cicd.workspace.json >> "$STUB_LOG"
+        "$GIT_CICD" workspace list --json
+        ws="$PWD/.git/workspace"
+        if [ "${CICD_INPUT_MODE:-outdated}" = everywhere ]; then
+            for r in repo-behind repo-current; do
+                "$GIT_CICD" start update-vendored --repo "file://$ws/$r" --input vendor=all
+            done
+            [ -n "${STUB_WS_EVERYWHERE_ONE:-}" ] || "$GIT_CICD" start update-vendored --input vendor=all
+        else
+            echo "repo-behind: behind: tool 1.0.0 < ${STUB_WS_TARGET:-1.1.0}; starting the update"
+            echo "repo-current: up to date"
+            "$GIT_CICD" start update-vendored --repo "file://$ws/repo-behind" --input "vendor=${STUB_WS_VENDOR:-all}"
+            [ -z "${STUB_WS_STARTS_CURRENT:-}" ] || \
+                "$GIT_CICD" start update-vendored --repo "file://$ws/repo-current" --input vendor=all
+        fi
+        exit "${STUB_WS_STATUS:-0}" ;;
     .vendored/check)
         echo "check branch=$CICD_SOURCE_BRANCH head=$GITHUB_HEAD_REF" >> "$STUB_LOG"
         if [ "$CICD_SOURCE_BRANCH" = chore/not-a-removal ]; then
@@ -479,11 +504,11 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     logged "git init -q ."
     [ "$(count 'python3 [.vendored/install]')" -eq 41 ]
     ! logged "gh_token=$SENTINEL"
-    [ "$(count 'gh_token=<unset> others=')" -eq 102 ]
-    [ "$(count 'commit -q -m')" -eq 64 ]
-    # the candidate is bootstrapped in fourteen cases (upgrade and unreadable
+    [ "$(count 'gh_token=<unset> others=')" -eq 107 ]
+    [ "$(count 'commit -q -m')" -eq 72 ]
+    # the candidate is bootstrapped in fifteen cases (upgrade and unreadable
     # start from it), from the package directory
-    [ "$(count 'install.sh [7.8.9]')" -eq 14 ]
+    [ "$(count 'install.sh [7.8.9]')" -eq 15 ]
     no_scratch_left
 }
 
@@ -496,10 +521,10 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     [[ "$output" != *"anonymous run only"* ]]
     [[ "$output" != *"$SENTINEL"* ]]
     [[ "$output" != *outer* ]]
-    [ "$(count 'gh_token=<unset> others=')" -eq 102 ]
-    [ "$(count "gh_token=$SENTINEL others=")" -eq 102 ]
+    [ "$(count 'gh_token=<unset> others=')" -eq 107 ]
+    [ "$(count "gh_token=$SENTINEL others=")" -eq 107 ]
     ! logged "others=outer"
-    [ "$(count 'install.sh [7.8.9]')" -eq 28 ]
+    [ "$(count 'install.sh [7.8.9]')" -eq 30 ]
     no_scratch_left
 }
 
@@ -507,14 +532,14 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     run_step CICD_WRITE_TOKEN=
     [ "$status" -eq 0 ]
     [[ "$output" == *"anonymous run only"* ]]
-    [ "$(count 'install.sh [7.8.9]')" -eq 14 ]
+    [ "$(count 'install.sh [7.8.9]')" -eq 15 ]
 }
 
 @test "the checkout's extraheader is copied into the scratch, its value never printed" {
     run_step CICD_WRITE_TOKEN="$SENTINEL"
     [ "$status" -eq 0 ]
     logged "git -C $WORK get-regexp"
-    [ "$(wc -l < "$STUB_GIT_CONFIG")" -eq 36 ]
+    [ "$(wc -l < "$STUB_GIT_CONFIG")" -eq 38 ]
     while IFS=$'\t' read -r dir key value; do
         [[ "$dir" == "$WORK/.check-install."* ]]
         [ "$key" = "http.https://github.com/.extraheader" ]
@@ -559,7 +584,7 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
 
 @test "the bootstrap's shipped jobs file and step scripts are checked" {
     local f
-    for f in update-vendored.sh remove-vendored.sh jobs.json; do
+    for f in update-vendored.sh remove-vendored.sh update-vendored-workspace jobs.json; do
         : > "$STUB_LOG"
         run_step STUB_NOT_SHIPPED="$f"
         [ "$status" -eq 1 ]
@@ -1351,3 +1376,82 @@ move_fails() {
     [[ "$output" == *"::error::check-install: cannot fetch the tags of https://github.com/mangimangi/git-cicd.git"* ]]
 }
 
+
+# ── update-vendored-workspace (gcd-f993.2) ──────────────────────────────
+
+@test "workspace: runs by name in both runs" {
+    run_step CICD_WRITE_TOKEN="$SENTINEL"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"check-install: anonymous run, case workspace, passed"* ]]
+    [[ "$output" == *"check-install: token (CICD_WRITE_TOKEN) run, case workspace, passed"* ]]
+    [[ "$output" != *"$SENTINEL"* ]]
+    no_scratch_left
+}
+
+@test "workspace: the installed step run with the stand-in git-cicd; only the behind repository started, then both" {
+    run_step
+    [ "$status" -eq 0 ]
+    # the source and the three repositories are made with git
+    logged "git init -q -b main $WORK/.check-install."
+    logged "/.git/workspace/tool"
+    logged "tag v1.2.0"
+    logged "/.git/workspace/repo-behind"
+    logged "/.git/workspace/repo-current"
+    logged "git remote add origin file://$WORK/.check-install."
+    # the workspace file names both by file:// URL
+    logged '"repo-behind": {"url": "file://'"$WORK"'/.check-install.'
+    logged '"repo-current": {"url": "file://'"$WORK"'/.check-install.'
+    # run twice from the root by its #! line, GIT_CICD the stand-in
+    [ "$(count 'python3 [./.vendored/pkg/git-vendored/update-vendored-workspace]')" -eq 2 ]
+    logged "workspace step mode= git_cicd=$WORK/.check-install."
+    logged "workspace step mode=everywhere git_cicd=$WORK/.check-install."
+    # workspace list is this checkout's git-cicd
+    logged "python3 [$WORK/git-cicd/git-cicd] [workspace] [list] [--json]"
+    [[ "$output" == *"git-cicd start update-vendored --repo file://$WORK/.check-install."*"/.git/workspace/repo-behind --input vendor=all recorded, not started"* ]]
+    [[ "$output" == *"check-install: update-vendored-workspace started repo-behind alone"* ]]
+}
+
+@test "workspace: the up-to-date repository started fails the step" {
+    run_step STUB_WS_STARTS_CURRENT=1
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"mode outdated started '"*"expected repo-behind alone with vendor=all"* ]]
+    [[ "$output" == *"case workspace, failed"* ]]
+    no_scratch_left
+}
+
+@test "workspace: a start without vendor=all fails the step" {
+    run_step STUB_WS_VENDOR=tool
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"expected repo-behind alone with vendor=all"* ]]
+}
+
+@test "workspace: the labelled release as the target fails the step" {
+    run_step STUB_WS_TARGET=1.2.0
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"expected in the output: repo-behind: behind: tool 1.0.0 < 1.1.0"* ]]
+}
+
+@test "workspace: a step exiting non-zero fails the step" {
+    run_step STUB_WS_STATUS=1
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"update-vendored-workspace (mode outdated) failed"* ]]
+}
+
+@test "workspace: mode everywhere not starting every repository fails the step" {
+    run_step STUB_WS_EVERYWHERE_ONE=1
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"mode everywhere did not start the workspace itself"* ]]
+}
+
+@test "workspace: the step installed but not executable fails the step" {
+    run_step STUB_NOT_EXECUTABLE=update-vendored-workspace
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"installed .vendored/pkg/git-vendored/update-vendored-workspace not executable"* ]]
+    no_scratch_left
+}
+
+@test "workspace: the step missing from the manifest fails the step" {
+    run_step STUB_NOT_LISTED=update-vendored-workspace
+    [ "$status" -eq 1 ]
+    [[ "$output" == *".vendored/pkg/git-vendored/update-vendored-workspace is not listed in .vendored/manifests/git-vendored.files"* ]]
+}

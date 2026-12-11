@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "tool": "git-semver",
+  "requires": [
+    {"fact": "branch.up_to_date_before_merge", "pattern": "main", "is": true,
+     "why": "the stand-in git-semver states one requirement of its host"}
+  ]
+}

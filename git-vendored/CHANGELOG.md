@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.7.0] - 2026-12-11
+
+### Added
+- added: the shipped job `update-vendored-workspace` (Update Vendored Workspace) in `jobs.json`, with its step `.vendored/pkg/git-vendored/update-vendored-workspace` (Python, from `templates/update-vendored-workspace`), installed by `install.sh` (executable, in the manifest). It is git-dev's `roll-out` (`ci/roll-out.sh`, job `roll-out`, git-dev main 2fdb76e), renamed and moved here: it starts `update-vendored` (`git-cicd start update-vendored [--repo <url>] --input vendor=<vendor>`) in every repository of a workspace that has a vendor behind, and in the workspace itself without `--repo`. What changed from `roll-out`: the repositories come from `git-cicd workspace list --json` (no file of git-cicd's is read; git-cicd gains nothing); it knows packages, comparing a vendor installed from `<repo>:<package>` within the `<package>/vX.Y.Z` series; and it reads labels, so the newest release is the newest no `defect` or `eol` label in the source's `release-labels.json` rules out, asked of the installed `.vendored/install` (loaded as a module: `ls_remote`, `read_labels`, `package_prefix`, `choose_version`), never a second rule. A labels file that cannot be read counts as an unreadable source (named and started). Reads use `CICD_READ_TOKEN`, starts `CICD_WRITE_TOKEN`; the job declares both. Inputs `vendor` (default `all`) and `mode` (`outdated`, default and the schedule's, or `everywhere`); schedule `23 7 * * *`, as `roll-out`'s; exit 1 when a start failed, 2 for a usage error (README, "update-vendored-workspace") (gcd-f993.1, gcd-f993.2)
+- `ci/check-install.sh` has the case `workspace`: the candidate's installed step run through git against scratch repositories (a source whose newest release is labelled `defect`, one repository behind, one up to date), `workspace list` answered by this checkout's `git-cicd/git-cicd`, `start` recorded: only the behind repository is started, with `vendor=all`, never to the labelled release; mode `everywhere` starts both (gcd-f993.2)
+- the line coverage gate (99%, in total and per file) covers `templates/update-vendored-workspace` too (gcd-f993.1)
+
+### Upgrading
+- Nothing to do for a repository. A workspace that ran git-dev's `roll-out` takes the job with the include line in README, "update-vendored-workspace" (limited to `CICD_READ_TOKEN` and `CICD_WRITE_TOKEN`), and has git-cicd installed with a `git-cicd.workspace.json` at its root.
+
 ## [0.6.0] - 2026-12-11
 
 ### Changed

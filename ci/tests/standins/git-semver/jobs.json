@@ -1,0 +1,15 @@
+{
+  "jobs": {
+    "check-version": {
+      "on": ["open"],
+      "branches": ["main"],
+      "steps": [[".vendored/pkg/git-semver/git-semver", "check-bump"]],
+      "secrets": ["CICD_WRITE_TOKEN"]
+    },
+    "release": {
+      "on": ["merge"],
+      "branches": ["main"],
+      "steps": [".vendored/pkg/git-semver/git-semver"]
+    }
+  }
+}

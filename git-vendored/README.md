@@ -240,13 +240,14 @@ The vendor check (`.vendored/check`) reads the vendors registered at the pull re
 
 ## The jobs git-vendored ships
 
-`install.sh` installs two [git-cicd](https://github.com/mangimangi/git-cicd) jobs with their step scripts, so a repository that runs its CI through git-cicd takes them instead of writing its own. They are installed, listed in git-vendored's manifest and protected like every installed file:
+`install.sh` installs three [git-cicd](https://github.com/mangimangi/git-cicd) jobs with their step scripts, so a repository that runs its CI through git-cicd takes them instead of writing its own: `update-vendored` and `remove-vendored` for any repository, and [`update-vendored-workspace`](#update-vendored-workspace) for a workspace. They are installed, listed in git-vendored's manifest and protected like every installed file:
 
 | File | What it is |
 |------|------------|
-| `.vendored/pkg/git-vendored/jobs.json` | the two jobs, written exactly as jobs in a git-cicd config |
+| `.vendored/pkg/git-vendored/jobs.json` | the three jobs, written exactly as jobs in a git-cicd config |
 | `.vendored/pkg/git-vendored/update-vendored.sh` | the step of `update-vendored` |
 | `.vendored/pkg/git-vendored/remove-vendored.sh` | the step of `remove-vendored` |
+| `.vendored/pkg/git-vendored/update-vendored-workspace` | the step of `update-vendored-workspace` (Python) |
 
 Take them with an include line in `.vendored/configs/git-cicd.json` (git-cicd's README, "Inheriting a job from a file (include)"):
 
@@ -261,7 +262,7 @@ then run `.vendored/pkg/git-cicd/git-cicd generate` and commit the workflows it 
 
 Each input reaches the command as one argument, never through a shell, so a value is passed verbatim and never executed; no token is printed.
 
-**Your own schedule or settings.** The jobs are started, not scheduled. A repository that wants another trigger (a `cron`, other branches, another secret) does not include that job: it declares its own job in its config, with the shipped script as its step, for example
+**Your own schedule or settings.** `update-vendored` and `remove-vendored` are started, not scheduled. A repository that wants another trigger (a `cron`, other branches, another secret) does not include that job: it declares its own job in its config, with the shipped script as its step, for example
 
 ```json
 "update-vendored": {
@@ -278,7 +279,25 @@ Each input reaches the command as one argument, never through a shell, so a valu
 
 and keeps the include line for the other job only, or drops it.
 
-**The tools are not married.** git-vendored only ships a file in git-cicd's documented format and two shell scripts; nothing in `.vendored/install`, `.vendored/remove` or any other git-vendored command reads them, and a repository that does not use git-cicd ignores them.
+### `update-vendored-workspace`
+
+**Update Vendored Workspace** starts `update-vendored` in every repository of a workspace that has a vendor behind. It runs from the workspace's root, on a schedule (`"on": ["cron"]`, `23 7 * * *`) on `main`, and by hand. For each repository, and the workspace itself (its `origin`, started without `--repo`), it fetches the default branch with git and compares each installed vendor's `.vendored/manifests/<vendor>.version` with the newest release of the source its `.vendored/manifests/<vendor>.registry` names that no `defect` or `eol` label in the source's `release-labels.json` rules out (see [Labels](#labels-versions-a-publisher-ruled-out)); a package vendor (`repo` and `package`) is compared within its own `<package>/vX.Y.Z` series. That release is the one `.vendored/install` would install for `latest`: the step loads the installed `.vendored/install` and asks it, so there is one rule. Where a vendor is behind it runs `git-cicd start update-vendored [--repo <url>] --input vendor=<vendor>`. A repository that cannot be read, or whose vendor's source or labels cannot be read, is named with git's reason and started.
+
+A workspace must have git-cicd and git-vendored installed and a `git-cicd.workspace.json` at its root: the step reads the repositories (names and URLs) through `git-cicd workspace list --json` (git-cicd's README, "A workspace"), never the file itself.
+
+Inputs:
+- `vendor`: the vendor to look at and update in each repository, or `all` (default). A repository that does not vendor it is not started.
+- `mode`: `outdated` (default, and what the schedule runs) starts only the repositories with a vendor behind; `everywhere` starts every repository without looking.
+
+Secrets, declared by purpose even where one token can do both: `CICD_READ_TOKEN` reads the repositories and the vendors' sources (handed to git as a header in the environment, scoped to the URL read), and `CICD_WRITE_TOKEN` starts the workflows (`git-cicd start` reads it). No token is printed. A workspace takes the job with the other two, limited to exactly those two secrets:
+
+```json
+"include": [{"path": ".vendored/pkg/git-vendored/jobs.json", "jobs": {"update-vendored": {"secrets": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]}, "remove-vendored": {"secrets": ["CICD_WRITE_TOKEN"]}, "update-vendored-workspace": {"secrets": ["CICD_READ_TOKEN", "CICD_WRITE_TOKEN"]}}}]
+```
+
+It exits 0 when every start it made succeeded (saying so when nothing needed starting), 1 when any start failed (each named), and 2 for a usage error: a `mode` other than `outdated` or `everywhere`, a `git-cicd workspace list` that fails, or no `.vendored/install` to compare with.
+
+**The tools are not married.** git-vendored only ships a file in git-cicd's documented format and its step scripts; nothing in `.vendored/install`, `.vendored/remove` or any other git-vendored command reads them, and a repository that does not use git-cicd ignores them.
 
 ## Configuration
 
@@ -563,12 +582,12 @@ This requires the vendor repo to have updated its `install.sh` to use `$VENDOR_I
 
 ## Old names still read
 
-Renamed names that git-vendored still reads, each only when its new name is absent, with one line on stderr naming the new name. Each is kept because `mangimangi/git-dev`'s upgrade check still uses the old name until its unit B11 moves it; each is one line to delete in `templates/install` (and `templates/remove`) when it goes.
+Renamed names that git-vendored still reads, each only when its new name is absent, with one line on stderr naming the new name. Each is kept until the owner's unit B11 removes it (the upgrade check, git-dev's until it moved into this repository as `ci/check-upgrade`, passes and reads only the new names now); each is one line to delete in `templates/install` (and `templates/remove`) when it goes.
 
 | Old name | New name | Read when | Why kept |
 |---|---|---|---|
-| `GIT_DEPS_OVERRIDES` | `VENDORED_OVERRIDES` | `VENDORED_OVERRIDES` has no value (`--pr` is refused while either is set) | git-dev's upgrade check sets it until its unit B11 |
-| `git-deps.labels.json` | `release-labels.json` | a source has no `release-labels.json` | git-semver wrote it before 0.7.0; git-dev's upgrade check reads it until its unit B11 |
+| `GIT_DEPS_OVERRIDES` | `VENDORED_OVERRIDES` | `VENDORED_OVERRIDES` has no value (`--pr` is refused while either is set) | git-dev's upgrade check set it; kept until unit B11 |
+| `git-deps.labels.json` | `release-labels.json` | a source has no `release-labels.json` | git-semver wrote it before 0.7.0; kept until unit B11 |
 
 ## Developing git-vendored
 
@@ -582,10 +601,10 @@ git-cicd/git-cicd check --job test  # one job
 
 The repository's jobs are declared in its `.vendored/configs/git-cicd.json`; after a change there, run `git-cicd/git-cicd generate` and commit what it writes under `.github/workflows/` (`git-cicd/git-cicd verify` checks they match). git-vendored's own job scripts are in `git-vendored/ci/`. The jobs that concern git-vendored:
 
-- `test` (Unit Tests): runs when a change touches `git-vendored/**` (or `git-cicd/**`, `ci/**`, ...). The repository's `ci/setup.sh` and `ci/test.sh` hand git-vendored to its own `git-vendored/ci/setup.sh` and `git-vendored/ci/test.sh`, run from `git-vendored/`. `git-vendored/ci/setup.sh` installs the Python floor that `requires-python` in `git-vendored/pyproject.toml` names (`>=3.11`; on GitHub runners it looks in the tool cache at `$RUNNER_TOOL_CACHE`), plus `pytest`, `pyyaml` and `coverage` (with a startup hook so subprocess runs are measured), into a virtualenv under `$XDG_CACHE_HOME/git-vendored-ci`. `git-vendored/ci/test.sh` runs `pytest tests/ -v` under coverage and prints the line coverage of the six shipped Python scripts (`templates/install`, `templates/check`, `templates/remove`, `templates/audit`, `templates/feedback`, `check-vendor-contract`); scripts a test starts as a subprocess are counted too. The job fails when the total or any one of those files is below 99% (`fail_under` in `git-vendored/pyproject.toml`, and a per-file check in `git-vendored/ci/test.sh`): a change that lowers coverage below 99% adds its tests in the same pull request. A line is excluded (`# pragma: no cover`) only when no test can reach it, with the reason on the line. Then it runs the bats tests in `git-vendored/tests/bats/` (stubs, no network) for `install.sh`, `templates/lib/vendor-helpers.sh`, the shipped job scripts and the `ci/` scripts; a failing bats test fails the job.
+- `test` (Unit Tests): runs when a change touches `git-vendored/**` (or `git-cicd/**`, `ci/**`, ...). The repository's `ci/setup.sh` and `ci/test.sh` hand git-vendored to its own `git-vendored/ci/setup.sh` and `git-vendored/ci/test.sh`, run from `git-vendored/`. `git-vendored/ci/setup.sh` installs the Python floor that `requires-python` in `git-vendored/pyproject.toml` names (`>=3.11`; on GitHub runners it looks in the tool cache at `$RUNNER_TOOL_CACHE`), plus `pytest`, `pyyaml` and `coverage` (with a startup hook so subprocess runs are measured), into a virtualenv under `$XDG_CACHE_HOME/git-vendored-ci`. `git-vendored/ci/test.sh` runs `pytest tests/ -v` under coverage and prints the line coverage of the seven shipped Python scripts (`templates/install`, `templates/check`, `templates/remove`, `templates/audit`, `templates/feedback`, `templates/update-vendored-workspace`, `check-vendor-contract`); scripts a test starts as a subprocess are counted too. The job fails when the total or any one of those files is below 99% (`fail_under` in `git-vendored/pyproject.toml`, and a per-file check in `git-vendored/ci/test.sh`): a change that lowers coverage below 99% adds its tests in the same pull request. A line is excluded (`# pragma: no cover`) only when no test can reach it, with the reason on the line. Then it runs the bats tests in `git-vendored/tests/bats/` (stubs, no network) for `install.sh`, `templates/lib/vendor-helpers.sh`, the shipped job scripts and the `ci/` scripts; a failing bats test fails the job.
 - `check-install` (Check Install): runs on every pull request that changes `git-vendored/**` or `ci/**`, before anything is released, and is the only check that reaches the network. `git-vendored/ci/check-install.sh` lists its cases at its top: in scratch repositories inside the CI checkout it bootstraps this commit's package (`VENDOR_CHECKOUT=<checkout> bash git-vendored/install.sh $(cat git-vendored/VERSION)`) and proves installs, updates, labels, overrides, removals, registries, package vendors, the update through the package's own handover, and the regeneration of git-cicd's workflows on the real path. It runs once with no token, then, when the declared `CICD_WRITE_TOKEN` is set, once more with it as `GH_TOKEN`; no token is printed, it opens no pull request and pushes nothing. Its override cases fetch the commit under test from GitHub, so run locally they pass only once the branch is pushed; run it with `env -u PYTHONUNBUFFERED bash git-vendored/ci/check-install.sh` to see output-buffering bugs CI hits.
 - `check-vendor-contract` (Check Vendor Contract): by hand only. `git-vendored/ci/check-vendor-contract.sh` runs the package's `git-vendored/check-vendor-contract <repo> --version <version>` to check whether a repository implements the vendor contract (nothing is installed). Inputs: `repo` (a git URL, or `owner/repo` for github.com, either with `:package` for a package of the repository; required) and `version` (default `latest`). `check-vendor-contract` reads the vendor with git, the way an install does.
-- `check-vendored`, `check-version`, `release`, `upgrade-check`, `update-vendored` and `remove-vendored` are the repository's, described in its `README.md` and `AGENTS.md`; `update-vendored` and `remove-vendored` are [the jobs git-vendored ships](#the-jobs-git-vendored-ships), taken from the git-vendored installed in that repository with an include line, as any repository takes them.
+- `check-vendored`, `check-version`, `release`, `check-upgrade` (the upgrade check, `ci/check-upgrade`), `update-vendored` and `remove-vendored` are the repository's, described in its `README.md` and `AGENTS.md`; `update-vendored` and `remove-vendored` are [the jobs git-vendored ships](#the-jobs-git-vendored-ships), taken from the git-vendored installed in that repository with an include line, as any repository takes them.
 
 ### How a release happens
 
