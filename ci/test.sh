@@ -32,7 +32,7 @@
 #
 # The suite never reads a real token: git-cicd/tests/conftest.py (an autouse
 # fixture) and git-cicd/tests/bats/helper.bash remove CICD_WRITE_TOKEN,
-# CICD_READ_TOKEN, VENDOR_PAT, GH_TOKEN and GITHUB_TOKEN before every test.
+# CICD_READ_TOKEN, GH_TOKEN and GITHUB_TOKEN before every test.
 # This script sets each of them to a sentinel value first, and a test in each
 # suite fails while one is set, so removing the guard fails the step.
 set -euo pipefail
@@ -41,7 +41,7 @@ set -euo pipefail
 # pyproject.toml and tests/.
 PACKAGES=(git-cicd git-vendored git-semver)
 
-for TOKEN in CICD_WRITE_TOKEN CICD_READ_TOKEN VENDOR_PAT GH_TOKEN GITHUB_TOKEN; do
+for TOKEN in CICD_WRITE_TOKEN CICD_READ_TOKEN GH_TOKEN GITHUB_TOKEN; do
     export "$TOKEN=git-cicd-test-sentinel"
 done
 

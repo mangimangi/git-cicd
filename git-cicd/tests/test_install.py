@@ -253,7 +253,8 @@ def test_schema_installed(tmp_path, project):
         assert set(field) == {"type", "required", "description"} | extra
     secrets = fields["jobs"]["properties"]["secrets"]
     assert secrets["items"]["enum"] == list(git_cicd.DECLARABLE_SECRETS)
-    assert "deprecated" in secrets["description"]
+    assert "CICD_READ_TOKEN" in secrets["description"]
+    assert "deprecated" not in secrets["description"]
 
 
 def test_workflow_generated_and_regenerated(tmp_path, project):
@@ -607,7 +608,7 @@ def vendor_world(tmp_path_factory):
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(("GITHUB_", "CICD_", "VENDOR_", "GIT_CONFIG",
                                 "VENDORED_", "GIT_DEPS_"))
-           and k not in ("GH_TOKEN", "CICD_READ_TOKEN", "VENDOR_PAT")}
+           and k not in ("GH_TOKEN", "CICD_READ_TOKEN")}
     env.update({"GIT_CONFIG_GLOBAL": str(gitconfig),
                 "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0"})
     subprocess.run(["git", "clone", "-q", "--no-checkout", str(REPO_ROOT),

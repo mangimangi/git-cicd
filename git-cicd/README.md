@@ -76,7 +76,7 @@ in the README.
 | `manual` | boolean | `true` | the job can be run by hand: it has a generated workflow of its own, `.github/workflows/git-cicd-manual-<job>.yml`, named by its row, whose form is its inputs |
 | `blocking` | boolean | `true` | `false` makes the job non-blocking: its failure is reported and does not fail the verdict |
 | `inputs` | object | `{}` | the inputs a manual run of the job takes, input name → declaration; see [Declared inputs](#declared-inputs) |
-| `secrets` | array of `CICD_WRITE_TOKEN`, `CICD_READ_TOKEN`, `VENDOR_PAT` | `[]` | the secrets the job's scripts receive; nothing undeclared is passed; see [Declared secrets and permissions](#declared-secrets-and-permissions) |
+| `secrets` | array of `CICD_WRITE_TOKEN`, `CICD_READ_TOKEN` | `[]` | the secrets the job's scripts receive; nothing undeclared is passed; see [Declared secrets and permissions](#declared-secrets-and-permissions) |
 | `permissions` | object, scope → `read` or `write` | `{}` | permissions of the workflow's own token beyond the trigger's default (`{"packages": "write"}`); see [Declared secrets and permissions](#declared-secrets-and-permissions) |
 
 **Title case by convention and by default, never by rewriting.** A job
@@ -117,7 +117,6 @@ environment variables, from a documented set:
 |---|---|---|
 | `CICD_READ_TOKEN` | reads private repositories (a pull request job that checks a private repository's contract, a setup that clones a private vendor), and reads the host for `git-cicd workspace check` (the shipped job `check-host`); it cannot write | Repository permissions **Contents: Read-only** (and **Metadata: Read-only**, which GitHub always includes) on the private repositories it reads; for `workspace check`, what [Token permissions](#token-permissions) lists per fact (**Administration: Read-only**, **Secrets: Read-only**, **Actions: Read-only**) on the repositories the workspace names |
 | `CICD_WRITE_TOKEN` | proposes changes: pushes branches, opens pull requests, writes workflow files (an install or update job, a job that pushes a version bump) | **Contents: Read and write**, **Pull requests: Read and write**, **Workflows: Read and write** (to write files under `.github/workflows/`), plus **Metadata: Read-only**, on the repositories it changes |
-| `VENDOR_PAT` | **deprecated**: the old name of `CICD_WRITE_TOKEN`, still declarable so a repository can upgrade before it renames its secret | as `CICD_WRITE_TOKEN` |
 
 (The permission names are those of GitHub's fine-grained token settings,
 "Repository permissions".) Add each secret under the repository's *Settings →
@@ -138,7 +137,9 @@ Secrets and variables → Actions* with exactly that name.
 - No secret value is ever printed, in a log, the report or an error.
 - `validate` refuses a name outside the set, a duplicate and anything but an
   array of strings, naming the job (`job release: unknown secret 'NPM_TOKEN'
-  in secrets (allowed: CICD_WRITE_TOKEN, CICD_READ_TOKEN, VENDOR_PAT)`).
+  in secrets (allowed: CICD_WRITE_TOKEN, CICD_READ_TOKEN)`). The old name
+  of the write token, retired in 0.8.0, is refused the same way: declare
+  `CICD_WRITE_TOKEN` or `CICD_READ_TOKEN` instead.
 
 `permissions` declares what the workflow's own token (`GITHUB_TOKEN`) needs
 beyond the trigger's default, in GitHub's own syntax (scope → level):
@@ -492,7 +493,7 @@ Every decision carries a reason, and the report shows it.
   [Declared secrets and permissions](#declared-secrets-and-permissions)).
   `GITHUB_TOKEN` is passed through unchanged to every job, with the
   permissions of its trigger's default plus the job's `permissions`. Every
-  documented secret (`CICD_WRITE_TOKEN`, `CICD_READ_TOKEN`, `VENDOR_PAT`) the
+  documented secret (`CICD_WRITE_TOKEN`, `CICD_READ_TOKEN`) the
   job does not declare is removed from the caller's environment on every
   trigger, including a local `check`, so a local check and CI give a script
   the same environment. A declared secret that is not set reaches the script
@@ -1202,21 +1203,20 @@ branch protection and anything else that waited on `git-cicd verdict` at
 ### Upgrading to 0.2.0: a job declares its secrets and permissions
 
 0.2.0 passes nothing undeclared: a job on `merge`, `cron` or a manual run that
-used `VENDOR_PAT` without declaring it no longer receives it, and a
+used the repository's token secret without declaring it no longer receives it, and a
 documented secret in the environment of a job that does not declare it is
 removed, locally too. In order:
 
-1. **Declare** on each job what it needs: `"secrets": ["VENDOR_PAT"]` on a job
-   that used `VENDOR_PAT` (or `CICD_WRITE_TOKEN` for one that proposes
-   changes, `CICD_READ_TOKEN` for one that only reads private repositories),
+1. **Declare** on each job what it needs: `CICD_WRITE_TOKEN` for one that
+   proposes changes, `CICD_READ_TOKEN` for one that only reads private
+   repositories (the old name of the write token, declarable then, is
+   refused since 0.8.0),
    and `"permissions"` on a job whose token needs more than its trigger's
    default (see
    [Declared secrets and permissions](#declared-secrets-and-permissions)).
 2. **Add the renamed secrets** `CICD_WRITE_TOKEN` and `CICD_READ_TOKEN` in the
    repository's settings (*Settings → Secrets and variables → Actions*), with
-   the fine-grained permissions above, and switch the declarations to them; a
-   job may declare both `CICD_WRITE_TOKEN` and `VENDOR_PAT` (and its script
-   use the first that is set) until `VENDOR_PAT` is removed.
+   the fine-grained permissions above.
 3. **Run `generate`** (`.vendored/pkg/git-cicd/git-cicd generate`).
 4. **Commit** the config and the generated workflows together, in one pull
    request; `verify` fails the verdict until the workflows match.
@@ -1992,7 +1992,7 @@ and its report says `branches` and `paths` were not applied.
   keeps its wording (`0 of N jobs needed: ...`).
 - Scripts get the same environment as in CI: every `CICD_` variable, and
   `GITHUB_TOKEN` passed through unchanged when it is set. A documented secret
-  (`CICD_WRITE_TOKEN`, `CICD_READ_TOKEN`, `VENDOR_PAT`) in the caller's
+  (`CICD_WRITE_TOKEN`, `CICD_READ_TOKEN`) in the caller's
   environment reaches a script only when its job declares it and it is
   non-empty; every other one is removed, as on every trigger in CI, and a
   declared one that is not set is named in the report.
@@ -2022,8 +2022,8 @@ Exit codes:
 
 ## Not built yet
 
-- Secrets outside the documented set (`CICD_WRITE_TOKEN`, `CICD_READ_TOKEN`,
-  `VENDOR_PAT`), and a GitHub App as the identity behind a token.
+- Secrets outside the documented set (`CICD_WRITE_TOKEN`, `CICD_READ_TOKEN`),
+  and a GitHub App as the identity behind a token.
 - An image or runtime per job.
 
 ## Developing git-cicd
@@ -2054,8 +2054,7 @@ ships both jobs and tests their scripts, and this config takes them through
 its `include` (git-cicd the tool knows nothing of git-vendored).
 `update-vendored`, `remove-vendored` and `check-version` declare the secret
 `CICD_WRITE_TOKEN` (`check-version` so that `git-semver check-bump` can push
-a missing bump; it runs in a runner job of its own on `open`), and no job
-declares `VENDOR_PAT` any more; `test`, `check-vendored` and `release` declare
+a missing bump; it runs in a runner job of its own on `open`); `test`, `check-vendored` and `release` declare
 no secrets and
 no permissions, so `release` runs with `merge`'s default token and no secret.
 

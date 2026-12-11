@@ -2,6 +2,11 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [Unreleased]
+
+### Removed
+- removed: `VENDOR_PAT` as a declarable secret: a job or an include line's limit that declares it is refused as an unknown secret (exit 2), naming the allowed `CICD_WRITE_TOKEN` and `CICD_READ_TOKEN`; the workflow templates, the config schema and the README name only those two, and a documented-secret guard no longer covers it. `GIT_HOST_TOKEN` is not read (since 0.7.0). This repository's tests that compare its committed workflows render them with the installed git-cicd, as `verify` does (rule 7), so a template change reaches `.github/workflows/` with the release's `update-vendored` (gcd-56ee.4)
+
 ## [0.7.0] - 2026-12-11
 
 ### Added

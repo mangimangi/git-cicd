@@ -136,7 +136,8 @@ def test_step_that_cannot_execute_fails(repo, log, tmp_path):
 
 
 DUMP_ENV = """for v in CICD_TRIGGER CICD_JOB CICD_TARGET_BRANCH CICD_SOURCE_BRANCH \\
-         CICD_BASE CICD_HEAD CICD_CHANGED_FILES GITHUB_TOKEN VENDOR_PAT; do
+         CICD_BASE CICD_HEAD CICD_CHANGED_FILES GITHUB_TOKEN \\
+         CICD_WRITE_TOKEN; do
   printf '%s=' "$v" >> "$LOG"
   eval "printf '%s' \\"\\$$v\\"" >> "$LOG"
   printf '\\n' >> "$LOG"
@@ -152,7 +153,7 @@ def test_environment_reaches_step(repo, log):
         "on": ["open"], "branches": ["**"], "steps": ["ci/env.sh"]}}, log)
     result = run_job(repo, "envjob", base, head,
                      env=env_for(log, GITHUB_TOKEN="ghs_tok",
-                                 VENDOR_PAT="pat value $x"))
+                                 CICD_WRITE_TOKEN="write value $x"))
     assert result.returncode == 0, result.stdout + result.stderr
     lines = logged(log)
     values = dict(line.split("=", 1) for line in lines[:9])
@@ -161,9 +162,9 @@ def test_environment_reaches_step(repo, log):
         "CICD_TARGET_BRANCH": "main", "CICD_SOURCE_BRANCH": "feature",
         "CICD_BASE": base, "CICD_HEAD": head,
         "CICD_CHANGED_FILES": values["CICD_CHANGED_FILES"],
-        # open runs a pull request's code: VENDOR_PAT (which may write) is
-        # dropped even when the caller has it
-        "GITHUB_TOKEN": "ghs_tok", "VENDOR_PAT": "",
+        # open runs a pull request's code: CICD_WRITE_TOKEN (which may
+        # write) is dropped even when the caller has it
+        "GITHUB_TOKEN": "ghs_tok", "CICD_WRITE_TOKEN": "",
     }
     assert os.path.isabs(values["CICD_CHANGED_FILES"])
     assert (log.parent / "log.txt.changed").read_text() == "src/app.py\n"
@@ -171,16 +172,16 @@ def test_environment_reaches_step(repo, log):
     # the changed-files file is cleaned up after the job
     assert not os.path.exists(values["CICD_CHANGED_FILES"])
     assert "ghs_tok" not in result.stdout + result.stderr
-    assert "pat value" not in result.stdout + result.stderr
+    assert "write value" not in result.stdout + result.stderr
 
 
-def test_open_step_has_no_vendor_pat_variable(repo, log):
-    """VENDOR_PAT is removed on open, not set empty."""
-    repo.script("ci/env.sh", 'echo "${VENDOR_PAT-unset}" >> "$LOG"\n')
+def test_open_step_has_no_write_token_variable(repo, log):
+    """CICD_WRITE_TOKEN is removed on open, not set empty."""
+    repo.script("ci/env.sh", 'echo "${CICD_WRITE_TOKEN-unset}" >> "$LOG"\n')
     base, head = setup_repo(repo, {"envjob": {
         "on": ["open"], "branches": ["**"], "steps": ["ci/env.sh"]}}, log)
     result = run_job(repo, "envjob", base, head,
-                     env=env_for(log, VENDOR_PAT="pat_token"))
+                     env=env_for(log, CICD_WRITE_TOKEN="write_token"))
     assert result.returncode == 0, result.stdout + result.stderr
     assert logged(log) == ["unset"]
 
@@ -192,18 +193,18 @@ def test_merge_environment_reaches_step(repo, log):
     repo.script("ci/env.sh", DUMP_ENV)
     repo.config({"jobs": {"envjob": {
         "on": ["merge"], "branches": ["main"], "steps": ["ci/env.sh"],
-        "secrets": ["VENDOR_PAT"]}}})
+        "secrets": ["CICD_WRITE_TOKEN"]}}})
     before = repo.commit("base")
     repo.write("src/app.py", "x\n")
     landed = repo.commit("landed")
     result = repo.run("run-job", "envjob", "--trigger=merge", "--target=main",
                       "--source=main", f"--base={before}", f"--head={landed}",
                       env=env_for(log, GITHUB_TOKEN="ghs_tok",
-                                  VENDOR_PAT="pat_token"))
+                                  CICD_WRITE_TOKEN="write_token"))
     assert result.returncode == 0, result.stdout + result.stderr
     values = dict(line.split("=", 1) for line in logged(log)[:9])
     assert values == {
-        "GITHUB_TOKEN": "ghs_tok", "VENDOR_PAT": "pat_token",
+        "GITHUB_TOKEN": "ghs_tok", "CICD_WRITE_TOKEN": "write_token",
         "CICD_TRIGGER": "merge", "CICD_JOB": "envjob",
         "CICD_TARGET_BRANCH": "main", "CICD_SOURCE_BRANCH": "main",
         "CICD_BASE": before, "CICD_HEAD": landed,
@@ -545,7 +546,7 @@ ECHO_SECRETS = "".join(
     f'echo "{n}=${{{n}-unset}}" >> "$LOG"\n'
     for n in ("GITHUB_TOKEN",) + SECRET_NAMES)
 ALL_SET = {"GITHUB_TOKEN": "gh-value", "CICD_WRITE_TOKEN": "write-value",
-           "CICD_READ_TOKEN": "read-value", "VENDOR_PAT": "pat-value"}
+           "CICD_READ_TOKEN": "read-value"}
 
 
 def run_on(repo, trigger, base, head, *extra, env=None):
@@ -575,7 +576,7 @@ def test_undeclared_secrets_never_reach_a_script(repo, log, trigger):
     assert result.returncode == 0, result.stdout + result.stderr
     assert seen(log) == {"GITHUB_TOKEN": "gh-value",
                          "CICD_WRITE_TOKEN": "unset",
-                         "CICD_READ_TOKEN": "unset", "VENDOR_PAT": "unset"}
+                         "CICD_READ_TOKEN": "unset"}
 
 
 @pytest.mark.parametrize("trigger", git_cicd.ALL_TRIGGERS)
@@ -585,8 +586,7 @@ def test_a_declared_secret_and_nothing_else(repo, log, trigger):
     assert result.returncode == 0, result.stdout + result.stderr
     assert seen(log) == {"GITHUB_TOKEN": "gh-value",
                          "CICD_WRITE_TOKEN": "unset",
-                         "CICD_READ_TOKEN": "read-value",
-                         "VENDOR_PAT": "unset"}
+                         "CICD_READ_TOKEN": "read-value"}
     assert "declared secret" not in result.stdout
 
 
@@ -602,17 +602,17 @@ def test_every_declared_secret_reaches_the_script(repo, log, trigger):
 def test_declared_secret_empty_or_unset_reaches_the_script_unset(
         repo, log, tmp_path, trigger):
     base, head = secret_job(repo, log, ["CICD_WRITE_TOKEN",
-                                        "CICD_READ_TOKEN", "VENDOR_PAT"])
+                                        "CICD_READ_TOKEN"])
     out = tmp_path / "result.json"
     # CICD_WRITE_TOKEN empty (as the workflow gives an unset secret),
-    # CICD_READ_TOKEN unset, VENDOR_PAT set
+    # CICD_READ_TOKEN unset, GITHUB_TOKEN set
     result = run_on(repo, trigger, base, head, "--result", str(out),
                     env=env_for(log, CICD_WRITE_TOKEN="",
-                                VENDOR_PAT="pat-value"))
+                                GITHUB_TOKEN="gh-value"))
     assert result.returncode == 0, result.stdout + result.stderr
     assert seen(log)["CICD_WRITE_TOKEN"] == "unset"
     assert seen(log)["CICD_READ_TOKEN"] == "unset"
-    assert seen(log)["VENDOR_PAT"] == "pat-value"
+    assert seen(log)["GITHUB_TOKEN"] == "gh-value"
     data = json.loads(out.read_text())
     assert data["absent_secrets"] == ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]
     out_text = result.stdout
@@ -622,7 +622,7 @@ def test_declared_secret_empty_or_unset_reaches_the_script_unset(
         "set" in out_text
     # the note comes before the steps
     assert out_text.index("declared secret") < out_text.index("step 1/1")
-    assert "pat-value" not in out_text + result.stderr + out.read_text()
+    assert "gh-value" not in out_text + result.stderr + out.read_text()
 
 
 def test_script_env_removes_undeclared_secrets(monkeypatch):
@@ -631,12 +631,13 @@ def test_script_env_removes_undeclared_secrets(monkeypatch):
     monkeypatch.setenv("CICD_READ_TOKEN", "")
     facts = {"trigger": "merge", "target": "main", "source": "main",
              "base": "b", "head": "h"}
-    env = git_cicd.script_env("j", facts, "/tmp/x", {}, ["CICD_READ_TOKEN",
-                                                         "VENDOR_PAT"])
+    env = git_cicd.script_env("j", facts, "/tmp/x", {}, ["CICD_READ_TOKEN"])
     assert env["GITHUB_TOKEN"] == "gh-value"
-    assert env["VENDOR_PAT"] == "pat-value"
     assert "CICD_READ_TOKEN" not in env and "CICD_WRITE_TOKEN" not in env
-    assert git_cicd.absent_secrets(["CICD_READ_TOKEN", "VENDOR_PAT"]) == [
+    env = git_cicd.script_env("j", facts, "/tmp/x", {}, ["CICD_WRITE_TOKEN"])
+    assert env["CICD_WRITE_TOKEN"] == "write-value"
+    assert "CICD_READ_TOKEN" not in env
+    assert git_cicd.absent_secrets(["CICD_READ_TOKEN", "CICD_WRITE_TOKEN"]) == [
         "CICD_READ_TOKEN"]
 
 

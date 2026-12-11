@@ -16,7 +16,7 @@ import shutil
 import pytest
 
 from tests.conftest import (REPO_ROOT, Repo, copy_committed_vendored, git_cicd,
-                            own_tool_path, vendor_check)
+                            own_tool, own_tool_path, vendor_check)
 
 
 GIT_VENDORED_JOBS = ".vendored/pkg/git-vendored/jobs.json"
@@ -230,7 +230,7 @@ def test_each_manual_job_has_its_own_workflow_and_form():
     required flag and choices as that file states them; no job dropdown."""
     from tests.test_workflow import form_fields
     config = git_cicd.load_config(str(REPO_ROOT))
-    rendered = git_cicd.render_workflows(config, own_tool_path())
+    rendered = own_tool().render_workflows(config, own_tool_path())
     paths = {n: f".github/workflows/git-cicd-manual-{n}.yml"
              for n in ("release", "check-vendor-contract", "upgrade-check",
                        "update-vendored", "remove-vendored")}
@@ -539,7 +539,7 @@ def test_remove_vendored_needs_its_required_inputs(own):
 
 
 ALL_TOKENS = {"CICD_WRITE_TOKEN": "write_token",
-              "CICD_READ_TOKEN": "read_token", "VENDOR_PAT": "pat_token"}
+              "CICD_READ_TOKEN": "read_token"}
 
 
 @pytest.mark.parametrize("job,trigger,expected", [
@@ -550,9 +550,9 @@ ALL_TOKENS = {"CICD_WRITE_TOKEN": "write_token",
     ("release", "manual", set()),
 ])
 def test_own_jobs_get_only_what_they_declare(own, job, trigger, expected):
-    """With all three secrets in the caller's environment, update-vendored,
-    remove-vendored and check-version see CICD_WRITE_TOKEN only (VENDOR_PAT
-    is no longer declared here), release none of them."""
+    """With both secrets in the caller's environment, update-vendored,
+    remove-vendored and check-version see CICD_WRITE_TOKEN only, release
+    neither of them."""
     before = own.commit("before")
     sha = own.commit("head")
     result = run_job(own, job, trigger, sha, base=before,
