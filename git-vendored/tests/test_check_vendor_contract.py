@@ -1,4 +1,4 @@
-"""Tests for the validate script."""
+"""Tests for the check-vendor-contract script."""
 
 import base64
 import importlib.machinery
@@ -13,13 +13,13 @@ import subprocess as _real_subprocess
 
 import pytest
 
-# ── Import validate script as module ─────────────────────────────────────
+# ── Import check-vendor-contract script as module ─────────────────────────────────────
 
 ROOT = Path(__file__).parent.parent
 
 
 def _import_validate():
-    filepath = str(ROOT / "validate")
+    filepath = str(ROOT / "check-vendor-contract")
     loader = importlib.machinery.SourceFileLoader("vendored_validate", filepath)
     spec = importlib.util.spec_from_file_location("vendored_validate", filepath, loader=loader)
     module = importlib.util.module_from_spec(spec)
@@ -409,13 +409,13 @@ def _vendor(vendor_repo, script=GOOD_SCRIPT, tag="v1.2.0", name="tool"):
 
 def _no_tmp_left(before):
     after = {p for p in os.listdir(tempfile.gettempdir())
-             if p.startswith(("gv-vendor-", "gv-validate-"))}
+             if p.startswith(("gv-vendor-", "gv-check-vendor-contract-"))}
     return after <= before
 
 
 def _tmp_entries():
     return {p for p in os.listdir(tempfile.gettempdir())
-            if p.startswith(("gv-vendor-", "gv-validate-"))}
+            if p.startswith(("gv-vendor-", "gv-check-vendor-contract-"))}
 
 
 class TestValidateEndToEnd:
@@ -543,7 +543,7 @@ class TestValidateNoGh:
                     dst.symlink_to(src)
         env = dict(os.environ, PATH=str(bindir))
         proc = _real_subprocess.run(
-            [sys.executable, str(ROOT / "validate"), repo.url],
+            [sys.executable, str(ROOT / "check-vendor-contract"), repo.url],
             cwd=str(tmp_path), capture_output=True, text=True, env=env,
             timeout=120)
         assert proc.returncode == 0, proc.stdout + proc.stderr

@@ -4,6 +4,7 @@
 
 ### Changed
 - renamed: job `real-install` -> `check-install`, its script `git-vendored/ci/real-install.sh` -> `git-vendored/ci/check-install.sh` (scratch directories `.real-install.*` -> `.check-install.*`) (gcd-56ee.1)
+- renamed: `validate` -> `check-vendor-contract` (the command `git-vendored/check-vendor-contract`, the ci script `git-vendored/ci/check-vendor-contract.sh`, the job `check-vendor-contract` (Check Vendor Contract), its manual workflow `git-cicd-manual-check-vendor-contract.yml`); no alias: mangimangi/git-dev at main uses neither the command nor the job (gcd-56ee.2)
 
 ## [0.5.2] - 2026-12-11
 

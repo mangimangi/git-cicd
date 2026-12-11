@@ -24,7 +24,7 @@ include = [
     "${GIT_VENDORED_ROOT-.}/templates/remove",
     "${GIT_VENDORED_ROOT-.}/templates/audit",
     "${GIT_VENDORED_ROOT-.}/templates/feedback",
-    "${GIT_VENDORED_ROOT-.}/validate",
+    "${GIT_VENDORED_ROOT-.}/check-vendor-contract",
 ]
 relative_files = true
 parallel = true

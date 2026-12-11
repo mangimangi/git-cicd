@@ -86,8 +86,8 @@
       ],
       "manual": false
     },
-    "validate": {
-      "name": "Validate Vendor",
+    "check-vendor-contract": {
+      "name": "Check Vendor Contract",
       "on": [],
       "branches": [
         "**"
@@ -103,7 +103,7 @@
         }
       },
       "steps": [
-        "git-vendored/ci/validate.sh"
+        "git-vendored/ci/check-vendor-contract.sh"
       ]
     }
   },

@@ -435,7 +435,7 @@ def test_this_repository_is_migrated():
     # no job here is scheduled (the workspace's roll-out starts
     # update-vendored), so there is no cron workflow
     assert list(rendered) == [WORKFLOW, MERGE, manual_path("release"),
-                              manual_path("validate"),
+                              manual_path("check-vendor-contract"),
                               manual_path("upgrade-check"),
                               manual_path("update-vendored"),
                               manual_path("remove-vendored")]

@@ -30,7 +30,7 @@ def run_script(relpath, args, cwd):
     "templates/install",
     "templates/check",
     "templates/remove",
-    "validate",
+    "check-vendor-contract",
 ])
 def test_help_exits_zero(relpath, tmp_path):
     result = run_script(relpath, ["--help"], tmp_path)

@@ -2,7 +2,7 @@
 
 git-vendored is the package git-vendored/ of mangimangi/git-cicd: the config
 read is that repository's, which holds git-vendored's own jobs (`test` runs
-its suite beside git-cicd's; `check-install` and `validate` run its scripts
+its suite beside git-cicd's; `check-install` and `check-vendor-contract` run its scripts
 under git-vendored/ci/) beside the repository's.
 
 The repository's own CI, release, vendor update and vendor validation run as
@@ -50,7 +50,8 @@ def _included_jobs():
 
 def test_job_set():
     assert set(_jobs()) == {"test", "check-install", "check-vendored",
-                            "check-version", "release", "validate"}
+                            "check-version", "release",
+                            "check-vendor-contract"}
 
 
 def test_update_and_remove_jobs_are_included_from_git_vendored():
@@ -182,11 +183,11 @@ def test_remove_vendored_job_is_manual_only():
                                         "required": True}}
 
 
-def test_validate_job_is_manual_only():
-    job = _jobs()["validate"]
+def test_check_vendor_contract_job_is_manual_only():
+    job = _jobs()["check-vendor-contract"]
     assert job["on"] == []
     assert job.get("manual", True) is True
-    assert job["steps"] == [f"{PACKAGE}/ci/validate.sh"]
+    assert job["steps"] == [f"{PACKAGE}/ci/check-vendor-contract.sh"]
     inputs = job["inputs"]
     assert set(inputs) == {"repo", "version"}
     assert inputs["repo"]["required"] is True
@@ -203,7 +204,8 @@ def test_declared_secrets():
     jobs = _jobs()
     assert jobs["check-version"]["secrets"] == ["CICD_WRITE_TOKEN"]
     assert jobs["check-install"]["secrets"] == ["CICD_WRITE_TOKEN"]
-    for name in ("test", "check-vendored", "release", "validate"):
+    for name in ("test", "check-vendored", "release",
+                 "check-vendor-contract"):
         assert "secrets" not in jobs[name], name
     for name, job in jobs.items():
         assert "permissions" not in job, name
@@ -211,11 +213,12 @@ def test_declared_secrets():
 
 def test_check_only_jobs_are_not_manual():
     """The open jobs only check a pull request, so the Manual form does not
-    offer them; release, validate and the included update-vendored and
+    offer them; release, check-vendor-contract and the included update-vendored and
     remove-vendored stay manual."""
     jobs = {**_jobs(), **_included_jobs()}
     for name, job in jobs.items():
         if "open" in job["on"]:
             assert job["manual"] is False, name
-    for name in ("release", "update-vendored", "remove-vendored", "validate"):
+    for name in ("release", "update-vendored", "remove-vendored",
+                 "check-vendor-contract"):
         assert jobs[name].get("manual", True) is True, name

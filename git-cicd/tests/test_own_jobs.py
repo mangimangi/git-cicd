@@ -1,5 +1,5 @@
 """git-cicd's own jobs: the config declares test, check-version, release and
-check-vendored, and git-vendored's own check-install and validate (the package
+check-vendored, and git-vendored's own check-install and check-vendor-contract (the package
 git-vendored/ of this repository; their scripts are under git-vendored/ci/
 and git-vendored's tests prove them), takes upgrade-check from git-dev's jobs.json and
 update-vendored and remove-vendored from git-vendored's jobs.json with
@@ -109,7 +109,7 @@ def test_this_repository_declares_its_own_jobs():
     jobs = config["jobs"]
     # the config's own, then the included ones in include order
     assert list(jobs) == ["test", "check-version", "release", "check-vendored",
-                          "check-install", "validate",
+                          "check-install", "check-vendor-contract",
                           "upgrade-check", "update-vendored",
                           "remove-vendored"]
 
@@ -124,11 +124,11 @@ def test_this_repository_declares_its_own_jobs():
     assert real["manual"] is False
     assert real["secrets"] == ["CICD_WRITE_TOKEN"]
     assert real["steps"] == [["git-vendored/ci/check-install.sh"]]
-    validate = jobs["validate"]
-    assert validate["title"] == "Validate Vendor"
+    validate = jobs["check-vendor-contract"]
+    assert validate["title"] == "Check Vendor Contract"
     assert validate["on"] == [] and validate["manual"] is True
     assert validate["secrets"] == []
-    assert validate["steps"] == [["git-vendored/ci/validate.sh"]]
+    assert validate["steps"] == [["git-vendored/ci/check-vendor-contract.sh"]]
     assert list(validate["inputs"]) == ["repo", "version"]
     # the test job runs both packages' suites
     assert "git-vendored/**" in jobs["test"]["paths"]
@@ -232,7 +232,7 @@ def test_each_manual_job_has_its_own_workflow_and_form():
     config = git_cicd.load_config(str(REPO_ROOT))
     rendered = git_cicd.render_workflows(config, own_tool_path())
     paths = {n: f".github/workflows/git-cicd-manual-{n}.yml"
-             for n in ("release", "validate", "upgrade-check",
+             for n in ("release", "check-vendor-contract", "upgrade-check",
                        "update-vendored", "remove-vendored")}
     assert [p for p in rendered if "-manual" in p] == list(paths.values())
     assert not (REPO_ROOT / ".github/workflows/git-cicd-manual.yml").exists()
@@ -246,12 +246,13 @@ def test_each_manual_job_has_its_own_workflow_and_form():
         row = git_cicd.job_row(config, "git-cicd", name)
         assert f"\nname: {json.dumps(row)}\n" in texts[name]
     assert form_fields(texts["release"]) == {}
-    # validate is this repository's own job (git-vendored's): its form is
-    # the config's inputs
-    own_validate = json.loads(
+    # check-vendor-contract is this repository's own job (git-vendored's):
+    # its form is the config's inputs
+    contract = own_job("git-vendored/ci/check-vendor-contract.sh")
+    own_contract = json.loads(
         (REPO_ROOT / ".vendored/configs/git-cicd.json").read_text()
-    )["jobs"]["validate"]
-    assert form_fields(texts["validate"]) == expected_form(own_validate)
+    )["jobs"][contract]
+    assert form_fields(texts[contract]) == expected_form(own_contract)
     declared = included()
     assert set(declared) == {"upgrade-check", "update-vendored",
                              "remove-vendored"}
@@ -337,7 +338,8 @@ def own(repo, tmp_path):
              ".vendored/pkg/git-semver/git-semver", ".vendored/install",
              ".vendored/check", ".vendored/remove",
              # the package git-vendored's own job scripts
-             "git-vendored/ci/check-install.sh", "git-vendored/ci/validate.sh"]
+             "git-vendored/ci/check-install.sh",
+             "git-vendored/ci/check-vendor-contract.sh"]
     # the included jobs' step files, as the installed jobs files name them
     fakes += [step[0] for decl in included().values()
               for step in shipped_steps(decl)]
@@ -572,7 +574,7 @@ def test_own_declarations():
     assert declared == {
         "test": ([], {}), "check-version": (["CICD_WRITE_TOKEN"], {}),
         "release": ([], {}), "check-vendored": ([], {}),
-        "check-install": (["CICD_WRITE_TOKEN"], {}), "validate": ([], {}),
+        "check-install": (["CICD_WRITE_TOKEN"], {}), "check-vendor-contract": ([], {}),
         "update-vendored": (["CICD_WRITE_TOKEN"], {}),
         "remove-vendored": (["CICD_WRITE_TOKEN"], {}),
         "upgrade-check": ([], {}),
