@@ -77,3 +77,38 @@ While working, run only the tests for what you changed. Run the full `ci/test.sh
 Minor bump for each package whose commands, files or shipped jobs change (git-vendored 0.6.0, git-semver 0.7.0; git-cicd 0.8.0 if `GIT_HOST_TOKEN` or anything else it reads changes, otherwise a patch or nothing). Each CHANGELOG lists the renames as "renamed", with the old and new name on one line, and the retired items as "removed".
 
 `.pearls/docs/rules.md`, if this repository holds the rules page, gets the two corrections: `VENDOR_PAT` did two jobs (read and write), and old names are no longer read for a release except the two listed here.
+
+## Issues
+
+| Issue | Scope |
+|---|---|
+| gcd-56ee.1 | Part 1: this repository's jobs `real-install` → `check-install` (`git-vendored/ci/check-install.sh`), `vendor-check` → `check-vendored` (`ci/check-vendored.sh`), `version-check` → `check-version`; tests, docs, AGENTS.md, regenerate workflows |
+| gcd-56ee.2 | Part 1: git-vendored `validate` → `check-vendor-contract` (command, `ci/` script, job, manual workflow, coverage gate, component files) |
+| gcd-56ee.3 | Part 1: git-vendored stops reading `VENDOR_PAT` (unless git-dev needs it); `GIT_DEPS_OVERRIDES` and `git-deps.labels.json` kept as one-deletion fallbacks; README "Old names still read"; check-install proves the four name cases |
+| gcd-56ee.4 | Part 1: git-cicd drops `VENDOR_PAT` as a declarable secret (unless git-dev needs it); `GIT_HOST_TOKEN` is already not read (kept test) |
+| gcd-56ee.5 | Part 1: git-semver writes `release-labels.json` and refuses under `VENDORED_OVERRIDES`, with the two old-name fallbacks |
+| gcd-56ee.6 | Part 2: git-semver ships `templates/jobs.json` (`check-version`, `release`), installs and manifests it; README on include and branches; generated-steps equivalence test |
+| gcd-56ee.7 | Part 3.2: `update-vendored` declares `CICD_READ_TOKEN`; private vendors and their dependencies read with it |
+| gcd-56ee.8 | Part 3.3: first install writes vendor-owned registry fields only |
+| gcd-56ee.9 | Part 3.1: one public read-token order (installer's: `GITHUB_TOKEN`, then `GH_TOKEN`) in every reader, tested |
+| gcd-56ee.10 | Release: minor bumps, CHANGELOGs, AGENTS.md, full suite in both states, PR body lists |
+
+Owner step after the merge (not an issue, per the headache "vendor-bootstrap-planned-as-implement-task"): run `update-vendored` to install git-semver 0.7.0, git-vendored 0.6.0, git-cicd 0.8.0; then switch `.vendored/configs/git-cicd.json` to take `check-version` and `release` by an include line of `.vendored/pkg/git-semver/jobs.json`, delete the hand-written copies, run `git-cicd generate`.
+
+## Refinement decisions
+
+- Taking `check-version` and `release` by include in this repository is left out of the implement issues (gcd-56ee.6). It becomes an owner step after release. Reason: `.vendored/pkg/git-semver/jobs.json` exists only once the release is installed by `update-vendored` (rule 7; sessions never add files under `.vendored/`).
+- `check-vendored` is not shipped by git-vendored (gcd-56ee.6, gcd-56ee.10). Reason: an include line limits only secrets and permissions (git-cicd README, "Inheriting a job from a file (include)"). So a repository cannot narrow a taken job's `branches`, and `check-vendored` runs on `**` while a private repository limits its jobs to `main`.
+- `version-check` is renamed to `check-version` in the hand-written job now (gcd-56ee.1). Reason: the include switch waits for the owner step, and the name must change in this release.
+- No issue for Part 3 item 4 (retire `bump_on: merge`, `release bump`/`publish`, `version-bump.yml`, `.semver/`, `templates/AGENTS.md`). The PR says so (gcd-56ee.10). Reason: git-semver 0.6.0 already removed all of it (`git-semver/CHANGELOG.md` Removed lines); the grep finds only history and tests of the removal.
+- There is no labels file of this repository to rename (gcd-56ee.5). Reason: `git ls-files` finds no `git-deps.labels.json` at the root.
+- `git-semver label`/`unlabel` edit `git-deps.labels.json` when only that file exists, and always create `release-labels.json` new (gcd-56ee.5). Reason: a repository's labels are not split across two files during the fallback release.
+- git-semver also reads `VENDORED_OVERRIDES`, with `GIT_DEPS_OVERRIDES` as fallback (gcd-56ee.5). Reason: the brief's rename covers the variable everywhere it is read, and git-dev's upgrade-check sets the old name until B11.
+- `VENDOR_PAT` is removed in git-vendored (gcd-56ee.3) and as a git-cicd declarable secret (gcd-56ee.4) only after a read-only search of git-dev `main`. Where git-dev uses it, or git-dev cannot be read, the fallback stays as one deletion and the PR lists it. Reason: the brief's rule. `../git-dev` is absent in this container, so the implementer must reach it with `gh`.
+- `GIT_HOST_TOKEN` needs no code change (gcd-56ee.4). Reason: git-cicd 0.7.0 already does not read it, and `test_workspace_recorded.py` asserts that. The recorded git-host fixtures keep the old names because they are byte-for-byte recordings.
+- The rules.md corrections are not made here, only noted in the PR (gcd-56ee.10). Reason: this repository holds no `rules.md` under `.pearls/docs/`, and the brief makes the correction conditional on it.
+- The second-state run (packages from the branch installed over a scratch copy) is done by hand once and shown in the PR, not added to `ci/test.sh` (gcd-56ee.10). Reason: the brief says the last unit's `ci/test.sh` did it, but no such run exists (re-validated by grep). Adding it would be new scope (headache filed).
+- First install drops repo-owned fields written by a vendor installer and prints one line naming them (gcd-56ee.8). Reason: a vendor author should see why the field did not stick. `--private` still sets `private`, because it is the repository's own choice.
+- Display names follow the job names: Check Install, Check Vendored, Check Version, Check Vendor Contract (gcd-56ee.1, gcd-56ee.2). Reason: rule 12.
+- An exception in the token-order fix (`install.sh`'s `gh` needing `GH_TOKEN`, or `install-vendored.yml`) is left out with a headache instead of a forced change (gcd-56ee.9). Reason: the brief says a fix that is not simple must not hold the renames.
+- Version bumps happen once, in the release issue (gcd-56ee.10). Earlier issues add only Unreleased CHANGELOG lines. Reason: one minor bump per package for the whole release.
