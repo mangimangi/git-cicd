@@ -116,6 +116,7 @@ assert_installed() {
     # the files installed, and the manifest
     cmp "$MIRROR/git-cicd/git-cicd" "$INSTALL_DIR/git-cicd"
     cmp "$MIRROR/git-cicd/git-host.requires.json" "$INSTALL_DIR/git-host.requires.json"
+    cmp "$MIRROR/git-cicd/templates/jobs.json" "$INSTALL_DIR/jobs.json"
     local trigger
     for trigger in open merge cron manual; do
         cmp "$MIRROR/git-cicd/templates/workflows/$trigger.yml" \
@@ -127,6 +128,7 @@ assert_installed() {
     [ "$(cat "$VENDOR_MANIFEST")" = "$(printf '%s\n' \
         "$INSTALL_DIR/git-cicd" \
         "$INSTALL_DIR/git-host.requires.json" \
+        "$INSTALL_DIR/jobs.json" \
         "$INSTALL_DIR/templates/workflows/open.yml" \
         "$INSTALL_DIR/templates/workflows/merge.yml" \
         "$INSTALL_DIR/templates/workflows/cron.yml" \

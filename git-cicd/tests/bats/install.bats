@@ -41,6 +41,7 @@ install() {
     [ -x "$INSTALL_DIR/git-cicd" ]
     cmp "$ROOT/git-cicd" "$INSTALL_DIR/git-cicd"
     cmp "$ROOT/git-host.requires.json" "$INSTALL_DIR/git-host.requires.json"
+    cmp "$ROOT/templates/jobs.json" "$INSTALL_DIR/jobs.json"
     for trigger in open merge cron manual; do
         cmp "$ROOT/templates/workflows/$trigger.yml" \
             "$INSTALL_DIR/templates/workflows/$trigger.yml"
@@ -55,6 +56,7 @@ install() {
     [ "$(cat "$MANIFEST")" = "$(printf '%s\n' \
         "$INSTALL_DIR/git-cicd" \
         "$INSTALL_DIR/git-host.requires.json" \
+        "$INSTALL_DIR/jobs.json" \
         "$INSTALL_DIR/templates/workflows/open.yml" \
         "$INSTALL_DIR/templates/workflows/merge.yml" \
         "$INSTALL_DIR/templates/workflows/cron.yml" \

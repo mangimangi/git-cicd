@@ -399,6 +399,26 @@ empty `path`; `jobs` that is missing, not an object or empty; an invalid job
 name; or a limit that is not an object, has a field other than `secrets` and
 `permissions`, or holds secrets or permissions a job could not declare.
 
+#### The jobs git-cicd ships
+
+git-cicd ships one job file, `templates/jobs.json` of the package, installed
+as `.vendored/pkg/git-cicd/jobs.json` next to the tool. It holds one job:
+
+| Job | Name | Runs | Holds | Step |
+|---|---|---|---|---|
+| `check-host` | Check Host | weekly on a schedule (`0 6 * * 1`, Mondays 06:00 UTC) on `main`, and by hand | `CICD_READ_TOKEN` | `.vendored/pkg/git-cicd/git-cicd workspace check` ([A workspace](#a-workspace)) |
+
+A workspace takes it with this include line in its config, whose limit
+allows the token it reads the host with:
+
+```json
+"include": [{"path": ".vendored/pkg/git-cicd/jobs.json", "jobs": {"check-host": {"secrets": ["CICD_READ_TOKEN"]}}}]
+```
+
+then runs `generate` and commits the cron workflow and
+`git-cicd-manual-check-host.yml`. A repository that includes nothing never
+sees the job: installing git-cicd runs nothing new.
+
 ### Patterns
 
 `branches`, `paths` and `needs_nothing` use one matcher: `**` matches any
@@ -1820,6 +1840,7 @@ What lands where:
 |---|---|---|
 | `.vendored/pkg/git-cicd/git-cicd` | the tool | replaced |
 | `.vendored/pkg/git-cicd/git-host.requires.json` | what git-cicd requires of its host (below) | replaced |
+| `.vendored/pkg/git-cicd/jobs.json` | the jobs git-cicd ships for a repository to include: `check-host` ([The jobs git-cicd ships](#the-jobs-git-cicd-ships)) | replaced; runs only where an include line takes it |
 | `.vendored/pkg/git-cicd/templates/workflows/<trigger>.yml` | the templates `generate` fills, one per generated trigger | replaced |
 | `.vendored/manifests/git-cicd.schema` | the config schema, for `.vendored/audit` | replaced |
 | `.vendored/configs/git-cicd.json` | your config: the jobs | **created once**, only when missing; never overwritten |
@@ -1829,7 +1850,8 @@ The default config declares no jobs (`"jobs": {}`, `"needs_nothing": []`), so
 a fresh install validates and needs nothing until you declare jobs.
 
 **Who owns what.** The install manifest (`.vendored/manifests/git-cicd.files`)
-lists only what git-cicd owns: the tool, its templates and the schema; those
+lists only what git-cicd owns: the tool, its templates, its shipped jobs and
+the schema; those
 are protected. The generated workflows are the repository's, allowed and never
 protected: `install.sh`
 writes them to disk but never lists them in the manifest, and the installed
