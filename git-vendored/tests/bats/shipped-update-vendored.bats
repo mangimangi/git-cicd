@@ -2,8 +2,8 @@
 # templates/update-vendored.sh, as installed at
 # .vendored/pkg/git-vendored/update-vendored.sh: hands the update-vendored
 # job's CICD_INPUT_ values to the repository's .vendored/install (a stand-in)
-# as argv elements, with GH_TOKEN from CICD_WRITE_TOKEN, else VENDOR_PAT (its
-# old name, said once on stderr and passed on as CICD_WRITE_TOKEN).
+# as argv elements, with GH_TOKEN from CICD_WRITE_TOKEN. The retired old name
+# VENDOR_PAT is ignored, and nothing is said about it (gcd-56ee.3).
 
 load shipped-helpers
 
@@ -70,39 +70,28 @@ setup() { shipped_setup update-vendored.sh .vendored/install; }
     done
 }
 
-@test "CICD_WRITE_TOKEN becomes GH_TOKEN, over VENDOR_PAT, and no token is printed" {
-    run_shipped CICD_WRITE_TOKEN=secret-write-value VENDOR_PAT=secret-pat-value \
-        GITHUB_TOKEN=workflow-token
+@test "CICD_WRITE_TOKEN becomes GH_TOKEN, and no token is printed" {
+    run_shipped CICD_WRITE_TOKEN=secret-write-value GITHUB_TOKEN=workflow-token
     [ "$status" -eq 0 ]
     logged "gh_token=secret-write-value github_token=workflow-token cicd_write_token=secret-write-value"
     [[ "$output" != *secret-write-value* ]]
-    [[ "$output" != *secret-pat-value* ]]
 }
 
-@test "VENDOR_PAT alone becomes GH_TOKEN and CICD_WRITE_TOKEN, is not printed, and is said once" {
+@test "the retired VENDOR_PAT is ignored: not GH_TOKEN nor CICD_WRITE_TOKEN, and nothing is said" {
     run_shipped VENDOR_PAT=secret-pat-value GITHUB_TOKEN=workflow-token
     [ "$status" -eq 0 ]
-    logged "gh_token=secret-pat-value github_token=workflow-token cicd_write_token=secret-pat-value"
-    [[ "$output" != *secret-pat-value* ]]
-    [ "$(grep -c CICD_WRITE_TOKEN <<<"$output")" -eq 1 ]
-    [[ "$output" == *"update-vendored: VENDOR_PAT is the old name of CICD_WRITE_TOKEN; it is still read for this release: use CICD_WRITE_TOKEN instead"* ]]
+    logged "gh_token=<unset> github_token=workflow-token cicd_write_token=<unset>"
+    [ -z "$output" ]
 }
 
-@test "CICD_WRITE_TOKEN alone: nothing is said about the old name" {
+@test "CICD_WRITE_TOKEN alone: nothing is said" {
     run_shipped CICD_WRITE_TOKEN=secret-write-value
     [ "$status" -eq 0 ]
     logged "gh_token=secret-write-value github_token=<unset> cicd_write_token=secret-write-value"
-    [[ "$output" != *VENDOR_PAT* ]]
+    [ -z "$output" ]
 }
 
-@test "both write token names: the new one wins and nothing is said" {
-    run_shipped CICD_WRITE_TOKEN=secret-write-value VENDOR_PAT=secret-pat-value
-    [ "$status" -eq 0 ]
-    logged "gh_token=secret-write-value github_token=<unset> cicd_write_token=secret-write-value"
-    [[ "$output" != *VENDOR_PAT* ]]
-}
-
-@test "neither write token name: nothing is said" {
+@test "no write token: nothing is said" {
     run_shipped GITHUB_TOKEN=workflow-token
     [ "$status" -eq 0 ]
     logged "gh_token=<unset> github_token=workflow-token cicd_write_token=<unset>"
@@ -121,8 +110,8 @@ setup() { shipped_setup update-vendored.sh .vendored/install; }
     logged "gh_token=gh-token github_token=workflow-token cicd_write_token=<unset>"
 }
 
-@test "empty write tokens leave GH_TOKEN unset" {
-    run_shipped CICD_WRITE_TOKEN= VENDOR_PAT= GITHUB_TOKEN=workflow-token
+@test "an empty write token leaves GH_TOKEN unset" {
+    run_shipped CICD_WRITE_TOKEN= GITHUB_TOKEN=workflow-token
     [ "$status" -eq 0 ]
     logged "gh_token=<unset> github_token=workflow-token"
 }
@@ -135,4 +124,18 @@ setup() { shipped_setup update-vendored.sh .vendored/install; }
 @test "its comments say what it is, not git-deps or a cron run" {
     ! grep -qi "git-deps\|cron" "$ROOT/templates/update-vendored.sh"
     grep -q "jobs.json" "$ROOT/templates/update-vendored.sh"
+}
+
+@test "CICD_READ_TOKEN reaches .vendored/install unchanged, beside the write token as GH_TOKEN" {
+    run_shipped CICD_WRITE_TOKEN=secret-write-value CICD_READ_TOKEN=secret-read-value
+    [ "$status" -eq 0 ]
+    logged "cicd_read_token=secret-read-value"
+    logged "gh_token=secret-write-value github_token=<unset> cicd_write_token=secret-write-value"
+    [[ "$output" != *secret-read-value* ]]
+}
+
+@test "without CICD_READ_TOKEN nothing sets it" {
+    run_shipped CICD_WRITE_TOKEN=secret-write-value
+    [ "$status" -eq 0 ]
+    logged "cicd_read_token=<unset>"
 }

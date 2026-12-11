@@ -26,7 +26,7 @@
     "files": [
       "git-vendored/install.sh",
       "git-vendored/git-host.requires.json",
-      "git-vendored/validate",
+      "git-vendored/check-vendor-contract",
       "git-vendored/templates/**",
       "git-vendored/docs/**",
       "git-vendored/README.md"

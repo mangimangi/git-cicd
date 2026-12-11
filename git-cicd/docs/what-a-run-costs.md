@@ -219,8 +219,8 @@ job inside the shared runner job (`==> git-cicd: job <name>: passed in`).
 
 ### The Open run, measured
 
-The change needed `test`, `vendor-check` and `upgrade-check` (3 of 6 jobs;
-`version-check` was not needed: "target plan/git-dev-4ed0 does not match
+The change needed `test`, `check-vendored` and `upgrade-check` (3 of 6 jobs;
+`check-version` was not needed: "target plan/git-dev-4ed0 does not match
 branches"). All three hold nothing, so the run is **one runner job**:
 
 (Measured before the rename: the first runner job is now named `Checks /
@@ -236,7 +236,7 @@ measured.)
 | set up job, pending status, checkout, decide, superseded check | 3 |
 | run the jobs that hold nothing (`run-jobs`) | 309 |
 | - `test` (setup `ci/setup.sh` 10 s, 768 tests in 165 s, 35 bats tests) | 183.6 |
-| - `vendor-check` | 0.1 |
+| - `check-vendored` | 0.1 |
 | - `upgrade-check` (4 baselines) | 125.0 |
 | upload decisions and results | skipped (it runs only when a job holding a secret or permission has a runner job of its own) |
 | verify, report, final status, post checkout | 1 |
@@ -249,7 +249,7 @@ No `Report` runner job, no placeholder, no runner job per config job: the
 `Verdict / git-cicd:verdict` **pending** at 09:58:24Z ("waiting for the
 verdict", posted by the first step of the runner job) and **success** at
 10:03:35Z ("PASSED - 3 of 6 jobs needed, 3 passed", posted by its last).
-The criterion names a run needing only `test` and `vendor-check`; in this
+The criterion names a run needing only `test` and `check-vendored`; in this
 repository no pull request needs only those two any more, because
 `upgrade-check` (included from git-dev, no `paths`) is needed by every pull
 request. This run needs those two and `upgrade-check`, all holding nothing,
@@ -260,11 +260,11 @@ and is one runner job, so it meets the criterion with one job to spare.
 "Wall" is from the first runner job's start to the last one's end. The
 "before" Open row is the most recent "before" run that needed the same three
 jobs: **46215442362** (2026-11-29T02:21:55Z, `plan/git-dev-0b7f`): decide,
-vendor-check, test, upgrade-check, report.
+check-vendored, test, upgrade-check, report.
 
 | kind of run | runs | runner jobs before | billed before | wall before | runner jobs after | billed after | wall after |
 |---|---|---|---|---|---|---|---|
-| open, needing test, vendor-check, upgrade-check | 46215442362 / **46249978667** | 5 | 7 | 158 s | **1** | **6** (measured) | **318 s** (measured) |
+| open, needing test, check-vendored, upgrade-check | 46215442362 / **46249978667** | 5 | 7 | 158 s | **1** | **6** (measured) | **318 s** (measured) |
 | open, needing nothing | 2 before / none after | 3 | 3.0 | 22 s | 1 | 1 (projected) | about 8 s (projected) |
 | merge on `main` (`release`) | 20 before / none after | 3 | 3.0 | 27 s | 1 | 1 (projected) | about 15 s (projected) |
 | merge needing nothing (stopped by 0.3.0) | 113 before / none after | 3 | 3.0 | 51 s | 1 | 1 (projected) | about 10 s (projected) |
@@ -284,7 +284,7 @@ projections until Merge, Manual and Cron have run with the new workflows
 the epic added 90 tests), and `upgrade-check` checked 2 baselines in 52 s,
 this one 4 in 125 s (git-dev 0.1.1). The same jobs at today's length under
 the old workflows would have been 5 runner jobs billed about 10 minutes
-(decide 1, test 4, vendor-check 1, upgrade-check 3, report 1) in about 200 s
+(decide 1, test 4, check-vendored 1, upgrade-check 3, report 1) in about 200 s
 of wall time. That is also why the projection made before this run (3 jobs:
 2.6 billed, 127 s) is below what was measured: it used the old job lengths.
 
@@ -305,7 +305,7 @@ request #51, 2026-11-29) against git-cicd's own 219 runs of 2026-11-27 to
 2026-11-29: since the fold, a git-cicd run whose needed jobs declare no
 secret and no permission is one runner job instead of two plus one per job,
 and it bills its total time rounded up once. The pull request that needed
-`test`, `vendor-check` and `upgrade-check` ran as one runner job and billed
+`test`, `check-vendored` and `upgrade-check` ran as one runner job and billed
 6 minutes in 318 seconds, where the same three jobs at the same length as
 five runner jobs would bill about 10 (the last such run before the fold,
 with shorter jobs, billed 7). The verdict status went pending then success
@@ -331,7 +331,7 @@ something that holds more.
 run: in this repository only `update-vendored` declares secrets, so every
 runner job here is a group of one and the generated jobs are unchanged. The
 example is git-vendored's pull request into `main`, which runs
-`version-check` and `real-install`, both declaring `CICD_WRITE_TOKEN` and no
+`check-version` and `check-install`, both declaring `CICD_WRITE_TOKEN` and no
 permission, with the jobs that hold nothing in decide. Each runner job is
 billed rounded up to a whole minute; the projection assumes each of the two
 jobs, with its runner job's setup and checkout, takes under a minute (their
@@ -339,7 +339,7 @@ lengths are not measured here).
 
 | kind of run | runner jobs before | billed before | runner jobs after | billed after |
 |---|---|---|---|---|
-| open into `main`, two jobs declaring `CICD_WRITE_TOKEN` (projected) | 4 (decide, `run-version-check`, `run-real-install`, report) | 4 | 3 (decide, `run-version-check-real-install`, report) | 3 |
+| open into `main`, two jobs declaring `CICD_WRITE_TOKEN` (projected) | 4 (decide, `run-check-version`, `run-check-install`, report) | 4 | 3 (decide, `run-check-version-check-install`, report) | 3 |
 
 In general K jobs that declare the same thing go from K runner jobs, each
 billed at least a minute, to one, billed at their total time rounded up

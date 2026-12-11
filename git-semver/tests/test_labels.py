@@ -1,4 +1,4 @@
-"""Tests for git-deps.labels.json: reading, checking and writing labels."""
+"""Tests for release-labels.json: reading, checking and writing labels."""
 
 import fnmatch
 import json
@@ -20,7 +20,7 @@ SHA2 = "0123456789abcdef0123456789abcdef01234567"
 def readme_example():
     """The labels file example in README.md's "Labels" section."""
     readme = (ROOT / "README.md").read_text()
-    section = readme[readme.index("### Labels (`git-deps.labels.json`)"):]
+    section = readme[readme.index("### Labels (`release-labels.json`)"):]
     match = re.search(r"```json\n(.*?)```", section, re.S)
     return match.group(1)
 
@@ -46,7 +46,7 @@ class TestLoad:
         assert git_semver.load_labels(tmp_repo / "nope.json") == git_semver.empty_labels()
 
     def test_default_path_is_repo_root_file(self):
-        assert git_semver.LABELS_FILE == "git-deps.labels.json"
+        assert git_semver.LABELS_FILE == "release-labels.json"
 
     def test_reads_file(self, tmp_repo):
         (tmp_repo / git_semver.LABELS_FILE).write_text(
@@ -464,3 +464,57 @@ class TestLabelsCommand:
         cli(monkeypatch, "unlabel", "0.1.2", "eol")
         cli(monkeypatch, "label", "0.1.2", "defect", "--reason", "again")
         assert state(root) == before
+
+
+# ── The old name, git-deps.labels.json (README "Old names still read") ──────
+
+OLD = "git-deps.labels.json"
+
+
+class TestOldName:
+    def test_new_repository_writes_new_name(self, repo, monkeypatch, capsys):
+        root, _ = repo
+        assert cli(monkeypatch, "label", "0.1.2", "defect", "--reason", "r") == 0
+        captured = capsys.readouterr()
+        assert "in release-labels.json" in captured.out
+        assert (root / "release-labels.json").exists()
+        assert not (root / OLD).exists()
+        assert OLD not in captured.err
+
+    def test_only_old_file_is_read_and_edited_saying_so_once(
+            self, repo, monkeypatch, capsys):
+        root, shas = repo
+        old = root / OLD
+        old.write_text(file_text({"v0.1.3": [label(name="eol",
+                                                   commit=shas["v0.1.3"])]}))
+        assert cli(monkeypatch, "labels") == 0
+        captured = capsys.readouterr()
+        assert captured.out.startswith("v0.1.3  eol")
+        notes = [ln for ln in captured.err.splitlines() if OLD in ln]
+        assert len(notes) == 1 and "release-labels.json" in notes[0]
+
+        assert cli(monkeypatch, "label", "0.1.2", "defect", "--reason", "r") == 0
+        captured = capsys.readouterr()
+        assert f"in {OLD}" in captured.out
+        assert len([ln for ln in captured.err.splitlines() if OLD in ln]) == 1
+        assert not (root / "release-labels.json").exists()
+        assert set(json.loads(old.read_text())["versions"]) == {"v0.1.2", "v0.1.3"}
+
+        assert cli(monkeypatch, "unlabel", "0.1.3", "eol") == 0
+        assert cli(monkeypatch, "unlabel", "0.1.2", "defect") == 0
+        assert not old.exists()
+        assert not (root / "release-labels.json").exists()
+
+    def test_new_name_wins_when_both_exist(self, repo, monkeypatch, capsys):
+        root, shas = repo
+        (root / OLD).write_text(file_text({"v0.1.3": [label(name="old")]}))
+        old_text = (root / OLD).read_text()
+        (root / "release-labels.json").write_text(
+            file_text({"v0.1.2": [label(name="new")]}))
+        assert cli(monkeypatch, "labels") == 0
+        captured = capsys.readouterr()
+        assert "v0.1.2  new" in captured.out and "old" not in captured.out
+        assert captured.err == ""
+        assert cli(monkeypatch, "label", "0.2.0", "defect", "--reason", "r") == 0
+        assert "v0.2.0" in read_file(root)["versions"]
+        assert (root / OLD).read_text() == old_text

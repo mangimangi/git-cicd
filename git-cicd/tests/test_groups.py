@@ -91,14 +91,14 @@ def perms(trigger, **extra):
 def test_two_jobs_declaring_the_same_secret_share_one_runner_job(
         tool_repo, trigger):
     text = generated(tool_repo, {
-        "vc": job(name="Version Check", secrets=["CICD_WRITE_TOKEN"]),
-        "ri": job(name="Real Install", secrets=["CICD_WRITE_TOKEN"]),
+        "vc": job(name="Check Version", secrets=["CICD_WRITE_TOKEN"]),
+        "ri": job(name="Check Install", secrets=["CICD_WRITE_TOKEN"]),
         "plain": job()})[trigger]
     assert shape(text) == {"run-vc-ri": (
         ["vc", "ri"], perms(trigger),
         {"vc": ["CICD_WRITE_TOKEN"], "ri": ["CICD_WRITE_TOKEN"]})}
     block = runner_jobs(text)["run-vc-ri"]
-    assert ('    name: "Version Check + Real Install / repo:vc+ri"\n'
+    assert ('    name: "Check Version + Check Install / repo:vc+ri"\n'
             in block)
     assert ("    if: contains(needs.decide.outputs.own, '\"vc\"') || "
             "contains(needs.decide.outputs.own, '\"ri\"')\n") in block
@@ -163,9 +163,9 @@ def test_the_same_permissions_with_different_secrets_stay_apart(
 def test_jobs_holding_nothing_stay_in_the_first_runner_job(tool_repo,
                                                            trigger):
     text = generated(tool_repo, {
-        "x": job(), "s": job(secrets=["VENDOR_PAT"]), "y": job()})[trigger]
+        "x": job(), "s": job(secrets=["CICD_READ_TOKEN"]), "y": job()})[trigger]
     assert shape(text) == {"run-s": (["s"], perms(trigger),
-                                     {"s": ["VENDOR_PAT"]})}
+                                     {"s": ["CICD_READ_TOKEN"]})}
     # x and y run in decide (run-jobs), which no runner job of a group is
     assert "run-jobs" in job_block(text, "decide")
 
@@ -209,8 +209,8 @@ def test_each_manual_workflow_runs_its_one_job_alone(tool_repo):
     the same secrets are never grouped: each is `run-<job>` alone in its own
     file, with its own secrets; a job that holds nothing is decide alone."""
     generated(tool_repo, {
-        "vc": job(name="Version Check", secrets=["CICD_WRITE_TOKEN"]),
-        "ri": job(name="Real Install", secrets=["CICD_WRITE_TOKEN"]),
+        "vc": job(name="Check Version", secrets=["CICD_WRITE_TOKEN"]),
+        "ri": job(name="Check Install", secrets=["CICD_WRITE_TOKEN"]),
         "plain": job()})
     texts = {n: (tool_repo.path /
                  f".github/workflows/git-cicd-manual-{n}.yml").read_text()
@@ -219,7 +219,7 @@ def test_each_manual_workflow_runs_its_one_job_alone(tool_repo):
         ["vc"], perms("manual"), {"vc": ["CICD_WRITE_TOKEN"]})}
     assert shape(texts["ri"]) == {"run-ri": (
         ["ri"], perms("manual"), {"ri": ["CICD_WRITE_TOKEN"]})}
-    assert '    name: "Real Install / repo:ri"\n' in texts["ri"]
+    assert '    name: "Check Install / repo:ri"\n' in texts["ri"]
     assert shape(texts["plain"]) == {}
     config = git_cicd.load_config(str(tool_repo.path))
     assert git_cicd.runner_groups(config, "manual") == [
@@ -239,8 +239,9 @@ def test_a_permission_the_trigger_already_grants_groups_with_none(tool_repo):
 
 def test_runner_groups_and_rows(tool_repo):
     tool_repo.config({"jobs": {
-        "a": job(name="Alpha", secrets=["CICD_WRITE_TOKEN", "VENDOR_PAT"]),
-        "b": job(secrets=["VENDOR_PAT", "CICD_WRITE_TOKEN"]),
+        "a": job(name="Alpha",
+                 secrets=["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]),
+        "b": job(secrets=["CICD_READ_TOKEN", "CICD_WRITE_TOKEN"]),
         "c": job()}})
     config = git_cicd.load_config(str(tool_repo.path))
     # the secrets are a set: their order does not split a group
@@ -298,7 +299,7 @@ def test_cron_decide_gives_a_group_the_union_of_its_branches(tool_repo,
     tool_repo.config({"jobs": {
         "a": job(secrets=["CICD_WRITE_TOKEN"], branches=["main"]),
         "b": job(secrets=["CICD_WRITE_TOKEN"], branches=["dev", "main"]),
-        "solo": job(secrets=["VENDOR_PAT"]),
+        "solo": job(secrets=["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]),
         "idle": job(secrets=["CICD_READ_TOKEN"], cron="0 4 * * *"),
         "idle2": job(secrets=["CICD_READ_TOKEN"], cron="0 4 * * *")}})
     sha = tool_repo.commit("base")
@@ -409,7 +410,7 @@ def test_the_report_names_each_jobs_runner_job(tool_repo):
     tool_repo.config({"jobs": {
         "a": job(name="A", secrets=["CICD_WRITE_TOKEN"]),
         "b": job(name="B", secrets=["CICD_WRITE_TOKEN"]),
-        "s": job(name="S", secrets=["VENDOR_PAT"]),
+        "s": job(name="S", secrets=["CICD_READ_TOKEN"]),
         "n": job(name="N")}})
     config = git_cicd.load_config(str(tool_repo.path))
     runner = {n: git_cicd._runner_of(config, "r", "merge", n)

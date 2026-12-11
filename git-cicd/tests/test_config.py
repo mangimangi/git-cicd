@@ -633,7 +633,16 @@ def test_secrets_default_empty(scripts):
 def test_unknown_secret_refused(scripts):
     refused(scripts, {"jobs": {"t": job(secrets=["NPM_TOKEN"])}},
             "job t: unknown secret 'NPM_TOKEN' in secrets (allowed: "
-            "CICD_WRITE_TOKEN, CICD_READ_TOKEN, VENDOR_PAT)")
+            "CICD_WRITE_TOKEN, CICD_READ_TOKEN)")
+
+
+def test_vendor_pat_is_no_longer_a_secret(scripts):
+    """VENDOR_PAT, the old name of CICD_WRITE_TOKEN, is refused like any
+    unknown name, and the message names the two a job may declare."""
+    result = refused(scripts, {"jobs": {"t": job(secrets=["VENDOR_PAT"])}},
+                     "job t: unknown secret 'VENDOR_PAT' in secrets "
+                     "(allowed: CICD_WRITE_TOKEN, CICD_READ_TOKEN)")
+    assert "allowed: CICD_WRITE_TOKEN, CICD_READ_TOKEN, " not in result.stderr
 
 
 @pytest.mark.parametrize("value", ["CICD_READ_TOKEN", {"a": 1}, None,
@@ -641,7 +650,7 @@ def test_unknown_secret_refused(scripts):
 def test_malformed_secrets_refused(scripts, value):
     refused(scripts, {"jobs": {"t": job(secrets=value)}},
             "job t: secrets must be an array of secret names "
-            "(CICD_WRITE_TOKEN, CICD_READ_TOKEN, VENDOR_PAT)")
+            "(CICD_WRITE_TOKEN, CICD_READ_TOKEN)")
 
 
 def test_duplicate_secret_refused(scripts):
@@ -967,7 +976,7 @@ def test_include_names_a_custom_config_path(scripts):
     ([{"path": SHARED, "jobs": {"upgrade-check": {"secrets": ["NOPE"]}}}],
      "the limit's secrets must be an array of distinct secret names"),
     ([{"path": SHARED, "jobs": {"upgrade-check": {
-        "secrets": ["VENDOR_PAT", "VENDOR_PAT"]}}}],
+        "secrets": ["CICD_READ_TOKEN", "CICD_READ_TOKEN"]}}}],
      "the limit's secrets must be an array of distinct secret names"),
     ([{"path": SHARED, "jobs": {"upgrade-check": {"permissions": []}}}],
      "job upgrade-check: the limit: permissions must be an object"),
@@ -982,6 +991,16 @@ def test_malformed_include_refused(scripts, value, text):
     shared_file(scripts, {"upgrade-check": job()})
     refused(scripts, {"jobs": {"own": job()}, "include": value},
             CONFIG_FILE, text)
+
+
+def test_vendor_pat_in_an_include_limit_refused(scripts):
+    """An include line's limit may not name VENDOR_PAT either."""
+    shared_file(scripts, {"upgrade-check": job()})
+    refused(scripts, including(None, line(**{"upgrade-check": {
+        "secrets": ["VENDOR_PAT"]}})),
+        CONFIG_FILE,
+        "job upgrade-check: the limit's secrets must be an array of "
+        "distinct secret names (CICD_WRITE_TOKEN, CICD_READ_TOKEN)")
 
 
 def test_include_with_invalid_own_jobs_still_checked(scripts):

@@ -76,7 +76,7 @@ in the README.
 | `manual` | boolean | `true` | the job can be run by hand: it has a generated workflow of its own, `.github/workflows/git-cicd-manual-<job>.yml`, named by its row, whose form is its inputs |
 | `blocking` | boolean | `true` | `false` makes the job non-blocking: its failure is reported and does not fail the verdict |
 | `inputs` | object | `{}` | the inputs a manual run of the job takes, input name → declaration; see [Declared inputs](#declared-inputs) |
-| `secrets` | array of `CICD_WRITE_TOKEN`, `CICD_READ_TOKEN`, `VENDOR_PAT` | `[]` | the secrets the job's scripts receive; nothing undeclared is passed; see [Declared secrets and permissions](#declared-secrets-and-permissions) |
+| `secrets` | array of `CICD_WRITE_TOKEN`, `CICD_READ_TOKEN` | `[]` | the secrets the job's scripts receive; nothing undeclared is passed; see [Declared secrets and permissions](#declared-secrets-and-permissions) |
 | `permissions` | object, scope → `read` or `write` | `{}` | permissions of the workflow's own token beyond the trigger's default (`{"packages": "write"}`); see [Declared secrets and permissions](#declared-secrets-and-permissions) |
 
 **Title case by convention and by default, never by rewriting.** A job
@@ -117,7 +117,6 @@ environment variables, from a documented set:
 |---|---|---|
 | `CICD_READ_TOKEN` | reads private repositories (a pull request job that checks a private repository's contract, a setup that clones a private vendor), and reads the host for `git-cicd workspace check` (the shipped job `check-host`); it cannot write | Repository permissions **Contents: Read-only** (and **Metadata: Read-only**, which GitHub always includes) on the private repositories it reads; for `workspace check`, what [Token permissions](#token-permissions) lists per fact (**Administration: Read-only**, **Secrets: Read-only**, **Actions: Read-only**) on the repositories the workspace names |
 | `CICD_WRITE_TOKEN` | proposes changes: pushes branches, opens pull requests, writes workflow files (an install or update job, a job that pushes a version bump) | **Contents: Read and write**, **Pull requests: Read and write**, **Workflows: Read and write** (to write files under `.github/workflows/`), plus **Metadata: Read-only**, on the repositories it changes |
-| `VENDOR_PAT` | **deprecated**: the old name of `CICD_WRITE_TOKEN`, still declarable so a repository can upgrade before it renames its secret | as `CICD_WRITE_TOKEN` |
 
 (The permission names are those of GitHub's fine-grained token settings,
 "Repository permissions".) Add each secret under the repository's *Settings →
@@ -138,7 +137,9 @@ Secrets and variables → Actions* with exactly that name.
 - No secret value is ever printed, in a log, the report or an error.
 - `validate` refuses a name outside the set, a duplicate and anything but an
   array of strings, naming the job (`job release: unknown secret 'NPM_TOKEN'
-  in secrets (allowed: CICD_WRITE_TOKEN, CICD_READ_TOKEN, VENDOR_PAT)`).
+  in secrets (allowed: CICD_WRITE_TOKEN, CICD_READ_TOKEN)`). The old name
+  of the write token, retired in 0.8.0, is refused the same way: declare
+  `CICD_WRITE_TOKEN` or `CICD_READ_TOKEN` instead.
 
 `permissions` declares what the workflow's own token (`GITHUB_TOKEN`) needs
 beyond the trigger's default, in GitHub's own syntax (scope → level):
@@ -492,7 +493,7 @@ Every decision carries a reason, and the report shows it.
   [Declared secrets and permissions](#declared-secrets-and-permissions)).
   `GITHUB_TOKEN` is passed through unchanged to every job, with the
   permissions of its trigger's default plus the job's `permissions`. Every
-  documented secret (`CICD_WRITE_TOKEN`, `CICD_READ_TOKEN`, `VENDOR_PAT`) the
+  documented secret (`CICD_WRITE_TOKEN`, `CICD_READ_TOKEN`) the
   job does not declare is removed from the caller's environment on every
   trigger, including a local `check`, so a local check and CI give a script
   the same environment. A declared secret that is not set reaches the script
@@ -534,7 +535,7 @@ request they are:
 |---|---|---|
 | `Checks / git-cicd:run` | posts the pending status, decides which jobs the change needs, runs every needed job that holds nothing (no secret, no permission beyond the default) and, when no job runs alone, reports and posts the final status | check run (a job) |
 | `<name> / <repo>:<job>` | in the report of the job that reported: one row per needed job, for example `Unit Tests / medici:unit-tests`; a check run of its own only for a job that declares a secret or a permission and is the only job declaring exactly that (it runs alone) | a row of the report; check run for a job that runs alone |
-| `<name> + <name> / <repo>:<job>+<job>` | the runner job of jobs that declare the same secrets and permissions, for example `Version Check + Real Install / git-vendored:version-check+real-install`; each of its jobs is a row of the report, which names this runner job | check run (a job) |
+| `<name> + <name> / <repo>:<job>+<job>` | the runner job of jobs that declare the same secrets and permissions, for example `Check Version + Check Install / git-vendored:check-version+check-install`; each of its jobs is a row of the report, which names this runner job | check run (a job) |
 | `Report / git-cicd:report` | only in a run with a job that runs alone or in a group: collects every result, writes the report, posts the final status | check run (a job) |
 | `Verdict / git-cicd:verdict` | the verdict: **the one object a reader waits on** | commit status |
 
@@ -573,8 +574,8 @@ report, not in the list of checks**:
   job, then *Summary*) has one row per job: `<name> / <repo>:<job>`, its
   result, how long it took, which runner job it ran in (`Checks /
   git-cicd:run`, its own runner job, or the row of the runner job it
-  shared with the jobs declaring the same, such as `Version Check + Real
-  Install / git-vendored:version-check+real-install`) and the reason; then, for every
+  shared with the jobs declaring the same, such as `Check Version + Check
+  Install / git-vendored:check-version+check-install`) and the reason; then, for every
   job that failed or could not run, a section with the lines of its failed
   step's output that carry the failure and its last lines: the last 20
   lines, and before them up to 10 earlier lines that carry a failure (a
@@ -1202,21 +1203,20 @@ branch protection and anything else that waited on `git-cicd verdict` at
 ### Upgrading to 0.2.0: a job declares its secrets and permissions
 
 0.2.0 passes nothing undeclared: a job on `merge`, `cron` or a manual run that
-used `VENDOR_PAT` without declaring it no longer receives it, and a
+used the repository's token secret without declaring it no longer receives it, and a
 documented secret in the environment of a job that does not declare it is
 removed, locally too. In order:
 
-1. **Declare** on each job what it needs: `"secrets": ["VENDOR_PAT"]` on a job
-   that used `VENDOR_PAT` (or `CICD_WRITE_TOKEN` for one that proposes
-   changes, `CICD_READ_TOKEN` for one that only reads private repositories),
+1. **Declare** on each job what it needs: `CICD_WRITE_TOKEN` for one that
+   proposes changes, `CICD_READ_TOKEN` for one that only reads private
+   repositories (the old name of the write token, declarable then, is
+   refused since 0.8.0),
    and `"permissions"` on a job whose token needs more than its trigger's
    default (see
    [Declared secrets and permissions](#declared-secrets-and-permissions)).
 2. **Add the renamed secrets** `CICD_WRITE_TOKEN` and `CICD_READ_TOKEN` in the
    repository's settings (*Settings → Secrets and variables → Actions*), with
-   the fine-grained permissions above, and switch the declarations to them; a
-   job may declare both `CICD_WRITE_TOKEN` and `VENDOR_PAT` (and its script
-   use the first that is set) until `VENDOR_PAT` is removed.
+   the fine-grained permissions above.
 3. **Run `generate`** (`.vendored/pkg/git-cicd/git-cicd generate`).
 4. **Commit** the config and the generated workflows together, in one pull
    request; `verify` fails the verdict until the workflows match.
@@ -1846,7 +1846,7 @@ git-cicd included, goes through the `update-vendored` job.
 **Do not run `.vendored/install` by hand in a checkout to install or upgrade.**
 The job runs `.vendored/install` with `--pr` for you;
 run by hand and pushed from an ordinary branch, the same command produces a
-pull request that `.vendored/check` (the Check Vendor Files job) rejects with
+pull request that `.vendored/check` (the Check Vendored job) rejects with
 "Protected vendor files were modified": the check lets vendor-managed files
 through only from the vendor's own install branch (`chore/install-git-cicd`).
 An agent session never writes, copies or edits a vendor-protected file at all;
@@ -1962,7 +1962,7 @@ Name the jobs to leave out one that is only about `main`, such as a version
 check that would fail the unit for not raising the version:
 
 ```bash
-git-cicd check --target plan/x --force --job test --job vendor-check
+git-cicd check --target plan/x --force --job test --job check-vendored
 ```
 
 `branches` stays what the host runs; `--force` changes only this local run,
@@ -1973,7 +1973,7 @@ and its report says `branches` and `paths` were not applied.
   `setup skipped (pass --setup to run it)` for every job that declares one.
   Pass it the first time.
 - `--job NAME` considers only that job; give it more than once
-  (`--job test --job vendor-check`) and exactly those jobs are considered,
+  (`--job test --job check-vendored`) and exactly those jobs are considered,
   every other one is reported as not selected. Without `--force` each stays
   bound by its `branches` and by the decision: a job the change does not need
   is reported as not needed. An unknown job name exits 2.
@@ -1992,7 +1992,7 @@ and its report says `branches` and `paths` were not applied.
   keeps its wording (`0 of N jobs needed: ...`).
 - Scripts get the same environment as in CI: every `CICD_` variable, and
   `GITHUB_TOKEN` passed through unchanged when it is set. A documented secret
-  (`CICD_WRITE_TOKEN`, `CICD_READ_TOKEN`, `VENDOR_PAT`) in the caller's
+  (`CICD_WRITE_TOKEN`, `CICD_READ_TOKEN`) in the caller's
   environment reaches a script only when its job declares it and it is
   non-empty; every other one is removed, as on every trigger in CI, and a
   declared one that is not set is named in the report.
@@ -2022,8 +2022,8 @@ Exit codes:
 
 ## Not built yet
 
-- Secrets outside the documented set (`CICD_WRITE_TOKEN`, `CICD_READ_TOKEN`,
-  `VENDOR_PAT`), and a GitHub App as the identity behind a token.
+- Secrets outside the documented set (`CICD_WRITE_TOKEN`, `CICD_READ_TOKEN`),
+  and a GitHub App as the identity behind a token.
 - An image or runtime per job.
 
 ## Developing git-cicd
@@ -2043,8 +2043,8 @@ config declares four jobs and takes three from included files (below):
 | Job | Row | Trigger | Script | What |
 |---|---|---|---|---|
 | `test` | `Open / Unit Tests / git-cicd:test` | `open`, every branch, `paths` the code; not by hand (`"manual": false`) | `ci/setup.sh`, `ci/test.sh` | setup installs pytest, pytest-cov and coverage (7.10 or later) for the Python floor (`>=3.11` in `git-cicd/pyproject.toml`), and bats-core when `bats` is not on PATH; the step runs, for each package of the repository (the list `PACKAGES` in `ci/test.sh`, today `git-cicd`) and from that package's directory, its pytest suite, prints the line coverage of its script with the missing lines and fails below 99%, then runs its bats tests (`git-cicd/tests/bats/`: both `install.sh` files and the `ci/` scripts) |
-| `vendor-check` | `Open / Check Vendor Files / git-cicd:vendor-check` | `open`, every branch; not by hand (`"manual": false`) | `ci/vendor-check.sh` | `python3 .vendored/check --base "$CICD_BASE"`; it sets `GITHUB_HEAD_REF` from `CICD_SOURCE_BRANCH` when unset, so a local `check` lets `chore/install-*` branches through like Actions does |
-| `version-check` | `Open / Version Check / git-cicd:version-check` | `open`, pull requests into `main`; not by hand (`"manual": false`) | `.vendored/pkg/git-semver/git-semver check-bump` | fails a pull request that changes a file of a component in `.vendored/configs/git-semver.json` without raising that component's version above the base's: the component `git-cicd` (the package's files, `git-cicd/VERSION`) or the root (the root `install.sh`, `VERSION`) |
+| `check-vendored` | `Open / Check Vendored / git-cicd:check-vendored` | `open`, every branch; not by hand (`"manual": false`) | `ci/check-vendored.sh` | `python3 .vendored/check --base "$CICD_BASE"`; it sets `GITHUB_HEAD_REF` from `CICD_SOURCE_BRANCH` when unset, so a local `check` lets `chore/install-*` branches through like Actions does |
+| `check-version` | `Open / Check Version / git-cicd:check-version` | `open`, pull requests into `main`; not by hand (`"manual": false`) | `.vendored/pkg/git-semver/git-semver check-bump` | fails a pull request that changes a file of a component in `.vendored/configs/git-semver.json` without raising that component's version above the base's: the component `git-cicd` (the package's files, `git-cicd/VERSION`) or the root (the root `install.sh`, `VERSION`) |
 | `release` | `Merge / Release / git-cicd:release` | `merge` on `main`; by hand (no inputs) | `.vendored/pkg/git-semver/release` | git-semver's `release` with no subcommand; with `"bump_on": "pull_request"` it tags the landed commit with each component's version that has no tag yet (`git-cicd/vX.Y.Z` from `git-cicd/VERSION`, `vX.Y.Z` from the root `VERSION`), pushes the tag and creates its GitHub release. It never bumps, commits or pushes to `main` |
 | `update-vendored` | `Update Vendored / git-cicd:update-vendored` | git-vendored's, included from `.vendored/pkg/git-vendored/jobs.json` with the limit `{"secrets": ["CICD_WRITE_TOKEN"]}`; started, never scheduled (`"on": []`): by the workspace's roll-out, `git-cicd start update-vendored` or by hand, on `main`, with the inputs `vendor` (default all), `version` (default latest), `private` (false or true; default false) | `.vendored/pkg/git-vendored/update-vendored.sh` (shipped by git-vendored) | runs `.vendored/install` for the vendor and opens the install pull request with `CICD_WRITE_TOKEN` (git-vendored's README, "The jobs git-vendored ships"); only CI runs it |
 | `remove-vendored` | `Remove Vendored / git-cicd:remove-vendored` | git-vendored's, included like `update-vendored` with the same limit; started, never scheduled (`"on": []`): by hand or `git-cicd start remove-vendored`, on `main`, with the one required input `vendor` | `.vendored/pkg/git-vendored/remove-vendored.sh` (shipped by git-vendored) | runs `.vendored/remove <vendor> --pr`, which pushes `chore/remove-<vendor>` and opens the removal pull request with `CICD_WRITE_TOKEN`; it never requests auto-merge; only CI runs it |
@@ -2052,10 +2052,9 @@ config declares four jobs and takes three from included files (below):
 This repository has no update or removal script of its own: git-vendored
 ships both jobs and tests their scripts, and this config takes them through
 its `include` (git-cicd the tool knows nothing of git-vendored).
-`update-vendored`, `remove-vendored` and `version-check` declare the secret
-`CICD_WRITE_TOKEN` (`version-check` so that `git-semver check-bump` can push
-a missing bump; it runs in a runner job of its own on `open`), and no job
-declares `VENDOR_PAT` any more; `test`, `vendor-check` and `release` declare
+`update-vendored`, `remove-vendored` and `check-version` declare the secret
+`CICD_WRITE_TOKEN` (`check-version` so that `git-semver check-bump` can push
+a missing bump; it runs in a runner job of its own on `open`); `test`, `check-vendored` and `release` declare
 no secrets and
 no permissions, so `release` runs with `merge`'s default token and no secret.
 
@@ -2100,7 +2099,7 @@ the templates) raises the package's version in the same pull request: run
 branch, which updates `git-cicd/VERSION` and `git-cicd/CHANGELOG.md` and
 commits them, and push that commit. The root component keeps the series of
 the root `install.sh` alone (`VERSION`, its changelog off); its last release
-is `v0.6.1`. `version-check` fails the pull request until the version is
+is `v0.6.1`. `check-version` fails the pull request until the version is
 higher than `main`'s. Merging into `main` runs `release`, which tags the
 merged commit with that version (`git-cicd/vX.Y.Z`) and publishes its GitHub
 release; nothing is pushed to `main` and no `latest` tag is moved. A merge
@@ -2117,7 +2116,7 @@ and its own fields: `vendor` (for example `mangimangi/git-semver`),
 `gh workflow run git-cicd-manual-update-vendored.yml --ref main -f vendor=mangimangi/git-semver`,
 and a removal from **Remove Vendored / git-cicd:remove-vendored**
 (`gh workflow run git-cicd-manual-remove-vendored.yml --ref main -f vendor=git-deps`).
-`test`, `version-check` and `vendor-check` run on pull requests and have no
+`test`, `check-version` and `check-vendored` run on pull requests and have no
 manual workflow (`"manual": false`). `upgrade-check` has one too (the
 workflow **Upgrade Check / git-cicd:upgrade-check**, no fields), since its
 included file does not say `"manual": false`. A change to a job's inputs

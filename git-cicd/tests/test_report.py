@@ -916,8 +916,7 @@ def test_secret_value_never_printed(repo, tmp_path):
     artifacts = tmp_path / "artifacts"
     (artifacts / "r").mkdir(parents=True)
     result_file = artifacts / "r" / "result.json"
-    env = {"CICD_WRITE_TOKEN": "s3cret-write", "VENDOR_PAT": "s3cret-pat",
-           "GITHUB_TOKEN": "s3cret-gh"}
+    env = {"CICD_WRITE_TOKEN": "s3cret-write", "GITHUB_TOKEN": "s3cret-gh"}
     run = repo.run("run-job", "t", "--trigger=open", "--target=main",
                    "--source=f", f"--base={base}", f"--head={base}",
                    f"--result={result_file}", env=env)

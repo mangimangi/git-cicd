@@ -13,8 +13,8 @@
 # part of a shell string, so a value is passed verbatim and never executed.
 # An empty value is refused before anything runs.
 #
-# .vendored/remove reads its write token from CICD_WRITE_TOKEN (else the
-# deprecated VENDOR_PAT) and runs gh with it. A non-empty CICD_WRITE_TOKEN
+# .vendored/remove reads its write token from CICD_WRITE_TOKEN and runs gh
+# with it. A non-empty CICD_WRITE_TOKEN
 # also becomes GH_TOKEN; otherwise GH_TOKEN and GITHUB_TOKEN are left as they
 # are. No token is printed.
 set -euo pipefail

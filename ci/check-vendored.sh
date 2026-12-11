@@ -1,5 +1,5 @@
 #!/bin/bash
-# ci/vendor-check.sh - the step of this repository's own `vendor-check` job:
+# ci/check-vendored.sh - the step of this repository's own `check-vendored` job:
 # the vendor file protection check (.vendored/check) against the change's
 # base (CICD_BASE, passed as --base; with no base, .vendored/check runs with
 # no arguments).
@@ -10,9 +10,9 @@
 # branch (CICD_SOURCE_BRANCH, when set and not empty), so a local run and
 # Actions decide the same way.
 #
-# Tested by git-cicd/tests/bats/vendor-check.bats and, as the script that
-# took over git-vendored's own ci/vendor-check.sh,
-# git-vendored/tests/bats/ci-vendor-check.bats.
+# Tested by git-cicd/tests/bats/check-vendored.bats and, as the script that
+# took over the script of git-vendored's own job of the same check,
+# git-vendored/tests/bats/ci-check-vendored.bats.
 set -euo pipefail
 
 if [ -n "${CICD_SOURCE_BRANCH:-}" ] && [ -z "${GITHUB_HEAD_REF:-}" ]; then

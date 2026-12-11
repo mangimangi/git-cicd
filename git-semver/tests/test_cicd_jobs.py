@@ -4,7 +4,10 @@ this package (mangimangi/git-cicd, whose root is the package's parent).
 Both are taken from git-vendored's jobs.json with an include line in
 .vendored/configs/git-cicd.json (git-vendored tests the shipped scripts);
 these tests check this repository's use of them: they are included, started
-by hand only, and declare only CICD_WRITE_TOKEN.
+by hand only, and get only the secrets their include limit gives, which
+covers what the installed git-vendored and the package git-vendored/ of this
+checkout declare (update-vendored also reads private vendors with
+CICD_READ_TOKEN since gcd-56ee.7).
 """
 
 import json
@@ -19,6 +22,8 @@ PACKAGE = Path(__file__).resolve().parent.parent
 ROOT = PACKAGE.parent
 CONFIG = ROOT / ".vendored" / "configs" / "git-cicd.json"
 GIT_VENDORED_JOBS = ".vendored/pkg/git-vendored/jobs.json"
+# The package's own jobs.json, released next.
+PACKAGE_JOBS = ROOT / "git-vendored" / "templates" / "jobs.json"
 # Where git-vendored installs git-cicd in a repository.
 INSTALLED_GIT_CICD = ROOT / ".vendored" / "pkg" / "git-cicd" / "git-cicd"
 JOBS = ("update-vendored", "remove-vendored")
@@ -42,7 +47,14 @@ def _include() -> dict:
 @pytest.mark.parametrize("job", JOBS)
 def test_job_is_included_not_written_here(job):
     assert job not in _config()["jobs"]
-    assert _include()["jobs"][job] == {"secrets": ["CICD_WRITE_TOKEN"]}
+    limit = _include()["jobs"][job]
+    assert set(limit) == {"secrets"}
+    # the limit gives what the installed release and the next one ask for
+    released = set(_shipped()[job].get("secrets", []))
+    upcoming = set(json.loads(PACKAGE_JOBS.read_text())["jobs"][job]
+                   .get("secrets", []))
+    assert released | upcoming <= set(limit["secrets"])
+    assert "CICD_WRITE_TOKEN" in limit["secrets"]
 
 
 def test_include_takes_only_the_two_jobs():
@@ -59,12 +71,14 @@ def test_job_is_started_by_hand_only(job):
 
 
 @pytest.mark.parametrize("job", JOBS)
-def test_job_declares_only_cicd_write_token(job):
-    assert _shipped()[job].get("secrets") == ["CICD_WRITE_TOKEN"]
+def test_job_gets_only_the_secrets_it_declares(job):
+    declared = _shipped()[job].get("secrets", [])
+    assert "CICD_WRITE_TOKEN" in declared
     workflow = (ROOT / ".github" / "workflows"
                 / f"git-cicd-manual-{job}.yml").read_text()
-    assert "secrets.CICD_WRITE_TOKEN" in workflow
-    assert "secrets.VENDOR_PAT" not in workflow
+    used = {line.split("secrets.", 1)[1].split()[0].rstrip("}")
+            for line in workflow.splitlines() if "${{ secrets." in line}
+    assert used == set(declared)
 
 
 def test_no_own_script_for_either_job():

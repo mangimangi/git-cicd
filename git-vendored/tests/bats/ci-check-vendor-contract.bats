@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
-# ci/validate.sh: hands the validate job's CICD_INPUT_ values to this
-# package's own validate (beside the script's ci/) as argv elements.
+# ci/check-vendor-contract.sh: hands the check-vendor-contract job's
+# CICD_INPUT_ values to this package's own check-vendor-contract (beside the script's ci/) as argv elements.
 
 load ci-helpers
 
@@ -18,12 +18,12 @@ STUB
     chmod +x "$BIN/python3"
 }
 
-run_validate() { run env PATH="$BIN" "$@" bash "$ROOT/ci/validate.sh"; }
+run_validate() { run env PATH="$BIN" "$@" bash "$ROOT/ci/check-vendor-contract.sh"; }
 
 @test "no repo: fails with a message and runs nothing" {
     run_validate
     [ "$status" -ne 0 ]
-    [[ "$output" == *"no repository to validate"* ]]
+    [[ "$output" == *"no repository to check"* ]]
     [[ "$output" == *'{"repo": "owner/repo"}'* ]]
     [ ! -s "$STUB_LOG" ]
 }
@@ -31,36 +31,36 @@ run_validate() { run env PATH="$BIN" "$@" bash "$ROOT/ci/validate.sh"; }
 @test "an empty repo fails the same way" {
     run_validate CICD_INPUT_REPO= CICD_INPUT_VERSION=v1.0.0
     [ "$status" -ne 0 ]
-    [[ "$output" == *"no repository to validate"* ]]
+    [[ "$output" == *"no repository to check"* ]]
     [ ! -s "$STUB_LOG" ]
 }
 
 @test "repo and version are passed as arguments" {
     run_validate CICD_INPUT_REPO=owner/tool CICD_INPUT_VERSION=v0.2.0
     [ "$status" -eq 0 ]
-    [ "$(head -n 1 "$STUB_LOG")" = "python3 [$ROOT/validate] [owner/tool] [--version] [v0.2.0]" ]
+    [ "$(head -n 1 "$STUB_LOG")" = "python3 [$ROOT/check-vendor-contract] [owner/tool] [--version] [v0.2.0]" ]
 }
 
 @test "the version defaults to latest" {
     run_validate CICD_INPUT_REPO=owner/tool
     [ "$status" -eq 0 ]
-    [ "$(head -n 1 "$STUB_LOG")" = "python3 [$ROOT/validate] [owner/tool] [--version] [latest]" ]
+    [ "$(head -n 1 "$STUB_LOG")" = "python3 [$ROOT/check-vendor-contract] [owner/tool] [--version] [latest]" ]
     : > "$STUB_LOG"
     run_validate CICD_INPUT_REPO=owner/tool CICD_INPUT_VERSION=
-    [ "$(head -n 1 "$STUB_LOG")" = "python3 [$ROOT/validate] [owner/tool] [--version] [latest]" ]
+    [ "$(head -n 1 "$STUB_LOG")" = "python3 [$ROOT/check-vendor-contract] [owner/tool] [--version] [latest]" ]
 }
 
 @test "a hostile repo arrives verbatim as one argument and is not executed" {
     local evil='a b; touch pwned-semi $(touch pwned-subst)'
     run_validate CICD_INPUT_REPO="$evil"
     [ "$status" -eq 0 ]
-    [ "$(head -n 1 "$STUB_LOG")" = "python3 [$ROOT/validate] [$evil] [--version] [latest]" ]
+    [ "$(head -n 1 "$STUB_LOG")" = "python3 [$ROOT/check-vendor-contract] [$evil] [--version] [latest]" ]
     logged "argc=4"
     [ ! -e pwned-semi ]
     [ ! -e pwned-subst ]
 }
 
-@test "validate's exit code is the step's exit code" {
+@test "check-vendor-contract's exit code is the step's exit code" {
     run_validate CICD_INPUT_REPO=owner/tool STUB_VALIDATE_STATUS=1
     [ "$status" -eq 1 ]
 }
@@ -68,15 +68,15 @@ run_validate() { run env PATH="$BIN" "$@" bash "$ROOT/ci/validate.sh"; }
 @test "a package address arrives verbatim as one argument" {
     run_validate CICD_INPUT_REPO=owner/suite:git-semver CICD_INPUT_VERSION=v0.6.0
     [ "$status" -eq 0 ]
-    [ "$(head -n 1 "$STUB_LOG")" = "python3 [$ROOT/validate] [owner/suite:git-semver] [--version] [v0.6.0]" ]
+    [ "$(head -n 1 "$STUB_LOG")" = "python3 [$ROOT/check-vendor-contract] [owner/suite:git-semver] [--version] [v0.6.0]" ]
     logged "argc=4"
 }
 
-@test "run from the repository's root, the package's validate is the one run" {
+@test "run from the repository's root, the package's check-vendor-contract is the one run" {
     mkdir -p "$BATS_TEST_TMPDIR/repo/git-vendored/ci"
-    cp "$ROOT/ci/validate.sh" "$BATS_TEST_TMPDIR/repo/git-vendored/ci/validate.sh"
+    cp "$ROOT/ci/check-vendor-contract.sh" "$BATS_TEST_TMPDIR/repo/git-vendored/ci/check-vendor-contract.sh"
     cd "$BATS_TEST_TMPDIR/repo"
-    run env PATH="$BIN" CICD_INPUT_REPO=owner/tool bash git-vendored/ci/validate.sh
+    run env PATH="$BIN" CICD_INPUT_REPO=owner/tool bash git-vendored/ci/check-vendor-contract.sh
     [ "$status" -eq 0 ]
-    [ "$(head -n 1 "$STUB_LOG")" = "python3 [git-vendored/validate] [owner/tool] [--version] [latest]" ]
+    [ "$(head -n 1 "$STUB_LOG")" = "python3 [git-vendored/check-vendor-contract] [owner/tool] [--version] [latest]" ]
 }

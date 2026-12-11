@@ -186,7 +186,7 @@ def test_no_token(this, sent, capsys):
 
 
 def test_other_tokens_are_not_read(this, sent, monkeypatch, capsys):
-    for name in ("GH_TOKEN", "GITHUB_TOKEN", "VENDOR_PAT", "CICD_READ_TOKEN"):
+    for name in ("GH_TOKEN", "GITHUB_TOKEN", "CICD_READ_TOKEN"):
         monkeypatch.setenv(name, TOKEN)
     code, _, err = start(capsys, "release")
     assert code == 1 and "no token" in err

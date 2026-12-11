@@ -346,9 +346,9 @@ def test_works_without_github_env(project):
 
 
 SECRETS_ECHO = ('echo "$GITHUB_TOKEN/${CICD_WRITE_TOKEN-unset}/'
-                '${CICD_READ_TOKEN-unset}/${VENDOR_PAT-unset}" >> "$LOG"\n')
+                '${CICD_READ_TOKEN-unset}" >> "$LOG"\n')
 ALL_SECRETS = {"GITHUB_TOKEN": "t", "CICD_WRITE_TOKEN": "w",
-               "CICD_READ_TOKEN": "r", "VENDOR_PAT": "p"}
+               "CICD_READ_TOKEN": "r"}
 
 
 def test_token_passthrough(project):
@@ -357,7 +357,7 @@ def test_token_passthrough(project):
     project.script("ci/a.sh", SECRETS_ECHO)
     project.commit("script")
     check(project, "--job", "docs", "--force", **ALL_SECRETS)
-    assert logged(project) == ["t/unset/unset/unset"]
+    assert logged(project) == ["t/unset/unset"]
 
 
 def test_check_gives_a_declared_secret(project):
@@ -369,7 +369,7 @@ def test_check_gives_a_declared_secret(project):
     project.config(config)
     project.commit("declare")
     result = check(project, "--job", "docs", "--force", **ALL_SECRETS)
-    assert logged(project) == ["t/unset/r/unset"]
+    assert logged(project) == ["t/unset/r"]
     assert "declared secret" not in result.stdout
 
 
