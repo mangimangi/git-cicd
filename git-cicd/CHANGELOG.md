@@ -2,6 +2,11 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.7.0] - 2026-12-11
+
+### Added
+- `git-cicd workspace check [--file PATH] [--json]` and `git-cicd workspace list [--file PATH] [--json]` (gcd-36c3.1): git-host 0.1.2's `git-host check`, moved into git-cicd with its tests. The workspace file is `git-cicd.workspace.json` at the root of the workspace's checkout (format 1 of `git-host.json`, unchanged in meaning); the requirement files keep their name `git-host.requires.json`; the host and private repositories are read with `CICD_READ_TOKEN` (`GIT_HOST_TOKEN` is not read). Same report, exit codes (0, 1, 2, 3) and `--json` object as git-host 0.1.2, with its 0.1.1 fix (a public repository's merge settings are read without the token when the token's answer lacks them). git-host's `--repository` and `--version` are not carried. The formats' JSON Schemas are `templates/requires.schema` and `templates/workspace.schema`; the README's new section "A workspace" documents both commands.
+
 ## [0.6.1] - 2026-12-10
 
 ### Changed

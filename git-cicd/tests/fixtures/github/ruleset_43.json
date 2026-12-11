@@ -1,0 +1,12 @@
+{
+  "id": 43,
+  "name": "release tags",
+  "target": "tag",
+  "source_type": "Repository",
+  "source": "owner/repo-a",
+  "enforcement": "active",
+  "conditions": {"ref_name": {"include": ["refs/tags/v*"], "exclude": []}},
+  "rules": [{"type": "update"}, {"type": "deletion"}],
+  "bypass_actors": [],
+  "_links": {"self": {"href": "https://api.github.com/repos/owner/repo-a/rulesets/43"}}
+}

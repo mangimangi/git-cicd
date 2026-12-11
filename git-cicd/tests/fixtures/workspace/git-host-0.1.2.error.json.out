@@ -1,0 +1,9 @@
+2
+{
+  "format": 1,
+  "repositories": [],
+  "error": "git-host.json: unknown key \"extra\" at the top level (allowed: format, repositories, requirements, policy)",
+  "exit": 2
+}
+--- stderr
+git-host: git-host.json: unknown key "extra" at the top level (allowed: format, repositories, requirements, policy)

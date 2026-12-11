@@ -1,0 +1,7 @@
+{
+  "total_count": 2,
+  "workflows": [
+    {"id": 161335, "node_id": "MDg6V29ya2Zsb3cxNjEzMzU=", "name": "Open", "path": ".github/workflows/open.yml", "state": "active", "created_at": "2026-01-01T00:00:00.000Z", "updated_at": "2026-01-01T00:00:00.000Z", "url": "https://api.github.com/repos/owner/repo-a/actions/workflows/161335", "html_url": "https://github.com/owner/repo-a/blob/main/.github/workflows/open.yml", "badge_url": "https://github.com/owner/repo-a/workflows/Open/badge.svg"},
+    {"id": 269289, "node_id": "MDE4OldvcmtmbG93IFNlY29uZGFyeTI2OTI4OQ==", "name": "Cron", "path": ".github/workflows/cron.yml", "state": "active", "created_at": "2026-01-01T00:00:00.000Z", "updated_at": "2026-01-01T00:00:00.000Z", "url": "https://api.github.com/repos/owner/repo-a/actions/workflows/269289", "html_url": "https://github.com/owner/repo-a/blob/main/.github/workflows/cron.yml", "badge_url": "https://github.com/owner/repo-a/workflows/Cron/badge.svg"}
+  ]
+}

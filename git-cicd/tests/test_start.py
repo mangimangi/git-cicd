@@ -415,8 +415,14 @@ def test_the_platform_occurs_only_in_the_adapter_section():
     begin = text.index("# ═══ BEGIN runner adapter: GitHub Actions")
     end = text.index("# ═══ END runner adapter: GitHub Actions")
     assert begin < end
-    assert text.count("# ═══ BEGIN runner adapter") == 1
-    inside, outside = text[begin:end], text[:begin] + text[end:]
+    # Two sections: start's, and workspace check's reader of host facts
+    # (moved from git-host); code outside both names no platform.
+    read_begin = text.index("# ═══ BEGIN runner adapter: GitHub, reading")
+    read_end = text.index("# ═══ END runner adapter: GitHub, reading")
+    assert end < read_begin < read_end
+    assert text.count("# ═══ BEGIN runner adapter") == 2
+    inside = text[begin:end]
+    outside = text[:begin] + text[end:read_begin] + text[read_end:]
     for pattern in PLATFORM:
         assert re.search(pattern, inside), pattern
         assert not re.search(pattern, outside), pattern

@@ -1,0 +1,11 @@
+{
+  "id": 44,
+  "name": "trial",
+  "target": "branch",
+  "source_type": "Repository",
+  "source": "owner/repo-a",
+  "enforcement": "evaluate",
+  "conditions": {"ref_name": {"include": ["~ALL"], "exclude": []}},
+  "rules": [{"type": "deletion"}],
+  "bypass_actors": []
+}
