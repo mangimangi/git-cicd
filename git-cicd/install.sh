@@ -41,8 +41,10 @@
 #
 # Behavior:
 #   - Always updates: git-cicd (the tool), git-host.requires.json (what
-#     git-cicd requires of its host, read by `git-host check`) and the
-#     workflow templates (templates/workflows/<trigger>.yml) under
+#     git-cicd requires of its host, read by `git-cicd workspace check` in a
+#     workspace that names the repository), jobs.json
+#     (the jobs git-cicd ships for a repository to include: check-host) and
+#     the workflow templates (templates/workflows/<trigger>.yml) under
 #     VENDOR_INSTALL_DIR, and the config schema
 #   - Preserves .vendored/configs/git-cicd.json (created from the template
 #     only if missing; a new config lists .github/workflows/git-cicd-*.yml
@@ -146,10 +148,17 @@ fetch_file "git-cicd" "$INSTALL_DIR/git-cicd"
 chmod +x "$INSTALL_DIR/git-cicd"
 INSTALLED_FILES+=("$INSTALL_DIR/git-cicd")
 
-# What git-cicd requires of its host, next to the tool (git-host check reads
-# it; git-cicd itself never does)
+# What git-cicd requires of its host, next to the tool (`git-cicd workspace
+# check` reads it from each repository a workspace names; the installed
+# git-cicd never reads its own)
 fetch_file "git-host.requires.json" "$INSTALL_DIR/git-host.requires.json"
 INSTALLED_FILES+=("$INSTALL_DIR/git-host.requires.json")
+
+# The jobs git-cicd ships (check-host), which a repository takes with an
+# include line of its config; a repository that includes nothing never runs
+# them
+fetch_file "templates/jobs.json" "$INSTALL_DIR/jobs.json"
+INSTALLED_FILES+=("$INSTALL_DIR/jobs.json")
 
 # Templates of earlier versions, replaced by templates/workflows/
 rm -f "$INSTALL_DIR/templates/workflow.yml"

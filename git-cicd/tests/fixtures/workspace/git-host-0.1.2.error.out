@@ -1,0 +1,3 @@
+2
+--- stderr
+git-host: git-host.json: unknown key "extra" at the top level (allowed: format, repositories, requirements, policy)

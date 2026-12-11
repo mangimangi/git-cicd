@@ -1,0 +1,42 @@
+[
+  {
+    "id": 42,
+    "name": "main",
+    "target": "branch",
+    "source_type": "Repository",
+    "source": "owner/repo-a",
+    "enforcement": "active",
+    "node_id": "RRS_lACqUmVwb3NpdG9yec5SP3_lzQRQ",
+    "_links": {"self": {"href": "https://api.github.com/repos/owner/repo-a/rulesets/42"}},
+    "created_at": "2026-01-01T00:00:00.000Z",
+    "updated_at": "2026-01-02T00:00:00.000Z"
+  },
+  {
+    "id": 43,
+    "name": "release tags",
+    "target": "tag",
+    "source_type": "Repository",
+    "source": "owner/repo-a",
+    "enforcement": "active",
+    "node_id": "RRS_lACqUmVwb3NpdG9yec5SP3_lzQRR",
+    "_links": {"self": {"href": "https://api.github.com/repos/owner/repo-a/rulesets/43"}}
+  },
+  {
+    "id": 44,
+    "name": "trial",
+    "target": "branch",
+    "source_type": "Repository",
+    "source": "owner/repo-a",
+    "enforcement": "evaluate",
+    "_links": {"self": {"href": "https://api.github.com/repos/owner/repo-a/rulesets/44"}}
+  },
+  {
+    "id": 45,
+    "name": "org tags",
+    "target": "tag",
+    "source_type": "Organization",
+    "source": "owner",
+    "enforcement": "active",
+    "_links": {"self": {"href": "https://api.github.com/repos/owner/repo-a/rulesets/45"}}
+  }
+]

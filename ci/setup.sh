@@ -4,7 +4,8 @@
 # Reads the Python floor from requires-python in git-cicd/pyproject.toml (the
 # git-cicd package's), uses that
 # Python if present (python3.X, the runner tool cache) or installs it with uv
-# (itself installed into a small venv when missing), and installs the test-only dependencies into a
+# (itself installed into a small venv when missing), and installs the test-only dependencies (pytest,
+# pytest-cov, coverage, and jsonschema for the workspace formats' schemas) into a
 # virtualenv the test step finds on disk. No Python version is written in the
 # workflow or the config: this script is the only place that decides it.
 #
@@ -68,7 +69,7 @@ fi
 "$PYTHON" -m venv --clear "$VENV"
 "$VENV/bin/python" -m pip install --quiet --upgrade pip
 # coverage >= 7.10 measures subprocesses (pyproject.toml patch = ["subprocess"]).
-"$VENV/bin/python" -m pip install --quiet pytest pytest-cov "coverage>=7.10"
+"$VENV/bin/python" -m pip install --quiet pytest pytest-cov "coverage>=7.10" jsonschema
 "$VENV/bin/python" --version
 
 install_bats() {

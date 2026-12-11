@@ -1,0 +1,134 @@
+{
+  "token": "tok_SECRET_recorded",
+  "sources": {
+    "repo-a": {
+      ".vendored/pkg/tool-a/git-host.requires.json": {
+        "format": 1, "tool": "tool-a", "requires": [
+          {"fact": "ci.schedules_enabled", "is": true,
+           "why": "tool-a runs on a schedule"},
+          {"fact": "merge.methods", "is": ["squash"],
+           "why": "one commit per change request"},
+          {"fact": "merge.delete_source_branch", "is": true,
+           "why": "merged branches do not pile up"},
+          {"fact": "branch.required_statuses", "pattern": "main",
+           "is": ["Verdict / git-cicd:verdict"],
+           "why": "the verdict gates every merge"},
+          {"fact": "secret.present", "name": "VENDOR_PAT", "is": true,
+           "why": "updates read private vendors"},
+          {"fact": "tag.protected", "pattern": "v*", "move": false,
+           "delete": false, "why": "a release tag never moves"}
+        ]
+      },
+      ".vendored/pkg/tool-c/git-host.requires.json": {
+        "format": 1, "tool": "tool-c", "requires": [
+          {"fact": "ci.schedules_enabled", "is": true,
+           "why": "tool-c also runs on a schedule"},
+          {"fact": "branch.force_push", "pattern": "main", "is": false,
+           "why": "history on main is never rewritten"}
+        ]
+      }
+    },
+    "repo-b": {
+      ".vendored/pkg/tool-b/git-host.requires.json": {
+        "format": 1, "tool": "tool-b", "requires": [
+          {"fact": "merge.methods", "is": ["squash"],
+           "why": "tool-b reads one commit per merge"},
+          {"fact": "branch.required_approvals", "pattern": "main", "is": 1,
+           "why": "a second person reads every change"}
+        ]
+      },
+      ".vendored/pkg/broken/git-host.requires.json": "{\"format\": 1, \"tool\": \"broken\"}"
+    },
+    "repo-c": {
+      ".vendored/pkg/tool-a/git-host.requires.json": {
+        "format": 1, "tool": "tool-a", "requires": [
+          {"fact": "ci.may_open_change_requests", "is": false,
+           "why": "only people open change requests"}
+        ]
+      }
+    },
+    "repo-d": {}
+  },
+  "workspace": {
+    "format": 1,
+    "repositories": {
+      "repo-a": {"url": "https://github.com/acme/repo-a"},
+      "repo-b": {"url": "https://github.com/acme/repo-b.git"},
+      "repo-c": {"url": "https://git.example.org/acme/repo-c"},
+      "repo-d": {"url": "https://github.com/acme/repo-d"}
+    },
+    "requirements": [".vendored/pkg/*/git-host.requires.json"],
+    "policy": [
+      {"fact": "repository.visibility", "is": "public",
+       "repositories": ["repo-a"], "why": "repo-a is open source"},
+      {"fact": "merge.methods", "is": ["merge"], "repositories": ["repo-b"],
+       "why": "repo-b keeps every commit"},
+      {"fact": "merge.auto_merge_allowed", "is": true,
+       "repositories": ["repo-a", "repo-b"],
+       "why": "updates merge on green"},
+      {"fact": "branch.required_statuses", "pattern": "main",
+       "is": ["Verdict / git-cicd:verdict"], "repositories": ["repo-a"],
+       "why": "the owner gates main on the verdict"}
+    ]
+  },
+  "host": {
+    "https://api.github.com/repos/acme/repo-a": {
+      "token": [200, {"visibility": "public", "default_branch": "main",
+                      "allow_merge_commit": false, "allow_squash_merge": true,
+                      "allow_rebase_merge": false}],
+      "anonymous": [200, {"visibility": "public", "default_branch": "main",
+                          "allow_merge_commit": false,
+                          "allow_squash_merge": true,
+                          "allow_rebase_merge": false,
+                          "delete_branch_on_merge": false,
+                          "allow_auto_merge": true}]
+    },
+    "https://api.github.com/repos/acme/repo-a/actions/permissions": {
+      "token": [200, {"enabled": true}]
+    },
+    "https://api.github.com/repos/acme/repo-a/actions/workflows?per_page=100&page=1": {
+      "token": [200, {"total_count": 2, "workflows": [
+        {"name": "Open", "state": "active"},
+        {"name": "Cron", "state": "disabled_inactivity"}]}]
+    },
+    "https://api.github.com/repos/acme/repo-a/branches?protected=true&per_page=100&page=1": {
+      "token": [200, [{"name": "main", "protected": true}]]
+    },
+    "https://api.github.com/repos/acme/repo-a/branches/main/protection": {
+      "token": [200, {
+        "required_status_checks": {"strict": false,
+                                   "contexts": ["Verdict / git-cicd:verdict"]},
+        "enforce_admins": {"enabled": true},
+        "allow_force_pushes": {"enabled": false},
+        "allow_deletions": {"enabled": false}}]
+    },
+    "https://api.github.com/repos/acme/repo-a/rulesets?includes_parents=true&per_page=100&page=1": {
+      "token": [200, [{"id": 7, "name": "release tags", "target": "tag",
+                       "enforcement": "active"}]]
+    },
+    "https://api.github.com/repos/acme/repo-a/rulesets/7?includes_parents=true": {
+      "token": [200, {"id": 7, "name": "release tags", "target": "tag",
+                      "enforcement": "active",
+                      "conditions": {"ref_name": {"include": ["refs/tags/v*"],
+                                                  "exclude": []}},
+                      "rules": [{"type": "deletion"}]}]
+    },
+    "https://api.github.com/repos/acme/repo-a/actions/secrets?per_page=100&page=1": {
+      "token": [200, {"total_count": 0, "secrets": []}]
+    },
+    "https://api.github.com/repos/acme/repo-a/actions/organization-secrets?per_page=100&page=1": {
+      "token": [403, {"message": "Resource not accessible by personal access token"}]
+    },
+    "https://api.github.com/repos/acme/repo-b": {
+      "token": [200, {"visibility": "private", "default_branch": "main",
+                      "allow_merge_commit": true, "allow_squash_merge": true,
+                      "allow_rebase_merge": true,
+                      "delete_branch_on_merge": true,
+                      "allow_auto_merge": false}]
+    },
+    "https://api.github.com/repos/acme/repo-b/branches?protected=true&per_page=100&page=1": {
+      "token": [500, {"message": "Server Error"}]
+    }
+  },
+  "unfetchable": ["repo-d"]
+}

@@ -1,0 +1,48 @@
+2
+repo-a (https://github.com/acme/repo-a)
+  differs   ci.schedules_enabled
+      expected: true
+      found:    false
+      source:   tool-a (.vendored/pkg/tool-a/git-host.requires.json)
+      why:      tool-a runs on a schedule
+      source:   tool-c (.vendored/pkg/tool-c/git-host.requires.json)
+      why:      tool-c also runs on a schedule
+  met       merge.methods: ["squash"]
+  differs   merge.delete_source_branch
+      expected: true
+      found:    false
+      source:   tool-a (.vendored/pkg/tool-a/git-host.requires.json)
+      why:      merged branches do not pile up
+  met       branch.required_statuses main: {"is": ["Verdict / git-cicd:verdict"], "exactly": false}
+  unknown   secret.present "VENDOR_PAT": the token may not read the organization secret names shared with the repository (HTTP 403): it needs Secrets: read
+      source:   tool-a (.vendored/pkg/tool-a/git-host.requires.json)
+  differs   tag.protected v*
+      expected: {"move": false, "delete": false}
+      found:    {"create": true, "move": true, "delete": false}
+      source:   tool-a (.vendored/pkg/tool-a/git-host.requires.json)
+      why:      a release tag never moves
+  met       branch.force_push main: false
+  met       repository.visibility: "public"
+  met       merge.auto_merge_allowed: true
+repo-b (https://github.com/acme/repo-b.git)
+  error     broken (.vendored/pkg/broken/git-host.requires.json): "requires" is missing
+  conflict  merge.methods: these statements cannot all hold
+      expected: ["squash"]
+      source:   tool-b (.vendored/pkg/tool-b/git-host.requires.json)
+      why:      tool-b reads one commit per merge
+      expected: ["merge"]
+      source:   git-host.json
+      why:      repo-b keeps every commit
+  unknown   branch.required_approvals main: the host answered HTTP 500 reading the repository's protected branches
+      source:   tool-b (.vendored/pkg/tool-b/git-host.requires.json)
+  differs   merge.auto_merge_allowed
+      expected: true
+      found:    false
+      source:   git-host.json
+      why:      updates merge on green
+repo-c (https://git.example.org/acme/repo-c)
+  unknown   ci.may_open_change_requests: no host adapter for git.example.org
+      source:   tool-a (.vendored/pkg/tool-a/git-host.requires.json)
+repo-d (https://github.com/acme/repo-d)
+  note      its requirement files could not be gathered: fatal: couldn't find remote ref HEAD
+  (nothing is stated about this repository)

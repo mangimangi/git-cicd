@@ -1,0 +1,267 @@
+2
+{
+  "format": 1,
+  "repositories": [
+    {
+      "name": "repo-a",
+      "url": "https://github.com/acme/repo-a",
+      "results": [
+        {
+          "fact": "ci.schedules_enabled",
+          "scope": null,
+          "outcome": "differs",
+          "expected": true,
+          "found": false,
+          "sources": [
+            {
+              "source": "tool-a (.vendored/pkg/tool-a/git-host.requires.json)",
+              "why": "tool-a runs on a schedule"
+            },
+            {
+              "source": "tool-c (.vendored/pkg/tool-c/git-host.requires.json)",
+              "why": "tool-c also runs on a schedule"
+            }
+          ],
+          "reason": null
+        },
+        {
+          "fact": "merge.methods",
+          "scope": null,
+          "outcome": "met",
+          "expected": [
+            "squash"
+          ],
+          "found": [
+            "squash"
+          ],
+          "sources": [
+            {
+              "source": "tool-a (.vendored/pkg/tool-a/git-host.requires.json)",
+              "why": "one commit per change request"
+            }
+          ],
+          "reason": null
+        },
+        {
+          "fact": "merge.delete_source_branch",
+          "scope": null,
+          "outcome": "differs",
+          "expected": true,
+          "found": false,
+          "sources": [
+            {
+              "source": "tool-a (.vendored/pkg/tool-a/git-host.requires.json)",
+              "why": "merged branches do not pile up"
+            }
+          ],
+          "reason": null
+        },
+        {
+          "fact": "branch.required_statuses",
+          "scope": "main",
+          "outcome": "met",
+          "expected": {
+            "is": [
+              "Verdict / git-cicd:verdict"
+            ],
+            "exactly": false
+          },
+          "found": [
+            "Verdict / git-cicd:verdict"
+          ],
+          "sources": [
+            {
+              "source": "tool-a (.vendored/pkg/tool-a/git-host.requires.json)",
+              "why": "the verdict gates every merge"
+            },
+            {
+              "source": "git-host.json",
+              "why": "the owner gates main on the verdict"
+            }
+          ],
+          "reason": null
+        },
+        {
+          "fact": "secret.present",
+          "scope": "VENDOR_PAT",
+          "outcome": "unknown",
+          "expected": true,
+          "found": null,
+          "sources": [
+            {
+              "source": "tool-a (.vendored/pkg/tool-a/git-host.requires.json)",
+              "why": "updates read private vendors"
+            }
+          ],
+          "reason": "the token may not read the organization secret names shared with the repository (HTTP 403): it needs Secrets: read"
+        },
+        {
+          "fact": "tag.protected",
+          "scope": "v*",
+          "outcome": "differs",
+          "expected": {
+            "move": false,
+            "delete": false
+          },
+          "found": {
+            "create": true,
+            "move": true,
+            "delete": false
+          },
+          "sources": [
+            {
+              "source": "tool-a (.vendored/pkg/tool-a/git-host.requires.json)",
+              "why": "a release tag never moves"
+            }
+          ],
+          "reason": null
+        },
+        {
+          "fact": "branch.force_push",
+          "scope": "main",
+          "outcome": "met",
+          "expected": false,
+          "found": false,
+          "sources": [
+            {
+              "source": "tool-c (.vendored/pkg/tool-c/git-host.requires.json)",
+              "why": "history on main is never rewritten"
+            }
+          ],
+          "reason": null
+        },
+        {
+          "fact": "repository.visibility",
+          "scope": null,
+          "outcome": "met",
+          "expected": "public",
+          "found": "public",
+          "sources": [
+            {
+              "source": "git-host.json",
+              "why": "repo-a is open source"
+            }
+          ],
+          "reason": null
+        },
+        {
+          "fact": "merge.auto_merge_allowed",
+          "scope": null,
+          "outcome": "met",
+          "expected": true,
+          "found": true,
+          "sources": [
+            {
+              "source": "git-host.json",
+              "why": "updates merge on green"
+            }
+          ],
+          "reason": null
+        }
+      ],
+      "notes": [],
+      "errors": []
+    },
+    {
+      "name": "repo-b",
+      "url": "https://github.com/acme/repo-b.git",
+      "results": [
+        {
+          "fact": "merge.methods",
+          "scope": null,
+          "outcome": "conflict",
+          "expected": [
+            [
+              "squash"
+            ],
+            [
+              "merge"
+            ]
+          ],
+          "found": null,
+          "sources": [
+            {
+              "source": "tool-b (.vendored/pkg/tool-b/git-host.requires.json)",
+              "why": "tool-b reads one commit per merge",
+              "expected": [
+                "squash"
+              ]
+            },
+            {
+              "source": "git-host.json",
+              "why": "repo-b keeps every commit",
+              "expected": [
+                "merge"
+              ]
+            }
+          ],
+          "reason": "these statements cannot all hold"
+        },
+        {
+          "fact": "branch.required_approvals",
+          "scope": "main",
+          "outcome": "unknown",
+          "expected": 1,
+          "found": null,
+          "sources": [
+            {
+              "source": "tool-b (.vendored/pkg/tool-b/git-host.requires.json)",
+              "why": "a second person reads every change"
+            }
+          ],
+          "reason": "the host answered HTTP 500 reading the repository's protected branches"
+        },
+        {
+          "fact": "merge.auto_merge_allowed",
+          "scope": null,
+          "outcome": "differs",
+          "expected": true,
+          "found": false,
+          "sources": [
+            {
+              "source": "git-host.json",
+              "why": "updates merge on green"
+            }
+          ],
+          "reason": null
+        }
+      ],
+      "notes": [],
+      "errors": [
+        "broken (.vendored/pkg/broken/git-host.requires.json): \"requires\" is missing"
+      ]
+    },
+    {
+      "name": "repo-c",
+      "url": "https://git.example.org/acme/repo-c",
+      "results": [
+        {
+          "fact": "ci.may_open_change_requests",
+          "scope": null,
+          "outcome": "unknown",
+          "expected": false,
+          "found": null,
+          "sources": [
+            {
+              "source": "tool-a (.vendored/pkg/tool-a/git-host.requires.json)",
+              "why": "only people open change requests"
+            }
+          ],
+          "reason": "no host adapter for git.example.org"
+        }
+      ],
+      "notes": [],
+      "errors": []
+    },
+    {
+      "name": "repo-d",
+      "url": "https://github.com/acme/repo-d",
+      "results": [],
+      "notes": [
+        "its requirement files could not be gathered: fatal: couldn't find remote ref HEAD"
+      ],
+      "errors": []
+    }
+  ],
+  "exit": 2
+}

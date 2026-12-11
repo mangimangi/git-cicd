@@ -14,11 +14,14 @@ from tests.conftest import Repo, copy_working_tree, git_cicd, vendor_check
 ROOT = Path(__file__).parent.parent
 REPO_ROOT = ROOT.parent  # the repository: .vendored/ is there
 INSTALL_SH = ROOT / "install.sh"
-SHIPPED = ["git-cicd", "git-host.requires.json", "templates/workflows/open.yml",
+SHIPPED = ["git-cicd", "git-host.requires.json", "templates/jobs.json",
+           "templates/workflows/open.yml",
            "templates/workflows/merge.yml", "templates/workflows/cron.yml",
            "templates/workflows/manual.yml",
            "templates/config.json",
            "templates/config.schema", "VERSION"]
+# files shipped since 0.7.0 (an older ref's mirror has none of them)
+ADDED_AFTER_0_6_1 = ["templates/jobs.json"]
 # the version an install says: git-cicd's at the commit installed
 VERSION = (ROOT / "VERSION").read_text().strip()
 INSTALL_DIR = ".vendored/pkg/git-cicd"
@@ -51,6 +54,8 @@ def _mirror(tmp_path, ref=None):
     """A local copy of the files install.sh fetches (of `ref` when given)."""
     repo_dir = tmp_path / ("mirror" if ref is None else f"mirror-{ref}")
     for rel in SHIPPED:
+        if ref is not None and rel in ADDED_AFTER_0_6_1:
+            continue   # not shipped then: that install.sh does not fetch it
         dest = repo_dir / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(_shipped(rel, ref))
@@ -284,6 +289,7 @@ def test_manifest_lists_installed_files(tmp_path, project):
     files = manifest.read_text().splitlines()
     assert files == [f"{INSTALL_DIR}/git-cicd",
                      f"{INSTALL_DIR}/git-host.requires.json",
+                     f"{INSTALL_DIR}/jobs.json",
                      f"{INSTALL_DIR}/templates/workflows/open.yml",
                      f"{INSTALL_DIR}/templates/workflows/merge.yml",
                      f"{INSTALL_DIR}/templates/workflows/cron.yml",
@@ -319,6 +325,10 @@ def test_host_requirements_copied_from_the_vendor_checkout(tmp_path, project):
     assert installed.read_bytes() == (ROOT / "git-host.requires.json").read_bytes()
     files = manifest.read_text().splitlines()
     assert f"{INSTALL_DIR}/git-host.requires.json" in files
+    # the shipped jobs, byte for byte, and in the manifest
+    assert ((project / INSTALL_DIR / "jobs.json").read_bytes()
+            == (ROOT / "templates" / "jobs.json").read_bytes())
+    assert f"{INSTALL_DIR}/jobs.json" in files
     for rel in ("git-cicd", "templates/workflows/open.yml"):
         assert ((project / INSTALL_DIR / rel).read_bytes()
                 == (ROOT / rel).read_bytes())
@@ -672,7 +682,8 @@ def assert_verifies(path, env):
 def test_add_installs_the_package_with_the_files_of_a_root_install(
         tmp_path, vendor_world):
     """(a) `.vendored/install <file-url>:git-cicd` installs the package: the
-    manifest lists the same files as a root install of 0.5.2 does, the
+    manifest lists the same files as a root install of 0.5.2 does (and the
+    jobs git-cicd ships since 0.7.0, jobs.json), the
     registry names the package, and (c) git-cicd verify passes."""
     url, env = vendor_world
     package = consumer(tmp_path / "package", env)
@@ -689,7 +700,9 @@ def test_add_installs_the_package_with_the_files_of_a_root_install(
     assert "package" not in installed(root, "registry")
     assert_verifies(root, env)
 
-    assert installed(package, "files") == installed(root, "files")
-    assert len(installed(package, "files")) == 7
+    # the same files, and the jobs git-cicd ships since 0.7.0 (jobs.json)
+    assert sorted(installed(package, "files")) == sorted(
+        installed(root, "files") + [f"{INSTALL_DIR}/jobs.json"])
+    assert len(installed(package, "files")) == 8
     for rel in installed(package, "files"):
         assert (package / rel).is_file(), rel
