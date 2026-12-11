@@ -18,11 +18,14 @@ Subcommands:
   report     one line per job with times, and one verdict
   check      decide, run and report locally, without GitHub
   start      start a job's manual run in this repository or another
+  workspace  check (or list) the repositories a workspace manages: what
+             their tools require of the host and the owner's policy
 """
 
 import argparse
 import collections
 import difflib
+import fnmatch
 import json
 import os
 import re
@@ -32,6 +35,11 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
 
 CONFIG_PATH = ".vendored/configs/git-cicd.json"
 # One generated workflow per trigger: (workflow name, file). The names and the
@@ -3001,7 +3009,8 @@ def nothing_run_reason(decision):
 # This part is the runner's neutral side: the repository URL, the branch,
 # the inputs and the token. Everything specific to a runner (its host, its
 # API, how a job's manual workflow is named and how inputs are sent) is in
-# the runner adapter section below, used only by this command.
+# the platform adapter section below, which start_run reaches through its
+# registry of start functions, by host.
 
 # The one secret start reads (a git-cicd job's script holds it only when the
 # job declares it). No other variable is read for this.
@@ -3075,26 +3084,6 @@ def default_branch(root, url, this_repo):
         + "; pass --branch")
 
 
-def http_send(method, url, headers, body):
-    """The one boundary through which start makes a request (standard
-    library only): (status, response text). Tests replace it, and the suite
-    refuses every connection."""
-    import urllib.error
-    import urllib.parse
-    import urllib.request
-    req = urllib.request.Request(url, data=body, headers=headers,
-                                 method=method)
-    try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            return resp.status, resp.read().decode("utf-8", "replace")
-    except urllib.error.HTTPError as e:
-        return e.code, e.read().decode("utf-8", "replace")
-    except (urllib.error.URLError, OSError) as e:
-        reason = getattr(e, "reason", e)
-        host = urllib.parse.urlsplit(url).hostname
-        raise StartError(f"could not reach {host}: {reason}") from None
-
-
 def start_run(root, job, repo=None, branch=None, inputs=None, env=None):
     """Start one manual run of `job`; the line naming what was started.
     Raises StartError when it could not be started."""
@@ -3122,7 +3111,7 @@ def start_run(root, job, repo=None, branch=None, inputs=None, env=None):
             f"git-cicd has no runner adapter for {host}, so it cannot start "
             f"a run in {shown_url(repo)} (it can for: "
             f"{', '.join(sorted(START_ADAPTERS))})")
-    token = env.get(START_TOKEN_ENV, "")
+    token = platform_token(START_TOKEN_ENV, env)
     if not token:
         raise StartError(f"no token: {START_TOKEN_ENV} is not set (a git-cicd "
                          "job holds it only when it declares the secret)")
@@ -3138,20 +3127,1050 @@ def start_run(root, job, repo=None, branch=None, inputs=None, env=None):
                    " (the runner gave no link to the run)")
 
 
-# ═══ BEGIN runner adapter: GitHub Actions, starting a manual run ═════════
+# ── Workspace: the repositories an owner manages ───────────────────────────
 #
-# The one act of the runner adapter that git-cicd performs itself (every
-# other act is a run the adapter receives: the generated workflows). It is
-# used only by `start`. Providing another runner takes one function with
+# `git-cicd workspace check` and `workspace list` (moved from git-host 0.1.2,
+# mangimangi/git-host). A tool says what it requires of the place a
+# repository is hosted (git-host.requires.json, shipped at the tool's root);
+# an owner says what they have chosen for their repositories
+# (git-cicd.workspace.json, at the workspace repository's root). The check
+# reads the host through one reader per platform (the section "runner
+# adapter: GitHub" below, reading host facts) and reports each difference,
+# and each fact it could not read as unknown. It only reads.
+
+# Exit codes of workspace check (the table is in the README and in --help).
+EXIT_OK = 0        # everything met
+EXIT_FINDING = 1   # a difference or a conflict
+EXIT_USAGE = 2     # a file or the command line is wrong
+EXIT_UNKNOWN = 3   # facts were unknown and nothing else was found
+
+
+# ── Workspace: the two formats ─────────────────────────────────────────────
+#
+# git-host.requires.json (a tool's requirements) and git-cicd.workspace.json
+# (the owner's policy: git-host.json format 1, under the workspace's name).
+
+FORMAT = 1
+REQUIREMENTS_FILE = "git-host.requires.json"
+WORKSPACE_FILE = "git-cicd.workspace.json"
+
+# Scopes: what a statement about a fact names besides the fact.
+REPOSITORY = "repository"   # nothing more: the repository itself
+BRANCH = "branch"           # "pattern": a glob on the branch name
+TAG = "tag"                 # "pattern": a glob on the tag name
+SECRET = "secret"           # "name": the secret's name
+
+# Value forms: what "is" (or, for tag.protected, create/move/delete) holds.
+BOOLEAN = "boolean"
+VISIBILITY = "visibility"   # public or private
+METHODS = "methods"         # a set of merge, squash, rebase
+STATUSES = "statuses"       # a list of status names (+ "exactly")
+COUNT = "count"             # a non-negative integer
+WHO = "who"                 # a list of <kind>:<name>
+TAG_RULE = "tag-rule"       # create, move, delete: each a boolean
+
+VISIBILITIES = ("public", "private")
+MERGE_METHODS = ("merge", "squash", "rebase")
+WHO_KINDS = ("user", "team", "role", "app")
+TAG_ACTIONS = ("create", "move", "delete")
+
+
+@dataclass(frozen=True)
+class Fact:
+    name: str
+    scope: str
+    value: str
+    meaning: str
+
+
+# The vocabulary of format 1. Facts are only added within a format: a fact
+# never changes meaning or value form and is never removed.
+FACTS = {f.name: f for f in (
+    Fact("repository.visibility", REPOSITORY, VISIBILITY,
+         "public or private"),
+    Fact("merge.methods", REPOSITORY, METHODS,
+         "the set of merge methods allowed"),
+    Fact("merge.delete_source_branch", REPOSITORY, BOOLEAN,
+         "the source branch is deleted when a change request merges"),
+    Fact("merge.auto_merge_allowed", REPOSITORY, BOOLEAN,
+         "a change request may be set to merge itself once it can"),
+    Fact("branch.change_request_required", BRANCH, BOOLEAN,
+         "changes arrive only by a reviewed request, not a direct push"),
+    Fact("branch.required_statuses", BRANCH, STATUSES,
+         "the statuses that must pass before a merge"),
+    Fact("branch.up_to_date_before_merge", BRANCH, BOOLEAN,
+         "the source must hold the branch's latest commit to merge"),
+    Fact("branch.required_approvals", BRANCH, COUNT,
+         "the number of approving reviews required"),
+    Fact("branch.force_push", BRANCH, BOOLEAN, "force pushes are allowed"),
+    Fact("branch.deletion", BRANCH, BOOLEAN, "deleting the branch is allowed"),
+    Fact("branch.bypass", BRANCH, WHO,
+         "who may bypass the branch's rules; [] means nobody"),
+    Fact("tag.protected", TAG, TAG_RULE,
+         "whether creating, moving and deleting a matching tag is allowed"),
+    Fact("secret.present", SECRET, BOOLEAN,
+         "a secret of that name is available to the repository's CI"),
+    Fact("ci.may_open_change_requests", REPOSITORY, BOOLEAN,
+         "the CI runner's own token may open change requests"),
+    Fact("ci.schedules_enabled", REPOSITORY, BOOLEAN,
+         "scheduled CI runs are enabled"),
+)}
+
+STATEMENT_KEYS = ("fact", "why")
+
+
+class FormatError(Exception):
+    """A requirements or policy file is invalid (exit code 2).
+
+    The message names the file (its source label), the statement (index and
+    fact) when there is one, and what is wrong.
+    """
+
+    exit_code = EXIT_USAGE
+
+    def __init__(self, source, problem, where=None):
+        self.source = source
+        self.where = where
+        self.problem = problem
+        prefix = f"{source}: {where}: " if where else f"{source}: "
+        super().__init__(prefix + problem)
+
+
+@dataclass
+class Statement:
+    """One statement about one fact, from a requirements file or the policy.
+
+    `scope` is the pattern (branch and tag facts), the secret's name
+    (secret.present) or None (repository facts). `expected` is the value
+    stated, in the vocabulary's neutral form: a boolean, a string, an
+    integer, a sorted list (merge.methods, branch.bypass), a list in the
+    file's order (branch.required_statuses, with `exactly` beside it), or a
+    dict of the create/move/delete keys stated (tag.protected).
+    """
+    fact: str
+    scope: object
+    expected: object
+    why: str
+    source: str
+    exactly: bool = False
+    repositories: object = None   # policy only: names it is limited to
+
+
+@dataclass
+class Requirements:
+    tool: str
+    statements: list
+    source: str
+
+
+@dataclass
+class Repository:
+    name: str
+    url: str
+
+
+@dataclass
+class Policy:
+    repositories: dict          # name -> Repository, in the file's order
+    requirements: list          # path globs relative to a repository's root
+    statements: list
+    source: str
+    path: object = None
+
+
+def _describe(value):
+    """A short description of a JSON value's type, for messages."""
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "a boolean"
+    if isinstance(value, (int, float)):
+        return "a number"
+    if isinstance(value, str):
+        return "a string"
+    if isinstance(value, list):
+        return "a list"
+    return "an object"
+
+
+def _is_bool(value):
+    return isinstance(value, bool)
+
+
+def _is_count(value):
+    return isinstance(value, int) and not isinstance(value, bool) \
+        and value >= 0
+
+
+def _is_text(value):
+    return isinstance(value, str) and value != ""
+
+
+def _check_value(fact, key, value, fail):
+    """Check `value` (the statement's `key`) against the fact's form and
+    return it in the neutral form."""
+    form = fact.value
+    if form == BOOLEAN:
+        if not _is_bool(value):
+            fail(f'"{key}" must be true or false, not {_describe(value)}')
+        return value
+    if form == VISIBILITY:
+        if value not in VISIBILITIES or not isinstance(value, str):
+            fail(f'"{key}" must be one of {", ".join(VISIBILITIES)}, '
+                 f"not {json.dumps(value)}")
+        return value
+    if form == COUNT:
+        if not _is_count(value):
+            fail(f'"{key}" must be a non-negative whole number, '
+                 f"not {json.dumps(value)}")
+        return value
+    if not isinstance(value, list):
+        fail(f'"{key}" must be a list, not {_describe(value)}')
+    if form == METHODS:
+        for item in value:
+            if item not in MERGE_METHODS or not isinstance(item, str):
+                fail(f'"{key}" may hold only {", ".join(MERGE_METHODS)}, '
+                     f"not {json.dumps(item)}")
+        if len(set(value)) != len(value):
+            fail(f'"{key}" names a merge method more than once')
+        return sorted(value)
+    if form == STATUSES:
+        for item in value:
+            if not _is_text(item):
+                fail(f'"{key}" must be a list of status names (non-empty '
+                     f"strings), not one holding {json.dumps(item)}")
+        return list(value)
+    # WHO
+    for item in value:
+        kind, sep, name = item.partition(":") if isinstance(item, str) \
+            else ("", "", "")
+        if not sep or kind not in WHO_KINDS or not name:
+            fail(f'"{key}" must be a list of <kind>:<name> with kind one of '
+                 f'{", ".join(WHO_KINDS)}, not one holding {json.dumps(item)}')
+    return sorted(set(value))
+
+
+def _statement(raw, index, list_key, source, policy_names):
+    """Validate one statement (the `index`th of `list_key`) and return it.
+
+    `policy_names` is None for a requirements file, else the names of the
+    policy's repositories (a policy statement may carry "repositories").
+    """
+    where = f"{list_key}[{index}]"
+
+    def fail(problem):
+        raise FormatError(source, problem, where)
+
+    if not isinstance(raw, dict):
+        fail(f"a statement must be an object, not {_describe(raw)}")
+    if "fact" not in raw:
+        fail('"fact" is missing')
+    name = raw["fact"]
+    if not isinstance(name, str):
+        fail(f'"fact" must be a string, not {_describe(name)}')
+    fact = FACTS.get(name)
+    if fact is None:
+        fail(f"unknown fact {json.dumps(name)} (format {FORMAT} knows: "
+             f"{', '.join(FACTS)})")
+    where = f"{list_key}[{index}] ({name})"
+
+    allowed = ["fact", "why"]
+    if fact.scope in (BRANCH, TAG):
+        allowed.append("pattern")
+    if fact.scope == SECRET:
+        allowed.append("name")
+    if fact.value == TAG_RULE:
+        allowed.extend(TAG_ACTIONS)
+    else:
+        allowed.append("is")
+    if fact.value == STATUSES:
+        allowed.append("exactly")
+    if policy_names is not None:
+        allowed.append("repositories")
+    unknown = [k for k in raw if k not in allowed]
+    if unknown:
+        fail(f"unknown key{'s' if len(unknown) > 1 else ''} "
+             f"{', '.join(json.dumps(k) for k in unknown)} (allowed: "
+             f"{', '.join(allowed)})")
+
+    if "why" not in raw:
+        fail('"why" is missing: say in one sentence why this is required')
+    if not _is_text(raw["why"]):
+        fail('"why" must be a non-empty string')
+
+    scope = None
+    if fact.scope in (BRANCH, TAG):
+        if "pattern" not in raw:
+            plural = "branches" if fact.scope == BRANCH else "tags"
+            fail(f'"pattern" is missing: {name} is about the {plural} '
+                 "matching a pattern")
+        if not _is_text(raw["pattern"]):
+            fail('"pattern" must be a non-empty string')
+        scope = raw["pattern"]
+    if fact.scope == SECRET:
+        if "name" not in raw:
+            fail(f'"name" is missing: {name} is about the secret of a name')
+        if not _is_text(raw["name"]):
+            fail('"name" must be a non-empty string')
+        scope = raw["name"]
+
+    exactly = False
+    if fact.value == TAG_RULE:
+        expected = {}
+        for action in TAG_ACTIONS:
+            if action in raw:
+                expected[action] = _check_value(
+                    Fact(name, TAG, BOOLEAN, ""), action, raw[action], fail)
+        if not expected:
+            fail("state at least one of create, move, delete")
+    else:
+        if "is" not in raw:
+            fail('"is" is missing')
+        expected = _check_value(fact, "is", raw["is"], fail)
+        if "exactly" in raw:
+            if not _is_bool(raw["exactly"]):
+                fail('"exactly" must be true or false, not '
+                     f"{_describe(raw['exactly'])}")
+            exactly = raw["exactly"]
+
+    repositories = None
+    if policy_names is not None and "repositories" in raw:
+        repositories = raw["repositories"]
+        if not isinstance(repositories, list) or not all(
+                isinstance(r, str) for r in repositories):
+            fail('"repositories" must be a list of repository names')
+        for repo in repositories:
+            if repo not in policy_names:
+                fail(f"names the repository {json.dumps(repo)}, which is "
+                     'not in "repositories" at the top of the file')
+    return Statement(fact=name, scope=scope, expected=expected,
+                     why=raw["why"], source=source, exactly=exactly,
+                     repositories=repositories)
+
+
+def _parse(text, source, keys):
+    """Parse a file's text as JSON, check the top level (an object with only
+    `keys`, and "format": 1) and return the object."""
+    try:
+        data = json.loads(text)
+    except ValueError as exc:
+        raise FormatError(source, f"not valid JSON: {exc}") from None
+    if not isinstance(data, dict):
+        raise FormatError(source, "must be a JSON object, not "
+                                  f"{_describe(data)}")
+    unknown = [k for k in data if k not in keys]
+    if unknown:
+        raise FormatError(
+            source, f"unknown key{'s' if len(unknown) > 1 else ''} "
+                    f"{', '.join(json.dumps(k) for k in unknown)} at the top "
+                    f"level (allowed: {', '.join(keys)})")
+    if "format" not in data:
+        raise FormatError(source, f'"format" is missing (this version reads '
+                                  f'format {FORMAT}: "format": {FORMAT})')
+    fmt = data["format"]
+    if type(fmt) is not int or fmt != FORMAT:
+        raise FormatError(source, f"format {json.dumps(fmt)} is not "
+                                  "supported by this version (it reads "
+                                  f"format {FORMAT})")
+    for key in keys:
+        if key not in data:
+            raise FormatError(source, f'"{key}" is missing')
+    return data
+
+
+def _read(path):
+    try:
+        return Path(path).read_text()
+    except OSError as exc:
+        raise FormatError(str(path), f"cannot be read: {exc.strerror}") \
+            from None
+
+
+def _statements(data, key, source, policy_names=None):
+    raw = data[key]
+    if not isinstance(raw, list):
+        raise FormatError(source, f'"{key}" must be a list of statements, '
+                                  f"not {_describe(raw)}")
+    return [_statement(item, i, key, source, policy_names)
+            for i, item in enumerate(raw)]
+
+
+def load_requirements(path_or_text, source=None):
+    """Load and validate a requirements file (git-host.requires.json).
+
+    With `source` None, `path_or_text` is a path to read (and its source
+    label); otherwise it is the file's text (read out of git, say) and
+    `source` labels it in messages. Raises FormatError when invalid.
+    """
+    if source is None:
+        source = str(path_or_text)
+        text = _read(path_or_text)
+    else:
+        text = path_or_text
+    data = _parse(text, source, ("format", "tool", "requires"))
+    if not _is_text(data["tool"]):
+        raise FormatError(source, '"tool" must be a non-empty string')
+    return Requirements(tool=data["tool"], source=source,
+                        statements=_statements(data, "requires", source))
+
+
+def load_policy(path, text=None):
+    """Load and validate a policy file (git-cicd.workspace.json) at `path` (its text
+    may be given; `path` is then only the label). Raises FormatError."""
+    source = str(path)
+    if text is None:
+        text = _read(path)
+    data = _parse(text, source,
+                  ("format", "repositories", "requirements", "policy"))
+    raw_repos = data["repositories"]
+    if not isinstance(raw_repos, dict):
+        raise FormatError(source, '"repositories" must be an object of '
+                                  "name: {\"url\": ...}, not "
+                                  f"{_describe(raw_repos)}")
+    repositories = {}
+    for name, entry in raw_repos.items():
+        where = f"repositories.{name}" if name else 'repositories[""]'
+        if not name:
+            raise FormatError(source, "a repository name must not be empty",
+                              where)
+        if not isinstance(entry, dict):
+            raise FormatError(source, 'must be an object {"url": ...}, not '
+                                      f"{_describe(entry)}", where)
+        unknown = [k for k in entry if k != "url"]
+        if unknown:
+            raise FormatError(source, f"unknown key "
+                                      f"{', '.join(json.dumps(k) for k in unknown)}"
+                                      " (allowed: url)", where)
+        if not _is_text(entry.get("url")):
+            raise FormatError(source, '"url" must be a non-empty string '
+                                      "(any URL git can fetch)", where)
+        repositories[name] = Repository(name, entry["url"])
+    globs = data["requirements"]
+    if not isinstance(globs, list) or not all(_is_text(g) for g in globs):
+        raise FormatError(source, '"requirements" must be a list of path '
+                                  "globs (non-empty strings)")
+    return Policy(repositories=repositories, requirements=list(globs),
+                  statements=_statements(data, "policy", source,
+                                         list(repositories)),
+                  source=source, path=path)
+
+
+# ── Host facts: the adapter interface ───────────────────────────────────────
+#
+# An adapter reads one platform's host. It is a mapping fact -> function: one
+# function per fact of the vocabulary, each called as fn(repository, scope)
+# (scope: the pattern, the secret's name, or None) and returning the fact's
+# value in the vocabulary's neutral form, or Unknown(reason). An adapter
+# fetches a fact and hands it over; it decides nothing. ADAPTERS maps a host
+# name (as found in a repository's URL) to its adapter; the platform-specific
+# code lives only in the host adapter section below.
+
+READ_TOKEN_ENV = "CICD_READ_TOKEN"
+
+
+@dataclass(frozen=True)
+class Unknown:
+    """A fact that could not be read, and why."""
+    reason: str
+
+
+ADAPTERS = {}
+
+SCP_RE = re.compile(r"^(?:[^@/]+@)?([^:/]+):(?!//)")
+
+
+def url_host(url):
+    """The host named by a repository URL (https://, ssh://, git://, or
+    scp-style user@host:path), lowercased; None for a local path or a
+    file:// URL."""
+    if "://" in url:
+        parts = urllib.parse.urlsplit(url)
+        if parts.scheme.lower() == "file":
+            return None
+        return parts.hostname or None
+    match = SCP_RE.match(url)
+    if match and not os.path.exists(url):
+        return match.group(1).lower()
+    return None
+
+
+def adapter_for(url):
+    """The adapter for a repository URL, or Unknown naming why there is
+    none."""
+    host = url_host(url)
+    if host is None:
+        return Unknown(f"no host adapter for {url}")
+    adapter = ADAPTERS.get(host)
+    if adapter is None:
+        return Unknown(f"no host adapter for {host}")
+    return adapter
+
+
+def scrub(text, token=None):
+    """`text` with the token's value (CICD_READ_TOKEN) replaced by ***."""
+    token = token if token is not None else platform_token(READ_TOKEN_ENV)
+    if token:
+        text = text.replace(token, "***")
+    return text
+
+
+def read_fact(adapter, repository, fact, scope):
+    """Ask `adapter` for one fact; never raises."""
+    if isinstance(adapter, Unknown):
+        return adapter
+    reader = adapter.get(fact)
+    if reader is None:
+        return Unknown(f"the host adapter cannot read {fact}")
+    try:
+        return reader(repository, scope)
+    except Exception as exc:  # an adapter's failure is an unknown, not a crash
+        return Unknown(scrub(f"the host adapter failed: {exc}"))
+
+
+# ── Gathering requirement files through git ────────────────────────────────
+
+class FetchError(Exception):
+    """A repository could not be read through git (message scrubbed)."""
+
+
+ASKPASS = """#!/bin/sh
+# Written by git-cicd workspace check for one fetch; removed with its
+# directory. The token is never in this file: it is read from git-cicd's
+# environment.
+case "$1" in
+    Username*) echo git-cicd ;;
+    *) printf '%s\\n' "$CICD_READ_TOKEN" ;;
+esac
+"""
+
+
+def glob_match(pattern, path):
+    """Whether a repository path matches a requirements glob: `*` (and `?`,
+    `[...]`) match within one path segment, as fnmatch per segment."""
+    pattern_parts = pattern.strip("/").split("/")
+    path_parts = path.split("/")
+    return len(pattern_parts) == len(path_parts) and all(
+        fnmatch.fnmatchcase(part, pat)
+        for part, pat in zip(path_parts, pattern_parts))
+
+
+# Variables that would point git at another repository than the temporary
+# one (set when git-cicd runs inside a git hook, say).
+GIT_PLACE = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
+             "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+             "GIT_NAMESPACE", "GIT_PREFIX", "GIT_ASKPASS")
+
+# Lines git adds to every failed fetch; dropped from the reason.
+GIT_BOILERPLATE = ("Please make sure you have the correct access rights",
+                   "and the repository exists.")
+
+
+def git_message(stderr):
+    """git's error output as one line: its lines joined, boilerplate out."""
+    lines = [line.strip() for line in stderr.splitlines()]
+    return "; ".join(line for line in lines
+                     if line and line not in GIT_BOILERPLATE)
+
+
+class Fetched:
+    """A repository's default branch, fetched at depth 1 into a temporary
+    bare repository outside any other (removed by close())."""
+
+    def __init__(self, url):
+        self.url = url
+        self.tmp = tempfile.mkdtemp(prefix="git-cicd-workspace-")
+        self.git_dir = os.path.join(self.tmp, "repo.git")
+        env = {k: v for k, v in os.environ.items() if k not in GIT_PLACE}
+        env["GIT_CEILING_DIRECTORIES"] = os.path.dirname(self.tmp)
+        env["GIT_TERMINAL_PROMPT"] = "0"
+        if platform_token(READ_TOKEN_ENV):
+            askpass = os.path.join(self.tmp, "askpass")
+            with open(askpass, "w") as f:
+                f.write(ASKPASS)
+            os.chmod(askpass, 0o700)
+            env["GIT_ASKPASS"] = askpass
+        self.env = env
+        try:
+            self._git("init", "--bare", "--quiet", self.git_dir,
+                      git_dir=False)
+            self._git("-c", "protocol.ext.allow=never", "fetch", "--quiet",
+                      "--depth", "1", "--no-tags", "--end-of-options", url,
+                      "HEAD")
+        except FetchError:
+            self.close()
+            raise
+
+    def _git(self, *args, git_dir=True):
+        cmd = ["git"] + ([f"--git-dir={self.git_dir}"] if git_dir else [])
+        result = subprocess.run(cmd + list(args), cwd=self.tmp, env=self.env,
+                                capture_output=True, check=False)
+        if result.returncode != 0:
+            message = git_message(result.stderr.decode(errors="replace"))
+            raise FetchError(scrub(message or
+                                   f"git exited {result.returncode}"))
+        return result.stdout
+
+    def paths(self):
+        out = self._git("ls-tree", "-r", "-z", "--name-only", "FETCH_HEAD")
+        return [p for p in out.decode(errors="replace").split("\0") if p]
+
+    def read(self, path):
+        return self._git("cat-file", "blob", f"FETCH_HEAD:{path}").decode(
+            errors="replace")
+
+    def close(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+
+def _label(text, path):
+    """The source label of a requirements file: its tool's name and path."""
+    try:
+        tool = json.loads(text).get("tool")
+    except (ValueError, AttributeError):
+        tool = None
+    return f"{tool} ({path})" if isinstance(tool, str) and tool else path
+
+
+def gather(repository, globs):
+    """Read every requirements file of a repository matching `globs`.
+
+    Returns (requirements, errors): the files that loaded, and a message per
+    invalid file. Raises FetchError when the repository cannot be read.
+    """
+    fetched = Fetched(repository.url)
+    try:
+        found, errors = [], []
+        for path in fetched.paths():
+            if not any(glob_match(g, path) for g in globs):
+                continue
+            text = fetched.read(path)
+            try:
+                found.append(load_requirements(text, _label(text, path)))
+            except FormatError as exc:
+                errors.append(str(exc))
+        return found, errors
+    finally:
+        fetched.close()
+
+
+# ── Comparison ──────────────────────────────────────────────────────────────
+
+MET = "met"
+DIFFERS = "differs"
+UNKNOWN = "unknown"
+CONFLICT = "conflict"
+
+EQUALITY_FORMS = (BOOLEAN, VISIBILITY, COUNT, METHODS, WHO)
+
+
+@dataclass
+class Result:
+    fact: str
+    scope: object
+    outcome: str
+    expected: object
+    sources: list           # [Statement, ...]: who stated it
+    found: object = None
+    reason: str = None
+    exactly: bool = False
+
+    def to_json(self):
+        out = {"fact": self.fact, "scope": self.scope,
+               "outcome": self.outcome}
+        if self.outcome == CONFLICT:
+            out["expected"] = self.expected
+        else:
+            out["expected"] = _json_expected(self.sources[0])
+        out["found"] = self.found
+        if self.outcome == CONFLICT:
+            out["sources"] = [{"source": s.source, "why": s.why,
+                               "expected": _json_expected(s)}
+                              for s in self.sources]
+        else:
+            out["sources"] = [{"source": s.source, "why": s.why}
+                              for s in self.sources]
+        out["reason"] = self.reason
+        return out
+
+
+def _json_expected(statement):
+    if statement.fact == "branch.required_statuses":
+        return {"is": statement.expected, "exactly": statement.exactly}
+    return statement.expected
+
+
+def _same(a, b):
+    return a.expected == b.expected and a.exactly == b.exactly
+
+
+def conflicts(statements):
+    """Whether same-scope statements (distinct ones) cannot all hold."""
+    form = FACTS[statements[0].fact].value
+    if form in EQUALITY_FORMS:
+        return len({json.dumps(s.expected) for s in statements}) > 1
+    if form == TAG_RULE:
+        seen = {}
+        for s in statements:
+            for key, value in s.expected.items():
+                if seen.setdefault(key, value) != value:
+                    return True
+        return False
+    # STATUSES: an exact list lacking a status another statement requires.
+    for exact in (s for s in statements if s.exactly):
+        for other in statements:
+            if set(other.expected) - set(exact.expected):
+                return True
+    return False
+
+
+def met(statement, found):
+    form = FACTS[statement.fact].value
+    if form in (METHODS, WHO):
+        return isinstance(found, (list, set, tuple)) and \
+            set(found) == set(statement.expected)
+    if form == STATUSES:
+        if not isinstance(found, (list, set, tuple)):
+            return False
+        if statement.exactly:
+            return set(found) == set(statement.expected)
+        return set(statement.expected) <= set(found)
+    if form == TAG_RULE:
+        return isinstance(found, dict) and all(
+            found.get(k) == v for k, v in statement.expected.items())
+    if form == COUNT:
+        return type(found) is int and found == statement.expected
+    return found == statement.expected and type(found) is \
+        type(statement.expected)
+
+
+def _neutral(found):
+    """A found value as JSON can carry it (sets as sorted lists)."""
+    if isinstance(found, (set, frozenset, tuple)):
+        return sorted(found)
+    return found
+
+
+def compare(repository, statements, adapter, unreadable=None):
+    """Compare a repository's statements with its host's facts.
+
+    Statements are grouped by fact and scope (the same pattern string, the
+    same secret name); identical statements are compared once, with every
+    source listed; statements that cannot all hold are one conflict, not
+    compared. `unreadable` (a reason) makes every comparison unknown without
+    asking the adapter. Returns the results in statement order.
+    """
+    groups = {}
+    for s in statements:
+        groups.setdefault((s.fact, s.scope), []).append(s)
+    facts = {}
+    results = []
+    for (fact, scope), group in groups.items():
+        distinct = []   # [[statement, ...]] identical statements together
+        for s in group:
+            for same in distinct:
+                if _same(same[0], s):
+                    same.append(s)
+                    break
+            else:
+                distinct.append([s])
+        if len(distinct) > 1 and conflicts([d[0] for d in distinct]):
+            results.append(Result(
+                fact, scope, CONFLICT, sources=group,
+                expected=[_json_expected(d[0]) for d in distinct],
+                reason="these statements cannot all hold"))
+            continue
+        for same in distinct:
+            first = same[0]
+            if unreadable is not None:
+                results.append(Result(fact, scope, UNKNOWN, first.expected,
+                                      same, reason=unreadable,
+                                      exactly=first.exactly))
+                continue
+            if (fact, scope) not in facts:
+                facts[(fact, scope)] = read_fact(adapter, repository, fact,
+                                                 scope)
+            found = facts[(fact, scope)]
+            if isinstance(found, Unknown):
+                results.append(Result(fact, scope, UNKNOWN, first.expected,
+                                      same, reason=found.reason,
+                                      exactly=first.exactly))
+                continue
+            found = _neutral(found)
+            outcome = MET if met(first, found) else DIFFERS
+            results.append(Result(fact, scope, outcome, first.expected, same,
+                                  found=found, exactly=first.exactly))
+    return results
+
+
+# ── The check ───────────────────────────────────────────────────────────────
+
+@dataclass
+class RepositoryReport:
+    repository: Repository
+    results: list
+    notes: list
+    errors: list
+
+    def to_json(self):
+        return {"name": self.repository.name, "url": self.repository.url,
+                "results": [r.to_json() for r in self.results],
+                "notes": self.notes, "errors": self.errors}
+
+
+def applies(statement, repository):
+    return statement.repositories is None or \
+        repository.name in statement.repositories
+
+
+def check_repository(policy, repository):
+    """Gather, join and compare for one repository."""
+    own = [s for s in policy.statements if applies(s, repository)]
+    notes, errors = [], []
+    try:
+        gathered, errors = gather(repository, policy.requirements)
+    except FetchError as exc:
+        reason = f"the repository could not be fetched: {exc}"
+        notes.append(f"its requirement files could not be gathered: {exc}")
+        return RepositoryReport(
+            repository, compare(repository, own, None, unreadable=reason),
+            notes, errors)
+    statements = [s for req in gathered for s in req.statements] + own
+    if not gathered:
+        notes.append("no requirement file matched " +
+                     ", ".join(policy.requirements or ["(no paths)"]))
+    adapter = adapter_for(repository.url)
+    return RepositoryReport(repository,
+                            compare(repository, statements, adapter),
+                            notes, errors)
+
+
+def exit_code(reports):
+    outcomes = {r.outcome for rep in reports for r in rep.results}
+    if any(rep.errors for rep in reports):
+        return EXIT_USAGE
+    if outcomes & {DIFFERS, CONFLICT}:
+        return EXIT_FINDING
+    if UNKNOWN in outcomes:
+        return EXIT_UNKNOWN
+    return EXIT_OK
+
+
+def _value(value):
+    return json.dumps(value)
+
+
+def _scope_text(result):
+    if result.scope is None:
+        return result.fact
+    if result.fact == "secret.present":
+        return f"{result.fact} {json.dumps(result.scope)}"
+    return f"{result.fact} {result.scope}"
+
+
+def render_text(reports):
+    lines = []
+    for rep in reports:
+        lines.append(f"{rep.repository.name} ({rep.repository.url})")
+        for err in rep.errors:
+            lines.append(f"  error     {err}")
+        for note in rep.notes:
+            lines.append(f"  note      {note}")
+        for r in rep.results:
+            head = f"  {r.outcome:<9} {_scope_text(r)}"
+            if r.outcome == MET:
+                lines.append(f"{head}: {_value(_json_expected(r.sources[0]))}")
+            elif r.outcome == UNKNOWN:
+                lines.append(f"{head}: {r.reason}")
+                for s in r.sources:
+                    lines.append(f"      source:   {s.source}")
+            elif r.outcome == DIFFERS:
+                lines.append(head)
+                lines.append("      expected: "
+                             f"{_value(_json_expected(r.sources[0]))}")
+                lines.append(f"      found:    {_value(r.found)}")
+                for s in r.sources:
+                    lines.append(f"      source:   {s.source}")
+                    lines.append(f"      why:      {s.why}")
+            else:
+                lines.append(f"{head}: {r.reason}")
+                for s in r.sources:
+                    lines.append("      expected: "
+                                 f"{_value(_json_expected(s))}")
+                    lines.append(f"      source:   {s.source}")
+                    lines.append(f"      why:      {s.why}")
+        if not rep.results and not rep.errors:
+            lines.append("  (nothing is stated about this repository)")
+    return "\n".join(lines) + "\n"
+
+
+def workspace_path(args, root):
+    """The workspace file: --file, else git-cicd.workspace.json at the root
+    of the checkout (relative to the current directory, as messages and the
+    report name it); None outside a checkout without --file."""
+    if args.file is not None:
+        return args.file
+    if root is None:
+        return None
+    return os.path.relpath(os.path.join(root, WORKSPACE_FILE))
+
+
+def _load_workspace(args, root):
+    """The workspace's policy, or the message saying why there is none."""
+    path = workspace_path(args, root)
+    if path is None:
+        return None, ("not inside a git repository: pass --file PATH (the "
+                      f"workspace file, {WORKSPACE_FILE} at a checkout's "
+                      "root by default)")
+    try:
+        return load_policy(path), None
+    except FormatError as exc:
+        return None, str(exc)
+
+
+def cmd_workspace_check(args, root):
+    policy, error = _load_workspace(args, root)
+    if policy is None:
+        return _workspace_fail(args, error)
+    repositories = list(policy.repositories.values())
+    reports = [check_repository(policy, repo) for repo in repositories]
+    code = exit_code(reports)
+    if args.json:
+        print(scrub(json.dumps({"format": FORMAT,
+                                "repositories": [r.to_json()
+                                                 for r in reports],
+                                "exit": code}, indent=2)))
+    else:
+        sys.stdout.write(scrub(render_text(reports)))
+    return code
+
+
+def cmd_workspace_list(args, root):
+    policy, error = _load_workspace(args, root)
+    if policy is None:
+        return _workspace_fail(args, error)
+    if args.json:
+        print(json.dumps({name: {"url": repo.url}
+                          for name, repo in policy.repositories.items()},
+                         indent=2))
+    else:
+        for name, repo in policy.repositories.items():
+            print(f"{name} {repo.url}")
+    return EXIT_OK
+
+
+def _workspace_fail(args, message):
+    """A file or the command line is wrong: exit 2, with --json as an
+    object too."""
+    message = scrub(message)
+    print(f"git-cicd: {message}", file=sys.stderr)
+    if args.json:
+        print(json.dumps({"format": FORMAT, "repositories": [],
+                          "error": message, "exit": EXIT_USAGE}, indent=2))
+    return EXIT_USAGE
+
+
+
+# ═══ BEGIN platform adapter: GitHub ═══════════════════════════════════════
+#
+# Everything in git-cicd that only the platform knows (rule 10): its host
+# name, its API's address, paths, headers and its names for its settings.
+# The rest of git-cicd reaches it only through named functions and
+# registries: START_ADAPTERS (start a manual run, used by `start`), ADAPTERS
+# (read host facts, used by `workspace check`), platform_token (read a token)
+# and PlatformError (a request that failed). Nothing outside this section
+# names the platform's host or API, builds one of its URLs or reads a token
+# from the environment.
+#
+# Inside it there is one client: every request goes through http_send (the
+# one boundary tests replace; the suite refuses every connection), every
+# token is read by platform_token, and every failed request is reported as
+# one PlatformError carrying the HTTP status (None: the host could not be
+# reached) and the host's message, from which start makes its StartError
+# text and the reader its unknown reason.
+#
+# Starting a manual run is the one act of the runner adapter that git-cicd
+# performs itself (every other act is a run the adapter receives: the
+# generated workflows). Providing another runner takes one function with
 # this signature, added to START_ADAPTERS under its host:
 #
 #   start(path, job, branch, inputs, token) -> the URL to watch, or None
 #
 # raising StartError with the reason in plain words when the run could not
-# be started. Nothing outside this section names GitHub's host or API.
+# be started. Reading host facts is one function per fact of the workspace
+# vocabulary, registered in ADAPTERS under the host (see "Reading host
+# facts" below).
 
 GITHUB_HOST = "github.com"
 GITHUB_API = "https://api.github.com"
+
+
+class PlatformError(StartError):
+    """A request to the platform failed: `status` is the HTTP status it
+    answered (None when the host could not be reached) and `message` the
+    host's message (or why it could not be reached). Start reports it as a
+    StartError; the reader turns it into an unknown reason. `reason` is the
+    message too, as for a network error."""
+
+    def __init__(self, host, status, message):
+        self.host = host
+        self.status = status
+        self.message = message
+        self.reason = message
+        if status is None:
+            text = f"could not reach {host}: {message}"
+        else:
+            text = f"{host} answered HTTP {status}" + (
+                f" ({host} said: {message})" if message else "")
+        super().__init__(text)
+
+
+def platform_token(name, env=None):
+    """The one place a token is read: the value of the variable `name`
+    (CICD_WRITE_TOKEN for start, CICD_READ_TOKEN for reading the host) in
+    `env` (default: the environment), or "" when it is not set."""
+    env = os.environ if env is None else env
+    return env.get(name, "")
+
+
+def http_send(method, url, headers, body, timeout=60):
+    """The one boundary through which git-cicd makes a request to the
+    platform (standard library only): (status, response text); an error
+    answer is returned like any other. Raises PlatformError (status None)
+    when the host cannot be reached. Tests replace it (start's) or
+    github_transport (the reader's GETs), and the suite refuses every
+    connection."""
+    req = urllib.request.Request(url, data=body, headers=headers,
+                                 method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status, resp.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode("utf-8", "replace")
+    except (urllib.error.URLError, OSError) as e:
+        reason = getattr(e, "reason", e)
+        host = urllib.parse.urlsplit(url).hostname
+        raise PlatformError(host, None, reason) from None
+
+
+def _github_message(text):
+    """The "message" of the host's answer: its JSON's "message", or the
+    start of a text that is not JSON."""
+    if isinstance(text, bytes):
+        text = text.decode("utf-8", "replace")
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return text.strip()[:200]
+    return str(data.get("message", "")) if isinstance(data, dict) else ""
+
+
+def github_failure(status, text):
+    """The answer `status`, `text` (not a success) as a PlatformError."""
+    return PlatformError(GITHUB_HOST, status, _github_message(text))
+
+
+# ── Starting a manual run ───────────────────────────────────────────────────
+
 # POST, with the job's manual workflow file by name: the workflow_dispatch
 # event. `return_run_details` asks for the run's id and link in the answer
 # (200); without them GitHub answers 204.
@@ -3160,14 +4179,6 @@ GITHUB_DISPATCH_PATH = "/repos/{path}/actions/workflows/{workflow}/dispatches"
 GITHUB_PERMISSION = ('the repository permission "Actions: Read and write" '
                      "(a fine-grained token) or the repo scope (a classic "
                      "token)")
-
-
-def _github_message(text):
-    try:
-        data = json.loads(text)
-    except ValueError:
-        return text.strip()[:200]
-    return str(data.get("message", "")) if isinstance(data, dict) else ""
 
 
 def github_start_run(path, job, branch, inputs, token):
@@ -3188,8 +4199,6 @@ def github_start_run(path, job, branch, inputs, token):
                "X-GitHub-Api-Version": "2022-11-28"}
     status, text = http_send("POST", url, headers, body)
     where = f"{GITHUB_HOST}/{path}"
-    message = _github_message(text)
-    said = f" ({GITHUB_HOST} said: {message})" if message else ""
     if status in (200, 201, 204):
         try:
             data = json.loads(text) if text.strip() else {}
@@ -3197,13 +4206,16 @@ def github_start_run(path, job, branch, inputs, token):
             data = {}
         watch = data.get("html_url") if isinstance(data, dict) else None
         return watch if isinstance(watch, str) and watch else None
-    if status == 401:
+    failure = github_failure(status, text)
+    message = failure.message
+    said = f" ({GITHUB_HOST} said: {message})" if message else ""
+    if failure.status == 401:
         raise StartError(f"{GITHUB_HOST} did not accept the token in "
                          f"{START_TOKEN_ENV} (wrong or expired){said}")
-    if status == 403:
+    if failure.status == 403:
         raise StartError(f"the token may not start runs in {where}: it needs "
                          f"{GITHUB_PERMISSION} on {where}{said}")
-    if status == 404:
+    if failure.status == 404:
         raise StartError(
             f"{where} has no manual workflow for the job {job} "
             f"(.github/workflows/{workflow}): the job may not allow manual "
@@ -3211,7 +4223,7 @@ def github_start_run(path, job, branch, inputs, token):
             "the repository is on a git-cicd older than per-job manual "
             "workflows (0.4.2 or earlier); a token that cannot see a private "
             f"repository gets the same answer{said}")
-    if status == 422:
+    if failure.status == 422:
         raise StartError(f"{GITHUB_HOST} refused to start {job} in {where} "
                          f"on {branch}: {message or 'no reason given'} (an "
                          "input the workflow does not take, a value it "
@@ -3222,7 +4234,488 @@ def github_start_run(path, job, branch, inputs, token):
 
 START_ADAPTERS = {GITHUB_HOST: github_start_run}
 
-# ═══ END runner adapter: GitHub Actions, starting a manual run ═══════════
+
+# ── Reading host facts (workspace check) ───────────────────────────────────
+#
+# Each function reads one fact for a repository on github.com through the
+# REST API (GET requests only, through http_send), authenticated with
+# CICD_READ_TOKEN when it is set, and returns the fact in the vocabulary's
+# neutral form or Unknown(reason). It decides nothing: the comparison is the
+# check's.
+
+GITHUB_PAGE = 100           # items per page
+GITHUB_MAX_PAGES = 20       # a listing longer than this is cut short
+GITHUB_TIMEOUT = 30
+
+# What a token needs to read each fact (the README's token-permissions
+# table says the same, word for word).
+GITHUB_NEEDS = {
+    "repository.visibility": "Metadata: read",
+    "merge.methods": "Administration: read",
+    "merge.delete_source_branch": "Administration: read",
+    "merge.auto_merge_allowed": "Administration: read",
+    "branch.change_request_required": "Administration: read",
+    "branch.required_statuses": "Administration: read",
+    "branch.up_to_date_before_merge": "Administration: read",
+    "branch.required_approvals": "Administration: read",
+    "branch.force_push": "Administration: read",
+    "branch.deletion": "Administration: read",
+    "branch.bypass": "Administration: read",
+    "tag.protected": "Metadata: read",
+    "secret.present": "Secrets: read",
+    "ci.may_open_change_requests": "Administration: read",
+    "ci.schedules_enabled": "Administration: read and Actions: read",
+}
+
+# Repository roles a ruleset's bypass actor may name, by the platform's ids.
+GITHUB_ROLES = {2: "maintain", 4: "write", 5: "admin"}
+
+
+def github_transport(url, headers):
+    """GET `url`; return (status, body). The reader's requests, every one a
+    GET, go through here to http_send (tests replace this)."""
+    return http_send("GET", url, headers, None, timeout=GITHUB_TIMEOUT)
+
+
+class _GitHubUnknown(Exception):
+    """Raised inside the adapter; its functions return it as Unknown."""
+
+
+class GitHub:
+    """Reads for one repository on github.com, each URL fetched once."""
+
+    def __init__(self, repository):
+        self.repository = repository
+        self.cache = {}
+        path = github_repository_path(repository.url)
+        if path is None:
+            raise _GitHubUnknown(
+                f"{repository.url} does not name an owner and a repository")
+        self.base = f"{GITHUB_API}/repos/{path}"
+
+    def get(self, path, what, fact, ok_404=False, anonymous=False):
+        """GET one API path (relative to the repository); the parsed JSON.
+
+        A 401, 403 or 404 means the token may not read it (unless `ok_404`:
+        a 404 is then a GitHubNotFound carrying the answer's message); any
+        other failure is unknown too, with a reason. `anonymous`: read it
+        as anyone would, without the token.
+        """
+        url = path if path.startswith("https://") else self.base + path
+        key = (url, anonymous)
+        if key not in self.cache:
+            headers = {"Accept": "application/vnd.github+json",
+                       "X-GitHub-Api-Version": "2022-11-28",
+                       "User-Agent": "git-cicd"}
+            token = None if anonymous else platform_token(READ_TOKEN_ENV)
+            if token:
+                headers["Authorization"] = f"Bearer {token}"
+            try:
+                status, body = github_transport(url, headers)
+            except (PlatformError, OSError, ValueError) as exc:
+                reason = getattr(exc, "reason", exc)
+                raise _GitHubUnknown(scrub(
+                    f"the host could not be reached reading {what}: "
+                    f"{reason}")) from None
+            self.cache[key] = (status, body)
+        status, body = self.cache[key]
+        failure = None if status == 200 else github_failure(status, body)
+        if status == 404 and ok_404:
+            return GitHubNotFound(failure.message)
+        if status in (401, 403, 404):
+            raise _GitHubUnknown(
+                f"the token may not read {what} (HTTP {status}): it needs "
+                f"{GITHUB_NEEDS[fact]}")
+        if status != 200:
+            raise _GitHubUnknown(f"the host answered HTTP {status} reading "
+                                 f"{what}")
+        try:
+            return json.loads(body)
+        except ValueError:
+            raise _GitHubUnknown(f"the host's answer reading {what} is not "
+                                 "JSON") from None
+
+    def pages(self, path, what, fact, key=None):
+        """Every item of a paginated listing (`key`: the list's key in an
+        object answer)."""
+        items = []
+        sep = "&" if "?" in path else "?"
+        for page in range(1, GITHUB_MAX_PAGES + 1):
+            data = self.get(f"{path}{sep}per_page={GITHUB_PAGE}&page={page}",
+                            what, fact)
+            batch = data.get(key) if key else data
+            if not isinstance(batch, list):
+                raise _GitHubUnknown(f"the host's answer reading {what} has "
+                                     "no list")
+            items.extend(batch)
+            if len(batch) < GITHUB_PAGE:
+                break
+        return items
+
+    def repo(self, fact, anonymous=False):
+        data = self.get("", "the repository", fact, anonymous=anonymous)
+        if not isinstance(data, dict):
+            raise _GitHubUnknown("the host's answer reading the repository "
+                                 "is not an object")
+        return data
+
+
+@dataclass(frozen=True)
+class GitHubNotFound:
+    message: str
+
+
+def github_repository_path(url):
+    """owner/name from a github.com URL, or None."""
+    if "://" in url:
+        path = urllib.parse.urlsplit(url).path
+    else:
+        path = url.split(":", 1)[1] if ":" in url else ""
+    path = path.strip("/")
+    if path.endswith(".git"):
+        path = path[:-4]
+    parts = path.split("/")
+    if len(parts) != 2 or not all(parts):
+        return None
+    return "/".join(urllib.parse.quote(p, safe="") for p in parts)
+
+
+_GITHUB_CLIENTS = {}
+
+
+def _github(repository):
+    client = _GITHUB_CLIENTS.get(repository.url)
+    if client is None:
+        client = _GITHUB_CLIENTS[repository.url] = GitHub(repository)
+    return client
+
+
+def _github_fact(fact):
+    """Register the decorated function as the adapter's reader of `fact`;
+    a _GitHubUnknown it raises becomes Unknown."""
+    def register(fn):
+        def read(repository, scope):
+            try:
+                return fn(_github(repository), scope, fact)
+            except _GitHubUnknown as exc:
+                return Unknown(str(exc))
+        read.__name__ = fn.__name__
+        GITHUB_ADAPTER[fact] = read
+        return read
+    return register
+
+
+GITHUB_ADAPTER = {}
+
+
+def _setting(client, fact, key):
+    """A repository setting from the repository's answer. The host shows a
+    public repository's settings to anyone but leaves them out of its answer
+    to a token that may see less (one without the permission GITHUB_NEEDS
+    names), so when the token's answer lacks the setting it is read once
+    more without the token; only when neither answer carries it is it
+    unknown. A private repository is not seen without a token at all."""
+    data = client.repo(fact)
+    if not isinstance(data.get(key), bool) and platform_token(READ_TOKEN_ENV):
+        try:
+            data = client.repo(fact, anonymous=True)
+        except _GitHubUnknown:
+            data = {}
+    if not isinstance(data.get(key), bool):
+        raise _GitHubUnknown(
+            f"the token may not read the repository's {key} setting (it is "
+            f"not in the answer): it needs {GITHUB_NEEDS[fact]}")
+    return data[key]
+
+
+@_github_fact("repository.visibility")
+def github_visibility(client, scope, fact):
+    data = client.repo(fact)
+    visibility = data.get("visibility")
+    if visibility is None and isinstance(data.get("private"), bool):
+        visibility = "private" if data["private"] else "public"
+    if visibility not in ("public", "private", "internal"):
+        raise _GitHubUnknown("the repository's visibility is not in the "
+                             "host's answer")
+    # internal: visible inside an enterprise only, which is not public.
+    return "public" if visibility == "public" else "private"
+
+
+@_github_fact("merge.methods")
+def github_merge_methods(client, scope, fact):
+    keys = {"merge": "allow_merge_commit", "squash": "allow_squash_merge",
+            "rebase": "allow_rebase_merge"}
+    return sorted(m for m, key in keys.items()
+                  if _setting(client, fact, key))
+
+
+@_github_fact("merge.delete_source_branch")
+def github_delete_source_branch(client, scope, fact):
+    return _setting(client, fact, "delete_branch_on_merge")
+
+
+@_github_fact("merge.auto_merge_allowed")
+def github_auto_merge(client, scope, fact):
+    return _setting(client, fact, "allow_auto_merge")
+
+
+# Branch and tag facts: classic branch protection and rulesets ──────────────
+
+GITHUB_GLOB_CHARS = re.compile(r"[*?\[]")
+
+
+def _ref_hit(entries, pattern, prefix, default_branch):
+    """Whether a ruleset's ref condition entries name `pattern`: an entry
+    identical to it, ~ALL, the default branch, or (for a pattern with no
+    wildcard, a plain name) an entry whose glob matches it."""
+    for entry in entries or ():
+        if entry == "~ALL":
+            return True
+        if entry == "~DEFAULT_BRANCH":
+            entry = prefix + (default_branch or "")
+        if not isinstance(entry, str) or not entry.startswith(prefix):
+            continue
+        name = entry[len(prefix):]
+        if name == pattern or (not GITHUB_GLOB_CHARS.search(pattern)
+                               and glob_match(name, pattern)):
+            return True
+    return False
+
+
+def _rulesets(client, target, pattern, fact):
+    """The active rulesets of `target` (branch or tag) whose ref
+    conditions take in `pattern`, in full (rules and bypass actors)."""
+    prefix = "refs/heads/" if target == "branch" else "refs/tags/"
+    default = client.repo(fact).get("default_branch") \
+        if target == "branch" else None
+    found = []
+    listing = client.pages("/rulesets?includes_parents=true",
+                           "the repository's rulesets", fact)
+    for summary in listing:
+        if summary.get("enforcement") != "active" or \
+                summary.get("target", "branch") != target:
+            continue
+        ruleset = client.get(f"/rulesets/{summary['id']}?includes_parents=true",
+                             f"ruleset {summary.get('name', summary['id'])}",
+                             fact)
+        if ruleset.get("enforcement") != "active":
+            continue
+        condition = (ruleset.get("conditions") or {}).get("ref_name")
+        if condition is None:
+            applies = True
+        else:
+            applies = _ref_hit(condition.get("include"), pattern, prefix,
+                               default) and not _ref_hit(
+                condition.get("exclude"), pattern, prefix, default)
+        if applies:
+            found.append(ruleset)
+    return found
+
+
+def _bypass_actor(actor):
+    kind = actor.get("actor_type")
+    ident = actor.get("actor_id")
+    if kind == "RepositoryRole":
+        return f"role:{GITHUB_ROLES.get(ident, ident)}"
+    if kind == "OrganizationAdmin":
+        return "role:organization-admin"
+    if kind == "Team":
+        return f"team:{ident}"
+    if kind == "Integration":
+        return f"app:{ident}"
+    if kind == "DeployKey":
+        return "app:deploy-key"
+    return f"role:{kind}"
+
+
+def _branch_rules(client, pattern, fact):
+    """What applies to `pattern`: one dict per rule (classic protection of a
+    matching protected branch, or a ruleset), in neutral terms."""
+    rules = []
+    branches = client.pages("/branches?protected=true",
+                            "the repository's protected branches", fact)
+    for branch in branches:
+        name = branch.get("name", "")
+        if name != pattern and not glob_match(pattern, name):
+            continue
+        quoted = urllib.parse.quote(name, safe="")
+        protection = client.get(f"/branches/{quoted}/protection",
+                                f"the protection of branch {name}", fact,
+                                ok_404=True)
+        if isinstance(protection, GitHubNotFound):
+            # Listed as protected by rulesets only: no classic protection,
+            # unless the token may not read it.
+            if protection.message != "Branch not protected":
+                raise _GitHubUnknown(
+                    f"the token may not read the protection of branch {name} "
+                    f"(HTTP 404): it needs {GITHUB_NEEDS[fact]}")
+            continue
+        reviews = protection.get("required_pull_request_reviews")
+        checks = protection.get("required_status_checks") or {}
+        statuses = set(checks.get("contexts") or ())
+        statuses |= {c.get("context") for c in checks.get("checks") or ()
+                     if c.get("context")}
+        bypass = set()
+        if not (protection.get("enforce_admins") or {}).get("enabled"):
+            bypass.add("role:admin")
+        allowances = (reviews or {}).get("bypass_pull_request_allowances") \
+            or {}
+        bypass |= {f"user:{u.get('login')}" for u in allowances.get("users")
+                   or ()}
+        bypass |= {f"team:{t.get('slug')}" for t in allowances.get("teams")
+                   or ()}
+        bypass |= {f"app:{a.get('slug')}" for a in allowances.get("apps")
+                   or ()}
+        rules.append({
+            "change_request": reviews is not None,
+            "approvals": (reviews or {}).get("required_approving_review_count",
+                                             0),
+            "statuses": statuses,
+            "strict": bool(checks.get("strict")),
+            "force_push_forbidden": not (protection.get("allow_force_pushes")
+                                         or {}).get("enabled"),
+            "deletion_forbidden": not (protection.get("allow_deletions")
+                                       or {}).get("enabled"),
+            "bypass": bypass,
+        })
+    for ruleset in _rulesets(client, "branch", pattern, fact):
+        rule = {"change_request": False, "approvals": 0, "statuses": set(),
+                "strict": False, "force_push_forbidden": False,
+                "deletion_forbidden": False, "bypass": None}
+        if "bypass_actors" in ruleset:
+            rule["bypass"] = {_bypass_actor(a)
+                              for a in ruleset["bypass_actors"] or ()}
+        for r in ruleset.get("rules") or ():
+            params = r.get("parameters") or {}
+            if r.get("type") == "pull_request":
+                rule["change_request"] = True
+                rule["approvals"] = params.get(
+                    "required_approving_review_count", 0)
+            elif r.get("type") == "required_status_checks":
+                rule["statuses"] = {c.get("context") for c in
+                                    params.get("required_status_checks")
+                                    or () if c.get("context")}
+                rule["strict"] = bool(params.get(
+                    "strict_required_status_checks_policy"))
+            elif r.get("type") == "non_fast_forward":
+                rule["force_push_forbidden"] = True
+            elif r.get("type") == "deletion":
+                rule["deletion_forbidden"] = True
+        rules.append(rule)
+    return rules
+
+
+@_github_fact("branch.change_request_required")
+def github_change_request_required(client, pattern, fact):
+    return any(r["change_request"] for r in _branch_rules(client, pattern,
+                                                          fact))
+
+
+@_github_fact("branch.required_statuses")
+def github_required_statuses(client, pattern, fact):
+    statuses = set()
+    for r in _branch_rules(client, pattern, fact):
+        statuses |= r["statuses"]
+    return sorted(statuses)
+
+
+@_github_fact("branch.up_to_date_before_merge")
+def github_up_to_date(client, pattern, fact):
+    return any(r["strict"] for r in _branch_rules(client, pattern, fact))
+
+
+@_github_fact("branch.required_approvals")
+def github_required_approvals(client, pattern, fact):
+    return max([r["approvals"] for r in _branch_rules(client, pattern, fact)],
+               default=0)
+
+
+@_github_fact("branch.force_push")
+def github_force_push(client, pattern, fact):
+    return not any(r["force_push_forbidden"]
+                   for r in _branch_rules(client, pattern, fact))
+
+
+@_github_fact("branch.deletion")
+def github_deletion(client, pattern, fact):
+    return not any(r["deletion_forbidden"]
+                   for r in _branch_rules(client, pattern, fact))
+
+
+@_github_fact("branch.bypass")
+def github_bypass(client, pattern, fact):
+    who = set()
+    for r in _branch_rules(client, pattern, fact):
+        if r["bypass"] is None:
+            raise _GitHubUnknown(
+                "the token may not read who may bypass a ruleset (it is not "
+                f"in the answer): it needs {GITHUB_NEEDS[fact]}")
+        who |= r["bypass"]
+    return sorted(who)
+
+
+@_github_fact("tag.protected")
+def github_tag_protected(client, pattern, fact):
+    allowed = {"create": True, "move": True, "delete": True}
+    forbids = {"creation": "create", "update": "move",
+               "non_fast_forward": "move", "deletion": "delete"}
+    for ruleset in _rulesets(client, "tag", pattern, fact):
+        for r in ruleset.get("rules") or ():
+            if r.get("type") in forbids:
+                allowed[forbids[r["type"]]] = False
+    return allowed
+
+
+# CI and secrets ─────────────────────────────────────────────────────────────
+
+@_github_fact("secret.present")
+def github_secret_present(client, name, fact):
+    """Repository secrets and the organization secrets shared with the
+    repository both count. Names only: no value is ever read."""
+    names = {s.get("name") for s in client.pages(
+        "/actions/secrets", "the repository's secret names", fact,
+        key="secrets")}
+    if name in names:
+        return True
+    names = {s.get("name") for s in client.pages(
+        "/actions/organization-secrets",
+        "the organization secret names shared with the repository", fact,
+        key="secrets")}
+    return name in names
+
+
+@_github_fact("ci.may_open_change_requests")
+def github_ci_change_requests(client, scope, fact):
+    data = client.get("/actions/permissions/workflow",
+                      "the repository's workflow permissions", fact)
+    value = data.get("can_approve_pull_request_reviews")
+    if not isinstance(value, bool):
+        raise _GitHubUnknown("can_approve_pull_request_reviews is not in the "
+                             "host's answer")
+    return value
+
+
+@_github_fact("ci.schedules_enabled")
+def github_schedules_enabled(client, scope, fact):
+    """Scheduled runs happen when workflows are enabled for the repository
+    and none is disabled for inactivity (the state the platform puts a
+    scheduled workflow in after a period without activity)."""
+    data = client.get("/actions/permissions",
+                      "the repository's workflow settings", fact)
+    if not isinstance(data.get("enabled"), bool):
+        raise _GitHubUnknown("enabled is not in the host's answer")
+    if not data["enabled"]:
+        return False
+    workflows = client.pages("/actions/workflows",
+                             "the repository's workflows", fact,
+                             key="workflows")
+    return not any(w.get("state") == "disabled_inactivity"
+                   for w in workflows)
+
+
+ADAPTERS[GITHUB_HOST] = GITHUB_ADAPTER
+
+# ═══ END platform adapter: GitHub ═════════════════════════════════════════
 
 
 # ── Commands ────────────────────────────────────────────────────────────────
@@ -3569,7 +5062,81 @@ def build_parser():
                    "(default: the target's default branch)")
     p.add_argument("--input", action="append", metavar="NAME=VALUE",
                    help="an input of the job (may repeat)")
+
+    add_workspace_parser(sub)
     return parser
+
+
+WORKSPACE_FILES = f"""\
+FILES
+  {WORKSPACE_FILE}
+      the workspace file (format {FORMAT}): "repositories" (name: {{"url": ...}}),
+      "requirements" (path globs where installed tools' requirement files
+      are found) and "policy" (the owner's statements); read at the root of
+      the checkout this runs in unless --file names another
+  {REQUIREMENTS_FILE}
+      what an installed tool requires of the host, read from each
+      repository's default branch through git where "requirements" says
+"""
+
+WORKSPACE_CHECK_EXIT = """\
+EXIT STATUS
+  0  everything met
+  1  a difference or a conflict (also with some facts unknown)
+  2  a file or the command line is wrong
+  3  facts were unknown and nothing else was found
+"""
+
+WORKSPACE_LIST_EXIT = """\
+EXIT STATUS
+  0  the repositories were listed
+  2  a file or the command line is wrong
+"""
+
+
+def add_workspace_parser(sub):
+    """`workspace check` and `workspace list`: the repositories an owner
+    manages and what must be true of them where they are hosted."""
+    w = sub.add_parser(
+        "workspace", help="check or list the repositories a workspace "
+        f"manages ({WORKSPACE_FILE})",
+        description="The repositories an owner manages "
+        f"({WORKSPACE_FILE}) and what must be true of them where they are "
+        "hosted.")
+    w.set_defaults(outside_repo=True)
+    commands = w.add_subparsers(dest="workspace_command", metavar="COMMAND")
+    commands.required = True
+
+    def add(name, func, help_text, description, epilog):
+        p = commands.add_parser(
+            name, help=help_text, description=description, epilog=epilog,
+            formatter_class=argparse.RawDescriptionHelpFormatter)
+        p.set_defaults(func=func, outside_repo=True)
+        p.add_argument("--file", metavar="PATH", default=None,
+                       help=f"the workspace file (default: {WORKSPACE_FILE} "
+                            "at the root of the checkout)")
+        p.add_argument("--json", action="store_true",
+                       help=f'print one JSON object ("format": {FORMAT})'
+                       if name == "check" else
+                       "print the repositories as one JSON object, as the "
+                       "file writes them")
+        return p
+
+    add("check", cmd_workspace_check,
+        "report where each repository's host differs from what its tools "
+        "require and the policy says",
+        "For each repository the workspace file names: gather its "
+        "installed tools' requirement files through git, join them with the "
+        "policy's statements, read the host's facts and report each "
+        "statement as met, differs, unknown or conflict. Reads only; writes "
+        f"nothing to any repository or host. {READ_TOKEN_ENV}, when set, is "
+        "used to read private repositories and the host.",
+        WORKSPACE_FILES + "\n" + WORKSPACE_CHECK_EXIT)
+    add("list", cmd_workspace_list,
+        "list the repositories the workspace file names",
+        "Print the repositories the workspace file names, one per line "
+        "(name, then URL), or with --json as the file writes them.",
+        WORKSPACE_FILES + "\n" + WORKSPACE_LIST_EXIT)
 
 
 def main(argv=None):
