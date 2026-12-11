@@ -214,3 +214,18 @@ def test_readme_gives_the_include_line():
             '"CICD_READ_TOKEN"]}, '
             '"remove-vendored": {"secrets": ["CICD_WRITE_TOKEN"]}}}]')
     assert line in readme
+
+
+def test_readme_gives_the_workspace_include_line():
+    """The README's section on update-vendored-workspace gives the line a
+    workspace writes: the three jobs, the workspace job limited to exactly
+    its two secrets, and that line is valid for git-cicd."""
+    readme = (ROOT / "README.md").read_text()
+    assert "### `update-vendored-workspace`" in readme
+    line = json.dumps({"path": f"{PKG}/jobs.json", "jobs": LIMIT})
+    assert f'"include": [{line}]' in readme
+    for needed in ("git-cicd.workspace.json", "git-cicd workspace list",
+                   "`<package>/vX.Y.Z`", "`defect` or `eol`",
+                   "CICD_READ_TOKEN", "CICD_WRITE_TOKEN", "`everywhere`",
+                   "`23 7 * * *`"):
+        assert needed in readme, needed

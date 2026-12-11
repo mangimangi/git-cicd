@@ -24,9 +24,10 @@
 #          $(cat git-vendored/VERSION)
 #      and checks the files it ships for git-cicd to include are installed
 #      and listed in its manifest: .vendored/pkg/git-vendored/jobs.json and
-#      the step scripts update-vendored.sh and remove-vendored.sh
-#      (executable), and that it registered git-vendored as the package of
-#      $SOURCE_URL (no registry was installed).
+#      the step scripts update-vendored.sh, remove-vendored.sh and
+#      update-vendored-workspace (executable), and that it registered
+#      git-vendored as the package of $SOURCE_URL (no registry was
+#      installed).
 #
 # No case installs git-deps or reads its repository: labels and overrides
 # are the candidate's own. The upgrade past an installed git-deps (from
@@ -239,6 +240,25 @@
 #              (its tags, and the commit under test tagged
 #              git-vendored/v$CANDIDATE: until then the newest release is
 #              older than the candidate and `all` would go back to it).
+#   workspace - the shipped job update-vendored-workspace (gcd-f993.2) run
+#              against scratch repositories through git (file:// URLs, no
+#              network). The candidate bootstrapped, its installed
+#              .vendored/pkg/git-vendored/update-vendored-workspace is
+#              checked (installed, executable, in the manifest). Under the
+#              scratch's .git/: a source `tool` tagged v1.0.0, v1.1.0 and
+#              v1.2.0, v1.2.0 labelled `defect` in its release-labels.json;
+#              repo-behind with tool 1.0.0 installed (its .version and a
+#              .registry naming the source), repo-current with tool 1.1.0
+#              (the newest unlabelled release); and the workspace's own
+#              origin, with no vendor. The scratch is the workspace: its
+#              git-cicd.workspace.json names repo-behind and repo-current.
+#              GIT_CICD is a stand-in that hands `workspace list` to this
+#              checkout's real git-cicd/git-cicd and records `start`
+#              (nothing is started). In mode outdated (the default) it exits
+#              0 and starts only repo-behind, with --input vendor=all, said
+#              behind 1.1.0, and v1.2.0 is never the target; in mode
+#              everywhere it starts both (and the workspace itself, without
+#              --repo).
 #
 # The cases run once with no token (GH_TOKEN, GITHUB_TOKEN, CICD_READ_TOKEN,
 # CICD_WRITE_TOKEN and VENDOR_PAT unset), then, when the job's declared
@@ -269,10 +289,12 @@ FIRST_RELEASE="0.1.0"
 # $FIRST_RELEASE, `all` to it leaves git-vendored at $FIRST_RELEASE.
 KNOWN_STUCK="0.2.0"
 GV_MANIFEST=".vendored/manifests/git-vendored"
-# What the bootstrap installs for git-cicd to include (gv-2792): the two
+# What the bootstrap installs for git-cicd to include (gv-2792): the three
 # step scripts, then the jobs file.
+WORKSPACE_STEP=".vendored/pkg/git-vendored/update-vendored-workspace"
 SHIPPED=(.vendored/pkg/git-vendored/update-vendored.sh
          .vendored/pkg/git-vendored/remove-vendored.sh
+         "$WORKSPACE_STEP"
          .vendored/pkg/git-vendored/jobs.json)
 # A vendor whose repository does not exist: reading it fails as reading a
 # private one without its token does ("not found").
@@ -434,7 +456,7 @@ check_shipped() {
         grep -qxF -- "$f" "$GV_MANIFEST.files" 2>/dev/null \
             || fail "$f is not listed in $GV_MANIFEST.files"
     done
-    for f in "${SHIPPED[@]:0:2}"; do
+    for f in "${SHIPPED[@]:0:3}"; do
         [ -x "$f" ] || fail "the bootstrap installed $f not executable"
     done
 }
@@ -1267,6 +1289,103 @@ case_move() {
     echo "check-install: git-vendored $MOVE_GV, git-semver $MOVE_SEMVER and git-cicd $MOVE_CICD moved to the packages of $SOURCE_URL"
 }
 
+# ws_git <dir> <args...>: git in a scratch repository of the workspace case.
+ws_git() {
+    local dir="$1"
+    shift
+    git -C "$dir" -c user.name=check-install \
+        -c user.email=check-install@invalid -c commit.gpgsign=false \
+        -c tag.gpgsign=false "$@"
+}
+
+# ws_repo <name> [tool-version]: the scratch repository $WS/<name>,
+# committed on main; with a version, the vendor tool installed at it from
+# the source (its .version, and a .registry naming the source's URL).
+ws_repo() {
+    local dir="$WS/$1" version="${2:-}"
+    git init -q -b main "$dir"
+    if [ -n "$version" ]; then
+        mkdir -p "$dir/.vendored/manifests"
+        echo "$version" > "$dir/.vendored/manifests/tool.version"
+        printf '{"repo": "%s"}\n' "$WS_URL/tool" \
+            > "$dir/.vendored/manifests/tool.registry"
+    fi
+    echo "$1" > "$dir/README"
+    ws_git "$dir" add -A
+    ws_git "$dir" commit -q -m "$1"
+}
+
+# ws_run <log> [VAR=value...]: the installed step run from the workspace's
+# root, as the job runs it, with GIT_CICD the stand-in; the starts it made
+# are in $WS/starts.
+ws_run() {
+    local log="$1"
+    shift
+    : > "$WS/starts"
+    run_logged "$log" env GIT_CICD="$WS/git-cicd" "$@" "./$WORKSPACE_STEP"
+}
+
+case_workspace() {
+    local log="$SCRATCH_LOG" version starts
+    bootstrap
+    [ -x "$WORKSPACE_STEP" ] || fail "$WORKSPACE_STEP is not installed executable"
+    grep -qxF -- "$WORKSPACE_STEP" "$GV_MANIFEST.files" \
+        || fail "$WORKSPACE_STEP is not listed in $GV_MANIFEST.files"
+    WS="$PWD/.git/workspace"
+    WS_URL="file://$WS"
+    mkdir -p "$WS"
+    # The source: three releases, the newest labelled defect.
+    git init -q -b main "$WS/tool"
+    for version in 1.0.0 1.1.0 1.2.0; do
+        echo "$version" > "$WS/tool/VERSION"
+        ws_git "$WS/tool" add -A
+        ws_git "$WS/tool" commit -q -m "$version"
+        ws_git "$WS/tool" tag "v$version"
+    done
+    cat > "$WS/tool/release-labels.json" <<'JSON'
+{"format": 1, "versions": {"v1.2.0": [{"name": "defect", "reason": "check-install label", "date": "2026-12-11", "commit": "0000000000000000000000000000000000000000", "fixed_in": "1.2.1"}]}}
+JSON
+    ws_git "$WS/tool" add -A
+    ws_git "$WS/tool" commit -q -m labels
+    ws_repo repo-behind 1.0.0
+    ws_repo repo-current 1.1.0
+    ws_repo self
+    git remote add origin "$WS_URL/self"
+    cat > git-cicd.workspace.json <<JSON
+{"format": 1, "repositories": {"repo-behind": {"url": "$WS_URL/repo-behind"}, "repo-current": {"url": "$WS_URL/repo-current"}}, "requirements": [], "policy": []}
+JSON
+    # git-cicd: workspace list is this checkout's; start is recorded.
+    cat > "$WS/git-cicd" <<SH
+#!/bin/bash
+if [ "\$1" = workspace ]; then
+    exec python3 "$CHECKOUT/git-cicd/git-cicd" "\$@"
+fi
+line=""
+for a in "\$@"; do line+="[\$a]"; done
+printf '%s\n' "\$line" >> "$WS/starts"
+echo "check-install: git-cicd \$* recorded, not started"
+SH
+    chmod +x "$WS/git-cicd"
+
+    ws_run "$log" || fail "update-vendored-workspace (mode outdated) failed"
+    starts="$(cat "$WS/starts")"
+    [ "$starts" = "[start][update-vendored][--repo][$WS_URL/repo-behind][--input][vendor=all]" ] \
+        || fail "mode outdated started '$starts', expected repo-behind alone with vendor=all"
+    expect_in "$log" "repo-behind: behind: tool 1.0.0 < 1.1.0; starting the update"
+    expect_in "$log" "repo-current: up to date"
+    expect_not_in "$log" "1.2.0"
+
+    ws_run "$log" CICD_INPUT_MODE=everywhere \
+        || fail "update-vendored-workspace (mode everywhere) failed"
+    for starts in "[--repo][$WS_URL/repo-behind]" "[--repo][$WS_URL/repo-current]" ""; do
+        grep -qxF -- "[start][update-vendored]$starts[--input][vendor=all]" "$WS/starts" \
+            || fail "mode everywhere did not start ${starts:-the workspace itself}"
+    done
+    [ "$(grep -c '' "$WS/starts")" -eq 3 ] \
+        || fail "mode everywhere started $(grep -c '' "$WS/starts") times, expected 3"
+    echo "check-install: update-vendored-workspace started repo-behind alone (not to the labelled v1.2.0), and every repository in mode everywhere"
+}
+
 # run_case <case> <label> [token]: one case in a fresh scratch repository.
 run_case() {
     local name="$1" label="$2" token="${3:-}" scratch status
@@ -1293,13 +1412,13 @@ run_case() {
 }
 
 # run_once <label> [token]: the eight cases, the three regenerate cases, the
-# six package cases, then the move.
+# six package cases, the workspace, then the move.
 run_once() {
     local name
     for name in install labelled override remove registry upgrade first unreadable \
             regenerate regenerate-old-limit regenerate-control \
             package package-labelled package-override package-bare \
-            package-old-labels package-old-override move; do
+            package-old-labels package-old-override workspace move; do
         run_case "$name" "$@"
     done
     echo "check-install: $1 run passed"

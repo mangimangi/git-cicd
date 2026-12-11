@@ -240,13 +240,14 @@ The vendor check (`.vendored/check`) reads the vendors registered at the pull re
 
 ## The jobs git-vendored ships
 
-`install.sh` installs two [git-cicd](https://github.com/mangimangi/git-cicd) jobs with their step scripts, so a repository that runs its CI through git-cicd takes them instead of writing its own. They are installed, listed in git-vendored's manifest and protected like every installed file:
+`install.sh` installs three [git-cicd](https://github.com/mangimangi/git-cicd) jobs with their step scripts, so a repository that runs its CI through git-cicd takes them instead of writing its own: `update-vendored` and `remove-vendored` for any repository, and [`update-vendored-workspace`](#update-vendored-workspace) for a workspace. They are installed, listed in git-vendored's manifest and protected like every installed file:
 
 | File | What it is |
 |------|------------|
-| `.vendored/pkg/git-vendored/jobs.json` | the two jobs, written exactly as jobs in a git-cicd config |
+| `.vendored/pkg/git-vendored/jobs.json` | the three jobs, written exactly as jobs in a git-cicd config |
 | `.vendored/pkg/git-vendored/update-vendored.sh` | the step of `update-vendored` |
 | `.vendored/pkg/git-vendored/remove-vendored.sh` | the step of `remove-vendored` |
+| `.vendored/pkg/git-vendored/update-vendored-workspace` | the step of `update-vendored-workspace` (Python) |
 
 Take them with an include line in `.vendored/configs/git-cicd.json` (git-cicd's README, "Inheriting a job from a file (include)"):
 
@@ -261,7 +262,7 @@ then run `.vendored/pkg/git-cicd/git-cicd generate` and commit the workflows it 
 
 Each input reaches the command as one argument, never through a shell, so a value is passed verbatim and never executed; no token is printed.
 
-**Your own schedule or settings.** The jobs are started, not scheduled. A repository that wants another trigger (a `cron`, other branches, another secret) does not include that job: it declares its own job in its config, with the shipped script as its step, for example
+**Your own schedule or settings.** `update-vendored` and `remove-vendored` are started, not scheduled. A repository that wants another trigger (a `cron`, other branches, another secret) does not include that job: it declares its own job in its config, with the shipped script as its step, for example
 
 ```json
 "update-vendored": {
@@ -278,7 +279,25 @@ Each input reaches the command as one argument, never through a shell, so a valu
 
 and keeps the include line for the other job only, or drops it.
 
-**The tools are not married.** git-vendored only ships a file in git-cicd's documented format and two shell scripts; nothing in `.vendored/install`, `.vendored/remove` or any other git-vendored command reads them, and a repository that does not use git-cicd ignores them.
+### `update-vendored-workspace`
+
+**Update Vendored Workspace** starts `update-vendored` in every repository of a workspace that has a vendor behind. It runs from the workspace's root, on a schedule (`"on": ["cron"]`, `23 7 * * *`) on `main`, and by hand. For each repository, and the workspace itself (its `origin`, started without `--repo`), it fetches the default branch with git and compares each installed vendor's `.vendored/manifests/<vendor>.version` with the newest release of the source its `.vendored/manifests/<vendor>.registry` names that no `defect` or `eol` label in the source's `release-labels.json` rules out (see [Labels](#labels-versions-a-publisher-ruled-out)); a package vendor (`repo` and `package`) is compared within its own `<package>/vX.Y.Z` series. That release is the one `.vendored/install` would install for `latest`: the step loads the installed `.vendored/install` and asks it, so there is one rule. Where a vendor is behind it runs `git-cicd start update-vendored [--repo <url>] --input vendor=<vendor>`. A repository that cannot be read, or whose vendor's source or labels cannot be read, is named with git's reason and started.
+
+A workspace must have git-cicd and git-vendored installed and a `git-cicd.workspace.json` at its root: the step reads the repositories (names and URLs) through `git-cicd workspace list --json` (git-cicd's README, "A workspace"), never the file itself.
+
+Inputs:
+- `vendor`: the vendor to look at and update in each repository, or `all` (default). A repository that does not vendor it is not started.
+- `mode`: `outdated` (default, and what the schedule runs) starts only the repositories with a vendor behind; `everywhere` starts every repository without looking.
+
+Secrets, declared by purpose even where one token can do both: `CICD_READ_TOKEN` reads the repositories and the vendors' sources (handed to git as a header in the environment, scoped to the URL read), and `CICD_WRITE_TOKEN` starts the workflows (`git-cicd start` reads it). No token is printed. A workspace takes the job with the other two, limited to exactly those two secrets:
+
+```json
+"include": [{"path": ".vendored/pkg/git-vendored/jobs.json", "jobs": {"update-vendored": {"secrets": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]}, "remove-vendored": {"secrets": ["CICD_WRITE_TOKEN"]}, "update-vendored-workspace": {"secrets": ["CICD_READ_TOKEN", "CICD_WRITE_TOKEN"]}}}]
+```
+
+It exits 0 when every start it made succeeded (saying so when nothing needed starting), 1 when any start failed (each named), and 2 for a usage error: a `mode` other than `outdated` or `everywhere`, a `git-cicd workspace list` that fails, or no `.vendored/install` to compare with.
+
+**The tools are not married.** git-vendored only ships a file in git-cicd's documented format and its step scripts; nothing in `.vendored/install`, `.vendored/remove` or any other git-vendored command reads them, and a repository that does not use git-cicd ignores them.
 
 ## Configuration
 
