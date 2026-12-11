@@ -1,7 +1,8 @@
 """git-cicd's own jobs: the config declares test, check-version, release and
-check-vendored, and git-vendored's own check-install and check-vendor-contract (the package
+check-vendored, check-upgrade (ci/check-upgrade, proved by ci/tests/), and
+git-vendored's own check-install and check-vendor-contract (the package
 git-vendored/ of this repository; their scripts are under git-vendored/ci/
-and git-vendored's tests prove them), takes upgrade-check from git-dev's jobs.json and
+and git-vendored's tests prove them), and takes
 update-vendored and remove-vendored from git-vendored's jobs.json with
 include lines, and their steps call the vendored tools the way the
 workflows they replace did. The tools are replaced by fakes that log
@@ -20,7 +21,6 @@ from tests.conftest import (REPO_ROOT, Repo, copy_committed_vendored, git_cicd,
 
 
 GIT_VENDORED_JOBS = ".vendored/pkg/git-vendored/jobs.json"
-GIT_DEV_JOBS = ".vendored/pkg/git-dev/jobs.json"
 
 
 # What an included job is (its name, triggers, steps, inputs and their
@@ -110,7 +110,7 @@ def test_this_repository_declares_its_own_jobs():
     # the config's own, then the included ones in include order
     assert list(jobs) == ["test", "check-version", "release", "check-vendored",
                           "check-install", "check-vendor-contract",
-                          "upgrade-check", "update-vendored",
+                          "check-upgrade", "update-vendored",
                           "remove-vendored"]
 
     # the package git-vendored's own jobs, under their names of today: a
@@ -195,21 +195,26 @@ def test_this_repository_declares_its_own_jobs():
     assert not (REPO_ROOT / ".github/workflows/git-cicd-cron.yml").exists()
 
 
-def test_upgrade_check_is_included_from_git_dev_with_an_empty_limit():
-    """Every pull request runs git-dev's upgrade check: the job is taken from
-    the vendored jobs.json by an include line that grants nothing."""
+def test_check_upgrade_is_an_own_job_with_no_secret():
+    """The upgrade check is this repository's own job (ci/check-upgrade, it
+    tests the three packages together): run on a pull request into any
+    branch that changes a package or ci/, by hand too, with no secret and no
+    permission, as upgrade-check had when it was included from git-dev.
+    Nothing here reads git-dev's vendor."""
     data = json.loads((REPO_ROOT / ".vendored/configs/git-cicd.json").read_text())
-    assert data["include"][0] == {"path": ".vendored/pkg/git-dev/jobs.json",
-                                  "jobs": {"upgrade-check": {}}}
+    assert not any("git-dev" in line["path"] for line in data["include"])
+    assert "upgrade-check" not in data["jobs"]
     config = git_cicd.load_config(str(REPO_ROOT))
-    upgrade = config["jobs"]["upgrade-check"]
-    declared = shipped(GIT_DEV_JOBS)["upgrade-check"]
-    assert upgrade["title"] == declared["name"]
-    assert upgrade["on"] == declared["on"]
-    assert upgrade["branches"] == declared["branches"]
-    assert upgrade["steps"] == shipped_steps(declared)
+    upgrade = config["jobs"]["check-upgrade"]
+    assert upgrade["title"] == "Check Upgrade"
+    assert upgrade["on"] == ["open"] and upgrade["branches"] == ["**"]
+    assert upgrade["paths"] == ["git-cicd/**", "git-vendored/**",
+                                "git-semver/**", "ci/**"]
+    assert upgrade["steps"] == [["ci/check-upgrade"]]
     assert upgrade["secrets"] == [] and upgrade["permissions"] == {}
-    assert ".vendored/pkg/git-dev/jobs.json" in config["includes"]
+    assert upgrade["manual"] is True and upgrade["inputs"] == {}
+    assert os.access(REPO_ROOT / "ci" / "check-upgrade", os.X_OK)
+    assert not any("git-dev" in path for path in config["includes"])
 
 
 def test_update_and_remove_vendored_are_included_from_git_vendored():
@@ -217,7 +222,7 @@ def test_update_and_remove_vendored_are_included_from_git_vendored():
     them by an include line whose limit is the write token, and for
     update-vendored also the read token (private vendors, gcd-56ee.7)."""
     data = json.loads((REPO_ROOT / ".vendored/configs/git-cicd.json").read_text())
-    assert data["include"][1:] == [{
+    assert data["include"] == [{
         "path": GIT_VENDORED_JOBS,
         "jobs": {"update-vendored": {"secrets": ["CICD_WRITE_TOKEN",
                                                  "CICD_READ_TOKEN"]},
@@ -237,7 +242,7 @@ def test_each_manual_job_has_its_own_workflow_and_form():
     config = git_cicd.load_config(str(REPO_ROOT))
     rendered = own_tool().render_workflows(config, own_tool_path())
     paths = {n: f".github/workflows/git-cicd-manual-{n}.yml"
-             for n in ("release", "check-vendor-contract", "upgrade-check",
+             for n in ("release", "check-vendor-contract", "check-upgrade",
                        "update-vendored", "remove-vendored")}
     assert [p for p in rendered if "-manual" in p] == list(paths.values())
     assert not (REPO_ROOT / ".github/workflows/git-cicd-manual.yml").exists()
@@ -259,8 +264,9 @@ def test_each_manual_job_has_its_own_workflow_and_form():
     )["jobs"][contract]
     assert form_fields(texts[contract]) == expected_form(own_contract)
     declared = included()
-    assert set(declared) == {"upgrade-check", "update-vendored",
-                             "remove-vendored"}
+    assert set(declared) == {"update-vendored", "remove-vendored"}
+    # check-upgrade is this repository's own job and takes no input
+    assert form_fields(texts["check-upgrade"]) == {}
     for name, decl in declared.items():
         form = form_fields(texts[name])
         expected = expected_form(decl)
@@ -332,12 +338,11 @@ def own(repo, tmp_path):
     """A repository with this repository's ci/ scripts and config, the
     included jobs.json files, and fake vendored tools (git-vendored's
     shipped step scripts among them)."""
-    for name in ("check-vendored.sh", "setup.sh", "test.sh"):
+    for name in ("check-vendored.sh", "check-upgrade", "setup.sh", "test.sh"):
         dest = repo.path / "ci" / name
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(REPO_ROOT / "ci" / name, dest)
-    for config in (".vendored/configs/git-cicd.json",
-                   ".vendored/pkg/git-dev/jobs.json", GIT_VENDORED_JOBS):
+    for config in (".vendored/configs/git-cicd.json", GIT_VENDORED_JOBS):
         repo.write(config, (REPO_ROOT / config).read_text())
     fakes = [".vendored/pkg/git-semver/release",
              ".vendored/pkg/git-semver/git-semver", ".vendored/install",
@@ -587,7 +592,7 @@ def test_own_declarations():
         "check-install": (["CICD_WRITE_TOKEN"], {}), "check-vendor-contract": ([], {}),
         "update-vendored": (included()["update-vendored"]["secrets"], {}),
         "remove-vendored": (["CICD_WRITE_TOKEN"], {}),
-        "upgrade-check": ([], {}),
+        "check-upgrade": ([], {}),
     }
 
 
@@ -669,7 +674,7 @@ def test_remove_vendored_workflow_gives_it_only_the_write_token():
     assert all(line in jobs["run-remove-vendored"] for line in used)
 
 
-OWNERS_TOOLS = ("git-vendored", "git-semver", "git-dev")
+OWNERS_TOOLS = ("git-vendored", "git-semver", "git-cicd")
 
 
 def test_updates_of_the_owners_tools_merge_on_green():

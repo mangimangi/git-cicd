@@ -316,8 +316,8 @@ file, and taken by each repository with an include line in its own config:
 
 ```json
 "include": [{
-  "path": ".vendored/pkg/git-dev/jobs.json",
-  "jobs": {"upgrade-check": {"secrets": ["CICD_READ_TOKEN"]}}
+  "path": ".vendored/pkg/git-semver/jobs.json",
+  "jobs": {"check-version": {"secrets": ["CICD_WRITE_TOKEN"]}}
 }]
 ```
 
@@ -337,12 +337,13 @@ is:
 ```json
 {
   "jobs": {
-    "upgrade-check": {
-      "name": "Upgrade Check",
+    "check-version": {
+      "name": "Check Version",
       "on": ["open"],
-      "branches": ["**"],
-      "steps": [".vendored/pkg/git-dev/upgrade-check.sh"],
-      "secrets": ["CICD_READ_TOKEN"]
+      "branches": ["main"],
+      "steps": [[".vendored/pkg/git-semver/git-semver", "check-bump"]],
+      "secrets": ["CICD_WRITE_TOKEN"],
+      "manual": false
     }
   }
 }
@@ -378,10 +379,11 @@ fails with its usual message (`the workflows do not match the config; run:
 ... generate and commit ...`).
 
 **Failures.** Each of these is an invalid config (exit 2). Its error names the
-config, the included file and the job, for example
-`.vendored/configs/git-cicd.json: include .vendored/pkg/git-dev/jobs.json:
-job upgrade-check: secret CICD_WRITE_TOKEN is not in the include line's limit
-(allowed: CICD_READ_TOKEN); widening it is an edit to the include line`:
+config, the included file and the job, for example, for a line that takes
+`check-version` with an empty limit (`"jobs": {"check-version": {}}`),
+`.vendored/configs/git-cicd.json: include .vendored/pkg/git-semver/jobs.json:
+job check-version: secret CICD_WRITE_TOKEN is not in the include line's limit
+(allowed: none); widening it is an edit to the include line`:
 
 - the file is missing or unreadable, or is not valid JSON;
 - the file is not `{"jobs": {...}}`: its top level is not an object, `jobs`
@@ -2036,9 +2038,10 @@ git-cicd checks, releases and updates itself with itself. It is the package
 root, and so is the root `install.sh`, which hands installs made before the
 package over to it. Its workflows run the package's script,
 `git-cicd/git-cicd`, so CI tests the code in the pull request. Its own
-config declares four jobs and takes three from included files (below):
-`upgrade-check` from git-dev's `jobs.json`, and `update-vendored` and
-`remove-vendored` from git-vendored's:
+config declares the jobs below (with git-vendored's own `check-install` and
+`check-vendor-contract`, described in git-vendored's README) and takes
+`update-vendored` and `remove-vendored` from git-vendored's `jobs.json` with
+an include line:
 
 | Job | Row | Trigger | Script | What |
 |---|---|---|---|---|
@@ -2046,7 +2049,8 @@ config declares four jobs and takes three from included files (below):
 | `check-vendored` | `Open / Check Vendored / git-cicd:check-vendored` | `open`, every branch; not by hand (`"manual": false`) | `ci/check-vendored.sh` | `python3 .vendored/check --base "$CICD_BASE"`; it sets `GITHUB_HEAD_REF` from `CICD_SOURCE_BRANCH` when unset, so a local `check` lets `chore/install-*` branches through like Actions does |
 | `check-version` | `Open / Check Version / git-cicd:check-version` | `open`, pull requests into `main`; not by hand (`"manual": false`) | `.vendored/pkg/git-semver/git-semver check-bump` | fails a pull request that changes a file of a component in `.vendored/configs/git-semver.json` without raising that component's version above the base's: the component `git-cicd` (the package's files, `git-cicd/VERSION`) or the root (the root `install.sh`, `VERSION`) |
 | `release` | `Merge / Release / git-cicd:release` | `merge` on `main`; by hand (no inputs) | `.vendored/pkg/git-semver/release` | git-semver's `release` with no subcommand; with `"bump_on": "pull_request"` it tags the landed commit with each component's version that has no tag yet (`git-cicd/vX.Y.Z` from `git-cicd/VERSION`, `vX.Y.Z` from the root `VERSION`), pushes the tag and creates its GitHub release. It never bumps, commits or pushes to `main` |
-| `update-vendored` | `Update Vendored / git-cicd:update-vendored` | git-vendored's, included from `.vendored/pkg/git-vendored/jobs.json` with the limit `{"secrets": ["CICD_WRITE_TOKEN"]}`; started, never scheduled (`"on": []`): by the workspace's roll-out, `git-cicd start update-vendored` or by hand, on `main`, with the inputs `vendor` (default all), `version` (default latest), `private` (false or true; default false) | `.vendored/pkg/git-vendored/update-vendored.sh` (shipped by git-vendored) | runs `.vendored/install` for the vendor and opens the install pull request with `CICD_WRITE_TOKEN` (git-vendored's README, "The jobs git-vendored ships"); only CI runs it |
+| `check-upgrade` | `Open / Check Upgrade / git-cicd:check-upgrade` | `open`, every branch, `paths` the three packages and `ci/`; by hand too (no inputs); no secret | `ci/check-upgrade` | the upgrade check (below) |
+| `update-vendored` | `Update Vendored / git-cicd:update-vendored` | git-vendored's, included from `.vendored/pkg/git-vendored/jobs.json` with the limit `{"secrets": ["CICD_WRITE_TOKEN"]}`; started, never scheduled (`"on": []`): by the workspace's `update-vendored-workspace` (git-vendored's), `git-cicd start update-vendored` or by hand, on `main`, with the inputs `vendor` (default all), `version` (default latest), `private` (false or true; default false) | `.vendored/pkg/git-vendored/update-vendored.sh` (shipped by git-vendored) | runs `.vendored/install` for the vendor and opens the install pull request with `CICD_WRITE_TOKEN` (git-vendored's README, "The jobs git-vendored ships"); only CI runs it |
 | `remove-vendored` | `Remove Vendored / git-cicd:remove-vendored` | git-vendored's, included like `update-vendored` with the same limit; started, never scheduled (`"on": []`): by hand or `git-cicd start remove-vendored`, on `main`, with the one required input `vendor` | `.vendored/pkg/git-vendored/remove-vendored.sh` (shipped by git-vendored) | runs `.vendored/remove <vendor> --pr`, which pushes `chore/remove-<vendor>` and opens the removal pull request with `CICD_WRITE_TOKEN`; it never requests auto-merge; only CI runs it |
 
 This repository has no update or removal script of its own: git-vendored
@@ -2054,15 +2058,16 @@ ships both jobs and tests their scripts, and this config takes them through
 its `include` (git-cicd the tool knows nothing of git-vendored).
 `update-vendored`, `remove-vendored` and `check-version` declare the secret
 `CICD_WRITE_TOKEN` (`check-version` so that `git-semver check-bump` can push
-a missing bump; it runs in a runner job of its own on `open`); `test`, `check-vendored` and `release` declare
+a missing bump; it runs in a runner job of its own on `open`); `test`, `check-vendored`, `check-upgrade` and `release` declare
 no secrets and
 no permissions, so `release` runs with `merge`'s default token and no secret.
 
 **How this repository is updated.** Nothing here runs on a schedule: the
-workspace's roll-out (git-dev's, which looks daily for newer releases) starts
-`update-vendored` in the repositories that need it, and the owner can start
-it by hand. **Updates of the owner's tools merge on green:** the registries
-of git-vendored, git-semver and git-dev (`.vendored/manifests/<vendor>.registry`)
+workspace's `update-vendored-workspace` job (git-vendored's, which looks
+daily for newer releases) starts `update-vendored` in the repositories that
+need it, and the owner can start it by hand. **Updates of the owner's tools
+merge on green:** the registries of git-vendored, git-semver and git-cicd
+(`.vendored/manifests/<vendor>.registry`)
 say `"automerge": true`, a field the repository owns and every install keeps,
 so an install pull request that changes only those vendors requests
 auto-merge and merges once its verdict is green; an update that also changes
@@ -2071,21 +2076,20 @@ another vendor waits for the owner. **A vendor is removed** by starting
 git-cicd:remove-vendored**, its `vendor` field the vendor's name, for example
 `git-deps`); the owner merges the removal pull request.
 
-**Every pull request runs the upgrade check.** A seventh job,
-`upgrade-check` (row `Open / Upgrade Check / git-cicd:upgrade-check`, `open`
-on every branch), is taken from `.vendored/pkg/git-dev/jobs.json` with an
-include line whose limit is empty (`"jobs": {"upgrade-check": {}}`), so it
-gets no secret and no permission. It is vendored from `mangimangi/git-dev`
-and updated by the `update-vendored` job like any other vendor. In a scratch
-repository it installs each baseline of the tools, upgrades them to the
-newest releases with `.vendored/install all` as the update job does, then
-upgrades git-cicd to the commit under test, and after each step proves the
+**Every pull request that changes a package or `ci/` runs the upgrade
+check.** `check-upgrade` (row `Open / Check Upgrade / git-cicd:check-upgrade`,
+`open` on every branch, `paths` `git-cicd/**`, `git-vendored/**`,
+`git-semver/**` and `ci/**`) is this repository's own job: it tests the three
+packages together, so its script is `ci/check-upgrade` (baselines in
+`ci/check-upgrade.baselines.json`, tests under `ci/tests/`), not a package's.
+It declares no secret and no permission. In a scratch repository it installs
+each baseline of the three packages (`released` and `previous`), upgrades
+them to the newest releases with `.vendored/install all` as the update job
+does, then to the commit under test, and after each step proves the
 versions, the vendor check, `git-cicd generate` and `verify`, `decide`,
 git-semver, and that a second update changes nothing; it changes nothing
 outside its scratch directory and pushes nothing. Run it by hand from the
-repository's root with `.vendored/pkg/git-dev/upgrade-check` (without a
-token, a baseline that needs `gh` to read vendors reports "could not be
-checked").
+repository's root with `python3 ci/check-upgrade`.
 
 **How a release happens.** git-cicd's version is raised in the pull request,
 not after the merge (`"bump_on": "pull_request"` in
@@ -2117,9 +2121,9 @@ and its own fields: `vendor` (for example `mangimangi/git-semver`),
 and a removal from **Remove Vendored / git-cicd:remove-vendored**
 (`gh workflow run git-cicd-manual-remove-vendored.yml --ref main -f vendor=git-deps`).
 `test`, `check-version` and `check-vendored` run on pull requests and have no
-manual workflow (`"manual": false`). `upgrade-check` has one too (the
-workflow **Upgrade Check / git-cicd:upgrade-check**, no fields), since its
-included file does not say `"manual": false`. A change to a job's inputs
+manual workflow (`"manual": false`). `check-upgrade` has one too (the
+workflow **Check Upgrade / git-cicd:check-upgrade**, no fields), since its
+job does not say `"manual": false`. A change to a job's inputs
 (or its `manual`) changes that job's manual workflow: run
 `git-cicd/git-cicd generate` and commit what it writes and removes with the change.
 

@@ -51,20 +51,21 @@ def _included_jobs():
 def test_job_set():
     assert set(_jobs()) == {"test", "check-install", "check-vendored",
                             "check-version", "release",
-                            "check-vendor-contract"}
+                            "check-vendor-contract", "check-upgrade"}
 
 
 def test_update_and_remove_jobs_are_included_from_git_vendored():
     """The two jobs come from the installed git-vendored, each limited to
     CICD_WRITE_TOKEN, update-vendored also to CICD_READ_TOKEN (private
-    vendors, gcd-56ee.7), beside git-dev's include line (gv-7078)."""
+    vendors, gcd-56ee.7); no include line takes git-dev's jobs."""
     line = _include_line(SHIPPED_JOBS)
     assert line["jobs"] == {
         "update-vendored": {"secrets": ["CICD_WRITE_TOKEN",
                                         "CICD_READ_TOKEN"]},
         "remove-vendored": {"secrets": ["CICD_WRITE_TOKEN"]},
     }
-    _include_line(".vendored/pkg/git-dev/jobs.json")
+    assert not any("git-dev" in line["path"]
+                   for line in _config()["include"])
     for name, job in _included_jobs().items():
         assert job["on"] == [], name
         assert "cron" not in job, name
@@ -217,12 +218,13 @@ def test_declared_secrets():
 
 def test_check_only_jobs_are_not_manual():
     """The open jobs only check a pull request, so the Manual form does not
-    offer them; release, check-vendor-contract and the included update-vendored and
-    remove-vendored stay manual."""
+    offer them, except check-upgrade, which is also run by hand (as the
+    upgrade check was); release, check-vendor-contract and the included
+    update-vendored and remove-vendored stay manual."""
     jobs = {**_jobs(), **_included_jobs()}
     for name, job in jobs.items():
-        if "open" in job["on"]:
+        if "open" in job["on"] and name != "check-upgrade":
             assert job["manual"] is False, name
     for name in ("release", "update-vendored", "remove-vendored",
-                 "check-vendor-contract"):
+                 "check-vendor-contract", "check-upgrade"):
         assert jobs[name].get("manual", True) is True, name

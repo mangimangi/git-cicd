@@ -181,7 +181,7 @@ wait and without the per-job setup that the shared job does once.
 | merge needing nothing | 3 | 3.0 | 1 | 1.0 |
 | cron (`update-vendored`, a secret) | 3 | 3 | 3 | 3 |
 | manual `update-vendored` (a secret) | 3 | 3.2 | 3 | 3 |
-| manual `release` or `upgrade-check` | 3 | 3 | 1 | 1 |
+| manual `release` or `check-upgrade` | 3 | 3 | 1 | 1 |
 
 In general a run whose needed jobs all hold nothing goes from 2 + N runner
 jobs (2 + N minutes at least) to one, billed at its total time rounded up
@@ -254,6 +254,9 @@ repository no pull request needs only those two any more, because
 `upgrade-check` (included from git-dev, no `paths`) is needed by every pull
 request. This run needs those two and `upgrade-check`, all holding nothing,
 and is one runner job, so it meets the criterion with one job to spare.
+(The upgrade check is now this repository's own job `check-upgrade`, with
+`paths` the three packages and `ci/`, so a pull request that changes none of
+them no longer needs it.)
 
 ### Before and after, per kind of run
 
@@ -269,7 +272,7 @@ check-vendored, test, upgrade-check, report.
 | merge on `main` (`release`) | 20 before / none after | 3 | 3.0 | 27 s | 1 | 1 (projected) | about 15 s (projected) |
 | merge needing nothing (stopped by 0.3.0) | 113 before / none after | 3 | 3.0 | 51 s | 1 | 1 (projected) | about 10 s (projected) |
 | manual `update-vendored` (a secret: runs alone) | 8 before / none after | 3 | 3.1 | 44 s | 3 | 3 (projected) | about 44 s (projected) |
-| manual `release` or `upgrade-check` | none either | 3 | 3 | - | 1 | 1 (projected) | - |
+| manual `release` or `check-upgrade` | none either | 3 | 3 | - | 1 | 1 (projected) | - |
 | cron `update-vendored` (a secret: runs alone) | none either | 3 | 3 | - | 3 | 3 (projected) | - |
 
 The projected rows are the projection made before any run of the new

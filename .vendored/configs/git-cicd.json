@@ -105,15 +105,27 @@
       "steps": [
         "git-vendored/ci/check-vendor-contract.sh"
       ]
+    },
+    "check-upgrade": {
+      "name": "Check Upgrade",
+      "on": [
+        "open"
+      ],
+      "branches": [
+        "**"
+      ],
+      "paths": [
+        "git-cicd/**",
+        "git-vendored/**",
+        "git-semver/**",
+        "ci/**"
+      ],
+      "steps": [
+        "ci/check-upgrade"
+      ]
     }
   },
   "include": [
-    {
-      "path": ".vendored/pkg/git-dev/jobs.json",
-      "jobs": {
-        "upgrade-check": {}
-      }
-    },
     {
       "path": ".vendored/pkg/git-vendored/jobs.json",
       "jobs": {
