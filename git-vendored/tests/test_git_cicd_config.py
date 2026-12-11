@@ -70,7 +70,9 @@ def test_update_and_remove_jobs_are_included_from_git_vendored():
         assert "cron" not in job, name
         assert job.get("manual", True) is True, name
         assert job["branches"] == ["main"], name
-        assert job["secrets"] == ["CICD_WRITE_TOKEN"], name
+        # what the installed file asks for, within the line's limit
+        assert "CICD_WRITE_TOKEN" in job["secrets"], name
+        assert set(job["secrets"]) <= set(line["jobs"][name]["secrets"]), name
         assert "permissions" not in job, name
         for step in job["steps"]:
             path = ROOT / (step if isinstance(step, str) else step[0])

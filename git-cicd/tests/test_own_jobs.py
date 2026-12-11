@@ -163,7 +163,9 @@ def test_this_repository_declares_its_own_jobs():
     assert version["manual"] is False
 
     # update-vendored and remove-vendored are git-vendored's, included:
-    # started by hand only, on main, with only the write token
+    # started by hand only, on main, with the secrets the installed file
+    # declares (the write token; update-vendored also the read token from
+    # git-vendored 0.6.0), never more than the include line's limit
     shipped = json.loads((REPO_ROOT / GIT_VENDORED_JOBS).read_text())["jobs"]
     for name in ("update-vendored", "remove-vendored"):
         job = jobs[name]
@@ -171,7 +173,8 @@ def test_this_repository_declares_its_own_jobs():
         # started (by hand, or by the workspace's roll-out), never scheduled
         assert job["on"] == [] and job["cron"] is None
         assert job["manual"] is True and job["branches"] == ["main"]
-        assert job["secrets"] == ["CICD_WRITE_TOKEN"]
+        assert job["secrets"] == shipped[name]["secrets"]
+        assert "CICD_WRITE_TOKEN" in job["secrets"]
         assert job["permissions"] == {}
         assert job["steps"] == shipped_steps(shipped[name])
         assert all(step[0].startswith(".vendored/pkg/git-vendored/")
@@ -544,17 +547,22 @@ ALL_TOKENS = {"CICD_WRITE_TOKEN": "write_token",
               "CICD_READ_TOKEN": "read_token"}
 
 
+def shipped_secrets(job):
+    """The secrets an included job declares in the installed jobs file."""
+    return set(included()[job].get("secrets", []))
+
+
 @pytest.mark.parametrize("job,trigger,expected", [
-    ("update-vendored", "manual", {"CICD_WRITE_TOKEN"}),
-    ("remove-vendored", "manual", {"CICD_WRITE_TOKEN"}),
+    ("update-vendored", "manual", shipped_secrets("update-vendored")),
+    ("remove-vendored", "manual", shipped_secrets("remove-vendored")),
     (own_job(CHECK_VERSION), "open", {"CICD_WRITE_TOKEN"}),
     ("release", "merge", set()),
     ("release", "manual", set()),
 ])
 def test_own_jobs_get_only_what_they_declare(own, job, trigger, expected):
-    """With both secrets in the caller's environment, update-vendored,
-    remove-vendored and check-version see CICD_WRITE_TOKEN only, release
-    neither of them."""
+    """With both secrets in the caller's environment, update-vendored and
+    remove-vendored see what the installed jobs file declares for them,
+    check-version CICD_WRITE_TOKEN only, release neither of them."""
     before = own.commit("before")
     sha = own.commit("head")
     result = run_job(own, job, trigger, sha, base=before,
@@ -577,7 +585,7 @@ def test_own_declarations():
         "test": ([], {}), "check-version": (["CICD_WRITE_TOKEN"], {}),
         "release": ([], {}), "check-vendored": ([], {}),
         "check-install": (["CICD_WRITE_TOKEN"], {}), "check-vendor-contract": ([], {}),
-        "update-vendored": (["CICD_WRITE_TOKEN"], {}),
+        "update-vendored": (included()["update-vendored"]["secrets"], {}),
         "remove-vendored": (["CICD_WRITE_TOKEN"], {}),
         "upgrade-check": ([], {}),
     }
@@ -603,7 +611,7 @@ def test_generated_workflows_give_update_vendored_the_write_token(
         assert set(jobs) == {"decide"} and used == []
     else:
         assert set(jobs) == {"decide", "run-update-vendored", "verdict"}
-        assert used == secret_lines(["CICD_WRITE_TOKEN"])
+        assert used == secret_lines(included()["update-vendored"]["secrets"])
         assert all(line in jobs["run-update-vendored"] for line in used)
     sha = own.commit("head")
     own.git("update-ref", "refs/remotes/origin/main", sha)
