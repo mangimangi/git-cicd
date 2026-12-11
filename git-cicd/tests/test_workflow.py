@@ -435,11 +435,12 @@ def test_this_repository_is_migrated():
     assert config["repository"] == "git-cicd"
     # no job here is scheduled (the workspace's roll-out starts
     # update-vendored), so there is no cron workflow
-    assert list(rendered) == [WORKFLOW, MERGE, manual_path("release"),
+    assert list(rendered) == [WORKFLOW, MERGE,
                               manual_path("check-vendor-contract"),
-                              manual_path("upgrade-check"),
+                              manual_path("check-upgrade"),
                               manual_path("update-vendored"),
-                              manual_path("remove-vendored")]
+                              manual_path("remove-vendored"),
+                              manual_path("release")]
     assert not (REPO_ROOT / CRON).exists()
     assert not (REPO_ROOT / OLD_MANUAL).exists()
     for path, text in rendered.items():
@@ -451,12 +452,13 @@ def test_open_file_is_unchanged_from_the_committed_copy(tool_repo):
     built: the committed copy in this repository is what the installed
     release's template renders (rule 7; the package's own template is the
     same once released), the template's fixed text followed by the runner job of
-    check-version and check-install (both declare CICD_WRITE_TOKEN, so they
-    share one) and the report job."""
+    check-install and check-version (both declare CICD_WRITE_TOKEN, so they
+    share one; check-version, included from git-semver's jobs.json, follows
+    the config's own jobs) and the report job."""
     committed = (REPO_ROOT / WORKFLOW).read_text()
     own = own_tool_path()
     from tests.test_own_jobs import CHECK_INSTALL, CHECK_VERSION, own_job
-    group = f"run-{own_job(CHECK_VERSION)}-{own_job(CHECK_INSTALL)}"
+    group = f"run-{own_job(CHECK_INSTALL)}-{own_job(CHECK_VERSION)}"
     fixed = committed.split(f"\n  {group}:\n", 1)[0]
     assert fixed != committed
     installed = Path(own_tool().__file__).parent / "templates" / "workflows"

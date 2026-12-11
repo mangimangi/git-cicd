@@ -37,7 +37,8 @@ RELEASE_FILES = [
     "templates/check", "templates/remove", "templates/audit",
     "templates/feedback", "templates/config.json",
     "templates/lib/vendor-helpers.sh", "templates/update-vendored.sh",
-    "templates/remove-vendored.sh", "templates/jobs.json",
+    "templates/remove-vendored.sh", "templates/update-vendored-workspace",
+    "templates/jobs.json",
 ]
 
 TOOL_INSTALL_SH = """#!/bin/bash

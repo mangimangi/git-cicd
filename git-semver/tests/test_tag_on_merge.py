@@ -72,14 +72,39 @@ def repo(tmp_path, tmp_path_factory, monkeypatch):
     return tmp_path
 
 
+class Calls(list):
+    """The recorded commands, and the fake host's release pages.
+
+    `pages` holds the tags that have a release page (`gh release create`
+    adds one); `gh release view` of another tag fails as gh does for a
+    missing release, or, for a tag in `view_errors`, with that message.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.pages = set()
+        self.view_errors = {}
+
+
 @pytest.fixture
 def boundary(monkeypatch):
     """Run every command for real except `git push` and `gh`, which are recorded."""
-    calls = []
+    calls = Calls()
     real_run = bar.run
 
     def _run(*cmd, check=True, capture=True):
         calls.append(cmd)
+        if cmd[:3] == ("gh", "release", "view"):
+            tag = cmd[3]
+            if tag in calls.view_errors:
+                return subprocess.CompletedProcess(
+                    cmd, 1, "", calls.view_errors[tag])
+            if tag in calls.pages:
+                return subprocess.CompletedProcess(cmd, 0, tag, "")
+            return subprocess.CompletedProcess(cmd, 1, "",
+                                               "release not found\n")
+        if cmd[:3] == ("gh", "release", "create"):
+            calls.pages.add(cmd[3])
         if cmd[0] == "gh" or cmd[:2] == ("git", "push"):
             return subprocess.CompletedProcess(cmd, 0, "", "")
         return real_run(*cmd, check=check, capture=capture)
@@ -94,6 +119,16 @@ def pushes(calls):
 
 def gh_calls(calls):
     return [c for c in calls if c[0] == "gh"]
+
+
+def creates(calls):
+    """The release pages created, by tag."""
+    return [c[3] for c in calls if c[:3] == ("gh", "release", "create")]
+
+
+def views(calls):
+    """The tags whose release page was looked up."""
+    return [c[3] for c in calls if c[:3] == ("gh", "release", "view")]
 
 
 def merge(repo, monkeypatch, version=None, files=None):
@@ -119,6 +154,8 @@ class TestTagOnMerge:
         assert tags_at(repo, landed) == ["v1.1.0"]
         assert pushes(boundary) == [("git", "push", "origin", "v1.1.0")]
         assert gh_calls(boundary) == [(
+            "gh", "release", "view", "v1.1.0", "--repo", "owner/repo",
+        ), (
             "gh", "release", "create", "v1.1.0", "--repo", "owner/repo",
             "--title", "v1.1.0", "--generate-notes")]
         # No commit, no branch push, no latest.
@@ -136,10 +173,10 @@ class TestTagOnMerge:
         boundary.clear()
         bar.cmd_auto()
         assert pushes(boundary) == []
-        assert gh_calls(boundary) == []
+        assert views(boundary) == ["v1.1.0"] and creates(boundary) == []
         assert not any(c[:2] == ("git", "tag") for c in boundary)
         out = capsys.readouterr().out
-        assert "v1.1.0 is already released" in out
+        assert "root: v1.1.0 is already released" in out
         assert "Nothing to release" in out
 
     def test_tagged_at_ancestor_does_nothing(self, repo, boundary,
@@ -225,7 +262,8 @@ class TestTagOnMerge:
             ("git", "push", "origin", "backend/v0.3.0"),
             ("git", "push", "origin", "frontend/v1.0.0"),
         ]
-        assert len(gh_calls(boundary)) == 2
+        assert sorted(creates(boundary)) == ["backend/v0.3.0",
+                                             "frontend/v1.0.0"]
 
     def test_missing_root_version_file_is_skipped(self, repo, boundary,
                                                   monkeypatch, capsys):
@@ -259,6 +297,97 @@ class TestTagOnMerge:
         assert tags_at(repo, landed) == ["v2.0.0"]
 
 
+class TestMissingReleasePage:
+    """A tag pushed by a run that stopped before `gh release create` (as
+    git-cicd/v0.7.0 was) gets its page from the next run at that commit."""
+
+    def tag_without_page(self, repo, monkeypatch, version="1.1.0"):
+        """Land a bump whose tag an earlier run pushed, with no page."""
+        _, landed = merge(repo, monkeypatch, version=version)
+        g(repo, "tag", "-a", f"v{version}", "-m", f"v{version}", landed)
+        return landed
+
+    def test_tagged_without_page_gets_one(self, repo, boundary, monkeypatch,
+                                          capsys):
+        landed = self.tag_without_page(repo, monkeypatch)
+        bar.cmd_auto()
+        assert creates(boundary) == ["v1.1.0"]
+        assert gh_calls(boundary)[-1] == (
+            "gh", "release", "create", "v1.1.0", "--repo", "owner/repo",
+            "--title", "v1.1.0", "--generate-notes")
+        assert pushes(boundary) == []
+        assert not any(c[:2] == ("git", "tag") for c in boundary)
+        assert tags_at(repo, landed) == ["v1.1.0"]
+        out = capsys.readouterr().out
+        assert "root: v1.1.0 is already tagged, no release page: creating " \
+            "it" in out
+        assert f"Released v1.1.0 at {landed[:12]}" in out
+
+    def test_tagged_with_page_gets_none(self, repo, boundary, monkeypatch,
+                                        capsys):
+        self.tag_without_page(repo, monkeypatch)
+        boundary.pages.add("v1.1.0")
+        bar.cmd_auto()
+        assert views(boundary) == ["v1.1.0"]
+        assert creates(boundary) == [] and pushes(boundary) == []
+        out = capsys.readouterr().out
+        assert "root: v1.1.0 is already released" in out
+        assert "Nothing to release" in out
+
+    def test_new_tag_and_tag_without_page_both_get_pages(
+            self, repo, boundary, monkeypatch, capsys):
+        write(repo, CONFIG, json.dumps({
+            "files": ["src/**"], "bump_on": "pull_request",
+            "backend": {"version_file": "backend/VERSION",
+                        "files": ["backend/**"]},
+        }))
+        _, landed = merge(repo, monkeypatch, version="1.1.0",
+                          files={"backend/VERSION": "0.3.0\n"})
+        g(repo, "tag", "-a", "backend/v0.3.0", "-m", "backend/v0.3.0", landed)
+        bar.cmd_auto()
+        assert pushes(boundary) == [("git", "push", "origin", "v1.1.0")]
+        assert sorted(views(boundary)) == ["backend/v0.3.0", "v1.1.0"]
+        assert creates(boundary) == ["v1.1.0", "backend/v0.3.0"]
+        out = capsys.readouterr().out
+        assert "Creating release for v1.1.0" in out
+        assert "backend: backend/v0.3.0 is already tagged, no release page: " \
+            "creating it" in out
+        assert "Released v1.1.0, backend/v0.3.0" in out
+
+    def test_new_tag_with_page_is_not_created_again(
+            self, repo, boundary, monkeypatch, capsys):
+        merge(repo, monkeypatch, version="1.1.0")
+        boundary.pages.add("v1.1.0")
+        bar.cmd_auto()
+        assert pushes(boundary) == [("git", "push", "origin", "v1.1.0")]
+        assert creates(boundary) == []
+        out = capsys.readouterr().out
+        assert "v1.1.0 already has a release page" in out
+        assert "Nothing to release" in out
+
+    @pytest.mark.parametrize("stderr", [
+        "HTTP 401: Bad credentials (https://api.github.com/graphql)\n", ""])
+    def test_view_failing_otherwise_fails_naming_the_tag(
+            self, repo, boundary, monkeypatch, capsys, stderr):
+        self.tag_without_page(repo, monkeypatch)
+        boundary.view_errors["v1.1.0"] = stderr
+        with pytest.raises(SystemExit) as exc:
+            bar.cmd_auto()
+        assert exc.value.code == 1
+        err = capsys.readouterr().err
+        assert "cannot tell whether v1.1.0 has a release page" in err
+        assert "gh release view v1.1.0 --repo owner/repo" in err
+        assert stderr.strip() in err
+        assert creates(boundary) == []
+
+    def test_tag_at_ancestor_is_not_looked_up(self, repo, boundary,
+                                              monkeypatch, capsys):
+        merge(repo, monkeypatch, files={"README.md": "docs\n"})
+        bar.cmd_auto()
+        assert gh_calls(boundary) == []
+        assert "v1.0.0 is already released" in capsys.readouterr().out
+
+
 class TestTagOnManual:
     def test_manual_releases_current_commit(self, repo, boundary,
                                             monkeypatch):
@@ -268,7 +397,7 @@ class TestTagOnManual:
         monkeypatch.setenv("CICD_TRIGGER", "manual")
         bar.cmd_auto()
         assert tags_at(repo, head) == ["v1.2.0"]
-        assert len(gh_calls(boundary)) == 1
+        assert creates(boundary) == ["v1.2.0"]
 
     @pytest.mark.parametrize("name", [
         "CICD_INPUT_BUMP_TYPE", "INPUT_SUBDIRECTORY",
@@ -289,6 +418,7 @@ class TestTagOnManual:
                                                monkeypatch, capsys):
         monkeypatch.setenv("CICD_TRIGGER", "manual")
         monkeypatch.setenv("CICD_INPUT_BUMP_TYPE", "")
+        boundary.pages.add("v1.0.0")
         bar.cmd_auto()
         assert "Nothing to release" in capsys.readouterr().out
 

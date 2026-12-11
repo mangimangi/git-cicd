@@ -227,15 +227,15 @@ jobs:
             -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             --silent
 
-  run-check-version-check-install:
-    name: "Check Version + Check Install / git-cicd:check-version+check-install"
+  run-check-install-check-version:
+    name: "Check Install + Check Version / git-cicd:check-install+check-version"
     needs: decide
-    if: contains(needs.decide.outputs.own, '"check-version"') || contains(needs.decide.outputs.own, '"check-install"')
+    if: contains(needs.decide.outputs.own, '"check-install"') || contains(needs.decide.outputs.own, '"check-version"')
     runs-on: ubuntu-latest
     permissions:
       contents: read
     concurrency:
-      group: git-cicd-open-${{ github.event.pull_request.number }}-check-version-check-install
+      group: git-cicd-open-${{ github.event.pull_request.number }}-check-install-check-version
       cancel-in-progress: true
     steps:
       - name: Check out the commit
@@ -243,29 +243,6 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha }}
-
-      - name: Run check-version (its own log group)
-        if: ${{ !cancelled() && contains(needs.decide.outputs.own, '"check-version"') }}
-        env:
-          TARGET: ${{ github.base_ref }}
-          SOURCE: ${{ github.head_ref }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          GITHUB_TOKEN: ${{ github.token }}
-          CICD_WRITE_TOKEN: ${{ secrets.CICD_WRITE_TOKEN }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/git-cicd"
-          python3 .vendored/pkg/git-cicd/git-cicd run-job check-version --trigger=open --target="$TARGET" \
-            --source="$SOURCE" --base="$BASE" --head="$HEAD_SHA" \
-            --setup --log-groups --result="$RUNNER_TEMP/git-cicd/result-check-version.json"
-
-      - name: Upload the result of check-version
-        if: ${{ always() && contains(needs.decide.outputs.own, '"check-version"') }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: git-cicd-result-check-version
-          path: ${{ runner.temp }}/git-cicd/result-check-version.json
-          if-no-files-found: ignore
 
       - name: Run check-install (its own log group)
         if: ${{ !cancelled() && contains(needs.decide.outputs.own, '"check-install"') }}
@@ -290,9 +267,32 @@ jobs:
           path: ${{ runner.temp }}/git-cicd/result-check-install.json
           if-no-files-found: ignore
 
+      - name: Run check-version (its own log group)
+        if: ${{ !cancelled() && contains(needs.decide.outputs.own, '"check-version"') }}
+        env:
+          TARGET: ${{ github.base_ref }}
+          SOURCE: ${{ github.head_ref }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GITHUB_TOKEN: ${{ github.token }}
+          CICD_WRITE_TOKEN: ${{ secrets.CICD_WRITE_TOKEN }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/git-cicd"
+          python3 .vendored/pkg/git-cicd/git-cicd run-job check-version --trigger=open --target="$TARGET" \
+            --source="$SOURCE" --base="$BASE" --head="$HEAD_SHA" \
+            --setup --log-groups --result="$RUNNER_TEMP/git-cicd/result-check-version.json"
+
+      - name: Upload the result of check-version
+        if: ${{ always() && contains(needs.decide.outputs.own, '"check-version"') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: git-cicd-result-check-version
+          path: ${{ runner.temp }}/git-cicd/result-check-version.json
+          if-no-files-found: ignore
+
   verdict:
     name: Report / git-cicd:report
-    needs: [decide, run-check-version-check-install]
+    needs: [decide, run-check-install-check-version]
     if: always() && needs.decide.outputs.own_any == 'true'
     runs-on: ubuntu-latest
     permissions:

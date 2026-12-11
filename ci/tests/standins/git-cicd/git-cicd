@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""Stand-in git-cicd: validate, generate, verify, decide, workspace check.
+
+Knobs (standin.json beside this script): format (written into the
+workflows), triggers (the trigger kinds this version takes), no_include
+(a config with an include is refused), no_json (workspace check prints
+text), gathers_nothing (workspace check gathers no file). A config's
+include entries add the named jobs of a shipped jobs file, with the
+entry's limits; a job declaring a secret its limit leaves out is refused.
+workspace check gathers each repository's
+git-host.requires.json files through git (its default branch), finds each
+of format 1, and reads no host: every fact is unknown (exit 3)."""
+import argparse
+import fnmatch
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+KNOBS = json.loads((Path(__file__).resolve().parent / "standin.json").read_text())
+CONFIG = Path(".vendored/configs/git-cicd.json")
+WORKFLOW = Path(".github/workflows/git-cicd-open.yml")
+
+
+def load():
+    config = json.loads(CONFIG.read_text())
+    errors = []
+    if "include" in config and KNOBS.get("no_include"):
+        print("unknown key: include")
+        sys.exit(2)
+    jobs = dict(config.get("jobs", {}))
+    for entry in config.get("include", []):
+        shipped = json.loads(Path(entry["path"]).read_text())["jobs"]
+        for name, limits in entry.get("jobs", {}).items():
+            wider = sorted(set(shipped[name].get("secrets", []))
+                           - set(limits.get("secrets", [])))
+            if wider:
+                errors.append(f"include {entry['path']}: job {name}: secret "
+                              f"{wider[0]} is not in the include line's "
+                              "limit")
+            jobs[name] = dict(shipped[name], **limits)
+    config["jobs"] = jobs
+    for name, job in config.get("jobs", {}).items():
+        for trigger in job.get("on", []):
+            if trigger not in KNOBS["triggers"]:
+                errors.append(f"job {name}: unknown trigger {trigger}")
+        for step in job.get("steps", []):
+            step = step[0] if isinstance(step, list) else step
+            if not os.access(step, os.X_OK):
+                errors.append(f"job {name}: step {step} is not executable")
+    if errors:
+        print("\n".join(errors))
+        sys.exit(2)
+    return config
+
+
+def workflows(config):
+    return (f"# stand-in git-cicd workflows, format {KNOBS['format']}\n"
+            + json.dumps(config.get("jobs", {}), sort_keys=True) + "\n")
+
+
+def workspace_check(path):
+    workspace = json.loads(Path(path).read_text())
+    report = {"format": 1, "repositories": []}
+    code = 0
+    for name, repo in workspace["repositories"].items():
+        results, errors = [], []
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "clone", "--quiet", "--depth", "1",
+                            repo["url"], tmp], check=True)
+            for found in sorted(Path(tmp).rglob("git-host.requires.json")):
+                rel = str(found.relative_to(tmp))
+                if KNOBS.get("gathers_nothing") or not any(
+                        fnmatch.fnmatch(rel, glob)
+                        for glob in workspace["requirements"]):
+                    continue
+                data = json.loads(found.read_text())
+                if data.get("format") != 1:
+                    errors.append(f"{rel}: format {data.get('format')}")
+                    continue
+                for statement in data["requires"]:
+                    results.append({"fact": statement["fact"],
+                                    "outcome": "unknown",
+                                    "sources": [{"source":
+                                                 f"{data['tool']} ({rel})"}]})
+        report["repositories"].append({"name": name, "url": repo["url"],
+                                       "results": results, "notes": [],
+                                       "errors": errors})
+        code = 2 if errors else (3 if results and code != 2 else code)
+    report["exit"] = code
+    if KNOBS.get("no_json"):
+        print(f"{len(report['repositories'])} repositories checked")
+    else:
+        print(json.dumps(report, indent=2))
+    return code
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="git-cicd")
+    parser.add_argument("command")
+    parser.add_argument("subcommand", nargs="?")
+    parser.add_argument("--trigger")
+    parser.add_argument("--target")
+    parser.add_argument("--source")
+    parser.add_argument("--base")
+    parser.add_argument("--head")
+    parser.add_argument("--cron")
+    parser.add_argument("--file")
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args()
+    if args.command == "workspace" and args.subcommand == "check":
+        return workspace_check(args.file)
+    config = load()
+    if args.command == "validate":
+        print(f"config ok: {len(config.get('jobs', {}))} jobs")
+    elif args.command == "generate":
+        WORKFLOW.parent.mkdir(parents=True, exist_ok=True)
+        WORKFLOW.write_text(workflows(config))
+        print(f"wrote {WORKFLOW}")
+    elif args.command == "verify":
+        if not WORKFLOW.is_file() or WORKFLOW.read_text() != workflows(config):
+            print("the workflows do not match the config; run: git-cicd generate")
+            return 1
+        print("workflows match config")
+    elif args.command == "decide":
+        if args.trigger not in KNOBS["triggers"]:
+            print(f"unknown trigger {args.trigger}")
+            return 2
+        for name, job in config.get("jobs", {}).items():
+            print(f"{name}: {'needed' if args.trigger in job['on'] else 'not needed'}")
+    else:
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

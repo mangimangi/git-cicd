@@ -1,0 +1,290 @@
+#!/usr/bin/env python3
+"""Start update-vendored in every repository of a workspace that needs it.
+
+.vendored/pkg/git-vendored/update-vendored-workspace - shipped by
+git-vendored: the step of the `update-vendored-workspace` job in
+.vendored/pkg/git-vendored/jobs.json (a git-cicd job a workspace takes with
+an include line; see git-vendored's README, "The jobs git-vendored ships").
+Run it from the workspace's root. It takes no arguments.
+
+The repositories are the workspace's own list, as git-cicd gives it:
+`git-cicd workspace list --json` ({name: {url}}), and the workspace itself
+(its origin; a listed repository with the same url, compared without a
+trailing / and .git, is the workspace), added when it is not listed. A
+failed `workspace list` is a usage error.
+
+Inputs, as git-cicd hands a job's declared inputs to its step:
+CICD_INPUT_VENDOR (default all) and CICD_INPUT_MODE (outdated, the default
+and what the schedule runs, or everywhere; anything else is a usage error).
+An input left empty gets its default. In mode outdated it looks first,
+with git alone: for each repository it fetches the default branch and reads
+each installed vendor's .vendored/manifests/<vendor>.version and the `repo`
+(and `package`) of its .vendored/manifests/<vendor>.registry, and compares
+the version with the newest release of that source that no `defect` or `eol`
+label in its release-labels.json rules out: a package's within its own
+`<package>/vX.Y.Z` series. Which release that is, is the installer's
+answer: this script loads the installed .vendored/install as a module and
+asks it (its ls_remote, read_labels, package_prefix and choose_version, the
+path its resolve_version takes for `latest`), so there is one rule. Only a
+repository with a vendor behind is started; one that cannot be read, or
+whose vendor's source or labels cannot be read, is named with git's reason
+and started. In mode everywhere every repository is started without a look.
+
+The act is git-cicd's: `git-cicd start update-vendored [--repo <url>]
+--input vendor=<vendor>`, one call per repository, every value one argv
+element; the workspace itself is started without --repo. GIT_CICD names
+git-cicd (default .vendored/pkg/git-cicd/git-cicd).
+
+Tokens: the reads of the repositories and of the vendors' sources use
+CICD_READ_TOKEN, handed to git as an http header in the environment scoped
+to the URL read (never argv, a URL or a config file); `git-cicd start`
+reads CICD_WRITE_TOKEN itself. Neither is ever printed: all output, git's
+and git-cicd's included, is scrubbed of both.
+
+Exit status: 0, or 1 when any start failed (they are named), 2 for a usage
+error.
+"""
+
+import base64
+import importlib.machinery
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+PROG = "update-vendored-workspace"
+INSTALLER = ".vendored/install"
+GIT_CICD_DEFAULT = ".vendored/pkg/git-cicd/git-cicd"
+MANIFESTS = ".vendored/manifests"
+MODES = ("outdated", "everywhere")
+READ_TOKEN_ENV = "CICD_READ_TOKEN"
+WRITE_TOKEN_ENV = "CICD_WRITE_TOKEN"
+EXIT_FAILED = 1
+EXIT_USAGE = 2
+
+
+class Usage(Exception):
+    """A usage error: said on stderr, exit 2."""
+
+
+def secrets():
+    """The token values to keep out of the output, with their header form."""
+    found = []
+    for name in (READ_TOKEN_ENV, WRITE_TOKEN_ENV):
+        token = os.environ.get(name, "")
+        if token:
+            found.append(base64.b64encode(
+                f"x-access-token:{token}".encode()).decode())
+            found.append(token)
+    return found
+
+
+def scrub(text):
+    """`text` with every token (and its header form) replaced by ***."""
+    text = text or ""
+    for secret in secrets():
+        text = text.replace(secret, "***")
+    return text
+
+
+def say(text, err=False):
+    print(scrub(text), file=sys.stderr if err else sys.stdout, flush=True)
+
+
+def reason(text):
+    """git's reason: the last non-empty line of its message, scrubbed."""
+    lines = [line for line in scrub(text).splitlines() if line.strip()]
+    return lines[-1].strip() if lines else "no reason given"
+
+
+def norm(url):
+    """A URL compared without a trailing / and .git."""
+    url = url[:-1] if url.endswith("/") else url
+    return url[:-4] if url.endswith(".git") else url
+
+
+def load_installer(path=INSTALLER):
+    """The installed installer as a module (its __main__ is not run)."""
+    try:
+        loader = importlib.machinery.SourceFileLoader("vendored_install", path)
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        module = importlib.util.module_from_spec(spec)
+        loader.exec_module(module)
+    except (OSError, SyntaxError) as e:
+        raise Usage(f"cannot load {path} ({e}); git-vendored must be "
+                    "installed to compare versions") from None
+    return module
+
+
+def git(*args, env=None):
+    return subprocess.run(["git", *args], capture_output=True, text=True,
+                          env=env)
+
+
+def workspace_repositories(git_cicd):
+    """[(name, url)] from `git-cicd workspace list --json`."""
+    try:
+        listed = subprocess.run([git_cicd, "workspace", "list", "--json"],
+                                capture_output=True, text=True)
+    except OSError as e:
+        raise Usage(f"cannot run {git_cicd} ({e})") from None
+    if listed.returncode != 0:
+        raise Usage(f"git-cicd workspace list failed: "
+                    f"{reason(listed.stderr or listed.stdout)}")
+    try:
+        data = json.loads(listed.stdout)
+        repositories = [(name, entry["url"]) for name, entry in data.items()]
+        if not all(isinstance(url, str) for _, url in repositories):
+            raise TypeError
+    except (ValueError, TypeError, KeyError, AttributeError):
+        raise Usage("git-cicd workspace list --json did not print "
+                    "{name: {url}}") from None
+    return repositories
+
+
+def repositories_with_self(listed):
+    """[(name, url, is_self)]: the listed ones, and the workspace itself."""
+    origin = git("config", "--get", "remote.origin.url").stdout.strip()
+    found = [(name, url, bool(origin) and norm(url) == norm(origin))
+             for name, url in listed]
+    if not any(is_self for _, _, is_self in found):
+        name = os.path.basename(norm(origin or os.getcwd()))
+        found.append((name, origin, True))
+    return found
+
+
+class Look:
+    """Mode outdated: what each repository's default branch has installed,
+    and what its vendors' sources have released."""
+
+    def __init__(self, vendor, scratch):
+        self.vendor = vendor
+        self.scratch = scratch
+        self.token = os.environ.get(READ_TOKEN_ENV, "")
+        self.installer = load_installer()
+        self.count = 0
+
+    def env(self, url):
+        return self.installer._git_env(self.token, url)
+
+    def should_start(self, name, url):
+        """Say what repository `name` has; True when it should be started."""
+        self.count += 1
+        tree = os.path.join(self.scratch, str(self.count))
+        git("init", "-q", "--bare", tree)
+        fetched = (git("-C", tree, "fetch", "-q", "--depth", "1", url, "HEAD",
+                       env=self.env(url)) if url else None)
+        if fetched is None or fetched.returncode != 0:
+            why = reason(fetched.stderr) if fetched else "no url"
+            say(f"{name}: cannot be read ({why}); starting the update")
+            return True
+        if self.vendor == "all":
+            listed = git("-C", tree, "ls-tree", "--name-only",
+                         f"FETCH_HEAD:{MANIFESTS}").stdout.split()
+            vendors = [f[:-len(".version")] for f in listed
+                       if f.endswith(".version")]
+        elif git("-C", tree, "cat-file", "-e",
+                 f"FETCH_HEAD:{MANIFESTS}/{self.vendor}.version"
+                 ).returncode == 0:
+            vendors = [self.vendor]
+        else:
+            say(f"{name}: does not vendor {self.vendor}; nothing to start")
+            return False
+        said = []
+        for vendor in vendors:
+            said.extend(self.vendor_state(tree, vendor))
+        if not said:
+            say(f"{name}: up to date")
+            return False
+        say(f"{name}: {'; '.join(said)}; starting the update")
+        return True
+
+    def vendor_state(self, tree, vendor):
+        """[] when `vendor` is at its newest release, else what to say."""
+        inst = self.installer
+        installed = git("-C", tree, "show",
+                        f"FETCH_HEAD:{MANIFESTS}/{vendor}.version"
+                        ).stdout.strip()
+        try:
+            registry = json.loads(git(
+                "-C", tree, "show",
+                f"FETCH_HEAD:{MANIFESTS}/{vendor}.registry").stdout)
+            repo, package = registry.get("repo"), registry.get("package")
+        except (ValueError, AttributeError):
+            repo = package = None
+        if not repo or not isinstance(repo, str):
+            return [f"{vendor} has no registry repo"]
+        package = package if isinstance(package, str) and package else None
+        source = inst.format_address(repo, package)
+        tags, detail = inst.ls_remote(repo, self.token)
+        if tags is None:
+            return [f"{vendor}'s source {source} cannot be read "
+                    f"({reason(detail)})"]
+        url = inst.vendor_git_url(repo)
+        labels, why = inst.read_labels(url, self.token)
+        if labels is None:
+            return [f"{vendor}'s source {source} cannot be read: its labels "
+                    f"cannot be read ({reason(why)})"]
+        prefix = inst.package_prefix(package)
+        choice = inst.choose_version(tags, labels, "latest", prefix)
+        if choice.problem:
+            return []  # no release to update to
+        have = inst._parse_version(installed)
+        if have is not None and have >= inst._parse_version(choice.version):
+            return []
+        return [f"behind: {vendor} {installed} < {choice.version}"]
+
+
+def main(argv=None):
+    sys.stdout.reconfigure(line_buffering=True)
+    argv = sys.argv[1:] if argv is None else argv
+    if argv in (["-h"], ["--help"]):
+        print(__doc__)
+        return 0
+    vendor = os.environ.get("CICD_INPUT_VENDOR") or "all"
+    mode = os.environ.get("CICD_INPUT_MODE") or "outdated"
+    git_cicd = os.environ.get("GIT_CICD") or GIT_CICD_DEFAULT
+    scratch = tempfile.mkdtemp(prefix="gv-workspace-")
+    try:
+        if argv:
+            raise Usage("takes no arguments: the inputs are CICD_INPUT_VENDOR "
+                        "and CICD_INPUT_MODE")
+        if mode not in MODES:
+            raise Usage(f"mode must be outdated or everywhere, not '{mode}'")
+        repositories = repositories_with_self(workspace_repositories(git_cicd))
+        look = Look(vendor, scratch) if mode == "outdated" else None
+        failed, started = [], 0
+        for name, url, is_self in repositories:
+            if look and not look.should_start(name, url):
+                continue
+            args = [git_cicd, "start", "update-vendored"]
+            if not is_self:
+                args += ["--repo", url]
+            args += ["--input", f"vendor={vendor}"]
+            started += 1
+            # git-cicd ran for `workspace list`, so it can be run here.
+            run = subprocess.run(args, stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT, text=True)
+            sys.stdout.write(scrub(run.stdout))
+            sys.stdout.flush()
+            if run.returncode != 0:
+                failed.append(name)
+    except Usage as e:
+        say(f"{PROG}: {e}", err=True)
+        return EXIT_USAGE
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+    if not started:
+        say(f"{PROG}: every repository is up to date; nothing started")
+    elif failed:
+        say(f"{PROG}: the update could not be started in: {' '.join(failed)}",
+            err=True)
+        return EXIT_FAILED
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

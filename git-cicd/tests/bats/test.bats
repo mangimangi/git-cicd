@@ -186,3 +186,30 @@ SH
     [ "$status" -ne 0 ]
     [[ "$output" == *"git-vendored"* ]]
 }
+
+@test "the suite of ci/check-upgrade runs from ci/ after the packages, with coverage" {
+    mkdir -p ci/tests
+    touch ci/pyproject.toml
+    cat > "$STUBS/bats" <<'SH'
+#!/bin/bash
+echo "call bats" >> "$LOG"
+SH
+    chmod +x "$STUBS/bats"
+    fake_python "$VENV/bin/python"
+    run bash ci/test.sh
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"ci/test.sh: the tests of ci/check-upgrade (ci/tests/)"* ]]
+    [ "$(grep -c "^call python -m pytest tests/ -v --cov --cov-report=term-missing --cov-config=pyproject.toml$" "$LOG")" -eq 2 ]
+    # after the packages' bats, each suite with its own coverage directory
+    [ "$(grep -n "^call bats" "$LOG" | cut -d: -f1)" -lt "$(grep -n "^call python -m pytest" "$LOG" | tail -n1 | cut -d: -f1)" ]
+    [ "$(sed -n 's/^coverage-file //p' "$LOG" | sort -u | wc -l)" -eq 2 ]
+}
+
+@test "a failing suite of ci/check-upgrade fails the step" {
+    mkdir -p ci/tests
+    export FAKE_PYTEST_EXIT=4
+    fake_python "$VENV/bin/python"
+    run bash ci/test.sh
+    [ "$status" -eq 4 ]
+    [[ "$output" == *"ci/test.sh: the tests of ci/check-upgrade (ci/tests/)"* ]]
+}

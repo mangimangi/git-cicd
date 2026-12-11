@@ -5,9 +5,10 @@ load stubs
 
 RAW="https://raw.githubusercontent.com"
 HOST_REQUIRES=".vendored/pkg/git-vendored/git-host.requires.json"
-# The git-cicd jobs git-vendored ships, with their step scripts (gv-2792).
-SHIPPED_SCRIPTS=(update-vendored.sh remove-vendored.sh)
-SHIPPED_FILES=(update-vendored.sh remove-vendored.sh jobs.json)
+# The git-cicd jobs git-vendored ships, with their step scripts (gv-2792;
+# update-vendored-workspace, gcd-f993.1).
+SHIPPED_SCRIPTS=(update-vendored.sh remove-vendored.sh update-vendored-workspace)
+SHIPPED_FILES=(update-vendored.sh remove-vendored.sh update-vendored-workspace jobs.json)
 DEFAULT_REPO="mangimangi/git-cicd"
 # The package's tag and its directory in the repository (gcd-ab12.3).
 PKG="git-vendored"
@@ -21,6 +22,7 @@ UNSORTED_MANIFEST=".vendored/install
 .vendored/pkg/git-vendored/git-host.requires.json
 .vendored/pkg/git-vendored/update-vendored.sh
 .vendored/pkg/git-vendored/remove-vendored.sh
+.vendored/pkg/git-vendored/update-vendored-workspace
 .vendored/pkg/git-vendored/jobs.json
 .github/workflows/install-vendored.yml
 .github/workflows/check-vendor.yml"
@@ -34,6 +36,7 @@ SORTED_MANIFEST=".github/workflows/check-vendor.yml
 .vendored/pkg/git-vendored/git-host.requires.json
 .vendored/pkg/git-vendored/jobs.json
 .vendored/pkg/git-vendored/remove-vendored.sh
+.vendored/pkg/git-vendored/update-vendored-workspace
 .vendored/pkg/git-vendored/update-vendored.sh
 .vendored/remove"
 
@@ -163,7 +166,7 @@ run_install() {
     for w in install-vendored.yml check-vendor.yml; do
         assert_logged "curl [-fsSL] [$RAW/o/r/refs/tags/$PKG/v1.2.3/$PKG/templates/github/workflows/$w] [-o] [.github/workflows/$w]"
     done
-    [ "$(stub_calls curl)" -eq 13 ]
+    [ "$(stub_calls curl)" -eq 14 ]
 }
 
 @test "empty GH_TOKEN takes the curl path" {
@@ -171,7 +174,7 @@ run_install() {
     run_install 1.2.3 o/r
     [ "$status" -eq 0 ]
     [ "$(stub_calls gh)" -eq 0 ]
-    [ "$(stub_calls curl)" -eq 13 ]
+    [ "$(stub_calls curl)" -eq 14 ]
 }
 
 @test "GH_TOKEN set but gh not on PATH takes the curl path" {
@@ -179,7 +182,7 @@ run_install() {
     use_no_gh
     run_install 1.2.3 o/r
     [ "$status" -eq 0 ]
-    [ "$(stub_calls curl)" -eq 13 ]
+    [ "$(stub_calls curl)" -eq 14 ]
     [ "$(stub_calls gh)" -eq 0 ]
     [ "$(cat .vendored/install)" = "curl:$RAW/o/r/refs/tags/$PKG/v1.2.3/$PKG/templates/install" ]
     # curl in install.sh never sends an auth header
@@ -223,7 +226,7 @@ run_install() {
         assert_logged "gh [api] [repos/o/r/contents/$PKG/templates/github/workflows/$w?ref=$PKG/v1.2.3] [--jq] [.content]"
         [ "$(cat ".github/workflows/$w")" = "gh:$PKG/templates/github/workflows/$w@$PKG/v1.2.3" ]
     done
-    [ "$(stub_calls gh)" -eq 13 ]
+    [ "$(stub_calls gh)" -eq 14 ]
 }
 
 @test "gh path decodes multi-line base64 content byte for byte" {
@@ -306,7 +309,7 @@ run_install() {
     [ "$(cat .vendored/config.json)" = '{"mine": true}' ]
     [[ "$output" != *"Created .vendored/config.json"* ]]
     refute_logged_match "templates/config.json"
-    [ "$(stub_calls curl)" -eq 12 ]
+    [ "$(stub_calls curl)" -eq 13 ]
 }
 
 @test "config.json download failure exits nonzero (set -e)" {
@@ -733,14 +736,14 @@ make_gv_checkout() {
     export VENDOR_CHECKOUT=""
     run_install 1.2.3 o/r
     [ "$status" -eq 0 ]
-    [ "$(stub_calls curl)" -eq 13 ]
+    [ "$(stub_calls curl)" -eq 14 ]
 }
 
 # ── the git-cicd jobs git-vendored ships (gv-2792) ─────────────────────
 
-# expect_shipped <checkout>: the three files are installed under
+# expect_shipped <checkout>: the four files are installed under
 # .vendored/pkg/git-vendored/ with the checkout's content, the scripts
-# executable and jobs.json not, and all three listed in the manifest.
+# executable and jobs.json not, and all four listed in the manifest.
 expect_shipped() {
     for f in "${SHIPPED_FILES[@]}"; do
         cmp "$1/templates/$f" ".vendored/pkg/git-vendored/$f"
@@ -752,7 +755,7 @@ expect_shipped() {
     [ ! -x .vendored/pkg/git-vendored/jobs.json ]
 }
 
-@test "shipped jobs: a fresh install installs jobs.json and both step scripts, listed in the manifest" {
+@test "shipped jobs: a fresh install installs jobs.json and its step scripts, listed in the manifest" {
     make_gv_checkout
     export VENDOR_CHECKOUT="$CO" VENDOR_MANIFEST="$BATS_TEST_TMPDIR/m.files"
     run_install 1.2.3 o/r
