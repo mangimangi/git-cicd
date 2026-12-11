@@ -18,10 +18,9 @@ Usage:
 
 Environment:
     The token handed to git (and to the dry-run install.sh as GH_TOKEN) is
-    the first set of CICD_READ_TOKEN, CICD_WRITE_TOKEN, VENDOR_PAT (the old
-    name, said once on stderr), GITHUB_TOKEN, GH_TOKEN: the installer's
-    order for a private vendor, then for a public one (check-vendor-contract does not
-    know which the repository is). With none, git reads anonymously.
+    the first set of CICD_READ_TOKEN, CICD_WRITE_TOKEN, GITHUB_TOKEN,
+    GH_TOKEN: the installer's order for a private vendor, then for a public
+    one (check-vendor-contract does not know which the repository is). With none, git reads anonymously.
 """
 
 import argparse
@@ -57,9 +56,8 @@ INSTALL = _load_install()
 def get_auth_token():
     """The token to read the repository with, or None.
 
-    The installer's order: CICD_READ_TOKEN, CICD_WRITE_TOKEN, VENDOR_PAT
-    (its read_token, which says once that VENDOR_PAT is an old name), then
-    GITHUB_TOKEN, GH_TOKEN.
+    The installer's order: CICD_READ_TOKEN, CICD_WRITE_TOKEN (its
+    read_token), then GITHUB_TOKEN, GH_TOKEN.
     """
     return (INSTALL.read_token() or os.environ.get("GITHUB_TOKEN")
             or os.environ.get("GH_TOKEN") or None)

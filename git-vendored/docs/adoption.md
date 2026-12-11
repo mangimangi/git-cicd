@@ -82,8 +82,7 @@ returns 1.
 In checkout mode no token is used: the framework already fetched the vendor
 (with `CICD_READ_TOKEN` for a private one). In fallback mode both functions
 authenticate with the first of `$CICD_READ_TOKEN`, `$CICD_WRITE_TOKEN`,
-`$VENDOR_PAT` (deprecated) and `$GH_TOKEN` that is set, for private repo
-access. No additional auth setup is needed in vendor scripts.
+`$GITHUB_TOKEN` and `$GH_TOKEN` that is set, for private repo access. No additional auth setup is needed in vendor scripts.
 
 ### Environment variables
 
@@ -99,7 +98,6 @@ These are set by the framework before the vendor `install.sh` runs:
 | `GH_TOKEN`           | Auth token (optional)                  |
 | `CICD_READ_TOKEN`    | Token that reads private repos         |
 | `CICD_WRITE_TOKEN`   | Read when `CICD_READ_TOKEN` is unset   |
-| `VENDOR_PAT`         | Deprecated old name, read last         |
 
 ---
 

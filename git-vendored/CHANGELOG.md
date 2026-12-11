@@ -5,6 +5,11 @@
 ### Changed
 - renamed: job `real-install` -> `check-install`, its script `git-vendored/ci/real-install.sh` -> `git-vendored/ci/check-install.sh` (scratch directories `.real-install.*` -> `.check-install.*`) (gcd-56ee.1)
 - renamed: `validate` -> `check-vendor-contract` (the command `git-vendored/check-vendor-contract`, the ci script `git-vendored/ci/check-vendor-contract.sh`, the job `check-vendor-contract` (Check Vendor Contract), its manual workflow `git-cicd-manual-check-vendor-contract.yml`); no alias: mangimangi/git-dev at main uses neither the command nor the job (gcd-56ee.2)
+- renamed: `GIT_DEPS_OVERRIDES` -> `VENDORED_OVERRIDES` (old name still read when the new one has no value, until git-dev's upgrade check moves in its unit B11; README "Old names still read") (gcd-56ee.3)
+- renamed: `git-deps.labels.json` -> `release-labels.json` (old name still read when a source has no `release-labels.json`; README "Old names still read"). Each fallback is one name in one tuple of `templates/install` (`OLD_OVERRIDES_ENVS`, `OLD_LABELS_FILES`; `templates/remove` holds the same `OLD_OVERRIDES_ENVS`). `ci/check-install.sh` gains the cases `package-old-labels` and `package-old-override` and lists at its top the case proving each name (gcd-56ee.3)
+
+### Removed
+- removed: `VENDOR_PAT` is no longer read, for reading or for writing, by `.vendored/install`, `.vendored/remove`, `update-vendored.sh`, `remove-vendored.sh`, `vendor-helpers.sh`, `install-vendored.yml` or `check-vendor-contract`: set `CICD_READ_TOKEN` (reads private vendors) and `CICD_WRITE_TOKEN` (proposes; also reads when `CICD_READ_TOKEN` is unset). mangimangi/git-dev at main reads it nowhere of its own (gcd-56ee.3)
 
 ## [0.5.2] - 2026-12-11
 

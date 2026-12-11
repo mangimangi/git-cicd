@@ -129,7 +129,7 @@ VENDORED_VENDOR=git-cicd VENDORED_VERSION=latest python3 .vendored/install --pr
 
 ### Labels: versions a publisher ruled out
 
-A publisher can label a version it released `defect` (it should not be used) or `eol` (past end of life). The labels live in `release-labels.json` at the root of the publisher's default branch, format 1. For one release the old name `git-deps.labels.json` (the file [git-semver](https://github.com/mangimangi/git-semver) writes today with `git-semver label <version> defect --reason "..." --fixed-in <version>`) is still read when `release-labels.json` is not there, and the install says once on stderr that it is the old name of `release-labels.json`; when both are there, only `release-labels.json` is read. Publish labels as `release-labels.json`:
+A publisher can label a version it released `defect` (it should not be used) or `eol` (past end of life). The labels live in `release-labels.json` at the root of the publisher's default branch, format 1 (git-semver writes it with `git-semver label <version> defect --reason "..." --fixed-in <version>`). The old name `git-deps.labels.json` is still read when `release-labels.json` is not there, and the install says once on stderr that it is the old name of `release-labels.json`; when both are there, only `release-labels.json` is read (see [Old names still read](#old-names-still-read)). Publish labels as `release-labels.json`:
 
 ```json
 {"format": 1, "versions": {"v1.2.0": [{"name": "defect", "reason": "crashes on start", "date": "2026-11-28", "commit": "<sha>", "fixed_in": "1.3.0"}]}}
@@ -147,7 +147,7 @@ git-vendored reads that file itself, for every vendor and on every install, thro
 
 #### Installing at an override, for a test
 
-To test a change across two tools before either is released, install one at an unreleased ref (a branch, a tag or a full 40-hex sha) with **`VENDORED_OVERRIDES`**, which git-vendored reads itself. For one release its old name `GIT_DEPS_OVERRIDES` is still read when `VENDORED_OVERRIDES` has no value, and the install says once on stderr that it is the old name; when both are set, `VENDORED_OVERRIDES` wins. Its value is either:
+To test a change across two tools before either is released, install one at an unreleased ref (a branch, a tag or a full 40-hex sha) with **`VENDORED_OVERRIDES`**, which git-vendored reads itself. Its old name `GIT_DEPS_OVERRIDES` is still read when `VENDORED_OVERRIDES` has no value, and the install says once on stderr that it is the old name; when both are set, `VENDORED_OVERRIDES` wins (see [Old names still read](#old-names-still-read)). Its value is either:
 
 - a comma-separated list of `<name-or-source>=<ref>` pairs (when the value contains `=`; each pair is split on its last `=`), or
 - the path of a JSON file holding an object of strings, `{"<name-or-source>": "<ref>"}`.
@@ -174,15 +174,15 @@ The install uses two secrets, split by what a token may do. A git-cicd job is gi
 
 | Token | What the install does with it | Read in this order | Fine-grained token permissions (on the repositories named) | Classic token scopes |
 |-------|-------------------------------|--------------------|-------------------------------------------------------------|----------------------|
-| `CICD_WRITE_TOKEN` | proposes changes: pushes the install branch (with its workflow files) and opens the PR (requesting auto-merge when every vendor it updates has `automerge` `true`), so the PR's checks run | `CICD_WRITE_TOKEN`, then `VENDOR_PAT` | consuming repository: **Contents** read/write, **Pull requests** read/write, **Workflows** read/write | `repo`, `workflow` |
-| `CICD_READ_TOKEN` | reads a private vendor repository (`private: true`, `--private`); cannot write | `CICD_READ_TOKEN`, then `CICD_WRITE_TOKEN`, then `VENDOR_PAT` | each private vendor repository: **Contents** read-only (and **Metadata** read-only, which GitHub adds) | `repo` |
+| `CICD_WRITE_TOKEN` | proposes changes: pushes the install branch (with its workflow files) and opens the PR (requesting auto-merge when every vendor it updates has `automerge` `true`), so the PR's checks run | `CICD_WRITE_TOKEN` | consuming repository: **Contents** read/write, **Pull requests** read/write, **Workflows** read/write | `repo`, `workflow` |
+| `CICD_READ_TOKEN` | reads a private vendor repository (`private: true`, `--private`); cannot write | `CICD_READ_TOKEN`, then `CICD_WRITE_TOKEN` | each private vendor repository: **Contents** read-only (and **Metadata** read-only, which GitHub adds) | `repo` |
 | `GITHUB_TOKEN` (the workflow's own) | reads public vendors; pushes the branch without workflow files; opens the PR only with `--allow-workflow-token` or outside CI | `GITHUB_TOKEN`, then `GH_TOKEN` | | |
 
-This is the one order a vendor is read in: the installer, the handover and `check-vendor-contract` all follow it (`check-vendor-contract`, which does not know whether a repository is private, tries the private order, then the public one; a vendor's `install.sh` using `vendor-helpers.sh` does the same). `VENDOR_PAT`, the old name for both, is still read for one release where the new names are unset, as shown; when it is the token used, one line on stderr names the new one (`CICD_READ_TOKEN` for reading, `CICD_WRITE_TOKEN` for proposing), so set `CICD_WRITE_TOKEN` and `CICD_READ_TOKEN` instead. No token value is printed. A vendor is read with git (`git ls-remote`, `git clone`): the read token is handed to that one git command as an HTTP header scoped to the vendor's URL, through `GIT_CONFIG_*` environment variables, never in a URL or on the command line and never written to a git config file. With no token, git reads the vendor anonymously.
+This is the one order a vendor is read in: the installer, the handover and `check-vendor-contract` all follow it (`check-vendor-contract`, which does not know whether a repository is private, tries the private order, then the public one; a vendor's `install.sh` using `vendor-helpers.sh` does the same). No token value is printed. A vendor is read with git (`git ls-remote`, `git clone`): the read token is handed to that one git command as an HTTP header scoped to the vendor's URL, through `GIT_CONFIG_*` environment variables, never in a URL or on the command line and never written to a git config file. With no token, git reads the vendor anonymously.
 
 ### `--pr` in CI needs `CICD_WRITE_TOKEN`
 
-GitHub starts no workflows for a pull request opened with a workflow's own `GITHUB_TOKEN`, so such an install PR gets no checks (and cannot merge where a status such as `Verdict / git-cicd:verdict` is required); where GitHub Actions may not create pull requests, the run fails after pushing its branch. So in `--pr` mode under CI (`GITHUB_ACTIONS` set) with no write token (`CICD_WRITE_TOKEN`, or the deprecated `VENDOR_PAT`), the install fails before changing any file or pushing any branch. Its message names `CICD_WRITE_TOKEN`, says the git-cicd job must declare it, and names `--allow-workflow-token`.
+GitHub starts no workflows for a pull request opened with a workflow's own `GITHUB_TOKEN`, so such an install PR gets no checks (and cannot merge where a status such as `Verdict / git-cicd:verdict` is required); where GitHub Actions may not create pull requests, the run fails after pushing its branch. So in `--pr` mode under CI (`GITHUB_ACTIONS` set) with no write token (`CICD_WRITE_TOKEN`), the install fails before changing any file or pushing any branch. Its message names `CICD_WRITE_TOKEN`, says the git-cicd job must declare it, and names `--allow-workflow-token`.
 
 - **`--allow-workflow-token`** opens the PR with the workflow's own token on purpose, as before: its description then says in one line that no checks will run.
 - **Outside CI** (`GITHUB_ACTIONS` unset) nothing is checked, and the PR is opened with whatever token `gh` has.
@@ -218,7 +218,7 @@ Remove a vendor through a pull request from a branch named `chore/remove-<vendor
 CICD_WRITE_TOKEN=<token> python3 .vendored/remove my-vendor --pr
 ```
 
-From the current commit it creates `chore/remove-my-vendor`, makes one commit holding exactly the removal, pushes the branch to `origin` and opens a pull request into the branch it started from, prints the pull request's URL, and checks the starting branch out again. It implies `--force` (no prompt). The token rules, the push and the pull request call are those of `.vendored/install --pr`: the write token (`CICD_WRITE_TOKEN`, else the deprecated `VENDOR_PAT`) pushes the branch (sent as an HTTP header for `origin`, never printed or written to `.git/config`) and opens the pull request, so its checks run; workflow files the vendor's manifest lists are removed in the same commit, and if the token may not write workflows the push is retried without them and the pull request lists them, as install does. The pull request says what was removed (the vendor, its version and commit as recorded, the number of files) and that the vendor check accepts it on this branch. **Auto-merge is never requested**, whatever the vendor's `automerge` says: the repository's owner merges a removal.
+From the current commit it creates `chore/remove-my-vendor`, makes one commit holding exactly the removal, pushes the branch to `origin` and opens a pull request into the branch it started from, prints the pull request's URL, and checks the starting branch out again. It implies `--force` (no prompt). The token rules, the push and the pull request call are those of `.vendored/install --pr`: the write token (`CICD_WRITE_TOKEN`) pushes the branch (sent as an HTTP header for `origin`, never printed or written to `.git/config`) and opens the pull request, so its checks run; workflow files the vendor's manifest lists are removed in the same commit, and if the token may not write workflows the push is retried without them and the pull request lists them, as install does. The pull request says what was removed (the vendor, its version and commit as recorded, the number of files) and that the vendor check accepts it on this branch. **Auto-merge is never requested**, whatever the vendor's `automerge` says: the repository's owner merges a removal.
 
 When git-cicd is installed, the removal regenerates its workflows as an install does (see [How Updates Work](#how-updates-work)): `.vendored/pkg/git-cicd/git-cicd generate` runs after the files are removed and before the `--pr` commit, which carries what it changed; if it fails (a config that still includes the removed vendor's jobs file), the pull request is still opened, says why, and the command exits non-zero.
 
@@ -256,7 +256,7 @@ Take them with an include line in `.vendored/configs/git-cicd.json` (git-cicd's 
 
 then run `.vendored/pkg/git-cicd/git-cicd generate` and commit the workflows it writes. The limit on each job is the most it may ask for: both ask for `CICD_WRITE_TOKEN` and no permission, and a later `jobs.json` that asks for more makes the config invalid until the line is widened. A config that has its own job named `update-vendored` or `remove-vendored` renames or removes it first: a job name is taken once.
 
-- **`update-vendored`** (Update Vendored): started, never scheduled (`"on": []`), on `main`, by hand (Actions tab -> **Manual** workflow) or from another repository (`git-cicd start update-vendored`). Its step runs `.vendored/install <vendor> --version <version> --pr --deps=install` from the repository's root, plus `--private` when `private` is `true`. Inputs: `vendor` (default `all`), `version` (default `latest`), `private` (`false` or `true`, default `false`; needed once, when adding a private vendor). `GH_TOKEN` is set from `CICD_WRITE_TOKEN` (else its old name `VENDOR_PAT`, said once on stderr and passed on as `CICD_WRITE_TOKEN`) when one is set, so the pull request's checks run (see [`--pr` in CI needs `CICD_WRITE_TOKEN`](#--pr-in-ci-needs-cicd_write_token)). `--allow-labelled` is never passed.
+- **`update-vendored`** (Update Vendored): started, never scheduled (`"on": []`), on `main`, by hand (Actions tab -> **Manual** workflow) or from another repository (`git-cicd start update-vendored`). Its step runs `.vendored/install <vendor> --version <version> --pr --deps=install` from the repository's root, plus `--private` when `private` is `true`. Inputs: `vendor` (default `all`), `version` (default `latest`), `private` (`false` or `true`, default `false`; needed once, when adding a private vendor). `GH_TOKEN` is set from `CICD_WRITE_TOKEN` when it is set, so the pull request's checks run (see [`--pr` in CI needs `CICD_WRITE_TOKEN`](#--pr-in-ci-needs-cicd_write_token)). `--allow-labelled` is never passed.
 - **`remove-vendored`** (Remove Vendored): started by hand only (`"on": []`), on `main`. Its step runs `.vendored/remove <vendor> --pr` from the repository's root, which commits the removal on `chore/remove-<vendor>`, pushes it and opens the pull request (never auto-merged; see [Removing a Vendor](#removing-a-vendor)). Input: `vendor` (required; an empty value is refused before anything runs). It hands `CICD_WRITE_TOKEN` to `.vendored/remove`, which also becomes `GH_TOKEN`.
 
 Each input reaches the command as one argument, never through a shell, so a value is passed verbatim and never executed; no token is printed.
@@ -548,6 +548,15 @@ python3 .vendored/install owner/my-tool
 ```
 
 This requires the vendor repo to have updated its `install.sh` to use `$VENDOR_INSTALL_DIR`. See `docs/vendor-install-dir-guide.md` for details.
+
+## Old names still read
+
+Renamed names that git-vendored still reads, each only when its new name is absent, with one line on stderr naming the new name. Each is kept because `mangimangi/git-dev`'s upgrade check still uses the old name until its unit B11 moves it; each is one line to delete in `templates/install` (and `templates/remove`) when it goes.
+
+| Old name | New name | Read when | Why kept |
+|---|---|---|---|
+| `GIT_DEPS_OVERRIDES` | `VENDORED_OVERRIDES` | `VENDORED_OVERRIDES` has no value (`--pr` is refused while either is set) | git-dev's upgrade check sets it until its unit B11 |
+| `git-deps.labels.json` | `release-labels.json` | a source has no `release-labels.json` | git-semver wrote it before 0.7.0; git-dev's upgrade check reads it until its unit B11 |
 
 ## Developing git-vendored
 

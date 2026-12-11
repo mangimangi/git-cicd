@@ -350,18 +350,20 @@ class TestWorkflowTemplate:
                 return step
         raise KeyError(f"No step starting with {name_prefix!r}")
 
-    def test_install_step_provides_vendor_pat(self):
-        """Install step should expose VENDOR_PAT for private repo downloads."""
+    def test_install_step_ignores_old_name_vendor_pat(self):
+        """VENDOR_PAT is retired (gcd-56ee.3): the template neither hands it
+        to the install step nor reads its secret."""
         install_step = self._step("Run vendored install")
-        assert "VENDOR_PAT" in install_step["env"]
+        assert "VENDOR_PAT" not in install_step["env"]
+        assert "VENDOR_PAT" not in self.raw
 
     def test_install_step_provides_new_token_names(self):
         """CICD_WRITE_TOKEN opens the PR; CICD_READ_TOKEN reads private repos."""
         env = self._step("Run vendored install")["env"]
         assert "secrets.CICD_WRITE_TOKEN" in env["CICD_WRITE_TOKEN"]
         assert "secrets.CICD_READ_TOKEN" in env["CICD_READ_TOKEN"]
-        assert env["GH_TOKEN"].index("CICD_WRITE_TOKEN") < \
-            env["GH_TOKEN"].index("VENDOR_PAT")
+        assert env["GH_TOKEN"] == ("${{ secrets.token || "
+                                   "secrets.CICD_WRITE_TOKEN || github.token }}")
 
     def test_install_step_provides_github_token(self):
         """Install step should expose GITHUB_TOKEN for PR creation."""

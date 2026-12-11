@@ -250,24 +250,21 @@ class TestSaveConfig:
 class TestGetAuthToken:
     def test_public_uses_github_token(self, monkeypatch):
         monkeypatch.setenv("GITHUB_TOKEN", "gh-token-123")
-        monkeypatch.delenv("VENDOR_PAT", raising=False)
         token = inst.get_auth_token(SAMPLE_VENDOR)
         assert token == "gh-token-123"
 
     def test_public_falls_back_to_gh_token(self, monkeypatch):
         monkeypatch.delenv("GITHUB_TOKEN", raising=False)
         monkeypatch.setenv("GH_TOKEN", "gh-token-456")
-        monkeypatch.delenv("VENDOR_PAT", raising=False)
         token = inst.get_auth_token(SAMPLE_VENDOR)
         assert token == "gh-token-456"
 
-    def test_private_uses_vendor_pat(self, monkeypatch):
-        monkeypatch.setenv("VENDOR_PAT", "pat-secret-789")
+    def test_private_uses_read_token(self, monkeypatch):
+        monkeypatch.setenv("CICD_READ_TOKEN", "read-secret-789")
         token = inst.get_auth_token(PRIVATE_VENDOR)
-        assert token == "pat-secret-789"
+        assert token == "read-secret-789"
 
-    def test_private_missing_pat_exits(self, monkeypatch):
-        monkeypatch.delenv("VENDOR_PAT", raising=False)
+    def test_private_missing_read_token_exits(self, monkeypatch):
         with pytest.raises(SystemExit) as exc_info:
             inst.get_auth_token(PRIVATE_VENDOR)
         assert exc_info.value.code == 1
@@ -279,16 +276,15 @@ class TestGetAuthToken:
         token = inst.get_auth_token()
         assert token == "my-token"
 
-    def test_private_flag_uses_vendor_pat(self, monkeypatch):
+    def test_private_flag_uses_read_token(self, monkeypatch):
         """get_auth_token with private=True (new private vendor)."""
-        monkeypatch.setenv("VENDOR_PAT", "pat-secret-new")
+        monkeypatch.setenv("CICD_READ_TOKEN", "read-secret-new")
         monkeypatch.setenv("GITHUB_TOKEN", "gh-token-123")
         token = inst.get_auth_token(private=True)
-        assert token == "pat-secret-new"
+        assert token == "read-secret-new"
 
-    def test_private_flag_missing_pat_exits(self, monkeypatch):
-        """get_auth_token with private=True but no VENDOR_PAT."""
-        monkeypatch.delenv("VENDOR_PAT", raising=False)
+    def test_private_flag_missing_read_token_exits(self, monkeypatch):
+        """get_auth_token with private=True but no read or write token."""
         with pytest.raises(SystemExit) as exc_info:
             inst.get_auth_token(private=True)
         assert exc_info.value.code == 1
@@ -1435,19 +1431,19 @@ class TestCreatePullRequest:
                        if c[0][0][0:3] == ["gh", "pr", "merge"]]
         assert len(merge_calls) == 0
 
-    @pytest.mark.parametrize("vendor_pat, expected", [
-        ("fake-vendor-pat", "fake-vendor-pat"),
+    @pytest.mark.parametrize("write_token, expected", [
+        ("fake-write-token", "fake-write-token"),
         (None, "fake-repo-token"),
-    ], ids=["with-vendor-pat", "without-vendor-pat"])
+    ], ids=["with-write-token", "without-write-token"])
     @patch("vendored_install.subprocess.run")
-    def test_pr_token_is_vendor_pat_else_github_token(
-            self, mock_run, make_config, monkeypatch, vendor_pat, expected):
-        """gh pr create gets VENDOR_PAT when set, otherwise GITHUB_TOKEN;
-        a caller's GH_TOKEN is overridden either way."""
+    def test_pr_token_is_write_token_else_github_token(
+            self, mock_run, make_config, monkeypatch, write_token, expected):
+        """gh pr create gets CICD_WRITE_TOKEN when set, otherwise
+        GITHUB_TOKEN; a caller's GH_TOKEN is overridden either way."""
         monkeypatch.setenv("GITHUB_TOKEN", "fake-repo-token")
         monkeypatch.setenv("GH_TOKEN", "fake-caller-token")
-        if vendor_pat:
-            monkeypatch.setenv("VENDOR_PAT", vendor_pat)
+        if write_token:
+            monkeypatch.setenv("CICD_WRITE_TOKEN", write_token)
         make_config({"vendors": {"tool": SAMPLE_VENDOR}})
         mock_run.side_effect = self._mock_subprocess()
 
@@ -1463,9 +1459,10 @@ class TestCreatePullRequest:
 
 
 class TestPullRequestToken:
-    """gv-895e: the PR is opened (and auto-merge requested) with VENDOR_PAT."""
+    """gv-895e: the PR is opened (and auto-merge requested) with the write
+    token."""
 
-    PAT = "fake-vendor-pat-456"
+    PAT = "fake-write-token-456"
     RESULTS = [{"vendor": "tool", "old_version": "1.0.0",
                 "new_version": "2.0.0", "changed": True}]
 
@@ -1499,9 +1496,9 @@ class TestPullRequestToken:
         return cmd[cmd.index("--body") + 1]
 
     @patch("vendored_install.subprocess.run")
-    def test_vendor_pat_opens_pr_and_automerge(self, mock_run, monkeypatch,
-                                               capsys):
-        monkeypatch.setenv("VENDOR_PAT", self.PAT)
+    def test_write_token_opens_pr_and_automerge(self, mock_run, monkeypatch,
+                                                capsys):
+        monkeypatch.setenv("CICD_WRITE_TOKEN", self.PAT)
         mock_run.side_effect = self._mock()
 
         assert inst.create_pull_request(self.RESULTS) == \
@@ -1518,7 +1515,7 @@ class TestPullRequestToken:
         assert self.PAT not in out.out + out.err
 
     @patch("vendored_install.subprocess.run")
-    def test_without_vendor_pat_uses_workflow_token_and_notes_it(
+    def test_without_write_token_uses_workflow_token_and_notes_it(
             self, mock_run):
         mock_run.side_effect = self._mock()
 
@@ -1546,7 +1543,7 @@ class TestPullRequestToken:
     @patch("vendored_install.subprocess.run")
     def test_failed_create_after_push_names_branch(self, mock_run, monkeypatch,
                                                    capsys):
-        monkeypatch.setenv("VENDOR_PAT", self.PAT)
+        monkeypatch.setenv("CICD_WRITE_TOKEN", self.PAT)
         mock_run.side_effect = self._mock(
             pr_returncode=1, pr_stdout="",
             pr_stderr=f"GraphQL: not permitted (createPullRequest) {self.PAT}")
@@ -1568,7 +1565,7 @@ class TestPullRequestToken:
         assert "set a CICD_WRITE_TOKEN" not in out.out
 
     @patch("vendored_install.subprocess.run")
-    def test_failed_create_with_workflow_token_suggests_vendor_pat(
+    def test_failed_create_with_workflow_token_suggests_write_token(
             self, mock_run, capsys):
         mock_run.side_effect = self._mock(
             pr_returncode=1, pr_stdout="",
@@ -1585,7 +1582,7 @@ class TestPullRequestToken:
 
     @patch("vendored_install.subprocess.run")
     def test_existing_pr_is_reused(self, mock_run, monkeypatch, capsys):
-        monkeypatch.setenv("VENDOR_PAT", self.PAT)
+        monkeypatch.setenv("CICD_WRITE_TOKEN", self.PAT)
         mock_run.side_effect = self._mock(
             pr_returncode=1, pr_stdout="",
             pr_stderr="a pull request for branch already exists")
@@ -2411,7 +2408,7 @@ class TestAutoInstallAndCycleDetection:
         self, mock_install_new, tmp_repo, monkeypatch
     ):
         """deps.json private field is passed to install_new_vendor."""
-        monkeypatch.setenv("VENDOR_PAT", "pat-secret")
+        monkeypatch.setenv("CICD_READ_TOKEN", "read-secret")
         mock_install_new.return_value = {"changed": True}
         deps = {"priv-dep": {"repo": "owner/priv-dep", "private": True}}
 
@@ -3938,12 +3935,12 @@ WF_FILES = [".github/workflows/git-cicd-merge.yml",
 
 
 class TestPullRequestWorkflowFiles:
-    """create_pull_request carries workflow files when pushed with VENDOR_PAT."""
+    """create_pull_request carries workflow files when pushed with
+    CICD_WRITE_TOKEN."""
 
     @pytest.fixture(autouse=True)
     def _env(self, monkeypatch):
         monkeypatch.setenv("GITHUB_TOKEN", "gh-token")
-        monkeypatch.delenv("VENDOR_PAT", raising=False)
 
     def _mock(self, push_results=None, workflow_files=WF_FILES,
               only_workflows=False):
@@ -3986,9 +3983,9 @@ class TestPullRequestWorkflowFiles:
                  "new_version": "0.0.4", "changed": True}]
 
     @patch("vendored_install.subprocess.run")
-    def test_vendor_pat_keeps_workflow_files(self, mock_run, make_config,
-                                             monkeypatch, capsys):
-        monkeypatch.setenv("VENDOR_PAT", PAT)
+    def test_write_token_keeps_workflow_files(self, mock_run, make_config,
+                                              monkeypatch, capsys):
+        monkeypatch.setenv("CICD_WRITE_TOKEN", PAT)
         make_config({"vendors": {"git-cicd": NEW_CICD_VENDOR}})
         mock_run.side_effect = self._mock()
 
@@ -4057,8 +4054,8 @@ class TestPullRequestWorkflowFiles:
             f"x-access-token:{PAT}"
 
     @patch("vendored_install.subprocess.run")
-    def test_without_vendor_pat_unstages_and_lists_git_cicd(self, mock_run,
-                                                           make_config):
+    def test_without_write_token_unstages_and_lists_git_cicd(self, mock_run,
+                                                            make_config):
         make_config({"vendors": {"git-cicd": NEW_CICD_VENDOR}})
         mock_run.side_effect = self._mock()
 
@@ -4075,7 +4072,8 @@ class TestPullRequestWorkflowFiles:
         assert "`.vendored/pkg/git-cicd/git-cicd generate`" in body
 
     @patch("vendored_install.subprocess.run")
-    def test_without_vendor_pat_generic_instruction(self, mock_run, make_config):
+    def test_without_write_token_generic_instruction(self, mock_run,
+                                                     make_config):
         make_config({"vendors": {"tool": SAMPLE_VENDOR}})
         mock_run.side_effect = self._mock(
             workflow_files=[".github/workflows/tool.yml"])
@@ -4106,7 +4104,7 @@ class TestPullRequestWorkflowFiles:
     def test_refused_workflow_push_retries_without_them(self, mock_run,
                                                         make_config,
                                                         monkeypatch, capsys):
-        monkeypatch.setenv("VENDOR_PAT", PAT)
+        monkeypatch.setenv("CICD_WRITE_TOKEN", PAT)
         make_config({"vendors": {"git-cicd": NEW_CICD_VENDOR}})
         refused = MagicMock(
             returncode=1, stdout="",
@@ -4141,7 +4139,7 @@ class TestPullRequestWorkflowFiles:
     @patch("vendored_install.subprocess.run")
     def test_refused_with_only_workflow_changes_creates_no_pr(
             self, mock_run, make_config, monkeypatch, capsys):
-        monkeypatch.setenv("VENDOR_PAT", PAT)
+        monkeypatch.setenv("CICD_WRITE_TOKEN", PAT)
         make_config({"vendors": {"git-cicd": NEW_CICD_VENDOR}})
         refused = MagicMock(returncode=1, stdout="",
                             stderr="refusing to allow ... workflow")
@@ -4169,7 +4167,7 @@ class TestPullRequestWorkflowFiles:
     @patch("vendored_install.subprocess.run")
     def test_retry_push_failure_exits(self, mock_run, make_config, monkeypatch,
                                       capsys):
-        monkeypatch.setenv("VENDOR_PAT", PAT)
+        monkeypatch.setenv("CICD_WRITE_TOKEN", PAT)
         make_config({"vendors": {"git-cicd": NEW_CICD_VENDOR}})
         refused = MagicMock(returncode=1, stdout="", stderr="workflow scope")
         broken = MagicMock(returncode=1, stdout="", stderr="network down")
@@ -4184,7 +4182,7 @@ class TestPullRequestWorkflowFiles:
     def test_other_push_failure_exits_and_scrubs_token(self, mock_run,
                                                        make_config,
                                                        monkeypatch, capsys):
-        monkeypatch.setenv("VENDOR_PAT", PAT)
+        monkeypatch.setenv("CICD_WRITE_TOKEN", PAT)
         make_config({"vendors": {"git-cicd": NEW_CICD_VENDOR}})
         header = inst._auth_header(PAT).split()[-1]
         denied = MagicMock(returncode=128, stdout=f"x {header}",
@@ -4203,10 +4201,11 @@ class TestPullRequestWorkflowFiles:
         assert "Permission denied for ***" in out.out
 
     @patch("vendored_install.subprocess.run")
-    def test_vendor_pat_without_workflow_changes_pushes_as_before(
+    def test_write_token_without_workflow_changes_pushes_as_before(
             self, mock_run, make_config, monkeypatch):
-        """VENDOR_PAT is only used for the push when workflow files changed."""
-        monkeypatch.setenv("VENDOR_PAT", PAT)
+        """The write token is only used for the push when workflow files
+        changed."""
+        monkeypatch.setenv("CICD_WRITE_TOKEN", PAT)
         make_config({"vendors": {"git-cicd": NEW_CICD_VENDOR}})
         mock_run.side_effect = self._mock(workflow_files=[])
 
@@ -4403,17 +4402,14 @@ class TestVendorArgument:
 
 class TestTokenNames:
     """CICD_WRITE_TOKEN proposes changes, CICD_READ_TOKEN reads private
-    vendors; the deprecated VENDOR_PAT is read when the new names are unset."""
+    vendors; the retired VENDOR_PAT is never read (gcd-56ee.3)."""
 
     @pytest.mark.parametrize("env, expected", [
-        ({"CICD_READ_TOKEN": "r", "CICD_WRITE_TOKEN": "w", "VENDOR_PAT": "o"}, "r"),
-        ({"CICD_WRITE_TOKEN": "w", "VENDOR_PAT": "o"}, "w"),
-        ({"CICD_READ_TOKEN": "", "CICD_WRITE_TOKEN": "w", "VENDOR_PAT": "o"}, "w"),
-        ({"VENDOR_PAT": "o"}, "o"),
-        ({"CICD_READ_TOKEN": "", "CICD_WRITE_TOKEN": "", "VENDOR_PAT": "o"}, "o"),
+        ({"CICD_READ_TOKEN": "r", "CICD_WRITE_TOKEN": "w"}, "r"),
+        ({"CICD_WRITE_TOKEN": "w"}, "w"),
+        ({"CICD_READ_TOKEN": "", "CICD_WRITE_TOKEN": "w"}, "w"),
         ({"CICD_READ_TOKEN": "r"}, "r"),
-    ], ids=["read-first", "write-second", "empty-read", "old-last",
-            "empty-new", "read-alone"])
+    ], ids=["read-first", "write-second", "empty-read", "read-alone"])
     def test_private_vendor_read_order(self, monkeypatch, env, expected):
         monkeypatch.setenv("GITHUB_TOKEN", "workflow-token")
         for name, value in env.items():
@@ -4427,12 +4423,11 @@ class TestTokenNames:
         assert inst.write_token() == ""
 
     @pytest.mark.parametrize("env, expected", [
-        ({"CICD_WRITE_TOKEN": "w", "VENDOR_PAT": "o"}, "w"),
-        ({"VENDOR_PAT": "o"}, "o"),
-        ({"CICD_WRITE_TOKEN": "", "VENDOR_PAT": "o"}, "o"),
+        ({"CICD_WRITE_TOKEN": "w"}, "w"),
+        ({"CICD_WRITE_TOKEN": ""}, ""),
         ({}, ""),
-    ], ids=["new-name", "old-name", "empty-new", "none"])
-    def test_write_token_order(self, monkeypatch, env, expected):
+    ], ids=["new-name", "empty", "none"])
+    def test_write_token(self, monkeypatch, env, expected):
         for name, value in env.items():
             monkeypatch.setenv(name, value)
         assert inst.write_token() == expected
@@ -4448,10 +4443,9 @@ class TestTokenNames:
 
 class TestPullRequestWriteToken:
     """The push (with workflow files), the PR and auto-merge use
-    CICD_WRITE_TOKEN, and VENDOR_PAT when only it is set."""
+    CICD_WRITE_TOKEN."""
 
     WRITE = "fake-cicd-write-token-123"
-    OLD = "fake-old-vendor-pat-456"
 
     @pytest.fixture(autouse=True)
     def _env(self, monkeypatch, make_config):
@@ -4487,17 +4481,11 @@ class TestPullRequestWriteToken:
         out = capsys.readouterr()
         return push[0], create[0], merge[0], out.out + out.err
 
-    @pytest.mark.parametrize("env, expected", [
-        ({"CICD_WRITE_TOKEN": WRITE}, WRITE),
-        ({"CICD_WRITE_TOKEN": WRITE, "VENDOR_PAT": OLD}, WRITE),
-        ({"VENDOR_PAT": OLD}, OLD),
-        ({"CICD_WRITE_TOKEN": "", "VENDOR_PAT": OLD}, OLD),
-    ], ids=["write-token", "write-over-old", "old-alone", "empty-write"])
     @patch("vendored_install.subprocess.run")
     def test_push_pr_and_automerge_use_write_token(
-            self, mock_run, monkeypatch, capsys, env, expected):
-        for name, value in env.items():
-            monkeypatch.setenv(name, value)
+            self, mock_run, monkeypatch, capsys):
+        monkeypatch.setenv("CICD_WRITE_TOKEN", self.WRITE)
+        expected = self.WRITE
         push, create, merge, out = self._run(mock_run, capsys)
         header = inst._auth_header(expected)
         assert push[0][0] == ["git", "push", "--force-with-lease", "-u",
@@ -4510,7 +4498,7 @@ class TestPullRequestWriteToken:
         assert merge[1]["env"]["GH_TOKEN"] == expected
         cmd = create[0][0]
         assert "no checks will run" not in cmd[cmd.index("--body") + 1]
-        assert self.WRITE not in out and self.OLD not in out
+        assert self.WRITE not in out
 
     @patch("vendored_install.subprocess.run")
     def test_read_token_does_not_open_the_pr(self, mock_run, monkeypatch,
@@ -4538,6 +4526,8 @@ class TestRequireWriteTokenInCI:
         monkeypatch.setenv("GITHUB_ACTIONS", "true")
         monkeypatch.setenv("GITHUB_TOKEN", "fake-gt-value-789")
         monkeypatch.setenv("CICD_READ_TOKEN", "fake-read-token")
+        # The retired old name is no write token either (gcd-56ee.3).
+        monkeypatch.setenv("VENDOR_PAT", "fake-old-pat")
         with pytest.raises(SystemExit) as exc:
             inst.require_write_token_in_ci()
         assert exc.value.code == 1
@@ -4547,11 +4537,11 @@ class TestRequireWriteTokenInCI:
         assert "--allow-workflow-token" in out
         assert "VENDOR_PAT" not in out
         assert "fake-gt-value-789" not in out and "fake-read-token" not in out
+        assert "fake-old-pat" not in out
 
-    @pytest.mark.parametrize("name", ["CICD_WRITE_TOKEN", "VENDOR_PAT"])
-    def test_ci_with_write_token_passes(self, monkeypatch, name):
+    def test_ci_with_write_token_passes(self, monkeypatch):
         monkeypatch.setenv("GITHUB_ACTIONS", "true")
-        monkeypatch.setenv(name, "fake-token")
+        monkeypatch.setenv("CICD_WRITE_TOKEN", "fake-token")
         inst.require_write_token_in_ci()
 
     def test_ci_with_flag_passes(self, monkeypatch):

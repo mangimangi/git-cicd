@@ -184,6 +184,25 @@
 #              and b at one commit; package-bare: `<url>` of a repository
 #              with packages only fails listing `<url>:a` and `<url>:b`.
 #              Each is described at its function below.
+#   package-old-labels, package-old-override - the two old names still
+#              read (git-vendored's README, "Old names still read"), on the
+#              same scratch vendor repository: git-deps.labels.json is read
+#              when the source has no release-labels.json (and said once),
+#              and only release-labels.json once both are there;
+#              GIT_DEPS_OVERRIDES is honoured when VENDORED_OVERRIDES is
+#              unset (said once, and --pr refused naming it).
+#
+# Names, each proved on the real path by the cases above:
+#   VENDORED_OVERRIDES honoured         - override, package-override (and
+#                                         upgrade, unreadable, regenerate)
+#   GIT_DEPS_OVERRIDES honoured when
+#   VENDORED_OVERRIDES is unset          - package-old-override
+#   release-labels.json read            - package-labelled,
+#                                         package-old-labels (both files)
+#   git-deps.labels.json read when
+#   release-labels.json is absent        - package-old-labels (and
+#                                         labelled: mangimangi/git-vendored
+#                                         publishes only the old name)
 #   move     - moving an install to the packages (gcd-478d.1), the
 #              commands of git-vendored's README section "Moving an install
 #              to the packages", from the old repositories' releases:
@@ -1028,6 +1047,68 @@ case_package_bare() {
     echo "check-install: the bare address listed packages a and b, nothing installed"
 }
 
+#   package-old-labels - git-deps.labels.json alone labels a/v1.1.0
+#              `defect`: latest of a is 1.0.0 and one line says the file is
+#              the old name of release-labels.json. Then a
+#              release-labels.json with no labels beside it: only it is
+#              read, and the update of a installs 1.1.0.
+case_package_old_labels() {
+    local log="$SCRATCH_LOG"
+    bootstrap
+    make_suite root
+    cat > "$SUITE/git-deps.labels.json" <<'JSON'
+{"format": 1, "versions": {"a/v1.1.0": [{"name": "defect", "reason": "check-install old-name label", "date": "2026-12-01", "commit": "0000000000000000000000000000000000000000", "fixed_in": "1.2.0"}]}}
+JSON
+    suite_git add -A
+    suite_git commit -q -m "old labels"
+    run_logged "$log" python3 .vendored/install "$SUITE_URL:a" \
+        || fail "latest of a under git-deps.labels.json failed"
+    expect_in "$log" "a: passed over a/v1.1.0 (newer than a/v1.0.0)"
+    expect_in "$log" "git-deps.labels.json (read from $SUITE_URL) is the old name of release-labels.json"
+    check_package a 1.0.0
+    commit "install a"
+    echo '{"format": 1, "versions": {}}' > "$SUITE/release-labels.json"
+    suite_git add -A
+    suite_git commit -q -m "new labels"
+    run_logged "$log" python3 .vendored/install a \
+        || fail "the update of a under release-labels.json failed"
+    check_package a 1.1.0
+    echo "check-install: git-deps.labels.json read alone, release-labels.json over it"
+}
+
+#   package-old-override - a installed and committed, then an unreleased
+#              commit: with VENDORED_OVERRIDES unset, `a --pr` under
+#              GIT_DEPS_OVERRIDES is refused naming it, with nothing
+#              changed, and `.vendored/install a` installs a at that commit,
+#              saying once that GIT_DEPS_OVERRIDES is the old name.
+case_package_old_override() {
+    local sha before log="$SCRATCH_LOG"
+    bootstrap
+    make_suite root
+    python3 .vendored/install "$SUITE_URL:a"
+    commit "install a"
+    echo "echo unreleased" > "$SUITE/a/tool.sh"
+    suite_git add -A
+    suite_git commit -q -m unreleased
+    sha="$(suite_git rev-parse HEAD)"
+    before="$(git status --porcelain)"
+    if run_logged "$log" env -u VENDORED_OVERRIDES \
+            GIT_DEPS_OVERRIDES="$SUITE_URL=$sha" python3 .vendored/install a --pr; then
+        fail "--pr under GIT_DEPS_OVERRIDES was not refused"
+    fi
+    expect_in "$log" "--pr is refused while GIT_DEPS_OVERRIDES is set"
+    [ "$(git status --porcelain)" = "$before" ] \
+        || fail "the refused --pr changed the working tree"
+    run_logged "$log" env -u VENDORED_OVERRIDES \
+        GIT_DEPS_OVERRIDES="$SUITE_URL=$sha" python3 .vendored/install a \
+        || fail "a under GIT_DEPS_OVERRIDES failed"
+    expect_in "$log" "a: installing override $sha ($sha)"
+    expect_in "$log" "GIT_DEPS_OVERRIDES is the old name of VENDORED_OVERRIDES"
+    [ "$(cat .vendored/manifests/a.commit)" = "$sha" ] \
+        || fail "a is not at GIT_DEPS_OVERRIDES's commit"
+    echo "check-install: GIT_DEPS_OVERRIDES alone installed a at $sha"
+}
+
 # package_tag_commit <tag>: the commit tag <tag> of this repository names.
 package_tag_commit() {
     local line
@@ -1158,12 +1239,13 @@ run_case() {
 }
 
 # run_once <label> [token]: the eight cases, the two regenerate cases, the
-# four package cases, then the move.
+# six package cases, then the move.
 run_once() {
     local name
     for name in install labelled override remove registry upgrade first unreadable \
             regenerate regenerate-control \
-            package package-labelled package-override package-bare move; do
+            package package-labelled package-override package-bare \
+            package-old-labels package-old-override move; do
         run_case "$name" "$@"
     done
     echo "check-install: $1 run passed"

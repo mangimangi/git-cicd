@@ -250,22 +250,21 @@ class TestProposes:
         run_main(monkeypatch, "tool", "--pr")
         assert [c["cmd"][:3] for c in gh] == [["gh", "pr", "create"]]
 
-    def test_vendor_pat_is_read(self, repo, gh, monkeypatch, capsys):
+    def test_old_name_vendor_pat_is_ignored(self, repo, gh, monkeypatch,
+                                            capsys):
+        # VENDOR_PAT is retired (gcd-56ee.3): with only it set, --pr is
+        # refused for want of CICD_WRITE_TOKEN and nothing is said about it.
         monkeypatch.delenv("CICD_WRITE_TOKEN")
         monkeypatch.setenv("VENDOR_PAT", "old-pat-value")
-        run_main(monkeypatch, "tool", "--pr")
-        assert gh[0]["env"]["GH_TOKEN"] == "old-pat-value"
-        out, err = capsys.readouterr()
-        assert "old-pat-value" not in out + err
-        assert [line for line in err.splitlines()
-                if "CICD_WRITE_TOKEN" in line] == [
-            "git-vendored: VENDOR_PAT is the old name of CICD_WRITE_TOKEN; it "
-            "is still read for this release: use CICD_WRITE_TOKEN instead"]
-
-    def test_vendor_pat_said_once_a_run(self, monkeypatch, capsys):
-        monkeypatch.setenv("VENDOR_PAT", "old-pat-value")
-        assert rem.write_token() == rem.write_token() == "old-pat-value"
-        assert len(capsys.readouterr().err.splitlines()) == 1
+        assert rem.write_token() == ""
+        with pytest.raises(SystemExit) as exc:
+            run_main(monkeypatch, "tool", "--pr")
+        assert exc.value.code == 1
+        out = all_output(capsys)
+        assert "--pr needs a write token: set CICD_WRITE_TOKEN" in out
+        assert "old-pat-value" not in out
+        assert "VENDOR_PAT" not in out
+        assert not gh
 
     def test_configured_identity_is_used(self, repo, gh, monkeypatch):
         git(repo, "config", "user.email", "owner@example.invalid")
@@ -522,9 +521,9 @@ class TestFailuresRestore:
 
 # ── the code shared with install ──────────────────────────────────────────
 
-SHARED = ("WRITE_TOKEN_ENV", "LEGACY_TOKEN_ENV", "OVERRIDES_ENV",
-          "OLD_OVERRIDES_ENV", "_OLD_NAMES_SAID", "old_name_notice",
-          "_legacy_token", "overrides_names_set", "overrides_value",
+SHARED = ("WRITE_TOKEN_ENV", "OVERRIDES_ENV", "OLD_OVERRIDES_ENVS",
+          "_OLD_NAMES_SAID", "old_name_notice", "overrides_names_set",
+          "overrides_value",
           "WORKFLOWS_DIR", "write_token", "overrides_set",
           "staged_workflow_files", "unstage_workflow_files", "_auth_env",
           "_auth_header", "_scrub", "_push_url", "push_branch", "_gh_env",

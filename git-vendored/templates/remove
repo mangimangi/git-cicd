@@ -34,8 +34,6 @@ Environment (--pr):
                        through GIT_CONFIG_*, never in argv, output or
                        .git/config) and opens the pull request (GH_TOKEN for
                        gh), so that its checks run. As .vendored/install --pr.
-    VENDOR_PAT       - Old name of CICD_WRITE_TOKEN: read when that is
-                       unset, said once on stderr.
 """
 
 import argparse
@@ -64,9 +62,12 @@ REMOVE_BRANCH_PREFIX = "chore/remove-"
 # together.
 
 WRITE_TOKEN_ENV = "CICD_WRITE_TOKEN"
-LEGACY_TOKEN_ENV = "VENDOR_PAT"
 OVERRIDES_ENV = "VENDORED_OVERRIDES"
-OLD_OVERRIDES_ENV = "GIT_DEPS_OVERRIDES"
+# Old names still read (README, "Old names still read"): each is read only
+# when its new name is absent, and said once on stderr. git-dev's upgrade
+# check sets GIT_DEPS_OVERRIDES until its unit B11. Deleting the name ends
+# its fallback; templates/remove holds the same line.
+OLD_OVERRIDES_ENVS = ("GIT_DEPS_OVERRIDES",)
 WORKFLOWS_DIR = ".github/workflows/"
 _OLD_NAMES_SAID = set()
 
@@ -84,23 +85,14 @@ def old_name_notice(old, new, where=""):
           f"still read for this release: use {new} instead", file=sys.stderr)
 
 
-def _legacy_token(new):
-    """VENDOR_PAT's value; when it is used, said once naming `new`."""
-    token = os.environ.get(LEGACY_TOKEN_ENV, "")
-    if token:
-        old_name_notice(LEGACY_TOKEN_ENV, new)
-    return token
-
-
 def write_token():
-    """Token that may propose changes: CICD_WRITE_TOKEN, else VENDOR_PAT."""
-    return (os.environ.get(WRITE_TOKEN_ENV, "")
-            or _legacy_token(WRITE_TOKEN_ENV))
+    """Token that may propose changes: CICD_WRITE_TOKEN."""
+    return os.environ.get(WRITE_TOKEN_ENV, "")
 
 
 def overrides_names_set():
     """The override variables that have a value: new name first."""
-    return [name for name in (OVERRIDES_ENV, OLD_OVERRIDES_ENV)
+    return [name for name in (OVERRIDES_ENV, *OLD_OVERRIDES_ENVS)
             if os.environ.get(name, "").strip()]
 
 
@@ -112,8 +104,8 @@ def overrides_value():
     ""). An empty value is no value.
     """
     names = overrides_names_set()
-    if names == [OLD_OVERRIDES_ENV]:
-        old_name_notice(OLD_OVERRIDES_ENV, OVERRIDES_ENV)
+    if names and names[0] != OVERRIDES_ENV:
+        old_name_notice(names[0], OVERRIDES_ENV)
     name = names[0] if names else OVERRIDES_ENV
     return name, os.environ.get(name, "")
 

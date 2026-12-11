@@ -482,8 +482,8 @@ def gh_log(tmp_path, monkeypatch):
 
 class TestPr:
     @pytest.mark.parametrize("in_ci", [False, True], ids=["local", "ci"])
-    @pytest.mark.parametrize("token", [None, "CICD_WRITE_TOKEN", "VENDOR_PAT"],
-                             ids=["no-token", "write-token", "vendor-pat"])
+    @pytest.mark.parametrize("token", [None, "CICD_WRITE_TOKEN"],
+                             ids=["no-token", "write-token"])
     def test_refused_early_while_set(self, vendor_repo, adopter, remote,
                                      gh_log, monkeypatch, capsys, in_ci,
                                      token):

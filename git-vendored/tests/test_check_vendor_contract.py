@@ -38,9 +38,8 @@ class TestGetAuthToken:
     @pytest.mark.parametrize("env, expected", [
         ({"GH_TOKEN": "gh-tok"}, "gh-tok"),
         ({"GH_TOKEN": "gh-tok", "GITHUB_TOKEN": "github-tok"}, "github-tok"),
-        ({"VENDOR_PAT": "o", "GITHUB_TOKEN": "github-tok"}, "o"),
-        ({"CICD_WRITE_TOKEN": "w", "VENDOR_PAT": "o"}, "w"),
-        ({"CICD_READ_TOKEN": "r", "CICD_WRITE_TOKEN": "w", "VENDOR_PAT": "o",
+        ({"CICD_WRITE_TOKEN": "w", "GITHUB_TOKEN": "github-tok"}, "w"),
+        ({"CICD_READ_TOKEN": "r", "CICD_WRITE_TOKEN": "w",
           "GITHUB_TOKEN": "github-tok", "GH_TOKEN": "gh-tok"}, "r"),
         ({"CICD_READ_TOKEN": "", "GITHUB_TOKEN": "", "GH_TOKEN": "gh-tok"},
          "gh-tok"),
@@ -58,18 +57,12 @@ class TestGetAuthToken:
         assert val.get_auth_token() == "r"
         assert capsys.readouterr().err == ""
 
-    def test_only_old_name_works_and_is_said_once(self, monkeypatch, capsys):
+    def test_old_name_vendor_pat_is_ignored(self, monkeypatch, capsys):
+        # VENDOR_PAT is retired (gcd-56ee.3): never read, nothing said.
         monkeypatch.setenv("VENDOR_PAT", "o")
-        assert val.get_auth_token() == "o"
-        assert val.get_auth_token() == "o"
-        assert capsys.readouterr().err.splitlines() == [
-            "git-vendored: VENDOR_PAT is the old name of CICD_READ_TOKEN; it "
-            "is still read for this release: use CICD_READ_TOKEN instead"]
-
-    def test_both_new_wins(self, monkeypatch, capsys):
-        monkeypatch.setenv("VENDOR_PAT", "o")
-        monkeypatch.setenv("CICD_READ_TOKEN", "r")
-        assert val.get_auth_token() == "r"
+        assert val.get_auth_token() is None
+        monkeypatch.setenv("GITHUB_TOKEN", "github-tok")
+        assert val.get_auth_token() == "github-tok"
         assert capsys.readouterr().err == ""
 
 

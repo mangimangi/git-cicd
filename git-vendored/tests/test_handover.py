@@ -344,17 +344,17 @@ class TestPieces:
         assert inst._hv_registry() == {}
 
     # The one token order (README, "Tokens"): private CICD_READ_TOKEN,
-    # CICD_WRITE_TOKEN, VENDOR_PAT; public GITHUB_TOKEN, GH_TOKEN. The
+    # CICD_WRITE_TOKEN; public GITHUB_TOKEN, GH_TOKEN. The
     # handover picks as the installer's get_auth_token does.
     @pytest.mark.parametrize("env, private, public", [
         ({}, None, ""),
         ({"GH_TOKEN": "gh"}, None, "gh"),
         ({"GITHUB_TOKEN": "gt", "GH_TOKEN": "gh"}, None, "gt"),
         ({"GITHUB_TOKEN": "", "GH_TOKEN": "gh"}, None, "gh"),
-        ({"VENDOR_PAT": "vp", "GITHUB_TOKEN": "gt"}, "vp", "gt"),
-        ({"CICD_WRITE_TOKEN": "w", "VENDOR_PAT": "vp"}, "w", ""),
+        ({"CICD_WRITE_TOKEN": "w", "GITHUB_TOKEN": "gt"}, "w", "gt"),
+        ({"CICD_WRITE_TOKEN": "w"}, "w", ""),
         ({"CICD_READ_TOKEN": "r", "CICD_WRITE_TOKEN": "w",
-          "VENDOR_PAT": "vp", "GITHUB_TOKEN": "gt", "GH_TOKEN": "gh"},
+          "GITHUB_TOKEN": "gt", "GH_TOKEN": "gh"},
          "r", "gt"),
     ])
     def test_token_order(self, monkeypatch, env, private, public):
@@ -366,18 +366,13 @@ class TestPieces:
             assert inst._hv_token(True) == private
             assert inst.get_auth_token(private=True) == private
 
-    def test_vendor_pat_used_is_said_once(self, monkeypatch, capsys):
+    def test_old_name_vendor_pat_is_ignored(self, monkeypatch, capsys):
+        # VENDOR_PAT is retired (gcd-56ee.3): never read, nothing said.
         monkeypatch.setenv("VENDOR_PAT", "vp")
-        assert inst._hv_token(True) == "vp"
-        assert inst._hv_token(True) == "vp"
-        err = capsys.readouterr().err
-        assert [line for line in err.splitlines()
-                if "CICD_READ_TOKEN" in line] == [
-            "git-vendored: VENDOR_PAT is the old name of CICD_READ_TOKEN; it "
-            "is still read for this release: use CICD_READ_TOKEN instead"]
-        monkeypatch.setenv("CICD_READ_TOKEN", "r")
-        assert inst._hv_token(True) == "r"
-        assert inst._hv_token(False) == ""
+        assert inst._hv_token(True) == ""
+        monkeypatch.setenv("GITHUB_TOKEN", "gt")
+        assert inst._hv_token(True) == "gt"
+        assert inst._hv_token(False) == "gt"
         assert capsys.readouterr().err == ""
 
     def test_private_registry_reads_with_read_token(self, gv, adopter,
