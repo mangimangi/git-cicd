@@ -13,7 +13,7 @@ Subcommands:
     build-name [<ref>] [--semver]    Print the name of a build of an unreleased
                                      commit: dev-<12 hex> (0.0.0-dev.<12 hex>)
     label <version> defect --reason "..." [--fixed-in <version>]
-                                     Label a released version in git-deps.labels.json
+                                     Label a released version in release-labels.json
     unlabel <version> <name>         Withdraw a label
     labels [<version>] [--json]      List labels
     check-bump [--base <rev>] [--head <rev>] [--fix|--no-fix]
@@ -482,12 +482,12 @@ def bump_component(config, subdir=None, bump_type="patch", description=None):
 
 # ── Labels ──────────────────────────────────────────────────────────────────
 #
-# git-deps.labels.json, at the repository root, says what the publisher
-# knows about released versions (README "Labels (git-deps.labels.json)").
+# release-labels.json, at the repository root, says what the publisher
+# knows about released versions (README "Labels (release-labels.json)").
 # Reading is strict about structure and tolerant about content: an unknown
 # label name, label field or top-level key is kept and written back as read.
 
-LABELS_FILE = "git-deps.labels.json"
+LABELS_FILE = "release-labels.json"
 LABELS_FORMAT = 1
 # Label fields in the order they are written; unknown fields follow them.
 LABEL_FIELDS = ("name", "reason", "date", "commit", "fixed_in")
@@ -973,25 +973,38 @@ def require_on_default_branch(config, rev="HEAD"):
 # ── Dependency overrides ────────────────────────────────────────────────────
 #
 # An installer (git-vendored) installs a tool at an unreleased ref for one
-# run, for a test, under GIT_DEPS_OVERRIDES (a historical name, kept because
-# installers read it). A version built or tested that way is not released:
-# every path that creates or pushes a version tag or creates a release first
-# asks require_no_override, which only checks that the variable is non-empty
-# (its value is neither parsed nor printed).
+# run, for a test, under VENDORED_OVERRIDES. A version built or tested that
+# way is not released: every path that creates or pushes a version tag or
+# creates a release first asks require_no_override, which only checks that
+# the variable is non-empty (its value is neither parsed nor printed).
+#
+# The names are read in order and the first one set decides, so a
+# VENDORED_OVERRIDES set empty means no override whatever the old name holds.
+# GIT_DEPS_OVERRIDES, the old name, is last: git-dev's upgrade check sets it
+# until its unit B11 (README "Old names still read"); delete it from the
+# tuple then.
+OVERRIDES_VARS = ("VENDORED_OVERRIDES", "GIT_DEPS_OVERRIDES")
 
-OVERRIDES_VAR = "GIT_DEPS_OVERRIDES"
+
+def active_override():
+    """The override variable in force (set non-empty), else None."""
+    for name in OVERRIDES_VARS:
+        if name in os.environ:
+            return name if os.environ[name] else None
+    return None
 
 
 def override_refusal():
     """The refusal message while a dependency override is active, else None."""
-    if not os.environ.get(OVERRIDES_VAR):
+    name = active_override()
+    if name is None:
         return None
     return (f"refusing to tag or release: a dependency override is active "
-            f"({OVERRIDES_VAR} is set); run again without {OVERRIDES_VAR}")
+            f"({name} is set); run again without {name}")
 
 
 def require_no_override():
-    """Raise SemverError while GIT_DEPS_OVERRIDES is set to a non-empty value."""
+    """Raise SemverError while a dependency override is active."""
     reason = override_refusal()
     if reason:
         raise SemverError(reason)
@@ -1463,9 +1476,27 @@ DEFECT_LABEL = "defect"
 
 
 def labels_path():
-    """git-deps.labels.json at the root of the working tree."""
+    """The labels file at the root of the working tree: release-labels.json.
+
+    A repository that has only the file under its old name keeps it: it is
+    read and edited there (old_labels_path), not split across two files.
+    """
     top = git("rev-parse", "--show-toplevel").stdout.strip()
-    return Path(top) / LABELS_FILE
+    return old_labels_path(Path(top)) or Path(top) / LABELS_FILE
+
+
+# The labels file's old name, still read and edited while a repository has
+# only it: git-dev's upgrade check reads it from a source's default branch
+# until its unit B11 (README "Old names still read"). Delete this function
+# and its call in labels_path then.
+def old_labels_path(top):
+    """git-deps.labels.json when it is the only labels file, else None."""
+    old = top / "git-deps.labels.json"
+    if (top / LABELS_FILE).exists() or not old.exists():
+        return None
+    print(f"Note: using {old.name}, the old name of {LABELS_FILE} "
+          f"(rename it with git mv)", file=sys.stderr)
+    return old
 
 
 def version_arg(version):
@@ -1488,7 +1519,7 @@ def _commit_hint(path):
 
 
 def cmd_label(args):
-    """Label a released version in git-deps.labels.json (working tree only).
+    """Label a released version in the labels file (working tree only).
 
     The version must have a tag; the label records the commit it points at.
     Only `defect` is made, and it needs a one-line --reason. --fixed-in must
@@ -1550,7 +1581,7 @@ def cmd_label(args):
 
 
 def cmd_unlabel(args):
-    """Remove a label from a version in git-deps.labels.json.
+    """Remove a label from a version in the labels file.
 
     Any name can be removed and the tag need not exist. A version left with
     no labels is dropped; a file left with nothing else is deleted. When
@@ -1590,7 +1621,7 @@ def format_label_line(tag, label):
 
 
 def cmd_labels(args):
-    """List the labels in git-deps.labels.json, all or one version's.
+    """List the labels in the labels file, all or one version's.
 
     One readable line per label in the file's canonical order, or with
     --json the (filtered) content in canonical form. --subdir alone lists

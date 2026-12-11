@@ -6,6 +6,8 @@ All notable changes to git-semver are recorded here.
 
 ### Changed
 - renamed: the README's example job `version-check` -> `check-version` (gcd-56ee.1)
+- renamed: git-deps.labels.json -> release-labels.json (old name still read) (gcd-56ee.5)
+- renamed: GIT_DEPS_OVERRIDES -> VENDORED_OVERRIDES (old name still read) (gcd-56ee.5)
 
 ## [0.6.1] - 2026-12-11
 
