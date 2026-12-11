@@ -11,6 +11,9 @@
 ### Removed
 - removed: `VENDOR_PAT` is no longer read, for reading or for writing, by `.vendored/install`, `.vendored/remove`, `update-vendored.sh`, `remove-vendored.sh`, `vendor-helpers.sh`, `install-vendored.yml` or `check-vendor-contract`: set `CICD_READ_TOKEN` (reads private vendors) and `CICD_WRITE_TOKEN` (proposes; also reads when `CICD_READ_TOKEN` is unset). mangimangi/git-dev at main reads it nowhere of its own (gcd-56ee.3)
 
+### Fixed
+- fixed: a first install (`.vendored/install <repo>`) writes only the vendor-owned registry fields: a `private`, `automerge` or `dependency_mode` the vendor's `install.sh` writes (in `.vendored/configs/<vendor>.json` or the legacy `.vendored/config.json`) is dropped, as an update already did, and one line names the dropped fields; `--private` still sets `"private": true` (gcd-56ee.8)
+
 ## [0.5.2] - 2026-12-11
 
 ### Changed

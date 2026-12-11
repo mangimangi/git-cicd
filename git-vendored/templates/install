@@ -1557,6 +1557,22 @@ def install_new_vendor(repo, version, token, name=None, deps_mode=None,
                                   package=package)
 
 
+def _without_repo_owned(vendor_name, entry):
+    """Return `entry` without the repository-owned registry fields.
+
+    A first install takes from what the vendor's installer wrote only the
+    fields the vendor owns (and the non-registry config keys, as before):
+    `private`, `automerge` and `dependency_mode` are the repository's own
+    choices, as on every update (refresh_registry). One line names the
+    fields dropped, so a vendor author sees why one did not stick.
+    """
+    dropped = sorted(k for k in REPO_OWNED_FIELDS if k in entry)
+    if dropped:
+        print(f"{vendor_name}: not taken from the vendor's installer "
+              f"(repository-owned): {', '.join(dropped)}")
+    return {k: v for k, v in entry.items() if k not in REPO_OWNED_FIELDS}
+
+
 def _add_from_checkout(repo, resolved, token, name, deps_mode,
                        installing_set, private, checkout, package=None):
     """The add path once the vendor is fetched at the resolved tag."""
@@ -1605,6 +1621,8 @@ def _add_from_checkout(repo, resolved, token, name, deps_mode,
     after_vendors = after_config.get("vendors", {})
 
     new_key, new_entry = find_new_entry(before_vendors, after_vendors)
+    if new_key is not None:
+        new_entry = _without_repo_owned(new_key, new_entry)
 
     # install.sh writes to config.json (monolithic), but load_config() may be
     # reading from configs/ (per-vendor). Check config.json directly as fallback.
@@ -1614,6 +1632,7 @@ def _add_from_checkout(repo, resolved, token, name, deps_mode,
         raw_vendors = raw_config.get("vendors", {})
         new_key, new_entry = find_new_entry(before_vendors, raw_vendors)
         if new_key and new_entry:
+            new_entry = _without_repo_owned(new_key, new_entry)
             # Migrate the new entry into per-vendor config
             save_vendor_config(new_key, new_entry)
             # Clean up from config.json

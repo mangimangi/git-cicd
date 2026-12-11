@@ -367,6 +367,8 @@ On every install, add or update, the registry is that of the installed version:
 | the vendor | `repo`, `package`, `install_branch`, `protected`, `allowed`, `dogfood`, `support` | replaced by what the installed version ships; a field it no longer ships is removed (`repo` and `package` keep their old values if `repo` is missing; `package` keeps its old value if the same `repo` is shipped without it) |
 | the repository | `private`, `automerge`, `dependency_mode` | kept as they are |
 
+A first install (`.vendored/install <repo>`) writes only the vendor-owned fields: a `private`, `automerge` or `dependency_mode` that `install.sh` writes is dropped, and one line names what was dropped (`<vendor>: not taken from the vendor's installer (repository-owned): automerge, dependency_mode, private`). `--private` sets `"private": true`; the repository sets the others itself, as below.
+
 The repository's own `.vendored/configs/<vendor>.json` is never overwritten: its keys keep their values (a key `install.sh` adds is kept). If the installed version ships no registry at all, the existing one is kept unchanged. So when a vendor changes which files it allows (git-cicd v0.0.4 allows `.github/workflows/git-cicd-*.yml` where v0.0.2 allowed `.github/workflows/git-cicd.yml`), `.vendored/check` uses the new rules as soon as the install is merged.
 
 The repository changes its own fields by editing the `.registry` file in an ordinary pull request (for example to set `"automerge": true`): `.vendored/check` allows a change to `private`, `automerge` or `dependency_mode`, and rejects one to any vendor-owned field, naming the file and the fields (see [Protection Rules](#protection-rules)).
