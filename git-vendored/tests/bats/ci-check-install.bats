@@ -30,7 +30,13 @@ setup() {
 echo "install.sh [$*] checkout=$VENDOR_CHECKOUT cwd=$PWD" >> "$STUB_LOG"
 # The registry a bootstrap writes: the package of this repository.
 mkdir -p .vendored/manifests
-echo "${STUB_BOOTSTRAP_RECORDS:-$1}" > .vendored/manifests/git-vendored.version
+# STUB_BOOTSTRAP_KEEPS: a bootstrap that leaves an installed git-vendored
+# at the version it was (the move cases start from a release).
+if [ -n "${STUB_BOOTSTRAP_KEEPS:-}" ] && [ -f .vendored/manifests/git-vendored.version ]; then
+    :
+else
+    echo "$1" > .vendored/manifests/git-vendored.version
+fi
 [ -n "${STUB_NO_PKG_REGISTRY:-}" ] || \
     echo "{\"repo\": \"${STUB_PKG_REGISTRY_REPO:-mangimangi/git-cicd}\", \"package\": \"${STUB_PKG_REGISTRY_PACKAGE-git-vendored}\"}" \
     > .vendored/manifests/git-vendored.registry
@@ -251,7 +257,20 @@ case "$1" in
                 echo "  defect: no install works (fixed in 0.0.34)"
                 exit 1 ;;
             "git-vendored  ")
+                # Latest: from the candidate (above every release) nothing
+                # is installed (gcd-dd2d.2); from below the labelled
+                # history, the release tags and labels give.
                 mkdir -p .vendored/manifests
+                if [ "$(cat .vendored/manifests/git-vendored.version 2>/dev/null)" != 0.0.31 ]; then
+                    [ -n "${STUB_LATEST_CHANGES:-}" ] && touch .changed
+                    [ -n "${STUB_NO_DOWN_WARNING:-}" ] || \
+                        echo "::warning::git-vendored: installed $(cat .vendored/manifests/git-vendored.version), latest of https://github.com/mangimangi/git-vendored.git is ${STUB_LATEST_RESOLVES:-${STUB_GV_INSTALLS:-0.1.0}}; not installed: an update to latest never goes down a version (name it with --version to install it)"
+                    # An installer that says it keeps the version and goes
+                    # down all the same.
+                    [ -z "${STUB_LATEST_GOES_DOWN:-}" ] \
+                        || echo "${STUB_GV_INSTALLS:-0.1.0}" > .vendored/manifests/git-vendored.version
+                    exit "${STUB_LATEST_STATUS:-0}"
+                fi
                 echo "${STUB_GV_INSTALLS:-0.1.0}" > .vendored/manifests/git-vendored.version
                 exit 0 ;;
             "git-vendored --version "*)
@@ -523,10 +542,10 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     logged "python3 [.vendored/check] [--base] [install-commit-sha]"
     logged "check branch=chore/install-git-semver head=chore/install-git-semver"
     logged "git init -q ."
-    [ "$(count 'python3 [.vendored/install]')" -eq 47 ]
+    [ "$(count 'python3 [.vendored/install]')" -eq 48 ]
     ! logged "gh_token=$SENTINEL"
-    [ "$(count 'gh_token=<unset> others=')" -eq 118 ]
-    [ "$(count 'commit -q -m')" -eq 75 ]
+    [ "$(count 'gh_token=<unset> others=')" -eq 119 ]
+    [ "$(count 'commit -q -m')" -eq 76 ]
     # the candidate is bootstrapped in sixteen cases (upgrade and unreadable
     # start from it), from the package directory
     [ "$(count 'install.sh [7.8.9]')" -eq 16 ]
@@ -542,8 +561,8 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     [[ "$output" != *"anonymous run only"* ]]
     [[ "$output" != *"$SENTINEL"* ]]
     [[ "$output" != *outer* ]]
-    [ "$(count 'gh_token=<unset> others=')" -eq 118 ]
-    [ "$(count "gh_token=$SENTINEL others=")" -eq 118 ]
+    [ "$(count 'gh_token=<unset> others=')" -eq 119 ]
+    [ "$(count "gh_token=$SENTINEL others=")" -eq 119 ]
     ! logged "others=outer"
     [ "$(count 'install.sh [7.8.9]')" -eq 32 ]
     no_scratch_left
@@ -677,6 +696,39 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     [[ "$output" == *"anonymous run, case labelled, passed"* ]]
 }
 
+@test "labelled: latest from the candidate installs nothing and says so" {
+    run_step
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"::warning::git-vendored: installed 7.8.9, latest of https://github.com/mangimangi/git-vendored.git is 0.1.0"* ]]
+    [[ "$output" == *"latest (0.1.0) below the candidate 7.8.9 installed nothing"* ]]
+    [[ "$output" == *"latest git-vendored is 0.1.0, past the labelled history"* ]]
+    [[ "$output" != *"case labelled, failed"* ]]
+}
+
+@test "labelled: latest that goes down from the candidate fails the step" {
+    run_step STUB_LATEST_GOES_DOWN=1
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"latest took git-vendored from 7.8.9 down to 0.1.0"* ]]
+}
+
+@test "labelled: latest from the candidate without the never-goes-down line fails the step" {
+    run_step STUB_NO_DOWN_WARNING=1
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"expected in the output: ::warning::git-vendored: installed 7.8.9"* ]]
+}
+
+@test "labelled: latest from the candidate that fails fails the step" {
+    run_step STUB_LATEST_STATUS=3
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"latest from the candidate 7.8.9 failed"* ]]
+}
+
+@test "labelled: latest from the candidate that changes the tree fails the step" {
+    run_step STUB_LATEST_CHANGES=1
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"latest below the candidate changed the working tree"* ]]
+}
+
 @test "labelled: 0.0.33 not refused fails the step" {
     run_step STUB_NOT_REFUSED=1
     [ "$status" -eq 1 ]
@@ -690,13 +742,13 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
 }
 
 @test "labelled: latest installing a labelled version fails the step" {
-    run_step STUB_GV_INSTALLS=0.0.32
+    run_step STUB_GV_INSTALLS=0.0.32 STUB_LATEST_RESOLVES=0.1.0
     [ "$status" -eq 1 ]
     [[ "$output" == *"latest installed the labelled git-vendored 0.0.32"* ]]
 }
 
 @test "labelled: latest other than the tags and labels give fails the step" {
-    run_step STUB_GV_INSTALLS=0.2.0
+    run_step STUB_GV_INSTALLS=0.2.0 STUB_LATEST_RESOLVES=0.1.0
     [ "$status" -eq 1 ]
     [[ "$output" == *"git-vendored is at 0.2.0, its tags and labels give 0.1.0"* ]]
 }
@@ -1349,7 +1401,7 @@ move_fails() {
 }
 
 @test "move: git-vendored not at the candidate fails the case" {
-    move_fails STUB_BOOTSTRAP_RECORDS=0.4.1
+    move_fails STUB_BOOTSTRAP_KEEPS=1
     [[ "$output" == *"::error::check-install: git-vendored is at 0.4.1, expected 7.8.9"* ]]
 }
 

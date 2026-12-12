@@ -53,9 +53,17 @@
 #              refused through the handover: it exits non-zero, prints the
 #              label and `fixed in $FIXED_IN`, and leaves `git status
 #              --porcelain` unchanged. Then `.vendored/install git-vendored`
-#              (latest) installs the version this script computes from the
-#              tags and labels read through git (release-labels.json,
-#              else git-deps.labels.json, as the installer reads them; the newest
+#              (latest) from the candidate, whose version is above every
+#              release of $GV_URL, installs nothing: it exits 0, prints the
+#              never-goes-down warning naming $CANDIDATE, the resolved
+#              version and $GV_URL, and leaves git-vendored at $CANDIDATE
+#              and `git status --porcelain` unchanged. Then, with its
+#              manifest recording $BELOW_LABELLED (an install from before
+#              the labelled history; the candidate's installer kept, so its
+#              own resolution of latest is what runs), latest installs the
+#              version this script computes from the tags and labels read
+#              through git (release-labels.json, else
+#              git-deps.labels.json, as the installer reads them; the newest
 #              vX.Y.Z no `defect` or `eol` label rules out), never 0.0.32 or
 #              0.0.33 (the labelled history).
 #   override - (the registry pointed back at $GV_URL, as in labelled) with
@@ -306,6 +314,10 @@ SOURCE_URL="https://github.com/mangimangi/git-cicd.git"
 PACKAGE="git-vendored"
 LABELLED_VERSION="0.0.33"
 FIXED_IN="0.0.34"
+# BELOW_LABELLED: a release of $GV_URL below its labelled history, the
+# installed version case labelled updates to latest from (an update to
+# latest never goes down a version, so it cannot start from the candidate).
+BELOW_LABELLED="0.0.31"
 # Never printed by the candidate: it reads labels itself.
 NOT_CONSULTED="labels were not consulted"
 FIRST_RELEASE="0.1.0"
@@ -621,7 +633,21 @@ case_labelled() {
     echo "check-install: git-vendored $LABELLED_VERSION refused, nothing changed"
     want="$(expected_latest)"
     [ -n "$want" ] || fail "no release of $GV_URL is free of labels"
-    python3 .vendored/install git-vendored
+    run_logged "$log" python3 .vendored/install git-vendored \
+        || fail "latest from the candidate $CANDIDATE failed"
+    expect_in "$log" "::warning::git-vendored: installed $CANDIDATE, latest of $GV_URL is $want"
+    expect_in "$log" "an update to latest never goes down a version"
+    have="$(cat .vendored/manifests/git-vendored.version)"
+    [ "$have" = "$CANDIDATE" ] \
+        || fail "latest took git-vendored from $CANDIDATE down to $have"
+    [ "$(git status --porcelain)" = "$before" ] \
+        || fail "latest below the candidate changed the working tree"
+    echo "check-install: latest ($want) below the candidate $CANDIDATE installed nothing"
+    echo "$BELOW_LABELLED" > .vendored/manifests/git-vendored.version
+    commit "git-vendored's manifest records $BELOW_LABELLED"
+    run_logged "$log" python3 .vendored/install git-vendored \
+        || fail "latest from $BELOW_LABELLED failed"
+    expect_not_in "$log" "never goes down a version"
     have="$(cat .vendored/manifests/git-vendored.version)"
     case "$have" in
         0.0.32|0.0.33) fail "latest installed the labelled git-vendored $have" ;;
