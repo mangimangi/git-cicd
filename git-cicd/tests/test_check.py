@@ -373,6 +373,25 @@ def test_check_gives_a_declared_secret(project):
     assert "declared secret" not in result.stdout
 
 
+def test_check_without_a_declared_secret_runs_the_job_and_names_it_at_the_failure(
+        project):
+    """gcd-2354.3: a local check without the secret a job declares runs the
+    job as before (it goes on); when the job fails, the run-job line and
+    the report row name the secret that was not set."""
+    project.script("ci/a.sh", SECRETS_ECHO + 'exit 128\n')
+    config = json.loads((project.path / git_cicd.CONFIG_PATH).read_text())
+    config["jobs"]["docs"]["secrets"] = ["CICD_READ_TOKEN"]
+    project.config(config)
+    project.commit("declare")
+    result = check(project, "--job", "docs", "--force", GITHUB_TOKEN="t")
+    assert result.returncode == 1
+    assert logged(project) == ["t/unset/unset"]  # the step ran
+    assert ("job docs: step 1/1 ci/a.sh failed; declared secret "
+            "CICD_READ_TOKEN is not set (not set in the repository, or not "
+            "passed to this run)") in result.stdout
+    assert "; declared secret CICD_READ_TOKEN is not set)" in result.stdout
+
+
 def test_stale_workflow_fails_verdict(project):
     (project.path / ".github/workflows/git-cicd-open.yml").write_text("stale\n")
     result = check(project)

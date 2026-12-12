@@ -85,6 +85,13 @@ def _basic(token):
         f"x-access-token:{token}".encode()).decode()
 
 
+def only_the_header(seen, header):
+    """Every request carried `header`, the first among them, or none: a
+    read refused with it is tried once without it (gcd-2354.1)."""
+    return (bool(seen) and seen[0] == [header]
+            and all(headers in ([header], []) for headers in seen))
+
+
 def _read_dep(deps, parent_private):
     """resolve_deps as the installer calls it for a parent read with the
     token get_auth_token gives it; the dependency's read fails (404), after
@@ -103,8 +110,7 @@ def test_a_dependency_of_a_private_vendor_is_read_with_the_read_token(
         tokens, server):
     base, seen = server
     _read_dep({"dep": {"repo": f"{base}/o/dep.git"}}, parent_private=True)
-    assert seen
-    assert all(headers == [_basic(READ)] for headers in seen)
+    assert only_the_header(seen, _basic(READ))
 
 
 def test_a_private_dependency_of_a_public_vendor_is_read_with_the_read_token(
@@ -112,8 +118,7 @@ def test_a_private_dependency_of_a_public_vendor_is_read_with_the_read_token(
     base, seen = server
     _read_dep({"dep": {"repo": f"{base}/o/dep.git", "private": True}},
               parent_private=False)
-    assert seen
-    assert all(headers == [_basic(READ)] for headers in seen)
+    assert only_the_header(seen, _basic(READ))
 
 
 def test_a_public_dependency_of_a_public_vendor_is_read_with_the_public_token(
@@ -121,5 +126,4 @@ def test_a_public_dependency_of_a_public_vendor_is_read_with_the_public_token(
     """The control: no private flag anywhere, the workflow's token."""
     base, seen = server
     _read_dep({"dep": {"repo": f"{base}/o/dep.git"}}, parent_private=False)
-    assert seen
-    assert all(headers == [_basic(PUBLIC)] for headers in seen)
+    assert only_the_header(seen, _basic(PUBLIC))

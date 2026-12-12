@@ -131,7 +131,13 @@ Secrets and variables → Actions* with exactly that name.
   empty) reaches the script **unset**, never as an empty string it could
   mistake for a value. `run-job` prints `declared secret <NAME> is not set`
   before the steps, and the report shows the same note under the job's row,
-  by name only.
+  by name only. The job goes on: a fork's pull request is given no secret,
+  and a job may do its work without one (`check-install` reads anonymously,
+  `check-version` pushes nothing). When its setup or a step then fails,
+  `run-job` says so with the secret, `job <job>: step 1/1 <step> failed;
+  declared secret <NAME> is not set (not set in the repository, or not
+  passed to this run)`, and the job's report row ends its failure with
+  `; declared secret <NAME> is not set`.
 - `GITHUB_TOKEN` (the workflow's own token) reaches every job, declared or
   not.
 - No secret value is ever printed, in a log, the report or an error.
@@ -2079,7 +2085,7 @@ auto-merge and merges once its verdict is green; an update that also changes
 another vendor waits for the owner. **A vendor is removed** by starting
 `remove-vendored` (the workflow **Remove Vendored /
 git-cicd:remove-vendored**, its `vendor` field the vendor's name, for example
-`git-deps`); the owner merges the removal pull request.
+`pearls`); the owner merges the removal pull request.
 
 **Every pull request that changes a package or `ci/` runs the upgrade
 check.** `check-upgrade` (row `Open / Check Upgrade / git-cicd:check-upgrade`,
@@ -2124,7 +2130,7 @@ and its own fields: `vendor` (for example `mangimangi/git-semver`),
 `version` and `private` (a dropdown of false, true). From the command line:
 `gh workflow run git-cicd-manual-update-vendored.yml --ref main -f vendor=mangimangi/git-semver`,
 and a removal from **Remove Vendored / git-cicd:remove-vendored**
-(`gh workflow run git-cicd-manual-remove-vendored.yml --ref main -f vendor=git-deps`).
+(`gh workflow run git-cicd-manual-remove-vendored.yml --ref main -f vendor=pearls`).
 `test`, `check-version` and `check-vendored` run on pull requests and have no
 manual workflow (`"manual": false`). `check-upgrade` has one too (the
 workflow **Check Upgrade / git-cicd:check-upgrade**, no fields), since its

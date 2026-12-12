@@ -55,7 +55,7 @@ def world(tmp_path, monkeypatch):
     for key in [k for k in os.environ if k.startswith(
             ("VENDOR_", "VENDORED_", "GIT_VENDORED", "CICD_", "GITHUB_"))]:
         monkeypatch.delenv(key, raising=False)
-    for key in ("GH_TOKEN", "GIT_DEPS_OVERRIDES", "CI"):
+    for key in ("GH_TOKEN", "CI"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     # No gh: git-vendored reads the vendor with git only.

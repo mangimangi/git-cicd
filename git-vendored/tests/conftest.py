@@ -15,9 +15,8 @@ it, which GitHub does not mask. So CICD_WRITE_TOKEN, CICD_READ_TOKEN,
 VENDOR_PAT, GH_TOKEN and GITHUB_TOKEN are removed from os.environ when
 this file is imported (before collection and any session fixture), and again
 before every test by an autouse fixture; a test that needs one sets a fake
-value with monkeypatch. The override variables (VENDORED_OVERRIDES and its
-old name GIT_DEPS_OVERRIDES) are unset the same way, and the installer's
-once-per-process old-name notice is reset, as for a new process.
+value with monkeypatch. The override variable VENDORED_OVERRIDES is unset
+the same way.
 
 Network: every test runs with GIT_ALLOW_PROTOCOL=file, so git reads only
 local repositories (the ``vendor_repo`` fixture's file:// URLs) and a test
@@ -44,7 +43,7 @@ import pytest
 
 TOKEN_ENV_VARS = ("CICD_WRITE_TOKEN", "CICD_READ_TOKEN", "VENDOR_PAT",
                   "GH_TOKEN", "GITHUB_TOKEN")
-OVERRIDE_ENV_VARS = ("VENDORED_OVERRIDES", "GIT_DEPS_OVERRIDES")
+OVERRIDE_ENV_VARS = ("VENDORED_OVERRIDES",)
 
 
 def clear_token_env():
@@ -75,15 +74,16 @@ def _no_ambient_tokens(monkeypatch):
     for name in TOKEN_ENV_VARS:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
-    # No override from the caller's shell, under either name.
+    # No override from the caller's shell.
     for name in OVERRIDE_ENV_VARS:
         monkeypatch.delenv(name, raising=False)
-    # The old-name notice is said once per process: each test starts as a
-    # new process would, in every loaded copy of the installer.
+    # The URLs read without the token's header are remembered for one run
+    # (gcd-2354.1): each test starts as a new process would, in every
+    # loaded copy of the installer.
     for module in list(_LOADED_SCRIPTS) + list(sys.modules.values()):
-        said = getattr(module, "_OLD_NAMES_SAID", None)
-        if isinstance(said, set):
-            said.clear()
+        refused = getattr(module, "_HEADER_REFUSED", None)
+        if isinstance(refused, set):
+            refused.clear()
     # git may only read local repositories: a test that would reach a real
     # host (an owner/repo shorthand means github.com) fails instead.
     monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
@@ -237,7 +237,7 @@ def vendor_repo(tmp_path_factory, monkeypatch):
 
 
 def labels_file(**versions):
-    """A git-deps.labels.json (format 1).
+    """A release-labels.json (format 1).
 
     {tag: [(name, reason, fixed_in, commit)]}, as git-semver writes it.
     """

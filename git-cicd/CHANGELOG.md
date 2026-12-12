@@ -2,6 +2,14 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.8.1] - 2026-12-12
+
+### Fixed
+- fixed: a job that fails while a secret it declares is not set says so at the failure: `run-job` prints `job <job>: step <i>/<n> <step> failed; declared secret <NAME> is not set (not set in the repository, or not passed to this run)` (or `setup <script> failed; ...`), and the report's row for the job ends its failure with `; declared secret <NAME> is not set` (in the log and in the summary). Before, the only mention was the note before the steps, and medici-dev's `test` job, without `CICD_READ_TOKEN`, failed seconds later at a clone with only "could not read Username". Decision (gcd-2354.3's rule): the job still goes on rather than stopping before its step, because going on is documented (README: a declared secret that is not set reaches the script unset) and tested (`test_declared_secret_empty_or_unset_reaches_the_script_unset` runs the step and passes), and jobs rely on it: a fork's pull request is given no secret, `check-install` runs anonymously without `CICD_WRITE_TOKEN`, and `check-version`'s `CICD_WRITE_TOKEN` is optional. A local `git-cicd check` keeps the same behaviour. git-cicd's own run logic; the secret is still read only from the environment (gcd-2354.3)
+
+### Changed
+- git-cicd's README uses `pearls`, not a removed tool, as the example vendor of `remove-vendored` (gcd-2354.4)
+
 ## [0.8.0] - 2026-12-11
 
 ### Changed

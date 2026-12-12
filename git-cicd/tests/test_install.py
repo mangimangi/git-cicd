@@ -607,7 +607,7 @@ def vendor_world(tmp_path_factory):
         "\tinsteadOf = https://github.com/mangimangi/git-cicd.git\n")
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(("GITHUB_", "CICD_", "VENDOR_", "GIT_CONFIG",
-                                "VENDORED_", "GIT_DEPS_"))
+                                "VENDORED_"))
            and k not in ("GH_TOKEN", "CICD_READ_TOKEN")}
     env.update({"GIT_CONFIG_GLOBAL": str(gitconfig),
                 "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0"})
