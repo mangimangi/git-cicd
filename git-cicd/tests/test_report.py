@@ -902,6 +902,62 @@ def test_result_without_absent_secrets_reports_as_before(config, repo):
     assert "declared secret" not in text
 
 
+FAILURE_NOTE = ("failed with declared secret CICD_READ_TOKEN not set (not "
+                "set in the repository, or not passed to this run)")
+
+
+def test_failed_row_names_the_unset_secret(config, repo, tmp_path,
+                                          monkeypatch):
+    """medici-dev's case: the row of the failed job says the secret was not
+    set in the repository or not passed to this run, instead of the bare
+    note; the row of a passed job keeps the bare note."""
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    failed = failed_result("test", ["fatal: could not read Username"])
+    failed["absent_secrets"] = ["CICD_READ_TOKEN", "not-a-secret-name"]
+    passed = passed_result("lint")
+    passed["absent_secrets"] = ["CICD_READ_TOKEN"]
+    ok, _, text = run_report(config, repo, decision(test=(True, "r"),
+                                                    lint=(True, "r")),
+                             {"test": failed, "lint": passed})
+    assert not ok
+    lines = text.splitlines()
+    i = lines.index(next(l for l in lines if l.startswith("  Test /")))
+    block = lines[i + 1:]
+    block = block[:next((k for k, l in enumerate(block)
+                         if not l.startswith("    ")), len(block))]
+    assert f"    {FAILURE_NOTE}" in block
+    assert "    declared secret CICD_READ_TOKEN is not set" not in block
+    assert text.count(FAILURE_NOTE) == 1
+    assert text.count("declared secret CICD_READ_TOKEN is not set") == 1
+    assert "not-a-secret-name" not in text
+    md = summary.read_text()
+    assert f"| &nbsp;&nbsp;↳ secrets | {FAILURE_NOTE} | | | |" in md
+    assert "| &nbsp;&nbsp;↳ secrets | declared secret CICD_READ_TOKEN is " \
+        "not set | | | |" in md
+
+
+def test_could_not_run_row_names_the_unset_secret(config, repo):
+    r = passed_result("test")
+    r.update(state="could not run", exit_code=3)
+    r["setup"].update(exit_code=3)
+    r["absent_secrets"] = ["CICD_WRITE_TOKEN"]
+    _, _, text = run_report(config, repo, decision(test=(True, "r")),
+                            {"test": r})
+    assert ("    could not run with declared secret CICD_WRITE_TOKEN not set "
+            "(not set in the repository, or not passed to this run)") in text
+    assert "is not set" not in text
+
+
+def test_failed_row_with_no_documented_secret_absent_has_no_note(config,
+                                                                 repo):
+    r = failed_result("test", ["boom"])
+    r["absent_secrets"] = ["not-a-secret-name"]
+    _, _, text = run_report(config, repo, decision(test=(True, "r")),
+                            {"test": r})
+    assert "declared secret" not in text
+
+
 def test_secret_value_never_printed(repo, tmp_path):
     """run-job, its result file and the report never hold a secret's
     value, set or not."""

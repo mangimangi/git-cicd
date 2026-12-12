@@ -1506,6 +1506,18 @@ def secret_notes(absent):
     return [f"declared secret {n} is not set" for n in absent]
 
 
+def failure_secret_note(state, absent):
+    """The note that a job which failed or could not run (state) had its
+    declared secrets absent unset (names only): the cause a failure much
+    later in the job's output (a clone asking for a username) does not
+    name. The job is not stopped before its steps: a job may use a secret
+    only on some paths, and runs in a fork's pull request or a local check
+    without it."""
+    noun = "declared secret" if len(absent) == 1 else "declared secrets"
+    return (f"{state} with {noun} {', '.join(absent)} not set (not set in "
+            "the repository, or not passed to this run)")
+
+
 OUTPUT_TAIL_LINES = 20  # the lines of a failed step's output the report shows
 # Besides its last lines, the report shows up to OUTPUT_MARKER_LINES earlier
 # lines of a failed step's output that carry a failure: a line that starts
@@ -1667,6 +1679,9 @@ def run_job(config, root, name, facts, setup=False, files=None):
         return result
     finally:
         result["seconds"] = round(time.monotonic() - start, 3)
+        if absent and result["state"] != "passed":
+            note = failure_secret_note(result["state"], absent)
+            print(f"==> git-cicd: job {name} {note}", flush=True)
         try:
             os.unlink(changed_path)
         except OSError:
@@ -2528,8 +2543,12 @@ def job_rows(config, decision, results, root=None, repo=None):
                 row["setup_skipped"] = bool(r.get("setup_skipped"))
                 absent = r.get("absent_secrets")
                 if isinstance(absent, list):
-                    row["notes"] = secret_notes(
-                        [n for n in absent if n in DECLARABLE_SECRETS])
+                    absent = [n for n in absent if n in DECLARABLE_SECRETS]
+                    row["notes"] = secret_notes(absent)
+                    if absent and r.get("state") in ("failed",
+                                                      "could not run"):
+                        row["notes"] = [failure_secret_note(r["state"],
+                                                            absent)]
                 setup = r.get("setup")
                 if setup:
                     path = setup.get("script") or job["setup"] or "setup"
