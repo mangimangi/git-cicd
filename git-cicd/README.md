@@ -131,7 +131,13 @@ Secrets and variables → Actions* with exactly that name.
   empty) reaches the script **unset**, never as an empty string it could
   mistake for a value. `run-job` prints `declared secret <NAME> is not set`
   before the steps, and the report shows the same note under the job's row,
-  by name only.
+  by name only. The job goes on: a fork's pull request is given no secret,
+  and a job may do its work without one (`check-install` reads anonymously,
+  `check-version` pushes nothing). When its setup or a step then fails,
+  `run-job` says so with the secret, `job <job>: step 1/1 <step> failed;
+  declared secret <NAME> is not set (not set in the repository, or not
+  passed to this run)`, and the job's report row ends its failure with
+  `; declared secret <NAME> is not set`.
 - `GITHUB_TOKEN` (the workflow's own token) reaches every job, declared or
   not.
 - No secret value is ever printed, in a log, the report or an error.

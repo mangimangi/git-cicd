@@ -625,6 +625,93 @@ def test_declared_secret_empty_or_unset_reaches_the_script_unset(
     assert "gh-value" not in out_text + result.stderr + out.read_text()
 
 
+# ── a declared secret that is not set, at a failure (gcd-2354.3) ────────────
+#
+# A job whose declared secret is unset goes on (README: it reaches the
+# script unset; a fork's pull request is given none and a job such as
+# check-install reads anonymously without it), so a failure of that job
+# names the secret: medici-dev's clone failed with "could not read
+# Username" seconds after a note that was easy to miss.
+
+FAIL_STEP = 'echo "fatal: could not read Username" >&2\nexit 128\n'
+
+
+def failing_secret_job(repo, log, secrets, setup=None):
+    repo.script("ci/clone.sh", ECHO_SECRETS + FAIL_STEP)
+    job = {"on": ["open"], "branches": ["**"], "steps": ["ci/clone.sh"],
+           "secrets": secrets}
+    if setup:
+        repo.script("ci/setup.sh", setup)
+        job["setup"] = "ci/setup.sh"
+    return setup_repo(repo, {"j": job}, log)
+
+
+def test_a_failure_names_the_unset_declared_secret(repo, log, tmp_path):
+    base, head = failing_secret_job(repo, log, ["CICD_READ_TOKEN"])
+    out = tmp_path / "result.json"
+    result = run_on(repo, "open", base, head, "--result", str(out),
+                    env=env_for(log, GITHUB_TOKEN="gh-value"))
+    assert result.returncode == 1
+    # the job went on: its step ran, without the secret
+    assert seen(log)["CICD_READ_TOKEN"] == "unset"
+    text = result.stdout
+    line = ("==> git-cicd: job j: step 1/1 ci/clone.sh failed; declared "
+            "secret CICD_READ_TOKEN is not set (not set in the repository, "
+            "or not passed to this run)")
+    assert line in text.splitlines()
+    # said before the steps, as before, and again at the failure, after it
+    assert text.index("declared secret CICD_READ_TOKEN is not set") < \
+        text.index("step 1/1") < text.index(line)
+    data = json.loads(out.read_text())
+    assert data["state"] == "failed"
+    assert data["absent_secrets"] == ["CICD_READ_TOKEN"]
+    assert "gh-value" not in text + result.stderr
+
+
+def test_a_failure_names_every_unset_declared_secret(repo, log):
+    base, head = failing_secret_job(repo, log, ["CICD_WRITE_TOKEN",
+                                                "CICD_READ_TOKEN"])
+    result = run_on(repo, "open", base, head,
+                    env=env_for(log, CICD_WRITE_TOKEN=""))
+    assert result.returncode == 1
+    assert ("==> git-cicd: job j: step 1/1 ci/clone.sh failed; declared "
+            "secrets CICD_WRITE_TOKEN, CICD_READ_TOKEN are not set (not set "
+            "in the repository, or not passed to this run)"
+            in result.stdout)
+
+
+def test_a_setup_failure_names_the_unset_declared_secret(repo, log):
+    base, head = failing_secret_job(repo, log, ["CICD_READ_TOKEN"],
+                                    setup="exit 3\n")
+    result = run_on(repo, "open", base, head, "--setup",
+                    env=env_for(log))
+    assert result.returncode == 1
+    assert ("==> git-cicd: job j: setup ci/setup.sh failed; declared secret "
+            "CICD_READ_TOKEN is not set" in result.stdout)
+    assert logged(log) == []  # the steps did not run
+
+
+def test_a_failure_with_the_secret_set_says_nothing_of_it(repo, log):
+    base, head = failing_secret_job(repo, log, ["CICD_READ_TOKEN"])
+    result = run_on(repo, "open", base, head,
+                    env=env_for(log, CICD_READ_TOKEN="read-value"))
+    assert result.returncode == 1
+    assert seen(log)["CICD_READ_TOKEN"] == "read-value"
+    assert "declared secret" not in result.stdout
+    assert "read-value" not in result.stdout
+
+
+def test_a_passing_job_with_the_secret_unset_is_not_stopped(repo, log):
+    """The fork's pull request and the local check: the job goes on and
+    passes; only the note before the steps names the secret."""
+    base, head = secret_job(repo, log, ["CICD_READ_TOKEN"])
+    result = run_on(repo, "open", base, head, env=env_for(log))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert seen(log)["CICD_READ_TOKEN"] == "unset"
+    assert "failed; declared" not in result.stdout
+    assert result.stdout.count("declared secret CICD_READ_TOKEN") == 1
+
+
 def test_script_env_removes_undeclared_secrets(monkeypatch):
     for name, value in ALL_SET.items():
         monkeypatch.setenv(name, value)
