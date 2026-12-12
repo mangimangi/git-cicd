@@ -7,7 +7,8 @@
 # eight cases (install, labelled, override, remove (with --pr), registry,
 # upgrade, first, unreadable), the three regenerate cases (regenerate,
 # regenerate-old-limit, regenerate-control), the four package cases (package,
-# package-labelled, package-override, package-bare), the move cases (move,
+# package-labelled, package-override, package-bare), refused-header
+# (gcd-2354.1), the move cases (move,
 # move-config-registry) and the workspace case (update-vendored-workspace,
 # gcd-f993.2) with their failures.
 
@@ -184,6 +185,17 @@ case "$1" in
     -c|-) exec "$REAL_PYTHON3" "$@" ;;
     .vendored/install)
         case "$2 ${3:-} ${4:-}" in
+            http://127.0.0.1:*/vendor-suite.git:a*)
+                # refused-header: the install through the stand-in git
+                # proxy, with the placeholder tokens and git's helper.
+                suite_url="${2%:a}"
+                echo "refused-header tokens=${GH_TOKEN-}|${GITHUB_TOKEN-}|${CICD_READ_TOKEN-} helper=${GIT_CONFIG_KEY_0:-}" >> "$STUB_LOG"
+                [ -n "${STUB_FALLBACK_PRINTS_TOKEN:-}" ] && echo "token: $GH_TOKEN"
+                [ -n "${STUB_FALLBACK_UNSAID:-}" ] || \
+                    echo "::notice::$suite_url: the token's Authorization header was refused and git's own credentials worked; reading it without the header for the rest of this run" >&2
+                [ -n "${STUB_FALLBACK_FAIL:-}" ] && exit 1
+                stub_package "$suite_url" a 1.1.0 "suite-a/v1.1.0^{commit}"
+                exit 0 ;;
             file://*/.git/vendor-suite*)
                 # The package cases' scratch vendor repository (built for
                 # real with the stub git: files, no commits or tags).
@@ -450,6 +462,10 @@ CICD
         echo "$sha" > .vendored/manifests/git-vendored.commit
         echo "::warning::git-vendored: installing override $sha ($sha), not a release; labels not consulted"
         ;;
+    .git/proxy.py)
+        # refused-header: the stand-in git proxy, started; its port.
+        [ -n "${STUB_PROXY_NO_START:-}" ] || echo 4242 > "$3"
+        exit 0 ;;
     */update-vendored-workspace)
         # The shipped workspace step, acted out: it reads the list through
         # GIT_CICD (whose workspace list runs this checkout's git-cicd, so
@@ -542,13 +558,13 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     logged "python3 [.vendored/check] [--base] [install-commit-sha]"
     logged "check branch=chore/install-git-semver head=chore/install-git-semver"
     logged "git init -q ."
-    [ "$(count 'python3 [.vendored/install]')" -eq 48 ]
+    [ "$(count 'python3 [.vendored/install]')" -eq 49 ]
     ! logged "gh_token=$SENTINEL"
-    [ "$(count 'gh_token=<unset> others=')" -eq 119 ]
-    [ "$(count 'commit -q -m')" -eq 76 ]
-    # the candidate is bootstrapped in sixteen cases (upgrade and unreadable
-    # start from it), from the package directory
-    [ "$(count 'install.sh [7.8.9]')" -eq 16 ]
+    [ "$(count 'gh_token=<unset> others=')" -eq 122 ]
+    [ "$(count 'commit -q -m')" -eq 79 ]
+    # the candidate is bootstrapped in seventeen cases (upgrade and
+    # unreadable start from it), from the package directory
+    [ "$(count 'install.sh [7.8.9]')" -eq 17 ]
     no_scratch_left
 }
 
@@ -561,10 +577,10 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     [[ "$output" != *"anonymous run only"* ]]
     [[ "$output" != *"$SENTINEL"* ]]
     [[ "$output" != *outer* ]]
-    [ "$(count 'gh_token=<unset> others=')" -eq 119 ]
-    [ "$(count "gh_token=$SENTINEL others=")" -eq 119 ]
+    [ "$(count 'gh_token=<unset> others=')" -eq 122 ]
+    [ "$(count "gh_token=$SENTINEL others=")" -eq 122 ]
     ! logged "others=outer"
-    [ "$(count 'install.sh [7.8.9]')" -eq 32 ]
+    [ "$(count 'install.sh [7.8.9]')" -eq 34 ]
     no_scratch_left
 }
 
@@ -572,14 +588,14 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     run_step CICD_WRITE_TOKEN=
     [ "$status" -eq 0 ]
     [[ "$output" == *"anonymous run only"* ]]
-    [ "$(count 'install.sh [7.8.9]')" -eq 16 ]
+    [ "$(count 'install.sh [7.8.9]')" -eq 17 ]
 }
 
 @test "the checkout's extraheader is copied into the scratch, its value never printed" {
     run_step CICD_WRITE_TOKEN="$SENTINEL"
     [ "$status" -eq 0 ]
     logged "git -C $WORK get-regexp"
-    [ "$(wc -l < "$STUB_GIT_CONFIG")" -eq 40 ]
+    [ "$(wc -l < "$STUB_GIT_CONFIG")" -eq 42 ]
     while IFS=$'\t' read -r dir key value; do
         [[ "$dir" == "$WORK/.check-install."* ]]
         [ "$key" = "http.https://github.com/.extraheader" ]
@@ -1085,6 +1101,49 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     run_step STUB_SEMVER_STAYS=1
     [ "$status" -eq 1 ]
     [[ "$output" == *"git-semver was not updated past 0.1.2 (it is at '0.1.2')"* ]]
+}
+
+# ── a refused header (gcd-2354.1) ───────────────────────────────────────
+
+@test "refused-header: placeholder tokens, git's helper, the line said, a installed, in both runs" {
+    run_step CICD_WRITE_TOKEN="$SENTINEL"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"check-install: anonymous run, case refused-header, passed"* ]]
+    [[ "$output" == *"check-install: token (CICD_WRITE_TOKEN) run, case refused-header, passed"* ]]
+    [[ "$output" == *"::notice::http://127.0.0.1:4242/vendor-suite.git: the token's Authorization header was refused"* ]]
+    [[ "$output" == *"check-install: a placeholder token's header refused, a installed with git's own credentials"* ]]
+    logged "git clone -q --bare $WORK/.check-install."
+    logged "python3 [.git/proxy.py] [$WORK/.check-install."
+    p=check-install-placeholder-token
+    [ "$(count "refused-header tokens=$p|$p|$p helper=credential.helper")" -eq 2 ]
+    [[ "$output" != *"$SENTINEL"* ]]
+    no_scratch_left
+}
+
+@test "refused-header: the install failing fails the step" {
+    run_step STUB_FALLBACK_FAIL=1
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"the install with a placeholder token through the proxy failed (exit 1)"* ]]
+    [[ "$output" == *"anonymous run, case refused-header, failed"* ]]
+    no_scratch_left
+}
+
+@test "refused-header: the fallback not said fails the step" {
+    run_step STUB_FALLBACK_UNSAID=1
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"expected in the output: ::notice::http://127.0.0.1:4242/vendor-suite.git: the token's Authorization header was refused"* ]]
+}
+
+@test "refused-header: the placeholder printed fails the step" {
+    run_step STUB_FALLBACK_PRINTS_TOKEN=1
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"not expected in the output: check-install-placeholder-token"* ]]
+}
+
+@test "refused-header: a proxy that does not start fails the step" {
+    run_step STUB_PROXY_NO_START=1
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"the stand-in git proxy did not start"* ]]
 }
 
 # ── package vendors (gv-38d8.5) ─────────────────────────────────────────

@@ -210,6 +210,10 @@
 #              and only release-labels.json once both are there;
 #              GIT_DEPS_OVERRIDES is honoured when VENDORED_OVERRIDES is
 #              unset (said once, and --pr refused naming it).
+#   refused-header - a placeholder token's Authorization header refused by
+#              a stand-in for a session's git proxy, and git's own
+#              credentials used instead (gcd-2354.1); described at its
+#              function below.
 #
 # Names, each proved on the real path by the cases above:
 #   VENDORED_OVERRIDES honoured         - override, package-override (and
@@ -356,6 +360,11 @@ MOVE_GV="0.4.1"
 SEMVER_SPEC="mangimangi/git-semver"
 MOVE_SEMVER="0.5.1"
 MOVE_CICD="0.6.1"
+# refused-header: the placeholder a session's token variables hold, and the
+# credential its git proxy takes (git's credential helper gives it).
+PLACEHOLDER="check-install-placeholder-token"
+PROXY_USER="check-install-proxy"
+PROXY_PASSWORD="check-install-proxy-credential"
 
 CHECKOUT="$(pwd)"
 PACKAGE_DIR="$CHECKOUT/$PACKAGE"
@@ -1235,6 +1244,113 @@ case_package_old_override() {
     echo "check-install: GIT_DEPS_OVERRIDES alone installed a at $sha"
 }
 
+# proxy_server: a stand-in for a cloud session's git proxy (gcd-2354.1), a
+# Python script run as `python3 <it> <served root> <port file>`: a loopback
+# HTTP server (127.0.0.1 only) in front of `git http-backend` serving the
+# bare repositories under <served root>. A request carrying the installer's
+# own header (Authorization: Basic x-access-token:...) is refused (403);
+# any other is answered 401 until it carries the credential git's own
+# credential helper gives ($PROXY_USER, $PROXY_PASSWORD), then served. It
+# writes its port to <port file> and stops by itself after five minutes.
+proxy_server() {
+    cat <<'PY'
+import base64, http.server, os, subprocess, sys, threading
+root, port_file = sys.argv[1:3]
+GOOD = "Basic " + base64.b64encode(
+    f"{os.environ['PROXY_USER']}:{os.environ['PROXY_PASSWORD']}".encode()).decode()
+
+class Proxy(http.server.BaseHTTPRequestHandler):
+    def handle_one(self):
+        headers = self.headers.get_all("Authorization") or []
+        for h in headers:
+            if h.startswith("Basic ") and base64.b64decode(h[6:]).startswith(b"x-access-token:"):
+                return self.reply(403)
+        if headers != [GOOD]:
+            return self.reply(401, [("WWW-Authenticate", 'Basic realm="proxy"')])
+        path, _, query = self.path.partition("?")
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        env = dict(os.environ, GIT_PROJECT_ROOT=root, GIT_HTTP_EXPORT_ALL="1",
+                   PATH_INFO=path, QUERY_STRING=query,
+                   REQUEST_METHOD=self.command, REMOTE_ADDR="127.0.0.1",
+                   CONTENT_TYPE=self.headers.get("Content-Type", ""),
+                   CONTENT_LENGTH=str(len(body)),
+                   GIT_PROTOCOL=self.headers.get("Git-Protocol", ""))
+        out = subprocess.run(["git", "http-backend"], input=body, env=env,
+                             capture_output=True).stdout
+        head, _, payload = out.partition(b"\r\n\r\n")
+        status, fields = 200, []
+        for line in head.decode().split("\r\n"):
+            name, _, value = line.partition(":")
+            if name.lower() == "status":
+                status = int(value.split()[0])
+            elif name:
+                fields.append((name, value.strip()))
+        self.reply(status, fields, payload)
+
+    def reply(self, status, fields=(), payload=b""):
+        self.send_response(status)
+        for name, value in fields:
+            self.send_header(name, value)
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    do_GET = do_POST = handle_one
+
+    def log_message(self, *args):
+        pass
+
+httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Proxy)
+threading.Timer(300, httpd.shutdown).start()
+with open(port_file + ".tmp", "w") as f:
+    f.write(str(httpd.server_port))
+os.replace(port_file + ".tmp", port_file)
+httpd.serve_forever()
+PY
+}
+
+#   refused-header - a session whose token variables hold a placeholder
+#              and whose git proxy supplies the real credential through
+#              git's own credential handling (gcd-2354.1). The scratch
+#              vendor repository (make_suite) is served over loopback HTTP
+#              by proxy_server, which refuses the installer's own
+#              Authorization header. With GH_TOKEN, GITHUB_TOKEN and
+#              CICD_READ_TOKEN set to $PLACEHOLDER and git's credential
+#              helper (through GIT_CONFIG_*) giving the proxy's credential,
+#              `.vendored/install <url>:a` exits 0, says in one line that
+#              it reads <url> without the header, installs a 1.1.0 (its
+#              registry naming <url>) and never prints the placeholder.
+case_refused_header() {
+    local log="$SCRATCH_LOG" status url helper i
+    bootstrap
+    make_suite root
+    git clone -q --bare "$SUITE" .git/served/vendor-suite.git
+    proxy_server > .git/proxy.py
+    PROXY_USER="$PROXY_USER" PROXY_PASSWORD="$PROXY_PASSWORD" \
+        python3 .git/proxy.py "$PWD/.git/served" .git/proxy.port &
+    # The server stops when the case's subshell does, whatever its end.
+    PROXY_PID=$!
+    trap 'kill "${PROXY_PID:-}" 2>/dev/null || true' EXIT
+    for ((i = 0; i < 100; i++)); do
+        [ -s .git/proxy.port ] && break
+        sleep 0.1
+    done
+    [ -s .git/proxy.port ] || fail "the stand-in git proxy did not start"
+    url="http://127.0.0.1:$(cat .git/proxy.port)/vendor-suite.git"
+    helper="!f() { echo username=$PROXY_USER; echo password=$PROXY_PASSWORD; }; f"
+    status=0
+    GH_TOKEN="$PLACEHOLDER" GITHUB_TOKEN="$PLACEHOLDER" \
+        CICD_READ_TOKEN="$PLACEHOLDER" GIT_CONFIG_COUNT=1 \
+        GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0="$helper" \
+        run_logged "$log" python3 .vendored/install "$url:a" || status=$?
+    [ "$status" -eq 0 ] \
+        || fail "the install with a placeholder token through the proxy failed (exit $status)"
+    expect_in "$log" "::notice::$url: the token's Authorization header was refused and git's own credentials worked"
+    expect_not_in "$log" "$PLACEHOLDER"
+    SUITE_URL="$url" check_package a 1.1.0
+    echo "check-install: a placeholder token's header refused, a installed with git's own credentials"
+}
+
 # package_tag_commit <tag>: the commit tag <tag> of this repository names.
 package_tag_commit() {
     local line
@@ -1556,13 +1672,13 @@ run_case() {
 }
 
 # run_once <label> [token]: the eight cases, the three regenerate cases, the
-# six package cases, the workspace, then the two moves.
+# six package cases, refused-header, the workspace, then the two moves.
 run_once() {
     local name
     for name in install labelled override remove registry upgrade first unreadable \
             regenerate regenerate-old-limit regenerate-control \
             package package-labelled package-override package-bare \
-            package-old-labels package-old-override workspace move \
+            package-old-labels package-old-override refused-header workspace move \
             move-config-registry; do
         run_case "$name" "$@"
     done

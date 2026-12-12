@@ -469,7 +469,7 @@ def _git_env(token, url=None):
     env = os.environ.copy()
     env["GIT_TERMINAL_PROMPT"] = "0"
     header = None
-    if token:
+    if token and url not in _HEADER_REFUSED:
         basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
         header = f"Authorization: Basic {basic}"
     return _auth_env(env, url, header)
@@ -482,10 +482,10 @@ def ls_remote(repo, token):
     (git does not echo headers), and it is scrubbed of it all the same.
     """
     url = vendor_git_url(repo)
-    result = subprocess.run(
+    result = _hv_read_git(url, token, lambda env: subprocess.run(
         ["git", "ls-remote", "--tags", url],
-        capture_output=True, text=True, env=_git_env(token, url),
-    )
+        capture_output=True, text=True, env=env,
+    ))
     if result.returncode != 0:
         return None, _scrub(result.stderr, token)
     return _parse_ls_remote(result.stdout), None
@@ -521,16 +521,18 @@ def _fetch_commit(url, commit, checkout, token):
     FETCH_HEAD: how an override is fetched, so the installed commit is the
     override named, whether its ref is a branch, a tag or a sha.
     """
-    env = _git_env(token, url)
-    for cmd in (["git", "init", "-q", checkout],
-                ["git", "-C", checkout, "fetch", "--depth", "1", "--quiet",
-                 url, commit],
-                ["git", "-C", checkout, "-c", "advice.detachedHead=false",
-                 "checkout", "-q", "FETCH_HEAD"]):
-        result = subprocess.run(cmd, capture_output=True, text=True, env=env)
-        if result.returncode != 0:
-            return result
-    return result
+    def run(env):
+        for cmd in (["git", "init", "-q", checkout],
+                    ["git", "-C", checkout, "fetch", "--depth", "1",
+                     "--quiet", url, commit],
+                    ["git", "-C", checkout, "-c", "advice.detachedHead=false",
+                     "checkout", "-q", "FETCH_HEAD"]):
+            result = subprocess.run(cmd, capture_output=True, text=True,
+                                    env=env)
+            if result.returncode != 0:
+                return result
+        return result
+    return _hv_read_git(url, token, run)
 
 
 @contextlib.contextmanager
@@ -551,11 +553,11 @@ def fetch_vendor(repo, tag, token, commit=None, by_commit=False):
         if by_commit:
             result = _fetch_commit(url, commit, checkout, token)
         else:
-            result = subprocess.run(
+            result = _hv_read_git(url, token, lambda env: subprocess.run(
                 ["git", "clone", "--depth", "1", "--branch", tag, "--quiet",
                  "-c", "advice.detachedHead=false", url, checkout],
-                capture_output=True, text=True, env=_git_env(token, url),
-            )
+                capture_output=True, text=True, env=env,
+            ))
         if result.returncode != 0:
             at = f"{tag} ({commit})" if by_commit else tag
             print(f"::error::Failed to fetch {repo} at {at}")
@@ -3425,7 +3427,7 @@ def _hv_git_env(token, url):
     except ValueError:
         n = 0
     values = [""]
-    if token:
+    if token and url not in _HEADER_REFUSED:
         basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
         values.append(f"Authorization: Basic {basic}")
     for i, value in enumerate(values):
@@ -3433,6 +3435,43 @@ def _hv_git_env(token, url):
         env[f"GIT_CONFIG_VALUE_{n + i}"] = value
     env["GIT_CONFIG_COUNT"] = str(n + len(values))
     return env
+
+
+# URLs whose read with the token's Authorization header failed and worked
+# without it (git's own credentials): read without the header for the rest
+# of the run, by every git command of the installer and its helpers
+# (_hv_git_env, _git_env).
+_HEADER_REFUSED = set()
+
+
+def _hv_read_git(url, token, run):
+    """run(env) for one read of `url`, retried once without the header.
+
+    `run` runs the read's git command(s) with the environment it is given
+    and returns the CompletedProcess. First with the token's header
+    (_hv_git_env). When that fails and there was a header, the same read
+    is tried once more without one: every inherited header still reset,
+    GIT_TERMINAL_PROMPT=0 kept, so git's own credentials (a credential
+    helper, a proxy) answer, as a plain `git ls-remote` would. Where a
+    proxy supplies the credential and refuses any other (GH_TOKEN and
+    GITHUB_TOKEN holding a placeholder), only that read works. When it
+    does, `url` is read that way for the rest of the run, said once on
+    stderr naming the URL (never the token). When it fails too, the first
+    result is returned, so the caller reports git's message as before. No
+    token: one read, as before.
+    """
+    result = run(_hv_git_env(token, url))
+    if result.returncode == 0 or not token or url in _HEADER_REFUSED:
+        return result
+    retry = run(_hv_git_env(None, url))
+    if retry.returncode != 0:
+        return result
+    _HEADER_REFUSED.add(url)
+    print(f"::notice::{url}: the token's Authorization header was refused "
+          "and git's own credentials worked; reading it without the "
+          "header for the rest of this run", file=sys.stderr)
+    sys.stderr.flush()
+    return retry
 
 
 def _hv_scrub(text, token):
@@ -3468,16 +3507,18 @@ def _hv_read(path):
 
 def _hv_fetch_commit(url, sha, checkout, token):
     """Fetch exactly `sha` into `checkout` (an override): init, fetch, checkout."""
-    env = _hv_git_env(token, url)
-    for cmd in (["git", "init", "-q", checkout],
-                ["git", "-C", checkout, "fetch", "--depth", "1", "--quiet",
-                 url, sha],
-                ["git", "-C", checkout, "-c", "advice.detachedHead=false",
-                 "checkout", "-q", "FETCH_HEAD"]):
-        result = subprocess.run(cmd, capture_output=True, text=True, env=env)
-        if result.returncode != 0:
-            return result
-    return result
+    def run(env):
+        for cmd in (["git", "init", "-q", checkout],
+                    ["git", "-C", checkout, "fetch", "--depth", "1",
+                     "--quiet", url, sha],
+                    ["git", "-C", checkout, "-c", "advice.detachedHead=false",
+                     "checkout", "-q", "FETCH_HEAD"]):
+            result = subprocess.run(cmd, capture_output=True, text=True,
+                                    env=env)
+            if result.returncode != 0:
+                return result
+        return result
+    return _hv_read_git(url, token, run)
 
 
 def _hv_lines(labels, token):
@@ -3516,9 +3557,9 @@ def _hv_resolve(repo, url, requested, token, allow_labelled=False,
         print(f"::warning::git-vendored: handing over to override {ref} "
               f"({sha}), not a release; labels not consulted")
         return override_version(ref, package), ref, sha
-    listed = subprocess.run(["git", "ls-remote", "--tags", url],
-                            capture_output=True, text=True,
-                            env=_hv_git_env(token, url))
+    listed = _hv_read_git(url, token, lambda env: subprocess.run(
+        ["git", "ls-remote", "--tags", url],
+        capture_output=True, text=True, env=env))
     if listed.returncode != 0:
         _hv_fail(repo, "list the tags of", _hv_scrub(listed.stderr, token),
                  package)
@@ -3637,10 +3678,10 @@ def handover(argv=None):
     checkout = tempfile.mkdtemp(prefix="gv-handover-")
     try:
         if sha is None:
-            cloned = subprocess.run(
+            cloned = _hv_read_git(url, token, lambda env: subprocess.run(
                 ["git", "clone", "--depth", "1", "--branch", tag,
                  "--quiet", "-c", "advice.detachedHead=false", url, checkout],
-                capture_output=True, text=True, env=_hv_git_env(token, url))
+                capture_output=True, text=True, env=env))
         else:
             cloned = _hv_fetch_commit(url, sha, checkout, token)
         if cloned.returncode != 0:
@@ -3844,14 +3885,16 @@ def read_labels(url, token):
     """
     if url in _LABELS_READ:
         return _LABELS_READ[url], None
-    env = _hv_git_env(token, url)
     scratch = tempfile.mkdtemp(prefix="gv-labels-")
     try:
-        _git_quiet(["git", "init", "-q", scratch], env)
-        fetched = _git_quiet(["git", "-C", scratch, "fetch", "--depth", "1",
-                              "--quiet", url, "HEAD"], env)
+        _git_quiet(["git", "init", "-q", scratch], _hv_git_env(token, url))
+        fetched = _hv_read_git(url, token, lambda env: _git_quiet(
+            ["git", "-C", scratch, "fetch", "--depth", "1", "--quiet", url,
+             "HEAD"], env))
+        env = _hv_git_env(token, url)
         if fetched.returncode != 0:
-            head = _git_quiet(["git", "ls-remote", url, "HEAD"], env)
+            head = _hv_read_git(url, token, lambda env: _git_quiet(
+                ["git", "ls-remote", url, "HEAD"], env))
             if head.returncode != 0 or head.stdout.strip():
                 return None, (f"cannot fetch the default branch of {url}: "
                               f"{_hv_scrub(fetched.stderr, token)}")
@@ -4088,13 +4131,13 @@ def resolve_override_ref(url, ref, token):
     """
     if (url, ref) in _OVERRIDE_SHAS:
         return _OVERRIDE_SHAS[(url, ref)], None
-    env = _hv_git_env(token, url)
     if len(ref) == 40 and set(ref) <= _SHA_DIGITS:
         scratch = tempfile.mkdtemp(prefix="gv-override-")
         try:
-            _git_quiet(["git", "init", "-q", scratch], env)
-            fetched = _git_quiet(["git", "-C", scratch, "fetch", "--depth",
-                                  "1", "--quiet", url, ref], env)
+            _git_quiet(["git", "init", "-q", scratch], _hv_git_env(token, url))
+            fetched = _hv_read_git(url, token, lambda env: _git_quiet(
+                ["git", "-C", scratch, "fetch", "--depth", "1", "--quiet",
+                 url, ref], env))
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
         if fetched.returncode != 0:
@@ -4102,9 +4145,9 @@ def resolve_override_ref(url, ref, token):
                           f"{_hv_scrub(fetched.stderr, token)}")
         sha = ref
     else:
-        listed = _git_quiet(["git", "ls-remote", url, f"refs/tags/{ref}",
-                             f"refs/tags/{ref}^{{}}", f"refs/heads/{ref}"],
-                            env)
+        listed = _hv_read_git(url, token, lambda env: _git_quiet(
+            ["git", "ls-remote", url, f"refs/tags/{ref}",
+             f"refs/tags/{ref}^{{}}", f"refs/heads/{ref}"], env))
         if listed.returncode != 0:
             return None, (f"cannot list the refs of {url}: "
                           f"{_hv_scrub(listed.stderr, token)}")

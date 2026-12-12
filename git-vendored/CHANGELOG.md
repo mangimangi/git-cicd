@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.2] - 2026-12-12
+
+### Fixed
+- fixed: a session whose `GH_TOKEN`/`GITHUB_TOKEN` (or `CICD_READ_TOKEN`) holds a placeholder, with the real credential supplied by a git proxy through git's own credential handling, can install and update: when a read of a vendor's repository with the installer's own `Authorization` header fails, the same read is tried once without the header (every inherited header still reset, `GIT_TERMINAL_PROMPT=0` kept, so git's credential helper or proxy answers, as a plain `git ls-remote` does). When that works the repository is read that way for the rest of the run, said once on stderr: `::notice::<url>: the token's Authorization header was refused and git's own credentials worked; reading it without the header for the rest of this run` (never the token). Every vendor read goes through it: the tag listing, the clone, the fetch of an override's commit, the labels and override reads, the handover, and `update-vendored-workspace`'s read of each repository. When both reads fail, the message is as before (`::error::Cannot access repo: ...`, git's message from the read with the header, the `CICD_READ_TOKEN` hint); with no token, one anonymous read as before. Before, `.vendored/install mangimangi/git-cicd:git-semver` failed in a medici-launched cloud session with "could not read Username" although `git ls-remote` worked. `vendor-helpers.sh`'s gh/curl reads are unchanged: they run only for an older framework that gives no `VENDOR_CHECKOUT`, and curl does not use git's credentials (gcd-2354.1)
+- `ci/check-install.sh` has the case `refused-header`: the scratch vendor repository served over loopback HTTP by a stand-in for a session's git proxy (refuses the installer's header, takes the credential git's credential helper gives), and `.vendored/install <url>:a` with every token variable set to a placeholder installs `a` and says it fell back (gcd-2354.1)
+
 ## [0.7.1] - 2026-12-12
 
 ### Fixed

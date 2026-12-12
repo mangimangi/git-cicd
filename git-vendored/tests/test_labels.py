@@ -174,8 +174,10 @@ class TestReadLabels:
         failed = subprocess.CompletedProcess([], 128, "",
                                              f"fatal: denied {TOKEN}\n")
         listed = subprocess.CompletedProcess([], 128, "", "")
+        # init; the fetch, and its retry without the header; the ls-remote
+        # of HEAD, and its retry.
         answers = iter([subprocess.CompletedProcess([], 0, "", ""), failed,
-                        listed])
+                        failed, listed, listed])
         monkeypatch.setattr(inst.subprocess, "run",
                             lambda *a, **k: next(answers))
         labels, why = inst.read_labels("https://example.invalid/x.git", TOKEN)
