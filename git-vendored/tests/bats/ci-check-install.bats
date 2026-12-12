@@ -7,8 +7,9 @@
 # eight cases (install, labelled, override, remove (with --pr), registry,
 # upgrade, first, unreadable), the three regenerate cases (regenerate,
 # regenerate-old-limit, regenerate-control), the four package cases (package,
-# package-labelled, package-override, package-bare), the move case and the
-# workspace case (update-vendored-workspace, gcd-f993.2) with their failures.
+# package-labelled, package-override, package-bare), the move cases (move,
+# move-config-registry) and the workspace case (update-vendored-workspace,
+# gcd-f993.2) with their failures.
 
 load ci-helpers
 
@@ -33,6 +34,14 @@ echo "${STUB_BOOTSTRAP_RECORDS:-$1}" > .vendored/manifests/git-vendored.version
 [ -n "${STUB_NO_PKG_REGISTRY:-}" ] || \
     echo "{\"repo\": \"${STUB_PKG_REGISTRY_REPO:-mangimangi/git-cicd}\", \"package\": \"${STUB_PKG_REGISTRY_PACKAGE-git-vendored}\"}" \
     > .vendored/manifests/git-vendored.registry
+# The commit installed: the checkout's HEAD (gcd-dd2d.3).
+echo "${STUB_BOOTSTRAP_COMMIT:-$CHECKOUT_SHA}" > .vendored/manifests/git-vendored.commit
+# An old _vendor block naming the old repository is moved (gcd-dd2d.1).
+if grep -qs mangimangi/git-vendored .vendored/configs/git-vendored.json; then
+    [ -n "${STUB_NO_CONFIG_MOVE:-}" ] || echo "{}" > .vendored/configs/git-vendored.json
+    [ -n "${STUB_MOVE_UNSAID:-}" ] || \
+        echo "Moved git-vendored to the package: .vendored/manifests/git-vendored.registry names mangimangi/git-cicd, package git-vendored (was mangimangi/git-vendored)"
+fi
 # The files it ships for git-cicd, unless a test leaves one out.
 pkg=.vendored/pkg/git-vendored
 mkdir -p "$pkg" .vendored/manifests
@@ -100,6 +109,12 @@ case "$*" in
         [ "$t" = "${STUB_NO_PACKAGE_TAG:-}" ] && exit 0
         printf 'sha-tag-%s\trefs/tags/%s\n' "$t" "$t"
         printf 'sha-commit-%s\trefs/tags/%s^{}\n' "$t" "$t" ;;
+    "ls-remote --tags --refs https://github.com/mangimangi/git-cicd.git")
+        # This repository's tags: the newest released git-vendored (the
+        # move-config-registry case).
+        for t in git-vendored/v0.6.0 "git-vendored/v${STUB_GV_NEWEST:-0.7.0}" git-semver/v0.7.1 v0.6.1; do
+            printf 'sha-tag-%s\trefs/tags/%s\n' "$t" "$t"
+        done ;;
     "-C .git/as-released.git fetch -q https://github.com/mangimangi/git-cicd.git "*)
         # The move case's stand-in for this repository as released.
         exit "${STUB_AS_RELEASED_STATUS:-0}" ;;
@@ -309,6 +324,12 @@ CICD
                     # After the move: nothing to change.
                     echo "all after the move with ${GIT_CONFIG_KEY_0:-}=${GIT_CONFIG_VALUE_0:-}" >> "$STUB_LOG"
                     [ -n "${STUB_MOVE_ALL_CHANGES:-}" ] && touch .changed
+                    # The newest release is below the candidate: not
+                    # installed (gcd-dd2d.2).
+                    [ -n "${STUB_NO_DOWN_LINE:-}" ] || \
+                        echo "::warning::git-vendored: installed 7.8.9, latest of https://github.com/mangimangi/git-cicd.git is git-vendored/v0.7.0 (0.7.0); not installed: an update to latest never goes down a version (name it with --version to install it)"
+                    [ -z "${STUB_POINTS_AT:-}" ] || \
+                        echo "::warning::git-vendored: tag git-vendored/v7.8.9 now points at x, recorded y"
                     echo "results=[]"
                     echo "changed_count=${STUB_MOVE_ALL_COUNT:-0}"
                     exit 0
@@ -502,13 +523,13 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     logged "python3 [.vendored/check] [--base] [install-commit-sha]"
     logged "check branch=chore/install-git-semver head=chore/install-git-semver"
     logged "git init -q ."
-    [ "$(count 'python3 [.vendored/install]')" -eq 41 ]
+    [ "$(count 'python3 [.vendored/install]')" -eq 47 ]
     ! logged "gh_token=$SENTINEL"
-    [ "$(count 'gh_token=<unset> others=')" -eq 107 ]
-    [ "$(count 'commit -q -m')" -eq 72 ]
-    # the candidate is bootstrapped in fifteen cases (upgrade and unreadable
+    [ "$(count 'gh_token=<unset> others=')" -eq 118 ]
+    [ "$(count 'commit -q -m')" -eq 75 ]
+    # the candidate is bootstrapped in sixteen cases (upgrade and unreadable
     # start from it), from the package directory
-    [ "$(count 'install.sh [7.8.9]')" -eq 15 ]
+    [ "$(count 'install.sh [7.8.9]')" -eq 16 ]
     no_scratch_left
 }
 
@@ -521,10 +542,10 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     [[ "$output" != *"anonymous run only"* ]]
     [[ "$output" != *"$SENTINEL"* ]]
     [[ "$output" != *outer* ]]
-    [ "$(count 'gh_token=<unset> others=')" -eq 107 ]
-    [ "$(count "gh_token=$SENTINEL others=")" -eq 107 ]
+    [ "$(count 'gh_token=<unset> others=')" -eq 118 ]
+    [ "$(count "gh_token=$SENTINEL others=")" -eq 118 ]
     ! logged "others=outer"
-    [ "$(count 'install.sh [7.8.9]')" -eq 30 ]
+    [ "$(count 'install.sh [7.8.9]')" -eq 32 ]
     no_scratch_left
 }
 
@@ -532,14 +553,14 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     run_step CICD_WRITE_TOKEN=
     [ "$status" -eq 0 ]
     [[ "$output" == *"anonymous run only"* ]]
-    [ "$(count 'install.sh [7.8.9]')" -eq 15 ]
+    [ "$(count 'install.sh [7.8.9]')" -eq 16 ]
 }
 
 @test "the checkout's extraheader is copied into the scratch, its value never printed" {
     run_step CICD_WRITE_TOKEN="$SENTINEL"
     [ "$status" -eq 0 ]
     logged "git -C $WORK get-regexp"
-    [ "$(wc -l < "$STUB_GIT_CONFIG")" -eq 38 ]
+    [ "$(wc -l < "$STUB_GIT_CONFIG")" -eq 40 ]
     while IFS=$'\t' read -r dir key value; do
         [[ "$dir" == "$WORK/.check-install."* ]]
         [ "$key" = "http.https://github.com/.extraheader" ]
@@ -1374,6 +1395,66 @@ move_fails() {
 @test "move: a stand-in release that cannot be built fails the case" {
     move_fails STUB_AS_RELEASED_STATUS=1
     [[ "$output" == *"::error::check-install: cannot fetch the tags of https://github.com/mangimangi/git-cicd.git"* ]]
+}
+
+# ── move-config-registry (gcd-dd2d) ─────────────────────────────────────
+
+@test "move-config-registry: madreperla's _vendor block, the three commands, then all against the real source" {
+    run_step
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"check-install: anonymous run, case move-config-registry, passed"* ]]
+    [[ "$output" == *"Moved git-vendored to the package: .vendored/manifests/git-vendored.registry names mangimangi/git-cicd, package git-vendored (was mangimangi/git-vendored)"* ]]
+    [[ "$output" == *"git-vendored registered by a _vendor block (madreperla's layout) moved to the package git-vendored of https://github.com/mangimangi/git-cicd.git; all kept it at 7.8.9 (newest released: 0.7.0)"* ]]
+    logged "commit -q -m git-vendored 0.4.1 registered by a _vendor block, git-semver 0.5.1, git-cicd 0.6.1"
+    logged "git ls-remote --tags --refs https://github.com/mangimangi/git-cicd.git"
+    # the all of this case runs with no stand-in for the source
+    [[ "$(grep "all after the move" "$STUB_LOG" | tail -n 1)" != *insteadOf* ]]
+    # The bootstrap, then the two installs, in the README's order, then all
+    run grep -n "install.sh \[7.8.9\]\|git-cicd:git-semver\]\|git-cicd:git-cicd\]\|all after the move" "$STUB_LOG"
+    [[ "$(tail -n 4 <<< "$output" | cut -d: -f2-)" == "install.sh [7.8.9]"*"git-cicd:git-semver]"*"git-cicd:git-cicd]"*"all after the move with "* ]]
+}
+
+@test "move-config-registry: the README names the case" {
+    grep -qF "move-config-registry" "$ROOT/README.md"
+}
+
+move_config_fails() {
+    run_step "$@"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"::error::check-install: anonymous run, case move-config-registry, failed (exit 1)"* ]]
+    [[ "$output" == *"check-install: anonymous run, case move, passed"* ]]
+    no_scratch_left
+}
+
+@test "move-config-registry: a _vendor block left naming the old repository fails the case" {
+    move_config_fails STUB_NO_CONFIG_MOVE=1
+    [[ "$output" == *"::error::check-install: .vendored/configs/git-vendored.json still holds a _vendor block or names mangimangi/git-vendored"* ]]
+}
+
+@test "move-config-registry: a bootstrap that does not say it moved fails the case" {
+    move_config_fails STUB_MOVE_UNSAID=1
+    [[ "$output" == *"::error::check-install: expected in the output: Moved git-vendored to the package"* ]]
+}
+
+@test "move-config-registry: all without the never-goes-down line while the newest release is older fails the case" {
+    move_config_fails STUB_NO_DOWN_LINE=1
+    [[ "$output" == *"::error::check-install: expected in the output: git-vendored: installed 7.8.9, latest of"* ]]
+}
+
+@test "move-config-registry: the line is not asked for once the candidate is released" {
+    run_step STUB_NO_DOWN_LINE=1 STUB_GV_NEWEST=7.8.9 STUB_POINTS_AT=1
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"case move-config-registry, passed"* ]]
+}
+
+@test "move-config-registry: a now-points-at warning before the release fails the case" {
+    move_config_fails STUB_POINTS_AT=1
+    [[ "$output" == *"::error::check-install: not expected in the output: ::warning::git-vendored: tag "* ]]
+}
+
+@test "move: a bootstrap that records another commit than the checkout's HEAD fails the case" {
+    move_fails STUB_BOOTSTRAP_COMMIT=0000000000000000000000000000000000000000
+    [[ "$output" == *"::error::check-install: git-vendored's commit is '0000000000000000000000000000000000000000', expected the checkout's HEAD $CHECKOUT_SHA"* ]]
 }
 
 
