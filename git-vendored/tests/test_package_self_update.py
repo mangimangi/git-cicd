@@ -176,8 +176,10 @@ def test_bootstrap_installs_what_0_4_1_installs_and_registers_the_package(
         (before / manifest).read_text().splitlines() + [added])
     assert (path / ".vendored/manifests/git-vendored.version").read_text() \
         == "0.5.0\n"
+    # the registry, and the commit installed (gcd-dd2d.3), 0.4.1 wrote neither
     registered = {".vendored/manifests/git-vendored.registry",
-                  ".vendored/configs/git-vendored.json"}
+                  ".vendored/configs/git-vendored.json",
+                  ".vendored/manifests/git-vendored.commit"}
     assert set(_installed_files(path)) - registered == \
         set(_installed_files(before)) | {added}
     assert not registered & set(_installed_files(before))
@@ -267,3 +269,30 @@ def test_an_override_by_the_repository_hands_over_at_its_commit(
         suite.commit_051
     assert (manifests / "git-vendored.version").read_text().strip() == \
         suite.commit_051
+
+
+def test_the_bootstrap_records_the_commit_so_the_next_install_does_not_warn(
+        suite, tmp_path):
+    """gcd-dd2d.3: a repository moved from an older install kept that
+    install's .commit, and the next install warned that the tag "now points
+    at" another commit."""
+    checkout = _clone(suite, f"{PACKAGE}/v0.5.0", tmp_path / "checkout")
+    path = _scratch(tmp_path / "adopter")
+    manifests = path / ".vendored" / "manifests"
+    manifests.mkdir(parents=True)
+    # left by an earlier install: another release's commit
+    (manifests / "git-vendored.commit").write_text(suite.commit_051 + "\n")
+    (manifests / "git-vendored.version").write_text("0.4.1\n")
+    _run(path, "bash", checkout / PACKAGE / "install.sh", "0.5.0", suite.url,
+         env=_env(VENDOR_CHECKOUT=str(checkout)))
+    tagged = _run(suite.path, "git", "rev-parse",
+                  f"{PACKAGE}/v0.5.0^{{commit}}").stdout.strip()
+    assert (manifests / "git-vendored.commit").read_text() == tagged + "\n"
+    _commit(path, "bootstrap git-vendored 0.5.0")
+
+    result = _run(path, sys.executable, ".vendored/install", PACKAGE,
+                  "--version", "0.5.0")
+    out = result.stdout + result.stderr
+    assert "now points at" not in out, out
+    assert (manifests / "git-vendored.commit").read_text() == tagged + "\n"
+    assert _run(path, "git", "status", "--porcelain").stdout == ""

@@ -16,6 +16,11 @@
 #   Exits 1 with an error on stderr when <endpoint> matches the glob in
 #   $GH_FAIL.
 #
+# git stub: `git ls-remote ...` never touches the network: it is logged and
+#   prints $GIT_LS_REMOTE (a file) when that is set and exists, else fails
+#   (exit 128) as an unreachable remote does. Every other git command runs
+#   the machine's git.
+#
 # Commands run with PATH=$RUN_PATH (default: stubs first, then the normal
 # PATH). use_no_gh drops the gh stub and builds RUN_PATH from a restricted
 # bin dir of symlinks, so no gh (stub or real) is on it.
@@ -104,7 +109,27 @@ else
     cat "$GH_LISTINGS/$path.tsv"
 fi
 STUB
-    chmod +x "$STUB_BIN/curl" "$STUB_BIN/gh"
+    local real_git
+    real_git="$(command -v git || true)"
+    cat > "$STUB_BIN/git" <<STUB
+#!/bin/bash
+for a in "\$@"; do
+    if [ "\$a" = ls-remote ]; then
+        line="git"
+        for b in "\$@"; do line+=" [\$b]"; done
+        printf '%s\\n' "\$line" >> "\$STUB_LOG"
+        if [ -n "\${GIT_LS_REMOTE:-}" ] && [ -f "\$GIT_LS_REMOTE" ]; then
+            cat "\$GIT_LS_REMOTE"
+            exit 0
+        fi
+        echo "fatal: unable to access the remote (stubbed: no network)" >&2
+        exit 128
+    fi
+done
+exec "$real_git" "\$@"
+STUB
+    unset GIT_LS_REMOTE
+    chmod +x "$STUB_BIN/curl" "$STUB_BIN/gh" "$STUB_BIN/git"
     RUN_PATH="$STUB_BIN:$PATH"
 }
 
@@ -121,6 +146,7 @@ use_no_gh() {
 # scripts need (no python3, no gh, no git), after the stubs.
 use_system_tools() {
     local sysbin="$BATS_TEST_TMPDIR/sysbin" tool src
+    rm -f "$STUB_BIN/git"
     mkdir -p "$sysbin"
     for tool in bash base64 cat chmod mkdir rm sort dirname env; do
         # Prefer the system copy: PATH may hold wrappers that need other tools.
