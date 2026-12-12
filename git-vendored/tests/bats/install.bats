@@ -958,21 +958,61 @@ PY
 
 @test "registry: an existing registry file is never overwritten" {
     # Any registry but one naming the old repository with no package (moved:
-    # the tests below).
+    # the tests below): kept, but for its `protected`, which becomes what
+    # git-vendored declares (gcd-2354.5). One that is not git-vendored's (not
+    # an object, not JSON) is kept byte for byte.
     for registry in '{"repo": "someone/git-vendored", "automerge": true}' \
             '{"repo": "mangimangi/git-vendored", "package": "git-vendored", "automerge": true}' \
-            '{"repo": "mangimangi/git-cicd", "package": "git-vendored"}' \
-            '["mangimangi/git-vendored"]' 'not json'; do
+            '{"repo": "mangimangi/git-cicd", "package": "git-vendored"}'; do
+        rm -rf .vendored .github
+        mkdir -p .vendored/manifests
+        echo "$registry" > .vendored/manifests/git-vendored.registry
+        run_install 0.5.0
+        [ "$status" -eq 0 ]
+        python3 - "$registry" <<'PY'
+import json, sys
+registry = json.load(open(".vendored/manifests/git-vendored.registry"))
+assert registry == dict(json.loads(sys.argv[1]), protected=[
+    ".vendored/**", ".github/workflows/install-vendored.yml",
+    ".github/workflows/check-vendor.yml"]), registry
+PY
+        [[ "$output" == *"git-vendored's registry: protected was null, is [\".vendored/**\", "* ]]
+        [[ "$output" != *"Registered git-vendored"* ]]
+        [[ "$output" != *"Moved git-vendored"* ]]
+        [ ! -e .vendored/configs/git-vendored.json ]
+    done
+    for registry in '["mangimangi/git-vendored"]' 'not json'; do
         rm -rf .vendored .github
         mkdir -p .vendored/manifests
         echo "$registry" > .vendored/manifests/git-vendored.registry
         run_install 0.5.0
         [ "$status" -eq 0 ]
         [ "$(registry_of)" = "$registry" ]
+        [[ "$output" != *"protected was"* ]]
         [[ "$output" != *"Registered git-vendored"* ]]
-        [[ "$output" != *"Moved git-vendored"* ]]
         [ ! -e .vendored/configs/git-vendored.json ]
     done
+}
+
+@test "registry: protected becomes what git-vendored declares, medici's .github/** replaced, once" {
+    mkdir -p .vendored/manifests
+    echo '{"repo": "mangimangi/git-cicd", "package": "git-vendored", "install_branch": "chore/install-git-vendored", "protected": [".github/**", ".vendored/**"]}' \
+        > .vendored/manifests/git-vendored.registry
+    run_install 0.5.0
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"git-vendored's registry: protected was [\".github/**\", \".vendored/**\"], is [\".vendored/**\", \".github/workflows/install-vendored.yml\", \".github/workflows/check-vendor.yml\"]"* ]]
+    python3 - <<'PY'
+import json
+registry = json.load(open(".vendored/manifests/git-vendored.registry"))
+assert registry == {
+    "repo": "mangimangi/git-cicd", "package": "git-vendored",
+    "install_branch": "chore/install-git-vendored",
+    "protected": [".vendored/**", ".github/workflows/install-vendored.yml",
+                  ".github/workflows/check-vendor.yml"]}, registry
+PY
+    run_install 0.5.0
+    [ "$status" -eq 0 ]
+    [[ "$output" != *"protected was"* ]]
 }
 
 @test "registry: a registry naming the old repository and no package is moved to the package, its other fields kept" {
@@ -992,7 +1032,9 @@ registry = json.load(open(".vendored/manifests/git-vendored.registry"))
 assert registry == {
     "repo": "mangimangi/git-cicd", "package": "git-vendored",
     "install_branch": "chore/install-git-vendored",
-    "protected": [".vendored/**"], "automerge": True}, registry
+    "protected": [".vendored/**", ".github/workflows/install-vendored.yml",
+                  ".github/workflows/check-vendor.yml"],
+    "automerge": True}, registry
 assert list(registry)[:2] == ["repo", "package"], registry
 PY
         [ ! -e .vendored/configs/git-vendored.json ]
@@ -1161,7 +1203,10 @@ registry = json.load(open(".vendored/manifests/git-vendored.registry"))
 assert registry == {
     "repo": "mangimangi/git-cicd", "package": "git-vendored",
     "install_branch": "chore/install-git-vendored",
-    "protected": [".vendored/**"], "allowed": [".vendored/config.json"]}, registry
+    # protected: what git-vendored declares (gcd-2354.5)
+    "protected": [".vendored/**", ".github/workflows/install-vendored.yml",
+                  ".github/workflows/check-vendor.yml"],
+    "allowed": [".vendored/config.json"]}, registry
 assert json.load(open(".vendored/configs/git-vendored.json")) == {"mine": 1}
 PY
     refute_old_repo
@@ -1184,7 +1229,10 @@ registry = json.load(open(".vendored/manifests/git-vendored.registry"))
 assert registry == {
     "repo": "mangimangi/git-cicd", "package": "git-vendored",
     "install_branch": "chore/install-git-vendored",
-    "private": False, "automerge": True}, registry
+    "private": False, "automerge": True,
+    # what git-vendored declares (gcd-2354.5)
+    "protected": [".vendored/**", ".github/workflows/install-vendored.yml",
+                  ".github/workflows/check-vendor.yml"]}, registry
 assert list(registry)[:2] == ["repo", "package"], registry
 assert json.load(open(".vendored/configs/git-vendored.json")) == {"tool_option": "x"}
 PY
@@ -1239,7 +1287,8 @@ PY
 import json
 assert json.load(open(".vendored/manifests/git-vendored.registry")) == {
     "repo": "mangimangi/git-cicd", "package": "git-vendored",
-    "protected": [".vendored/**"]}
+    "protected": [".vendored/**", ".github/workflows/install-vendored.yml",
+                  ".github/workflows/check-vendor.yml"]}
 assert json.load(open(".vendored/configs/git-vendored.json")) == {"tool_option": "y"}
 assert json.load(open(".vendored/config.json")) == {
     "vendors": {"pearls": {"repo": "mangimangi/pearls"}}}
@@ -1260,7 +1309,13 @@ PY
     run_install 0.5.0
     [ "$status" -eq 0 ]
     [[ "$output" == *"Moved git-vendored to the package: .vendored/config.json no longer names mangimangi/git-vendored (.vendored/manifests/git-vendored.registry is the registry)"* ]]
-    [ "$(registry_of)" = '{"repo": "mangimangi/git-cicd", "package": "git-vendored"}' ]
+    python3 - <<'PY'
+import json
+assert json.load(open(".vendored/manifests/git-vendored.registry")) == {
+    "repo": "mangimangi/git-cicd", "package": "git-vendored",
+    "protected": [".vendored/**", ".github/workflows/install-vendored.yml",
+                  ".github/workflows/check-vendor.yml"]}
+PY
     [ "$(cat .vendored/configs/git-vendored.json)" = '{}' ]
     python3 -c 'import json; assert json.load(open(".vendored/config.json")) == {"vendors": {}}'
 }

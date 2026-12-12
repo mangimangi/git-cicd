@@ -8,7 +8,8 @@
 # upgrade, first, unreadable), the three regenerate cases (regenerate,
 # regenerate-old-limit, regenerate-control), the four package cases (package,
 # package-labelled, package-override, package-bare), refused-header
-# (gcd-2354.1), manifest-drop (gcd-2354.2), the move cases (move,
+# (gcd-2354.1), manifest-drop (gcd-2354.2), registry-protected
+# (gcd-2354.5), the move cases (move,
 # move-config-registry) and the workspace case (update-vendored-workspace,
 # gcd-f993.2) with their failures.
 
@@ -311,6 +312,31 @@ case "$1" in
                 fi
                 echo "${STUB_GV_INSTALLS:-0.1.0}" > .vendored/manifests/git-vendored.version
                 exit 0 ;;
+            "git-vendored --force ")
+                # registry-protected: the forced update runs install.sh,
+                # which declares git-vendored's protected (gcd-2354.5).
+                echo "forced update with ${GIT_CONFIG_KEY_0:-}=${GIT_CONFIG_VALUE_0:-}" >> "$STUB_LOG"
+                [ -n "${STUB_FORCE_FAIL:-}" ] && exit 8
+                [ -n "${STUB_PROTECTED_KEPT:-}" ] && exit 0
+                "$REAL_PYTHON3" - "${STUB_PROTECTED_UNSAID:-}" "${STUB_PROTECTED_DROPS_FIELD:-}" <<'PY'
+import json, sys
+unsaid, drops = sys.argv[1:]
+path = ".vendored/manifests/git-vendored.registry"
+registry = json.load(open(path))
+declared = [".vendored/**", ".github/workflows/install-vendored.yml",
+            ".github/workflows/check-vendor.yml"]
+was = registry.get("protected")
+if was != declared:
+    registry["protected"] = declared
+    if drops:
+        registry.pop("install_branch", None)
+    json.dump(registry, open(path, "w"), indent=2)
+    if not unsaid:
+        print(f"git-vendored's registry: protected was {json.dumps(was)}, is "
+              f"{json.dumps(declared)} (what git-vendored declares for this "
+              f"repository; {path})")
+PY
+                exit 0 ;;
             "git-vendored --version "*)
                 # A release registering itself (GIT_VENDORED_HANDOVER set).
                 echo "register handover=${GIT_VENDORED_HANDOVER:-} version=$4" >> "$STUB_LOG"
@@ -528,6 +554,9 @@ CICD
                 echo ".vendored/manifests/git-semver.registry changes vendor-owned field: allowed"
             exit "${STUB_WIDEN_STATUS:-1}"
         fi
+        if [ "$CICD_SOURCE_BRANCH" = owner/regenerate ]; then
+            exit "${STUB_REGEN_BRANCH_STATUS:-0}"
+        fi
         if [ "$CICD_SOURCE_BRANCH" = chore/install-vendors ]; then
             exit "${STUB_MOVE_CHECK_STATUS:-0}"
         fi
@@ -584,13 +613,13 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     logged "python3 [.vendored/check] [--base] [install-commit-sha]"
     logged "check branch=chore/install-git-semver head=chore/install-git-semver"
     logged "git init -q ."
-    [ "$(count 'python3 [.vendored/install]')" -eq 50 ]
+    [ "$(count 'python3 [.vendored/install]')" -eq 52 ]
     ! logged "gh_token=$SENTINEL"
-    [ "$(count 'gh_token=<unset> others=')" -eq 125 ]
-    [ "$(count 'commit -q -m')" -eq 82 ]
-    # the candidate is bootstrapped in eighteen cases (upgrade and
+    [ "$(count 'gh_token=<unset> others=')" -eq 130 ]
+    [ "$(count 'commit -q -m')" -eq 86 ]
+    # the candidate is bootstrapped in nineteen cases (upgrade and
     # unreadable start from it), from the package directory
-    [ "$(count 'install.sh [7.8.9]')" -eq 18 ]
+    [ "$(count 'install.sh [7.8.9]')" -eq 19 ]
     no_scratch_left
 }
 
@@ -603,10 +632,10 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     [[ "$output" != *"anonymous run only"* ]]
     [[ "$output" != *"$SENTINEL"* ]]
     [[ "$output" != *outer* ]]
-    [ "$(count 'gh_token=<unset> others=')" -eq 125 ]
-    [ "$(count "gh_token=$SENTINEL others=")" -eq 125 ]
+    [ "$(count 'gh_token=<unset> others=')" -eq 130 ]
+    [ "$(count "gh_token=$SENTINEL others=")" -eq 130 ]
     ! logged "others=outer"
-    [ "$(count 'install.sh [7.8.9]')" -eq 36 ]
+    [ "$(count 'install.sh [7.8.9]')" -eq 38 ]
     no_scratch_left
 }
 
@@ -614,14 +643,14 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     run_step CICD_WRITE_TOKEN=
     [ "$status" -eq 0 ]
     [[ "$output" == *"anonymous run only"* ]]
-    [ "$(count 'install.sh [7.8.9]')" -eq 18 ]
+    [ "$(count 'install.sh [7.8.9]')" -eq 19 ]
 }
 
 @test "the checkout's extraheader is copied into the scratch, its value never printed" {
     run_step CICD_WRITE_TOKEN="$SENTINEL"
     [ "$status" -eq 0 ]
     logged "git -C $WORK get-regexp"
-    [ "$(wc -l < "$STUB_GIT_CONFIG")" -eq 44 ]
+    [ "$(wc -l < "$STUB_GIT_CONFIG")" -eq 46 ]
     while IFS=$'\t' read -r dir key value; do
         [[ "$dir" == "$WORK/.check-install."* ]]
         [ "$key" = "http.https://github.com/.extraheader" ]
@@ -1209,6 +1238,50 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     [[ "$output" == *"expected in the output: git-vendored: dropped from .vendored/manifests/git-vendored.files (not there): "* ]]
 }
 
+# ── git-vendored's declared protected (gcd-2354.5) ──────────────────────
+
+@test "registry-protected: medici's protected replaced, said once, the generated workflow passes the check" {
+    run_step CICD_WRITE_TOKEN="$SENTINEL"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"check-install: anonymous run, case registry-protected, passed"* ]]
+    [[ "$output" == *"check-install: token (CICD_WRITE_TOKEN) run, case registry-protected, passed"* ]]
+    [[ "$output" == *"git-vendored's registry: protected was [\".github/**\", \".vendored/**\"], is [\".vendored/**\", \".github/workflows/install-vendored.yml\", \".github/workflows/check-vendor.yml\"]"* ]]
+    [[ "$output" == *"check-install: medici's protected replaced by git-vendored's declared one, said once"* ]]
+    logged "check branch=owner/regenerate head=owner/regenerate"
+    [ "$(count "forced update with url.file://$WORK/.check-install.")" -eq 4 ]
+    no_scratch_left
+}
+
+@test "registry-protected: a failing update fails the step" {
+    run_step STUB_FORCE_FAIL=1
+    [ "$status" -ne 0 ]
+    [[ "$output" == *".vendored/install git-vendored --force failed"* ]]
+}
+
+@test "registry-protected: protected kept as medici's fails the step" {
+    run_step STUB_PROTECTED_KEPT=1
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"expected in the output: git-vendored's registry: protected was"* ]]
+}
+
+@test "registry-protected: the replacement not said fails the step" {
+    run_step STUB_PROTECTED_UNSAID=1
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"expected in the output: git-vendored's registry: protected was"* ]]
+}
+
+@test "registry-protected: another field lost fails the step" {
+    run_step STUB_PROTECTED_DROPS_FIELD=1
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"is not medici's with git-vendored's declared protected"* ]]
+}
+
+@test "registry-protected: the check reporting the generated workflow fails the step" {
+    run_step STUB_REGEN_BRANCH_STATUS=1
+    [ "$status" -ne 0 ]
+    [[ "$output" == *".vendored/check reports a change to .github/workflows/git-cicd-pull-request.yml"* ]]
+}
+
 # ── package vendors (gv-38d8.5) ─────────────────────────────────────────
 
 @test "package cases run by name in both runs" {
@@ -1566,9 +1639,13 @@ move_fails() {
     [[ "$output" == *"::error::check-install: expected in the output: changed_count=0"* ]]
 }
 
-@test "move: a stand-in release that cannot be built fails the case" {
-    move_fails STUB_AS_RELEASED_STATUS=1
+@test "a stand-in release that cannot be built fails the first case that builds one" {
+    # registry-protected (gcd-2354.5) builds one before move does.
+    run_step STUB_AS_RELEASED_STATUS=1
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"::error::check-install: anonymous run, case registry-protected, failed (exit 1)"* ]]
     [[ "$output" == *"::error::check-install: cannot fetch the tags of https://github.com/mangimangi/git-cicd.git"* ]]
+    no_scratch_left
 }
 
 # ── move-config-registry (gcd-dd2d) ─────────────────────────────────────
