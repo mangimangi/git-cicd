@@ -34,6 +34,25 @@
       },
       "secrets": ["CICD_WRITE_TOKEN"],
       "steps": [".vendored/pkg/git-vendored/remove-vendored.sh"]
+    },
+    "update-vendored-workspace": {
+      "name": "Update Vendored Workspace",
+      "on": ["cron"],
+      "cron": "23 7 * * *",
+      "branches": ["main"],
+      "inputs": {
+        "vendor": {
+          "description": "Vendor to update in each repository, or all",
+          "default": "all"
+        },
+        "mode": {
+          "description": "outdated: only repositories with a vendor behind; everywhere: every repository",
+          "choices": ["outdated", "everywhere"],
+          "default": "outdated"
+        }
+      },
+      "secrets": ["CICD_READ_TOKEN", "CICD_WRITE_TOKEN"],
+      "steps": [".vendored/pkg/git-vendored/update-vendored-workspace"]
     }
   }
 }
