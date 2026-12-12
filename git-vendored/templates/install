@@ -90,14 +90,19 @@ named with its labels), and a version named with --version that a label
 rules out is refused unless --allow-labelled is given (never for
 `latest`; `all` goes on with the other vendors and exits non-zero). A
 vendor whose labels file cannot be read is not installed; one with no
-labels file has no labels.
+labels file has no labels. An update to `latest` never installs a lower
+version than the one installed: when latest resolves lower, nothing is
+installed for that vendor, one ::warning:: line names the installed
+version, the resolved one and the source, and `all` goes on (exit code
+unchanged; --force does not lift it). A version named with --version is
+installed as asked, lower or not; an override is not compared.
 
 Handover: run as the installed .vendored/install for the normal update
 (`all`, `git-vendored`, or git-vendored's repo), it first resolves the
 target git-vendored (--version, default latest) through git, from its
 tags and labels or at a VENDORED_OVERRIDES override, exactly as above
 (a labelled version is refused here too), and, when that is not the
-installed version, runs that version's installer with the same arguments
+installed version (nor, for `latest`, lower than it), runs that version's installer with the same arguments
 instead of its own code, so a defect in an installed version does not
 stop the update. git-vendored never calls, installs or requires git-deps;
 a git-deps installed as a vendor is an ordinary vendor.
@@ -1784,6 +1789,20 @@ def install_existing_vendor(vendor_name, vendor_config, requested_version,
     current_version = get_current_version(vendor_name, vendor_config)
     recorded = read_manifest_commit(vendor_name)
 
+    if (requested_version == "latest" and not resolved.override
+            and not moving and goes_down(current_version, target_version)):
+        # An update to latest never goes down a version (gcd-dd2d.2): a
+        # registry still naming a source whose newest release is older
+        # than the install would undo it. --force does not lift this; a
+        # version named with --version is installed as asked.
+        shown = (f"{resolved.tag} ({target_version})" if package
+                 else target_version)
+        print(f"::warning::{vendor_name}: installed {current_version}, "
+              f"latest of {vendor_git_url(repo)} is {shown}; not installed: "
+              "an update to latest never goes down a version (name it with "
+              "--version to install it)")
+        return _result(vendor_name, current_version, resolved, False)
+
     if resolved.override:
         # A branch moves: at the override only when the ref and the commit
         # are both the recorded ones.
@@ -2916,7 +2935,9 @@ def main():
     )
     parser.add_argument(
         "--version", default="latest",
-        help="Version to install (default: latest, or $VENDORED_VERSION)"
+        help="Version to install (default: latest, or $VENDORED_VERSION); "
+             "latest never installs a lower version than the installed one, "
+             "a version named here is installed as asked"
     )
     parser.add_argument(
         "--force", action="store_true",
@@ -3518,7 +3539,10 @@ def handover(argv=None):
     is no loop). The target version is the requested one (latest by
     default), resolved from git-vendored's tags and labels, or at an
     override (_hv_resolve: `latest` is never a version a label rules out);
-    when it is the installed version (and no --force) nothing is fetched.
+    when it is the installed version (and no --force) nothing is fetched;
+    when `latest` resolves (not at an override) lower than the installed
+    version, nothing is handed over, even with --force: the installer
+    proper says so and installs nothing.
     Otherwise git-vendored is cloned at v<X.Y.Z> into a temporary
     directory outside the repository, its templates/install runs with the
     same arguments in this directory, the checkout is removed and its exit
@@ -3567,6 +3591,12 @@ def handover(argv=None):
     token = _hv_token(bool(registry.get("private")))
     version, tag, sha = _hv_resolve(repo, url, requested, token,
                                     allow_labelled, package)
+    if requested == "latest" and sha is None and goes_down(installed,
+                                                            version):
+        # latest is lower than the installed version: not handed over (the
+        # older release's installer has no such rule); the installer proper
+        # says so in one line and installs nothing (gcd-dd2d.2).
+        return None
     if version == installed and not force and (
             sha is None or _hv_read(_HV_COMMIT_FILE) == sha):
         return None
@@ -3694,6 +3724,17 @@ def _parse_version(text):
     if not parts or not all(p.isdigit() for p in parts):
         return None
     return tuple(int(p) for p in parts)
+
+
+def goes_down(installed, resolved):
+    """Whether `resolved` is a lower version than `installed`.
+
+    False when either is not a version (absent, or a commit id an override
+    install recorded): only versions are compared.
+    """
+    have = _parse_version(installed or "")
+    want = _parse_version(resolved or "")
+    return have is not None and want is not None and want < have
 
 
 def version_tags(tags, prefix=""):
