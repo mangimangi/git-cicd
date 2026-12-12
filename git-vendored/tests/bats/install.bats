@@ -1323,3 +1323,104 @@ PY
         [ ! -e .vendored/manifests/git-vendored.registry ]
     done
 }
+
+# ── the commit installed (gcd-dd2d.3) ───────────────────────────────────
+
+COMMIT_FILE=".vendored/manifests/git-vendored.commit"
+OLD_COMMIT="0123456789abcdef0123456789abcdef01234567"
+
+# make_git_checkout: the package in a scratch git repository of its own
+# ($SUITE, laid out as mangimangi/git-cicd: its files under git-vendored/),
+# committed; $HEAD_COMMIT is its HEAD.
+make_git_checkout() {
+    make_gv_checkout
+    SUITE="$BATS_TEST_TMPDIR/suite"
+    mkdir -p "$SUITE"
+    mv "$CO" "$SUITE/git-vendored"
+    git -C "$SUITE" init -q -b main
+    git -C "$SUITE" add -A
+    git -C "$SUITE" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q -m release
+    HEAD_COMMIT="$(git -C "$SUITE" rev-parse HEAD)"
+}
+
+old_commit_left() {
+    mkdir -p .vendored/manifests
+    echo "$OLD_COMMIT" > "$COMMIT_FILE"
+}
+
+@test "commit: from a VENDOR_CHECKOUT that is a git work tree, .commit is its HEAD, replacing an older one" {
+    make_git_checkout
+    old_commit_left
+    VENDOR_CHECKOUT="$SUITE" run_install 0.5.0
+    [ "$status" -eq 0 ]
+    [ "$(cat "$COMMIT_FILE")" = "$HEAD_COMMIT" ]
+    [ "$(stub_calls git)" -eq 0 ]  # no ls-remote
+    [[ "$output" != *"Not recording the commit"* ]]
+    ! grep -q commit .vendored/manifests/git-vendored.files || false
+}
+
+@test "commit: a VENDOR_CHECKOUT that is not a git work tree of its own falls to the tag's commit" {
+    make_git_checkout
+    # a plain copy, and a directory inside another repository
+    PLAIN="$BATS_TEST_TMPDIR/plain"
+    cp -R "$SUITE" "$PLAIN"
+    rm -rf "$PLAIN/.git"
+    INNER="$SUITE/inner"
+    cp -R "$PLAIN" "$INNER"
+    printf '%s\trefs/tags/git-vendored/v0.5.0\n' "$OLD_COMMIT" > "$BATS_TEST_TMPDIR/ls-remote"
+    for checkout in "$PLAIN" "$INNER"; do
+        rm -rf .vendored .github
+        old_commit_left
+        GIT_LS_REMOTE="$BATS_TEST_TMPDIR/ls-remote" VENDOR_CHECKOUT="$checkout" run_install 0.5.0
+        [ "$status" -eq 0 ]
+        [ "$(cat "$COMMIT_FILE")" = "$OLD_COMMIT" ]
+        [ "$(cat "$COMMIT_FILE")" != "$HEAD_COMMIT" ]
+    done
+}
+
+@test "commit: with nothing readable, an old .commit is removed and one line says so" {
+    make_git_checkout
+    PLAIN="$BATS_TEST_TMPDIR/plain"
+    cp -R "$SUITE" "$PLAIN"
+    rm -rf "$PLAIN/.git"
+    for how in plain-checkout download no-git; do
+        rm -rf .vendored .github
+        old_commit_left
+        case "$how" in
+            plain-checkout) VENDOR_CHECKOUT="$PLAIN" run_install 0.5.0 ;;
+            download) run_install 0.5.0 ;;  # ls-remote fails (stub: no network)
+            no-git) use_system_tools; run_install 0.5.0 ;;
+        esac
+        [ "$status" -eq 0 ]
+        [ ! -e "$COMMIT_FILE" ]
+        [ "$(grep -c "Not recording the commit of git-vendored/v0.5.0" <<<"$output")" -eq 1 ]
+    done
+}
+
+@test "commit: a commit id given as the version is the commit recorded" {
+    old_commit_left
+    commit="89abcdef0123456789abcdef0123456789abcdef"
+    run_install "$commit"
+    [ "$status" -eq 0 ]
+    [ "$(cat "$COMMIT_FILE")" = "$commit" ]
+    [ "$(stub_calls git)" -eq 0 ]
+}
+
+@test "commit: on the download path, the tag's commit by git ls-remote, the peeled line preferred" {
+    tag_sha="1111111111111111111111111111111111111111"
+    peeled="2222222222222222222222222222222222222222"
+    printf '%s\trefs/tags/git-vendored/v0.5.0\n%s\trefs/tags/git-vendored/v0.5.0^{}\n' "$tag_sha" "$peeled" \
+        > "$BATS_TEST_TMPDIR/ls-remote"
+    GIT_LS_REMOTE="$BATS_TEST_TMPDIR/ls-remote" run_install 0.5.0
+    [ "$status" -eq 0 ]
+    [ "$(cat "$COMMIT_FILE")" = "$peeled" ]
+    assert_logged "git [ls-remote] [https://github.com/mangimangi/git-cicd] [refs/tags/git-vendored/v0.5.0] [refs/tags/git-vendored/v0.5.0^{}]"
+
+    # a lightweight tag: only its own line
+    rm -rf .vendored .github
+    printf '%s\trefs/tags/git-vendored/v0.5.0\n' "$tag_sha" > "$BATS_TEST_TMPDIR/ls-remote"
+    GIT_LS_REMOTE="$BATS_TEST_TMPDIR/ls-remote" run_install 0.5.0 file:///tmp/tools
+    [ "$status" -eq 0 ]
+    [ "$(cat "$COMMIT_FILE")" = "$tag_sha" ]
+    assert_logged "git [ls-remote] [file:///tmp/tools] [refs/tags/git-vendored/v0.5.0] [refs/tags/git-vendored/v0.5.0^{}]"
+}
