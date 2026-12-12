@@ -46,8 +46,8 @@ REGISTRY = {
 
 def _env(**extra):
     env = {k: v for k, v in os.environ.items()
-           if k not in ("GIT_VENDORED_HANDOVER", "GIT_DEPS_OVERRIDES",
-                        "VENDORED_OVERRIDES", "GH_TOKEN", "GITHUB_TOKEN",
+           if k not in ("GIT_VENDORED_HANDOVER", "VENDORED_OVERRIDES",
+                        "GH_TOKEN", "GITHUB_TOKEN",
                         "CICD_READ_TOKEN", "CICD_WRITE_TOKEN", "VENDOR_PAT",
                         "GITHUB_ACTIONS", "CI", "VENDORED_VENDOR",
                         "VENDORED_VERSION", "VENDOR_PACKAGE", "VENDOR_REF",

@@ -1,7 +1,6 @@
 """No tag or release while a dependency override is active.
 
-With VENDORED_OVERRIDES set to a non-empty value (or its old name,
-GIT_DEPS_OVERRIDES, while VENDORED_OVERRIDES is unset), every path that creates or
+With VENDORED_OVERRIDES set to a non-empty value, every path that creates or
 pushes a version tag or creates a release refuses: `git-semver tag`, a
 tagging `bump` and `bump-all`, and `release` with and without a subcommand.
 Real temporary repositories with a local bare `origin` (the `world` fixture
@@ -24,7 +23,6 @@ from tests.test_default_branch import (  # noqa: F401  (world is a fixture)
 )
 
 VAR = "VENDORED_OVERRIDES"
-OLD_VAR = "GIT_DEPS_OVERRIDES"
 # A value with a ref and a path in it: neither may be printed.
 VALUE = "git-cicd=feature/secret-ref,/tmp/overrides-file.json"
 
@@ -73,7 +71,7 @@ def pr_mode(world):
 
 class TestSuiteGuard:
     def test_variable_cleared_for_the_suite(self):
-        assert VAR not in os.environ and OLD_VAR not in os.environ
+        assert VAR not in os.environ
 
 
 class TestRefusal:
@@ -88,79 +86,6 @@ class TestRefusal:
         monkeypatch.setenv(VAR, "")
         assert gs.override_refusal() is None
         gs.require_no_override()
-
-
-class TestOldName:
-    """GIT_DEPS_OVERRIDES counts unless VENDORED_OVERRIDES has a value."""
-
-    def test_old_name_alone_refuses_naming_it(self, monkeypatch):
-        monkeypatch.setenv(OLD_VAR, VALUE)
-        with pytest.raises(gs.SemverError) as exc:
-            gs.require_no_override()
-        assert f"({OLD_VAR} is set); run again without {OLD_VAR}" in str(exc.value)
-        assert "secret-ref" not in str(exc.value)
-
-    def test_old_name_empty_passes(self, monkeypatch):
-        monkeypatch.setenv(OLD_VAR, "")
-        assert gs.override_refusal() is None
-
-    def test_new_name_wins_when_both_set(self, monkeypatch):
-        monkeypatch.setenv(VAR, VALUE)
-        monkeypatch.setenv(OLD_VAR, VALUE)
-        assert f"({VAR} is set)" in gs.override_refusal()
-        assert OLD_VAR not in gs.override_refusal()
-
-    def test_new_name_set_empty_does_not_hide_old_name(self, monkeypatch):
-        """The installer installs GIT_DEPS_OVERRIDES' override when
-        VENDORED_OVERRIDES is empty, so the old name refuses."""
-        monkeypatch.setenv(VAR, "")
-        monkeypatch.setenv(OLD_VAR, VALUE)
-        assert f"({OLD_VAR} is set); run again without {OLD_VAR}" in \
-            gs.override_refusal()
-
-    def test_both_empty_pass(self, monkeypatch):
-        monkeypatch.setenv(VAR, "")
-        monkeypatch.setenv(OLD_VAR, "")
-        assert gs.override_refusal() is None
-
-    def test_tag_refused_under_old_name(self, world):
-        main = g(world.origin, "rev-parse", "main")
-        assert_refused(semver(world.repo, "tag", "--push", **{OLD_VAR: VALUE}),
-                       var=OLD_VAR)
-        assert_nothing_happened(world, main)
-
-    def test_release_refused_under_old_name(self, world):
-        pr_mode(world)
-        main = g(world.origin, "rev-parse", "main")
-        result = release(world.repo, CICD_TRIGGER="manual", CICD_HEAD=main,
-                         **{OLD_VAR: VALUE})
-        assert_refused(result, var=OLD_VAR)
-        assert result.gh == ""
-        assert_nothing_happened(world, main)
-
-    def test_release_refused_naming_new_when_both_set(self, world):
-        pr_mode(world)
-        main = g(world.origin, "rev-parse", "main")
-        result = release(world.repo, CICD_TRIGGER="manual", CICD_HEAD=main,
-                         **{VAR: VALUE, OLD_VAR: VALUE})
-        assert_refused(result)
-        assert OLD_VAR not in result.stderr
-        assert_nothing_happened(world, main)
-
-    def test_release_refused_when_new_name_empty_and_old_set(self, world):
-        pr_mode(world)
-        main = g(world.origin, "rev-parse", "main")
-        result = release(world.repo, CICD_TRIGGER="manual", CICD_HEAD=main,
-                         **{VAR: "", OLD_VAR: VALUE})
-        assert_refused(result, var=OLD_VAR)
-        assert result.gh == ""
-        assert_nothing_happened(world, main)
-
-    def test_tag_refused_when_new_name_empty_and_old_set(self, world):
-        main = g(world.origin, "rev-parse", "main")
-        assert_refused(semver(world.repo, "tag", "--push",
-                              **{VAR: "", OLD_VAR: VALUE}), var=OLD_VAR)
-        assert_nothing_happened(world, main)
 
 
 class TestGitSemver:
@@ -246,22 +171,11 @@ class TestRelease:
         assert result.gh == ""
         assert_nothing_happened(world, head)
 
-    def test_empty_value_with_old_name_set_refuses(self, world):
-        """VENDORED_OVERRIDES empty, GIT_DEPS_OVERRIDES set: the installer
-        installs the old name's override, so release refuses naming it."""
+    def test_empty_value_release(self, world):
         pr_mode(world)
         main = g(world.origin, "rev-parse", "main")
         result = release(world.repo, CICD_TRIGGER="manual", CICD_HEAD=main,
-                         **{VAR: "", OLD_VAR: VALUE})
-        assert_refused(result, var=OLD_VAR)
-        assert result.gh == ""
-        assert_nothing_happened(world, main)
-
-    def test_both_empty_release(self, world):
-        pr_mode(world)
-        main = g(world.origin, "rev-parse", "main")
-        result = release(world.repo, CICD_TRIGGER="manual", CICD_HEAD=main,
-                         **{VAR: "", OLD_VAR: ""})
+                         **{VAR: ""})
         assert result.returncode == 0, result.stderr
         assert remote_tags(world.origin) == ["v1.0.0"]
         assert "gh release create v1.0.0" in result.gh

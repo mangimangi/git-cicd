@@ -29,11 +29,8 @@
 #      git-vendored as the package of $SOURCE_URL (no registry was
 #      installed).
 #
-# No case installs git-deps or reads its repository: labels and overrides
-# are the candidate's own. The upgrade past an installed git-deps (from
-# git-vendored 0.2.3 with git-deps 0.2.0) was proved up to 0.4.0's
-# development and is no longer checked: the git-deps repository is gone.
-# The cases:
+# Labels and overrides are the candidate's own: no case installs another
+# tool to read them. The cases:
 #   install  - installs $VENDOR_SPEC at $INSTALL_VERSION through git
 #              (`.vendored/install <spec> --version ...`), then updates it to
 #              $UPDATE_VERSION through the update path (`.vendored/install
@@ -43,13 +40,15 @@
 #              --base <install commit>` passes on the update commit, run as
 #              on the vendor's install branch (CICD_SOURCE_BRANCH and
 #              GITHUB_HEAD_REF = chore/install-<name>). Nothing printed
-#              names git-deps or says labels were not consulted.
+#              says labels were not consulted.
 #   labelled - (its scratch's registry pointed back at $GV_URL, the
 #              released source, no package: an install made before the
-#              package, whose labels it reads) with no git-deps anywhere,
+#              package, whose labels it reads; every read of $GV_URL goes
+#              to gv_labelled's copy of it, whose labels are its
+#              release-labels.json, $GV_LABELS)
 #              `.vendored/install git-vendored
-#              --version $LABELLED_VERSION` (labelled `defect` in
-#              git-vendored's git-deps.labels.json, fixed in $FIXED_IN) is
+#              --version $LABELLED_VERSION` (labelled `defect` there,
+#              fixed in $FIXED_IN) is
 #              refused through the handover: it exits non-zero, prints the
 #              label and `fixed in $FIXED_IN`, and leaves `git status
 #              --porcelain` unchanged. Then `.vendored/install git-vendored`
@@ -62,12 +61,11 @@
 #              the labelled history; the candidate's installer kept, so its
 #              own resolution of latest is what runs), latest installs the
 #              version this script computes from the tags and labels read
-#              through git (release-labels.json, else
-#              git-deps.labels.json, as the installer reads them; the newest
-#              vX.Y.Z no `defect` or `eol` label rules out), never 0.0.32 or
-#              0.0.33 (the labelled history).
-#   override - (the registry pointed back at $GV_URL, as in labelled) with
-#              no git-deps anywhere, VENDORED_OVERRIDES set to
+#              through git (release-labels.json, as the installer reads
+#              them; the newest vX.Y.Z no `defect` or `eol` label rules
+#              out), never 0.0.32 or 0.0.33 (the labelled history).
+#   override - (the registry pointed back at $GV_URL, as in labelled)
+#              VENDORED_OVERRIDES set to
 #              override git-vendored ($GV_URL, by its source URL) to the
 #              commit at the head of its main branch (read with `git
 #              ls-remote`). The candidate's installer
@@ -76,11 +74,6 @@
 #              `git-vendored --pr` before changing anything, then installs
 #              git-vendored at that commit: the manifest's version and
 #              .commit are the sha, and the override line is printed.
-#              The new name is used here and below (this commit's code
-#              reads it). The cases that once kept the old name
-#              GIT_DEPS_OVERRIDES for a released handover now run the
-#              candidate's own handover or installer, which reads the new
-#              one; the old name is proved by the unit tests only.
 #              That install writes main's .vendored/install, so the
 #              candidate re-execs it (--post-install-only): the line,
 #              printed before, must be flushed first or it is lost when
@@ -135,8 +128,8 @@
 #              (a later unit).
 #   first    - from the first release with the handover, $FIRST_RELEASE,
 #              registered, with git-semver $INSTALL_VERSION installed (it
-#              sorts before git-vendored), `.vendored/install all` without
-#              git-deps must end at the newest release: version, .commit
+#              sorts before git-vendored), `.vendored/install all` must end
+#              at the newest release: version, .commit
 #              (the tag's commit) and the reported version. Until a release
 #              with the gv-27ec fix exists the newest is $KNOWN_STUCK, which
 #              leaves git-vendored at $FIRST_RELEASE: then the case asserts
@@ -203,13 +196,6 @@
 #              and b at one commit; package-bare: `<url>` of a repository
 #              with packages only fails listing `<url>:a` and `<url>:b`.
 #              Each is described at its function below.
-#   package-old-labels, package-old-override - the two old names still
-#              read (git-vendored's README, "Old names still read"), on the
-#              same scratch vendor repository: git-deps.labels.json is read
-#              when the source has no release-labels.json (and said once),
-#              and only release-labels.json once both are there;
-#              GIT_DEPS_OVERRIDES is honoured when VENDORED_OVERRIDES is
-#              unset (said once, and --pr refused naming it).
 #   refused-header - a placeholder token's Authorization header refused by
 #              a stand-in for a session's git proxy, and git's own
 #              credentials used instead (gcd-2354.1); described at its
@@ -224,14 +210,7 @@
 # Names, each proved on the real path by the cases above:
 #   VENDORED_OVERRIDES honoured         - override, package-override (and
 #                                         upgrade, unreadable, regenerate)
-#   GIT_DEPS_OVERRIDES honoured when
-#   VENDORED_OVERRIDES is unset          - package-old-override
-#   release-labels.json read            - package-labelled,
-#                                         package-old-labels (both files)
-#   git-deps.labels.json read when
-#   release-labels.json is absent        - package-old-labels (and
-#                                         labelled: mangimangi/git-vendored
-#                                         publishes only the old name)
+#   release-labels.json read            - package-labelled, labelled
 #   move     - moving an install to the packages (gcd-478d.1), the
 #              commands of git-vendored's README section "Moving an install
 #              to the packages", from the old repositories' releases:
@@ -317,7 +296,6 @@ VENDOR_SPEC="mangimangi/git-semver"
 VENDOR_NAME="git-semver"
 INSTALL_VERSION="0.1.2"
 UPDATE_VERSION="0.2.0"
-GIT_DEPS=".vendored/pkg/git-deps/git-deps"
 GV_URL="https://github.com/mangimangi/git-vendored.git"
 # This repository: the candidate is its package git-vendored.
 SOURCE_URL="https://github.com/mangimangi/git-cicd.git"
@@ -534,9 +512,42 @@ tag_commit() {
     echo "${line%%[[:space:]]*}"
 }
 
+# gv_labelled: $GV_LABELLED, a bare copy of $GV_URL (its tags, its default
+# branch as main) whose main has one commit more: release-labels.json with
+# $GV_LABELS, git-vendored's labels of its releases 0.0.32 and 0.0.33.
+# mangimangi/git-vendored publishes them under a name the installer no
+# longer reads (git-vendored 0.7.2), and no other repository is changed, so
+# the case builds the labelled source itself (rule 13). The commit is made
+# with git's plumbing (no work tree). gv_reads is the environment that sends
+# every read of $GV_URL there.
+GV_LABELLED=".git/gv-labelled.git"
+GV_LABELS='{"format": 1, "versions": {"v0.0.32": [{"name": "defect", "reason": "an install through git fails inside a CI checkout that carries its own authorization header (Cannot access repo)", "date": "2026-11-28", "commit": "406ba81ac74b2caae9d208b1a10b8e60e71d093d", "fixed_in": "0.0.34"}], "v0.0.33": [{"name": "defect", "reason": "an install through git fails inside a CI checkout that carries its own authorization header (Cannot access repo)", "date": "2026-11-28", "commit": "ea4b453aa6767e7323c25f6945e223c4fe225e1b", "fixed_in": "0.0.34"}]}}'
+gv_labelled() {
+    local blob tree head
+    git init -q --bare "$GV_LABELLED"
+    git -C "$GV_LABELLED" fetch -q "$GV_URL" '+refs/tags/*:refs/tags/*' \
+        '+HEAD:refs/heads/main' || fail "cannot fetch $GV_URL"
+    git -C "$GV_LABELLED" symbolic-ref HEAD refs/heads/main
+    printf '%s\n' "$GV_LABELS" > "$GV_LABELLED.labels"
+    blob="$(git -C "$GV_LABELLED" hash-object -w --stdin < "$GV_LABELLED.labels")"
+    git -C "$GV_LABELLED" ls-tree main > "$GV_LABELLED.tree"
+    sed -i '/\trelease-labels\.json$/d' "$GV_LABELLED.tree"
+    printf '100644 blob %s\trelease-labels.json\n' "$blob" >> "$GV_LABELLED.tree"
+    tree="$(git -C "$GV_LABELLED" mktree < "$GV_LABELLED.tree")"
+    head="$(git -C "$GV_LABELLED" -c user.name=check-install \
+        -c user.email=check-install@invalid commit-tree "$tree" -p main \
+        -m "release-labels.json")"
+    git -C "$GV_LABELLED" update-ref refs/heads/main "$head"
+}
+gv_reads() {
+    export GIT_CONFIG_COUNT=1
+    export GIT_CONFIG_KEY_0="url.file://$PWD/$GV_LABELLED.insteadOf"
+    export GIT_CONFIG_VALUE_0="$GV_URL"
+}
+
 # expected_latest: the newest v<X.Y.Z> of git-vendored no `defect` or `eol`
-# label in its release-labels.json, else git-deps.labels.json (read from its
-# default branch through git), rules out, without the v.
+# label in its release-labels.json (read from its default branch through
+# git, as the installer reads it) rules out, without the v.
 expected_latest() {
     local dir=".git/gv-labels"
     rm -rf "$dir"
@@ -544,7 +555,6 @@ expected_latest() {
     git -C "$dir" fetch -q --depth 1 "$GV_URL" HEAD \
         || fail "cannot fetch the default branch of $GV_URL"
     git -C "$dir" show FETCH_HEAD:release-labels.json > "$dir.json" 2>/dev/null \
-        || git -C "$dir" show FETCH_HEAD:git-deps.labels.json > "$dir.json" 2>/dev/null \
         || echo '{"format": 1, "versions": {}}' > "$dir.json"
     git ls-remote --tags --refs "$GV_URL" | python3 -c '
 import json, re, sys
@@ -624,7 +634,6 @@ case_install() {
     run_logged "$log" python3 .vendored/install "$VENDOR_SPEC" --version "$INSTALL_VERSION" \
         || fail "install of $VENDOR_SPEC $INSTALL_VERSION failed"
     expect_not_in "$log" "$NOT_CONSULTED"
-    expect_not_in "$log" "git-deps not found"
     check_installed "$INSTALL_VERSION"
     commit "install $VENDOR_NAME $INSTALL_VERSION"
     base="$(git rev-parse HEAD)"
@@ -640,7 +649,8 @@ case_labelled() {
     local before have want log="$SCRATCH_LOG"
     bootstrap
     set_gv_source "$GV_URL"
-    [ ! -e "$GIT_DEPS" ] || fail "git-deps is installed"
+    gv_labelled
+    gv_reads
     before="$(git status --porcelain)"
     if run_logged "$log" python3 .vendored/install git-vendored --version "$LABELLED_VERSION"; then
         fail "git-vendored $LABELLED_VERSION (labelled) was not refused"
@@ -679,7 +689,6 @@ case_override() {
     local sha before have log="$SCRATCH_LOG"
     bootstrap
     set_gv_source "$GV_URL"
-    [ ! -e "$GIT_DEPS" ] || fail "git-deps is installed"
     sha="$(git ls-remote "$GV_URL" refs/heads/main)"
     sha="${sha%%[[:space:]]*}"
     [ -n "$sha" ] || fail "cannot read the head of $GV_URL main"
@@ -1190,68 +1199,6 @@ case_package_bare() {
     [ "$(git status --porcelain)" = "$before" ] \
         || fail "the refused bare address changed the working tree"
     echo "check-install: the bare address listed packages a and b, nothing installed"
-}
-
-#   package-old-labels - git-deps.labels.json alone labels a/v1.1.0
-#              `defect`: latest of a is 1.0.0 and one line says the file is
-#              the old name of release-labels.json. Then a
-#              release-labels.json with no labels beside it: only it is
-#              read, and the update of a installs 1.1.0.
-case_package_old_labels() {
-    local log="$SCRATCH_LOG"
-    bootstrap
-    make_suite root
-    cat > "$SUITE/git-deps.labels.json" <<'JSON'
-{"format": 1, "versions": {"a/v1.1.0": [{"name": "defect", "reason": "check-install old-name label", "date": "2026-12-01", "commit": "0000000000000000000000000000000000000000", "fixed_in": "1.2.0"}]}}
-JSON
-    suite_git add -A
-    suite_git commit -q -m "old labels"
-    run_logged "$log" python3 .vendored/install "$SUITE_URL:a" \
-        || fail "latest of a under git-deps.labels.json failed"
-    expect_in "$log" "a: passed over a/v1.1.0 (newer than a/v1.0.0)"
-    expect_in "$log" "git-deps.labels.json (read from $SUITE_URL) is the old name of release-labels.json"
-    check_package a 1.0.0
-    commit "install a"
-    echo '{"format": 1, "versions": {}}' > "$SUITE/release-labels.json"
-    suite_git add -A
-    suite_git commit -q -m "new labels"
-    run_logged "$log" python3 .vendored/install a \
-        || fail "the update of a under release-labels.json failed"
-    check_package a 1.1.0
-    echo "check-install: git-deps.labels.json read alone, release-labels.json over it"
-}
-
-#   package-old-override - a installed and committed, then an unreleased
-#              commit: with VENDORED_OVERRIDES unset, `a --pr` under
-#              GIT_DEPS_OVERRIDES is refused naming it, with nothing
-#              changed, and `.vendored/install a` installs a at that commit,
-#              saying once that GIT_DEPS_OVERRIDES is the old name.
-case_package_old_override() {
-    local sha before log="$SCRATCH_LOG"
-    bootstrap
-    make_suite root
-    python3 .vendored/install "$SUITE_URL:a"
-    commit "install a"
-    echo "echo unreleased" > "$SUITE/a/tool.sh"
-    suite_git add -A
-    suite_git commit -q -m unreleased
-    sha="$(suite_git rev-parse HEAD)"
-    before="$(git status --porcelain)"
-    if run_logged "$log" env -u VENDORED_OVERRIDES \
-            GIT_DEPS_OVERRIDES="$SUITE_URL=$sha" python3 .vendored/install a --pr; then
-        fail "--pr under GIT_DEPS_OVERRIDES was not refused"
-    fi
-    expect_in "$log" "--pr is refused while GIT_DEPS_OVERRIDES is set"
-    [ "$(git status --porcelain)" = "$before" ] \
-        || fail "the refused --pr changed the working tree"
-    run_logged "$log" env -u VENDORED_OVERRIDES \
-        GIT_DEPS_OVERRIDES="$SUITE_URL=$sha" python3 .vendored/install a \
-        || fail "a under GIT_DEPS_OVERRIDES failed"
-    expect_in "$log" "a: installing override $sha ($sha)"
-    expect_in "$log" "GIT_DEPS_OVERRIDES is the old name of VENDORED_OVERRIDES"
-    [ "$(cat .vendored/manifests/a.commit)" = "$sha" ] \
-        || fail "a is not at GIT_DEPS_OVERRIDES's commit"
-    echo "check-install: GIT_DEPS_OVERRIDES alone installed a at $sha"
 }
 
 # proxy_server: a stand-in for a cloud session's git proxy (gcd-2354.1), a
@@ -1788,14 +1735,14 @@ run_case() {
 }
 
 # run_once <label> [token]: the eight cases, the three regenerate cases, the
-# six package cases, refused-header, manifest-drop, registry-protected, the
+# four package cases, refused-header, manifest-drop, registry-protected, the
 # workspace, then the two moves.
 run_once() {
     local name
     for name in install labelled override remove registry upgrade first unreadable \
             regenerate regenerate-old-limit regenerate-control \
             package package-labelled package-override package-bare \
-            package-old-labels package-old-override refused-header manifest-drop \
+            refused-header manifest-drop \
             registry-protected workspace move \
             move-config-registry; do
         run_case "$name" "$@"

@@ -2,6 +2,11 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.7.2] - 2026-12-12
+
+### Removed
+- removed: the old names are no longer read: `GIT_DEPS_OVERRIDES` (only `VENDORED_OVERRIDES` refuses a tag or release; `git-semver` and `release` both) and the labels file `git-deps.labels.json` (`label`, `unlabel` and `labels` read and write only `release-labels.json`; a repository with only the old file starts a new `release-labels.json`). README's "Old names still read" is gone. Nothing set or shipped either name since git-dev's unit B11 (gcd-2354.4)
+
 ## [0.7.1] - 2026-12-11
 
 ### Fixed

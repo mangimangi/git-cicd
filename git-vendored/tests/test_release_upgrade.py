@@ -142,7 +142,7 @@ def tool(vendor_repo):
 
 def _env():
     env = {k: v for k, v in os.environ.items()
-           if k not in ("GIT_VENDORED_HANDOVER", "GIT_DEPS_OVERRIDES",
+           if k not in ("GIT_VENDORED_HANDOVER", "VENDORED_OVERRIDES",
                         "GH_TOKEN", "GITHUB_TOKEN", "CICD_READ_TOKEN",
                         "CICD_WRITE_TOKEN", "VENDOR_PAT", "GITHUB_ACTIONS",
                         "CI", "VENDORED_VENDOR", "VENDORED_VERSION")}

@@ -131,7 +131,7 @@ VENDORED_VENDOR=git-cicd VENDORED_VERSION=latest python3 .vendored/install --pr
 
 ### Labels: versions a publisher ruled out
 
-A publisher can label a version it released `defect` (it should not be used) or `eol` (past end of life). The labels live in `release-labels.json` at the root of the publisher's default branch, format 1 (git-semver writes it with `git-semver label <version> defect --reason "..." --fixed-in <version>`). The old name `git-deps.labels.json` is still read when `release-labels.json` is not there, and the install says once on stderr that it is the old name of `release-labels.json`; when both are there, only `release-labels.json` is read (see [Old names still read](#old-names-still-read)). Publish labels as `release-labels.json`:
+A publisher can label a version it released `defect` (it should not be used) or `eol` (past end of life). The labels live in `release-labels.json` at the root of the publisher's default branch, format 1 (git-semver writes it with `git-semver label <version> defect --reason "..." --fixed-in <version>`). Only `release-labels.json` is read (from 0.7.2 on its old name is not). Publish labels as `release-labels.json`:
 
 ```json
 {"format": 1, "versions": {"v1.2.0": [{"name": "defect", "reason": "crashes on start", "date": "2026-11-28", "commit": "<sha>", "fixed_in": "1.3.0"}]}}
@@ -149,7 +149,7 @@ git-vendored reads that file itself, for every vendor and on every install, thro
 
 #### Installing at an override, for a test
 
-To test a change across two tools before either is released, install one at an unreleased ref (a branch, a tag or a full 40-hex sha) with **`VENDORED_OVERRIDES`**, which git-vendored reads itself. Its old name `GIT_DEPS_OVERRIDES` is still read when `VENDORED_OVERRIDES` has no value, and the install says once on stderr that it is the old name; when both are set, `VENDORED_OVERRIDES` wins (see [Old names still read](#old-names-still-read)). Its value is either:
+To test a change across two tools before either is released, install one at an unreleased ref (a branch, a tag or a full 40-hex sha) with **`VENDORED_OVERRIDES`**, which git-vendored reads itself. Only this name is read (from 0.7.2 on its old name is not). Its value is either:
 
 - a comma-separated list of `<name-or-source>=<ref>` pairs (when the value contains `=`; each pair is split on its last `=`), or
 - the path of a JSON file holding an object of strings, `{"<name-or-source>": "<ref>"}`.
@@ -164,8 +164,8 @@ VENDORED_OVERRIDES='git-vendored=<sha>' python3 .vendored/install git-vendored
 - The vendor is fetched at the override's commit (`git init` and `git fetch --depth 1 <url> <sha>`), whatever kind of ref it is, and its `install.sh` runs from that checkout as for a release, with `VENDOR_REF` set to the ref (the positional version argument is the bare version when the ref is a `vX.Y.Z` tag, else the ref). This installs the ref's files only for a vendor whose `install.sh` installs from `VENDOR_CHECKOUT` (git-vendored's own does).
 - `.vendored/manifests/<vendor>.version` records the ref (the bare `X.Y.Z` when the ref is a `vX.Y.Z` tag) and `.commit` the sha. The vendor counts as up to date only when both are the recorded ones, so a branch that moved is installed again.
 - One line per overridden vendor says so: `::warning::<vendor>: installing override <ref> (<sha>), not a release; labels not consulted`. Labels are not consulted for it, and `--allow-labelled` does not matter. Any other vendor in the same run resolves as usual, labels included.
-- **`--pr` is refused while `VENDORED_OVERRIDES` or `GIT_DEPS_OVERRIDES` is set** (to a non-empty value; the message names each one set), before anything is changed or pushed: an install at an unreleased ref is for a test workspace and is never proposed to a repository. This refusal comes before the missing-token one, so it is the reason given in CI or not and with a write token or without. A pull request is also never opened for a result installed at an override.
-- The handover hands over to an overridden git-vendored commit the same way, which is how an unreleased git-vendored is tested. It passes `VENDORED_OVERRIDES` on to the handed-over run under the old name too, since a release from before the rename reads only `GIT_DEPS_OVERRIDES`.
+- **`--pr` is refused while `VENDORED_OVERRIDES` is set** (to a non-empty value), before anything is changed or pushed: an install at an unreleased ref is for a test workspace and is never proposed to a repository. This refusal comes before the missing-token one, so it is the reason given in CI or not and with a write token or without. A pull request is also never opened for a result installed at an override.
+- The handover hands over to an overridden git-vendored commit the same way, which is how an unreleased git-vendored is tested.
 
 The token reaches git only through its environment (the vendor URL's HTTP header), never on a command line, and is removed from anything printed.
 
@@ -226,7 +226,7 @@ When git-cicd is installed, the removal regenerates its workflows as an install 
 
 A package vendor is removed the same way, by its vendor name (`.vendored/remove <name>`, `--pr` on `chore/remove-<name>`); the other packages of its repository are other vendors and stay.
 
-`--pr` refuses, with nothing changed, when the vendor is not installed or has no manifest, the working tree is not clean, `HEAD` is not on a branch, `chore/remove-<vendor>` exists already (here or on `origin`), there is no write token, or `VENDORED_OVERRIDES` (or its old name `GIT_DEPS_OVERRIDES`) is set. If the push or the pull request call fails, the starting branch is checked out again with the working tree as it was, and the failure is printed. Without `--pr` the command only changes the working tree; commit that on `chore/remove-<vendor>` by hand:
+`--pr` refuses, with nothing changed, when the vendor is not installed or has no manifest, the working tree is not clean, `HEAD` is not on a branch, `chore/remove-<vendor>` exists already (here or on `origin`), there is no write token, or `VENDORED_OVERRIDES` is set. If the push or the pull request call fails, the starting branch is checked out again with the working tree as it was, and the failure is printed. Without `--pr` the command only changes the working tree; commit that on `chore/remove-<vendor>` by hand:
 
 ```bash
 git checkout -b chore/remove-my-vendor
@@ -238,7 +238,7 @@ git push -u origin chore/remove-my-vendor   # then open the pull request
 
 So that nobody pushes a removal branch by hand, take the `remove-vendored` job git-vendored ships (see [The jobs git-vendored ships](#the-jobs-git-vendored-ships)): Actions tab -> **Manual** workflow -> Run workflow, job `remove-vendored`, `vendor=my-vendor`, on the branch the removal goes into. The job opens the pull request; the repository's owner reviews and merges it.
 
-The vendor check (`.vendored/check`) reads the vendors registered at the pull request's base. A vendor registered there and not on the branch is a removal, and it passes only on `chore/remove-<vendor>` (or `chore/remove-<vendor>/...`; `chore/remove-git` does not excuse `git-deps`) and only when complete, as `.vendored/remove` leaves it: every file the vendor's manifest listed at the base is deleted (a file another vendor's manifest also lists stays, unchanged: `.vendored/remove` keeps it), its `.vendored/manifests/<vendor>.*` files are deleted and its config entry is gone. A file of that vendor modified instead of removed, anything the removal left, and a protected change to another vendor are violations on that branch; on any other branch the removal itself is. The repository's owner merges the pull request; nothing merges a removal by itself.
+The vendor check (`.vendored/check`) reads the vendors registered at the pull request's base. A vendor registered there and not on the branch is a removal, and it passes only on `chore/remove-<vendor>` (or `chore/remove-<vendor>/...`; `chore/remove-git` does not excuse `git-vendored`) and only when complete, as `.vendored/remove` leaves it: every file the vendor's manifest listed at the base is deleted (a file another vendor's manifest also lists stays, unchanged: `.vendored/remove` keeps it), its `.vendored/manifests/<vendor>.*` files are deleted and its config entry is gone. A file of that vendor modified instead of removed, anything the removal left, and a protected change to another vendor are violations on that branch; on any other branch the removal itself is. The repository's owner merges the pull request; nothing merges a removal by itself.
 
 ## The jobs git-vendored ships
 
@@ -582,15 +582,6 @@ python3 .vendored/install owner/my-tool
 
 This requires the vendor repo to have updated its `install.sh` to use `$VENDOR_INSTALL_DIR`. See `docs/vendor-install-dir-guide.md` for details.
 
-## Old names still read
-
-Renamed names that git-vendored still reads, each only when its new name is absent, with one line on stderr naming the new name. Each is kept until the owner's unit B11 removes it (the upgrade check, git-dev's until it moved into this repository as `ci/check-upgrade`, passes and reads only the new names now); each is one line to delete in `templates/install` (and `templates/remove`) when it goes.
-
-| Old name | New name | Read when | Why kept |
-|---|---|---|---|
-| `GIT_DEPS_OVERRIDES` | `VENDORED_OVERRIDES` | `VENDORED_OVERRIDES` has no value (`--pr` is refused while either is set) | git-dev's upgrade check set it; kept until unit B11 |
-| `git-deps.labels.json` | `release-labels.json` | a source has no `release-labels.json` | git-semver wrote it before 0.7.0; kept until unit B11 |
-
 ## Developing git-vendored
 
 git-vendored is developed in [`mangimangi/git-cicd`](https://github.com/mangimangi/git-cicd) as its package `git-vendored/`, beside the package `git-cicd/`; its history up to 0.4.1 came across from `mangimangi/git-vendored`, which stays the released source until the package is released from here. That repository's `README.md` and `AGENTS.md` say how to work on it. Its checks run the way CI runs them, from the repository's root:
@@ -612,4 +603,4 @@ The repository's jobs are declared in its `.vendored/configs/git-cicd.json`; aft
 
 The version is raised in the pull request, not after the merge. git-vendored's version is the component `git-vendored` of the repository's `.vendored/configs/git-semver.json` (`git-vendored/VERSION`, changelog `git-vendored/CHANGELOG.md`; its files are `git-vendored/install.sh`, `git-vendored/git-host.requires.json`, `git-vendored/check-vendor-contract`, `git-vendored/templates/**`, `git-vendored/docs/**` and `git-vendored/README.md`). A pull request that changes one of them raises it on its branch with `.vendored/pkg/git-semver/git-semver bump patch --subdir git-vendored --no-push` (or `minor` / `major` when it breaks an adopter), and `check-version` confirms it against `main`. Merging into `main` (only the owner merges) runs `release`, which tags that commit `git-vendored/v<VERSION>`. Nothing is pushed to `main`.
 
-A released version found defective is labelled, not retagged: the labels file at the root of the repository's default branch (`release-labels.json`; the old name `git-deps.labels.json` is still read) holds the labels, keyed by the full tag (`git-vendored/vX.Y.Z`), written with `.vendored/pkg/git-semver/git-semver label`. The releases before 0.5.0 are tags `vX.Y.Z` of `mangimangi/git-vendored`, whose labels file stays there (v0.0.32 and v0.0.33 are labelled `defect`, fixed in 0.0.34).
+A released version found defective is labelled, not retagged: the labels file at the root of the repository's default branch (`release-labels.json`) holds the labels, keyed by the full tag (`git-vendored/vX.Y.Z`), written with `.vendored/pkg/git-semver/git-semver label`. The releases before 0.5.0 are tags `vX.Y.Z` of `mangimangi/git-vendored`, whose labels stay there under the file name git-vendored read before 0.7.2 (v0.0.32 and v0.0.33 are labelled `defect`, fixed in 0.0.34); from 0.7.2 on they are not read, and `ci/check-install.sh`'s `labelled` case publishes them as `release-labels.json` in a copy of that repository it builds.

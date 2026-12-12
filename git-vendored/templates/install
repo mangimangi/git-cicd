@@ -71,9 +71,6 @@ Environment:
                        said once; a malformed value or a ref the source does
                        not have stops the run with nothing changed. --pr is
                        refused while it is set (an empty value is unset).
-    GIT_DEPS_OVERRIDES - Old name of VENDORED_OVERRIDES: read when that has
-                       no value (said once on stderr); --pr is refused
-                       while either is set.
 
     The arguments can also be given through the environment (command-line
     arguments win):
@@ -83,8 +80,7 @@ Environment:
 
 Versions: resolved from the vendor's version tags and its publisher's
 labels (release-labels.json, format 1, at the root of the vendor's
-default branch, read through git; else its old name git-deps.labels.json,
-which git-semver writes today, said once on stderr), so `latest` is
+default branch, read through git), so `latest` is
 the newest version no `defect` or `eol` label rules out (each newer one is
 named with its labels), and a version named with --version that a label
 rules out is refused unless --allow-labelled is given (never for
@@ -104,8 +100,7 @@ tags and labels or at a VENDORED_OVERRIDES override, exactly as above
 (a labelled version is refused here too), and, when that is not the
 installed version (nor, for `latest`, lower than it), runs that version's installer with the same arguments
 instead of its own code, so a defect in an installed version does not
-stop the update. git-vendored never calls, installs or requires git-deps;
-a git-deps installed as a vendor is an ordinary vendor.
+stop the update.
     GIT_VENDORED_HANDOVER - Set (to the target version) for the target's
                             run; when set, no handover is made
 """
@@ -731,7 +726,7 @@ def _labelled(vendor_name, repo, requested_version, choice, token,
     labels as warnings and returns the version. For `latest` (every version
     is ruled out) it always refuses: the flag does not apply to `latest`.
     """
-    where = f"{labels_file_of(vendor_git_url(repo))} of {repo}"
+    where = f"{LABELS_FILE} of {repo}"
     if choice.problem == "all-labelled":
         print(f"::error::Every version of {vendor_name} is ruled out by a "
               f"label ({where}); nothing was installed")
@@ -789,8 +784,6 @@ def vendor_override(name, repo, token, package=None):
 
 def prepare_overrides(run_vendors):
     """Check VENDORED_OVERRIDES before anything changes; say unused keys.
-
-    (Or its old name GIT_DEPS_OVERRIDES, when only that is set.)
 
     `run_vendors` is [(name, vendor_config)] of the vendors the run names.
     A malformed value, or a ref one of them does not have, stops the run
@@ -866,7 +859,7 @@ def resolve_version(vendor_name, repo, requested_version, token, prefix="",
     labels, why = read_labels(vendor_git_url(repo), token)
     if labels is None:
         print(f"::error::Cannot read the labels of {repo} "
-              f"({labels_file_of(vendor_git_url(repo))}), "
+              f"({LABELS_FILE}), "
               f"so {vendor_name} is not installed (labels must be read to "
               "resolve a version)")
         print(_scrub(why, token))
@@ -2320,7 +2313,7 @@ def require_write_token_in_ci(allow_workflow_token=False):
 
 
 def refuse_pr_under_override():
-    """Fail --pr while VENDORED_OVERRIDES (or GIT_DEPS_OVERRIDES) is set.
+    """Fail --pr while VENDORED_OVERRIDES is set.
 
     Before anything changes. An override installs a vendor at an unreleased
     ref, for a test workspace: such an install is never proposed to a
@@ -3107,7 +3100,6 @@ def run(args, parser):
     """main() once the arguments are parsed."""
     # A run reads each source's labels and override refs afresh.
     _LABELS_READ.clear()
-    _LABELS_FROM.clear()
     _OVERRIDE_SHAS.clear()
 
     # Query commands: --list doesn't need a target
@@ -3590,7 +3582,7 @@ def _hv_resolve(repo, url, requested, token, allow_labelled=False,
                  package)
     labels, why = read_labels(url, token)
     if labels is None:
-        _hv_fail(repo, f"read the labels ({labels_file_of(url)}) of",
+        _hv_fail(repo, f"read the labels ({LABELS_FILE}) of",
                  _hv_scrub(why, token), package)
     prefix = f"{package}/" if package else ""
     bare = requested
@@ -3721,11 +3713,6 @@ def handover(argv=None):
               f"the update over to git-vendored {shown}")
         sys.stdout.flush()
         env = dict(os.environ, **{HANDOVER_ENV: version})
-        name, value = overrides_value()
-        if name == OVERRIDES_ENV and value.strip():
-            # A target released before the rename reads only the old name.
-            for old in OLD_OVERRIDES_ENVS:
-                env[old] = value
         code = subprocess.run([sys.executable, script, *argv],
                               env=env).returncode
     finally:
@@ -3747,8 +3734,7 @@ def handover(argv=None):
 # (names resolve at run time).
 #
 # The labels file is `release-labels.json` at the root of the source's
-# default branch (else, for one release, its old name `git-deps.labels.json`,
-# which git-semver writes today, said once on stderr), format 1: {"format": 1, "versions": {"<tag>":
+# default branch, format 1: {"format": 1, "versions": {"<tag>":
 # [{"name", "reason", "date", "commit", "fixed_in"?}, ...]}}. Keys are full
 # tag names (`vX.Y.Z`, or `<prefix>vX.Y.Z` for a component). `defect` and
 # `eol` rule a version out; any other name rules nothing out. Unknown
@@ -3757,43 +3743,11 @@ def handover(argv=None):
 # file cannot be read is not installed (never resolved from tags alone).
 
 LABELS_FILE = "release-labels.json"
-# Old name still read (README, "Old names still read"), only when a source
-# has no release-labels.json: git-semver wrote it before 0.7.0 and git-dev's
-# upgrade check reads it until its unit B11. Deleting the name ends the
-# fallback.
-OLD_LABELS_FILES = ("git-deps.labels.json",)
 LABELS_FORMAT = 1
 RULES_OUT = ("defect", "eol")
 OVERRIDES_ENV = "VENDORED_OVERRIDES"
-# Old names still read (README, "Old names still read"): each is read only
-# when its new name is absent, and said once on stderr. git-dev's upgrade
-# check sets GIT_DEPS_OVERRIDES until its unit B11. Deleting the name ends
-# its fallback; templates/remove holds the same line.
-OLD_OVERRIDES_ENVS = ("GIT_DEPS_OVERRIDES",)
 # url -> labels already read this run (each source's file is fetched once).
 _LABELS_READ = {}
-# url -> the name of the labels file read from it.
-_LABELS_FROM = {}
-# (old, new) names already said on stderr this run: each at most once.
-_OLD_NAMES_SAID = set()
-
-
-def old_name_notice(old, new, where=""):
-    """Say once a run, on stderr, that the old name `old` was read.
-
-    Renamed variables and files are read under their old name for one
-    release; the first time one is found this way the new name is given.
-    """
-    if (old, new) in _OLD_NAMES_SAID:
-        return
-    _OLD_NAMES_SAID.add((old, new))
-    print(f"git-vendored: {old}{where} is the old name of {new}; it is "
-          f"still read for this release: use {new} instead", file=sys.stderr)
-
-
-def labels_file_of(url):
-    """The labels file named in messages about `url`'s labels."""
-    return _LABELS_FROM.get(url, " or ".join((LABELS_FILE, *OLD_LABELS_FILES)))
 
 
 def _parse_ls_remote(stdout):
@@ -3899,14 +3853,12 @@ def read_labels(url, token):
     """A source's labels, {tag: [label, ...]}: (labels, None) or (None, why).
 
     The one reader of a publisher's labels: `release-labels.json` at the
-    root of `url`'s default branch, else its old name `git-deps.labels.json`
-    (said once on stderr; when both are there the old one is not read),
-    fetched with git (`git fetch --depth 1 <url> HEAD` into a temporary
-    repository, removed afterwards) under the same authorization the tag
-    listing uses (the token as the URL's scoped header, never in argv;
-    every inherited header reset). Neither file, or no default branch, is
-    no labels ({}). Read once a run per source; labels_file_of(url) names
-    the file read. The reason never holds the token.
+    root of `url`'s default branch, fetched with git (`git fetch --depth 1
+    <url> HEAD` into a temporary repository, removed afterwards) under the
+    same authorization the tag listing uses (the token as the URL's scoped
+    header, never in argv; every inherited header reset). No such file, or
+    no default branch, is no labels ({}). Read once a run per source. The
+    reason never holds the token.
     """
     if url in _LABELS_READ:
         return _LABELS_READ[url], None
@@ -3927,20 +3879,13 @@ def read_labels(url, token):
         else:
             listed = _git_quiet(["git", "-C", scratch, "ls-tree",
                                  "--name-only", "FETCH_HEAD", "--",
-                                 LABELS_FILE, *OLD_LABELS_FILES], env)
-            names = listed.stdout.split()
-            name = next((n for n in (LABELS_FILE, *OLD_LABELS_FILES)
-                         if n in names), None)
-            if name is None:
+                                 LABELS_FILE], env)
+            if LABELS_FILE not in listed.stdout.split():
                 labels = {}
             else:
-                _LABELS_FROM[url] = name
-                if name != LABELS_FILE:
-                    old_name_notice(name, LABELS_FILE,
-                                    f" (read from {url})")
                 shown = _git_quiet(["git", "-C", scratch, "show",
-                                    f"FETCH_HEAD:{name}"], env)
-                labels, why = parse_labels(shown.stdout, name)
+                                    f"FETCH_HEAD:{LABELS_FILE}"], env)
+                labels, why = parse_labels(shown.stdout)
                 if labels is None:
                     return None, why
     finally:
@@ -4008,9 +3953,7 @@ def choose_version(tags, labels, requested, prefix=""):
 
 # ── Overrides for one run (VENDORED_OVERRIDES) ────────────────────────────
 #
-# The variable is VENDORED_OVERRIDES; for one release its old name
-# GIT_DEPS_OVERRIDES is read when the new one has no value (said once on
-# stderr). The value is a comma-separated list of `<name-or-source>=<ref>` pairs when
+# The variable is VENDORED_OVERRIDES. The value is a comma-separated list of `<name-or-source>=<ref>` pairs when
 # it contains `=` (each split on its last `=`), else the path of a JSON file
 # holding an object of strings. A key names a vendor by its name or by its
 # source URL, with or without a `git:` prefix. A 40-character lowercase hex
@@ -4025,24 +3968,10 @@ _SHA_DIGITS = set("0123456789abcdef")
 _OVERRIDE_SHAS = {}
 
 
-def overrides_names_set():
-    """The override variables that have a value: new name first."""
-    return [name for name in (OVERRIDES_ENV, *OLD_OVERRIDES_ENVS)
-            if os.environ.get(name, "").strip()]
-
-
 def overrides_value():
-    """(name, value) of the override variable this run reads.
-
-    VENDORED_OVERRIDES when it has a value; else GIT_DEPS_OVERRIDES when it
-    has one (its old name, said once on stderr); else (VENDORED_OVERRIDES,
-    ""). An empty value is no value.
-    """
-    names = overrides_names_set()
-    if names and names[0] != OVERRIDES_ENV:
-        old_name_notice(names[0], OVERRIDES_ENV)
-    name = names[0] if names else OVERRIDES_ENV
-    return name, os.environ.get(name, "")
+    """(name, value) of the override variable: (VENDORED_OVERRIDES, its
+    value, "" when unset). An empty value is no value."""
+    return OVERRIDES_ENV, os.environ.get(OVERRIDES_ENV, "")
 
 
 def overrides_set():
@@ -4058,13 +3987,11 @@ def refuse_pr_while_overridden():
     """
     if not overrides_set():
         return
-    names = overrides_names_set()
-    shown = " and ".join(names)
-    verb = "are" if len(names) > 1 else "is"
-    print(f"::error::--pr is refused while {shown} {verb} set: an "
+    print(f"::error::--pr is refused while {OVERRIDES_ENV} is set: an "
           "override installs a vendor at an unreleased ref, for a test, and "
           "such an install is never proposed in a pull request.")
-    print(f"Unset {shown} to open a pull request. Nothing was changed.")
+    print(f"Unset {OVERRIDES_ENV} to open a pull request. Nothing was "
+          "changed.")
     sys.exit(1)
 
 
@@ -4209,7 +4136,7 @@ def override_version(ref, package=None):
 def find_override(name, url, token, package=None):
     """The override naming this vendor this run: (ref, sha), or None.
 
-    Reads VENDORED_OVERRIDES, else GIT_DEPS_OVERRIDES (overrides_value,
+    Reads VENDORED_OVERRIDES (overrides_value,
     parse_overrides, override_ref) and looks the ref up
     (resolve_override_ref): the one place both the installer and the
     handover take an override from. (None, why) on a malformed value or a

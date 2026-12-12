@@ -61,7 +61,7 @@ def repo(tmp_path, monkeypatch):
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     for name in ("GITHUB_HEAD_REF", "GITHUB_BASE_REF", "CICD_SOURCE_BRANCH",
-                 "GIT_DEPS_OVERRIDES"):
+                 "VENDORED_OVERRIDES"):
         monkeypatch.delenv(name, raising=False)
     work = tmp_path / "work"
     work.mkdir()
@@ -320,15 +320,6 @@ def _override(repo, monkeypatch):
     monkeypatch.setenv("VENDORED_OVERRIDES", "tool=main")
 
 
-def _old_override(repo, monkeypatch):
-    monkeypatch.setenv("GIT_DEPS_OVERRIDES", "tool=main")
-
-
-def _both_overrides(repo, monkeypatch):
-    monkeypatch.setenv("VENDORED_OVERRIDES", "tool=main")
-    monkeypatch.setenv("GIT_DEPS_OVERRIDES", "tool=main")
-
-
 def _detached(repo, monkeypatch):
     git(repo, "checkout", "-q", "--detach")
 
@@ -349,10 +340,6 @@ REFUSALS = {
                      f"The branch {BRANCH} exists already in this repository"),
     "no-token": (_no_token, "--pr needs a write token: set CICD_WRITE_TOKEN"),
     "override": (_override, "--pr is refused while VENDORED_OVERRIDES is set"),
-    "old-override": (_old_override,
-                     "--pr is refused while GIT_DEPS_OVERRIDES is set"),
-    "both-overrides": (_both_overrides, "--pr is refused while "
-                       "VENDORED_OVERRIDES and GIT_DEPS_OVERRIDES are set"),
     "detached": (_detached, "HEAD is detached"),
     "no-origin": (_no_origin, "cannot read origin"),
     "unreadable-origin": (_unreadable_origin, "cannot read origin"),
@@ -521,9 +508,7 @@ class TestFailuresRestore:
 
 # ── the code shared with install ──────────────────────────────────────────
 
-SHARED = ("WRITE_TOKEN_ENV", "OVERRIDES_ENV", "OLD_OVERRIDES_ENVS",
-          "_OLD_NAMES_SAID", "old_name_notice", "overrides_names_set",
-          "overrides_value",
+SHARED = ("WRITE_TOKEN_ENV", "OVERRIDES_ENV", "overrides_value",
           "WORKFLOWS_DIR", "write_token", "overrides_set",
           "staged_workflow_files", "unstage_workflow_files", "_auth_env",
           "_auth_header", "_scrub", "_push_url", "push_branch", "_gh_env",
@@ -572,14 +557,3 @@ class TestSharedHelpers:
         monkeypatch.chdir(tmp_path)
         subprocess.run(["git", "init", "-q"], check=True)
         assert rem._push_url() == "https://github.com/"
-
-
-def test_the_old_override_name_is_said_once_a_run(monkeypatch, capsys):
-    """GIT_DEPS_OVERRIDES alone is read, and said on stderr once a run
-    however often it is read (README, "Old names still read")."""
-    monkeypatch.setenv("GIT_DEPS_OVERRIDES", "tool=main")
-    assert rem.overrides_value() == ("GIT_DEPS_OVERRIDES", "tool=main")
-    assert rem.overrides_set()
-    err = capsys.readouterr().err
-    assert err.count("GIT_DEPS_OVERRIDES is the old name of "
-                     "VENDORED_OVERRIDES") == 1

@@ -90,13 +90,12 @@ case "$*" in
     "-C .git/gv-labels fetch -q --depth 1 https://github.com/mangimangi/git-vendored.git HEAD")
         exit "${STUB_LABELS_FETCH_STATUS:-0}" ;;
     "-C .git/gv-labels show FETCH_HEAD:release-labels.json")
-        [ -z "${STUB_NEW_LABELS:-}" ] && exit 128
-        printf '%s\n' "$STUB_NEW_LABELS"
-        exit 0 ;;
-    "-C .git/gv-labels show FETCH_HEAD:git-deps.labels.json")
         [ -n "${STUB_NO_LABELS_FILE:-}" ] && exit 128
         printf '%s\n' "$STUB_LABELS"
         exit 0 ;;
+    "-C .git/gv-labelled.git fetch -q https://github.com/mangimangi/git-vendored.git "*)
+        # labelled: the copy of git-vendored's source it builds.
+        exit "${STUB_GV_LABELLED_STATUS:-0}" ;;
     "init -q .") mkdir -p .git ;;
     "init -q -b main "*) mkdir -p "$5" ;;
     "-C "*"/vendor-suite "*" rev-parse "*) echo "suite-${!#}" ;;
@@ -227,9 +226,6 @@ case "$1" in
                 labelled=""
                 if [ -f "$suite/release-labels.json" ]; then
                     grep -q a/v1.1.0 "$suite/release-labels.json" && [ "$pkg" = a ] && labelled=1
-                elif [ -f "$suite/git-deps.labels.json" ] && [ -z "${STUB_OLD_LABELS_IGNORED:-}" ]; then
-                    [ -n "${STUB_OLD_LABELS_SILENT:-}" ] || echo "git-vendored: git-deps.labels.json (read from $suite_url) is the old name of release-labels.json; it is still read for this release: use release-labels.json instead" >&2
-                    [ "$pkg" = a ] && labelled=1
                 fi
                 if [ "$version" = 1.1.0 ] && [ -n "$labelled" ] && [ -z "${STUB_LABEL_IGNORED:-}" ]; then
                     [ -n "${STUB_PKG_REFUSAL_CHANGES:-}" ] && touch .changed
@@ -247,10 +243,8 @@ case "$1" in
                 exit 0 ;;
             "a --pr ")
                 # --pr refused while an override variable is set.
-                if [ -n "${VENDORED_OVERRIDES:-}${GIT_DEPS_OVERRIDES:-}" ] && [ -z "${STUB_OLD_PR_ALLOWED:-}" ]; then
-                    name=VENDORED_OVERRIDES
-                    [ -n "${VENDORED_OVERRIDES:-}" ] || name=GIT_DEPS_OVERRIDES
-                    echo "::error::--pr is refused while $name is set: x"
+                if [ -n "${VENDORED_OVERRIDES:-}" ]; then
+                    echo "::error::--pr is refused while VENDORED_OVERRIDES is set: x"
                     exit 1
                 fi
                 exit 0 ;;
@@ -258,11 +252,8 @@ case "$1" in
                 # A package vendor by its name: update, or an override.
                 pkg="$2"
                 suite_url="$(sed -n 's/.*"repo": "\([^"]*\)".*/\1/p' ".vendored/manifests/$pkg.registry")"
-                overrides="${VENDORED_OVERRIDES:-${GIT_DEPS_OVERRIDES:-}}"
-                if [ -n "$overrides" ] && [ -z "${VENDORED_OVERRIDES:-}" ] && [ -z "${STUB_OLD_OVERRIDE_SILENT:-}" ]; then
-                    echo "git-vendored: GIT_DEPS_OVERRIDES is the old name of VENDORED_OVERRIDES; it is still read for this release: use VENDORED_OVERRIDES instead" >&2
-                fi
-                if [ -n "$overrides" ] && [ -z "${STUB_OLD_OVERRIDE_IGNORED:-}${VENDORED_OVERRIDES:-}" ] || [ -n "${VENDORED_OVERRIDES:-}" ]; then
+                overrides="${VENDORED_OVERRIDES:-}"
+                if [ -n "$overrides" ]; then
                     sha="${overrides##*=}"
                     [ "$pkg" = "${STUB_OVERRIDE_SKIPS:-}" ] && exit 0
                     echo "::warning::$pkg: installing override $sha ($sha), not a release; labels not consulted"
@@ -273,6 +264,9 @@ case "$1" in
                 stub_package "$suite_url" "$pkg" "${STUB_UPDATE_TO:-1.1.0}" "suite-$pkg/v${STUB_UPDATE_TO:-1.1.0}^{commit}"
                 exit 0 ;;
             "git-vendored --version 0.0.33")
+                # labelled: its reads of git-vendored's source go to the
+                # copy it built.
+                echo "labelled reads ${GIT_CONFIG_KEY_0:-}=${GIT_CONFIG_VALUE_0:-}" >> "$STUB_LOG"
                 [ -n "${STUB_REFUSAL_CHANGES:-}" ] && touch .changed
                 [ -n "${STUB_NOT_REFUSED:-}" ] && exit 0
                 echo "  defect: no install works (fixed in 0.0.34)"
@@ -417,10 +411,10 @@ CICD
                     echo "changed_count=${STUB_MOVE_ALL_COUNT:-0}"
                     exit 0
                 fi
-                echo "all overrides=${VENDORED_OVERRIDES:-} old=${GIT_DEPS_OVERRIDES:-} direct=$DIRECT no_regenerate=${GIT_VENDORED_NO_REGENERATE:-}" >> "$STUB_LOG"
+                echo "all overrides=${VENDORED_OVERRIDES:-} direct=$DIRECT no_regenerate=${GIT_VENDORED_NO_REGENERATE:-}" >> "$STUB_LOG"
                 [ -n "${STUB_ALL_FAIL:-}" ] && exit 4
                 m=.vendored/manifests/git-vendored
-                overrides="${VENDORED_OVERRIDES:-${GIT_DEPS_OVERRIDES:-}}"
+                overrides="${VENDORED_OVERRIDES:-}"
                 if [ -n "$overrides" ]; then
                     # The installed installer hands over to the commit
                     # under test (the candidate run from the checkout
@@ -440,7 +434,7 @@ CICD
                         echo "results=[{\"vendor\": \"git-semver\", \"new_version\": \"0.5.0\"}, {\"vendor\": \"git-vendored\", \"new_version\": \"$sha\", \"changed\": true}]"
                         [ -n "${STUB_UNNAMED:-}" ] || {
                             echo '::error::no-such-vendor: a "not found" answer usually means a private repository; mark it private ...'
-                            echo "::error::no-such-vendor could not be read (git-deps could not read x); it was not installed"
+                            echo "::error::no-such-vendor could not be read (could not read x); it was not installed"
                         }
                         exit "${STUB_UNREADABLE_EXIT:-1}"
                     fi
@@ -482,7 +476,7 @@ CICD
                 echo "results=[{\"vendor\": \"git-semver\", \"new_version\": \"0.5.0\"}, {\"vendor\": \"git-vendored\", \"new_version\": \"${STUB_FIRST_REPORTED:-$newest}\", \"changed\": true}]"
                 exit 0 ;;
         esac
-        [ -n "${STUB_NOTE:-}" ] && echo "::warning::git-deps not found (x): labels were not consulted; resolving versions from tags alone"
+        [ -n "${STUB_NOTE:-}" ] && echo "::warning::x: labels were not consulted; resolving versions from tags alone"
         version="$4"
         [ "$version" = "${STUB_FAIL_VERSION:-}" ] && exit 5
         mkdir -p .vendored/manifests .vendored/pkg/git-semver
@@ -502,7 +496,7 @@ CICD
         fi
         ;;
     */templates/install)
-        echo "overrides=$VENDORED_OVERRIDES old=${GIT_DEPS_OVERRIDES:-}" >> "$STUB_LOG"
+        echo "overrides=$VENDORED_OVERRIDES" >> "$STUB_LOG"
         sha="${VENDORED_OVERRIDES##*=}"
         if [ "${3:-}" = "--pr" ]; then
             [ -n "${STUB_PR_ALLOWED:-}" ] && exit 0
@@ -613,13 +607,13 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     logged "python3 [.vendored/check] [--base] [install-commit-sha]"
     logged "check branch=chore/install-git-semver head=chore/install-git-semver"
     logged "git init -q ."
-    [ "$(count 'python3 [.vendored/install]')" -eq 52 ]
+    [ "$(count 'python3 [.vendored/install]')" -eq 47 ]
     ! logged "gh_token=$SENTINEL"
-    [ "$(count 'gh_token=<unset> others=')" -eq 130 ]
-    [ "$(count 'commit -q -m')" -eq 86 ]
-    # the candidate is bootstrapped in nineteen cases (upgrade and
+    [ "$(count 'gh_token=<unset> others=')" -eq 121 ]
+    [ "$(count 'commit -q -m')" -eq 75 ]
+    # the candidate is bootstrapped in seventeen cases (upgrade and
     # unreadable start from it), from the package directory
-    [ "$(count 'install.sh [7.8.9]')" -eq 19 ]
+    [ "$(count 'install.sh [7.8.9]')" -eq 17 ]
     no_scratch_left
 }
 
@@ -632,10 +626,10 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     [[ "$output" != *"anonymous run only"* ]]
     [[ "$output" != *"$SENTINEL"* ]]
     [[ "$output" != *outer* ]]
-    [ "$(count 'gh_token=<unset> others=')" -eq 130 ]
-    [ "$(count "gh_token=$SENTINEL others=")" -eq 130 ]
+    [ "$(count 'gh_token=<unset> others=')" -eq 121 ]
+    [ "$(count "gh_token=$SENTINEL others=")" -eq 121 ]
     ! logged "others=outer"
-    [ "$(count 'install.sh [7.8.9]')" -eq 38 ]
+    [ "$(count 'install.sh [7.8.9]')" -eq 34 ]
     no_scratch_left
 }
 
@@ -643,14 +637,14 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     run_step CICD_WRITE_TOKEN=
     [ "$status" -eq 0 ]
     [[ "$output" == *"anonymous run only"* ]]
-    [ "$(count 'install.sh [7.8.9]')" -eq 19 ]
+    [ "$(count 'install.sh [7.8.9]')" -eq 17 ]
 }
 
 @test "the checkout's extraheader is copied into the scratch, its value never printed" {
     run_step CICD_WRITE_TOKEN="$SENTINEL"
     [ "$status" -eq 0 ]
     logged "git -C $WORK get-regexp"
-    [ "$(wc -l < "$STUB_GIT_CONFIG")" -eq 46 ]
+    [ "$(wc -l < "$STUB_GIT_CONFIG")" -eq 42 ]
     while IFS=$'\t' read -r dir key value; do
         [[ "$dir" == "$WORK/.check-install."* ]]
         [ "$key" = "http.https://github.com/.extraheader" ]
@@ -739,7 +733,7 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     no_scratch_left
 }
 
-# ── labels and overrides, with no git-deps ────────────────────────────────
+# ── labels and overrides ──────────────────────────────────────────────────
 
 @test "install: nothing says labels were not consulted, else the step fails" {
     run_step
@@ -752,16 +746,23 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     no_scratch_left
 }
 
-@test "labelled: 0.0.33 refused with no git-deps; latest is what tags and labels give" {
+@test "labelled: 0.0.33 refused; latest is what tags and labels give" {
     run_step
     [ "$status" -eq 0 ]
     logged "python3 [.vendored/install] [git-vendored] [--version] [0.0.33]"
     logged "python3 [.vendored/install] [git-vendored] cwd="
+    # the labelled copy of git-vendored's source it builds, and reads
+    logged "git init -q --bare .git/gv-labelled.git"
+    logged "git -C .git/gv-labelled.git fetch -q https://github.com/mangimangi/git-vendored.git +refs/tags/*:refs/tags/* +HEAD:refs/heads/main"
+    logged "git -C .git/gv-labelled.git hash-object -w --stdin"
+    logged " commit-tree  -p main -m release-labels.json"
+    logged "git -C .git/gv-labelled.git mktree"
+    logged "git -C .git/gv-labelled.git update-ref refs/heads/main"
+    logged "labelled reads url.file://$WORK/.check-install."
+    logged "/.git/gv-labelled.git.insteadOf=https://github.com/mangimangi/git-vendored.git"
     logged "git init -q .git/gv-labels"
     logged "git -C .git/gv-labels fetch -q --depth 1 https://github.com/mangimangi/git-vendored.git HEAD"
     logged "git -C .git/gv-labels show FETCH_HEAD:release-labels.json"
-    logged "git -C .git/gv-labels show FETCH_HEAD:git-deps.labels.json"
-    ! logged "git-deps resolve"
     [[ "$output" == *"git-vendored 0.0.33 refused, nothing changed"* ]]
     [[ "$output" == *"latest git-vendored is 0.1.0, past the labelled history"* ]]
     [[ "$output" == *"anonymous run, case labelled, passed"* ]]
@@ -829,12 +830,12 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     [[ "$output" == *"latest git-vendored is 0.2.0, past the labelled history"* ]]
 }
 
-@test "labelled: release-labels.json, when there, is read and the old file is not" {
-    run_step STUB_NEW_LABELS='{"format": 1, "versions": {}}' STUB_GV_INSTALLS=0.2.0
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"latest git-vendored is 0.2.0, past the labelled history"* ]]
-    logged "git -C .git/gv-labels show FETCH_HEAD:release-labels.json"
-    ! logged "git -C .git/gv-labels show FETCH_HEAD:git-deps.labels.json" || false
+@test "labelled: the labelled copy that cannot be built fails the step" {
+    run_step STUB_GV_LABELLED_STATUS=128
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"cannot fetch https://github.com/mangimangi/git-vendored.git"* ]]
+    [[ "$output" == *"anonymous run, case labelled, failed"* ]]
+    no_scratch_left
 }
 
 @test "labelled: every release labelled fails the step" {
@@ -857,7 +858,7 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     logged "python3 [$WORK/git-vendored/templates/install] [git-vendored] [--pr]"
     logged "python3 [$WORK/git-vendored/templates/install] [git-vendored] cwd="
     # The new name: this commit's installer reads it; the old is not set.
-    logged "overrides=https://github.com/mangimangi/git-vendored.git=$HEAD_SHA old="
+    logged "overrides=https://github.com/mangimangi/git-vendored.git=$HEAD_SHA"
     [[ "$output" == *"git-vendored installed at override $HEAD_SHA"* ]]
     [[ "$output" == *"anonymous run, case override, passed"* ]]
     # The override is never set for the other cases' single installs.
@@ -1026,7 +1027,7 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     run_step
     [ "$status" -eq 0 ]
     logged "git -C $WORK rev-parse HEAD"
-    logged "all overrides=https://github.com/mangimangi/git-cicd.git:git-vendored=$CHECKOUT_SHA old= direct= "
+    logged "all overrides=https://github.com/mangimangi/git-cicd.git:git-vendored=$CHECKOUT_SHA direct= "
     [[ "$output" == *"all from the bootstrapped package git-vendored 7.8.9 handed over within https://github.com/mangimangi/git-cicd.git and ended at $CHECKOUT_SHA"* ]]
     [[ "$output" == *"anonymous run, case upgrade, passed"* ]]
     # No release of mangimangi/git-vendored is cloned for it: only first
@@ -1042,7 +1043,7 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
              /python3 \[.vendored\/install\] \[mangimangi\/git-semver\] \[--version\] \[0.1.2\]/ && sem { sem = "ordered" }
              /^all overrides=https/ { print sem; exit }' "$STUB_LOG"
     [ "$output" = ordered ]
-    [ "$(grep -cx "all overrides= old= direct= no_regenerate=" "$STUB_LOG")" -eq 1 ]
+    [ "$(grep -cx "all overrides= direct= no_regenerate=" "$STUB_LOG")" -eq 1 ]
 }
 
 @test "upgrade: a registry that does not name the package fails the step" {
@@ -1287,54 +1288,12 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
 @test "package cases run by name in both runs" {
     run_step CICD_WRITE_TOKEN="$SENTINEL"
     [ "$status" -eq 0 ]
-    for name in package package-labelled package-override package-bare \
-            package-old-labels package-old-override; do
+    for name in package package-labelled package-override package-bare; do
         [[ "$output" == *"check-install: anonymous run, case $name, passed"* ]]
         [[ "$output" == *"check-install: token (CICD_WRITE_TOKEN) run, case $name, passed"* ]]
     done
     [[ "$output" != *"$SENTINEL"* ]]
     no_scratch_left
-}
-
-@test "package-old-labels: git-deps.labels.json read alone and said, release-labels.json over it" {
-    run_step
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"git-deps.labels.json (read from file://$WORK/.check-install."* ]]
-    [[ "$output" == *"check-install: git-deps.labels.json read alone, release-labels.json over it"* ]]
-}
-
-@test "package-old-labels: the old labels file not read fails the step" {
-    run_step STUB_OLD_LABELS_IGNORED=1
-    [ "$status" -ne 0 ]
-    [[ "$output" == *"case package-old-labels, failed"* ]]
-}
-
-@test "package-old-labels: the old name not said fails the step" {
-    run_step STUB_OLD_LABELS_SILENT=1
-    [ "$status" -ne 0 ]
-    [[ "$output" == *"expected in the output: git-deps.labels.json (read from"* ]]
-}
-
-@test "package-old-override: GIT_DEPS_OVERRIDES alone refuses --pr and installs a at the commit" {
-    run_step
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"--pr is refused while GIT_DEPS_OVERRIDES is set"* ]]
-    [[ "$output" == *"check-install: GIT_DEPS_OVERRIDES alone installed a at "* ]]
-}
-
-@test "package-old-override: --pr not refused fails the step" {
-    run_step STUB_OLD_PR_ALLOWED=1
-    [ "$status" -ne 0 ]
-    [[ "$output" == *"--pr under GIT_DEPS_OVERRIDES was not refused"* ]]
-}
-
-@test "package-old-override: GIT_DEPS_OVERRIDES ignored or not said fails the step" {
-    run_step STUB_OLD_OVERRIDE_IGNORED=1
-    [ "$status" -ne 0 ]
-    [[ "$output" == *"case package-old-override, failed"* ]]
-    run_step STUB_OLD_OVERRIDE_SILENT=1
-    [ "$status" -ne 0 ]
-    [[ "$output" == *"expected in the output: GIT_DEPS_OVERRIDES is the old name of VENDORED_OVERRIDES"* ]]
 }
 
 @test "package: added at 1.0.0, updated, removed; the check on each branch" {
@@ -1472,8 +1431,8 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     # its registry pointed at the package, the candidate run from the
     # checkout installs this repository's commit under test
     logged "python3 [$WORK/git-vendored/templates/install] [all]"
-    logged "all overrides=https://github.com/mangimangi/git-cicd.git:git-vendored=$CHECKOUT_SHA old= direct=1 no_regenerate="
-    logged "all overrides=https://github.com/mangimangi/git-cicd.git:git-vendored=$CHECKOUT_SHA old= direct=1 no_regenerate=1"
+    logged "all overrides=https://github.com/mangimangi/git-cicd.git:git-vendored=$CHECKOUT_SHA direct=1 no_regenerate="
+    logged "all overrides=https://github.com/mangimangi/git-cicd.git:git-vendored=$CHECKOUT_SHA direct=1 no_regenerate=1"
     logged "commit -q -m git-vendored's registry names https://github.com/mangimangi/git-cicd.git:git-vendored"
     logged "check branch=chore/install-git-vendored head=chore/install-git-vendored"
     [[ "$output" == *"all from git-vendored 0.3.3 to $CHECKOUT_SHA regenerated .github/workflows/git-cicd-manual-update-vendored.yml in the update's commit; git-cicd verify and the vendor check pass"* ]]
