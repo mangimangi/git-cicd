@@ -49,18 +49,30 @@
 #     install only (no earlier git-vendored install), and not one whose job
 #     the repository's git-cicd config already runs; an upgrade never adds one
 #   - Preserves .vendored/config.json (only creates if missing)
-#   - Writes manifest to $VENDOR_MANIFEST and .vendored/manifests/ (v2 contract)
+#   - Writes manifest to $VENDOR_MANIFEST and .vendored/manifests/ (v2 contract):
+#     git-vendored.files, git-vendored.version, and git-vendored.commit, the
+#     commit installed (VENDOR_CHECKOUT's HEAD when it is a git work tree of
+#     its own, else a commit id given as the version, else the tag's commit
+#     in $VENDOR_REPO by git ls-remote); when none can be read, an earlier
+#     .commit is removed and one line says so
 #   - Registers git-vendored when nothing does yet (no
-#     .vendored/manifests/git-vendored.registry and no
-#     .vendored/configs/git-vendored.json naming a repo): writes the registry
-#     naming $VENDOR_REPO (mangimangi/git-cicd) and the package git-vendored,
-#     and a `{}` .vendored/configs/git-vendored.json when that is missing, so
-#     the next update hands over within the package's own tag series. An
-#     existing registry is never overwritten, but a registry file naming the
-#     old repository mangimangi/git-vendored and no package (an install of a
-#     release of that repository) is moved to the package: its repo and
-#     package rewritten, its other fields kept. Neither file is in the
-#     manifest.
+#     .vendored/manifests/git-vendored.registry, no
+#     .vendored/configs/git-vendored.json naming a repo, and no entry naming
+#     a repo in .vendored/config.json's vendors while .vendored/configs/
+#     holds no .json file): writes the registry naming $VENDOR_REPO
+#     (mangimangi/git-cicd) and the package git-vendored, and a `{}`
+#     .vendored/configs/git-vendored.json when that is missing, so the next
+#     update hands over within the package's own tag series. An existing
+#     registry is never overwritten, but a registration naming the old
+#     repository mangimangi/git-vendored and no package (an install of a
+#     release of that repository) is moved to the package, in every form the
+#     installer reads: a registry file, a _vendor block or the top-level
+#     registry fields of .vendored/configs/git-vendored.json (both moved
+#     into the registry file, the config's other keys kept), or an entry in
+#     .vendored/config.json's vendors (rewritten in place while
+#     .vendored/configs/ holds no .json file, else moved into the registry
+#     file); its repo and package are rewritten, its other fields kept, one
+#     line for each move. Neither file is in the manifest.
 #   - Cleans up old .vendored/add and .vendored/update (merged into install)
 #   - Cleans up deprecated .vendored/.version (replaced by manifests)
 #
@@ -293,33 +305,71 @@ install_workflow "check-vendor.yml" ".vendored/check"
 # own, naming this repository and the package, so the next update's handover
 # resolves git-vendored in the package's tag series ($PACKAGE/vX.Y.Z) of
 # $VENDORED_REPO, not in mangimangi/git-vendored's (an older release). An
-# existing registry, in either place the installer reads one, is never
-# overwritten, but for one: a registry file naming git-vendored's old
+# existing registry, in any place the installer reads one, is never
+# overwritten, but for one: a registration naming git-vendored's old
 # repository (mangimangi/git-vendored, as owner/repo or its github.com URL)
 # and no package, left by a release of that repository, is moved to the
-# package when installing from it: its repo becomes $VENDORED_REPO and its
-# package git-vendored, its other fields kept. Without that, the next update
-# would resolve git-vendored in the old repository's tags and hand over to
-# an older release (gcd-478d.1: moving an install to the packages).
+# package when installing from it (gcd-478d.1, gcd-dd2d.1). Every form the
+# installer reads is moved:
+#   - a registry file .vendored/manifests/git-vendored.registry: its repo
+#     becomes $VENDORED_REPO and its package git-vendored, other fields kept;
+#   - a _vendor block in .vendored/configs/git-vendored.json: with no
+#     registry file, the registry file is written from the block (rewritten
+#     as above); the block is removed from the config, its other keys kept
+#     (with a registry file, the block is removed: the file is what is read);
+#   - the pre-_vendor form, registry fields (REGISTRY_FIELDS of the
+#     installer) at the top of .vendored/configs/git-vendored.json: they
+#     move into the registry file the same way, every other key stays;
+#   - an entry vendors["git-vendored"] in .vendored/config.json: while
+#     .vendored/configs/ holds no .json file (the installer still reads
+#     config.json, and splits it on its next run), the entry is rewritten in
+#     place and nothing else is written (a configs/git-vendored.json would
+#     stop every other vendor in config.json being read); otherwise the
+#     entry is removed, and with no registry installed it becomes the
+#     registry file (its other fields a configs/git-vendored.json when that
+#     is missing).
+# With no registration at all, the registry below is written. Without that
+# move, the next update would resolve git-vendored in the old repository's
+# tags and install an older release over this one.
 REGISTRY_FILE=".vendored/manifests/$PACKAGE.registry"
 REGISTRY_CONFIG=".vendored/configs/$PACKAGE.json"
+CONFIG_JSON=".vendored/config.json"
+CONFIGS_DIR=".vendored/configs"
+# registry_installed: is git-vendored registered: a registry file, a config
+# naming a repo (in its _vendor block, else at its top level), or, while
+# .vendored/configs/ holds no .json file, an entry in config.json's vendors
+# naming a repo? Without python3 to read them, a config file is counted and
+# config.json is not (as before 0.7.1).
 registry_installed() {
     [ -e "$REGISTRY_FILE" ] && return 0
-    [ -f "$REGISTRY_CONFIG" ] || return 1
-    # A config file: does it name a repo (in its _vendor block, else at its
-    # top level)? Without python3 to read it, it is left as it is.
-    command -v python3 &>/dev/null || return 0
-    python3 - "$REGISTRY_CONFIG" <<'PY'
-import json, sys
+    if ! command -v python3 &>/dev/null; then
+        [ -f "$REGISTRY_CONFIG" ]
+        return
+    fi
+    python3 - "$REGISTRY_CONFIG" "$CONFIG_JSON" "$CONFIGS_DIR" "$PACKAGE" <<'PY'
+import json, os, sys
+config, config_json, configs_dir, package = sys.argv[1:]
+def load(path):
+    with open(path) as f:
+        return json.load(f)
+if os.path.isfile(config):
+    try:
+        data = load(config)
+    except (OSError, ValueError):
+        sys.exit(0)  # unreadable: not this installer's to replace
+    if not isinstance(data, dict):
+        sys.exit(0)
+    block = data.get("_vendor") if isinstance(data.get("_vendor"), dict) else data
+    sys.exit(0 if block.get("repo") else 1)
+if os.path.isdir(configs_dir) and any(
+        f.endswith(".json") for f in os.listdir(configs_dir)):
+    sys.exit(1)  # config.json's vendors are no longer read
 try:
-    with open(sys.argv[1]) as f:
-        data = json.load(f)
-except (OSError, ValueError):
-    sys.exit(0)  # unreadable: not this installer's to replace
-if not isinstance(data, dict):
-    sys.exit(0)
-block = data.get("_vendor") if isinstance(data.get("_vendor"), dict) else data
-sys.exit(0 if block.get("repo") else 1)
+    vendors = load(config_json).get("vendors")
+    entry = vendors.get(package)
+except (OSError, ValueError, AttributeError):
+    sys.exit(1)
+sys.exit(0 if isinstance(entry, dict) and entry.get("repo") else 1)
 PY
 }
 json_string() {
@@ -328,18 +378,23 @@ json_string() {
     s="${s//\"/\\\"}"
     printf '"%s"' "$s"
 }
-# move_old_registry: the registry file, when it names the old repository
-# and no package, rewritten to name $VENDORED_REPO and the package. Only
-# when installing the package (not from a checkout laid out as the old
-# repository) of another repository than the old one; without python3 it is
-# left as it is.
+# move_old_registry: every registration naming the old repository and no
+# package moved to $VENDORED_REPO and the package (the forms above), one
+# line each. Only when installing the package (not from a checkout laid out
+# as the old repository) of another repository than the old one; without
+# python3 everything is left as it is. A form naming another repository or
+# a package is left byte for byte; a rerun changes nothing.
 OLD_REPO="mangimangi/git-vendored"
 move_old_registry() {
-    [ -f "$REGISTRY_FILE" ] && [ -n "$SOURCE_DIR" ] || return 0
+    [ -n "$SOURCE_DIR" ] || return 0
     command -v python3 &>/dev/null || return 0
-    python3 - "$REGISTRY_FILE" "$OLD_REPO" "$VENDORED_REPO" "$PACKAGE" <<'PY'
-import json, sys
-path, old, repo, package = sys.argv[1:]
+    python3 - "$REGISTRY_FILE" "$REGISTRY_CONFIG" "$CONFIG_JSON" "$CONFIGS_DIR" \
+            "$OLD_REPO" "$VENDORED_REPO" "$PACKAGE" <<'PY'
+import json, os, sys
+registry_file, config, config_json, configs_dir, old, repo, package = sys.argv[1:]
+# The installer's REGISTRY_FIELDS (templates/install)
+REGISTRY_FIELDS = ("repo", "package", "install_branch", "protected", "allowed",
+                   "private", "automerge", "dogfood", "dependency_mode", "support")
 def key(r):
     r = str(r or "").strip().rstrip("/")
     if r.endswith(".git"):
@@ -349,21 +404,82 @@ def key(r):
         if r.lower().startswith(prefix):
             r = r[len(prefix):]
     return r.lower()
-try:
-    with open(path) as f:
-        registry = json.load(f)
-except (OSError, ValueError):
-    sys.exit(0)  # unreadable: not this installer's to replace
-if (not isinstance(registry, dict) or registry.get("package")
-        or key(registry.get("repo")) != key(old) or key(repo) == key(old)):
+if key(repo) == key(old):
     sys.exit(0)
-moved = {"repo": repo, "package": package}
-moved.update((k, v) for k, v in registry.items() if k not in moved)
-with open(path, "w") as f:
-    json.dump(moved, f, indent=2)
-    f.write("\n")
-print(f"Moved git-vendored to the package: {path} names {repo}, "
-      f"package {package} (was {registry.get('repo')})")
+def load(path):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None  # unreadable: not this installer's to replace
+def save(path, data):
+    with open(path, "w") as f:
+        json.dump(data, f, indent=2)
+        f.write("\n")
+def names_old(d):
+    return (isinstance(d, dict) and not d.get("package")
+            and key(d.get("repo")) == key(old))
+def moved(d):
+    m = {"repo": repo, "package": package}
+    m.update((k, v) for k, v in d.items() if k not in m)
+    return m
+def say(path, was):
+    print(f"Moved git-vendored to the package: {path} names {repo}, "
+          f"package {package} (was {was})")
+
+# A registry file
+if os.path.isfile(registry_file):
+    registry = load(registry_file)
+    if names_old(registry):
+        save(registry_file, moved(registry))
+        say(registry_file, registry.get("repo"))
+
+# A _vendor block, or the pre-_vendor top-level fields, in the config
+data = load(config) if os.path.isfile(config) else None
+if isinstance(data, dict):
+    if "_vendor" in data:
+        fields, rest = data["_vendor"], {k: v for k, v in data.items() if k != "_vendor"}
+    else:
+        fields = {k: v for k, v in data.items() if k in REGISTRY_FIELDS}
+        rest = {k: v for k, v in data.items() if k not in REGISTRY_FIELDS}
+    if names_old(fields):
+        if os.path.exists(registry_file):
+            save(config, rest)
+            print(f"Moved git-vendored to the package: {config} no longer names "
+                  f"{fields.get('repo')} ({registry_file} is the registry)")
+        else:
+            save(registry_file, moved(fields))
+            save(config, rest)
+            say(registry_file, fields.get("repo"))
+
+# An entry in config.json's vendors
+raw = load(config_json) if os.path.isfile(config_json) else None
+vendors = raw.get("vendors") if isinstance(raw, dict) else None
+entry = vendors.get(package) if isinstance(vendors, dict) else None
+if names_old(entry):
+    if not any(f.endswith(".json") for f in os.listdir(configs_dir)):
+        # config.json is what the installer reads (and splits next run)
+        vendors[package] = moved(entry)
+        save(config_json, raw)
+        say(config_json, entry.get("repo"))
+    else:
+        del vendors[package]
+        save(config_json, raw)
+        data = load(config) if os.path.isfile(config) else None
+        block = data.get("_vendor") if isinstance(data, dict) else None
+        block = block if isinstance(block, dict) else data
+        if os.path.exists(registry_file) or os.path.isfile(config) and (
+                not isinstance(block, dict) or block.get("repo")):
+            # a registry is installed: it stays the one read
+            print(f"Moved git-vendored to the package: {config_json} no longer "
+                  f"names {entry.get('repo')} ({registry_file if os.path.exists(registry_file) else config} "
+                  f"is the registry)")
+        else:
+            save(registry_file, moved(
+                {k: v for k, v in entry.items() if k in REGISTRY_FIELDS}))
+            if not os.path.exists(config):
+                save(config, {k: v for k, v in entry.items() if k not in REGISTRY_FIELDS})
+            say(registry_file, entry.get("repo"))
 PY
 }
 move_old_registry
@@ -389,6 +505,46 @@ if ! registry_installed; then
     echo "Registered git-vendored: $REGISTRY_FILE names $VENDORED_REPO, package $PACKAGE"
 fi
 
+# The commit installed, recorded as .vendored/manifests/git-vendored.commit
+# beside .version (gcd-dd2d.3), so the next install of this version does not
+# warn that its tag "now points at" another commit than one an earlier
+# install recorded. It is the commit the files came from: with
+# VENDOR_CHECKOUT a git work tree of its own (its top level), its HEAD;
+# else a commit id given as the version; else what the tag points at in
+# $VENDORED_REPO (git ls-remote, the peeled tag preferred). Prints nothing
+# when none can be read.
+installed_commit() {
+    local top here url lines sha ref peeled="" plain=""
+    if [ -n "${VENDOR_CHECKOUT:-}" ] && [ -d "$VENDOR_CHECKOUT" ] && command -v git &>/dev/null; then
+        top="$(git -C "$VENDOR_CHECKOUT" rev-parse --show-toplevel 2>/dev/null)" || top=""
+        here="$(cd "$VENDOR_CHECKOUT" && pwd -P)"
+        if [ -n "$top" ] && [ "$(cd "$top" && pwd -P)" = "$here" ]; then
+            if git -C "$VENDOR_CHECKOUT" rev-parse --verify -q 'HEAD^{commit}' 2>/dev/null; then
+                return 0
+            fi
+        fi
+    fi
+    if [[ "$TAG" =~ ^[0-9a-f]{40}$ ]]; then
+        echo "$TAG"
+        return 0
+    fi
+    command -v git &>/dev/null || return 0
+    url="$VENDORED_REPO"
+    [[ "$url" == *://* || "$url" == *@*:* ]] || url="https://github.com/$url"
+    lines="$(GIT_TERMINAL_PROMPT=0 git ls-remote "$url" "refs/tags/$TAG" "refs/tags/$TAG^{}" 2>/dev/null)" || return 0
+    while IFS=$'\t' read -r sha ref; do
+        [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || continue
+        if [ "$ref" = "refs/tags/$TAG^{}" ]; then
+            peeled="$sha"
+        elif [ "$ref" = "refs/tags/$TAG" ]; then
+            plain="$sha"
+        fi
+    done <<<"$lines"
+    if [ -n "${peeled:-$plain}" ]; then
+        echo "${peeled:-$plain}"
+    fi
+}
+
 # Write manifest (v2 contract)
 write_manifest() {
     # Write to $VENDOR_MANIFEST if set (framework reads this)
@@ -399,6 +555,18 @@ write_manifest() {
     # Also write to .vendored/manifests/ for direct storage
     printf '%s\n' "${INSTALLED_FILES[@]}" | sort > .vendored/manifests/git-vendored.files
     echo "$VERSION" > .vendored/manifests/git-vendored.version
+
+    # The commit installed (not listed in the manifest, as .version is not).
+    # Run by the framework (VENDOR_MANIFEST set), the framework writes the
+    # same commit after this.
+    local commit
+    commit="$(installed_commit)"
+    if [ -n "$commit" ]; then
+        echo "$commit" > .vendored/manifests/git-vendored.commit
+    else
+        rm -f .vendored/manifests/git-vendored.commit
+        echo "Not recording the commit of $TAG: it could not be read (no git checkout, commit id or readable tag); the next install records it"
+    fi
 }
 
 write_manifest

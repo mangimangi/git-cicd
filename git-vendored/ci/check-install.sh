@@ -53,9 +53,17 @@
 #              refused through the handover: it exits non-zero, prints the
 #              label and `fixed in $FIXED_IN`, and leaves `git status
 #              --porcelain` unchanged. Then `.vendored/install git-vendored`
-#              (latest) installs the version this script computes from the
-#              tags and labels read through git (release-labels.json,
-#              else git-deps.labels.json, as the installer reads them; the newest
+#              (latest) from the candidate, whose version is above every
+#              release of $GV_URL, installs nothing: it exits 0, prints the
+#              never-goes-down warning naming $CANDIDATE, the resolved
+#              version and $GV_URL, and leaves git-vendored at $CANDIDATE
+#              and `git status --porcelain` unchanged. Then, with its
+#              manifest recording $BELOW_LABELLED (an install from before
+#              the labelled history; the candidate's installer kept, so its
+#              own resolution of latest is what runs), latest installs the
+#              version this script computes from the tags and labels read
+#              through git (release-labels.json, else
+#              git-deps.labels.json, as the installer reads them; the newest
 #              vX.Y.Z no `defect` or `eol` label rules out), never 0.0.32 or
 #              0.0.33 (the labelled history).
 #   override - (the registry pointed back at $GV_URL, as in labelled) with
@@ -240,6 +248,30 @@
 #              (its tags, and the commit under test tagged
 #              git-vendored/v$CANDIDATE: until then the newest release is
 #              older than the candidate and `all` would go back to it).
+#              The bootstrap also records git-vendored's .commit, the
+#              checkout's HEAD (gcd-dd2d.3).
+#   move-config-registry - the same move from madreperla's layout
+#              (gcd-dd2d): git-vendored $MOVE_GV, git-semver $MOVE_SEMVER
+#              and git-cicd $MOVE_CICD installed as in move, then
+#              git-vendored's registration rewritten to madreperla's form:
+#              .vendored/manifests/git-vendored.registry and .commit
+#              removed, .vendored/configs/git-vendored.json its _vendor
+#              block naming mangimangi/git-vendored, verbatim; committed.
+#              The three commands as in move; the bootstrap prints its
+#              "Moved git-vendored to the package" line, git-vendored's
+#              registry names $SOURCE_URL and the package (expect_moved:
+#              at $CANDIDATE, .commit the checkout's HEAD) and its config
+#              no longer names the old repository (no _vendor block);
+#              committed, `.vendored/check --base <old layout>` passes as on
+#              chore/install-vendors. Then `.vendored/install all` against
+#              the real $SOURCE_URL (no stand-in): exits 0, changed_count=0,
+#              `git status --porcelain` unchanged, git-vendored still at
+#              $CANDIDATE and registered at the package; while the newest
+#              released git-vendored/vX.Y.Z (git ls-remote) is below
+#              $CANDIDATE, it says latest never goes down a version
+#              (gcd-dd2d.2), and while the newest released is not
+#              $CANDIDATE, no "tag ... now points at" warning for
+#              git-vendored.
 #   workspace - the shipped job update-vendored-workspace (gcd-f993.2) run
 #              against scratch repositories through git (file:// URLs, no
 #              network). The candidate bootstrapped, its installed
@@ -282,6 +314,10 @@ SOURCE_URL="https://github.com/mangimangi/git-cicd.git"
 PACKAGE="git-vendored"
 LABELLED_VERSION="0.0.33"
 FIXED_IN="0.0.34"
+# BELOW_LABELLED: a release of $GV_URL below its labelled history, the
+# installed version case labelled updates to latest from (an update to
+# latest never goes down a version, so it cannot start from the candidate).
+BELOW_LABELLED="0.0.31"
 # Never printed by the candidate: it reads labels itself.
 NOT_CONSULTED="labels were not consulted"
 FIRST_RELEASE="0.1.0"
@@ -597,7 +633,21 @@ case_labelled() {
     echo "check-install: git-vendored $LABELLED_VERSION refused, nothing changed"
     want="$(expected_latest)"
     [ -n "$want" ] || fail "no release of $GV_URL is free of labels"
-    python3 .vendored/install git-vendored
+    run_logged "$log" python3 .vendored/install git-vendored \
+        || fail "latest from the candidate $CANDIDATE failed"
+    expect_in "$log" "::warning::git-vendored: installed $CANDIDATE, latest of $GV_URL is $want"
+    expect_in "$log" "an update to latest never goes down a version"
+    have="$(cat .vendored/manifests/git-vendored.version)"
+    [ "$have" = "$CANDIDATE" ] \
+        || fail "latest took git-vendored from $CANDIDATE down to $have"
+    [ "$(git status --porcelain)" = "$before" ] \
+        || fail "latest below the candidate changed the working tree"
+    echo "check-install: latest ($want) below the candidate $CANDIDATE installed nothing"
+    echo "$BELOW_LABELLED" > .vendored/manifests/git-vendored.version
+    commit "git-vendored's manifest records $BELOW_LABELLED"
+    run_logged "$log" python3 .vendored/install git-vendored \
+        || fail "latest from $BELOW_LABELLED failed"
+    expect_not_in "$log" "never goes down a version"
     have="$(cat .vendored/manifests/git-vendored.version)"
     case "$have" in
         0.0.32|0.0.33) fail "latest installed the labelled git-vendored $have" ;;
@@ -1193,8 +1243,9 @@ package_tag_commit() {
 }
 
 # expect_moved <name>: vendor <name>'s registry names $SOURCE_URL and the
-# package <name>; unless it is git-vendored (bootstrapped: no .commit), its
-# version is one of the package's tags, and its .commit that tag's commit.
+# package <name>; git-vendored (bootstrapped from the checkout) is at
+# $CANDIDATE and its .commit is the checkout's HEAD (gcd-dd2d.3); any other
+# is at a version of the package's tags, and its .commit that tag's commit.
 expect_moved() {
     local name="$1" manifest=".vendored/manifests/$1" version commit
     python3 - "$manifest.registry" "$SOURCE_URL" "$name" <<'PY' \
@@ -1210,6 +1261,9 @@ PY
     version="$(cat "$manifest.version")"
     [ "$name" != "$PACKAGE" ] || {
         [ "$version" = "$CANDIDATE" ] || fail "$name is at $version, expected $CANDIDATE"
+        commit="$(git -C "$CHECKOUT" rev-parse HEAD)"
+        [ "$(cat "$manifest.commit" 2>/dev/null || true)" = "$commit" ] \
+            || fail "$name's commit is '$(cat "$manifest.commit" 2>/dev/null || true)', expected the checkout's HEAD $commit"
         echo "check-install: $name is the package $name of $SOURCE_URL at $version"
         return 0
     }
@@ -1287,6 +1341,96 @@ case_move() {
     expect_in "$log" "changed_count=0"
     [ "$(git status --porcelain)" = "$before" ] || fail "all after the move changed: $(git status --porcelain)"
     echo "check-install: git-vendored $MOVE_GV, git-semver $MOVE_SEMVER and git-cicd $MOVE_CICD moved to the packages of $SOURCE_URL"
+}
+
+# madreperla's .vendored/configs/git-vendored.json at its main (git-vendored
+# 0.0.31: no registry file, no .commit), verbatim (.pearls/docs/epics/
+# gcd-dd2d.md, "Old layouts found").
+MADREPERLA_GV_CONFIG='{
+  "_vendor": {
+    "repo": "mangimangi/git-vendored",
+    "install_branch": "chore/install-git-vendored",
+    "protected": [
+      ".vendored/**",
+      ".github/workflows/install-vendored.yml",
+      ".github/workflows/check-vendor.yml"
+    ],
+    "allowed": [
+      ".vendored/config.json"
+    ]
+  }
+}'
+GV_OLD_REPO="mangimangi/git-vendored"
+DOWN_LINE="an update to latest never goes down a version"
+
+# newest_released_gv: the newest git-vendored/vX.Y.Z tag of $SOURCE_URL
+# (X.Y.Z), or nothing.
+newest_released_gv() {
+    git ls-remote --tags --refs "$SOURCE_URL" \
+        | python3 -c '
+import re, sys
+found = [tuple(map(int, m.groups())) for m in
+         (re.fullmatch(r"\S+\trefs/tags/git-vendored/v(\d+)\.(\d+)\.(\d+)", l.rstrip("\n"))
+          for l in sys.stdin) if m]
+print(".".join(map(str, max(found))) if found else "")
+'
+}
+
+# version_below <a> <b>: X.Y.Z <a> is lower than <b>.
+version_below() {
+    python3 -c 'import sys; v = [tuple(map(int, a.split("."))) for a in sys.argv[1:]]; sys.exit(0 if v[0] < v[1] else 1)' "$1" "$2"
+}
+
+case_move_config_registry() {
+    local base before newest log="$SCRATCH_LOG" config=".vendored/configs/git-vendored.json"
+    # The old layout: the old releases as case_move installs them, then
+    # git-vendored registered as madreperla registers it (a _vendor block in
+    # its config naming the old repository, no registry file, no .commit).
+    bootstrap_release "$MOVE_GV"
+    python3 .vendored/install "$SEMVER_SPEC" --version "$MOVE_SEMVER" \
+        || fail "install of $SEMVER_SPEC $MOVE_SEMVER failed"
+    python3 .vendored/install "$CICD_SPEC" --version "$MOVE_CICD" \
+        || fail "install of $CICD_SPEC $MOVE_CICD failed"
+    rm -f "$GV_MANIFEST.registry" "$GV_MANIFEST.commit"
+    mkdir -p .vendored/configs
+    printf '%s\n' "$MADREPERLA_GV_CONFIG" > "$config"
+    commit "git-vendored $MOVE_GV registered by a _vendor block, git-semver $MOVE_SEMVER, git-cicd $MOVE_CICD"
+    base="$(git rev-parse HEAD)"
+
+    # The commands of the README section "Moving an install to the packages".
+    run_logged "$log" env VENDOR_CHECKOUT="$CHECKOUT" bash "$PACKAGE_DIR/install.sh" "$CANDIDATE" \
+        || fail "the bootstrap of $CANDIDATE failed"
+    expect_in "$log" "Moved git-vendored to the package: $GV_MANIFEST.registry names $CICD_SPEC, package $PACKAGE (was $GV_OLD_REPO)"
+    python3 .vendored/install "$CICD_SPEC:git-semver" \
+        || fail ".vendored/install $CICD_SPEC:git-semver failed"
+    python3 .vendored/install "$CICD_SPEC:git-cicd" \
+        || fail ".vendored/install $CICD_SPEC:git-cicd failed"
+
+    expect_moved git-vendored
+    if grep -qF "$GV_OLD_REPO" "$config" || grep -qF '"_vendor"' "$config"; then
+        fail "$config still holds a _vendor block or names $GV_OLD_REPO: $(cat "$config")"
+    fi
+    commit "move to the packages of $SOURCE_URL"
+    CICD_SOURCE_BRANCH=chore/install-vendors GITHUB_HEAD_REF=chore/install-vendors \
+        python3 .vendored/check --base "$base" || fail ".vendored/check fails on the move"
+
+    # `all` against the real $SOURCE_URL: it meets the real newest release.
+    # While that is below the candidate, git-vendored stays at the
+    # candidate, said in one line (gcd-dd2d.2).
+    newest="$(newest_released_gv)"
+    before="$(git status --porcelain)"
+    run_logged "$log" python3 .vendored/install all || fail "all after the move failed"
+    expect_in "$log" "changed_count=0"
+    [ "$(git status --porcelain)" = "$before" ] || fail "all after the move changed: $(git status --porcelain)"
+    expect_moved git-vendored
+    if [ -n "$newest" ] && version_below "$newest" "$CANDIDATE"; then
+        expect_in "$log" "git-vendored: installed $CANDIDATE, latest of"
+        expect_in "$log" "$DOWN_LINE"
+    fi
+    if [ "$newest" != "$CANDIDATE" ]; then
+        expect_not_in "$log" "::warning::git-vendored: tag "
+    fi
+    echo "check-install: git-vendored registered by a _vendor block (madreperla's layout) moved to the package $PACKAGE of $SOURCE_URL; all kept it at $CANDIDATE (newest released: ${newest:-none})"
 }
 
 # ws_git <dir> <args...>: git in a scratch repository of the workspace case.
@@ -1412,13 +1556,14 @@ run_case() {
 }
 
 # run_once <label> [token]: the eight cases, the three regenerate cases, the
-# six package cases, the workspace, then the move.
+# six package cases, the workspace, then the two moves.
 run_once() {
     local name
     for name in install labelled override remove registry upgrade first unreadable \
             regenerate regenerate-old-limit regenerate-control \
             package package-labelled package-override package-bare \
-            package-old-labels package-old-override workspace move; do
+            package-old-labels package-old-override workspace move \
+            move-config-registry; do
         run_case "$name" "$@"
     done
     echo "check-install: $1 run passed"
