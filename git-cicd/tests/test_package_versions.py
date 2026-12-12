@@ -49,7 +49,7 @@ def scratch(tmp_path):
 
 def semver(repo, *args):
     env = {k: v for k, v in os.environ.items()
-           if not k.startswith(("GITHUB_", "CICD_", "VENDORED_", "GIT_DEPS_"))
+           if not k.startswith(("GITHUB_", "CICD_", "VENDORED_"))
            and k not in ("GH_TOKEN", "CICD_WRITE_TOKEN", "CICD_READ_TOKEN")}
     return subprocess.run([sys.executable, SEMVER, *args], cwd=repo.path,
                           capture_output=True, text=True, env=env)

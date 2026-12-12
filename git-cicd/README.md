@@ -2079,7 +2079,7 @@ auto-merge and merges once its verdict is green; an update that also changes
 another vendor waits for the owner. **A vendor is removed** by starting
 `remove-vendored` (the workflow **Remove Vendored /
 git-cicd:remove-vendored**, its `vendor` field the vendor's name, for example
-`git-deps`); the owner merges the removal pull request.
+`my-tool`); the owner merges the removal pull request.
 
 **Every pull request that changes a package or `ci/` runs the upgrade
 check.** `check-upgrade` (row `Open / Check Upgrade / git-cicd:check-upgrade`,
@@ -2124,7 +2124,7 @@ and its own fields: `vendor` (for example `mangimangi/git-semver`),
 `version` and `private` (a dropdown of false, true). From the command line:
 `gh workflow run git-cicd-manual-update-vendored.yml --ref main -f vendor=mangimangi/git-semver`,
 and a removal from **Remove Vendored / git-cicd:remove-vendored**
-(`gh workflow run git-cicd-manual-remove-vendored.yml --ref main -f vendor=git-deps`).
+(`gh workflow run git-cicd-manual-remove-vendored.yml --ref main -f vendor=my-tool`).
 `test`, `check-version` and `check-vendored` run on pull requests and have no
 manual workflow (`"manual": false`). `check-upgrade` has one too (the
 workflow **Check Upgrade / git-cicd:check-upgrade**, no fields), since its
