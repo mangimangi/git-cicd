@@ -48,7 +48,7 @@ This creates:
 - `.github/workflows/install-vendored.yml` — automated update workflow
 - `.github/workflows/check-vendor.yml` — PR protection checks
 
-The two workflows are installed only on this bootstrap install, into a repository with no earlier git-vendored install (no `.vendored/manifests/git-vendored.version`, `.vendored/manifests/git-vendored.files`, `.vendored/.version` or `.vendored/install`), and each is left out when the repository's git-cicd config (`.vendored/configs/git-cicd.json`) already has a job whose step runs `.vendored/check` (for `check-vendor.yml`) or `.vendored/install` (for `install-vendored.yml`), directly or from a script the step names; the installer prints one line saying why. An upgrade never adds either workflow: one that is present is kept and listed in the manifest, one that is absent was removed on purpose and stays absent. The manifest lists only files that are there.
+The two workflows are installed only on this bootstrap install, into a repository with no earlier git-vendored install (no `.vendored/manifests/git-vendored.version`, `.vendored/manifests/git-vendored.files`, `.vendored/.version` or `.vendored/install`), and each is left out when the repository's git-cicd config (`.vendored/configs/git-cicd.json`) already has a job whose step runs `.vendored/check` (for `check-vendor.yml`) or `.vendored/install` (for `install-vendored.yml`), directly or from a script the step names; the installer prints one line saying why. An upgrade never adds either workflow: one that is present is kept and listed in the manifest, one that is absent was removed on purpose and stays absent. The manifest lists only files that are there: from 0.7.2 on also after a plain `.vendored/install git-vendored` (or `all`) that finds git-vendored already at the newest release, which drops a deleted workflow from `.vendored/manifests/git-vendored.files` and says so in one line (see [Manifest](#manifest)).
 
 ## Adding a Vendor
 
@@ -375,7 +375,7 @@ A repository may have a root vendor and packages, or packages only. A root vendo
 - Write version files (the framework handles this via `.vendored/manifests/<vendor>.version` and `.vendored/manifests/<vendor>.commit`)
 - Modify `.vendored/config.json` (the framework handles vendor registration)
 
-On every install, add or update, `.vendored/manifests/<vendor>.files` is replaced by the manifest that install wrote, so it always lists the files of the installed version.
+On every install, add or update, `.vendored/manifests/<vendor>.files` is replaced by the manifest that install wrote, so it always lists the files of the installed version. When an install leaves the manifest as it was (the vendor already at the version, `latest` not installed because it would go down a version, or an `install.sh` that wrote none), the files it lists that the repository no longer has (a workflow it deleted) are dropped from it, one line naming them (`<vendor>: dropped from .vendored/manifests/<vendor>.files (not there): ...`); nothing is installed again.
 
 ### Registry
 

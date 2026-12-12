@@ -214,6 +214,9 @@
 #              a stand-in for a session's git proxy, and git's own
 #              credentials used instead (gcd-2354.1); described at its
 #              function below.
+#   manifest-drop - workflows the repository deleted are dropped from
+#              git-vendored's manifest by a plain install, not installed
+#              again (gcd-2354.2); described at its function below.
 #
 # Names, each proved on the real path by the cases above:
 #   VENDORED_OVERRIDES honoured         - override, package-override (and
@@ -329,6 +332,10 @@ FIRST_RELEASE="0.1.0"
 # $FIRST_RELEASE, `all` to it leaves git-vendored at $FIRST_RELEASE.
 KNOWN_STUCK="0.2.0"
 GV_MANIFEST=".vendored/manifests/git-vendored"
+# The workflows the bootstrap installs into a repository without git-cicd
+# jobs for them (manifest-drop deletes them).
+GV_WORKFLOWS=(.github/workflows/install-vendored.yml
+              .github/workflows/check-vendor.yml)
 # What the bootstrap installs for git-cicd to include (gv-2792): the three
 # step scripts, then the jobs file.
 WORKSPACE_STEP=".vendored/pkg/git-vendored/update-vendored-workspace"
@@ -1351,6 +1358,47 @@ case_refused_header() {
     echo "check-install: a placeholder token's header refused, a installed with git's own credentials"
 }
 
+#   manifest-drop - the manifest lists only files that are there after a
+#              plain install (gcd-2354.2), from madreperla's state: the
+#              candidate bootstrapped (it installs $GV_WORKFLOWS and lists
+#              them), both workflows deleted and committed, the manifest
+#              still listing them. `.vendored/install git-vendored` (no
+#              --force, against the real $SOURCE_URL: git-vendored is
+#              already at the newest release, or above it until the
+#              candidate is released, and is not installed either way)
+#              exits 0, installs neither workflow again, leaves
+#              git-vendored at $CANDIDATE and its manifest without them,
+#              says so in one line; committed, `.vendored/check --base
+#              <deletion commit>` passes as on chore/install-git-vendored.
+case_manifest_drop() {
+    local base wf log="$SCRATCH_LOG"
+    bootstrap
+    for wf in "${GV_WORKFLOWS[@]}"; do
+        [ -f "$wf" ] || fail "the bootstrap installed no $wf"
+        grep -qxF -- "$wf" "$GV_MANIFEST.files" \
+            || fail "$wf is not listed in $GV_MANIFEST.files after the bootstrap"
+        rm -f "$wf"
+    done
+    commit "the repository no longer has git-vendored's two workflows"
+    base="$(git rev-parse HEAD)"
+    run_logged "$log" python3 .vendored/install git-vendored \
+        || fail ".vendored/install git-vendored failed"
+    for wf in "${GV_WORKFLOWS[@]}"; do
+        [ ! -e "$wf" ] || fail "$wf was installed again"
+        ! grep -qxF -- "$wf" "$GV_MANIFEST.files" \
+            || fail "$wf is still listed in $GV_MANIFEST.files"
+    done
+    expect_in "$log" "git-vendored: dropped from $GV_MANIFEST.files (not there): "
+    [ "$(cat "$GV_MANIFEST.version")" = "$CANDIDATE" ] \
+        || fail "git-vendored is at $(cat "$GV_MANIFEST.version"), expected $CANDIDATE"
+    commit "the manifest lists what is there"
+    CICD_SOURCE_BRANCH=chore/install-git-vendored \
+        GITHUB_HEAD_REF=chore/install-git-vendored \
+        python3 .vendored/check --base "$base" \
+        || fail ".vendored/check fails on the manifest the installer rewrote"
+    echo "check-install: deleted workflows dropped from git-vendored's manifest, not installed again"
+}
+
 # package_tag_commit <tag>: the commit tag <tag> of this repository names.
 package_tag_commit() {
     local line
@@ -1672,13 +1720,15 @@ run_case() {
 }
 
 # run_once <label> [token]: the eight cases, the three regenerate cases, the
-# six package cases, refused-header, the workspace, then the two moves.
+# six package cases, refused-header, manifest-drop, the workspace, then the
+# two moves.
 run_once() {
     local name
     for name in install labelled override remove registry upgrade first unreadable \
             regenerate regenerate-old-limit regenerate-control \
             package package-labelled package-override package-bare \
-            package-old-labels package-old-override refused-header workspace move \
+            package-old-labels package-old-override refused-header manifest-drop \
+            workspace move \
             move-config-registry; do
         run_case "$name" "$@"
     done

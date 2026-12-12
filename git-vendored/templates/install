@@ -912,6 +912,27 @@ def write_manifest(vendor_name, files):
             f.write(f"{path}\n")
 
 
+def drop_missing_from_manifest(vendor_name):
+    """Rewrite a vendor's manifest without the listed files that are gone.
+
+    For an install that leaves the manifest as it was (the vendor already
+    at the version, or an installer that wrote none): a file the repository
+    deleted, such as a workflow it no longer has, is not listed any more,
+    so the manifest lists only files that are there, as after an install
+    that writes it (gcd-2354.2). Nothing is reinstalled. One line names the
+    files dropped; with none missing nothing is written or printed.
+    """
+    files = read_manifest(vendor_name)
+    if not files:
+        return
+    gone = [f for f in files if not (os.path.exists(f) or os.path.islink(f))]
+    if not gone:
+        return
+    write_manifest(vendor_name, [f for f in files if f not in gone])
+    print(f"{vendor_name}: dropped from {MANIFESTS_DIR}/{vendor_name}.files "
+          f"(not there): {', '.join(gone)}")
+
+
 def read_manifest_version(vendor_name):
     """Read a vendor's version from manifest storage."""
     version_path = os.path.join(MANIFESTS_DIR, f"{vendor_name}.version")
@@ -1837,6 +1858,7 @@ def install_existing_vendor(vendor_name, vendor_config, requested_version,
               f"latest of {vendor_git_url(repo)} is {shown}; not installed: "
               "an update to latest never goes down a version (name it with "
               "--version to install it)")
+        drop_missing_from_manifest(vendor_name)
         return _result(vendor_name, current_version, resolved, False)
 
     if resolved.override:
@@ -1854,6 +1876,7 @@ def install_existing_vendor(vendor_name, vendor_config, requested_version,
 
     if current and not force:
         print(f"{vendor_name}: already at {at}, skipping")
+        drop_missing_from_manifest(vendor_name)
         return _result(vendor_name, current_version or "none", resolved,
                        False)
 
@@ -1907,6 +1930,8 @@ def install_existing_vendor(vendor_name, vendor_config, requested_version,
         write_manifest_commit(vendor_name, resolved.commit)
         if moving:
             remove_unlisted(old_files, manifest_files)
+    else:
+        drop_missing_from_manifest(vendor_name)
 
     print(f"  protected: {', '.join(registry.get('protected', []))}")
     if registry.get("allowed"):

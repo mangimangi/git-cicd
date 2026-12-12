@@ -8,7 +8,7 @@
 # upgrade, first, unreadable), the three regenerate cases (regenerate,
 # regenerate-old-limit, regenerate-control), the four package cases (package,
 # package-labelled, package-override, package-bare), refused-header
-# (gcd-2354.1), the move cases (move,
+# (gcd-2354.1), manifest-drop (gcd-2354.2), the move cases (move,
 # move-config-registry) and the workspace case (update-vendored-workspace,
 # gcd-f993.2) with their failures.
 
@@ -48,6 +48,14 @@ if grep -qs mangimangi/git-vendored .vendored/configs/git-vendored.json; then
     [ -n "${STUB_NO_CONFIG_MOVE:-}" ] || echo "{}" > .vendored/configs/git-vendored.json
     [ -n "${STUB_MOVE_UNSAID:-}" ] || \
         echo "Moved git-vendored to the package: .vendored/manifests/git-vendored.registry names mangimangi/git-cicd, package git-vendored (was mangimangi/git-vendored)"
+fi
+# Its two workflows (manifest-drop deletes them), listed in its manifest.
+if [ -z "${STUB_NO_WORKFLOWS:-}" ] && [ ! -f .vendored/manifests/git-vendored.files ]; then
+    mkdir -p .github/workflows
+    for wf in install-vendored.yml check-vendor.yml; do
+        echo "# $wf" > ".github/workflows/$wf"
+        echo ".github/workflows/$wf" >> .vendored/manifests/git-vendored.files
+    done
 fi
 # The files it ships for git-cicd, unless a test leaves one out.
 pkg=.vendored/pkg/git-vendored
@@ -271,7 +279,25 @@ case "$1" in
             "git-vendored  ")
                 # Latest: from the candidate (above every release) nothing
                 # is installed (gcd-dd2d.2); from below the labelled
-                # history, the release tags and labels give.
+                # history, the release tags and labels give. Listed files
+                # that are gone are dropped from the manifest (gcd-2354.2).
+                m=.vendored/manifests/git-vendored.files
+                if [ -f "$m" ] && [ -z "${STUB_NO_DROP:-}" ]; then
+                    gone=""
+                    while IFS= read -r f; do
+                        [ -e "$f" ] || gone+="${gone:+, }$f"
+                    done < "$m"
+                    if [ -n "$gone" ]; then
+                        while IFS= read -r f; do
+                            [ -e "$f" ] && echo "$f"
+                        done < "$m" > "$m.new"
+                        cat "$m.new" > "$m"
+                        rm -f "$m.new"
+                        [ -n "${STUB_DROP_UNSAID:-}" ] || \
+                            echo "git-vendored: dropped from $m (not there): $gone"
+                    fi
+                fi
+                [ -z "${STUB_REINSTALLS:-}" ] || echo again > .github/workflows/check-vendor.yml
                 mkdir -p .vendored/manifests
                 if [ "$(cat .vendored/manifests/git-vendored.version 2>/dev/null)" != 0.0.31 ]; then
                     [ -n "${STUB_LATEST_CHANGES:-}" ] && touch .changed
@@ -558,13 +584,13 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     logged "python3 [.vendored/check] [--base] [install-commit-sha]"
     logged "check branch=chore/install-git-semver head=chore/install-git-semver"
     logged "git init -q ."
-    [ "$(count 'python3 [.vendored/install]')" -eq 49 ]
+    [ "$(count 'python3 [.vendored/install]')" -eq 50 ]
     ! logged "gh_token=$SENTINEL"
-    [ "$(count 'gh_token=<unset> others=')" -eq 122 ]
-    [ "$(count 'commit -q -m')" -eq 79 ]
-    # the candidate is bootstrapped in seventeen cases (upgrade and
+    [ "$(count 'gh_token=<unset> others=')" -eq 125 ]
+    [ "$(count 'commit -q -m')" -eq 82 ]
+    # the candidate is bootstrapped in eighteen cases (upgrade and
     # unreadable start from it), from the package directory
-    [ "$(count 'install.sh [7.8.9]')" -eq 17 ]
+    [ "$(count 'install.sh [7.8.9]')" -eq 18 ]
     no_scratch_left
 }
 
@@ -577,10 +603,10 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     [[ "$output" != *"anonymous run only"* ]]
     [[ "$output" != *"$SENTINEL"* ]]
     [[ "$output" != *outer* ]]
-    [ "$(count 'gh_token=<unset> others=')" -eq 122 ]
-    [ "$(count "gh_token=$SENTINEL others=")" -eq 122 ]
+    [ "$(count 'gh_token=<unset> others=')" -eq 125 ]
+    [ "$(count "gh_token=$SENTINEL others=")" -eq 125 ]
     ! logged "others=outer"
-    [ "$(count 'install.sh [7.8.9]')" -eq 34 ]
+    [ "$(count 'install.sh [7.8.9]')" -eq 36 ]
     no_scratch_left
 }
 
@@ -588,14 +614,14 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     run_step CICD_WRITE_TOKEN=
     [ "$status" -eq 0 ]
     [[ "$output" == *"anonymous run only"* ]]
-    [ "$(count 'install.sh [7.8.9]')" -eq 17 ]
+    [ "$(count 'install.sh [7.8.9]')" -eq 18 ]
 }
 
 @test "the checkout's extraheader is copied into the scratch, its value never printed" {
     run_step CICD_WRITE_TOKEN="$SENTINEL"
     [ "$status" -eq 0 ]
     logged "git -C $WORK get-regexp"
-    [ "$(wc -l < "$STUB_GIT_CONFIG")" -eq 42 ]
+    [ "$(wc -l < "$STUB_GIT_CONFIG")" -eq 44 ]
     while IFS=$'\t' read -r dir key value; do
         [[ "$dir" == "$WORK/.check-install."* ]]
         [ "$key" = "http.https://github.com/.extraheader" ]
@@ -1144,6 +1170,43 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     run_step STUB_PROXY_NO_START=1
     [ "$status" -ne 0 ]
     [[ "$output" == *"the stand-in git proxy did not start"* ]]
+}
+
+# ── the manifest lists what is there (gcd-2354.2) ───────────────────────
+
+@test "manifest-drop: the deleted workflows dropped, not installed again, the check on the install branch" {
+    run_step CICD_WRITE_TOKEN="$SENTINEL"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"check-install: anonymous run, case manifest-drop, passed"* ]]
+    [[ "$output" == *"check-install: token (CICD_WRITE_TOKEN) run, case manifest-drop, passed"* ]]
+    [[ "$output" == *"git-vendored: dropped from .vendored/manifests/git-vendored.files (not there): .github/workflows/install-vendored.yml, .github/workflows/check-vendor.yml"* ]]
+    [[ "$output" == *"check-install: deleted workflows dropped from git-vendored's manifest, not installed again"* ]]
+    logged "check branch=chore/install-git-vendored head=chore/install-git-vendored"
+    no_scratch_left
+}
+
+@test "manifest-drop: no workflows from the bootstrap fails the step" {
+    run_step STUB_NO_WORKFLOWS=1
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"the bootstrap installed no .github/workflows/install-vendored.yml"* ]]
+}
+
+@test "manifest-drop: a manifest still listing them fails the step" {
+    run_step STUB_NO_DROP=1
+    [ "$status" -ne 0 ]
+    [[ "$output" == *".github/workflows/install-vendored.yml is still listed in .vendored/manifests/git-vendored.files"* ]]
+}
+
+@test "manifest-drop: a workflow installed again fails the step" {
+    run_step STUB_REINSTALLS=1
+    [ "$status" -ne 0 ]
+    [[ "$output" == *".github/workflows/check-vendor.yml was installed again"* ]]
+}
+
+@test "manifest-drop: the drop not said fails the step" {
+    run_step STUB_DROP_UNSAID=1
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"expected in the output: git-vendored: dropped from .vendored/manifests/git-vendored.files (not there): "* ]]
 }
 
 # ── package vendors (gv-38d8.5) ─────────────────────────────────────────
