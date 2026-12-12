@@ -1389,6 +1389,31 @@ def snapshot_vendor_state(vendor_name):
     }
 
 
+def restore_vendor_state(vendor_name, snapshot):
+    """Put back what snapshot_vendor_state saw, byte for byte.
+
+    After a failed install (gcd-dd2d.4): the vendor's
+    .vendored/configs/<vendor>.json, its .vendored/manifests/<vendor>.registry
+    and .vendored/config.json are what they were before install.sh ran; a
+    file that did not exist then is removed. The installer may have written
+    its registry into the config (the vendor contract's `_vendor` block)
+    before failing.
+    """
+    paths = {
+        "config": os.path.join(CONFIGS_DIR, f"{vendor_name}.json"),
+        "registry": os.path.join(MANIFESTS_DIR, f"{vendor_name}.registry"),
+        "legacy": CONFIG_PATH,
+    }
+    for key, path in paths.items():
+        before = snapshot[key]
+        if before is None:
+            if os.path.isfile(path):
+                os.remove(path)
+        elif _read_bytes(path) != before:
+            with open(path, "wb") as f:
+                f.write(before)
+
+
 def _shipped_registry(vendor_name, snapshot):
     """Return the registry the installed version shipped, or None.
 
@@ -1616,10 +1641,16 @@ def _add_from_checkout(repo, resolved, token, name, deps_mode,
     print(f"Adding {format_address(repo, package)} "
           f"{resolved.override or (ref if package else 'v' + resolved_version)}"
           "...")
-    manifest_files = download_and_run_install(repo, resolved_version, token,
-                                              vendor_name=name,
-                                              checkout=checkout, ref=ref,
-                                              package=package)
+    snapshot = snapshot_vendor_state(name)
+    try:
+        manifest_files = download_and_run_install(
+            repo, resolved_version, token, vendor_name=name,
+            checkout=checkout, ref=ref, package=package)
+    except BaseException:
+        # A failed install leaves the vendor's config, registry and
+        # config.json as they were: one the installer created is removed.
+        restore_vendor_state(name, snapshot)
+        raise
 
     # Post-validate: reload config and find new entry
     after_config = load_config()
@@ -1766,6 +1797,9 @@ def install_existing_vendor(vendor_name, vendor_config, requested_version,
     from it (refresh_registry) and the repository's file is put back byte
     for byte; then the files of the old manifest the new one does not list
     are removed.
+
+    When install.sh fails, the vendor's config, registry and config.json
+    are put back as they were (restore_vendor_state), moving or not.
     """
     if installing_set is None:
         installing_set = []
@@ -1847,10 +1881,9 @@ def install_existing_vendor(vendor_name, vendor_config, requested_version,
                 vendor_config=vendor_config, checkout=checkout, ref=ref,
                 package=package)
         except BaseException:
-            # A failed install leaves the repository's config as it was.
-            if moving and snapshot["config"] is not None:
-                with open(config_path, "wb") as f:
-                    f.write(snapshot["config"])
+            # A failed install leaves the vendor's config, registry and
+            # config.json as they were (moving or not).
+            restore_vendor_state(vendor_name, snapshot)
             raise
         # Read now: the checkout is removed before a re-exec below.
         schema = download_schema(checkout, **_for_package(package))

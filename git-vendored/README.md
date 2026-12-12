@@ -379,7 +379,7 @@ On every install, add or update, `.vendored/manifests/<vendor>.files` is replace
 
 ### Registry
 
-A vendor's registry lives in `.vendored/manifests/<vendor>.registry`. `install.sh` ships it as a `_vendor` block in `.vendored/configs/<vendor>.json` (or as its entry under `vendors` in the legacy `.vendored/config.json`, or by writing the `.registry` file itself). The framework moves it into the `.registry` file and strips `_vendor` from the config.
+A vendor's registry lives in `.vendored/manifests/<vendor>.registry`. `install.sh` ships it as a `_vendor` block in `.vendored/configs/<vendor>.json` (or as its entry under `vendors` in the legacy `.vendored/config.json`, or by writing the `.registry` file itself). The framework moves it into the `.registry` file and strips `_vendor` from the config. When `install.sh` fails (on an update or an add, from 0.7.1 on), `.vendored/configs/<vendor>.json`, `.vendored/manifests/<vendor>.registry` and `.vendored/config.json` are put back byte for byte as they were before it ran (one that did not exist is removed), so a `_vendor` block the installer wrote before failing is not left behind.
 
 On every install, add or update, the registry is that of the installed version:
 
