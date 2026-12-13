@@ -418,3 +418,103 @@ def test_the_report_names_each_jobs_runner_job(tool_repo):
     assert runner == {"a": "A + B / r:a+b", "b": "A + B / r:a+b",
                       "s": "own", "n": "decide"}
     assert git_cicd._runner_of(config, "r", None, "a") is None
+
+
+def run_group(tool_repo, tmp_path, steps, trigger, base, head, source,
+              result_name):
+    """Run each `Run <job>` step body of a runner job as the runner would
+    (`bash -e -c`, the step's env, the secret set), upload each result file
+    as its artifact, then write the report: (codes per job, report,
+    summary)."""
+    temp = tmp_path / "runner"
+    shared = temp / "artifacts" / "git-cicd-shared"
+    shared.mkdir(parents=True)
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith(("GITHUB_", "CICD_"))}
+    env.update(TARGET="main", SOURCE=source, BASE=base, HEAD_SHA=head,
+               BRANCH="main", RUNNER_TEMP=str(temp), CICD_WRITE_TOKEN="w",
+               CICD_ACTOR_ROLE="admin")
+    argv = ["python3", TOOL, "decide", f"--trigger={trigger}",
+            "--target=main", f"--source={source}", f"--base={base}",
+            f"--head={head}", "--json"]
+    if trigger == "manual":
+        argv.append(f"--job={steps[0][0]}")
+    decisions = subprocess.run(argv, cwd=tool_repo.path, env=env,
+                               capture_output=True, text=True)
+    assert decisions.returncode == 0, decisions.stderr
+    (shared / "decisions.json").write_text(decisions.stdout)
+    codes = {}
+    for name, body in steps:
+        done = subprocess.run(["bash", "-e", "-c", body], cwd=tool_repo.path,
+                              env=env, capture_output=True, text=True)
+        codes[name] = done.returncode
+        result = temp / "git-cicd" / result_name(name)
+        assert result.is_file(), done.stdout + done.stderr
+        art = temp / "artifacts" / f"git-cicd-result-{name}"
+        art.mkdir()
+        (art / "result.json").write_text(result.read_text())
+    summary = tmp_path / "summary.md"
+    report = tool_repo.run(
+        "report", f"--trigger={trigger}",
+        f"--decisions={shared / 'decisions.json'}",
+        f"--results={temp / 'artifacts'}",
+        env={"GITHUB_STEP_SUMMARY": str(summary)})
+    return codes, report, summary.read_text()
+
+
+def test_a_failed_non_blocking_job_leaves_its_group_green(tool_repo,
+                                                          tmp_path):
+    """A group of a failing non-blocking job and a passing blocking one:
+    every runner step exits 0 (the runner job stays green), the later job
+    still runs, the verdict is PASSED and the report names the failure as
+    failed (non-blocking), ran in the group."""
+    tool_repo.script("ci/fail.sh", "echo broken\nexit 3\n")
+    tool_repo.script("ci/ok.sh", "echo fine\n")
+    jobs = {"latest": job(on=["open"], name="Latest", steps=["ci/fail.sh"],
+                          secrets=["CICD_WRITE_TOKEN"], blocking=False),
+            "test": job(on=["open"], name="Test", steps=["ci/ok.sh"],
+                        secrets=["CICD_WRITE_TOKEN"])}
+    text = generated(tool_repo, jobs)["open"]
+    steps = run_steps(runner_jobs(text)["run-latest-test"])
+    assert [s[0] for s in steps] == ["latest", "test"]
+    base = tool_repo.commit("base")
+    tool_repo.git("checkout", "-q", "-b", "feature")
+    tool_repo.write("src/x", "x\n")
+    head = tool_repo.commit("change")
+    codes, report, md = run_group(
+        tool_repo, tmp_path, [(n, b) for n, _, b in steps], "open",
+        base, head, "feature", lambda n: f"result-{n}.json")
+    assert codes == {"latest": 0, "test": 0}
+    assert report.returncode == 0, report.stdout + report.stderr
+    assert "PASSED" in report.stdout
+    group = "`Latest + Test / repo:latest+test`"
+    assert re.search(r"\| `Latest / repo:latest` \| failed \(non-blocking\) "
+                     r"\| [^|]* \| " + re.escape(group) + r" \|", md), md
+    assert re.search(r"\| `Test / repo:test` \| passed \| [^|]* \| "
+                     + re.escape(group) + r" \|", md), md
+
+
+def test_a_failed_non_blocking_manual_job_shows_in_its_summary(tool_repo,
+                                                               tmp_path):
+    """Manual exits 0 too: the failure still shows where a person looks,
+    the report's summary row `failed (non-blocking)`."""
+    tool_repo.script("ci/fail.sh", "echo broken\nexit 3\n")
+    generated(tool_repo, {"latest": job(
+        name="Latest", steps=["ci/fail.sh"], secrets=["CICD_WRITE_TOKEN"],
+        blocking=False)})
+    text = (tool_repo.path /
+            ".github/workflows/git-cicd-manual-latest.yml").read_text()
+    block = runner_jobs(text)["run-latest"]
+    body = re.search(
+        r"(?ms)^      - name: Run latest \(its own log group\)\n.*?"
+        r"^        run: \|\n(.*?)(?=^\s*$|\Z)", block).group(1)
+    body = "\n".join(line[10:] for line in body.splitlines())
+    sha = tool_repo.commit("base")
+    codes, report, md = run_group(
+        tool_repo, tmp_path, [("latest", body)], "manual", sha, sha,
+        "main", lambda n: "result.json")
+    assert codes == {"latest": 0}
+    assert report.returncode == 0, report.stdout + report.stderr
+    assert "PASSED" in report.stdout
+    assert re.search(r"\| `Latest / repo:latest` \| failed \(non-blocking\) "
+                     r"\|", md), md
