@@ -863,3 +863,56 @@ def test_the_excerpt_rule():
     # short output: everything
     assert _excerpt_of(["FAILED a", "b"]) == ["FAILED a", "b"]
     assert _excerpt_of([]) == []
+
+
+# ── the exit code: blocking or not ──────────────────────────────────────────
+
+
+def run_blocking(repo, tmp_path, trigger, blocking, *extra):
+    """A job on every trigger whose step fails (or whose setup does, with
+    --setup), blocking or not, run through run-job on `trigger`."""
+    repo.script("ci/setup.sh", "exit 4\n")
+    repo.script("ci/fail.sh", "echo broken\nexit 3\n")
+    repo.config({"jobs": {"j": {
+        "on": ["open", "merge", "cron"], "cron": "0 9 * * 1",
+        "branches": ["main"], "setup": "ci/setup.sh",
+        "steps": ["ci/fail.sh"], "blocking": blocking}}})
+    sha = repo.commit("base")
+    out = tmp_path / "result.json"
+    result = repo.run("run-job", "j", f"--trigger={trigger}", "--target=main",
+                      "--source=main", f"--base={sha}", f"--head={sha}",
+                      "--result", str(out), *extra)
+    return result, json.loads(out.read_text())
+
+
+@pytest.mark.parametrize("trigger", ["open", "merge", "cron", "manual"])
+@pytest.mark.parametrize("blocking,code", [(False, 0), (True, 1)])
+def test_a_failed_job_exits_1_only_when_blocking(repo, tmp_path, trigger,
+                                                 blocking, code):
+    """A failed non-blocking job leaves its runner job green: run-job exits
+    0; its result file and result line still say failed."""
+    result, data = run_blocking(repo, tmp_path, trigger, blocking)
+    assert result.returncode == code, result.stdout + result.stderr
+    assert data["state"] == "failed" and data["exit_code"] == 3
+    assert "blocking" not in data
+    assert "==> git-cicd: job j: failed (step ci/fail.sh, exit 3) in " in result.stdout
+
+
+@pytest.mark.parametrize("trigger", ["open", "merge", "cron", "manual"])
+@pytest.mark.parametrize("blocking,code", [(False, 0), (True, 1)])
+def test_a_job_that_could_not_run_exits_1_only_when_blocking(
+        repo, tmp_path, trigger, blocking, code):
+    result, data = run_blocking(repo, tmp_path, trigger, blocking, "--setup")
+    assert result.returncode == code, result.stdout + result.stderr
+    assert data["state"] == "could not run"
+    assert "==> git-cicd: job j: could not run in " in result.stdout
+
+
+@pytest.mark.parametrize("blocking", [False, True])
+def test_a_passed_job_exits_0_blocking_or_not(repo, log, blocking):
+    repo.script("ci/a.sh", LOG_STEP)
+    base, head = setup_repo(repo, {"t": {
+        "on": ["open"], "branches": ["**"], "steps": ["ci/a.sh"],
+        "blocking": blocking}}, log)
+    result = run_job(repo, "t", base, head, env=env_for(log))
+    assert result.returncode == 0, result.stdout + result.stderr
