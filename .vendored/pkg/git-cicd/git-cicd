@@ -88,9 +88,12 @@ RUNNER_LABEL_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 # An include line (`include`: an array of these): a file in the repository
 # and the jobs taken from it, each with the most it may ask for (its limit).
 INCLUDE_FIELDS = ("path", "jobs")
-INCLUDE_LIMIT_FIELDS = ("secrets", "permissions")
-# The only top-level key of an included file: {"jobs": {...}}.
-INCLUDED_FILE_FIELDS = ("jobs",)
+INCLUDE_LIMIT_FIELDS = ("secrets", "permissions", "on")
+# The top-level keys of an included file: {"source": name, "jobs": {...}};
+# `source` (optional, the characters of `repository`) names where its jobs
+# come from, and the rows of the jobs taken from it show it in place of the
+# repository: `<name> / <source>:<job>`.
+INCLUDED_FILE_FIELDS = ("source", "jobs")
 # Who may start a manual run (`manual_role`): the lowest role, in rank
 # order, of the person who started it. The tool decides; the Manual
 # workflow (the platform's adapter) only supplies the fact, the role of the
@@ -610,6 +613,10 @@ def _validate_job(root, name, job):
         "inputs": inputs,
         "secrets": list(dict.fromkeys(secrets)),
         "permissions": permissions,
+        # where the job comes from, shown in its rows in place of the
+        # repository: the `source` of the included file it is taken from,
+        # None for the repository's own jobs and a file without one
+        "source": None,
     }
     return errors, normalized
 
@@ -721,21 +728,28 @@ def group_of(config, trigger, name):
 
 def group_row(config, repo, members):
     """The row name of a group's runner job: a job's own row for a group of
-    one, else `<name> + <name> / <repo>:<job>+<job>`."""
+    one, else `<name> + <name> / <owner>:<job>+<job>`, the owner being the
+    members' common source when every member has the same one (a job
+    without a source counts as the repository) and the repository when
+    they differ: the row never claims a job comes from a package it does
+    not, and a mixed group runs in the repository."""
     if len(members) == 1:
         return job_row(config, repo, members[0])
+    owners = {job_owner(config, repo, n) for n in members}
+    owner = owners.pop() if len(owners) == 1 else repo
     return row_name(" + ".join(config["jobs"][n].get("title")
                                or default_title(n) for n in members),
-                    repo, "+".join(members))
+                    owner, "+".join(members))
 
 
 def _validate_limit(prefix, value):
     """Return (errors, limit) for the limit an include line gives a job: the
-    most it may ask for, {"secrets": [...], "permissions": {scope: level}}
-    (both default to none)."""
+    most it may ask for, {"secrets": [...], "permissions": {scope: level},
+    "on": [...] or None} (secrets and permissions default to none; `on`,
+    the triggers the job keeps, to None: all of its own)."""
     if not isinstance(value, dict):
         return [f"{prefix}: the limit must be an object (secrets, "
-                "permissions)"], None
+                "permissions, on)"], None
     errors = []
     for key in value:
         if key not in INCLUDE_LIMIT_FIELDS:
@@ -754,7 +768,44 @@ def _validate_limit(prefix, value):
         permission_errors, permissions = _validate_permissions(
             f"{prefix}: the limit", value["permissions"], False)
         errors.extend(permission_errors)
-    return errors, {"secrets": list(secrets), "permissions": permissions}
+    on = value.get("on")
+    if "on" in value and (not _is_str_list(on)
+                          or any(t not in TRIGGERS for t in on)
+                          or len(set(on)) != len(on)):
+        errors.append(f"{prefix}: the limit's on must be an array of "
+                      f"distinct triggers ({', '.join(TRIGGERS)}), the ones "
+                      "of the job's own on it keeps")
+        on = None
+    return errors, {"secrets": list(secrets), "permissions": permissions,
+                    "on": list(on) if on is not None else None}
+
+
+def _narrow_triggers(prefix, job, limit):
+    """Return the errors of narrowing a taken job's triggers to its limit's
+    `on`, and narrow the normalized job in place: `on` keeps only the
+    limit's triggers (in the job's own order) and the cron schedule goes
+    with cron. A trigger the job does not declare is refused (a limit only
+    narrows), and so is `on: []` on a job that allows no manual run."""
+    keep = limit.get("on")
+    if keep is None:
+        return []
+    errors = []
+    declared = ", ".join(job["on"]) or "none"
+    for trigger in keep:
+        if trigger not in job["on"]:
+            errors.append(f"{prefix}: trigger {trigger} is not in the job's "
+                          f"on (it declares: {declared}); an include line "
+                          "can only narrow a job's triggers")
+    if not keep and not job["manual"]:
+        errors.append(f"{prefix}: the limit's on is empty and the job "
+                      "allows no manual run (manual: false), so it could "
+                      "never run; keep one of its triggers")
+    if errors:
+        return errors
+    job["on"] = [t for t in job["on"] if t in keep]
+    if "cron" not in job["on"]:
+        job["cron"] = None
+    return []
 
 
 def _limit_errors(prefix, job, limit):
@@ -783,23 +834,25 @@ def _limit_errors(prefix, job, limit):
 
 
 def _read_included(root, path, where):
-    """Return (errors, the jobs object) of an included file, read from the
-    working tree with a plain open(): no network, no git, no other tool."""
+    """Return (errors, the jobs object, the source) of an included file,
+    read from the working tree with a plain open(): no network, no git, no
+    other tool. The source is None when the file names none."""
     try:
         with open(os.path.join(root, path), encoding="utf-8") as f:
             text = f.read()
     except OSError as e:
-        return [f"{where}: cannot read the file: {e.strerror}"], None
+        return [f"{where}: cannot read the file: {e.strerror}"], None, None
     except UnicodeDecodeError:
-        return [f"{where}: the file is not UTF-8 text"], None
+        return [f"{where}: the file is not UTF-8 text"], None, None
     try:
         data = json.loads(text)
     except json.JSONDecodeError as e:
-        return [f"{where}: the file is not valid JSON: {e}"], None
-    shape = 'an included file is {"jobs": {job name -> job}}'
+        return [f"{where}: the file is not valid JSON: {e}"], None, None
+    shape = ('an included file is {"source": name (optional), "jobs": '
+             '{job name -> job}}')
     if not isinstance(data, dict):
         return [f"{where}: the top level must be a JSON object ({shape})"], \
-            None
+            None, None
     errors = [f"{where}: unknown field {key} in the file ({shape})"
               for key in data if key not in INCLUDED_FILE_FIELDS]
     if "jobs" not in data:
@@ -807,9 +860,16 @@ def _read_included(root, path, where):
     elif not isinstance(data["jobs"], dict):
         errors.append(f"{where}: jobs must be an object in the file "
                       f"({shape})")
+    source = data.get("source")
+    if "source" in data and not (
+            isinstance(source, str) and REPOSITORY_RE.match(source)
+            and source not in (".", "..")):
+        errors.append(f"{where}: source must be a name (letters, digits, "
+                      "., - and _; for example git-semver), as the rows of "
+                      "its jobs show it in <name> / <source>:<job>")
     if errors:
-        return errors, None
-    return [], data["jobs"]
+        return errors, None, None
+    return [], data["jobs"], source
 
 
 def _validate_includes(value, root, config_where, own_names):
@@ -846,7 +906,7 @@ def _validate_includes(value, root, config_where, own_names):
         if not isinstance(raw, dict) or not raw:
             errors.extend(path_errors)
             errors.append(f"{where}: jobs must be a non-empty object (job "
-                          "name -> limit: secrets, permissions)")
+                          "name -> limit: secrets, permissions, on)")
             continue
         limits = {}
         for name, limit_value in raw.items():
@@ -873,7 +933,7 @@ def _validate_includes(value, root, config_where, own_names):
             errors.extend(path_errors)
             continue
         paths.append(_norm(path))
-        file_errors, file_jobs = _read_included(root, path, where)
+        file_errors, file_jobs, source = _read_included(root, path, where)
         if file_errors:
             errors.extend(file_errors)
             continue
@@ -889,6 +949,8 @@ def _validate_includes(value, root, config_where, own_names):
             if normalized is None:
                 continue
             errors.extend(_limit_errors(job_where, normalized, limit))
+            errors.extend(_narrow_triggers(job_where, normalized, limit))
+            normalized["source"] = source
             jobs[name] = normalized
     return errors, jobs, paths
 
@@ -1922,12 +1984,20 @@ def manual_job_names(config):
     return [n for n, j in config["jobs"].items() if j["manual"]]
 
 
+def job_owner(config, repo, name):
+    """Who a job's row names: the source of the included file it is taken
+    from when the file names one, else the repository."""
+    return config["jobs"][name].get("source") or repo
+
+
 def job_row(config, repo, name):
-    """The row name of a config job, `<name> / <repo>:<job>`: what a pull
-    request's checks and the report show, and the name of the job's manual
-    workflow."""
+    """The row name of a config job, `<name> / <repo>:<job>`, or
+    `<name> / <source>:<job>` for a job taken from an included file that
+    names its source: what a pull request's checks and the report show, and
+    the name of the job's manual workflow."""
     job = config["jobs"][name]
-    return row_name(job.get("title") or default_title(name), repo, name)
+    return row_name(job.get("title") or default_title(name),
+                    job_owner(config, repo, name), name)
 
 
 def manual_job_key(config, repo, value):
@@ -2532,7 +2602,7 @@ def job_rows(config, decision, results, root=None, repo=None):
         d = by_name.get(name)
         trigger = (decision or {}).get("trigger")
         row = {"name": name, "title": title,
-               "display": row_name(title, repo, name),
+               "display": job_row(config, repo, name),
                "blocking": job["blocking"], "seconds": None,
                "children": [], "setup_skipped": False, "notes": [],
                "output": [],

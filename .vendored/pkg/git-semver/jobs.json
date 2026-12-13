@@ -1,4 +1,5 @@
 {
+  "source": "git-semver",
   "jobs": {
     "check-version": {
       "name": "Check Version",
