@@ -160,7 +160,7 @@ def test_the_workspace_job():
 
 def test_the_two_jobs():
     jobs = _jobs()
-    assert set(jobs) == {"jobs"}
+    assert set(jobs) == {"source", "jobs"}
     update = jobs["jobs"]["update-vendored"]
     remove = jobs["jobs"]["remove-vendored"]
     assert set(jobs["jobs"]) == {"update-vendored", "remove-vendored",
@@ -229,3 +229,65 @@ def test_readme_gives_the_workspace_include_line():
                    "CICD_READ_TOKEN", "CICD_WRITE_TOKEN", "`everywhere`",
                    "`23 7 * * *`"):
         assert needed in readme, needed
+
+
+def test_the_file_names_its_source():
+    """The rows of its jobs name git-vendored, <name> / git-vendored:<job>,
+    in every repository that takes them (git-cicd 0.9.0)."""
+    assert _jobs()["source"] == "git-vendored"
+
+
+def _generated(tmp_path, include=INCLUDE):
+    """{file name: text} that this checkout's git-cicd generates for a
+    scratch repository taking the jobs, the tool copied in as git-cicd's
+    installer puts it (generate writes the copy's own path)."""
+    repo = _scratch(tmp_path, _jobs(), include)
+    tool = repo / ".vendored" / "pkg" / "git-cicd"
+    shutil.copytree(GIT_CICD.parent / "templates" / "workflows",
+                    tool / "templates" / "workflows")
+    shutil.copy2(GIT_CICD, tool / "git-cicd")
+    (repo / ".vendored" / "configs" / "git-cicd.json").write_text(json.dumps(
+        {"repository": "medici", "jobs": {}, "include": include}))
+    env = with_coverage_env({**os.environ, **GIT_ISOLATION_ENV})
+    result = subprocess.run([sys.executable, str(tool / "git-cicd"),
+                             "generate"], cwd=repo, capture_output=True,
+                            text=True, env=env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    folder = repo / ".github" / "workflows"
+    return {p.name: p.read_text() for p in sorted(folder.iterdir())}
+
+
+def test_the_rows_of_its_jobs_name_git_vendored(tmp_path):
+    texts = _generated(tmp_path)
+    for job, title in (("update-vendored", "Update Vendored"),
+                       ("remove-vendored", "Remove Vendored"),
+                       ("update-vendored-workspace",
+                        "Update Vendored Workspace")):
+        manual = texts[f"git-cicd-manual-{job}.yml"]
+        assert f'\nname: "{title} / git-vendored:{job}"\n' in manual
+        assert f'    name: "{title} / git-vendored:{job}"\n' in manual
+    assert ('    name: "Update Vendored Workspace / '
+            'git-vendored:update-vendored-workspace"\n'
+            ) in texts["git-cicd-cron.yml"]
+    assert "medici:" not in "".join(texts.values()).replace(
+        "git-cicd:", "")
+
+
+def test_a_workspace_can_take_the_workspace_job_by_hand_only(tmp_path):
+    """medici-dev's line (git-cicd 0.9.0's limit `on`): the job without its
+    daily schedule, a manual job only."""
+    include = [{"path": f"{PKG}/jobs.json", "jobs": {
+        "update-vendored-workspace": {
+            "secrets": ["CICD_READ_TOKEN", "CICD_WRITE_TOKEN"], "on": []}}}]
+    result = _validate(_scratch(tmp_path, _jobs(), include))
+    assert result.returncode == 0, result.stderr
+    texts = _generated(tmp_path / "gen", include)
+    assert "git-cicd-cron.yml" not in texts
+    assert "git-cicd-manual-update-vendored-workspace.yml" in texts
+
+
+def test_readme_gives_the_by_hand_only_line():
+    readme = (ROOT / "README.md").read_text()
+    assert ('"update-vendored-workspace": {"secrets": ["CICD_READ_TOKEN", '
+            '"CICD_WRITE_TOKEN"], "on": []}') in readme
+    assert "<name> / git-vendored:<job>" in readme

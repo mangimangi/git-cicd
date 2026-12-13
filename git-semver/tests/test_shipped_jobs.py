@@ -91,7 +91,9 @@ def scratch(tmp_path):
 
 def test_the_file_holds_check_version_and_release():
     data = json.loads(JOBS.read_text())
-    assert list(data) == ["jobs"]
+    assert list(data) == ["source", "jobs"]
+    # the rows of its jobs name git-semver: <name> / git-semver:<job>
+    assert data["source"] == "git-semver"
     assert list(data["jobs"]) == ["check-version", "release"]
     # both run only on main, what a private repository wants
     for job in data["jobs"].values():
@@ -127,7 +129,9 @@ def test_included_generates_the_same_workflows_as_hand_written(tmp_path):
     """A config taking both jobs from the shipped file with the include line
     generates the same workflows (steps, secrets, triggers, every byte) as
     one holding the same check-version and release written by hand, as this
-    repository held them before it took them by include."""
+    repository held them before it took them by include, but for the rows:
+    a taken job's row names its source, git-semver, where a job of the
+    repository's own names the repository."""
     by_hand = Scratch(tmp_path / "by-hand")
     by_hand.config({"repository": "repo", "jobs": shipped()})
     included = Scratch(tmp_path / "included")
@@ -137,7 +141,14 @@ def test_included_generates_the_same_workflows_as_hand_written(tmp_path):
     taken = included.workflows()
     assert set(taken) == {"git-cicd-open.yml", "git-cicd-merge.yml",
                           "git-cicd-manual-release.yml"}
-    assert taken == hand_written
+    assert {name: text.replace(" / git-semver:", " / repo:")
+            for name, text in taken.items()} == hand_written
+    assert '    name: "Check Version / git-semver:check-version"\n' \
+        in taken["git-cicd-open.yml"]
+    assert '\nname: "Release / git-semver:release"\n' \
+        in taken["git-cicd-manual-release.yml"]
+    assert '    name: "Check Version / repo:check-version"\n' \
+        in hand_written["git-cicd-open.yml"]
     assert "CICD_WRITE_TOKEN: ${{ secrets.CICD_WRITE_TOKEN }}" \
         in taken["git-cicd-open.yml"]
     assert "secrets." not in taken["git-cicd-merge.yml"]

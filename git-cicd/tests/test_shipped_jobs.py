@@ -34,7 +34,9 @@ def workspace(repo):
 
 def test_the_file_is_one_job_check_host():
     data = shipped()
-    assert list(data) == ["jobs"]
+    assert list(data) == ["source", "jobs"]
+    # the rows of its jobs name git-cicd: <name> / git-cicd:<job>
+    assert data["source"] == "git-cicd"
     assert list(data["jobs"]) == ["check-host"]
     job = data["jobs"]["check-host"]
     assert job == {
@@ -88,6 +90,10 @@ def test_included_it_generates_and_verifies(workspace):
     manual = workflows / "git-cicd-manual-check-host.yml"
     assert manual.is_file()
     assert "CICD_READ_TOKEN" in manual.read_text()
+    # the rows name where the job comes from, git-cicd, in every repository
+    assert '    name: "Check Host / git-cicd:check-host"\n' in cron
+    assert '\nname: "Check Host / git-cicd:check-host"\n' in \
+        manual.read_text()
     workspace.commit("generate")
     verify = workspace.run("verify")
     assert verify.returncode == 0, verify.stdout + verify.stderr
@@ -112,3 +118,36 @@ def test_without_the_include_nothing_runs_it(workspace):
     assert workspace.run("generate").returncode == 0
     assert not (workspace.path / ".github" / "workflows" /
                 "git-cicd-manual-check-host.yml").exists()
+
+
+def test_its_row_in_the_report_names_git_cicd(workspace):
+    """A cron run's report (decide, then report) shows the job's row as
+    Check Host / git-cicd:check-host, whatever the repository is called."""
+    workspace.config({"repository": "medici", "jobs": {},
+                      "include": [INCLUDE]})
+    head = workspace.commit()
+    workspace.git("update-ref", "refs/remotes/origin/main", head)
+    decided = workspace.run("decide", "--trigger", "cron", "--cron",
+                            "0 6 * * 1", "--json")
+    assert decided.returncode == 0, decided.stderr
+    decisions = workspace.path / "decisions.json"
+    decisions.write_text(decided.stdout)
+    result = workspace.run("report", "--decisions", str(decisions),
+                           "--results", str(workspace.path / "none"))
+    assert "Check Host / git-cicd:check-host" in result.stdout, \
+        result.stdout + result.stderr
+    assert "medici:check-host" not in result.stdout
+
+
+def test_it_can_be_taken_without_its_schedule(workspace):
+    """`"on": []` in the limit keeps it as a manual job only: no cron
+    workflow, its manual workflow still there."""
+    workspace.config({"jobs": {}, "include": [{"path": INSTALLED, "jobs": {
+        "check-host": {"secrets": ["CICD_READ_TOKEN"], "on": []}}}]})
+    workspace.commit()
+    assert workspace.run("generate").returncode == 0
+    workflows = workspace.path / ".github" / "workflows"
+    assert not (workflows / "git-cicd-cron.yml").exists()
+    assert (workflows / "git-cicd-manual-check-host.yml").is_file()
+    workspace.commit("generate")
+    assert workspace.run("verify").returncode == 0

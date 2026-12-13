@@ -2,6 +2,16 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.7.3] - 2026-12-13
+
+### Upgrading
+- Update git-cicd, git-vendored and git-semver together: one `.vendored/install all` (as `update-vendored` with vendor `all` runs it) takes git-cicd 0.9.0, git-vendored 0.7.3 and git-semver 0.7.3. A new job file (with `source`) beside an older git-cicd is not supported: git-cicd 0.8.2 refuses `source` as an unknown field of an included file. Whatever order the installer takes the three in, the config ends valid and `verify` passes (proved by `ci/check-upgrade`, whose scratch config takes jobs from all three job files, and `ci/tests/test_install_together.py`, which installs them in every order).
+- What a consumer sees: the check runs and manual workflows of taken jobs are renamed to name the package they come from: `Check Version / medici:check-version` becomes `Check Version / git-semver:check-version`, `Update Vendored / <repo>:update-vendored` becomes `Update Vendored / git-vendored:update-vendored` (and `Remove Vendored / git-vendored:remove-vendored`, `Update Vendored Workspace / git-vendored:update-vendored-workspace`, `Release / git-semver:release`), `Check Host / <repo>:check-host` becomes `Check Host / git-cicd:check-host`. The manual workflow files' `name:` lines change with them, so `update-vendored`'s `generate` rewrites `.github/workflows/` in the install pull request. `Verdict / git-cicd:verdict` and `Report / git-cicd:report` do not change.
+- What to look at: anything that matches a check run by name, such as a required check on the host (branch protection) or madreperla's `pr.required_checks`, naming a taken job's old row. Requiring `Verdict / git-cicd:verdict` needs no change.
+
+### Changed
+- changed: the shipped job file (`templates/jobs.json`, installed as `.vendored/pkg/git-semver/jobs.json`) names its source, `"source": "git-semver"`, so with git-cicd 0.9.0 the rows of its jobs are `Check Version / git-semver:check-version` and `Release / git-semver:release` in every repository that takes them (README, "The jobs git-semver ships") (gcd-e73d.3)
+
 ## [0.7.2] - 2026-12-12
 
 ### Removed
