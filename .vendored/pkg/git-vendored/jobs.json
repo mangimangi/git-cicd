@@ -1,4 +1,5 @@
 {
+  "source": "git-vendored",
   "jobs": {
     "update-vendored": {
       "name": "Update Vendored",

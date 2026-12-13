@@ -154,7 +154,7 @@
 # reported (`Checks / git-cicd:run`, or `Report / git-cicd:report` when
 # there is one), which fails on a FAILED verdict, and its job summary.
 
-name: "Release / git-cicd:release"
+name: "Release / git-semver:release"
 
 on:
   workflow_dispatch:

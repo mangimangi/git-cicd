@@ -154,7 +154,7 @@
 # reported (`Checks / git-cicd:run`, or `Report / git-cicd:report` when
 # there is one), which fails on a FAILED verdict, and its job summary.
 
-name: "Update Vendored / git-cicd:update-vendored"
+name: "Update Vendored / git-vendored:update-vendored"
 
 on:
   workflow_dispatch:
@@ -322,7 +322,7 @@ jobs:
             --silent
 
   run-update-vendored:
-    name: "Update Vendored / git-cicd:update-vendored"
+    name: "Update Vendored / git-vendored:update-vendored"
     needs: decide
     if: contains(needs.decide.outputs.own, '"update-vendored"')
     runs-on: ubuntu-latest
