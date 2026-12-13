@@ -22,8 +22,7 @@ bump` / `release publish` subcommands with it, were removed in git-semver
 0.6.0.
 
 No mode runs while a dependency override is active: with VENDORED_OVERRIDES
-or its old name GIT_DEPS_OVERRIDES set to a non-empty value (an empty
-VENDORED_OVERRIDES does not hide the old name), release exits non-zero before it tags, pushes or
+set to a non-empty value, release exits non-zero before it tags, pushes or
 releases anything.
 
 Only a commit on the default branch is tagged or released: release asks
@@ -374,13 +373,9 @@ def handle_tag_landed(trigger):
 
 # ── Main ──────────────────────────────────────────────────────────────────
 
-# Read in order, the first one with a non-empty value deciding (git-semver's
-# rule, and git-vendored's installer's: an empty VENDORED_OVERRIDES does not
-# hide the old name).
-# GIT_DEPS_OVERRIDES, the old name, is last: git-dev's upgrade check sets it
-# until its unit B11 (README "Old names still read"); delete it from the
-# tuple then.
-OVERRIDES_VARS = ("VENDORED_OVERRIDES", "GIT_DEPS_OVERRIDES")
+# An empty value is no value (git-semver's rule, and git-vendored's
+# installer's).
+OVERRIDES_VARS = ("VENDORED_OVERRIDES",)
 
 
 def require_no_override():

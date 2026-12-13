@@ -978,14 +978,9 @@ def require_on_default_branch(config, rev="HEAD"):
 # creates a release first asks require_no_override, which only checks that
 # the variable is non-empty (its value is neither parsed nor printed).
 #
-# The names are read in order and the first one with a non-empty value
-# decides (git-vendored's installer, overrides_value, reads them the same way),
-# so a VENDORED_OVERRIDES set empty does not hide the old name: an installer
-# would install that override, and the version is not released.
-# GIT_DEPS_OVERRIDES, the old name, is last: git-dev's upgrade check sets it
-# until its unit B11 (README "Old names still read"); delete it from the
-# tuple then.
-OVERRIDES_VARS = ("VENDORED_OVERRIDES", "GIT_DEPS_OVERRIDES")
+# An empty value is no value, as git-vendored's installer (overrides_value)
+# reads it.
+OVERRIDES_VARS = ("VENDORED_OVERRIDES",)
 
 
 def active_override():
@@ -1476,27 +1471,9 @@ DEFECT_LABEL = "defect"
 
 
 def labels_path():
-    """The labels file at the root of the working tree: release-labels.json.
-
-    A repository that has only the file under its old name keeps it: it is
-    read and edited there (old_labels_path), not split across two files.
-    """
+    """The labels file at the root of the working tree: release-labels.json."""
     top = git("rev-parse", "--show-toplevel").stdout.strip()
-    return old_labels_path(Path(top)) or Path(top) / LABELS_FILE
-
-
-# The labels file's old name, still read and edited while a repository has
-# only it: git-dev's upgrade check reads it from a source's default branch
-# until its unit B11 (README "Old names still read"). Delete this function
-# and its call in labels_path then.
-def old_labels_path(top):
-    """git-deps.labels.json when it is the only labels file, else None."""
-    old = top / "git-deps.labels.json"
-    if (top / LABELS_FILE).exists() or not old.exists():
-        return None
-    print(f"Note: using {old.name}, the old name of {LABELS_FILE} "
-          f"(rename it with git mv)", file=sys.stderr)
-    return old
+    return Path(top) / LABELS_FILE
 
 
 def version_arg(version):

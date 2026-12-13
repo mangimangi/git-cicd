@@ -1506,6 +1506,22 @@ def secret_notes(absent):
     return [f"declared secret {n} is not set" for n in absent]
 
 
+# Where a declared secret that is not set comes from, said at a failure.
+UNSET_SECRET_WHY = "not set in the repository, or not passed to this run"
+
+
+def failed_with_unset(what, absent):
+    """The line run-job prints when `what` (a step or the setup) failed
+    while declared secrets were not set: a job whose secret is unset goes
+    on (a fork's pull request is given none, and a job may read without
+    one), so the failure names them (names only)."""
+    names = ", ".join(absent)
+    noun = "secret" if len(absent) == 1 else "secrets"
+    verb = "is" if len(absent) == 1 else "are"
+    return (f"{what} failed; declared {noun} {names} {verb} not set "
+            f"({UNSET_SECRET_WHY})")
+
+
 OUTPUT_TAIL_LINES = 20  # the lines of a failed step's output the report shows
 # Besides its last lines, the report shows up to OUTPUT_MARKER_LINES earlier
 # lines of a failed step's output that carry a failure: a line that starts
@@ -1648,6 +1664,9 @@ def run_job(config, root, name, facts, setup=False, files=None):
             if code != 0:
                 result.update(state="could not run", exit_code=code,
                               error=error)
+                if absent:
+                    print(f"==> git-cicd: job {name}: " + failed_with_unset(
+                        f"setup {job['setup']}", absent), flush=True)
                 return result
         total = len(job["steps"])
         for i, step in enumerate(job["steps"], 1):
@@ -1663,6 +1682,9 @@ def run_job(config, root, name, facts, setup=False, files=None):
             if code != 0:
                 result.update(state="failed", failed_step=label,
                               exit_code=code, error=error)
+                if absent:
+                    print(f"==> git-cicd: job {name}: " + failed_with_unset(
+                        f"step {i}/{total} {label}", absent), flush=True)
                 return result
         return result
     finally:
@@ -2527,9 +2549,9 @@ def job_rows(config, decision, results, root=None, repo=None):
                 row["seconds"] = r.get("seconds")
                 row["setup_skipped"] = bool(r.get("setup_skipped"))
                 absent = r.get("absent_secrets")
-                if isinstance(absent, list):
-                    row["notes"] = secret_notes(
-                        [n for n in absent if n in DECLARABLE_SECRETS])
+                absent = ([n for n in absent if n in DECLARABLE_SECRETS]
+                          if isinstance(absent, list) else [])
+                row["notes"] = secret_notes(absent)
                 setup = r.get("setup")
                 if setup:
                     path = setup.get("script") or job["setup"] or "setup"
@@ -2566,6 +2588,10 @@ def job_rows(config, decision, results, root=None, repo=None):
                     row.update(state="failed", detail=(
                         f"step {r.get('failed_step')}, "
                         + _exit_text(r.get("exit_code"), r.get("error"))))
+                if row["state"] != "passed" and absent:
+                    # The failure names the secrets that were not set: a
+                    # job with one unset goes on, so this is where it shows.
+                    row["detail"] += "; " + "; ".join(secret_notes(absent))
         rows.append(row)
     return rows
 
