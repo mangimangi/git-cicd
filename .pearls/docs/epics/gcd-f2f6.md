@@ -31,3 +31,16 @@ The jobs that hold nothing do not have this: `run-jobs` exits 0 whatever the res
 git-cicd 0.8.2; the changelog entry names what a consumer sees. No template change that makes a consumer's generated workflows differ, unless the fix needs it; if it does, say so in the pull request and the changelog ("run `git-cicd generate` after the update" is done by `update-vendored`).
 
 No change to any other repository or package.
+
+## Issues
+
+- `gcd-f2f6.1` — What to build 1 and 2, the Proof and the Release: `git-cicd run-job` exits 0 when a non-blocking job fails or could not run (`cmd_run_job`, `git-cicd/git-cicd:4800`), the callers checked and listed in the pull request, the README `blocking` row and runner-jobs section, the tests in `git-cicd/tests/test_run.py` and `git-cicd/tests/test_groups.py`, and git-cicd 0.8.2 with its changelog entry.
+
+## Refinement decisions
+
+- One issue (`gcd-f2f6.1`): the change, its README lines, tests and release are one small change to `cmd_run_job`; splitting it would leave a release without its docs or tests.
+- `gcd-f2f6.1`: the manual trigger exits 0 too, like the others. A manually started non-blocking job that fails still shows where a person looks: the report job's summary row reads `failed (non-blocking)` (`git-cicd/git-cicd:2722`) and the log keeps the run-job result line. So the red runner job is not the only place it shows. A test asserts the summary row. If the build finds the summary does not show the failure, manual keeps exit 1, and the pull request and changelog say so.
+- `gcd-f2f6.1`: `blocking` is read from the loaded config (`config["jobs"][job]["blocking"]`, normalised at `git-cicd/git-cicd:609`), because `run_job`'s result has no `blocking` key and the result file must stay unchanged.
+- `gcd-f2f6.1`: the local `git-cicd check` is unaffected and stated as such. It calls `run_job` directly (`def check`, `git-cicd/git-cicd:2946`), not `cmd_run_job`, and exits by the verdict.
+- `gcd-f2f6.1`: no template change. The fix is in the tool's exit code, and the group's later steps already run after a failure (`!cancelled()`, `_member_steps`). So consumers' generated workflows stay the same.
+- `gcd-f2f6.1`: a non-blocking job that *could not run* (for example a failed setup) also exits 0. The verdict does not count it either, so a red runner job would mislead in the same way.
