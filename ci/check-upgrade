@@ -86,15 +86,25 @@ LOCAL_BRANCH = "check-upgrade-local"
 
 # The jobs a package ships for a repository's git-cicd config to include, as
 # a real repository does, each with the limit this repository's own config
-# gives it: git-vendored's update-vendored (CICD_WRITE_TOKEN and
-# CICD_READ_TOKEN) and remove-vendored (CICD_WRITE_TOKEN), and git-semver's
-# check-version (CICD_WRITE_TOKEN) and release (no secret), each file when
-# the installed package ships it.
+# (or, for a workspace's jobs, the package's README) gives it: git-vendored's
+# update-vendored (CICD_WRITE_TOKEN and CICD_READ_TOKEN), remove-vendored
+# (CICD_WRITE_TOKEN) and update-vendored-workspace (CICD_READ_TOKEN and
+# CICD_WRITE_TOKEN), git-semver's check-version (CICD_WRITE_TOKEN) and
+# release (no secret), and git-cicd's check-host (CICD_READ_TOKEN), each
+# file when the installed package ships it and each job it has. So every
+# upgrade takes jobs from the three packages' job files, and the rows that
+# name their source (git-cicd 0.9.0) are proved by generate and verify after
+# each install all, whatever order the installer took the packages in.
 SHIPPED_JOBS = {
     ".vendored/pkg/git-vendored/jobs.json": {
         "update-vendored": {"secrets": ["CICD_WRITE_TOKEN",
                                         "CICD_READ_TOKEN"]},
         "remove-vendored": {"secrets": ["CICD_WRITE_TOKEN"]},
+        "update-vendored-workspace": {"secrets": ["CICD_READ_TOKEN",
+                                                  "CICD_WRITE_TOKEN"]},
+    },
+    ".vendored/pkg/git-cicd/jobs.json": {
+        "check-host": {"secrets": ["CICD_READ_TOKEN"]},
     },
     ".vendored/pkg/git-semver/jobs.json": {
         "check-version": {"secrets": ["CICD_WRITE_TOKEN"]},
