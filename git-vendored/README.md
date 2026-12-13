@@ -297,6 +297,12 @@ Secrets, declared by purpose even where one token can do both: `CICD_READ_TOKEN`
 "include": [{"path": ".vendored/pkg/git-vendored/jobs.json", "jobs": {"update-vendored": {"secrets": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]}, "remove-vendored": {"secrets": ["CICD_WRITE_TOKEN"]}, "update-vendored-workspace": {"secrets": ["CICD_READ_TOKEN", "CICD_WRITE_TOKEN"]}}}]
 ```
 
+A workspace that pays for runner minutes can drop the daily schedule and start the job by hand only: git-cicd's include line can narrow a taken job's triggers (`on` in its limit, git-cicd 0.9.0 and later; see git-cicd's README, "Inheriting a job from a file"), and `"on": []` keeps it as a manual job. medici-dev takes it so:
+
+```json
+"update-vendored-workspace": {"secrets": ["CICD_READ_TOKEN", "CICD_WRITE_TOKEN"], "on": []}
+```
+
 It exits 0 when every start it made succeeded (saying so when nothing needed starting), 1 when any start failed (each named), and 2 for a usage error: a `mode` other than `outdated` or `everywhere`, a `git-cicd workspace list` that fails, or no `.vendored/install` to compare with.
 
 **The tools are not married.** git-vendored only ships a file in git-cicd's documented format and its step scripts; nothing in `.vendored/install`, `.vendored/remove` or any other git-vendored command reads them, and a repository that does not use git-cicd ignores them.

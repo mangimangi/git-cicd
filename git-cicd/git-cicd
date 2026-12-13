@@ -88,7 +88,7 @@ RUNNER_LABEL_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 # An include line (`include`: an array of these): a file in the repository
 # and the jobs taken from it, each with the most it may ask for (its limit).
 INCLUDE_FIELDS = ("path", "jobs")
-INCLUDE_LIMIT_FIELDS = ("secrets", "permissions")
+INCLUDE_LIMIT_FIELDS = ("secrets", "permissions", "on")
 # The only top-level key of an included file: {"jobs": {...}}.
 INCLUDED_FILE_FIELDS = ("jobs",)
 # Who may start a manual run (`manual_role`): the lowest role, in rank
@@ -731,11 +731,12 @@ def group_row(config, repo, members):
 
 def _validate_limit(prefix, value):
     """Return (errors, limit) for the limit an include line gives a job: the
-    most it may ask for, {"secrets": [...], "permissions": {scope: level}}
-    (both default to none)."""
+    most it may ask for, {"secrets": [...], "permissions": {scope: level},
+    "on": [...] or None} (secrets and permissions default to none; `on`,
+    the triggers the job keeps, to None: all of its own)."""
     if not isinstance(value, dict):
         return [f"{prefix}: the limit must be an object (secrets, "
-                "permissions)"], None
+                "permissions, on)"], None
     errors = []
     for key in value:
         if key not in INCLUDE_LIMIT_FIELDS:
@@ -754,7 +755,44 @@ def _validate_limit(prefix, value):
         permission_errors, permissions = _validate_permissions(
             f"{prefix}: the limit", value["permissions"], False)
         errors.extend(permission_errors)
-    return errors, {"secrets": list(secrets), "permissions": permissions}
+    on = value.get("on")
+    if "on" in value and (not _is_str_list(on)
+                          or any(t not in TRIGGERS for t in on)
+                          or len(set(on)) != len(on)):
+        errors.append(f"{prefix}: the limit's on must be an array of "
+                      f"distinct triggers ({', '.join(TRIGGERS)}), the ones "
+                      "of the job's own on it keeps")
+        on = None
+    return errors, {"secrets": list(secrets), "permissions": permissions,
+                    "on": list(on) if on is not None else None}
+
+
+def _narrow_triggers(prefix, job, limit):
+    """Return the errors of narrowing a taken job's triggers to its limit's
+    `on`, and narrow the normalized job in place: `on` keeps only the
+    limit's triggers (in the job's own order) and the cron schedule goes
+    with cron. A trigger the job does not declare is refused (a limit only
+    narrows), and so is `on: []` on a job that allows no manual run."""
+    keep = limit.get("on")
+    if keep is None:
+        return []
+    errors = []
+    declared = ", ".join(job["on"]) or "none"
+    for trigger in keep:
+        if trigger not in job["on"]:
+            errors.append(f"{prefix}: trigger {trigger} is not in the job's "
+                          f"on (it declares: {declared}); an include line "
+                          "can only narrow a job's triggers")
+    if not keep and not job["manual"]:
+        errors.append(f"{prefix}: the limit's on is empty and the job "
+                      "allows no manual run (manual: false), so it could "
+                      "never run; keep one of its triggers")
+    if errors:
+        return errors
+    job["on"] = [t for t in job["on"] if t in keep]
+    if "cron" not in job["on"]:
+        job["cron"] = None
+    return []
 
 
 def _limit_errors(prefix, job, limit):
@@ -846,7 +884,7 @@ def _validate_includes(value, root, config_where, own_names):
         if not isinstance(raw, dict) or not raw:
             errors.extend(path_errors)
             errors.append(f"{where}: jobs must be a non-empty object (job "
-                          "name -> limit: secrets, permissions)")
+                          "name -> limit: secrets, permissions, on)")
             continue
         limits = {}
         for name, limit_value in raw.items():
@@ -889,6 +927,7 @@ def _validate_includes(value, root, config_where, own_names):
             if normalized is None:
                 continue
             errors.extend(_limit_errors(job_where, normalized, limit))
+            errors.extend(_narrow_triggers(job_where, normalized, limit))
             jobs[name] = normalized
     return errors, jobs, paths
 

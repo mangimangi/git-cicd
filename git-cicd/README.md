@@ -333,9 +333,10 @@ An include line has exactly two fields:
   a `..` segment is refused.
 - `jobs`: a non-empty object. Its keys are the names of the jobs taken from the
   file, and each value is that job's **limit**, the most it may ask for:
-  `secrets` (an array of distinct declarable secrets, default none) and
+  `secrets` (an array of distinct declarable secrets, default none),
   `permissions` (scope → `read` or `write`, as a job's permissions, default
-  none).
+  none) and `on` (the job's triggers it keeps, see below; default all of
+  them).
 
 The included file holds only jobs, each written exactly as a job in the config
 is:
@@ -374,6 +375,34 @@ line, in the order of its `jobs` keys. From then on nothing tells them apart
 from the repository's own: `decide`, `run-job`, `check`, the report,
 `generate` and `verify` treat them the same.
 
+**A limit can drop a trigger.** A limit's `on` is an array of distinct
+triggers, a subset of the taken job's own `on`, possibly empty. Absent, the
+job keeps its triggers as the file declares them. Present, the job runs only
+on those (in the job's own order); when `cron` is dropped, so is the job's
+schedule, and with no job left with `cron` `generate` writes no cron workflow
+(and removes one it wrote before). With `"on": []` the job exists only as a
+manual job: it keeps its manual workflow and runs only when someone starts
+it. A private workspace that pays for runner minutes takes git-vendored's
+daily `update-vendored-workspace` this way, to start it by hand only:
+
+```json
+"include": [{
+  "path": ".vendored/pkg/git-vendored/jobs.json",
+  "jobs": {"update-vendored-workspace": {"secrets": ["CICD_READ_TOKEN", "CICD_WRITE_TOKEN"], "on": []}}
+}]
+```
+
+A limit only narrows: a trigger in it that the job does not declare is
+refused, so neither an update to the file nor the limit can add a trigger.
+`"on": []` on a job that allows no manual run (`"manual": false`, such as
+git-semver's `check-version`) is refused too, since the job could then never
+run. Both are one line naming the job, the trigger and the include line, for
+example `.vendored/configs/git-cicd.json: include
+.vendored/pkg/git-cicd/jobs.json: job check-host: trigger open is not in the
+job's on (it declares: cron); an include line can only narrow a job's
+triggers`. `decide`, `generate`, `verify`, `check` and the report all see the
+narrowed job.
+
 **An update to the file.** A change to an included file makes the jobs needed,
 like a change to the config: every `open` or `merge` job whose `branches`
 match (see [When a job runs](#when-a-job-runs)), even when the file is in
@@ -398,6 +427,8 @@ job check-version: secret CICD_WRITE_TOKEN is not in the include line's limit
 - a named job has the name of one of the config's own jobs or of a job another
   include line takes;
 - a job declares a secret or a permission beyond its limit;
+- a limit's `on` names a trigger the job does not declare, or is `[]` on a
+  job with `"manual": false`;
 - a job fails any check of a job, such as a step or setup file that is not in
   the repository;
 - `path` leaves the repository (absolute, or a `..` segment).
@@ -405,8 +436,10 @@ job check-version: secret CICD_WRITE_TOKEN is not in the include line's limit
 A malformed `include` is refused the same way: one that is not an array; a line
 that is not an object or has a field other than `path` and `jobs`; a missing or
 empty `path`; `jobs` that is missing, not an object or empty; an invalid job
-name; or a limit that is not an object, has a field other than `secrets` and
-`permissions`, or holds secrets or permissions a job could not declare.
+name; or a limit that is not an object, has a field other than `secrets`,
+`permissions` and `on`, holds secrets or permissions a job could not declare,
+or an `on` that is not an array of distinct triggers (`open`, `merge`,
+`cron`).
 
 #### The jobs git-cicd ships
 
@@ -425,7 +458,11 @@ allows the token it reads the host with:
 ```
 
 then runs `generate` and commits the cron workflow and
-`git-cicd-manual-check-host.yml`. A repository that includes nothing never
+`git-cicd-manual-check-host.yml`. To start it by hand only, without its weekly
+schedule, the limit drops the trigger (see
+[Inheriting a job from a file](#inheriting-a-job-from-a-file-include)):
+`"check-host": {"secrets": ["CICD_READ_TOKEN"], "on": []}`; `generate` then
+writes only its manual workflow. A repository that includes nothing never
 sees the job: installing git-cicd runs nothing new.
 
 ### Patterns
@@ -1436,6 +1473,17 @@ who may bypass a branch's rules and which roles can, and the token it needs
 can read repository settings. Run it in a private workspace, keep its output
 (and any CI logs of it) private, and give the token only read permissions.
 
+**Its scheduled jobs can be started by hand only.** An include line's limit
+can drop a taken job's triggers (see
+[Inheriting a job from a file](#inheriting-a-job-from-a-file-include)), so a
+private workspace that pays for runner minutes keeps a scheduled job as a
+manual one. medici-dev takes git-vendored's daily `update-vendored-workspace`
+this way:
+
+```
+"update-vendored-workspace": {"secrets": ["CICD_READ_TOKEN", "CICD_WRITE_TOKEN"], "on": []}
+```
+
 **It reports; it does not apply.** There is no `apply`. The check only reads:
 it writes nothing to any repository and nothing to the host, and the adapter
 issues only read requests. Changing a host's settings to match is left to the
@@ -1452,7 +1500,9 @@ line in its `.vendored/configs/git-cicd.json`:
 "include": [{"path": ".vendored/pkg/git-cicd/jobs.json", "jobs": {"check-host": {"secrets": ["CICD_READ_TOKEN"]}}}]
 ```
 
-then `git-cicd generate`, committed. Give the workspace the secret
+then `git-cicd generate`, committed. A workspace that pays for runner minutes
+can take it without its weekly schedule, to start it by hand only:
+`"check-host": {"secrets": ["CICD_READ_TOKEN"], "on": []}`. Give the workspace the secret
 `CICD_READ_TOKEN`: a token that can read the covered repositories and what
 [Token permissions](#token-permissions) lists for the facts stated. The
 job's step is `.vendored/pkg/git-cicd/git-cicd workspace check`; it fails
