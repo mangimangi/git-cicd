@@ -167,16 +167,18 @@ class Look:
         self.installer = load_installer()
         self.count = 0
 
-    def env(self, url):
-        return self.installer._git_env(self.token, url)
+    def fetch_head(self, tree, url):
+        """Fetch `url`'s default branch into `tree` as the installer reads a
+        vendor: the read token's header, else git's own credentials."""
+        return self.installer._hv_read_git(url, self.token, lambda env: git(
+            "-C", tree, "fetch", "-q", "--depth", "1", url, "HEAD", env=env))
 
     def should_start(self, name, url):
         """Say what repository `name` has; True when it should be started."""
         self.count += 1
         tree = os.path.join(self.scratch, str(self.count))
         git("init", "-q", "--bare", tree)
-        fetched = (git("-C", tree, "fetch", "-q", "--depth", "1", url, "HEAD",
-                       env=self.env(url)) if url else None)
+        fetched = self.fetch_head(tree, url) if url else None
         if fetched is None or fetched.returncode != 0:
             why = reason(fetched.stderr) if fetched else "no url"
             say(f"{name}: cannot be read ({why}); starting the update")

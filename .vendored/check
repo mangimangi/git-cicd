@@ -21,7 +21,7 @@ and the fields.
 The vendor set is read from the base ref too. A vendor registered at the
 base and not at the head is a removal. It is accepted only on its removal
 branch, chore/remove-<vendor> (or chore/remove-<vendor>/...; a bare prefix
-such as chore/remove-git does not excuse git-deps), and only when it is
+such as chore/remove-git does not excuse git-vendored), and only when it is
 complete, as `.vendored/remove <vendor>` leaves it: every file the
 vendor's manifest listed at the base is deleted, or unchanged because
 another vendor's manifest at the head lists it too; its
@@ -94,7 +94,7 @@ def is_removal_branch(branch, vendor_name):
     """True when branch is chore/remove-<vendor> or chore/remove-<vendor>/...
 
     A bare prefix match is not enough: chore/remove-git must not excuse
-    the removal of git-deps.
+    the removal of git-vendored.
     """
     name = removal_branch(vendor_name)
     return branch == name or branch.startswith(name + "/")
