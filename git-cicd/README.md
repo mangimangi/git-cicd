@@ -461,7 +461,10 @@ or an `on` that is not an array of distinct triggers (`open`, `merge`,
 #### The jobs git-cicd ships
 
 git-cicd ships one job file, `templates/jobs.json` of the package, installed
-as `.vendored/pkg/git-cicd/jobs.json` next to the tool. It holds one job:
+as `.vendored/pkg/git-cicd/jobs.json` next to the tool. It names its source,
+`"source": "git-cicd"`, so the rows of its jobs show as
+`<name> / git-cicd:<job>` in every repository that takes them (`Check Host /
+git-cicd:check-host`), like git-cicd's own rows. It holds one job:
 
 | Job | Name | Runs | Holds | Step |
 |---|---|---|---|---|
