@@ -338,11 +338,13 @@ An include line has exactly two fields:
   none) and `on` (the job's triggers it keeps, see below; default all of
   them).
 
-The included file holds only jobs, each written exactly as a job in the config
-is:
+The included file holds its jobs, each written exactly as a job in the
+config is, and may name its **source**, where its jobs come from (the same
+characters as `repository`: letters, digits, `.`, `-` and `_`):
 
 ```json
 {
+  "source": "git-semver",
   "jobs": {
     "check-version": {
       "name": "Check Version",
@@ -360,6 +362,20 @@ git-cicd reads the file from the repository's working tree with a plain read.
 It opens no network connection, runs no other tool and does not fetch the file.
 It does not care how the file got there: vendoring, a hand commit or a
 submodule all work, and no vendoring tool is required.
+
+**A taken job's row names its source.** The rows of the jobs taken from a
+file that names its `source` are `<name> / <source>:<job>` in place of
+`<name> / <repo>:<job>`: `Check Version / git-semver:check-version` in every
+repository that takes it, like git-cicd's own `Verdict / git-cicd:verdict`.
+That is the row everywhere one is written: the check run of its runner job,
+the name of its manual workflow, the report, the job summary, `check`'s
+output and the log group (a group of jobs shows a source only when all its
+jobs share it; see [One runner job where it can be](#one-runner-job-where-it-can-be)).
+A file without `source`, and the repository's own jobs, keep `<repo>`. Only
+the shown row changes: the job key, `--job`, the runner job id
+(`run-<job>`), artifact names and result paths are the job's name as
+before, and a step's line still names the step's owner
+(`<name> / <owner>@<version>:<job>:<step>`).
 
 **The include line is the limit.** Only the jobs a line names exist for the
 repository. Any other job in the file is not read, validated or run. A taken
@@ -421,8 +437,9 @@ job check-version: secret CICD_WRITE_TOKEN is not in the include line's limit
 (allowed: none); widening it is an edit to the include line`:
 
 - the file is missing or unreadable, or is not valid JSON;
-- the file is not `{"jobs": {...}}`: its top level is not an object, `jobs`
-  is missing or not an object, or it has another top-level key;
+- the file is not `{"source": ..., "jobs": {...}}`: its top level is not an
+  object, `jobs` is missing or not an object, `source` is not a name
+  (letters, digits, `.`, `-` and `_`), or it has another top-level key;
 - a named job is absent from the file;
 - a named job has the name of one of the config's own jobs or of a job another
   include line takes;
@@ -579,14 +596,16 @@ request they are:
 | Row | What | Kind |
 |---|---|---|
 | `Checks / git-cicd:run` | posts the pending status, decides which jobs the change needs, runs every needed job that holds nothing (no secret, no permission beyond the default) and, when no job runs alone, reports and posts the final status | check run (a job) |
-| `<name> / <repo>:<job>` | in the report of the job that reported: one row per needed job, for example `Unit Tests / medici:unit-tests`; a check run of its own only for a job that declares a secret or a permission and is the only job declaring exactly that (it runs alone) | a row of the report; check run for a job that runs alone |
+| `<name> / <repo>:<job>` | in the report of the job that reported: one row per needed job, for example `Unit Tests / medici:unit-tests` (`<name> / <source>:<job>` for a job taken from an included file that names its source, for example `Check Version / git-semver:check-version`); a check run of its own only for a job that declares a secret or a permission and is the only job declaring exactly that (it runs alone) | a row of the report; check run for a job that runs alone |
 | `<name> + <name> / <repo>:<job>+<job>` | the runner job of jobs that declare the same secrets and permissions, for example `Check Version + Check Install / git-vendored:check-version+check-install`; each of its jobs is a row of the report, which names this runner job | check run (a job) |
 | `Report / git-cicd:report` | only in a run with a job that runs alone or in a group: collects every result, writes the report, posts the final status | check run (a job) |
 | `Verdict / git-cicd:verdict` | the verdict: **the one object a reader waits on** | commit status |
 
 git-cicd owns its own three; a config job's row has the job's display name
 (its job name in title case when it has none) and `<repo>`, the name of the
-repository the workflow runs in. GitHub shows a check run after its
+repository the workflow runs in, or, for a job taken from an included file
+that names its `source`, that source (see
+[Inheriting a job from a file](#inheriting-a-job-from-a-file-include)). GitHub shows a check run after its
 workflow's name, which is the trigger's (`Open / Unit Tests / medici:unit-tests`,
 `Open / Checks / git-cicd:run`, and on a push `Merge / Unit Tests /
 medici:unit-tests`, `Merge / Checks / git-cicd:run`,
@@ -616,7 +635,8 @@ report, not in the list of checks**:
 
 - **The job summary** of the job that reported (`Checks / git-cicd:run`,
   or `Report / git-cicd:report` when a job ran alone; open the run, then the
-  job, then *Summary*) has one row per job: `<name> / <repo>:<job>`, its
+  job, then *Summary*) has one row per job: `<name> / <repo>:<job>` (or
+  `<name> / <source>:<job>` for a job taken from a file naming its source), its
   result, how long it took, which runner job it ran in (`Checks /
   git-cicd:run`, its own runner job, or the row of the runner job it
   shared with the jobs declaring the same, such as `Check Version + Check
@@ -817,13 +837,14 @@ in their `paths`, `steps` or `name`, or in the `branches` of jobs not on
 ### The names a run's page shows
 
 The names of the runner jobs and their steps are part of the runner
-adapter (the templates); the tool's rows (`<name> / <repo>:<job>`) keep
-their form. Every generated workflow has these runner jobs, and no others:
+adapter (the templates); the tool's rows (`<name> / <repo>:<job>`, or
+`<name> / <source>:<job>` for a job taken from a file naming its source)
+keep their form. Every generated workflow has these runner jobs, and no others:
 
 | Runner job | Id | What it does | Steps, in the order they run |
 |---|---|---|---|
 | `Checks / git-cicd:run` | `decide` | always runs: decides which jobs are needed, runs every needed job that holds nothing (each in its own log group) and, when no job runs in a runner job of its own or of a group, reports and posts the verdict | `Mark the verdict pending`, `Wait for earlier runs on this branch to finish` (merge and manual only), `Check out the commit`, `Decide which jobs this change needs` (cron: `... this schedule needs`; manual: `Read the starter's role`, `Decide whether the job may run`), `Stop if a newer push replaced this run` (open only), `Run the config's jobs (each in its own log group)`, `Upload decisions and results`, `Check the workflows match the config`, `Write the report`, `Post the verdict` (cron marks the verdict pending after deciding, once it knows the branches) |
-| the row, `<name> / <repo>:<job>`, or `<name> + <name> / <repo>:<job>+<job>` for a group | `run-<job>`, `run-<job>-<job>` | runs a job that declares a secret or a permission, or a group of jobs declaring the same; a failed non-blocking job leaves it green (`run-job` exits 0) and the report shows the job as failed (non-blocking) | `Check out the commit`, then for each job `Run <job> (its own log group)` and `Upload its result` (in a group of several: `Upload the result of <job>`) |
+| the row, `<name> / <repo>:<job>` (`<source>` for a taken job whose file names it), or `<name> + <name> / <repo>:<job>+<job>` for a group (`<source>` when every job of the group shares it) | `run-<job>`, `run-<job>-<job>` | runs a job that declares a secret or a permission, or a group of jobs declaring the same; a failed non-blocking job leaves it green (`run-job` exits 0) and the report shows the job as failed (non-blocking) | `Check out the commit`, then for each job `Run <job> (its own log group)` and `Upload its result` (in a group of several: `Upload the result of <job>`) |
 | `Report / git-cicd:report` | `verdict` | only in a run with such a runner job: collects every result, reports and posts the verdict | `Check out the commit`, `Download decisions and results`, `Check the workflows match the config`, `Write the report`, `Post the verdict` |
 
 The first job's id stays `decide`: `needs: decide` and
@@ -869,7 +890,14 @@ template's `run` job:
   order joined by `-` (derived from the members rather than from the set,
   so a reader finds a job's runner job by the job's name; `validate`
   refuses a config where two runner jobs would get the same id), with the
-  row `<name> + <name> / <repo>:<job>+<job>`. Its jobs run one after
+  row `<name> + <name> / <repo>:<job>+<job>`. When every job of the group
+  is taken from files naming one same `source`, the row shows that source,
+  `<name> + <name> / <source>:<job>+<job>` (for example `Check Version +
+  Release / git-semver:check-version+release`); when its jobs have
+  different sources, or one of them is the repository's own or taken from
+  a file without `source` (which count as `<repo>`), it shows `<repo>`, where
+  the mixed group runs, so a row never claims a job comes from a package it
+  does not. Its jobs run one after
   another in it, each in its own steps (`Run <job> (its own log group)` and
   `Upload the result of <job>`) that run only when decide needed that job, with its own
   setup and its own result; a job that fails does not stop the jobs after
