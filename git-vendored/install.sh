@@ -482,6 +482,21 @@ if names_old(entry):
             say(registry_file, entry.get("repo"))
 PY
 }
+# PROTECTED: what git-vendored declares protected in this repository (its
+# registry's `protected`, a vendor-owned field): .vendored/**, and each of
+# its two workflows only when this install installed it or kept it (it is
+# in INSTALLED_FILES), so a workflow the repository does not have is not
+# named and a generated .github/workflows/git-cicd-*.yml is never git-vendored's.
+PROTECTED=(".vendored/**")
+for workflow in .github/workflows/install-vendored.yml .github/workflows/check-vendor.yml; do
+    for file in "${INSTALLED_FILES[@]}"; do
+        if [ "$file" = "$workflow" ]; then
+            PROTECTED+=("$workflow")
+            break
+        fi
+    done
+done
+
 move_old_registry
 if ! registry_installed; then
     {
@@ -490,9 +505,13 @@ if ! registry_installed; then
         echo "  \"package\": \"$PACKAGE\","
         echo "  \"install_branch\": \"chore/install-git-vendored\","
         echo "  \"protected\": ["
-        echo "    \".vendored/**\","
-        echo "    \".github/workflows/install-vendored.yml\","
-        echo "    \".github/workflows/check-vendor.yml\""
+        for i in "${!PROTECTED[@]}"; do
+            if [ "$i" -lt $((${#PROTECTED[@]} - 1)) ]; then
+                echo "    $(json_string "${PROTECTED[$i]}"),"
+            else
+                echo "    $(json_string "${PROTECTED[$i]}")"
+            fi
+        done
         echo "  ],"
         echo "  \"allowed\": ["
         echo "    \".vendored/config.json\""
@@ -504,6 +523,58 @@ if ! registry_installed; then
     fi
     echo "Registered git-vendored: $REGISTRY_FILE names $VENDORED_REPO, package $PACKAGE"
 fi
+
+# declare_protected: the registry file's `protected` becomes $PROTECTED, on
+# every install and update (gcd-2354.5). `protected` is vendor-owned, but
+# this installer wrote it only on a first registration, and the installer's
+# update keeps a registry the vendor does not ship as it is, so an old,
+# wider value (medici's [".github/**", ".vendored/**"], carried from its
+# registration before the packages) stayed in force and made every change
+# to a generated workflow a violation of git-vendored's rule. A different
+# value is replaced, its other fields kept, in one line saying what it was
+# and what it is; an equal one is left byte for byte. Only a registry file
+# of git-vendored's own package is touched (a registration elsewhere is
+# moved to one by the bootstrap above or the installer), and only when the
+# package is installed (as move_old_registry: not from the old repository
+# or a checkout laid out as it); without python3 nothing is changed.
+declare_protected() {
+    [ -n "$SOURCE_DIR" ] || return 0
+    [ -f "$REGISTRY_FILE" ] || return 0
+    command -v python3 &>/dev/null || return 0
+    python3 - "$REGISTRY_FILE" "$PACKAGE" "$OLD_REPO" "$VENDORED_REPO" "${PROTECTED[@]}" <<'PY'
+import json, sys
+path, package, old, repo, *declared = sys.argv[1:]
+def key(r):
+    r = str(r or "").strip().rstrip("/")
+    if r.endswith(".git"):
+        r = r[:-4]
+    for prefix in ("https://github.com/", "http://github.com/",
+                   "git@github.com:", "ssh://git@github.com/"):
+        if r.lower().startswith(prefix):
+            r = r[len(prefix):]
+    return r.lower()
+if key(repo) == key(old):
+    sys.exit(0)  # installed from the old repository: left as it is
+try:
+    with open(path) as f:
+        registry = json.load(f)
+except (OSError, ValueError):
+    sys.exit(0)  # unreadable: not this installer's to replace
+if not isinstance(registry, dict) or registry.get("package") not in (None, package):
+    sys.exit(0)
+was = registry.get("protected")
+if was == declared:
+    sys.exit(0)
+registry["protected"] = declared
+with open(path, "w") as f:
+    json.dump(registry, f, indent=2)
+    f.write("\n")
+print(f"git-vendored's registry: protected was {json.dumps(was)}, "
+      f"is {json.dumps(declared)} (what git-vendored declares for this "
+      f"repository; {path})")
+PY
+}
+declare_protected
 
 # The commit installed, recorded as .vendored/manifests/git-vendored.commit
 # beside .version (gcd-dd2d.3), so the next install of this version does not

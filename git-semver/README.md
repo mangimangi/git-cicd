@@ -238,7 +238,7 @@ gh pr create --fill     # or open the pull request in the browser; merge it when
 
 A **label** is something the publisher says about a version it already released. The first label is `defect`: the version should not be used (it cannot run, it broke its adopters), usually with the version that fixes it. A version tag is never moved or deleted to say this; the label sits beside it in a file.
 
-The file is `release-labels.json` at the root of the repository, and what counts is the copy on the default branch: whoever keeps that branch vouches for it. An installer reads it through git before it installs a version, and nothing calls a platform: git-vendored, for one, has `latest` skip a version a `defect` label rules out, and refuses a labelled version named explicitly unless it is allowed. A repository that has only the file under its old name, `git-deps.labels.json`, keeps it: see [Old names still read](#old-names-still-read). This section is the contract such a reader relies on; [`templates/labels.schema`](templates/labels.schema) is the same format as a JSON Schema.
+The file is `release-labels.json` at the root of the repository, and what counts is the copy on the default branch: whoever keeps that branch vouches for it. An installer reads it through git before it installs a version, and nothing calls a platform: git-vendored, for one, has `latest` skip a version a `defect` label rules out, and refuses a labelled version named explicitly unless it is allowed. Only `release-labels.json` is read and written (from 0.7.2 on, a file under its old name is not). This section is the contract such a reader relies on; [`templates/labels.schema`](templates/labels.schema) is the same format as a JSON Schema.
 
 ```json
 {
@@ -528,7 +528,7 @@ A version exists only for a commit on the default branch. Every path that create
 - The tip itself and any older commit of the branch can be tagged. A release job's checkout (detached `HEAD` at the merged commit, shallow or not) is on the branch, so it releases as before.
 - Raising `VERSION` on a branch is expected (`check-bump` and the bump it pushes to a pull request branch are unchanged); tagging it is not. `released` still prints nothing for a commit with no tag.
 
-**No release while a dependency override is active.** When `VENDORED_OVERRIDES` (the variable under which an installer, git-vendored, installs a tool at an unreleased ref for one run, for a test) is set to a non-empty value, the same paths — `git-semver tag`, `bump` and `bump-all` when they tag, and `release` in every mode — refuse before anything else: one line saying an override is active and naming the variable that is set, to be run again without it; exit non-zero; nothing tagged, pushed or released. git-semver only checks that the variable is non-empty: it calls no installer and does not parse the value or print it. Unset or empty, nothing changes, unless its old name has a value (see [Old names still read](#old-names-still-read)), and commands that only read or change files (`version`, `check`, `check-bump`, a `--no-push` bump, `released`, `releasable`, `build-name`, the label commands) ignore it.
+**No release while a dependency override is active.** When `VENDORED_OVERRIDES` (the variable under which an installer, git-vendored, installs a tool at an unreleased ref for one run, for a test) is set to a non-empty value, the same paths — `git-semver tag`, `bump` and `bump-all` when they tag, and `release` in every mode — refuse before anything else: one line saying an override is active and naming the variable that is set, to be run again without it; exit non-zero; nothing tagged, pushed or released. git-semver only checks that the variable is non-empty: it calls no installer and does not parse the value or print it. Unset or empty, nothing changes (from 0.7.2 on its old name is not read), and commands that only read or change files (`version`, `check`, `check-bump`, a `--no-push` bump, `released`, `releasable`, `build-name`, the label commands) ignore it.
 
 ### Builds before the merge
 
@@ -634,13 +634,6 @@ The run for a merge that raised a version tags and releases it, so its later ste
 | git-cicd release job (`release`) | `GITHUB_TOKEN` | No PAT required |
 | git-vendored's `update-vendored` job (`.vendored/install`) | `GITHUB_TOKEN` / `CICD_WRITE_TOKEN` | See git-vendored's README; a public `mangimangi/git-cicd` needs no token to read |
 | git-cicd version check job (`git-semver check-bump`) | `CICD_WRITE_TOKEN` | Optional; lets the check push the missing patch bump to the pull request branch. Needs Contents: read and write on the repository (fine-grained PAT or App token; a `GITHUB_TOKEN` push starts no workflow). Declare it with `"secrets": ["CICD_WRITE_TOKEN"]` on the job. Without it the check only fails and names the command |
-
-## Old names still read
-
-| Old name | New name | Kept because |
-|---|---|---|
-| `git-deps.labels.json` | `release-labels.json` | git-dev's upgrade check reads the old name from a source's default branch until its unit B11. A repository with only `git-deps.labels.json` has `label`, `unlabel` and `labels` read and edit that file, not a second one beside it, with one line on stderr naming the new name; a new file is always `release-labels.json`, and when both exist only `release-labels.json` is used. |
-| `GIT_DEPS_OVERRIDES` | `VENDORED_OVERRIDES` | git-dev's upgrade check sets the old name until its unit B11. The first of the two with a non-empty value decides, as git-vendored's installer reads them: `GIT_DEPS_OVERRIDES` set refuses a release while `VENDORED_OVERRIDES` is unset or empty (an empty `VENDORED_OVERRIDES` does not hide it, since the installer then installs the old name's override), and the refusal names the variable that has the value. |
 
 ## Working on git-semver
 

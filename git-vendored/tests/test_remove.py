@@ -743,28 +743,28 @@ class TestRemovalBranchAndPullRequest:
     def _setup(self, tmp_repo):
         configs_dir = tmp_repo / ".vendored" / "configs"
         configs_dir.mkdir(parents=True)
-        (configs_dir / "git-deps.json").write_text(
-            json.dumps({"_vendor": {"repo": "o/git-deps"}}))
-        _write_file(tmp_repo, ".vendored/pkg/git-deps/git-deps")
-        _write_manifests(tmp_repo, "git-deps", [".vendored/pkg/git-deps/git-deps"],
+        (configs_dir / "old-tool.json").write_text(
+            json.dumps({"_vendor": {"repo": "o/old-tool"}}))
+        _write_file(tmp_repo, ".vendored/pkg/old-tool/old-tool")
+        _write_manifests(tmp_repo, "old-tool", [".vendored/pkg/old-tool/old-tool"],
                          version="0.2.0\n")
 
     def test_prints_branch_and_pull_request_after_removed_line(
             self, tmp_repo, capsys):
         self._setup(tmp_repo)
-        with patch("sys.argv", ["remove", "git-deps", "--force"]):
+        with patch("sys.argv", ["remove", "old-tool", "--force"]):
             rem.main()
         lines = capsys.readouterr().out.splitlines()
-        i = lines.index("Removed vendor: git-deps (3 files deleted)")
+        i = lines.index("Removed vendor: old-tool (3 files deleted)")
         assert lines[i + 1:] == [
-            "Commit this on a branch named chore/remove-git-deps: "
+            "Commit this on a branch named chore/remove-old-tool: "
             "the vendor check accepts the removal there.",
             "The change goes in a pull request the repository's owner merges.",
         ]
 
     def test_aborted_removal_names_no_branch(self, tmp_repo, capsys):
         self._setup(tmp_repo)
-        with patch("sys.argv", ["remove", "git-deps"]), \
+        with patch("sys.argv", ["remove", "old-tool"]), \
                 patch("builtins.input", return_value="n"):
             with pytest.raises(SystemExit):
                 rem.main()

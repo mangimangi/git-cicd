@@ -65,8 +65,7 @@ def test_outer_vendor_pat_is_not_seen_by_a_test(tmp_path):
 def test_test_body_sees_no_override():
     for name in conftest.OVERRIDE_ENV_VARS:
         assert name not in os.environ, f"{name} leaked into a test body"
-    assert set(conftest.OVERRIDE_ENV_VARS) == {"VENDORED_OVERRIDES",
-                                               "GIT_DEPS_OVERRIDES"}
+    assert set(conftest.OVERRIDE_ENV_VARS) == {"VENDORED_OVERRIDES"}
 
 
 # ── the old token name VENDOR_PAT, retired (gcd-56ee.3) ──────────────────
@@ -87,13 +86,13 @@ def _load_install():
 inst = _load_install()
 
 
-def test_notice_reset_for_each_test_one():
-    inst.old_name_notice("A", "B")
-    assert ("A", "B") in inst._OLD_NAMES_SAID
+def test_header_refused_reset_for_each_test_one():
+    inst._HEADER_REFUSED.add("https://example.invalid/x.git")
+    assert inst._HEADER_REFUSED
 
 
-def test_notice_reset_for_each_test_two():
-    assert inst._OLD_NAMES_SAID == set()
+def test_header_refused_reset_for_each_test_two():
+    assert inst._HEADER_REFUSED == set()
 
 
 class TestOldTokenName:

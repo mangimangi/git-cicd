@@ -894,6 +894,49 @@ def test_absent_secrets_named_on_the_row(config, repo, tmp_path,
         "not set | | |" in summary.read_text()
 
 
+def test_a_failed_row_names_the_unset_declared_secret(config, repo, tmp_path,
+                                                     monkeypatch):
+    """gcd-2354.3: a job whose declared secret is unset goes on, so its
+    failure says the secret was not set, on the failed row itself."""
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    r = passed_result("test", ("ci/test.sh", "ci/cov.sh"))
+    r.update(state="failed", failed_step="ci/cov.sh", exit_code=128)
+    r["steps"][1].update(exit_code=128)
+    r["absent_secrets"] = ["CICD_READ_TOKEN", "not-a-secret-name"]
+    ok, verdict, text = run_report(config, repo, decision(test=(True, "r")),
+                                   {"test": r})
+    assert not ok
+    row = line_for(text, "Test /")
+    assert ("failed (step ci/cov.sh, exit 128; declared secret "
+            "CICD_READ_TOKEN is not set)") in row
+    assert "not-a-secret-name" not in text
+    assert ("step ci/cov.sh, exit 128; declared secret CICD_READ_TOKEN is "
+            "not set") in summary.read_text()
+
+
+def test_a_setup_failure_names_the_unset_declared_secret(config, repo):
+    r = passed_result("test")
+    r.update(state="could not run", exit_code=1)
+    r["setup"].update(exit_code=1)
+    r["absent_secrets"] = ["CICD_WRITE_TOKEN"]
+    _, _, text = run_report(config, repo, decision(test=(True, "r")),
+                            {"test": r})
+    assert ("could not run (setup failed; declared secret CICD_WRITE_TOKEN "
+            "is not set)") in line_for(text, "Test /")
+
+
+def test_a_failed_row_with_every_secret_set_reports_as_before(config, repo):
+    r = passed_result("test", ("ci/test.sh", "ci/cov.sh"))
+    r.update(state="failed", failed_step="ci/cov.sh", exit_code=2)
+    r["steps"][1].update(exit_code=2)
+    r["absent_secrets"] = []
+    _, _, text = run_report(config, repo, decision(test=(True, "r")),
+                            {"test": r})
+    assert "failed (step ci/cov.sh, exit 2)" in line_for(text, "Test /")
+    assert "declared secret" not in text
+
+
 def test_result_without_absent_secrets_reports_as_before(config, repo):
     r = passed_result("test")
     assert "absent_secrets" not in r

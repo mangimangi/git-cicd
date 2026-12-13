@@ -99,14 +99,21 @@ def _basic(token):
     return base64.b64encode(f"x-access-token:{token}".encode()).decode()
 
 
+def only_the_header(seen, header):
+    """Every request carried exactly the installer's `header`, the first
+    one among them, or none at all: a read refused with the header is tried
+    once more without it (git's own credentials, gcd-2354.1), never with an
+    inherited one."""
+    return (bool(seen) and seen[0] == [header]
+            and all(headers in ([header], []) for headers in seen))
+
+
 class TestVendorRead:
     def test_one_header_with_a_token(self, server, checkout):
         base, seen = server
         tags, detail = inst.ls_remote(f"{base}/o/tool.git", SENTINEL)
         assert tags is None
-        assert seen
-        for headers in seen:
-            assert headers == [f"Basic {_basic(SENTINEL)}"]
+        assert only_the_header(seen, f"Basic {_basic(SENTINEL)}")
         assert SENTINEL not in detail and _basic(SENTINEL) not in detail
 
     def test_no_header_without_a_token(self, server, checkout):
@@ -120,8 +127,7 @@ class TestVendorRead:
         with pytest.raises(SystemExit):
             with inst.fetch_vendor(f"{base}/o/tool.git", "v1.0.0", SENTINEL):
                 pass  # pragma: no cover - the fetch fails before this
-        assert seen
-        assert all(h == [f"Basic {_basic(SENTINEL)}"] for h in seen)
+        assert only_the_header(seen, f"Basic {_basic(SENTINEL)}")
         assert SENTINEL not in capsys.readouterr().out
 
     def test_unreadable_vendor_shows_gits_message(self, server, checkout,
@@ -210,9 +216,7 @@ class TestHandover:
         with pytest.raises(SystemExit) as exc_info:
             inst.handover(["all"])
         assert exc_info.value.code == 1
-        assert seen
-        for headers in seen:
-            assert headers == [f"Basic {_basic(SENTINEL)}"]
+        assert only_the_header(seen, f"Basic {_basic(SENTINEL)}")
         captured = capsys.readouterr()
         text = captured.out + captured.err
         assert "::error::git-vendored handover" in text

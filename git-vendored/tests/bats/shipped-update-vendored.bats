@@ -121,8 +121,8 @@ setup() { shipped_setup update-vendored.sh .vendored/install; }
     [ "$status" -eq 4 ]
 }
 
-@test "its comments say what it is, not git-deps or a cron run" {
-    ! grep -qi "git-deps\|cron" "$ROOT/templates/update-vendored.sh"
+@test "its comments say what it is, not a cron run" {
+    ! grep -qi "cron" "$ROOT/templates/update-vendored.sh"
     grep -q "jobs.json" "$ROOT/templates/update-vendored.sh"
 }
 

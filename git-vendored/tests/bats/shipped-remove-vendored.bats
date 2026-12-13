@@ -10,9 +10,9 @@ load shipped-helpers
 setup() { shipped_setup remove-vendored.sh .vendored/remove; }
 
 @test "run from the root: the vendor reaches .vendored/remove there as one argument with --pr" {
-    run_shipped CICD_INPUT_VENDOR=git-deps
+    run_shipped CICD_INPUT_VENDOR=old-tool
     [ "$status" -eq 0 ]
-    [ "$(first_line)" = "stand-in .vendored/remove [git-deps] [--pr]" ]
+    [ "$(first_line)" = "stand-in .vendored/remove [old-tool] [--pr]" ]
     logged "argc=2"
 }
 
@@ -45,7 +45,7 @@ setup() { shipped_setup remove-vendored.sh .vendored/remove; }
 }
 
 @test "CICD_WRITE_TOKEN reaches remove, becomes GH_TOKEN, and is not printed" {
-    run_shipped CICD_INPUT_VENDOR=git-deps CICD_WRITE_TOKEN=secret-write-value \
+    run_shipped CICD_INPUT_VENDOR=old-tool CICD_WRITE_TOKEN=secret-write-value \
         GITHUB_TOKEN=workflow-token
     [ "$status" -eq 0 ]
     logged "gh_token=secret-write-value github_token=workflow-token cicd_write_token=secret-write-value"
@@ -59,23 +59,23 @@ setup() { shipped_setup remove-vendored.sh .vendored/remove; }
 }
 
 @test "without a write token, GH_TOKEN and GITHUB_TOKEN are left as they are" {
-    run_shipped CICD_INPUT_VENDOR=git-deps GH_TOKEN=gh-token GITHUB_TOKEN=workflow-token
+    run_shipped CICD_INPUT_VENDOR=old-tool GH_TOKEN=gh-token GITHUB_TOKEN=workflow-token
     [ "$status" -eq 0 ]
     logged "gh_token=gh-token github_token=workflow-token cicd_write_token=<unset>"
 }
 
 @test "an empty CICD_WRITE_TOKEN leaves GH_TOKEN unset" {
-    run_shipped CICD_INPUT_VENDOR=git-deps CICD_WRITE_TOKEN= GITHUB_TOKEN=workflow-token
+    run_shipped CICD_INPUT_VENDOR=old-tool CICD_WRITE_TOKEN= GITHUB_TOKEN=workflow-token
     [ "$status" -eq 0 ]
     logged "gh_token=<unset> github_token=workflow-token"
 }
 
 @test "the command's exit code is the step's exit code" {
-    run_shipped CICD_INPUT_VENDOR=git-deps STUB_STATUS=3
+    run_shipped CICD_INPUT_VENDOR=old-tool STUB_STATUS=3
     [ "$status" -eq 3 ]
 }
 
-@test "its comments say what it is, not git-deps or a cron run" {
-    ! grep -qi "git-deps\|cron" "$ROOT/templates/remove-vendored.sh"
+@test "its comments say what it is, not a cron run" {
+    ! grep -qi "cron" "$ROOT/templates/remove-vendored.sh"
     grep -q "jobs.json" "$ROOT/templates/remove-vendored.sh"
 }

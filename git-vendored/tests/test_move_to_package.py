@@ -124,7 +124,6 @@ def adopter(tmp_path, monkeypatch):
     (path / ".vendored" / "config.json").write_text('{"vendors": {}}\n')
     subprocess.run(["git", "init", "-q", str(path)], check=True)
     monkeypatch.chdir(path)
-    monkeypatch.delenv("GIT_DEPS_OVERRIDES", raising=False)
     monkeypatch.delenv("VENDORED_OVERRIDES", raising=False)
     return path
 

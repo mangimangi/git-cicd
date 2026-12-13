@@ -47,7 +47,6 @@ import json, os, sys
 with open(os.environ["HANDOVER_TEST_LOG"], "w") as f:
     json.dump({"argv": sys.argv[1:], "cwd": os.getcwd(),
                "handover": os.environ.get("GIT_VENDORED_HANDOVER"),
-               "old_overrides": os.environ.get("GIT_DEPS_OVERRIDES"),
                "script": os.path.abspath(__file__)}, f)
 sys.exit(int(os.environ.get("HANDOVER_TEST_EXIT", "0")))
 """
@@ -543,11 +542,10 @@ def fresh_run(monkeypatch):
     inst._LABELS_READ.clear()
     inst._OVERRIDE_SHAS.clear()
     monkeypatch.delenv(OV, raising=False)
-    monkeypatch.delenv(OLD_OV, raising=False)
 
 
-OV, OLD_OV = "VENDORED_OVERRIDES", "GIT_DEPS_OVERRIDES"
-LABELS, OLD_LABELS = "release-labels.json", "git-deps.labels.json"
+OV = "VENDORED_OVERRIDES"
+LABELS = "release-labels.json"
 
 
 def label_gv(gv, labels, name=LABELS):
@@ -754,120 +752,9 @@ class TestOverride:
 
     def test_pr_not_refused_when_empty(self, gv, adopter, fresh_run,
                                        monkeypatch):
-        monkeypatch.setenv(OV, "")
-        monkeypatch.setenv(OLD_OV, " ")
+        monkeypatch.setenv(OV, " ")
         assert run_handover(["all", "--pr"]) == 0
         assert log(adopter)["handover"] == "0.2.0"
-        assert log(adopter)["old_overrides"] == " "
-
-
-# ── the old names, read for one release ───────────────────────────────────
-
-def naming(err, new):
-    """The stderr lines that name `new`."""
-    return [line for line in err.splitlines() if new in line]
-
-
-def notice(old, new, where=""):
-    return (f"git-vendored: {old}{where} is the old name of {new}; it is "
-            f"still read for this release: use {new} instead")
-
-
-class TestOldOverrideName:
-    def test_only_new_is_passed_on_under_the_old_name_too(
-            self, gv, adopter, fresh_run, monkeypatch, capsys):
-        # A target released before the rename reads only the old name.
-        monkeypatch.setenv(OV, "tool=next")
-        assert run_handover(["all"]) == 0
-        assert log(adopter)["old_overrides"] == "tool=next"
-        assert naming(capsys.readouterr().err, OV) == []
-
-    def test_only_old_works_and_is_said_once(self, gv, adopter, fresh_run,
-                                              monkeypatch, capsys):
-        sha = TestOverride()._next(gv)
-        monkeypatch.setenv(OLD_OV, "git-vendored=next")
-        assert run_handover(["all"]) == 0
-        rec = log(adopter)
-        assert rec["handover"] == "next"
-        assert rec["old_overrides"] == "git-vendored=next"
-        out, err = capsys.readouterr()
-        assert f"handing over to override next ({sha})" in out
-        assert naming(err, OV) == [notice(OLD_OV, OV)]
-
-    def test_both_new_wins(self, gv, adopter, fresh_run, monkeypatch,
-                           capsys):
-        TestOverride()._next(gv)
-        monkeypatch.setenv(OV, "git-vendored=next")
-        monkeypatch.setenv(OLD_OV, "git-vendored=v0.2.0")
-        assert run_handover(["all"]) == 0
-        rec = log(adopter)
-        assert rec["handover"] == "next"
-        assert rec["old_overrides"] == "git-vendored=next"
-        assert naming(capsys.readouterr().err, OV) == []
-
-    def test_neither(self, gv, adopter, fresh_run, capsys):
-        assert run_handover(["all"]) == 0
-        assert log(adopter)["old_overrides"] is None
-        assert naming(capsys.readouterr().err, OV) == []
-
-    def test_bad_old_value_names_it(self, gv, adopter, fresh_run,
-                                    monkeypatch, capsys):
-        monkeypatch.setenv(OLD_OV, "git-vendored=gone")
-        assert run_handover(["all"]) == 1
-        assert ("::error::git-vendored handover: cannot use "
-                f"{OLD_OV} for") in capsys.readouterr().out
-
-    @pytest.mark.parametrize("names, shown", [
-        ((OLD_OV,), f"{OLD_OV} is set"),
-        ((OV, OLD_OV), f"{OV} and {OLD_OV} are set"),
-    ], ids=["old", "both"])
-    def test_pr_refused_naming_each_set(self, gv, adopter, fresh_run,
-                                        monkeypatch, capsys, names, shown):
-        for name in names:
-            monkeypatch.setenv(name, "git-vendored=next")
-        assert run_handover(["all", "--pr"]) == 1
-        out = capsys.readouterr().out
-        assert f"--pr is refused while {shown}: an override" in out
-        assert f"Unset {' and '.join(names)} to open a pull request." in out
-        assert log(adopter) is None
-
-
-class TestOldLabelsName:
-    def test_only_new(self, gv, adopter, fresh_run, capsys):
-        gv.commit("three")
-        gv.tag("v0.3.0")
-        label_gv(gv, {"v0.3.0": [("defect", "bad", None)]})
-        assert run_handover(["all"]) == 0
-        assert log(adopter)["handover"] == "0.2.0"
-        assert naming(capsys.readouterr().err, LABELS) == []
-
-    def test_only_old_works_and_is_said_once(self, gv, adopter, fresh_run,
-                                              capsys):
-        gv.commit("three")
-        gv.tag("v0.3.0")
-        label_gv(gv, {"v0.3.0": [("defect", "bad", None)]}, OLD_LABELS)
-        assert run_handover(["all"]) == 0
-        assert log(adopter)["handover"] == "0.2.0"
-        assert naming(capsys.readouterr().err, LABELS) == [
-            notice(OLD_LABELS, LABELS, f" (read from {gv.url})")]
-
-    def test_both_new_wins_and_old_not_read(self, gv, adopter, fresh_run,
-                                            capsys):
-        gv.commit("three")
-        gv.tag("v0.3.0")
-        gv.write(OLD_LABELS, "{not read")
-        label_gv(gv, {"v0.3.0": [("defect", "bad", None)]})
-        assert run_handover(["all"]) == 0
-        assert log(adopter)["handover"] == "0.2.0"
-        assert naming(capsys.readouterr().err, LABELS) == []
-
-    def test_unreadable_old_names_it(self, gv, adopter, fresh_run, capsys):
-        gv.write(OLD_LABELS, "{broken")
-        gv.commit("broken")
-        assert run_handover(["all"]) == 1
-        out = capsys.readouterr().out
-        assert ("cannot read the labels (git-deps.labels.json) of") in out
-        assert "git-deps.labels.json is not valid JSON" in out
 
 
 # ── git-vendored as a package of a repository (gcd-ab12.3) ────────────────

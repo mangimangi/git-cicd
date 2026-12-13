@@ -4581,7 +4581,6 @@ class TestRequireWriteTokenInCI:
                               "in CI: without it the pull request would be "
                               "opened with the workflow's own token")
         assert "pass --allow-workflow-token. Nothing was changed." in out
-        assert "GIT_DEPS_OVERRIDES" not in out
 
     @pytest.mark.parametrize("argv, env", [
         (["install", "tool", "--pr", "--allow-workflow-token"],

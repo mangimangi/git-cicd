@@ -238,7 +238,7 @@ class TestAllPastAnUnreadableVendor:
         repos = {n: make_tool(vendor_repo, n) for n in NAMES}
         for repo in repos.values():
             _main(monkeypatch, repo.url, "--version", "1.0.0")
-        repos["beta"].write("git-deps.labels.json", "{not json")
+        repos["beta"].write("release-labels.json", "{not json")
         repos["beta"].commit("broken labels")
         capsys.readouterr()
         with pytest.raises(SystemExit) as exc:
@@ -248,7 +248,7 @@ class TestAllPastAnUnreadableVendor:
             ["1.1.0", "1.0.0", "1.1.0"]
         out = capsys.readouterr().out
         assert "::error::Cannot read the labels of" in out
-        assert "git-deps.labels.json is not valid JSON" in out
+        assert "release-labels.json is not valid JSON" in out
         assert f"::error::beta: {HINT}" in out
         assert "::error::beta could not be read (cannot read the labels of" \
             in out

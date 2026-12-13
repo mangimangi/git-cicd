@@ -24,8 +24,7 @@ Options:
                 Refused, with nothing changed, when the working tree is not
                 clean, HEAD is not on a branch, the branch already exists
                 (locally or on origin), no write token is set, or
-                VENDORED_OVERRIDES (or its old name GIT_DEPS_OVERRIDES)
-                is set. If the push or the pull request
+                VENDORED_OVERRIDES is set. If the push or the pull request
                 call fails, the starting branch is checked out again with
                 the working tree as it was, and the failure is printed.
 
@@ -63,26 +62,7 @@ REMOVE_BRANCH_PREFIX = "chore/remove-"
 
 WRITE_TOKEN_ENV = "CICD_WRITE_TOKEN"
 OVERRIDES_ENV = "VENDORED_OVERRIDES"
-# Old names still read (README, "Old names still read"): each is read only
-# when its new name is absent, and said once on stderr. git-dev's upgrade
-# check sets GIT_DEPS_OVERRIDES until its unit B11. Deleting the name ends
-# its fallback; templates/remove holds the same line.
-OLD_OVERRIDES_ENVS = ("GIT_DEPS_OVERRIDES",)
 WORKFLOWS_DIR = ".github/workflows/"
-_OLD_NAMES_SAID = set()
-
-
-def old_name_notice(old, new, where=""):
-    """Say once a run, on stderr, that the old name `old` was read.
-
-    Renamed variables and files are read under their old name for one
-    release; the first time one is found this way the new name is given.
-    """
-    if (old, new) in _OLD_NAMES_SAID:
-        return
-    _OLD_NAMES_SAID.add((old, new))
-    print(f"git-vendored: {old}{where} is the old name of {new}; it is "
-          f"still read for this release: use {new} instead", file=sys.stderr)
 
 
 def write_token():
@@ -90,24 +70,10 @@ def write_token():
     return os.environ.get(WRITE_TOKEN_ENV, "")
 
 
-def overrides_names_set():
-    """The override variables that have a value: new name first."""
-    return [name for name in (OVERRIDES_ENV, *OLD_OVERRIDES_ENVS)
-            if os.environ.get(name, "").strip()]
-
-
 def overrides_value():
-    """(name, value) of the override variable this run reads.
-
-    VENDORED_OVERRIDES when it has a value; else GIT_DEPS_OVERRIDES when it
-    has one (its old name, said once on stderr); else (VENDORED_OVERRIDES,
-    ""). An empty value is no value.
-    """
-    names = overrides_names_set()
-    if names and names[0] != OVERRIDES_ENV:
-        old_name_notice(names[0], OVERRIDES_ENV)
-    name = names[0] if names else OVERRIDES_ENV
-    return name, os.environ.get(name, "")
+    """(name, value) of the override variable: (VENDORED_OVERRIDES, its
+    value, "" when unset). An empty value is no value."""
+    return OVERRIDES_ENV, os.environ.get(OVERRIDES_ENV, "")
 
 
 def overrides_set():
@@ -564,13 +530,10 @@ def prepare_pr(vendor):
     """
     branch = f"{REMOVE_BRANCH_PREFIX}{vendor}"
     if overrides_set():
-        names = overrides_names_set()
-        shown = " and ".join(names)
-        verb = "are" if len(names) > 1 else "is"
-        _refuse(f"--pr is refused while {shown} {verb} set: an override "
+        _refuse(f"--pr is refused while {OVERRIDES_ENV} is set: an override "
                 "is for a test workspace, and nothing made under one is "
                 "proposed in a pull request.",
-                f"Unset {shown} to open a pull request.")
+                f"Unset {OVERRIDES_ENV} to open a pull request.")
     token = write_token()
     if not token:
         _refuse(f"--pr needs a write token: set {WRITE_TOKEN_ENV} (a token "

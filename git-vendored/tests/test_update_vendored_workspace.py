@@ -640,6 +640,6 @@ def test_the_script_is_executable_python_with_no_old_names():
     assert os.access(SCRIPT, os.X_OK)
     text = SCRIPT.read_text()
     assert text.startswith("#!/usr/bin/env python3\n")
-    for old in ("git-host.json", "git-deps", "roll-out"):
+    for old in ("git-host.json", "roll-out"):
         assert old not in text
     assert "jobs.json" in text

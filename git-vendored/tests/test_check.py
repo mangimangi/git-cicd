@@ -1274,11 +1274,11 @@ class TestLegacyConfigRemoval:
 
 class TestRemovalBranchName:
     @pytest.mark.parametrize("branch,vendor,expected", [
-        ("chore/remove-git-deps", "git-deps", True),
-        ("chore/remove-git-deps/x", "git-deps", True),
-        ("chore/remove-git", "git-deps", False),
-        ("chore/remove-git-deps-old", "git-deps", False),
-        ("chore/remove-git-deps", "git", False),
+        ("chore/remove-git-vendored", "git-vendored", True),
+        ("chore/remove-git-vendored/x", "git-vendored", True),
+        ("chore/remove-git", "git-vendored", False),
+        ("chore/remove-git-vendored-old", "git-vendored", False),
+        ("chore/remove-git-vendored", "git", False),
         ("", "git", False),
     ])
     def test_is_removal_branch(self, branch, vendor, expected):

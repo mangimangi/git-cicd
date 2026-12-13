@@ -49,7 +49,6 @@ def adopter(tmp_path, monkeypatch):
     (path / ".vendored" / "config.json").write_text('{"vendors": {}}\n')
     subprocess.run(["git", "init", "-q", str(path)], check=True)
     monkeypatch.chdir(path)
-    monkeypatch.delenv("GIT_DEPS_OVERRIDES", raising=False)
     monkeypatch.delenv("VENDORED_OVERRIDES", raising=False)
     return path
 
@@ -68,7 +67,7 @@ def manifest(adopter, name, kind):
 
 def label(repo, labels):
     """Commit a labels file: {tag: [(name, reason, fixed_in)]}."""
-    repo.write("git-deps.labels.json", labels_file(**{
+    repo.write("release-labels.json", labels_file(**{
         tag: [(n, r, f, "0" * 40) for n, r, f in entries]
         for tag, entries in labels.items()}))
     repo.commit("labels")
@@ -216,7 +215,7 @@ class TestOverrides:
                                                  monkeypatch, capsys):
         repo, sha = self._registered(vendor_repo, adopter, monkeypatch)
         capsys.readouterr()
-        monkeypatch.setenv("GIT_DEPS_OVERRIDES", f"{repo.url}={sha}")
+        monkeypatch.setenv("VENDORED_OVERRIDES", f"{repo.url}={sha}")
         _main(monkeypatch, "all")
         out = capsys.readouterr().out
         for p in ("a", "b"):
@@ -228,7 +227,7 @@ class TestOverrides:
                                     capsys):
         repo, sha = self._registered(vendor_repo, adopter, monkeypatch)
         capsys.readouterr()
-        monkeypatch.setenv("GIT_DEPS_OVERRIDES", f"a={sha}")
+        monkeypatch.setenv("VENDORED_OVERRIDES", f"a={sha}")
         _main(monkeypatch, "all")
         out = capsys.readouterr().out
         assert "a: installing override" in out
@@ -240,7 +239,7 @@ class TestOverrides:
                                             monkeypatch, capsys):
         repo, sha = self._registered(vendor_repo, adopter, monkeypatch)
         capsys.readouterr()
-        monkeypatch.setenv("GIT_DEPS_OVERRIDES", f"git:{repo.url}:b={sha}")
+        monkeypatch.setenv("VENDORED_OVERRIDES", f"git:{repo.url}:b={sha}")
         _main(monkeypatch, "all")
         out = capsys.readouterr().out
         assert "b: installing override" in out
@@ -249,7 +248,7 @@ class TestOverrides:
     def test_package_tag_records_the_bare_version(self, vendor_repo, adopter,
                                                   monkeypatch):
         repo = make_suite(vendor_repo, versions=("1.0.0", "1.1.0"))
-        monkeypatch.setenv("GIT_DEPS_OVERRIDES", "a=a/v1.0.0")
+        monkeypatch.setenv("VENDORED_OVERRIDES", "a=a/v1.0.0")
         _main(monkeypatch, f"{repo.url}:a")
         assert manifest(adopter, "a", "version") == "1.0.0"
         assert manifest(adopter, "a", "commit") == repo.rev("a/v1.0.0")
