@@ -33,3 +33,21 @@ Check runs and manual workflows of taken jobs are renamed (`... / medici:check-v
 ## Release
 
 git-cicd 0.9.0; git-vendored and git-semver each a patch release for their job file. No change to any other repository.
+
+## Issues
+
+- **gcd-e73d.1** — What to build 1: an include line's limit may narrow the triggers (`on`); schema, README include section, the workspace sections of git-cicd's and git-vendored's READMEs with medici-dev's line; tests.
+- **gcd-e73d.2** — What to build 2: an included file's `source`; a taken job's row `<name> / <source>:<job>` in every place a row is written (one test each); the mixed-source group rule. Blocked by nothing.
+- **gcd-e73d.3** — What to build 3: `source` in `git-cicd/templates/jobs.json`, `git-vendored/templates/jobs.json`, `git-semver/templates/jobs.json`; their READMEs and shipped-jobs tests; this repository's workflows generated again. Blocked by gcd-e73d.2.
+- **gcd-e73d.4** — What to build 4, "What a consumer sees" and Release: git-cicd 0.9.0, git-vendored 0.7.3, git-semver 0.7.3; each changelog's Upgrading; one `install all` from 0.8.2/0.7.2/0.7.2 proven valid with `verify` passing; full `ci/test.sh`. Blocked by gcd-e73d.1, .2, .3.
+
+## Refinement decisions
+
+- **Four issues, one per item of "What to build"**, item 4 carrying the release and the consumer-facing changelog text (all issues). Reason: the doc caps refinement at four issues and each item is independently testable; the version bumps sit in one issue so `check-version` is satisfied once for the whole pull request.
+- **The shipped job files are the `templates/jobs.json` of each package** (gcd-e73d.3). Reason: the doc's `git-cicd/jobs.json` and `git-vendored/jobs.json` do not exist; re-validated against the code, the installers fetch `templates/jobs.json` into `.vendored/pkg/<package>/jobs.json`.
+- **A group whose jobs have different sources shows `<repo>`; a group whose members all share one source shows it** (a job without source counts as `<repo>`) (gcd-e73d.2). Reason: the row keeps its one-source shape, never claims a job comes from a package it does not, and `<repo>` is where a mixed group runs.
+- **"Statuses" needs no per-job change** (gcd-e73d.2): the only commit status git-cicd writes is `Verdict / git-cicd:verdict`, which the doc says does not change; a test proves it unchanged with sourced jobs present. Reason: re-validated in `git-cicd/git-cicd` (VERDICT_STATUS); no per-job status exists.
+- **Narrowing applies to the normalized job** (`on` replaced, `cron` dropped when cron is gone) so decide/generate/verify/check/report all see it without separate code paths (gcd-e73d.1). Reason: they all read the normalized config from `validate_config`.
+- **This repository's workflows are generated with the installed git-cicd** (`.vendored/pkg/git-cicd/git-cicd generate`), committing what it writes (expected nothing); the renamed rows arrive with `update-vendored` (gcd-e73d.3). Reason: rule 7 and the Process rule against touching vendor-protected files; this repository's workflow tests already render with the installed git-cicd (git-cicd 0.8.0).
+- **The install-all proof reuses `ci/check-upgrade`** (`--local`, baseline `released` = 0.8.2/0.7.2/0.7.2) plus a `ci/tests/` test taking jobs from the new files in either install order (gcd-e73d.4). Reason: rule 2 (extend what owns the concern) and rule 13.
+- **Versions: git-cicd minor (0.9.0), git-vendored and git-semver patch (0.7.3 each)** (gcd-e73d.4). Reason: the doc's Release section; their job files and READMEs are in their components' `files`.
