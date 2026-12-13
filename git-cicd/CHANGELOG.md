@@ -2,6 +2,11 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.8.2] - 2026-12-13
+
+### Fixed
+- fixed: a failed non-blocking job (`"blocking": false`) no longer turns its runner job (`run-<job>`, or its group's `run-<job>-<job>`, and that check run) red while `Verdict / git-cicd:verdict` is PASSED: `git-cicd run-job` now exits 0 when the job is non-blocking and failed or could not run, 1 only for a blocking job that failed or could not run, 0 for a passed one. The result file, the result line (`==> git-cicd: job <job>: failed (step ..., exit n)`), the log groups and the report are unchanged: the report still lists the job as `failed (non-blocking)` and the verdict still does not count it. Seen in medici-dev, where the non-blocking `test-latest` shares a group with `test` and a pull request with a green verdict showed a red check run. A manually started non-blocking job exits 0 too: its failure still shows in the `Report / git-cicd:report` job summary (`failed (non-blocking)`) and in the log's result line. The generated workflows do not change (the fix is in the tool); a local `git-cicd check` is unaffected (it exits by the verdict) (gcd-f2f6.1)
+
 ## [0.8.1] - 2026-12-12
 
 ### Fixed

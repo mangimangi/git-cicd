@@ -4798,6 +4798,10 @@ def result_line(result):
 
 
 def cmd_run_job(args, root):
+    """Run one job; exit 0 when it passed or is non-blocking (a failed or
+    could-not-run non-blocking job leaves its runner job green: the report
+    shows it as failed (non-blocking) and the verdict does not count it),
+    1 when a blocking job failed or could not run."""
     config = load_config(root, args.config)
     if args.log_groups:
         print(log_group(config, root, args.job), flush=True)
@@ -4813,7 +4817,9 @@ def cmd_run_job(args, root):
         with open(args.result, "w", encoding="utf-8") as f:
             json.dump(result, f, indent=2)
             f.write("\n")
-    return 0 if result["state"] == "passed" else 1
+    if result["state"] == "passed":
+        return 0
+    return 1 if config["jobs"][result["job"]]["blocking"] else 0
 
 
 def cmd_run_jobs(args, root):
@@ -5003,7 +5009,9 @@ def build_parser():
                    help="write the changed files, one per line, to PATH")
 
     p = add("run-job", cmd_run_job,
-            "run one job: setup when asked, then its steps, without a shell")
+            "run one job: setup when asked, then its steps, without a shell; "
+            "exits 0 when it passed or is non-blocking (the report gives "
+            "the verdict), 1 when a blocking job failed or could not run")
     p.add_argument("job", metavar="JOB")
     add_change_args(p)
     p.add_argument("--setup", action="store_true",
