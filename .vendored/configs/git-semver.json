@@ -16,7 +16,8 @@
       "git-cicd/templates/requires.schema",
       "git-cicd/templates/workspace.schema",
       "git-cicd/templates/contract.schema",
-      "git-cicd/contract.json"
+      "git-cicd/contract.json",
+      "git-cicd/docs/cli.md"
     ],
     "changelog": {
       "enabled": true,

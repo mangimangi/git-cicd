@@ -55,9 +55,8 @@ def package_paths(doc):
 @pytest.mark.parametrize("package", PACKAGES)
 def test_every_package_path_exists(package):
     doc = contract(package)
-    # docs/cli.md is written by gcd-03f3.2.
-    missing = [p for p in package_paths(doc) if p != "docs/cli.md"
-               and not (REPO_ROOT / package / p).is_file()]
+    missing = [p for p in package_paths(doc)
+               if not (REPO_ROOT / package / p).is_file()]
     assert missing == []
 
 

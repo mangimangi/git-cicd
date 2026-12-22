@@ -722,9 +722,33 @@ def propose_removal(vendor, start, branch, token, version, commit, count,
     return pr_result.stdout.strip()
 
 
+# The end of --help: what remove reads and writes, and its exit codes.
+HELP_EPILOG = """\
+FILES
+  .vendored/config.json
+      the vendor list; the vendor's entry is removed
+  .vendored/configs/<vendor>.json
+      the vendor's config, removed
+  .vendored/manifests/<vendor>.*
+      the vendor's manifests, removed; <vendor>.files names the files to
+      delete (a file another vendor's manifest lists is kept)
+  .github/workflows/
+      regenerated with git-cicd generate when .vendored/configs/git-cicd.json
+      is there
+
+EXIT STATUS
+  0  removed, or aborted at the prompt
+  1  an unknown vendor, or a failed removal, regeneration, push or pull
+     request
+  2  the command line is wrong
+"""
+
+
 def main():
     parser = argparse.ArgumentParser(
-        description="Remove a vendored tool"
+        description="Remove a vendored tool",
+        epilog=HELP_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("vendor", help="Vendor name to remove")
     parser.add_argument(

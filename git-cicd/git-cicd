@@ -34,6 +34,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 import urllib.error
 import urllib.parse
@@ -5111,15 +5112,143 @@ def add_change_args(p, required=True):
     p.add_argument("--head", required=required, help="head commit")
 
 
+# Every command's --help ends in man-style FILES and EXIT STATUS sections
+# (HELP_FILES and HELP_EXIT below, by command), printed as written; the
+# description and options are wrapped by argparse as usual.
+MAN_SECTIONS = ("FILES\n", "EXIT STATUS\n")
+
+
+class HelpFormatter(argparse.HelpFormatter):
+    """argparse's formatter; an epilog of FILES and EXIT STATUS sections is
+    printed as written, so its layout does not depend on the terminal."""
+
+    def _fill_text(self, text, width, indent):
+        if text.startswith(MAN_SECTIONS):
+            return "".join(indent + line
+                           for line in text.splitlines(keepends=True))
+        return super()._fill_text(text, width, indent)
+
+
+def man_sections(files, exits):
+    """FILES (path, what it is and how it is used) and EXIT STATUS (code,
+    meaning) as the end of a --help, wrapped at a fixed width."""
+    lines = ["FILES"]
+    for path, text in files:
+        lines.append(f"  {path}")
+        lines += textwrap.wrap(text, 76, initial_indent=" " * 6,
+                               subsequent_indent=" " * 6,
+                               break_on_hyphens=False)
+    lines += ["", "EXIT STATUS"]
+    for code, text in exits:
+        lines += textwrap.wrap(text, 76, initial_indent=f"  {code}  ",
+                               subsequent_indent=" " * 5,
+                               break_on_hyphens=False)
+    return "\n".join(lines) + "\n"
+
+
+HELP_CONFIG = (CONFIG_PATH, "the config, read and validated as a whole "
+               "(--config names another)")
+HELP_INCLUDES = ("<include path>", "each file an include line of the config "
+                 "names, read from the working tree")
+HELP_WORKFLOWS = (".github/workflows/git-cicd-*.yml",
+                  "the generated workflows, one per trigger and "
+                  "git-cicd-manual-<job>.yml per job with manual runs")
+HELP_STEPS = ("<setup and step files>", "the files a job runs (its setup "
+              "only with --setup), each without a shell, from the "
+              "repository's root")
+HELP_VERSIONS = ("<version files>", "read for the version a row shows: "
+                 "the repository's version file (version_file of "
+                 ".vendored/configs/git-semver.json, default VERSION) or "
+                 ".vendored/manifests/<vendor>.version for a vendor's step")
+HELP_USAGE = (2, "the config is invalid (one error per line) or the "
+              "command line is wrong")
+HELP_FILES = {
+    "git-cicd": [HELP_CONFIG, HELP_INCLUDES, HELP_WORKFLOWS,
+                 (WORKSPACE_FILE, "the workspace file of workspace check "
+                  "and workspace list")],
+    "validate": [HELP_CONFIG, HELP_INCLUDES],
+    "decide": [HELP_CONFIG, HELP_INCLUDES,
+               ("--changed-files-out PATH", "written: the changed files, "
+                "one per line"),
+               ("$GITHUB_OUTPUT", "appended to when set: the decision as "
+                "step outputs")],
+    "run-job": [HELP_CONFIG, HELP_INCLUDES, HELP_STEPS, HELP_VERSIONS,
+                ("--result PATH", "written: the job's result as JSON")],
+    "run-jobs": [HELP_CONFIG, HELP_INCLUDES, HELP_STEPS, HELP_VERSIONS,
+                 ("--decisions FILE", "the JSON decide --json wrote"),
+                 ("--results DIR", "written: "
+                  "DIR/git-cicd-result-<key>/result.json per job")],
+    "generate": [HELP_CONFIG, HELP_INCLUDES,
+                 ("templates/workflows/*.yml", "the workflow templates "
+                  "beside the tool"),
+                 (".github/workflows/git-cicd-*.yml", "written; a git-cicd "
+                  "workflow the config does not generate is removed")],
+    "verify": [HELP_CONFIG, HELP_INCLUDES,
+               ("templates/workflows/*.yml", "the workflow templates "
+                "beside the tool"),
+               (".github/workflows/git-cicd-*.yml", "compared with what "
+                "the config generates")],
+    "report": [HELP_CONFIG, HELP_INCLUDES, HELP_WORKFLOWS, HELP_VERSIONS,
+               ("--decisions FILE", "the JSON decide --json wrote"),
+               ("--results DIR", "the result files run-job and run-jobs "
+                "wrote (any nesting)"),
+               ("--verdict-out PATH", "written: the commit status state "
+                "and description"),
+               ("$GITHUB_STEP_SUMMARY", "appended to when set: the "
+                "report")],
+    "check": [HELP_CONFIG, HELP_INCLUDES, HELP_WORKFLOWS, HELP_STEPS,
+              HELP_VERSIONS],
+    "start": [("(none)", "reads no file of the repository: the target and "
+               "its default branch are asked of git; the token is "
+               f"${START_TOKEN_ENV}")],
+}
+HELP_EXIT = {
+    "git-cicd": [(0, "the command did what it was asked"),
+                 (1, "what it checked failed: a blocking job, the "
+                  "verdict, verify, a start, or a workspace difference"),
+                 HELP_USAGE,
+                 (3, "workspace check: facts were unknown and nothing "
+                  "else was found")],
+    "validate": [(0, "the config is valid"), HELP_USAGE],
+    "decide": [(0, "decided"), HELP_USAGE],
+    "run-job": [(0, "the job passed, or failed and is not blocking"),
+                (1, "a blocking job failed or could not run"), HELP_USAGE],
+    "run-jobs": [(0, "the jobs ran, whatever their results (the report "
+                  "gives the verdict)"),
+                 (2, "the decisions cannot be read, the config is invalid "
+                  "or the command line is wrong")],
+    "generate": [(0, "the workflows were written"), HELP_USAGE],
+    "verify": [(0, "the workflows match the config"),
+               (1, "a workflow differs, is missing or is not generated by "
+                "the config"), HELP_USAGE],
+    "report": [(0, "the verdict passed"), (1, "the verdict failed"),
+               (2, "the config is invalid (a failed verdict is written "
+                "first) or the command line is wrong")],
+    "check": [(0, "the verdict passed"), (1, "the verdict failed"),
+              HELP_USAGE],
+    "start": [(0, "the run was started"),
+              (1, "it could not be started (the reason is printed)"),
+              (2, "the command line is wrong")],
+}
+
+
+def help_epilog(command):
+    """The FILES and EXIT STATUS sections of a command's --help."""
+    return man_sections(HELP_FILES[command], HELP_EXIT[command])
+
+
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="git-cicd",
-        description="Decide which jobs a change needs, run them, report.")
+        description="Decide which jobs a change needs, run them, report.",
+        epilog=help_epilog("git-cicd"), formatter_class=HelpFormatter)
     sub = parser.add_subparsers(dest="command", metavar="COMMAND")
     sub.required = True
 
     def add(name, func, help_text):
-        p = sub.add_parser(name, help=help_text, description=help_text)
+        p = sub.add_parser(name, help=help_text, description=help_text,
+                           epilog=help_epilog(name),
+                           formatter_class=HelpFormatter)
         p.add_argument("--config", default=None,
                        help=f"config file (default: {CONFIG_PATH} at the "
                             "repository root)")
@@ -5219,7 +5348,8 @@ def build_parser():
         "another", description="Start one manual run of JOB (its config key "
         "in the target repository) as the owner of the token in "
         f"${START_TOKEN_ENV}. Decides nothing: the target's own run checks "
-        "who may start it and its inputs.")
+        "who may start it and its inputs.", epilog=help_epilog("start"),
+        formatter_class=HelpFormatter)
     p.set_defaults(func=cmd_start, outside_repo=True)
     p.add_argument("job", metavar="JOB")
     p.add_argument("--repo", metavar="URL", help="a URL git can fetch "
@@ -5259,6 +5389,14 @@ EXIT STATUS
   2  a file or the command line is wrong
 """
 
+WORKSPACE_EXIT = """\
+EXIT STATUS
+  0  everything met (check), or the repositories were listed (list)
+  1  check: a difference or a conflict (also with some facts unknown)
+  2  a file or the command line is wrong
+  3  check: facts were unknown and nothing else was found
+"""
+
 
 def add_workspace_parser(sub):
     """`workspace check` and `workspace list`: the repositories an owner
@@ -5268,7 +5406,8 @@ def add_workspace_parser(sub):
         f"manages ({WORKSPACE_FILE})",
         description="The repositories an owner manages "
         f"({WORKSPACE_FILE}) and what must be true of them where they are "
-        "hosted.")
+        "hosted.", epilog=WORKSPACE_FILES + "\n" + WORKSPACE_EXIT,
+        formatter_class=HelpFormatter)
     w.set_defaults(outside_repo=True)
     commands = w.add_subparsers(dest="workspace_command", metavar="COMMAND")
     commands.required = True
@@ -5276,7 +5415,7 @@ def add_workspace_parser(sub):
     def add(name, func, help_text, description, epilog):
         p = commands.add_parser(
             name, help=help_text, description=description, epilog=epilog,
-            formatter_class=argparse.RawDescriptionHelpFormatter)
+            formatter_class=HelpFormatter)
         p.set_defaults(func=func, outside_repo=True)
         p.add_argument("--file", metavar="PATH", default=None,
                        help=f"the workspace file (default: {WORKSPACE_FILE} "
