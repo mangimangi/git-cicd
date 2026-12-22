@@ -28,3 +28,22 @@ No product behaviour changes. No release unless a shipped file changed (a `ci/` 
 About three issues. Build them yourself, one after another: no background agents, no worktrees; nothing under `.claude/` is committed. This unit is about the full suites, so running them is the work; still run a package's suite, not all three, while changing that package.
 
 If a change would rewrite this repository's own workflows, regenerate them with the installed tool (`.vendored/pkg/git-cicd/git-cicd generate`), never from source.
+
+## Issues
+
+- **gcd-d294.1** — Run pytest in parallel in the three packages (pytest-xdist), every test passing in parallel: Required items 1, 2 and 3 (pytest). Covers the three setup scripts, the three test paths (`ci/test.sh` `pytest_suite`, `git-vendored/ci/test.sh`, `git-semver/ci/test.sh`), coverage under xdist, the fix of `test_compliant_repo_passes_all_eight` (its `_tmp_entries`/`_no_tmp_left` list the shared `tempfile.gettempdir()`), three green parallel runs, and before/after figures.
+- **gcd-d294.2** — Measure bats and the check-install token pass; run bats files in parallel where safe: Required items 3 (bats), 4 and 5. Blocked by gcd-d294.1.
+- **gcd-d294.3** — AGENTS.md: check a change from source with one suite run; say the source verify mismatches after a template change: Required item 6.
+
+## Refinement decisions
+
+- Three issues in the existing epic gcd-d294 (gcd-d294.1, .2, .3), as the doc's "about three issues"; gcd-d294.2 is blocked by gcd-d294.1 because both change the same `ci/test.sh` scripts and its "after" figures build on parallel pytest.
+- gcd-d294.1: the worker plugin is pytest-xdist run with `-n auto`, so no core count is written into a script (on the 4-core runners measured it is 4).
+- gcd-d294.1: a missing xdist is never a failure, in CI or locally: one line, then serial (the doc's item 1), unlike a missing pytest-cov.
+- gcd-d294.1: `ci/tests/` (the `ci/check-upgrade` suite) runs in parallel too, because it goes through the same `pytest_suite` function as git-cicd, and splitting the function would add a branch for no gain.
+- gcd-d294.1: the failing test's likely cause is that its leak check reads the shared system temp dir. The fix gives the test its own temp dir and keeps the leak check's meaning; the implementer confirms this by reading first (rule 15).
+- gcd-d294.1, gcd-d294.2: no release. `ci/` scripts, `tests/` and `pyproject.toml` are in no component's `files` in `.vendored/configs/git-semver.json`. A package is bumped only if a test fix forces a change to a shipped file.
+- gcd-d294.2: bats runs in parallel only when GNU parallel (which `bats --jobs` needs) is on PATH; setup scripts do not install it, because it is a system package and not a pinned, verified tarball like bats itself. Within-file parallelism stays off unless a file is shown safe. If runners lack GNU parallel, the PR says so with the figures (the doc's "otherwise say why not").
+- gcd-d294.2: check-install keeps one timing line per case and pass in its output, so the measurement repeats on every run, and the per-case table (anonymous seconds, token seconds, what the token proves) is the PR's proposal. Only plainly identical cases are reduced to one pass.
+- gcd-d294.3: docs only, no tool change. `check --setup` does what its help says (run setup scripts, then the needed jobs), so the double run comes from AGENTS.md's instructions, not from the tool.
+- gcd-d294.3: AGENTS.md's `git-cicd/git-cicd generate` instruction is corrected to `.vendored/pkg/git-cicd/git-cicd generate` in the same issue. It is the same source-versus-installed mismatch, and the doc's "How to work" already requires the installed generate.
