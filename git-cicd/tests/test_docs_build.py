@@ -458,8 +458,9 @@ def test_a_missing_font_fails_before_the_output_is_emptied(
     out = tmp_path / "site"
     assert build(site_repo, out).returncode == 0
     before = files_of(out)
-    tool = tmp_path / "tool"
-    tool.mkdir()
+    # an installed copy's path, which coverage counts as the tool's own
+    tool = tmp_path / ".vendored" / "pkg" / "git-cicd"
+    tool.mkdir(parents=True)
     shutil.copy(REPO_ROOT / "git-cicd" / "git-cicd", tool / "git-cicd")
     shutil.copytree(REPO_ROOT / "git-cicd" / "templates", tool / "templates")
     (tool / "templates" / "fonts" / name).unlink()
