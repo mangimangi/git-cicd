@@ -597,9 +597,31 @@ def check_vendor(vendor_name, vendor_config, changed_files, branch,
     return violations
 
 
+# The end of --help: what check reads, and its exit codes.
+HELP_EPILOG = """\
+FILES
+  .vendored/config.json
+      the vendor list, read at the head and at the base
+  .vendored/manifests/<vendor>.registry
+      a vendor's protected and allowed paths and install branch, read at
+      the base (at the head for a vendor new on the branch)
+  .vendored/manifests/<vendor>.files
+      the files a vendor installed, read at the base for a removal
+  <changed files>
+      the commits in <base>..HEAD, or the index with --staged
+
+EXIT STATUS
+  0  no protected file was changed (or there was nothing to check)
+  1  a protected file was changed, or a removal is incomplete
+  2  the command line is wrong
+"""
+
+
 def main():
     parser = argparse.ArgumentParser(
-        description="Check for unauthorized vendor file modifications"
+        description="Check for unauthorized vendor file modifications",
+        epilog=HELP_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
         "--base", default=None,

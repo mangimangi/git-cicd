@@ -387,11 +387,29 @@ def validate(repo, requested_version=None):
     return 0 if result.all_passed else 1
 
 
+# The end of --help: what it reads, and its exit codes.
+HELP_EPILOG = """\
+FILES
+  (none in this repository)
+      the vendor's tags, and its install.sh (<package>/install.sh for a
+      package) at the version's tag, are read through git into a temporary
+      directory, removed afterwards; install.sh is run there as a dry run
+      and must write its manifest
+
+EXIT STATUS
+  0  every check passed
+  1  a check failed
+  2  the command line is wrong
+"""
+
+
 def main():
     parser = argparse.ArgumentParser(
         prog="check-vendor-contract",
         description="Check whether a repo implements the git-vendored "
-                    "vendor contract.")
+                    "vendor contract.",
+        epilog=HELP_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("repo", help="Repo to validate: a git URL, or "
                                      "owner/repo for github.com; either "
                                      "with :package for a package")

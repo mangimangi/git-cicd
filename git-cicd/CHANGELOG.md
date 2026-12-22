@@ -2,6 +2,21 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.12.0] - 2026-12-22
+
+### Upgrading
+- Nothing to do: a config without `docs` means what it meant, and no command but the new `docs build` needs anything beyond the standard library and git. A config that adds a `docs` section needs this release installed first: 0.11.0 refuses it (`config: unknown field docs`).
+
+### Added
+- `git-cicd docs build [--out DIR] [--config PATH]` writes a static documentation site from the config's new `docs` section (`title`, `contracts`, `out`, default `_site`, and `steps`, in `templates/config.schema` and checked by `validate`): a front page, a page per package contract, a page of the files and variables several packages share, a page per document a contract names and a page per Markdown file a build step writes (`<slug>.md` with `name`/`description` front matter; a step runs like a job's, with the build directory appended). Static HTML and one CSS file, relative links only, nothing fetched from another host; the same inputs give byte-identical output. A broken contract fails with one line per problem (exit 2), a failing step exits 1. Markdown is rendered with the Python package markdown, imported by `docs build` only; without it, one line and exit 2 (gcd-03f3.3)
+- The page form: black, white and greys, light and dark (`prefers-color-scheme`), readable at phone width; each section headed by the file it comes from; a config key or a job is its name with pills (type; trigger, branch, secret; each with an inline icon) and one short line, a job's steps a numbered list, no column labels; commands are their `--help` verbatim; files are a directory tree with access and `optional` at the right and the format as a comment (gcd-03f3.4)
+- `templates/contract.schema` (JSON Schema 2020-12): what a package reads, writes and offers, in a `contract.json` at its root; a shared file or variable is defined by the package that owns it and referenced with `owner`. `contract.json` for git-cicd (gcd-03f3.1)
+- Every command's `--help` (the top level, each subcommand, `workspace` and `docs`) ends in `FILES` and `EXIT STATUS`; `docs/cli.md` holds each `--help`, generated and kept current by `tests/test_cli_md.py` (gcd-03f3.2)
+
+### Changed
+- `workspace check --help` and `workspace list --help` wrap their description to the terminal instead of printing it on one line (gcd-03f3.2)
+- README: "A documentation site" (the `docs` section, steps, output, markdown; "The pages"; "Looking at it locally"), the `docs` row of the config's fields and the `docs build` row of "Commands" (gcd-03f3.3, gcd-03f3.4)
+
 ## [0.11.0] - 2026-12-22
 
 ### Upgrading

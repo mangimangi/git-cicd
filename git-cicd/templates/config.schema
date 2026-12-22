@@ -81,6 +81,11 @@
       "min_items": 1,
       "default": "ubuntu-latest",
       "description": "A setting of the runner adapter (the generated workflows): the runner label written as runs-on of every generated runner job, or a non-empty array of labels (a self-hosted runner's labels, e.g. [\"self-hosted\", \"linux\"], or a smaller or larger hosted runner's label). Each label is letters, digits, ., _ and -; anything else is refused by validate, so no expression or YAML reaches a workflow. Default: ubuntu-latest. Changing it means running generate and committing."
+    },
+    "docs": {
+      "type": "object",
+      "required": false,
+      "description": "What git-cicd docs build renders (default: none; docs build refuses a config without it). An object with title (required: the site's title, one line), contracts (required, non-empty array of distinct repository paths to contract.json files, in the format of templates/contract.schema; each is rendered as a page, in this order), out (the output directory, a repository path other than the root; default _site; --out names another; emptied and rewritten each build, and refused when it is not empty and holds no site docs build wrote) and steps (array, default none: each a file or [file, fixed args...], run without a shell from the repository's root before rendering, with the build directory appended as its last argument; a step writes Markdown pages <slug>.md, each starting with the front matter --- / name: <page name> / description: <a few words> / ---; a failing step fails the build). Unknown fields are refused; enforced by git-cicd validate."
     }
   }
 }

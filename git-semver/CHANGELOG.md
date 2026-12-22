@@ -2,6 +2,12 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.7.4] - 2026-12-22
+
+### Added
+- `contract.json` at the package's root: its config (`.vendored/configs/git-semver.json`, `templates/config.schema`) and labels file (`release-labels.json`, `templates/labels.schema`), jobs file, commands, the files and variables it reads and writes (`VERSION`, the changelog, `release-labels.json` defined here; git-cicd's `CICD_*` and git-vendored's `VENDORED_OVERRIDES` referenced with `owner`), its host requirements and documents, in the format of git-cicd's `templates/contract.schema`; rendered by `git-cicd docs build` (gcd-03f3.1)
+- Every command's `--help` ends in `FILES` and `EXIT STATUS`: `git-semver` and each of its subcommands (which now also print their one-line description), and `release`, which gains `-h`/`--help` (exit 0; any other argument still fails as before). `docs/cli.md` holds each `--help`, generated and kept current by `tests/test_cli_md.py` (gcd-03f3.2)
+
 ## [0.7.3] - 2026-12-13
 
 ### Upgrading

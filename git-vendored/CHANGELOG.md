@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.6] - 2026-12-22
+
+### Added
+- `contract.json` at the package's root: its config file, jobs file, commands, the files and variables it reads and writes in a repository (`.vendored/config.json`, `.vendored/configs/<vendor>.json`, `.vendored/manifests/<vendor>.*`, `VENDORED_OVERRIDES` defined here; git-cicd's and git-semver's referenced with `owner`), its host requirements and documents, in the format of git-cicd's `templates/contract.schema`; rendered by `git-cicd docs build` (gcd-03f3.1)
+- Every command's `--help` ends in `FILES` and `EXIT STATUS`: `install`, `check`, `remove` and `check-vendor-contract` (argparse epilogs); `audit` and `feedback` gain `-h`/`--help` (any other use is as before); `update-vendored-workspace`'s help ends in the two sections in place of its exit status paragraph. `docs/cli.md` holds each `--help`, generated and kept current by `tests/test_cli_md.py` (gcd-03f3.2)
+
 ## [0.7.5] - 2026-12-22
 
 ### Fixed

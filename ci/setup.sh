@@ -6,8 +6,10 @@
 # Python if present (python3.X, the runner tool cache) or installs it with uv
 # (itself installed into a small venv when missing), and installs the test-only dependencies (pytest,
 # pytest-cov, coverage, pytest-xdist, with which ci/test.sh runs pytest in
-# parallel, and jsonschema for the workspace formats' schemas) into a
-# virtualenv the test step finds on disk. The tools themselves need none of them. No Python version is written in the
+# parallel, jsonschema for the workspace formats' and the contracts' schemas,
+# and markdown, which `git-cicd docs build` renders Markdown with: the one
+# git-cicd command with a dependency, tested and run by ci/test.sh) into a
+# virtualenv the test step finds on disk. The other commands need none of them. No Python version is written in the
 # workflow or the config: this script is the only place that decides it.
 #
 # It also installs bats-core (the shell tests under <package>/tests/bats/) into the
@@ -71,7 +73,7 @@ fi
 "$VENV/bin/python" -m pip install --quiet --upgrade pip
 # coverage >= 7.10 measures subprocesses (pyproject.toml patch = ["subprocess"]);
 # pytest-xdist runs the suite in parallel (pytest-cov combines its workers' data).
-"$VENV/bin/python" -m pip install --quiet pytest pytest-cov "coverage>=7.10" pytest-xdist jsonschema
+"$VENV/bin/python" -m pip install --quiet pytest pytest-cov "coverage>=7.10" pytest-xdist jsonschema markdown
 "$VENV/bin/python" --version
 
 install_bats() {

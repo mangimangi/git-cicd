@@ -3,6 +3,7 @@
 
 Usage:
     release           Tag and release the versions the landed commit raised
+    release -h|--help Print the usage, FILES and EXIT STATUS
 
 release runs on a merge (a change landed on a branch) or a manual run (a
 run started by hand), from a git-cicd job. The version is bumped in the
@@ -393,7 +394,41 @@ def require_no_override():
         sys.exit(1)
 
 
+HELP = """\
+usage: release [-h]
+
+Tag and release the versions the landed commit raised: run with no
+arguments from a git-cicd job on a merge or a manual run. For each
+component whose version has no tag yet, an annotated tag at the landed
+commit, pushed by name; then a GitHub release page for each version tag of
+the landed commit that has none. It never bumps, commits or pushes to the
+branch.
+
+options:
+  -h, --help  show this help message and exit
+
+FILES
+  .vendored/configs/git-semver.json
+      the config: the components, their version files and "bump_on":
+      "pull_request" (any other value is refused)
+  <version_file>
+      each component's version (default VERSION), read through git at the
+      landed commit and the one before it
+
+EXIT STATUS
+  0  the landed commit's versions are tagged and released (or there was
+     nothing to release)
+  1  refused or failed: a trigger other than merge or manual, a manual
+     input given, an override active, a commit not on the default branch,
+     a version already tagged at another commit, a failed tag, push or
+     release page, or an argument other than -h/--help
+"""
+
+
 def main():
+    if sys.argv[1:] in (["-h"], ["--help"]):
+        print(HELP, end="")
+        sys.exit(0)
     require_no_override()
     if len(sys.argv) > 1:
         print(f"Error: release takes no subcommand (given {sys.argv[1]!r}); "
