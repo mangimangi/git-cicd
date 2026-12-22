@@ -50,3 +50,22 @@ git-cicd 0.10.0; git-vendored a patch release; git-semver only if it changed. Th
 - Keep the issue count small (about four: items 1-3 together or as two, docs with them, 5a, 5b). Build the issues yourself, one after another: no background agents, no worktrees; nothing under `.claude/` is committed.
 - While working run only the tests of what you change; run the full `ci/test.sh` once before pushing.
 - Do not run `.vendored/install` in this repository and do not edit files under `.vendored/`; where a check needs an installed state, use a scratch copy.
+
+## Issues
+
+- **gcd-42c1.1**: items 1-3 (and what item 4 says must not change) in `git-cicd/git-cicd`: the limit's `on`, `cron` and `branches` replace the taken job's; every own-job check applies to the result; tests in `git-cicd/tests/test_include_on.py`.
+- **gcd-42c1.2** (blocked by .1): the Docs paragraph and the Release: git-cicd README "Inheriting a job from a file", "The jobs git-cicd ships", "A workspace"; `git-cicd/templates/config.schema`; git-vendored README "Your own schedule or settings" (the weekly example), `update-vendored`, `update-vendored-workspace`; changelogs with "Upgrading"; git-cicd 0.10.0.
+- **gcd-42c1.3**: item 5a: a branch in `VENDORED_OVERRIDES` installs a package; an override that cannot be installed exits non-zero.
+- **gcd-42c1.4**: item 5b: `.vendored/install --pr` that reuses an open pull request updates its title and body.
+
+## Refinement decisions
+
+- **Four issues: items 1-3 as one, docs and release as one, 5a, 5b** (gcd-42c1.1–.4). Reason: "How to work" asks for about four; items 1-3 are one change to the same function (`_validate_includes`/`_narrow_triggers`), and docs are written against the messages .1 builds, so .2 is blocked by .1.
+- **The limit's `on`/`cron`/`branches` are overlaid on the file's raw job before `_validate_job`, replacing `_narrow_triggers`** (gcd-42c1.1). Reason: item 1 requires every own-job check on the resulting job; one rule set applied by construction cannot drift from the own-job checks.
+- **A resulting `cron` with no schedule anywhere is refused with a message that says to give `cron` in the include line's limit** (gcd-42c1.1). Reason: the own-job message alone would not say where to fix it; the doc requires messages that name the include line and the job.
+- **`_validate_limit` grows `cron` and `branches`, with shape errors in the existing "the limit's ... must be" style** (gcd-42c1.1). Reason: consistency with today's messages.
+- **The existing test that a trigger the job does not declare is refused is changed into one that it is taken; no test is removed** (gcd-42c1.1). Reason: the behaviour changes on purpose; the Release section forbids skipping or removing a case.
+- **git-vendored is raised one patch (0.7.3 → 0.7.4) for the whole epic, by whichever issue first changes its files; later issues add to that changelog entry** (gcd-42c1.2, .3, .4). Reason: the doc asks for "a patch release"; check-version compares with the base, so one raise suffices. git-cicd is raised minor to 0.10.0 in gcd-42c1.2; git-semver only if .3 changes `git-semver/install.sh`.
+- **5a's preferred fix: git-vendored gives the package installer the resolved 40-hex commit (as argument and `VENDOR_REF`) for a non-version override ref, while the manifest records the ref; the cause of the exit 0 is found by reproducing it** (gcd-42c1.3). Reason: the README already says an override is fetched by commit; installers stay strict and older released installers keep working. The doc requires reproducing first, so a different cause found then is fixed where it is.
+- **5b is a platform act (rule 11), decided by the owner in this doc; it stays beside git-vendored's existing `gh pr create` as `gh pr edit <branch> --title --body`** (gcd-42c1.4). Reason: moving git-vendored's host acts into git-cicd's platform section is not in this epic.
+- **A failing pull-request edit exits non-zero; auto-merge on a reused pull request is unchanged; only `install --pr` is in scope** (gcd-42c1.4). Reason: the defect is a pull request merging under a wrong title, so a silent failure would keep it; the rest is not asked for.
