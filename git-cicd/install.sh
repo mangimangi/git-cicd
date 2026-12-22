@@ -56,7 +56,8 @@
 #     registry of the installed version; git-vendored restores the
 #     repository's own file afterwards
 #   - Always (re)generates the workflows from the config: one per trigger
-#     (.github/workflows/git-cicd-<trigger>.yml) and one per job that allows
+#     a job uses (.github/workflows/git-cicd-<trigger>.yml; a new config,
+#     with no job, gets none) and one per job that allows
 #     manual runs (.github/workflows/git-cicd-manual-<job>.yml), and removes
 #     every git-cicd workflow the config does not generate, among them the
 #     single git-cicd-manual.yml of 0.4 and earlier and the single

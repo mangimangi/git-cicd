@@ -60,11 +60,13 @@ def generate(repo, config):
     return (repo.path / WORKFLOW).read_text()
 
 
-def bare(template, tool=TOOL, branches="['main']"):
+def bare(template, tool=TOOL, branches="['main']", open_branches=""):
     """A template as a config without a job that declares a secret or a
     permission renders it: the `run` prototype and the report job left out,
-    the Merge trigger's branches and the tool path filled in."""
+    the Merge trigger's branches, the Open trigger's branches line (none
+    when its open jobs name `**`) and the tool path filled in."""
     template = template.replace("__BRANCHES__", branches)
+    template = template.replace("__OPEN_BRANCHES__\n", open_branches)
     template = template.replace("__RUNNER__", "ubuntu-latest")
     template = re.sub(r"\n  run:\n.*\Z", "", template, flags=re.S)
     return template.replace("__TOOL__", tool)
@@ -300,7 +302,10 @@ def test_non_cron_differences_generate_identical_files(tool_repo):
     assert sorted(files_b) == ["git-cicd-manual-other.yml",
                                "git-cicd-manual-release.yml",
                                "git-cicd-merge.yml", "git-cicd-open.yml"]
-    assert files_b["git-cicd-open.yml"] == files_a["git-cicd-open.yml"]
+    # the Open file differs only in its branches filter: b's open job names
+    # main, a's names `**` (no filter)
+    assert files_b["git-cicd-open.yml"] == files_a["git-cicd-open.yml"] \
+        .replace(OPEN_EVENT, OPEN_EVENT + "    branches: ['main']\n")
     assert files_b["git-cicd-merge.yml"] == files_a["git-cicd-merge.yml"]
     # a manual workflow differs only in its job's name, key and file
     assert files_b["git-cicd-manual-release.yml"] == \
@@ -494,7 +499,7 @@ def test_tool_path_follows_install_location(repo):
     repo.script("ci/test.sh")
     tool = repo.install_tool("tools/cicd")
     assert tool == "tools/cicd/git-cicd"
-    text = generate(repo, {"jobs": {}})
+    text = generate(repo, open_config(["**"]))
     assert "python3 tools/cicd/git-cicd decide" in text
 
 
@@ -695,8 +700,37 @@ def test_a_merge_branch_that_cannot_be_written_is_refused(tool_repo,
             "control character") in result.stdout + result.stderr
 
 
-def test_an_open_job_branch_is_not_written_so_not_refused(tool_repo):
-    tool_repo.config({"jobs": {"t": {"on": ["open"], "branches": ["a${{b"],
+@pytest.mark.parametrize("pattern", ["rel-${{ github.actor }}", "a\tb"])
+def test_an_open_branch_that_cannot_be_written_is_refused(tool_repo,
+                                                          pattern):
+    """An open job's patterns are written into the Open workflow's trigger,
+    so they are refused like a merge job's, naming the Open workflow."""
+    tool_repo.config({"jobs": {"t": {"on": ["open"], "branches": [pattern],
+                                     "steps": ["ci/test.sh"]}}})
+    result = tool_repo.run("validate")
+    assert result.returncode != 0
+    out = result.stdout + result.stderr
+    assert (f"job t: branches pattern {pattern!r} contains ${{{{ or a "
+            "control character, which cannot be written into the Open "
+            "workflow's trigger") in out
+    assert "Merge workflow" not in out
+
+
+def test_a_branch_of_an_open_and_merge_job_is_refused_for_both(tool_repo):
+    tool_repo.config({"jobs": {"t": {"on": ["open", "merge"],
+                                     "branches": ["a${{b"],
+                                     "steps": ["ci/test.sh"]}}})
+    result = tool_repo.run("validate")
+    assert result.returncode != 0
+    out = result.stdout + result.stderr
+    assert "written into the Open workflow's trigger" in out
+    assert "written into the Merge workflow's trigger" in out
+
+
+def test_a_cron_or_manual_job_branch_is_not_written_so_not_refused(
+        tool_repo):
+    tool_repo.config({"jobs": {"t": {"on": [], "manual": True,
+                                     "branches": ["a${{b"],
                                      "steps": ["ci/test.sh"]}}})
     assert tool_repo.run("validate").returncode == 0
 
@@ -718,6 +752,182 @@ def test_no_merge_job_no_merge_file(tool_repo):
     assert result.returncode == 0
     assert f"removed {MERGE} (no job has merge in on" in result.stdout
     assert not (tool_repo.path / MERGE).exists()
+    assert tool_repo.run("verify").returncode == 0
+
+
+# ── the Open workflow's branches filter ─────────────────────────────────────
+
+# The Open workflow's event as git-cicd 0.10 and earlier wrote it, and as it
+# is still written when the open jobs' union is any branch.
+OPEN_EVENT = "  pull_request:\n    types: [opened, synchronize, reopened]\n"
+
+
+def open_on(text):
+    """The `on:` block of an Open workflow, up to `permissions:`."""
+    return text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+
+
+def open_config(*branch_lists, extra=None):
+    jobs = {f"o{n}": {"on": ["open"], "branches": list(b),
+                      "steps": ["ci/test.sh"]}
+            for n, b in enumerate(branch_lists)}
+    jobs.update(extra or {})
+    return {"jobs": jobs}
+
+
+def test_open_trigger_is_the_branches_of_one_open_job(tool_repo):
+    tool_repo.config(open_config(["main"]))
+    result = tool_repo.run("generate")
+    assert result.returncode == 0, result.stderr
+    assert "note:" not in result.stdout
+    text = (tool_repo.path / WORKFLOW).read_text()
+    assert open_on(text) == OPEN_EVENT + "    branches: ['main']\n"
+    assert tool_repo.run("verify").returncode == 0
+
+
+def test_open_trigger_is_the_union_of_open_jobs_in_config_order(tool_repo):
+    """Two open jobs: their branches in config order, each once; a job not
+    on open adds nothing."""
+    config = open_config(["main", "plan/**"], ["plan/**", "main", "dev"],
+                         extra={"m": {"on": ["merge"],
+                                      "branches": ["release/*"],
+                                      "steps": ["ci/bump.sh"]}})
+    text = generated(tool_repo, config)[WORKFLOW]
+    assert open_on(text) == \
+        OPEN_EVENT + "    branches: ['main', 'plan/**', 'dev']\n"
+
+
+def test_an_open_job_on_any_branch_leaves_the_open_file_unfiltered(
+        tool_repo):
+    """`**` alone means no filter: the union holding it writes no branches
+    key, the Open file of before byte for byte."""
+    text = generated(tool_repo, open_config(["main"], ["**"]))[WORKFLOW]
+    assert open_on(text) == OPEN_EVENT
+    assert text == bare(TEMPLATE.read_text())
+    assert generated(tool_repo, base_config())[WORKFLOW] == text
+
+
+@pytest.mark.parametrize("pattern", FALLS_BACK)
+def test_an_open_pattern_a_branch_filter_reads_otherwise_drops_the_filter(
+        tool_repo, pattern):
+    """The filter is wider, never narrower: no branches key at all, and
+    generate says so in one line naming the pattern and its job."""
+    tool_repo.config(open_config(["main"], [pattern, "dev"]))
+    result = tool_repo.run("generate")
+    assert result.returncode == 0, result.stderr
+    assert open_on((tool_repo.path / WORKFLOW).read_text()) == OPEN_EVENT
+    notes = [ln for ln in result.stdout.splitlines() if "note:" in ln]
+    assert notes == [
+        "note: the Open workflow starts on a pull request into any branch "
+        f"(no branches filter): pattern {pattern!r} of job o1 means "
+        "something else in a GitHub branch filter; the tool still decides "
+        "each job against the branch"]
+    assert tool_repo.run("verify").returncode == 0
+
+
+@pytest.mark.parametrize("pattern", PASSED_THROUGH)
+def test_the_open_filter_matches_every_branch_a_job_names(tool_repo,
+                                                          pattern):
+    """Never narrower than the config: every passed-through pattern is the
+    filter as it is, or the filter is absent (`**`)."""
+    tool_repo.config(open_config([pattern]))
+    result = tool_repo.run("generate")
+    assert result.returncode == 0, result.stderr
+    on = open_on((tool_repo.path / WORKFLOW).read_text())
+    if "**" == pattern:
+        assert on == OPEN_EVENT
+    else:
+        assert on == OPEN_EVENT + f"    branches: ['{pattern}']\n"
+
+
+def test_open_and_merge_each_have_their_own_triggers_union(tool_repo):
+    config = {"jobs": {
+        "o": {"on": ["open"], "branches": ["release/*"],
+              "steps": ["ci/test.sh"]},
+        "m": {"on": ["merge"], "branches": ["main"],
+              "steps": ["ci/bump.sh"]}}}
+    tool_repo.config(config)
+    result = tool_repo.run("generate")
+    assert result.returncode == 0, result.stderr
+    assert "note:" not in result.stdout
+    assert open_on((tool_repo.path / WORKFLOW).read_text()) == \
+        OPEN_EVENT + "    branches: ['release/*']\n"
+    assert merge_trigger((tool_repo.path / MERGE).read_text()) == "['main']"
+
+
+def test_only_the_falling_back_trigger_gets_a_note(tool_repo):
+    config = {"jobs": {
+        "o": {"on": ["open"], "branches": ["main"], "steps": ["ci/test.sh"]},
+        "m": {"on": ["merge"], "branches": ["v?"], "steps": ["ci/bump.sh"]}}}
+    tool_repo.config(config)
+    result = tool_repo.run("generate")
+    assert result.returncode == 0, result.stderr
+    notes = [ln for ln in result.stdout.splitlines() if "note:" in ln]
+    assert len(notes) == 1 and notes[0].startswith(
+        "note: the Merge workflow starts on a push to any branch")
+    assert open_on((tool_repo.path / WORKFLOW).read_text()) == \
+        OPEN_EVENT + "    branches: ['main']\n"
+
+
+def test_an_include_lines_limit_branches_are_the_open_filter(tool_repo):
+    """The union is over the jobs after the include lines: a limit's
+    branches replace the file's."""
+    write_shared(tool_repo, {"strict": {"on": ["open"], "branches": ["**"],
+                                        "steps": ["ci/test.sh"]}})
+    config = open_config(["main"])
+    config["include"] = [{"path": SHARED, "jobs": {
+        "strict": {"branches": ["plan/*", "main"]}}}]
+    text = generated(tool_repo, config)[WORKFLOW]
+    assert open_on(text) == \
+        OPEN_EVENT + "    branches: ['main', 'plan/*']\n"
+    config["include"][0]["jobs"]["strict"] = {}
+    text = generated(tool_repo, config)[WORKFLOW]
+    assert open_on(text) == OPEN_EVENT
+    config["include"][0]["jobs"]["strict"] = {"on": ["merge"]}
+    files = generated(tool_repo, config)
+    assert open_on(files[WORKFLOW]) == OPEN_EVENT + "    branches: ['main']\n"
+    assert merge_trigger(files[MERGE]) == "['**']"
+
+
+def test_open_filter_change_fails_verify(tool_repo):
+    """A hand-edited filter, or an Open file generated from another config,
+    fails verify like any other difference."""
+    generate(tool_repo, open_config(["main"]))
+    tool_repo.config(open_config(["main", "dev"]))
+    result = tool_repo.run("verify")
+    assert result.returncode == 1
+    assert "+    branches: ['main', 'dev']" in result.stdout
+    tool_repo.config(open_config(["main"]))
+    assert tool_repo.run("verify").returncode == 0
+    path = tool_repo.path / WORKFLOW
+    path.write_text(path.read_text().replace("['main']", "['main', 'x']"))
+    result = tool_repo.run("verify")
+    assert result.returncode == 1
+    assert "-    branches: ['main', 'x']" in result.stdout
+    # a filter written into an unfiltered file
+    generate(tool_repo, base_config())
+    path.write_text(path.read_text().replace(
+        OPEN_EVENT, OPEN_EVENT + "    branches: ['main']\n"))
+    assert tool_repo.run("verify").returncode == 1
+
+
+def test_no_open_job_no_open_file(tool_repo):
+    """Without a job on open no branch is named, so the Open workflow is
+    not generated; a file left from before is removed and fails verify
+    until then."""
+    generate(tool_repo, base_config())
+    assert (tool_repo.path / WORKFLOW).is_file()
+    config = base_config()
+    config["jobs"]["test"]["on"] = ["merge"]
+    tool_repo.config(config)
+    result = tool_repo.run("verify")
+    assert result.returncode == 1
+    assert (f"{WORKFLOW} is still there, but it is not generated (no job "
+            "has open in on; generate removes it)") in result.stdout
+    result = tool_repo.run("generate")
+    assert result.returncode == 0
+    assert f"removed {WORKFLOW} (no job has open in on" in result.stdout
+    assert not (tool_repo.path / WORKFLOW).exists()
     assert tool_repo.run("verify").returncode == 0
 
 
@@ -1164,7 +1374,7 @@ def test_each_job_gets_its_own_field_of_a_shared_input_name(tool_repo):
         "b": job({"shared": {"description": "For b",
                              "choices": ["p", "q"], "required": True}}),
         "c": job({})}}
-    generate(tool_repo, config)
+    generated(tool_repo, config)
     fields = {n: form_fields((tool_repo.path / manual_path(n)).read_text())
               for n in "abc"}
     assert fields["a"] == {
@@ -1441,7 +1651,8 @@ def test_generate_refuses_a_tool_path_the_workflow_cannot_hold(repo):
 
 
 def test_generate_without_templates_names_the_missing_template(repo):
-    repo.config({"jobs": {}})
+    repo.script("ci/test.sh")
+    repo.config(open_config(["**"]))
     repo.install_tool()
     template = repo.tool.parent / "templates" / "workflows" / "open.yml"
     template.unlink()

@@ -124,7 +124,7 @@ assert_installed() {
     done
     cmp "$MIRROR/git-cicd/templates/config.json" .vendored/configs/git-cicd.json
     cmp "$MIRROR/git-cicd/templates/config.schema" .vendored/manifests/git-cicd.schema
-    [ -f .github/workflows/git-cicd-open.yml ]
+    [ ! -e .github/workflows/git-cicd-open.yml ]  # the new config: no job on open
     [ "$(cat "$VENDOR_MANIFEST")" = "$(printf '%s\n' \
         "$INSTALL_DIR/git-cicd" \
         "$INSTALL_DIR/git-host.requires.json" \

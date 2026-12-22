@@ -503,13 +503,18 @@ def _validate_job(root, name, job, missing_cron_hint=""):
                       "is empty)")
     elif any(b == "" for b in branches):
         errors.append(f"{prefix}: branches contains an empty pattern")
-    elif "merge" in on:
+    else:
+        # the patterns of a job on open or merge are written into that
+        # workflow's trigger (trigger_branches)
         for b in branches:
             if EXPRESSION_MARK in b or not all(ch.isprintable() for ch in b):
-                errors.append(f"{prefix}: branches pattern {b!r} contains "
-                              f"{EXPRESSION_MARK} or a control character, "
-                              "which cannot be written into the Merge "
-                              "workflow's trigger")
+                for trigger in FILTERED_TRIGGERS:
+                    if trigger in on:
+                        errors.append(
+                            f"{prefix}: branches pattern {b!r} contains "
+                            f"{EXPRESSION_MARK} or a control character, "
+                            "which cannot be written into the "
+                            f"{WORKFLOWS[trigger][0]} workflow's trigger")
 
     # cron
     has_cron = "cron" in on
@@ -1941,25 +1946,37 @@ ANY_BRANCH = "**"
 
 def filter_pattern_ok(pattern):
     """True when a config branches pattern means the same as a GitHub branch
-    filter pattern, so the Merge workflow's trigger can name it as it is.
-    Both read `*` as any characters but `/` and `**` as any characters; the
-    config's `**/` at the start of a segment may also match no directory at
-    all, which GitHub's cannot, and `***` is left to neither. Everything else
-    must be literal to both."""
+    filter pattern, so the Open or Merge workflow's trigger can name it as
+    it is. Both read `*` as any characters but `/` and `**` as any
+    characters; the config's `**/` at the start of a segment may also match
+    no directory at all, which GitHub's cannot, and `***` is left to
+    neither. Everything else must be literal to both."""
     if any(ch in pattern for ch in FILTER_SPECIAL) or "***" in pattern:
         return False
     return not re.search(r"(?:^|/)\*\*/", pattern)
 
 
-def merge_branches(config):
-    """The Merge workflow's push `branches`: the union, in config order and
-    without duplicates, of the branches of every job whose on includes
-    merge. Return (patterns, refused): when a pattern cannot be passed
-    through (filter_pattern_ok), patterns is [ANY_BRANCH] and refused is
-    (job, pattern) for the first such one, else refused is None."""
+# The workflows whose event carries a branch filter from the jobs' branches:
+# trigger -> what its workflow does when the filter falls back to any branch
+# (branches_note).
+FILTERED_TRIGGERS = {
+    "open": "starts on a pull request into any branch (no branches filter)",
+    "merge": f"starts on a push to any branch ('{ANY_BRANCH}')",
+}
+
+
+def trigger_branches(config, trigger):
+    """The branch filter of the trigger's workflow (open: the pull request's
+    target, merge: the pushed branch): the union, in config order and
+    without duplicates, of the branches of every job whose on includes the
+    trigger (config["jobs"], with the include lines applied). Return
+    (patterns, refused): when a pattern cannot be passed through
+    (filter_pattern_ok), patterns is [ANY_BRANCH] and refused is
+    (job, pattern) for the first such one, else refused is None. The filter
+    falls back wider, never narrower."""
     patterns = []
     for name, job in config["jobs"].items():
-        if "merge" not in job["on"]:
+        if trigger not in job["on"]:
             continue
         for b in job["branches"]:
             if not filter_pattern_ok(b):
@@ -1973,24 +1990,40 @@ def _yaml_single(text):
     return "'" + text.replace("'", "''") + "'"
 
 
-def branches_block(config):
-    """The Merge trigger's branches as a YAML flow sequence of single-quoted
-    strings, from validated patterns (no `${{`, no control character)."""
-    patterns, _ = merge_branches(config)
+def branches_flow(patterns):
+    """Branch patterns as a YAML flow sequence of single-quoted strings, from
+    validated patterns (no `${{`, no control character)."""
     return "[" + ", ".join(_yaml_single(p) for p in patterns) + "]"
 
 
-def branches_note(config):
-    """generate's one line when the Merge trigger falls back to any branch,
-    else None."""
-    _, refused = merge_branches(config)
+def branches_block(config):
+    """The Merge trigger's push branches (trigger_branches; `['**']` when it
+    falls back)."""
+    return branches_flow(trigger_branches(config, "merge")[0])
+
+
+def open_branches_block(config):
+    """The Open trigger's pull_request `branches:` line (the target
+    branches), or nothing when the union is any branch: it holds `**`, or a
+    pattern falls back (trigger_branches). Then the event is unfiltered, as
+    the Open workflow of git-cicd 0.10 and earlier."""
+    patterns, _ = trigger_branches(config, "open")
+    if ANY_BRANCH in patterns:
+        return ""
+    return f"    branches: {branches_flow(patterns)}\n"
+
+
+def branches_note(config, trigger="merge"):
+    """generate's one line when the trigger's workflow (open or merge) falls
+    back to any branch, else None."""
+    _, refused = trigger_branches(config, trigger)
     if refused is None:
         return None
     name, pattern = refused
-    return (f"note: the Merge workflow starts on a push to any branch "
-            f"('{ANY_BRANCH}'): pattern {pattern!r} of job {name} means "
-            "something else in a GitHub branch filter; the tool still "
-            "decides each job against the branch")
+    return (f"note: the {WORKFLOWS[trigger][0]} workflow "
+            f"{FILTERED_TRIGGERS[trigger]}: pattern {pattern!r} of job "
+            f"{name} means something else in a GitHub branch filter; the "
+            "tool still decides each job against the branch")
 
 
 def manual_job_names(config):
@@ -2173,7 +2206,8 @@ def render_workflow(config, tool, template, trigger=None, repo=None,
     schedule block, which only the cron template holds (`__SCHEDULE__`), the
     form, which only the manual template holds (`__FORM__`), the push
     branches, which only the merge template holds (`__BRANCHES__`,
-    branches_block), and the runner job of each group of jobs that declare
+    branches_block), the pull request's branches, which only the open
+    template holds (`__OPEN_BRANCHES__`, open_branches_block), and the runner job of each group of jobs that declare
     the same secrets and permissions (own_jobs_block) with the report job
     and its needs
     (`__OWN_NEEDS__`), both left out when there is no such job. The tool
@@ -2207,6 +2241,9 @@ def render_workflow(config, tool, template, trigger=None, repo=None,
     text = text.replace("__SCHEDULE__\n", schedule_block(config))
     if "__BRANCHES__" in template:
         text = text.replace("__BRANCHES__", branches_block(config))
+    if "__OPEN_BRANCHES__\n" in template:
+        text = text.replace("__OPEN_BRANCHES__\n",
+                            open_branches_block(config))
     if "__FORM__\n" in template:
         text = text.replace("__FORM__\n", form_block(config, job) if job
                             else "")
@@ -2221,8 +2258,16 @@ def has_manual_jobs(config):
     return bool(manual_job_names(config))
 
 
+def has_trigger_jobs(config, trigger):
+    return any(trigger in j["on"] for j in config["jobs"].values())
+
+
 def has_merge_jobs(config):
-    return any("merge" in j["on"] for j in config["jobs"].values())
+    return has_trigger_jobs(config, "merge")
+
+
+def has_open_jobs(config):
+    return has_trigger_jobs(config, "open")
 
 
 def manual_workflow_path(name):
@@ -2249,6 +2294,7 @@ def manual_config(config, name):
 
 # Why a trigger's workflow is not generated, for generate and verify.
 NOT_GENERATED = {
+    "open": "no job has open in on",
     "merge": "no job has merge in on",
     "cron": "no job has cron in on",
 }
@@ -2256,12 +2302,14 @@ NOT_GENERATED = {
 
 def rendered_triggers(config):
     """The triggers whose workflow the config generates: every one, except
-    merge when no job has merge in on (a push must not start a run that can
-    never need anything), cron when no job has cron in on (GitHub needs an event under on:, and a
+    open when no job has open in on (no branch is named, so no pull request
+    may start a run), merge when no job has merge in on (a push must not
+    start a run that can never need anything), cron when no job has cron in on (GitHub needs an event under on:, and a
     schedule must never fire with nothing to run), and manual when no job
     allows manual runs (each manual workflow is one job's; a workflow with
     nothing to run must not exist)."""
-    present = {"merge": has_merge_jobs(config),
+    present = {"open": has_open_jobs(config),
+               "merge": has_merge_jobs(config),
                "cron": has_cron_jobs(config),
                "manual": has_manual_jobs(config)}
     return [t for t in GENERATED_TRIGGERS if present.get(t, True)]
@@ -2270,8 +2318,8 @@ def rendered_triggers(config):
 def stale_triggers(config):
     """The triggers of one workflow file (WORKFLOWS) whose workflow the
     config no longer generates (generate removes their files, verify fails
-    while one is there): merge when no job has merge in on, cron when no job
-    has cron in on. The manual workflows are one per job (stale_paths)."""
+    while one is there): open when no job has open in on, merge when no job
+    has merge in on, cron when no job has cron in on. The manual workflows are one per job (stale_paths)."""
     return [t for t in WORKFLOWS if t not in rendered_triggers(config)]
 
 
@@ -4926,8 +4974,10 @@ def cmd_generate(args, root):
         with open(path, "w", encoding="utf-8", newline="") as f:
             f.write(text)
         print(f"wrote {rel}")
-        if rel == WORKFLOWS["merge"][1] and branches_note(config):
-            print(branches_note(config))
+        for trigger in FILTERED_TRIGGERS:
+            if rel == WORKFLOWS[trigger][1] and branches_note(config,
+                                                              trigger):
+                print(branches_note(config, trigger))
     for rel, why in stale_paths(config, root):
         os.remove(os.path.join(root, rel))
         print(f"removed {rel} ({why}; commit the removal)")

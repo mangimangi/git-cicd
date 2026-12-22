@@ -207,7 +207,9 @@ def test_no_declarations_generate_the_template_without_its_own_jobs(
         template = (TEMPLATES / f"{trigger}.yml").read_text()
         if trigger == "manual":
             continue  # the form varies
-        assert text == bare(template), path
+        # plain, the one open job, names main: the Open filter
+        assert text == bare(template, open_branches=(
+            "    branches: ['main']\n")), path
         assert not re.search(r"(?m)^  (run|verdict)", text), path
 
 

@@ -208,7 +208,8 @@ def test_generate_writes_no_cron_workflow_without_a_cron_job(shared):
     manual = (shared.path / manual_path("weekly")).read_text()
     assert "workflow_dispatch" in manual
     assert "Weekly / " in manual
-    assert "schedule:" not in (shared.path / OPEN).read_text()
+    # and the Open workflow: no job is on open either
+    assert not (shared.path / OPEN).exists()
     result = shared.run("verify")
     assert result.returncode == 0, result.stdout + result.stderr
 
@@ -343,6 +344,14 @@ def test_an_expression_in_merge_branches_is_refused(shared):
     assert any(f"{CONFIG_FILE}: include {SHARED}: job strict: branches "
                "pattern '${{ x }}' contains ${{ or a control character" in l
                for l in lines), lines
+
+
+def test_an_expression_in_open_branches_is_refused(shared):
+    lines = refused(shared, taking(strict={"branches": ["${{ x }}"]}))
+    assert any(f"{CONFIG_FILE}: include {SHARED}: job strict: branches "
+               "pattern '${{ x }}' contains ${{ or a control character, "
+               "which cannot be written into the Open workflow's trigger"
+               in l for l in lines), lines
 
 
 @pytest.mark.parametrize("value", [[], "main", [1], None])

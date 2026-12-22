@@ -6,13 +6,14 @@
 # runs, each its own file with its own GitHub event, permissions and overlap
 # rule:
 #
-#   open    Open    .github/workflows/git-cicd-open.yml          (generated)
+#   open    Open    .github/workflows/git-cicd-open.yml          (generated when a job has open in on)
 #   merge   Merge   .github/workflows/git-cicd-merge.yml         (generated when a job has merge in on)
 #   cron    Cron    .github/workflows/git-cicd-cron.yml          (generated when a job has cron in on)
 #   manual  <row>   .github/workflows/git-cicd-manual-<job>.yml  (one per job that allows manual runs)
 #
 # Every generated file is fixed text except the cron workflow's schedule
-# block, the manual workflows' names, jobs and forms, this workflow's `branches` (below) and,
+# block, the manual workflows' names, jobs and forms, the open workflow's
+# `branches`, this workflow's `branches` (below) and,
 # in every workflow, the runner job of each group of config jobs that
 # declare the same secrets and permissions (below) with the report job that goes with them;
 # without such a job this file varies with the config only in its
