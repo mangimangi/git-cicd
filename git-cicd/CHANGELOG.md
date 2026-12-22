@@ -2,6 +2,13 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.12.1] - 2026-12-22
+
+### Changed
+- `git-cicd.workspace.json`: `requirements` and `policy` are optional, absent meaning an empty list, so `{"format": 1, "repositories": {...}}` is a valid file for `workspace list` and `workspace check`; a present value is validated as before (gcd-4898)
+- `workspace check` with no requirement globs and no policy statements (absent or `[]`) prints one line, `nothing to check: no requirement files named, no policy`, fetches nothing and exits 0; with only one of them it first says which is absent and checks the other. `--json` carries the line in a top-level `notes`, there only in these cases (gcd-4898)
+- `templates/workspace.schema`, the README ("A workspace", with the smallest file) and the `workspace` commands' `--help` say so (gcd-4898)
+
 ## [0.12.0] - 2026-12-22
 
 ### Upgrading

@@ -2,13 +2,11 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "git-cicd.workspace.schema",
   "title": "git-cicd.workspace.json",
-  "description": "What an owner has chosen for their repositories (format 1): the repositories covered, where their installed tools' requirement files are, and the owner's own statements. Kept in a private workspace. Facts are only added within one format.",
+  "description": "What an owner has chosen for their repositories (format 1): the repositories covered and, both optional, where their installed tools' requirement files are and the owner's own statements. Kept in a private workspace. Facts are only added within one format.",
   "type": "object",
   "required": [
     "format",
-    "repositories",
-    "requirements",
-    "policy"
+    "repositories"
   ],
   "additionalProperties": false,
   "properties": {
@@ -36,6 +34,8 @@
       }
     },
     "requirements": {
+      "description": "optional: where the installed tools' requirement files are found; absent means an empty list",
+      "default": [],
       "type": "array",
       "items": {
         "type": "string",
@@ -44,6 +44,8 @@
       }
     },
     "policy": {
+      "description": "optional: the owner's own statements; absent means an empty list",
+      "default": [],
       "type": "array",
       "items": {
         "$ref": "#/$defs/statement"

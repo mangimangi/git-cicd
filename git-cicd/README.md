@@ -1570,9 +1570,9 @@ host in that section. Any other host is refused plainly:
 ## A workspace
 
 A workspace is a repository an owner keeps for the repositories they manage.
-Its file `git-cicd.workspace.json`, at its root, names those repositories,
-where in each the installed tools' requirement files are found, and the
-owner's own policy for them. Two commands read it:
+Its file `git-cicd.workspace.json`, at its root, names those repositories
+and, both optional, where in each the installed tools' requirement files are
+found and the owner's own policy for them. Two commands read it:
 
 ```
 git-cicd workspace check [--file PATH] [--json]
@@ -1649,8 +1649,8 @@ Two files are declared, both JSON and both carrying `"format": 1`:
   documentation; a repository using the tool needs nothing else.
 - **`git-cicd.workspace.json`**: the policy, what an owner has chosen for
   their repositories, which repositories it covers and where in each the
-  installed tools' requirement files are found. It is kept in the owner's
-  private workspace.
+  installed tools' requirement files are found (only the repositories are
+  required). It is kept in the owner's private workspace.
 
 Both are made of **statements**. A statement names a fact in neutral words,
 what the fact must be, and a `why` in one sentence. Each file is validated
@@ -1686,6 +1686,20 @@ the top-level `repositories`, is checked by git-cicd only.
 
 #### git-cicd.workspace.json
 
+The smallest file names the repositories and nothing else, enough for
+`workspace list` and what reads it:
+
+```json
+{
+  "format": 1,
+  "repositories": {
+    "git-semver": {"url": "https://example.org/someone/git-semver"}
+  }
+}
+```
+
+One that `workspace check` has something to check in:
+
 ```json
 {
   "format": 1,
@@ -1705,8 +1719,8 @@ the top-level `repositories`, is checked by git-cicd only.
 |---|---|
 | `format` | `1` |
 | `repositories` | an object: name → `{"url": "..."}`; the URL is any URL git can fetch, a local path and a `file://` URL included |
-| `requirements` | a list of path globs relative to a repository's root, where its installed tools' requirement files are found; `*` matches within one path segment |
-| `policy` | a list of statements, the owner's own |
+| `requirements` | a list of path globs relative to a repository's root, where its installed tools' requirement files are found; `*` matches within one path segment. Optional: absent means `[]` |
+| `policy` | a list of statements, the owner's own. Optional: absent means `[]` |
 
 #### Statements
 
@@ -1807,6 +1821,12 @@ same key with different values; for `branch.required_statuses`, a statement
 with `"exactly": true` whose list lacks a status another requires. Two
 non-exact status lists never conflict: both must hold.
 
+`requirements` and `policy` are optional, and an absent one is the same as an
+empty list. With neither, the check prints one line,
+`nothing to check: no requirement files named, no policy`, fetches nothing
+and exits 0. With one of them, it first prints a line saying which is absent
+(`"policy" is absent or empty: ...`) and checks the other.
+
 A repository that cannot be fetched has every statement that applies to it
 (the policy's) unknown, with git's error as the reason, and a note that its
 requirement files could not be gathered; its host is not asked.
@@ -1815,7 +1835,7 @@ requirement files could not be gathered; its host is not asked.
 
 | Code | Meaning |
 |---|---|
-| 0 | everything met |
+| 0 | everything met, or nothing to check |
 | 1 | a difference or a conflict (also when some facts are unknown) |
 | 2 | a file or the command line is wrong |
 | 3 | facts were unknown and nothing else was found |
@@ -1837,6 +1857,10 @@ One object, `"format": 1`; within one format, keys are only added:
     "notes": ["..."], "errors": ["..."]}],
  "exit": 0}
 ```
+
+When `requirements` or `policy` is absent or empty, the object also has
+`"notes": ["..."]` beside `repositories`, the line the text report starts
+with; with neither, every repository's `results` is empty.
 
 `expected` is the statement's value (for `branch.required_statuses`,
 `{"is": [...], "exactly": ...}`); `found` is the host's value in the same
