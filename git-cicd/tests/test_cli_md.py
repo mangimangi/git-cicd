@@ -43,6 +43,8 @@ COMMANDS = [
     ('git-cicd workspace', 'git-cicd', ['workspace']),
     ('git-cicd workspace check', 'git-cicd', ['workspace', 'check']),
     ('git-cicd workspace list', 'git-cicd', ['workspace', 'list']),
+    ('git-cicd docs', 'git-cicd', ['docs']),
+    ('git-cicd docs build', 'git-cicd', ['docs', 'build']),
 ]
 
 

@@ -10,7 +10,7 @@ needed, runs them, and reports every decision, so that "nothing ran" is never
 read as "passed".
 
 It is one Python 3 file with no dependency beyond the standard library and the
-git CLI, vendored by [git-vendored](https://github.com/mangimangi/git-vendored)
+git CLI (`docs build` alone also needs the Python package markdown), vendored by [git-vendored](https://github.com/mangimangi/git-vendored)
 and versioned by [git-semver](https://github.com/mangimangi/git-semver).
 
 What is built today: the whole interface is validated, and every trigger
@@ -57,6 +57,7 @@ Top level:
 | `manual_role` | `"admin"` or `"write"` | `"admin"` | who may start a manual run: only an admin of the repository, or anyone who can write to it; see [Who can start a manual run](#who-can-start-a-manual-run) |
 | `runner` | a label, or a non-empty array of labels (letters, digits, `.`, `_`, `-`) | `"ubuntu-latest"` | **a setting of the runner adapter**: `runs-on` of every generated runner job; see [The runner](#the-runner) |
 | `include` | array of include lines | none | jobs taken from files in the repository, each with the most it may ask for; see [Inheriting a job from a file (include)](#inheriting-a-job-from-a-file-include) |
+| `docs` | object | none | what `git-cicd docs build` renders: the site's title, the packages' contracts, the output directory and the steps that add pages; see [A documentation site](#a-documentation-site) |
 | `_vendor` | anything | | git-vendored's registry key; ignored by git-cicd |
 
 Any other key is refused, including `_comment_*` keys: comments belong here,
@@ -1973,6 +1974,71 @@ each returning the neutral form or unknown, registered for its host name in
 the same way (`ADAPTERS["<host>"] = ...`), in that section. Nothing else
 changes: the formats, the check and the report name no platform.
 
+## A documentation site
+
+`git-cicd docs build` writes a static site from data the packages already
+have: each package states what it reads, writes and offers in a
+`contract.json` at its root (the format is
+[templates/contract.schema](templates/contract.schema): its config files with
+their schemas, its jobs file, its commands' `--help` as a generated
+`docs/cli.md`, the files and environment variables it uses in a repository,
+its `git-host.requires.json` and its documents). A file or variable several
+packages use is defined by the one that owns it; the others name it with
+`owner` and state only their own access. The renderer reads these files and
+never runs a package's tool.
+
+The config's `docs` section says what to render (its fields are described in
+[templates/config.schema](templates/config.schema), field `docs`):
+
+```json
+{
+  "docs": {
+    "title": "my tools",
+    "contracts": ["tool-a/contract.json", "tool-b/contract.json"],
+    "out": "_site",
+    "steps": [["ci/docs-pages.sh", "--all"]]
+  }
+}
+```
+
+- **Contracts.** One page each, in this order: its config files (each
+  section headed by the file it comes from, with the keys its schema
+  declares: git-vendored's `fields` format or JSON Schema), its jobs, its
+  commands' `--help`, its files and variables, what it requires of the host
+  and its documents (`README.md` and `docs/*.md`, each a page). One more page
+  joins the files and variables several contracts share. A contract that is
+  not valid, or points at a file that is not there, fails the build with one
+  line per problem (exit 2).
+- **Steps.** Run in order before rendering, from the repository's root and
+  without a shell, exactly like a job's steps, with a temporary build
+  directory appended as the last argument. A step writes Markdown pages
+  there, `<slug>.md`, each starting with
+
+  ```text
+  ---
+  name: <page name>
+  description: <a few words>
+  ---
+  ```
+
+  Each becomes a page the front page lists. A failing step, or a page
+  without that front matter, fails the build (exit 1). This is how another
+  tool adds pages: the renderer has no code of any one tool.
+- **Output.** `out` (default `_site`, at the repository's root; `--out DIR`
+  names another) is emptied and rewritten each build; a non-empty directory
+  that holds no site `docs build` wrote (its marker file `.git-cicd-docs`)
+  is refused. The site is static HTML and one CSS file with relative links
+  only, so `index.html` opens from disk; a page fetches nothing from another
+  host (a link in a document to another host, or to a file that is not a
+  rendered page, is shown as its text). The same inputs give the same bytes:
+  no time, no absolute path, a fixed order.
+- **Markdown.** Rendered with the Python package
+  [markdown](https://pypi.org/project/Markdown/), the one dependency of a
+  git-cicd command and imported only by `docs build`; without it,
+  `docs build` prints `git-cicd docs build: needs the Python package markdown
+  (pip install markdown)` and exits 2. Every other command needs only the
+  standard library.
+
 ## Installing
 
 **git-cicd is the package `git-cicd` of `mangimangi/git-cicd`: its vendor
@@ -2205,6 +2271,11 @@ Exit codes:
 | `start JOB [--repo URL] [--branch NAME] [--input NAME=VALUE …]` | start one manual run of JOB in this repository (its `origin`) or the one at URL, on NAME (default: its default branch), with `CICD_WRITE_TOKEN`; decides nothing about the target ([Starting a job from a script or another repository](#starting-a-job-from-a-script-or-another-repository)) |
 | `workspace check [--file PATH] [--json]` | for each repository the workspace file (`git-cicd.workspace.json` at the checkout's root) names, gather its tools' requirement files through git, join them with the policy, read each fact from the host with `CICD_READ_TOKEN` and report met, differs, unknown or conflict; exit 0, 1, 2 or 3 ([A workspace](#a-workspace)) |
 | `workspace list [--file PATH] [--json]` | the repositories the workspace file names, one `name url` per line, or as JSON |
+| `docs build [--out DIR] [--config PATH]` | run the `docs` section's steps and write its site: a page per contract, the shared files and variables, the documents and the steps' pages ([A documentation site](#a-documentation-site)); exit 0, 1 (a step failed) or 2 (an invalid config or contract, or no markdown) |
+
+Every command's `--help` ends in `FILES` (what it reads and writes) and
+`EXIT STATUS`; [docs/cli.md](docs/cli.md) holds each `--help`, generated by
+`tests/test_cli_md.py`.
 
 ## Not built yet
 

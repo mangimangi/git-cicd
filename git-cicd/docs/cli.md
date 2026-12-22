@@ -34,6 +34,7 @@ positional arguments:
     workspace
               check or list the repositories a workspace manages (git-
               cicd.workspace.json)
+    docs      build the documentation site of the config's docs section
 
 options:
   -h, --help  show this help message and exit
@@ -513,4 +514,76 @@ FILES
 EXIT STATUS
   0  the repositories were listed
   2  a file or the command line is wrong
+```
+
+## git-cicd docs
+
+```text
+usage: git-cicd docs [-h] COMMAND ...
+
+The documentation site of the config's docs section: the packages' contracts
+and the pages build steps write.
+
+positional arguments:
+  COMMAND
+    build     write the site
+
+options:
+  -h, --help  show this help message and exit
+
+FILES
+  .vendored/configs/git-cicd.json
+      the config, read and validated as a whole (--config names another)
+  <contract.json>
+      each contract the docs section names, and what it points at: config
+      schemas, jobs file, docs/cli.md, git-host.requires.json, documents
+  <steps>
+      run in order before rendering, each with a temporary build directory
+      as its last argument, into which it writes <slug>.md pages
+  <out>
+      emptied and rewritten (default: out of the docs section, _site); a
+      non-empty directory without .git-cicd-docs is refused
+
+EXIT STATUS
+  0  the site was written
+  1  a step failed, or wrote a page that is not <slug>.md with front matter
+  2  the config or a contract is invalid (one error per line), markdown is
+     not installed, or the command line is wrong
+```
+
+## git-cicd docs build
+
+```text
+usage: git-cicd docs build [-h] [--out DIR] [--config CONFIG]
+
+Run the docs section's steps, then write the site of its contracts and the
+steps' pages: static HTML and one CSS file, relative links only, nothing
+fetched from another host; the same inputs give the same bytes. Needs the
+Python package markdown.
+
+options:
+  -h, --help       show this help message and exit
+  --out DIR        the output directory (default: out of the docs section,
+                   _site, at the repository root)
+  --config CONFIG  config file (default: .vendored/configs/git-cicd.json at
+                   the repository root)
+
+FILES
+  .vendored/configs/git-cicd.json
+      the config, read and validated as a whole (--config names another)
+  <contract.json>
+      each contract the docs section names, and what it points at: config
+      schemas, jobs file, docs/cli.md, git-host.requires.json, documents
+  <steps>
+      run in order before rendering, each with a temporary build directory
+      as its last argument, into which it writes <slug>.md pages
+  <out>
+      emptied and rewritten (default: out of the docs section, _site); a
+      non-empty directory without .git-cicd-docs is refused
+
+EXIT STATUS
+  0  the site was written
+  1  a step failed, or wrote a page that is not <slug>.md with front matter
+  2  the config or a contract is invalid (one error per line), markdown is
+     not installed, or the command line is wrong
 ```

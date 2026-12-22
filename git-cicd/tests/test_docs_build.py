@@ -1,0 +1,658 @@
+"""git-cicd docs build: the docs section's site, from contracts and steps.
+
+Each test builds its own repository (the `repo` fixture) and its own output
+directories under its tmp_path. markdown is a dependency of docs build only;
+ci/setup.sh installs it, and the test of its absence removes it itself.
+"""
+
+import json
+import re
+import shutil
+import sys
+from html.parser import HTMLParser
+from pathlib import Path
+
+import markdown  # noqa: F401  (docs build needs it; ci/setup.sh installs it)
+import pytest
+
+from tests.conftest import REPO_ROOT, git_cicd
+
+JOBS = {"test": {"on": ["open"], "branches": ["**"],
+                 "steps": ["ci/test.sh"]}}
+
+FIELDS_SCHEMA = {"fields": {
+    "jobs": {"type": "object", "required": True,
+             "description": "Job name -> job. Each job runs its steps."},
+    "level": {"type": ["string", "array"], "required": False,
+              "description": "How loud. A longer explanation follows here."},
+}}
+JSON_SCHEMA = {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "labels.json", "type": "object",
+    "required": ["format"],
+    "properties": {
+        "format": {"const": 1, "description": "Format version"},
+        "kind": {"enum": ["a", "b"], "description": "Which kind"},
+        "versions": {"type": "object"},
+    },
+}
+JOBS_FILE = {"source": "tool-a", "jobs": {
+    "check-thing": {"name": "Check Thing", "on": ["open", "cron"],
+                    "cron": "0 6 * * 1", "branches": ["main"],
+                    "secrets": ["CICD_READ_TOKEN"],
+                    "steps": [".vendored/pkg/tool-a/check",
+                              [".vendored/pkg/tool-a/run", "--all"]]},
+    "by-hand": {"on": [], "branches": ["main"], "steps": ["x"]},
+}}
+CLI_MD = """\
+# tool-a commands
+
+Generated.
+
+## tool-a
+
+```text
+usage: tool-a [-h] COMMAND
+
+FILES
+  thing.json
+      read
+
+EXIT STATUS
+  0  ok
+```
+
+## tool-a sub
+
+```text
+usage: tool-a sub [-h] <x> & "y"
+```
+
+## tool-ab
+
+```text
+usage: tool-ab
+```
+"""
+REQUIRES = {"format": 1, "tool": "tool-a", "requires": [
+    {"fact": "branch.required_statuses", "pattern": "main",
+     "is": ["Verdict"], "why": "A verdict must pass. More words here."},
+    {"fact": "secret.present", "name": "CICD_READ_TOKEN", "is": True,
+     "why": "reads"},
+    {"fact": "ci.schedules_enabled", "is": True, "why": "cron"},
+]}
+README = """\
+# tool-a
+
+See [the guide](docs/guide.md#start), [the other tool](../tool-b/README.md),
+[a file](templates/jobs.json), [a host](https://example.com/x),
+[mail](mailto:a@example.com) and [here](#tool-a).
+
+![logo](https://example.com/logo.png)
+
+| a | b |
+|---|---|
+| 1 | 2 |
+"""
+
+
+def contract_a(**extra):
+    doc = {
+        "format": 1, "name": "tool-a", "summary": "Does a thing.",
+        "config": [{"path": ".vendored/configs/tool-a.json",
+                    "schema": "templates/config.schema",
+                    "description": "settings"},
+                   {"path": "labels.json", "schema": "templates/labels.schema"},
+                   {"path": "plain.json"}],
+        "jobs": "templates/jobs.json",
+        "commands": [{"name": "tool-a", "help": "docs/cli.md"}],
+        "files": [{"path": "thing.json", "access": "rw", "optional": True,
+                   "format": "JSON", "description": "a thing"},
+                  {"path": "other.json", "access": "r"},
+                  {"path": "elsewhere.json", "owner": "tool-z",
+                   "access": "r"}],
+        "env": [{"name": "TOOL_A_TOKEN", "description": "a token"},
+                {"name": "TOOL_A_SET", "access": "w"}],
+        "requires": "git-host.requires.json",
+        "docs": ["README.md", "docs/guide.md"],
+    }
+    doc.update(extra)
+    return doc
+
+
+def contract_b():
+    return {"format": 1, "name": "tool-b", "summary": "Uses tool-a.",
+            "files": [{"path": "thing.json", "owner": "tool-a",
+                       "access": "r"}],
+            "env": [{"name": "TOOL_A_TOKEN", "owner": "tool-a",
+                     "access": "r"}],
+            "docs": ["README.md"]}
+
+
+def write_json(repo, rel, data):
+    repo.write(rel, json.dumps(data, indent=2) + "\n")
+
+
+@pytest.fixture
+def site_repo(repo):
+    """A repository with two packages, tool-a and tool-b, and a docs
+    section naming their contracts."""
+    repo.script("ci/test.sh")
+    write_json(repo, "tool-a/contract.json", contract_a())
+    write_json(repo, "tool-a/templates/config.schema", FIELDS_SCHEMA)
+    write_json(repo, "tool-a/templates/labels.schema", JSON_SCHEMA)
+    write_json(repo, "tool-a/templates/jobs.json", JOBS_FILE)
+    write_json(repo, "tool-a/git-host.requires.json", REQUIRES)
+    repo.write("tool-a/docs/cli.md", CLI_MD)
+    repo.write("tool-a/README.md", README)
+    repo.write("tool-a/docs/guide.md", "# Guide\n\n## Start\n\nBack to "
+               "[the README](../README.md).\n")
+    write_json(repo, "tool-b/contract.json", contract_b())
+    repo.write("tool-b/README.md", "# tool-b\n\nSee [tool-a](../tool-a/"
+               "README.md).\n")
+    docs_config(repo)
+    return repo
+
+
+def docs_config(repo, **docs):
+    section = {"title": "My tools",
+               "contracts": ["tool-a/contract.json", "tool-b/contract.json"]}
+    section.update(docs)
+    repo.config({"jobs": JOBS, "docs": section})
+
+
+def build(repo, out, *args):
+    return repo.run("docs", "build", "--out", str(out), *args)
+
+
+def files_of(out):
+    return {str(p.relative_to(out)): p.read_bytes()
+            for p in sorted(Path(out).rglob("*")) if p.is_file()}
+
+
+# ── The site ────────────────────────────────────────────────────────────────
+
+def test_build_writes_the_site(site_repo, tmp_path):
+    out = tmp_path / "site"
+    result = build(site_repo, out)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == f"wrote the site to {out}\n"
+    assert set(files_of(out)) == {
+        ".git-cicd-docs", "index.html", "style.css", "shared.html",
+        "tool-a/index.html", "tool-a/README.html", "tool-a/docs/guide.html",
+        "tool-b/index.html", "tool-b/README.html"}
+    index = (out / "index.html").read_text()
+    assert "<h1>My tools</h1>" in index
+    assert 'href="tool-a/index.html"' in index
+    assert "Does a thing." in index
+    assert 'href="shared.html"' in index
+
+
+def test_default_out_is_the_docs_sections(site_repo):
+    result = site_repo.run("docs", "build")
+    assert result.returncode == 0, result.stderr
+    assert (site_repo.path / "_site" / "index.html").is_file()
+    docs_config(site_repo, out="build/site")
+    assert site_repo.run("docs", "build").returncode == 0
+    assert (site_repo.path / "build/site/index.html").is_file()
+
+
+def test_a_second_build_is_byte_identical(site_repo, tmp_path):
+    out = tmp_path / "site"
+    assert build(site_repo, out).returncode == 0
+    first = files_of(out)
+    assert build(site_repo, out).returncode == 0
+    assert files_of(out) == first
+    other = tmp_path / "elsewhere" / "site"
+    assert build(site_repo, other).returncode == 0
+    assert files_of(other) == first
+
+
+def test_the_output_directory_is_emptied(site_repo, tmp_path):
+    out = tmp_path / "site"
+    assert build(site_repo, out).returncode == 0
+    (out / "stale.html").write_text("old")
+    assert build(site_repo, out).returncode == 0
+    assert not (out / "stale.html").exists()
+
+
+def test_a_directory_that_holds_no_site_is_refused(site_repo, tmp_path):
+    out = tmp_path / "mine"
+    out.mkdir()
+    (out / "keep.txt").write_text("mine")
+    result = build(site_repo, out)
+    assert result.returncode == 2
+    assert "holds no site of docs build (.git-cicd-docs)" in result.stderr
+    assert (out / "keep.txt").read_text() == "mine"
+    result = site_repo.run("docs", "build", "--out", ".")
+    assert result.returncode == 2
+    assert (site_repo.path / "tool-a" / "contract.json").is_file()
+    file = tmp_path / "a-file"
+    file.write_text("x")
+    result = build(site_repo, file)
+    assert result.returncode == 2
+    assert "is not a directory" in result.stderr
+
+
+def test_an_empty_directory_is_used(site_repo, tmp_path):
+    out = tmp_path / "empty"
+    out.mkdir()
+    assert build(site_repo, out).returncode == 0
+    assert (out / "index.html").is_file()
+
+
+def test_contract_page_sections(site_repo, tmp_path):
+    out = tmp_path / "site"
+    assert build(site_repo, out).returncode == 0
+    page = (out / "tool-a" / "index.html").read_text()
+    for heading in ("tool-a.json", "labels.json", "plain.json", "jobs.json",
+                    "cli.md", "contract.json", "git-host.requires.json",
+                    "Documents"):
+        assert f"<h2>{heading}</h2>" in page, heading
+    # fields format and JSON Schema keys, with types
+    assert "<code>jobs</code>" in page and "<code>level</code>" in page
+    assert "string|array" in page
+    assert "<code>format</code>" in page and "<code>kind</code>" in page
+    assert "&quot;a&quot;|&quot;b&quot;" in page
+    # a description is a short line, the rest under more
+    assert "Job name -&gt; job" in page
+    assert "<details><summary>more</summary>" in page
+    # jobs: steps in order, triggers, branches, secrets
+    assert ("<li><code>.vendored/pkg/tool-a/check</code></li>\n"
+            "<li><code>.vendored/pkg/tool-a/run --all</code></li>") in page
+    assert "Check Thing" in page and "CICD_READ_TOKEN" in page
+    assert "cron 0 6 * * 1" in page
+    assert ">manual<" in page
+    # the command's help and its subcommand's, escaped; not tool-ab's
+    assert "<code>tool-a sub</code>" in page
+    assert "&lt;x&gt; &amp; &quot;y&quot;" in page
+    assert "tool-ab" not in page
+    # files and variables, a reference to a package not rendered
+    assert "<code>thing.json</code>" in page and "a thing" in page
+    assert "defined by tool-z" in page
+    assert "<code>TOOL_A_TOKEN</code>" in page
+    # host requirements
+    assert "branch.required_statuses" in page and "A verdict must pass" in page
+    assert ">CICD_READ_TOKEN<" in page
+    assert 'href="docs/guide.html"' in page
+    assert 'href="../shared.html"' in page
+
+
+def test_shared_page_joins_definitions_and_references(site_repo, tmp_path):
+    out = tmp_path / "site"
+    assert build(site_repo, out).returncode == 0
+    shared = (out / "shared.html").read_text()
+    assert "<code>thing.json</code>" in shared
+    assert "<code>TOOL_A_TOKEN</code>" in shared
+    assert "other.json" not in shared  # nobody references it
+    b = (out / "tool-b" / "index.html").read_text()
+    assert 'defined by <a href="../tool-a/index.html">tool-a</a>' in b
+
+
+def test_documents_are_pages_with_their_links_rewritten(site_repo, tmp_path):
+    out = tmp_path / "site"
+    assert build(site_repo, out).returncode == 0
+    readme = (out / "tool-a" / "README.html").read_text()
+    assert 'href="docs/guide.html#start"' in readme
+    assert 'href="../tool-b/README.html"' in readme
+    assert 'href="#tool-a"' in readme
+    # a link to a file that is no page, to another host, and an image:
+    # their text
+    assert "<span>a file</span>" in readme
+    assert "<span>a host</span>" in readme
+    assert "<span>mail</span>" in readme
+    assert "<span>logo</span>" in readme
+    assert not re.search(r"<th[ >]", readme) and "<td>a</td>" in readme
+    guide = (out / "tool-a" / "docs" / "guide.html").read_text()
+    assert 'href="../README.html"' in guide
+    assert 'href="../../style.css"' in guide
+    assert 'id="start"' in guide
+
+
+class Links(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.links = []
+
+    def handle_starttag(self, tag, attrs):
+        for name, value in attrs:
+            if name in ("href", "src"):
+                self.links.append(value)
+
+
+def test_links_are_relative_and_resolve(site_repo, tmp_path):
+    out = tmp_path / "site"
+    assert build(site_repo, out).returncode == 0
+    for path in out.rglob("*.html"):
+        parser = Links()
+        parser.feed(path.read_text())
+        assert parser.links, path
+        for link in parser.links:
+            assert not re.match(r"^[a-z]+:", link), (path, link)
+            assert not link.startswith("/"), (path, link)
+            target = link.partition("#")[0]
+            if target:
+                assert (path.parent / target).resolve().is_file(), \
+                    (path, link)
+    for path in list(out.rglob("*.html")) + [out / "style.css"]:
+        text = path.read_text()
+        assert "http://" not in text.replace(
+            "<!DOCTYPE html>", "") or "src=" not in text
+        assert not re.search(r"""(src|href)=["']?(https?:)?//""", text)
+        assert "@import" not in text and "url(" not in text
+
+
+def test_the_real_contracts_build(repo, tmp_path):
+    """This checkout's three packages, copied in: a broken contract (or a
+    path it names) fails the pull request here."""
+    for package in ("git-cicd", "git-vendored", "git-semver"):
+        shutil.copytree(REPO_ROOT / package, repo.path / package,
+                        ignore=shutil.ignore_patterns("tests", "__pycache__",
+                                                      ".coverage*"))
+    repo.script("ci/test.sh")
+    repo.config({"jobs": JOBS, "docs": {
+        "title": "git-cicd",
+        "contracts": ["git-cicd/contract.json", "git-vendored/contract.json",
+                      "git-semver/contract.json"]}})
+    out = tmp_path / "site"
+    result = build(repo, out)
+    assert result.returncode == 0, result.stderr
+    page = (out / "git-semver" / "index.html").read_text()
+    assert "<h2>git-semver.json</h2>" in page
+    assert "<h2>labels.json</h2>" not in page  # headed by the path's file
+    assert "<h2>release-labels.json</h2>" in page
+    assert "<code>git-semver check-bump</code>" in page
+    assert (out / "git-vendored" / "docs" / "adoption.html").is_file()
+
+
+# ── Steps ───────────────────────────────────────────────────────────────────
+
+STEP = """\
+printf '%s\\n' "$@" > "$PWD/step-args"
+cat > "$2/notes.md" <<'EOF'
+---
+name: Notes
+description: release notes
+---
+# Notes
+
+See [more](more.md) and [the tool](../tool-a/README.md).
+EOF
+cat > "$2/more.md" <<'EOF'
+---
+name: More
+description: more notes
+---
+Back to [notes](notes.md).
+EOF
+"""
+
+
+def test_steps_run_in_order_with_the_build_directory_last(site_repo,
+                                                         tmp_path):
+    site_repo.script("ci/pages.sh", STEP)
+    site_repo.script("ci/second.sh",
+                     'test -f "$1/notes.md" && echo second >> step-args\n')
+    docs_config(site_repo, steps=[["ci/pages.sh", "--fixed"],
+                                  "ci/second.sh"])
+    out = tmp_path / "site"
+    result = build(site_repo, out)
+    assert result.returncode == 0, result.stderr
+    args = (site_repo.path / "step-args").read_text().splitlines()
+    assert args[0] == "--fixed"
+    assert args[1] != str(out) and Path(args[1]).is_absolute()
+    assert not Path(args[1]).exists()  # removed after the build
+    assert args[2] == "second"
+    index = (out / "index.html").read_text()
+    assert index.index(">More<") < index.index(">Notes<")  # by file name
+    assert "release notes" in index
+    notes = (out / "pages" / "notes.html").read_text()
+    assert "<title>Notes - My tools</title>" in notes
+    assert 'href="more.html"' in notes
+    assert "<span>the tool</span>" in notes  # no rendered page's source
+    assert 'href="notes.html"' in (out / "pages" / "more.html").read_text()
+    first = files_of(out)
+    assert build(site_repo, out).returncode == 0
+    assert files_of(out) == first
+
+
+def test_a_failing_step_fails_the_build(site_repo, tmp_path):
+    site_repo.script("ci/pages.sh", "exit 3\n")
+    docs_config(site_repo, steps=[["ci/pages.sh", "a b"]])
+    out = tmp_path / "site"
+    result = build(site_repo, out)
+    assert result.returncode == 1
+    assert result.stderr.strip() == ("git-cicd docs build: step 1 "
+                                     "(ci/pages.sh 'a b') failed (exit 3)")
+    assert not out.exists()
+
+
+def test_a_step_that_cannot_run_fails_the_build(site_repo, tmp_path):
+    site_repo.write("ci/pages.sh", "no interpreter line\n", executable=True)
+    docs_config(site_repo, steps=["ci/pages.sh"])
+    result = build(site_repo, tmp_path / "site")
+    assert result.returncode == 1
+    assert "step 1 (ci/pages.sh) could not run" in result.stderr
+
+
+@pytest.mark.parametrize("body,expected", [
+    ("# no front matter\n", "notes.md: no front matter"),
+    ("---\nname: Notes\n---\n", "notes.md: no front matter"),
+    ("---\nname: Notes\ndescription: x\n", "notes.md: no front matter"),
+])
+def test_a_page_without_front_matter_fails(site_repo, tmp_path, body,
+                                           expected):
+    site_repo.write("pages/notes.md", body)
+    site_repo.script("ci/pages.sh", 'cp pages/notes.md "$1/"\n')
+    docs_config(site_repo, steps=["ci/pages.sh"])
+    result = build(site_repo, tmp_path / "site")
+    assert result.returncode == 1
+    assert expected in result.stderr
+
+
+@pytest.mark.parametrize("make", ['mkdir "$1/sub"', 'echo x > "$1/a.txt"',
+                                  'echo x > "$1/Upper.md"'])
+def test_a_step_writes_only_slug_pages(site_repo, tmp_path, make):
+    site_repo.script("ci/pages.sh", make + "\n")
+    docs_config(site_repo, steps=["ci/pages.sh"])
+    result = build(site_repo, tmp_path / "site")
+    assert result.returncode == 1
+    assert "a step writes only Markdown files named <slug>.md" in \
+        result.stderr
+
+
+def test_front_matter_parsing():
+    fields, body = git_cicd.parse_front_matter(
+        "---\nname: A: b\ndescription: c\nignored line\n---\n# x\n")
+    assert fields == {"name": "A: b", "description": "c"}
+    assert body == "# x\n"
+    assert git_cicd.parse_front_matter("") == (None, "")
+
+
+# ── Broken contracts and config ─────────────────────────────────────────────
+
+@pytest.mark.parametrize("change,expected", [
+    (lambda c: c.update(extra=1), "tool-a/contract.json: unknown field extra"),
+    (lambda c: c.update(format=2), "format must be 1"),
+    (lambda c: c.pop("summary"), "missing required field summary"),
+    (lambda c: c.update(name="a b"), "name must be a package name"),
+    (lambda c: c.update(summary="a\nb"), "summary must be one line"),
+    (lambda c: c.update(jobs="../x"), "jobs must be a package-relative path"),
+    (lambda c: c.update(jobs="nope.json"),
+     "jobs: nope.json is not a file of the package"),
+    (lambda c: c.update(requires="nope.json"),
+     "requires: nope.json is not a file of the package"),
+    (lambda c: c.update(docs=["README.md", "README.md"]),
+     "docs must be an array of distinct package-relative paths"),
+    (lambda c: c.update(docs="README.md"), "docs must be an array"),
+    (lambda c: c.update(docs=["missing.md"]),
+     "docs: missing.md is not a file of the package"),
+    (lambda c: c.update(files={}), "files must be an array"),
+    (lambda c: c.update(files=["x"]), "files 1 must be an object"),
+    (lambda c: c.update(files=[{"path": "a", "access": "x"}]),
+     "files 1: access is not valid: 'x'"),
+    (lambda c: c.update(files=[{"path": "a"}]),
+     "files 1: missing required field access"),
+    (lambda c: c.update(files=[{"path": "a", "access": "r", "owner": "b",
+                                "format": "JSON"}]),
+     "files 1: unknown field format (a reference to another package's "
+     "entry holds only path, owner, access)"),
+    (lambda c: c.update(files=[{"path": "a", "owner": "b"}]),
+     "files 1: missing required field access"),
+    (lambda c: c.update(files=[{"path": "a", "access": "r",
+                                "optional": "yes"}]),
+     "files 1: optional is not valid"),
+    (lambda c: c.update(files=[{"path": "a", "access": "r",
+                                "owner": "no good"}]),
+     "files 1: owner is not valid"),
+    (lambda c: c.update(env=[{"name": "lower"}]), "env 1: name is not valid"),
+    (lambda c: c.update(env=[{"name": "A", "description": ""}]),
+     "env 1: description is not valid"),
+    (lambda c: c.update(commands=[{"name": "x", "help": "docs/none.md"}]),
+     "commands 1 help: docs/none.md is not a file of the package"),
+    (lambda c: c.update(commands=[{"name": "x y", "help": "docs/cli.md"}]),
+     "commands 1: name is not valid"),
+    (lambda c: c.update(config=[{"path": "/abs"}]),
+     "config 1: path is not valid"),
+    (lambda c: c.update(config=[{"path": "a", "schema": "none.schema"}]),
+     "config 1 schema: none.schema is not a file of the package"),
+])
+def test_a_broken_contract_fails_with_one_line_each(site_repo, tmp_path,
+                                                   change, expected):
+    doc = contract_a()
+    change(doc)
+    write_json(site_repo, "tool-a/contract.json", doc)
+    result = build(site_repo, tmp_path / "site")
+    assert result.returncode == 2, result.stderr
+    assert expected in result.stderr, result.stderr
+    assert not (tmp_path / "site").exists()
+
+
+def test_every_problem_of_every_contract_is_said(site_repo, tmp_path):
+    write_json(site_repo, "tool-a/contract.json", contract_a(extra=1,
+                                                              format=2))
+    site_repo.write("tool-b/contract.json", "{not json")
+    result = build(site_repo, tmp_path / "site")
+    assert result.returncode == 2
+    lines = result.stderr.splitlines()
+    assert "tool-a/contract.json: unknown field extra" in lines
+    assert "tool-a/contract.json: format must be 1" in lines
+    assert any(line.startswith("tool-b/contract.json: not valid JSON")
+               for line in lines)
+
+
+@pytest.mark.parametrize("doc,expected", [
+    ([], "tool-a/contract.json: the top level must be a JSON object"),
+])
+def test_a_contract_that_is_not_an_object(site_repo, tmp_path, doc,
+                                          expected):
+    write_json(site_repo, "tool-a/contract.json", doc)
+    result = build(site_repo, tmp_path / "site")
+    assert result.returncode == 2
+    assert expected in result.stderr
+
+
+def test_a_missing_contract(site_repo, tmp_path):
+    (site_repo.path / "tool-b" / "contract.json").unlink()
+    result = build(site_repo, tmp_path / "site")
+    assert result.returncode == 2
+    assert "tool-b/contract.json: cannot read it" in result.stderr
+
+
+def test_two_contracts_of_one_name(site_repo, tmp_path):
+    doc = contract_b()
+    doc["name"] = "tool-a"
+    write_json(site_repo, "tool-b/contract.json", doc)
+    result = build(site_repo, tmp_path / "site")
+    assert result.returncode == 2
+    assert "config: docs: two contracts are named tool-a" in result.stderr
+
+
+@pytest.mark.parametrize("rel,content,expected", [
+    ("tool-a/templates/config.schema", {"type": "object"},
+     "neither a fields-format schema"),
+    ("tool-a/templates/config.schema", "{", "not valid JSON"),
+    ("tool-a/templates/jobs.json", {"jobs": []}, "not a jobs file"),
+    ("tool-a/templates/jobs.json", "[", "not valid JSON"),
+    ("tool-a/git-host.requires.json", {"requires": [{}]},
+     "not a requirements file"),
+    ("tool-a/git-host.requires.json", "[", "not valid JSON"),
+])
+def test_a_broken_pointed_file_fails(site_repo, tmp_path, rel, content,
+                                     expected):
+    if isinstance(content, str):
+        site_repo.write(rel, content)
+    else:
+        write_json(site_repo, rel, content)
+    result = build(site_repo, tmp_path / "site")
+    assert result.returncode == 2
+    assert expected in result.stderr
+    assert rel.split("/", 1)[1] in result.stderr
+
+
+def test_schema_keys_of_odd_entries():
+    keys, errors = git_cicd.schema_keys(
+        {"fields": {"a": "not an object"}}, "w")
+    assert errors == [] and keys == [{"key": "a", "type": "",
+                                      "required": False, "description": ""}]
+    keys, errors = git_cicd.schema_keys(
+        {"$schema": "x", "properties": {"b": 1}}, "w")
+    assert errors == [] and keys[0]["key"] == "b"
+
+
+def test_short_line():
+    assert git_cicd.short_line("One. Two.") == "One"
+    assert git_cicd.short_line("A thing (with more)") == "A thing"
+    long = "word " * 40
+    line = git_cicd.short_line(long)
+    assert len(line) <= 90 and line.endswith("...")
+
+
+def test_no_docs_section(repo, tmp_path):
+    repo.script("ci/test.sh")
+    repo.config({"jobs": JOBS})
+    result = build(repo, tmp_path / "site")
+    assert result.returncode == 2
+    assert "docs build: the config has no docs section" in result.stderr
+
+
+def test_an_invalid_config_fails_before_anything(site_repo, tmp_path):
+    site_repo.config({"jobs": JOBS, "docs": {"title": ""}})
+    result = build(site_repo, tmp_path / "site")
+    assert result.returncode == 2
+    assert "config: docs: title must be a non-empty line of text" in \
+        result.stderr
+
+
+def test_without_markdown_one_line_and_exit_2(site_repo, tmp_path):
+    """The condition is made here: a module named markdown that cannot be
+    imported shadows the installed one."""
+    shadow = tmp_path / "shadow"
+    shadow.mkdir()
+    (shadow / "markdown.py").write_text("raise ImportError('no markdown')\n")
+    result = site_repo.run("docs", "build", "--out", str(tmp_path / "site"),
+                           env={"PYTHONPATH": str(shadow)})
+    assert result.returncode == 2
+    assert result.stderr == ("git-cicd docs build: needs the Python package "
+                             "markdown (pip install markdown)\n")
+    assert result.stdout == ""
+    # every other command is unaffected
+    result = site_repo.run("validate", env={"PYTHONPATH": str(shadow)})
+    assert result.returncode == 0, result.stderr
+
+
+def test_docs_help_ends_in_files_and_exit_status():
+    for argv in (["docs", "--help"], ["docs", "build", "--help"]):
+        with pytest.raises(SystemExit) as e:
+            git_cicd.main(argv)
+        assert e.value.code == 0
+
+
+def test_in_process_build(site_repo, tmp_path, monkeypatch):
+    """The command as a function, so its lines are measured in-process
+    too."""
+    monkeypatch.chdir(site_repo.path)
+    out = tmp_path / "site"
+    assert git_cicd.main(["docs", "build", "--out", str(out)]) == 0
+    assert (out / "index.html").is_file()
+    assert sys.modules["markdown"] is not None
