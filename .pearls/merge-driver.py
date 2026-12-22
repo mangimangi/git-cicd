@@ -2,8 +2,10 @@
 """Custom git merge driver for .pearls/issues.jsonl.
 
 Understands the JSONL issue schema and auto-resolves conflicts when changes
-are compatible (e.g., independent estimate appends, dep additions, one-side
-scalar changes).
+are compatible (e.g., independent dep additions, one-side scalar changes).
+
+`estimates` is a legacy field: pearls no longer writes it, but records that
+still hold it merge as before, so old data is never dropped or rewritten.
 
 Refuses (conflict) when a merge would produce a record nobody wrote: an
 evaluation or close joined to a different commit, an estimate removed on one
@@ -29,11 +31,11 @@ if TYPE_CHECKING:
 
 # ── Array field identity keys ────────────────────────────────────────────────
 
-ARRAY_FIELDS = ("estimates", "deps", "references")
+ARRAY_FIELDS = ("estimates", "deps", "references", "criteria", "expected_files")
 
 
 def estimate_key(e: dict[str, Any]) -> tuple[str, str]:
-    """Identity key for an estimate: (estimator, implementer)."""
+    """Identity key for a legacy estimate: (estimator, implementer)."""
     return (e["estimator"], e["implementer"])
 
 
@@ -78,7 +80,7 @@ def write_jsonl(path: Path, issues: list[Issue]) -> None:
 # ── Three-way merge logic ───────────────────────────────────────────────────
 
 def merge_estimates(base: list[Any], ours: list[Any], theirs: list[Any]) -> list[Any] | None:
-    """Merge estimate arrays. Returns merged list or None on conflict."""
+    """Merge legacy estimate arrays (old records). Returns merged list or None on conflict."""
     base_by_key = {estimate_key(e): e for e in base}
     ours_by_key = {estimate_key(e): e for e in ours}
     theirs_by_key = {estimate_key(e): e for e in theirs}
@@ -237,6 +239,54 @@ def merge_references(base: list[Any], ours: list[Any], theirs: list[Any]) -> lis
     return merged
 
 
+def merge_keyed(
+    base: list[Any], ours: list[Any], theirs: list[Any], key: str,
+) -> list[Any] | None:
+    """Three-way merge of a list of records identified by ``record[key]``.
+
+    An entry added on one side is kept; one removed on one side and unchanged
+    on the other is removed; one changed on one side only takes the change.
+    The same key given different values on both sides (including both sides
+    adding it), or removed on one side and changed on the other, is a
+    conflict (None). Order: base order, then ours' additions, then theirs'.
+    """
+    base_by = {e[key]: e for e in base}
+    ours_by = {e[key]: e for e in ours}
+    theirs_by = {e[key]: e for e in theirs}
+
+    order = [e[key] for e in base]
+    order += [e[key] for e in ours if e[key] not in base_by]
+    order += [e[key] for e in theirs if e[key] not in base_by and e[key] not in ours_by]
+
+    merged: list[Any] = []
+    for k in order:
+        b = base_by.get(k)
+        o = ours_by.get(k)
+        t = theirs_by.get(k)
+        if o == t:
+            if o is not None:
+                merged.append(o)
+        elif o == b:
+            if t is not None:
+                merged.append(t)
+        elif t == b:
+            if o is not None:
+                merged.append(o)
+        else:
+            return None
+    return merged
+
+
+def merge_criteria(base: list[Any], ours: list[Any], theirs: list[Any]) -> list[Any] | None:
+    """Merge acceptance-criteria arrays keyed by ``id``. Returns merged list or None."""
+    return merge_keyed(base, ours, theirs, "id")
+
+
+def merge_expected_files(base: list[Any], ours: list[Any], theirs: list[Any]) -> list[Any] | None:
+    """Merge expected-file arrays keyed by ``path``. Returns merged list or None."""
+    return merge_keyed(base, ours, theirs, "path")
+
+
 def commit_evaluation_conflict(base: Issue, ours: Issue, theirs: Issue) -> str | None:
     """Detect an evaluation or close that would be joined to a commit it never judged.
 
@@ -302,6 +352,10 @@ def merge_issue(base: Issue, ours: Issue, theirs: Issue) -> Issue | None:
                 result = merge_deps(b, o, t)
             elif key == "references":
                 result = merge_references(b, o, t)
+            elif key == "criteria":
+                result = merge_criteria(b, o, t)
+            elif key == "expected_files":
+                result = merge_expected_files(b, o, t)
             else:
                 result = None
 

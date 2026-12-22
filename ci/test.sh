@@ -41,6 +41,12 @@
 # run of the check a test starts, failing below 99%), with the Python of
 # git-cicd/pyproject.toml's floor, the one ci/setup.sh installs.
 #
+# Last, the site of the config's docs section is built with the source tool
+# (`git-cicd/git-cicd docs build`) and that same Python into a fresh temporary
+# directory, removed afterwards: a contract.json or a page that does not build
+# fails the step. In CI a missing markdown package (ci/setup.sh installs it)
+# fails the step; locally one line says the site was not built.
+#
 # The suite never reads a real token: git-cicd/tests/conftest.py (an autouse
 # fixture) and git-cicd/tests/bats/helper.bash remove CICD_WRITE_TOKEN,
 # CICD_READ_TOKEN, GH_TOKEN and GITHUB_TOKEN before every test, as
@@ -90,13 +96,10 @@ bats_jobs() {
     fi
 }
 
-# pytest_suite FLOOR: run tests/ of the current directory under pytest, in
-# parallel when pytest-xdist is installed, with
-# coverage by its pyproject.toml when pytest-cov is installed, with the
-# virtualenv of Python FLOOR (or a python3 that has pytest).
-pytest_suite() {
-    local FLOOR="$1" VENV PYTHON DATA COV XDIST
-    VENV="$CACHE/venv-$FLOOR"
+# suite_python FLOOR: set PYTHON to the setup virtualenv's Python of FLOOR, or
+# to a python3 that has pytest; with neither, end the step.
+suite_python() {
+    local VENV="$CACHE/venv-$1"
 
     if [ -x "$VENV/bin/python" ]; then
         PYTHON="$VENV/bin/python"
@@ -106,7 +109,15 @@ pytest_suite() {
         echo "ci/test.sh: pytest is not installed; run: ./git-cicd check --setup" >&2
         exit 1
     fi
+}
 
+# pytest_suite FLOOR: run tests/ of the current directory under pytest, in
+# parallel when pytest-xdist is installed, with
+# coverage by its pyproject.toml when pytest-cov is installed, with the
+# virtualenv of Python FLOOR (or a python3 that has pytest).
+pytest_suite() {
+    local PYTHON DATA COV XDIST
+    suite_python "$1"
     "$PYTHON" --version
     COV=()
     if "$PYTHON" -c "import pytest_cov" 2>/dev/null; then
@@ -130,6 +141,24 @@ pytest_suite() {
         echo "ci/test.sh: pytest-xdist is not installed; pytest runs serially (run: git-cicd/git-cicd check --setup)"
     fi
     "$PYTHON" -m pytest tests/ -v "${XDIST[@]}" "${COV[@]}" || STATUS=$?
+}
+
+# docs_site FLOOR: build the site of the config's docs section with the source
+# tool into a temporary directory (removed on exit), with the Python the
+# suites use; a failing build fails the step.
+docs_site() {
+    local PYTHON SITE
+    suite_python "$1"
+    if "$PYTHON" -c "import markdown" 2>/dev/null; then
+        SITE="$(mktemp -d)"
+        DATA_DIRS+=("$SITE")
+        "$PYTHON" git-cicd/git-cicd docs build --out "$SITE" || STATUS=$?
+    elif [ -n "${CI:-}" ]; then
+        echo "ci/test.sh: markdown is not installed, so the documentation site cannot be built; run: git-cicd/git-cicd check --setup" >&2
+        STATUS=1
+    else
+        echo "ci/test.sh: markdown is not installed; the documentation site was not built (run: git-cicd/git-cicd check --setup)"
+    fi
 }
 
 for PACKAGE in "${PACKAGES[@]}"; do
@@ -157,12 +186,17 @@ for PACKAGE in "${PACKAGES[@]}"; do
     fi
 done
 
+FLOOR="$(sed -n 's/^requires-python *= *">= *\([0-9][0-9.]*\)".*/\1/p' "$TOP/git-cicd/pyproject.toml" | head -n1)"
+
 # This repository's own check, ci/check-upgrade: ci/tests/ from ci/ (when
 # there is such a suite).
 if [ -d "$TOP/ci/tests" ]; then
     echo "ci/test.sh: the tests of ci/check-upgrade (ci/tests/)"
     cd "$TOP/ci"
-    pytest_suite "$(sed -n 's/^requires-python *= *">= *\([0-9][0-9.]*\)".*/\1/p' "$TOP/git-cicd/pyproject.toml" | head -n1)"
+    pytest_suite "$FLOOR"
     cd "$TOP"
 fi
+
+echo "ci/test.sh: the documentation site (git-cicd/git-cicd docs build)"
+docs_site "$FLOOR"
 exit "$STATUS"

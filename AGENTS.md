@@ -59,6 +59,10 @@ job fails below 99% line coverage of `git-cicd/git-cicd` (`fail_under` in
 `.vendored/pkg/git-cicd/git-cicd generate`, never from source, and commit what it writes and
 removes under `.github/workflows/`; a change to a template under `git-cicd/templates/workflows/`
 reaches `.github/workflows/` only after its release and `update-vendored`.
+The config's `docs` section names the three packages' `contract.json`; `git-cicd/git-cicd docs build`
+(it needs the Python package markdown, which `ci/setup.sh` installs) writes their site to `_site/`,
+which git ignores and nobody commits. `ci/test.sh` builds it last, from source into a temporary
+directory, so a contract that does not build fails the `test` job.
 `python3 ci/check-upgrade` runs the upgrade check by hand (`ci/test.sh` runs its tests,
 `ci/tests/`, at 99% line coverage of `ci/check-upgrade`).
 
