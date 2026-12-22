@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.7.4] - 2026-12-22
+
+### Changed
+- README, "The jobs git-vendored ships": "Your own schedule or settings" takes `update-vendored` weekly with an include line whose limit states `on` and `cron` (git-cicd 0.10.0 and later), `"update-vendored": {"secrets": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"], "on": ["cron"], "cron": "17 6 * * 1"}`, and declares a job of its own only for what a limit cannot state (steps, inputs, another secret); `update-vendored` says an include line may schedule it, and `update-vendored-workspace` that a limit may change its schedule or drop it (gcd-42c1.2)
+
 ## [0.7.3] - 2026-12-13
 
 ### Upgrading

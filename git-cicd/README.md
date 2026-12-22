@@ -332,11 +332,12 @@ An include line has exactly two fields:
 - `path`: a file in the repository, relative to its root. An absolute path or
   a `..` segment is refused.
 - `jobs`: a non-empty object. Its keys are the names of the jobs taken from the
-  file, and each value is that job's **limit**, the most it may ask for:
-  `secrets` (an array of distinct declarable secrets, default none),
-  `permissions` (scope → `read` or `write`, as a job's permissions, default
-  none) and `on` (the job's triggers it keeps, see below; default all of
-  them).
+  file, and each value is that job's **limit**, the most it may ask for and
+  when it runs: `secrets` (an array of distinct declarable secrets, default
+  none), `permissions` (scope → `read` or `write`, as a job's permissions,
+  default none), and `on`, `cron` and `branches` (the job's triggers,
+  schedule and branches in place of the file's, see below; default the
+  file's).
 
 The included file holds its jobs, each written exactly as a job in the
 config is, and may name its **source**, where its jobs come from (the same
@@ -391,15 +392,43 @@ line, in the order of its `jobs` keys. From then on nothing tells them apart
 from the repository's own: `decide`, `run-job`, `check`, the report,
 `generate` and `verify` treat them the same.
 
-**A limit can drop a trigger.** A limit's `on` is an array of distinct
-triggers, a subset of the taken job's own `on`, possibly empty. Absent, the
-job keeps its triggers as the file declares them. Present, the job runs only
-on those (in the job's own order); when `cron` is dropped, so is the job's
-schedule, and with no job left with `cron` `generate` writes no cron workflow
-(and removes one it wrote before). With `"on": []` the job exists only as a
-manual job: it keeps its manual workflow and runs only when someone starts
-it. A private workspace that pays for runner minutes takes git-vendored's
-daily `update-vendored-workspace` this way, to start it by hand only:
+**A limit states when the job runs.** The include line is the repository's
+own config, so it may state a taken job's triggers, schedule and branches;
+each replaces the file's, and each the limit leaves out stays as the file
+declares it:
+
+- `on`: an array of distinct triggers (`open`, `merge`, `cron`), possibly
+  empty. It replaces the job's triggers: any of them, whether the file's job
+  declares them or not. When it leaves out `cron`, the file's schedule goes
+  with it, and with no job left with `cron` `generate` writes no cron
+  workflow (and removes one it wrote before).
+- `cron`: a five-field cron expression, the job's schedule in place of the
+  file's. It is allowed only when the resulting `on` contains `cron`, and
+  required then when the file's job has no schedule of its own.
+- `branches`: a non-empty array of patterns, in place of the job's
+  `branches`, for whatever triggers the job ends up with (a job has one list
+  for all its triggers).
+
+Every check of a repository's own job applies to the resulting job: no
+`write` permission on `open`, literal branch names for `cron`, no `${{` or
+control character in the branches of a `merge` job, no empty pattern, a
+five-field `cron`. Each error is one line naming the config, the include
+line and the job, for example `.vendored/configs/git-cicd.json: include
+.vendored/pkg/git-vendored/jobs.json: job update-vendored: on contains cron
+but no cron expression is given; give cron in the include line's limit`.
+
+A repository that wants git-vendored's `update-vendored` (shipped started by
+hand only) weekly, Mondays 06:17 UTC on `main`, and still by hand, takes it
+with:
+
+```json
+"update-vendored": {"secrets": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"], "on": ["cron"], "cron": "17 6 * * 1"}
+```
+
+With `"on": []` the job exists only as a manual job: it keeps its manual
+workflow and runs only when someone starts it. A private workspace that pays
+for runner minutes takes git-vendored's daily `update-vendored-workspace` this
+way, to start it by hand only:
 
 ```json
 "include": [{
@@ -408,16 +437,18 @@ daily `update-vendored-workspace` this way, to start it by hand only:
 }]
 ```
 
-A limit only narrows: a trigger in it that the job does not declare is
-refused, so neither an update to the file nor the limit can add a trigger.
 `"on": []` on a job that allows no manual run (`"manual": false`, such as
-git-semver's `check-version`) is refused too, since the job could then never
-run. Both are one line naming the job, the trigger and the include line, for
-example `.vendored/configs/git-cicd.json: include
-.vendored/pkg/git-cicd/jobs.json: job check-host: trigger open is not in the
-job's on (it declares: cron); an include line can only narrow a job's
-triggers`. `decide`, `generate`, `verify`, `check` and the report all see the
-narrowed job.
+git-semver's `check-version`) is refused, since the job could then never
+run: `.vendored/configs/git-cicd.json: include
+.vendored/pkg/git-semver/jobs.json: job check-version: the limit's on is
+empty and the job allows no manual run (manual: false), so it could never
+run; keep one of its triggers`. A limit still cannot change a job's `steps`,
+`setup`, `inputs`, `paths` or `name`, and the file still cannot give a job a
+secret or a permission the include line does not state. `decide`,
+`generate`, `verify`, `check`, `run-job`, the report and the `workspace`
+commands all see the resulting job; a schedule a limit sets is in the cron
+workflow like any other, and the row names, `--job` names and artifacts are
+the job's as before.
 
 **An update to the file.** A change to an included file makes the jobs needed,
 like a change to the config: every `open` or `merge` job whose `branches`
@@ -444,19 +475,22 @@ job check-version: secret CICD_WRITE_TOKEN is not in the include line's limit
 - a named job has the name of one of the config's own jobs or of a job another
   include line takes;
 - a job declares a secret or a permission beyond its limit;
-- a limit's `on` names a trigger the job does not declare, or is `[]` on a
-  job with `"manual": false`;
-- a job fails any check of a job, such as a step or setup file that is not in
-  the repository;
+- a limit's `on` is `[]` on a job with `"manual": false`;
+- a job, with its limit's `on`, `cron` and `branches` in place of the file's,
+  fails any check of a job, such as a step or setup file that is not in the
+  repository, `write` on `open`, a pattern in a `cron` job's branches, a
+  limit's `cron` while the resulting `on` has no `cron`, or a resulting `on`
+  with `cron` and no schedule in the limit or the file;
 - `path` leaves the repository (absolute, or a `..` segment).
 
 A malformed `include` is refused the same way: one that is not an array; a line
 that is not an object or has a field other than `path` and `jobs`; a missing or
 empty `path`; `jobs` that is missing, not an object or empty; an invalid job
 name; or a limit that is not an object, has a field other than `secrets`,
-`permissions` and `on`, holds secrets or permissions a job could not declare,
-or an `on` that is not an array of distinct triggers (`open`, `merge`,
-`cron`).
+`permissions`, `on`, `cron` and `branches`, holds secrets or permissions a job
+could not declare, an `on` that is not an array of distinct triggers (`open`,
+`merge`, `cron`), a `cron` that is not a five-field cron expression, or
+`branches` that are not a non-empty array of patterns.
 
 #### The jobs git-cicd ships
 
@@ -479,8 +513,9 @@ allows the token it reads the host with:
 
 then runs `generate` and commits the cron workflow and
 `git-cicd-manual-check-host.yml`. To start it by hand only, without its weekly
-schedule, the limit drops the trigger (see
-[Inheriting a job from a file](#inheriting-a-job-from-a-file-include)):
+schedule, the limit states its triggers, none (see
+[Inheriting a job from a file](#inheriting-a-job-from-a-file-include), "A
+limit states when the job runs"; a limit's `cron` moves the schedule):
 `"check-host": {"secrets": ["CICD_READ_TOKEN"], "on": []}`; `generate` then
 writes only its manual workflow. A repository that includes nothing never
 sees the job: installing git-cicd runs nothing new.
@@ -1505,7 +1540,7 @@ can read repository settings. Run it in a private workspace, keep its output
 (and any CI logs of it) private, and give the token only read permissions.
 
 **Its scheduled jobs can be started by hand only.** An include line's limit
-can drop a taken job's triggers (see
+can state a taken job's triggers, schedule and branches (see
 [Inheriting a job from a file](#inheriting-a-job-from-a-file-include)), so a
 private workspace that pays for runner minutes keeps a scheduled job as a
 manual one. medici-dev takes git-vendored's daily `update-vendored-workspace`

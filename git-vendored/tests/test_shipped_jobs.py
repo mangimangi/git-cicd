@@ -291,3 +291,31 @@ def test_readme_gives_the_by_hand_only_line():
     assert ('"update-vendored-workspace": {"secrets": ["CICD_READ_TOKEN", '
             '"CICD_WRITE_TOKEN"], "on": []}') in readme
     assert "<name> / git-vendored:<job>" in readme
+
+
+WEEKLY = {"secrets": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"], "on": ["cron"],
+          "cron": "17 6 * * 1"}
+
+
+def test_readme_gives_the_weekly_line():
+    """The README's weekly update-vendored line (git-cicd 0.10.0's limit
+    on and cron), as written."""
+    readme = (ROOT / "README.md").read_text()
+    assert ('"update-vendored": {"secrets": ["CICD_WRITE_TOKEN", '
+            '"CICD_READ_TOKEN"], "on": ["cron"], "cron": "17 6 * * 1"}'
+            ) in readme
+
+
+def test_the_weekly_line_schedules_update_vendored(tmp_path):
+    """The weekly line validates against the shipped jobs.json, and
+    generate writes update-vendored into the cron workflow at 17 6 * * 1
+    while keeping its manual workflow."""
+    include = [{"path": f"{PKG}/jobs.json",
+                "jobs": {"update-vendored": WEEKLY}}]
+    result = _validate(_scratch(tmp_path, _jobs(), include))
+    assert result.returncode == 0, result.stderr
+    texts = _generated(tmp_path / "gen", include)
+    assert '"17 6 * * 1"' in texts["git-cicd-cron.yml"]
+    assert ("Update Vendored / git-vendored:update-vendored"
+            in texts["git-cicd-cron.yml"])
+    assert "git-cicd-manual-update-vendored.yml" in texts
