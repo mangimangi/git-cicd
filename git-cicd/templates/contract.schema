@@ -1,0 +1,231 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "git-cicd.contract.schema",
+  "title": "contract.json",
+  "description": "What one package reads, writes and offers (format 1), at the package's root: pointers to its own data (config schemas, jobs file, generated help, host requirements, documents) and the files and variables it uses in a repository. A file or variable several packages use is defined once, by the package that owns it; the others reference it with owner and state only their own access. description fields are display only, a few words; nothing reads them for behaviour. Read by git-cicd docs build.",
+  "type": "object",
+  "required": [
+    "format",
+    "name",
+    "summary"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "format": {
+      "const": 1
+    },
+    "name": {
+      "description": "the package's name",
+      "$ref": "#/$defs/package"
+    },
+    "summary": {
+      "description": "one line saying what the package does",
+      "$ref": "#/$defs/line"
+    },
+    "config": {
+      "description": "each config file the package reads, as a path in an adopting repository, with the package-relative path of its schema (git-vendored's fields format or JSON Schema)",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "$ref": "#/$defs/repo_path"
+          },
+          "schema": {
+            "$ref": "#/$defs/package_path"
+          },
+          "description": {
+            "$ref": "#/$defs/line"
+          }
+        }
+      }
+    },
+    "jobs": {
+      "description": "the package-relative path of its jobs file, in git-cicd's job format",
+      "$ref": "#/$defs/package_path"
+    },
+    "commands": {
+      "description": "each command the package installs, with the package-relative path of the generated file holding its --help (docs/cli.md); the renderer reads the file and never runs a tool",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "help"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+          },
+          "help": {
+            "$ref": "#/$defs/package_path"
+          }
+        }
+      }
+    },
+    "files": {
+      "description": "what the package reads and writes in a repository",
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/file"
+          },
+          {
+            "$ref": "#/$defs/file_reference"
+          }
+        ]
+      }
+    },
+    "env": {
+      "description": "the environment variables the package reads (r), or sets for the commands it runs (w)",
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/variable"
+          },
+          {
+            "$ref": "#/$defs/variable_reference"
+          }
+        ]
+      }
+    },
+    "requires": {
+      "description": "the package-relative path of its git-host.requires.json",
+      "$ref": "#/$defs/package_path"
+    },
+    "docs": {
+      "description": "package-relative paths of its documents: README.md and docs/*.md",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/package_path"
+      },
+      "uniqueItems": true
+    }
+  },
+  "$defs": {
+    "package": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+    },
+    "line": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^\\n\\r]+$"
+    },
+    "package_path": {
+      "description": "a path relative to the package's root: no leading /, no . or .. segment",
+      "type": "string",
+      "pattern": "^(?!/)(?!.*(^|/)\\.\\.?(/|$))[^\\n\\r\\\\]+$"
+    },
+    "repo_path": {
+      "description": "a path relative to an adopting repository's root, <word> naming a part that varies: no leading /, no . or .. segment",
+      "type": "string",
+      "pattern": "^(?!/)(?!.*(^|/)\\.\\.?(/|$))[^\\n\\r\\\\]+$"
+    },
+    "access": {
+      "enum": [
+        "r",
+        "w",
+        "rw"
+      ]
+    },
+    "variable_name": {
+      "description": "the variable's name, <NAME> naming a part that varies",
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]*(<[A-Z]+>)?$"
+    },
+    "file": {
+      "type": "object",
+      "required": [
+        "path",
+        "access"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/repo_path"
+        },
+        "access": {
+          "$ref": "#/$defs/access"
+        },
+        "optional": {
+          "type": "boolean"
+        },
+        "format": {
+          "$ref": "#/$defs/line"
+        },
+        "description": {
+          "$ref": "#/$defs/line"
+        }
+      }
+    },
+    "file_reference": {
+      "description": "a file another package defines: its path exactly as the owner's contract writes it, the owner, and this package's access",
+      "type": "object",
+      "required": [
+        "path",
+        "owner",
+        "access"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/repo_path"
+        },
+        "owner": {
+          "$ref": "#/$defs/package"
+        },
+        "access": {
+          "$ref": "#/$defs/access"
+        }
+      }
+    },
+    "variable": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/variable_name"
+        },
+        "access": {
+          "$ref": "#/$defs/access"
+        },
+        "description": {
+          "$ref": "#/$defs/line"
+        }
+      }
+    },
+    "variable_reference": {
+      "description": "a variable another package defines: its name, the owner, and this package's access",
+      "type": "object",
+      "required": [
+        "name",
+        "owner",
+        "access"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/variable_name"
+        },
+        "owner": {
+          "$ref": "#/$defs/package"
+        },
+        "access": {
+          "$ref": "#/$defs/access"
+        }
+      }
+    }
+  }
+}
