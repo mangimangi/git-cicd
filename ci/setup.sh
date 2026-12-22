@@ -5,8 +5,9 @@
 # git-cicd package's), uses that
 # Python if present (python3.X, the runner tool cache) or installs it with uv
 # (itself installed into a small venv when missing), and installs the test-only dependencies (pytest,
-# pytest-cov, coverage, and jsonschema for the workspace formats' schemas) into a
-# virtualenv the test step finds on disk. No Python version is written in the
+# pytest-cov, coverage, pytest-xdist, with which ci/test.sh runs pytest in
+# parallel, and jsonschema for the workspace formats' schemas) into a
+# virtualenv the test step finds on disk. The tools themselves need none of them. No Python version is written in the
 # workflow or the config: this script is the only place that decides it.
 #
 # It also installs bats-core (the shell tests under <package>/tests/bats/) into the
@@ -15,9 +16,9 @@
 # download; the tests themselves use no network.
 #
 # Then, for each package that has its own <package>/ci/setup.sh (git-vendored:
-# pyyaml, coverage with a subprocess hook, in its own virtualenv under
-# $XDG_CACHE_HOME/git-vendored-ci; git-semver: pytest, coverage 7.10+, pyyaml
-# and a bats, in its own virtualenv under $XDG_CACHE_HOME/git-semver-ci),
+# pyyaml, coverage with a subprocess hook, pytest-xdist, in its own virtualenv under
+# $XDG_CACHE_HOME/git-vendored-ci; git-semver: pytest, coverage 7.10+, pyyaml,
+# pytest-xdist and a bats, in its own virtualenv under $XDG_CACHE_HOME/git-semver-ci),
 # runs that script from the package's
 # directory, as ci/test.sh runs the package's own <package>/ci/test.sh. A
 # failing package setup fails this one.
@@ -68,8 +69,9 @@ fi
 
 "$PYTHON" -m venv --clear "$VENV"
 "$VENV/bin/python" -m pip install --quiet --upgrade pip
-# coverage >= 7.10 measures subprocesses (pyproject.toml patch = ["subprocess"]).
-"$VENV/bin/python" -m pip install --quiet pytest pytest-cov "coverage>=7.10" jsonschema
+# coverage >= 7.10 measures subprocesses (pyproject.toml patch = ["subprocess"]);
+# pytest-xdist runs the suite in parallel (pytest-cov combines its workers' data).
+"$VENV/bin/python" -m pip install --quiet pytest pytest-cov "coverage>=7.10" pytest-xdist jsonschema
 "$VENV/bin/python" --version
 
 install_bats() {

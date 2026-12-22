@@ -34,7 +34,7 @@ the packages.
 
 Run the checks the way CI does, from the repository's root, so the suite runs once: the first
 time `git-cicd/git-cicd check --setup` (it runs the setup scripts, `ci/setup.sh` installing pytest,
-coverage and bats, and then every needed job: setup and the checks, once); afterwards
+coverage, pytest-xdist and bats, and each package's `ci/setup.sh` pytest-xdist too, and then every needed job: setup and the checks, once); afterwards
 `git-cicd/git-cicd check`, or one job with `git-cicd/git-cicd check --job test`, without
 `--setup`. Do not run `check --setup` and then `check --job test`: that runs the whole suite
 twice. Into a branch other than `main`,
@@ -44,7 +44,10 @@ under `git-cicd/templates/workflows/`, until the next `update-vendored`: the sou
 the committed `.github/workflows/` by the tool path and by the new template text, which reaches
 them only through a release and `update-vendored` (rule 7). The installed
 `.vendored/pkg/git-cicd/git-cicd verify` is the one that counts. `ci/test.sh`
-runs each package's tests from that package's directory (the list `PACKAGES` in it). The `test`
+runs each package's tests from that package's directory (the list `PACKAGES` in it), pytest in
+parallel (pytest-xdist, `-n auto`) when pytest-xdist is installed, serially with one line saying
+so when it is not; a test shares nothing with another (no fixed temp path, no listing of the
+shared system temp dir), and one marked serial says why beside the mark. The `test`
 job fails below 99% line coverage of `git-cicd/git-cicd` (`fail_under` in
 `git-cicd/pyproject.toml`) and of git-vendored's seven scripts, in total and per file
 (`git-vendored/ci/test.sh`); a change adds its tests in the same pull request. After changing

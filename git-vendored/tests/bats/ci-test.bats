@@ -30,7 +30,7 @@ run_test_sh() { run env PATH="$BIN" "$@" bash "$ROOT/ci/test.sh"; }
     [ "${lines[4]}" = "python -m coverage json" ]
     [ "${lines[5]}" = "bats --version" ]
     [ "${lines[6]}" = "bats tests/bats/" ]
-    logged "python -m coverage run -m pytest tests/ -v"
+    logged "python -m coverage run -m pytest tests/ -v -n auto"
 }
 
 @test "exports COVERAGE_PROCESS_START and GIT_VENDORED_ROOT for subprocess runs" {
@@ -44,7 +44,7 @@ run_test_sh() { run env PATH="$BIN" "$@" bash "$ROOT/ci/test.sh"; }
     fake_python "$BIN/python3"
     run_test_sh
     [ "$status" -eq 0 ]
-    logged "python3 -m coverage run -m pytest tests/ -v"
+    logged "python3 -m coverage run -m pytest tests/ -v -n auto"
 }
 
 @test "without the venv or the modules: error pointing to --setup, exit 1" {
@@ -69,6 +69,45 @@ run_test_sh() { run env PATH="$BIN" "$@" bash "$ROOT/ci/test.sh"; }
     [[ "$output" == *"ci/test.sh: warning: the coverage subprocess hook is not installed for $VENV/bin/python,"* ]]
     [[ "$output" == *"so subprocess runs are not counted and the figures will differ from CI"* ]]
     logged "coverage run"
+}
+
+@test "with pytest-xdist and the subprocess hook, pytest runs in parallel under coverage" {
+    run_test_sh
+    [ "$status" -eq 0 ]
+    logged "python -c import xdist"
+    grep -qx "python -m coverage run -m pytest tests/ -v -n auto" "$STUB_LOG"
+    [[ "$output" != *"pytest-xdist"* ]]
+    [[ "$output" != *"serially"* ]]
+}
+
+@test "without pytest-xdist, pytest runs serially with one line saying so, also in CI" {
+    run_test_sh CI=true STUB_XDIST_STATUS=1
+    [ "$status" -eq 0 ]
+    grep -qx "python -m coverage run -m pytest tests/ -v" "$STUB_LOG"
+    [ "$(grep -c "serially" <<< "$output")" -eq 1 ]
+    [[ "$output" == *"ci/test.sh: pytest-xdist is not installed; pytest runs serially (run: git-cicd/git-cicd check --setup (from the repository's root))"* ]]
+}
+
+@test "no subprocess hook: pytest runs serially, since its workers would not be measured" {
+    run_test_sh STUB_HOOK_STATUS=1
+    [ "$status" -eq 0 ]
+    grep -qx "python -m coverage run -m pytest tests/ -v" "$STUB_LOG"
+    [ "$(grep -c "serially" <<< "$output")" -eq 1 ]
+    [[ "$output" == *"ci/test.sh: the coverage subprocess hook is not installed, so pytest runs serially (xdist workers would not be measured;"* ]]
+}
+
+@test "in parallel, the total below fail_under still fails the step" {
+    run_test_sh STUB_REPORT_STATUS=2
+    [ "$status" -eq 2 ]
+    grep -qx "python -m coverage run -m pytest tests/ -v -n auto" "$STUB_LOG"
+}
+
+@test "in parallel, one file below the threshold still fails the step" {
+    coverage_json "$STUB_COVERAGE_JSON" "templates/check=98.5:7" "check-vendor-contract=100:"
+    run_test_sh
+    [ "$status" -eq 1 ]
+    grep -qx "python -m coverage run -m pytest tests/ -v -n auto" "$STUB_LOG"
+    [[ "$output" == *"ci/test.sh: templates/check is at 98.50% line coverage, below 99%; missing lines: 7"* ]]
 }
 
 @test "failing tests fail the step, after the report and bats still run" {

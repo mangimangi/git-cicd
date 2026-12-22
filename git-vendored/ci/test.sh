@@ -12,7 +12,10 @@
 #
 # Which files are measured is set in [tool.coverage.run] in pyproject.toml.
 # COVERAGE_PROCESS_START makes the .pth hook ci/setup.sh installs start
-# coverage in every Python subprocess a test runs, so those runs count too.
+# coverage in every Python subprocess a test runs, so those runs count too,
+# and in every pytest-xdist worker: pytest runs in parallel when pytest-xdist
+# is installed (ci/setup.sh installs it) and serially, with one line saying
+# so, when it is not.
 set -euo pipefail
 
 FLOOR="$(sed -n 's/^requires-python *= *">= *\([0-9][0-9.]*\)".*/\1/p' pyproject.toml | head -n1)"
@@ -44,16 +47,31 @@ if ! "$PYTHON" -c "import coverage" 2>/dev/null; then
     echo "ci/test.sh: coverage is not installed in $PYTHON; $SETUP_HINT" >&2
     exit 1
 fi
+HOOK=yes
 if ! "$PYTHON" -c 'import sys, sysconfig, os; sys.exit(not os.path.exists(os.path.join(sysconfig.get_paths()["purelib"], "git-vendored-coverage.pth")))'; then
+    HOOK=no
     echo "ci/test.sh: warning: the coverage subprocess hook is not installed for $PYTHON," >&2
     echo "ci/test.sh: so subprocess runs are not counted and the figures will differ from CI; $SETUP_HINT" >&2
+fi
+
+# In parallel (pytest-xdist, `-n auto`: one worker per core) when it is
+# installed and the subprocess hook is there to measure the workers (each
+# worker is a Python subprocess; its data file joins the combine below).
+# Otherwise serially, with one line saying so: never a failure.
+XDIST=()
+if ! "$PYTHON" -c "import xdist" 2>/dev/null; then
+    echo "ci/test.sh: pytest-xdist is not installed; pytest runs serially ($SETUP_HINT)"
+elif [ "$HOOK" = no ]; then
+    echo "ci/test.sh: the coverage subprocess hook is not installed, so pytest runs serially (xdist workers would not be measured; $SETUP_HINT)"
+else
+    XDIST=(-n auto)
 fi
 
 export COVERAGE_PROCESS_START="$PWD/pyproject.toml"
 export GIT_VENDORED_ROOT="$PWD"
 "$PYTHON" -m coverage erase
 status=0
-"$PYTHON" -m coverage run -m pytest tests/ -v || status=$?
+"$PYTHON" -m coverage run -m pytest tests/ -v "${XDIST[@]}" || status=$?
 "$PYTHON" -m coverage combine --quiet
 # The full report is always printed; its exit code is non-zero when the total
 # is below fail_under.

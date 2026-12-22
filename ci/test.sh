@@ -19,7 +19,12 @@
 # package's pyproject.toml. When setup was skipped (a local `git-cicd check`
 # without --setup), falls back to a python3 that already has pytest.
 #
-# Coverage measures the package's lines in the pytest process and in every
+# pytest runs in parallel (pytest-xdist, `-n auto`: one worker per core) when
+# pytest-xdist is installed (ci/setup.sh installs it), and serially, with one
+# line saying so, when it is not; a missing pytest-xdist never fails the step.
+#
+# Coverage measures the package's lines in the pytest process (each xdist
+# worker) and in every
 # `python3 <script> ...` a test starts (the package's pyproject.toml
 # [tool.coverage]): each process writes its own data file into a fresh
 # temporary directory, pytest-cov combines them (mapping installed copies onto
@@ -65,11 +70,12 @@ fi
 
 STATUS=0
 
-# pytest_suite FLOOR: run tests/ of the current directory under pytest, with
+# pytest_suite FLOOR: run tests/ of the current directory under pytest, in
+# parallel when pytest-xdist is installed, with
 # coverage by its pyproject.toml when pytest-cov is installed, with the
 # virtualenv of Python FLOOR (or a python3 that has pytest).
 pytest_suite() {
-    local FLOOR="$1" VENV PYTHON DATA COV
+    local FLOOR="$1" VENV PYTHON DATA COV XDIST
     VENV="$CACHE/venv-$FLOOR"
 
     if [ -x "$VENV/bin/python" ]; then
@@ -94,7 +100,16 @@ pytest_suite() {
     else
         echo "ci/test.sh: pytest-cov is not installed; coverage was not measured or checked (run: ./git-cicd check --setup)"
     fi
-    "$PYTHON" -m pytest tests/ -v "${COV[@]}" || STATUS=$?
+    # In parallel (pytest-xdist, one worker per core) when it is installed;
+    # pytest-cov combines the workers' data. Without it the suite runs
+    # serially: one line, never a failure.
+    XDIST=()
+    if "$PYTHON" -c "import xdist" 2>/dev/null; then
+        XDIST=(-n auto)
+    else
+        echo "ci/test.sh: pytest-xdist is not installed; pytest runs serially (run: git-cicd/git-cicd check --setup)"
+    fi
+    "$PYTHON" -m pytest tests/ -v "${XDIST[@]}" "${COV[@]}" || STATUS=$?
 }
 
 for PACKAGE in "${PACKAGES[@]}"; do

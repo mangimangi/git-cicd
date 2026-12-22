@@ -2321,8 +2321,15 @@ workflow, git-vendored's vendor check and install workflows) are removed from
 this repository;
 git-semver and git-vendored still install them into other repositories.
 
+`ci/setup.sh` installs the test-only dependencies (pytest, pytest-cov,
+coverage, pytest-xdist and jsonschema; git-cicd itself needs none of them)
+into a virtualenv, and each package's own `ci/setup.sh` installs pytest-xdist
+into its own. The `test` step runs pytest in parallel (pytest-xdist, `-n auto`:
+one worker per core) when pytest-xdist is installed, and serially, with one
+line saying so, when it is not; a missing pytest-xdist never fails the step.
+
 The `test` step measures line coverage of `git-cicd` in the pytest process
-and in every `python3 git-cicd …` a test starts as a subprocess, including
+(each pytest-xdist worker) and in every `python3 git-cicd …` a test starts as a subprocess, including
 the copies tests install into temporary repositories; `git-cicd/pyproject.toml`
 (`[tool.coverage]`) maps them onto one `git-cicd` row. Each run writes its
 data into a fresh temporary directory, so two runs give the same figure.
