@@ -6,21 +6,38 @@
 # runs, each its own file with its own GitHub event, permissions and overlap
 # rule:
 #
-#   open    Open    .github/workflows/git-cicd-open.yml          (generated)
+#   open    Open    .github/workflows/git-cicd-open.yml          (generated when a job has open in on)
 #   merge   Merge   .github/workflows/git-cicd-merge.yml         (generated when a job has merge in on)
 #   cron    Cron    .github/workflows/git-cicd-cron.yml          (generated when a job has cron in on)
 #   manual  <row>   .github/workflows/git-cicd-manual-<job>.yml  (one per job that allows manual runs)
 #
 # Every generated file is fixed text except the cron workflow's schedule
-# block, the manual workflows' names, jobs and forms, the merge workflow's `branches` and, in
+# block, the manual workflows' names, jobs and forms, the merge workflow's
+# `branches`, this workflow's `branches` (below) and, in
 # every workflow, the runner job of each group of config jobs that declare
 # the same secrets and permissions (below) with the report job that goes with them; without
-# such a job this file does not vary with the config at all, only with the
-# git-cicd version (and the tool path, which is where git-cicd is installed).
+# such a job this file varies with the config only in its `branches`, and
+# otherwise only with the git-cicd version (and the tool path, which is
+# where git-cicd is installed).
 # Whoever upgrades git-cicd, or changes the config, runs
 #   __TOOL__ generate
 # and commits what it writes in the same pull request. CI regenerates the
 # files, compares them whole and fails the verdict when they differ.
+#
+# Event: a pull request (opened, synchronize, reopened) into a branch some
+# open job names: `branches` is the union, in config order and without
+# duplicates, of the `branches` of every job whose `on` includes `open`
+# (after the include lines are applied), each a quoted string. When that
+# union holds `**`, or one of its patterns means something else in a GitHub
+# branch filter (`?`, `+`, `[`, `]`, `!`, `\`, a `**/` segment or `***`),
+# there is no `branches` filter at all, a pull request into any branch, and
+# generate says so for such a pattern: `**` alone means no filter. Without
+# an open job this file is not generated (generate removes it and verify
+# fails while it is there). There is no `paths` filter: a pull request into
+# a branch a job names always gets a verdict, even when the tool decides
+# that nothing is needed. A pull request into any other branch starts no
+# workflow: no `Checks / git-cicd:run` check and no
+# `Verdict / git-cicd:verdict` status.
 #
 # The runner: every job's `runs-on` is the config's top-level `runner` (a
 # label, or a flow list of labels, each letters, digits, `.`, `_` and `-`
@@ -118,6 +135,7 @@ name: Open
 on:
   pull_request:
     types: [opened, synchronize, reopened]
+__OPEN_BRANCHES__
 
 permissions:
   contents: read
