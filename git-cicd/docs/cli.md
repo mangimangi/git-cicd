@@ -438,15 +438,17 @@ options:
 FILES
   git-cicd.workspace.json
       the workspace file (format 1): "repositories" (name: {"url": ...}),
-      "requirements" (path globs where installed tools' requirement files
-      are found) and "policy" (the owner's statements); read at the root of
-      the checkout this runs in unless --file names another
+      and, both optional (absent means an empty list), "requirements" (path
+      globs where installed tools' requirement files are found) and "policy"
+      (the owner's statements); read at the root of the checkout this runs
+      in unless --file names another
   git-host.requires.json
       what an installed tool requires of the host, read from each
       repository's default branch through git where "requirements" says
 
 EXIT STATUS
-  0  everything met (check), or the repositories were listed (list)
+  0  everything met or nothing to check (check), or the repositories were
+     listed (list)
   1  check: a difference or a conflict (also with some facts unknown)
   2  a file or the command line is wrong
   3  check: facts were unknown and nothing else was found
@@ -460,8 +462,11 @@ usage: git-cicd workspace check [-h] [--file PATH] [--json]
 For each repository the workspace file names: gather its installed tools'
 requirement files through git, join them with the policy's statements, read
 the host's facts and report each statement as met, differs, unknown or
-conflict. Reads only; writes nothing to any repository or host.
-CICD_READ_TOKEN, when set, is used to read private repositories and the host.
+conflict. The file's "requirements" and "policy" are optional: with neither,
+one line says there is nothing to check; with one, a line says which is absent
+and the other is checked. Reads only; writes nothing to any repository or
+host. CICD_READ_TOKEN, when set, is used to read private repositories and the
+host.
 
 options:
   -h, --help   show this help message and exit
@@ -472,15 +477,16 @@ options:
 FILES
   git-cicd.workspace.json
       the workspace file (format 1): "repositories" (name: {"url": ...}),
-      "requirements" (path globs where installed tools' requirement files
-      are found) and "policy" (the owner's statements); read at the root of
-      the checkout this runs in unless --file names another
+      and, both optional (absent means an empty list), "requirements" (path
+      globs where installed tools' requirement files are found) and "policy"
+      (the owner's statements); read at the root of the checkout this runs
+      in unless --file names another
   git-host.requires.json
       what an installed tool requires of the host, read from each
       repository's default branch through git where "requirements" says
 
 EXIT STATUS
-  0  everything met
+  0  everything met, or nothing to check
   1  a difference or a conflict (also with some facts unknown)
   2  a file or the command line is wrong
   3  facts were unknown and nothing else was found
@@ -504,9 +510,10 @@ options:
 FILES
   git-cicd.workspace.json
       the workspace file (format 1): "repositories" (name: {"url": ...}),
-      "requirements" (path globs where installed tools' requirement files
-      are found) and "policy" (the owner's statements); read at the root of
-      the checkout this runs in unless --file names another
+      and, both optional (absent means an empty list), "requirements" (path
+      globs where installed tools' requirement files are found) and "policy"
+      (the owner's statements); read at the root of the checkout this runs
+      in unless --file names another
   git-host.requires.json
       what an installed tool requires of the host, read from each
       repository's default branch through git where "requirements" says

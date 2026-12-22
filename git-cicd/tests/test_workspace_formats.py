@@ -348,9 +348,15 @@ INVALID = [
     ("requirements not a list of globs", "policy",
      policy(requirements=[""]), None,
      '"requirements" must be a list of path globs', True),
-    ("missing policy", "policy",
-     {"format": 1, "repositories": {}, "requirements": []}, None,
-     '"policy" is missing', True),
+    ("requirements null", "policy", policy(requirements=None), None,
+     '"requirements" must be a list of path globs (non-empty strings)', True),
+    ("policy not a list", "policy", policy(policy={}), None,
+     '"policy" must be a list of statements, not an object', True),
+    ("policy null", "policy", policy(policy=None), None,
+     '"policy" must be a list of statements, not null', True),
+    ("missing repositories", "policy",
+     {"format": 1, "requirements": [], "policy": []}, None,
+     '"repositories" is missing', True),
     ("malformed JSON", "requires",
      '{"format": 1, "tool": "tool-a", "requires": [}', None,
      "not valid JSON: Expecting value: line 1", False),
@@ -391,6 +397,20 @@ class TestInvalid:
         # Every case but a cross-reference (which no schema can express)
         # is rejected by the schema too.
         assert schema_valid(schema, doc) is (not in_schema)
+
+
+class TestOptionalKeys:
+    """"requirements" and "policy" may be absent: an empty list."""
+
+    @pytest.mark.parametrize("absent", [
+        ("requirements",), ("policy",), ("requirements", "policy")])
+    def test_absent_loads_as_the_empty_list(self, absent, tmp_path):
+        empty = policy(stmt("ci.schedules_enabled"),
+                       **{key: [] for key in absent})
+        without = {k: v for k, v in empty.items() if k not in absent}
+        assert check_policy_text(without, tmp_path) == \
+            check_policy_text(empty, tmp_path)
+        assert schema_valid(POLICY_SCHEMA, without)
 
 
 class TestFileErrors:
@@ -449,6 +469,11 @@ class TestReadmeExamples:
                 loads = False
         assert schema_valid(schema, doc) is loads
         assert loads
+
+
+    def test_the_smallest_file_is_an_example(self):
+        assert ["format", "repositories"] in [list(d)
+                                              for d in readme_examples()]
 
 
 class TestSchemas:
