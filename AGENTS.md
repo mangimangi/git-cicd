@@ -32,16 +32,33 @@ the packages.
 - The agreed renames are made (git-vendored 0.6.0, git-semver 0.7.0, git-cicd 0.8.0): jobs `check-install`, `check-vendored`, `check-version`, `check-vendor-contract`; `VENDOR_PAT` is read and declarable nowhere (use `CICD_READ_TOKEN` and `CICD_WRITE_TOKEN`). The last two old names are no longer read (git-vendored 0.7.2, git-semver 0.7.2): only `VENDORED_OVERRIDES` and `release-labels.json` are; the installed `.vendored/` reads the old ones until the release reaches it through `update-vendored`.
 - `.pearls/docs/` — planning, ideas, headaches; `.pearls/issues.jsonl` — issues (`prl list`, `prl show <id>`).
 
-Run the checks the way CI does, from the repository's root: `git-cicd/git-cicd check --setup`
-the first time (`ci/setup.sh` installs pytest, coverage and bats), then `git-cicd/git-cicd check`;
-one job with `--job test`; into a branch other than `main`,
-`git-cicd/git-cicd check --target <branch> --force --job test --job check-vendored`. `ci/test.sh`
-runs each package's tests from that package's directory (the list `PACKAGES` in it). The `test`
+Run the checks the way CI does, from the repository's root, so the suite runs once: the first
+time `git-cicd/git-cicd check --setup` (it runs the setup scripts, `ci/setup.sh` installing pytest,
+coverage, pytest-xdist and bats, and each package's `ci/setup.sh` pytest-xdist too, and then every needed job: setup and the checks, once); afterwards
+`git-cicd/git-cicd check`, or one job with `git-cicd/git-cicd check --job test`, without
+`--setup`. Do not run `check --setup` and then `check --job test`: that runs the whole suite
+twice. Into a branch other than `main`,
+`git-cicd/git-cicd check --target <branch> --force --job test --job check-vendored`. From source,
+`verify` (inside `check`) reports `workflows do not match config` after a change to a template
+under `git-cicd/templates/workflows/`, until the next `update-vendored`: the source differs from
+the committed `.github/workflows/` by the tool path and by the new template text, which reaches
+them only through a release and `update-vendored` (rule 7). The installed
+`.vendored/pkg/git-cicd/git-cicd verify` is the one that counts. `ci/test.sh`
+runs each package's tests from that package's directory (the list `PACKAGES` in it), pytest in
+parallel (pytest-xdist, `-n auto`) when pytest-xdist is installed, serially with one line saying
+so when it is not; a test shares nothing with another (no fixed temp path, no listing of the
+shared system temp dir), and one marked serial says why beside the mark. Each package's bats
+runs in parallel (`bats --jobs`) when GNU parallel is on PATH (setup does not install it), git-cicd's
+and git-vendored's tests within their files too, git-semver's files only; one line says when it
+does not. `git-vendored/ci/check-install.sh` prints each case's seconds in each run and leaves
+the cases that read nothing the token changes (`ANONYMOUS_ONLY`) out of the token run. The `test`
 job fails below 99% line coverage of `git-cicd/git-cicd` (`fail_under` in
 `git-cicd/pyproject.toml`) and of git-vendored's seven scripts, in total and per file
 (`git-vendored/ci/test.sh`); a change adds its tests in the same pull request. After changing
-`.vendored/configs/git-cicd.json` or a template under `git-cicd/templates/workflows/`, run
-`git-cicd/git-cicd generate` and commit what it writes and removes under `.github/workflows/`.
+`.vendored/configs/git-cicd.json`, regenerate with the installed tool,
+`.vendored/pkg/git-cicd/git-cicd generate`, never from source, and commit what it writes and
+removes under `.github/workflows/`; a change to a template under `git-cicd/templates/workflows/`
+reaches `.github/workflows/` only after its release and `update-vendored`.
 `python3 ci/check-upgrade` runs the upgrade check by hand (`ci/test.sh` runs its tests,
 `ci/tests/`, at 99% line coverage of `ci/check-upgrade`).
 

@@ -25,14 +25,23 @@ sandbox() {
     # Outside the test's own directory: bats removes that with this PATH.
     SYSBIN="$BATS_RUN_TMPDIR/sysbin"
     STUB_LOG="$BATS_TEST_TMPDIR/stub.log"
-    mkdir -p "$WORK" "$STUBS" "$SYSBIN"
+    mkdir -p "$WORK" "$STUBS"
     : > "$STUB_LOG"
-    local tool real
-    for tool in "${SYSTEM_TOOLS[@]}"; do
-        # From the system directories, not wrappers earlier on the caller's PATH.
-        real="$(PATH=/usr/local/bin:/usr/bin:/bin command -v "$tool")"
-        ln -sf "$real" "$SYSBIN/$tool"
-    done
+    local tool real built
+    # Shared by every test of the run, which may run at once (bats --jobs):
+    # built once, in a directory of its own moved into place in one rename,
+    # so no test sees it half made (replacing a link in place, as `ln -sf`
+    # does, leaves a moment with no link at all).
+    if [ ! -d "$SYSBIN" ]; then
+        built="$(mktemp -d "$BATS_RUN_TMPDIR/sysbin.XXXXXX")"
+        for tool in "${SYSTEM_TOOLS[@]}"; do
+            # From the system directories, not wrappers earlier on the caller's PATH.
+            real="$(PATH=/usr/local/bin:/usr/bin:/bin command -v "$tool")"
+            ln -s "$real" "$built/$tool"
+        done
+        # Another test may have moved its own in first: then this one goes.
+        mv -T "$built" "$SYSBIN" 2>/dev/null || rm -rf "$built"
+    fi
     export STUB_LOG STUBS
     export HOME="$BATS_TEST_TMPDIR/home"
     export XDG_CACHE_HOME="$BATS_TEST_TMPDIR/cache"

@@ -5,7 +5,8 @@
 # Python if present (python3.X, the runner tool cache: $RUNNER_TOOL_CACHE,
 # /opt/hostedtoolcache when unset) or installs it with uv
 # (itself installed into a small venv when missing), and installs what the
-# test suite needs (pytest, pyyaml, coverage) into a virtualenv ci/test.sh
+# test suite needs (pytest, pyyaml, coverage, and pytest-xdist, with which
+# ci/test.sh runs pytest in parallel) into a virtualenv ci/test.sh
 # finds on disk, with a .pth startup hook so Python processes the tests start
 # as subprocesses are measured too. When no `bats` is on PATH it also puts a
 # pinned bats-core in the cache for the shell tests (tests/bats/). No Python version is written in the workflow or the config: this
@@ -56,7 +57,7 @@ fi
 
 "$PYTHON" -m venv --clear "$VENV"
 "$VENV/bin/python" -m pip install --quiet --upgrade pip
-"$VENV/bin/python" -m pip install --quiet pytest pyyaml "coverage>=7.2"
+"$VENV/bin/python" -m pip install --quiet pytest pyyaml "coverage>=7.2" pytest-xdist
 # Subprocess measurement: every interpreter started from this venv runs this
 # hook, which starts coverage only when COVERAGE_PROCESS_START is set (as
 # ci/test.sh does).

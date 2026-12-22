@@ -400,21 +400,33 @@ def _vendor(vendor_repo, script=GOOD_SCRIPT, tag="v1.2.0", name="tool"):
     return repo
 
 
-def _no_tmp_left(before):
-    after = {p for p in os.listdir(tempfile.gettempdir())
-             if p.startswith(("gv-vendor-", "gv-check-vendor-contract-"))}
-    return after <= before
-
-
 def _tmp_entries():
     return {p for p in os.listdir(tempfile.gettempdir())
             if p.startswith(("gv-vendor-", "gv-check-vendor-contract-"))}
 
 
+def _no_tmp_left(before):
+    return _tmp_entries() <= before
+
+
+@pytest.fixture(autouse=True)
+def own_tmp(tmp_path, monkeypatch):
+    """A temp dir of each test's own, for tempfile here and TMPDIR in the
+    processes it starts: the leak checks (_tmp_entries, _no_tmp_left) then
+    read only this test's entries, not another test's (another pytest-xdist
+    worker's, or another checkout's suite) in the shared system temp dir."""
+    own = tmp_path / "tmp"
+    own.mkdir()
+    monkeypatch.setenv("TMPDIR", str(own))
+    monkeypatch.setattr(tempfile, "tempdir", str(own))
+    return own
+
+
 class TestValidateEndToEnd:
-    def test_compliant_repo_passes_all_eight(self, vendor_repo, capsys):
+    def test_compliant_repo_passes_all_eight(self, vendor_repo, capsys, own_tmp):
         repo = _vendor(vendor_repo)
         before = _tmp_entries()
+        assert tempfile.gettempdir() == str(own_tmp)
         assert val.validate(repo.url) == 0
         out = capsys.readouterr().out
         assert f"Validating vendor contract: {repo.url}" in out

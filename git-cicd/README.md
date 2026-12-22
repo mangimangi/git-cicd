@@ -2321,8 +2321,15 @@ workflow, git-vendored's vendor check and install workflows) are removed from
 this repository;
 git-semver and git-vendored still install them into other repositories.
 
+`ci/setup.sh` installs the test-only dependencies (pytest, pytest-cov,
+coverage, pytest-xdist and jsonschema; git-cicd itself needs none of them)
+into a virtualenv, and each package's own `ci/setup.sh` installs pytest-xdist
+into its own. The `test` step runs pytest in parallel (pytest-xdist, `-n auto`:
+one worker per core) when pytest-xdist is installed, and serially, with one
+line saying so, when it is not; a missing pytest-xdist never fails the step.
+
 The `test` step measures line coverage of `git-cicd` in the pytest process
-and in every `python3 git-cicd …` a test starts as a subprocess, including
+(each pytest-xdist worker) and in every `python3 git-cicd …` a test starts as a subprocess, including
 the copies tests install into temporary repositories; `git-cicd/pyproject.toml`
 (`[tool.coverage]`) maps them onto one `git-cicd` row. Each run writes its
 data into a fresh temporary directory, so two runs give the same figure.
@@ -2340,7 +2347,10 @@ The bats tests (`git-cicd/tests/bats/*.bats`, with
 vendored tools that log their arguments and environment, and use no network.
 `ci/setup.sh` installs bats-core 1.11.1 (its npm tarball, checked against a
 pinned sha256) into `${XDG_CACHE_HOME:-~/.cache}/git-cicd/bats` when `bats`
-is not on PATH. The step runs pytest and then bats, and fails when either
+is not on PATH. bats runs its tests in parallel (`bats --jobs <cores>`) when GNU parallel is
+on PATH and there is more than one core (setup does not install it: it is a
+system package), and one after another, with one line saying so, otherwise;
+neither is a failure. The step runs pytest and then bats, and fails when either
 fails; without bats it fails in CI and, locally, says to run setup, from
 the repository's root:
 
