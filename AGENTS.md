@@ -47,7 +47,11 @@ them only through a release and `update-vendored` (rule 7). The installed
 runs each package's tests from that package's directory (the list `PACKAGES` in it), pytest in
 parallel (pytest-xdist, `-n auto`) when pytest-xdist is installed, serially with one line saying
 so when it is not; a test shares nothing with another (no fixed temp path, no listing of the
-shared system temp dir), and one marked serial says why beside the mark. The `test`
+shared system temp dir), and one marked serial says why beside the mark. Each package's bats
+runs in parallel (`bats --jobs`) when GNU parallel is on PATH (setup does not install it), git-cicd's
+and git-vendored's tests within their files too, git-semver's files only; one line says when it
+does not. `git-vendored/ci/check-install.sh` prints each case's seconds in each run and leaves
+the cases that read nothing the token changes (`ANONYMOUS_ONLY`) out of the token run. The `test`
 job fails below 99% line coverage of `git-cicd/git-cicd` (`fail_under` in
 `git-cicd/pyproject.toml`) and of git-vendored's seven scripts, in total and per file
 (`git-vendored/ci/test.sh`); a change adds its tests in the same pull request. After changing

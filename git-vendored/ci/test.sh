@@ -18,6 +18,26 @@
 # so, when it is not.
 set -euo pipefail
 
+# bats_jobs: the arguments that run the bats tests in parallel, one per core
+# (bats --jobs, which needs GNU parallel on PATH; setup does not install it,
+# it is a system package), the files at once and the tests of a file too:
+# every test of tests/bats/ has its own directories (BATS_TEST_TMPDIR: its
+# repository, stubs, HOME and XDG_CACHE_HOME) and only reads the checkout,
+# and three parallel runs were green (gcd-d294.2). Without GNU parallel, or
+# with one core, none: the tests run one after another, with one line saying
+# so, never a failure.
+bats_jobs() {
+    local cores
+    cores="$(nproc 2>/dev/null || echo 1)"
+    if ! { parallel --version 2>/dev/null || true; } | grep -q "^GNU parallel"; then
+        echo "ci/test.sh: GNU parallel is not installed; bats runs its tests one after another" >&2
+    elif [ "$cores" -lt 2 ]; then
+        echo "ci/test.sh: one core; bats runs its tests one after another" >&2
+    else
+        echo "--jobs $cores"
+    fi
+}
+
 FLOOR="$(sed -n 's/^requires-python *= *">= *\([0-9][0-9.]*\)".*/\1/p' pyproject.toml | head -n1)"
 VENV="${XDG_CACHE_HOME:-$HOME/.cache}/git-vendored-ci/venv-$FLOOR"
 SETUP_HINT="run: git-cicd/git-cicd check --setup (from the repository's root)"
@@ -112,5 +132,6 @@ sys.exit(1 if low else 0)
 PY
 
 "$BATS" --version
-"$BATS" tests/bats/ || status=$?
+# shellcheck disable=SC2046 # bats_jobs is words or nothing
+"$BATS" $(bats_jobs) tests/bats/ || status=$?
 exit "$status"

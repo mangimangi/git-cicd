@@ -9,6 +9,31 @@ setup() {
     stub bats
     package_test_sh git-vendored
     package_test_sh git-semver
+    # No GNU parallel unless a test makes one, whatever the host has.
+    gnu_parallel no
+    cores 4
+}
+
+# gnu_parallel yes|no: a `parallel` on PATH that is GNU parallel, or one that
+# is not (it answers --version with nothing), standing in for the host's.
+gnu_parallel() {
+    if [ "$1" = yes ]; then
+        printf '#!/bin/bash\necho "GNU parallel 20231122"\n' > "$STUBS/parallel"
+    else
+        printf '#!/bin/bash\nexit 127\n' > "$STUBS/parallel"
+    fi
+    chmod +x "$STUBS/parallel"
+}
+
+# cores <n>: nproc says n.
+cores() {
+    printf '#!/bin/bash\necho %s\n' "$1" > "$STUBS/nproc"
+    chmod +x "$STUBS/nproc"
+}
+
+# bats_args: the arguments bats was called with, one line.
+bats_args() {
+    sed -n '/^call bats$/,/^call /{/^arg /{s/^arg //;p}}' "$LOG" | paste -sd' '
 }
 
 # package_test_sh <package>: the package's own ci/test.sh, which logs where
@@ -116,6 +141,44 @@ pytest_call() {
     [ "$(pytest_call)" = "call python -m pytest tests/ -v --cov --cov-report=term-missing --cov-config=pyproject.toml" ]
     [ "$(grep -c "pytest-xdist" <<< "$output")" -eq 1 ]
     [[ "$output" == *"ci/test.sh: pytest-xdist is not installed; pytest runs serially (run: git-cicd/git-cicd check --setup)"* ]]
+}
+
+@test "with GNU parallel and more than one core, bats runs its tests in parallel, one per core" {
+    gnu_parallel yes
+    fake_python "$VENV/bin/python"
+    run bash ci/test.sh
+    [ "$status" -eq 0 ]
+    [ "$(bats_args)" = "--jobs 4 git-cicd/tests/bats/" ]
+    [[ "$output" != *"one after another"* ]]
+}
+
+@test "without GNU parallel, bats runs its tests one after another with one line saying so, also in CI" {
+    export CI=true
+    fake_python "$VENV/bin/python"
+    run bash ci/test.sh
+    [ "$status" -eq 0 ]
+    [ "$(bats_args)" = "git-cicd/tests/bats/" ]
+    [ "$(grep -c "one after another" <<< "$output")" -eq 1 ]
+    [[ "$output" == *"ci/test.sh: GNU parallel is not installed; bats runs its tests one after another"* ]]
+}
+
+@test "with one core, bats runs its tests one after another with one line saying so" {
+    gnu_parallel yes
+    cores 1
+    fake_python "$VENV/bin/python"
+    run bash ci/test.sh
+    [ "$status" -eq 0 ]
+    [ "$(bats_args)" = "git-cicd/tests/bats/" ]
+    [[ "$output" == *"ci/test.sh: one core; bats runs its tests one after another"* ]]
+}
+
+@test "in parallel, a failing bats test still fails the step" {
+    gnu_parallel yes
+    stub bats 1
+    fake_python "$VENV/bin/python"
+    run bash ci/test.sh
+    [ "$status" -eq 1 ]
+    [ "$(bats_args)" = "--jobs 4 git-cicd/tests/bats/" ]
 }
 
 @test "a failing bats test fails the step" {

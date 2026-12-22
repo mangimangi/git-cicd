@@ -2347,7 +2347,10 @@ The bats tests (`git-cicd/tests/bats/*.bats`, with
 vendored tools that log their arguments and environment, and use no network.
 `ci/setup.sh` installs bats-core 1.11.1 (its npm tarball, checked against a
 pinned sha256) into `${XDG_CACHE_HOME:-~/.cache}/git-cicd/bats` when `bats`
-is not on PATH. The step runs pytest and then bats, and fails when either
+is not on PATH. bats runs its tests in parallel (`bats --jobs <cores>`) when GNU parallel is
+on PATH and there is more than one core (setup does not install it: it is a
+system package), and one after another, with one line saying so, otherwise;
+neither is a failure. The step runs pytest and then bats, and fails when either
 fails; without bats it fails in CI and, locally, says to run setup, from
 the repository's root:
 

@@ -159,6 +159,53 @@ run_test_sh() { run env PATH="$BIN" "$@" bash "$ROOT/ci/test.sh"; }
     logged "python -m coverage run"
 }
 
+# gnu_parallel: a `parallel` on the step's PATH that is GNU parallel, and an
+# nproc saying <cores> (PATH is $BIN alone: without them there is neither).
+gnu_parallel() {
+    printf '#!/bin/bash\necho "GNU parallel 20231122"\n' > "$BIN/parallel"
+    printf '#!/bin/bash\necho %s\n' "${1:-4}" > "$BIN/nproc"
+    chmod +x "$BIN/parallel" "$BIN/nproc"
+}
+
+@test "with GNU parallel and more than one core, bats runs its tests in parallel, one per core" {
+    gnu_parallel 4
+    run_test_sh
+    [ "$status" -eq 0 ]
+    grep -qx "bats --jobs 4 tests/bats/" "$STUB_LOG"
+    [[ "$output" != *"one after another"* ]]
+}
+
+@test "without GNU parallel, bats runs its tests one after another with one line saying so, also in CI" {
+    printf '#!/bin/bash\nexit 127\n' > "$BIN/parallel"
+    chmod +x "$BIN/parallel"
+    run_test_sh CI=true
+    [ "$status" -eq 0 ]
+    grep -qx "bats tests/bats/" "$STUB_LOG"
+    [ "$(grep -c "one after another" <<< "$output")" -eq 1 ]
+    [[ "$output" == *"ci/test.sh: GNU parallel is not installed; bats runs its tests one after another"* ]]
+}
+
+@test "with one core, bats runs its tests one after another with one line saying so" {
+    gnu_parallel 1
+    run_test_sh
+    [ "$status" -eq 0 ]
+    grep -qx "bats tests/bats/" "$STUB_LOG"
+    [[ "$output" == *"ci/test.sh: one core; bats runs its tests one after another"* ]]
+}
+
+@test "in parallel, failing bats tests still fail the step" {
+    gnu_parallel 4
+    cat > "$BIN/bats" <<'STUB'
+#!/bin/bash
+echo "bats $*" >> "$STUB_LOG"
+[ "$1" = "--version" ] && exit 0
+exit 1
+STUB
+    run_test_sh
+    [ "$status" -eq 1 ]
+    grep -qx "bats --jobs 4 tests/bats/" "$STUB_LOG"
+}
+
 @test "failing bats tests fail the step" {
     cat > "$BIN/bats" <<'STUB'
 #!/bin/bash

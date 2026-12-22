@@ -47,3 +47,66 @@ If a change would rewrite this repository's own workflows, regenerate them with 
 - gcd-d294.2: check-install keeps one timing line per case and pass in its output, so the measurement repeats on every run, and the per-case table (anonymous seconds, token seconds, what the token proves) is the PR's proposal. Only plainly identical cases are reduced to one pass.
 - gcd-d294.3: docs only, no tool change. `check --setup` does what its help says (run setup scripts, then the needed jobs), so the double run comes from AGENTS.md's instructions, not from the tool.
 - gcd-d294.3: AGENTS.md's `git-cicd/git-cicd generate` instruction is corrected to `.vendored/pkg/git-cicd/git-cicd generate` in the same issue. It is the same source-versus-installed mismatch, and the doc's "How to work" already requires the installed generate.
+
+## Measured while implementing (2026-12-22, local, 4 cores; for the pull request)
+
+These figures come from the implementation container, not from the pull request's CI. The CI
+figures (before: `main`; after: this branch) still have to be read from the pull request's own
+`test` and `check-install` runs. check-install now prints a `check-install: time: ...` line for
+each case in each run, and a total for each run, so every CI run shows them.
+
+### pytest (gcd-d294.1)
+
+| Package | Tests | Serial, no coverage (planning, `main` 77bbf9a) | `-n auto`, no coverage, 3 runs | `-n auto` under coverage, in the `test` job |
+|---|---|---|---|---|
+| git-cicd | 1,483 | 229s | 64s, 54s, 53s | 88s |
+| git-vendored | 1,505 | 173s (1 failure in parallel) | 104s, 96s, 111s (after the fix) | 250s |
+| git-semver | 538 | 88s | 14s, 15s, 15s | 19s |
+| ci/tests (check-upgrade) | 163 | not measured | 83s, 83s, 81s | 90s |
+
+Whole `test` job (`git-cicd/git-cicd check --job test`): 963s with parallel pytest and serial bats; 697s with bats in parallel too (gcd-d294.2). Every gate at 100%.
+
+### bats (gcd-d294.2)
+
+| Package | Serial | Files in parallel (`--jobs 4 --no-parallelize-within-files`) | Files and tests within them (`--jobs 4`), 3 runs |
+|---|---|---|---|
+| git-cicd | 29s | 17s, 17s | 13s, 13s, 13s |
+| git-vendored | 538s (ci-check-install.bats alone: 417s) | 471s | 182s, 190s, 180s (ci-check-install.bats alone: 149s, 133s, 133s) |
+| git-semver | 7s | 3s | 14s, 13s, 12s |
+
+Chosen: git-cicd and git-vendored split within files too (every test has its own
+`BATS_TEST_TMPDIR` directories and only reads the checkout; three runs green); git-semver files
+only (splitting its short files is slower). git-semver's `sandbox` built its shared
+`$BATS_RUN_TMPDIR/sysbin` with `ln -sf` on every test, which leaves a moment with no link: it is
+now built once and moved into place in one rename. bats `--jobs` needs GNU parallel; setup does
+not install it; without it (or with one core) the tests run one after another and one line says
+so. Whether the runners have GNU parallel is shown by the pull request's own run (rule 14).
+
+### check-install: what the token run costs and proves (gcd-d294.2)
+
+Anonymous seconds measured locally; upgrade, unreadable and the three regenerate cases need the
+commit under test on GitHub, so they are measured only on CI. The token run cannot be measured
+here (no real `CICD_WRITE_TOKEN`); CI prints it per case.
+
+| Case | Anonymous (local) | Token | What the token run proves |
+|---|---|---|---|
+| install | 8s | CI | git-semver read from GitHub through the installer's token header (the update-vendored path; v0.0.32 failed there) |
+| labelled | 4s | CI | git-vendored's tags and labels read with the header |
+| override | 3s | CI | `git ls-remote` and the install at a commit with the header |
+| remove | 4s | CI | git-semver installed with the header (the `--pr` part uses its own fake token either way) |
+| registry | 4s | CI | git-semver installed with the header |
+| upgrade | CI | CI | the handover reading this repository with the header |
+| first | 12s | CI | the handover from 0.1.0 reading git-vendored with the header |
+| unreadable | CI | CI | a repository that cannot be read, read with a header |
+| regenerate, -old-limit, -control | CI | CI | releases cloned and this repository read at a commit with the header |
+| manifest-drop | 3s | CI | the `git-vendored` handover reading this repository with the header |
+| registry-protected | 5s | CI | `install git-vendored --force` reading this repository with the header |
+| move, move-config-registry | 15s, 16s | CI | the old repositories' releases read with the header |
+| package, package-labelled, package-override, package-bare | 1s each | 1s each (bogus token) | nothing: file:// vendors, no handover. Anonymous run only |
+| refused-header | 1s | 1s (bogus token) | nothing: it sets its own placeholder tokens over GH_TOKEN and reads loopback HTTP. Anonymous run only |
+| workspace | 0s | 1s (bogus token) | nothing: file:// repositories, and its step reads CICD_READ_TOKEN, never GH_TOKEN. Anonymous run only |
+
+The six cases left out of the token run printed the same output in both runs with a bogus
+`GH_TOKEN` (scratch paths and ports aside), and with that token any GitHub read would have
+failed. Leaving them out saves about 6s locally. The rest of the token run proves reads that use
+the token, so it stays.

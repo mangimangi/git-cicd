@@ -17,6 +17,25 @@
 # fails; the exit status is non-zero when any failed.
 set -euo pipefail
 
+# bats_jobs: the arguments that run the bats files in parallel, one per core
+# (bats --jobs, which needs GNU parallel on PATH; setup does not install it,
+# it is a system package), each file's tests one after another
+# (--no-parallelize-within-files: splitting these short files measured
+# slower, 12-14s against 3s, gcd-d294.2). Without GNU parallel, or with one
+# core, none: the files run one after another, with one line saying so,
+# never a failure.
+bats_jobs() {
+    local cores
+    cores="$(nproc 2>/dev/null || echo 1)"
+    if ! { parallel --version 2>/dev/null || true; } | grep -q "^GNU parallel"; then
+        echo "ci/test.sh: GNU parallel is not installed; bats runs its files one after another" >&2
+    elif [ "$cores" -lt 2 ]; then
+        echo "ci/test.sh: one core; bats runs its files one after another" >&2
+    else
+        echo "--jobs $cores --no-parallelize-within-files"
+    fi
+}
+
 FLOOR="$(sed -n 's/^requires-python *= *">= *\([0-9][0-9.]*\)".*/\1/p' pyproject.toml | head -n1)"
 VENV="${XDG_CACHE_HOME:-$HOME/.cache}/git-semver-ci/venv-$FLOOR"
 MIN_COVERAGE=99
@@ -72,5 +91,6 @@ for file in "${COVERED[@]}"; do
     fi
 done
 
-"$BATS" tests/bats || status=1
+# shellcheck disable=SC2046 # bats_jobs is words or nothing
+"$BATS" $(bats_jobs) tests/bats || status=1
 exit "$status"
