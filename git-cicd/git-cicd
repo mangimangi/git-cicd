@@ -72,6 +72,7 @@ GENERATED_TRIGGERS = ("open", "merge", "cron", "manual")
 # removes it and verify fails while it is there.
 LEGACY_WORKFLOW_PATH = ".github/workflows/git-cicd.yml"
 TEMPLATE_DIR = os.path.join("templates", "workflows")
+FONT_DIR = os.path.join("templates", "fonts")
 
 # The commit status a reader waits on, named `<name> / <owner>:<job>` like
 # every row (git-cicd's own rows, in the templates, are
@@ -5937,6 +5938,48 @@ def read_step_pages(build_dir):
     return pages, errors
 
 
+# The fonts of the site, shipped beside the tool (FONT_DIR, whose SOURCES.md
+# says where each comes from) and written to fonts/ of the site with their
+# licences: (file, family, weights).
+DOCS_FONTS = (
+    ("bricolage-grotesque-latin-opsz-normal.woff2", "Bricolage Grotesque",
+     "200 800"),
+    ("ibm-plex-sans-latin-400-normal.woff2", "IBM Plex Sans", "400"),
+    ("ibm-plex-sans-latin-600-normal.woff2", "IBM Plex Sans", "600"),
+    ("ibm-plex-mono-latin-400-normal.woff2", "IBM Plex Mono", "400"),
+    ("ibm-plex-mono-latin-500-normal.woff2", "IBM Plex Mono", "500"),
+    ("ibm-plex-mono-latin-600-normal.woff2", "IBM Plex Mono", "600"),
+)
+DOCS_FONT_LICENCES = ("OFL-bricolage-grotesque.txt", "OFL-ibm-plex-sans.txt",
+                      "OFL-ibm-plex-mono.txt")
+
+
+def read_docs_fonts():
+    """{path in the site: bytes} of the fonts and their licences, read
+    beside the tool; raise UsageError naming the first that is missing."""
+    here = os.path.join(os.path.dirname(os.path.realpath(
+        os.path.abspath(__file__))), FONT_DIR)
+    fonts = {}
+    for name in [f[0] for f in DOCS_FONTS] + list(DOCS_FONT_LICENCES):
+        path = os.path.join(here, name)
+        try:
+            with open(path, "rb") as f:
+                fonts[f"fonts/{name}"] = f.read()
+        except OSError as e:
+            raise UsageError(f"docs build: cannot read the font file {path}: "
+                             f"{e.strerror}")
+    return fonts
+
+
+def font_faces():
+    """The @font-face rules of the site's fonts, by relative path."""
+    return "".join(
+        f"@font-face {{ font-family: \"{family}\"; font-style: normal;\n"
+        f"  font-weight: {weight}; font-display: swap;\n"
+        f"  src: url(fonts/{name}) format(\"woff2\"); }}\n"
+        for name, family, weight in DOCS_FONTS)
+
+
 def _clear_out_dir(out):
     """Empty the output directory, or raise UsageError when it holds
     anything but an earlier site."""
@@ -5955,6 +5998,7 @@ def build_docs(config, root, out, markdown):
     """Run the steps and write the site to `out`. Return (exit code,
     error lines)."""
     docs = config["docs"]
+    fonts = read_docs_fonts()
     contracts = load_contracts(root, docs["contracts"])
     site = DocsSite(docs["title"], markdown,
                     {c["name"] for _, _, c in contracts})
@@ -6020,23 +6064,29 @@ def build_docs(config, root, out, markdown):
     site.page("index.html", docs["title"], index)
 
     _clear_out_dir(out)
-    files = dict(site.pages)
-    files["style.css"] = DOCS_CSS
-    files[DOCS_MARKER] = DOCS_MARKER_TEXT
+    texts = dict(site.pages)
+    texts["style.css"] = font_faces() + DOCS_CSS
+    texts[DOCS_MARKER] = DOCS_MARKER_TEXT
+    files = {rel: text.encode("utf-8") for rel, text in texts.items()}
+    files.update(fonts)
     for rel in sorted(files):
         path = os.path.join(out, rel)
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8", newline="\n") as f:
+        with open(path, "wb") as f:
             f.write(files[rel])
     return 0, []
 
 
 # The one stylesheet: black, white and greys only (light, and dark where
 # the reader's system asks for it), readable at phone width (only a code
-# block scrolls sideways), system fonts only.
+# block scrolls sideways), in the fonts the site carries (font_faces).
 DOCS_CSS = """\
 :root { --fg: #111111; --bg: #ffffff; --muted: #555555; --line: #d4d4d4;
-  --soft: #f3f3f3; }
+  --soft: #f3f3f3;
+  --display: "Bricolage Grotesque", "Helvetica Neue", Arial, sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas,
+    monospace; }
 @media (prefers-color-scheme: dark) {
   :root { --fg: #ececec; --bg: #121212; --muted: #a8a8a8; --line: #3c3c3c;
     --soft: #1c1c1c; }
@@ -6044,28 +6094,25 @@ DOCS_CSS = """\
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--bg); color: var(--fg);
-  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Helvetica, Arial,
-  sans-serif; }
+  font: 16px/1.5 var(--body); }
 header { border-bottom: 1px solid var(--line); padding: .75rem 1rem; }
 header a { color: var(--fg); font-weight: 600; text-decoration: none; }
 main { max-width: 52rem; margin: 0 auto; padding: 1rem;
   overflow-wrap: anywhere; }
 a { color: var(--fg); text-underline-offset: 2px; }
+h1, h2, h3 { font-family: var(--display); }
 h1 { font-size: 1.6rem; margin: .5rem 0; }
 h2 { font-size: 1.05rem; margin: 2rem 0 .5rem; padding-bottom: .25rem;
   border-bottom: 1px solid var(--fg); }
-section > h2 { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
-  monospace; }
+section > h2 { font-family: var(--mono); }
 h3 { font-size: 1rem; margin: 1.25rem 0 .5rem; }
-code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
-  monospace; font-size: .9em; }
+code, pre { font-family: var(--mono); font-size: .9em; }
 pre { background: var(--soft); border: 1px solid var(--line);
   padding: .75rem; overflow-x: auto; overflow-wrap: normal; }
 .summary { font-size: 1.1rem; }
 .source { margin: 0; color: var(--muted); }
 .desc { margin: .2rem 0 0; color: var(--muted); }
-.comment { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
-  monospace; font-size: .85em; color: var(--muted); }
+.comment { font-family: var(--mono); font-size: .85em; color: var(--muted); }
 details { margin-top: .2rem; font-size: .9rem; color: var(--muted); }
 summary { cursor: pointer; }
 ul.keys, ul.jobs, ul.env, ul.facts, ul.contracts, ul.pages, ul.users,
@@ -6089,8 +6136,7 @@ ul.tree { list-style: none; margin: 0; padding-left: 1.1rem;
 section > ul.tree { border-left: 0; padding-left: 0; }
 ul.tree li { padding: .2rem 0; }
 .entry { display: flex; justify-content: space-between; gap: 1rem; }
-.meta { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
-  monospace; font-size: .85em; white-space: nowrap; color: var(--muted); }
+.meta { font-family: var(--mono); font-size: .85em; white-space: nowrap; color: var(--muted); }
 table { display: block; overflow-x: auto; border-collapse: collapse; }
 td { border: 1px solid var(--line); padding: .25rem .5rem; }
 thead td { font-weight: 600; }
@@ -6214,6 +6260,8 @@ HELP_FILES = {
                    ("<steps>", "run in order before rendering, each with "
                     "a temporary build directory as its last argument, "
                     "into which it writes <slug>.md pages"),
+                   ("templates/fonts/", "the fonts and their licences "
+                    "beside the tool, copied to fonts/ of the site"),
                    ("<out>", "emptied and rewritten (default: out of the "
                     f"docs section, {DEFAULT_DOCS_OUT}); a non-empty "
                     f"directory without {DOCS_MARKER} is refused")],

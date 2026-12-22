@@ -547,6 +547,9 @@ FILES
   <steps>
       run in order before rendering, each with a temporary build directory
       as its last argument, into which it writes <slug>.md pages
+  templates/fonts/
+      the fonts and their licences beside the tool, copied to fonts/ of the
+      site
   <out>
       emptied and rewritten (default: out of the docs section, _site); a
       non-empty directory without .git-cicd-docs is refused
@@ -584,6 +587,9 @@ FILES
   <steps>
       run in order before rendering, each with a temporary build directory
       as its last argument, into which it writes <slug>.md pages
+  templates/fonts/
+      the fonts and their licences beside the tool, copied to fonts/ of the
+      site
   <out>
       emptied and rewritten (default: out of the docs section, _site); a
       non-empty directory without .git-cicd-docs is refused

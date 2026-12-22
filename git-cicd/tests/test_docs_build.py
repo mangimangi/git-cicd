@@ -5,9 +5,11 @@ directories under its tmp_path. markdown is a dependency of docs build only;
 ci/setup.sh installs it, and the test of its absence removes it itself.
 """
 
+import hashlib
 import json
 import re
 import shutil
+import subprocess
 import sys
 from html.parser import HTMLParser
 from pathlib import Path
@@ -16,6 +18,14 @@ import markdown  # noqa: F401  (docs build needs it; ci/setup.sh installs it)
 import pytest
 
 from tests.conftest import REPO_ROOT, git_cicd
+
+FONT_DIR = REPO_ROOT / "git-cicd" / "templates" / "fonts"
+WOFF2 = ["bricolage-grotesque-latin-opsz-normal.woff2",
+         *[f"ibm-plex-sans-latin-{w}-normal.woff2" for w in (400, 600)],
+         *[f"ibm-plex-mono-latin-{w}-normal.woff2" for w in (400, 500, 600)]]
+LICENCES = ["OFL-bricolage-grotesque.txt", "OFL-ibm-plex-sans.txt",
+            "OFL-ibm-plex-mono.txt"]
+SITE_FONTS = WOFF2 + LICENCES
 
 JOBS = {"test": {"on": ["open"], "branches": ["**"],
                  "steps": ["ci/test.sh"]}}
@@ -180,7 +190,8 @@ def test_build_writes_the_site(site_repo, tmp_path):
     assert set(files_of(out)) == {
         ".git-cicd-docs", "index.html", "style.css", "shared.html",
         "tool-a/index.html", "tool-a/README.html", "tool-a/docs/guide.html",
-        "tool-b/index.html", "tool-b/README.html"}
+        "tool-b/index.html", "tool-b/README.html"} | {
+        f"fonts/{name}" for name in SITE_FONTS}
     index = (out / "index.html").read_text()
     assert "<h1>My tools</h1>" in index
     assert 'href="tool-a/index.html"' in index
@@ -338,10 +349,78 @@ def test_links_are_relative_and_resolve(site_repo, tmp_path):
                     (path, link)
     for path in list(out.rglob("*.html")) + [out / "style.css"]:
         text = path.read_text()
-        assert "http://" not in text.replace(
-            "<!DOCTYPE html>", "") or "src=" not in text
-        assert not re.search(r"""(src|href)=["']?(https?:)?//""", text)
-        assert "@import" not in text and "url(" not in text
+        assert not re.search(
+            r"""((src|href)=|url\(|@import)\s*["']?\s*(https?:)?//""",
+            text), path
+        assert "@import" not in text
+        for url in re.findall(r"url\(([^)]*)\)", text):
+            assert re.fullmatch(r"fonts/[a-z0-9-]+\.woff2", url), url
+            assert (path.parent / url).is_file(), url
+
+
+# ── The fonts ───────────────────────────────────────────────────────────────
+
+def test_the_shipped_fonts_are_the_recorded_ones():
+    """templates/fonts/ holds the six fonts, the licences and SOURCES.md,
+    which records where each font came from and its sha256."""
+    assert {p.name for p in FONT_DIR.iterdir()} == {*SITE_FONTS,
+                                                    "SOURCES.md"}
+    recorded = {}
+    for line in (FONT_DIR / "SOURCES.md").read_text().splitlines():
+        cells = [c.strip().strip("`") for c in line.strip("|").split("|")]
+        if len(cells) == 6 and cells[0].endswith(".woff2"):
+            recorded[cells[0]] = cells[1:]
+    assert set(recorded) == {p.name for p in FONT_DIR.glob("*.woff2")}
+    total = 0
+    for name, (package, version, path, size, sha256) in recorded.items():
+        data = (FONT_DIR / name).read_bytes()
+        assert package.startswith("@fontsource"), name
+        assert re.fullmatch(r"\d+\.\d+\.\d+", version), name
+        assert path == f"files/{name}"
+        assert (int(size), sha256) == (
+            len(data), hashlib.sha256(data).hexdigest()), name
+        total += len(data)
+    assert total < 200_000
+    for name in LICENCES:
+        assert "SIL Open Font License, Version 1.1" in (
+            FONT_DIR / name).read_text()
+
+
+def test_the_site_carries_the_fonts_and_their_licences(site_repo, tmp_path):
+    out = tmp_path / "site"
+    assert build(site_repo, out).returncode == 0
+    assert {p.name for p in (out / "fonts").iterdir()} == set(SITE_FONTS)
+    for name in SITE_FONTS:
+        assert (out / "fonts" / name).read_bytes() == \
+            (FONT_DIR / name).read_bytes(), name
+    css = (out / "style.css").read_text()
+    faces = re.findall(r"@font-face \{([^}]*)\}", css)
+    assert [re.search(r"url\(([^)]*)\)", f).group(1) for f in faces] == [
+        f"fonts/{name}" for name in WOFF2]
+    assert all("font-display: swap" in f for f in faces)
+    assert "font-weight: 200 800" in faces[0]
+
+
+@pytest.mark.parametrize("name", [WOFF2[0], LICENCES[2]])
+def test_a_missing_font_fails_before_the_output_is_emptied(
+        site_repo, tmp_path, name):
+    """The tool copied with its templates, one font file taken away."""
+    out = tmp_path / "site"
+    assert build(site_repo, out).returncode == 0
+    before = files_of(out)
+    tool = tmp_path / "tool"
+    tool.mkdir()
+    shutil.copy(REPO_ROOT / "git-cicd" / "git-cicd", tool / "git-cicd")
+    shutil.copytree(REPO_ROOT / "git-cicd" / "templates", tool / "templates")
+    (tool / "templates" / "fonts" / name).unlink()
+    result = subprocess.run(
+        [sys.executable, str(tool / "git-cicd"), "docs", "build", "--out",
+         str(out)], cwd=site_repo.path, capture_output=True, text=True)
+    assert result.returncode == 2
+    assert len(result.stderr.splitlines()) == 1
+    assert "docs build: cannot read the font file" in result.stderr
+    assert name in result.stderr
+    assert files_of(out) == before
 
 
 def test_the_real_contracts_build(repo, tmp_path):

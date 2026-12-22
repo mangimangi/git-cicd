@@ -7,6 +7,7 @@
       "git-cicd/install.sh",
       "git-cicd/git-host.requires.json",
       "git-cicd/templates/jobs.json",
+      "git-cicd/templates/fonts/**",
       "git-cicd/templates/workflows/open.yml",
       "git-cicd/templates/workflows/merge.yml",
       "git-cicd/templates/workflows/cron.yml",

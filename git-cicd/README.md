@@ -2051,11 +2051,19 @@ The config's `docs` section says what to render (its fields are described in
 - **Output.** `out` (default `_site`, at the repository's root; `--out DIR`
   names another) is emptied and rewritten each build; a non-empty directory
   that holds no site `docs build` wrote (its marker file `.git-cicd-docs`)
-  is refused. The site is static HTML and one CSS file with relative links
-  only, so `index.html` opens from disk; a page fetches nothing from another
+  is refused. The site is static HTML, one CSS file and the fonts it uses,
+  with relative links only, so `index.html` opens from disk; a page fetches nothing from another
   host (a link in a document to another host, or to a file that is not a
   rendered page, is shown as its text). The same inputs give the same bytes:
   no time, no absolute path, a fixed order.
+- **Fonts.** The site carries its own, in `fonts/`: Bricolage Grotesque, IBM
+  Plex Sans and IBM Plex Mono (Latin subset, about 170 KB of woff2), each with
+  its licence beside it (SIL Open Font License 1.1, `OFL-*.txt`). They ship
+  with git-cicd in [templates/fonts/](templates/fonts/), are installed under
+  `.vendored/pkg/git-cicd/templates/fonts/`, and are read beside the tool;
+  one that is missing there ends the build (exit 2) before the output is
+  emptied. [SOURCES.md](templates/fonts/SOURCES.md) records the npm package,
+  version and sha256 of each file.
 - **Markdown.** Rendered with the Python package
   [markdown](https://pypi.org/project/Markdown/), the one dependency of a
   git-cicd command and imported only by `docs build`; without it,
@@ -2066,7 +2074,7 @@ The config's `docs` section says what to render (its fields are described in
 ### The pages
 
 Every page has the same few kinds of section and no theme: black, white and
-greys (light, or dark when the reader's system asks for it), system fonts,
+greys (light, or dark when the reader's system asks for it), the fonts above,
 readable at phone width (only a code block scrolls sideways).
 
 - A section is headed by the file it comes from: `git-semver.json`,
@@ -2168,6 +2176,7 @@ What lands where:
 | `.vendored/pkg/git-cicd/git-host.requires.json` | what git-cicd requires of its host (below) | replaced |
 | `.vendored/pkg/git-cicd/jobs.json` | the jobs git-cicd ships for a repository to include: `check-host` ([The jobs git-cicd ships](#the-jobs-git-cicd-ships)) | replaced; runs only where an include line takes it |
 | `.vendored/pkg/git-cicd/templates/workflows/<trigger>.yml` | the templates `generate` fills, one per generated trigger | replaced |
+| `.vendored/pkg/git-cicd/templates/fonts/` | the fonts `docs build` writes into a site, their licences (`OFL-*.txt`) and `SOURCES.md` | replaced |
 | `.vendored/manifests/git-cicd.schema` | the config schema, for `.vendored/audit` | replaced |
 | `.vendored/configs/git-cicd.json` | your config: the jobs | **created once**, only when missing; never overwritten |
 | `.github/workflows/git-cicd-<trigger>.yml` | the generated workflows: **the repository's**, not in the install manifest | **regenerated on disk on every install**; you commit them (the install pull request may not carry them) |
