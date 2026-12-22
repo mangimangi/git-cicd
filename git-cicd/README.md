@@ -2039,6 +2039,37 @@ The config's `docs` section says what to render (its fields are described in
   (pip install markdown)` and exits 2. Every other command needs only the
   standard library.
 
+### The pages
+
+Every page has the same few kinds of section and no theme: black, white and
+greys (light, or dark when the reader's system asks for it), system fonts,
+readable at phone width (only a code block scrolls sideways).
+
+- A section is headed by the file it comes from: `git-semver.json`,
+  `jobs.json`, `cli.md`, `contract.json`, `git-host.requires.json`.
+- A config key, a job, a variable or a host requirement is its name with
+  pills beside it, each with an icon (a key's type and `required`; a job's
+  triggers, branches and secrets; a variable's access), and one short line:
+  the first sentence of its description (the rest is under *more*). A job's
+  steps are a numbered list. Nothing has column labels.
+- A command is its own `--help`, verbatim, from the package's `docs/cli.md`.
+- Files are a directory tree, access (`r`, `w`, `rw`) and `optional` at the
+  right of each, its format as a comment under it.
+
+### Looking at it locally
+
+From the repository's root, with a `docs` section in the config:
+
+```sh
+python3 -m pip install markdown      # once; ci/setup.sh installs it for the test job
+git-cicd/git-cicd docs build         # or .vendored/pkg/git-cicd/git-cicd docs build
+open _site/index.html                # xdg-open on Linux; any browser, from disk
+```
+
+`--out DIR` writes elsewhere (`--out "$(mktemp -d)"` leaves the checkout
+alone), and `--config PATH` reads another config, for example one that adds
+a `docs` section to a copy of this repository's.
+
 ## Installing
 
 **git-cicd is the package `git-cicd` of `mangimangi/git-cicd`: its vendor

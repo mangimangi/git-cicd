@@ -250,9 +250,11 @@ def test_contract_page_sections(site_repo, tmp_path):
                     "Documents"):
         assert f"<h2>{heading}</h2>" in page, heading
     # fields format and JSON Schema keys, with types
-    assert "<code>jobs</code>" in page and "<code>level</code>" in page
+    assert '<code class="name">jobs</code>' in page
+    assert '<code class="name">level</code>' in page
     assert "string|array" in page
-    assert "<code>format</code>" in page and "<code>kind</code>" in page
+    assert '<code class="name">format</code>' in page
+    assert '<code class="name">kind</code>' in page
     assert "&quot;a&quot;|&quot;b&quot;" in page
     # a description is a short line, the rest under more
     assert "Job name -&gt; job" in page
@@ -270,7 +272,7 @@ def test_contract_page_sections(site_repo, tmp_path):
     # files and variables, a reference to a package not rendered
     assert "<code>thing.json</code>" in page and "a thing" in page
     assert "defined by tool-z" in page
-    assert "<code>TOOL_A_TOKEN</code>" in page
+    assert '<code class="name">TOOL_A_TOKEN</code>' in page
     # host requirements
     assert "branch.required_statuses" in page and "A verdict must pass" in page
     assert ">CICD_READ_TOKEN<" in page
@@ -656,3 +658,140 @@ def test_in_process_build(site_repo, tmp_path, monkeypatch):
     assert git_cicd.main(["docs", "build", "--out", str(out)]) == 0
     assert (out / "index.html").is_file()
     assert sys.modules["markdown"] is not None
+
+
+# ── The page form ───────────────────────────────────────────────────────────
+
+def built_page(site_repo, tmp_path, rel="tool-a/index.html"):
+    out = tmp_path / "site"
+    result = build(site_repo, out)
+    assert result.returncode == 0, result.stderr
+    return out, (out / rel).read_text()
+
+
+def pill(kind, text):
+    return (f'<span class="pill {kind}" title="{kind}"><svg class="icon" '
+            f'viewBox="0 0 16 16" aria-hidden="true"><path d="'
+            f'{git_cicd.PILL_ICONS[kind]}"/></svg>{text}</span>')
+
+
+def test_a_config_key_shows_its_name_and_type_pill(site_repo, tmp_path):
+    _, page = built_page(site_repo, tmp_path)
+    assert ('<li class="key"><div class="row"><code class="name">jobs</code> '
+            + pill("type", "object") + " " + pill("required", "required")
+            + "</div>\n<p class=\"desc\">Job name -&gt; job</p>") in page
+
+
+def test_a_job_shows_its_pills_and_numbered_steps(site_repo, tmp_path):
+    _, page = built_page(site_repo, tmp_path)
+    row = ('<li class="job"><div class="row"><code class="name">check-thing'
+           '</code> ' + " ".join([
+               pill("trigger", "open"), pill("trigger", "cron"),
+               pill("trigger", "cron 0 6 * * 1"), pill("branch", "main"),
+               pill("secret", "CICD_READ_TOKEN")]) + "</div>\n"
+           '<p class="desc">Check Thing</p>\n<ol class="steps">\n')
+    assert row in page
+    assert ('<code class="name">by-hand</code> ' + pill("trigger", "manual"))\
+        in page
+
+
+def test_every_pill_has_an_icon(site_repo, tmp_path):
+    out, _ = built_page(site_repo, tmp_path)
+    for path in out.rglob("*.html"):
+        text = path.read_text()
+        pills = re.findall(r'<span class="pill [a-z]+"[^>]*>(.{0,4})', text)
+        assert all(p == "<svg" for p in pills), path
+    assert set(git_cicd.PILL_ICONS) >= {"type", "required", "trigger",
+                                         "branch", "secret", "access",
+                                         "optional", "scope"}
+
+
+def test_no_column_labels_anywhere(site_repo, tmp_path):
+    out, _ = built_page(site_repo, tmp_path)
+    for path in out.rglob("*.html"):
+        assert not re.search(r"<th[ >]", path.read_text()), path
+
+
+def test_files_are_a_tree_with_access_optional_and_format(site_repo,
+                                                         tmp_path):
+    write_json(site_repo, "tool-a/contract.json", contract_a(files=[
+        {"path": ".vendored/configs/a.json", "access": "rw",
+         "optional": True, "format": "JSON, config.schema",
+         "description": "settings"},
+        {"path": ".vendored/configs/b.json", "access": "r"},
+        {"path": ".vendored/pkg/<vendor>/", "access": "w"},
+        {"path": "top.json", "owner": "tool-b", "access": "r"}]))
+    _, page = built_page(site_repo, tmp_path)
+    assert (
+        '<ul class="tree">\n'
+        '<li class="dir"><div class="entry"><code>.vendored/</code></div>\n'
+        '<ul class="tree">\n'
+        '<li class="dir"><div class="entry"><code>configs/</code></div>\n'
+        '<ul class="tree">\n'
+        '<li class="leaf"><div class="entry"><code>a.json</code>'
+        '<span class="meta">rw optional</span></div>\n'
+        '<div class="comment"># JSON, config.schema</div>\n'
+        '<p class="desc">settings</p>\n</li>\n'
+        '<li class="leaf"><div class="entry"><code>b.json</code>'
+        '<span class="meta">r</span></div>\n</li>\n</ul>\n</li>\n'
+        '<li class="dir"><div class="entry"><code>pkg/</code></div>\n'
+        '<ul class="tree">\n'
+        '<li class="dir"><div class="entry"><code>&lt;vendor&gt;/</code>'
+        '<span class="meta">w</span></div>\n</li>\n</ul>\n</li>\n'
+        '</ul>\n</li>\n'
+        '<li class="leaf"><div class="entry"><code>top.json</code>'
+        '<span class="meta">r</span></div>\n'
+        '<p class="desc">defined by <a href="../tool-b/index.html">tool-b'
+        '</a></p>\n</li>\n</ul>\n') in page
+
+
+def test_commands_are_their_help_verbatim(site_repo, tmp_path):
+    _, page = built_page(site_repo, tmp_path)
+    assert ('<h3><code>tool-a</code></h3>\n<pre class="help">usage: tool-a '
+            '[-h] COMMAND\n\nFILES\n  thing.json\n      read\n\n'
+            'EXIT STATUS\n  0  ok</pre>') in page
+
+
+def colours(css):
+    """Every colour value the stylesheet names, as (r, g, b)."""
+    found = []
+    for value in re.findall(r"#[0-9a-fA-F]{3,8}\b", css):
+        h = value[1:]
+        if len(h) in (3, 4):
+            h = "".join(c * 2 for c in h[:3])
+        found.append(tuple(int(h[i:i + 2], 16) for i in (0, 2, 4)))
+    for value in re.findall(r"rgba?\(([^)]*)\)", css):
+        found.append(tuple(int(float(v)) for v in
+                           re.split(r"[ ,/]+", value.strip())[:3]))
+    return found
+
+
+def test_black_white_and_greys_only_light_and_dark(site_repo, tmp_path):
+    out, _ = built_page(site_repo, tmp_path)
+    css = (out / "style.css").read_text()
+    used = colours(css)
+    assert used
+    assert all(r == g == b for r, g, b in used), used
+    assert not re.search(r"\b(hsla?|oklch|lab|lch|color)\(", css)
+    named = re.findall(r":\s*([a-z]+)\s*;", css)
+    for word in named:
+        assert word not in ("red", "blue", "green", "orange", "purple",
+                            "navy", "teal"), word
+    assert "@media (prefers-color-scheme: dark)" in css
+    dark = css[css.index("@media (prefers-color-scheme: dark)"):]
+    assert "--bg:" in dark and "--fg:" in dark
+    # no colour in any page either: icons draw in the text's colour
+    for path in out.rglob("*.html"):
+        text = path.read_text()
+        assert "style=" not in text and "fill=\"#" not in text
+
+
+def test_readable_at_phone_width(site_repo, tmp_path):
+    out, page = built_page(site_repo, tmp_path)
+    assert ('<meta name="viewport" content="width=device-width, '
+            'initial-scale=1">') in page
+    css = (out / "style.css").read_text()
+    assert "overflow-wrap: anywhere" in css  # long names wrap
+    assert re.search(r"pre \{[^}]*overflow-x: auto", css)  # code scrolls
+    assert "flex-wrap: wrap" in css  # pills wrap under the name
+    assert not re.search(r"(?<![-\w])width:\s*\d+px", css)  # no fixed width

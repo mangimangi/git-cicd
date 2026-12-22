@@ -5564,22 +5564,51 @@ def _desc(text):
     return out
 
 
+def _row(name, pills):
+    """A name with its pills beside it, on one line that wraps."""
+    return (f"<div class=\"row\"><code class=\"name\">{_e(name)}</code>"
+            + render_pills(pills) + "</div>\n")
+
+
 def render_config_keys(keys):
     items = []
     for k in keys:
+        pills = [("type", k["type"])] if k["type"] else []
+        if k["required"]:
+            pills.append(("required", "required"))
         items.append(
-            "<li class=\"key\">"
-            + f"<span class=\"name\"><code>{_e(k['key'])}</code></span>"
-            + render_pills([("type", k["type"])] if k["type"] else [])
-            + (render_pills([("required", "required")]) if k["required"]
-               else "")
-            + "\n" + _desc(k["description"]) + "</li>\n")
+            "<li class=\"key\">" + _row(k["key"], pills)
+            + _desc(k["description"]) + "</li>\n")
     return "<ul class=\"keys\">\n" + "".join(items) + "</ul>\n"
 
 
+# The icon of each kind of pill: an inline SVG drawn in the text's colour
+# (currentColor), so the page fetches nothing and has no colour of its own.
+PILL_ICONS = {
+    "type": "M5 2.5C3.5 2.5 3.5 4 3.5 5S3 7.5 2 8c1 .5 1.5 1.5 1.5 3s0 2.5 "
+            "1.5 2.5M11 2.5c1.5 0 1.5 1.5 1.5 2.5s.5 2.5 1.5 3c-1 .5-1.5 "
+            "1.5-1.5 3s0 2.5-1.5 2.5",
+    "required": "M8 2.5v11M3.2 5.2l9.6 5.6M12.8 5.2l-9.6 5.6",
+    "trigger": "M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zM8 4.5V8l2.5 1.5",
+    "branch": "M4.5 2.5v11M4.5 10c0-3 7-2 7-5.5M11.5 2.5a1 1 0 1 0 0 2 1 1 "
+              "0 0 0 0-2zM4.5 12.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2z",
+    "secret": "M6 10a3.5 3.5 0 1 1 2.6-1.1L13.5 13.5M11 11l1.5-1.5",
+    "access": "M3 3.5h7l3 3v6h-10zM10 3.5v3h3",
+    "optional": "M5.5 6a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5M8 12.5v.5",
+    "scope": "M2.5 8h11M8 2.5c2 2 2 9 0 11M8 2.5c-2 2-2 9 0 11M8 2.5a5.5 "
+             "5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11z",
+}
+
+
+def pill_icon(kind):
+    return ("<svg class=\"icon\" viewBox=\"0 0 16 16\" aria-hidden=\"true\">"
+            f"<path d=\"{PILL_ICONS[kind]}\"/></svg>")
+
+
 def render_pills(pills):
-    """Pills beside a name: (kind, text) each."""
-    return "".join(f" <span class=\"pill {_e(kind)}\">{_e(text)}</span>"
+    """Pills beside a name: (kind, text) each, with the kind's icon."""
+    return "".join(f" <span class=\"pill {kind}\" title=\"{kind}\">"
+                   f"{pill_icon(kind)}{_e(text)}</span>"
                    for kind, text in pills)
 
 
@@ -5604,48 +5633,74 @@ def render_jobs(jobs):
                          "</code></li>\n")
         name = job.get("name") or key
         items.append(
-            "<li class=\"job\">"
-            f"<span class=\"name\"><code>{_e(key)}</code></span>"
-            + render_pills(job_pills(job)) + "\n"
+            "<li class=\"job\">" + _row(key, job_pills(job))
             + f"<p class=\"desc\">{_e(name)}</p>\n"
             + "<ol class=\"steps\">\n" + "".join(steps) + "</ol>\n</li>\n")
     return "<ul class=\"jobs\">\n" + "".join(items) + "</ul>\n"
 
 
-def render_files(site, here, entries):
-    items = []
+def _defined_by(site, here, owner):
+    """The line under a reference: the package that defines it, linked when
+    its page is in the site."""
+    if owner in site.contract_names:
+        href = site.link(here, posixpath.join(owner, "index.html"))
+        return (f"<p class=\"desc\">defined by <a href=\"{href}\">"
+                f"{_e(owner)}</a></p>\n")
+    return f"<p class=\"desc\">defined by {_e(owner)}</p>\n"
+
+
+def file_tree(entries):
+    """The files' paths as a tree: {name: (entry or None, children)} with a
+    directory named with a trailing /, in the order the paths come."""
+    tree = {}
     for entry in entries:
-        pills = [("access", entry["access"])]
-        if entry.get("optional"):
-            pills.append(("optional", "optional"))
-        owner = entry.get("owner")
-        line = (f"<p class=\"desc\">defined by <a href=\""
-                f"{site.link(here, posixpath.join(owner, 'index.html'))}\">"
-                f"{_e(owner)}</a></p>\n" if owner in site.contract_names
-                else f"<p class=\"desc\">defined by {_e(owner)}</p>\n"
-                if owner else "")
+        parts = entry["path"].rstrip("/").split("/")
+        node = tree
+        for part in parts[:-1]:
+            node = node.setdefault(part + "/", [None, {}])[1]
+        last = parts[-1] + ("/" if entry["path"].endswith("/") else "")
+        node.setdefault(last, [None, {}])[0] = entry
+    return tree
+
+
+def render_tree(site, here, tree):
+    items = []
+    for name, (entry, children) in tree.items():
+        meta = ""
+        under = ""
+        if entry is not None:
+            meta = entry["access"] + (" optional" if entry.get("optional")
+                                      else "")
+            meta = f"<span class=\"meta\">{_e(meta)}</span>"
+            if entry.get("format"):
+                under += (f"<div class=\"comment\"># {_e(entry['format'])}"
+                          "</div>\n")
+            if entry.get("owner"):
+                under += _defined_by(site, here, entry["owner"])
+            under += _desc(entry.get("description", ""))
+        cls = "dir" if name.endswith("/") else "leaf"
         items.append(
-            f"<li class=\"file\"><code>{_e(entry['path'])}</code>"
-            + render_pills(pills) + "\n"
-            + (f"<p class=\"format\">{_e(entry['format'])}</p>\n"
-               if entry.get("format") else "")
-            + line + _desc(entry.get("description", "")) + "</li>\n")
-    return "<ul class=\"files\">\n" + "".join(items) + "</ul>\n"
+            f"<li class=\"{cls}\"><div class=\"entry\"><code>{_e(name)}"
+            f"</code>{meta}</div>\n{under}"
+            + (render_tree(site, here, children) if children else "")
+            + "</li>\n")
+    return "<ul class=\"tree\">\n" + "".join(items) + "</ul>\n"
+
+
+def render_files(site, here, entries):
+    """What a package reads and writes, as a directory tree: access and
+    optional at the right of each file, its format as a comment under it."""
+    return render_tree(site, here, file_tree(entries))
 
 
 def render_env(site, here, entries):
     items = []
     for entry in entries:
         owner = entry.get("owner")
-        line = (f"<p class=\"desc\">defined by <a href=\""
-                f"{site.link(here, posixpath.join(owner, 'index.html'))}\">"
-                f"{_e(owner)}</a></p>\n" if owner in site.contract_names
-                else f"<p class=\"desc\">defined by {_e(owner)}</p>\n"
-                if owner else "")
+        line = _defined_by(site, here, owner) if owner else ""
         items.append(
-            f"<li class=\"var\"><span class=\"name\"><code>"
-            f"{_e(entry['name'])}</code></span>"
-            + render_pills([("access", entry.get("access", "r"))]) + "\n"
+            "<li class=\"var\">"
+            + _row(entry["name"], [("access", entry.get("access", "r"))])
             + line + _desc(entry.get("description", "")) + "</li>\n")
     return "<ul class=\"env\">\n" + "".join(items) + "</ul>\n"
 
@@ -5655,9 +5710,8 @@ def render_requires(statements):
     for s in statements:
         scope = s.get("pattern") or s.get("name")
         items.append(
-            f"<li class=\"fact\"><span class=\"name\"><code>"
-            f"{_e(s['fact'])}</code></span>"
-            + render_pills([("scope", scope)] if scope else []) + "\n"
+            "<li class=\"fact\">"
+            + _row(s["fact"], [("scope", scope)] if scope else [])
             + _desc(s.get("why", "")) + "</li>\n")
     return "<ul class=\"facts\">\n" + "".join(items) + "</ul>\n"
 
@@ -5942,10 +5996,71 @@ def build_docs(config, root, out, markdown):
     return 0, []
 
 
+# The one stylesheet: black, white and greys only (light, and dark where
+# the reader's system asks for it), readable at phone width (only a code
+# block scrolls sideways), system fonts only.
 DOCS_CSS = """\
-body { font-family: sans-serif; max-width: 52rem; margin: 0 auto;
-  padding: 1rem; line-height: 1.5; }
-pre { overflow-x: auto; }
+:root { --fg: #111111; --bg: #ffffff; --muted: #555555; --line: #d4d4d4;
+  --soft: #f3f3f3; }
+@media (prefers-color-scheme: dark) {
+  :root { --fg: #ececec; --bg: #121212; --muted: #a8a8a8; --line: #3c3c3c;
+    --soft: #1c1c1c; }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--fg);
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Helvetica, Arial,
+  sans-serif; }
+header { border-bottom: 1px solid var(--line); padding: .75rem 1rem; }
+header a { color: var(--fg); font-weight: 600; text-decoration: none; }
+main { max-width: 52rem; margin: 0 auto; padding: 1rem;
+  overflow-wrap: anywhere; }
+a { color: var(--fg); text-underline-offset: 2px; }
+h1 { font-size: 1.6rem; margin: .5rem 0; }
+h2 { font-size: 1.05rem; margin: 2rem 0 .5rem; padding-bottom: .25rem;
+  border-bottom: 1px solid var(--fg); }
+section > h2 { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
+  monospace; }
+h3 { font-size: 1rem; margin: 1.25rem 0 .5rem; }
+code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
+  monospace; font-size: .9em; }
+pre { background: var(--soft); border: 1px solid var(--line);
+  padding: .75rem; overflow-x: auto; overflow-wrap: normal; }
+.summary { font-size: 1.1rem; }
+.source { margin: 0; color: var(--muted); }
+.desc { margin: .2rem 0 0; color: var(--muted); }
+.comment { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
+  monospace; font-size: .85em; color: var(--muted); }
+details { margin-top: .2rem; font-size: .9rem; color: var(--muted); }
+summary { cursor: pointer; }
+ul.keys, ul.jobs, ul.env, ul.facts, ul.contracts, ul.pages, ul.users,
+section.shared > ul { list-style: none; padding: 0; margin: 0; }
+ul.keys > li, ul.jobs > li, ul.env > li, ul.facts > li, ul.contracts > li,
+ul.pages > li, section.shared > ul > li { padding: .6rem 0;
+  border-bottom: 1px solid var(--line); }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.row .name { font-weight: 600; margin-right: .25rem; }
+.pill { display: inline-flex; align-items: center; gap: .25rem;
+  border: 1px solid var(--line); border-radius: 999px; padding: 0 .5rem;
+  font-size: .78rem; line-height: 1.5; color: var(--fg); }
+.pill.secret, .pill.required { border-color: var(--fg); }
+.icon { width: .85em; height: .85em; flex: none; fill: none;
+  stroke: currentColor; stroke-width: 1.5; stroke-linecap: round;
+  stroke-linejoin: round; }
+ol.steps { margin: .4rem 0 0; padding-left: 1.6rem; }
+ol.steps li { padding: .1rem 0; }
+ul.tree { list-style: none; margin: 0; padding-left: 1.1rem;
+  border-left: 1px solid var(--line); }
+section > ul.tree { border-left: 0; padding-left: 0; }
+ul.tree li { padding: .2rem 0; }
+.entry { display: flex; justify-content: space-between; gap: 1rem; }
+.meta { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
+  monospace; font-size: .85em; white-space: nowrap; color: var(--muted); }
+table { display: block; overflow-x: auto; border-collapse: collapse; }
+td { border: 1px solid var(--line); padding: .25rem .5rem; }
+thead td { font-weight: 600; }
+blockquote { margin: 0; padding-left: 1rem; border-left: 3px solid
+  var(--line); color: var(--muted); }
 """
 
 
