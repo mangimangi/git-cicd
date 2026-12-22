@@ -5,12 +5,14 @@
 load helpers
 
 # The venv's interpreter. FAIL_PYTEST, FAIL_TOTAL and FAIL_FILE (a file name)
-# make pytest, the total report or that file's report fail.
+# make pytest, the total report or that file's report fail; NO_XDIST makes
+# pytest-xdist not importable (it is importable otherwise).
 venv_python() {
     stub "$1" '
 case "$*" in
     --version) echo "Python 3.11.99" ;;
-    "-m coverage run -m pytest tests/ -v") [ -z "${FAIL_PYTEST:-}" ] || exit 1 ;;
+    "-c import xdist") [ -z "${NO_XDIST:-}" ] || exit 1 ;;
+    "-m coverage run -m pytest tests/ -v"*) [ -z "${FAIL_PYTEST:-}" ] || exit 1 ;;
     "-m coverage report --fail-under=99") [ -z "${FAIL_TOTAL:-}" ] || exit 2 ;;
     "-m coverage report --include="*)
         file="${4#--include=}"
@@ -37,7 +39,7 @@ setup() {
     [ "$status" -eq 0 ]
     logged "python --version"
     logged "python -m coverage erase"
-    logged "python -m coverage run -m pytest tests/ -v"
+    logged "python -m coverage run -m pytest tests/ -v -n auto"
     logged "python -m coverage combine --quiet"
     logged "python -m coverage report --fail-under=99"
     logged "python -m coverage report --include=git-semver --format=total --fail-under=99"
@@ -77,6 +79,80 @@ setup() {
     [[ "$output" == *"ci/test.sh: git-semver is at 95.0% line coverage, below 99%"* ]]
 }
 
+@test "with pytest-xdist, pytest runs in parallel, one worker per core" {
+    run bash "$ROOT/ci/test.sh"
+    [ "$status" -eq 0 ]
+    logged "python -c import xdist"
+    logged "python -m coverage run -m pytest tests/ -v -n auto"
+    [[ "$output" != *"pytest-xdist"* ]]
+}
+
+@test "without pytest-xdist, pytest runs serially with one line saying so, also in CI" {
+    export NO_XDIST=1 CI=true
+    run bash "$ROOT/ci/test.sh"
+    [ "$status" -eq 0 ]
+    logged "python -m coverage run -m pytest tests/ -v"
+    [ "$(grep -c "pytest-xdist" <<< "$output")" -eq 1 ]
+    [[ "$output" == *"ci/test.sh: pytest-xdist is not installed; pytest runs serially (run: git-cicd/git-cicd check --setup (from the repository's root))"* ]]
+}
+
+@test "in parallel, the total and per-file gates still fail the step" {
+    export FAIL_TOTAL=1 FAIL_FILE=release
+    run bash "$ROOT/ci/test.sh"
+    [ "$status" -eq 1 ]
+    logged "python -m coverage run -m pytest tests/ -v -n auto"
+    [[ "$output" == *"ci/test.sh: total line coverage is below 99%"* ]]
+    [[ "$output" == *"ci/test.sh: release is at 95.0% line coverage, below 99%"* ]]
+}
+
+# gnu_parallel <cores>: a `parallel` in $STUBS that is GNU parallel, and an
+# nproc saying <cores> (the sandbox's PATH has neither otherwise).
+gnu_parallel() {
+    stub parallel 'echo "GNU parallel 20231122"'
+    stub nproc "echo $1"
+}
+
+@test "with GNU parallel and more than one core, bats runs its files in parallel, each file's tests in turn" {
+    gnu_parallel 4
+    run bash "$ROOT/ci/test.sh"
+    [ "$status" -eq 0 ]
+    logged "bats --jobs 4 --no-parallelize-within-files tests/bats"
+    [[ "$output" != *"one after another"* ]]
+}
+
+@test "without GNU parallel, bats runs its files one after another with one line saying so, also in CI" {
+    export CI=true
+    run bash "$ROOT/ci/test.sh"
+    [ "$status" -eq 0 ]
+    logged "bats tests/bats"
+    [ "$(grep -c "one after another" <<< "$output")" -eq 1 ]
+    [[ "$output" == *"ci/test.sh: GNU parallel is not installed; bats runs its files one after another"* ]]
+}
+
+@test "a parallel that is not GNU parallel is not used" {
+    stub parallel 'exit 0'
+    stub nproc "echo 4"
+    run bash "$ROOT/ci/test.sh"
+    [ "$status" -eq 0 ]
+    logged "bats tests/bats"
+}
+
+@test "with one core, bats runs its files one after another with one line saying so" {
+    gnu_parallel 1
+    run bash "$ROOT/ci/test.sh"
+    [ "$status" -eq 0 ]
+    logged "bats tests/bats"
+    [[ "$output" == *"ci/test.sh: one core; bats runs its files one after another"* ]]
+}
+
+@test "in parallel, failing bats tests still fail the step" {
+    gnu_parallel 4
+    export FAIL_BATS=1
+    run bash "$ROOT/ci/test.sh"
+    [ "$status" -eq 1 ]
+    logged "bats --jobs 4 --no-parallelize-within-files tests/bats"
+}
+
 @test "fails when the bats tests fail" {
     export FAIL_BATS=1
     run bash "$ROOT/ci/test.sh"
@@ -89,7 +165,7 @@ setup() {
     stub bats
     run bash "$ROOT/ci/test.sh"
     [ "$status" -eq 0 ]
-    logged "python3 -m coverage run -m pytest tests/ -v"
+    logged "python3 -m coverage run -m pytest tests/ -v -n auto"
     logged "bats tests/bats"
 }
 

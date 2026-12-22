@@ -4,7 +4,9 @@
 #
 # Coverage measures the two shipped Python scripts, git-semver and release
 # (pyproject.toml, [tool.coverage.*]), including runs a test starts as a
-# subprocess; this script combines the per-process data, prints the per-file
+# subprocess (and every pytest-xdist worker: pytest runs in parallel when
+# pytest-xdist is installed, serially with one line saying so when it is not);
+# this script combines the per-process data, prints the per-file
 # report with missing lines, and fails when the total or either file is below
 # 99%. Then it runs the bats tests under tests/bats/.
 #
@@ -14,6 +16,25 @@
 # coverage 7.10+, and a bats on PATH. Every part runs even when an earlier one
 # fails; the exit status is non-zero when any failed.
 set -euo pipefail
+
+# bats_jobs: the arguments that run the bats files in parallel, one per core
+# (bats --jobs, which needs GNU parallel on PATH; setup does not install it,
+# it is a system package), each file's tests one after another
+# (--no-parallelize-within-files: splitting these short files measured
+# slower, 12-14s against 3s, gcd-d294.2). Without GNU parallel, or with one
+# core, none: the files run one after another, with one line saying so,
+# never a failure.
+bats_jobs() {
+    local cores
+    cores="$(nproc 2>/dev/null || echo 1)"
+    if ! { parallel --version 2>/dev/null || true; } | grep -q "^GNU parallel"; then
+        echo "ci/test.sh: GNU parallel is not installed; bats runs its files one after another" >&2
+    elif [ "$cores" -lt 2 ]; then
+        echo "ci/test.sh: one core; bats runs its files one after another" >&2
+    else
+        echo "--jobs $cores --no-parallelize-within-files"
+    fi
+}
 
 FLOOR="$(sed -n 's/^requires-python *= *">= *\([0-9][0-9.]*\)".*/\1/p' pyproject.toml | head -n1)"
 VENV="${XDG_CACHE_HOME:-$HOME/.cache}/git-semver-ci/venv-$FLOOR"
@@ -43,7 +64,17 @@ fi
 status=0
 
 "$PYTHON" -m coverage erase
-"$PYTHON" -m coverage run -m pytest tests/ -v || status=1
+# In parallel (pytest-xdist, `-n auto`: one worker per core) when it is
+# installed: coverage's subprocess patch measures each worker like any other
+# Python subprocess, and the combine below joins their data. Otherwise
+# serially, with one line saying so: never a failure.
+XDIST=()
+if "$PYTHON" -c "import xdist" 2>/dev/null; then
+    XDIST=(-n auto)
+else
+    echo "ci/test.sh: pytest-xdist is not installed; pytest runs serially ($SETUP_HINT)"
+fi
+"$PYTHON" -m coverage run -m pytest tests/ -v "${XDIST[@]}" || status=1
 "$PYTHON" -m coverage combine --quiet || status=1
 "$PYTHON" -m coverage report --fail-under="$MIN_COVERAGE" || {
     echo "ci/test.sh: total line coverage is below $MIN_COVERAGE%" >&2
@@ -60,5 +91,6 @@ for file in "${COVERED[@]}"; do
     fi
 done
 
-"$BATS" tests/bats || status=1
+# shellcheck disable=SC2046 # bats_jobs is words or nothing
+"$BATS" $(bats_jobs) tests/bats || status=1
 exit "$status"

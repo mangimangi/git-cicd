@@ -5,7 +5,8 @@
 # Reads the Python floor from requires-python in pyproject.toml, uses that
 # Python if present (python3.X, the runner tool cache) or installs it with uv
 # (itself installed into a small venv when missing), and installs the test-only
-# dependencies (pytest, coverage 7.10+ for subprocess measurement, pyyaml) into
+# dependencies (pytest, coverage 7.10+ for subprocess measurement, pyyaml, and
+# pytest-xdist, with which ci/test.sh runs pytest in parallel) into
 # a virtualenv the test step finds on disk. No Python version is written in the
 # workflow or the config: this script is the only place that decides it.
 #
@@ -61,7 +62,7 @@ fi
 
 "$PYTHON" -m venv --clear "$VENV"
 "$VENV/bin/python" -m pip install --quiet --upgrade pip
-"$VENV/bin/python" -m pip install --quiet pytest "coverage>=7.10" pyyaml
+"$VENV/bin/python" -m pip install --quiet pytest "coverage>=7.10" pyyaml pytest-xdist
 "$VENV/bin/python" --version
 
 if BATS="$(command -v bats 2>/dev/null)"; then

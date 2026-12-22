@@ -1,9 +1,12 @@
-"""An include line's limit may narrow a taken job's triggers (`on`).
+"""An include line's limit states a taken job's triggers (`on`), schedule
+(`cron`) and branches (`branches`).
 
-A limit's `on` keeps a subset of the job's own triggers (possibly none);
-absent, the job keeps all of them. The narrowed job is the one the
-normalized config holds, so decide, generate, verify, check and the report
-all see it. Each test builds its scratch repository itself (rule 13).
+A limit's `on` replaces the job's own triggers (any distinct ones, or
+none), its `cron` the schedule and its `branches` the branches; absent, the
+job keeps the file's. Every check of a repository's own job applies to the
+resulting job, which is the one the normalized config holds, so decide,
+generate, verify, check and the report all see it. Each test builds its
+scratch repository itself (rule 13).
 """
 
 import json
@@ -66,12 +69,12 @@ def test_absent_keeps_the_job_as_declared(shared):
     assert jobs["nightly"]["cron"] == "0 3 * * *"
 
 
-def test_a_subset_narrows_in_the_jobs_own_order(shared):
+def test_a_subset_replaces_the_jobs_triggers(shared):
     narrowed = jobs_of(shared, taking(nightly={"on": ["open"]}))["nightly"]
     assert narrowed["on"] == ["open"]
     assert narrowed["cron"] is None
     kept = jobs_of(shared, taking(nightly={"on": ["open", "cron"]}))
-    assert kept["nightly"]["on"] == ["cron", "open"]
+    assert kept["nightly"]["on"] == ["open", "cron"]
     assert kept["nightly"]["cron"] == "0 3 * * *"
 
 
@@ -83,15 +86,18 @@ def test_empty_makes_the_job_manual_only(shared):
     assert shared.run("validate").returncode == 0
 
 
-def test_a_trigger_the_job_does_not_declare_is_refused_in_one_line(shared):
-    lines = refused(shared, taking(weekly={"secrets": ["CICD_READ_TOKEN"],
-                                           "on": ["open"]}))
-    hits = [l for l in lines if "trigger" in l]
-    assert len(hits) == 1, lines
-    assert hits[0].endswith(
-        f"{CONFIG_FILE}: include {SHARED}: job weekly: trigger open is not "
-        "in the job's on (it declares: cron); an include line can only "
-        "narrow a job's triggers")
+def test_a_trigger_the_job_does_not_declare_is_taken(shared):
+    weekly = jobs_of(shared, taking(weekly={"secrets": ["CICD_READ_TOKEN"],
+                                            "on": ["open"]}))["weekly"]
+    assert weekly["on"] == ["open"]
+    assert weekly["cron"] is None
+    assert shared.run("validate").returncode == 0
+    base = shared.commit("base")
+    shared.write("src/x", "x")
+    head = shared.commit("change")
+    _, jobs = decide(shared, "--trigger=open", "--target=main",
+                     "--source=feature", f"--base={base}", f"--head={head}")
+    assert jobs["weekly"]["needed"] is True
 
 
 def test_empty_on_a_job_without_manual_runs_is_refused(shared):
@@ -117,8 +123,12 @@ def test_a_malformed_on_is_refused(shared, value):
 
 def test_the_limit_object_names_on_when_it_is_not_an_object(shared):
     lines = refused(shared, taking(nightly=[]))
-    assert any("the limit must be an object (secrets, permissions, on)" in l
-               for l in lines), lines
+    assert any("the limit must be an object (secrets, permissions, on, "
+               "cron, branches)" in l for l in lines), lines
+    lines = refused(shared, taking(nightly={"schedule": "0 3 * * *"}))
+    assert any(f"include {SHARED}: job nightly: unknown field schedule in "
+               "the limit (allowed: secrets, permissions, on, cron, "
+               "branches)" in l for l in lines), lines
 
 
 def test_medici_dev_line_validates_against_git_vendoreds_jobs(repo):
@@ -198,7 +208,8 @@ def test_generate_writes_no_cron_workflow_without_a_cron_job(shared):
     manual = (shared.path / manual_path("weekly")).read_text()
     assert "workflow_dispatch" in manual
     assert "Weekly / " in manual
-    assert "schedule:" not in (shared.path / OPEN).read_text()
+    # and the Open workflow: no job is on open either
+    assert not (shared.path / OPEN).exists()
     result = shared.run("verify")
     assert result.returncode == 0, result.stdout + result.stderr
 
@@ -230,3 +241,147 @@ def test_check_and_its_report_show_the_narrowed_job(shared):
     line = next(l for l in result.stdout.splitlines()
                 if l.strip().startswith("Nightly /"))
     assert "not needed" in line
+
+
+# ── the limit's cron and branches ───────────────────────────────────────────
+
+WEEKLY_LINE = {"secrets": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"],
+               "on": ["cron"], "cron": "17 6 * * 1"}
+
+
+def test_weekly_update_vendored_line_against_git_vendoreds_jobs(repo):
+    """The planning doc's weekly line, against the real
+    git-vendored/templates/jobs.json: update-vendored on cron at 17 6 * * 1
+    on main, and still by hand."""
+    shipped = REPO_ROOT / "git-vendored" / "templates" / "jobs.json"
+    installed = ".vendored/pkg/git-vendored/jobs.json"
+    repo.write(installed, shipped.read_text())
+    job = json.loads(shipped.read_text())["jobs"]["update-vendored"]
+    assert job["on"] == [] and "cron" not in job
+    for step in job["steps"]:
+        repo.script(step[0] if isinstance(step, list) else step)
+    repo.install_tool()
+    repo.config({"jobs": {}, "include": [{"path": installed, "jobs": {
+        "update-vendored": WEEKLY_LINE}}]})
+    result = repo.run("validate")
+    assert result.returncode == 0, result.stderr
+    taken = git_cicd.load_config(str(repo.path))["jobs"]["update-vendored"]
+    assert taken["on"] == ["cron"] and taken["cron"] == "17 6 * * 1"
+    assert taken["branches"] == ["main"] and taken["manual"] is True
+    result = repo.run("generate")
+    assert result.returncode == 0, result.stderr
+    assert '"17 6 * * 1"' in (repo.path / CRON).read_text()
+    assert "workflow_dispatch" in (
+        repo.path / manual_path("update-vendored")).read_text()
+    assert repo.run("verify").returncode == 0
+    head = repo.commit()
+    repo.git("update-ref", "refs/remotes/origin/main", head)
+    _, jobs = decide(repo, "--trigger=cron", "--cron=17 6 * * 1")
+    assert jobs["update-vendored"]["needed"] is True, jobs
+
+
+def test_a_limit_cron_without_cron_in_on_is_refused(shared):
+    lines = refused(shared, taking(nightly={"on": ["open"],
+                                            "cron": "0 4 * * *"}))
+    assert any(l.endswith(f"{CONFIG_FILE}: include {SHARED}: job nightly: "
+                          "cron is set but on does not contain cron")
+               for l in lines), lines
+    # strict has no cron in its own on and the limit keeps it
+    lines = refused(shared, taking(strict={"cron": "0 4 * * *"}))
+    assert any(f"include {SHARED}: job strict: cron is set but on does not "
+               "contain cron" in l for l in lines), lines
+
+
+def test_cron_with_no_schedule_anywhere_is_refused(shared):
+    lines = refused(shared, taking(strict={"on": ["cron"],
+                                           "branches": ["main"]}))
+    assert any(l.endswith(f"{CONFIG_FILE}: include {SHARED}: job strict: on "
+                          "contains cron but no cron expression is given; "
+                          "give cron in the include line's limit")
+               for l in lines), lines
+
+
+def test_the_files_schedule_stays_when_the_limit_gives_none(shared):
+    nightly = jobs_of(shared, taking(nightly={"on": ["cron"]}))["nightly"]
+    assert nightly["on"] == ["cron"] and nightly["cron"] == "0 3 * * *"
+
+
+def test_a_limit_cron_replaces_the_files(shared):
+    nightly = jobs_of(shared, taking(nightly={"cron": "5 1 * * *"}))[
+        "nightly"]
+    assert nightly["on"] == ["cron", "open"]
+    assert nightly["cron"] == "5 1 * * *"
+    assert shared.run("generate").returncode == 0
+    cron = (shared.path / CRON).read_text()
+    assert '"5 1 * * *"' in cron and '"0 3 * * *"' not in cron
+
+
+def test_limit_branches_replace_the_jobs(shared):
+    strict = jobs_of(shared, taking(strict={"branches": ["release/*"]}))[
+        "strict"]
+    assert strict["branches"] == ["release/*"]
+    base = shared.commit("base")
+    shared.write("src/x", "x")
+    head = shared.commit("change")
+    common = ["--trigger=open", "--source=feature", f"--base={base}",
+              f"--head={head}"]
+    _, jobs = decide(shared, "--target=release/1", *common)
+    assert jobs["strict"]["needed"] is True
+    _, jobs = decide(shared, "--target=main", *common)
+    assert jobs["strict"]["needed"] is False
+
+
+def test_a_glob_branch_on_a_cron_job_is_refused(shared):
+    lines = refused(shared, taking(nightly={"branches": ["release/*"]}))
+    assert any(l.endswith(f"{CONFIG_FILE}: include {SHARED}: job nightly: a "
+                          "cron job's branches are literal names; "
+                          "'release/*' is a pattern") for l in lines), lines
+
+
+def test_an_expression_in_merge_branches_is_refused(shared):
+    lines = refused(shared, taking(strict={"on": ["merge"],
+                                           "branches": ["${{ x }}"]}))
+    assert any(f"{CONFIG_FILE}: include {SHARED}: job strict: branches "
+               "pattern '${{ x }}' contains ${{ or a control character" in l
+               for l in lines), lines
+
+
+def test_an_expression_in_open_branches_is_refused(shared):
+    lines = refused(shared, taking(strict={"branches": ["${{ x }}"]}))
+    assert any(f"{CONFIG_FILE}: include {SHARED}: job strict: branches "
+               "pattern '${{ x }}' contains ${{ or a control character, "
+               "which cannot be written into the Open workflow's trigger"
+               in l for l in lines), lines
+
+
+@pytest.mark.parametrize("value", [[], "main", [1], None])
+def test_malformed_limit_branches_are_refused(shared, value):
+    lines = refused(shared, taking(strict={"branches": value}))
+    assert any(f"include {SHARED}: job strict: the limit's branches must be "
+               "a non-empty array of patterns" in l for l in lines), lines
+
+
+def test_an_empty_pattern_in_limit_branches_is_refused(shared):
+    lines = refused(shared, taking(strict={"branches": [""]}))
+    assert any(f"{CONFIG_FILE}: include {SHARED}: job strict: branches "
+               "contains an empty pattern" in l for l in lines), lines
+
+
+@pytest.mark.parametrize("value", ["0 3 * *", 5, "", None, ["0 3 * * *"]])
+def test_a_malformed_limit_cron_is_refused(shared, value):
+    lines = refused(shared, taking(nightly={"cron": value}))
+    assert any(f"include {SHARED}: job nightly: the limit's cron must be a "
+               "five-field cron expression" in l for l in lines), lines
+
+
+def test_write_on_open_is_refused_for_the_resulting_job(shared):
+    shared.write(SHARED, json.dumps({"jobs": {"writer": {
+        "on": ["merge"], "branches": ["main"], "steps": ["ci/test.sh"],
+        "permissions": {"contents": "write"}}}}) + "\n")
+    limit = {"permissions": {"contents": "write"}}
+    shared.config(taking(writer=limit))
+    assert shared.run("validate").returncode == 0
+    lines = refused(shared, taking(writer=dict(limit, on=["open"])))
+    assert any(f"{CONFIG_FILE}: include {SHARED}: job writer: permission "
+               "contents: write is not allowed on a job with open in on" in l
+               for l in lines), lines

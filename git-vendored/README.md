@@ -161,7 +161,7 @@ VENDORED_OVERRIDES='git-vendored=<sha>' python3 .vendored/install git-vendored
 ```
 
 - Before anything changes, the value is checked and the ref of every vendor it names in the run is looked up: a malformed value (a pair without a key or a ref, a file that cannot be read, is not valid JSON or is not an object of non-empty strings) or a ref the vendor does not have stops the run with an error naming it, and nothing is changed. A key that names no vendor of the run is said once and is not an error.
-- The vendor is fetched at the override's commit (`git init` and `git fetch --depth 1 <url> <sha>`), whatever kind of ref it is, and its `install.sh` runs from that checkout as for a release, with `VENDOR_REF` set to the ref (the positional version argument is the bare version when the ref is a `vX.Y.Z` tag, else the ref). This installs the ref's files only for a vendor whose `install.sh` installs from `VENDOR_CHECKOUT` (git-vendored's own does).
+- The vendor is fetched at the override's commit (`git init` and `git fetch --depth 1 <url> <sha>`), whatever kind of ref it is, and its `install.sh` runs from that checkout as for a release, with `VENDOR_REF` set to the ref (the positional version argument is the bare version when the ref is a `vX.Y.Z` tag, else the ref). A package vendor's installer (`<package>/install.sh`) at a ref that is no version (a branch, a tag other than `vX.Y.Z` or `<package>/vX.Y.Z`) is given the ref's commit instead, as both `VENDOR_REF` and the argument: the 40-hex id every package installer accepts beside its versions (git-cicd's, git-semver's and git-vendored's refuse a branch name). An installer that fails at an override fails the run (exit 1), its error shown, for `all`, one vendor and through the handover alike. This installs the ref's files only for a vendor whose `install.sh` installs from `VENDOR_CHECKOUT` (git-vendored's own does).
 - `.vendored/manifests/<vendor>.version` records the ref (the bare `X.Y.Z` when the ref is a `vX.Y.Z` tag) and `.commit` the sha. The vendor counts as up to date only when both are the recorded ones, so a branch that moved is installed again.
 - One line per overridden vendor says so: `::warning::<vendor>: installing override <ref> (<sha>), not a release; labels not consulted`. Labels are not consulted for it, and `--allow-labelled` does not matter. Any other vendor in the same run resolves as usual, labels included.
 - **`--pr` is refused while `VENDORED_OVERRIDES` is set** (to a non-empty value), before anything is changed or pushed: an install at an unreleased ref is for a test workspace and is never proposed to a repository. This refusal comes before the missing-token one, so it is the reason given in CI or not and with a write token or without. A pull request is also never opened for a result installed at an override.
@@ -189,7 +189,7 @@ GitHub starts no workflows for a pull request opened with a workflow's own `GITH
 - **`--allow-workflow-token`** opens the PR with the workflow's own token on purpose, as before: its description then says in one line that no checks will run.
 - **Outside CI** (`GITHUB_ACTIONS` unset) nothing is checked, and the PR is opened with whatever token `gh` has.
 
-If the PR cannot be opened after the branch was pushed, the install names the branch, says how to open the PR by hand and exits non-zero; a PR that already exists for the branch is reused.
+If the PR cannot be opened after the branch was pushed, the install names the branch, says how to open the PR by hand and exits non-zero; a PR that already exists for the branch is reused, its title and description updated to what the branch now installs (`gh pr edit`; if they cannot be updated, the install names the branch and exits non-zero).
 
 **Auto-merge.** One rule decides for a PR that updates one vendor and for one that updates several (`all` with more than one new release, on `chore/install-vendors`): auto-merge (squash, when checks pass) is requested when **every vendor the PR changes** has `"automerge": true`, and not when any one of them has it `false` or unset. Only the changed vendors decide: one an `all` run skipped (unreadable, refused for a label) or found current does not count. The PR description says which in one line: `**Auto-merge:** requested: every updated vendor (a, b) allows it`, or `**Auto-merge:** not requested: c does not allow it`. Where the host does not allow auto-merge the request is refused, the PR stays open and the run still succeeds, printing `Auto-merge could not be requested for <url> ...; the pull request stays open for a person to merge`. A removal (`.vendored/remove --pr`) never requests it.
 
@@ -259,12 +259,18 @@ Take them with an include line in `.vendored/configs/git-cicd.json` (git-cicd's 
 
 then run `.vendored/pkg/git-cicd/git-cicd generate` and commit the workflows it writes. The file names its source, `"source": "git-vendored"`, so the rows of its jobs show as `<name> / git-vendored:<job>` in every repository that takes them (git-cicd 0.9.0 and later): `Update Vendored / git-vendored:update-vendored`, `Remove Vendored / git-vendored:remove-vendored` and `Update Vendored Workspace / git-vendored:update-vendored-workspace`, in the check runs, the manual workflows' names, the report and the job summary. The limit on each job is the most it may ask for: `update-vendored` asks for `CICD_WRITE_TOKEN` (the pull request) and `CICD_READ_TOKEN` (private vendors and their dependencies), `remove-vendored` for `CICD_WRITE_TOKEN` alone, and neither for a permission, and a later `jobs.json` that asks for more makes the config invalid until the line is widened. A config that has its own job named `update-vendored` or `remove-vendored` renames or removes it first: a job name is taken once.
 
-- **`update-vendored`** (Update Vendored): started, never scheduled (`"on": []`), on `main`, by hand (Actions tab -> **Manual** workflow) or from another repository (`git-cicd start update-vendored`). Its step runs `.vendored/install <vendor> --version <version> --pr --deps=install` from the repository's root, plus `--private` when `private` is `true`. Inputs: `vendor` (default `all`), `version` (default `latest`), `private` (`false` or `true`, default `false`; needed once, when adding a private vendor). It declares `CICD_WRITE_TOKEN` and `CICD_READ_TOKEN`: `CICD_READ_TOKEN` reaches `.vendored/install` unchanged and reads private vendors and their dependencies (else `CICD_WRITE_TOKEN` does); `GH_TOKEN` is set from `CICD_WRITE_TOKEN` when it is set, so the pull request's checks run (see [`--pr` in CI needs `CICD_WRITE_TOKEN`](#--pr-in-ci-needs-cicd_write_token)). `--allow-labelled` is never passed.
+- **`update-vendored`** (Update Vendored): started, never scheduled in the shipped file (`"on": []`; an include line may schedule it, see "Your own schedule or settings" below), on `main`, by hand (Actions tab -> **Manual** workflow) or from another repository (`git-cicd start update-vendored`). Its step runs `.vendored/install <vendor> --version <version> --pr --deps=install` from the repository's root, plus `--private` when `private` is `true`. Inputs: `vendor` (default `all`), `version` (default `latest`), `private` (`false` or `true`, default `false`; needed once, when adding a private vendor). It declares `CICD_WRITE_TOKEN` and `CICD_READ_TOKEN`: `CICD_READ_TOKEN` reaches `.vendored/install` unchanged and reads private vendors and their dependencies (else `CICD_WRITE_TOKEN` does); `GH_TOKEN` is set from `CICD_WRITE_TOKEN` when it is set, so the pull request's checks run (see [`--pr` in CI needs `CICD_WRITE_TOKEN`](#--pr-in-ci-needs-cicd_write_token)). `--allow-labelled` is never passed.
 - **`remove-vendored`** (Remove Vendored): started by hand only (`"on": []`), on `main`. Its step runs `.vendored/remove <vendor> --pr` from the repository's root, which commits the removal on `chore/remove-<vendor>`, pushes it and opens the pull request (never auto-merged; see [Removing a Vendor](#removing-a-vendor)). Input: `vendor` (required; an empty value is refused before anything runs). It hands `CICD_WRITE_TOKEN` to `.vendored/remove`, which also becomes `GH_TOKEN`.
 
 Each input reaches the command as one argument, never through a shell, so a value is passed verbatim and never executed; no token is printed.
 
-**Your own schedule or settings.** `update-vendored` and `remove-vendored` are started, not scheduled. A repository that wants another trigger (a `cron`, other branches, another secret) does not include that job: it declares its own job in its config, with the shipped script as its step, for example
+**Your own schedule or settings.** `update-vendored` and `remove-vendored` are shipped started, not scheduled. A repository that wants another trigger, a schedule or other branches states them in the include line's limit (`on`, `cron` and `branches`, which replace the shipped job's; git-cicd 0.10.0 and later; see git-cicd's README, "Inheriting a job from a file"). Weekly, Mondays 06:17 UTC on `main`, and still by hand:
+
+```json
+"update-vendored": {"secrets": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"], "on": ["cron"], "cron": "17 6 * * 1"}
+```
+
+then run `generate` and commit the cron workflow it writes. Only for what a limit cannot state (other steps or inputs, another secret) does a repository not include the job: it declares its own job in its config, with the shipped script as its step, for example
 
 ```json
 "update-vendored": {
@@ -297,7 +303,7 @@ Secrets, declared by purpose even where one token can do both: `CICD_READ_TOKEN`
 "include": [{"path": ".vendored/pkg/git-vendored/jobs.json", "jobs": {"update-vendored": {"secrets": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]}, "remove-vendored": {"secrets": ["CICD_WRITE_TOKEN"]}, "update-vendored-workspace": {"secrets": ["CICD_READ_TOKEN", "CICD_WRITE_TOKEN"]}}}]
 ```
 
-A workspace that pays for runner minutes can drop the daily schedule and start the job by hand only: git-cicd's include line can narrow a taken job's triggers (`on` in its limit, git-cicd 0.9.0 and later; see git-cicd's README, "Inheriting a job from a file"), and `"on": []` keeps it as a manual job. medici-dev takes it so:
+An include line's limit may change the job's schedule (`cron` in its limit, git-cicd 0.10.0 and later) or drop it: a workspace that pays for runner minutes can start the job by hand only, as git-cicd's include line states a taken job's triggers (`on` in its limit, git-cicd 0.9.0 and later; see git-cicd's README, "Inheriting a job from a file"), and `"on": []` keeps it as a manual job. medici-dev takes it so:
 
 ```json
 "update-vendored-workspace": {"secrets": ["CICD_READ_TOKEN", "CICD_WRITE_TOKEN"], "on": []}
@@ -326,14 +332,14 @@ Each vendor has its own config file at `.vendored/configs/<vendor>.json`:
 |-------|----------|-------------|
 | `repo` | yes | A git URL of the vendor, or the `owner/name` shorthand for github.com; stored as given |
 | `install_branch` | yes | Branch prefix for vendor update PRs |
-| `allowed` | no | Glob patterns of vendor-managed files that users *can* edit |
+| `allowed` | no | Patterns ([path patterns](#path-patterns)) of vendor-managed files that users *can* edit |
 | `private` | no | If `true`, the vendor is read with `CICD_READ_TOKEN` (else `CICD_WRITE_TOKEN`) |
 | `automerge` | no | If `true`, request auto-merge on vendor update PRs (default: `false`). A PR that updates several vendors (`chore/install-vendors`) requests it only when every vendor it changes has `true`; one with `false` or unset is enough to not request it, and a vendor the run skipped does not count. Where the host does not allow auto-merge, the request is ignored and the PR stays open |
 | `dogfood` | no | If `true`, skips `VENDOR_INSTALL_DIR` (installs into framework paths) |
 
 **Backwards compatibility:** If `.vendored/configs/` has no `.json` files, the framework falls back to reading from a monolithic `.vendored/config.json` with a `vendors` key. The first time `install` runs after upgrading, it automatically migrates the monolithic config into per-vendor files.
 
-**Note:** The `protected` field is preserved in per-vendor config for v1 fallback compatibility. Protection rules are derived automatically from manifests at `.vendored/manifests/<vendor>.files`. For v1 vendors without manifests, `check` falls back to config `protected` patterns.
+**Note:** The `protected` field is preserved in per-vendor config for v1 fallback compatibility. Protection rules are derived automatically from manifests at `.vendored/manifests/<vendor>.files`. For v1 vendors without manifests, `check` falls back to config `protected` patterns ([path patterns](#path-patterns)).
 
 ## Vendor Contract
 
@@ -445,6 +451,7 @@ Dependency modes (`--deps`):
 - Exception: PRs from branches matching `install_branch` prefix bypass checks for that vendor
 - `allowed` and `install_branch` are read from the vendor's registry at the base branch (the registry on the branch only for a vendor new on it), so a pull request cannot widen the exemptions it is checked against; `.vendored/install --pr` names an update's branch from the registry as it was before the update
 - Fallback: for v1 vendors without manifests, config `protected` patterns are used
+- <a id="path-patterns"></a>Path patterns (`protected`, `allowed`) match the whole path from the repository's root, with one matcher: `*` matches any characters within one path segment (never `/`), `?` one character other than `/`, `**` any number of segments: a trailing `dir/**` matches everything under `dir`, and a `**/` segment may also match no directory (`docs/**/*.md` matches `docs/a.md`); every other character is literal. There is no fallback to the file's name: `a/**/b/**/x.py` does not match `a/d/x.py` (from 0.7.5; before, `*` crossed `/` and a pattern with `**` could match by the file's name alone)
 
 This prevents accidental edits to vendor-managed files while allowing the automated update workflow to function.
 

@@ -41,14 +41,14 @@ exit 0'
     [[ "$output" == *'cannot read requires-python (">=X.Y") from pyproject.toml'* ]]
 }
 
-@test "uses python<floor> from PATH and builds the venv with the test deps" {
+@test "uses python<floor> from PATH and builds the venv with the test deps, pytest-xdist among them" {
     fake_python python3.11
     run bash "$ROOT/ci/setup.sh"
     [ "$status" -eq 0 ]
     [[ "$output" == *"using Python 3.11 at $STUBS/python3.11"* ]]
     logged "python3.11 -m venv --clear $VENV"
     logged ".fakepy -m pip install --quiet --upgrade pip"
-    logged ".fakepy -m pip install --quiet pytest coverage>=7.10 pyyaml"
+    logged ".fakepy -m pip install --quiet pytest coverage>=7.10 pyyaml pytest-xdist"
     logged ".fakepy --version"
 }
 

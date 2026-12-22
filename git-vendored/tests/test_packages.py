@@ -538,3 +538,126 @@ class TestPackageDependency:
         with pytest.raises(SystemExit):
             _main(monkeypatch, consumer.url, "--deps=install")
         assert "Dependency 'b':" in capsys.readouterr().out
+
+
+# ── a branch override of a package with a strict installer (gcd-42c1.3) ──
+
+# As git-cicd's and git-semver's <package>/install.sh: it takes only a
+# version, a <package>/vX.Y.Z tag or a 40-hex commit (VENDOR_REF, else $1),
+# and records VENDOR_REF and $1.
+STRICT_INSTALL_SH = """#!/bin/bash
+set -euo pipefail
+SEMVER='[0-9]+\\.[0-9]+\\.[0-9]+'
+GIVEN="${VENDOR_REF:-${1:?}}"
+if ! [[ "$GIVEN" =~ ^v?$SEMVER$ || "$GIVEN" =~ ^[0-9a-f]{40}$ ||
+        "$GIVEN" =~ ^[a-z]+/v$SEMVER$ ]]; then
+    echo "Error: install.sh was given '$GIVEN', which is neither a version nor a commit id" >&2
+    exit 1
+fi
+mkdir -p "$VENDOR_INSTALL_DIR"
+cp "$VENDOR_CHECKOUT/$VENDOR_PACKAGE/tool.sh" "$VENDOR_INSTALL_DIR/tool.sh"
+printf '%s|%s\\n' "$VENDOR_REF" "$1" > "$VENDOR_INSTALL_DIR/env.txt"
+printf '%s\\n' "$VENDOR_INSTALL_DIR/tool.sh" "$VENDOR_INSTALL_DIR/env.txt" \\
+    > "$VENDOR_MANIFEST"
+"""
+
+
+def strict_suite(vendor_repo):
+    """Packages a and b with strict installers, tagged a/v1.0.0 and
+    b/v1.0.0; a branch `next` one commit on changes both tools. Returns
+    (repo, next's sha); main is checked out."""
+    repo = vendor_repo("strict")
+    for p in ("a", "b"):
+        repo.write(f"{p}/install.sh", STRICT_INSTALL_SH)
+        repo.write(f"{p}/tool.sh", f"echo {p} 1.0.0\n")
+    repo.commit("1.0.0")
+    repo.tag("a/v1.0.0")
+    repo.tag("b/v1.0.0")
+    repo.git("checkout", "-q", "-b", "next")
+    for p in ("a", "b"):
+        repo.write(f"{p}/tool.sh", f"echo {p} next\n")
+    sha = repo.commit("next")
+    repo.git("checkout", "-q", "main")
+    return repo, sha
+
+
+def _pkg_file(adopter, name, file):
+    return (adopter / ".vendored" / "pkg" / name / file).read_text().strip()
+
+
+class TestBranchOverrideOfAPackage:
+    def _registered(self, vendor_repo, adopter, monkeypatch):
+        repo, sha = strict_suite(vendor_repo)
+        _main(monkeypatch, f"{repo.url}:a")
+        _main(monkeypatch, f"{repo.url}:b")
+        assert manifest(adopter, "a", "version") == "1.0.0"
+        return repo, sha
+
+    @pytest.mark.parametrize("target,key", [("all", "url"), ("a", "name")])
+    def test_installed_at_the_branch_and_recorded(
+            self, vendor_repo, adopter, monkeypatch, capsys, target, key):
+        repo, sha = self._registered(vendor_repo, adopter, monkeypatch)
+        capsys.readouterr()
+        monkeypatch.setenv("VENDORED_OVERRIDES",
+                           f"{repo.url if key == 'url' else 'a'}=next")
+        _main(monkeypatch, target)
+        out = capsys.readouterr().out
+        assert f"a: installing override next ({sha})" in out
+        # the installer is handed the branch's commit, which every installer
+        # here accepts; the manifest records the branch and the commit
+        assert _pkg_file(adopter, "a", "env.txt") == f"{sha}|{sha}"
+        assert _pkg_file(adopter, "a", "tool.sh") == "echo a next"
+        assert manifest(adopter, "a", "version") == "next"
+        assert manifest(adopter, "a", "commit") == sha
+        if key == "url":
+            assert manifest(adopter, "b", "version") == "next"
+            assert _pkg_file(adopter, "b", "tool.sh") == "echo b next"
+
+    def test_the_branch_moved_installs_again(self, vendor_repo, adopter,
+                                             monkeypatch, capsys):
+        repo, sha = self._registered(vendor_repo, adopter, monkeypatch)
+        monkeypatch.setenv("VENDORED_OVERRIDES", "a=next")
+        _main(monkeypatch, "a")
+        repo.git("checkout", "-q", "next")
+        repo.write("a/tool.sh", "echo a later\n")
+        later = repo.commit("later")
+        repo.git("checkout", "-q", "main")
+        capsys.readouterr()
+        _main(monkeypatch, "a")
+        assert manifest(adopter, "a", "version") == "next"
+        assert manifest(adopter, "a", "commit") == later != sha
+        assert _pkg_file(adopter, "a", "tool.sh") == "echo a later"
+        assert _pkg_file(adopter, "a", "env.txt") == f"{later}|{later}"
+
+    def test_a_version_tag_override_still_hands_the_tag(
+            self, vendor_repo, adopter, monkeypatch):
+        repo, _ = self._registered(vendor_repo, adopter, monkeypatch)
+        repo.git("tag", "a/v1.1.0", "next")
+        monkeypatch.setenv("VENDORED_OVERRIDES", "a=a/v1.1.0")
+        _main(monkeypatch, "a")
+        assert manifest(adopter, "a", "version") == "1.1.0"
+        assert _pkg_file(adopter, "a", "env.txt") == "a/v1.1.0|1.1.0"
+
+    @pytest.mark.parametrize("target", ["all", "a"])
+    def test_an_override_that_cannot_be_installed_fails_the_run(
+            self, vendor_repo, adopter, monkeypatch, capsys, target):
+        """Run as a process: the installer's error is shown and the exit
+        status is non-zero, for all and for one vendor."""
+        repo, _ = self._registered(vendor_repo, adopter, monkeypatch)
+        repo.git("checkout", "-q", "next")
+        repo.write("a/install.sh", "#!/bin/bash\n"
+                   "echo 'a: cannot install this' >&2\nexit 3\n")
+        repo.commit("broken")
+        repo.git("checkout", "-q", "main")
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("CICD_READ_TOKEN", "CICD_WRITE_TOKEN",
+                            "GH_TOKEN", "GITHUB_TOKEN", "VENDOR_PAT")}
+        env["VENDORED_OVERRIDES"] = "a=next"
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "templates" / "install"), target],
+            capture_output=True, text=True, cwd=str(adopter), env=env)
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert "a: cannot install this" in result.stderr
+        assert f"a/install.sh failed for {repo.url}:a (exit 3)" in \
+            result.stdout
+        assert manifest(adopter, "a", "version") == "1.0.0"

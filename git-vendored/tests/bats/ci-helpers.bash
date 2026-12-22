@@ -57,7 +57,9 @@ write_pyproject() {
 # make, logs them, and runs "-" (an inline script) with the real python3 so
 # the per-file coverage check in ci/test.sh is exercised for real. It reports
 # itself as Python $STUB_PY_VERSION (default 3.11.99), also to the version
-# check ci/setup.sh makes, whatever version the real python3 is.
+# check ci/setup.sh makes, whatever version the real python3 is. pytest-xdist
+# is importable unless STUB_XDIST_STATUS is non-zero, whatever the real
+# python3 has.
 fake_python() {
     local dest="$1"
     mkdir -p "$(dirname "$dest")"
@@ -72,6 +74,7 @@ case "${1:-}" in
             *git-vendored-coverage.pth*) exit "${STUB_HOOK_STATUS:-0}" ;;
             *sysconfig*) mkdir -p "$STUB_SITE"; echo "$STUB_SITE"; exit 0 ;;
             *"import pytest, yaml, coverage"*) exit "${STUB_IMPORT_STATUS:-0}" ;;
+            *"import xdist"*) exit "${STUB_XDIST_STATUS:-0}" ;;
             *"import coverage"*) exit "${STUB_COVERAGE_STATUS:-0}" ;;
             *sys.version_info*)
                 exec "$REAL_PYTHON3" - "${STUB_PY_VERSION:-3.11.99}" "$2" <<'PY'

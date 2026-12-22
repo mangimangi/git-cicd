@@ -1,0 +1,47 @@
+{
+  "format": 1,
+  "name": "git-semver",
+  "summary": "Tells a repository's versions, raises them in a pull request and releases them on merge.",
+  "config": [
+    {"path": ".vendored/configs/git-semver.json", "schema": "templates/config.schema",
+     "description": "the components and their files"},
+    {"path": "release-labels.json", "schema": "templates/labels.schema",
+     "description": "labels on released versions"}
+  ],
+  "jobs": "templates/jobs.json",
+  "commands": [
+    {"name": "git-semver", "help": "docs/cli.md"},
+    {"name": "release", "help": "docs/cli.md"}
+  ],
+  "files": [
+    {"path": ".vendored/configs/git-semver.json", "access": "r",
+     "format": "JSON, config.schema", "description": "components and their files"},
+    {"path": "VERSION", "access": "rw",
+     "format": "one line, X.Y.Z", "description": "a component's version_file"},
+    {"path": "CHANGELOG.md", "access": "rw", "optional": true,
+     "format": "Markdown", "description": "a component's changelog"},
+    {"path": "release-labels.json", "access": "rw", "optional": true,
+     "format": "JSON, labels.schema", "description": "written by label and unlabel"},
+    {"path": "<updates path>", "access": "rw", "optional": true,
+     "format": "any text", "description": "files updates rewrites on a bump"}
+  ],
+  "env": [
+    {"name": "CICD_WRITE_TOKEN", "owner": "git-cicd", "access": "r"},
+    {"name": "CICD_SOURCE_BRANCH", "owner": "git-cicd", "access": "r"},
+    {"name": "CICD_TARGET_BRANCH", "owner": "git-cicd", "access": "r"},
+    {"name": "CICD_BASE", "owner": "git-cicd", "access": "r"},
+    {"name": "CICD_HEAD", "owner": "git-cicd", "access": "r"},
+    {"name": "CICD_TRIGGER", "owner": "git-cicd", "access": "r"},
+    {"name": "CICD_INPUT_<NAME>", "owner": "git-cicd", "access": "r"},
+    {"name": "VENDORED_OVERRIDES", "owner": "git-vendored", "access": "r"},
+    {"name": "GITHUB_TOKEN", "owner": "git-cicd", "access": "r"},
+    {"name": "GH_TOKEN", "owner": "git-vendored", "access": "r"},
+    {"name": "GITHUB_EVENT_NAME", "access": "r", "description": "push or workflow_dispatch"},
+    {"name": "GITHUB_EVENT_BEFORE", "access": "r", "description": "commit before a push"},
+    {"name": "GITHUB_SHA", "access": "r", "description": "the commit a run is for"},
+    {"name": "GITHUB_REPOSITORY", "access": "r", "description": "owner/repo for release pages"},
+    {"name": "INPUT_<NAME>", "access": "r", "description": "a manual input outside git-cicd"}
+  ],
+  "requires": "git-host.requires.json",
+  "docs": ["README.md", "docs/README.md"]
+}

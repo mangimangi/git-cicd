@@ -2,6 +2,41 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.12.0] - 2026-12-22
+
+### Upgrading
+- Nothing to do: a config without `docs` means what it meant, and no command but the new `docs build` needs anything beyond the standard library and git. A config that adds a `docs` section needs this release installed first: 0.11.0 refuses it (`config: unknown field docs`).
+
+### Added
+- `git-cicd docs build [--out DIR] [--config PATH]` writes a static documentation site from the config's new `docs` section (`title`, `contracts`, `out`, default `_site`, and `steps`, in `templates/config.schema` and checked by `validate`): a front page, a page per package contract, a page of the files and variables several packages share, a page per document a contract names and a page per Markdown file a build step writes (`<slug>.md` with `name`/`description` front matter; a step runs like a job's, with the build directory appended). Static HTML and one CSS file, relative links only, nothing fetched from another host; the same inputs give byte-identical output. A broken contract fails with one line per problem (exit 2), a failing step exits 1. Markdown is rendered with the Python package markdown, imported by `docs build` only; without it, one line and exit 2 (gcd-03f3.3)
+- The page form: black, white and greys, light and dark (`prefers-color-scheme`), readable at phone width; each section headed by the file it comes from; a config key or a job is its name with pills (type; trigger, branch, secret; each with an inline icon) and one short line, a job's steps a numbered list, no column labels; commands are their `--help` verbatim; files are a directory tree with access and `optional` at the right and the format as a comment (gcd-03f3.4)
+- `templates/contract.schema` (JSON Schema 2020-12): what a package reads, writes and offers, in a `contract.json` at its root; a shared file or variable is defined by the package that owns it and referenced with `owner`. `contract.json` for git-cicd (gcd-03f3.1)
+- Every command's `--help` (the top level, each subcommand, `workspace` and `docs`) ends in `FILES` and `EXIT STATUS`; `docs/cli.md` holds each `--help`, generated and kept current by `tests/test_cli_md.py` (gcd-03f3.2)
+
+### Changed
+- `workspace check --help` and `workspace list --help` wrap their description to the terminal instead of printing it on one line (gcd-03f3.2)
+- README: "A documentation site" (the `docs` section, steps, output, markdown; "The pages"; "Looking at it locally"), the `docs` row of the config's fields and the `docs build` row of "Commands" (gcd-03f3.3, gcd-03f3.4)
+
+## [0.11.0] - 2026-12-22
+
+### Upgrading
+- The workflows regenerate on update: run `git-cicd generate` and commit what it writes, the Open workflow (and its removal when no job has `open` in `on`). A config whose open jobs name `**` (or a pattern a GitHub branch filter reads differently) gets the Open workflow it had, byte for byte.
+- What a consumer sees: a pull request into a branch no `open` job names starts no workflow: no `Checks / git-cicd:run` check and no `Verdict / git-cicd:verdict` status. Branch protection that requires the verdict on such a branch must be changed, or a job must name the branch; a tool waiting on the verdict (medici's `.medici/local-check.yaml` `host_checks`) must first know whether the target is one a job names. `git-cicd decide` and a local `git-cicd check --target <branch>` are unchanged and answer that offline. README, "Upgrading to 0.11.0".
+
+### Changed
+- The Open workflow starts only on a pull request into a branch an open job names (gcd-4f9f): its pull_request branches are the union, in config order without duplicates, of the branches of every job with open in on, after the include lines are applied (['main'] when every open job is on main), so a pull request into another branch (a plan or integration branch) starts no runner job. The union holding `**`, or a pattern a GitHub branch filter reads differently (?, +, [, ], !, \, a **/ segment, ***), writes no branches filter at all and generate says so for such a pattern; without an open job the Open workflow is not generated (generate removes it, verify fails while it is there). validate refuses `${{` or a control character in an open job's branches, as for a merge job's. No paths filter: a pull request into a branch a job names always gets a verdict. The Merge workflow already started only for its jobs' branches (gcd-13c9, 0.3.0) and is unchanged; one function now computes both filters (gcd-4f9f.1)
+- README ("The generated workflows": "Branch filters", the mapping between git-cicd's branch patterns and GitHub's filter patterns stated once for Open and Merge; the Open workflow's Event; "The report and the `Verdict / git-cicd:verdict` status"; "Upgrading to 0.11.0") and docs/what-a-run-costs.md (gcd-4f9f.2)
+
+## [0.10.0] - 2026-12-22
+
+### Upgrading
+- Nothing to do: existing include lines mean what they meant (a limit's `on` of `[]` or a subset of the job's triggers runs the job on exactly those, as before; absent, the job keeps the file's triggers). Update git-cicd, git-vendored and git-semver together as before (one `.vendored/install all`).
+- Newly possible: an include line's limit may state a taken job's triggers, schedule and branches. Its `on` may add a trigger the file's job does not declare, `cron` sets the schedule and `branches` the branches, so a repository can run git-vendored's `update-vendored` weekly (and still by hand) without declaring a job of its own: `"update-vendored": {"secrets": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"], "on": ["cron"], "cron": "17 6 * * 1"}`, then `generate` and commit the cron workflow.
+
+### Changed
+- changed: an include line's limit states when a taken job runs: its `on` replaces the job's triggers (any distinct ones of `open`, `merge`, `cron`, or none) instead of narrowing them, a new `cron` (five fields) replaces the schedule (allowed only when the resulting `on` has `cron`; required then when the file's job has none; absent, the file's stays) and a new `branches` (non-empty array of patterns) replaces the branches. The limit is laid over the file's job before it is validated, so every check of a repository's own job (no `write` on `open`, literal branch names for `cron`, no `${{` in `merge` branches, no empty pattern) applies to the resulting job, each error naming the config, the include line and the job; a resulting `cron` with no schedule says to give `cron` in the include line's limit. `"on": []` on a job with `"manual": false` is still refused; secrets, permissions, steps, setup, inputs, paths and name are as before. The refusal `trigger X is not in the job's on (...); an include line can only narrow a job's triggers` is gone (gcd-42c1.1)
+- README ("Inheriting a job from a file": "A limit states when the job runs", the failures; "The jobs git-cicd ships"; "A workspace") and `templates/config.schema`'s `include` describe what a limit can state, with the weekly `update-vendored` line (gcd-42c1.2)
+
 ## [0.9.0] - 2026-12-13
 
 ### Upgrading

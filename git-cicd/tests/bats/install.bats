@@ -48,7 +48,7 @@ install() {
     done
     cmp "$ROOT/templates/config.json" .vendored/configs/git-cicd.json
     cmp "$ROOT/templates/config.schema" .vendored/manifests/git-cicd.schema
-    [ -f .github/workflows/git-cicd-open.yml ]
+    [ ! -e .github/workflows/git-cicd-open.yml ]   # no job has open
     [ ! -e .github/workflows/git-cicd-merge.yml ]  # no job has merge
     [ ! -e .github/workflows/git-cicd-cron.yml ]   # no job has cron
     # no job allows manual runs: no manual workflow at all
@@ -88,7 +88,7 @@ install() {
     printf '#!/bin/sh\nexit 0\n' > ci/nightly.sh
     chmod +x ci/nightly.sh
     cat > .vendored/configs/git-cicd.json <<'JSON'
-{"jobs": {"nightly": {"on": ["cron"], "cron": "0 3 * * *",
+{"jobs": {"nightly": {"on": ["cron", "open"], "cron": "0 3 * * *",
                       "branches": ["main"], "steps": ["ci/nightly.sh"]}}}
 JSON
     cp .vendored/configs/git-cicd.json "$BATS_TEST_TMPDIR/config.before"

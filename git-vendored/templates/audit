@@ -7,6 +7,7 @@ audit = config validation (advisory warnings, on-demand).
 
 Usage:
     python3 .vendored/audit
+    python3 .vendored/audit -h|--help
 
 Checks performed:
     1. Required fields -- every required field in schema is present in config
@@ -159,7 +160,32 @@ def audit_config(vendor_name, config, schema, field_index):
     return results
 
 
+HELP = """\
+usage: audit [-h]
+
+Check each installed vendor's config against the schema it installed:
+required fields, unknown fields, a field in the wrong vendor's config, and
+basic types. Advisory: warnings do not fail. Run from the repository's root.
+
+options:
+  -h, --help  show this help message and exit
+
+FILES
+  .vendored/manifests/<vendor>.schema
+      each installed vendor's config schema (fields format)
+  .vendored/configs/<vendor>.json
+      each vendor's config, checked against its schema
+
+EXIT STATUS
+  0  no errors (warnings are OK)
+  1  errors: a required field missing or a type mismatch
+"""
+
+
 def main():
+    if sys.argv[1:] in (["-h"], ["--help"]):
+        print(HELP, end="")
+        sys.exit(0)
     schemas = load_schemas()
 
     if not schemas:

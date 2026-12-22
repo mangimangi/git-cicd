@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.7.6] - 2026-12-22
+
+### Added
+- `contract.json` at the package's root: its config file, jobs file, commands, the files and variables it reads and writes in a repository (`.vendored/config.json`, `.vendored/configs/<vendor>.json`, `.vendored/manifests/<vendor>.*`, `VENDORED_OVERRIDES` defined here; git-cicd's and git-semver's referenced with `owner`), its host requirements and documents, in the format of git-cicd's `templates/contract.schema`; rendered by `git-cicd docs build` (gcd-03f3.1)
+- Every command's `--help` ends in `FILES` and `EXIT STATUS`: `install`, `check`, `remove` and `check-vendor-contract` (argparse epilogs); `audit` and `feedback` gain `-h`/`--help` (any other use is as before); `update-vendored-workspace`'s help ends in the two sections in place of its exit status paragraph. `docs/cli.md` holds each `--help`, generated and kept current by `tests/test_cli_md.py` (gcd-03f3.2)
+
+## [0.7.5] - 2026-12-22
+
+### Fixed
+- fixed: `.vendored/check` matches `protected` and `allowed` patterns (and a manifest's or registry's paths) with one path matcher, stated in its docstring and in README, "Protection Rules" ([path patterns](README.md#path-patterns)): `*` matches any characters within one path segment (never `/`), `?` one character other than `/`, `**` any number of segments (a trailing `dir/**` everything under `dir`; a `**/` segment may also match no directory, so `docs/**/*.md` matches `docs/a.md`), everything else literal, the pattern matching the whole path. There is no fallback to the file's name: before, a pattern with `**` that did not match was tried again on the file's basename, so `a/**/b/**/x.py` matched `a/d/x.py` (idea check-double-star-over-match). `fnmatch` is no longer used (gcd-4f9f.3)
+
+### Changed
+- changed: `*` no longer crosses `/`: `.vendored/*` does not match `.vendored/a/b`, and `.github/workflows/git-cicd-*.yml` matches `.github/workflows/git-cicd-open.yml` but not `.github/workflows/git-cicd-x/y.yml`; a pattern ending in `/` (`tools/**/`) names directories, so it matches no file (use `tools/**`). Every shipped registry pattern (`.vendored/**`, `.vendored/pkg/<package>/**`, `.vendored/configs/<file>.json`, `.github/workflows/git-cicd-*.yml`, `.pearls/**`) means the same as before; a registry whose `protected` relied on `dir/*` reaching nested files matters only for a vendor without a manifest, the only case `protected` is read (gcd-4f9f.3)
+
+## [0.7.4] - 2026-12-22
+
+### Fixed
+- fixed: `VENDORED_OVERRIDES` naming a branch (or any ref that is no version) for a package vendor installs it: the package's `install.sh` is given the ref's commit (40-hex) as its argument and `VENDOR_REF`, which git-cicd's, git-semver's and git-vendored's installers accept, instead of the branch name, which they refuse ("neither a version ... nor a commit id"); the manifest still records the ref in `.version` and the sha in `.commit`, and a branch that moved is installed again. A version tag override (`<package>/vX.Y.Z`) and root vendors are handed the ref as before. An override whose installer fails exits 1 with the installer's error shown, for `all`, one vendor and through the handover; reproduced in tests, today's source already exits 1 in each of these, so the reported exit 0 was not reproduced and the tests now hold the non-zero status. The installers themselves are unchanged. README, "Installing at an override" (gcd-42c1.3)
+- fixed: `.vendored/install --pr` that finds a pull request already open on its branch updates its title and description (`gh pr edit <branch> --title --body`) to exactly what this run would have opened it with, notes included, and prints `Updated PR for <branch>: title and description`; before, the pull request kept the title and body of the earlier install and could merge under a title naming versions it no longer installs. An update that fails prints gh's output (the token scrubbed), names the branch and exits 1. Auto-merge on a reused pull request is unchanged; `.vendored/remove --pr` does not share this path. README, "--pr" (gcd-42c1.4)
+
+### Changed
+- README, "The jobs git-vendored ships": "Your own schedule or settings" takes `update-vendored` weekly with an include line whose limit states `on` and `cron` (git-cicd 0.10.0 and later), `"update-vendored": {"secrets": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"], "on": ["cron"], "cron": "17 6 * * 1"}`, and declares a job of its own only for what a limit cannot state (steps, inputs, another secret); `update-vendored` says an include line may schedule it, and `update-vendored-workspace` that a limit may change its schedule or drop it (gcd-42c1.2)
+
 ## [0.7.3] - 2026-12-13
 
 ### Upgrading

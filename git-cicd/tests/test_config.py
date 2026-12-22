@@ -1028,3 +1028,67 @@ def test_reading_an_included_file_runs_no_tool(scripts, monkeypatch):
     monkeypatch.setattr(git_cicd, "git", forbidden)
     config = git_cicd.load_config(str(scripts.path))
     assert "upgrade-check" in config["jobs"]
+
+
+# ── docs ────────────────────────────────────────────────────────────────────
+
+def docs(**fields):
+    section = {"title": "My tools", "contracts": ["a/contract.json"]}
+    section.update(fields)
+    return {"jobs": {"test": job()}, "docs": section}
+
+
+def test_docs_section_accepted(scripts):
+    scripts.script("ci/pages.sh")
+    scripts.config(docs(out="build/site",
+                        steps=["ci/pages.sh", ["ci/pages.sh", "--x"]]))
+    assert scripts.run("validate").returncode == 0
+    config = git_cicd.load_config(str(scripts.path))
+    assert config["docs"] == {
+        "title": "My tools", "contracts": ["a/contract.json"],
+        "out": "build/site",
+        "steps": [["ci/pages.sh"], ["ci/pages.sh", "--x"]]}
+
+
+def test_docs_defaults(scripts):
+    scripts.config(docs())
+    config = git_cicd.load_config(str(scripts.path))
+    assert config["docs"]["out"] == "_site"
+    assert config["docs"]["steps"] == []
+    scripts.config({"jobs": {"test": job()}})
+    assert git_cicd.load_config(str(scripts.path))["docs"] is None
+
+
+@pytest.mark.parametrize("config,expected", [
+    ({"jobs": {"test": job()}, "docs": []},
+     "config: docs must be an object (title, contracts, out, steps)"),
+    (docs(extra=1), "config: docs: unknown field extra (allowed: title, "
+     "contracts, out, steps)"),
+    ({"jobs": {"test": job()}, "docs": {"contracts": ["a"]}},
+     "config: docs: missing required field title"),
+    (docs(title=""), "config: docs: title must be a non-empty line of text"),
+    (docs(title="a\nb"), "config: docs: title must be a non-empty line"),
+    (docs(title=3), "config: docs: title must be a non-empty line"),
+    ({"jobs": {"test": job()}, "docs": {"title": "t"}},
+     "config: docs: missing required field contracts"),
+    (docs(contracts=[]), "config: docs: contracts must be a non-empty array "
+     "of repository paths to contract.json files"),
+    (docs(contracts="a/contract.json"), "contracts must be a non-empty"),
+    (docs(contracts=["/abs/contract.json"]),
+     "config: docs: contract 1: /abs/contract.json is an absolute path"),
+    (docs(contracts=["../x/contract.json"]),
+     "config: docs: contract 1: ../x/contract.json contains a '..' segment"),
+    (docs(contracts=["a/contract.json", "./a/contract.json"]),
+     "config: docs: contract 2: ./a/contract.json is named twice"),
+    (docs(out=1), "config: docs: out must be a repository path"),
+    (docs(out="."), "config: docs: out cannot be the repository's root"),
+    (docs(out="../site"), "config: docs: out: ../site contains a '..' "
+     "segment"),
+    (docs(steps="ci/pages.sh"), "config: docs: steps must be an array"),
+    (docs(steps=["ci/missing.sh"]), "config: docs: step 1: ci/missing.sh is "
+     "not a file in the repository"),
+    (docs(steps=["ci/pages.sh --x"]), "config: docs: step 1: 'ci/pages.sh "
+     "--x' contains whitespace"),
+])
+def test_docs_section_refused(scripts, config, expected):
+    refused(scripts, config, expected)

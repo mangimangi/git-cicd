@@ -647,10 +647,44 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     [[ "$output" != *"$SENTINEL"* ]]
     [[ "$output" != *outer* ]]
     [ "$(count 'gh_token=<unset> others=')" -eq 124 ]
-    [ "$(count "gh_token=$SENTINEL others=")" -eq 124 ]
+    # the token run leaves out the six cases that read nothing the token
+    # changes (ANONYMOUS_ONLY): their 30 calls and 6 bootstraps
+    [ "$(count "gh_token=$SENTINEL others=")" -eq 94 ]
     ! logged "others=outer"
-    [ "$(count 'install.sh [7.8.9]')" -eq 34 ]
+    [ "$(count 'install.sh [7.8.9]')" -eq 28 ]
     no_scratch_left
+}
+
+@test "every case prints its seconds in each run, and each run its total" {
+    run_step CICD_WRITE_TOKEN="$SENTINEL"
+    [ "$status" -eq 0 ]
+    local name label
+    for name in install labelled override remove registry upgrade first unreadable \
+            regenerate regenerate-old-limit regenerate-control \
+            package package-labelled package-override package-bare \
+            refused-header manifest-drop registry-protected workspace move \
+            move-config-registry; do
+        [ "$(grep -cE "^check-install: time: anonymous run, case $name: [0-9]+s$" <<< "$output")" -eq 1 ]
+        case " package package-labelled package-override package-bare refused-header workspace " in
+            *" $name "*)
+                ! grep -qE "^check-install: time: token \(CICD_WRITE_TOKEN\) run, case $name: " <<< "$output" ;;
+            *)
+                [ "$(grep -cE "^check-install: time: token \(CICD_WRITE_TOKEN\) run, case $name: [0-9]+s$" <<< "$output")" -eq 1 ] ;;
+        esac
+    done
+    for label in "anonymous" "token \(CICD_WRITE_TOKEN\)"; do
+        [ "$(grep -cE "^check-install: time: $label run: [0-9]+s$" <<< "$output")" -eq 1 ]
+    done
+    # exactly the six cases are left out of the token run, each said once
+    [ "$(grep -c ", not run: it reads nothing the token changes" <<< "$output")" -eq 6 ]
+}
+
+@test "without a token, no case is left out and no token run is timed" {
+    run_step
+    [ "$status" -eq 0 ]
+    [[ "$output" != *"not run: it reads nothing the token changes"* ]]
+    [[ "$output" != *"time: token"* ]]
+    grep -qE "^check-install: time: anonymous run, case workspace: [0-9]+s$" <<< "$output"
 }
 
 @test "an empty CICD_WRITE_TOKEN: anonymous run only" {
@@ -664,7 +698,9 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     run_step CICD_WRITE_TOKEN="$SENTINEL"
     [ "$status" -eq 0 ]
     logged "git -C $WORK get-regexp"
-    [ "$(wc -l < "$STUB_GIT_CONFIG")" -eq 42 ]
+    # every case of the anonymous run (21) and of the token run (15: the
+    # six of ANONYMOUS_ONLY left out)
+    [ "$(wc -l < "$STUB_GIT_CONFIG")" -eq 36 ]
     while IFS=$'\t' read -r dir key value; do
         [[ "$dir" == "$WORK/.check-install."* ]]
         [ "$key" = "http.https://github.com/.extraheader" ]
@@ -1181,17 +1217,18 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
 
 # ── a refused header (gcd-2354.1) ───────────────────────────────────────
 
-@test "refused-header: placeholder tokens, git's helper, the line said, a installed, in both runs" {
+@test "refused-header: placeholder tokens, git's helper, the line said, a installed, in the anonymous run only" {
     run_step CICD_WRITE_TOKEN="$SENTINEL"
     [ "$status" -eq 0 ]
     [[ "$output" == *"check-install: anonymous run, case refused-header, passed"* ]]
-    [[ "$output" == *"check-install: token (CICD_WRITE_TOKEN) run, case refused-header, passed"* ]]
+    [[ "$output" != *"check-install: token (CICD_WRITE_TOKEN) run, case refused-header, passed"* ]]
+    [[ "$output" == *"check-install: token (CICD_WRITE_TOKEN) run, case refused-header, not run: it reads nothing the token changes (the anonymous run proved it)"* ]]
     [[ "$output" == *"::notice::http://127.0.0.1:4242/vendor-suite.git: the token's Authorization header was refused"* ]]
     [[ "$output" == *"check-install: a placeholder token's header refused, a installed with git's own credentials"* ]]
     logged "git clone -q --bare $WORK/.check-install."
     logged "python3 [.git/proxy.py] [$WORK/.check-install."
     p=check-install-placeholder-token
-    [ "$(count "refused-header tokens=$p|$p|$p helper=credential.helper")" -eq 2 ]
+    [ "$(count "refused-header tokens=$p|$p|$p helper=credential.helper")" -eq 1 ]
     [[ "$output" != *"$SENTINEL"* ]]
     no_scratch_left
 }
@@ -1305,12 +1342,13 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
 
 # ── package vendors (gv-38d8.5) ─────────────────────────────────────────
 
-@test "package cases run by name in both runs" {
+@test "package cases run by name in the anonymous run only, each named as not run in the token run" {
     run_step CICD_WRITE_TOKEN="$SENTINEL"
     [ "$status" -eq 0 ]
     for name in package package-labelled package-override package-bare; do
         [[ "$output" == *"check-install: anonymous run, case $name, passed"* ]]
-        [[ "$output" == *"check-install: token (CICD_WRITE_TOKEN) run, case $name, passed"* ]]
+        [[ "$output" != *"check-install: token (CICD_WRITE_TOKEN) run, case $name, passed"* ]]
+        [[ "$output" == *"check-install: token (CICD_WRITE_TOKEN) run, case $name, not run: it reads nothing the token changes (the anonymous run proved it)"* ]]
     done
     [[ "$output" != *"$SENTINEL"* ]]
     no_scratch_left
@@ -1713,11 +1751,12 @@ move_config_fails() {
 
 # ── update-vendored-workspace (gcd-f993.2) ──────────────────────────────
 
-@test "workspace: runs by name in both runs" {
+@test "workspace: runs by name in the anonymous run only, named as not run in the token run" {
     run_step CICD_WRITE_TOKEN="$SENTINEL"
     [ "$status" -eq 0 ]
     [[ "$output" == *"check-install: anonymous run, case workspace, passed"* ]]
-    [[ "$output" == *"check-install: token (CICD_WRITE_TOKEN) run, case workspace, passed"* ]]
+    [[ "$output" != *"check-install: token (CICD_WRITE_TOKEN) run, case workspace, passed"* ]]
+    [[ "$output" == *"check-install: token (CICD_WRITE_TOKEN) run, case workspace, not run: it reads nothing the token changes (the anonymous run proved it)"* ]]
     [[ "$output" != *"$SENTINEL"* ]]
     no_scratch_left
 }

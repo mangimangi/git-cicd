@@ -10,7 +10,7 @@ needed, runs them, and reports every decision, so that "nothing ran" is never
 read as "passed".
 
 It is one Python 3 file with no dependency beyond the standard library and the
-git CLI, vendored by [git-vendored](https://github.com/mangimangi/git-vendored)
+git CLI (`docs build` alone also needs the Python package markdown), vendored by [git-vendored](https://github.com/mangimangi/git-vendored)
 and versioned by [git-semver](https://github.com/mangimangi/git-semver).
 
 What is built today: the whole interface is validated, and every trigger
@@ -23,7 +23,7 @@ executes: `open` (pull requests), `merge` (a change lands on a branch),
 | Path | Owner | What |
 |---|---|---|
 | `.vendored/configs/git-cicd.json` | the repository | the config: jobs, `include` (jobs taken from files in the repository), `needs_nothing`, `max_parallel` |
-| `.github/workflows/git-cicd-<trigger>.yml` | generated | the GitHub Actions workflows, one per trigger (`git-cicd-open.yml`, `git-cicd-merge.yml` when a job has `merge` in `on`, and `git-cicd-cron.yml` when a job has `cron` in `on`) and one per job that allows manual runs (`git-cicd-manual-<job>.yml`, named `<name> / <repo>:<job>`); generated, committed |
+| `.github/workflows/git-cicd-<trigger>.yml` | generated | the GitHub Actions workflows, one per trigger (`git-cicd-open.yml` when a job has `open` in `on`, `git-cicd-merge.yml` when a job has `merge` in `on`, and `git-cicd-cron.yml` when a job has `cron` in `on`) and one per job that allows manual runs (`git-cicd-manual-<job>.yml`, named `<name> / <repo>:<job>`); generated, committed |
 | your scripts (e.g. `ci/`) | the repository | setup and step scripts, wherever the repository keeps them; git-cicd installs none |
 | `.vendored/pkg/git-cicd/` | git-cicd | the tool and its workflow template, installed by `install.sh` |
 
@@ -57,6 +57,7 @@ Top level:
 | `manual_role` | `"admin"` or `"write"` | `"admin"` | who may start a manual run: only an admin of the repository, or anyone who can write to it; see [Who can start a manual run](#who-can-start-a-manual-run) |
 | `runner` | a label, or a non-empty array of labels (letters, digits, `.`, `_`, `-`) | `"ubuntu-latest"` | **a setting of the runner adapter**: `runs-on` of every generated runner job; see [The runner](#the-runner) |
 | `include` | array of include lines | none | jobs taken from files in the repository, each with the most it may ask for; see [Inheriting a job from a file (include)](#inheriting-a-job-from-a-file-include) |
+| `docs` | object | none | what `git-cicd docs build` renders: the site's title, the packages' contracts, the output directory and the steps that add pages; see [A documentation site](#a-documentation-site) |
 | `_vendor` | anything | | git-vendored's registry key; ignored by git-cicd |
 
 Any other key is refused, including `_comment_*` keys: comments belong here,
@@ -332,11 +333,12 @@ An include line has exactly two fields:
 - `path`: a file in the repository, relative to its root. An absolute path or
   a `..` segment is refused.
 - `jobs`: a non-empty object. Its keys are the names of the jobs taken from the
-  file, and each value is that job's **limit**, the most it may ask for:
-  `secrets` (an array of distinct declarable secrets, default none),
-  `permissions` (scope → `read` or `write`, as a job's permissions, default
-  none) and `on` (the job's triggers it keeps, see below; default all of
-  them).
+  file, and each value is that job's **limit**, the most it may ask for and
+  when it runs: `secrets` (an array of distinct declarable secrets, default
+  none), `permissions` (scope → `read` or `write`, as a job's permissions,
+  default none), and `on`, `cron` and `branches` (the job's triggers,
+  schedule and branches in place of the file's, see below; default the
+  file's).
 
 The included file holds its jobs, each written exactly as a job in the
 config is, and may name its **source**, where its jobs come from (the same
@@ -391,15 +393,43 @@ line, in the order of its `jobs` keys. From then on nothing tells them apart
 from the repository's own: `decide`, `run-job`, `check`, the report,
 `generate` and `verify` treat them the same.
 
-**A limit can drop a trigger.** A limit's `on` is an array of distinct
-triggers, a subset of the taken job's own `on`, possibly empty. Absent, the
-job keeps its triggers as the file declares them. Present, the job runs only
-on those (in the job's own order); when `cron` is dropped, so is the job's
-schedule, and with no job left with `cron` `generate` writes no cron workflow
-(and removes one it wrote before). With `"on": []` the job exists only as a
-manual job: it keeps its manual workflow and runs only when someone starts
-it. A private workspace that pays for runner minutes takes git-vendored's
-daily `update-vendored-workspace` this way, to start it by hand only:
+**A limit states when the job runs.** The include line is the repository's
+own config, so it may state a taken job's triggers, schedule and branches;
+each replaces the file's, and each the limit leaves out stays as the file
+declares it:
+
+- `on`: an array of distinct triggers (`open`, `merge`, `cron`), possibly
+  empty. It replaces the job's triggers: any of them, whether the file's job
+  declares them or not. When it leaves out `cron`, the file's schedule goes
+  with it, and with no job left with `cron` `generate` writes no cron
+  workflow (and removes one it wrote before).
+- `cron`: a five-field cron expression, the job's schedule in place of the
+  file's. It is allowed only when the resulting `on` contains `cron`, and
+  required then when the file's job has no schedule of its own.
+- `branches`: a non-empty array of patterns, in place of the job's
+  `branches`, for whatever triggers the job ends up with (a job has one list
+  for all its triggers).
+
+Every check of a repository's own job applies to the resulting job: no
+`write` permission on `open`, literal branch names for `cron`, no `${{` or
+control character in the branches of a `merge` job, no empty pattern, a
+five-field `cron`. Each error is one line naming the config, the include
+line and the job, for example `.vendored/configs/git-cicd.json: include
+.vendored/pkg/git-vendored/jobs.json: job update-vendored: on contains cron
+but no cron expression is given; give cron in the include line's limit`.
+
+A repository that wants git-vendored's `update-vendored` (shipped started by
+hand only) weekly, Mondays 06:17 UTC on `main`, and still by hand, takes it
+with:
+
+```json
+"update-vendored": {"secrets": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"], "on": ["cron"], "cron": "17 6 * * 1"}
+```
+
+With `"on": []` the job exists only as a manual job: it keeps its manual
+workflow and runs only when someone starts it. A private workspace that pays
+for runner minutes takes git-vendored's daily `update-vendored-workspace` this
+way, to start it by hand only:
 
 ```json
 "include": [{
@@ -408,16 +438,18 @@ daily `update-vendored-workspace` this way, to start it by hand only:
 }]
 ```
 
-A limit only narrows: a trigger in it that the job does not declare is
-refused, so neither an update to the file nor the limit can add a trigger.
 `"on": []` on a job that allows no manual run (`"manual": false`, such as
-git-semver's `check-version`) is refused too, since the job could then never
-run. Both are one line naming the job, the trigger and the include line, for
-example `.vendored/configs/git-cicd.json: include
-.vendored/pkg/git-cicd/jobs.json: job check-host: trigger open is not in the
-job's on (it declares: cron); an include line can only narrow a job's
-triggers`. `decide`, `generate`, `verify`, `check` and the report all see the
-narrowed job.
+git-semver's `check-version`) is refused, since the job could then never
+run: `.vendored/configs/git-cicd.json: include
+.vendored/pkg/git-semver/jobs.json: job check-version: the limit's on is
+empty and the job allows no manual run (manual: false), so it could never
+run; keep one of its triggers`. A limit still cannot change a job's `steps`,
+`setup`, `inputs`, `paths` or `name`, and the file still cannot give a job a
+secret or a permission the include line does not state. `decide`,
+`generate`, `verify`, `check`, `run-job`, the report and the `workspace`
+commands all see the resulting job; a schedule a limit sets is in the cron
+workflow like any other, and the row names, `--job` names and artifacts are
+the job's as before.
 
 **An update to the file.** A change to an included file makes the jobs needed,
 like a change to the config: every `open` or `merge` job whose `branches`
@@ -444,19 +476,22 @@ job check-version: secret CICD_WRITE_TOKEN is not in the include line's limit
 - a named job has the name of one of the config's own jobs or of a job another
   include line takes;
 - a job declares a secret or a permission beyond its limit;
-- a limit's `on` names a trigger the job does not declare, or is `[]` on a
-  job with `"manual": false`;
-- a job fails any check of a job, such as a step or setup file that is not in
-  the repository;
+- a limit's `on` is `[]` on a job with `"manual": false`;
+- a job, with its limit's `on`, `cron` and `branches` in place of the file's,
+  fails any check of a job, such as a step or setup file that is not in the
+  repository, `write` on `open`, a pattern in a `cron` job's branches, a
+  limit's `cron` while the resulting `on` has no `cron`, or a resulting `on`
+  with `cron` and no schedule in the limit or the file;
 - `path` leaves the repository (absolute, or a `..` segment).
 
 A malformed `include` is refused the same way: one that is not an array; a line
 that is not an object or has a field other than `path` and `jobs`; a missing or
 empty `path`; `jobs` that is missing, not an object or empty; an invalid job
 name; or a limit that is not an object, has a field other than `secrets`,
-`permissions` and `on`, holds secrets or permissions a job could not declare,
-or an `on` that is not an array of distinct triggers (`open`, `merge`,
-`cron`).
+`permissions`, `on`, `cron` and `branches`, holds secrets or permissions a job
+could not declare, an `on` that is not an array of distinct triggers (`open`,
+`merge`, `cron`), a `cron` that is not a five-field cron expression, or
+`branches` that are not a non-empty array of patterns.
 
 #### The jobs git-cicd ships
 
@@ -479,8 +514,9 @@ allows the token it reads the host with:
 
 then runs `generate` and commits the cron workflow and
 `git-cicd-manual-check-host.yml`. To start it by hand only, without its weekly
-schedule, the limit drops the trigger (see
-[Inheriting a job from a file](#inheriting-a-job-from-a-file-include)):
+schedule, the limit states its triggers, none (see
+[Inheriting a job from a file](#inheriting-a-job-from-a-file-include), "A
+limit states when the job runs"; a limit's `cron` moves the schedule):
 `"check-host": {"secrets": ["CICD_READ_TOKEN"], "on": []}`; `generate` then
 writes only its manual workflow. A repository that includes nothing never
 sees the job: installing git-cicd runs nothing new.
@@ -627,6 +663,12 @@ that runs alone is skipped when it is not needed, and shows its row name
 (`<name> / <repo>:<job>`, written literally into the workflow, so a skipped
 job never shows a raw `${{ ... }}` name); the `Report / git-cicd:report` job
 is skipped too when no job runs alone.
+
+**A pull request into a branch no `open` job names** gets nothing at all:
+no workflow run, no `Checks / git-cicd:run` check and no
+`Verdict / git-cicd:verdict` status (see [the Open workflow's
+event](#branch-filters)), so a tool waiting on the verdict must first know
+whether the target is one a job names.
 
 ### Where a job's row is (for someone who watched per-job check rows)
 
@@ -806,7 +848,7 @@ overlap rule, and each named for its trigger, so a row reads
 
 | Trigger | Workflow name | File | Generated |
 |---|---|---|---|
-| `open` | `Open` | `.github/workflows/git-cicd-open.yml` | yes |
+| `open` | `Open` | `.github/workflows/git-cicd-open.yml` | yes, when a job has `open` in `on` |
 | `merge` | `Merge` | `.github/workflows/git-cicd-merge.yml` | yes, when a job has `merge` in `on` |
 | `cron` | `Cron` | `.github/workflows/git-cicd-cron.yml` | yes, when a job has `cron` in `on` |
 | manual | the job's row, `<name> / <repo>:<job>` (e.g. `Release / medici:release`) | `.github/workflows/git-cicd-manual-<job>.yml`, `<job>` the config key | one per job that allows manual runs |
@@ -827,15 +869,16 @@ not a kind of job.
 `git-cicd generate` writes every generated file. **Every generated file is
 fixed text except the cron workflow's schedule block** (one entry per distinct
 cron expression in the config), **each manual workflow's name, job and form**
-(its job's row name, config key and input fields), **the Merge
-workflow's push `branches`** (the branches of the `merge` jobs, below) **and
-the runner job of each job that declares a secret or a permission** (below),
-and the tool path, which follows where git-cicd is installed. Jobs are
-decided when a workflow runs, so without such a declaration `Open` never
-changes with the config and `Merge` changes only in its `branches`, and two
-configs that differ only in jobs that are neither `cron` nor manual (or only
-in their `paths`, `steps` or `name`, or in the `branches` of jobs not on
-`merge`) generate the same files.
+(its job's row name, config key and input fields), **the Open
+workflow's pull request `branches` and the Merge workflow's push
+`branches`** (the branches of the `open` and of the `merge` jobs, below)
+**and the runner job of each job that declares a secret or a permission**
+(below), and the tool path, which follows where git-cicd is installed. Jobs
+are decided when a workflow runs, so without such a declaration `Open` and
+`Merge` change with the config only in their `branches`, and two configs
+that differ only in jobs that are neither `cron` nor manual (or only in
+their `paths`, `steps` or `name`, or in the `branches` of jobs on neither
+`open` nor `merge`) generate the same files.
 
 ### The names a run's page shows
 
@@ -931,10 +974,51 @@ generates neither job. `generate` writes them and `verify` fails when a
 declaration was added, changed or removed without regenerating, and so when
 the grouping changed, naming the command to run.
 
+<a id="branch-filters"></a>**Branch filters.** The Open and Merge workflows start only for the
+branches their jobs name: `generate` writes each event's `branches` as the
+union, in config order and without duplicates, of the `branches` of every
+job whose `on` includes the trigger, after the include lines are applied (an
+include line's limit `branches` replaces the file's), each a single-quoted
+string. git-cicd's branch patterns and GitHub's filter patterns
+([filter pattern cheat sheet](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#filter-pattern-cheat-sheet))
+are not the same language. A pattern is written into a trigger only when
+GitHub reads it as the config does: literal characters, `*` (any characters
+but `/`) and `**` (any characters) pass through as they are, for example
+`main`, `release/*` or `plan/**`. A pattern holding `?` (one character in
+the config, "zero or one of the preceding character" on GitHub), `+`, `[`,
+`]`, `!`, `\`, a `**/` segment (which in the config may also match no
+directory) or `***` cannot be expressed exactly, so the filter is wider,
+never narrower: Merge falls back to `branches: ['**']`, Open to no
+`branches` filter at all, and `generate` says so in one line naming the
+pattern and its job. `**` alone means no filter. A workflow that starts and
+finds nothing needed is correct; one that does not start for a job's branch
+is a defect. The tool still decides each job against the branch, as before.
+A branch pattern of a job on `open` or `merge` holding `${{` or a control
+character is refused by `validate`, naming the workflow whose trigger it
+cannot be written into.
+
 The `open` workflow (`Open`):
 
-- Event: `pull_request` (opened, synchronize, reopened), every target
-  branch; `branches` are decided by the tool.
+- Generated only when a job has `open` in `on`: without one no branch is
+  named, so no pull request may start a run (`generate` removes one left
+  from before, and `verify` fails while it is there).
+- Event: `pull_request` (opened, synchronize, reopened) into the branches
+  the `open` jobs name: `generate` writes `branches:` as the union, in
+  config order and without duplicates, of the `branches` of every job whose
+  `on` includes `open`, after the include lines are applied (see
+  [Branch filters](#branch-filters)): with every open job on `main` that is
+  `branches: ['main']`. When the union holds `**`, or a pattern cannot be
+  passed through, the event has no `branches` key, as every Open workflow
+  had before 0.11.0. There is no `paths` filter: a pull request into a
+  branch a job names always gets a verdict, as before, even when nothing is
+  needed. **A pull request into any other branch starts no workflow**: no
+  workflow run, no `Checks / git-cicd:run` check and no
+  `Verdict / git-cicd:verdict` status, nothing at all. A tool that waits on
+  the verdict must first know whether the target is one a job names (for
+  example medici, `.medici/local-check.yaml` `host_checks`);
+  `git-cicd decide` and a local `git-cicd check --target <branch>` are
+  unchanged and remain the way to ask, offline, whether anything is needed
+  for a target.
 - Token: `contents: read` at the top level. `Checks / git-cicd:run` and
   `Report / git-cicd:report` also get `statuses: write`, the one write
   permission on `open`, to set the `Verdict / git-cicd:verdict` status
@@ -970,24 +1054,16 @@ The `merge` workflow (`Merge`):
 - Event: `push` (no tags) to the branches the `merge` jobs name. `generate`
   writes `branches:` as the union, in config order and without duplicates,
   of the `branches` of every job whose `on` includes `merge`, each a
-  single-quoted string: with one `release` job on `main` that is
+  single-quoted string (see [Branch filters](#branch-filters)): with one
+  `release` job on `main` that is
   `branches: ['main']`, so a push to any other branch (a unit branch, a merge
   into an integration branch) starts no run. The tool still decides each job
   against the branch the push landed on, as before; a push the trigger lets
   through that no job matches still reports `Nothing needed`.
-- Which patterns are passed through: a pattern is written into the trigger
-  only when a GitHub branch filter
-  ([filter pattern syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#filter-pattern-cheat-sheet))
-  reads it as the config does: literal characters, `*` (any characters but
-  `/`) and `**` (any characters), for example `main`, `release/*` or
-  `plan/**`. A pattern holding `?` (one character in the config, "zero or
-  one of the preceding character" on GitHub), `+`, `[`, `]`, `!`, `\`, a
-  `**/` segment (which in the config may also match no directory) or `***`
-  falls back: the whole trigger is `branches: ['**']`, a push to any branch
-  (what every Merge workflow did before), and `generate` says so in one
-  line naming the pattern and its job. A run that needs nothing is the safe
-  side; a release that never starts is not. A `merge` job's branch pattern
-  with `${{` or a control character is refused by `validate`. Every job
+- Which patterns are passed through: see [Branch filters](#branch-filters);
+  a pattern that cannot be falls back to `branches: ['**']`, a push to any
+  branch (what every Merge workflow did before 0.3.0). A run that needs
+  nothing is the safe side; a release that never starts is not. Every job
   skips a push that deletes a branch (`github.event.deleted`): there is no
   commit to run on or to put a status on.
 - Token: `contents: read` at the top level. The jobs that run the config's
@@ -1344,6 +1420,28 @@ meaning. A branch rule or a script that required or waited on the
 `Decide / git-cicd:decide` check requires `Verdict / git-cicd:verdict`
 instead (a job's name is never the thing to require).
 
+### Upgrading to 0.11.0: the Open workflow starts only for branches a job names
+
+The Open workflow's `pull_request` event now has `branches`, the union of
+the `open` jobs' branches (see [Branch filters](#branch-filters)), and is not
+generated when no job has `open` in `on`. The workflows regenerate on
+update: run `git-cicd generate` and commit what it writes, the Open
+workflow (and its removal when no job is on `open`). A config whose open
+jobs name `**` (or a pattern that cannot be passed through) gets the Open
+workflow it had. What changes for the rest:
+
+- A pull request into a branch no `open` job names starts no workflow: no
+  `Checks / git-cicd:run` check and no `Verdict / git-cicd:verdict` status.
+  Branch protection that requires `Verdict / git-cicd:verdict` on such a
+  branch would wait for ever: change the rule, or let a job name the
+  branch.
+- A tool waiting on the verdict (medici's `.medici/local-check.yaml`
+  `host_checks`) must first know whether the target is one a job names;
+  `git-cicd decide` and a local `git-cicd check --target <branch>` answer
+  that offline, unchanged.
+- The Merge workflow is unchanged: it has started only on pushes to the
+  branches a `merge` job names since 0.3.0.
+
 ## Starting a job from a script or another repository
 
 A person starts a manual run from the host's page. A script starts one with
@@ -1505,7 +1603,7 @@ can read repository settings. Run it in a private workspace, keep its output
 (and any CI logs of it) private, and give the token only read permissions.
 
 **Its scheduled jobs can be started by hand only.** An include line's limit
-can drop a taken job's triggers (see
+can state a taken job's triggers, schedule and branches (see
 [Inheriting a job from a file](#inheriting-a-job-from-a-file-include)), so a
 private workspace that pays for runner minutes keeps a scheduled job as a
 manual one. medici-dev takes git-vendored's daily `update-vendored-workspace`
@@ -1876,6 +1974,102 @@ each returning the neutral form or unknown, registered for its host name in
 the same way (`ADAPTERS["<host>"] = ...`), in that section. Nothing else
 changes: the formats, the check and the report name no platform.
 
+## A documentation site
+
+`git-cicd docs build` writes a static site from data the packages already
+have: each package states what it reads, writes and offers in a
+`contract.json` at its root (the format is
+[templates/contract.schema](templates/contract.schema): its config files with
+their schemas, its jobs file, its commands' `--help` as a generated
+`docs/cli.md`, the files and environment variables it uses in a repository,
+its `git-host.requires.json` and its documents). A file or variable several
+packages use is defined by the one that owns it; the others name it with
+`owner` and state only their own access. The renderer reads these files and
+never runs a package's tool.
+
+The config's `docs` section says what to render (its fields are described in
+[templates/config.schema](templates/config.schema), field `docs`):
+
+```json
+{
+  "docs": {
+    "title": "my tools",
+    "contracts": ["tool-a/contract.json", "tool-b/contract.json"],
+    "out": "_site",
+    "steps": [["ci/docs-pages.sh", "--all"]]
+  }
+}
+```
+
+- **Contracts.** One page each, in this order: its config files (each
+  section headed by the file it comes from, with the keys its schema
+  declares: git-vendored's `fields` format or JSON Schema), its jobs, its
+  commands' `--help`, its files and variables, what it requires of the host
+  and its documents (`README.md` and `docs/*.md`, each a page). One more page
+  joins the files and variables several contracts share. A contract that is
+  not valid, or points at a file that is not there, fails the build with one
+  line per problem (exit 2).
+- **Steps.** Run in order before rendering, from the repository's root and
+  without a shell, exactly like a job's steps, with a temporary build
+  directory appended as the last argument. A step writes Markdown pages
+  there, `<slug>.md`, each starting with
+
+  ```text
+  ---
+  name: <page name>
+  description: <a few words>
+  ---
+  ```
+
+  Each becomes a page the front page lists. A failing step, or a page
+  without that front matter, fails the build (exit 1). This is how another
+  tool adds pages: the renderer has no code of any one tool.
+- **Output.** `out` (default `_site`, at the repository's root; `--out DIR`
+  names another) is emptied and rewritten each build; a non-empty directory
+  that holds no site `docs build` wrote (its marker file `.git-cicd-docs`)
+  is refused. The site is static HTML and one CSS file with relative links
+  only, so `index.html` opens from disk; a page fetches nothing from another
+  host (a link in a document to another host, or to a file that is not a
+  rendered page, is shown as its text). The same inputs give the same bytes:
+  no time, no absolute path, a fixed order.
+- **Markdown.** Rendered with the Python package
+  [markdown](https://pypi.org/project/Markdown/), the one dependency of a
+  git-cicd command and imported only by `docs build`; without it,
+  `docs build` prints `git-cicd docs build: needs the Python package markdown
+  (pip install markdown)` and exits 2. Every other command needs only the
+  standard library.
+
+### The pages
+
+Every page has the same few kinds of section and no theme: black, white and
+greys (light, or dark when the reader's system asks for it), system fonts,
+readable at phone width (only a code block scrolls sideways).
+
+- A section is headed by the file it comes from: `git-semver.json`,
+  `jobs.json`, `cli.md`, `contract.json`, `git-host.requires.json`.
+- A config key, a job, a variable or a host requirement is its name with
+  pills beside it, each with an icon (a key's type and `required`; a job's
+  triggers, branches and secrets; a variable's access), and one short line:
+  the first sentence of its description (the rest is under *more*). A job's
+  steps are a numbered list. Nothing has column labels.
+- A command is its own `--help`, verbatim, from the package's `docs/cli.md`.
+- Files are a directory tree, access (`r`, `w`, `rw`) and `optional` at the
+  right of each, its format as a comment under it.
+
+### Looking at it locally
+
+From the repository's root, with a `docs` section in the config:
+
+```sh
+python3 -m pip install markdown      # once; ci/setup.sh installs it for the test job
+git-cicd/git-cicd docs build         # or .vendored/pkg/git-cicd/git-cicd docs build
+open _site/index.html                # xdg-open on Linux; any browser, from disk
+```
+
+`--out DIR` writes elsewhere (`--out "$(mktemp -d)"` leaves the checkout
+alone), and `--config PATH` reads another config, for example one that adds
+a `docs` section to a copy of this repository's.
+
 ## Installing
 
 **git-cicd is the package `git-cicd` of `mangimangi/git-cicd`: its vendor
@@ -1896,8 +2090,8 @@ is the way to install or upgrade it.
    `chore/install-git-cicd`. That pull request carries the tool, the
    templates, the schema and the config when it is missing. The install also
    regenerates the workflows
-   (`.github/workflows/git-cicd-open.yml`, `git-cicd-merge.yml` when a job
-   has `merge` in `on`, `git-cicd-cron.yml` when a job has `cron` in `on`,
+   (`.github/workflows/git-cicd-open.yml` when a job has `open` in `on`,
+   `git-cicd-merge.yml` when a job has `merge` in `on`, `git-cicd-cron.yml` when a job has `cron` in `on`,
    and `git-cicd-manual-<job>.yml` for each job that allows manual runs; on
    the first upgrade from the single file, also the deletion of
    `.github/workflows/git-cicd.yml`, and on the upgrade from 0.4.2 the deletion
@@ -2102,12 +2296,17 @@ Exit codes:
 | `decide --trigger open\|merge\|manual --target B --source B --base SHA --head SHA [--job NAME] [--json] [--changed-files-out PATH]`, or `decide --trigger cron --cron EXPR [--json]` | one decision per declared job, with the reason; `--job` names the job of a manual run (required with `--trigger manual`, refused with any other); `--cron` is the schedule that fired (required with `--trigger cron`, refused with any other); in Actions also writes `own` (the needed jobs that declare a secret or a permission, each of which runs in a runner job of its own or of its group) and `own_any` to `GITHUB_OUTPUT`, and on cron `own_branches` (job → branches), `group_branches` (runner job id of a group of several → the branches any of its needed jobs runs on), `heads` (branch → commit) and `max_parallel` |
 | `run-jobs --decisions FILE --results DIR [--setup]` | run every needed job that holds nothing (no secret, no permission beyond the trigger's default), one after another, each with its own result in `DIR/git-cicd-result-<key>/result.json`; a failing job does not stop the next; exits 0 whatever the results (the report gives the verdict) |
 | `run-job JOB --trigger open\|merge\|cron\|manual --target … --head SHA [--setup] [--result PATH]` | setup when asked, then the steps; result JSON with the times |
-| `generate` / `verify` | write / check the generated workflows (`.github/workflows/git-cicd-open.yml`, `.github/workflows/git-cicd-merge.yml` when a job has `merge` in `on`, `.github/workflows/git-cicd-cron.yml` when a job has `cron` in `on`, and `.github/workflows/git-cicd-manual-<job>.yml` for each job that allows manual runs); `generate` removes, and `verify` fails on, every git-cicd workflow the config does not generate: a `git-cicd-manual-*.yml` no job accounts for, the old single `git-cicd-manual.yml` and the old `.github/workflows/git-cicd.yml` |
+| `generate` / `verify` | write / check the generated workflows (`.github/workflows/git-cicd-open.yml` when a job has `open` in `on`, `.github/workflows/git-cicd-merge.yml` when a job has `merge` in `on`, `.github/workflows/git-cicd-cron.yml` when a job has `cron` in `on`, and `.github/workflows/git-cicd-manual-<job>.yml` for each job that allows manual runs); `generate` removes, and `verify` fails on, every git-cicd workflow the config does not generate: a `git-cicd-manual-*.yml` no job accounts for, the old single `git-cicd-manual.yml` and the old `.github/workflows/git-cicd.yml` |
 | `report --decisions FILE --results DIR [--trigger open\|merge\|cron\|manual] [--verdict-out PATH]` | the report and verdict from `decide --json` and `run-job --result` files; `--verdict-out` writes the status state (`success`/`failure`) and description, one per line (on cron one line per branch head: `<sha> TAB <state> TAB <description>`) |
 | `check [--target B] [--job NAME …] [--force] [--setup] […]` | the local command above; `--job` (repeatable) considers exactly the named jobs, `--force` runs them whatever their `branches` and `paths` say |
 | `start JOB [--repo URL] [--branch NAME] [--input NAME=VALUE …]` | start one manual run of JOB in this repository (its `origin`) or the one at URL, on NAME (default: its default branch), with `CICD_WRITE_TOKEN`; decides nothing about the target ([Starting a job from a script or another repository](#starting-a-job-from-a-script-or-another-repository)) |
 | `workspace check [--file PATH] [--json]` | for each repository the workspace file (`git-cicd.workspace.json` at the checkout's root) names, gather its tools' requirement files through git, join them with the policy, read each fact from the host with `CICD_READ_TOKEN` and report met, differs, unknown or conflict; exit 0, 1, 2 or 3 ([A workspace](#a-workspace)) |
 | `workspace list [--file PATH] [--json]` | the repositories the workspace file names, one `name url` per line, or as JSON |
+| `docs build [--out DIR] [--config PATH]` | run the `docs` section's steps and write its site: a page per contract, the shared files and variables, the documents and the steps' pages ([A documentation site](#a-documentation-site)); exit 0, 1 (a step failed) or 2 (an invalid config or contract, or no markdown) |
+
+Every command's `--help` ends in `FILES` (what it reads and writes) and
+`EXIT STATUS`; [docs/cli.md](docs/cli.md) holds each `--help`, generated by
+`tests/test_cli_md.py`.
 
 ## Not built yet
 
@@ -2224,8 +2423,15 @@ workflow, git-vendored's vendor check and install workflows) are removed from
 this repository;
 git-semver and git-vendored still install them into other repositories.
 
+`ci/setup.sh` installs the test-only dependencies (pytest, pytest-cov,
+coverage, pytest-xdist and jsonschema; git-cicd itself needs none of them)
+into a virtualenv, and each package's own `ci/setup.sh` installs pytest-xdist
+into its own. The `test` step runs pytest in parallel (pytest-xdist, `-n auto`:
+one worker per core) when pytest-xdist is installed, and serially, with one
+line saying so, when it is not; a missing pytest-xdist never fails the step.
+
 The `test` step measures line coverage of `git-cicd` in the pytest process
-and in every `python3 git-cicd …` a test starts as a subprocess, including
+(each pytest-xdist worker) and in every `python3 git-cicd …` a test starts as a subprocess, including
 the copies tests install into temporary repositories; `git-cicd/pyproject.toml`
 (`[tool.coverage]`) maps them onto one `git-cicd` row. Each run writes its
 data into a fresh temporary directory, so two runs give the same figure.
@@ -2243,7 +2449,10 @@ The bats tests (`git-cicd/tests/bats/*.bats`, with
 vendored tools that log their arguments and environment, and use no network.
 `ci/setup.sh` installs bats-core 1.11.1 (its npm tarball, checked against a
 pinned sha256) into `${XDG_CACHE_HOME:-~/.cache}/git-cicd/bats` when `bats`
-is not on PATH. The step runs pytest and then bats, and fails when either
+is not on PATH. bats runs its tests in parallel (`bats --jobs <cores>`) when GNU parallel is
+on PATH and there is more than one core (setup does not install it: it is a
+system package), and one after another, with one line saying so, otherwise;
+neither is a failure. The step runs pytest and then bats, and fails when either
 fails; without bats it fails in CI and, locally, says to run setup, from
 the repository's root:
 

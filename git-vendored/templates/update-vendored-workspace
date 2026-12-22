@@ -41,8 +41,21 @@ to the URL read (never argv, a URL or a config file); `git-cicd start`
 reads CICD_WRITE_TOKEN itself. Neither is ever printed: all output, git's
 and git-cicd's included, is scrubbed of both.
 
-Exit status: 0, or 1 when any start failed (they are named), 2 for a usage
-error.
+FILES
+  git-cicd.workspace.json
+      the workspace's repositories, read by git-cicd workspace list
+  .vendored/install
+      the installed installer, loaded to choose the release to update to
+  .vendored/manifests/<vendor>.version, <vendor>.registry
+      read through git from each repository's default branch (mode
+      outdated)
+  release-labels.json
+      each vendor source's labels, read through git (mode outdated)
+
+EXIT STATUS
+  0  every needed start succeeded, or nothing needed one
+  1  a start failed (the repositories are named)
+  2  a usage error: an argument, a bad mode, or a failed workspace list
 """
 
 import base64
@@ -244,7 +257,7 @@ def main(argv=None):
     sys.stdout.reconfigure(line_buffering=True)
     argv = sys.argv[1:] if argv is None else argv
     if argv in (["-h"], ["--help"]):
-        print(__doc__)
+        print(__doc__, end="")
         return 0
     vendor = os.environ.get("CICD_INPUT_VENDOR") or "all"
     mode = os.environ.get("CICD_INPUT_MODE") or "outdated"

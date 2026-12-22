@@ -25,7 +25,14 @@ SH
     [[ "$output" == *"ci/setup.sh: using Python 3.99 at $STUBS/python3.99"* ]]
     [ -x "$VENV/bin/python" ]
     grep -qx "call python -m venv --clear $VENV" "$LOG"
-    grep -qx "call python -m pip install --quiet pytest pytest-cov coverage>=7.10 jsonschema" "$LOG"
+    grep -qx "call python -m pip install --quiet pytest pytest-cov coverage>=7.10 pytest-xdist jsonschema markdown" "$LOG"
+}
+
+@test "pytest-xdist is installed into the virtualenv as a test-only dependency" {
+    fake_python "$STUBS/python3.99"
+    run bash ci/setup.sh
+    [ "$status" -eq 0 ]
+    grep "^call python -m pip install --quiet pytest " "$LOG" | grep -qw pytest-xdist
 }
 
 @test "an unreadable requires-python is an error" {
@@ -41,7 +48,7 @@ SH
     [ "$status" -eq 0 ]
     [[ "$output" == *"ci/setup.sh: Python 3.99 not found; using Python 3.99.9 locally (CI runs the floor)"* ]]
     [ -x "$VENV/bin/python" ]
-    grep -qx "call python -m pip install --quiet pytest pytest-cov coverage>=7.10 jsonschema" "$LOG"
+    grep -qx "call python -m pip install --quiet pytest pytest-cov coverage>=7.10 pytest-xdist jsonschema markdown" "$LOG"
 }
 
 @test "in CI, a missing floor fails and installs nothing" {

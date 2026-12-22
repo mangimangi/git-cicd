@@ -32,7 +32,7 @@ from tests.conftest import CI, GIT_ENV, check_upgrade, git
 REPO_ROOT = CI.parent
 RELEASED = {"git-cicd": "0.8.2", "git-vendored": "0.7.2",
             "git-semver": "0.7.2"}
-NEW = {"git-cicd": "0.9.0", "git-vendored": "0.7.3", "git-semver": "0.7.3"}
+NEW = {"git-cicd": "0.12.0", "git-vendored": "0.7.6", "git-semver": "0.7.4"}
 CONFIG = ".vendored/configs/git-cicd.json"
 TOOL = ".vendored/pkg/git-cicd/git-cicd"
 CRON = ".github/workflows/git-cicd-cron.yml"

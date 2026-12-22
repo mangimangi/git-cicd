@@ -9,6 +9,31 @@ setup() {
     stub bats
     package_test_sh git-vendored
     package_test_sh git-semver
+    # No GNU parallel unless a test makes one, whatever the host has.
+    gnu_parallel no
+    cores 4
+}
+
+# gnu_parallel yes|no: a `parallel` on PATH that is GNU parallel, or one that
+# is not (it answers --version with nothing), standing in for the host's.
+gnu_parallel() {
+    if [ "$1" = yes ]; then
+        printf '#!/bin/bash\necho "GNU parallel 20231122"\n' > "$STUBS/parallel"
+    else
+        printf '#!/bin/bash\nexit 127\n' > "$STUBS/parallel"
+    fi
+    chmod +x "$STUBS/parallel"
+}
+
+# cores <n>: nproc says n.
+cores() {
+    printf '#!/bin/bash\necho %s\n' "$1" > "$STUBS/nproc"
+    chmod +x "$STUBS/nproc"
+}
+
+# bats_args: the arguments bats was called with, one line.
+bats_args() {
+    sed -n '/^call bats$/,/^call /{/^arg /{s/^arg //;p}}' "$LOG" | paste -sd' '
 }
 
 # package_test_sh <package>: the package's own ci/test.sh, which logs where
@@ -33,7 +58,7 @@ pytest_call() {
     fake_python "$VENV/bin/python"
     run bash ci/test.sh
     [ "$status" -eq 0 ]
-    [ "$(pytest_call)" = "call python -m pytest tests/ -v --cov --cov-report=term-missing --cov-config=pyproject.toml" ]
+    [ "$(pytest_call)" = "call python -m pytest tests/ -v -n auto --cov --cov-report=term-missing --cov-config=pyproject.toml" ]
     grep -qx "call bats" "$LOG"
     grep -qx "arg git-cicd/tests/bats/" "$LOG"
 }
@@ -70,7 +95,7 @@ pytest_call() {
     run bash ci/test.sh
     [ "$status" -eq 0 ]
     [[ "$output" == *"ci/test.sh: pytest-cov is not installed; coverage was not measured or checked (run: ./git-cicd check --setup)"* ]]
-    [ "$(pytest_call)" = "call python -m pytest tests/ -v" ]
+    [ "$(pytest_call)" = "call python -m pytest tests/ -v -n auto" ]
 }
 
 @test "in CI without pytest-cov, the step fails before the suite" {
@@ -88,6 +113,72 @@ pytest_call() {
     run bash ci/test.sh
     [ "$status" -eq 1 ]
     grep -qx "call bats" "$LOG"
+}
+
+@test "with pytest-xdist, pytest runs in parallel, one worker per core" {
+    fake_python "$VENV/bin/python"
+    run bash ci/test.sh
+    [ "$status" -eq 0 ]
+    grep -qx 'call python -c import xdist' "$LOG"
+    [[ "$(pytest_call)" == *" -n auto "* ]]
+    [[ "$output" != *"pytest-xdist"* ]]
+}
+
+@test "in parallel, a pytest failing the coverage gate still fails the step" {
+    # pytest-cov exits non-zero below fail_under, in parallel as serially
+    export FAKE_PYTEST_EXIT=2
+    fake_python "$VENV/bin/python"
+    run bash ci/test.sh
+    [ "$status" -eq 2 ]
+    [ "$(pytest_call)" = "call python -m pytest tests/ -v -n auto --cov --cov-report=term-missing --cov-config=pyproject.toml" ]
+}
+
+@test "without pytest-xdist, pytest runs serially with one line saying so, also in CI" {
+    export FAKE_MISSING=xdist CI=true
+    fake_python "$VENV/bin/python"
+    run bash ci/test.sh
+    [ "$status" -eq 0 ]
+    [ "$(pytest_call)" = "call python -m pytest tests/ -v --cov --cov-report=term-missing --cov-config=pyproject.toml" ]
+    [ "$(grep -c "pytest-xdist" <<< "$output")" -eq 1 ]
+    [[ "$output" == *"ci/test.sh: pytest-xdist is not installed; pytest runs serially (run: git-cicd/git-cicd check --setup)"* ]]
+}
+
+@test "with GNU parallel and more than one core, bats runs its tests in parallel, one per core" {
+    gnu_parallel yes
+    fake_python "$VENV/bin/python"
+    run bash ci/test.sh
+    [ "$status" -eq 0 ]
+    [ "$(bats_args)" = "--jobs 4 git-cicd/tests/bats/" ]
+    [[ "$output" != *"one after another"* ]]
+}
+
+@test "without GNU parallel, bats runs its tests one after another with one line saying so, also in CI" {
+    export CI=true
+    fake_python "$VENV/bin/python"
+    run bash ci/test.sh
+    [ "$status" -eq 0 ]
+    [ "$(bats_args)" = "git-cicd/tests/bats/" ]
+    [ "$(grep -c "one after another" <<< "$output")" -eq 1 ]
+    [[ "$output" == *"ci/test.sh: GNU parallel is not installed; bats runs its tests one after another"* ]]
+}
+
+@test "with one core, bats runs its tests one after another with one line saying so" {
+    gnu_parallel yes
+    cores 1
+    fake_python "$VENV/bin/python"
+    run bash ci/test.sh
+    [ "$status" -eq 0 ]
+    [ "$(bats_args)" = "git-cicd/tests/bats/" ]
+    [[ "$output" == *"ci/test.sh: one core; bats runs its tests one after another"* ]]
+}
+
+@test "in parallel, a failing bats test still fails the step" {
+    gnu_parallel yes
+    stub bats 1
+    fake_python "$VENV/bin/python"
+    run bash ci/test.sh
+    [ "$status" -eq 1 ]
+    [ "$(bats_args)" = "--jobs 4 git-cicd/tests/bats/" ]
 }
 
 @test "a failing bats test fails the step" {
@@ -199,7 +290,7 @@ SH
     run bash ci/test.sh
     [ "$status" -eq 0 ]
     [[ "$output" == *"ci/test.sh: the tests of ci/check-upgrade (ci/tests/)"* ]]
-    [ "$(grep -c "^call python -m pytest tests/ -v --cov --cov-report=term-missing --cov-config=pyproject.toml$" "$LOG")" -eq 2 ]
+    [ "$(grep -c "^call python -m pytest tests/ -v -n auto --cov --cov-report=term-missing --cov-config=pyproject.toml$" "$LOG")" -eq 2 ]
     # after the packages' bats, each suite with its own coverage directory
     [ "$(grep -n "^call bats" "$LOG" | cut -d: -f1)" -lt "$(grep -n "^call python -m pytest" "$LOG" | tail -n1 | cut -d: -f1)" ]
     [ "$(sed -n 's/^coverage-file //p' "$LOG" | sort -u | wc -l)" -eq 2 ]

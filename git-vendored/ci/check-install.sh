@@ -294,9 +294,14 @@
 # The cases run once with no token (GH_TOKEN, GITHUB_TOKEN, CICD_READ_TOKEN,
 # CICD_WRITE_TOKEN and VENDOR_PAT unset), then, when the job's declared
 # CICD_WRITE_TOKEN is non-empty, once more, each in a fresh scratch, with
-# GH_TOKEN set from it (the token update-vendored hands .vendored/install).
-# A pull request from a fork has no secret: then only the anonymous run
-# happens, and the step says so. No token is printed (no set -x; it is only
+# GH_TOKEN set from it (the token update-vendored hands .vendored/install):
+# every case but those that read nothing the token changes (package,
+# package-labelled, package-override, package-bare, refused-header and
+# workspace: ANONYMOUS_ONLY, below, says why), which the token run names
+# and leaves out. A pull request from a fork has no secret: then only the
+# anonymous run happens, and the step says so. Each case prints its seconds
+# in each run (`check-install: time: <run> run, case <case>: <N>s`), and
+# each run its total. No token is printed (no set -x; it is only
 # ever in the environment). No pull request is opened, nothing is pushed
 # (but to the remove case's scratch origin), no real gh (the remove case's
 # is a stub), no platform API call.
@@ -1755,9 +1760,11 @@ SH
     echo "check-install: update-vendored-workspace started repo-behind alone (not to the labelled v1.2.0), and every repository in mode everywhere"
 }
 
-# run_case <case> <label> [token]: one case in a fresh scratch repository.
+# run_case <case> <label> [token]: one case in a fresh scratch repository,
+# then one line with its seconds (so every run shows what each case costs in
+# each run).
 run_case() {
-    local name="$1" label="$2" token="${3:-}" scratch status
+    local name="$1" label="$2" token="${3:-}" scratch status start=$SECONDS
     scratch="$(mktemp -d "$CHECKOUT/.check-install.XXXXXX")"
     SCRATCHES+=("$scratch")
     echo "check-install: $label run, case $name"
@@ -1778,22 +1785,44 @@ run_case() {
     [ "$status" -eq 0 ] || fail "$label run, case $name, failed (exit $status)"
     rm -rf "$scratch"
     echo "check-install: $label run, case $name, passed"
+    echo "check-install: time: $label run, case $name: $((SECONDS - start))s"
 }
+
+# ANONYMOUS_ONLY: the cases run in the anonymous run only. Each reads
+# nothing the token run's GH_TOKEN changes, so the token run would repeat it
+# exactly: its vendors are scratch repositories read by file:// URL (git
+# sends no http header there) or, for refused-header, served over loopback
+# HTTP with the case's own placeholder tokens set over GH_TOKEN; the
+# candidate is bootstrapped from the checkout (no network); and it never
+# runs `all` or `git-vendored` (the handover, which reads git-vendored's
+# repository on GitHub with the token). workspace's step reads
+# CICD_READ_TOKEN, never GH_TOKEN, and its repositories by file:// URL.
+# Shown on 2026-12-22 (gcd-d294.2): run with a bogus GH_TOKEN, each printed
+# the same as anonymously (scratch paths and ports aside), where any read of
+# GitHub with it would have failed.
+ANONYMOUS_ONLY=" package package-labelled package-override package-bare refused-header workspace "
 
 # run_once <label> [token]: the eight cases, the three regenerate cases, the
 # four package cases, refused-header, manifest-drop, registry-protected, the
 # workspace, then the two moves.
+# In the token run the cases of ANONYMOUS_ONLY are left out, each said in one
+# line. Each run ends with its total seconds.
 run_once() {
-    local name
+    local name start=$SECONDS
     for name in install labelled override remove registry upgrade first unreadable \
             regenerate regenerate-old-limit regenerate-control \
             package package-labelled package-override package-bare \
             refused-header manifest-drop \
             registry-protected workspace move \
             move-config-registry; do
+        if [ -n "${2:-}" ] && [[ "$ANONYMOUS_ONLY" == *" $name "* ]]; then
+            echo "check-install: $1 run, case $name, not run: it reads nothing the token changes (the anonymous run proved it)"
+            continue
+        fi
         run_case "$name" "$@"
     done
     echo "check-install: $1 run passed"
+    echo "check-install: time: $1 run: $((SECONDS - start))s"
 }
 
 run_once anonymous
