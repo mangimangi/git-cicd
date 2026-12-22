@@ -7,6 +7,7 @@ ci/setup.sh installs it, and the test of its absence removes it itself.
 
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -34,6 +35,7 @@ FIELDS_SCHEMA = {"fields": {
     "jobs": {"type": "object", "required": True,
              "description": "Job name -> job. Each job runs its steps."},
     "level": {"type": ["string", "array"], "required": False,
+              "default": "low",
               "description": "How loud. A longer explanation follows here."},
 }}
 JSON_SCHEMA = {
@@ -42,7 +44,8 @@ JSON_SCHEMA = {
     "required": ["format"],
     "properties": {
         "format": {"const": 1, "description": "Format version"},
-        "kind": {"enum": ["a", "b"], "description": "Which kind"},
+        "kind": {"enum": ["a", "b"], "default": "a",
+                 "description": "Which kind"},
         "versions": {"type": "object"},
     },
 }
@@ -256,10 +259,18 @@ def test_contract_page_sections(site_repo, tmp_path):
     out = tmp_path / "site"
     assert build(site_repo, out).returncode == 0
     page = (out / "tool-a" / "index.html").read_text()
-    for heading in ("tool-a.json", "labels.json", "plain.json", "jobs.json",
-                    "cli.md", "contract.json", "git-host.requires.json",
-                    "Documents"):
-        assert f"<h2>{heading}</h2>" in page, heading
+    # each section's title, and the path it comes from at its right
+    for heading, path in (
+            ("tool-a.json", ".vendored/configs/tool-a.json"),
+            ("labels.json", "labels.json"), ("plain.json", "plain.json"),
+            ("Jobs", "tool-a/templates/jobs.json"),
+            ("Commands", "tool-a/docs/cli.md"),
+            ("Files", "tool-a/contract.json"),
+            ("Environment", "tool-a/contract.json"),
+            ("Host requirements", "tool-a/git-host.requires.json"),
+            ("Documents", "tool-a/contract.json")):
+        assert (f'<header><h2>{heading}</h2><span class="path">{path}'
+                "</span></header>") in page, heading
     # fields format and JSON Schema keys, with types
     assert '<code class="name">jobs</code>' in page
     assert '<code class="name">level</code>' in page
@@ -267,12 +278,9 @@ def test_contract_page_sections(site_repo, tmp_path):
     assert '<code class="name">format</code>' in page
     assert '<code class="name">kind</code>' in page
     assert "&quot;a&quot;|&quot;b&quot;" in page
-    # a description is a short line, the rest under more
-    assert "Job name -&gt; job" in page
-    assert "<details><summary>more</summary>" in page
     # jobs: steps in order, triggers, branches, secrets
-    assert ("<li><code>.vendored/pkg/tool-a/check</code></li>\n"
-            "<li><code>.vendored/pkg/tool-a/run --all</code></li>") in page
+    assert ("<li>.vendored/pkg/tool-a/check</li>\n"
+            "<li>.vendored/pkg/tool-a/run --all</li>") in page
     assert "Check Thing" in page and "CICD_READ_TOKEN" in page
     assert "cron 0 6 * * 1" in page
     assert ">manual<" in page
@@ -295,8 +303,9 @@ def test_shared_page_joins_definitions_and_references(site_repo, tmp_path):
     out = tmp_path / "site"
     assert build(site_repo, out).returncode == 0
     shared = (out / "shared.html").read_text()
-    assert "<code>thing.json</code>" in shared
-    assert "<code>TOOL_A_TOKEN</code>" in shared
+    assert '<code class="name">thing.json</code>' in shared
+    assert '<p class="comment"># JSON</p>' in shared
+    assert '<code class="name">TOOL_A_TOKEN</code>' in shared
     assert "other.json" not in shared  # nobody references it
     b = (out / "tool-b" / "index.html").read_text()
     assert 'defined by <a href="../tool-a/index.html">tool-a</a>' in b
@@ -748,47 +757,195 @@ def built_page(site_repo, tmp_path, rel="tool-a/index.html"):
     return out, (out / rel).read_text()
 
 
-def pill(kind, text):
-    return (f'<span class="pill {kind}" title="{kind}"><svg class="icon" '
-            f'viewBox="0 0 16 16" aria-hidden="true"><path d="'
-            f'{git_cicd.PILL_ICONS[kind]}"/></svg>{text}</span>')
+def pill(kind, text, form=""):
+    icon = git_cicd.PILL_ICONS.get(kind)
+    icon = (f'<svg viewBox="0 0 16 16" aria-hidden="true">{icon}</svg>'
+            if icon else "")
+    return (f'<span class="pill{form and " " + form}" title="{kind}">'
+            f"{icon}{text}</span>")
+
+
+def key_row(name, pills, body):
+    return (f'<li class="key"><div><code class="name">{name}</code>'
+            f'<div class="tags">{"".join(pills)}</div></div>\n'
+            f"<div>{body}</div></li>\n")
+
+
+STEP_PAGE = ('printf -- "---\\nname: Notes\\ndescription: news\\n---\\n'
+             '# Notes\\n" > "$1/notes.md"\n')
+# every kind of page, and the package each belongs to
+KINDS = {"index.html": None, "shared.html": None, "pages/notes.html": None,
+         "tool-a/index.html": "tool-a", "tool-a/README.html": "tool-a",
+         "tool-a/docs/guide.html": "tool-a", "tool-b/index.html": "tool-b",
+         "tool-b/README.html": "tool-b"}
+
+
+@pytest.fixture
+def full_site(site_repo, tmp_path):
+    """{path: text} of a site with every kind of page."""
+    site_repo.script("ci/pages.sh", STEP_PAGE)
+    docs_config(site_repo, steps=["ci/pages.sh"])
+    out, _ = built_page(site_repo, tmp_path)
+    return {str(p.relative_to(out)): p.read_text()
+            for p in out.rglob("*") if p.suffix in (".html", ".css")}
+
+
+def test_every_page_has_the_top_bar_and_the_footer(full_site):
+    pages = {p: t for p, t in full_site.items() if p.endswith(".html")}
+    assert set(pages) == set(KINDS)
+    for path, package in KINDS.items():
+        bar = re.search(r'<header class="bar">\n(.*?)</header>', pages[path],
+                        re.S).group(1)
+        assert '>My tools</a>' in bar
+        links = re.findall(r'<a (?:class="mark" )?href="([^"]*)"'
+                           r'( aria-current="page")?>([^<]*)</a>', bar)
+        at = Path(path).parent
+        targets = [(os.path.normpath(at / href), bool(current), text)
+                   for href, current, text in links]
+        assert targets == [("index.html", False, "My tools")] + [
+            (f"{name}/index.html", name == package, name)
+            for name in ("tool-a", "tool-b")], path
+        footer = re.search(r"<footer>(.*?)</footer>", pages[path]).group(1)
+        assert footer == (
+            "<span>Built by git-cicd docs build from contract.json</span>"
+            f"<span>{package or 'My tools'}</span>"), path
+
+
+def test_a_package_page_has_a_head_and_lists_its_sections(full_site):
+    page = full_site["tool-a/index.html"]
+    head = page[page.index('<div class="pkg-head">'):
+                page.index('<div class="cols">')]
+    assert ('<p class="crumb"><a href="../index.html">My tools</a> / package'
+            "</p>\n<h1>tool-a</h1>\n<p class=\"sum\">Does a thing.</p>\n"
+            '<div class="facts">') in head
+    assert pill("contract", "tool-a/contract.json") in head
+    toc = re.search(r'<aside class="toc" aria-label="On this page">(.*?)'
+                    "</aside>", page, re.S).group(1)
+    entries = re.findall(r'<a href="#([^"]+)">(.*?) <span>(\d+)</span></a>',
+                         toc)
+    contract = contract_a()
+    commands = [h for h in re.findall(r"^## (.*)$", CLI_MD, re.M)
+                if h.split()[0] == "tool-a"]
+    assert [(title, int(n)) for _, title, n in entries] == [
+        ("tool-a.json", len(FIELDS_SCHEMA["fields"])),
+        ("labels.json", len(JSON_SCHEMA["properties"])),
+        ("plain.json", 0),
+        ("Jobs", len(JOBS_FILE["jobs"])),
+        ("Commands", len(commands)),
+        ("Files", len(contract["files"])),
+        ("Environment", len(contract["env"])),
+        ("Host requirements", len(REQUIRES["requires"])),
+        ("Documents", len(contract["docs"]))]
+    assert [name for name, _, _ in entries] == re.findall(
+        r'<section class="file" id="([^"]+)">', page)
+
+
+def test_ids_are_unique_on_every_page(site_repo, tmp_path):
+    """Also where two sections have one title."""
+    write_json(site_repo, "tool-a/contract.json", contract_a(config=[
+        {"path": "a/same.json"}, {"path": "b/same.json"},
+        {"path": "same-json-2"}, {"path": "..."}]))
+    out, page = built_page(site_repo, tmp_path)
+    assert re.findall(r'<section class="file" id="([^"]+)">', page)[:4] == [
+        "same-json", "same-json-2", "same-json-2-2", "s"]
+    for path in out.rglob("*.html"):
+        ids = re.findall(r' id="([^"]*)"', path.read_text())
+        assert len(ids) == len(set(ids)), path
 
 
 def test_a_config_key_shows_its_name_and_type_pill(site_repo, tmp_path):
     _, page = built_page(site_repo, tmp_path)
-    assert ('<li class="key"><div class="row"><code class="name">jobs</code> '
-            + pill("type", "object") + " " + pill("required", "required")
-            + "</div>\n<p class=\"desc\">Job name -&gt; job</p>") in page
+    assert key_row("jobs", [pill("type", "object"),
+                            pill("required", "required", "solid")],
+                   "<p>Job name -&gt; job.</p>\n<details><summary>More"
+                   "</summary><p>Each job runs its steps.</p></details>\n") \
+        in page
+    assert "<details open" not in page
+
+
+def test_a_schemas_default_is_a_pill(site_repo, tmp_path):
+    """In both schema formats; a string as it is, anything else as JSON."""
+    _, page = built_page(site_repo, tmp_path)
+    assert (pill("type", "string|array") + pill("default", "default low",
+                                                "quiet")) in page
+    assert (pill("type", "&quot;a&quot;|&quot;b&quot;")
+            + pill("default", "default a", "quiet")) in page
+    assert page.count(">default ") == 2  # no other key has one
+    for value, text in ((False, "false"), ("", '""'), (None, "null"),
+                        (["é"], '["é"]'), ("x", "x")):
+        keys, _ = git_cicd.schema_keys(
+            {"fields": {"a": {"default": value}}}, "w")
+        assert git_cicd._default_text(keys[0]["default"]) == f"default {text}"
+
+
+def test_a_description_is_its_first_sentence_and_the_rest():
+    assert git_cicd._desc("") == ""
+    assert git_cicd._desc("One.") == "<p>One.</p>\n"
+    assert git_cicd._desc("A <b> (or c)") == (
+        "<p>A &lt;b&gt;</p>\n<details><summary>More</summary><p>(or c)</p>"
+        "</details>\n")
+    assert git_cicd._desc("One; two\n three") == (
+        "<p>One</p>\n<details><summary>More</summary><p>two three</p>"
+        "</details>\n")
+    long = "word " * 40 + "end"  # cut: the whole text is under More
+    assert git_cicd._desc(long).endswith(
+        f"...</p>\n<details><summary>More</summary><p>{long}</p>"
+        "</details>\n")
 
 
 def test_a_job_shows_its_pills_and_numbered_steps(site_repo, tmp_path):
     _, page = built_page(site_repo, tmp_path)
-    row = ('<li class="job"><div class="row"><code class="name">check-thing'
-           '</code> ' + " ".join([
-               pill("trigger", "open"), pill("trigger", "cron"),
-               pill("trigger", "cron 0 6 * * 1"), pill("branch", "main"),
-               pill("secret", "CICD_READ_TOKEN")]) + "</div>\n"
-           '<p class="desc">Check Thing</p>\n<ol class="steps">\n')
-    assert row in page
-    assert ('<code class="name">by-hand</code> ' + pill("trigger", "manual"))\
-        in page
+    assert ('<article class="job">\n<header><b>check-thing</b><span>Check '
+            'Thing</span></header>\n<div class="when">' + "".join([
+                pill("trigger", "open"), pill("trigger", "cron"),
+                pill("trigger", "cron 0 6 * * 1"), pill("branch", "main"),
+                pill("secret", "CICD_READ_TOKEN", "quiet")]) + "</div>\n"
+            "<ol>\n<li>.vendored/pkg/tool-a/check</li>\n") in page
+    assert ('<header><b>by-hand</b></header>\n<div class="when">'
+            + pill("trigger", "manual")) in page
 
 
-def test_every_pill_has_an_icon(site_repo, tmp_path):
-    out, _ = built_page(site_repo, tmp_path)
-    for path in out.rglob("*.html"):
-        text = path.read_text()
-        pills = re.findall(r'<span class="pill [a-z]+"[^>]*>(.{0,4})', text)
-        assert all(p == "<svg" for p in pills), path
-    assert set(git_cicd.PILL_ICONS) >= {"type", "required", "trigger",
-                                         "branch", "secret", "access",
-                                         "optional", "scope"}
+def test_the_icons_are_the_ones_pills_use(full_site):
+    """A trigger, a branch and a secret have an icon, nothing else has, and
+    no icon is left that no pill uses."""
+    assert set(git_cicd.PILL_ICONS) == {"trigger", "branch", "secret"}
+    seen = set()
+    for text in full_site.values():
+        for kind, start in re.findall(
+                r'<span class="pill[^"]*" title="([a-z]+)">(.{0,4})', text):
+            assert (start == "<svg") == (kind in git_cicd.PILL_ICONS), kind
+            seen.add(kind)
+    assert seen >= set(git_cicd.PILL_ICONS) | set(git_cicd.PILL_FORMS)
+
+
+def test_no_script_handler_or_style_on_any_page(full_site):
+    for path, text in full_site.items():
+        if path.endswith(".html"):
+            assert "<script" not in text, path
+            assert not re.search(r"<[^>]*\s(on[a-z]+|style)=", text), path
+
+
+def test_every_class_is_styled_and_every_rule_is_used(full_site):
+    """No rule of the stylesheet names a class no page has."""
+    css = full_site.pop("style.css")
+    rules = re.sub(r"/\*.*?\*/", "", css[css.index("* { box-sizing"):],
+                   flags=re.S)
+    selectors = " ".join(re.findall(r"([^{}]*)\{", rules))
+    styled = set(re.findall(r"\.([a-z][a-z-]*)", selectors))
+    used = {c for text in full_site.values()
+            for names in re.findall(r' class="([^"]*)"', text)
+            for c in names.split()}
+    assert styled <= used, styled - used
 
 
 def test_no_column_labels_anywhere(site_repo, tmp_path):
     out, _ = built_page(site_repo, tmp_path)
     for path in out.rglob("*.html"):
         assert not re.search(r"<th[ >]", path.read_text()), path
+
+
+def tags(*pills):
+    return f'<span class="tags">{"".join(pills)}</span></div>\n'
 
 
 def test_files_are_a_tree_with_access_optional_and_format(site_repo,
@@ -803,30 +960,29 @@ def test_files_are_a_tree_with_access_optional_and_format(site_repo,
     _, page = built_page(site_repo, tmp_path)
     assert (
         '<ul class="tree">\n'
-        '<li class="dir"><div class="entry"><code>.vendored/</code></div>\n'
+        '<li><div class="entry"><code>.vendored/</code></div>\n'
         '<ul class="tree">\n'
-        '<li class="dir"><div class="entry"><code>configs/</code></div>\n'
+        '<li><div class="entry"><code>configs/</code></div>\n'
         '<ul class="tree">\n'
-        '<li class="leaf"><div class="entry"><code>a.json</code>'
-        '<span class="meta">rw optional</span></div>\n'
-        '<div class="comment"># JSON, config.schema</div>\n'
-        '<p class="desc">settings</p>\n</li>\n'
-        '<li class="leaf"><div class="entry"><code>b.json</code>'
-        '<span class="meta">r</span></div>\n</li>\n</ul>\n</li>\n'
-        '<li class="dir"><div class="entry"><code>pkg/</code></div>\n'
+        '<li><div class="entry"><code>a.json</code>'
+        + tags(pill("access", "rw"), pill("optional", "optional", "quiet"))
+        + '<p class="comment"># JSON, config.schema</p>\n'
+        '<p>settings</p>\n</li>\n'
+        '<li><div class="entry"><code>b.json</code>'
+        + tags(pill("access", "r")) + '</li>\n</ul>\n</li>\n'
+        '<li><div class="entry"><code>pkg/</code></div>\n'
         '<ul class="tree">\n'
-        '<li class="dir"><div class="entry"><code>&lt;vendor&gt;/</code>'
-        '<span class="meta">w</span></div>\n</li>\n</ul>\n</li>\n'
+        '<li><div class="entry"><code>&lt;vendor&gt;/</code>'
+        + tags(pill("access", "w")) + '</li>\n</ul>\n</li>\n'
         '</ul>\n</li>\n'
-        '<li class="leaf"><div class="entry"><code>top.json</code>'
-        '<span class="meta">r</span></div>\n'
-        '<p class="desc">defined by <a href="../tool-b/index.html">tool-b'
+        '<li><div class="entry"><code>top.json</code>'
+        + tags(pill("access", "r")) + '<p>defined by <a href="../tool-b/index.html">tool-b'
         '</a></p>\n</li>\n</ul>\n') in page
 
 
 def test_commands_are_their_help_verbatim(site_repo, tmp_path):
     _, page = built_page(site_repo, tmp_path)
-    assert ('<h3><code>tool-a</code></h3>\n<pre class="help">usage: tool-a '
+    assert ('<h3><code>tool-a</code></h3>\n<pre class="term">usage: tool-a '
             '[-h] COMMAND\n\nFILES\n  thing.json\n      read\n\n'
             'EXIT STATUS\n  0  ok</pre>') in page
 
@@ -857,8 +1013,13 @@ def test_black_white_and_greys_only_light_and_dark(site_repo, tmp_path):
         assert word not in ("red", "blue", "green", "orange", "purple",
                             "navy", "teal"), word
     assert "@media (prefers-color-scheme: dark)" in css
-    dark = css[css.index("@media (prefers-color-scheme: dark)"):]
-    assert "--bg:" in dark and "--fg:" in dark
+    light, _, dark = css.partition("@media (prefers-color-scheme: dark)")
+    for part, values in (
+            (light, "#ffffff #0a0a0a #5c5c5c #d9d9d9 #f3f3f3"),
+            (dark, "#0a0a0a #f5f5f5 #a3a3a3 #2e2e2e #161616")):
+        for name, value in zip(("paper", "ink", "soft", "hair", "wash"),
+                               values.split()):
+            assert f"--{name}: {value};" in part, name
     # no colour in any page either: icons draw in the text's colour
     for path in out.rglob("*.html"):
         text = path.read_text()
@@ -871,6 +1032,15 @@ def test_readable_at_phone_width(site_repo, tmp_path):
             'initial-scale=1">') in page
     css = (out / "style.css").read_text()
     assert "overflow-wrap: anywhere" in css  # long names wrap
-    assert re.search(r"pre \{[^}]*overflow-x: auto", css)  # code scrolls
+    # only a code block and a table scroll sideways
+    assert re.findall(r"([^{}]*)\{[^{}]*overflow-x: auto", re.sub(
+        r"/\*.*?\*/", "", css, flags=re.S)) == ["\npre ", "\ntable "]
     assert "flex-wrap: wrap" in css  # pills wrap under the name
     assert not re.search(r"(?<![-\w])width:\s*\d+px", css)  # no fixed width
+    # the columns, the job cards and the rows stack
+    one = "{ grid-template-columns: minmax(0, 1fr);"
+    wide, narrow = css.split("@media (max-width: 820px)")[1].split(
+        "@media (max-width: 640px)")
+    assert f".cols {one}" in wide and f".jobs {one}" in wide
+    assert ".toc { position: static;" in wide
+    assert f".key {one}" in narrow

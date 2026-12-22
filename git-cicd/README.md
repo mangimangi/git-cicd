@@ -2073,20 +2073,32 @@ The config's `docs` section says what to render (its fields are described in
 
 ### The pages
 
-Every page has the same few kinds of section and no theme: black, white and
-greys (light, or dark when the reader's system asks for it), the fonts above,
-readable at phone width (only a code block scrolls sideways).
+Every page has the same frame and no theme: ink on paper (black, white and
+greys; light, or dark when the reader's system asks for it), the fonts above,
+one heavy rule over hairlines. No page has a script. At phone width rows and
+columns stack, and only a code block or a table scrolls sideways.
 
-- A section is headed by the file it comes from: `git-semver.json`,
-  `jobs.json`, `cli.md`, `contract.json`, `git-host.requires.json`.
-- A config key, a job, a variable or a host requirement is its name with
-  pills beside it, each with an icon (a key's type and `required`; a job's
-  triggers, branches and secrets; a variable's access), and one short line:
-  the first sentence of its description (the rest is under *more*). A job's
-  steps are a numbered list. Nothing has column labels.
-- A command is its own `--help`, verbatim, from the package's `docs/cli.md`.
-- Files are a directory tree, access (`r`, `w`, `rw`) and `optional` at the
-  right of each, its format as a comment under it.
+- **The frame.** The top bar has the site's title, which leads to the front
+  page, and a link to each package, the current one marked. The footer says
+  what built the page and whose it is.
+- **A package's page** starts with its name, its summary and its facts, and
+  has a column *on this page*: each section with its count (keys, jobs,
+  commands, files, variables, requirements, documents). A section has a title
+  (a config file's name, or Jobs, Commands, Files, Environment, Host
+  requirements, Documents) and, at the right, the path it comes from.
+- **A row** (a config key, a variable, a host requirement) is its name with
+  its pills at the left and what it means at the right: the first sentence of
+  its description, the rest closed under *More*. A key's pills are its type,
+  `required` (inverted) and `default X`, shown when its schema has a
+  `default` value; one that stands only in a description stays there.
+- **A job** is a card: its key and name, its triggers, branches and secrets
+  as pills with an icon each, and its steps as a numbered list.
+- **A command** is its own `--help`, verbatim, from the package's
+  `docs/cli.md`.
+- **Files** are a directory tree, access (`r`, `w`, `rw`) and `optional` at
+  the right of each, its format as a comment under it.
+- **A Markdown page** (a package's document, a page a step wrote) and the
+  page of shared files and variables have the same frame, type and rules.
 
 ### Looking at it locally
 
