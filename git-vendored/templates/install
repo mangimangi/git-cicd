@@ -657,6 +657,22 @@ Resolved = collections.namedtuple("Resolved", "version tag commit override",
                                   defaults=(None,))
 
 
+def installer_ref(resolved, package):
+    """(the argument, VENDOR_REF) a vendor's install.sh is given.
+
+    The resolved version and tag, except for a package vendor installed at
+    a VENDORED_OVERRIDES ref that is no version (a branch, another tag): its
+    installer is given the ref's commit as both, the 40-hex id every package
+    installer accepts beside its versions and tags (git-cicd's, git-semver's
+    and git-vendored's refuse a branch name). The manifest still records the
+    ref (Resolved.override) and the commit (gcd-42c1.3).
+    """
+    if (package and resolved.override
+            and _parse_version(resolved.version) is None):
+        return resolved.commit, resolved.commit
+    return resolved.version, resolved.tag
+
+
 def package_prefix(package):
     """The tag prefix of a package's series (`<name>/`), '' for the root."""
     return f"{package}/" if package else ""
@@ -1660,9 +1676,10 @@ def _add_from_checkout(repo, resolved, token, name, deps_mode,
           "...")
     snapshot = snapshot_vendor_state(name)
     try:
+        given, given_ref = installer_ref(resolved, package)
         manifest_files = download_and_run_install(
-            repo, resolved_version, token, vendor_name=name,
-            checkout=checkout, ref=ref, package=package)
+            repo, given, token, vendor_name=name,
+            checkout=checkout, ref=given_ref, package=package)
     except BaseException:
         # A failed install leaves the vendor's config, registry and
         # config.json as they were: one the installer created is removed.
@@ -1895,10 +1912,11 @@ def install_existing_vendor(vendor_name, vendor_config, requested_version,
                   "runs (so it ships its registry); put back after")
             os.remove(config_path)
         try:
+            given, given_ref = installer_ref(resolved, package)
             manifest_files = download_and_run_install(
-                repo, resolved.version, token, vendor_name=vendor_name,
-                vendor_config=vendor_config, checkout=checkout, ref=ref,
-                package=package)
+                repo, given, token, vendor_name=vendor_name,
+                vendor_config=vendor_config, checkout=checkout,
+                ref=given_ref, package=package)
         except BaseException:
             # A failed install leaves the vendor's config, registry and
             # config.json as they were (moving or not).

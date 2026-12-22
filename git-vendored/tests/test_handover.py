@@ -852,6 +852,18 @@ class TestPackage:
         assert rec["script"] == os.path.join(made[-1], "git-vendored",
                                              "templates", "install")
 
+    def test_a_branch_override_whose_install_fails_exits_non_zero(
+            self, gv_package, adopter, monkeypatch, fresh_run):
+        """A branch override of the package hands over to the branch's
+        commit; an install that fails there fails the run (gcd-42c1.3)."""
+        gv_package.git("branch", "next", "git-vendored/v0.5.0")
+        sha = gv_package.rev("next")
+        monkeypatch.setenv(OV, f"{gv_package.url}=next")
+        monkeypatch.setenv("HANDOVER_TEST_EXIT", "1")
+        assert run_handover(["all"]) == 1
+        assert log(adopter)["handover"] == "next"
+        assert sha
+
     def test_an_override_by_the_package_tag_records_its_version(
             self, gv_package, adopter, monkeypatch, fresh_run):
         monkeypatch.setenv(OV, f"{gv_package.url}:git-vendored="
