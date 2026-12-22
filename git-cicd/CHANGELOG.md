@@ -2,6 +2,16 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.10.0] - 2026-12-22
+
+### Upgrading
+- Nothing to do: existing include lines mean what they meant (a limit's `on` of `[]` or a subset of the job's triggers runs the job on exactly those, as before; absent, the job keeps the file's triggers). Update git-cicd, git-vendored and git-semver together as before (one `.vendored/install all`).
+- Newly possible: an include line's limit may state a taken job's triggers, schedule and branches. Its `on` may add a trigger the file's job does not declare, `cron` sets the schedule and `branches` the branches, so a repository can run git-vendored's `update-vendored` weekly (and still by hand) without declaring a job of its own: `"update-vendored": {"secrets": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"], "on": ["cron"], "cron": "17 6 * * 1"}`, then `generate` and commit the cron workflow.
+
+### Changed
+- changed: an include line's limit states when a taken job runs: its `on` replaces the job's triggers (any distinct ones of `open`, `merge`, `cron`, or none) instead of narrowing them, a new `cron` (five fields) replaces the schedule (allowed only when the resulting `on` has `cron`; required then when the file's job has none; absent, the file's stays) and a new `branches` (non-empty array of patterns) replaces the branches. The limit is laid over the file's job before it is validated, so every check of a repository's own job (no `write` on `open`, literal branch names for `cron`, no `${{` in `merge` branches, no empty pattern) applies to the resulting job, each error naming the config, the include line and the job; a resulting `cron` with no schedule says to give `cron` in the include line's limit. `"on": []` on a job with `"manual": false` is still refused; secrets, permissions, steps, setup, inputs, paths and name are as before. The refusal `trigger X is not in the job's on (...); an include line can only narrow a job's triggers` is gone (gcd-42c1.1)
+- README ("Inheriting a job from a file": "A limit states when the job runs", the failures; "The jobs git-cicd ships"; "A workspace") and `templates/config.schema`'s `include` describe what a limit can state, with the weekly `update-vendored` line (gcd-42c1.2)
+
 ## [0.9.0] - 2026-12-13
 
 ### Upgrading

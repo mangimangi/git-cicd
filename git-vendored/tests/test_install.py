@@ -1246,10 +1246,14 @@ class TestGetPrMetadata:
 class TestCreatePullRequest:
     def _mock_subprocess(self, pr_stdout="https://github.com/o/r/pull/1\n",
                          pr_returncode=0, pr_stderr="",
-                         diff_returncode=1):
+                         diff_returncode=1, edit_returncode=0,
+                         edit_stderr=""):
         def side_effect(cmd, **kwargs):
             if cmd[0] == "git" and cmd[1] == "diff":
                 return MagicMock(returncode=diff_returncode)
+            if cmd[0] == "gh" and cmd[1] == "pr" and cmd[2] == "edit":
+                return MagicMock(returncode=edit_returncode, stdout="",
+                                 stderr=edit_stderr)
             if cmd[0] == "gh" and cmd[1] == "pr" and cmd[2] == "create":
                 return MagicMock(
                     returncode=pr_returncode,
@@ -1375,6 +1379,7 @@ class TestCreatePullRequest:
     @patch("vendored_install.subprocess.run")
     def test_pr_already_exists(self, mock_run, make_config, monkeypatch, capsys):
         monkeypatch.setenv("GITHUB_TOKEN", "gh-token")
+        monkeypatch.delenv(inst.WRITE_TOKEN_ENV, raising=False)
         make_config({"vendors": {"tool": SAMPLE_VENDOR}})
         mock_run.side_effect = self._mock_subprocess(
             pr_returncode=1, pr_stderr="already exists for pull request",
@@ -1387,6 +1392,46 @@ class TestCreatePullRequest:
         assert result is None
         out = capsys.readouterr().out
         assert "PR already exists" in out
+        # the reused pull request gets the title and the full body this run
+        # would have opened it with, notes included (no write token here, so
+        # the no-checks note)
+        calls = [c[0][0] for c in mock_run.call_args_list]
+        create = next(c for c in calls if c[:3] == ["gh", "pr", "create"])
+        edits = [c for c in calls if c[:3] == ["gh", "pr", "edit"]]
+        assert len(edits) == 1
+        title = create[create.index("--title") + 1]
+        body = create[create.index("--body") + 1]
+        assert title == "chore: install tool v2.0.0"
+        assert inst.NO_CHECKS_NOTE in body
+        assert edits[0] == ["gh", "pr", "edit", "chore/install-tool-v2.0.0",
+                            "--title", title, "--body", body]
+        assert ("Updated PR for chore/install-tool-v2.0.0: title and "
+                "description") in out
+
+    @patch("vendored_install.subprocess.run")
+    def test_pr_already_exists_edit_failure_exits(self, mock_run, make_config,
+                                                  monkeypatch, capsys):
+        """A reused pull request whose title and body cannot be updated
+        fails the run, naming the branch, the token scrubbed."""
+        monkeypatch.setenv("GITHUB_TOKEN", "gh-secret-token")
+        make_config({"vendors": {"tool": SAMPLE_VENDOR}})
+        mock_run.side_effect = self._mock_subprocess(
+            pr_returncode=1, pr_stderr="already exists for pull request",
+            pr_stdout="", edit_returncode=1,
+            edit_stderr="HTTP 403 for gh-secret-token",
+        )
+
+        results = [{"vendor": "tool", "old_version": "1.0.0",
+                     "new_version": "2.0.0", "changed": True}]
+        with pytest.raises(SystemExit) as exc_info:
+            inst.create_pull_request(results)
+        assert exc_info.value.code == 1
+        out = capsys.readouterr().out
+        assert ("Failed to update the PR for chore/install-tool-v2.0.0: "
+                "HTTP 403 for ***") in out
+        assert "gh-secret-token" not in out
+        assert "gh pr edit chore/install-tool-v2.0.0 --title" in out
+        assert "Updated PR" not in out
 
     @patch("vendored_install.subprocess.run")
     def test_pr_create_failure_exits(self, mock_run, make_config, monkeypatch):

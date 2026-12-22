@@ -88,7 +88,7 @@ RUNNER_LABEL_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 # An include line (`include`: an array of these): a file in the repository
 # and the jobs taken from it, each with the most it may ask for (its limit).
 INCLUDE_FIELDS = ("path", "jobs")
-INCLUDE_LIMIT_FIELDS = ("secrets", "permissions", "on")
+INCLUDE_LIMIT_FIELDS = ("secrets", "permissions", "on", "cron", "branches")
 # The top-level keys of an included file: {"source": name, "jobs": {...}};
 # `source` (optional, the characters of `repository`) names where its jobs
 # come from, and the rows of the jobs taken from it show it in place of the
@@ -440,8 +440,10 @@ def manual_input_values(config, job):
     return values, ignored, None
 
 
-def _validate_job(root, name, job):
-    """Return (errors, normalized job)."""
+def _validate_job(root, name, job, missing_cron_hint=""):
+    """Return (errors, normalized job). `missing_cron_hint` ends the error
+    of a job whose on contains cron with no cron expression (an included
+    job says where to give one)."""
     errors = []
     prefix = f"job {name}"
     if not JOB_NAME_RE.match(name):
@@ -523,7 +525,7 @@ def _validate_job(root, name, job):
                           "(five space-separated fields)")
     elif has_cron:
         errors.append(f"{prefix}: on contains cron but no cron expression is "
-                      "given")
+                      f"given{missing_cron_hint}")
     if has_cron:
         for b in branches:
             if any(ch in b for ch in GLOB_CHARS):
@@ -744,12 +746,13 @@ def group_row(config, repo, members):
 
 def _validate_limit(prefix, value):
     """Return (errors, limit) for the limit an include line gives a job: the
-    most it may ask for, {"secrets": [...], "permissions": {scope: level},
-    "on": [...] or None} (secrets and permissions default to none; `on`,
-    the triggers the job keeps, to None: all of its own)."""
+    most it may ask for and when it runs, {"secrets": [...], "permissions":
+    {scope: level}, "on": [...] or None, "cron": str or None, "branches":
+    [...] or None} (secrets and permissions default to none; on, cron and
+    branches, which replace the job's own, to None: the file's)."""
     if not isinstance(value, dict):
         return [f"{prefix}: the limit must be an object (secrets, "
-                "permissions, on)"], None
+                "permissions, on, cron, branches)"], None
     errors = []
     for key in value:
         if key not in INCLUDE_LIMIT_FIELDS:
@@ -773,39 +776,45 @@ def _validate_limit(prefix, value):
                           or any(t not in TRIGGERS for t in on)
                           or len(set(on)) != len(on)):
         errors.append(f"{prefix}: the limit's on must be an array of "
-                      f"distinct triggers ({', '.join(TRIGGERS)}), the ones "
-                      "of the job's own on it keeps")
+                      f"distinct triggers ({', '.join(TRIGGERS)}), the "
+                      "triggers the job runs on in place of its own")
         on = None
+    cron = value.get("cron")
+    if "cron" in value and not (isinstance(cron, str)
+                                and len(cron.split()) == 5):
+        errors.append(f"{prefix}: the limit's cron must be a five-field "
+                      "cron expression (five space-separated fields)")
+        cron = None
+    branches = value.get("branches")
+    if "branches" in value and not (_is_str_list(branches) and branches):
+        errors.append(f"{prefix}: the limit's branches must be a non-empty "
+                      "array of patterns")
+        branches = None
     return errors, {"secrets": list(secrets), "permissions": permissions,
-                    "on": list(on) if on is not None else None}
+                    "on": list(on) if on is not None else None,
+                    "cron": cron,
+                    "branches": list(branches) if branches is not None
+                    else None}
 
 
-def _narrow_triggers(prefix, job, limit):
-    """Return the errors of narrowing a taken job's triggers to its limit's
-    `on`, and narrow the normalized job in place: `on` keeps only the
-    limit's triggers (in the job's own order) and the cron schedule goes
-    with cron. A trigger the job does not declare is refused (a limit only
-    narrows), and so is `on: []` on a job that allows no manual run."""
-    keep = limit.get("on")
-    if keep is None:
-        return []
-    errors = []
-    declared = ", ".join(job["on"]) or "none"
-    for trigger in keep:
-        if trigger not in job["on"]:
-            errors.append(f"{prefix}: trigger {trigger} is not in the job's "
-                          f"on (it declares: {declared}); an include line "
-                          "can only narrow a job's triggers")
-    if not keep and not job["manual"]:
-        errors.append(f"{prefix}: the limit's on is empty and the job "
-                      "allows no manual run (manual: false), so it could "
-                      "never run; keep one of its triggers")
-    if errors:
-        return errors
-    job["on"] = [t for t in job["on"] if t in keep]
-    if "cron" not in job["on"]:
-        job["cron"] = None
-    return []
+def _overlay_limit(job, limit):
+    """A copy of a taken job's raw object with its include line's limit
+    laid over it: the limit's on, cron and branches replace the file's
+    (a limit's on without cron drops the file's schedule; with cron and no
+    cron of the limit's, the file's stays). The result is validated as a
+    repository's own job, so every own-job rule applies to it."""
+    if not isinstance(job, dict):
+        return job
+    job = dict(job)
+    if limit["on"] is not None:
+        job["on"] = list(limit["on"])
+        if "cron" not in limit["on"]:
+            job.pop("cron", None)
+    if limit["cron"] is not None:
+        job["cron"] = limit["cron"]
+    if limit["branches"] is not None:
+        job["branches"] = list(limit["branches"])
+    return job
 
 
 def _limit_errors(prefix, job, limit):
@@ -906,7 +915,7 @@ def _validate_includes(value, root, config_where, own_names):
         if not isinstance(raw, dict) or not raw:
             errors.extend(path_errors)
             errors.append(f"{where}: jobs must be a non-empty object (job "
-                          "name -> limit: secrets, permissions, on)")
+                          "name -> limit: secrets, permissions, on, cron, branches)")
             continue
         limits = {}
         for name, limit_value in raw.items():
@@ -943,13 +952,17 @@ def _validate_includes(value, root, config_where, own_names):
                 errors.append(f"{job_where}: the file has no job {name} "
                               f"(it has: {', '.join(file_jobs) or 'none'})")
                 continue
-            job_errors, normalized = _validate_job(root, name,
-                                                   file_jobs[name])
+            job_errors, normalized = _validate_job(
+                root, name, _overlay_limit(file_jobs[name], limit),
+                "; give cron in the include line's limit")
             errors.extend(f"{where}: {e}" for e in job_errors)
             if normalized is None:
                 continue
             errors.extend(_limit_errors(job_where, normalized, limit))
-            errors.extend(_narrow_triggers(job_where, normalized, limit))
+            if limit["on"] == [] and not normalized["manual"]:
+                errors.append(f"{job_where}: the limit's on is empty and the "
+                              "job allows no manual run (manual: false), so "
+                              "it could never run; keep one of its triggers")
             normalized["source"] = source
             jobs[name] = normalized
     return errors, jobs, paths
