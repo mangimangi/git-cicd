@@ -544,6 +544,8 @@ FILES
   <contract.json>
       each contract the docs section names, and what it points at: config
       schemas, jobs file, docs/cli.md, git-host.requires.json, documents
+  VERSION
+      beside each contract, when there: the package's version, one line
   <steps>
       run in order before rendering, each with a temporary build directory
       as its last argument, into which it writes <slug>.md pages
@@ -584,6 +586,8 @@ FILES
   <contract.json>
       each contract the docs section names, and what it points at: config
       schemas, jobs file, docs/cli.md, git-host.requires.json, documents
+  VERSION
+      beside each contract, when there: the package's version, one line
   <steps>
       run in order before rendering, each with a temporary build directory
       as its last argument, into which it writes <slug>.md pages

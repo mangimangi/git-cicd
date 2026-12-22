@@ -197,6 +197,7 @@ def site_repo(repo):
     write_json(repo, "tool-a/templates/jobs.json", JOBS_FILE)
     write_json(repo, "tool-a/git-host.requires.json", REQUIRES)
     repo.write("tool-a/docs/cli.md", CLI_MD)
+    repo.write("tool-a/VERSION", "1.2.3\n")
     repo.write("tool-a/README.md", README)
     repo.write("tool-a/docs/guide.md", "# Guide\n\n## Start\n\nBack to "
                "[the README](../README.md).\n")
@@ -819,6 +820,12 @@ def key_row(name, pills, body):
 
 STEP_PAGE = ('printf -- "---\\nname: Notes\\ndescription: news\\n---\\n'
              '# Notes\\n" > "$1/notes.md"\n')
+FRONT = {"title": "my- tools",
+         "intro": "Tools under `.vendored/` & [more](tool-a/README.md), "
+                  "[a host](https://example.com/).",
+         "flow": [{"label": "Change", "text": "A <pull> request opens."},
+                  {"label": "Run", "text": "Only `needed` jobs run."},
+                  {"label": "Verdict", "text": "One status."}]}
 # every kind of page, and the package each belongs to
 KINDS = {"index.html": None, "shared.html": None, "pages/notes.html": None,
          "tool-a/index.html": "tool-a", "tool-a/README.html": "tool-a",
@@ -830,7 +837,7 @@ KINDS = {"index.html": None, "shared.html": None, "pages/notes.html": None,
 def full_site(site_repo, tmp_path):
     """{path: text} of a site with every kind of page."""
     site_repo.script("ci/pages.sh", STEP_PAGE)
-    docs_config(site_repo, steps=["ci/pages.sh"])
+    docs_config(site_repo, steps=["ci/pages.sh"], **FRONT)
     out, _ = built_page(site_repo, tmp_path)
     return {str(p.relative_to(out)): p.read_text()
             for p in out.rglob("*") if p.suffix in (".html", ".css")}
@@ -839,32 +846,37 @@ def full_site(site_repo, tmp_path):
 def test_every_page_has_the_top_bar_and_the_footer(full_site):
     pages = {p: t for p, t in full_site.items() if p.endswith(".html")}
     assert set(pages) == set(KINDS)
+    whose = {None: "my- tools", "tool-a": "tool-a 1.2.3", "tool-b": "tool-b"}
     for path, package in KINDS.items():
         bar = re.search(r'<header class="bar">\n(.*?)</header>', pages[path],
                         re.S).group(1)
-        assert '>My tools</a>' in bar
-        links = re.findall(r'<a (?:class="mark" )?href="([^"]*)"'
+        assert ('<a class="mark" href="' + "../" * path.count("/")
+                + 'index.html">my<span class="dash">-</span> tools</a>') in bar
+        links = re.findall(r'<a href="([^"]*)"'
                            r'( aria-current="page")?>([^<]*)</a>', bar)
         at = Path(path).parent
         targets = [(os.path.normpath(at / href), bool(current), text)
                    for href, current, text in links]
-        assert targets == [("index.html", False, "My tools")] + [
+        assert targets == [
             (f"{name}/index.html", name == package, name)
             for name in ("tool-a", "tool-b")], path
         footer = re.search(r"<footer>(.*?)</footer>", pages[path]).group(1)
         assert footer == (
             "<span>Built by git-cicd docs build from contract.json</span>"
-            f"<span>{package or 'My tools'}</span>"), path
+            f"<span>{whose[package]}</span>"), path
 
 
 def test_a_package_page_has_a_head_and_lists_its_sections(full_site):
     page = full_site["tool-a/index.html"]
     head = page[page.index('<div class="pkg-head">'):
                 page.index('<div class="cols">')]
-    assert ('<p class="crumb"><a href="../index.html">My tools</a> / package'
+    assert ('<p class="crumb"><a href="../index.html">my- tools</a> / package'
             "</p>\n<h1>tool-a</h1>\n<p class=\"sum\">Does a thing.</p>\n"
             '<div class="facts">') in head
-    assert pill("contract", "tool-a/contract.json") in head
+    assert ('<div class="facts">' + pill("version", "v1.2.3", "solid")
+            + pill("contract", "tool-a/contract.json")
+            + "".join(pill("count", text, "quiet") for text in (
+                "3 config files", "2 jobs", "4 commands")) + "</div>") in head
     toc = re.search(r'<aside class="toc" aria-label="On this page">(.*?)'
                     "</aside>", page, re.S).group(1)
     entries = re.findall(r'<a href="#([^"]+)">(.*?) <span>(\d+)</span></a>',
@@ -981,6 +993,117 @@ def test_every_class_is_styled_and_every_rule_is_used(full_site):
             for names in re.findall(r' class="([^"]*)"', text)
             for c in names.split()}
     assert styled <= used, styled - used
+
+
+def package_rows(index):
+    """[(name, summary, version or None, counts or None)] of a front
+    page."""
+    return [tuple(html.unescape(v) if v else None for v in row)
+            for row in re.findall(
+                r'<li><a href="[^"]*">\n<h3>([^<]*)</h3>\n<p>([^<]*)</p>\n'
+                r'(?:<span class="ver">([^<]*)</span>\n)?'
+                r'(?:<span class="counts">([^<]*)</span>\n)?</a></li>',
+                index)]
+
+
+def test_the_front_page_has_the_intro_and_the_steps(full_site):
+    index = full_site["index.html"]
+    assert ('<div class="hero">\n<h1>my<span class="dash">-</span> tools</h1>'
+            "\n<p>Tools under <code>.vendored/</code> &amp; "
+            '<a href="tool-a/README.html">more</a>, <span>a host</span>.</p>'
+            "\n</div>\n"
+            '<ol class="flow">\n'
+            "<li><b>Change</b><span>A &lt;pull&gt; request opens.</span></li>"
+            "\n<li><b>Run</b><span>Only `needed` jobs run.</span></li>\n"
+            "<li><b>Verdict</b><span>One status.</span></li>\n</ol>\n"
+            '<h2 class="label">Packages</h2>\n<ul class="pkgs">\n') in index
+    css = full_site["style.css"]  # the last step is the inverted one
+    assert re.search(r"\.flow li:last-child \{ background: var\(--ink\);\s+"
+                     r"color: var\(--paper\);", css)
+
+
+def test_the_front_page_without_intro_and_steps(site_repo, tmp_path):
+    _, index = built_page(site_repo, tmp_path, "index.html")
+    assert ('<div class="hero">\n<h1>My tools</h1>\n</div>\n'
+            '<h2 class="label">Packages</h2>\n') in index
+    assert 'class="flow"' not in index
+
+
+def test_versions_and_counts_follow_the_packages(site_repo, tmp_path):
+    _, index = built_page(site_repo, tmp_path, "index.html")
+    assert package_rows(index) == [
+        ("tool-a", "Does a thing.", "1.2.3",
+         "3 config files · 2 jobs · 4 commands"),
+        ("tool-b", "Uses tool-a.", None, None)]
+    site_repo.write("tool-a/VERSION", "2.0.0-rc.1")
+    jobs = dict(JOBS_FILE["jobs"])
+    del jobs["by-hand"]
+    write_json(site_repo, "tool-a/templates/jobs.json", {"jobs": jobs})
+    write_json(site_repo, "tool-a/contract.json", contract_a(
+        config=[], commands=[{"name": "tool-ab", "help": "docs/cli.md"}]))
+    out, index = built_page(site_repo, tmp_path, "index.html")
+    assert package_rows(index)[0][2:] == ("2.0.0-rc.1", "1 job · 1 command")
+    page = (out / "tool-a" / "index.html").read_text()
+    assert ('<div class="facts">' + pill("version", "v2.0.0-rc.1", "solid")
+            + pill("contract", "tool-a/contract.json")
+            + pill("count", "1 job", "quiet")
+            + pill("count", "1 command", "quiet") + "</div>") in page
+    assert "<span>tool-a 2.0.0-rc.1</span></footer>" in page
+    b = (out / "tool-b" / "index.html").read_text()  # no VERSION file
+    assert '<div class="facts">' + pill("contract", "tool-b/contract.json") \
+        + "</div>" in b
+    assert "<span>tool-b</span></footer>" in b
+
+
+@pytest.mark.parametrize("content", ["", "\n", "  \n", "1.2.3\n1.2.4\n"])
+def test_a_version_file_that_is_not_one_line(site_repo, tmp_path, content):
+    site_repo.write("tool-a/VERSION", content)
+    result = build(site_repo, tmp_path / "site")
+    assert result.returncode == 2
+    assert result.stderr.splitlines() == [
+        "tool-a/contract.json: the VERSION file beside it must hold one "
+        "non-empty line"]
+    assert not (tmp_path / "site").exists()
+
+
+def test_the_front_page_lists_the_shared_pages(full_site, site_repo,
+                                               tmp_path):
+    shared = re.search(r'<h2 class="label">Shared</h2>\n<div class="shared">'
+                       r"(.*?)</div>", full_site["index.html"], re.S).group(1)
+    links = re.findall(r'<a href="([^"]*)"><b>([^<]*)</b><span>([^<]*)</span>',
+                       shared)
+    assert [(href, name) for href, name, _ in links] == [
+        ("shared.html", "Shared files and variables"),
+        ("pages/notes.html", "Notes")]
+    assert all(sentence for _, _, sentence in links)
+    # nothing shared and no step: no such part
+    docs_config(site_repo, contracts=["tool-a/contract.json"])
+    out = tmp_path / "one"
+    assert build(site_repo, out).returncode == 0
+    assert ">Shared</h2>" not in (out / "index.html").read_text()
+
+
+@pytest.mark.parametrize("title,expected", [
+    ("git- tools", 'git<span class="dash">-</span> tools'),
+    ("tools of git-", 'tools of git<span class="dash">-</span>'),
+    ("git-cicd", "git-cicd"),
+    ("a - b & c", "a - b &amp; c"),
+])
+def test_a_hyphen_that_ends_a_word_of_the_title_is_a_bar(
+        site_repo, tmp_path, title, expected):
+    docs_config(site_repo, title=title)
+    _, index = built_page(site_repo, tmp_path, "index.html")
+    assert f"<h1>{expected}</h1>" in index
+    assert f'href="index.html">{expected}</a>' in index
+    assert f"<title>{html.escape(title)}</title>" in index
+
+
+def test_a_second_build_with_intro_and_steps_is_byte_identical(site_repo,
+                                                               tmp_path):
+    docs_config(site_repo, **FRONT)
+    for name in ("one", "two"):
+        assert build(site_repo, tmp_path / name).returncode == 0
+    assert files_of(tmp_path / "one") == files_of(tmp_path / "two")
 
 
 def test_no_column_labels_anywhere(site_repo, tmp_path):
@@ -1196,3 +1319,6 @@ def test_readable_at_phone_width(site_repo, tmp_path):
     assert f".cols {one}" in wide and f".jobs {one}" in wide
     assert ".toc { position: static;" in wide
     assert f".key, .cmds li {one}" in narrow
+    assert f".shared {one}" in narrow
+    assert re.search(r"\.flow \{ grid-auto-flow: row;\s+grid-template-columns:"
+                     r" repeat\(2, minmax\(0, 1fr\)\)", narrow)

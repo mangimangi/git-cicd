@@ -57,7 +57,7 @@ Top level:
 | `manual_role` | `"admin"` or `"write"` | `"admin"` | who may start a manual run: only an admin of the repository, or anyone who can write to it; see [Who can start a manual run](#who-can-start-a-manual-run) |
 | `runner` | a label, or a non-empty array of labels (letters, digits, `.`, `_`, `-`) | `"ubuntu-latest"` | **a setting of the runner adapter**: `runs-on` of every generated runner job; see [The runner](#the-runner) |
 | `include` | array of include lines | none | jobs taken from files in the repository, each with the most it may ask for; see [Inheriting a job from a file (include)](#inheriting-a-job-from-a-file-include) |
-| `docs` | object | none | what `git-cicd docs build` renders: the site's title, the packages' contracts, the output directory and the steps that add pages; see [A documentation site](#a-documentation-site) |
+| `docs` | object | none | what `git-cicd docs build` renders: the site's title, the front page's `intro` and `flow`, the packages' contracts, the output directory and the steps that add pages; see [A documentation site](#a-documentation-site) |
 | `_vendor` | anything | | git-vendored's registry key; ignored by git-cicd |
 
 Any other key is refused, including `_comment_*` keys: comments belong here,
@@ -2018,6 +2018,11 @@ The config's `docs` section says what to render (its fields are described in
 {
   "docs": {
     "title": "my tools",
+    "intro": "Two programs that live in a repository under `.vendored/`.",
+    "flow": [
+      {"label": "Change", "text": "A pull request opens."},
+      {"label": "Verdict", "text": "One status says whether it may merge."}
+    ],
     "contracts": ["tool-a/contract.json", "tool-b/contract.json"],
     "out": "_site",
     "steps": [["ci/docs-pages.sh", "--all"]]
@@ -2025,6 +2030,17 @@ The config's `docs` section says what to render (its fields are described in
 }
 ```
 
+- **Front page.** The title, large; `intro` (optional), a paragraph written as
+  one line of Markdown, so it can hold `` `code` ``; `flow` (optional), a
+  strip of steps, each an object with a `label` and a `text`, both one line of
+  plain text, the last one drawn inverted. Without them the page has neither.
+  Then each package as a large row: its name, its summary, its version (the
+  line in the `VERSION` file beside its `contract.json`; without that file no
+  version is shown, and one that is not a single non-empty line fails the
+  build, exit 2) and how many config files, jobs and commands its contract
+  has, zero left out. Last, the page of shared files and variables and the
+  pages the steps wrote. A hyphen that ends a word of the title (`git- tools`)
+  is drawn as a heavy bar.
 - **Contracts.** One page each, in this order: its config files (each
   section headed by the file it comes from, with the keys its schema
   declares: git-vendored's `fields` format or JSON Schema), its jobs, its
@@ -2080,9 +2096,9 @@ columns stack, and only a code block or a table scrolls sideways.
 
 - **The frame.** The top bar has the site's title, which leads to the front
   page, and a link to each package, the current one marked. The footer says
-  what built the page and whose it is.
-- **A package's page** starts with its name, its summary and its facts, and
-  has a column *on this page*: each section with its count (keys, jobs,
+  what built the page and whose it is, a package's with its version.
+- **A package's page** starts with its name, its summary and its facts (its
+  version, its contract's path and the front page's counts), and has a column *on this page*: each section with its count (keys, jobs,
   commands, files, variables, requirements, documents). A section has a title
   (a config file's name, or Jobs, Commands, Files, Environment, Host
   requirements, Documents) and, at the right, the path it comes from.
