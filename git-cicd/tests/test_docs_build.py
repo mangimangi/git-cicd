@@ -6,6 +6,7 @@ ci/setup.sh installs it, and the test of its absence removes it itself.
 """
 
 import hashlib
+import html
 import json
 import os
 import re
@@ -67,6 +68,19 @@ Generated.
 ```text
 usage: tool-a [-h] COMMAND
 
+positional arguments:
+  COMMAND
+    sub       do it to x (and
+              then to y) in the (tool-
+              a.json) file
+    a-long-name
+              has its description
+              below
+    gone      described, but no command
+
+options:
+  -h, --help  show this help message and exit
+
 FILES
   thing.json
       read
@@ -79,6 +93,32 @@ EXIT STATUS
 
 ```text
 usage: tool-a sub [-h] <x> & "y"
+
+positional arguments:
+  {patch,minor}  How much
+                 to raise
+```
+
+## tool-a a-long-name
+
+```text
+usage: tool-a a-long-name [-h] {deep} ...
+
+positional arguments:
+  {deep}
+    deep      goes deeper
+```
+
+## tool-a a-long-name deep
+
+```text
+usage: tool-a a-long-name deep
+```
+
+## tool-a bare
+
+```text
+usage: tool-a bare
 ```
 
 ## tool-ab
@@ -285,7 +325,7 @@ def test_contract_page_sections(site_repo, tmp_path):
     assert "cron 0 6 * * 1" in page
     assert ">manual<" in page
     # the command's help and its subcommand's, escaped; not tool-ab's
-    assert "<code>tool-a sub</code>" in page
+    assert "<summary>tool-a sub --help</summary>" in page
     assert "&lt;x&gt; &amp; &quot;y&quot;" in page
     assert "tool-ab" not in page
     # files and variables, a reference to a package not rendered
@@ -432,9 +472,8 @@ def test_a_missing_font_fails_before_the_output_is_emptied(
     assert files_of(out) == before
 
 
-def test_the_real_contracts_build(repo, tmp_path):
-    """This checkout's three packages, copied in: a broken contract (or a
-    path it names) fails the pull request here."""
+def real_site(repo, tmp_path):
+    """The site of this checkout's three packages, copied in."""
     for package in ("git-cicd", "git-vendored", "git-semver"):
         shutil.copytree(REPO_ROOT / package, repo.path / package,
                         ignore=shutil.ignore_patterns("tests", "__pycache__",
@@ -447,11 +486,18 @@ def test_the_real_contracts_build(repo, tmp_path):
     out = tmp_path / "site"
     result = build(repo, out)
     assert result.returncode == 0, result.stderr
+    return out
+
+
+def test_the_real_contracts_build(repo, tmp_path):
+    """A broken contract (or a path it names) fails the pull request
+    here."""
+    out = real_site(repo, tmp_path)
     page = (out / "git-semver" / "index.html").read_text()
     assert "<h2>git-semver.json</h2>" in page
     assert "<h2>labels.json</h2>" not in page  # headed by the path's file
     assert "<h2>release-labels.json</h2>" in page
-    assert "<code>git-semver check-bump</code>" in page
+    assert "<summary>git-semver check-bump --help</summary>" in page
     assert (out / "git-vendored" / "docs" / "adoption.html").is_file()
 
 
@@ -824,8 +870,7 @@ def test_a_package_page_has_a_head_and_lists_its_sections(full_site):
     entries = re.findall(r'<a href="#([^"]+)">(.*?) <span>(\d+)</span></a>',
                          toc)
     contract = contract_a()
-    commands = [h for h in re.findall(r"^## (.*)$", CLI_MD, re.M)
-                if h.split()[0] == "tool-a"]
+    commands = re.findall(r"^## tool-a .*$", CLI_MD, re.M)
     assert [(title, int(n)) for _, title, n in entries] == [
         ("tool-a.json", len(FIELDS_SCHEMA["fields"])),
         ("labels.json", len(JSON_SCHEMA["properties"])),
@@ -980,11 +1025,118 @@ def test_files_are_a_tree_with_access_optional_and_format(site_repo,
         '</a></p>\n</li>\n</ul>\n') in page
 
 
-def test_commands_are_their_help_verbatim(site_repo, tmp_path):
+def command_rows(page):
+    """[(name, description or None)] of a page's commands table."""
+    return [(html.unescape(name), html.unescape(text) if text else None)
+            for name, text in re.findall(
+                r"<li><code>([^<]*)</code>(?:<span>([^<]*)</span>)?</li>",
+                "".join(re.findall(r'<ul class="cmds">(.*?)</ul>', page,
+                                   re.S)))]
+
+
+def help_texts(page):
+    """({heading: text} of the closed ones, [text] of the open ones)."""
+    closed = dict(re.findall(
+        r'<details class="help"><summary>([^<]*) --help</summary>'
+        r'<pre class="term">([^<]*)</pre></details>', page))
+    opened = re.findall(r'</h3>\n<pre class="term">([^<]*)</pre>', page)
+    return ({html.unescape(k): html.unescape(v) for k, v in closed.items()},
+            [html.unescape(v) for v in opened])
+
+
+def test_commands_are_rows_with_their_descriptions(site_repo, tmp_path):
+    """In the order of docs/cli.md, nested ones too: a wrapped description
+    joined, one broken after a hyphen without a space, one below a long
+    name; a choices argument is no row, nor is a name without a heading."""
     _, page = built_page(site_repo, tmp_path)
-    assert ('<h3><code>tool-a</code></h3>\n<pre class="term">usage: tool-a '
-            '[-h] COMMAND\n\nFILES\n  thing.json\n      read\n\n'
-            'EXIT STATUS\n  0  ok</pre>') in page
+    assert command_rows(page) == [
+        ("sub", "do it to x (and then to y) in the (tool-a.json) file"),
+        ("a-long-name", "has its description below"),
+        ("a-long-name deep", "goes deeper"),
+        ("bare", None)]
+
+
+def test_the_full_help_is_closed_under_the_rows(site_repo, tmp_path):
+    _, page = built_page(site_repo, tmp_path)
+    closed, opened = help_texts(page)
+    assert opened == []
+    assert closed == {name: text for name, text in re.findall(
+        r"^## (tool-a(?: [^\n]*)?)\n\n```text\n(.*?)\n```$", CLI_MD,
+        re.M | re.S)}
+    assert len(closed) == 5
+
+
+def test_a_command_without_subcommands_shows_its_help(site_repo, tmp_path):
+    write_json(site_repo, "tool-a/contract.json", contract_a(commands=[
+        {"name": "tool-ab", "help": "docs/cli.md"}]))
+    _, page = built_page(site_repo, tmp_path)
+    assert help_texts(page) == ({}, ["usage: tool-ab"])
+    assert command_rows(page) == []
+    assert '<a href="#commands">Commands <span>1</span></a>' in page
+
+
+def test_subcommand_descriptions():
+    parse = git_cicd.subcommand_descriptions
+    assert parse("usage: x\n\nno block\n") == {}
+    # a dash of its own is no broken word; the argument after the group
+    # and its wrapped text are no subcommand's
+    assert parse("positional arguments:\n  {a}\n    a    this -\n"
+                 "         that\n  name   an argument\n"
+                 "         of its own") == {"a": "this - that"}
+
+
+# The programs the three contracts name, by package.
+PROGRAMS = {
+    "git-cicd": {"git-cicd": "git-cicd"},
+    "git-semver": {"git-semver": "git-semver", "release": "release"},
+    "git-vendored": {
+        **{name: f"templates/{name}" for name in (
+            "install", "check", "remove", "audit", "feedback",
+            "update-vendored-workspace")},
+        "check-vendor-contract": "check-vendor-contract"}}
+
+
+def printed_subcommands(program, words=()):
+    """[(name, description)] as the program's own --help prints them, at a
+    width where argparse wraps nothing, nested ones after their parent."""
+    result = subprocess.run(
+        [sys.executable, str(program), *words, "--help"],
+        env={**os.environ, "COLUMNS": "1000"}, capture_output=True,
+        text=True)
+    assert result.returncode == 0, result.stderr
+    block = re.search(r"^positional arguments:\n(.*?)\n\n", result.stdout,
+                      re.M | re.S)
+    found = []
+    for name, text in re.findall(
+            r"^    (\S+)(?:\n {5,}| +)(\S.*)$", block.group(1) if block else "",
+            re.M):
+        found.append((" ".join([*words, name]), text))
+        found += printed_subcommands(program, (*words, name))
+    return found
+
+
+def test_the_rows_are_what_the_programs_print(repo, tmp_path):
+    """The three real packages: no row's name or description differs from
+    the program's own --help, and the counts follow their docs/cli.md."""
+    out = real_site(repo, tmp_path)
+    counts = {}
+    for package, programs in PROGRAMS.items():
+        contract = json.loads(
+            (REPO_ROOT / package / "contract.json").read_text())
+        assert [c["name"] for c in contract["commands"]] == list(programs)
+        page = (out / package / "index.html").read_text()
+        printed = {name: printed_subcommands(REPO_ROOT / package / rel)
+                   for name, rel in programs.items()}
+        assert command_rows(page) == [
+            row for rows in printed.values() for row in rows], package
+        headings = re.findall(
+            r"^## (.*)$", (REPO_ROOT / package / "docs" / "cli.md")
+            .read_text(), re.M)
+        parents = {name for name, rows in printed.items() if rows}
+        counts[package] = int(re.search(
+            r'<a href="#commands">Commands <span>(\d+)<', page).group(1))
+        assert counts[package] == len(set(headings) - parents), package
+    assert counts == {"git-cicd": 14, "git-semver": 13, "git-vendored": 7}
 
 
 def colours(css):
@@ -1043,4 +1195,4 @@ def test_readable_at_phone_width(site_repo, tmp_path):
         "@media (max-width: 640px)")
     assert f".cols {one}" in wide and f".jobs {one}" in wide
     assert ".toc { position: static;" in wide
-    assert f".key {one}" in narrow
+    assert f".key, .cmds li {one}" in narrow

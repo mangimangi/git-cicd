@@ -2093,8 +2093,14 @@ columns stack, and only a code block or a table scrolls sideways.
   `default` value; one that stands only in a description stays there.
 - **A job** is a card: its key and name, its triggers, branches and secrets
   as pills with an icon each, and its steps as a numbered list.
-- **A command** is its own `--help`, verbatim, from the package's
-  `docs/cli.md`.
+- **Commands** are a table: each subcommand (`docs`, `docs build`) with its
+  description. Both come from the package's generated `docs/cli.md`, the
+  description from the `positional arguments:` of the parent command's own
+  `--help`, so nobody types it twice; one the help does not describe is a row
+  with its name only. The full `--help` of the command and of each subcommand
+  is closed under the table, verbatim. A command without subcommands shows
+  its `--help` openly. The section's count is every row plus each command
+  without subcommands.
 - **Files** are a directory tree, access (`r`, `w`, `rw`) and `optional` at
   the right of each, its format as a comment under it.
 - **A Markdown page** (a package's document, a page a step wrote) and the

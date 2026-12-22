@@ -5831,20 +5831,77 @@ def render_requires(statements):
     return _rows(items)
 
 
-def render_commands(contract, package_dir):
-    """(HTML, count): each command's --help, from the file the contract
-    names, and its subcommands' (the headings that start with the command's
-    name)."""
-    body, count = "", 0
-    for command in contract["commands"]:
+def subcommand_descriptions(text):
+    """{subcommand: description} of a command's --help: the entries of its
+    `positional arguments:` block, each indented by four spaces under the
+    metavar argparse prints for the group, a wrapped description joined."""
+    block = re.search(r"^positional arguments:\n((?:[ ]+\S.*(?:\n|\Z))+)",
+                      text, re.M)
+    found, name = {}, None
+    for line in block.group(1).splitlines() if block else []:
+        entry = re.match(r"    (\S+)(?:\s+(.*))?$", line)
+        if entry:
+            name = entry.group(1)
+            found[name] = entry.group(2) or ""
+        elif not line.startswith("     "):
+            name = None  # the metavar line, or an argument of its own
+        elif name is not None:
+            before, more = found[name], line.strip()
+            # argparse also breaks a line after the hyphen inside a word
+            joined = re.search(r"\w-$", before) and re.match(r"\w", more)
+            found[name] = (before + ("" if joined or not before else " ")
+                           + more)
+    return found
+
+
+def read_commands(contract, package_dir):
+    """[(name, help text, [(subcommand, description, help text)])] of a
+    contract's commands, from the help files it names: a subcommand is a
+    heading that starts with the command's name (`tool docs build` is the
+    subcommand `docs build`), its description what its parent's help says."""
+    commands = []
+    for command in contract.get("commands", []):
         name = command["name"]
         sections = read_cli_md(os.path.join(package_dir, command["help"]))
+        subcommands = []
         for heading, text in sections.items():
-            if heading == name or heading.startswith(name + " "):
-                count += 1
-                body += (f"<h3><code>{_e(heading)}</code></h3>\n"
-                         f"<pre class=\"term\">{_e(text)}</pre>\n")
-    return body, count
+            if not heading.startswith(name + " "):
+                continue
+            parent, _, last = heading.rpartition(" ")
+            described = subcommand_descriptions(sections.get(parent, ""))
+            subcommands.append((heading[len(name) + 1:],
+                                described.get(last, ""), text))
+        commands.append((name, sections.get(name, ""), subcommands))
+    return commands
+
+
+def count_commands(commands):
+    """How many commands read_commands found: every subcommand, and each
+    command that has none."""
+    return sum(len(subcommands) or 1 for _, _, subcommands in commands)
+
+
+def render_commands(commands):
+    """Each command: its subcommands as rows with the --help of each closed
+    under them, or its own --help when it has none."""
+    body = ""
+    for name, text, subcommands in commands:
+        body += f"<h3><code>{_e(name)}</code></h3>\n"
+        if not subcommands:
+            body += f"<pre class=\"term\">{_e(text)}</pre>\n"
+            continue
+        rows = "".join(
+            f"<li><code>{_e(sub)}</code>"
+            + (f"<span>{_e(description)}</span>" if description else "")
+            + "</li>\n" for sub, description, _ in subcommands)
+        body += f"<ul class=\"cmds\">\n{rows}</ul>\n"
+        helps = [(name, text)] + [(f"{name} {sub}", sub_text)
+                                  for sub, _, sub_text in subcommands]
+        body += "".join(
+            f"<details class=\"help\"><summary>{_e(heading)} --help</summary>"
+            f"<pre class=\"term\">{_e(help_text)}</pre></details>\n"
+            for heading, help_text in helps)
+    return body
 
 
 def doc_page_path(name, rel):
@@ -5893,11 +5950,12 @@ def contract_page(site, item, shared):
         errors += job_errors
         sections.append(("Jobs", posixpath.join(base, c["jobs"]), len(jobs),
                          render_jobs(jobs)))
-    if c.get("commands"):
-        body, count = render_commands(c, package_dir)
+    commands = read_commands(c, package_dir)
+    if commands:
         helps = dict.fromkeys(posixpath.join(base, command["help"])
                               for command in c["commands"])
-        sections.append(("Commands", ", ".join(helps), count, body))
+        sections.append(("Commands", ", ".join(helps),
+                         count_commands(commands), render_commands(commands)))
     if c.get("files"):
         sections.append(("Files", where, len(c["files"]),
                          render_files(site, here, c["files"])))
@@ -6331,6 +6389,16 @@ details[open] summary::after { content: " \\2212"; }
   gap: 16px; }
 .entry .tags { flex-wrap: nowrap; flex: none; }
 
+/* commands */
+.cmds { list-style: none; margin: 18px 0; padding: 0;
+  border-top: 1px solid var(--hair); }
+.cmds li { display: grid;
+  grid-template-columns: minmax(0, 210px) minmax(0, 1fr); gap: 2px 24px;
+  padding: 10px 0; border-bottom: 1px solid var(--hair); }
+.cmds code { font-weight: 600; }
+.cmds span { color: var(--soft); font-size: 15px; }
+.help summary { text-transform: none; letter-spacing: 0; }
+.help .term { margin: 8px 0 16px; }
 .term { margin: 20px 0 0; background: var(--ink); color: var(--paper);
   padding: 18px 20px; font: 400 13px/1.6 var(--mono); }
 
@@ -6372,7 +6440,7 @@ footer { margin-top: 96px; border-top: 1px solid var(--ink);
   .jobs { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 640px) {
-  .key { grid-template-columns: minmax(0, 1fr); }
+  .key, .cmds li { grid-template-columns: minmax(0, 1fr); }
 }
 """
 
