@@ -2,6 +2,9 @@
 
 ## [0.7.4] - 2026-12-22
 
+### Fixed
+- fixed: `.vendored/install --pr` that finds a pull request already open on its branch updates its title and description (`gh pr edit <branch> --title --body`) to exactly what this run would have opened it with, notes included, and prints `Updated PR for <branch>: title and description`; before, the pull request kept the title and body of the earlier install and could merge under a title naming versions it no longer installs. An update that fails prints gh's output (the token scrubbed), names the branch and exits 1. Auto-merge on a reused pull request is unchanged; `.vendored/remove --pr` does not share this path. README, "--pr" (gcd-42c1.4)
+
 ### Changed
 - README, "The jobs git-vendored ships": "Your own schedule or settings" takes `update-vendored` weekly with an include line whose limit states `on` and `cron` (git-cicd 0.10.0 and later), `"update-vendored": {"secrets": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"], "on": ["cron"], "cron": "17 6 * * 1"}`, and declares a job of its own only for what a limit cannot state (steps, inputs, another secret); `update-vendored` says an include line may schedule it, and `update-vendored-workspace` that a limit may change its schedule or drop it (gcd-42c1.2)
 

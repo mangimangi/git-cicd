@@ -114,6 +114,7 @@ import json
 import os
 import re
 import shutil
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -2249,6 +2250,16 @@ def open_pull_request(title, body, head, base, env):
     )
 
 
+def update_pull_request(title, body, head, env):
+    """Set the title and body of the open pull request of `head` with gh
+    (the host act), so a reused pull request says what the branch now
+    installs."""
+    return subprocess.run(
+        ["gh", "pr", "edit", head, "--title", title, "--body", body],
+        capture_output=True, text=True, env=env,
+    )
+
+
 def workflow_files_note(results, paths):
     """PR body section listing workflow files left out, and how to add them."""
     changed = [r["vendor"] for r in results if r["changed"]]
@@ -2462,6 +2473,17 @@ def create_pull_request(results, skipped=None, regen_failure=None):
         output = pr_result.stdout + pr_result.stderr
         if "already exists" in output:
             print(f"PR already exists for {branch}")
+            edit_result = update_pull_request(title, body, branch, gh_env)
+            if edit_result.returncode != 0:
+                reason = _scrub((edit_result.stdout or "")
+                                + (edit_result.stderr or ""), pr_token)
+                print(f"Failed to update the PR for {branch}: {reason}")
+                print(f"The branch {branch} was pushed but its pull request "
+                      "still has the title and description of an earlier "
+                      "install. Update them by hand:")
+                print(f"  gh pr edit {branch} --title {shlex.quote(title)}")
+                sys.exit(1)
+            print(f"Updated PR for {branch}: title and description")
             return
         print(f"Failed to create PR: {_scrub(output, pr_token)}")
         print(f"The branch {branch} was pushed but has no pull request. "
