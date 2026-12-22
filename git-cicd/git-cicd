@@ -3676,9 +3676,10 @@ def _statement(raw, index, list_key, source, policy_names):
                      repositories=repositories)
 
 
-def _parse(text, source, keys):
+def _parse(text, source, keys, optional=()):
     """Parse a file's text as JSON, check the top level (an object with only
-    `keys`, and "format": 1) and return the object."""
+    `keys`, all there but the `optional` ones, and "format": 1) and return
+    the object."""
     try:
         data = json.loads(text)
     except ValueError as exc:
@@ -3701,7 +3702,7 @@ def _parse(text, source, keys):
                                   "supported by this version (it reads "
                                   f"format {FORMAT})")
     for key in keys:
-        if key not in data:
+        if key not in data and key not in optional:
             raise FormatError(source, f'"{key}" is missing')
     return data
 
@@ -3744,12 +3745,15 @@ def load_requirements(path_or_text, source=None):
 
 def load_policy(path, text=None):
     """Load and validate a policy file (git-cicd.workspace.json) at `path` (its text
-    may be given; `path` is then only the label). Raises FormatError."""
+    may be given; `path` is then only the label). "requirements" and "policy"
+    are optional: absent means an empty list. Raises FormatError."""
     source = str(path)
     if text is None:
         text = _read(path)
     data = _parse(text, source,
-                  ("format", "repositories", "requirements", "policy"))
+                  ("format", "repositories", "requirements", "policy"),
+                  optional=("requirements", "policy"))
+    data = {"requirements": [], "policy": [], **data}
     raw_repos = data["repositories"]
     if not isinstance(raw_repos, dict):
         raise FormatError(source, '"repositories" must be an object of '
@@ -4150,6 +4154,11 @@ def applies(statement, repository):
         repository.name in statement.repositories
 
 
+def unmatched_note(policy):
+    return "no requirement file matched " + \
+        ", ".join(policy.requirements or ["(no paths)"])
+
+
 def check_repository(policy, repository):
     """Gather, join and compare for one repository."""
     own = [s for s in policy.statements if applies(s, repository)]
@@ -4164,12 +4173,28 @@ def check_repository(policy, repository):
             notes, errors)
     statements = [s for req in gathered for s in req.statements] + own
     if not gathered:
-        notes.append("no requirement file matched " +
-                     ", ".join(policy.requirements or ["(no paths)"]))
+        notes.append(unmatched_note(policy))
     adapter = adapter_for(repository.url)
     return RepositoryReport(repository,
                             compare(repository, statements, adapter),
                             notes, errors)
+
+
+NOTHING_TO_CHECK = "nothing to check: no requirement files named, no policy"
+
+
+def policy_notes(policy):
+    """What the workspace file leaves out of the check, a line each (an
+    empty list and an absent key are the same)."""
+    if not policy.requirements and not policy.statements:
+        return [NOTHING_TO_CHECK]
+    if not policy.requirements:
+        return ['"requirements" is absent or empty: no requirement files '
+                "named, only the policy is checked"]
+    if not policy.statements:
+        return ['"policy" is absent or empty: no policy, only the '
+                "requirement files are checked"]
+    return []
 
 
 def exit_code(reports):
@@ -4260,15 +4285,25 @@ def cmd_workspace_check(args, root):
     if policy is None:
         return _workspace_fail(args, error)
     repositories = list(policy.repositories.values())
-    reports = [check_repository(policy, repo) for repo in repositories]
+    notes = policy_notes(policy)
+    nothing = notes == [NOTHING_TO_CHECK]
+    if nothing:     # no repository is fetched: nothing would be read there
+        reports = [RepositoryReport(repo, [], [unmatched_note(policy)], [])
+                   for repo in repositories]
+    else:
+        reports = [check_repository(policy, repo) for repo in repositories]
     code = exit_code(reports)
     if args.json:
-        print(scrub(json.dumps({"format": FORMAT,
-                                "repositories": [r.to_json()
-                                                 for r in reports],
-                                "exit": code}, indent=2)))
+        out = {"format": FORMAT,
+               "repositories": [r.to_json() for r in reports]}
+        if notes:
+            out["notes"] = notes
+        print(scrub(json.dumps({**out, "exit": code}, indent=2)))
     else:
-        sys.stdout.write(scrub(render_text(reports)))
+        for note in notes:
+            print(note)
+        if not nothing:
+            sys.stdout.write(scrub(render_text(reports)))
     return code
 
 
@@ -6385,9 +6420,10 @@ WORKSPACE_FILES = f"""\
 FILES
   {WORKSPACE_FILE}
       the workspace file (format {FORMAT}): "repositories" (name: {{"url": ...}}),
-      "requirements" (path globs where installed tools' requirement files
-      are found) and "policy" (the owner's statements); read at the root of
-      the checkout this runs in unless --file names another
+      and, both optional (absent means an empty list), "requirements" (path
+      globs where installed tools' requirement files are found) and "policy"
+      (the owner's statements); read at the root of the checkout this runs
+      in unless --file names another
   {REQUIREMENTS_FILE}
       what an installed tool requires of the host, read from each
       repository's default branch through git where "requirements" says
@@ -6395,7 +6431,7 @@ FILES
 
 WORKSPACE_CHECK_EXIT = """\
 EXIT STATUS
-  0  everything met
+  0  everything met, or nothing to check
   1  a difference or a conflict (also with some facts unknown)
   2  a file or the command line is wrong
   3  facts were unknown and nothing else was found
@@ -6409,7 +6445,8 @@ EXIT STATUS
 
 WORKSPACE_EXIT = """\
 EXIT STATUS
-  0  everything met (check), or the repositories were listed (list)
+  0  everything met or nothing to check (check), or the repositories were
+     listed (list)
   1  check: a difference or a conflict (also with some facts unknown)
   2  a file or the command line is wrong
   3  check: facts were unknown and nothing else was found
@@ -6451,7 +6488,10 @@ def add_workspace_parser(sub):
         "For each repository the workspace file names: gather its "
         "installed tools' requirement files through git, join them with the "
         "policy's statements, read the host's facts and report each "
-        "statement as met, differs, unknown or conflict. Reads only; writes "
+        "statement as met, differs, unknown or conflict. The file's "
+        '"requirements" and "policy" are optional: with neither, one line '
+        "says there is nothing to check; with one, a line says which is "
+        "absent and the other is checked. Reads only; writes "
         f"nothing to any repository or host. {READ_TOKEN_ENV}, when set, is "
         "used to read private repositories and the host.",
         WORKSPACE_FILES + "\n" + WORKSPACE_CHECK_EXIT)

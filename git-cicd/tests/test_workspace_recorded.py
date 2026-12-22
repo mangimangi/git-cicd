@@ -117,6 +117,16 @@ def test_list_json_round_trips_the_files_repositories(ws, capsys):
     assert json.loads(capsys.readouterr().out) == REPOSITORIES
 
 
+def test_list_reads_the_smallest_file(ws, capsys):
+    (ws / "git-cicd.workspace.json").write_text(json.dumps({
+        "format": 1, "repositories": REPOSITORIES}))
+    assert git_cicd.main(["workspace", "list"]) == 0
+    assert capsys.readouterr().out == "".join(
+        f"{n} {r['url']}\n" for n, r in REPOSITORIES.items())
+    assert git_cicd.main(["workspace", "list", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == REPOSITORIES
+
+
 def test_list_reads_the_file_named_by_file(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)   # not a checkout: --file is enough
     (tmp_path / "other.json").write_text(json.dumps({

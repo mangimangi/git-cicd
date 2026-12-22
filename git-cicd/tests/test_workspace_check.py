@@ -22,6 +22,9 @@ REQ_PATH = ".vendored/pkg/tool-a/git-host.requires.json"
 GLOB = ".vendored/pkg/*/git-host.requires.json"
 
 
+NOTHING = "nothing to check: no requirement files named, no policy\n"
+
+
 def requires(tool, *statements):
     return {"format": 1, "tool": tool, "requires": list(statements)}
 
@@ -689,7 +692,7 @@ class TestPolicy:
             "format": 1, "repositories": {}, "requirements": [],
             "policy": []}))
         code, out, _ = run(capsys, "--file", "other.json")
-        assert (code, out) == (0, "\n")
+        assert (code, out) == (0, NOTHING)
 
     def test_a_missing_policy_file_exits_2(self, capsys, tmp_path,
                                            monkeypatch):
@@ -725,6 +728,89 @@ class TestPolicy:
                      "git-cicd.workspace.json", "git-host.requires.json",
                      "EXIT STATUS"):
             assert word in out
+
+
+class TestAbsentKeys:
+    """"requirements" and "policy" are optional; absent is the empty list."""
+
+    POLICY = [st("ci.schedules_enabled", **{"is": True})]
+
+    def outputs(self, capsys, path, absent):
+        """(code, text, json) of the check, the same with the `absent` keys
+        left out of the file and with them empty."""
+        doc = json.loads(path.read_text())
+        seen = []
+        for change in ({k: v for k, v in doc.items() if k not in absent},
+                       {**doc, **{k: [] for k in absent}}):
+            path.write_text(json.dumps(change))
+            code, out, err = run(capsys)
+            assert err == ""
+            json_code, data = run_json(capsys)
+            assert json_code == code
+            seen.append((code, out, data))
+        assert seen[0] == seen[1]
+        return seen[0]
+
+    def test_neither_is_one_line_and_fetches_nothing(self, capsys, workspace,
+                                                     monkeypatch):
+        monkeypatch.setattr(git_cicd, "Fetched", None)   # a fetch would fail
+        path = workspace({"repo-a": "/nonexistent/repo-a"})
+        code, out, data = self.outputs(capsys, path,
+                                       ("requirements", "policy"))
+        assert (code, out) == (0, NOTHING)
+        assert data == {
+            "format": 1, "repositories": [
+                {"name": "repo-a", "url": "/nonexistent/repo-a",
+                 "results": [],
+                 "notes": ["no requirement file matched (no paths)"],
+                 "errors": []}],
+            "notes": [NOTHING.strip()], "exit": 0}
+
+    def test_only_policy(self, capsys, workspace, repo, host):
+        url = repo("repo-a", {REQ_PATH: requires(
+            "tool-a", st("merge.methods", **{"is": ["merge"]}))})
+        path = workspace({"repo-a": url}, self.POLICY)
+        host.table[("ci.schedules_enabled", None)] = False
+        code, out, data = self.outputs(capsys, path, ("requirements",))
+        note = ('"requirements" is absent or empty: no requirement files '
+                "named, only the policy is checked")
+        assert code == 1
+        assert out.startswith(f"{note}\nrepo-a ({url})\n")
+        assert data["notes"] == [note]
+        assert [(r["fact"], r["outcome"]) for r in results(data)] == [
+            ("ci.schedules_enabled", "differs")]
+
+    def test_only_requirements(self, capsys, workspace, repo, host):
+        url = repo("repo-a", {REQ_PATH: requires(
+            "tool-a", st("merge.methods", **{"is": ["merge"]}))})
+        path = workspace({"repo-a": url})
+        host.table[("merge.methods", None)] = ["merge"]
+        code, out, data = self.outputs(capsys, path, ("policy",))
+        note = ('"policy" is absent or empty: no policy, only the '
+                "requirement files are checked")
+        assert code == 0
+        assert out == (f"{note}\nrepo-a ({url})\n"
+                       '  met       merge.methods: ["merge"]\n')
+        assert data["notes"] == [note]
+
+    def test_both_present_has_no_notes(self, capsys, workspace, repo, host):
+        workspace({"repo-a": repo("repo-a", {})}, self.POLICY)
+        host.table[("ci.schedules_enabled", None)] = True
+        code, data = run_json(capsys)
+        assert (code, "notes" in data) == (0, False)
+
+    @pytest.mark.parametrize("key,problem", [
+        ("requirements", '"requirements" must be a list of path globs '
+                         "(non-empty strings)"),
+        ("policy", '"policy" must be a list of statements, not null')])
+    def test_a_present_invalid_value_is_refused(self, key, problem, capsys,
+                                                workspace):
+        path = workspace({"repo-a": "/x"})
+        path.write_text(json.dumps({**json.loads(path.read_text()),
+                                    key: None}))
+        code, out, err = run(capsys)
+        assert (code, out) == (2, "")
+        assert err == f"git-cicd: git-cicd.workspace.json: {problem}\n"
 
 
 class TestExitCodes:
