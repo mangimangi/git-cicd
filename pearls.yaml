@@ -1,17 +1,9 @@
 prefix: gcd
 eval:
   threshold: 80
-  dimensions:
-    correctness:
-      description: "Does it work as specified?"
-    completeness:
-      description: "Are all acceptance criteria met?"
-    quality:
-      description: "Is it clean, maintainable, well-structured?"
-    testing:
-      description: "Are changes adequately tested?"
-    documentation:
-      description: "Are changes documented where needed?"
-    hygiene:
-      description: "No build artifacts, generated files, secrets, credentials, or large binary blobs in the diff."
-      threshold: 100
+  rules:
+    tested: "New or changed behaviour has a test that fails without the change."
+    documented: "User-facing changes (commands, flags, config, output) are documented where this repository documents them."
+    no-secrets: "The diff holds no secrets, credentials or tokens."
+    clean: "No dead code, debug output or commented-out code is left in the diff."
+    no-artifacts: "The diff holds no build artifacts, generated files or large binary blobs."
