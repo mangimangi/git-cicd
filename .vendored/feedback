@@ -4,6 +4,7 @@
 Usage:
     python3 .vendored/feedback              # all vendors
     python3 .vendored/feedback <vendor>     # specific vendor
+    python3 .vendored/feedback -h|--help
 """
 
 import json
@@ -133,8 +134,36 @@ def print_vendor_feedback(vendor_name, vendor_config):
     print()
 
 
+HELP = """\
+usage: feedback [-h] [VENDOR]
+
+Show where to get support and report bugs for the installed vendors, or for
+one. Run from the repository's root.
+
+options:
+  -h, --help  show this help message and exit
+
+FILES
+  .vendored/config.json
+      the vendor list of older installs
+  .vendored/configs/<vendor>.json
+      a vendor's _vendor block (its support fields)
+  .vendored/manifests/<vendor>.registry
+      a vendor's registry (its repository and support fields)
+  .vendored/manifests/<vendor>.version
+      which vendors are installed
+
+EXIT STATUS
+  0  the support information was shown (or no vendor is installed)
+  1  an unknown vendor was named
+"""
+
+
 def main():
     target = sys.argv[1] if len(sys.argv) > 1 else None
+    if target in ("-h", "--help"):
+        print(HELP, end="")
+        sys.exit(0)
 
     vendors = load_vendors()
     installed = get_installed_vendors()

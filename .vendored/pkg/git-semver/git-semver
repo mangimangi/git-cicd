@@ -34,6 +34,7 @@ import os
 import re
 import subprocess
 import sys
+import textwrap
 from datetime import datetime, timezone
 from fnmatch import fnmatch
 from pathlib import Path
@@ -1626,11 +1627,117 @@ def cmd_labels(args):
 
 # ── CLI ─────────────────────────────────────────────────────────────────────
 
+# Every command's --help ends in man-style FILES and EXIT STATUS sections
+# (HELP_FILES and HELP_EXIT, by command), printed as written.
+MAN_SECTIONS = ("FILES\n", "EXIT STATUS\n")
+
+
+class HelpFormatter(argparse.HelpFormatter):
+    """argparse's formatter; an epilog of FILES and EXIT STATUS sections is
+    printed as written, so its layout does not depend on the terminal."""
+
+    def _fill_text(self, text, width, indent):
+        if text.startswith(MAN_SECTIONS):
+            return "".join(indent + line
+                           for line in text.splitlines(keepends=True))
+        return super()._fill_text(text, width, indent)
+
+
+def man_sections(files, exits):
+    """FILES (path, what it is and how it is used) and EXIT STATUS (code,
+    meaning) as the end of a --help, wrapped at a fixed width."""
+    lines = ["FILES"]
+    for path, text in files:
+        lines.append(f"  {path}")
+        lines += textwrap.wrap(text, 76, initial_indent=" " * 6,
+                               subsequent_indent=" " * 6,
+                               break_on_hyphens=False)
+    lines += ["", "EXIT STATUS"]
+    for code, text in exits:
+        lines += textwrap.wrap(text, 76, initial_indent=f"  {code}  ",
+                               subsequent_indent=" " * 5,
+                               break_on_hyphens=False)
+    return "\n".join(lines) + "\n"
+
+
+HELP_CONFIG = (CONFIG_PATH, "the config: the root component and one per "
+               "subdirectory (--config names another)")
+HELP_VERSION = ("<version_file>", "a component's version, X.Y.Z (default "
+                "VERSION, <subdir>/VERSION for a subdirectory)")
+HELP_VERSION_RW = ("<version_file>", "a component's version, X.Y.Z "
+                   "(default VERSION), read and raised")
+HELP_CHANGELOG = ("<changelog file>", "written on a bump when changelog is "
+                  "enabled (default CHANGELOG.md, <subdir>/CHANGELOG.md)")
+HELP_UPDATES = ("<updates files>", "the files the component's updates "
+                "names, rewritten with the new version")
+HELP_LABELS = (LABELS_FILE, "the labels on released versions, at the root "
+               "of the working tree (format 1, templates/labels.schema)")
+HELP_GIT_ONLY = ("(none)", "reads no file: the answer comes from git (the "
+                 "commit and its tags)")
+HELP_ERROR = (1, "an error, said on stderr as Error: ...")
+HELP_USAGE = (2, "the command line is wrong")
+HELP_FILES = {
+    "git-semver": [HELP_CONFIG, HELP_VERSION_RW, HELP_CHANGELOG,
+                   HELP_UPDATES, HELP_LABELS],
+    "version": [HELP_CONFIG, HELP_VERSION],
+    "check": [HELP_CONFIG],
+    "bump": [HELP_CONFIG, HELP_VERSION_RW, HELP_CHANGELOG, HELP_UPDATES],
+    "bump-all": [HELP_CONFIG, HELP_VERSION_RW, HELP_CHANGELOG,
+                 HELP_UPDATES],
+    "tag": [HELP_CONFIG, HELP_VERSION],
+    "released": [HELP_GIT_ONLY],
+    "releasable": [(CONFIG_PATH, "read when it exists, for default_branch "
+                    "(else the remote's HEAD)")],
+    "build-name": [HELP_GIT_ONLY],
+    "label": [HELP_LABELS],
+    "unlabel": [HELP_LABELS],
+    "labels": [HELP_LABELS],
+    "check-bump": [HELP_CONFIG, HELP_VERSION_RW, HELP_CHANGELOG,
+                   HELP_UPDATES],
+}
+HELP_EXIT = {
+    "git-semver": [(0, "the command did what it was asked"),
+                   (1, "an error, or what it checked failed (check: no bump "
+                    "is needed; check-bump: a version was not raised; "
+                    "releasable: not on the default branch); also with no "
+                    "command"),
+                   HELP_USAGE],
+    "version": [(0, "the version was printed"), HELP_ERROR, HELP_USAGE],
+    "check": [(0, "a bump is needed"), (1, "no bump is needed, or an "
+              "error"), HELP_USAGE],
+    "bump": [(0, "the version was raised"), HELP_ERROR, HELP_USAGE],
+    "bump-all": [(0, "every triggered component was raised (or none "
+                  "was)"), HELP_ERROR, HELP_USAGE],
+    "tag": [(0, "the tags were made (or were there)"), HELP_ERROR,
+            HELP_USAGE],
+    "released": [(0, "the version tags at the commit were printed (none "
+                  "is no error)"), HELP_ERROR, HELP_USAGE],
+    "releasable": [(0, "the commit is on the default branch"),
+                   (1, "it is not, or an error"), HELP_USAGE],
+    "build-name": [(0, "the name was printed"),
+                   (1, "the commit is released, or an error"), HELP_USAGE],
+    "label": [(0, "the label was written"), HELP_ERROR, HELP_USAGE],
+    "unlabel": [(0, "the label was removed, or was not there"), HELP_ERROR,
+                HELP_USAGE],
+    "labels": [(0, "the labels were listed"), HELP_ERROR, HELP_USAGE],
+    "check-bump": [(0, "every component passes"),
+                   (1, "a component changed without raising its version "
+                    "(also when a fix commit was made), or an error"),
+                   HELP_USAGE],
+}
+
+
+def help_epilog(command):
+    """The FILES and EXIT STATUS sections of a command's --help."""
+    return man_sections(HELP_FILES[command], HELP_EXIT[command])
+
+
 def build_parser():
     """Build the argument parser."""
     parser = argparse.ArgumentParser(
         description="Config-driven semantic versioning for git repos",
-        prog="git-semver",
+        prog="git-semver", epilog=help_epilog("git-semver"),
+        formatter_class=HelpFormatter,
     )
     parser.add_argument(
         "--config", default=None,
@@ -1638,17 +1745,24 @@ def build_parser():
     )
     subparsers = parser.add_subparsers(dest="command")
 
+    def add(name, **kwargs):
+        """A subcommand whose --help says what it does and ends in its
+        FILES and EXIT STATUS."""
+        kwargs.setdefault("description", kwargs.get("help"))
+        return subparsers.add_parser(name, epilog=help_epilog(name),
+                                     formatter_class=HelpFormatter, **kwargs)
+
     # version
-    version_parser = subparsers.add_parser("version", help="Print current version")
+    version_parser = add("version", help="Print current version")
     version_parser.add_argument("--subdir", default=None, help="Subdirectory name")
 
     # check
-    check_parser = subparsers.add_parser("check", help="Check if bump is needed")
+    check_parser = add("check", help="Check if bump is needed")
     check_parser.add_argument("--since", default=None, help="Commit ref to diff since")
     check_parser.add_argument("--subdir", default=None, help="Subdirectory name")
 
     # bump
-    bump_parser = subparsers.add_parser("bump", help="Bump version")
+    bump_parser = add("bump", help="Bump version")
     bump_parser.add_argument(
         "bump_type", nargs="?", default="patch",
         choices=["patch", "minor", "major"],
@@ -1660,7 +1774,7 @@ def build_parser():
     bump_parser.add_argument("--no-commit", action="store_true", help="Skip commit and push")
 
     # bump-all
-    bump_all_parser = subparsers.add_parser(
+    bump_all_parser = add(
         "bump-all", help="Check and bump all triggered components",
     )
     bump_all_parser.add_argument(
@@ -1680,12 +1794,12 @@ def build_parser():
     )
 
     # tag
-    tag_parser = subparsers.add_parser("tag", help="Create version tags from VERSION files")
+    tag_parser = add("tag", help="Create version tags from VERSION files")
     tag_parser.add_argument("--push", action="store_true", help="Push tags after creation")
     tag_parser.add_argument("--subdir", default=None, help="Subdirectory name (tags all if omitted)")
 
     # released
-    released_parser = subparsers.add_parser(
+    released_parser = add(
         "released", help="Print the version tags released at a commit",
     )
     released_parser.add_argument(
@@ -1693,7 +1807,7 @@ def build_parser():
     )
 
     # releasable
-    releasable_parser = subparsers.add_parser(
+    releasable_parser = add(
         "releasable",
         help="Exit 0 when a commit is on the default branch (may be tagged)",
     )
@@ -1702,7 +1816,7 @@ def build_parser():
     )
 
     # build-name
-    build_name_parser = subparsers.add_parser(
+    build_name_parser = add(
         "build-name", help="Print the name of a build of an unreleased commit",
     )
     build_name_parser.add_argument(
@@ -1714,7 +1828,7 @@ def build_parser():
     )
 
     # label / unlabel / labels
-    label_parser = subparsers.add_parser(
+    label_parser = add(
         "label", help=f"Label a released version in {LABELS_FILE}",
     )
     label_parser.add_argument("version", help="Released version (X.Y.Z or vX.Y.Z)")
@@ -1725,14 +1839,14 @@ def build_parser():
     )
     label_parser.add_argument("--subdir", default=None, help="Subdirectory name")
 
-    unlabel_parser = subparsers.add_parser(
+    unlabel_parser = add(
         "unlabel", help=f"Remove a label from a version in {LABELS_FILE}",
     )
     unlabel_parser.add_argument("version", help="Version (X.Y.Z or vX.Y.Z)")
     unlabel_parser.add_argument("name", help="Label name")
     unlabel_parser.add_argument("--subdir", default=None, help="Subdirectory name")
 
-    labels_parser = subparsers.add_parser(
+    labels_parser = add(
         "labels", help=f"List the labels in {LABELS_FILE}",
     )
     labels_parser.add_argument(
@@ -1742,7 +1856,7 @@ def build_parser():
     labels_parser.add_argument("--json", action="store_true", help="Print JSON")
 
     # check-bump
-    check_bump_parser = subparsers.add_parser(
+    check_bump_parser = add(
         "check-bump",
         help="Fail when configured files changed but the version was not raised",
     )
