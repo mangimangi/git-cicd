@@ -332,14 +332,14 @@ Each vendor has its own config file at `.vendored/configs/<vendor>.json`:
 |-------|----------|-------------|
 | `repo` | yes | A git URL of the vendor, or the `owner/name` shorthand for github.com; stored as given |
 | `install_branch` | yes | Branch prefix for vendor update PRs |
-| `allowed` | no | Glob patterns of vendor-managed files that users *can* edit |
+| `allowed` | no | Patterns ([path patterns](#path-patterns)) of vendor-managed files that users *can* edit |
 | `private` | no | If `true`, the vendor is read with `CICD_READ_TOKEN` (else `CICD_WRITE_TOKEN`) |
 | `automerge` | no | If `true`, request auto-merge on vendor update PRs (default: `false`). A PR that updates several vendors (`chore/install-vendors`) requests it only when every vendor it changes has `true`; one with `false` or unset is enough to not request it, and a vendor the run skipped does not count. Where the host does not allow auto-merge, the request is ignored and the PR stays open |
 | `dogfood` | no | If `true`, skips `VENDOR_INSTALL_DIR` (installs into framework paths) |
 
 **Backwards compatibility:** If `.vendored/configs/` has no `.json` files, the framework falls back to reading from a monolithic `.vendored/config.json` with a `vendors` key. The first time `install` runs after upgrading, it automatically migrates the monolithic config into per-vendor files.
 
-**Note:** The `protected` field is preserved in per-vendor config for v1 fallback compatibility. Protection rules are derived automatically from manifests at `.vendored/manifests/<vendor>.files`. For v1 vendors without manifests, `check` falls back to config `protected` patterns.
+**Note:** The `protected` field is preserved in per-vendor config for v1 fallback compatibility. Protection rules are derived automatically from manifests at `.vendored/manifests/<vendor>.files`. For v1 vendors without manifests, `check` falls back to config `protected` patterns ([path patterns](#path-patterns)).
 
 ## Vendor Contract
 
@@ -451,6 +451,7 @@ Dependency modes (`--deps`):
 - Exception: PRs from branches matching `install_branch` prefix bypass checks for that vendor
 - `allowed` and `install_branch` are read from the vendor's registry at the base branch (the registry on the branch only for a vendor new on it), so a pull request cannot widen the exemptions it is checked against; `.vendored/install --pr` names an update's branch from the registry as it was before the update
 - Fallback: for v1 vendors without manifests, config `protected` patterns are used
+- <a id="path-patterns"></a>Path patterns (`protected`, `allowed`) match the whole path from the repository's root, with one matcher: `*` matches any characters within one path segment (never `/`), `?` one character other than `/`, `**` any number of segments: a trailing `dir/**` matches everything under `dir`, and a `**/` segment may also match no directory (`docs/**/*.md` matches `docs/a.md`); every other character is literal. There is no fallback to the file's name: `a/**/b/**/x.py` does not match `a/d/x.py` (from 0.7.5; before, `*` crossed `/` and a pattern with `**` could match by the file's name alone)
 
 This prevents accidental edits to vendor-managed files while allowing the automated update workflow to function.
 

@@ -60,11 +60,11 @@ Exit codes:
 """
 
 import argparse
-import fnmatch
 import importlib.machinery
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -377,31 +377,58 @@ def get_unread_local_files(range_files):
     return sorted(unread)
 
 
+_PATTERN_CACHE = {}
+
+
+def compile_pattern(pattern):
+    """Compile a path pattern to a regex matching a whole path.
+
+    `*` matches any characters within one path segment (never `/`), `?` one
+    character other than `/`, `**` any number of segments: a trailing
+    `dir/**` matches everything under `dir`, and a `**/` segment may also
+    match no directory at all (`docs/**/*.md` matches `docs/a.md`).
+    Everything else is literal. fnmatch is not used: its `*` crosses `/`.
+    """
+    cached = _PATTERN_CACHE.get(pattern)
+    if cached is not None:
+        return cached
+    out = []
+    i = 0
+    n = len(pattern)
+    while i < n:
+        c = pattern[i]
+        if c == "*":
+            if i + 1 < n and pattern[i + 1] == "*":
+                at_segment_start = i == 0 or pattern[i - 1] == "/"
+                if at_segment_start and i + 2 < n and pattern[i + 2] == "/":
+                    out.append("(?:.*/)?")
+                    i += 3
+                else:
+                    out.append(".*")
+                    i += 2
+            else:
+                out.append("[^/]*")
+                i += 1
+        elif c == "?":
+            out.append("[^/]")
+            i += 1
+        else:
+            out.append(re.escape(c))
+            i += 1
+    regex = re.compile("".join(out) + r"\Z", re.DOTALL)
+    _PATTERN_CACHE[pattern] = regex
+    return regex
+
+
 def matches_any_pattern(filepath, patterns):
-    """Check if filepath matches any of the glob patterns."""
-    for pattern in patterns:
-        if fnmatch.fnmatch(filepath, pattern):
-            return True
-        # Handle ** patterns: fnmatch doesn't natively support **
-        # so we do a manual check for directory-recursive patterns
-        if "**" in pattern:
-            # Convert ** pattern to work with full paths
-            # e.g., ".vendored/**" should match ".vendored/foo/bar"
-            prefix = pattern.split("**")[0]
-            suffix = pattern.split("**")[-1]
-            if filepath.startswith(prefix):
-                remaining = filepath[len(prefix):]
-                if not suffix or suffix == "/":
-                    return True
-                # suffix like "/*.py" — check if the basename matches
-                if fnmatch.fnmatch(remaining, suffix.lstrip("/")):
-                    return True
-                # Also check nested paths
-                if "/" in remaining:
-                    basename = remaining.rsplit("/", 1)[-1]
-                    if fnmatch.fnmatch(basename, suffix.lstrip("/")):
-                        return True
-    return False
+    """True when the whole path matches one of the patterns (`protected`,
+    `allowed`, a registry's or manifest's paths), read with one matcher:
+    `*` matches any characters within one path segment (never `/`), `?` one
+    character other than `/`, `**` any number of segments: a trailing
+    `dir/**` matches everything under `dir`, and a `**/` segment may also
+    match no directory (`docs/**/*.md` matches `docs/a.md`); everything
+    else is literal. There is no fallback to the file's basename."""
+    return any(compile_pattern(p).match(filepath) for p in patterns)
 
 
 MANIFESTS_DIR = ".vendored/manifests"

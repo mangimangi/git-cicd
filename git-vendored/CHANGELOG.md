@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.5] - 2026-12-22
+
+### Fixed
+- fixed: `.vendored/check` matches `protected` and `allowed` patterns (and a manifest's or registry's paths) with one path matcher, stated in its docstring and in README, "Protection Rules" ([path patterns](README.md#path-patterns)): `*` matches any characters within one path segment (never `/`), `?` one character other than `/`, `**` any number of segments (a trailing `dir/**` everything under `dir`; a `**/` segment may also match no directory, so `docs/**/*.md` matches `docs/a.md`), everything else literal, the pattern matching the whole path. There is no fallback to the file's name: before, a pattern with `**` that did not match was tried again on the file's basename, so `a/**/b/**/x.py` matched `a/d/x.py` (idea check-double-star-over-match). `fnmatch` is no longer used (gcd-4f9f.3)
+
+### Changed
+- changed: `*` no longer crosses `/`: `.vendored/*` does not match `.vendored/a/b`, and `.github/workflows/git-cicd-*.yml` matches `.github/workflows/git-cicd-open.yml` but not `.github/workflows/git-cicd-x/y.yml`; a pattern ending in `/` (`tools/**/`) names directories, so it matches no file (use `tools/**`). Every shipped registry pattern (`.vendored/**`, `.vendored/pkg/<package>/**`, `.vendored/configs/<file>.json`, `.github/workflows/git-cicd-*.yml`, `.pearls/**`) means the same as before; a registry whose `protected` relied on `dir/*` reaching nested files matters only for a vendor without a manifest, the only case `protected` is read (gcd-4f9f.3)
+
 ## [0.7.4] - 2026-12-22
 
 ### Fixed
