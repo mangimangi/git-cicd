@@ -101,8 +101,65 @@ class TestMatchesAnyPattern:
     def test_double_star_deep_nested(self):
         assert check.matches_any_pattern(".vendored/a/b/c.py", [".vendored/**"])
 
-    def test_fnmatch_wildcard(self):
+    def test_star_within_one_segment(self):
         assert check.matches_any_pattern(".pearls/archive/2024.jsonl", [".pearls/archive/*.jsonl"])
+
+    def test_star_does_not_cross_a_slash(self):
+        """`*` matches within one path segment only (fnmatch's crossed `/`)."""
+        assert not check.matches_any_pattern(".vendored/a/b", [".vendored/*"])
+        assert not check.matches_any_pattern(".pearls/archive/x/2024.jsonl",
+                                             [".pearls/archive/*.jsonl"])
+
+    def test_workflow_pattern_matches_one_file_not_a_nested_one(self):
+        pattern = [".github/workflows/git-cicd-*.yml"]
+        assert check.matches_any_pattern(".github/workflows/git-cicd-open.yml", pattern)
+        assert not check.matches_any_pattern(".github/workflows/git-cicd-x/y.yml", pattern)
+        assert not check.matches_any_pattern(".github/workflows/other.yml", pattern)
+
+    def test_question_mark_is_one_character_not_a_slash(self):
+        assert check.matches_any_pattern("docs/a1.md", ["docs/a?.md"])
+        assert not check.matches_any_pattern("docs/a12.md", ["docs/a?.md"])
+        assert not check.matches_any_pattern("docs/a.md", ["docs/a?.md"])
+        assert not check.matches_any_pattern("docs/a/.md", ["docs/a?.md"])
+
+    def test_pattern_matches_the_whole_path(self):
+        assert not check.matches_any_pattern("x/.vendored/configs/git-cicd.json",
+                                             [".vendored/configs/git-cicd.json"])
+        assert not check.matches_any_pattern(".vendored/configs/git-cicd.json.bak",
+                                             [".vendored/configs/git-cicd.json"])
+        assert not check.matches_any_pattern(".vendored", [".vendored/**"])
+
+    def test_other_characters_are_literal(self):
+        assert check.matches_any_pattern("a+b[1].txt", ["a+b[1].txt"])
+        assert not check.matches_any_pattern("a+b1.txt", ["a+b[1].txt"])
+        assert not check.matches_any_pattern("aXtxt", ["a.txt"])
+
+    @pytest.mark.parametrize("pattern,inside,outside", [
+        # the registries' and docs' shapes (git-vendored/templates/config.json,
+        # docs/vendor-install-dir-guide.md, the shipped registries)
+        (".vendored/**", [".vendored/install", ".vendored/pkg/x/y.json"],
+         ["README.md", ".vendoredx/a", "a/.vendored/b"]),
+        (".vendored/pkg/git-cicd/**", [".vendored/pkg/git-cicd/git-cicd",
+                                       ".vendored/pkg/git-cicd/templates/workflows/open.yml"],
+         [".vendored/pkg/git-semver/git-semver", ".vendored/pkg/git-cicd"]),
+        (".vendored/pkg/git-semver/**", [".vendored/pkg/git-semver/release"],
+         [".vendored/pkg/git-cicd/git-cicd"]),
+        (".pearls/**", [".pearls/issues.jsonl", ".pearls/docs/ideas/x.md"],
+         ["pearls/issues.jsonl"]),
+        (".vendored/configs/git-cicd.json", [".vendored/configs/git-cicd.json"],
+         [".vendored/configs/git-semver.json"]),
+        (".vendored/configs/git-semver.json", [".vendored/configs/git-semver.json"],
+         [".vendored/configs/git-cicd.json"]),
+        (".github/workflows/git-cicd-*.yml",
+         [".github/workflows/git-cicd-merge.yml",
+          ".github/workflows/git-cicd-manual-test.yml"],
+         [".github/workflows/check-vendor.yml"]),
+    ])
+    def test_every_pattern_shape_in_use(self, pattern, inside, outside):
+        for path in inside:
+            assert check.matches_any_pattern(path, [pattern]), path
+        for path in outside:
+            assert not check.matches_any_pattern(path, [pattern]), path
 
     def test_multiple_patterns(self):
         patterns = [".vendored/**", ".github/workflows/check-vendor.yml"]
@@ -535,12 +592,17 @@ class TestGetStagedFiles:
 
 class TestDoubleStarSuffixPatterns:
     def test_suffix_matches_file_directly_under_prefix(self):
-        """'docs/**/*.md' covers docs/a.md: ** may stand for no directory."""
+        """'docs/**/*.md' covers docs/a.md: a `**/` segment may stand for no
+        directory."""
         assert check.matches_any_pattern("docs/a.md", ["docs/**/*.md"])
 
-    def test_suffix_matches_nested_basename(self):
-        """'docs/**/x*.md' covers docs/a/xb.md through the basename."""
+    def test_suffix_matches_at_several_directories(self):
+        """'docs/**/x*.md' covers docs/a/xb.md and docs/a/b/c/xd.md: `**`
+        stands for any number of segments, the last segment is matched by
+        `x*.md`."""
         assert check.matches_any_pattern("docs/a/xb.md", ["docs/**/x*.md"])
+        assert check.matches_any_pattern("docs/a/b/c/xd.md", ["docs/**/x*.md"])
+        assert not check.matches_any_pattern("docs/a/yb.md", ["docs/**/x*.md"])
 
     def test_suffix_rejects_other_extension_nested(self):
         assert not check.matches_any_pattern("docs/a/b.txt", ["docs/**/*.md"])
@@ -548,12 +610,35 @@ class TestDoubleStarSuffixPatterns:
     def test_suffix_rejects_other_extension_at_top(self):
         assert not check.matches_any_pattern("docs/b.txt", ["docs/**/*.md"])
 
-    def test_trailing_slash_pattern_covers_everything_below(self):
-        """'tools/**/' protects every file below tools/."""
-        assert check.matches_any_pattern("tools/x", ["tools/**/"])
+    def test_trailing_slash_pattern_names_directories_no_file_is(self):
+        """'tools/**/' ends in `/`, so it matches a directory's path only; a
+        file below tools/ is protected by 'tools/**'."""
+        assert not check.matches_any_pattern("tools/x", ["tools/**/"])
+        assert check.matches_any_pattern("tools/x", ["tools/**"])
 
     def test_prefix_mismatch_is_not_a_match(self):
         assert not check.matches_any_pattern("other/a.md", ["docs/**/*.md"])
+
+    def test_two_double_stars_need_the_middle_segment(self):
+        """No basename fallback: 'a/**/b/**/x.py' needs a `b` segment between
+        a and x.py (idea check-double-star-over-match)."""
+        pattern = ["a/**/b/**/x.py"]
+        assert not check.matches_any_pattern("a/d/x.py", pattern)
+        assert check.matches_any_pattern("a/b/x.py", pattern)
+        assert check.matches_any_pattern("a/c/b/d/x.py", pattern)
+        assert not check.matches_any_pattern("a/c/bb/d/x.py", pattern)
+
+    def test_double_star_inside_a_segment_crosses_directories(self):
+        assert check.matches_any_pattern("lib/a/b/x.py", ["lib/**.py"])
+        assert not check.matches_any_pattern("lib/a/b/x.pyc", ["lib/**.py"])
+
+    def test_a_leading_double_star_segment(self):
+        assert check.matches_any_pattern("x.lock", ["**/x.lock"])
+        assert check.matches_any_pattern("a/b/x.lock", ["**/x.lock"])
+        assert not check.matches_any_pattern("a/bx.lock", ["**/x.lock"])
+
+    def test_compiled_once_per_pattern(self):
+        assert check.compile_pattern("q/**") is check.compile_pattern("q/**")
 
 
 # ── Tests: get_changed_files ──────────────────────────────────────────────
@@ -1318,10 +1403,12 @@ class TestReadAtRef:
 
 
 class TestDoubleStarNamedFile:
-    def test_named_file_matches_nested_basename(self):
-        """Two ** in a pattern: the whole-path match fails, the basename
-        after the first prefix matches the last suffix."""
-        assert check.matches_any_pattern(".vendored/a/b.py",
+    def test_named_file_needs_every_named_segment(self):
+        """Two ** in a pattern: the path must hold the `x` segment between
+        them; the file's basename alone is no match (no basename fallback)."""
+        assert not check.matches_any_pattern(".vendored/a/b.py",
+                                             [".vendored/**/x/**/b.py"])
+        assert check.matches_any_pattern(".vendored/a/x/c/b.py",
                                          [".vendored/**/x/**/b.py"])
 
 

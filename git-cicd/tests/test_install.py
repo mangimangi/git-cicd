@@ -89,6 +89,19 @@ def project(tmp_path):
     return p
 
 
+def open_job_config(project, **extra):
+    """A config with one job on open (any branch), so the Open workflow is
+    generated (without a job on open it is not), and its step script."""
+    ci = project / "ci" / "t.sh"
+    ci.parent.mkdir(exist_ok=True)
+    ci.write_text("#!/bin/sh\n")
+    ci.chmod(0o755)
+    (project / CONFIG).parent.mkdir(parents=True, exist_ok=True)
+    jobs = {"t": {"on": ["open"], "branches": ["**"], "steps": ["ci/t.sh"]}}
+    jobs.update(extra)
+    (project / CONFIG).write_text(json.dumps({"jobs": jobs}))
+
+
 def run_install(project, script, version="1.2.3", env=None, unset=()):
     run_env = os.environ.copy()
     for key in list(run_env):
@@ -259,6 +272,7 @@ def test_schema_installed(tmp_path, project):
 
 def test_workflow_generated_and_regenerated(tmp_path, project):
     script = stub_install_sh(tmp_path)
+    open_job_config(project)
     assert run_install(project, script).returncode == 0
     workflow = project / WORKFLOW
     text = workflow.read_text()
@@ -266,13 +280,9 @@ def test_workflow_generated_and_regenerated(tmp_path, project):
     assert "schedule:" not in text
     # a hand edit (or an older version's file) is replaced on reinstall
     workflow.write_text("stale\n")
-    ci = project / "ci" / "n.sh"
-    ci.parent.mkdir()
-    ci.write_text("#!/bin/sh\n")
-    ci.chmod(0o755)
-    (project / CONFIG).write_text(json.dumps({"jobs": {"n": {
+    open_job_config(project, n={
         "on": ["cron"], "branches": ["main"], "cron": "0 4 * * *",
-        "steps": ["ci/n.sh"]}}}))
+        "steps": ["ci/t.sh"]})
     assert run_install(project, script).returncode == 0
     assert workflow.read_text() == text
     verify = subprocess.run(["python3", f"{INSTALL_DIR}/git-cicd", "verify"],
@@ -297,7 +307,8 @@ def test_manifest_lists_installed_files(tmp_path, project):
                      f"{INSTALL_DIR}/templates/workflows/manual.yml",
                      ".vendored/manifests/git-cicd.schema"]
     assert not any(f.startswith(".github/workflows/") for f in files)
-    assert (project / WORKFLOW).is_file()
+    # the new config has no job, so no workflow at all: not even Open
+    assert not (project / WORKFLOW).exists()
     assert not (project / MERGE).exists()
     assert not (project / CRON).exists()
     assert manual_workflows(project) == []
@@ -360,7 +371,7 @@ def test_upgrade_drops_workflows_from_an_older_manifest(tmp_path, project):
     ci.chmod(0o755)
     (project / ".vendored/configs").mkdir(parents=True)
     (project / CONFIG).write_text(json.dumps({"jobs": {"n": {
-        "on": ["cron"], "branches": ["main"], "cron": "0 4 * * *",
+        "on": ["cron", "open"], "branches": ["main"], "cron": "0 4 * * *",
         "steps": ["ci/n.sh"]}}}))
     manifest = tmp_path / "manifest.txt"
     manifest.write_text("\n".join([f"{INSTALL_DIR}/git-cicd", WORKFLOW,
@@ -429,6 +440,7 @@ def test_upgrade_from_the_single_workflow_file(tmp_path, project):
     """An install over an earlier version: the old single file and the old
     template go, the per-trigger file is written, verify passes."""
     script = stub_install_sh(tmp_path)
+    open_job_config(project)
     (project / LEGACY).parent.mkdir(parents=True)
     (project / LEGACY).write_text("name: git-cicd\n")
     old_template = project / INSTALL_DIR / "templates" / "workflow.yml"
@@ -493,6 +505,7 @@ case "$url" in "$prefix"*) ;; *) echo "unexpected $url" >&2; exit 22;; esac
 cp "{mirror}/${{url#$prefix}}" "$dest"
 """)
     curl.chmod(0o755)
+    open_job_config(project)
     result = run_install(project, INSTALL_SH, version="v9.9.9",
                          env={"PATH": f"{bin_dir}:{os.environ['PATH']}",
                               "VENDOR_REPO": "owner/fork"})

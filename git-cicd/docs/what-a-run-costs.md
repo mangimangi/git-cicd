@@ -143,6 +143,9 @@ Merge both; the last non-`main` Merge run is 46155160699 at 14:32Z, and since
 0.3.0 Merge starts only for the branches a merge job names (`main` here).
 Since then Merge bills 3 minutes per merge into `main` and nothing else (7
 runs, 21 minutes on 2026-11-29).
+Since 0.11.0 the same holds for Open: a pull request into a branch no
+`open` job names starts no workflow, so it costs no runner job (a
+repository whose open jobs name `**`, like this one, is unchanged).
 
 **The wait for earlier runs bills, but it is not the cause.** Decide's step
 "Wait for earlier Merge and Manual runs on this branch" took 3,471 seconds in

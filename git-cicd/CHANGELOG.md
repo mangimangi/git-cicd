@@ -2,6 +2,16 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.11.0] - 2026-12-22
+
+### Upgrading
+- The workflows regenerate on update: run `git-cicd generate` and commit what it writes, the Open workflow (and its removal when no job has `open` in `on`). A config whose open jobs name `**` (or a pattern a GitHub branch filter reads differently) gets the Open workflow it had, byte for byte.
+- What a consumer sees: a pull request into a branch no `open` job names starts no workflow: no `Checks / git-cicd:run` check and no `Verdict / git-cicd:verdict` status. Branch protection that requires the verdict on such a branch must be changed, or a job must name the branch; a tool waiting on the verdict (medici's `.medici/local-check.yaml` `host_checks`) must first know whether the target is one a job names. `git-cicd decide` and a local `git-cicd check --target <branch>` are unchanged and answer that offline. README, "Upgrading to 0.11.0".
+
+### Changed
+- The Open workflow starts only on a pull request into a branch an open job names (gcd-4f9f): its pull_request branches are the union, in config order without duplicates, of the branches of every job with open in on, after the include lines are applied (['main'] when every open job is on main), so a pull request into another branch (a plan or integration branch) starts no runner job. The union holding `**`, or a pattern a GitHub branch filter reads differently (?, +, [, ], !, \, a **/ segment, ***), writes no branches filter at all and generate says so for such a pattern; without an open job the Open workflow is not generated (generate removes it, verify fails while it is there). validate refuses `${{` or a control character in an open job's branches, as for a merge job's. No paths filter: a pull request into a branch a job names always gets a verdict. The Merge workflow already started only for its jobs' branches (gcd-13c9, 0.3.0) and is unchanged; one function now computes both filters (gcd-4f9f.1)
+- README ("The generated workflows": "Branch filters", the mapping between git-cicd's branch patterns and GitHub's filter patterns stated once for Open and Merge; the Open workflow's Event; "The report and the `Verdict / git-cicd:verdict` status"; "Upgrading to 0.11.0") and docs/what-a-run-costs.md (gcd-4f9f.2)
+
 ## [0.10.0] - 2026-12-22
 
 ### Upgrading
