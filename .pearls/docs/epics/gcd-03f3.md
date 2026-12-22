@@ -57,3 +57,29 @@ Its config gets a `docs` section rendering the three packages. `ci/test.sh` (or 
 About five issues (schema and data; help sections and `cli.md`; renderer; page form; this repository's section and check). Build them yourself, one after another: no background agents, no worktrees; nothing under `.claude/` is committed. While working run only the tests of what you change; the full `ci/test.sh` once before pushing. Do not run `.vendored/install` here or edit files under `.vendored/`.
 
 If a change would rewrite this repository's own workflows, regenerate them with the installed tool (`.vendored/pkg/git-cicd/git-cicd generate`), never from source.
+
+## Issues
+
+| Issue | Scope |
+|---|---|
+| gcd-03f3.1 | §1: `git-cicd/templates/contract.schema` (JSON Schema 2020-12) and `contract.json` at the root of each package; shared entries defined once with `owner` references; stale data tidied; `git-cicd/tests/test_contracts.py`. |
+| gcd-03f3.2 | §1 `commands` and the help rule: every command's `--help` ends in `FILES` and `EXIT STATUS` (git-cicd, git-semver + `release --help`, git-vendored's seven scripts); generated `docs/cli.md` per package kept current by `tests/test_cli_md.py`. Blocked by .1. |
+| gcd-03f3.3 | §2: `git-cicd docs build`, the `docs` config section (schema + `validate_config`), build steps, contract reading, deterministic static site, Markdown dependency only for `docs build` (`ci/setup.sh`), README. Blocked by .1, .2. |
+| gcd-03f3.4 | §2 page form; README how-to; git-cicd minor, git-vendored and git-semver patch releases with changelogs. Blocked by .3. |
+| gcd-03f3.5 | §3: this repository's `docs` section and the build in `ci/test.sh`; site not committed. Blocked by .4 and by an owner step: the release installed by `update-vendored`. |
+
+## Refinement decisions
+
+- **Contract schema form** (gcd-03f3.1): `git-cicd/templates/contract.schema` is JSON Schema draft 2020-12 with `$id`/`title`/`additionalProperties: false`, like `requires.schema` and `workspace.schema` beside it. Why: the doc says to ship it beside git-cicd's other schemas, and those two are the JSON Schema ones that tests check with jsonschema.
+- **Shared entries** (gcd-03f3.1): a referencing entry is `{path|name, owner, access}` and nothing else, and the schema rejects `format`/`description` when `owner` is there. Why: the doc wants each shared thing defined once, with the others stating only their own access.
+- **Config schema optional; git-vendored gets none here** (gcd-03f3.1): adding `git-vendored/templates/config.schema` would change what its installer puts in `.vendored/manifests/`. Why: that changes git-vendored's behaviour and is out of this unit's scope (rule 2), so it is filed as an idea.
+- **Existing schema formats kept** (gcd-03f3.1, gcd-03f3.3): the `config.schema` files stay in git-vendored's `fields` format and the renderer reads both that and JSON Schema. Why: `.vendored/audit` reads the `fields` format (rule 4).
+- **Which commands count** (gcd-03f3.1, gcd-03f3.2): the executables that take arguments count. The job step scripts (`*.sh`, `ci/`) and `install.sh` do not. Why: jobs already describe the step scripts, and the doc's `commands` section is about each executable's help.
+- **`release --help`** (gcd-03f3.2): `release` gains `-h/--help`, and any other argument still fails as it does now. Why: the doc says every command's help ends in `FILES`/`EXIT STATUS`, and today `release` rejects every argument.
+- **cli.md generation** (gcd-03f3.2): `COLUMNS=80`; regenerate with `CLI_MD_WRITE=1 python3 -m pytest tests/test_cli_md.py`; the comparison runs only on the floor Python (3.11) and otherwise skips with a reason. Why: argparse's layout differs between Python minors, and rule 13 says a test states the condition it needs.
+- **Step contract** (gcd-03f3.3): a step is a file or `[file, args...]` run without a shell, with the build directory appended as its last argument. It writes `<slug>.md` files that start with `name:`/`description:` front matter. Why: this matches job steps and gives each page the name and description the doc asks for, with no tool-specific code.
+- **Contracts checked with the standard library in the tool** (gcd-03f3.3): jsonschema is used only in tests. Why: git-cicd stays dependency-free, apart from Markdown for `docs build`, and the workspace formats already work this way.
+- **Markdown library** (gcd-03f3.3): Python-Markdown (`markdown`), installed by `ci/setup.sh`. Without it, `docs build` prints one line and exits 2. Why: it is pure Python, installs with pip, and the doc asks for a build-time dependency used only by `docs build`.
+- **One version raise per pull request** (gcd-03f3.4): the releases and changelogs go in .4, and .2 raises them only if it lands in its own pull request into main. Why: rule 9, and `check-version` needs one raise per pull request.
+- **Gated on the installed release** (gcd-03f3.5): the `docs` section in `.vendored/configs/git-cicd.json` waits until git-cicd's minor release is installed by `update-vendored`, and the implement session stops with `madp stop` if it is not. Why: the installed 0.11.0 rejects the unknown field `docs`, so every job would fail, and rule 7 says automation runs the installed release. Until then, .3's test that builds this checkout's real contracts is what fails a pull request on a broken contract.
+- **A step in `ci/test.sh`, not a new job** (gcd-03f3.5): the site builds at the end of `ci/test.sh`. Why: the `test` job already runs `ci/setup.sh` (which installs markdown) and its paths cover every package, so it costs less than a job with its own setup.
