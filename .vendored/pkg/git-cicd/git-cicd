@@ -4497,8 +4497,8 @@ def http_send(method, url, headers, body, timeout=60):
     platform (standard library only): (status, response text); an error
     answer is returned like any other. Raises PlatformError (status None)
     when the host cannot be reached. Tests replace it (start's) or
-    github_transport (the reader's GETs), and the suite refuses every
-    connection."""
+    github_transport and github_query (the reader's), and the suite refuses
+    every connection."""
     req = urllib.request.Request(url, data=body, headers=headers,
                                  method=method)
     try:
@@ -4598,10 +4598,12 @@ START_ADAPTERS = {GITHUB_HOST: github_start_run}
 # ── Reading host facts (workspace check) ───────────────────────────────────
 #
 # Each function reads one fact for a repository on github.com through the
-# REST API (GET requests only, through http_send), authenticated with
+# REST API (GET requests, through http_send), authenticated with
 # CICD_READ_TOKEN when it is set, and returns the fact in the vocabulary's
 # neutral form or Unknown(reason). It decides nothing: the comparison is the
-# check's.
+# check's. The merge settings, which the REST answer leaves out for a token
+# that may only read, are then asked of the GraphQL API: one fixed query, a
+# POST that changes nothing.
 
 GITHUB_PAGE = 100           # items per page
 GITHUB_MAX_PAGES = 20       # a listing longer than this is cut short
@@ -4611,9 +4613,9 @@ GITHUB_TIMEOUT = 30
 # table says the same, word for word).
 GITHUB_NEEDS = {
     "repository.visibility": "Metadata: read",
-    "merge.methods": "Administration: read",
-    "merge.delete_source_branch": "Administration: read",
-    "merge.auto_merge_allowed": "Administration: read",
+    "merge.methods": "Metadata: read",
+    "merge.delete_source_branch": "Metadata: read",
+    "merge.auto_merge_allowed": "Metadata: read",
     "branch.change_request_required": "Administration: read",
     "branch.required_statuses": "Administration: read",
     "branch.up_to_date_before_merge": "Administration: read",
@@ -4627,14 +4629,53 @@ GITHUB_NEEDS = {
     "ci.schedules_enabled": "Administration: read and Actions: read",
 }
 
+# The merge settings: the REST answer's name -> GraphQL's.
+GITHUB_MERGE_SETTINGS = {
+    "allow_merge_commit": "mergeCommitAllowed",
+    "allow_squash_merge": "squashMergeAllowed",
+    "allow_rebase_merge": "rebaseMergeAllowed",
+    "delete_branch_on_merge": "deleteBranchOnMerge",
+    "allow_auto_merge": "autoMergeAllowed",
+}
+GITHUB_MERGE_QUERY = (
+    "query($owner: String!, $name: String!) { "
+    "repository(owner: $owner, name: $name) { "
+    + " ".join(GITHUB_MERGE_SETTINGS.values()) + " } }")
+
 # Repository roles a ruleset's bypass actor may name, by the platform's ids.
 GITHUB_ROLES = {2: "maintain", 4: "write", 5: "admin"}
 
 
 def github_transport(url, headers):
-    """GET `url`; return (status, body). The reader's requests, every one a
-    GET, go through here to http_send (tests replace this)."""
+    """GET `url`; return (status, body). The reader's requests, all but the
+    merge settings' query, go through here to http_send (tests replace
+    this)."""
     return http_send("GET", url, headers, None, timeout=GITHUB_TIMEOUT)
+
+
+def github_query(headers, variables):
+    """Ask GraphQL for the merge settings (GITHUB_MERGE_QUERY, a read);
+    return (status, body). Tests replace this."""
+    body = json.dumps({"query": GITHUB_MERGE_QUERY,
+                       "variables": variables}).encode()
+    return http_send("POST", f"{GITHUB_API}/graphql", headers, body,
+                     timeout=GITHUB_TIMEOUT)
+
+
+def _github_headers():
+    """The reader's headers, with CICD_READ_TOKEN when it is set."""
+    headers = {"Accept": "application/vnd.github+json",
+               "X-GitHub-Api-Version": "2022-11-28",
+               "User-Agent": "git-cicd"}
+    token = platform_token(READ_TOKEN_ENV)
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return headers
+
+
+def _said(text):
+    """The host's own words for a reason: one line, cut short, no token."""
+    return " ".join(scrub(str(text)).split())[:200]
 
 
 class _GitHubUnknown(Exception):
@@ -4651,37 +4692,34 @@ class GitHub:
         if path is None:
             raise _GitHubUnknown(
                 f"{repository.url} does not name an owner and a repository")
+        self.path = path
         self.base = f"{GITHUB_API}/repos/{path}"
+        self.asked = None       # what GraphQL answered, once asked
 
-    def get(self, path, what, fact, ok_404=False, anonymous=False):
+    def get(self, path, what, fact, ok_404=False):
         """GET one API path (relative to the repository); the parsed JSON.
 
         A 401, 403 or 404 means the token may not read it (unless `ok_404`:
         a 404 is then a GitHubNotFound carrying the answer's message); any
-        other failure is unknown too, with a reason. `anonymous`: read it
-        as anyone would, without the token.
+        other failure is unknown too, with a reason. `fact` None: the reason
+        is what the host answered, naming no permission.
         """
         url = path if path.startswith("https://") else self.base + path
-        key = (url, anonymous)
-        if key not in self.cache:
-            headers = {"Accept": "application/vnd.github+json",
-                       "X-GitHub-Api-Version": "2022-11-28",
-                       "User-Agent": "git-cicd"}
-            token = None if anonymous else platform_token(READ_TOKEN_ENV)
-            if token:
-                headers["Authorization"] = f"Bearer {token}"
+        if url not in self.cache:
             try:
-                status, body = github_transport(url, headers)
+                status, body = github_transport(url, _github_headers())
             except (PlatformError, OSError, ValueError) as exc:
                 reason = getattr(exc, "reason", exc)
                 raise _GitHubUnknown(scrub(
                     f"the host could not be reached reading {what}: "
                     f"{reason}")) from None
-            self.cache[key] = (status, body)
-        status, body = self.cache[key]
+            self.cache[url] = (status, body)
+        status, body = self.cache[url]
         failure = None if status == 200 else github_failure(status, body)
         if status == 404 and ok_404:
             return GitHubNotFound(failure.message)
+        if failure and fact is None:
+            raise _GitHubUnknown(_said(failure))
         if status in (401, 403, 404):
             raise _GitHubUnknown(
                 f"the token may not read {what} (HTTP {status}): it needs "
@@ -4712,12 +4750,50 @@ class GitHub:
                 break
         return items
 
-    def repo(self, fact, anonymous=False):
-        data = self.get("", "the repository", fact, anonymous=anonymous)
+    def repo(self, fact):
+        data = self.get("", "the repository", fact)
         if not isinstance(data, dict):
             raise _GitHubUnknown("the host's answer reading the repository "
                                  "is not an object")
         return data
+
+    def merge_settings(self):
+        """The merge settings by GraphQL, asked once: ({GraphQL name:
+        value}, what the host answered in words when it is not all)."""
+        if self.asked is None:
+            self.asked = self._ask_merge_settings()
+        return self.asked
+
+    def _ask_merge_settings(self):
+        if not platform_token(READ_TOKEN_ENV):
+            return {}, (f"was not asked (it takes a token, and "
+                        f"{READ_TOKEN_ENV} is not set)")
+        owner, name = map(urllib.parse.unquote, self.path.split("/"))
+        try:
+            status, body = github_query(_github_headers(),
+                                        {"owner": owner, "name": name})
+        except (PlatformError, OSError, ValueError) as exc:
+            return {}, ("could not be reached: "
+                        + _said(getattr(exc, "reason", exc)))
+        if status != 200:
+            return {}, f"failed: {_said(github_failure(status, body))}"
+        try:
+            answer = json.loads(body)
+        except ValueError:
+            return {}, "answered something that is not JSON"
+        if not isinstance(answer, dict):
+            return {}, "answered something that is not an object"
+        data = answer.get("data")
+        found = data.get("repository") if isinstance(data, dict) else None
+        errors = answer.get("errors")
+        if errors:
+            said = "; ".join(
+                str(e.get("message", e)) if isinstance(e, dict) else str(e)
+                for e in (errors if isinstance(errors, list) else [errors]))
+            words = f"answered an error: {_said(said)}"
+        else:
+            words = "answered without it"
+        return found if isinstance(found, dict) else {}, words
 
 
 @dataclass(frozen=True)
@@ -4768,24 +4844,31 @@ def _github_fact(fact):
 GITHUB_ADAPTER = {}
 
 
-def _setting(client, fact, key):
-    """A repository setting from the repository's answer. The host shows a
-    public repository's settings to anyone but leaves them out of its answer
-    to a token that may see less (one without the permission GITHUB_NEEDS
-    names), so when the token's answer lacks the setting it is read once
-    more without the token; only when neither answer carries it is it
-    unknown. A private repository is not seen without a token at all."""
-    data = client.repo(fact)
-    if not isinstance(data.get(key), bool) and platform_token(READ_TOKEN_ENV):
-        try:
-            data = client.repo(fact, anonymous=True)
-        except _GitHubUnknown:
-            data = {}
-    if not isinstance(data.get(key), bool):
+def _settings(client, *keys):
+    """The merge settings `keys` (the REST answer's names), in order. The
+    REST answer of the repository carries them only for a token that may
+    push to the repository or administer it; GraphQL shows them to any token
+    that can read it, and is asked only for what the REST answer lacks.
+    What neither carries is unknown, and the reason says what was tried and
+    what the host answered."""
+    try:
+        rest, words = client.repo(None), "does not carry it"
+    except _GitHubUnknown as exc:
+        rest, words = {}, f"was not read: {exc}"
+    values = {k: rest.get(k) for k in keys}
+    missing = [k for k in keys if not isinstance(values[k], bool)]
+    if missing:
+        found, answered = client.merge_settings()
+        for key in missing:
+            values[key] = found.get(GITHUB_MERGE_SETTINGS[key])
+        missing = [k for k in missing if not isinstance(values[k], bool)]
+    if missing:
+        names = ", ".join(GITHUB_MERGE_SETTINGS[k] for k in missing)
         raise _GitHubUnknown(
-            f"the token may not read the repository's {key} setting (it is "
-            f"not in the answer): it needs {GITHUB_NEEDS[fact]}")
-    return data[key]
+            f"the host did not show {', '.join(missing)}: the REST answer "
+            f"for the repository {words}; GraphQL (repository: {names}) "
+            f"{answered}")
+    return [values[k] for k in keys]
 
 
 @_github_fact("repository.visibility")
@@ -4803,20 +4886,19 @@ def github_visibility(client, scope, fact):
 
 @_github_fact("merge.methods")
 def github_merge_methods(client, scope, fact):
-    keys = {"merge": "allow_merge_commit", "squash": "allow_squash_merge",
-            "rebase": "allow_rebase_merge"}
-    return sorted(m for m, key in keys.items()
-                  if _setting(client, fact, key))
+    allowed = _settings(client, "allow_merge_commit", "allow_squash_merge",
+                        "allow_rebase_merge")
+    return sorted(m for m, on in zip(MERGE_METHODS, allowed) if on)
 
 
 @_github_fact("merge.delete_source_branch")
 def github_delete_source_branch(client, scope, fact):
-    return _setting(client, fact, "delete_branch_on_merge")
+    return _settings(client, "delete_branch_on_merge")[0]
 
 
 @_github_fact("merge.auto_merge_allowed")
 def github_auto_merge(client, scope, fact):
-    return _setting(client, fact, "allow_auto_merge")
+    return _settings(client, "allow_auto_merge")[0]
 
 
 # Branch and tag facts: classic branch protection and rulesets ──────────────
