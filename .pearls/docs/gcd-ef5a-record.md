@@ -72,18 +72,18 @@ Without the marker added, the old file fails earlier still: the guard fails its
 
 ## It passes on the commit under test
 
-The implementation commit, in this repository:
+This change (the implementation commit 244bcb4 and this record), in this repository:
 
 ```
 $ bash ci/check-installed-tools.sh; echo "exit $?"
-ci/check-installed-tools.sh: install git-vendored git-semver git-cicd from the commit under test 244bcb4c9154381a76e9f0973af7936a8213adc0 into a scratch copy
+ci/check-installed-tools.sh: install git-vendored git-semver git-cicd from the commit under test 4b716274c3f2963e0f89af4e022d64513b871e41 into a scratch copy
 ci/check-installed-tools.sh: ci: no test is marked installed_tools
 ci/check-installed-tools.sh: git-cicd: the tests marked installed_tools
-151 passed in 8.65s
+151 passed in 15.25s
 ci/check-installed-tools.sh: git-semver: the tests marked installed_tools
-11 passed in 1.76s
+11 passed in 1.86s
 ci/check-installed-tools.sh: git-vendored: the tests marked installed_tools
-56 passed in 4.59s
+56 passed in 3.99s
 ci/check-installed-tools.sh: the tests that use the installed tools pass with the commit under test installed
 exit 0
 ```
@@ -106,7 +106,7 @@ pull request's run, not measured here.
 72 bats), git-semver (557, 100%; 63 bats) and ci (186, 100%; the site built) passed. git-vendored failed
 one of 1522: `test_token_guard.py` runs a copy of `conftest.py` elsewhere, where the plugin was not
 found. That test now names the plugin's directory. Its pytest suite, run again on the commit, passes
-(1522, 99%). Its 380 bats tests, which that fix does not touch, passed in the first run; the second was
+(1522, 99%). Of its 380 bats tests, which that fix does not touch, none failed in the first run (2 skipped); the second was
 stopped by a time limit while they ran.
 
 No version bump: `git-semver check-bump --no-fix --base origin/plan/git-dev-f30c` says "no configured
