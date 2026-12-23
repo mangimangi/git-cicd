@@ -5,7 +5,7 @@ Releases of git-cicd. Each entry is written by `git-semver bump` in the pull req
 ## [0.13.2] - 2026-12-23
 
 ### Fixed
-- `workspace check` reads `merge.methods`, `merge.delete_source_branch` and `merge.auto_merge_allowed` with a read-only token: GitHub leaves these settings out of its REST answer unless the token may push to or administer the repository, so what the REST answer lacks is asked of GraphQL, in one query per repository. It replaces the second read without the token, which did not show them either. Before, the facts stayed unknown (gcd-a16e)
+- `workspace check` reads `merge.methods`, `merge.delete_source_branch` and `merge.auto_merge_allowed` with a read-only token: GitHub leaves these settings out of its REST answer unless the token may push to or administer the repository, so what the REST answer lacks is asked of GraphQL, in one query per repository. It replaces the second read without the token, which did not show them either. Before, the facts stayed unknown. Proved by tests with recorded answers only: the live host was not reached, and the first `check-host` run after the release is the proof (gcd-a16e)
 - When neither answer carries a merge setting, the line says what was tried and what the host answered, no longer "it needs Administration: read", which the token may have. The three facts need Metadata: read, and the README's table says so (gcd-a16e)
 
 ## [0.13.1] - 2026-12-23
