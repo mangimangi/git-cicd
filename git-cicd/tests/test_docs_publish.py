@@ -162,7 +162,8 @@ def test_the_checkout_is_left_as_it_is(site):
                 (repo.path / ".git/FETCH_HEAD").exists(),
                 (repo.path / "_site").exists())
     before = state()
-    assert publish(site).returncode == 0
+    assert publish(site).returncode == 0  # this one makes the branch
+    assert state() == before
     repo.write("tool/docs/guide.md", "# Guide, longer\n")
     before = state()
     assert publish(site).returncode == 0  # this one fetches the branch
