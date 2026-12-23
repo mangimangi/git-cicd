@@ -1,5 +1,5 @@
 #!/bin/bash
-# ci/setup.sh - setup for git-semver's own `test` job (see
+# ci/setup.sh - setup for git-semver's suite (the job `test-git-semver`, see
 # .vendored/configs/git-cicd.json).
 #
 # Reads the Python floor from requires-python in pyproject.toml, uses that

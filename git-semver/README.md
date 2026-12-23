@@ -639,7 +639,7 @@ The run for a merge that raised a version tags and releases it, so its later ste
 
 ## Working on git-semver
 
-git-semver's source, tests and changelog are the directory `git-semver/` of [`mangimangi/git-cicd`](https://github.com/mangimangi/git-cicd), whose root `README.md` lists the packages and how they are tested, and whose `AGENTS.md` says what a session working on a package needs. The package's own checks are `ci/setup.sh` and `ci/test.sh` (pytest under coverage, at least 99% of `git-semver` and `release` in total and per file, then the bats tests in `tests/bats/`), which that repository's `test` job runs. Its version is `VERSION` (the component `git-semver` of that repository's `.vendored/configs/git-semver.json`), raised in the pull request that changes the package.
+git-semver's source, tests and changelog are the directory `git-semver/` of [`mangimangi/git-cicd`](https://github.com/mangimangi/git-cicd), whose root `README.md` lists the packages and how they are tested, and whose `AGENTS.md` says what a session working on a package needs. The package's own checks are `ci/setup.sh` and `ci/test.sh` (pytest under coverage, at least 99% of `git-semver` and `release` in total and per file, then the bats tests in `tests/bats/`), which that repository's `test-git-semver` job runs (`ci/test.sh git-semver` from its root). Its version is `VERSION` (the component `git-semver` of that repository's `.vendored/configs/git-semver.json`), raised in the pull request that changes the package.
 
 ## File Classification
 

@@ -23,7 +23,7 @@ the packages.
 - `git-cicd/templates/workflows/*.yml`, `git-cicd/templates/config.json`, `git-cicd/templates/config.schema` — what an adopter gets installed; `git-cicd/templates/jobs.json` — the jobs git-cicd ships (`check-host`), installed as `.vendored/pkg/git-cicd/jobs.json` and run only where a repository's `include` line takes them; `git-cicd/templates/fonts/` — the fonts `docs build` writes into a site (woff2, their `OFL-*.txt` licences, `SOURCES.md` with each file's npm package, version and sha256), installed under the same path beside the tool.
 - `git-cicd workspace check` / `workspace list` (in `git-cicd/git-cicd`) — the repositories an owner manages, read from `git-cicd.workspace.json` at a workspace's root, and what their hosts must provide (the `git-host.requires.json` files, read through git; the host read with `CICD_READ_TOKEN`); moved from git-host 0.1.2, documented in `git-cicd/README.md` "A workspace"; the formats' schemas are `git-cicd/templates/requires.schema` and `workspace.schema`; tests `git-cicd/tests/test_workspace_*.py` (byte-for-byte against git-host's recorded output in `git-cicd/tests/fixtures/workspace/`).
 - `git-cicd/install.sh` — the package's git-vendored installer (`mangimangi/git-cicd` is installed only by package: the root `install.sh` and root `VERSION` are gone, the root tag `v0.6.1` keeps the last ones); `git-cicd/git-host.requires.json` — what git-cicd requires of the place a repository is hosted.
-- `.vendored/configs/git-cicd.json` — this repository's jobs (git-vendored's own `check-install` and `check-vendor-contract` among them; `update-vendored` and `remove-vendored` taken from git-vendored's installed `jobs.json`, `check-version` and `release` from git-semver's, by include lines); `ci/` — their scripts (`setup.sh`, `test.sh`, `check-vendored.sh`, `check-upgrade`: the upgrade check, this repository's own job `check-upgrade`, baselines `ci/check-upgrade.baselines.json`, tests `ci/tests/`; `setup.sh` and `test.sh` hand a package with its own `<package>/ci/setup.sh`/`test.sh` to it); `.vendored/configs/git-semver.json` — the versions (the components `git-cicd`, `git-vendored` and `git-semver`; the root has none, only the top-level `bump_on`).
+- `.vendored/configs/git-cicd.json` — this repository's jobs (git-vendored's own `check-install` and `check-vendor-contract` among them; `update-vendored` and `remove-vendored` taken from git-vendored's installed `jobs.json`, `check-version` and `release` from git-semver's, by include lines); `ci/` — their scripts (`setup.sh`, `test.sh`, `check-vendored.sh`, `check-upgrade`: the upgrade check, this repository's own job `check-upgrade`, baselines `ci/check-upgrade.baselines.json`, tests `ci/tests/`; `setup.sh [suite]` and `test.sh [suite]`, all suites or one, hand a package with its own `<package>/ci/setup.sh`/`test.sh` to it; `setup-<suite>.sh` is the setup of the job `test-<suite>`); `.vendored/configs/git-semver.json` — the versions (the components `git-cicd`, `git-vendored` and `git-semver`; the root has none, only the top-level `bump_on`).
 - `git-cicd/tests/` — the pytest suite; `git-cicd/tests/bats/` — bats tests of `git-cicd/install.sh` and `ci/`.
 - `git-vendored/` — the package git-vendored: `templates/` (`install`, `check`, `remove`, `audit`, `feedback`, `lib/`, `config.json`, `jobs.json`, `github/`, `update-vendored.sh`, `remove-vendored.sh`, `update-vendored-workspace`) is the source `git-vendored/install.sh` ships; `git-vendored/check-vendor-contract` checks a vendor repository's contract; `git-vendored/ci/` holds its own job scripts (`setup.sh`, `test.sh`, `check-install.sh`, `check-vendor-contract.sh`); `git-vendored/ci/check-install.sh` lists its cases at its top.
 - `git-vendored/tests/` — pytest, each test in an empty directory of its own (`git-vendored/tests/conftest.py`); bats under `git-vendored/tests/bats/` (stubs, no network). Its gate is 99% line coverage of `templates/install`, `check`, `remove`, `audit`, `feedback`, `update-vendored-workspace` and `check-vendor-contract`, in total and per file (`git-vendored/pyproject.toml`).
@@ -35,10 +35,20 @@ the packages.
 Run the checks the way CI does, from the repository's root, so the suite runs once: the first
 time `git-cicd/git-cicd check --setup` (it runs the setup scripts, `ci/setup.sh` installing pytest,
 coverage, pytest-xdist and bats, and each package's `ci/setup.sh` pytest-xdist too, and then every needed job: setup and the checks, once); afterwards
-`git-cicd/git-cicd check`, or one job with `git-cicd/git-cicd check --job test`, without
-`--setup`. Do not run `check --setup` and then `check --job test`: that runs the whole suite
+`git-cicd/git-cicd check`, or one job with `git-cicd/git-cicd check --job test-git-cicd`, without
+`--setup`. Do not run `check --setup` and then `check --job test-git-cicd`: that runs that suite
 twice. Into a branch other than `main`,
-`git-cicd/git-cicd check --target <branch> --force --job test --job check-vendored`. From source,
+`git-cicd/git-cicd check --target <branch> --force --job test-git-cicd --job check-vendored`
+(the `test-` jobs of the suites the change needs).
+
+There is one test job per suite: `test-git-cicd`, `test-git-vendored`, `test-git-semver` (a
+package's pytest and bats) and `test-ci` (`ci/tests/` and the documentation site's build). Each
+runs `ci/test.sh <suite>` (`ci/test.sh git-cicd`, `git-vendored`, `git-semver` or `ci`) after
+`ci/setup-<suite>.sh`, which installs what that suite uses (`ci/setup.sh <suite>`). `ci/test.sh`
+without an argument runs every suite and `ci/setup.sh` without one installs for all. A job's
+`paths` name every file its suite reads, also outside its own directory: a test that starts to
+read another package's file, one of `ci/`, `.vendored/` or the root adds it to that job's `paths`
+in the same pull request, else a change to that file skips the suite. From source,
 `verify` (inside `check`) reports `workflows do not match config` after a change to a template
 under `git-cicd/templates/workflows/`, until the next `update-vendored`: the source differs from
 the committed `.github/workflows/` by the tool path and by the new template text, which reaches
@@ -51,19 +61,19 @@ shared system temp dir), and one marked serial says why beside the mark. Each pa
 runs in parallel (`bats --jobs`) when GNU parallel is on PATH (setup does not install it), git-cicd's
 and git-vendored's tests within their files too, git-semver's files only; one line says when it
 does not. `git-vendored/ci/check-install.sh` prints each case's seconds in each run and leaves
-the cases that read nothing the token changes (`ANONYMOUS_ONLY`) out of the token run. The `test`
-job fails below 99% line coverage of `git-cicd/git-cicd` (`fail_under` in
-`git-cicd/pyproject.toml`) and of git-vendored's seven scripts, in total and per file
-(`git-vendored/ci/test.sh`); a change adds its tests in the same pull request. After changing
+the cases that read nothing the token changes (`ANONYMOUS_ONLY`) out of the token run. The job
+`test-git-cicd` fails below 99% line coverage of `git-cicd/git-cicd` (`fail_under` in
+`git-cicd/pyproject.toml`), `test-git-vendored` below 99% of git-vendored's seven scripts, in
+total and per file (`git-vendored/ci/test.sh`); a change adds its tests in the same pull request. After changing
 `.vendored/configs/git-cicd.json`, regenerate with the installed tool,
 `.vendored/pkg/git-cicd/git-cicd generate`, never from source, and commit what it writes and
 removes under `.github/workflows/`; a change to a template under `git-cicd/templates/workflows/`
 reaches `.github/workflows/` only after its release and `update-vendored`.
 The config's `docs` section names the three packages' `contract.json`; `git-cicd/git-cicd docs build`
 (it needs the Python package markdown, which `ci/setup.sh` installs) writes their site to `_site/`,
-which git ignores and nobody commits. `ci/test.sh` builds it last, from source into a temporary
-directory, so a contract that does not build fails the `test` job.
-`python3 ci/check-upgrade` runs the upgrade check by hand (`ci/test.sh` runs its tests,
+which git ignores and nobody commits. The suite `ci` (`ci/test.sh ci`) builds it last, from source
+into a temporary directory, so a contract that does not build fails the job `test-ci`.
+`python3 ci/check-upgrade` runs the upgrade check by hand (`ci/test.sh ci` runs its tests,
 `ci/tests/`, at 99% line coverage of `ci/check-upgrade`).
 
 The agreed renames are built (rule 12), the last `upgrade-check` → `check-upgrade` (unit B8:

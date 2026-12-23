@@ -129,3 +129,74 @@ SH
     [ "$status" -eq 4 ]
     grep -qx "call package-setup.sh git-vendored/ci/setup.sh" "$LOG"
 }
+
+# ── One suite: ci/setup.sh <suite>, and the jobs' ci/setup-<suite>.sh ───────
+
+GENERIC="pytest pytest-cov coverage>=7.10 pytest-xdist"
+
+# installs: the package lists installed into the virtualenvs, one per line.
+installs() {
+    sed -n 's/^call python -m pip install --quiet \(pytest .*\)/\1/p' "$LOG"
+}
+
+@test "without a suite, setup makes one virtualenv for git-cicd and ci, then the packages' own" {
+    package_setup_sh git-vendored
+    package_setup_sh git-semver
+    run bash ci/setup.sh
+    [ "$status" -eq 0 ]
+    [ "$(installs)" = "$GENERIC jsonschema markdown" ]
+    [ -x "$VENV/bin/python" ]
+    [ "$(grep -c "^call package-setup.sh" "$LOG")" -eq 2 ]
+}
+
+@test "the setup of git-cicd installs its virtualenv and bats, nothing of another suite" {
+    package_setup_sh git-vendored
+    package_setup_sh git-semver
+    run ci/setup-git-cicd.sh
+    [ "$status" -eq 0 ]
+    [ "$(installs)" = "$GENERIC jsonschema markdown" ]
+    [ -x "$VENV/bin/python" ]
+    [ ! -e "$XDG_CACHE_HOME/git-cicd/ci-venv-3.99" ]
+    [[ "$output" == *"ci/setup.sh: using Bats 9.9.9"* ]]
+    [ -z "$(grep "package-setup" "$LOG")" ]
+}
+
+@test "the setup of ci installs its own virtualenv, without jsonschema and bats" {
+    package_setup_sh git-vendored
+    package_setup_sh git-semver
+    run ci/setup-ci.sh
+    [ "$status" -eq 0 ]
+    [ "$(installs)" = "$GENERIC markdown" ]
+    [ -x "$XDG_CACHE_HOME/git-cicd/ci-venv-3.99/bin/python" ]
+    [ ! -e "$VENV" ]
+    [[ "$output" != *"Bats"* ]]
+    [ -z "$(grep "package-setup" "$LOG")" ]
+}
+
+@test "the setup of git-vendored and of git-semver is the package's own alone" {
+    package_setup_sh git-vendored
+    package_setup_sh git-semver
+    local package
+    for package in git-vendored git-semver; do
+        : > "$LOG"
+        run "ci/setup-$package.sh"
+        [ "$status" -eq 0 ]
+        [ "$(logged)" = "call package-setup.sh $package/ci/setup.sh" ]
+    done
+    [ ! -e "$XDG_CACHE_HOME/git-cicd" ]
+}
+
+@test "a failing setup of one suite fails its job's setup" {
+    package_setup_sh git-semver 4
+    run ci/setup-git-semver.sh
+    [ "$status" -eq 4 ]
+}
+
+@test "an unknown suite, or two, installs nothing and exits 2" {
+    run bash ci/setup.sh git-cicdd
+    [ "$status" -eq 2 ]
+    [ "$output" = "ci/setup.sh: expected no argument or one suite (git-cicd, git-vendored, git-semver, ci), got: git-cicdd" ]
+    run bash ci/setup.sh git-cicd ci
+    [ "$status" -eq 2 ]
+    [ -z "$(logged)" ]
+}

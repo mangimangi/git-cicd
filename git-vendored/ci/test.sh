@@ -1,5 +1,6 @@
 #!/bin/bash
-# ci/test.sh - the step of git-vendored's own `test` job: run pytest under
+# ci/test.sh - git-vendored's suite, which the job
+# `test-git-vendored` runs (`ci/test.sh git-vendored` from the root): pytest under
 # coverage, print the per-file line coverage of the shipped Python scripts,
 # and fail when the total or any one file is below 99% (fail_under in
 # pyproject.toml; the per-file check is below, coverage has no setting for it).
