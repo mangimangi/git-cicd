@@ -2,6 +2,23 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.14.0] - 2026-12-23
+
+### Upgrading
+- An install pull request no longer runs every job. A changed job script or included file makes needed only the jobs that use it; every other job is decided by `paths` and `needs_nothing`. To get that, a repository covers what an install changes with a job's `paths` (a cheap check) or with `needs_nothing`: `.vendored/**`, and the regenerated `.github/workflows/git-cicd-*.yml`. It also gives `paths` to the jobs that should not run: a job without them is needed by any change outside `needs_nothing`. An uncovered file still makes every job needed. README, "Example: installing or updating a tool".
+- Without `runner_jobs` in the config the generated workflows do not change: they are byte-identical to 0.13.2's.
+- A config that uses `runner_jobs`, `docs.branch` or `paths` in an include line's limit needs this release installed first: 0.13.2 refuses them.
+
+### Added
+- `git-cicd docs publish [--config PATH]` builds the documentation site as `docs build` does and pushes it to a branch of `origin` (the new optional `docs` field `branch`, default `gh-pages`): exactly the built site and a `.nojekyll`, as one commit on the branch's history, never forced; an unchanged site pushes nothing. It pushes with `CICD_WRITE_TOKEN`, through git's environment and to an `https://` URL only, leaves the checkout as it was, and refuses the default branch, the branch it runs on, and an unreadable default branch. Proved against a local repository only, not against a live host (gcd-2203.2)
+- An include line's limit may hold `paths`, which replaces the taken job's `paths` (gcd-2203.3)
+- The shipped job `publish-docs`: on `merge` to `main` and by hand, holding `CICD_WRITE_TOKEN`, it runs `docs publish`. Its setup, `setup-docs.sh`, installs a pinned version of the Python package markdown when `python3` lacks it. The README says which `paths` to give on the include line, the host's one-time setting, and that a site published from a private repository is public on the host's free plans (gcd-2203.4)
+- The setting `runner_jobs`: `single` (the default, as before) or `per-job`, where the first runner job only decides and every job has a runner job of its own (`run-<job>`, named by its row) that starts on the decision and is skipped when not needed; still one report and one `Verdict / git-cicd:verdict`. The jobs share no checkout and have no order. Proved over the generated workflows, not against a live host (gcd-2203.5)
+- With `runner_jobs` `per-job`, `max_parallel`, when set, bounds how many jobs of an `open` or `merge` run go at once: the jobs are dealt into that many lanes when the workflow is generated. On `cron` it means what it did, and its default of 3 applies there only (gcd-2203.6)
+
+### Changed
+- `decide` forces per job: a changed setup or step file forces only the jobs that name it, a changed included file only the jobs taken from it, a change to the config every job; the trigger and `branches` bind as before. The reasons read `the config changed`, `its script changed: <file>` and `taken from <included file>, which changed` in place of `config or job script changed: <file>`; the keys of `decide --json` are unchanged (gcd-2203.1)
+
 ## [0.13.2] - 2026-12-23
 
 ### Fixed
