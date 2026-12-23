@@ -10,6 +10,37 @@
 # test that starts to read a file outside those paths adds it there. An
 # unknown name runs nothing and exits 2.
 #
+# What each suite reads outside its own directory, and so what its job's
+# `paths` name (found by running each under `strace -f -y -e trace=openat,execve`
+# and listing the files opened in the checkout, and by reading the tests for
+# what a trace does not show: `git show`/`git archive`, exists/access checks):
+#
+#   all four      .vendored/configs/ and the installed jobs.json files of
+#                 git-vendored and git-semver with the scripts they name (the
+#                 config is loaded and validated), and ci/setup.sh, ci/test.sh
+#   git-cicd      of git-vendored/ and git-semver/: contract.json and what it
+#                 names (README.md, docs/, templates/, git-host.requires.json),
+#                 VERSION and the programs whose --help the site shows
+#                 (test_contracts, test_docs_build, test_include_on,
+#                 test_package_versions); ci/*.sh (its bats) and ci/check-upgrade
+#                 (is executable); all of .vendored/ (test_own_jobs archives
+#                 it, test_install installs with it); .github/workflows/ (the
+#                 committed workflows are what generate writes)
+#   git-vendored  git-cicd/git-cicd and git-cicd/templates/workflows/
+#                 (test_shipped_jobs runs the shipped jobs through them);
+#                 .vendored/install (test_owner_tools_automerge);
+#                 ci/check-vendored.sh (its bats)
+#   git-semver    the same of git-cicd/ (test_shipped_jobs); git-vendored/'s
+#                 install.sh, VERSION, git-host.requires.json and templates/
+#                 (test_package_install installs through them, test_cicd_jobs);
+#                 .vendored/pkg/git-cicd/ and .github/workflows/
+#                 (test_cicd_jobs runs the installed verify)
+#   ci            all three packages (test_install_together; the site)
+#
+# Two of git-cicd's tests (test_install, test_package_versions) also copy the
+# whole working tree into a scratch repository, but decide nothing by the
+# content of a file outside those paths, which are therefore left out.
+#
 # The suites: for each package of the repository (PACKAGES below; a package is
 # added by adding its name, its job and its ci/setup-<package>.sh), its pytest
 # suite with coverage from the package's directory, then its bats tests
