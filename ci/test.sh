@@ -1,8 +1,51 @@
 #!/bin/bash
-# ci/test.sh - the step of this repository's own `test` job: for each package
-# of the repository (PACKAGES below; a package is added by adding its name),
-# run its pytest suite with coverage from the package's directory, then its
-# bats tests (<package>/tests/bats/, when it has them). Everything runs;
+# ci/test.sh [suite]... - run this repository's test suites, from its root.
+#
+#   ci/test.sh               every suite, in the order below
+#   ci/test.sh git-cicd      one suite: git-cicd, git-vendored, git-semver or
+#                            ci (several names run those, in the order below)
+#
+# Each suite is the step of a job of its own, `test-<suite>` in
+# .vendored/configs/git-cicd.json, whose `paths` name what the suite reads: a
+# test that starts to read a file outside those paths adds it there. An
+# unknown name runs nothing and exits 2.
+#
+# What each suite reads outside its own directory, and so what its job's
+# `paths` name (found by running each under `strace -f -y -e trace=openat,execve`
+# and listing the files opened in the checkout, and by reading the tests for
+# what a trace does not show: `git show`/`git archive`, exists/access checks):
+#
+#   all four      .vendored/configs/ and the installed jobs.json files of
+#                 git-vendored and git-semver with the scripts they name (the
+#                 config is loaded and validated), and ci/setup.sh, ci/test.sh
+#   git-cicd      of git-vendored/ and git-semver/: contract.json and what it
+#                 names (README.md, docs/, templates/, git-host.requires.json),
+#                 VERSION and the programs whose --help the site shows
+#                 (test_contracts, test_docs_build, test_include_on,
+#                 test_package_versions); ci/*.sh (its bats) and ci/check-upgrade
+#                 (is executable); all of .vendored/ (test_own_jobs archives
+#                 it, test_install installs with it); .github/workflows/ (the
+#                 committed workflows are what generate writes)
+#   git-vendored  git-cicd/git-cicd and git-cicd/templates/workflows/
+#                 (test_shipped_jobs runs the shipped jobs through them);
+#                 .vendored/install (test_owner_tools_automerge);
+#                 ci/check-vendored.sh (its bats)
+#   git-semver    the same of git-cicd/ (test_shipped_jobs); git-vendored/'s
+#                 install.sh, VERSION, git-host.requires.json and templates/
+#                 (test_package_install installs through them, test_cicd_jobs);
+#                 .vendored/pkg/git-cicd/ and .github/workflows/
+#                 (test_cicd_jobs runs the installed verify)
+#   ci            all three packages (test_install_together; the site)
+#
+# Two of git-cicd's tests (test_install, test_package_versions) also copy the
+# whole working tree into a scratch repository, but decide nothing by the
+# content of a file outside those paths, which are therefore left out.
+#
+# The suites: for each package of the repository (PACKAGES below; a package is
+# added by adding its name, its job and its ci/setup-<package>.sh), its pytest
+# suite with coverage from the package's directory, then its bats tests
+# (<package>/tests/bats/, when it has them); then `ci`, the tests of
+# ci/check-upgrade and the documentation site. Every suite asked for runs;
 # any failure fails the step.
 #
 # A package that has its own <package>/ci/test.sh (git-vendored: its gate is
@@ -35,13 +78,13 @@
 # In CI (CI set) a missing pytest-cov fails the step, so the gate is never
 # skipped; locally the suite still runs and says coverage was not checked.
 #
-# After the packages, the suite of this repository's own check under ci/,
+# The suite `ci` runs after the packages: first the tests of this repository's
+# own check under ci/,
 # ci/check-upgrade: ci/tests/, run the same way from ci/ (ci/pyproject.toml:
 # coverage of ci/check-upgrade, measured in the pytest process and in every
 # run of the check a test starts, failing below 99%), with the Python of
-# git-cicd/pyproject.toml's floor, the one ci/setup.sh installs.
-#
-# Last, the site of the config's docs section is built with the source tool
+# git-cicd/pyproject.toml's floor (the virtualenv `ci/setup.sh ci` creates,
+# else git-cicd's). Last, the site of the config's docs section is built with the source tool
 # (`git-cicd/git-cicd docs build`) and that same Python into a fresh temporary
 # directory, removed afterwards: a contract.json or a page that does not build
 # fails the step. In CI a missing markdown package (ci/setup.sh installs it)
@@ -58,6 +101,28 @@ set -euo pipefail
 # The packages whose tests run, each a directory of the repository holding
 # pyproject.toml and tests/.
 PACKAGES=(git-cicd git-vendored git-semver)
+
+# The suites asked for: every one without an argument.
+SUITES=("${PACKAGES[@]}" ci)
+ASKED=("$@")
+[ "$#" -gt 0 ] || ASKED=("${SUITES[@]}")
+
+# listed NAME LIST...: NAME is one of LIST.
+listed() {
+    local name="$1" item
+    shift
+    for item in "$@"; do
+        [ "$item" != "$name" ] || return 0
+    done
+    return 1
+}
+
+for NAME in "${ASKED[@]}"; do
+    if ! listed "$NAME" "${SUITES[@]}"; then
+        echo "ci/test.sh: no suite named '$NAME' (the suites: ${SUITES[*]})" >&2
+        exit 2
+    fi
+done
 
 for TOKEN in CICD_WRITE_TOKEN CICD_READ_TOKEN GH_TOKEN GITHUB_TOKEN; do
     export "$TOKEN=git-cicd-test-sentinel"
@@ -96,10 +161,10 @@ bats_jobs() {
     fi
 }
 
-# suite_python FLOOR: set PYTHON to the setup virtualenv's Python of FLOOR, or
-# to a python3 that has pytest; with neither, end the step.
+# suite_python VENV: set PYTHON to the Python of the setup virtualenv
+# $CACHE/VENV, or to a python3 that has pytest; with neither, end the step.
 suite_python() {
-    local VENV="$CACHE/venv-$1"
+    local VENV="$CACHE/$1"
 
     if [ -x "$VENV/bin/python" ]; then
         PYTHON="$VENV/bin/python"
@@ -111,10 +176,10 @@ suite_python() {
     fi
 }
 
-# pytest_suite FLOOR: run tests/ of the current directory under pytest, in
+# pytest_suite VENV: run tests/ of the current directory under pytest, in
 # parallel when pytest-xdist is installed, with
 # coverage by its pyproject.toml when pytest-cov is installed, with the
-# virtualenv of Python FLOOR (or a python3 that has pytest).
+# virtualenv VENV (or a python3 that has pytest).
 pytest_suite() {
     local PYTHON DATA COV XDIST
     suite_python "$1"
@@ -143,7 +208,7 @@ pytest_suite() {
     "$PYTHON" -m pytest tests/ -v "${XDIST[@]}" "${COV[@]}" || STATUS=$?
 }
 
-# docs_site FLOOR: build the site of the config's docs section with the source
+# docs_site VENV: build the site of the config's docs section with the source
 # tool into a temporary directory (removed on exit), with the Python the
 # suites use; a failing build fails the step.
 docs_site() {
@@ -161,7 +226,13 @@ docs_site() {
     fi
 }
 
+# floor PACKAGE: the Python floor of the package's pyproject.toml.
+floor() {
+    sed -n 's/^requires-python *= *">= *\([0-9][0-9.]*\)".*/\1/p' "$TOP/$1/pyproject.toml" | head -n1
+}
+
 for PACKAGE in "${PACKAGES[@]}"; do
+    listed "$PACKAGE" "${ASKED[@]}" || continue
     cd "$TOP/$PACKAGE"
     if [ -f ci/test.sh ]; then
         echo "ci/test.sh: $PACKAGE has its own ci/test.sh; running $PACKAGE/ci/test.sh"
@@ -169,7 +240,7 @@ for PACKAGE in "${PACKAGES[@]}"; do
         cd "$TOP"
         continue
     fi
-    pytest_suite "$(sed -n 's/^requires-python *= *">= *\([0-9][0-9.]*\)".*/\1/p' pyproject.toml | head -n1)"
+    pytest_suite "venv-$(floor "$PACKAGE")"
 
     cd "$TOP"
     if [ ! -d "$PACKAGE/tests/bats" ]; then
@@ -186,17 +257,22 @@ for PACKAGE in "${PACKAGES[@]}"; do
     fi
 done
 
-FLOOR="$(sed -n 's/^requires-python *= *">= *\([0-9][0-9.]*\)".*/\1/p' "$TOP/git-cicd/pyproject.toml" | head -n1)"
+if listed ci "${ASKED[@]}"; then
+    # The virtualenv `ci/setup.sh ci` makes, else git-cicd's, which holds
+    # everything this suite uses (ci/setup.sh without a suite makes that one).
+    VENV_CI="ci-venv-$(floor git-cicd)"
+    [ -x "$CACHE/$VENV_CI/bin/python" ] || VENV_CI="venv-$(floor git-cicd)"
 
-# This repository's own check, ci/check-upgrade: ci/tests/ from ci/ (when
-# there is such a suite).
-if [ -d "$TOP/ci/tests" ]; then
-    echo "ci/test.sh: the tests of ci/check-upgrade (ci/tests/)"
-    cd "$TOP/ci"
-    pytest_suite "$FLOOR"
-    cd "$TOP"
+    # This repository's own check, ci/check-upgrade: ci/tests/ from ci/ (when
+    # there is such a suite).
+    if [ -d "$TOP/ci/tests" ]; then
+        echo "ci/test.sh: the tests of ci/check-upgrade (ci/tests/)"
+        cd "$TOP/ci"
+        pytest_suite "$VENV_CI"
+        cd "$TOP"
+    fi
+
+    echo "ci/test.sh: the documentation site (git-cicd/git-cicd docs build)"
+    docs_site "$VENV_CI"
 fi
-
-echo "ci/test.sh: the documentation site (git-cicd/git-cicd docs build)"
-docs_site "$FLOOR"
 exit "$STATUS"

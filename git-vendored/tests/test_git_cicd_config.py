@@ -1,8 +1,8 @@
 """Guard the jobs in .vendored/configs/git-cicd.json (gv-05c2.5).
 
 git-vendored is the package git-vendored/ of mangimangi/git-cicd: the config
-read is that repository's, which holds git-vendored's own jobs (`test` runs
-its suite beside git-cicd's; `check-install` and `check-vendor-contract` run its scripts
+read is that repository's, which holds git-vendored's own jobs (`test-git-vendored`
+runs its suite; `check-install` and `check-vendor-contract` run its scripts
 under git-vendored/ci/) beside the repository's.
 
 The repository's own CI, release, vendor update and vendor validation run as
@@ -59,7 +59,8 @@ def _semver_jobs():
 
 
 def test_job_set():
-    assert set(_jobs()) == {"test", "check-install", "check-vendored",
+    assert set(_jobs()) == {"test-git-cicd", "test-git-vendored",
+                            "test-git-semver", "test-ci", "check-install", "check-vendored",
                             "check-vendor-contract", "check-upgrade"}
     assert set(_semver_jobs()) == {"check-version", "release"}
     assert _include_line(SEMVER_JOBS)["jobs"] == {
@@ -118,19 +119,20 @@ def test_check_install_job():
     assert job["on"] == ["open"]
     assert job["branches"] == ["**"]
     assert job["paths"] == [f"{PACKAGE}/**", "ci/**"]
-    assert set(job["paths"]) <= set(jobs["test"]["paths"])
+    assert f"{PACKAGE}/**" in jobs["test-git-vendored"]["paths"]
+    assert "ci/**" in jobs["test-ci"]["paths"]
     assert job["manual"] is False
     assert job["steps"] == [f"{PACKAGE}/ci/check-install.sh"]
     assert "setup" not in job
 
 
 def test_test_job_runs_on_a_change_to_the_package():
-    """`test` runs git-vendored's suite (ci/test.sh hands it to
+    """`test-git-vendored` runs git-vendored's suite (ci/test.sh hands it to
     git-vendored/ci/test.sh), so a change under git-vendored/ runs it."""
-    job = _jobs()["test"]
+    job = _jobs()["test-git-vendored"]
     assert f"{PACKAGE}/**" in job["paths"]
-    assert job["steps"] == ["ci/test.sh"]
-    assert job["setup"] == "ci/setup.sh"
+    assert job["steps"] == [["ci/test.sh", PACKAGE]]
+    assert job["setup"] == "ci/setup-git-vendored.sh"
     assert PACKAGE in (ROOT / "ci" / "test.sh").read_text()
 
 
@@ -222,7 +224,8 @@ def test_declared_secrets():
     jobs = {**_jobs(), **_semver_jobs()}
     assert jobs["check-version"]["secrets"] == ["CICD_WRITE_TOKEN"]
     assert jobs["check-install"]["secrets"] == ["CICD_WRITE_TOKEN"]
-    for name in ("test", "check-vendored", "release",
+    for name in ("test-git-cicd", "test-git-vendored", "test-git-semver",
+                 "test-ci", "check-vendored", "release",
                  "check-vendor-contract"):
         assert "secrets" not in jobs[name], name
     for name, job in jobs.items():

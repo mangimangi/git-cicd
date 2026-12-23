@@ -43,7 +43,8 @@
 #   - Always updates: git-cicd (the tool), git-host.requires.json (what
 #     git-cicd requires of its host, read by `git-cicd workspace check` in a
 #     workspace that names the repository), jobs.json
-#     (the jobs git-cicd ships for a repository to include: check-host),
+#     (the jobs git-cicd ships for a repository to include: check-host and
+#     publish-docs), setup-docs.sh (the setup of publish-docs),
 #     the workflow templates (templates/workflows/<trigger>.yml) and the
 #     fonts `git-cicd docs build` writes into a site, with their licences
 #     and sources (templates/fonts/), under VENDOR_INSTALL_DIR, and the
@@ -171,11 +172,14 @@ INSTALLED_FILES+=("$INSTALL_DIR/git-cicd")
 fetch_file "git-host.requires.json" "$INSTALL_DIR/git-host.requires.json"
 INSTALLED_FILES+=("$INSTALL_DIR/git-host.requires.json")
 
-# The jobs git-cicd ships (check-host), which a repository takes with an
-# include line of its config; a repository that includes nothing never runs
-# them
+# The jobs git-cicd ships (check-host, publish-docs), which a repository takes
+# with an include line of its config; a repository that includes nothing never
+# runs them. setup-docs.sh is the setup of publish-docs
 fetch_file "templates/jobs.json" "$INSTALL_DIR/jobs.json"
 INSTALLED_FILES+=("$INSTALL_DIR/jobs.json")
+fetch_file "templates/setup-docs.sh" "$INSTALL_DIR/setup-docs.sh"
+chmod +x "$INSTALL_DIR/setup-docs.sh"
+INSTALLED_FILES+=("$INSTALL_DIR/setup-docs.sh")
 
 # Templates of earlier versions, replaced by templates/workflows/
 rm -f "$INSTALL_DIR/templates/workflow.yml"

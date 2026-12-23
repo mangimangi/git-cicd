@@ -1260,7 +1260,7 @@ def test_the_rows_are_what_the_programs_print(repo, tmp_path):
         counts[package] = int(re.search(
             r'<a href="#commands">Commands <span>(\d+)<', page).group(1))
         assert counts[package] == len(set(headings) - parents), package
-    assert counts == {"git-cicd": 14, "git-semver": 13, "git-vendored": 7}
+    assert counts == {"git-cicd": 15, "git-semver": 13, "git-vendored": 7}
 
 
 def colours(css):

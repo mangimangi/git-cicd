@@ -756,6 +756,9 @@ def test_included_job_normalized_as_an_own_job(scripts):
     included = git_cicd.load_config(str(scripts.path))["jobs"]
     scripts.config({"jobs": {"upgrade-check": declared}})
     own = git_cicd.load_config(str(scripts.path))
+    # but for the file it comes from, which a change to that file forces
+    assert included["upgrade-check"].pop("included_from") == SHARED
+    assert own["jobs"]["upgrade-check"].pop("included_from") is None
     assert included == own["jobs"]
     assert own["includes"] == []
 
@@ -1047,7 +1050,8 @@ def test_docs_section_accepted(scripts):
     assert config["docs"] == {
         "title": "My tools", "intro": None, "flow": [],
         "contracts": ["a/contract.json"], "out": "build/site",
-        "steps": [["ci/pages.sh"], ["ci/pages.sh", "--x"]]}
+        "steps": [["ci/pages.sh"], ["ci/pages.sh", "--x"]],
+        "branch": "gh-pages"}
 
 
 def test_docs_intro_and_flow_accepted(scripts):
@@ -1104,12 +1108,28 @@ def test_docs_defaults(scripts):
     assert git_cicd.load_config(str(scripts.path))["docs"] is None
 
 
+def test_docs_branch_accepted(scripts):
+    scripts.config(docs(branch="site/v1.x"))
+    assert scripts.run("validate").returncode == 0
+    config = git_cicd.load_config(str(scripts.path))
+    assert config["docs"]["branch"] == "site/v1.x"
+
+
+@pytest.mark.parametrize("branch", [
+    "", None, 3, ["a"], "a b", "a..b", "-f", "HEAD", "a:b", "@{-1}", "a.lock",
+    "a/", "a\nb", "a\0b", "\ud800"])
+def test_docs_branch_refused(scripts, branch):
+    refused(scripts, docs(branch=branch), "config: docs: branch must be a "
+            "branch name git takes (the branch docs publish pushes the site "
+            "to; default gh-pages)")
+
+
 @pytest.mark.parametrize("config,expected", [
     ({"jobs": {"test": job()}, "docs": []},
      "config: docs must be an object (title, intro, flow, contracts, out, "
-     "steps)"),
+     "steps, branch)"),
     (docs(extra=1), "config: docs: unknown field extra (allowed: title, "
-     "intro, flow, contracts, out, steps)"),
+     "intro, flow, contracts, out, steps, branch)"),
     ({"jobs": {"test": job()}, "docs": {"contracts": ["a"]}},
      "config: docs: missing required field title"),
     (docs(title=""), "config: docs: title must be a non-empty line of text"),

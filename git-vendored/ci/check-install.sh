@@ -8,9 +8,10 @@
 # (gcd-ab12): the candidate is that package of this checkout
 # (git-vendored/install.sh, git-vendored/templates/install, the version in
 # git-vendored/VERSION). git-cicd runs the step from the checkout's root
-# (git-vendored/ci/check-install.sh); a released git-vendored still comes from
-# mangimangi/git-vendored ($GV_URL), which stays the released source until
-# the package is released from here.
+# (git-vendored/ci/check-install.sh). Every release it installs, of
+# git-vendored and of the real vendor git-semver, is a tag of this repository
+# ($SOURCE_URL), the only repository it reads through the network; what has no
+# release here (a root vendor, a labelled release) a case builds locally.
 #
 # Each case runs in its own scratch repository made with mktemp under the
 # checkout (removed on exit). Every case first:
@@ -27,11 +28,13 @@
 #      the step scripts update-vendored.sh, remove-vendored.sh and
 #      update-vendored-workspace (executable), and that it registered
 #      git-vendored as the package of $SOURCE_URL (no registry was
-#      installed).
+#      installed) and recorded the checkout's HEAD as its .commit
+#      (gcd-dd2d.3).
 #
 # Labels and overrides are the candidate's own: no case installs another
 # tool to read them. The cases:
-#   install  - installs $VENDOR_SPEC at $INSTALL_VERSION through git
+#   install  - installs $VENDOR_SPEC (a package of this repository, as a
+#              consumer does) at $INSTALL_VERSION through git
 #              (`.vendored/install <spec> --version ...`), then updates it to
 #              $UPDATE_VERSION through the update path (`.vendored/install
 #              <name> --version ...`). After each: the manifest's version is
@@ -41,46 +44,39 @@
 #              on the vendor's install branch (CICD_SOURCE_BRANCH and
 #              GITHUB_HEAD_REF = chore/install-<name>). Nothing printed
 #              says labels were not consulted.
-#   labelled - (its scratch's registry pointed back at $GV_URL, the
-#              released source, no package: an install made before the
-#              package, whose labels it reads; every read of $GV_URL goes
-#              to gv_labelled's copy of it, whose labels are its
-#              release-labels.json, $GV_LABELS)
-#              `.vendored/install git-vendored
-#              --version $LABELLED_VERSION` (labelled `defect` there,
-#              fixed in $FIXED_IN) is
-#              refused through the handover: it exits non-zero, prints the
+#   labelled - every read of $SOURCE_URL goes to gv_labelled's copy of it:
+#              this repository's releases of git-vendored below the
+#              candidate, two of them ($LABELLED_VERSIONS) labelled `defect`
+#              in its release-labels.json ($GV_LABELS).
+#              `.vendored/install git-vendored --version $LABELLED_VERSION`
+#              is refused through the handover: it exits non-zero, prints the
 #              label and `fixed in $FIXED_IN`, and leaves `git status
 #              --porcelain` unchanged. Then `.vendored/install git-vendored`
 #              (latest) from the candidate, whose version is above every
-#              release of $GV_URL, installs nothing: it exits 0, prints the
+#              release of the copy, installs nothing: it exits 0, prints the
 #              never-goes-down warning naming $CANDIDATE, the resolved
-#              version and $GV_URL, and leaves git-vendored at $CANDIDATE
+#              version and $SOURCE_URL, and leaves git-vendored at $CANDIDATE
 #              and `git status --porcelain` unchanged. Then, with its
-#              manifest recording $BELOW_LABELLED (an install from before
-#              the labelled history; the candidate's installer kept, so its
-#              own resolution of latest is what runs), latest installs the
-#              version this script computes from the tags and labels read
-#              through git (release-labels.json, as the installer reads
-#              them; the newest vX.Y.Z no `defect` or `eol` label rules
-#              out), never 0.0.32 or 0.0.33 (the labelled history).
-#   override - (the registry pointed back at $GV_URL, as in labelled)
-#              VENDORED_OVERRIDES set to
-#              override git-vendored ($GV_URL, by its source URL) to the
-#              commit at the head of its main branch (read with `git
-#              ls-remote`). The candidate's installer
-#              (git-vendored/templates/install), run from the checkout
-#              (so no handover to an older installer), refuses
-#              `git-vendored --pr` before changing anything, then installs
-#              git-vendored at that commit: the manifest's version and
-#              .commit are the sha, and the override line is printed.
-#              That install writes main's .vendored/install, so the
+#              manifest recording $BELOW_LABELLED (a release below the
+#              labelled ones; the candidate's installer kept, so its own
+#              resolution of latest is what runs), latest hands over to and
+#              installs the version this script computes from the tags and
+#              labels read through git (release-labels.json, as the installer
+#              reads them; the newest git-vendored/vX.Y.Z no `defect` or
+#              `eol` label rules out), never a labelled one: its version, its
+#              .commit (the tag's) and the version reported.
+#   override - VENDORED_OVERRIDES set to override git-vendored
+#              ($SOURCE_URL:git-vendored) to the commit at the head of this
+#              repository's main branch (read with `git ls-remote`). The
+#              candidate's installer (git-vendored/templates/install), run
+#              from the checkout (so no handover to an older installer),
+#              refuses `git-vendored --pr` before changing anything, then
+#              installs git-vendored at that commit: the manifest's version
+#              and .commit are the sha, and the override line is printed.
+#              Where that install writes another .vendored/install, the
 #              candidate re-execs it (--post-install-only): the line,
 #              printed before, must be flushed first or it is lost when
 #              stdout is a file, as here (gv-de3f).
-#              git-vendored is the overridden vendor because its install.sh
-#              installs from VENDOR_CHECKOUT; git-semver's downloads files at
-#              tag v<version>, so it cannot install an unreleased commit.
 #   remove   - the candidate bootstrapped, $VENDOR_SPEC installed and
 #              committed, then on branch chore/remove-$VENDOR_NAME
 #              `.vendored/remove $VENDOR_NAME --force` (which names that
@@ -118,23 +114,7 @@
 #              git-vendored must end at that commit (version and .commit
 #              the sha, .vendored/install this checkout's
 #              git-vendored/templates/install), and the version reported
-#              for it must be the manifest's. Not proved any more: the move
-#              from a released git-vendored (mangimangi/git-vendored's
-#              newest, as before) to this package. A released handover
-#              reads an override only against its own registry's
-#              repository and runs templates/install at that repository's
-#              root, so no override can name this repository's package to
-#              it; that move is the last release of mangimangi/git-vendored
-#              (a later unit).
-#   first    - from the first release with the handover, $FIRST_RELEASE,
-#              registered, with git-semver $INSTALL_VERSION installed (it
-#              sorts before git-vendored), `.vendored/install all` must end
-#              at the newest release: version, .commit
-#              (the tag's commit) and the reported version. Until a release
-#              with the gv-27ec fix exists the newest is $KNOWN_STUCK, which
-#              leaves git-vendored at $FIRST_RELEASE: then the case asserts
-#              exactly that known result and says so, so it cannot pass for
-#              another reason.
+#              for it must be the manifest's.
 #   unreadable - one unreadable vendor does not stop `all` (gv-b54a). The
 #              candidate, bootstrapped as in `upgrade`, with
 #              $VENDOR_SPEC at $INSTALL_VERSION (a real vendor with an
@@ -147,23 +127,17 @@
 #              $UNREADABLE_NAME with the hint on marking a private vendor.
 #   regenerate - an update regenerates git-cicd's workflows (gv-5bd7).
 #              git-vendored $REGEN_FROM (the newest release whose jobs.json
-#              differs from this commit's, which the case asserts) is
-#              bootstrapped with its own install.sh and registered
-#              (GIT_VENDORED_HANDOVER=<it> .vendored/install git-vendored
-#              --version <it>), then its registry pointed at the package
-#              (repo $SOURCE_URL, package git-vendored, as the handing-over
-#              release will leave it), git-cicd installed by it
-#              (`.vendored/install $CICD_SPEC`: the last root release of
-#              $CICD_SPEC) with a config that includes git-vendored's
-#              shipped jobs, the workflows generated (by that release) and
-#              committed, then git-cicd's registry pointed at its package
-#              too (repo $SOURCE_URL, package git-cicd, as `.vendored/install
-#              $CICD_SPEC:git-cicd` leaves it). The update takes git-cicd
-#              from the candidate together with git-vendored, as a
-#              repository updates the packages (gcd-d356: a new git-vendored
-#              beside an older git-cicd is not supported; from git-cicd
-#              0.9.0 the shipped jobs.json names its `source`, which an
-#              older git-cicd refuses): the candidate's installer,
+#              differs from this commit's; the case asserts they differ) is
+#              bootstrapped with its own install.sh from its tag, git-cicd
+#              $REGEN_CICD, the release beside it, installed by it
+#              (`.vendored/install $CICD_SPEC:git-cicd --version ...`) with a
+#              config that includes git-vendored's shipped jobs, and the
+#              workflows generated (by that release) and committed. The
+#              update takes git-cicd from the candidate together with
+#              git-vendored, as a repository updates the packages (gcd-d356:
+#              a new git-vendored beside an older git-cicd is not supported;
+#              from git-cicd 0.9.0 the shipped jobs.json names its `source`,
+#              which an older git-cicd refuses): the candidate's installer,
 #              run from the checkout (git-vendored/templates/install all),
 #              with VENDORED_OVERRIDES ($REGEN_OVERRIDES) setting both
 #              packages installed, git-vendored and git-cicd of
@@ -178,7 +152,9 @@
 #              The scratch's include line limits update-vendored to
 #              $REGEN_LIMIT, the line git-vendored's README gives.
 #   regenerate-old-limit - the same update (both packages to the commit
-#              under test) for an adopter whose include
+#              under test) from git-vendored $REGEN_OLD_FROM and git-cicd
+#              $REGEN_OLD_CICD (the last whose update-vendored declares no
+#              CICD_READ_TOKEN), for an adopter whose include
 #              line limits update-vendored to $REGEN_OLD_LIMIT, the line
 #              before 0.6.0 (README "Upgrading to 0.6.0"): the update
 #              installs the commit under test and exits non-zero, with
@@ -192,14 +168,15 @@
 #              installer honours): the installer says it did not run, and
 #              the candidate's `git-cicd verify` fails ("do not match"): what the
 #              regenerate case passes is the regeneration's doing.
-#   package, package-labelled, package-override, package-bare - package
-#              vendors (gv-38d8.5), each from a scratch vendor repository
+#   package, root, package-labelled, package-override, package-bare - the
+#              vendors of a repository with packages (gv-38d8.5), each from a scratch vendor repository
 #              the case builds with `git init` inside its scratch and reads
 #              by its file:// URL (no network): packages a and b, each with
 #              <p>/install.sh (installing with the helpers' fetch_file) and
 #              tags <p>/v1.0.0, <p>/v1.1.0, and a root vendor beside them.
 #              package: add of a (`<url>:a`), update, remove, manifests and
-#              `.vendored/check` after each; package-labelled: a/v1.1.0
+#              `.vendored/check` after each; root: the same for the root
+#              vendor (`<url>`); package-labelled: a/v1.1.0
 #              labelled `defect` in release-labels.json is refused for a
 #              only (b and the root install 1.1.0); package-override:
 #              VENDORED_OVERRIDES keyed by the repository's URL installs a
@@ -216,61 +193,9 @@
 #   registry-protected - medici's registry for git-vendored (.github/**)
 #              gets git-vendored's declared `protected` from an update
 #              (gcd-2354.5); described at its function below.
-#
-# Names, each proved on the real path by the cases above:
-#   VENDORED_OVERRIDES honoured         - override, package-override (and
-#                                         upgrade, unreadable, regenerate)
-#   release-labels.json read            - package-labelled, labelled
-#   move     - moving an install to the packages (gcd-478d.1), the
-#              commands of git-vendored's README section "Moving an install
-#              to the packages", from the old repositories' releases:
-#              git-vendored $MOVE_GV bootstrapped and registered from
-#              $GV_URL (as bootstrap_release does), git-semver
-#              $MOVE_SEMVER installed from $SEMVER_SPEC and git-cicd
-#              $MOVE_CICD from $CICD_SPEC (the root vendor of this
-#              repository, through its root install.sh), committed. Then,
-#              the three commands: the candidate's bootstrap
-#              (VENDOR_CHECKOUT=<checkout> bash
-#              <checkout>/git-vendored/install.sh $CANDIDATE), `.vendored/install
-#              $CICD_SPEC:git-semver` and `.vendored/install
-#              $CICD_SPEC:git-cicd`. After them each of the three registries
-#              names $SOURCE_URL and its package; git-vendored is at
-#              $CANDIDATE, git-semver and git-cicd at a version of their
-#              package's tag series (<package>/vX.Y.Z), their .commit that
-#              tag's; no file an old manifest listed is left unless the new
-#              one lists it (git-semver's .github/workflows/version-bump.yml
-#              is gone); committed, `.vendored/check --base <before>` passes
-#              as on chore/install-vendors and `git-cicd verify` passes; a
-#              second `.vendored/install all` then changes nothing (`git
-#              status --porcelain` unchanged, changed_count=0), run with
-#              $SOURCE_URL read from a local stand-in for it as released
-#              (its tags, and the commit under test tagged
-#              git-vendored/v$CANDIDATE: until then the newest release is
-#              older than the candidate and `all` would go back to it).
-#              The bootstrap also records git-vendored's .commit, the
-#              checkout's HEAD (gcd-dd2d.3).
-#   move-config-registry - the same move from madreperla's layout
-#              (gcd-dd2d): git-vendored $MOVE_GV, git-semver $MOVE_SEMVER
-#              and git-cicd $MOVE_CICD installed as in move, then
-#              git-vendored's registration rewritten to madreperla's form:
-#              .vendored/manifests/git-vendored.registry and .commit
-#              removed, .vendored/configs/git-vendored.json its _vendor
-#              block naming mangimangi/git-vendored, verbatim; committed.
-#              The three commands as in move; the bootstrap prints its
-#              "Moved git-vendored to the package" line, git-vendored's
-#              registry names $SOURCE_URL and the package (expect_moved:
-#              at $CANDIDATE, .commit the checkout's HEAD) and its config
-#              no longer names the old repository (no _vendor block);
-#              committed, `.vendored/check --base <old layout>` passes as on
-#              chore/install-vendors. Then `.vendored/install all` against
-#              the real $SOURCE_URL (no stand-in): exits 0, changed_count=0,
-#              `git status --porcelain` unchanged, git-vendored still at
-#              $CANDIDATE and registered at the package; while the newest
-#              released git-vendored/vX.Y.Z (git ls-remote) is below
-#              $CANDIDATE, it says latest never goes down a version
-#              (gcd-dd2d.2), and while the newest released is not
-#              $CANDIDATE, no "tag ... now points at" warning for
-#              git-vendored.
+#   current  - `.vendored/install all` in a repository with the three
+#              packages up to date changes nothing; described at its
+#              function below.
 #   workspace - the shipped job update-vendored-workspace (gcd-f993.2) run
 #              against scratch repositories through git (file:// URLs, no
 #              network). The candidate bootstrapped, its installed
@@ -291,11 +216,16 @@
 #              everywhere it starts both (and the workspace itself, without
 #              --repo).
 #
+# Names, each proved on the real path by the cases above:
+#   VENDORED_OVERRIDES honoured         - override, package-override (and
+#                                         upgrade, unreadable, regenerate)
+#   release-labels.json read            - package-labelled, labelled
+#
 # The cases run once with no token (GH_TOKEN, GITHUB_TOKEN, CICD_READ_TOKEN,
 # CICD_WRITE_TOKEN and VENDOR_PAT unset), then, when the job's declared
 # CICD_WRITE_TOKEN is non-empty, once more, each in a fresh scratch, with
 # GH_TOKEN set from it (the token update-vendored hands .vendored/install):
-# every case but those that read nothing the token changes (package,
+# every case but those that read nothing the token changes (package, root,
 # package-labelled, package-override, package-bare, refused-header and
 # workspace: ANONYMOUS_ONLY, below, says why), which the token run names
 # and leaves out. A pull request from a fork has no secret: then only the
@@ -307,26 +237,26 @@
 # is a stub), no platform API call.
 set -euo pipefail
 
-VENDOR_SPEC="mangimangi/git-semver"
+# The real vendor: the package git-semver of this repository, at two of its
+# releases (the tags git-semver/v0.7.3 and git-semver/v0.7.4).
+VENDOR_SPEC="mangimangi/git-cicd:git-semver"
 VENDOR_NAME="git-semver"
-INSTALL_VERSION="0.1.2"
-UPDATE_VERSION="0.2.0"
-GV_URL="https://github.com/mangimangi/git-vendored.git"
-# This repository: the candidate is its package git-vendored.
+INSTALL_VERSION="0.7.3"
+UPDATE_VERSION="0.7.4"
+# This repository: the candidate is its package git-vendored, and its
+# releases (the tags git-vendored/vX.Y.Z) are the released git-vendored.
 SOURCE_URL="https://github.com/mangimangi/git-cicd.git"
 PACKAGE="git-vendored"
-LABELLED_VERSION="0.0.33"
-FIXED_IN="0.0.34"
-# BELOW_LABELLED: a release of $GV_URL below its labelled history, the
-# installed version case labelled updates to latest from (an update to
-# latest never goes down a version, so it cannot start from the candidate).
-BELOW_LABELLED="0.0.31"
+# labelled: the releases $GV_LABELS labels `defect`, the one asked for by
+# version, and the release below them, the installed version latest is
+# resolved from (an update to latest never goes down a version, so it cannot
+# start from the candidate).
+LABELLED_VERSIONS="0.7.2 0.7.3"
+LABELLED_VERSION="0.7.3"
+FIXED_IN="0.7.6"
+BELOW_LABELLED="0.7.1"
 # Never printed by the candidate: it reads labels itself.
 NOT_CONSULTED="labels were not consulted"
-FIRST_RELEASE="0.1.0"
-# The newest release without the gv-27ec fix: from a registered
-# $FIRST_RELEASE, `all` to it leaves git-vendored at $FIRST_RELEASE.
-KNOWN_STUCK="0.2.0"
 GV_MANIFEST=".vendored/manifests/git-vendored"
 # The workflows the bootstrap installs into a repository without git-cicd
 # jobs for them (manifest-drop deletes them).
@@ -342,17 +272,21 @@ SHIPPED=(.vendored/pkg/git-vendored/update-vendored.sh
 # A vendor whose repository does not exist: reading it fails as reading a
 # private one without its token does ("not found").
 UNREADABLE_NAME="no-such-vendor"
-UNREADABLE_URL="https://github.com/mangimangi/git-vendored-check-install-no-such-repo.git"
+UNREADABLE_URL="https://github.com/mangimangi/git-cicd-check-install-no-such-repo.git"
 # remove --pr: the write token it is given (fake: the push goes to a scratch
 # bare origin, the pull request call to a stub) and the URL the stub answers.
 FAKE_WRITE_TOKEN="check-install-fake-write-token"
 FAKE_PR_URL="https://check-install.invalid/o/r/pull/1"
 # regenerate: the newest git-vendored release whose shipped jobs.json differs
-# from this commit's (0.3.3 words the `vendor` input differently), the
-# git-cicd it installs (then registered as the package $CICD_PACKAGE), and
-# the workflow generated from that jobs file. The update overrides both
+# from this commit's (0.7.2 names no `source`), and the git-cicd released
+# beside it; regenerate-old-limit: the newest whose update-vendored declares
+# no CICD_READ_TOKEN, and its git-cicd. All are tags of $SOURCE_URL. The
+# workflow is generated from that jobs file. The update overrides both
 # packages to the commit under test (REGEN_OVERRIDES, below).
-REGEN_FROM="0.3.3"
+REGEN_FROM="0.7.2"
+REGEN_CICD="0.8.2"
+REGEN_OLD_FROM="0.5.2"
+REGEN_OLD_CICD="0.7.0"
 CICD_SPEC="mangimangi/git-cicd"
 CICD_PACKAGE="git-cicd"
 CICD=".vendored/pkg/git-cicd/git-cicd"
@@ -361,11 +295,6 @@ REGEN_WORKFLOW=".github/workflows/git-cicd-manual-update-vendored.yml"
 # one before 0.6.0 (regenerate-old-limit).
 REGEN_LIMIT='["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]'
 REGEN_OLD_LIMIT='["CICD_WRITE_TOKEN"]'
-# move: the old repositories' releases an install is moved from.
-MOVE_GV="0.4.1"
-SEMVER_SPEC="mangimangi/git-semver"
-MOVE_SEMVER="0.5.1"
-MOVE_CICD="0.6.1"
 # refused-header: the placeholder a session's token variables hold, and the
 # credential its git proxy takes (git's credential helper gives it).
 PLACEHOLDER="check-install-placeholder-token"
@@ -376,10 +305,10 @@ CHECKOUT="$(pwd)"
 PACKAGE_DIR="$CHECKOUT/$PACKAGE"
 CANDIDATE="$(cat "$PACKAGE_DIR/VERSION")"
 TOKEN="${CICD_WRITE_TOKEN:-}"
+CHECKOUT_HEAD="$(git -C "$CHECKOUT" rev-parse HEAD)"
 # The regenerate cases' update: git-vendored and git-cicd of this repository
 # to the commit under test, together (gcd-d356).
-REGEN_SHA="$(git -C "$CHECKOUT" rev-parse HEAD)"
-REGEN_OVERRIDES="$SOURCE_URL:$PACKAGE=$REGEN_SHA,$SOURCE_URL:$CICD_PACKAGE=$REGEN_SHA"
+REGEN_OVERRIDES="$SOURCE_URL:$PACKAGE=$CHECKOUT_HEAD,$SOURCE_URL:$CICD_PACKAGE=$CHECKOUT_HEAD"
 unset GH_TOKEN GITHUB_TOKEN CICD_READ_TOKEN CICD_WRITE_TOKEN VENDOR_PAT
 
 SCRATCHES=()
@@ -459,6 +388,8 @@ bootstrap() {
     VENDOR_CHECKOUT="$CHECKOUT" bash "$PACKAGE_DIR/install.sh" "$CANDIDATE"
     check_shipped
     check_registry "$SOURCE_URL" "$PACKAGE"
+    [ "$(cat "$GV_MANIFEST.commit" 2>/dev/null || true)" = "$CHECKOUT_HEAD" ] \
+        || fail "git-vendored's commit is '$(cat "$GV_MANIFEST.commit" 2>/dev/null || true)', expected the checkout's HEAD $CHECKOUT_HEAD"
     commit "bootstrap git-vendored $CANDIDATE"
 }
 
@@ -483,32 +414,6 @@ sys.exit(0 if (url(registry.get("repo")), registry.get("package") or "")
 PY
 }
 
-# set_gv_source <repo> [package]: git-vendored's registry rewritten to name
-# <repo> and <package> (none when not given), its other fields kept, and
-# committed: an install made before the package (named $GV_URL), or one the
-# handing-over release left (named $SOURCE_URL and the package).
-set_gv_source() {
-    set_registry_source "$GV_MANIFEST.registry" "$1" "${2:-}"
-    check_registry "$1" "${2:-}"
-    commit "git-vendored's registry names $1${2:+:$2}"
-}
-
-# set_registry_source <registry file> <repo> [package]: the registry
-# rewritten to name <repo> and <package> (none when not given), its other
-# fields kept.
-set_registry_source() {
-    python3 - "$1" "$2" "${3:-}" <<'PY'
-import json, sys
-path, repo, package = sys.argv[1:]
-registry = json.load(open(path))
-registry["repo"] = repo
-registry.pop("package", None)
-if package:
-    registry["package"] = package
-open(path, "w").write(json.dumps(registry, indent=2) + "\n")
-PY
-}
-
 # check_shipped: the git-cicd jobs git-vendored ships and their step scripts
 # are installed (the scripts executable) and listed in its manifest.
 check_shipped() {
@@ -523,40 +428,56 @@ check_shipped() {
     done
 }
 
-# newest_release: the highest v<X.Y.Z> tag of git-vendored, without the v.
-newest_release() {
-    git ls-remote --tags --refs "$GV_URL" | python3 -c '
-import re, sys
-found = [tuple(map(int, m.groups())) for m in (
-    re.fullmatch(r"\S+\s+refs/tags/v(\d+)\.(\d+)\.(\d+)", line.strip())
-    for line in sys.stdin) if m]
-print(".".join(map(str, max(found))) if found else "")
-'
-}
-
-# tag_commit <version>: the commit git-vendored's tag v<version> names.
-tag_commit() {
+# package_tag_commit <tag>: the commit tag <tag> of this repository names.
+package_tag_commit() {
     local line
-    line="$(git ls-remote --tags "$GV_URL" "refs/tags/v$1^{}" "refs/tags/v$1" | tail -n 1)"
+    line="$(git ls-remote --tags "$SOURCE_URL" "refs/tags/$1^{}" "refs/tags/$1" | tail -n 1)"
     echo "${line%%[[:space:]]*}"
 }
 
-# gv_labelled: $GV_LABELLED, a bare copy of $GV_URL (its tags, its default
-# branch as main) whose main has one commit more: release-labels.json with
-# $GV_LABELS, git-vendored's labels of its releases 0.0.32 and 0.0.33.
-# mangimangi/git-vendored publishes them under a name the installer no
-# longer reads (git-vendored 0.7.2), and no other repository is changed, so
-# the case builds the labelled source itself (rule 13). The commit is made
-# with git's plumbing (no work tree). gv_reads is the environment that sends
-# every read of $GV_URL there.
+# version_below <a> <b>: X.Y.Z <a> is lower than <b>.
+version_below() {
+    python3 -c 'import sys; v = [tuple(map(int, a.split("."))) for a in sys.argv[1:]]; sys.exit(0 if v[0] < v[1] else 1)' "$1" "$2"
+}
+
+# released_gv [labels.json]: the newest git-vendored/vX.Y.Z tag of
+# $SOURCE_URL (X.Y.Z) that no `defect` or `eol` label of the file rules out,
+# or nothing.
+released_gv() {
+    git ls-remote --tags --refs "$SOURCE_URL" | python3 -c '
+import json, re, sys
+labels = json.load(open(sys.argv[1])).get("versions", {}) if sys.argv[1:] else {}
+found = []
+for line in sys.stdin:
+    m = re.fullmatch(r"\S+\s+refs/tags/(git-vendored/v(\d+)\.(\d+)\.(\d+))", line.strip())
+    if m and not any(isinstance(l, dict) and l.get("name") in ("defect", "eol")
+                     for l in labels.get(m.group(1), [])):
+        found.append(tuple(map(int, m.groups()[1:])))
+print(".".join(map(str, max(found))) if found else "")
+' "$@"
+}
+
+# gv_labelled: $GV_LABELLED, a bare copy of $SOURCE_URL (its tags, its
+# default branch as main) as it is before the candidate's release and with
+# releases labelled: the git-vendored/vX.Y.Z tags not below the candidate are
+# left out (so the candidate is above every release also where its version is
+# released already), and main has one commit more, release-labels.json with
+# $GV_LABELS. This repository labels no release, so the case builds the
+# labelled source itself (rule 13). The commit is made with git's plumbing
+# (no work tree). gv_reads is the environment that sends every read of
+# $SOURCE_URL there.
 GV_LABELLED=".git/gv-labelled.git"
-GV_LABELS='{"format": 1, "versions": {"v0.0.32": [{"name": "defect", "reason": "an install through git fails inside a CI checkout that carries its own authorization header (Cannot access repo)", "date": "2026-11-28", "commit": "406ba81ac74b2caae9d208b1a10b8e60e71d093d", "fixed_in": "0.0.34"}], "v0.0.33": [{"name": "defect", "reason": "an install through git fails inside a CI checkout that carries its own authorization header (Cannot access repo)", "date": "2026-11-28", "commit": "ea4b453aa6767e7323c25f6945e223c4fe225e1b", "fixed_in": "0.0.34"}]}}'
+GV_LABELS='{"format": 1, "versions": {"git-vendored/v0.7.2": [{"name": "defect", "reason": "check-install label", "date": "2026-12-23", "commit": "0000000000000000000000000000000000000000", "fixed_in": "0.7.6"}], "git-vendored/v0.7.3": [{"name": "defect", "reason": "check-install label", "date": "2026-12-23", "commit": "0000000000000000000000000000000000000000", "fixed_in": "0.7.6"}]}}'
 gv_labelled() {
-    local blob tree head
+    local blob tree head tag
     git init -q --bare "$GV_LABELLED"
-    git -C "$GV_LABELLED" fetch -q "$GV_URL" '+refs/tags/*:refs/tags/*' \
-        '+HEAD:refs/heads/main' || fail "cannot fetch $GV_URL"
+    git -C "$GV_LABELLED" fetch -q "$SOURCE_URL" '+refs/tags/*:refs/tags/*' \
+        '+HEAD:refs/heads/main' || fail "cannot fetch $SOURCE_URL"
     git -C "$GV_LABELLED" symbolic-ref HEAD refs/heads/main
+    for tag in $(git -C "$GV_LABELLED" tag -l "$PACKAGE/v*"); do
+        version_below "${tag#"$PACKAGE/v"}" "$CANDIDATE" \
+            || git -C "$GV_LABELLED" update-ref -d "refs/tags/$tag"
+    done
     printf '%s\n' "$GV_LABELS" > "$GV_LABELLED.labels"
     blob="$(git -C "$GV_LABELLED" hash-object -w --stdin < "$GV_LABELLED.labels")"
     git -C "$GV_LABELLED" ls-tree main > "$GV_LABELLED.tree"
@@ -571,52 +492,38 @@ gv_labelled() {
 gv_reads() {
     export GIT_CONFIG_COUNT=1
     export GIT_CONFIG_KEY_0="url.file://$PWD/$GV_LABELLED.insteadOf"
-    export GIT_CONFIG_VALUE_0="$GV_URL"
+    export GIT_CONFIG_VALUE_0="$SOURCE_URL"
 }
 
-# expected_latest: the newest v<X.Y.Z> of git-vendored no `defect` or `eol`
-# label in its release-labels.json (read from its default branch through
-# git, as the installer reads it) rules out, without the v.
+# expected_latest: the newest git-vendored/vX.Y.Z of $SOURCE_URL no `defect`
+# or `eol` label in its release-labels.json (read from its default branch
+# through git, as the installer reads it) rules out (X.Y.Z).
 expected_latest() {
     local dir=".git/gv-labels"
     rm -rf "$dir"
     git init -q "$dir"
-    git -C "$dir" fetch -q --depth 1 "$GV_URL" HEAD \
-        || fail "cannot fetch the default branch of $GV_URL"
-    git -C "$dir" show FETCH_HEAD:release-labels.json > "$dir.json" 2>/dev/null \
-        || echo '{"format": 1, "versions": {}}' > "$dir.json"
-    git ls-remote --tags --refs "$GV_URL" | python3 -c '
-import json, re, sys
-labels = json.load(open(sys.argv[1])).get("versions", {})
-found = []
-for line in sys.stdin:
-    m = re.fullmatch(r"\S+\s+refs/tags/v(\d+)\.(\d+)\.(\d+)", line.strip())
-    if not m:
-        continue
-    version = ".".join(m.groups())
-    if not any(isinstance(l, dict) and l.get("name") in ("defect", "eol")
-               for l in labels.get("v" + version, [])):
-        found.append(tuple(map(int, m.groups())))
-print(".".join(map(str, max(found))) if found else "")
-' "$dir.json"
+    git -C "$dir" fetch -q --depth 1 "$SOURCE_URL" HEAD \
+        || fail "cannot fetch the default branch of $SOURCE_URL"
+    git -C "$dir" show FETCH_HEAD:release-labels.json > "$dir.json" \
+        || fail "no release-labels.json on the default branch of $SOURCE_URL"
+    released_gv "$dir.json"
 }
 
-# bootstrap_release <version>: git-vendored <version> as released, installed
-# with its own install.sh, then registered by that release without a
-# handover (as every tool repository has it).
+# bootstrap_release <version>: git-vendored <version> as released from this
+# repository (its tag git-vendored/v<version>), installed with its own
+# install.sh, which registers it as the package.
 bootstrap_release() {
     local version="$1" release=".git/gv-release"
     git init -q .
     copy_extraheaders "$PWD"
-    git clone -q --depth 1 --branch "v$version" -c advice.detachedHead=false \
-        "$GV_URL" "$release" || fail "cannot clone git-vendored v$version"
-    VENDOR_CHECKOUT="$PWD/$release" bash "$release/install.sh" "$version"
+    git clone -q --depth 1 --branch "$PACKAGE/v$version" -c advice.detachedHead=false \
+        "$SOURCE_URL" "$release" || fail "cannot clone $PACKAGE/v$version"
+    VENDOR_CHECKOUT="$PWD/$release" bash "$release/$PACKAGE/install.sh" "$version"
     rm -rf "$release"
-    GIT_VENDORED_HANDOVER="$version" python3 .vendored/install git-vendored --version "$version"
-    [ -f "$GV_MANIFEST.registry" ] || fail "git-vendored $version did not register itself"
+    check_registry "$SOURCE_URL" "$PACKAGE"
     [ "$(cat "$GV_MANIFEST.version")" = "$version" ] \
         || fail "git-vendored is not at $version after its bootstrap"
-    commit "bootstrap and register git-vendored $version"
+    commit "bootstrap git-vendored $version"
 }
 
 # reported_version <log>: the new_version the installer printed for
@@ -642,17 +549,13 @@ print(found)
 
 # expect_gv <version> <commit> <log>: git-vendored's manifests, and the
 # version reported for it, after an update that changed it (results= lists
-# only changed vendors: upgrade and unreadable start from a release, so
-# git-vendored changes). An empty <commit> is not checked (a
-# release bootstrapped with install.sh records none).
+# only changed vendors, and in each case that asks git-vendored changes).
 expect_gv() {
     local have
     have="$(cat "$GV_MANIFEST.version" 2>/dev/null || true)"
     [ "$have" = "$1" ] || fail "git-vendored is at '$have', expected $1"
-    if [ -n "$2" ]; then
-        have="$(cat "$GV_MANIFEST.commit" 2>/dev/null || true)"
-        [ "$have" = "$2" ] || fail "git-vendored's commit is '$have', expected $2"
-    fi
+    have="$(cat "$GV_MANIFEST.commit" 2>/dev/null || true)"
+    [ "$have" = "$2" ] || fail "git-vendored's commit is '$have', expected $2"
     have="$(reported_version "$3")"
     [ "$have" = "$1" ] || fail "git-vendored was reported at '$have', its manifest says $1"
 }
@@ -677,7 +580,6 @@ case_install() {
 case_labelled() {
     local before have want log="$SCRATCH_LOG"
     bootstrap
-    set_gv_source "$GV_URL"
     gv_labelled
     gv_reads
     before="$(git status --porcelain)"
@@ -690,10 +592,10 @@ case_labelled() {
         || fail "the refused install changed the working tree"
     echo "check-install: git-vendored $LABELLED_VERSION refused, nothing changed"
     want="$(expected_latest)"
-    [ -n "$want" ] || fail "no release of $GV_URL is free of labels"
+    [ -n "$want" ] || fail "no release of $SOURCE_URL below $CANDIDATE is free of labels"
     run_logged "$log" python3 .vendored/install git-vendored \
         || fail "latest from the candidate $CANDIDATE failed"
-    expect_in "$log" "::warning::git-vendored: installed $CANDIDATE, latest of $GV_URL is $want"
+    expect_in "$log" "::warning::git-vendored: installed $CANDIDATE, latest of $SOURCE_URL is $PACKAGE/v$want ($want)"
     expect_in "$log" "an update to latest never goes down a version"
     have="$(cat .vendored/manifests/git-vendored.version)"
     [ "$have" = "$CANDIDATE" ] \
@@ -707,21 +609,20 @@ case_labelled() {
         || fail "latest from $BELOW_LABELLED failed"
     expect_not_in "$log" "never goes down a version"
     have="$(cat .vendored/manifests/git-vendored.version)"
-    case "$have" in
-        0.0.32|0.0.33) fail "latest installed the labelled git-vendored $have" ;;
-    esac
+    [[ " $LABELLED_VERSIONS " != *" $have "* ]] \
+        || fail "latest installed the labelled git-vendored $have"
     [ "$have" = "$want" ] || fail "git-vendored is at $have, its tags and labels give $want"
-    echo "check-install: latest git-vendored is $have, past the labelled history"
+    expect_gv "$want" "$(package_tag_commit "$PACKAGE/v$want")" "$log"
+    echo "check-install: latest git-vendored is $have, past the labelled releases"
 }
 
 case_override() {
     local sha before have log="$SCRATCH_LOG"
     bootstrap
-    set_gv_source "$GV_URL"
-    sha="$(git ls-remote "$GV_URL" refs/heads/main)"
+    sha="$(git ls-remote "$SOURCE_URL" refs/heads/main)"
     sha="${sha%%[[:space:]]*}"
-    [ -n "$sha" ] || fail "cannot read the head of $GV_URL main"
-    export VENDORED_OVERRIDES="$GV_URL=$sha"
+    [ -n "$sha" ] || fail "cannot read the head of $SOURCE_URL main"
+    export VENDORED_OVERRIDES="$SOURCE_URL:$PACKAGE=$sha"
     before="$(git status --porcelain)"
     if run_logged "$log" python3 "$PACKAGE_DIR/templates/install" git-vendored --pr; then
         fail "--pr under an override was not refused"
@@ -866,7 +767,7 @@ case_upgrade() {
     python3 .vendored/install "$VENDOR_SPEC" --version "$INSTALL_VERSION"
     check_installed "$INSTALL_VERSION"
     commit "install $VENDOR_NAME $INSTALL_VERSION"
-    sha="$(git -C "$CHECKOUT" rev-parse HEAD)"
+    sha="$CHECKOUT_HEAD"
     VENDORED_OVERRIDES="$SOURCE_URL:$PACKAGE=$sha" run_logged "$log" python3 .vendored/install all \
         || fail "all from git-vendored $CANDIDATE to $sha failed"
     expect_in "$log" "handing over to override $sha ($sha)"
@@ -875,27 +776,6 @@ case_upgrade() {
         || fail ".vendored/install is not the installer under test"
     check_registry "$SOURCE_URL" "$PACKAGE"
     echo "check-install: all from the bootstrapped package git-vendored $CANDIDATE handed over within $SOURCE_URL and ended at $sha"
-}
-
-case_first() {
-    local newest log="$SCRATCH_LOG"
-    newest="$(newest_release)"
-    [ -n "$newest" ] || fail "cannot read the releases of $GV_URL"
-    bootstrap_release "$FIRST_RELEASE"
-    python3 .vendored/install "$VENDOR_SPEC" --version "$INSTALL_VERSION"
-    check_installed "$INSTALL_VERSION"
-    commit "install $VENDOR_NAME $INSTALL_VERSION"
-    run_logged "$log" python3 .vendored/install all \
-        || fail "all from git-vendored $FIRST_RELEASE failed"
-    if [ "$newest" = "$KNOWN_STUCK" ]; then
-        # The known defect (gv-27ec), until a release with the fix exists.
-        expect_in "$log" "Coordinator updated on disk, re-executing"
-        expect_gv "$FIRST_RELEASE" "" "$log"
-        echo "check-install: known result: the newest release, $KNOWN_STUCK, leaves a registered $FIRST_RELEASE at $FIRST_RELEASE (gv-27ec; fixed in the next release)"
-        return 0
-    fi
-    expect_gv "$newest" "$(tag_commit "$newest")" "$log"
-    echo "check-install: all from registered git-vendored $FIRST_RELEASE ended at $newest"
 }
 
 case_unreadable() {
@@ -909,7 +789,7 @@ case_unreadable() {
         "$UNREADABLE_URL" "$UNREADABLE_NAME" "$UNREADABLE_NAME" \
         > ".vendored/manifests/$UNREADABLE_NAME.registry"
     commit "install $VENDOR_NAME $INSTALL_VERSION, register $UNREADABLE_NAME"
-    sha="$(git -C "$CHECKOUT" rev-parse HEAD)"
+    sha="$CHECKOUT_HEAD"
     if VENDORED_OVERRIDES="$SOURCE_URL:$PACKAGE=$sha" run_logged "$log" python3 .vendored/install all; then
         fail "all with the unreadable $UNREADABLE_NAME exited 0"
     fi
@@ -952,37 +832,30 @@ expect_cicd() {
     [ "$have" = "$1" ] || fail "git-cicd's .commit is '$have', expected $1"
 }
 
-# regen_setup [update-vendored's secrets]: git-vendored $REGEN_FROM
-# registered, git-cicd installed by it (its last root release) with a config
-# including git-vendored's shipped jobs (as this repository's own includes them;
-# update-vendored limited to $REGEN_LIMIT, the line the README gives, unless
-# a limit is given), its workflows generated, all committed; then both
-# registries pointed at their packages of $SOURCE_URL, committed.
+# regen_setup <git-vendored version> <git-cicd version> <update-vendored's
+# secrets>: that release of git-vendored bootstrapped, git-cicd installed by
+# it at the release beside it, with a config including git-vendored's shipped
+# jobs (as this repository's own includes them; update-vendored limited to
+# the secrets given), its workflows generated, all committed.
 regen_setup() {
-    bootstrap_release "$REGEN_FROM"
+    bootstrap_release "$1"
     ! cmp -s .vendored/pkg/git-vendored/jobs.json "$PACKAGE_DIR/templates/jobs.json" \
-        || fail "git-vendored $REGEN_FROM ships the jobs.json of the commit under test: nothing to regenerate"
-    python3 .vendored/install "$CICD_SPEC" || fail "install of the released git-cicd failed"
+        || fail "git-vendored $1 ships the jobs.json of the commit under test: nothing to regenerate"
+    python3 .vendored/install "$CICD_SPEC:$CICD_PACKAGE" --version "$2" \
+        || fail "install of the released git-cicd $2 failed"
     [ -x "$CICD" ] || fail "the git-cicd install left no $CICD"
-    regen_config "${1:-$REGEN_LIMIT}"
+    regen_config "$3"
     "$CICD" generate || fail "git-cicd generate failed on the scratch's config"
     [ -f "$REGEN_WORKFLOW" ] || fail "git-cicd generate wrote no $REGEN_WORKFLOW"
     "$CICD" verify || fail "git-cicd verify failed right after generate"
-    commit "install git-cicd, include git-vendored's jobs"
-    set_gv_source "$SOURCE_URL" "$PACKAGE"
-    # git-vendored $REGEN_FROM installs git-cicd as the root vendor of
-    # $CICD_SPEC (its last root release); moved to the package as
-    # `.vendored/install $CICD_SPEC:git-cicd` leaves it, so the update can
-    # take the package at the commit under test.
-    set_registry_source .vendored/manifests/git-cicd.registry "$SOURCE_URL" "$CICD_PACKAGE"
-    commit "git-cicd's registry names $SOURCE_URL:$CICD_PACKAGE"
+    commit "install git-cicd $2, include git-vendored's jobs"
 }
 
 case_regenerate() {
     local base sha log="$SCRATCH_LOG"
-    regen_setup
+    regen_setup "$REGEN_FROM" "$REGEN_CICD" "$REGEN_LIMIT"
     base="$(git rev-parse HEAD)"
-    sha="$(git -C "$CHECKOUT" rev-parse HEAD)"
+    sha="$CHECKOUT_HEAD"
     VENDORED_OVERRIDES="$REGEN_OVERRIDES" run_logged "$log" \
         python3 "$PACKAGE_DIR/templates/install" all \
         || fail "all from git-vendored $REGEN_FROM to $sha failed"
@@ -1011,12 +884,12 @@ case_regenerate_old_limit() {
     local base sha log="$SCRATCH_LOG"
     grep -qF '"CICD_READ_TOKEN"' "$PACKAGE_DIR/templates/jobs.json" \
         || fail "the commit under test's jobs.json declares no CICD_READ_TOKEN: the old limit shows nothing"
-    regen_setup "$REGEN_OLD_LIMIT"
+    regen_setup "$REGEN_OLD_FROM" "$REGEN_OLD_CICD" "$REGEN_OLD_LIMIT"
     base="$(git rev-parse HEAD)"
-    sha="$(git -C "$CHECKOUT" rev-parse HEAD)"
+    sha="$CHECKOUT_HEAD"
     if VENDORED_OVERRIDES="$REGEN_OVERRIDES" run_logged "$log" \
             python3 "$PACKAGE_DIR/templates/install" all; then
-        fail "all from git-vendored $REGEN_FROM to $sha passed under the old limit: git-cicd generate should refuse CICD_READ_TOKEN"
+        fail "all from git-vendored $REGEN_OLD_FROM to $sha passed under the old limit: git-cicd generate should refuse CICD_READ_TOKEN"
     fi
     # Installed all the same, and the refusal names the secret and the limit.
     expect_gv "$sha" "$sha" "$log"
@@ -1034,13 +907,13 @@ case_regenerate_old_limit() {
         GITHUB_HEAD_REF="chore/install-vendors" \
         run_logged "$log" python3 .vendored/check --base "$base" \
         || fail "the vendor check fails on the update with the widened line"
-    echo "check-install: under the old limit, all from git-vendored $REGEN_FROM to $sha installs it and fails naming CICD_READ_TOKEN; widening the include line, generate, git-cicd verify and the vendor check pass"
+    echo "check-install: under the old limit, all from git-vendored $REGEN_OLD_FROM to $sha installs it and fails naming CICD_READ_TOKEN; widening the include line, generate, git-cicd verify and the vendor check pass"
 }
 
 case_regenerate_control() {
     local sha log="$SCRATCH_LOG"
-    regen_setup
-    sha="$(git -C "$CHECKOUT" rev-parse HEAD)"
+    regen_setup "$REGEN_FROM" "$REGEN_CICD" "$REGEN_LIMIT"
+    sha="$CHECKOUT_HEAD"
     GIT_VENDORED_NO_REGENERATE=1 VENDORED_OVERRIDES="$REGEN_OVERRIDES" \
         run_logged "$log" python3 "$PACKAGE_DIR/templates/install" all \
         || fail "all from git-vendored $REGEN_FROM to $sha failed"
@@ -1113,30 +986,35 @@ make_suite() {
     done
 }
 
-# check_package <vendor> <version>: the package vendor's manifests after an
-# install: its version, commit, files (each present), registry (repo and
-# package) and what its installer was given (VENDOR_REF, VENDOR_PACKAGE).
+# check_package <vendor> <version> [root]: the package vendor's manifests
+# after an install: its version, commit, files (each present), registry (repo
+# and package) and what its installer was given (VENDOR_REF, VENDOR_PACKAGE).
+# With root, the root vendor's: no package anywhere, tags v<version>.
 check_package() {
     local name="$1" want="$2" manifest=".vendored/manifests/$1" have file
+    local package="$1" tag="$1/v$2" tool="$1" given="$1"
+    if [ "${3:-}" = root ]; then
+        package="" tag="v$want" tool=root given=unset
+    fi
     have="$(cat "$manifest.version" 2>/dev/null || true)"
     [ "$have" = "$want" ] || fail "$name is at '$have', expected $want"
     have="$(cat "$manifest.commit" 2>/dev/null || true)"
-    [ "$have" = "$(suite_git rev-parse "$name/v$want^{commit}")" ] \
-        || fail "$name's commit is '$have', not that of $name/v$want"
+    [ "$have" = "$(suite_git rev-parse "$tag^{commit}")" ] \
+        || fail "$name's commit is '$have', not that of $tag"
     [ -f "$manifest.files" ] || fail "$manifest.files is missing"
     while IFS= read -r file; do
         [ -z "$file" ] || [ -e "$file" ] || fail "$file (in $manifest.files) is missing"
     done < "$manifest.files"
-    python3 - "$manifest.registry" "$SUITE_URL" "$name" <<'PY' || fail "$manifest.registry does not record repo and package"
+    python3 - "$manifest.registry" "$SUITE_URL" "$package" <<'PY' || fail "$manifest.registry does not record repo and package"
 import json, sys
 reg = json.load(open(sys.argv[1]))
-sys.exit(0 if (reg.get("repo"), reg.get("package")) == (sys.argv[2], sys.argv[3]) else 1)
+sys.exit(0 if (reg.get("repo"), reg.get("package") or "") == (sys.argv[2], sys.argv[3]) else 1)
 PY
-    [ "$(cat ".vendored/pkg/$name/tool.sh")" = "echo $name $want" ] \
-        || fail "$name's tool.sh is not $name/tool.sh at $want"
-    [ "$(cat ".vendored/pkg/$name/env.txt")" = "$name/v$want|$name" ] \
-        || fail "$name's installer was not given VENDOR_REF=$name/v$want, VENDOR_PACKAGE=$name"
-    echo "check-install: package $name $want installed, manifests complete"
+    [ "$(cat ".vendored/pkg/$name/tool.sh")" = "echo $tool $want" ] \
+        || fail "$name's tool.sh is not that of $tag"
+    [ "$(cat ".vendored/pkg/$name/env.txt")" = "$tag|$given" ] \
+        || fail "$name's installer was not given VENDOR_REF=$tag, VENDOR_PACKAGE $given"
+    echo "check-install: ${package:+package }$name $want installed, manifests complete"
 }
 
 #   package  - add of package a at 1.0.0 (`<url>:a --version 1.0.0`),
@@ -1146,29 +1024,45 @@ PY
 #              chore/remove-a: every manifest of a gone, `.vendored/check`
 #              clean on that commit as on chore/remove-a.
 case_package() {
-    local base
     bootstrap
     make_suite root
-    python3 .vendored/install "$SUITE_URL:a" --version 1.0.0
-    check_package a 1.0.0
-    commit "install a 1.0.0"
-    base="$(git rev-parse HEAD)"
-    python3 .vendored/install a
-    check_package a 1.1.0
-    commit "update a 1.1.0"
-    CICD_SOURCE_BRANCH="chore/install-a" GITHUB_HEAD_REF="chore/install-a" \
-        python3 .vendored/check --base "$base"
-    base="$(git rev-parse HEAD)"
-    git checkout -q -b chore/remove-a
-    python3 .vendored/remove a --force
-    local kind
-    for kind in files version commit registry; do
-        [ ! -e ".vendored/manifests/a.$kind" ] || fail "a.$kind was not removed"
-    done
-    commit "remove a"
-    CICD_SOURCE_BRANCH="chore/remove-a" GITHUB_HEAD_REF="chore/remove-a" \
-        python3 .vendored/check --base "$base"
+    add_update_remove a "$SUITE_URL:a"
     echo "check-install: package a added, updated and removed through git"
+}
+
+#   root     - the same for a root vendor, a repository whose files are at
+#              its root, without a package (`<url>`, the vendor
+#              $ROOT_VENDOR, tags vX.Y.Z): its registry names no package.
+ROOT_VENDOR="vendor-suite"
+case_root() {
+    bootstrap
+    make_suite root
+    add_update_remove "$ROOT_VENDOR" "$SUITE_URL" root
+    echo "check-install: root vendor $ROOT_VENDOR added, updated and removed through git"
+}
+
+# add_update_remove <vendor> <address> [root]: what cases package and root
+# do with their vendor.
+add_update_remove() {
+    local name="$1" address="$2" kind base
+    python3 .vendored/install "$address" --version 1.0.0
+    check_package "$name" 1.0.0 "${3:-}"
+    commit "install $name 1.0.0"
+    base="$(git rev-parse HEAD)"
+    python3 .vendored/install "$name"
+    check_package "$name" 1.1.0 "${3:-}"
+    commit "update $name 1.1.0"
+    CICD_SOURCE_BRANCH="chore/install-$name" GITHUB_HEAD_REF="chore/install-$name" \
+        python3 .vendored/check --base "$base"
+    base="$(git rev-parse HEAD)"
+    git checkout -q -b "chore/remove-$name"
+    python3 .vendored/remove "$name" --force
+    for kind in files version commit registry; do
+        [ ! -e ".vendored/manifests/$name.$kind" ] || fail "$name.$kind was not removed"
+    done
+    commit "remove $name"
+    CICD_SOURCE_BRANCH="chore/remove-$name" GITHUB_HEAD_REF="chore/remove-$name" \
+        python3 .vendored/check --base "$base"
 }
 
 #   package-labelled - release-labels.json labels a/v1.1.0 `defect`:
@@ -1400,45 +1294,6 @@ case_manifest_drop() {
     echo "check-install: deleted workflows dropped from git-vendored's manifest, not installed again"
 }
 
-# package_tag_commit <tag>: the commit tag <tag> of this repository names.
-package_tag_commit() {
-    local line
-    line="$(git ls-remote --tags "$SOURCE_URL" "refs/tags/$1^{}" "refs/tags/$1" | tail -n 1)"
-    echo "${line%%[[:space:]]*}"
-}
-
-# expect_moved <name>: vendor <name>'s registry names $SOURCE_URL and the
-# package <name>; git-vendored (bootstrapped from the checkout) is at
-# $CANDIDATE and its .commit is the checkout's HEAD (gcd-dd2d.3); any other
-# is at a version of the package's tags, and its .commit that tag's commit.
-expect_moved() {
-    local name="$1" manifest=".vendored/manifests/$1" version commit
-    python3 - "$manifest.registry" "$SOURCE_URL" "$name" <<'PY' \
-        || fail "$manifest.registry does not name $SOURCE_URL and the package $name"
-import json, sys
-path, url, package = sys.argv[1:]
-registry = json.load(open(path))
-repo = str(registry.get("repo") or "")
-if "://" not in repo and ":" not in repo and repo.count("/") == 1:
-    repo = f"https://github.com/{repo}.git"
-sys.exit(0 if (repo, registry.get("package")) == (url, package) else 1)
-PY
-    version="$(cat "$manifest.version")"
-    [ "$name" != "$PACKAGE" ] || {
-        [ "$version" = "$CANDIDATE" ] || fail "$name is at $version, expected $CANDIDATE"
-        commit="$(git -C "$CHECKOUT" rev-parse HEAD)"
-        [ "$(cat "$manifest.commit" 2>/dev/null || true)" = "$commit" ] \
-            || fail "$name's commit is '$(cat "$manifest.commit" 2>/dev/null || true)', expected the checkout's HEAD $commit"
-        echo "check-install: $name is the package $name of $SOURCE_URL at $version"
-        return 0
-    }
-    commit="$(package_tag_commit "$name/v$version")"
-    [ -n "$commit" ] || fail "$name is at $version: no tag $name/v$version in $SOURCE_URL"
-    [ "$(cat "$manifest.commit")" = "$commit" ] \
-        || fail "$name's commit is $(cat "$manifest.commit"), its tag $name/v$version names $commit"
-    echo "check-install: $name is the package $name of $SOURCE_URL at $version"
-}
-
 # as_released: $AS_RELEASED, a bare copy of this repository as the release
 # of the commit under test will leave it: its tags (read from $SOURCE_URL),
 # the checkout's HEAD as its main (its default branch, where labels are
@@ -1455,57 +1310,6 @@ as_released() {
     git -C "$AS_RELEASED" symbolic-ref HEAD refs/heads/main
     git -C "$AS_RELEASED" rev-parse -q --verify "refs/tags/$PACKAGE/v$CANDIDATE" >/dev/null \
         || git -C "$AS_RELEASED" tag "$PACKAGE/v$CANDIDATE" FETCH_HEAD
-}
-
-case_move() {
-    local base name file before log="$SCRATCH_LOG"
-    bootstrap_release "$MOVE_GV"
-    python3 .vendored/install "$SEMVER_SPEC" --version "$MOVE_SEMVER" \
-        || fail "install of $SEMVER_SPEC $MOVE_SEMVER failed"
-    python3 .vendored/install "$CICD_SPEC" --version "$MOVE_CICD" \
-        || fail "install of $CICD_SPEC $MOVE_CICD failed"
-    [ -f .github/workflows/version-bump.yml ] \
-        || fail "git-semver $MOVE_SEMVER installed no .github/workflows/version-bump.yml"
-    commit "git-vendored $MOVE_GV, git-semver $MOVE_SEMVER, git-cicd $MOVE_CICD"
-    base="$(git rev-parse HEAD)"
-    for name in git-vendored git-semver git-cicd; do
-        cp ".vendored/manifests/$name.files" ".git/move-$name.files"
-    done
-
-    # The commands of the README section "Moving an install to the packages".
-    VENDOR_CHECKOUT="$CHECKOUT" bash "$PACKAGE_DIR/install.sh" "$CANDIDATE"
-    python3 .vendored/install "$CICD_SPEC:git-semver" \
-        || fail ".vendored/install $CICD_SPEC:git-semver failed"
-    python3 .vendored/install "$CICD_SPEC:git-cicd" \
-        || fail ".vendored/install $CICD_SPEC:git-cicd failed"
-
-    for name in git-vendored git-semver git-cicd; do
-        expect_moved "$name"
-        while IFS= read -r file; do
-            [ -z "$file" ] || [ ! -e "$file" ] \
-                || grep -qxF -- "$file" ".vendored/manifests/$name.files" \
-                || fail "$file of the old $name install is left, not listed by the new one"
-        done < ".git/move-$name.files"
-    done
-    [ ! -e .github/workflows/version-bump.yml ] \
-        || fail "git-semver's old .github/workflows/version-bump.yml is left"
-    commit "move to the packages of $SOURCE_URL"
-    CICD_SOURCE_BRANCH=chore/install-vendors GITHUB_HEAD_REF=chore/install-vendors \
-        python3 .vendored/check --base "$base" || fail ".vendored/check fails on the move"
-    "$CICD" verify || fail "git-cicd verify fails after the move"
-
-    # Until it is released, `all` would resolve the newest released
-    # git-vendored and go back to it: a local copy stands in for this
-    # repository as the release will leave it.
-    as_released
-    before="$(git status --porcelain)"
-    run_logged "$log" env GIT_CONFIG_COUNT=1 \
-        GIT_CONFIG_KEY_0="url.file://$PWD/$AS_RELEASED.insteadOf" \
-        GIT_CONFIG_VALUE_0="$SOURCE_URL" \
-        python3 .vendored/install all || fail "all after the move failed"
-    expect_in "$log" "changed_count=0"
-    [ "$(git status --porcelain)" = "$before" ] || fail "all after the move changed: $(git status --porcelain)"
-    echo "check-install: git-vendored $MOVE_GV, git-semver $MOVE_SEMVER and git-cicd $MOVE_CICD moved to the packages of $SOURCE_URL"
 }
 
 #   registry-protected - git-vendored's registry `protected` becomes what
@@ -1573,86 +1377,40 @@ PY
     echo "check-install: medici's protected replaced by git-vendored's declared one, said once"
 }
 
-# madreperla's .vendored/configs/git-vendored.json at its main (git-vendored
-# 0.0.31: no registry file, no .commit), verbatim (.pearls/docs/epics/
-# gcd-dd2d.md, "Old layouts found").
-MADREPERLA_GV_CONFIG='{
-  "_vendor": {
-    "repo": "mangimangi/git-vendored",
-    "install_branch": "chore/install-git-vendored",
-    "protected": [
-      ".vendored/**",
-      ".github/workflows/install-vendored.yml",
-      ".github/workflows/check-vendor.yml"
-    ],
-    "allowed": [
-      ".vendored/config.json"
-    ]
-  }
-}'
-GV_OLD_REPO="mangimangi/git-vendored"
+#   current  - `all` in an up-to-date repository changes nothing: the
+#              candidate bootstrapped, the packages git-semver and git-cicd
+#              of $SOURCE_URL installed at latest, each at a version of its
+#              tag series with that tag's commit, committed. Then
+#              `.vendored/install all` against the real $SOURCE_URL (no
+#              stand-in): exits 0, changed_count=0, `git status --porcelain`
+#              unchanged, git-vendored still at $CANDIDATE; while the newest
+#              released git-vendored/vX.Y.Z (git ls-remote) is below
+#              $CANDIDATE, it says latest never goes down a version
+#              (gcd-dd2d.2), and while the newest released is not
+#              $CANDIDATE, no "tag ... now points at" warning for
+#              git-vendored. `git-cicd verify` passes.
 DOWN_LINE="an update to latest never goes down a version"
-
-# newest_released_gv: the newest git-vendored/vX.Y.Z tag of $SOURCE_URL
-# (X.Y.Z), or nothing.
-newest_released_gv() {
-    git ls-remote --tags --refs "$SOURCE_URL" \
-        | python3 -c '
-import re, sys
-found = [tuple(map(int, m.groups())) for m in
-         (re.fullmatch(r"\S+\trefs/tags/git-vendored/v(\d+)\.(\d+)\.(\d+)", l.rstrip("\n"))
-          for l in sys.stdin) if m]
-print(".".join(map(str, max(found))) if found else "")
-'
-}
-
-# version_below <a> <b>: X.Y.Z <a> is lower than <b>.
-version_below() {
-    python3 -c 'import sys; v = [tuple(map(int, a.split("."))) for a in sys.argv[1:]]; sys.exit(0 if v[0] < v[1] else 1)' "$1" "$2"
-}
-
-case_move_config_registry() {
-    local base before newest log="$SCRATCH_LOG" config=".vendored/configs/git-vendored.json"
-    # The old layout: the old releases as case_move installs them, then
-    # git-vendored registered as madreperla registers it (a _vendor block in
-    # its config naming the old repository, no registry file, no .commit).
-    bootstrap_release "$MOVE_GV"
-    python3 .vendored/install "$SEMVER_SPEC" --version "$MOVE_SEMVER" \
-        || fail "install of $SEMVER_SPEC $MOVE_SEMVER failed"
-    python3 .vendored/install "$CICD_SPEC" --version "$MOVE_CICD" \
-        || fail "install of $CICD_SPEC $MOVE_CICD failed"
-    rm -f "$GV_MANIFEST.registry" "$GV_MANIFEST.commit"
-    mkdir -p .vendored/configs
-    printf '%s\n' "$MADREPERLA_GV_CONFIG" > "$config"
-    commit "git-vendored $MOVE_GV registered by a _vendor block, git-semver $MOVE_SEMVER, git-cicd $MOVE_CICD"
-    base="$(git rev-parse HEAD)"
-
-    # The commands of the README section "Moving an install to the packages".
-    run_logged "$log" env VENDOR_CHECKOUT="$CHECKOUT" bash "$PACKAGE_DIR/install.sh" "$CANDIDATE" \
-        || fail "the bootstrap of $CANDIDATE failed"
-    expect_in "$log" "Moved git-vendored to the package: $GV_MANIFEST.registry names $CICD_SPEC, package $PACKAGE (was $GV_OLD_REPO)"
-    python3 .vendored/install "$CICD_SPEC:git-semver" \
-        || fail ".vendored/install $CICD_SPEC:git-semver failed"
-    python3 .vendored/install "$CICD_SPEC:git-cicd" \
-        || fail ".vendored/install $CICD_SPEC:git-cicd failed"
-
-    expect_moved git-vendored
-    if grep -qF "$GV_OLD_REPO" "$config" || grep -qF '"_vendor"' "$config"; then
-        fail "$config still holds a _vendor block or names $GV_OLD_REPO: $(cat "$config")"
-    fi
-    commit "move to the packages of $SOURCE_URL"
-    CICD_SOURCE_BRANCH=chore/install-vendors GITHUB_HEAD_REF=chore/install-vendors \
-        python3 .vendored/check --base "$base" || fail ".vendored/check fails on the move"
-
-    # `all` against the real $SOURCE_URL: it meets the real newest release.
-    # While that is below the candidate, git-vendored stays at the
-    # candidate, said in one line (gcd-dd2d.2).
-    newest="$(newest_released_gv)"
+case_current() {
+    local name version commit before newest log="$SCRATCH_LOG"
+    bootstrap
+    for name in git-semver git-cicd; do
+        python3 .vendored/install "$CICD_SPEC:$name" \
+            || fail ".vendored/install $CICD_SPEC:$name failed"
+        version="$(cat ".vendored/manifests/$name.version")"
+        commit="$(package_tag_commit "$name/v$version")"
+        [ -n "$commit" ] || fail "$name is at $version: no tag $name/v$version in $SOURCE_URL"
+        [ "$(cat ".vendored/manifests/$name.commit")" = "$commit" ] \
+            || fail "$name's commit is $(cat ".vendored/manifests/$name.commit"), its tag $name/v$version names $commit"
+    done
+    commit "install git-semver and git-cicd"
+    newest="$(released_gv)"
     before="$(git status --porcelain)"
-    run_logged "$log" python3 .vendored/install all || fail "all after the move failed"
+    run_logged "$log" python3 .vendored/install all || fail "all in an up-to-date repository failed"
     expect_in "$log" "changed_count=0"
-    [ "$(git status --porcelain)" = "$before" ] || fail "all after the move changed: $(git status --porcelain)"
-    expect_moved git-vendored
+    [ "$(git status --porcelain)" = "$before" ] \
+        || fail "all in an up-to-date repository changed: $(git status --porcelain)"
+    version="$(cat "$GV_MANIFEST.version")"
+    [ "$version" = "$CANDIDATE" ] || fail "git-vendored is at $version, expected $CANDIDATE"
     if [ -n "$newest" ] && version_below "$newest" "$CANDIDATE"; then
         expect_in "$log" "git-vendored: installed $CANDIDATE, latest of"
         expect_in "$log" "$DOWN_LINE"
@@ -1660,7 +1418,8 @@ case_move_config_registry() {
     if [ "$newest" != "$CANDIDATE" ]; then
         expect_not_in "$log" "::warning::git-vendored: tag "
     fi
-    echo "check-install: git-vendored registered by a _vendor block (madreperla's layout) moved to the package $PACKAGE of $SOURCE_URL; all kept it at $CANDIDATE (newest released: ${newest:-none})"
+    "$CICD" verify || fail "git-cicd verify fails after all"
+    echo "check-install: all in an up-to-date repository changed nothing; git-vendored stays at $CANDIDATE (newest released: ${newest:-none})"
 }
 
 # ws_git <dir> <args...>: git in a scratch repository of the workspace case.
@@ -1800,21 +1559,18 @@ run_case() {
 # Shown on 2026-12-22 (gcd-d294.2): run with a bogus GH_TOKEN, each printed
 # the same as anonymously (scratch paths and ports aside), where any read of
 # GitHub with it would have failed.
-ANONYMOUS_ONLY=" package package-labelled package-override package-bare refused-header workspace "
+ANONYMOUS_ONLY=" package root package-labelled package-override package-bare refused-header workspace "
 
-# run_once <label> [token]: the eight cases, the three regenerate cases, the
-# four package cases, refused-header, manifest-drop, registry-protected, the
-# workspace, then the two moves.
+# run_once <label> [token]: every case, in the order of the header.
 # In the token run the cases of ANONYMOUS_ONLY are left out, each said in one
 # line. Each run ends with its total seconds.
 run_once() {
     local name start=$SECONDS
-    for name in install labelled override remove registry upgrade first unreadable \
+    for name in install labelled override remove registry upgrade unreadable \
             regenerate regenerate-old-limit regenerate-control \
-            package package-labelled package-override package-bare \
+            package root package-labelled package-override package-bare \
             refused-header manifest-drop \
-            registry-protected workspace move \
-            move-config-registry; do
+            registry-protected current workspace; do
         if [ -n "${2:-}" ] && [[ "$ANONYMOUS_ONLY" == *" $name "* ]]; then
             echo "check-install: $1 run, case $name, not run: it reads nothing the token changes (the anonymous run proved it)"
             continue

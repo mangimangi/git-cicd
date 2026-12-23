@@ -10,6 +10,7 @@
 #   cron    Cron    .github/workflows/git-cicd-cron.yml          (generated when a job has cron in on)
 #   manual  <row>   .github/workflows/git-cicd-manual-<job>.yml  (one per job that allows manual runs)
 #
+__SINGLE__
 # Every generated file is fixed text except this file's schedule block (one
 # entry per distinct cron expression among the config's jobs with cron in
 # on), the manual workflows' names, jobs and forms, the open and merge
@@ -17,6 +18,14 @@
 # every workflow, the runner job of each group of config jobs that declare
 # the same secrets and permissions (below) with the report job that goes with them: the only
 # parts of any generated file that vary with the config. With
+__PER_JOB__
+# Every generated file is fixed text except this file's schedule block (one
+# entry per distinct cron expression among the config's jobs with cron in
+# on), the manual workflows' names, jobs and forms, the open and merge
+# workflows' `branches` and, in every workflow, the runner job of each config
+# job its trigger can need (below) with the report job that goes with them:
+# the only parts of any generated file that vary with the config. With
+__END__
 # no such job this file is not generated (GitHub needs an event under on:,
 # and a schedule must never fire with nothing to run); generate removes it
 # and verify fails while it is there. Whoever upgrades git-cicd, or changes
@@ -39,6 +48,7 @@
 # only, validated before it is written), ubuntu-latest when it is absent.
 # It is the one setting of this file that names something of the runner.
 #
+__SINGLE__
 # One runner job where it can be. The platform bills every runner job
 # rounded up to a whole minute, so the first job, `Checks / git-cicd:run`
 # (id `decide`), does the whole
@@ -99,7 +109,46 @@
 # row for a group of one), and `Report / git-cicd:report` reports when
 # there is one. A job's name is never the thing to require: require the
 # commit status `Verdict / git-cicd:verdict`.
+__PER_JOB__
+# One runner job per job (`runner_jobs` is `per-job` in the config). The
+# first runner job, `Checks / git-cicd:run` (id `decide`), posts the pending
+# verdict and decides; it runs no job of the config. For every config job
+# this trigger can need, generate writes a runner job of its own from the
+# template's `run` job: `run-<job>`, named by the job's row. It starts when
+# decide is done, on a machine and a checkout of its own, and is skipped when
+# decide's `own` output does not name its job (a job-level `if`; the names are
+# literal text, so a skipped job shows its row, never an expression). The jobs
+# run in no order: what one leaves in its working tree no other sees. The
+# platform bills every runner job rounded up to a whole minute. Then the last
+# job, `Report / git-cicd:report`, reports over every result and posts the
+# final verdict; it runs only when decide's `own_any` output is true. In a run
+# that needs no job, decide reports and posts the verdict itself.
 #
+# A runner job has its job's permissions (this trigger's default plus the
+# declaration, the higher level winning, written literally: GitHub takes no
+# expression in a job's `permissions`) and one env line per secret the job
+# declares (the secret of that name only; names from the documented set
+# CICD_WRITE_TOKEN and CICD_READ_TOKEN); a script sees a secret only when its
+# job declares it and it is set (the tool removes every other documented
+# name). GITHUB_TOKEN reaches every job.
+#
+# The row name of a runner job is written into this file from the config:
+# `<name> / <repo>:<job>` as a JSON string (a YAML double-quoted scalar), the
+# job name a validated word, and validate refuses a name holding ${{. Every
+# fact about the change reaches the tool as an environment variable or through
+# decide's decisions file, never spliced into a command.
+#
+# Names (the runner adapter's; the tool's rows keep `<name> / <repo>:<job>`):
+# `Checks / git-cicd:run` is the runner job that decides and, in a run that
+# needs no job, reports and posts the verdict. Its id stays `decide` (`needs:
+# decide` and `needs.decide.outputs` name it; the run's page shows only the
+# name). Its steps are named for what each does, in the order they run. Each
+# config job's runner job is its own row, and `Report / git-cicd:report`
+# reports when a job ran. A job's name is never the thing to require: require
+# the commit status `Verdict / git-cicd:verdict`.
+__END__
+#
+__SINGLE__
 # A job that holds nothing runs once per branch in `decide`: on a branch
 # whose head is the commit `decide` checked out, in that checkout; on any
 # other branch, in a git worktree of that branch's head, with the git-cicd
@@ -110,12 +159,23 @@
 # as a matrix over its branches (decide's `own_branches` output; the row is the
 # job's row name with the branch appended), at most `max_parallel` at once,
 # each entry checking out its branch's head.
+__PER_JOB__
+# A job runs once per branch as a matrix over its branches (decide's
+# `own_branches` output; the row is the job's row name with the branch
+# appended), at most `max_parallel` at once, each entry checking out its
+# branch's head.
+__END__
 #
 # Permissions: `contents: read` at the top level. A job that runs the
 # config's scripts gets this trigger's default, `contents: write` and
 # `pull-requests: write`, and checks out its branch's head with full history
+__SINGLE__
 # and tags. `decide` gets that default too, since it runs the jobs that hold
 # nothing, plus `statuses: write` for the Verdict statuses; the report job
+__PER_JOB__
+# and tags. `decide` has that default too, though it runs no script of the
+# config, plus `statuses: write` for the Verdict statuses; the report job
+__END__
 # gets `statuses: write` and `pull-requests: read` to see whether an open
 # pull request owns one.
 #
@@ -192,6 +252,7 @@ jobs:
               --silent < /dev/null
           done
 
+__SINGLE__
       - name: Run the config's jobs (each in its own log group)
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -200,6 +261,7 @@ jobs:
             --decisions="$RUNNER_TEMP/git-cicd/decisions.json" \
             --results="$RUNNER_TEMP/git-cicd/results" --setup --log-groups
 
+__END__
       - name: Upload decisions and results
         if: always() && steps.decide.outputs.own_any == 'true'
         uses: actions/upload-artifact@v4
