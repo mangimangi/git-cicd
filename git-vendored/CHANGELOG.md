@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.7] - 2026-12-23
+
+### Changed
+- `mangimangi/git-vendored` and `mangimangi/git-semver` are retired (archived and private): README and `docs/adoption.md` name them nowhere as a source, the repair of a version before 0.1.0 is the package's bootstrap, and an install still registered to `mangimangi/git-vendored` is said to need the bootstrap to update. No installed file changes behaviour (gcd-90b0)
+- `ci/check-install.sh` reads no retired repository: its real vendor is `mangimangi/git-cicd:git-semver` and its released git-vendored the tags `git-vendored/vX.Y.Z`; the cases `first`, `move` and `move-config-registry` are gone, `root` (a root vendor built locally) and `current` (`all` with everything up to date) are new (gcd-90b0)
+
 ## [0.7.6] - 2026-12-22
 
 ### Added

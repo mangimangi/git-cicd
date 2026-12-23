@@ -2,6 +2,11 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.7.5] - 2026-12-23
+
+### Changed
+- README: `mangimangi/git-semver` is retired (archived and private) and is no longer named as a source to install from (gcd-90b0)
+
 ## [0.7.4] - 2026-12-22
 
 ### Added

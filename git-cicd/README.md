@@ -10,8 +10,8 @@ needed, runs them, and reports every decision, so that "nothing ran" is never
 read as "passed".
 
 It is one Python 3 file with no dependency beyond the standard library and the
-git CLI (`docs build` alone also needs the Python package markdown), vendored by [git-vendored](https://github.com/mangimangi/git-vendored)
-and versioned by [git-semver](https://github.com/mangimangi/git-semver).
+git CLI (`docs build` alone also needs the Python package markdown), vendored by [git-vendored](../git-vendored/README.md)
+and versioned by [git-semver](../git-semver/README.md).
 
 What is built today: the whole interface is validated, and every trigger
 executes: `open` (pull requests), `merge` (a change lands on a branch),
@@ -2151,7 +2151,7 @@ a `docs` section to a copy of this repository's.
 
 **git-cicd is the package `git-cicd` of `mangimangi/git-cicd`: its vendor
 address is `mangimangi/git-cicd:git-cicd`.** It is installed and updated by
-[git-vendored](https://github.com/mangimangi/git-vendored) (0.4.0 or later,
+[git-vendored](../git-vendored/README.md) (0.4.0 or later,
 which installs a package from `git-cicd/install.sh` at the package's tags
 `git-cicd/vX.Y.Z`), through git-vendored's `update-vendored` job. Nothing else
 is the way to install or upgrade it.
@@ -2484,9 +2484,9 @@ Run `release` by hand from the Actions tab (the workflow
 **Release / git-cicd:release**, *Run workflow* on `main`) to tag a merged
 version whose release did not run; it takes no fields. Start an update the
 same way from the workflow **Update Vendored / git-cicd:update-vendored**
-and its own fields: `vendor` (for example `mangimangi/git-semver`),
+and its own fields: `vendor` (for example `mangimangi/git-cicd:git-semver`),
 `version` and `private` (a dropdown of false, true). From the command line:
-`gh workflow run git-cicd-manual-update-vendored.yml --ref main -f vendor=mangimangi/git-semver`,
+`gh workflow run git-cicd-manual-update-vendored.yml --ref main -f vendor=mangimangi/git-cicd:git-semver`,
 and a removal from **Remove Vendored / git-cicd:remove-vendored**
 (`gh workflow run git-cicd-manual-remove-vendored.yml --ref main -f vendor=pearls`).
 `test`, `check-version` and `check-vendored` run on pull requests and have no
