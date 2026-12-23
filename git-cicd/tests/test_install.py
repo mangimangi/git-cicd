@@ -40,6 +40,17 @@ ADDED_AFTER_0_6_1 = ["templates/jobs.json", "templates/setup-docs.sh", *FONTS]
 # the version an install says: git-cicd's at the commit installed
 VERSION = (ROOT / "VERSION").read_text().strip()
 INSTALL_DIR = ".vendored/pkg/git-cicd"
+# what an install lists in its manifest, in install.sh's order
+MANIFEST_FILES = [f"{INSTALL_DIR}/git-cicd",
+                  f"{INSTALL_DIR}/git-host.requires.json",
+                  f"{INSTALL_DIR}/jobs.json",
+                  f"{INSTALL_DIR}/setup-docs.sh",
+                  f"{INSTALL_DIR}/templates/workflows/open.yml",
+                  f"{INSTALL_DIR}/templates/workflows/merge.yml",
+                  f"{INSTALL_DIR}/templates/workflows/cron.yml",
+                  f"{INSTALL_DIR}/templates/workflows/manual.yml",
+                  *[f"{INSTALL_DIR}/{font}" for font in FONTS],
+                  ".vendored/manifests/git-cicd.schema"]
 CONFIG = ".vendored/configs/git-cicd.json"
 WORKFLOW = ".github/workflows/git-cicd-open.yml"
 MERGE = ".github/workflows/git-cicd-merge.yml"
@@ -314,16 +325,7 @@ def test_manifest_lists_installed_files(tmp_path, project):
                          env={"VENDOR_MANIFEST": str(manifest)})
     assert result.returncode == 0
     files = manifest.read_text().splitlines()
-    assert files == [f"{INSTALL_DIR}/git-cicd",
-                     f"{INSTALL_DIR}/git-host.requires.json",
-                     f"{INSTALL_DIR}/jobs.json",
-                     f"{INSTALL_DIR}/setup-docs.sh",
-                     f"{INSTALL_DIR}/templates/workflows/open.yml",
-                     f"{INSTALL_DIR}/templates/workflows/merge.yml",
-                     f"{INSTALL_DIR}/templates/workflows/cron.yml",
-                     f"{INSTALL_DIR}/templates/workflows/manual.yml",
-                     *[f"{INSTALL_DIR}/{font}" for font in FONTS],
-                     ".vendored/manifests/git-cicd.schema"]
+    assert files == MANIFEST_FILES
     assert not any(f.startswith(".github/workflows/") for f in files)
     # the new config has no job, so no workflow at all: not even Open
     assert not (project / WORKFLOW).exists()
@@ -639,33 +641,26 @@ def test_upgrade_from_0_4_2_replaces_the_manual_workflow_by_one_per_job(
     assert verify.returncode == 0, verify.stdout + verify.stderr
 
 
-# ── The package and the handover, through the installed git-vendored ──────
+# ── The package, through the installed git-vendored ───────────────────────
 #
-# A local vendor repository stands in for mangimangi/git-cicd: a clone of
-# this checkout (its history, so v0.5.2, the last root release before the
-# move, is there) with the working tree under test committed on top and
-# tagged git-cicd/v0.6.0 (every later tag removed). The root install.sh
-# that handed a root install over to the package is gone (gcd-478d.3; the
-# root tags keep it), so this world has no root release after v0.5.2. git reaches it
-# by file://, and by the address mangimangi/git-cicd through a url.insteadOf
-# of a scratch global git config (the registry the installer ships names
-# mangimangi/git-cicd). The consumers run this repository's installed
-# git-vendored (.vendored/install and .vendored/lib, copied). No network, no
-# push, no token.
-
-LAST_ROOT_RELEASE = "v0.5.2"
+# A local vendor repository stands in for mangimangi/git-cicd: one commit, the
+# working tree under test, tagged git-cicd/v0.6.0. git reaches it by file://,
+# and by the address mangimangi/git-cicd through a url.insteadOf of a scratch
+# global git config (the registry the installer ships names
+# mangimangi/git-cicd). The consumer runs this repository's installed
+# git-vendored (.vendored/install and .vendored/lib, copied), whichever
+# release that is, so a test here asks it only for a package install: a root
+# install of mangimangi/git-cicd is refused since git-vendored 0.8.0. No
+# network, no push, no token.
 
 
 @pytest.fixture(scope="module")
 def vendor_world(tmp_path_factory):
-    """(file URL of the vendor repository, environment for the consumers'
+    """(file URL of the vendor repository, environment for the consumer's
     commands, in which mangimangi/git-cicd is that repository)."""
-    if subprocess.run(["git", "rev-parse", "-q", "--verify",
-                       f"{LAST_ROOT_RELEASE}^{{commit}}"], cwd=REPO_ROOT,
-                      capture_output=True).returncode != 0:
-        pytest.skip(f"tag {LAST_ROOT_RELEASE} is not in this checkout")
     base = tmp_path_factory.mktemp("world")
     vendor = base / "vendor"
+    vendor.mkdir()
     gitconfig = base / "gitconfig"
     gitconfig.write_text(
         "[user]\n\temail = test@example.com\n\tname = Test\n"
@@ -678,25 +673,12 @@ def vendor_world(tmp_path_factory):
            and k not in ("GH_TOKEN", "CICD_READ_TOKEN")}
     env.update({"GIT_CONFIG_GLOBAL": str(gitconfig),
                 "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0"})
-    subprocess.run(["git", "clone", "-q", "--no-checkout", str(REPO_ROOT),
-                    str(vendor)], check=True, env=env)
-
-    def vgit(*args):
-        return subprocess.run(["git", *args], cwd=vendor, check=True,
-                              capture_output=True, text=True, env=env).stdout
-
-    vgit("checkout", "-q", "-B", "main", LAST_ROOT_RELEASE)
-    vgit("rm", "-r", "-q", "--cached", ".")
-    for rel in vgit("ls-files", "-o").split("\n"):
-        if rel:
-            (vendor / rel).unlink()
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=vendor,
+                   check=True, env=env)
     copy_working_tree(vendor)
-    vgit("add", "-A")
-    vgit("commit", "-q", "--allow-empty", "-m", "the change under test")
-    for tag in vgit("tag", "-l").split():
-        if tag != LAST_ROOT_RELEASE:
-            vgit("tag", "-d", tag)
-    vgit("tag", "git-cicd/v0.6.0")
+    commit_all(vendor, env, "the change under test")
+    subprocess.run(["git", "tag", "git-cicd/v0.6.0"], cwd=vendor, check=True,
+                   env=env)
     return f"file://{vendor}", env
 
 
@@ -747,13 +729,10 @@ def assert_verifies(path, env):
     assert "workflows match config" in result.stdout
 
 
-def test_add_installs_the_package_with_the_files_of_a_root_install(
-        tmp_path, vendor_world):
-    """(a) `.vendored/install <file-url>:git-cicd` installs the package: the
-    manifest lists the same files as a root install of 0.5.2 does (and the
-    jobs git-cicd ships since 0.7.0, jobs.json, the fonts of 0.13.0 and
-    publish-docs' setup of 0.14.0, setup-docs.sh), the
-    registry names the package, and (c) git-cicd verify passes."""
+def test_add_installs_the_package(tmp_path, vendor_world):
+    """`.vendored/install <file-url>:git-cicd` installs the package: the
+    manifest lists exactly the files git-cicd ships, each on disk, the
+    registry names the package, and git-cicd verify passes."""
     url, env = vendor_world
     package = consumer(tmp_path / "package", env)
     result = vendored_install(package, env, f"{url}:git-cicd")
@@ -761,20 +740,6 @@ def test_add_installs_the_package_with_the_files_of_a_root_install(
     assert installed(package, "version") == "0.6.0"
     assert installed(package, "registry") == TEMPLATE_VENDOR
     assert_verifies(package, env)
-
-    root = consumer(tmp_path / "root", env)
-    vendored_install(root, env, "mangimangi/git-cicd", "--version",
-                     LAST_ROOT_RELEASE[1:])
-    assert installed(root, "version") == LAST_ROOT_RELEASE[1:]
-    assert "package" not in installed(root, "registry")
-    assert_verifies(root, env)
-
-    # the same files, the jobs git-cicd ships since 0.7.0 (jobs.json), the
-    # fonts it ships since 0.13.0 and setup-docs.sh since 0.14.0
-    assert sorted(installed(package, "files")) == sorted(
-        installed(root, "files") + [f"{INSTALL_DIR}/jobs.json",
-                                    f"{INSTALL_DIR}/setup-docs.sh"]
-        + [f"{INSTALL_DIR}/{font}" for font in FONTS])
-    assert len(installed(package, "files")) == 9 + len(FONTS)
-    for rel in installed(package, "files"):
+    assert sorted(installed(package, "files")) == sorted(MANIFEST_FILES)
+    for rel in MANIFEST_FILES:
         assert (package / rel).is_file(), rel
