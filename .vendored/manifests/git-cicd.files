@@ -2,6 +2,7 @@
 .vendored/pkg/git-cicd/git-cicd
 .vendored/pkg/git-cicd/git-host.requires.json
 .vendored/pkg/git-cicd/jobs.json
+.vendored/pkg/git-cicd/setup-docs.sh
 .vendored/pkg/git-cicd/templates/fonts/OFL-bricolage-grotesque.txt
 .vendored/pkg/git-cicd/templates/fonts/OFL-ibm-plex-mono.txt
 .vendored/pkg/git-cicd/templates/fonts/OFL-ibm-plex-sans.txt
