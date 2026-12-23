@@ -45,22 +45,28 @@ class FakeAPI:
     """A transport answering from fixtures. routes: path (relative to the
     repository's API address) -> fixture name, a JSON value, or (status,
     fixture name or value or bytes). Unrouted paths answer 404.
-    anonymous: the same, for a request carrying no Authorization header;
-    a path it does not hold is answered from routes."""
+    graphql: the answer to the merge settings' query, in the same forms;
+    None fails the test that asks it."""
 
     def __init__(self):
         self.routes = dict(DEFAULT_ROUTES)
-        self.anonymous = {}
+        self.graphql = None
         self.requests = []
+        self.queries = []
 
     def __call__(self, url, headers):
         self.requests.append((url, dict(headers)))
         assert url.startswith(BASE), url
         path = url[len(BASE):]
-        routes = self.routes
-        if "Authorization" not in headers and path in self.anonymous:
-            routes = self.anonymous
-        answer = routes.get(path, (404, "not_found"))
+        return self.answer(self.routes.get(path, (404, "not_found")))
+
+    def query(self, headers, variables):
+        self.queries.append((dict(headers), dict(variables)))
+        assert self.graphql is not None, "GraphQL was asked"
+        return self.answer(self.graphql)
+
+    @staticmethod
+    def answer(answer):
         if isinstance(answer, Exception):
             raise answer
         status, body = answer if isinstance(answer, tuple) else (200, answer)
@@ -75,6 +81,7 @@ class FakeAPI:
 def api(monkeypatch):
     fake = FakeAPI()
     monkeypatch.setattr(git_cicd, "github_transport", fake)
+    monkeypatch.setattr(git_cicd, "github_query", fake.query)
     monkeypatch.setattr(git_cicd, "_GITHUB_CLIENTS", {})
     return fake
 
@@ -155,16 +162,6 @@ class TestRepositoryFacts:
         assert read("merge.delete_source_branch") is True
         assert read("merge.auto_merge_allowed") is True
 
-    def test_merge_settings_hidden_from_a_read_only_token(self, api):
-        api.routes[""] = "repo_read_only"
-        got = read("merge.methods")
-        assert isinstance(got, git_cicd.Unknown)
-        assert got.reason == (
-            "the token may not read the repository's allow_merge_commit "
-            "setting (it is not in the answer): it needs Administration: "
-            "read")
-        assert read("repository.visibility") == "private"
-
     def test_the_repository_is_read_once(self, api):
         read("merge.methods")
         read("merge.auto_merge_allowed")
@@ -173,7 +170,7 @@ class TestRepositoryFacts:
 
     def test_a_repository_answer_that_is_not_an_object(self, api):
         api.routes[""] = []
-        assert read("merge.methods") == git_cicd.Unknown(
+        assert read("repository.visibility") == git_cicd.Unknown(
             "the host's answer reading the repository is not an object")
 
 
@@ -464,7 +461,8 @@ class TestUnknown:
         assert readme_needs() == git_cicd.GITHUB_NEEDS
 
     @pytest.mark.parametrize("status", [401, 403, 404])
-    @pytest.mark.parametrize("fact", list(SETTINGS))
+    @pytest.mark.parametrize("fact", [f for f in SETTINGS
+                                      if not f.startswith("merge.")])
     def test_a_refusal_is_unknown_naming_what_the_token_needs(
             self, api, fact, status):
         path, scope = SETTINGS[fact]
@@ -514,115 +512,172 @@ class TestUnknown:
         assert read("secret.present", "LAST") is True
 
 
-# ── A weaker token: facts anyone may read ──────────────────────────────────
+# ── The merge settings: REST, else GraphQL ─────────────────────────────────
 
 MERGE_FACTS = {"merge.methods": ["squash"],
                "merge.delete_source_branch": True,
                "merge.auto_merge_allowed": True}
-NEED = ("it needs Administration: read")
+MERGE_KEYS = {
+    "merge.methods": (
+        "allow_merge_commit, allow_squash_merge, allow_rebase_merge",
+        "mergeCommitAllowed, squashMergeAllowed, rebaseMergeAllowed"),
+    "merge.delete_source_branch": ("delete_branch_on_merge",
+                                   "deleteBranchOnMerge"),
+    "merge.auto_merge_allowed": ("allow_auto_merge", "autoMergeAllowed")}
+TOKEN = "tok_SECRET_readonly"
+
+
+def unknown(fact, rest, graphql):
+    keys, names = MERGE_KEYS[fact]
+    return git_cicd.Unknown(
+        f"the host did not show {keys}: the REST answer for the repository "
+        f"{rest}; GraphQL (repository: {names}) {graphql}")
 
 
 @pytest.fixture
-def weaker(api, monkeypatch):
-    """A public repository read with a token lacking Administration: read:
-    the authenticated answer leaves the settings out, the tokenless one
-    (recorded shape) carries them."""
-    monkeypatch.setenv("CICD_READ_TOKEN", "tok_SECRET_weaker")
-    api.routes[""] = "repo_weaker_token"
-    api.anonymous[""] = "repo_anonymous"
+def readonly(api, monkeypatch):
+    """A repository read with a read-only token: the REST answer leaves the
+    settings out, GraphQL's carries them."""
+    monkeypatch.setenv("CICD_READ_TOKEN", TOKEN)
+    api.routes[""] = "repo_read_only"
+    api.graphql = "graphql_merge_settings"
     return api
 
 
-class TestWeakerToken:
+class TestMergeSettings:
     @pytest.mark.parametrize("fact", list(MERGE_FACTS))
-    def test_no_token_reads_the_settings(self, api, fact):
-        api.routes[""] = "repo_anonymous"
+    def test_graphql_carries_what_rest_lacks(self, readonly, fact):
         assert read(fact) == MERGE_FACTS[fact]
 
-    @pytest.mark.parametrize("fact", list(MERGE_FACTS))
-    def test_a_weaker_token_reads_the_same(self, weaker, fact):
-        assert read(fact) == MERGE_FACTS[fact]
-
-    def test_the_fallback_read_carries_no_token(self, weaker):
+    def test_one_query_for_all(self, readonly):
         for fact in MERGE_FACTS:
             read(fact)
-        assert [u for u, _ in weaker.requests] == [BASE, BASE]
-        first, fallback = (h for _, h in weaker.requests)
-        assert first["Authorization"] == "Bearer tok_SECRET_weaker"
-        assert "Authorization" not in fallback
-        assert all("tok_SECRET" not in v for v in fallback.values())
+        assert [u for u, _ in readonly.requests] == [BASE]
+        (headers, variables), = readonly.queries
+        assert headers["Authorization"] == f"Bearer {TOKEN}"
+        assert variables == {"owner": "owner", "name": "repo-a"}
 
-    def test_a_full_answer_needs_no_fallback(self, api, monkeypatch):
-        monkeypatch.setenv("CICD_READ_TOKEN", "tok_SECRET_weaker")
+    def test_a_full_rest_answer_makes_no_query(self, api, monkeypatch):
+        monkeypatch.setenv("CICD_READ_TOKEN", TOKEN)
         for fact in MERGE_FACTS:
             assert read(fact) == MERGE_FACTS[fact]
         assert len(api.requests) == 1
+        assert api.queries == []
 
-    def test_no_token_makes_no_second_read(self, api):
-        api.routes[""] = "repo_weaker_token"
-        assert isinstance(read("merge.methods"), git_cicd.Unknown)
-        assert len(api.requests) == 1
+    def test_only_the_missing_settings_come_from_graphql(self, readonly):
+        readonly.routes[""] = {"allow_merge_commit": True,
+                               "allow_squash_merge": False}
+        readonly.graphql = {"data": {"repository": {
+            "mergeCommitAllowed": False, "squashMergeAllowed": True,
+            "rebaseMergeAllowed": True}}}
+        assert read("merge.methods") == ["merge", "rebase"]
 
-    @pytest.mark.parametrize("fact,key", [
-        ("merge.methods", "allow_merge_commit"),
-        ("merge.delete_source_branch", "delete_branch_on_merge"),
-        ("merge.auto_merge_allowed", "allow_auto_merge")])
-    @pytest.mark.parametrize("anonymous", [
-        (404, "not_found"),           # a private repository: not seen at all
-        "repo_weaker_token",          # seen, but without the setting
-        (500, b"oops"),
-        (200, b"<html>"),
-        [],
-        urllib.error.URLError("no route to host")])
-    def test_neither_read_shows_it(self, weaker, fact, key, anonymous):
-        weaker.anonymous[""] = anonymous
+    def test_graphql_answers_when_rest_does_not(self, readonly):
+        readonly.routes[""] = (500, b"oops")
+        assert read("merge.methods") == ["squash"]
+
+    @pytest.mark.parametrize("fact", list(MERGE_FACTS))
+    @pytest.mark.parametrize("answer,words", [
+        ({"data": {"repository": {}}}, "answered without it"),
+        ({"data": {"repository": None}}, "answered without it"),
+        ({"data": None}, "answered without it"),
+        ("graphql_not_found",
+         "answered an error: Could not resolve to a Repository with the "
+         "name 'owner/repo-a'."),
+        ({"errors": ["odd"]}, "answered an error: odd"),
+        ({"errors": "odd"}, "answered an error: odd"),
+        ((401, {"message": "Bad credentials"}),
+         "failed: github.com answered HTTP 401 (github.com said: Bad "
+         "credentials)"),
+        ((502, b"<html>\nbad</html>"),
+         "failed: github.com answered HTTP 502 (github.com said: <html> "
+         "bad</html>)"),
+        (b"<html>", "answered something that is not JSON"),
+        ([], "answered something that is not an object"),
+        (urllib.error.URLError("no route to host"),
+         "could not be reached: no route to host")])
+    def test_neither_carries_it(self, readonly, fact, answer, words):
+        readonly.graphql = answer
         got = read(fact)
-        assert got == git_cicd.Unknown(
-            f"the token may not read the repository's {key} setting (it is "
-            f"not in the answer): {NEED}")
-        assert readme_needs()[fact] == "Administration: read"
+        assert got == unknown(fact, "does not carry it", words)
+        assert ": read" not in got.reason   # names no permission
 
-    def test_a_private_repository_stays_unknown(self, api, monkeypatch):
-        monkeypatch.setenv("CICD_READ_TOKEN", "tok_SECRET_weaker")
+    @pytest.mark.parametrize("answer,words", [
+        ((403, {"message": "Forbidden"}),
+         "github.com answered HTTP 403 (github.com said: Forbidden)"),
+        ((404, {"message": "Not Found"}),
+         "github.com answered HTTP 404 (github.com said: Not Found)"),
+        ((500, b""), "github.com answered HTTP 500"),
+        ([], "the host's answer reading the repository is not an object"),
+        (urllib.error.URLError("no route to host"),
+         "the host could not be reached reading the repository: no route to "
+         "host")])
+    def test_rest_fails_and_graphql_lacks_it(self, readonly, answer, words):
+        readonly.routes[""] = answer
+        readonly.graphql = {"data": {"repository": None}}
+        assert read("merge.auto_merge_allowed") == unknown(
+            "merge.auto_merge_allowed", f"was not read: {words}",
+            "answered without it")
+
+    def test_a_failed_query_is_not_repeated(self, readonly):
+        readonly.graphql = (500, b"")
+        for fact in MERGE_FACTS:
+            read(fact)
+        assert len(readonly.queries) == 1
+
+    def test_without_a_token_graphql_is_not_asked(self, api):
         api.routes[""] = "repo_read_only"
-        assert read("merge.methods") == git_cicd.Unknown(
-            "the token may not read the repository's allow_merge_commit "
-            "setting (it is not in the answer): it needs Administration: "
-            "read")
-        assert read("repository.visibility") == "private"
+        assert read("merge.auto_merge_allowed") == unknown(
+            "merge.auto_merge_allowed", "does not carry it",
+            "was not asked (it takes a token, and CICD_READ_TOKEN is not "
+            "set)")
+        assert api.queries == []
 
-    def test_only_get_and_no_token_on_the_fallback(self, monkeypatch):
-        """Through the real transport: every request a GET, and the
-        tokenless one without an Authorization header."""
-        fake = FakeAPI()
-        fake.routes[""] = "repo_weaker_token"
-        fake.anonymous[""] = "repo_anonymous"
-        seen = []
+    @pytest.mark.parametrize("answer", [
+        (401, {"message": f"bad {TOKEN}"}),
+        (502, f"bad {TOKEN}".encode()),
+        {"errors": [{"message": f"bad {TOKEN}"}]},
+        urllib.error.URLError(f"bad {TOKEN}")])
+    def test_the_token_is_in_no_reason(self, readonly, answer):
+        readonly.graphql = answer
+        got = read("merge.methods")
+        assert "bad ***" in got.reason
+        assert TOKEN not in got.reason
+        readonly.routes[""] = (403, {"message": f"bad {TOKEN}"})
+        git_cicd._GITHUB_CLIENTS.clear()
+        assert TOKEN not in read("merge.methods").reason
 
-        class Response(io.BytesIO):
-            status = 200
+    def test_they_need_what_every_token_has(self):
+        for fact in MERGE_FACTS:
+            assert readme_needs()[fact] == "Metadata: read"
 
-            def __enter__(self):
-                return self
+    def test_the_request_through_the_one_boundary(self, monkeypatch):
+        """The real github_query: one POST of the fixed query to /graphql
+        through http_send, the token in its header only."""
+        sent = []
 
-            def __exit__(self, *exc):
-                return False
+        def send(method, url, headers, body, timeout=60):
+            sent.append((method, url, headers, body))
+            if method == "GET":
+                return 200, json.dumps(fixture("repo_read_only"))
+            return 200, json.dumps(fixture("graphql_merge_settings"))
 
-        def urlopen(request, timeout=None):
-            headers = dict(request.header_items())
-            seen.append((request.get_method(), headers))
-            assert request.data is None
-            return Response(fake(request.full_url, headers)[1])
-
-        monkeypatch.setenv("CICD_READ_TOKEN", "tok_SECRET_weaker")
-        monkeypatch.setattr(git_cicd.urllib.request, "urlopen", urlopen)
+        monkeypatch.setenv("CICD_READ_TOKEN", TOKEN)
+        monkeypatch.setattr(git_cicd, "http_send", send)
         monkeypatch.setattr(git_cicd, "_GITHUB_CLIENTS", {})
         for fact in MERGE_FACTS:
             assert read(fact) == MERGE_FACTS[fact]
-        assert [m for m, _ in seen] == ["GET", "GET"]
-        # urllib capitalizes header names as "Authorization".
-        assert "Authorization" in seen[0][1]
-        assert "Authorization" not in seen[1][1]
+        assert [(m, u) for m, u, _, _ in sent] == [
+            ("GET", BASE), ("POST", "https://api.github.com/graphql")]
+        _, url, headers, body = sent[1]
+        assert headers["Authorization"] == f"Bearer {TOKEN}"
+        assert TOKEN not in url and TOKEN.encode() not in body
+        data = json.loads(body)
+        assert data["variables"] == {"owner": "owner", "name": "repo-a"}
+        assert data["query"] == (
+            "query($owner: String!, $name: String!) { repository(owner: "
+            "$owner, name: $name) { mergeCommitAllowed squashMergeAllowed "
+            "rebaseMergeAllowed deleteBranchOnMerge autoMergeAllowed } }")
 
 
 # ── Token and read-only ─────────────────────────────────────────────────────
