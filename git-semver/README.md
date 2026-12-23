@@ -25,7 +25,7 @@ git-semver is the package `git-semver` of [`mangimangi/git-cicd`](https://github
 
 git-vendored runs the package's installer, `git-semver/install.sh`, from a checkout of the repository at the tag. The installer takes the version as `X.Y.Z`, `vX.Y.Z` or `git-semver/vX.Y.Z` (or a 40-character commit id) and refuses anything else, another package's tag among it, naming what it was given; `install.sh`'s header lists its environment. The registry it ships (in [`templates/config.json`](templates/config.json)) names `mangimangi/git-cicd` and the package `git-semver`, so updates come from that package's tags.
 
-**Until the owner releases `git-semver/v0.6.0`** (the first release from `mangimangi/git-cicd`), installs come from [mangimangi/git-semver](https://github.com/mangimangi/git-semver), which stays git-semver's released source (`.vendored/install mangimangi/git-semver`, releases `vX.Y.Z` up to 0.5.1). A repository that installed git-semver from there keeps updating from there (its registry names that repository) until it is moved to the package.
+`mangimangi/git-semver`, where git-semver was released up to 0.5.1, is retired (archived and private): nothing is installed from there. A repository whose registry still names it is moved to the package by the first command above.
 
 ### What gets installed
 
