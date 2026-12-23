@@ -19,7 +19,12 @@ import json
 import os
 from pathlib import Path
 
+import pytest
+
 from conftest import REPO_ROOT
+
+# The include lines read the installed jobs files.
+pytestmark = pytest.mark.installed_tools
 
 ROOT = REPO_ROOT
 PACKAGE = "git-vendored"

@@ -18,6 +18,9 @@ from pathlib import Path
 
 import pytest
 
+# The installed git-cicd and git-vendored's installed jobs file.
+pytestmark = pytest.mark.installed_tools
+
 PACKAGE = Path(__file__).resolve().parent.parent
 ROOT = PACKAGE.parent
 CONFIG = ROOT / ".vendored" / "configs" / "git-cicd.json"

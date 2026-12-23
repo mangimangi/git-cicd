@@ -41,6 +41,12 @@ from pathlib import Path
 
 import pytest
 
+# The marker installed_tools and its guard: a test that reads the tools
+# installed under this repository's .vendored/ unmarked fails.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ci" / "pytest-plugins"))
+import installed_tools  # noqa: E402, F401 - first, to see what is read below
+pytest_plugins = ["installed_tools"]
+
 TOKEN_ENV_VARS = ("CICD_WRITE_TOKEN", "CICD_READ_TOKEN", "VENDOR_PAT",
                   "GH_TOKEN", "GITHUB_TOKEN")
 OVERRIDE_ENV_VARS = ("VENDORED_OVERRIDES",)

@@ -52,7 +52,10 @@ def test_outer_vendor_pat_is_not_seen_by_a_test(tmp_path):
                VENDOR_PAT="outer-fake-pat", GH_TOKEN="outer-fake-gh",
                GITHUB_TOKEN="outer-fake-gt",
                # The inner run measures nothing: keep coverage out of it.
-               COVERAGE_PROCESS_START="")
+               COVERAGE_PROCESS_START="",
+               # The copied conftest.py loads the plugin of the marker
+               # installed_tools, which is found from the original's place.
+               PYTHONPATH=str(TESTS_DIR.parents[1] / "ci" / "pytest-plugins"))
     result = subprocess.run(
         [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
          str(tmp_path)],

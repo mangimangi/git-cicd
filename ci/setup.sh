@@ -4,7 +4,8 @@
 # ci/test.sh named (git-cicd, git-vendored, git-semver or ci) uses. A job's
 # `setup` is one file without arguments, so each job `test-<suite>` names
 # ci/setup-<suite>.sh, which calls this script with its suite. An unknown name
-# installs nothing and exits 2.
+# installs nothing and exits 2. The job `check-upgrade` names
+# ci/setup-check-upgrade.sh, which calls it with git-cicd.
 #
 # git-cicd: a virtualenv ($CACHE/venv-<floor>) with pytest, pytest-cov,
 # coverage, pytest-xdist (with which ci/test.sh runs pytest in parallel),

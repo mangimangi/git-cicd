@@ -20,6 +20,9 @@ import pytest
 from tests.conftest import (REPO_ROOT, Repo, copy_committed_vendored, git_cicd,
                             own_tool, own_tool_path, vendor_check)
 
+# The include lines read the installed jobs files.
+pytestmark = pytest.mark.installed_tools
+
 
 GIT_VENDORED_JOBS = ".vendored/pkg/git-vendored/jobs.json"
 GIT_SEMVER_JOBS = ".vendored/pkg/git-semver/jobs.json"
@@ -223,10 +226,15 @@ def test_check_upgrade_is_an_own_job_with_no_secret():
     assert upgrade["on"] == ["open"] and upgrade["branches"] == ["**"]
     assert upgrade["paths"] == ["git-cicd/**", "git-vendored/**",
                                 "git-semver/**", "ci/**"]
-    assert upgrade["steps"] == [["ci/check-upgrade"]]
+    assert upgrade["setup"] == "ci/setup-check-upgrade.sh"
+    # then the tests that use the installed tools, with the commit under
+    # test installed in a scratch copy
+    assert upgrade["steps"] == [["ci/check-upgrade"],
+                                ["ci/check-installed-tools.sh"]]
     assert upgrade["secrets"] == [] and upgrade["permissions"] == {}
     assert upgrade["manual"] is True and upgrade["inputs"] == {}
-    assert os.access(REPO_ROOT / "ci" / "check-upgrade", os.X_OK)
+    for script in ("check-upgrade", "check-installed-tools.sh"):
+        assert os.access(REPO_ROOT / "ci" / script, os.X_OK), script
     assert not any("git-dev" in path for path in config["includes"])
 
 
@@ -531,6 +539,8 @@ def test_an_install_pull_request_needs_only_cheap_jobs(files):
     ("ci/check-upgrade.baselines.json", [CI]),
     ("ci/setup.sh", list(TEST_JOBS)),
     ("ci/test.sh", list(TEST_JOBS)),
+    # every suite's conftest.py loads the guard of the marker installed_tools
+    ("ci/pytest-plugins/installed_tools.py", list(TEST_JOBS)),
     # the registry's repository-owned fields are edited here, by hand
     (".vendored/manifests/git-semver.registry", [CICD]),
     (".vendored/configs/git-semver.json", list(TEST_JOBS)),
@@ -563,7 +573,9 @@ def own(repo, tmp_path):
     """A repository with this repository's ci/ scripts and config, the
     included jobs.json files, and fake vendored tools (git-vendored's
     shipped step scripts among them)."""
-    for name in ("check-vendored.sh", "check-upgrade", "setup.sh", "test.sh",
+    for name in ("check-vendored.sh", "check-upgrade",
+                 "check-installed-tools.sh", "setup-check-upgrade.sh",
+                 "setup.sh", "test.sh",
                  *(f"setup-{job.removeprefix('test-')}.sh"
                    for job in TEST_JOBS)):
         dest = repo.path / "ci" / name

@@ -436,6 +436,7 @@ def test_generated_files_are_named_for_their_triggers():
     assert git_cicd.manual_workflow_path("release") == manual_path("release")
 
 
+@pytest.mark.installed_tools
 def test_this_repository_is_migrated():
     assert not (REPO_ROOT / LEGACY).exists()
     config = git_cicd.load_config(str(REPO_ROOT))
@@ -456,6 +457,7 @@ def test_this_repository_is_migrated():
         assert (REPO_ROOT / path).read_text() == text, path
 
 
+@pytest.mark.installed_tools
 def test_open_file_is_unchanged_from_the_committed_copy(tool_repo):
     """The open workflow stays byte-identical as the other triggers are
     built: the committed copy in this repository is what the installed
@@ -1470,6 +1472,7 @@ def test_verify_fails_until_the_form_is_regenerated(tool_repo, change):
     assert tool_repo.run("verify").returncode == 0
 
 
+@pytest.mark.installed_tools
 def test_open_merge_cron_ignore_inputs_and_manual_flags(tool_repo):
     """Only the manual template holds the form: the open, merge and cron
     files are what their templates give, whatever the inputs and flags, and

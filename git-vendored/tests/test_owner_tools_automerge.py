@@ -22,6 +22,9 @@ import pytest
 
 from conftest import REPO_ROOT
 
+# The installed installer is what is tested.
+pytestmark = pytest.mark.installed_tools
+
 INSTALLED = REPO_ROOT / ".vendored" / "install"
 
 

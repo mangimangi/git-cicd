@@ -44,7 +44,9 @@ The repository's own jobs are in `.vendored/configs/git-cicd.json` and their
 scripts in `ci/`, one test job per suite (`test-git-cicd`,
 `test-git-vendored`, `test-git-semver`, `test-ci`), each needed only when a
 file its suite reads changes; a pull request that installs a release here
-needs no suite, only `check-vendored` and `check-version`. Each needed job
+needs no suite, only `check-vendored` and `check-version`: the job
+`check-upgrade` has run the tests that use the installed tools with the
+release's commit installed, before its tag. Each needed job
 runs in a runner job of its own, at the same time as the others
 (`"runner_jobs": "per-job"`), and one report gives the one verdict. A merge
 into `main` that changes what the documentation site is built from publishes
