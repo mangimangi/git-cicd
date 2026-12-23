@@ -111,7 +111,7 @@ class TestInstalled:
         return path
 
     def run_install(self, cwd, version="1.2.3"):
-        env = dict(os.environ, VENDOR_CHECKOUT=str(ROOT))
+        env = dict(os.environ, VENDOR_CHECKOUT=str(ROOT.parent))
         env.pop("VENDOR_MANIFEST", None)
         return subprocess.run(["bash", str(ROOT / "install.sh"), version],
                               cwd=str(cwd), env=env, capture_output=True,

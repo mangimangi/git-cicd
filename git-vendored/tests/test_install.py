@@ -2342,12 +2342,12 @@ class TestAutoInstallAndCycleDetection:
     def test_resolve_deps_install_mode(self, mock_install_new, tmp_repo, capsys):
         """Missing dep in install mode triggers install_new_vendor call."""
         mock_install_new.return_value = {"changed": True}
-        deps = {"git-semver": {"repo": "mangimangi/git-semver"}}
+        deps = {"git-semver": {"repo": "owner/git-semver"}}
 
         inst.resolve_deps(deps, "token", "install")
         mock_install_new.assert_called_once()
         call_args = mock_install_new.call_args
-        assert call_args[0][0] == "mangimangi/git-semver"
+        assert call_args[0][0] == "owner/git-semver"
         assert call_args[0][1] == "latest"
         assert call_args[1]["name"] == "git-semver"
 
@@ -3539,7 +3539,7 @@ class TestMainCLIPaths:
 # ── Tests: registry refresh on update (gv-05c2.2) ─────────────────────────
 
 OLD_CICD_REGISTRY = {
-    "repo": "mangimangi/git-cicd",
+    "repo": "owner/git-cicd",
     "install_branch": "chore/install-git-cicd",
     "protected": [".vendored/pkg/git-cicd/**"],
     "allowed": [".vendored/configs/git-cicd.json",
@@ -3547,7 +3547,7 @@ OLD_CICD_REGISTRY = {
 }
 
 NEW_CICD_VENDOR = {
-    "repo": "mangimangi/git-cicd",
+    "repo": "owner/git-cicd",
     "install_branch": "chore/install-git-cicd",
     "protected": [".vendored/pkg/git-cicd/**"],
     "allowed": [".vendored/configs/git-cicd.json",
@@ -3666,7 +3666,7 @@ class TestRegistryRefresh:
         _setup_cicd_repo(tmp_repo, OLD_CICD_REGISTRY)
         shipped = {k: v for k, v in NEW_CICD_VENDOR.items() if k != "repo"}
         _upgrade(tmp_repo, dict(OLD_CICD_REGISTRY), vendor_block=shipped)
-        assert _registry(tmp_repo)["repo"] == "mangimangi/git-cicd"
+        assert _registry(tmp_repo)["repo"] == "owner/git-cicd"
 
     def test_no_shipped_registry_keeps_existing(self, tmp_repo):
         _setup_cicd_repo(tmp_repo, OLD_CICD_REGISTRY)
@@ -4288,7 +4288,7 @@ class TestVendorArgument:
     def test_padded_owner_repo_of_registered_vendor_updates(self, make_config,
                                                             capsys):
         make_config({"vendors": {"git-cicd": NEW_CICD_VENDOR}})
-        update, add, _ = self._run([" mangimangi/git-cicd "])
+        update, add, _ = self._run([" owner/git-cicd "])
         add.assert_not_called()
         update.assert_called_once()
         args, kwargs = update.call_args
@@ -4299,7 +4299,7 @@ class TestVendorArgument:
 
     def test_owner_repo_of_registered_vendor_updates(self, make_config):
         make_config({"vendors": {"git-cicd": NEW_CICD_VENDOR}})
-        update, add, _ = self._run(["mangimangi/git-cicd", "--version", "0.0.4",
+        update, add, _ = self._run(["owner/git-cicd", "--version", "0.0.4",
                                     "--force", "--deps", "install"])
         add.assert_not_called()
         args, kwargs = update.call_args
@@ -4308,7 +4308,7 @@ class TestVendorArgument:
 
     def test_owner_repo_registered_under_other_name_updates(self, make_config):
         make_config({"vendors": {"cicd": NEW_CICD_VENDOR}})
-        update, add, _ = self._run(["mangimangi/git-cicd"])
+        update, add, _ = self._run(["owner/git-cicd"])
         assert update.call_args[0][0] == "cicd"
         add.assert_not_called()
 
@@ -4326,7 +4326,7 @@ class TestVendorArgument:
             self._run(["someone/git-cicd"])
         assert exc.value.code == 1
         out = capsys.readouterr().out
-        assert "mangimangi/git-cicd" in out and "someone/git-cicd" in out
+        assert "owner/git-cicd" in out and "someone/git-cicd" in out
 
     def test_name_registered_for_other_repo_fails(self, make_config, capsys):
         make_config({"vendors": {"tool": SAMPLE_VENDOR}})

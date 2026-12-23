@@ -430,6 +430,7 @@ printf '%s\\n' "$VENDOR_INSTALL_DIR/tool.sh" > "$VENDOR_MANIFEST"
 """
 
 GV_REGISTRY = {
+    "package": "git-vendored",
     "install_branch": "chore/install-git-vendored",
     "protected": [".vendored/**", ".github/workflows/install-vendored.yml",
                   ".github/workflows/check-vendor.yml"],
@@ -448,13 +449,15 @@ def broken_candidate():
 def git_vendored_release(vendor_repo, version):
     """A file:// git-vendored at `version`: this commit's code."""
     repo = vendor_repo("git-vendored")
-    shutil.copy(ROOT / "install.sh", repo.path / "install.sh")
+    package = repo.path / "git-vendored"
+    package.mkdir()
+    shutil.copy(ROOT / "install.sh", package / "install.sh")
     shutil.copy(ROOT / "git-host.requires.json",
-                repo.path / "git-host.requires.json")
-    shutil.copytree(ROOT / "templates", repo.path / "templates",
+                package / "git-host.requires.json")
+    shutil.copytree(ROOT / "templates", package / "templates",
                     ignore=shutil.ignore_patterns("__pycache__"))
     repo.commit("release")
-    repo.tag(f"v{version}")
+    repo.tag(f"git-vendored/v{version}")
     return repo
 
 
@@ -507,7 +510,8 @@ class TestBrokenInstalledInstaller:
         result = run_program(".vendored/install", [target], path)
         out = result.stdout + result.stderr
         assert result.returncode == 0, out
-        assert "handing the update over to git-vendored v9.0.0" in out
+        assert ("handing the update over to git-vendored "
+                "git-vendored/v9.0.0") in out
         assert "broken installer proper" not in out
         manifests = path / ".vendored" / "manifests"
         assert (manifests / "git-vendored.version").read_text().strip() == \

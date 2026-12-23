@@ -2391,22 +2391,13 @@ is the way to install or upgrade it.
 4. Upgrades are the same job, started with the vendor `git-cicd` (or `all`);
    each one opens a new install pull request.
 
-**An existing install follows by itself.** Before 0.6.0 git-cicd was released
-at the root of `mangimangi/git-cicd` (tags `vX.Y.Z`), and installs made then
-are root vendors of `mangimangi/git-cicd`. The last root release, `v0.6.0`,
-installs the package from the same commit and ships the registry that names
-it (`"package": "git-cicd"`), so the next update of such an install brings it
-to 0.6.0 and from then on it follows `git-cicd/vX.Y.Z`; nobody edits
-anything. A repository whose git-vendored is older than 0.4.0 (which cannot
-install a package) takes the repository's newest release, whichever package's
-tag it is, and stays a root vendor until it updates git-vendored. From 0.6.1
-both installers take what such a git-vendored hands them: a version
-(`X.Y.Z`, `vX.Y.Z`), the package's tag (`git-cicd/vX.Y.Z`, also as the
-`vgit-cicd/vX.Y.Z` it puts in `VENDOR_REF`) or another package's tag
-(`<package>/vX.Y.Z`, which installs git-cicd as it is at that commit and says
-on stderr that updating git-vendored to 0.4.0 or later stops it); a full
-commit id (an override of git-vendored) is taken as given. Anything else
-fails, naming what was given. The version an install reports is
+**An install from before the package is refused.** git-cicd is installed only
+as the package `mangimangi/git-cicd:git-cicd`. git-vendored (from 0.8.0 on)
+stops in one line, with nothing changed, on a git-cicd registered to the root
+of `mangimangi/git-cicd` (a registry with no `package`, from before 0.6.0);
+its README, "An install that is refused", has the remedy. The installer takes
+a version (`X.Y.Z`, `vX.Y.Z`), the package's tag (`git-cicd/vX.Y.Z`) or a full
+commit id (an override of git-vendored). The version an install reports is
 `git-cicd/VERSION` at the commit it installs.
 
 **The one exception is git-vendored itself.** A repository with no `.vendored/`
@@ -2628,8 +2619,7 @@ git-cicd checks, releases and updates itself with itself. It is the package
 `git-cicd/git-cicd`, its installer `git-cicd/install.sh`, templates under
 `git-cicd/templates/`, tests under `git-cicd/tests/` and
 `git-cicd/tests/bats/`); the job scripts are in `ci/` at the repository's
-root, and so is the root `install.sh`, which hands installs made before the
-package over to it. Its workflows run the package's script,
+root. Its workflows run the package's script,
 `git-cicd/git-cicd`, so CI tests the code in the pull request. Its own
 config declares the jobs below (with git-vendored's own `check-install` and
 `check-vendor-contract`, described in git-vendored's README) and takes
@@ -2701,9 +2691,7 @@ the templates) raises the package's version in the same pull request: run
 `.vendored/pkg/git-semver/git-semver bump patch --subdir git-cicd --no-push`
 (or `minor`, `major`; `--description "..."` sets the changelog entry) on the
 branch, which updates `git-cicd/VERSION` and `git-cicd/CHANGELOG.md` and
-commits them, and push that commit. The root component keeps the series of
-the root `install.sh` alone (`VERSION`, its changelog off); its last release
-is `v0.6.1`. `check-version` fails the pull request until the version is
+commits them, and push that commit. `check-version` fails the pull request until the version is
 higher than `main`'s. Merging into `main` runs `release`, which tags the
 merged commit with that version (`git-cicd/vX.Y.Z`) and publishes its GitHub
 release; nothing is pushed to `main` and no `latest` tag is moved. A merge
