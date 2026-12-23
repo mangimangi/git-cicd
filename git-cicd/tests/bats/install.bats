@@ -46,6 +46,7 @@ install() {
         cmp "$ROOT/templates/workflows/$trigger.yml" \
             "$INSTALL_DIR/templates/workflows/$trigger.yml"
     done
+    diff -r "$ROOT/templates/fonts" "$INSTALL_DIR/templates/fonts"
     cmp "$ROOT/templates/config.json" .vendored/configs/git-cicd.json
     cmp "$ROOT/templates/config.schema" .vendored/manifests/git-cicd.schema
     [ ! -e .github/workflows/git-cicd-open.yml ]   # no job has open
@@ -61,6 +62,16 @@ install() {
         "$INSTALL_DIR/templates/workflows/merge.yml" \
         "$INSTALL_DIR/templates/workflows/cron.yml" \
         "$INSTALL_DIR/templates/workflows/manual.yml" \
+        "$INSTALL_DIR/templates/fonts/bricolage-grotesque-latin-opsz-normal.woff2" \
+        "$INSTALL_DIR/templates/fonts/ibm-plex-sans-latin-400-normal.woff2" \
+        "$INSTALL_DIR/templates/fonts/ibm-plex-sans-latin-600-normal.woff2" \
+        "$INSTALL_DIR/templates/fonts/ibm-plex-mono-latin-400-normal.woff2" \
+        "$INSTALL_DIR/templates/fonts/ibm-plex-mono-latin-500-normal.woff2" \
+        "$INSTALL_DIR/templates/fonts/ibm-plex-mono-latin-600-normal.woff2" \
+        "$INSTALL_DIR/templates/fonts/OFL-bricolage-grotesque.txt" \
+        "$INSTALL_DIR/templates/fonts/OFL-ibm-plex-sans.txt" \
+        "$INSTALL_DIR/templates/fonts/OFL-ibm-plex-mono.txt" \
+        "$INSTALL_DIR/templates/fonts/SOURCES.md" \
         .vendored/manifests/git-cicd.schema)" ]
     # the generated workflows are the repository's to commit, never protected
     ! grep -q '^\.github/workflows/' "$MANIFEST"

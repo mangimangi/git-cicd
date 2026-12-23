@@ -57,7 +57,7 @@ Top level:
 | `manual_role` | `"admin"` or `"write"` | `"admin"` | who may start a manual run: only an admin of the repository, or anyone who can write to it; see [Who can start a manual run](#who-can-start-a-manual-run) |
 | `runner` | a label, or a non-empty array of labels (letters, digits, `.`, `_`, `-`) | `"ubuntu-latest"` | **a setting of the runner adapter**: `runs-on` of every generated runner job; see [The runner](#the-runner) |
 | `include` | array of include lines | none | jobs taken from files in the repository, each with the most it may ask for; see [Inheriting a job from a file (include)](#inheriting-a-job-from-a-file-include) |
-| `docs` | object | none | what `git-cicd docs build` renders: the site's title, the packages' contracts, the output directory and the steps that add pages; see [A documentation site](#a-documentation-site) |
+| `docs` | object | none | what `git-cicd docs build` renders: the site's title, the front page's `intro` and `flow`, the packages' contracts, the output directory and the steps that add pages; see [A documentation site](#a-documentation-site) |
 | `_vendor` | anything | | git-vendored's registry key; ignored by git-cicd |
 
 Any other key is refused, including `_comment_*` keys: comments belong here,
@@ -2030,6 +2030,11 @@ The config's `docs` section says what to render (its fields are described in
 {
   "docs": {
     "title": "my tools",
+    "intro": "Two programs that live in a repository under `.vendored/`.",
+    "flow": [
+      {"label": "Change", "text": "A pull request opens."},
+      {"label": "Verdict", "text": "One status says whether it may merge."}
+    ],
     "contracts": ["tool-a/contract.json", "tool-b/contract.json"],
     "out": "_site",
     "steps": [["ci/docs-pages.sh", "--all"]]
@@ -2037,6 +2042,17 @@ The config's `docs` section says what to render (its fields are described in
 }
 ```
 
+- **Front page.** The title, large; `intro` (optional), a paragraph written as
+  one line of Markdown, so it can hold `` `code` ``; `flow` (optional), a
+  strip of steps, each an object with a `label` and a `text`, both one line of
+  plain text, the last one drawn inverted. Without them the page has neither.
+  Then each package as a large row: its name, its summary, its version (the
+  line in the `VERSION` file beside its `contract.json`; without that file no
+  version is shown, and one that is not a single non-empty line fails the
+  build, exit 2) and how many config files, jobs and commands its contract
+  has, zero left out. Last, the page of shared files and variables and the
+  pages the steps wrote. A hyphen that ends a word of the title (`git- tools`)
+  is drawn as a heavy bar.
 - **Contracts.** One page each, in this order: its config files (each
   section headed by the file it comes from, with the keys its schema
   declares: git-vendored's `fields` format or JSON Schema), its jobs, its
@@ -2063,11 +2079,19 @@ The config's `docs` section says what to render (its fields are described in
 - **Output.** `out` (default `_site`, at the repository's root; `--out DIR`
   names another) is emptied and rewritten each build; a non-empty directory
   that holds no site `docs build` wrote (its marker file `.git-cicd-docs`)
-  is refused. The site is static HTML and one CSS file with relative links
-  only, so `index.html` opens from disk; a page fetches nothing from another
+  is refused. The site is static HTML, one CSS file and the fonts it uses,
+  with relative links only, so `index.html` opens from disk; a page fetches nothing from another
   host (a link in a document to another host, or to a file that is not a
   rendered page, is shown as its text). The same inputs give the same bytes:
   no time, no absolute path, a fixed order.
+- **Fonts.** The site carries its own, in `fonts/`: Bricolage Grotesque, IBM
+  Plex Sans and IBM Plex Mono (Latin subset, about 170 KB of woff2), each with
+  its licence beside it (SIL Open Font License 1.1, `OFL-*.txt`). They ship
+  with git-cicd in [templates/fonts/](templates/fonts/), are installed under
+  `.vendored/pkg/git-cicd/templates/fonts/`, and are read beside the tool;
+  one that is missing there ends the build (exit 2) before the output is
+  emptied. [SOURCES.md](templates/fonts/SOURCES.md) records the npm package,
+  version and sha256 of each file.
 - **Markdown.** Rendered with the Python package
   [markdown](https://pypi.org/project/Markdown/), the one dependency of a
   git-cicd command and imported only by `docs build`; without it,
@@ -2077,20 +2101,38 @@ The config's `docs` section says what to render (its fields are described in
 
 ### The pages
 
-Every page has the same few kinds of section and no theme: black, white and
-greys (light, or dark when the reader's system asks for it), system fonts,
-readable at phone width (only a code block scrolls sideways).
+Every page has the same frame and no theme: ink on paper (black, white and
+greys; light, or dark when the reader's system asks for it), the fonts above,
+one heavy rule over hairlines. No page has a script. At phone width rows and
+columns stack, and only a code block or a table scrolls sideways.
 
-- A section is headed by the file it comes from: `git-semver.json`,
-  `jobs.json`, `cli.md`, `contract.json`, `git-host.requires.json`.
-- A config key, a job, a variable or a host requirement is its name with
-  pills beside it, each with an icon (a key's type and `required`; a job's
-  triggers, branches and secrets; a variable's access), and one short line:
-  the first sentence of its description (the rest is under *more*). A job's
-  steps are a numbered list. Nothing has column labels.
-- A command is its own `--help`, verbatim, from the package's `docs/cli.md`.
-- Files are a directory tree, access (`r`, `w`, `rw`) and `optional` at the
-  right of each, its format as a comment under it.
+- **The frame.** The top bar has the site's title, which leads to the front
+  page, and a link to each package, the current one marked. The footer says
+  what built the page and whose it is, a package's with its version.
+- **A package's page** starts with its name, its summary and its facts (its
+  version, its contract's path and the front page's counts), and has a column *on this page*: each section with its count (keys, jobs,
+  commands, files, variables, requirements, documents). A section has a title
+  (a config file's name, or Jobs, Commands, Files, Environment, Host
+  requirements, Documents) and, at the right, the path it comes from.
+- **A row** (a config key, a variable, a host requirement) is its name with
+  its pills at the left and what it means at the right: the first sentence of
+  its description, the rest closed under *More*. A key's pills are its type,
+  `required` (inverted) and `default X`, shown when its schema has a
+  `default` value; one that stands only in a description stays there.
+- **A job** is a card: its key and name, its triggers, branches and secrets
+  as pills with an icon each, and its steps as a numbered list.
+- **Commands** are a table: each subcommand (`docs`, `docs build`) with its
+  description. Both come from the package's generated `docs/cli.md`, the
+  description from the `positional arguments:` of the parent command's own
+  `--help`, so nobody types it twice; one the help does not describe is a row
+  with its name only. The full `--help` of the command and of each subcommand
+  is closed under the table, verbatim. A command without subcommands shows
+  its `--help` openly. The section's count is every row plus each command
+  without subcommands.
+- **Files** are a directory tree, access (`r`, `w`, `rw`) and `optional` at
+  the right of each, its format as a comment under it.
+- **A Markdown page** (a package's document, a page a step wrote) and the
+  page of shared files and variables have the same frame, type and rules.
 
 ### Looking at it locally
 
@@ -2180,6 +2222,7 @@ What lands where:
 | `.vendored/pkg/git-cicd/git-host.requires.json` | what git-cicd requires of its host (below) | replaced |
 | `.vendored/pkg/git-cicd/jobs.json` | the jobs git-cicd ships for a repository to include: `check-host` ([The jobs git-cicd ships](#the-jobs-git-cicd-ships)) | replaced; runs only where an include line takes it |
 | `.vendored/pkg/git-cicd/templates/workflows/<trigger>.yml` | the templates `generate` fills, one per generated trigger | replaced |
+| `.vendored/pkg/git-cicd/templates/fonts/` | the fonts `docs build` writes into a site, their licences (`OFL-*.txt`) and `SOURCES.md` | replaced |
 | `.vendored/manifests/git-cicd.schema` | the config schema, for `.vendored/audit` | replaced |
 | `.vendored/configs/git-cicd.json` | your config: the jobs | **created once**, only when missing; never overwritten |
 | `.github/workflows/git-cicd-<trigger>.yml` | the generated workflows: **the repository's**, not in the install manifest | **regenerated on disk on every install**; you commit them (the install pull request may not carry them) |

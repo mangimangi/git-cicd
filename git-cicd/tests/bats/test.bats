@@ -319,10 +319,12 @@ SH
     chmod +x "$VENV/bin/python"
 }
 
-# docs_repo: the source tool, a package's contract and a config whose docs
-# section names it.
+# docs_repo: the source tool with the fonts beside it, a package's contract
+# and a config whose docs section names it.
 docs_repo() {
     cp "$ROOT/git-cicd" git-cicd/git-cicd
+    mkdir -p git-cicd/templates
+    cp -r "$ROOT/templates/fonts" git-cicd/templates/fonts
     mkdir -p .vendored/configs
     cat > .vendored/configs/git-cicd.json <<'JSON'
 {"jobs": {"test": {"on": ["open"], "branches": ["**"], "steps": ["ci/test.sh"]}},

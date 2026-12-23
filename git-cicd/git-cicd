@@ -73,6 +73,7 @@ GENERATED_TRIGGERS = ("open", "merge", "cron", "manual")
 # removes it and verify fails while it is there.
 LEGACY_WORKFLOW_PATH = ".github/workflows/git-cicd.yml"
 TEMPLATE_DIR = os.path.join("templates", "workflows")
+FONT_DIR = os.path.join("templates", "fonts")
 
 # The commit status a reader waits on, named `<name> / <owner>:<job>` like
 # every row (git-cicd's own rows, in the templates, are
@@ -85,10 +86,11 @@ DEFAULT_MAX_PARALLEL = 3
 
 TOP_LEVEL_FIELDS = ("_vendor", "jobs", "needs_nothing", "max_parallel",
                     "repository", "manual_role", "include", "runner", "docs")
-# `docs`: what `docs build` renders (the contracts, the site's title, the
-# output directory and the steps that add pages), checked here with the rest
-# of the config.
-DOCS_FIELDS = ("title", "contracts", "out", "steps")
+# `docs`: what `docs build` renders (the site's title, the front page's intro
+# and strip of steps, the contracts, the output directory and the steps that
+# add pages), checked here with the rest of the config.
+DOCS_FIELDS = ("title", "intro", "flow", "contracts", "out", "steps")
+DOCS_FLOW_FIELDS = ("label", "text")
 DEFAULT_DOCS_OUT = "_site"
 # `runner`: the label (or labels) the runner adapter, the generated
 # workflows, writes as runs-on of every runner job. A plain label only, so
@@ -1079,24 +1081,56 @@ def validate_config(data, root, path=None):
     }
 
 
+def _is_line(value):
+    """A non-empty line of text."""
+    return (isinstance(value, str) and value.strip() != ""
+            and "\n" not in value and "\r" not in value)
+
+
+def _validate_docs_flow(flow, where):
+    """Errors of docs.flow: a non-empty array of {label, text}."""
+    if not (isinstance(flow, list) and flow):
+        return [f"{where} must be a non-empty array of steps (each an "
+                f"object with {' and '.join(DOCS_FLOW_FIELDS)})"]
+    errors = []
+    for i, step in enumerate(flow, 1):
+        at = f"{where} {i}"
+        if not isinstance(step, dict):
+            errors.append(f"{at} must be an object "
+                          f"({', '.join(DOCS_FLOW_FIELDS)})")
+            continue
+        errors += [f"{at}: unknown field {key} (allowed: "
+                   f"{', '.join(DOCS_FLOW_FIELDS)})"
+                   for key in step if key not in DOCS_FLOW_FIELDS]
+        for key in DOCS_FLOW_FIELDS:
+            if key not in step:
+                errors.append(f"{at}: missing required field {key}")
+            elif not _is_line(step[key]):
+                errors.append(f"{at}: {key} must be a non-empty line of text")
+    return errors
+
+
 def _validate_docs(root, docs):
     """(errors, normalized) for the config's `docs` section: title (one
-    line), contracts (a non-empty array of distinct repository paths), out
+    line), intro (one line of Markdown, optional), flow (the front page's
+    strip, a non-empty array of {label, text}, optional), contracts (a non-empty array of distinct repository paths), out
     (a repository path, default DEFAULT_DOCS_OUT) and steps (each a file or
     [file, fixed args...], run without a shell, as a job's steps)."""
     where = "config: docs"
     if not isinstance(docs, dict):
-        return [f"{where} must be an object (title, contracts, out, "
-                "steps)"], None
+        return [f"{where} must be an object ({', '.join(DOCS_FIELDS)})"], None
     errors = [f"{where}: unknown field {key} (allowed: "
               f"{', '.join(DOCS_FIELDS)})"
               for key in docs if key not in DOCS_FIELDS]
     title = docs.get("title")
     if "title" not in docs:
         errors.append(f"{where}: missing required field title")
-    elif not (isinstance(title, str) and title.strip()
-              and "\n" not in title and "\r" not in title):
+    elif not _is_line(title):
         errors.append(f"{where}: title must be a non-empty line of text")
+    if "intro" in docs and not _is_line(docs["intro"]):
+        errors.append(f"{where}: intro must be a non-empty line of text")
+    if "flow" in docs:
+        errors.extend(_validate_docs_flow(docs["flow"], f"{where}: flow"))
     contracts = docs.get("contracts")
     if "contracts" not in docs:
         errors.append(f"{where}: missing required field contracts")
@@ -1132,7 +1166,9 @@ def _validate_docs(root, docs):
                                   else list(step))
     if errors:
         return errors, None
-    return [], {"title": title, "contracts": list(contracts), "out": out,
+    return [], {"title": title, "intro": docs.get("intro"),
+                "flow": [dict(step) for step in docs.get("flow", [])],
+                "contracts": list(contracts), "out": out,
                 "steps": norm_steps}
 
 
@@ -5433,21 +5469,29 @@ def _read_json(path, where):
         return None, [f"{where}: not valid JSON: {e}"]
 
 
+def _schema_key(key, spec, kind, required):
+    """One entry of schema_keys; `default` only when the schema gives one."""
+    entry = {"key": key,
+             "type": "|".join(kind) if isinstance(kind, list) else str(kind),
+             "required": required,
+             "description": str(spec.get("description", ""))}
+    if "default" in spec:
+        entry["default"] = spec["default"]
+    return entry
+
+
 def schema_keys(schema, where):
     """(keys, errors): each top-level key a config schema declares, as
-    {key, type, required, description}, from either form the packages use:
-    git-vendored's fields format ({"fields": {key: {type, required,
-    description}}}) or JSON Schema ("$schema", "properties", "required")."""
+    {key, type, required, description} and its default when it has one, from
+    either form the packages use: git-vendored's fields format ({"fields":
+    {key: {type, required, default, description}}}) or JSON Schema
+    ("$schema", "properties", "required")."""
     if isinstance(schema, dict) and isinstance(schema.get("fields"), dict):
         keys = []
         for key, spec in schema["fields"].items():
             spec = spec if isinstance(spec, dict) else {}
-            kind = spec.get("type", "")
-            keys.append({"key": key,
-                         "type": "|".join(kind) if isinstance(kind, list)
-                         else str(kind),
-                         "required": spec.get("required") is True,
-                         "description": str(spec.get("description", ""))})
+            keys.append(_schema_key(key, spec, spec.get("type", ""),
+                                    spec.get("required") is True))
         return keys, []
     if (isinstance(schema, dict) and "$schema" in schema
             and isinstance(schema.get("properties", {}), dict)):
@@ -5460,11 +5504,7 @@ def schema_keys(schema, where):
                 kind = json.dumps(spec["const"])
             elif "enum" in spec and not kind:
                 kind = "|".join(json.dumps(v) for v in spec["enum"])
-            keys.append({"key": key,
-                         "type": "|".join(kind) if isinstance(kind, list)
-                         else str(kind),
-                         "required": key in required,
-                         "description": str(spec.get("description", ""))})
+            keys.append(_schema_key(key, spec, kind, key in required))
         return keys, []
     return [], [f"{where}: neither a fields-format schema (\"fields\") nor "
                 "a JSON Schema (\"$schema\")"]
@@ -5553,7 +5593,8 @@ class DocsSite:
     def __init__(self, title, markdown, contract_names=()):
         self.title = title
         self.markdown = markdown
-        self.contract_names = set(contract_names)
+        self.contract_names = list(contract_names)
+        self.versions = {}  # package name -> its version, when it has one
         self.pages = {}
         # The source of each rendered Markdown page (a repository path, or
         # the step page's file name under STEP_SOURCE) -> its output path,
@@ -5564,20 +5605,34 @@ class DocsSite:
         """`target` (an output path) as a link from the page `here`."""
         return posixpath.relpath(target, posixpath.dirname(here) or ".")
 
-    def page(self, path, title, body):
+    def page(self, path, title, body, package=None):
+        """Add a page: `body` between the top bar (the site's title, a link
+        to each package, the current one marked) and the footer. `package`
+        is the package whose page it is, None for a page of the site."""
         css = self.link(path, "style.css")
         home = self.link(path, "index.html")
+        nav = ""
+        for name in self.contract_names:
+            current = " aria-current=\"page\"" if name == package else ""
+            nav += (f"<a href=\"{self.link(path, f'{name}/index.html')}\""
+                    f"{current}>{_e(name)}</a>\n")
+        whose = f"{package} {self.versions.get(package, '')}".rstrip() \
+            if package else self.title
         self.pages[path] = (
             "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n"
             "<meta charset=\"utf-8\">\n"
             "<meta name=\"viewport\" content=\"width=device-width, "
             "initial-scale=1\">\n"
-            f"<title>{html.escape(title)}</title>\n"
+            f"<title>{_e(title)}</title>\n"
             f"<link rel=\"stylesheet\" href=\"{css}\">\n"
             "</head>\n<body>\n"
-            f"<header><a href=\"{home}\">{html.escape(self.title)}</a>"
-            "</header>\n"
-            f"<main>\n{body}</main>\n</body>\n</html>\n")
+            f"<header class=\"bar\">\n<a class=\"mark\" href=\"{home}\">"
+            f"{_title(self.title)}</a>\n<nav aria-label=\"Packages\">\n{nav}"
+            "</nav>\n</header>\n"
+            f"<div class=\"wrap\">\n<main>\n{body}</main>\n"
+            "<footer><span>Built by git-cicd docs build from contract.json"
+            f"</span><span>{_e(whose)}</span></footer>\n"
+            "</div>\n</body>\n</html>\n")
 
     def render_markdown(self, text, here, source):
         """HTML of Markdown `text` for the page `here`, whose source is
@@ -5642,28 +5697,92 @@ def _e(text):
     return html.escape(str(text))
 
 
-def _section(title, body, cls="file"):
-    return (f"<section class=\"{cls}\">\n<h2>{_e(title)}</h2>\n{body}"
-            "</section>\n")
+def _title(title):
+    """The site's title: a hyphen that ends a word (`git- tools`) is drawn
+    as a heavy bar, its character kept in the text."""
+    return re.sub(r"(?<=\w)-(?=\s|$)", "<span class=\"dash\">-</span>",
+                  _e(title))
+
+
+def _head(crumbs, title, summary="", facts=()):
+    """The head of a page: where it is (HTML of each crumb), its title, one
+    line under it and its facts as pills."""
+    out = (f"<div class=\"pkg-head\">\n<p class=\"crumb\">"
+           f"{' / '.join(crumbs)}</p>\n<h1>{_e(title)}</h1>\n")
+    if summary:
+        out += f"<p class=\"sum\">{_e(summary)}</p>\n"
+    if facts:
+        out += f"<div class=\"facts\">{render_pills(facts)}</div>\n"
+    return out + "</div>\n"
+
+
+def section_ids(titles):
+    """An id for each title: its letters and digits, the rest dashes, with a
+    number when an earlier title took it."""
+    ids = []
+    for title in titles:
+        slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-") or "s"
+        name, n = slug, 1
+        while name in ids:
+            n += 1
+            name = f"{slug}-{n}"
+        ids.append(name)
+    return ids
+
+
+def render_sections(sections):
+    """(HTML, links): the sections (title, path it comes from, count, body)
+    under each other, and the list of links to them with their counts."""
+    out, links = "", ""
+    ids = section_ids([s[0] for s in sections])
+    for name, (title, path, count, body) in zip(ids, sections):
+        source = f"<span class=\"path\">{_e(path)}</span>" if path else ""
+        out += (f"<section class=\"file\" id=\"{name}\">\n<header>"
+                f"<h2>{_e(title)}</h2>{source}</header>\n{body}</section>\n")
+        links += (f"<li><a href=\"#{name}\">{_e(title)} "
+                  f"<span>{count}</span></a></li>\n")
+    return out, links
 
 
 def _desc(text):
-    """A description as one short line, the whole text under it when it
-    says more."""
+    """A description: its first sentence, and the rest closed under it (the
+    whole text when the sentence was too long to show in full)."""
+    text = " ".join(str(text).split())
     if not text:
         return ""
-    line = short_line(text)
-    out = f"<p class=\"desc\">{_e(line)}</p>\n"
-    if " ".join(str(text).split()).rstrip(".") != line:
-        out += (f"<details><summary>more</summary><p>{_e(text)}</p>"
+    line = short_line(text, 160)
+    if text.startswith(line):
+        rest = text[len(line):]
+        if rest.startswith("."):
+            line, rest = line + ".", rest[1:]
+        rest = rest.lstrip("; ")
+    else:
+        rest = text
+    out = f"<p>{_e(line)}</p>\n"
+    if rest:
+        out += (f"<details><summary>More</summary><p>{_e(rest)}</p>"
                 "</details>\n")
     return out
 
 
-def _row(name, pills):
-    """A name with its pills beside it, on one line that wraps."""
-    return (f"<div class=\"row\"><code class=\"name\">{_e(name)}</code>"
-            + render_pills(pills) + "</div>\n")
+def _row(name, pills, body):
+    """A row: a name with its pills under it at the left, what it means at
+    the right."""
+    tags = f"<div class=\"tags\">{render_pills(pills)}</div>" if pills else ""
+    return (f"<li class=\"key\"><div><code class=\"name\">{_e(name)}</code>"
+            f"{tags}</div>\n<div>{body}</div></li>\n")
+
+
+def _rows(items):
+    return f"<ul class=\"keys\">\n{''.join(items)}</ul>\n" if items else ""
+
+
+def _default_text(value):
+    """A schema's default as its pill shows it: a string as it is, anything
+    else (and an empty string) as JSON."""
+    if isinstance(value, str) and value:
+        return f"default {value}"
+    return f"default {json.dumps(value, ensure_ascii=False)}"
 
 
 def render_config_keys(keys):
@@ -5672,40 +5791,44 @@ def render_config_keys(keys):
         pills = [("type", k["type"])] if k["type"] else []
         if k["required"]:
             pills.append(("required", "required"))
-        items.append(
-            "<li class=\"key\">" + _row(k["key"], pills)
-            + _desc(k["description"]) + "</li>\n")
-    return "<ul class=\"keys\">\n" + "".join(items) + "</ul>\n"
+        if "default" in k:
+            pills.append(("default", _default_text(k["default"])))
+        items.append(_row(k["key"], pills, _desc(k["description"])))
+    return _rows(items)
 
 
-# The icon of each kind of pill: an inline SVG drawn in the text's colour
-# (currentColor), so the page fetches nothing and has no colour of its own.
+# The icon of a pill that says when a job runs, on what and with which secret:
+# an inline SVG drawn in the text's colour (currentColor), so the page
+# fetches nothing and has no colour of its own.
 PILL_ICONS = {
-    "type": "M5 2.5C3.5 2.5 3.5 4 3.5 5S3 7.5 2 8c1 .5 1.5 1.5 1.5 3s0 2.5 "
-            "1.5 2.5M11 2.5c1.5 0 1.5 1.5 1.5 2.5s.5 2.5 1.5 3c-1 .5-1.5 "
-            "1.5-1.5 3s0 2.5-1.5 2.5",
-    "required": "M8 2.5v11M3.2 5.2l9.6 5.6M12.8 5.2l-9.6 5.6",
-    "trigger": "M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zM8 4.5V8l2.5 1.5",
-    "branch": "M4.5 2.5v11M4.5 10c0-3 7-2 7-5.5M11.5 2.5a1 1 0 1 0 0 2 1 1 "
-              "0 0 0 0-2zM4.5 12.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2z",
-    "secret": "M6 10a3.5 3.5 0 1 1 2.6-1.1L13.5 13.5M11 11l1.5-1.5",
-    "access": "M3 3.5h7l3 3v6h-10zM10 3.5v3h3",
-    "optional": "M5.5 6a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5M8 12.5v.5",
-    "scope": "M2.5 8h11M8 2.5c2 2 2 9 0 11M8 2.5c-2 2-2 9 0 11M8 2.5a5.5 "
-             "5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11z",
+    "trigger": "<circle cx=\"8\" cy=\"8\" r=\"6\"/>"
+               "<path d=\"M8 4.5V8l2.5 1.5\"/>",
+    "branch": "<path d=\"M4.5 4.5v7M4.5 10c0-3 7-2 7-5.5\"/>"
+              "<circle cx=\"4.5\" cy=\"3\" r=\"1.3\"/>"
+              "<circle cx=\"4.5\" cy=\"13\" r=\"1.3\"/>"
+              "<circle cx=\"11.5\" cy=\"3\" r=\"1.3\"/>",
+    "secret": "<circle cx=\"5.5\" cy=\"6.5\" r=\"3.5\"/>"
+              "<path d=\"M8 9l5.5 4.5M11 11.5l1.5-1.5\"/>",
 }
-
-
-def pill_icon(kind):
-    return ("<svg class=\"icon\" viewBox=\"0 0 16 16\" aria-hidden=\"true\">"
-            f"<path d=\"{PILL_ICONS[kind]}\"/></svg>")
+# The form of a kind of pill that is not the plain outlined one: inverted
+# (solid) or in the secondary tone (quiet).
+PILL_FORMS = {"required": "solid", "version": "solid", "default": "quiet",
+              "secret": "quiet", "optional": "quiet", "scope": "quiet",
+              "count": "quiet"}
 
 
 def render_pills(pills):
-    """Pills beside a name: (kind, text) each, with the kind's icon."""
-    return "".join(f" <span class=\"pill {kind}\" title=\"{kind}\">"
-                   f"{pill_icon(kind)}{_e(text)}</span>"
-                   for kind, text in pills)
+    """Pills: (kind, text) each, in the kind's form and with its icon."""
+    out = ""
+    for kind, text in pills:
+        cls = f"pill {PILL_FORMS.get(kind, '')}".rstrip()
+        icon = PILL_ICONS.get(kind, "")
+        if icon:
+            icon = ("<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\">"
+                    f"{icon}</svg>")
+        out += (f"<span class=\"{cls}\" title=\"{kind}\">{icon}{_e(text)}"
+                "</span>")
+    return out
 
 
 def job_pills(job):
@@ -5725,14 +5848,13 @@ def render_jobs(jobs):
         steps = []
         for step in job.get("steps", []):
             argv = [step] if isinstance(step, str) else list(step)
-            steps.append(f"<li><code>{_e(shlex.join(map(str, argv)))}"
-                         "</code></li>\n")
-        name = job.get("name") or key
+            steps.append(f"<li>{_e(shlex.join(map(str, argv)))}</li>\n")
+        name = f"<span>{_e(job['name'])}</span>" if job.get("name") else ""
         items.append(
-            "<li class=\"job\">" + _row(key, job_pills(job))
-            + f"<p class=\"desc\">{_e(name)}</p>\n"
-            + "<ol class=\"steps\">\n" + "".join(steps) + "</ol>\n</li>\n")
-    return "<ul class=\"jobs\">\n" + "".join(items) + "</ul>\n"
+            f"<article class=\"job\">\n<header><b>{_e(key)}</b>{name}"
+            f"</header>\n<div class=\"when\">{render_pills(job_pills(job))}"
+            f"</div>\n<ol>\n{''.join(steps)}</ol>\n</article>\n")
+    return f"<div class=\"jobs\">\n{''.join(items)}</div>\n"
 
 
 def _defined_by(site, here, owner):
@@ -5740,9 +5862,9 @@ def _defined_by(site, here, owner):
     its page is in the site."""
     if owner in site.contract_names:
         href = site.link(here, posixpath.join(owner, "index.html"))
-        return (f"<p class=\"desc\">defined by <a href=\"{href}\">"
+        return (f"<p>defined by <a href=\"{href}\">"
                 f"{_e(owner)}</a></p>\n")
-    return f"<p class=\"desc\">defined by {_e(owner)}</p>\n"
+    return f"<p>defined by {_e(owner)}</p>\n"
 
 
 def file_tree(entries):
@@ -5759,24 +5881,29 @@ def file_tree(entries):
     return tree
 
 
+def _format(entry):
+    """A file's format, as a comment."""
+    if not entry.get("format"):
+        return ""
+    return f"<p class=\"comment\"># {_e(entry['format'])}</p>\n"
+
+
 def render_tree(site, here, tree):
     items = []
     for name, (entry, children) in tree.items():
         meta = ""
         under = ""
         if entry is not None:
-            meta = entry["access"] + (" optional" if entry.get("optional")
-                                      else "")
-            meta = f"<span class=\"meta\">{_e(meta)}</span>"
-            if entry.get("format"):
-                under += (f"<div class=\"comment\"># {_e(entry['format'])}"
-                          "</div>\n")
+            pills = [("access", entry["access"])]
+            if entry.get("optional"):
+                pills.append(("optional", "optional"))
+            meta = f"<span class=\"tags\">{render_pills(pills)}</span>"
+            under += _format(entry)
             if entry.get("owner"):
                 under += _defined_by(site, here, entry["owner"])
             under += _desc(entry.get("description", ""))
-        cls = "dir" if name.endswith("/") else "leaf"
         items.append(
-            f"<li class=\"{cls}\"><div class=\"entry\"><code>{_e(name)}"
+            f"<li><div class=\"entry\"><code>{_e(name)}"
             f"</code>{meta}</div>\n{under}"
             + (render_tree(site, here, children) if children else "")
             + "</li>\n")
@@ -5785,7 +5912,7 @@ def render_tree(site, here, tree):
 
 def render_files(site, here, entries):
     """What a package reads and writes, as a directory tree: access and
-    optional at the right of each file, its format as a comment under it."""
+    optional as pills at the right of each file, its format as a comment under it."""
     return render_tree(site, here, file_tree(entries))
 
 
@@ -5794,41 +5921,92 @@ def render_env(site, here, entries):
     for entry in entries:
         owner = entry.get("owner")
         line = _defined_by(site, here, owner) if owner else ""
-        items.append(
-            "<li class=\"var\">"
-            + _row(entry["name"], [("access", entry.get("access", "r"))])
-            + line + _desc(entry.get("description", "")) + "</li>\n")
-    return "<ul class=\"env\">\n" + "".join(items) + "</ul>\n"
+        items.append(_row(entry["name"],
+                          [("access", entry.get("access", "r"))],
+                          line + _desc(entry.get("description", ""))))
+    return _rows(items)
 
 
 def render_requires(statements):
     items = []
     for s in statements:
         scope = s.get("pattern") or s.get("name")
-        items.append(
-            "<li class=\"fact\">"
-            + _row(s["fact"], [("scope", scope)] if scope else [])
-            + _desc(s.get("why", "")) + "</li>\n")
-    return "<ul class=\"facts\">\n" + "".join(items) + "</ul>\n"
+        items.append(_row(s["fact"], [("scope", scope)] if scope else [],
+                          _desc(s.get("why", ""))))
+    return _rows(items)
 
 
-def render_commands(contract, package_dir):
-    """Each command's --help, from the file the contract names, and its
-    subcommands' (the headings that start with the command's name)."""
-    out = ""
-    by_file = {}
+def subcommand_descriptions(text):
+    """{subcommand: description} of a command's --help: the entries of its
+    `positional arguments:` block, each indented by four spaces under the
+    metavar argparse prints for the group, a wrapped description joined."""
+    block = re.search(r"^positional arguments:\n((?:[ ]+\S.*(?:\n|\Z))+)",
+                      text, re.M)
+    found, name = {}, None
+    for line in block.group(1).splitlines() if block else []:
+        entry = re.match(r"    (\S+)(?:\s+(.*))?$", line)
+        if entry:
+            name = entry.group(1)
+            found[name] = entry.group(2) or ""
+        elif not line.startswith("     "):
+            name = None  # the metavar line, or an argument of its own
+        elif name is not None:
+            before, more = found[name], line.strip()
+            # argparse also breaks a line after the hyphen inside a word
+            joined = re.search(r"\w-$", before) and re.match(r"\w", more)
+            found[name] = (before + ("" if joined or not before else " ")
+                           + more)
+    return found
+
+
+def read_commands(contract, package_dir):
+    """[(name, help text, [(subcommand, description, help text)])] of a
+    contract's commands, from the help files it names: a subcommand is a
+    heading that starts with the command's name (`tool docs build` is the
+    subcommand `docs build`), its description what its parent's help says."""
+    commands = []
     for command in contract.get("commands", []):
-        by_file.setdefault(command["help"], []).append(command["name"])
-    for rel, names in by_file.items():
-        sections = read_cli_md(os.path.join(package_dir, rel))
-        body = ""
-        for name in names:
-            for heading, text in sections.items():
-                if heading == name or heading.startswith(name + " "):
-                    body += (f"<h3><code>{_e(heading)}</code></h3>\n"
-                             f"<pre class=\"help\">{_e(text)}</pre>\n")
-        out += _section(posixpath.basename(rel), body)
-    return out
+        name = command["name"]
+        sections = read_cli_md(os.path.join(package_dir, command["help"]))
+        subcommands = []
+        for heading, text in sections.items():
+            if not heading.startswith(name + " "):
+                continue
+            parent, _, last = heading.rpartition(" ")
+            described = subcommand_descriptions(sections.get(parent, ""))
+            subcommands.append((heading[len(name) + 1:],
+                                described.get(last, ""), text))
+        commands.append((name, sections.get(name, ""), subcommands))
+    return commands
+
+
+def count_commands(commands):
+    """How many commands read_commands found: every subcommand, and each
+    command that has none."""
+    return sum(len(subcommands) or 1 for _, _, subcommands in commands)
+
+
+def render_commands(commands):
+    """Each command: its subcommands as rows with the --help of each closed
+    under them, or its own --help when it has none."""
+    body = ""
+    for name, text, subcommands in commands:
+        body += f"<h3><code>{_e(name)}</code></h3>\n"
+        if not subcommands:
+            body += f"<pre class=\"term\">{_e(text)}</pre>\n"
+            continue
+        rows = "".join(
+            f"<li><code>{_e(sub)}</code>"
+            + (f"<span>{_e(description)}</span>" if description else "")
+            + "</li>\n" for sub, description, _ in subcommands)
+        body += f"<ul class=\"cmds\">\n{rows}</ul>\n"
+        helps = [(name, text)] + [(f"{name} {sub}", sub_text)
+                                  for sub, _, sub_text in subcommands]
+        body += "".join(
+            f"<details class=\"help\"><summary>{_e(heading)} --help</summary>"
+            f"<pre class=\"term\">{_e(help_text)}</pre></details>\n"
+            for heading, help_text in helps)
+    return body
 
 
 def doc_page_path(name, rel):
@@ -5838,16 +6016,55 @@ def doc_page_path(name, rel):
     return f"{name}/{base}.html"
 
 
-def contract_page(site, item, shared):
+def _link_list(links):
+    """A list of links, each (href, text)."""
+    items = "".join(f"<li><a href=\"{href}\">{_e(text)}</a></li>\n"
+                    for href, text in links)
+    return f"<ul class=\"links\">\n{items}</ul>\n"
+
+
+def _home_crumb(site, here):
+    return f"<a href=\"{site.link(here, 'index.html')}\">{_e(site.title)}</a>"
+
+
+def read_package(where, package_dir, c):
+    """({version, jobs, commands, counts}, errors): what the front page and
+    the package's page say of a package besides its contract. version is the
+    line in the VERSION file beside the contract, None without one; counts
+    are texts (`2 jobs`), nothing for a count of zero."""
+    errors, version, jobs = [], None, {}
+    path = os.path.join(package_dir, "VERSION")
+    if os.path.isfile(path):
+        with open(path, encoding="utf-8", errors="replace") as f:
+            lines = f.read().splitlines()
+        if len(lines) == 1 and lines[0].strip():
+            version = lines[0].strip()
+        else:
+            errors.append(f"{where}: the VERSION file beside it must hold "
+                          "one non-empty line")
+    if "jobs" in c:
+        jobs, job_errors = read_jobs_file(
+            os.path.join(package_dir, c["jobs"]), f"{where}: jobs "
+            f"{c['jobs']}")
+        errors += job_errors
+    commands = read_commands(c, package_dir)
+    counts = [f"{n} {what}{'' if n == 1 else 's'}" for n, what in (
+        (len(c.get("config", [])), "config file"), (len(jobs), "job"),
+        (count_commands(commands), "command")) if n]
+    return {"version": version, "jobs": jobs, "commands": commands,
+            "counts": counts}, errors
+
+
+def contract_page(site, item, package, shared):
+    """Add a contract's page; `package` is what read_package read."""
     where, package_dir, c = item
     name = c["name"]
     here = f"{name}/index.html"
-    body = (f"<h1>{_e(name)}</h1>\n<p class=\"summary\">{_e(c['summary'])}"
-            f"</p>\n<p class=\"source\"><code>{_e(where)}</code></p>\n")
+    base = posixpath.dirname(where)
+    sections = []  # (title, path it comes from, count, HTML)
     errors = []
     for i, entry in enumerate(c.get("config", []), 1):
-        part = f"<p class=\"source\"><code>{_e(entry['path'])}</code></p>\n"
-        part += _desc(entry.get("description", ""))
+        keys = []
         if "schema" in entry:
             schema_where = f"{where}: config {i} schema {entry['schema']}"
             data, read_errors = _read_json(
@@ -5855,40 +6072,54 @@ def contract_page(site, item, shared):
             keys, key_errors = (([], read_errors) if read_errors
                                 else schema_keys(data, schema_where))
             errors += key_errors
-            part += render_config_keys(keys)
-        body += _section(posixpath.basename(entry["path"]), part)
+        sections.append((posixpath.basename(entry["path"]), entry["path"],
+                         len(keys), _desc(entry.get("description", ""))
+                         + render_config_keys(keys)))
     if "jobs" in c:
-        jobs, job_errors = read_jobs_file(
-            os.path.join(package_dir, c["jobs"]), f"{where}: jobs "
-            f"{c['jobs']}")
-        errors += job_errors
-        body += _section(posixpath.basename(c["jobs"]), render_jobs(jobs))
-    body += render_commands(c, package_dir)
-    own = ""
+        jobs = package["jobs"]
+        sections.append(("Jobs", posixpath.join(base, c["jobs"]), len(jobs),
+                         render_jobs(jobs)))
+    commands = package["commands"]
+    if commands:
+        helps = dict.fromkeys(posixpath.join(base, command["help"])
+                              for command in c["commands"])
+        sections.append(("Commands", ", ".join(helps),
+                         count_commands(commands), render_commands(commands)))
     if c.get("files"):
-        own += "<h3>Files</h3>\n" + render_files(site, here, c["files"])
+        sections.append(("Files", where, len(c["files"]),
+                         render_files(site, here, c["files"])))
     if c.get("env"):
-        own += "<h3>Environment</h3>\n" + render_env(site, here, c["env"])
-    if own:
-        body += _section(posixpath.basename(where), own)
+        sections.append(("Environment", where, len(c["env"]),
+                         render_env(site, here, c["env"])))
     if "requires" in c:
         statements, req_errors = read_requires(
             os.path.join(package_dir, c["requires"]),
             f"{where}: requires {c['requires']}")
         errors += req_errors
-        body += _section(posixpath.basename(c["requires"]),
-                         render_requires(statements))
+        sections.append(("Host requirements",
+                         posixpath.join(base, c["requires"]),
+                         len(statements), render_requires(statements)))
     if c.get("docs"):
-        links = "".join(
-            f"<li><a href=\"{site.link(here, doc_page_path(name, d))}\">"
-            f"{_e(d)}</a></li>\n" for d in c["docs"])
-        body += _section("Documents", f"<ul class=\"docs\">\n{links}</ul>\n",
-                         cls="docs")
+        sections.append(("Documents", where, len(c["docs"]), _link_list(
+            [(site.link(here, doc_page_path(name, d)), d)
+             for d in c["docs"]])))
+    body, links = render_sections(sections)
     if shared:
-        body += (f"<p class=\"shared\"><a href=\""
+        body += (f"<p class=\"also\"><a href=\""
                  f"{site.link(here, 'shared.html')}\">Shared files and "
                  "variables</a></p>\n")
-    site.page(here, f"{name} - {site.title}", body)
+    if links:
+        links = ("<aside class=\"toc\" aria-label=\"On this page\">\n<ol>\n"
+                 f"{links}</ol>\n</aside>\n")
+    facts = [("version", f"v{package['version']}")] \
+        if package["version"] else []
+    facts += [("contract", where)]
+    facts += [("count", count) for count in package["counts"]]
+    site.page(here, f"{name} - {site.title}",
+              _head([_home_crumb(site, here), "package"], name, c["summary"],
+                    facts)
+              + f"<div class=\"cols\">\n{links}<div>\n{body}</div>\n</div>\n",
+              package=name)
     return errors
 
 
@@ -5919,27 +6150,36 @@ def shared_entries(contracts):
     return shared
 
 
+def _document(crumbs, summary, body):
+    """A rendered Markdown page: where it is, its description, its text."""
+    out = f"<p class=\"crumb\">{' / '.join(crumbs)}</p>\n"
+    if summary:
+        out += f"<p class=\"sum\">{_e(summary)}</p>\n"
+    return f"<article class=\"doc\">\n{out}{body}</article>\n"
+
+
 def shared_page(site, contracts):
     shared = shared_entries(contracts)
     here = "shared.html"
-    body = "<h1>Shared files and variables</h1>\n"
+    sections = []
     for kind, title in (("files", "Files"), ("env", "Environment")):
-        items = ""
-        for k, key, owner, entry, users in shared:
+        items = []
+        for k, key, _, entry, users in shared:
             if k != kind:
                 continue
             uses = "".join(
                 f"<li><a href=\"{site.link(here, f'{p}/index.html')}\">"
-                f"{_e(p)}</a>" + render_pills([("access", a)]) + "</li>\n"
+                f"{_e(p)}</a>{render_pills([('access', a)])}</li>\n"
                 for p, a in users)
-            items += (f"<li class=\"shared\"><code>{_e(key)}</code>\n"
-                      + (f"<p class=\"format\">{_e(entry['format'])}</p>\n"
-                         if entry.get("format") else "")
-                      + _desc(entry.get("description", ""))
-                      + f"<ul class=\"users\">\n{uses}</ul>\n</li>\n")
+            items.append(_row(key, [], _format(entry)
+                              + _desc(entry.get("description", ""))
+                              + f"<ul class=\"users\">\n{uses}</ul>\n"))
         if items:
-            body += _section(title, f"<ul>\n{items}</ul>\n", cls="shared")
-    site.page(here, f"Shared files and variables - {site.title}", body)
+            sections.append((title, "", len(items), _rows(items)))
+    title = "Shared files and variables"
+    body = _head([_home_crumb(site, here)], title) \
+        + render_sections(sections)[0]
+    site.page(here, f"{title} - {site.title}", body)
     return {p for _, _, _, _, users in shared for p, _ in users}
 
 
@@ -5998,6 +6238,84 @@ def read_step_pages(build_dir):
     return pages, errors
 
 
+# The fonts of the site, shipped beside the tool (FONT_DIR, whose SOURCES.md
+# says where each comes from) and written to fonts/ of the site with their
+# licences: (file, family, weights).
+DOCS_FONTS = (
+    ("bricolage-grotesque-latin-opsz-normal.woff2", "Bricolage Grotesque",
+     "200 800"),
+    ("ibm-plex-sans-latin-400-normal.woff2", "IBM Plex Sans", "400"),
+    ("ibm-plex-sans-latin-600-normal.woff2", "IBM Plex Sans", "600"),
+    ("ibm-plex-mono-latin-400-normal.woff2", "IBM Plex Mono", "400"),
+    ("ibm-plex-mono-latin-500-normal.woff2", "IBM Plex Mono", "500"),
+    ("ibm-plex-mono-latin-600-normal.woff2", "IBM Plex Mono", "600"),
+)
+DOCS_FONT_LICENCES = ("OFL-bricolage-grotesque.txt", "OFL-ibm-plex-sans.txt",
+                      "OFL-ibm-plex-mono.txt")
+
+
+def read_docs_fonts():
+    """{path in the site: bytes} of the fonts and their licences, read
+    beside the tool; raise UsageError naming the first that is missing."""
+    here = os.path.join(os.path.dirname(os.path.realpath(
+        os.path.abspath(__file__))), FONT_DIR)
+    fonts = {}
+    for name in [f[0] for f in DOCS_FONTS] + list(DOCS_FONT_LICENCES):
+        path = os.path.join(here, name)
+        try:
+            with open(path, "rb") as f:
+                fonts[f"fonts/{name}"] = f.read()
+        except OSError as e:
+            raise UsageError(f"docs build: cannot read the font file {path}: "
+                             f"{e.strerror}")
+    return fonts
+
+
+def font_faces():
+    """The @font-face rules of the site's fonts, by relative path."""
+    return "".join(
+        f"@font-face {{ font-family: \"{family}\"; font-style: normal;\n"
+        f"  font-weight: {weight}; font-display: swap;\n"
+        f"  src: url(fonts/{name}) format(\"woff2\"); }}\n"
+        for name, family, weight in DOCS_FONTS)
+
+
+def front_page(site, docs, packages, others):
+    """The site's front page: its title, the config's intro and strip of
+    steps when it has them, each package as a large linked row (the contract
+    and what read_package read) and `others`, the pages that are no
+    package's, each (href, name, sentence)."""
+    here = "index.html"
+    body = f"<div class=\"hero\">\n<h1>{_title(docs['title'])}</h1>\n"
+    if docs["intro"]:
+        body += site.render_markdown(docs["intro"], here, "")
+    body += "</div>\n"
+    if docs["flow"]:
+        steps = "".join(f"<li><b>{_e(step['label'])}</b>"
+                        f"<span>{_e(step['text'])}</span></li>\n"
+                        for step in docs["flow"])
+        body += f"<ol class=\"flow\">\n{steps}</ol>\n"
+    rows = ""
+    for c, package in packages:
+        version = f"<span class=\"ver\">{_e(package['version'])}</span>\n" \
+            if package["version"] else ""
+        counts = " · ".join(package["counts"])
+        if counts:
+            counts = f"<span class=\"counts\">{counts}</span>\n"
+        rows += (f"<li><a href=\"{c['name']}/index.html\">\n"
+                 f"<h3>{_e(c['name'])}</h3>\n<p>{_e(c['summary'])}</p>\n"
+                 f"{version}{counts}</a></li>\n")
+    body += ("<h2 class=\"label\">Packages</h2>\n"
+             f"<ul class=\"pkgs\">\n{rows}</ul>\n")
+    if others:
+        links = "".join(f"<a href=\"{href}\"><b>{_e(name)}</b>"
+                        f"<span>{_e(sentence)}</span></a>\n"
+                        for href, name, sentence in others)
+        body += ("<h2 class=\"label\">Shared</h2>\n"
+                 f"<div class=\"shared\">\n{links}</div>\n")
+    site.page(here, docs["title"], body)
+
+
 def _clear_out_dir(out):
     """Empty the output directory, or raise UsageError when it holds
     anything but an earlier site."""
@@ -6016,9 +6334,10 @@ def build_docs(config, root, out, markdown):
     """Run the steps and write the site to `out`. Return (exit code,
     error lines)."""
     docs = config["docs"]
+    fonts = read_docs_fonts()
     contracts = load_contracts(root, docs["contracts"])
     site = DocsSite(docs["title"], markdown,
-                    {c["name"] for _, _, c in contracts})
+                    [c["name"] for _, _, c in contracts])
     build_dir = tempfile.mkdtemp(prefix="git-cicd-docs-")
     try:
         failed = run_docs_steps(root, docs["steps"], build_dir)
@@ -6037,126 +6356,322 @@ def build_docs(config, root, out, markdown):
             src = posixpath.normpath(posixpath.join(base, d))
             page = doc_page_path(c["name"], d)
             site.md_pages[src] = page
-            sources.append((src, page, os.path.join(package_dir, d)))
+            sources.append((c["name"], d, src, page,
+                            os.path.join(package_dir, d)))
     for slug, _, _ in step_pages:
         site.md_pages[posixpath.join(STEP_SOURCE, f"{slug}.md")] = \
             f"pages/{slug}.html"
 
     users = shared_page(site, contracts)
     errors = []
+    packages = []
     for item in contracts:
-        errors += contract_page(site, item, item[2]["name"] in users)
+        name = item[2]["name"]
+        package, package_errors = read_package(*item)
+        if package["version"]:
+            site.versions[name] = package["version"]
+        packages.append((item[2], package))
+        errors += package_errors
+        errors += contract_page(site, item, package, name in users)
     if errors:
         raise ConfigError(errors)
-    for src, page, path in sources:
+    for name, rel, src, page, path in sources:
         with open(path, encoding="utf-8") as f:
             text = f.read()
-        site.page(page, f"{src} - {site.title}",
-                  site.render_markdown(text, page, src))
+        package = f"<a href=\"{site.link(page, f'{name}/index.html')}\">" \
+                  f"{_e(name)}</a>"
+        site.page(page, f"{src} - {site.title}", _document(
+            [_home_crumb(site, page), package, _e(rel)], "",
+            site.render_markdown(text, page, src)), package=name)
     for slug, fields, body in step_pages:
         page = f"pages/{slug}.html"
-        site.page(page, f"{fields['name']} - {site.title}",
-                  f"<p class=\"desc\">{_e(fields['description'])}</p>\n"
-                  + site.render_markdown(
-                      body, page, posixpath.join(STEP_SOURCE, f"{slug}.md")))
+        site.page(page, f"{fields['name']} - {site.title}", _document(
+            [_home_crumb(site, page), _e(fields["name"])],
+            fields["description"], site.render_markdown(
+                body, page, posixpath.join(STEP_SOURCE, f"{slug}.md"))))
 
-    index = f"<h1>{_e(docs['title'])}</h1>\n"
-    items = "".join(
-        f"<li><a href=\"{c['name']}/index.html\">{_e(c['name'])}</a>\n"
-        f"<p class=\"desc\">{_e(c['summary'])}</p></li>\n"
-        for _, _, c in contracts)
-    index += _section("Packages", f"<ul class=\"contracts\">\n{items}</ul>\n",
-                      cls="index")
-    if users:
-        index += _section("Shared", "<ul>\n<li><a href=\"shared.html\">"
-                          "Shared files and variables</a></li>\n</ul>\n",
-                          cls="index")
-    if step_pages:
-        items = "".join(
-            f"<li><a href=\"pages/{slug}.html\">{_e(f['name'])}</a>\n"
-            f"<p class=\"desc\">{_e(f['description'])}</p></li>\n"
-            for slug, f, _ in step_pages)
-        index += _section("Pages", f"<ul class=\"pages\">\n{items}</ul>\n",
-                          cls="index")
-    site.page("index.html", docs["title"], index)
+    others = [("shared.html", "Shared files and variables",
+               "What several packages read and write, and which of them "
+               "defines it.")] if users else []
+    others += [(f"pages/{slug}.html", f["name"], f["description"])
+               for slug, f, _ in step_pages]
+    front_page(site, docs, packages, others)
 
     _clear_out_dir(out)
-    files = dict(site.pages)
-    files["style.css"] = DOCS_CSS
-    files[DOCS_MARKER] = DOCS_MARKER_TEXT
+    texts = dict(site.pages)
+    texts["style.css"] = font_faces() + DOCS_CSS
+    texts[DOCS_MARKER] = DOCS_MARKER_TEXT
+    files = {rel: text.encode("utf-8") for rel, text in texts.items()}
+    files.update(fonts)
     for rel in sorted(files):
         path = os.path.join(out, rel)
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8", newline="\n") as f:
+        with open(path, "wb") as f:
             f.write(files[rel])
     return 0, []
 
 
-# The one stylesheet: black, white and greys only (light, and dark where
-# the reader's system asks for it), readable at phone width (only a code
-# block scrolls sideways), system fonts only.
+# The one stylesheet, a ledger: ink on paper only (light, and dark where the
+# reader's system asks for it), one heavy rule over hairlines, mono labels, in
+# the fonts the site carries (font_faces). Below 640px rows stack, and only a
+# code block or a table scrolls sideways.
 DOCS_CSS = """\
-:root { --fg: #111111; --bg: #ffffff; --muted: #555555; --line: #d4d4d4;
-  --soft: #f3f3f3; }
+:root {
+  --paper: #ffffff; --ink: #0a0a0a; --soft: #5c5c5c; --hair: #d9d9d9;
+  --wash: #f3f3f3;
+  --display: "Bricolage Grotesque", "Helvetica Neue", Arial, sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas,
+    monospace;
+  color-scheme: light;
+}
 @media (prefers-color-scheme: dark) {
-  :root { --fg: #ececec; --bg: #121212; --muted: #a8a8a8; --line: #3c3c3c;
-    --soft: #1c1c1c; }
+  :root {
+    --paper: #0a0a0a; --ink: #f5f5f5; --soft: #a3a3a3; --hair: #2e2e2e;
+    --wash: #161616;
+    color-scheme: dark;
+  }
+  .term { outline: 1px solid var(--hair); }
 }
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
-body { margin: 0; background: var(--bg); color: var(--fg);
-  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Helvetica, Arial,
-  sans-serif; }
-header { border-bottom: 1px solid var(--line); padding: .75rem 1rem; }
-header a { color: var(--fg); font-weight: 600; text-decoration: none; }
-main { max-width: 52rem; margin: 0 auto; padding: 1rem;
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  * { transition: none !important; }
+}
+body { margin: 0; background: var(--paper); color: var(--ink);
+  font: 400 16px/1.55 var(--body); -webkit-font-smoothing: antialiased;
   overflow-wrap: anywhere; }
-a { color: var(--fg); text-underline-offset: 2px; }
-h1 { font-size: 1.6rem; margin: .5rem 0; }
-h2 { font-size: 1.05rem; margin: 2rem 0 .5rem; padding-bottom: .25rem;
-  border-bottom: 1px solid var(--fg); }
-section > h2 { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
-  monospace; }
-h3 { font-size: 1rem; margin: 1.25rem 0 .5rem; }
-code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
-  monospace; font-size: .9em; }
-pre { background: var(--soft); border: 1px solid var(--line);
-  padding: .75rem; overflow-x: auto; overflow-wrap: normal; }
-.summary { font-size: 1.1rem; }
-.source { margin: 0; color: var(--muted); }
-.desc { margin: .2rem 0 0; color: var(--muted); }
-.comment { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
-  monospace; font-size: .85em; color: var(--muted); }
-details { margin-top: .2rem; font-size: .9rem; color: var(--muted); }
-summary { cursor: pointer; }
-ul.keys, ul.jobs, ul.env, ul.facts, ul.contracts, ul.pages, ul.users,
-section.shared > ul { list-style: none; padding: 0; margin: 0; }
-ul.keys > li, ul.jobs > li, ul.env > li, ul.facts > li, ul.contracts > li,
-ul.pages > li, section.shared > ul > li { padding: .6rem 0;
-  border-bottom: 1px solid var(--line); }
-.row { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
-.row .name { font-weight: 600; margin-right: .25rem; }
-.pill { display: inline-flex; align-items: center; gap: .25rem;
-  border: 1px solid var(--line); border-radius: 999px; padding: 0 .5rem;
-  font-size: .78rem; line-height: 1.5; color: var(--fg); }
-.pill.secret, .pill.required { border-color: var(--fg); }
-.icon { width: .85em; height: .85em; flex: none; fill: none;
+a { color: inherit; text-underline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+code { font-family: var(--mono); font-size: .9em; }
+pre { overflow-x: auto; overflow-wrap: normal; }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 0 clamp(16px, 4vw, 48px); }
+
+/* top bar */
+.bar { position: sticky; top: 0; z-index: 5; background: var(--paper);
+  border-bottom: 1px solid var(--ink); display: flex; align-items: center;
+  justify-content: space-between; gap: 16px;
+  padding: 12px clamp(16px, 4vw, 48px); }
+.mark { font: 800 20px/1 var(--display); letter-spacing: -.02em;
+  text-decoration: none; }
+.bar nav { display: flex; gap: 4px; flex-wrap: wrap; }
+.bar nav a { font: 500 12px/1 var(--mono); text-transform: uppercase;
+  letter-spacing: .08em; text-decoration: none; padding: 8px 10px;
+  border: 1px solid transparent; }
+.bar nav a:hover { border-color: var(--ink); }
+.bar nav a[aria-current="page"] { background: var(--ink);
+  color: var(--paper); }
+
+.dash { display: inline-block; overflow: hidden; width: .5em; height: .16em;
+  background: var(--ink); color: transparent; vertical-align: .22em;
+  margin-left: .06em; }
+
+/* front page */
+.hero { padding: clamp(40px, 8vw, 96px) 0 clamp(28px, 5vw, 56px); }
+.hero h1 { font: 800 clamp(64px, 16vw, 190px)/.82 var(--display);
+  letter-spacing: -.055em; margin: 0; text-wrap: balance; }
+.hero .dash { width: .46em; height: .13em; vertical-align: .2em;
+  margin-left: .04em; }
+.hero p { max-width: 56ch; font-size: clamp(17px, 2vw, 21px);
+  line-height: 1.45; margin: 28px 0 0; }
+.flow { display: grid; grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr); list-style: none; margin: 0; padding: 0;
+  border-top: 3px solid var(--ink); border-bottom: 1px solid var(--ink); }
+.flow li { padding: 18px 16px 20px 0; }
+.flow li + li { padding-left: 20px; border-left: 1px solid var(--hair); }
+.flow b { display: block; font: 600 12px/1.2 var(--mono);
+  text-transform: uppercase; letter-spacing: .1em; margin-bottom: 8px; }
+.flow span { color: var(--soft); font-size: 14px; line-height: 1.4;
+  display: block; }
+.flow li:last-child { background: var(--ink); color: var(--paper);
+  padding-left: 20px; }
+.flow li:last-child span { color: inherit; opacity: .75; }
+.pkgs { list-style: none; margin: 0; padding: 0;
+  border-top: 3px solid var(--ink); }
+.pkgs a { display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr) auto; gap: 8px 32px;
+  align-items: baseline; padding: 26px 12px 28px 0;
+  border-bottom: 1px solid var(--ink); text-decoration: none;
+  transition: background .18s, color .18s, padding .18s; }
+.pkgs a:hover, .pkgs a:focus-visible { background: var(--ink);
+  color: var(--paper); padding-left: 16px; }
+.pkgs h3 { font: 800 clamp(32px, 5.4vw, 60px)/1 var(--display);
+  letter-spacing: -.04em; margin: 0; }
+.pkgs p { margin: 0; font-size: 17px; line-height: 1.45; }
+.ver { font: 500 13px/1 var(--mono); border: 1px solid currentColor;
+  padding: 6px 8px; }
+.counts { grid-column: 2 / -1; font: 400 12px/1.5 var(--mono);
+  opacity: .65; }
+.shared { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-top: 3px solid var(--ink); }
+.shared a { padding: 20px 16px 22px 0; border-bottom: 1px solid var(--ink);
+  text-decoration: none; display: block; }
+.shared a:nth-child(even) { padding-left: 20px;
+  border-left: 1px solid var(--hair); }
+.shared a:hover b { text-decoration: underline; text-underline-offset: 4px; }
+.shared b { font: 600 19px/1.2 var(--display); display: block;
+  margin-bottom: 4px; }
+.shared span { color: var(--soft); font-size: 14.5px; }
+
+/* head of a page */
+.pkg-head { padding: clamp(32px, 6vw, 72px) 0 28px;
+  border-bottom: 3px solid var(--ink); }
+.crumb { font: 500 12px/1.4 var(--mono); text-transform: uppercase;
+  letter-spacing: .1em; color: var(--soft); margin: 0 0 18px; }
+.crumb a { text-decoration: none; }
+.crumb a:hover { color: var(--ink); }
+.pkg-head h1 { font: 800 clamp(48px, 10vw, 112px)/.9 var(--display);
+  letter-spacing: -.05em; margin: 0 0 18px; }
+.sum { font-size: clamp(17px, 2vw, 21px); line-height: 1.45; max-width: 58ch;
+  margin: 0 0 20px; }
+.facts, .tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.label { font: 500 12px/1 var(--mono); text-transform: uppercase;
+  letter-spacing: .1em; color: var(--soft);
+  margin: clamp(40px, 6vw, 72px) 0 12px; }
+.pill { display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
+  font: 500 11.5px/1.1 var(--mono); letter-spacing: .02em;
+  border: 1px solid var(--ink); padding: 5px 7px; }
+.pill.solid { background: var(--ink); color: var(--paper); }
+.pill.quiet { border-color: var(--hair); color: var(--soft); }
+.pill svg { width: 1em; height: 1em; flex: none; fill: none;
   stroke: currentColor; stroke-width: 1.5; stroke-linecap: round;
   stroke-linejoin: round; }
-ol.steps { margin: .4rem 0 0; padding-left: 1.6rem; }
-ol.steps li { padding: .1rem 0; }
-ul.tree { list-style: none; margin: 0; padding-left: 1.1rem;
-  border-left: 1px solid var(--line); }
-section > ul.tree { border-left: 0; padding-left: 0; }
-ul.tree li { padding: .2rem 0; }
-.entry { display: flex; justify-content: space-between; gap: 1rem; }
-.meta { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
-  monospace; font-size: .85em; white-space: nowrap; color: var(--muted); }
-table { display: block; overflow-x: auto; border-collapse: collapse; }
-td { border: 1px solid var(--line); padding: .25rem .5rem; }
-thead td { font-weight: 600; }
-blockquote { margin: 0; padding-left: 1rem; border-left: 3px solid
-  var(--line); color: var(--muted); }
+
+/* the list of a page's sections, and the sections */
+.cols { display: grid; grid-template-columns: 200px minmax(0, 1fr);
+  gap: 56px; align-items: start; }
+.toc { position: sticky; top: 64px; padding-top: 32px; }
+.toc ol { list-style: none; margin: 0; padding: 0; }
+.toc a { display: flex; justify-content: space-between; gap: 8px;
+  font: 500 13px/1.3 var(--mono); text-decoration: none; padding: 9px 0;
+  border-bottom: 1px solid var(--hair); }
+.toc a:hover { border-bottom-color: var(--ink); }
+.toc a span { color: var(--soft); }
+.file { padding-top: 40px; scroll-margin-top: 56px; }
+.file > header { display: flex; flex-wrap: wrap; align-items: baseline;
+  justify-content: space-between; gap: 6px 16px; padding-bottom: 10px;
+  border-bottom: 1px solid var(--ink); }
+.file h2 { font: 800 28px/1.1 var(--display); letter-spacing: -.03em;
+  margin: 0; }
+.file h3 { font-size: 16px; margin: 24px 0 0; }
+.path { font: 400 12.5px/1.3 var(--mono); color: var(--soft); }
+.file > p { color: var(--soft); margin: 10px 0 0; }
+
+/* rows: a name and its pills, what it means */
+.keys, .links, .users, .tree { list-style: none; margin: 0; padding: 0; }
+.key { display: grid;
+  grid-template-columns: minmax(0, 210px) minmax(0, 1fr); gap: 4px 24px;
+  padding: 16px 0; border-bottom: 1px solid var(--hair); }
+.key:hover { background: linear-gradient(90deg, var(--wash),
+  transparent 70%); }
+.name { font: 600 14.5px/1.5 var(--mono); }
+.key .tags { margin-top: 6px; }
+.key p, .tree p { margin: 0; max-width: 62ch; }
+details { margin-top: 6px; font-size: 14.5px; color: var(--soft); }
+summary { cursor: pointer; font: 500 12px/1 var(--mono);
+  letter-spacing: .06em; text-transform: uppercase; color: var(--ink);
+  list-style: none; display: inline-block;
+  border-bottom: 1px solid var(--ink); padding-bottom: 2px; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: " +"; }
+details[open] summary::after { content: " \\2212"; }
+.key details p, .tree details p, .file > details p { margin: 8px 0 0; }
+.key .comment, .tree .comment { font: 400 12.5px/1.5 var(--mono);
+  color: var(--soft); }
+.users { margin-top: 8px; }
+.users li { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+.links li { padding: 12px 0; border-bottom: 1px solid var(--hair); }
+.links a { font-weight: 600; }
+.also { margin: 40px 0 0; }
+
+/* jobs */
+.jobs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px; margin-top: 18px; }
+.job { border: 1px solid var(--ink); display: flex; flex-direction: column; }
+.job header { display: flex; justify-content: space-between;
+  align-items: center; gap: 8px; background: var(--ink); color: var(--paper);
+  padding: 10px 12px; }
+.job header b { font: 600 15px/1.2 var(--mono); }
+.job header span { font: 500 11px/1.2 var(--mono); text-transform: uppercase;
+  letter-spacing: .1em; opacity: .8; }
+.when { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px;
+  border-bottom: 1px solid var(--hair); }
+.job ol { margin: 0; padding: 12px 12px 14px 34px;
+  font: 400 13px/1.5 var(--mono); }
+.job ol li::marker { color: var(--soft); }
+
+/* files */
+.tree .tree { padding-left: 18px; border-left: 1px solid var(--hair); }
+.file > .tree { margin-top: 10px; }
+.tree li { padding: 5px 0; }
+.entry { display: flex; justify-content: space-between; align-items: center;
+  gap: 16px; }
+.entry .tags { flex-wrap: nowrap; flex: none; }
+
+/* commands */
+.cmds { list-style: none; margin: 18px 0; padding: 0;
+  border-top: 1px solid var(--hair); }
+.cmds li { display: grid;
+  grid-template-columns: minmax(0, 210px) minmax(0, 1fr); gap: 2px 24px;
+  padding: 10px 0; border-bottom: 1px solid var(--hair); }
+.cmds code { font-weight: 600; }
+.cmds span { color: var(--soft); font-size: 15px; }
+.help summary { text-transform: none; letter-spacing: 0; }
+.help .term { margin: 8px 0 16px; }
+.term { margin: 20px 0 0; background: var(--ink); color: var(--paper);
+  padding: 18px 20px; font: 400 13px/1.6 var(--mono); }
+
+/* a Markdown page */
+.doc { max-width: 76ch; padding-top: clamp(32px, 6vw, 72px); }
+.doc h1 { font: 800 clamp(36px, 6vw, 64px)/1 var(--display);
+  letter-spacing: -.04em; margin: 0 0 24px; padding-bottom: 20px;
+  border-bottom: 3px solid var(--ink); }
+.doc h2 { font: 800 28px/1.1 var(--display); letter-spacing: -.03em;
+  margin: 48px 0 14px; padding-bottom: 10px;
+  border-bottom: 1px solid var(--ink); }
+.doc h3 { font: 600 20px/1.2 var(--display); margin: 32px 0 10px; }
+.doc h4, .doc h5, .doc h6 { font: 600 16px/1.3 var(--body);
+  margin: 24px 0 8px; }
+.doc :is(h1, h2, h3, h4, h5, h6) { scroll-margin-top: 72px; }
+.doc li { margin: 4px 0; }
+.doc pre { background: var(--wash); border: 1px solid var(--hair);
+  padding: 14px 16px; font: 400 13px/1.6 var(--mono); }
+.doc pre code { font-size: 1em; }
+.doc blockquote { margin: 20px 0; padding-left: 18px;
+  border-left: 3px solid var(--ink); color: var(--soft); }
+.doc hr { border: 0; border-top: 1px solid var(--ink); margin: 32px 0; }
+table { display: block; overflow-x: auto; overflow-wrap: normal;
+  border-collapse: collapse; border-top: 3px solid var(--ink);
+  margin: 20px 0; font-size: 15px; }
+td { border-bottom: 1px solid var(--hair); padding: 9px 20px 9px 0;
+  vertical-align: top; }
+thead td { font-weight: 600; border-bottom-color: var(--ink); }
+
+footer { margin-top: 96px; border-top: 1px solid var(--ink);
+  padding: 18px 0 40px; font: 400 12px/1.5 var(--mono); color: var(--soft);
+  display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+
+@media (max-width: 820px) {
+  .cols { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .toc { position: static; padding-top: 24px; }
+  .toc ol { display: flex; flex-wrap: wrap; gap: 6px; }
+  .toc a { border: 1px solid var(--hair); padding: 7px 9px; }
+  .jobs { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .flow { grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .flow li:nth-child(odd) { border-left: 0; }
+  .flow li:nth-child(odd):not(:last-child) { padding-left: 0; }
+  .flow li:nth-child(n+3) { border-top: 1px solid var(--hair); }
+  .flow li:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .pkgs a { grid-template-columns: minmax(0, 1fr) auto; }
+  .pkgs p, .counts { grid-column: 1 / -1; }
+  .shared { grid-template-columns: minmax(0, 1fr); }
+  .shared a:nth-child(even) { border-left: 0; padding-left: 0; }
+  .key, .cmds li { grid-template-columns: minmax(0, 1fr); }
+}
 """
 
 
@@ -6272,9 +6787,13 @@ HELP_FILES = {
                    ("<contract.json>", "each contract the docs section "
                     "names, and what it points at: config schemas, jobs "
                     "file, docs/cli.md, git-host.requires.json, documents"),
+                   ("VERSION", "beside each contract, when there: the "
+                    "package's version, one line"),
                    ("<steps>", "run in order before rendering, each with "
                     "a temporary build directory as its last argument, "
                     "into which it writes <slug>.md pages"),
+                   ("templates/fonts/", "the fonts and their licences "
+                    "beside the tool, copied to fonts/ of the site"),
                    ("<out>", "emptied and rewritten (default: out of the "
                     f"docs section, {DEFAULT_DOCS_OUT}); a non-empty "
                     f"directory without {DOCS_MARKER} is refused")],
