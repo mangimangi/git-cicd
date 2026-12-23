@@ -103,7 +103,8 @@ RUNNER_LABEL_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 # An include line (`include`: an array of these): a file in the repository
 # and the jobs taken from it, each with the most it may ask for (its limit).
 INCLUDE_FIELDS = ("path", "jobs")
-INCLUDE_LIMIT_FIELDS = ("secrets", "permissions", "on", "cron", "branches")
+INCLUDE_LIMIT_FIELDS = ("secrets", "permissions", "on", "cron", "branches",
+                        "paths")
 # The top-level keys of an included file: {"source": name, "jobs": {...}};
 # `source` (optional, the characters of `repository`) names where its jobs
 # come from, and the rows of the jobs taken from it show it in place of the
@@ -771,11 +772,12 @@ def _validate_limit(prefix, value):
     """Return (errors, limit) for the limit an include line gives a job: the
     most it may ask for and when it runs, {"secrets": [...], "permissions":
     {scope: level}, "on": [...] or None, "cron": str or None, "branches":
-    [...] or None} (secrets and permissions default to none; on, cron and
-    branches, which replace the job's own, to None: the file's)."""
+    [...] or None, "paths": [...] or None} (secrets and permissions default
+    to none; on, cron, branches and paths, which replace the job's own, to
+    None: the file's)."""
     if not isinstance(value, dict):
-        return [f"{prefix}: the limit must be an object (secrets, "
-                "permissions, on, cron, branches)"], None
+        return [f"{prefix}: the limit must be an object "
+                f"({', '.join(INCLUDE_LIMIT_FIELDS)})"], None
     errors = []
     for key in value:
         if key not in INCLUDE_LIMIT_FIELDS:
@@ -813,16 +815,23 @@ def _validate_limit(prefix, value):
         errors.append(f"{prefix}: the limit's branches must be a non-empty "
                       "array of patterns")
         branches = None
+    paths = value.get("paths")
+    if "paths" in value and not (_is_str_list(paths) and paths
+                                 and all(paths)):
+        errors.append(f"{prefix}: the limit's paths must be a non-empty "
+                      "array of patterns")
+        paths = None
     return errors, {"secrets": list(secrets), "permissions": permissions,
                     "on": list(on) if on is not None else None,
                     "cron": cron,
                     "branches": list(branches) if branches is not None
-                    else None}
+                    else None,
+                    "paths": list(paths) if paths is not None else None}
 
 
 def _overlay_limit(job, limit):
     """A copy of a taken job's raw object with its include line's limit
-    laid over it: the limit's on, cron and branches replace the file's
+    laid over it: the limit's on, cron, branches and paths replace the file's
     (a limit's on without cron drops the file's schedule; with cron and no
     cron of the limit's, the file's stays). The result is validated as a
     repository's own job, so every own-job rule applies to it."""
@@ -837,6 +846,8 @@ def _overlay_limit(job, limit):
         job["cron"] = limit["cron"]
     if limit["branches"] is not None:
         job["branches"] = list(limit["branches"])
+    if limit["paths"] is not None:
+        job["paths"] = list(limit["paths"])
     return job
 
 
@@ -938,7 +949,7 @@ def _validate_includes(value, root, config_where, own_names):
         if not isinstance(raw, dict) or not raw:
             errors.extend(path_errors)
             errors.append(f"{where}: jobs must be a non-empty object (job "
-                          "name -> limit: secrets, permissions, on, cron, branches)")
+                          f"name -> limit: {', '.join(INCLUDE_LIMIT_FIELDS)})")
             continue
         limits = {}
         for name, limit_value in raw.items():

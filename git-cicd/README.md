@@ -336,8 +336,8 @@ An include line has exactly two fields:
   file, and each value is that job's **limit**, the most it may ask for and
   when it runs: `secrets` (an array of distinct declarable secrets, default
   none), `permissions` (scope → `read` or `write`, as a job's permissions,
-  default none), and `on`, `cron` and `branches` (the job's triggers,
-  schedule and branches in place of the file's, see below; default the
+  default none), and `on`, `cron`, `branches` and `paths` (the job's triggers,
+  schedule, branches and paths in place of the file's, see below; default the
   file's).
 
 The included file holds its jobs, each written exactly as a job in the
@@ -394,8 +394,8 @@ from the repository's own: `decide`, `run-job`, `check`, the report,
 `generate` and `verify` treat them the same.
 
 **A limit states when the job runs.** The include line is the repository's
-own config, so it may state a taken job's triggers, schedule and branches;
-each replaces the file's, and each the limit leaves out stays as the file
+own config, so it may state a taken job's triggers, schedule, branches and
+paths; each replaces the file's, and each the limit leaves out stays as the file
 declares it:
 
 - `on`: an array of distinct triggers (`open`, `merge`, `cron`), possibly
@@ -409,6 +409,11 @@ declares it:
 - `branches`: a non-empty array of patterns, in place of the job's
   `branches`, for whatever triggers the job ends up with (a job has one list
   for all its triggers).
+- `paths`: a non-empty array of patterns, in place of the job's `paths`,
+  whether the file's job declares them or not. They act as any job's: they
+  decide when the job is needed on `open` and `merge`, and a file they match
+  is covered, so it does not make every job needed
+  ([When a job runs](#when-a-job-runs)).
 
 Every check of a repository's own job applies to the resulting job: no
 `write` permission on `open`, literal branch names for `cron`, no `${{` or
@@ -438,13 +443,22 @@ way, to start it by hand only:
 }]
 ```
 
+A shipped job cannot know a repository's files, so one that should run only
+when some of them change is given `paths` where it is taken. A job
+`check-schemas` of an included file, needed only when a schema changes (or
+the config, its own script or the included file, as for any job):
+
+```json
+"check-schemas": {"paths": ["schemas/**", "tools/*.schema"]}
+```
+
 `"on": []` on a job that allows no manual run (`"manual": false`, such as
 git-semver's `check-version`) is refused, since the job could then never
 run: `.vendored/configs/git-cicd.json: include
 .vendored/pkg/git-semver/jobs.json: job check-version: the limit's on is
 empty and the job allows no manual run (manual: false), so it could never
 run; keep one of its triggers`. A limit still cannot change a job's `steps`,
-`setup`, `inputs`, `paths` or `name`, and the file still cannot give a job a
+`setup`, `inputs` or `name`, and the file still cannot give a job a
 secret or a permission the include line does not state. `decide`,
 `generate`, `verify`, `check`, `run-job`, the report and the `workspace`
 commands all see the resulting job; a schedule a limit sets is in the cron
@@ -477,8 +491,8 @@ job check-version: secret CICD_WRITE_TOKEN is not in the include line's limit
   include line takes;
 - a job declares a secret or a permission beyond its limit;
 - a limit's `on` is `[]` on a job with `"manual": false`;
-- a job, with its limit's `on`, `cron` and `branches` in place of the file's,
-  fails any check of a job, such as a step or setup file that is not in the
+- a job, with its limit's `on`, `cron`, `branches` and `paths` in place of the
+  file's, fails any check of a job, such as a step or setup file that is not in the
   repository, `write` on `open`, a pattern in a `cron` job's branches, a
   limit's `cron` while the resulting `on` has no `cron`, or a resulting `on`
   with `cron` and no schedule in the limit or the file;
@@ -488,10 +502,10 @@ A malformed `include` is refused the same way: one that is not an array; a line
 that is not an object or has a field other than `path` and `jobs`; a missing or
 empty `path`; `jobs` that is missing, not an object or empty; an invalid job
 name; or a limit that is not an object, has a field other than `secrets`,
-`permissions`, `on`, `cron` and `branches`, holds secrets or permissions a job
+`permissions`, `on`, `cron`, `branches` and `paths`, holds secrets or permissions a job
 could not declare, an `on` that is not an array of distinct triggers (`open`,
 `merge`, `cron`), a `cron` that is not a five-field cron expression, or
-`branches` that are not a non-empty array of patterns.
+`branches` or `paths` that are not a non-empty array of patterns.
 
 #### The jobs git-cicd ships
 
