@@ -141,6 +141,7 @@ def test_every_template_job_runs_on_the_runner():
         assert "ubuntu-latest" not in text.split("\njobs:\n", 1)[1]
 
 
+@pytest.mark.installed_tools
 def test_this_repository_runs_on_the_default():
     config = git_cicd.load_config(str(REPO_ROOT))
     assert config["runner"] == "ubuntu-latest"

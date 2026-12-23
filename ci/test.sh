@@ -37,6 +37,12 @@
 #                 (test_cicd_jobs runs the installed verify)
 #   ci            all three packages (test_install_together; the site)
 #
+# Every suite's conftest.py also loads ci/pytest-plugins/installed_tools.py:
+# the marker `installed_tools` of the tests that read what a release installs
+# under .vendored/, and the guard that fails one that is not marked. The job
+# `check-upgrade` runs the marked tests with the commit under test installed
+# (ci/check-installed-tools.sh).
+#
 # Two of git-cicd's tests (test_install, test_package_versions) also copy the
 # whole working tree into a scratch repository, but decide nothing by the
 # content of a file outside those paths, which are therefore left out.

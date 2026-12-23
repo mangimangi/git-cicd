@@ -20,6 +20,9 @@ import pytest
 
 from conftest import REPO_ROOT
 
+# The installed git-semver's pattern matcher is loaded below.
+pytestmark = pytest.mark.installed_tools
+
 ROOT = REPO_ROOT
 GIT_SEMVER_BIN = ROOT / ".vendored" / "pkg" / "git-semver" / "git-semver"
 CONFIG_PATH = ROOT / ".vendored" / "configs" / "git-semver.json"
