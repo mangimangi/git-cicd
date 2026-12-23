@@ -8,7 +8,8 @@
 #
 # git-cicd: a virtualenv ($CACHE/venv-<floor>) with pytest, pytest-cov,
 # coverage, pytest-xdist (with which ci/test.sh runs pytest in parallel),
-# jsonschema for the workspace formats' and the contracts' schemas, and
+# jsonschema for the workspace formats' and the contracts' schemas, pyyaml to
+# read generated workflows, and
 # markdown, which `git-cicd docs build` renders Markdown with (the one git-cicd
 # command with a dependency; the other commands need none of these); and
 # bats-core (the shell tests under git-cicd/tests/bats/) in the cache when
@@ -16,7 +17,7 @@
 # itself to npm as `bats`), checked against its sha256.
 #
 # ci: a virtualenv of its own ($CACHE/ci-venv-<floor>, so two jobs' setups
-# never replace each other's) with the same but jsonschema, and no bats.
+# never replace each other's) with the same but jsonschema and pyyaml, and no bats.
 # Without an argument it is not made: ci/test.sh then runs that suite with
 # git-cicd's virtualenv, which holds all of it.
 #
@@ -144,7 +145,7 @@ install_bats() {
 TEST_PACKAGES=(pytest pytest-cov "coverage>=7.10" pytest-xdist)
 
 if [ "$SUITE" != ci ]; then
-    virtualenv "$CACHE/venv-$FLOOR" "${TEST_PACKAGES[@]}" jsonschema markdown
+    virtualenv "$CACHE/venv-$FLOOR" "${TEST_PACKAGES[@]}" jsonschema pyyaml markdown
     install_bats
 else
     virtualenv "$CACHE/ci-venv-$FLOOR" "${TEST_PACKAGES[@]}" markdown

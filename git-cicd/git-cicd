@@ -84,8 +84,15 @@ VERDICT_STATUS = "Verdict / git-cicd:verdict"
 TRIGGERS = ("open", "merge", "cron")
 DEFAULT_MAX_PARALLEL = 3
 
+# `runner_jobs`: how the generated workflows spread the config's jobs over
+# runner jobs. single: the jobs that hold nothing in the runner job that
+# decides, the others in groups (runner_groups); per-job: each job in a runner
+# job of its own, on every trigger.
+RUNNER_JOBS = ("single", "per-job")
+DEFAULT_RUNNER_JOBS = "single"
+
 TOP_LEVEL_FIELDS = ("_vendor", "jobs", "needs_nothing", "max_parallel",
-                    "repository", "manual_role", "include", "runner", "docs")
+                    "runner_jobs", "repository", "manual_role", "include", "runner", "docs")
 # `docs`: what `docs build` renders (the site's title, the front page's intro
 # and strip of steps, the contracts, the output directory and the steps that
 # add pages) and the branch `docs publish` pushes it to, checked here with the
@@ -700,14 +707,21 @@ def holds_nothing(job, trigger):
         effective_permissions(job, trigger) == TRIGGER_PERMISSIONS[trigger]
 
 
+def per_job(config):
+    """True when the config gives each job a runner job of its own."""
+    return config.get("runner_jobs") == "per-job"
+
+
 def own_runner_jobs(config, trigger):
-    """The jobs that can run on the trigger and declare a secret or a
-    permission beyond its default, in config order: each runs in a runner
-    job of its own or in one it shares with the jobs that declare exactly
-    the same (runner_groups), so the code of a job that holds nothing never
-    shares a machine with a token."""
+    """The jobs that can run on the trigger and do not run in the runner job
+    that decides, in config order. With `runner_jobs` single: those that
+    declare a secret or a permission beyond the trigger's default, each in a
+    runner job of its own or in one it shares with the jobs that declare
+    exactly the same (runner_groups), so the code of a job that holds nothing
+    never shares a machine with a token. With per-job: every one."""
     return [name for name, job in config["jobs"].items()
-            if runs_on(job, trigger) and not holds_nothing(job, trigger)]
+            if runs_on(job, trigger)
+            and (per_job(config) or not holds_nothing(job, trigger))]
 
 
 def held_set(job, trigger):
@@ -724,10 +738,11 @@ def runner_groups(config, trigger):
     job (runner_job_id), its jobs one after another; jobs that hold anything
     different never share one, and the jobs that hold nothing are never in
     a group (they run in decide). On manual every job has a workflow of its
-    own, so each such job is a group of one."""
+    own, so each such job is a group of one, and with `runner_jobs` per-job
+    each job is, on every trigger."""
     groups = {}
     for name in own_runner_jobs(config, trigger):
-        if trigger == "manual":
+        if trigger == "manual" or per_job(config):
             groups[name] = [name]
             continue
         groups.setdefault(held_set(config["jobs"][name], trigger),
@@ -745,7 +760,8 @@ def runner_job_id(members):
 
 def group_of(config, trigger, name):
     """The members of the group the job runs in on the trigger, or None for
-    a job that holds nothing (or does not run on the trigger)."""
+    a job that runs in the runner job that decides (or does not run on the
+    trigger)."""
     for _, members in runner_groups(config, trigger):
         if name in members:
             return members
@@ -1040,6 +1056,14 @@ def validate_config(data, root, path=None):
         errors.append("config: max_parallel must be a positive integer")
         max_parallel = DEFAULT_MAX_PARALLEL
 
+    runner_jobs = data.get("runner_jobs", DEFAULT_RUNNER_JOBS)
+    if runner_jobs not in RUNNER_JOBS:
+        errors.append("config: runner_jobs must be single (the jobs that "
+                      "declare no secret and no permission run in the runner "
+                      "job that decides) or per-job (a runner job for each "
+                      f"job); default {DEFAULT_RUNNER_JOBS}")
+        runner_jobs = DEFAULT_RUNNER_JOBS
+
     repository = data.get("repository")
     if "repository" in data and not (
             isinstance(repository, str) and REPOSITORY_RE.match(repository)
@@ -1082,8 +1106,9 @@ def validate_config(data, root, path=None):
         errors.extend(docs_errors)
 
     errors.extend(_validate_manual_form(jobs))
-    errors.extend(_validate_own_rows(jobs))
-    errors.extend(_validate_runner_ids(jobs))
+    spread = {"jobs": jobs, "runner_jobs": runner_jobs}
+    errors.extend(_validate_own_rows(spread))
+    errors.extend(_validate_runner_ids(spread))
 
     if errors:
         raise ConfigError(errors)
@@ -1092,6 +1117,7 @@ def validate_config(data, root, path=None):
         "includes": includes,
         "needs_nothing": list(needs_nothing),
         "max_parallel": max_parallel,
+        "runner_jobs": runner_jobs,
         "repository": repository,
         "manual_role": manual_role,
         "runner": list(runner) if isinstance(runner, list) else runner,
@@ -1247,28 +1273,28 @@ def _validate_manual_form(jobs):
     return errors
 
 
-def _validate_own_rows(jobs):
-    """A job that declares a secret or a permission has a runner job of its
-    own, whose row name generate writes into the workflow: it must not hold
-    ${{, which GitHub would evaluate there."""
+def _validate_own_rows(config):
+    """A job outside the runner job that decides (own_runner_jobs) has its
+    row name written into the workflow: it must not hold ${{, which GitHub
+    would evaluate there."""
     errors = []
-    for name, job in jobs.items():
-        own = [t for t in ALL_TRIGGERS
-               if runs_on(job, t) and not holds_nothing(job, t)]
+    why = ("runner_jobs is per-job" if per_job(config)
+           else "it declares secrets or permissions")
+    for name, job in config["jobs"].items():
+        own = any(name in own_runner_jobs(config, t) for t in ALL_TRIGGERS)
         # a manual job's name is refused already (_validate_manual_form)
         if own and EXPRESSION_MARK in job["title"] and not job["manual"]:
             errors.append(f"job {name}: the name contains {EXPRESSION_MARK}, "
                           "which GitHub would evaluate in the row name of "
-                          "the job's own runner job (it declares secrets or "
-                          f"permissions); remove {EXPRESSION_MARK}")
+                          f"the job's own runner job ({why}); remove "
+                          f"{EXPRESSION_MARK}")
     return errors
 
 
-def _validate_runner_ids(jobs):
+def _validate_runner_ids(config):
     """Two runner jobs of one workflow must not get the same id
     (runner_job_id joins job names with `-`, which a job name may hold)."""
     errors = []
-    config = {"jobs": jobs}
     for trigger in ALL_TRIGGERS:
         seen = {}
         for rid, members in runner_groups(config, trigger):
@@ -1656,7 +1682,8 @@ def needed_own_jobs(config, decision):
 def write_github_output(decision, config):
     """Append the outputs the generated workflow reads, when in Actions:
     `own`, the needed jobs that run in a runner job of their own or of their
-    group (runner_groups; the job-level `if` of each runner job and, in a
+    group (runner_groups; with `runner_jobs` per-job, every needed job; it is
+    read by the job-level `if` of each runner job and, in a
     group of several, the step-level `if` of each job), and `own_any`,
     whether there is one (then the last job reports, otherwise decide does);
     on cron also `own_branches` (job -> branches: a job of its own's matrix,
@@ -1930,10 +1957,11 @@ def run_job(config, root, name, facts, setup=False, files=None):
 
 
 def shared_runs(config, decision):
-    """[(key, job, facts)] for every needed run of a job that holds nothing
-    (holds_nothing), in decision order: what `run-jobs` runs one after
-    another in the runner job that decides. The key names the result (the
-    job; on cron the run's key)."""
+    """[(key, job, facts)] for every needed run of a job that has no runner
+    job of its own or of a group (own_runner_jobs), in decision order: what
+    `run-jobs` runs one after another in the runner job that decides (nothing
+    with `runner_jobs` per-job). The key names the result (the job; on cron
+    the run's key)."""
     trigger = decision.get("trigger")
     own = set(own_runner_jobs(config, trigger)) if trigger in \
         TRIGGER_PERMISSIONS else set()
@@ -2013,8 +2041,8 @@ def close_log_group(result):
 
 def run_jobs(config, root, decision, results_dir, setup=False,
              log_groups=False):
-    """Run every needed job that holds nothing (shared_runs), one after
-    another: each with its own setup and result, a failing job never
+    """Run the needed jobs of the runner job that decides (shared_runs), one
+    after another: each with its own setup and result, a failing job never
     stopping the jobs after it. Write each result to
     <results_dir>/git-cicd-result-<key>/result.json, where report finds it,
     and return the results in order."""
@@ -2241,10 +2269,24 @@ def form_block(config, name):
     return "\n".join(lines) + "\n"
 
 
+# A template's text for one value of `runner_jobs`: lines between __SINGLE__
+# and __PER_JOB__ (or __END__, when per-job has nothing there) are written
+# with single, those between __PER_JOB__ and __END__ with per-job.
+MODE_RE = re.compile(r"^__SINGLE__\n(.*?)(?:^__PER_JOB__\n(.*?))?^__END__\n",
+                     re.S | re.M)
+
+
+def mode_text(config, template):
+    """The template with the text of the config's `runner_jobs`."""
+    if per_job(config):
+        return MODE_RE.sub(lambda m: m.group(2) or "", template)
+    return MODE_RE.sub(lambda m: m.group(1), template)
+
+
 # The template's `run` job is the prototype of each group's runner job
 # (runner_groups) and `verdict` the report job that goes with them: both are
-# written only when a job on the trigger declares a secret or a permission
-# (own_runner_jobs). The `run` job's steps from RUN_STEP on are one job's
+# written only when a job on the trigger runs outside the runner job that
+# decides (own_runner_jobs). The `run` job's steps from RUN_STEP on are one job's
 # steps; a group of several repeats them for each of its jobs.
 RUN_JOB_RE = re.compile(r"\n  run:\n.*?(?=\n  verdict:\n)", re.S)
 REPORT_JOB_RE = re.compile(r"\n  verdict:\n.*\Z", re.S)
@@ -2371,7 +2413,9 @@ def render_workflow(config, tool, template, trigger=None, repo=None,
     template), the file is that job's manual workflow: the config is
     narrowed to the job (manual_config), and the template's `__KEY__` is
     the job's validated name, `__NAME__` its row name as a JSON string and
-    `__FILE__` the file's path."""
+    `__FILE__` the file's path. Where the text itself differs with the
+    config's `runner_jobs`, the template holds both (mode_text)."""
+    template = mode_text(config, template)
     trigger = trigger or template_trigger(template)
     repo = repo or config.get("repository") or "repository"
     if job is not None:
@@ -2792,13 +2836,15 @@ def short_head(root, head):
 
 
 def _runner_of(config, repo, trigger, name):
-    """Where a job runs: `decide` for a job that holds nothing, `own` for a
-    job with a runner job of its own, else the row of its group's runner
+    """Where a job runs: `decide` for a job in the runner job that decides
+    (never with `runner_jobs` per-job), `own` for a job with a runner job of
+    its own, else the row of its group's runner
     job (group_row); None when the trigger is not known or the job does not
     run on it."""
     if trigger not in TRIGGER_PERMISSIONS:
         return None
-    if holds_nothing(config["jobs"][name], trigger):
+    job = config["jobs"][name]
+    if not per_job(config) and holds_nothing(job, trigger):
         return "decide"
     members = group_of(config, trigger, name)
     if members is None or len(members) == 1:
@@ -7229,7 +7275,8 @@ def build_parser():
     p = add("run-jobs", cmd_run_jobs,
             "run every needed job that declares no secret and no permission "
             "beyond its trigger's default, one after another, each with its "
-            "own result")
+            "own result; none when the config's runner_jobs is per-job, where "
+            "each job runs in a runner job of its own")
     p.add_argument("--decisions", required=True, metavar="FILE",
                    help="the JSON written by decide --json")
     p.add_argument("--results", required=True, metavar="DIR",

@@ -25,7 +25,7 @@ SH
     [[ "$output" == *"ci/setup.sh: using Python 3.99 at $STUBS/python3.99"* ]]
     [ -x "$VENV/bin/python" ]
     grep -qx "call python -m venv --clear $VENV" "$LOG"
-    grep -qx "call python -m pip install --quiet pytest pytest-cov coverage>=7.10 pytest-xdist jsonschema markdown" "$LOG"
+    grep -qx "call python -m pip install --quiet pytest pytest-cov coverage>=7.10 pytest-xdist jsonschema pyyaml markdown" "$LOG"
 }
 
 @test "pytest-xdist is installed into the virtualenv as a test-only dependency" {
@@ -48,7 +48,7 @@ SH
     [ "$status" -eq 0 ]
     [[ "$output" == *"ci/setup.sh: Python 3.99 not found; using Python 3.99.9 locally (CI runs the floor)"* ]]
     [ -x "$VENV/bin/python" ]
-    grep -qx "call python -m pip install --quiet pytest pytest-cov coverage>=7.10 pytest-xdist jsonschema markdown" "$LOG"
+    grep -qx "call python -m pip install --quiet pytest pytest-cov coverage>=7.10 pytest-xdist jsonschema pyyaml markdown" "$LOG"
 }
 
 @test "in CI, a missing floor fails and installs nothing" {
@@ -144,7 +144,7 @@ installs() {
     package_setup_sh git-semver
     run bash ci/setup.sh
     [ "$status" -eq 0 ]
-    [ "$(installs)" = "$GENERIC jsonschema markdown" ]
+    [ "$(installs)" = "$GENERIC jsonschema pyyaml markdown" ]
     [ -x "$VENV/bin/python" ]
     [ "$(grep -c "^call package-setup.sh" "$LOG")" -eq 2 ]
 }
@@ -154,7 +154,7 @@ installs() {
     package_setup_sh git-semver
     run ci/setup-git-cicd.sh
     [ "$status" -eq 0 ]
-    [ "$(installs)" = "$GENERIC jsonschema markdown" ]
+    [ "$(installs)" = "$GENERIC jsonschema pyyaml markdown" ]
     [ -x "$VENV/bin/python" ]
     [ ! -e "$XDG_CACHE_HOME/git-cicd/ci-venv-3.99" ]
     [[ "$output" == *"ci/setup.sh: using Bats 9.9.9"* ]]

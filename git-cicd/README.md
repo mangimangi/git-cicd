@@ -53,6 +53,7 @@ Top level:
 | `jobs` | object | required | job name → job. Names: letters, digits, `-`, `_` (they become runner and artifact names) |
 | `needs_nothing` | array of patterns | `[]` | files that need no job: documents, tracker records |
 | `max_parallel` | positive integer | `3` | on cron, how many branches of one runner job (a job's own, or a group's) run at once |
+| `runner_jobs` | `single` or `per-job` | `single` | how the generated workflows spread the jobs over runner jobs: `single` runs the jobs that hold nothing one after another in the runner job that decides, and the others in groups ([One runner job where it can be](#one-runner-job-where-it-can-be)); `per-job` gives every job a runner job of its own ([A runner job for each job](#a-runner-job-for-each-job)). Changing it means running `generate` and committing |
 | `repository` | string (letters, digits, `.`, `-`, `_`) | none | the repository's name as rows show it (`<repo>` in `<name> / <repo>:<job>`); without it, the last path segment of the `origin` remote's URL, else the checkout's directory name (see [Rows](#rows)) |
 | `manual_role` | `"admin"` or `"write"` | `"admin"` | who may start a manual run: only an admin of the repository, or anyone who can write to it; see [Who can start a manual run](#who-can-start-a-manual-run) |
 | `runner` | a label, or a non-empty array of labels (letters, digits, `.`, `_`, `-`) | `"ubuntu-latest"` | **a setting of the runner adapter**: `runs-on` of every generated runner job; see [The runner](#the-runner) |
@@ -705,7 +706,8 @@ every job, also in such a pull request.
 ### Rows
 
 Every row and the status are named `<name> / <owner>:<job>`. On a pull
-request they are:
+request they are (with `runner_jobs` `single`, the default; with
+[`per-job`](#a-runner-job-for-each-job) every job runs alone):
 
 | Row | What | Kind |
 |---|---|---|
@@ -787,6 +789,9 @@ report, not in the list of checks**:
   jobs that hold nothing: alone, with its own check run
   `<name> / <repo>:<job>`, as before, or, when other jobs declare exactly
   the same, in their shared runner job, whose row lists their names.
+- With `runner_jobs` `per-job` every job is a check run of its own again
+  ([A runner job for each job](#a-runner-job-for-each-job)); the rest of this
+  list holds for both.
 - **A tool that reads the verdict changes nothing**: it reads the commit
   status `Verdict / git-cicd:verdict`, as before, pending from the first
   step of the run and success or failure from its last, never green for a
@@ -948,7 +953,8 @@ cron expression in the config), **each manual workflow's name, job and form**
 workflow's pull request `branches` and the Merge workflow's push
 `branches`** (the branches of the `open` and of the `merge` jobs, below)
 **and the runner job of each job that declares a secret or a permission**
-(below), and the tool path, which follows where git-cicd is installed. Jobs
+(below; with [`runner_jobs`](#a-runner-job-for-each-job) `per-job`, of each
+job), and the tool path, which follows where git-cicd is installed. Jobs
 are decided when a workflow runs, so without such a declaration `Open` and
 `Merge` change with the config only in their `branches`, and two configs
 that differ only in jobs that are neither `cron` nor manual (or only in
@@ -960,7 +966,10 @@ their `paths`, `steps` or `name`, or in the `branches` of jobs on neither
 The names of the runner jobs and their steps are part of the runner
 adapter (the templates); the tool's rows (`<name> / <repo>:<job>`, or
 `<name> / <source>:<job>` for a job taken from a file naming its source)
-keep their form. Every generated workflow has these runner jobs, and no others:
+keep their form. Every generated workflow has these runner jobs, and no others
+(with `runner_jobs` `per-job`, `Checks / git-cicd:run` runs no job of the
+config, has no step `Run the config's jobs`, and every job is a `run-<job>`
+row; see [A runner job for each job](#a-runner-job-for-each-job)):
 
 | Runner job | Id | What it does | Steps, in the order they run |
 |---|---|---|---|
@@ -980,7 +989,8 @@ name and meaning.
 
 ### One runner job where it can be
 
-GitHub bills every runner job rounded up
+This is `runner_jobs` `single`, the default; the other value is described
+under [A runner job for each job](#a-runner-job-for-each-job). GitHub bills every runner job rounded up
 to a whole minute, so a run is one runner job where it can be
 ([what a run costs](docs/what-a-run-costs.md)). The first job,
 `Checks / git-cicd:run`, posts the pending status, decides, then runs
@@ -989,8 +999,7 @@ every needed job that **holds nothing** (declares no `secrets` and no
 runner job (`git-cicd run-jobs`, each job with its own setup and its own
 result; a job that fails does not stop the jobs after it), and reports and
 posts the final status itself. A run whose needed jobs all hold nothing is
-that one runner job, and so is a run that needs nothing. This is a rule, not
-a setting. The jobs share the machine and the checkout, one after another:
+that one runner job, and so is a run that needs nothing. The jobs share the machine and the checkout, one after another:
 what one job leaves in the working tree or installs, the next one sees.
 
 **Jobs that declare the same secrets and permissions share a runner job;
@@ -1048,6 +1057,38 @@ and decide does not report then. A config without such a declaration
 generates neither job. `generate` writes them and `verify` fails when a
 declaration was added, changed or removed without regenerating, and so when
 the grouping changed, naming the command to run.
+
+### A runner job for each job
+
+With `"runner_jobs": "per-job"` in the config, on every trigger:
+
+- `Checks / git-cicd:run` posts the pending status and decides; it runs no job
+  of the config.
+- Every job the trigger can need has a runner job of its own, id `run-<job>`,
+  named by its row, with its own secrets and permissions only. It starts when
+  the decision is made and is skipped when the job is not needed. Jobs that
+  declare the same secrets are not grouped.
+- `Report / git-cicd:report` collects the results and posts the one verdict,
+  each job its own row, as in `single`. A run that needs no job is still the
+  one `Checks / git-cicd:run`, which reports.
+
+Setup, results and artifacts are the same in both. What differs:
+
+| | `single` | `per-job` |
+|---|---|---|
+| **The checks list** of a pull request | `Checks / git-cicd:run`; a row for each job or group that declares something, skipped when not needed; `Report / git-cicd:report` when the config has such a job. The other jobs are rows of the report only | `Checks / git-cicd:run`; a row for every `open` job, skipped when it is not needed; `Report / git-cicd:report` |
+| **Time** | the jobs that hold nothing run one after another, and the others wait for them | as long as the longest job, with deciding and the report around it |
+| **Cost** (runner jobs are billed per started minute in private repositories, [what a run costs](docs/what-a-run-costs.md)) | one runner job when every needed job holds nothing | the decision, the report and one for each needed job, each rounded up to a whole minute: a manual run of a job that holds nothing is three runner jobs where `single` has one |
+| **What jobs share** | the jobs of one runner job share its machine and checkout, in config order | nothing: no machine, no checkout, no order |
+
+So **in `per-job` a job that relied on what an earlier one left behind breaks**
+(a built file, an installed tool): give it a `setup` that makes what it needs.
+On `cron` a job runs as a matrix over its branches, as a job of its own does
+in `single`. Either way the status to require is
+`Verdict / git-cicd:verdict`, which does not change with the setting. A change
+of the setting changes the workflows: run `generate` and commit them, or
+`verify` fails. `git-cicd check` runs the needed jobs one after another in the
+checkout whatever the setting is.
 
 <a id="branch-filters"></a>**Branch filters.** The Open and Merge workflows start only for the
 branches their jobs name: `generate` writes each event's `branches` as the
@@ -2518,8 +2559,8 @@ Exit codes:
 | Command | What |
 |---|---|
 | `validate [--config PATH]` | load and validate the config: `config ok: N jobs` or every error |
-| `decide --trigger open\|merge\|manual --target B --source B --base SHA --head SHA [--job NAME] [--json] [--changed-files-out PATH]`, or `decide --trigger cron --cron EXPR [--json]` | one decision per declared job, with the reason; `--job` names the job of a manual run (required with `--trigger manual`, refused with any other); `--cron` is the schedule that fired (required with `--trigger cron`, refused with any other); in Actions also writes `own` (the needed jobs that declare a secret or a permission, each of which runs in a runner job of its own or of its group) and `own_any` to `GITHUB_OUTPUT`, and on cron `own_branches` (job → branches), `group_branches` (runner job id of a group of several → the branches any of its needed jobs runs on), `heads` (branch → commit) and `max_parallel` |
-| `run-jobs --decisions FILE --results DIR [--setup]` | run every needed job that holds nothing (no secret, no permission beyond the trigger's default), one after another, each with its own result in `DIR/git-cicd-result-<key>/result.json`; a failing job does not stop the next; exits 0 whatever the results (the report gives the verdict) |
+| `decide --trigger open\|merge\|manual --target B --source B --base SHA --head SHA [--job NAME] [--json] [--changed-files-out PATH]`, or `decide --trigger cron --cron EXPR [--json]` | one decision per declared job, with the reason; `--job` names the job of a manual run (required with `--trigger manual`, refused with any other); `--cron` is the schedule that fired (required with `--trigger cron`, refused with any other); in Actions also writes `own` (the needed jobs that declare a secret or a permission, each of which runs in a runner job of its own or of its group; with `runner_jobs` `per-job`, every needed job) and `own_any` to `GITHUB_OUTPUT`, and on cron `own_branches` (job → branches), `group_branches` (runner job id of a group of several → the branches any of its needed jobs runs on), `heads` (branch → commit) and `max_parallel` |
+| `run-jobs --decisions FILE --results DIR [--setup]` | run every needed job that holds nothing (no secret, no permission beyond the trigger's default; none with `runner_jobs` `per-job`, where each has a runner job of its own), one after another, each with its own result in `DIR/git-cicd-result-<key>/result.json`; a failing job does not stop the next; exits 0 whatever the results (the report gives the verdict) |
 | `run-job JOB --trigger open\|merge\|cron\|manual --target … --head SHA [--setup] [--result PATH]` | setup when asked, then the steps; result JSON with the times |
 | `generate` / `verify` | write / check the generated workflows (`.github/workflows/git-cicd-open.yml` when a job has `open` in `on`, `.github/workflows/git-cicd-merge.yml` when a job has `merge` in `on`, `.github/workflows/git-cicd-cron.yml` when a job has `cron` in `on`, and `.github/workflows/git-cicd-manual-<job>.yml` for each job that allows manual runs); `generate` removes, and `verify` fails on, every git-cicd workflow the config does not generate: a `git-cicd-manual-*.yml` no job accounts for, the old single `git-cicd-manual.yml` and the old `.github/workflows/git-cicd.yml` |
 | `report --decisions FILE --results DIR [--trigger open\|merge\|cron\|manual] [--verdict-out PATH]` | the report and verdict from `decide --json` and `run-job --result` files; `--verdict-out` writes the status state (`success`/`failure`) and description, one per line (on cron one line per branch head: `<sha> TAB <state> TAB <description>`) |
@@ -2560,9 +2601,9 @@ each declares), with include lines:
 
 | Job | Row | Trigger | Script | What |
 |---|---|---|---|---|
-| `test-git-cicd` | `Open / Test git-cicd / git-cicd:test-git-cicd` | `open`, every branch, `paths` what the suite reads; not by hand (`"manual": false`) | `ci/setup-git-cicd.sh`, `ci/test.sh git-cicd` | setup installs pytest, pytest-cov, coverage (7.10 or later), pytest-xdist, jsonschema and markdown for the Python floor (`>=3.11` in `git-cicd/pyproject.toml`), and bats-core when `bats` is not on PATH; the step runs, from the package's directory, its pytest suite, prints the line coverage of its script with the missing lines and fails below 99%, then runs its bats tests (`git-cicd/tests/bats/`: `install.sh` and the `ci/` scripts) |
+| `test-git-cicd` | `Open / Test git-cicd / git-cicd:test-git-cicd` | `open`, every branch, `paths` what the suite reads; not by hand (`"manual": false`) | `ci/setup-git-cicd.sh`, `ci/test.sh git-cicd` | setup installs pytest, pytest-cov, coverage (7.10 or later), pytest-xdist, jsonschema, pyyaml and markdown for the Python floor (`>=3.11` in `git-cicd/pyproject.toml`), and bats-core when `bats` is not on PATH; the step runs, from the package's directory, its pytest suite, prints the line coverage of its script with the missing lines and fails below 99%, then runs its bats tests (`git-cicd/tests/bats/`: `install.sh` and the `ci/` scripts) |
 | `test-git-vendored`, `test-git-semver` | `Open / Test git-vendored / git-cicd:test-git-vendored`, `Open / Test git-semver / git-cicd:test-git-semver` | the same | `ci/setup-<package>.sh`, `ci/test.sh <package>` | the package's own `ci/setup.sh` and `ci/test.sh`, run from its directory, at its own 99% gate |
-| `test-ci` | `Open / Test CI Scripts / git-cicd:test-ci` | the same | `ci/setup-ci.sh`, `ci/test.sh ci` | the tests of `ci/check-upgrade` (`ci/tests/`), failing below 99% line coverage of it, then the build of the documentation site of the three packages into a temporary directory; setup installs a virtualenv of its own, without jsonschema and bats |
+| `test-ci` | `Open / Test CI Scripts / git-cicd:test-ci` | the same | `ci/setup-ci.sh`, `ci/test.sh ci` | the tests of `ci/check-upgrade` (`ci/tests/`), failing below 99% line coverage of it, then the build of the documentation site of the three packages into a temporary directory; setup installs a virtualenv of its own, without jsonschema, pyyaml and bats |
 | `check-vendored` | `Open / Check Vendored / git-cicd:check-vendored` | `open`, every branch; not by hand (`"manual": false`) | `ci/check-vendored.sh` | `python3 .vendored/check --base "$CICD_BASE"`; it sets `GITHUB_HEAD_REF` from `CICD_SOURCE_BRANCH` when unset, so a local `check` lets `chore/install-*` branches through like Actions does |
 | `check-version` | `Open / Check Version / git-cicd:check-version` | git-semver's, included from `.vendored/pkg/git-semver/jobs.json` with the limit `{"secrets": ["CICD_WRITE_TOKEN"]}`; `open`, pull requests into `main`; not by hand (`"manual": false`) | `.vendored/pkg/git-semver/git-semver check-bump` | fails a pull request that changes a file of a component in `.vendored/configs/git-semver.json` without raising that component's version above the base's: the component `git-cicd` (the package's files, `git-cicd/VERSION`) or the root (the root `install.sh`, `VERSION`) |
 | `release` | `Merge / Release / git-cicd:release` | git-semver's, included from `.vendored/pkg/git-semver/jobs.json` with an empty limit; `merge` on `main`; by hand (no inputs) | `.vendored/pkg/git-semver/release` | git-semver's `release` with no subcommand; with `"bump_on": "pull_request"` it tags the landed commit with each component's version that has no tag yet (`git-cicd/vX.Y.Z` from `git-cicd/VERSION`, `vX.Y.Z` from the root `VERSION`), pushes the tag and creates its GitHub release. It never bumps, commits or pushes to `main` |
@@ -2661,7 +2702,7 @@ the suites that read it and no other. A test that starts to read a file
 outside those `paths` adds it there.
 
 `ci/setup.sh` installs the test-only dependencies (pytest, pytest-cov,
-coverage, pytest-xdist, jsonschema and markdown; of git-cicd's commands only
+coverage, pytest-xdist, jsonschema, pyyaml and markdown; of git-cicd's commands only
 `docs build` needs one of them, markdown)
 into a virtualenv, and each package's own `ci/setup.sh` installs pytest-xdist
 into its own. `ci/setup.sh <suite>` installs only what that suite uses; a job's

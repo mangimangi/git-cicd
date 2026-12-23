@@ -52,6 +52,16 @@
       "required": false,
       "description": "On cron, how many branches of one job that runs in a runner job of its own (a job that declares secrets or permissions) run at once (positive integer, default: 3). The jobs that hold nothing run one after another in the runner job that decides."
     },
+    "runner_jobs": {
+      "type": "string",
+      "required": false,
+      "enum": [
+        "single",
+        "per-job"
+      ],
+      "default": "single",
+      "description": "How the generated workflows spread the jobs over runner jobs, on every trigger. single (default): the jobs that declare no secret and no permission beyond their trigger's default run one after another in the runner job that decides, sharing its checkout, and the jobs that declare the same share another. per-job: the first runner job only decides, and every job the trigger can need has a runner job of its own (id run-<job>, named by the job's row) that starts on the decision and is skipped when the job is not needed; the jobs share neither machine nor checkout and run in no order, so a job cannot rely on what another leaves behind, and each runner job is billed per started minute in a private repository. Any other value is refused. The verdict is one status in both. Changing it means running generate and committing."
+    },
     "repository": {
       "type": "string",
       "required": false,

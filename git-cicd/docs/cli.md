@@ -18,7 +18,8 @@ positional arguments:
               verdict), 1 when a blocking job failed or could not run
     run-jobs  run every needed job that declares no secret and no permission
               beyond its trigger's default, one after another, each with its
-              own result
+              own result; none when the config's runner_jobs is per-job, where
+              each job runs in a runner job of its own
     generate  write .github/workflows/git-cicd-<trigger>.yml (open, merge,
               cron) and git-cicd-manual-<job>.yml for each job that allows
               manual runs from the config, and remove every git-cicd workflow
@@ -189,7 +190,9 @@ usage: git-cicd run-jobs [-h] [--config CONFIG] --decisions FILE --results DIR
                          [--setup] [--log-groups]
 
 run every needed job that declares no secret and no permission beyond its
-trigger's default, one after another, each with its own result
+trigger's default, one after another, each with its own result; none when the
+config's runner_jobs is per-job, where each job runs in a runner job of its
+own
 
 options:
   -h, --help        show this help message and exit

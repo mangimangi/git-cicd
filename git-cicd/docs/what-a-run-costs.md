@@ -353,3 +353,11 @@ billed at least a minute, to one, billed at their total time rounded up
 once: a saving of up to K - 1 minutes per run, paid for in wall time (the
 jobs run one after another instead of side by side). A run whose jobs all
 declare different things is unchanged.
+
+## A runner job for each job (`runner_jobs`: `per-job`)
+
+Everything above is `runner_jobs` `single`, the default. With `per-job` a run
+that needs N jobs is N + 2 runner jobs (the decision, one per job, the
+report), each billed at least a minute, whatever the jobs declare; a run that
+needs none is still one. **By count, not measured.** What it buys is wall
+time: the jobs run side by side.
