@@ -160,10 +160,10 @@ runs the same job; nothing else is needed. If the target cannot be listed or
 fetched, the update fails with `::error::` and never falls back to the
 installed code.
 
-A repository on a version before 0.1.0 repairs with the bootstrap
+A repository on a version before 0.1.0 repairs with the package's bootstrap
 installer, from its root:
 
 ```bash
-git clone --depth 1 --branch v<X.Y.Z> https://github.com/mangimangi/git-vendored.git <tmpdir>
-VENDOR_CHECKOUT=<tmpdir> bash <tmpdir>/install.sh <X.Y.Z>
+git clone --depth 1 --branch git-vendored/v<X.Y.Z> https://github.com/mangimangi/git-cicd.git <tmpdir>
+VENDOR_CHECKOUT=<tmpdir> bash <tmpdir>/git-vendored/install.sh <X.Y.Z>
 ```

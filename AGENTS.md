@@ -6,9 +6,9 @@ git-cicd decides which of a repository's jobs a change needs, runs them and repo
 `mangimangi/git-cicd:git-cicd` with `git-cicd/install.sh` and `git-cicd/templates/`. It is the
 package `git-cicd/` of this repository. git-vendored, which installs, updates, removes and protects
 the vendors under `.vendored/`, is the package `git-vendored/` beside it (brought from
-`mangimangi/git-vendored` with its history; released from here as the tags `git-vendored/vX.Y.Z`
+`mangimangi/git-vendored`, now retired, with its history; released from here as the tags `git-vendored/vX.Y.Z`
 since `git-vendored/v0.5.0`); git-semver, which tells versions and releases, is the package
-`git-semver/` (brought from `mangimangi/git-semver` with its history; released from here as the
+`git-semver/` (brought from `mangimangi/git-semver`, now retired, with its history; released from here as the
 tags `git-semver/vX.Y.Z` since `git-semver/v0.6.0`). This repository runs its own released
 packages: `.vendored/` holds git-vendored, git-semver and git-cicd installed from the packages of
 `mangimangi/git-cicd` (their registries name it and the package), beside git-dev and git-host; a

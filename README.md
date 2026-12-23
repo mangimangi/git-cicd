@@ -26,8 +26,8 @@ package, and the root `VERSION`, ended with the root tag `v0.6.1`, which
 keeps them). An install
 made before the packages is moved to them with the commands of
 [git-vendored/README.md](git-vendored/README.md), "Moving an install to the
-packages" (an install from `mangimangi/git-vendored` or
-`mangimangi/git-semver` keeps updating from there until it is moved).
+packages" (`mangimangi/git-vendored` and `mangimangi/git-semver` are
+retired, archived and private: nothing is installed or updated from them).
 
 ## Working on this repository
 
