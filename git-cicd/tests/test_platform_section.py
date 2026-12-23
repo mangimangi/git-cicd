@@ -23,7 +23,7 @@ END = "# ═══ END platform adapter: GitHub ═"
 PLATFORM = [r"(?<![\w.])github\.com", r"api\.github\.com", r"/repos/",
             r"/actions/(?:workflows|permissions|secrets|organization)",
             r"/rulesets", r"/branches", r"/protection",
-            r"dispatches", r"X-GitHub-Api-Version", r"return_run_details",
+            r"dispatches", r"/graphql", r"X-GitHub-Api-Version", r"return_run_details",
             r"application/vnd\.github", r"Actions: Read and write",
             r"Bearer ", r"urlopen", r"bypass_actors",
             r"can_approve_pull_request_reviews", r"disabled_inactivity"]
@@ -39,6 +39,8 @@ TOKEN_READ = re.compile(
 SECTION_NAMES = ("GITHUB_HOST", "GITHUB_API", "GITHUB_DISPATCH_PATH",
                  "GITHUB_PERMISSION", "GITHUB_NEEDS", "GITHUB_ADAPTER",
                  "_GITHUB_CLIENTS", "github_start_run", "github_transport",
+                 "github_query", "GITHUB_MERGE_QUERY",
+                 "GITHUB_MERGE_SETTINGS",
                  "github_failure", "_github_message", "http_send",
                  "GitHubNotFound", "_GitHubUnknown", "github_repository_path",
                  "github_visibility", "github_merge_methods",
@@ -93,22 +95,29 @@ def test_one_client_one_token_reader_one_failure_type():
     assert len(made) == 3   # the class line, and the two places
     for at in made[1:]:
         assert any(p < at < inside.index("\ndef ", p + 1) for p in places)
-    # The reader's transport is a GET through http_send, nothing else.
+    # The reader's transports go through http_send, nothing else.
     transport = inside[inside.index("def github_transport("):]
     transport = transport[:transport.index("\n\n\n")]
     assert 'http_send("GET", ' in transport
     assert "urllib" not in transport
+    query = inside[inside.index("def github_query("):]
+    query = query[:query.index("\n\n\n")]
+    assert 'http_send("POST", f"{GITHUB_API}/graphql"' in query
+    assert "urllib" not in query
 
 
-def test_the_reader_issues_get_only():
-    """Only start's dispatch is a POST; the host-fact reader's requests are
-    GETs (moved from git-host's test that its script issues no other
-    method)."""
+def test_the_reader_only_reads():
+    """The host-fact reader's requests are GETs, and one POST: the fixed
+    GraphQL query, which is no mutation (moved from git-host's test that its
+    script issues no other method)."""
     _, inside, _ = parts()
     reader = inside[inside.index("# ── Reading host facts"):]
-    assert re.findall(r'http_send\("(\w+)"', reader) == ["GET"]
-    assert re.findall(r'http_send\("(\w+)"', inside) == ["POST", "GET"]
-    for verb in ("POST", "PUT", "PATCH", "DELETE"):
+    assert re.findall(r'http_send\("(\w+)"', reader) == ["GET", "POST"]
+    assert re.findall(r'http_send\("(\w+)"', inside) == \
+        ["POST", "GET", "POST"]
+    assert git_cicd.GITHUB_MERGE_QUERY.startswith("query(")
+    assert "mutation" not in reader
+    for verb in ("PUT", "PATCH", "DELETE"):
         assert f'"{verb}"' not in reader
 
 

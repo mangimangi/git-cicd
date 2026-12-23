@@ -79,6 +79,21 @@ def _transport(url, headers):
     return status, json.dumps(body).encode()
 
 
+def _query(headers, variables):
+    """git-cicd's GraphQL query for the merge settings, which git-host did
+    not make: the settings of world.json's anonymous answer, which git-host
+    read a second time without the token, under GraphQL's names."""
+    url = "https://api.github.com/repos/{owner}/{name}".format(**variables)
+    _, body = WORLD["host"].get(url, {}).get("anonymous", [404, {}])
+    names = {"allow_merge_commit": "mergeCommitAllowed",
+             "allow_squash_merge": "squashMergeAllowed",
+             "allow_rebase_merge": "rebaseMergeAllowed",
+             "delete_branch_on_merge": "deleteBranchOnMerge",
+             "allow_auto_merge": "autoMergeAllowed"}
+    found = {names[k]: v for k, v in body.items() if k in names}
+    return 200, json.dumps({"data": {"repository": found}}).encode()
+
+
 @contextlib.contextmanager
 def _env(**values):
     saved = {k: os.environ.get(k) for k in values}
@@ -108,6 +123,7 @@ def build(module, tmp, argv_prefix, token_env, file_name):
     (bad / file_name).write_text(json.dumps(
         dict(WORLD["workspace"], extra=True)))
     module.github_transport = _transport
+    module.github_query = _query
     module._GITHUB_CLIENTS.clear()
     out = {}
     cwd = os.getcwd()
