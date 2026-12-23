@@ -24,6 +24,7 @@ Subcommands:
 """
 
 import argparse
+import base64
 import collections
 import difflib
 import fnmatch
@@ -3240,8 +3241,9 @@ def nothing_run_reason(decision):
 # the platform adapter section below, which start_run reaches through its
 # registry of start functions, by host.
 
-# The one secret start reads (a git-cicd job's script holds it only when the
-# job declares it). No other variable is read for this.
+# The one secret start uses (a git-cicd job's script holds it only when the
+# job declares it). Whether CICD_READ_TOKEN is set is looked at only to word
+# a failure; it is never used.
 START_TOKEN_ENV = "CICD_WRITE_TOKEN"
 # A remote URL: scheme://[user@]host[:port]/path, or scp-like
 # [user@]host:path (git's own two forms of a hosted URL).
@@ -3289,27 +3291,85 @@ def parse_start_inputs(values):
     return inputs
 
 
-def default_branch(root, url, this_repo):
+# A URL the token is offered to: never one that would carry it in the clear.
+TOKEN_SCHEMES = ("https://",)
+# What git says (LC_ALL=C) when a host refuses a read or hides the
+# repository from whoever asks, as opposed to not being reachable.
+_REFUSED_RE = re.compile(r"not found|Authentication failed|could not read "
+                         r"(?:Username|Password)|returned error: 40[13]")
+
+
+def _basic(token):
+    """The token as HTTP basic credentials, the form git hosts take."""
+    return base64.b64encode(f"x-access-token:{token}".encode()).decode()
+
+
+def token_git_env(url, token):
+    """The environment that offers `token`, and nothing else, to `url` for
+    one git command: an http.<url>.extraHeader through GIT_CONFIG_COUNT,
+    never argv, a URL or a config file. An empty value first drops every
+    inherited header (actions/checkout leaves one, which reads only the
+    repository the job runs in); GIT_CONFIG_PARAMETERS is read after these,
+    so it is dropped. Credential helpers and askpass are off, so a refused
+    token never makes git forget a credential a helper holds."""
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="",
+               LC_ALL="C")
+    env.pop("GIT_CONFIG_PARAMETERS", None)
+    try:
+        n = int(env.get("GIT_CONFIG_COUNT", "0"))
+    except ValueError:
+        n = 0
+    header = f"http.{url}.extraHeader"
+    entries = [("credential.helper", ""), (header, ""),
+               (header, f"Authorization: Basic {_basic(token)}")]
+    for i, (key, value) in enumerate(entries, n):
+        env[f"GIT_CONFIG_KEY_{i}"] = key
+        env[f"GIT_CONFIG_VALUE_{i}"] = value
+    env["GIT_CONFIG_COUNT"] = str(n + len(entries))
+    return env
+
+
+def default_branch(root, url, this_repo, token, read_token_set=False):
     """The target's default branch: for this repository its origin/HEAD
     when the checkout knows it, else what the remote's HEAD points at
-    (`git ls-remote --symref`)."""
+    (`git ls-remote --symref`). Another repository is read with `token`
+    (token_git_env) and, when the host refuses that, once more with git's
+    own credentials. `read_token_set`: CICD_READ_TOKEN is set too, which
+    the failure then says is not what start reads with."""
     if this_repo:
         local = _git_out(root, "symbolic-ref", "--quiet", "--short",
                          "refs/remotes/origin/HEAD")
         if local.startswith("origin/"):
             return local[len("origin/"):]
-    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
-    result = subprocess.run(["git", "ls-remote", "--symref", url, "HEAD"],
-                            cwd=root, capture_output=True, text=True, env=env)
-    for line in result.stdout.splitlines():
-        ref, _, name = line.partition("\t")
-        if name == "HEAD" and ref.startswith("ref: refs/heads/"):
-            return ref[len("ref: refs/heads/"):]
-    reason = result.stderr.strip().splitlines()
-    raise StartError(
-        f"could not read the default branch of {shown_url(url)}"
-        + (f" ({reason[-1]})" if reason else "")
-        + "; pass --branch")
+    envs = [dict(os.environ, GIT_TERMINAL_PROMPT="0", LC_ALL="C")]
+    offered = not this_repo and url.lower().startswith(TOKEN_SCHEMES)
+    if offered:
+        envs.insert(0, token_git_env(url, token))
+    failed = None
+    for env in envs:
+        result = subprocess.run(["git", "ls-remote", "--symref", url, "HEAD"],
+                                cwd=root, capture_output=True, text=True,
+                                env=env)
+        for line in result.stdout.splitlines():
+            ref, _, name = line.partition("\t")
+            if name == "HEAD" and ref.startswith("ref: refs/heads/"):
+                return ref[len("ref: refs/heads/"):]
+        if failed is None:
+            failed = result.stderr.strip()
+        if not _REFUSED_RE.search(result.stderr):
+            break
+    what = f"could not read the default branch of {shown_url(url)}"
+    if offered and _REFUSED_RE.search(failed):
+        raise StartError(
+            f"{what}: the token in {START_TOKEN_ENV} cannot read this "
+            "repository, or it does not exist"
+            + (f" ({READ_TOKEN_ENV} is set, but start uses only "
+               f"{START_TOKEN_ENV})" if read_token_set else "")
+            + "; pass --branch")
+    reason = failed.replace(url, shown_url(url)).replace(
+        _basic(token), "***").splitlines()
+    raise StartError(what + (f" ({reason[-1]})" if reason else "")
+                     + "; pass --branch")
 
 
 def start_run(root, job, repo=None, branch=None, inputs=None, env=None):
@@ -3343,10 +3403,11 @@ def start_run(root, job, repo=None, branch=None, inputs=None, env=None):
     if not token:
         raise StartError(f"no token: {START_TOKEN_ENV} is not set (a git-cicd "
                          "job holds it only when it declares the secret)")
-    if not branch:
-        branch = default_branch(root, repo, this_repo)
     where = f"{host}/{path}"
     try:
+        if not branch:
+            branch = default_branch(root, repo, this_repo, token,
+                                    bool(platform_token(READ_TOKEN_ENV, env)))
         watch = adapter(path, job, branch, inputs or {}, token)
     except StartError as e:
         raise StartError(str(e).replace(token, "***")) from None
@@ -6218,7 +6279,8 @@ HELP_FILES = {
                     f"docs section, {DEFAULT_DOCS_OUT}); a non-empty "
                     f"directory without {DOCS_MARKER} is refused")],
     "start": [("(none)", "reads no file of the repository: the target and "
-               "its default branch are asked of git; the token is "
+               "its default branch are asked of git (another "
+               "repository's with the token); the token is "
                f"${START_TOKEN_ENV}")],
 }
 HELP_EXIT = {

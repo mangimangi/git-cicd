@@ -129,7 +129,7 @@ def test_the_section_is_reached_only_through_named_functions():
     only_in("START_ADAPTERS", "start_run")
     assert len(re.findall(r"\bADAPTERS\[", outside)) == 0
     only_in("ADAPTERS.get", "adapter_for")
-    assert len(re.findall(r"platform_token\(", outside)) == 3
+    assert len(re.findall(r"platform_token\(", outside)) == 4
 
 
 def test_the_failure_type():

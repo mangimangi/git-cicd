@@ -1456,7 +1456,8 @@ git-cicd start <job> [--repo <url>] [--branch <name>] [--input <name>=<value> ..
   `git@<host>:<owner>/<repo>.git`, ...); absent, this repository's `origin`.
 - `--branch` is the branch the run is on; absent, the target's default
   branch (this checkout's `origin/HEAD` when it knows it, else what the
-  remote's `HEAD` points at, read with `git ls-remote`).
+  remote's `HEAD` points at, read with `git ls-remote`; another repository's
+  with the token, see below).
 - `--input` may repeat; each name and value is passed as one of the job's
   declared inputs, as given.
 
@@ -1481,6 +1482,17 @@ each host is under [The runner adapter](#the-runner-adapter-starting-a-run)
 below. A repository that only *receives* such runs needs nothing new: the
 permission is on the caller's token, and `git-host.requires.json` does not
 change.
+
+Without `--branch`, the token also reads another repository's default branch,
+so for a private one it must be allowed to read its contents (on GitHub,
+"Contents: Read" of a fine-grained token). It is offered for that one
+`git ls-remote`, to an `https://` URL only, as a header in git's environment
+(never on a command line, in a URL or in a config file) that replaces the
+one a CI checkout left for its own repository. If the host refuses it, the
+read is tried once more with git's own credentials; an ssh URL is read with
+those alone. When neither can read it, `start` names the repository and asks
+for `--branch`. `CICD_READ_TOKEN` is not used; when it is set, that message
+says so.
 
 **It decides nothing about the target.** It does not read the target's
 config, check its `manual_role` or validate the inputs: the target's own
