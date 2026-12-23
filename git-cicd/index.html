@@ -1,0 +1,884 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-cicd - git- tools</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="index.html" aria-current="page">git-cicd</a>
+<a href="../git-vendored/index.html">git-vendored</a>
+<a href="../git-semver/index.html">git-semver</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<div class="pkg-head">
+<p class="crumb"><a href="../index.html">git- tools</a> / package</p>
+<h1>git-cicd</h1>
+<p class="sum">Decides which of a repository&#x27;s jobs a change needs, runs them and reports one verdict.</p>
+<div class="facts"><span class="pill solid" title="version">v0.15.0</span><span class="pill" title="contract">git-cicd/contract.json</span><span class="pill quiet" title="count">3 config files</span><span class="pill quiet" title="count">2 jobs</span><span class="pill quiet" title="count">15 commands</span></div>
+</div>
+<div class="cols">
+<aside class="toc" aria-label="On this page">
+<ol>
+<li><a href="#git-cicd-json">git-cicd.json <span>9</span></a></li>
+<li><a href="#git-cicd-workspace-json">git-cicd.workspace.json <span>4</span></a></li>
+<li><a href="#git-host-requires-json">git-host.requires.json <span>3</span></a></li>
+<li><a href="#jobs">Jobs <span>2</span></a></li>
+<li><a href="#commands">Commands <span>15</span></a></li>
+<li><a href="#files">Files <span>9</span></a></li>
+<li><a href="#environment">Environment <span>16</span></a></li>
+<li><a href="#host-requirements">Host requirements <span>2</span></a></li>
+<li><a href="#documents">Documents <span>2</span></a></li>
+</ol>
+</aside>
+<div>
+<section class="file" id="git-cicd-json">
+<header><h2>git-cicd.json</h2><span class="path">.vendored/configs/git-cicd.json</span></header>
+<p>the repository&#x27;s jobs and settings</p>
+<ul class="keys">
+<li class="key"><div><code class="name">jobs</code><div class="tags"><span class="pill" title="type">object</span><span class="pill solid" title="required">required</span></div></div>
+<div><p>Job name</p>
+<details><summary>More</summary><p>(letters, digits, - and _) -&gt; job. A job declares: name (optional display name, a non-empty single line of printable characters, shown exactly as written; write it in title case, e.g. Unit Tests; default: the job name in title case, - and _ as spaces, e.g. unit-tests shows as Unit Tests; rows show as &lt;name&gt; / &lt;repo&gt;:&lt;job&gt; (&lt;name&gt; / &lt;source&gt;:&lt;job&gt; for a job taken from an included file that names its source, see include), and so does the name of the job&#x27;s manual workflow when it allows manual runs), on (array of open, merge, cron; none means manual-only), branches (required, non-empty array of patterns; literal names for cron jobs; the branches of the merge jobs are the Merge workflow&#x27;s push branches, so they cannot contain ${{ or a control character, and changing them means running generate and committing), paths (array of patterns), setup (one executable repository file), steps (required, ordered, non-empty; each a file or [file, fixed args...], run without a shell), cron (five-field expression, required exactly when on contains cron), manual (boolean, default true), blocking (boolean, default true), inputs (object: input name, lowercase letters, digits and _ starting with a letter -&gt; declaration with description, required (boolean, default false), default (string, not with required) and choices (non-empty array of distinct strings); every value is a string, reaching scripts as CICD_INPUT_&lt;NAME upper-cased&gt;; each job that allows manual runs has a generated manual workflow of its own, .github/workflows/git-cicd-manual-&lt;job&gt;.yml, whose form holds only that job&#x27;s inputs, in the order declared, with their descriptions, defaults, required and, for choices, a dropdown (another job may declare an input of the same name differently: its form has its own), at most 25 inputs per job (GitHub&#x27;s limit on a manually started workflow); there is no job field and no input name is reserved; descriptions, defaults and choices of manual jobs cannot contain ${{; changing them means running generate and committing; a manual run gives the job the values of the fields it declares, ignores (and reports) any other non-empty field a script sends, and refuses a required input left empty or a value outside its choices)., secrets (array of distinct secret names from CICD_WRITE_TOKEN and CICD_READ_TOKEN; a script&#x27;s environment holds a documented secret if and only if its job declares it and it is set non-empty, on every trigger and in a local check; a declared secret that is not set reaches the script unset and the report names it)., permissions (object, scope -&gt; level, in GitHub&#x27;s syntax, e.g. {&quot;packages&quot;: &quot;write&quot;}: the permissions of the workflow&#x27;s own token beyond the trigger&#x27;s default, scopes contents, pull-requests, issues, packages, levels read and write; no write on a job with open in on, since open runs a pull request&#x27;s own code; the job runs with its trigger&#x27;s default merged with the declaration, the higher level winning, and no other job gains anything from it; changing it means running generate and committing). Unknown fields are refused; enforced by git-cicd validate.</p></details>
+</div></li>
+<li class="key"><div><code class="name">needs_nothing</code><div class="tags"><span class="pill" title="type">array</span></div></div>
+<div><p>Path patterns</p>
+<details><summary>More</summary><p>(*, **, ?) of files that need no job, such as documents and tracker records (default: empty)</p></details>
+</div></li>
+<li class="key"><div><code class="name">max_parallel</code><div class="tags"><span class="pill" title="type">integer</span></div></div>
+<div><p>How many run at once</p>
+<details><summary>More</summary><p>(positive integer). On cron, with either runner_jobs: how many branches of one runner job (a job&#x27;s own, or a group&#x27;s); default 3, which applies to cron only. On open and merge with runner_jobs per-job: how many jobs of a run, those with secrets included; without the field nothing bounds them. generate deals the trigger&#x27;s jobs, in config order, into that many lanes, and a job waits for the earlier jobs of its lane, so changing the field in per-job means running generate and committing. On open and merge with runner_jobs single it does nothing: the jobs that hold nothing run one after another in the runner job that decides. A manual workflow has one job, so nothing to bound.</p></details>
+</div></li>
+<li class="key"><div><code class="name">runner_jobs</code><div class="tags"><span class="pill" title="type">string</span><span class="pill quiet" title="default">default single</span></div></div>
+<div><p>How the generated workflows spread the jobs over runner jobs, on every trigger.</p>
+<details><summary>More</summary><p>single (default): the jobs that declare no secret and no permission beyond their trigger&#x27;s default run one after another in the runner job that decides, sharing its checkout, and the jobs that declare the same share another. per-job: the first runner job only decides, and every job the trigger can need has a runner job of its own (id run-&lt;job&gt;, named by the job&#x27;s row) that starts on the decision and is skipped when the job is not needed; the jobs share neither machine nor checkout and run in no order, so a job cannot rely on what another leaves behind, and each runner job is billed per started minute in a private repository. Any other value is refused. The verdict is one status in both. Changing it means running generate and committing.</p></details>
+</div></li>
+<li class="key"><div><code class="name">repository</code><div class="tags"><span class="pill" title="type">string</span></div></div>
+<div><p>The repository&#x27;s name as rows and the names of the generated manual workflows show it</p>
+<details><summary>More</summary><p>(&lt;repo&gt; in &lt;name&gt; / &lt;repo&gt;:&lt;job&gt;; letters, digits, ., - and _). Default: the last path segment of the origin remote&#x27;s URL without .git, else the checkout&#x27;s directory name; no environment variable is read. Changing it means running generate and committing.</p></details>
+</div></li>
+<li class="key"><div><code class="name">manual_role</code><div class="tags"><span class="pill" title="type">string</span></div></div>
+<div><p>Who may start a manual run: admin</p>
+<details><summary>More</summary><p>(default; only someone with the admin role on the repository) or write (anyone who can write to it). decide refuses a manual run from someone below it, and one whose role could not be read; each generated manual workflow (one per job that allows manual runs) reads the role of whoever started the run. The check lives in the workflow file of the branch the run is started on, so a writer can remove it on a branch of their own.</p></details>
+</div></li>
+<li class="key"><div><code class="name">include</code><div class="tags"><span class="pill" title="type">array</span></div></div>
+<div><p>Jobs taken from files in the repository</p>
+<details><summary>More</summary><p>(default: none). Each entry is an include line, an object with exactly path and jobs: path (required, non-empty; a file in the repository, relative to its root; absolute paths and .. segments are refused) and jobs (required, non-empty object: the name of each job taken from the file -&gt; its limit, the most that job may ask for and when it runs, an object with secrets (array of distinct names from CICD_WRITE_TOKEN and CICD_READ_TOKEN; default none), permissions (object, scope -&gt; read or write, as a job&#x27;s permissions; default none), on (array of distinct triggers from open, merge and cron, possibly empty; it replaces the job&#x27;s triggers, whether the file&#x27;s job declares them or not; absent, the job keeps the file&#x27;s; when it leaves out cron the file&#x27;s schedule goes with it, so with no job left with cron generate writes no cron workflow; [] keeps the job as a manual job only, e.g. &quot;update-vendored-workspace&quot;: {&quot;secrets&quot;: [&quot;CICD_READ_TOKEN&quot;, &quot;CICD_WRITE_TOKEN&quot;], &quot;on&quot;: []}, and is refused on a job with manual false, which could then never run), cron (a five-field cron expression replacing the file&#x27;s schedule; allowed only when the resulting on contains cron, and required then when the file&#x27;s job has no schedule; absent, the file&#x27;s stays; e.g. weekly plus by hand: &quot;update-vendored&quot;: {&quot;secrets&quot;: [&quot;CICD_WRITE_TOKEN&quot;, &quot;CICD_READ_TOKEN&quot;], &quot;on&quot;: [&quot;cron&quot;], &quot;cron&quot;: &quot;17 6 * * 1&quot;}), branches (non-empty array of patterns replacing the job&#x27;s branches for whatever triggers it ends up with; absent, the file&#x27;s stay) and paths (non-empty array of patterns replacing the job&#x27;s paths, whether the file&#x27;s job declares them or not; absent, the file&#x27;s stay; as any job&#x27;s, they say when the job is needed on open and merge and cover the files they match, and they widen nothing the job may ask for). Every check of a job of this config applies to the resulting job (no write on open, literal branch names for cron, no ${{ or control character in merge branches, no empty pattern); a limit cannot change steps, setup, inputs or name. The file is read from the repository&#x27;s working tree with a plain read (no network, no git, no other tool; git-cicd does not care how it got there) and has the shape {&quot;source&quot;: name (optional), &quot;jobs&quot;: {job name -&gt; job}}, each job written exactly as a job in this config, with no other top-level key. source (letters, digits, ., - and _, as repository) names where the file&#x27;s jobs come from: the rows of the jobs taken from it show as &lt;name&gt; / &lt;source&gt;:&lt;job&gt; (check runs, manual workflow names, the report, the job summary, check&#x27;s output, log groups) in place of &lt;name&gt; / &lt;repo&gt;:&lt;job&gt;; a group of jobs shows a source only when every job in it has that same source (a job without one counts as the repository), else the repository; job keys, --job, runner job ids, artifact names and result paths do not change. A file without source, and this config&#x27;s own jobs, keep &lt;repo&gt;. Only the named jobs are read and validated, as jobs of this config are; a job in the file that no include line names does not exist for the repository. The taken jobs follow the config&#x27;s own jobs, in include-line order and, within a line, in the order of its jobs keys. A taken job that declares a secret not in its limit, or a permission not in its limit or wider than it (write where the limit says read), is refused, so a change to the file cannot give a job a secret or permission, or start a new job, without an edit to this config. Each of these is an invalid config (exit 2) and its error names this config, the included file and the job: the file is missing or unreadable, not valid JSON, or not of that shape (including a source that is not such a name); a named job is absent from the file; a named job has the name of one of this config&#x27;s own jobs or of a job another include line takes; a job asks for more than its limit; a limit&#x27;s on is [] on a job with manual false; a limit&#x27;s cron is not a five-field expression or its branches or paths not a non-empty array of patterns; a job, with its limit&#x27;s on, cron, branches and paths in place of the file&#x27;s, fails any check of a job (such as a step or setup file that is not in the repository, write on open, a pattern in a cron job&#x27;s branches, a limit&#x27;s cron while the resulting on has no cron, or a resulting on with cron and no schedule in the limit or the file, which says to give cron in the include line&#x27;s limit); the path leaves the repository. A change to an included file makes needed the jobs taken from that file (where the trigger and their branches allow them) and no other job by itself: every other job is decided by its paths and needs_nothing, as for any changed file; a change to a taken job means running generate and committing.</p></details>
+</div></li>
+<li class="key"><div><code class="name">runner</code><div class="tags"><span class="pill" title="type">string|array</span><span class="pill quiet" title="default">default ubuntu-latest</span></div></div>
+<div><p>A setting of the runner adapter</p>
+<details><summary>More</summary><p>(the generated workflows): the runner label written as runs-on of every generated runner job, or a non-empty array of labels (a self-hosted runner&#x27;s labels, e.g. [&quot;self-hosted&quot;, &quot;linux&quot;], or a smaller or larger hosted runner&#x27;s label). Each label is letters, digits, ., _ and -; anything else is refused by validate, so no expression or YAML reaches a workflow. Default: ubuntu-latest. Changing it means running generate and committing.</p></details>
+</div></li>
+<li class="key"><div><code class="name">docs</code><div class="tags"><span class="pill" title="type">object</span></div></div>
+<div><p>What git-cicd docs build renders and docs publish pushes to a branch</p>
+<details><summary>More</summary><p>(default: none; both refuse a config without it). An object with title (required: the site&#x27;s title, one line), intro (one line of Markdown, default none: the paragraph under the title on the front page), flow (non-empty array, default none: the strip of steps on the front page, each an object with exactly label, a word or two, and text, a sentence, both one line of plain text; the last is drawn inverted), contracts (required, non-empty array of distinct repository paths to contract.json files, in the format of templates/contract.schema; each is rendered as a page, in this order; the VERSION file beside one, when there, is the version its package is shown with), out (the output directory, a repository path other than the root; default _site; --out names another; emptied and rewritten each build, and refused when it is not empty and holds no site docs build wrote), steps (array, default none: each a file or [file, fixed args...], run without a shell from the repository&#x27;s root before rendering, with the build directory appended as its last argument; a step writes Markdown pages &lt;slug&gt;.md, each starting with the front matter --- / name: &lt;page name&gt; / description: &lt;a few words&gt; / ---; a failing step fails the build) and branch (the branch of origin docs publish pushes the site to, a name git takes as a branch&#x27;s; default gh-pages; publishing to the repository&#x27;s default branch or to the branch it runs on is refused when docs publish runs). Unknown fields are refused; enforced by git-cicd validate.</p></details>
+</div></li>
+</ul>
+</section>
+<section class="file" id="git-cicd-workspace-json">
+<header><h2>git-cicd.workspace.json</h2><span class="path">git-cicd.workspace.json</span></header>
+<p>the repositories a workspace manages</p>
+<ul class="keys">
+<li class="key"><div><code class="name">format</code><div class="tags"><span class="pill" title="type">1</span><span class="pill solid" title="required">required</span></div></div>
+<div></div></li>
+<li class="key"><div><code class="name">repositories</code><div class="tags"><span class="pill" title="type">object</span><span class="pill solid" title="required">required</span></div></div>
+<div></div></li>
+<li class="key"><div><code class="name">requirements</code><div class="tags"><span class="pill" title="type">array</span><span class="pill quiet" title="default">default []</span></div></div>
+<div><p>optional: where the installed tools&#x27; requirement files are found</p>
+<details><summary>More</summary><p>absent means an empty list</p></details>
+</div></li>
+<li class="key"><div><code class="name">policy</code><div class="tags"><span class="pill" title="type">array</span><span class="pill quiet" title="default">default []</span></div></div>
+<div><p>optional: the owner&#x27;s own statements</p>
+<details><summary>More</summary><p>absent means an empty list</p></details>
+</div></li>
+</ul>
+</section>
+<section class="file" id="git-host-requires-json">
+<header><h2>git-host.requires.json</h2><span class="path">.vendored/pkg/&lt;vendor&gt;/git-host.requires.json</span></header>
+<p>what an installed tool requires of the host</p>
+<ul class="keys">
+<li class="key"><div><code class="name">format</code><div class="tags"><span class="pill" title="type">1</span><span class="pill solid" title="required">required</span></div></div>
+<div></div></li>
+<li class="key"><div><code class="name">tool</code><div class="tags"><span class="pill" title="type">string</span><span class="pill solid" title="required">required</span></div></div>
+<div></div></li>
+<li class="key"><div><code class="name">requires</code><div class="tags"><span class="pill" title="type">array</span><span class="pill solid" title="required">required</span></div></div>
+<div></div></li>
+</ul>
+</section>
+<section class="file" id="jobs">
+<header><h2>Jobs</h2><span class="path">git-cicd/templates/jobs.json</span></header>
+<div class="jobs">
+<article class="job">
+<header><b>check-host</b><span>Check Host</span></header>
+<div class="when"><span class="pill" title="trigger"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/></svg>cron</span><span class="pill" title="trigger"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/></svg>cron 0 6 * * 1</span><span class="pill" title="branch"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5v7M4.5 10c0-3 7-2 7-5.5"/><circle cx="4.5" cy="3" r="1.3"/><circle cx="4.5" cy="13" r="1.3"/><circle cx="11.5" cy="3" r="1.3"/></svg>main</span><span class="pill quiet" title="secret"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="5.5" cy="6.5" r="3.5"/><path d="M8 9l5.5 4.5M11 11.5l1.5-1.5"/></svg>CICD_READ_TOKEN</span></div>
+<ol>
+<li>.vendored/pkg/git-cicd/git-cicd workspace check</li>
+</ol>
+</article>
+<article class="job">
+<header><b>publish-docs</b><span>Publish Docs</span></header>
+<div class="when"><span class="pill" title="trigger"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/></svg>merge</span><span class="pill" title="branch"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5v7M4.5 10c0-3 7-2 7-5.5"/><circle cx="4.5" cy="3" r="1.3"/><circle cx="4.5" cy="13" r="1.3"/><circle cx="11.5" cy="3" r="1.3"/></svg>main</span><span class="pill quiet" title="secret"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="5.5" cy="6.5" r="3.5"/><path d="M8 9l5.5 4.5M11 11.5l1.5-1.5"/></svg>CICD_WRITE_TOKEN</span></div>
+<ol>
+<li>.vendored/pkg/git-cicd/git-cicd docs publish</li>
+</ol>
+</article>
+</div>
+</section>
+<section class="file" id="commands">
+<header><h2>Commands</h2><span class="path">git-cicd/docs/cli.md</span></header>
+<h3><code>git-cicd</code></h3>
+<ul class="cmds">
+<li><code>validate</code><span>load and validate the config</span></li>
+<li><code>decide</code><span>decide which jobs a change needs</span></li>
+<li><code>run-job</code><span>run one job: setup when asked, then its steps, without a shell; exits 0 when it passed or is non-blocking (the report gives the verdict), 1 when a blocking job failed or could not run</span></li>
+<li><code>run-jobs</code><span>run every needed job that declares no secret and no permission beyond its trigger&#x27;s default, one after another, each with its own result; none when the config&#x27;s runner_jobs is per-job, where each job runs in a runner job of its own</span></li>
+<li><code>generate</code><span>write .github/workflows/git-cicd-&lt;trigger&gt;.yml (open, merge, cron) and git-cicd-manual-&lt;job&gt;.yml for each job that allows manual runs from the config, and remove every git-cicd workflow it does not generate</span></li>
+<li><code>verify</code><span>check that .github/workflows/git-cicd-&lt;trigger&gt;.yml (open, merge, cron) and git-cicd-manual-&lt;job&gt;.yml for each job that allows manual runs match what the config generates and no other git-cicd workflow is there</span></li>
+<li><code>report</code><span>one line per job with times, and one verdict</span></li>
+<li><code>check</code><span>decide, run the needed jobs one after another and report, locally (no GitHub needed)</span></li>
+<li><code>start</code><span>start a job&#x27;s manual run in this repository or another</span></li>
+<li><code>workspace</code><span>check or list the repositories a workspace manages (git-cicd.workspace.json)</span></li>
+<li><code>workspace check</code><span>report where each repository&#x27;s host differs from what its tools require and the policy says</span></li>
+<li><code>workspace list</code><span>list the repositories the workspace file names</span></li>
+<li><code>docs</code><span>build or publish the documentation site of the config&#x27;s docs section</span></li>
+<li><code>docs build</code><span>write the site</span></li>
+<li><code>docs publish</code><span>build the site and push it to a branch of origin</span></li>
+</ul>
+<details class="help"><summary>git-cicd --help</summary><pre class="term">usage: git-cicd [-h] COMMAND ...
+
+Decide which jobs a change needs, run them, report.
+
+positional arguments:
+  COMMAND
+    validate  load and validate the config
+    decide    decide which jobs a change needs
+    run-job   run one job: setup when asked, then its steps, without a shell;
+              exits 0 when it passed or is non-blocking (the report gives the
+              verdict), 1 when a blocking job failed or could not run
+    run-jobs  run every needed job that declares no secret and no permission
+              beyond its trigger&#x27;s default, one after another, each with its
+              own result; none when the config&#x27;s runner_jobs is per-job, where
+              each job runs in a runner job of its own
+    generate  write .github/workflows/git-cicd-&lt;trigger&gt;.yml (open, merge,
+              cron) and git-cicd-manual-&lt;job&gt;.yml for each job that allows
+              manual runs from the config, and remove every git-cicd workflow
+              it does not generate
+    verify    check that .github/workflows/git-cicd-&lt;trigger&gt;.yml (open,
+              merge, cron) and git-cicd-manual-&lt;job&gt;.yml for each job that
+              allows manual runs match what the config generates and no other
+              git-cicd workflow is there
+    report    one line per job with times, and one verdict
+    check     decide, run the needed jobs one after another and report,
+              locally (no GitHub needed)
+    start     start a job&#x27;s manual run in this repository or another
+    workspace
+              check or list the repositories a workspace manages (git-
+              cicd.workspace.json)
+    docs      build or publish the documentation site of the config&#x27;s docs
+              section
+
+options:
+  -h, --help  show this help message and exit
+
+FILES
+  .vendored/configs/git-cicd.json
+      the config, read and validated as a whole (--config names another)
+  &lt;include path&gt;
+      each file an include line of the config names, read from the working
+      tree
+  .github/workflows/git-cicd-*.yml
+      the generated workflows, one per trigger and git-cicd-manual-&lt;job&gt;.yml
+      per job with manual runs
+  git-cicd.workspace.json
+      the workspace file of workspace check and workspace list
+
+EXIT STATUS
+  0  the command did what it was asked
+  1  what it checked failed: a blocking job, the verdict, verify, a start,
+     or a workspace difference
+  2  the config is invalid (one error per line) or the command line is wrong
+  3  workspace check: facts were unknown and nothing else was found</pre></details>
+<details class="help"><summary>git-cicd validate --help</summary><pre class="term">usage: git-cicd validate [-h] [--config CONFIG]
+
+load and validate the config
+
+options:
+  -h, --help       show this help message and exit
+  --config CONFIG  config file (default: .vendored/configs/git-cicd.json at
+                   the repository root)
+
+FILES
+  .vendored/configs/git-cicd.json
+      the config, read and validated as a whole (--config names another)
+  &lt;include path&gt;
+      each file an include line of the config names, read from the working
+      tree
+
+EXIT STATUS
+  0  the config is valid
+  2  the config is invalid (one error per line) or the command line is wrong</pre></details>
+<details class="help"><summary>git-cicd decide --help</summary><pre class="term">usage: git-cicd decide [-h] [--config CONFIG] --trigger
+                       {open,merge,cron,manual} [--target TARGET]
+                       [--source SOURCE] [--base BASE] [--head HEAD]
+                       [--cron EXPR] [--job NAME] [--json]
+                       [--changed-files-out PATH]
+
+decide which jobs a change needs
+
+options:
+  -h, --help            show this help message and exit
+  --config CONFIG       config file (default: .vendored/configs/git-cicd.json
+                        at the repository root)
+  --trigger {open,merge,cron,manual}
+  --target TARGET       target branch
+  --source SOURCE       source branch
+  --base BASE           base commit
+  --head HEAD           head commit
+  --cron EXPR           with --trigger cron (and only then): the schedule that
+                        fired (github.event.schedule)
+  --job NAME            with --trigger manual (and only then): the job the
+                        manual run is for
+  --json                print the decisions as JSON
+  --changed-files-out PATH
+                        write the changed files, one per line, to PATH
+
+FILES
+  .vendored/configs/git-cicd.json
+      the config, read and validated as a whole (--config names another)
+  &lt;include path&gt;
+      each file an include line of the config names, read from the working
+      tree
+  --changed-files-out PATH
+      written: the changed files, one per line
+  $GITHUB_OUTPUT
+      appended to when set: the decision as step outputs
+
+EXIT STATUS
+  0  decided
+  2  the config is invalid (one error per line) or the command line is wrong</pre></details>
+<details class="help"><summary>git-cicd run-job --help</summary><pre class="term">usage: git-cicd run-job [-h] [--config CONFIG] --trigger
+                        {open,merge,cron,manual} --target TARGET --source
+                        SOURCE --base BASE --head HEAD [--setup]
+                        [--result PATH] [--log-groups]
+                        JOB
+
+run one job: setup when asked, then its steps, without a shell; exits 0 when
+it passed or is non-blocking (the report gives the verdict), 1 when a blocking
+job failed or could not run
+
+positional arguments:
+  JOB
+
+options:
+  -h, --help            show this help message and exit
+  --config CONFIG       config file (default: .vendored/configs/git-cicd.json
+                        at the repository root)
+  --trigger {open,merge,cron,manual}
+  --target TARGET       target branch
+  --source SOURCE       source branch
+  --base BASE           base commit
+  --head HEAD           head commit
+  --setup               run the job&#x27;s setup script first
+  --result PATH         write the job&#x27;s result JSON to PATH
+  --log-groups          put the job&#x27;s output in a collapsible log group named
+                        by its row (::group:: ... ::endgroup::), closed by the
+                        job&#x27;s result line, which is printed again after the
+                        group
+
+FILES
+  .vendored/configs/git-cicd.json
+      the config, read and validated as a whole (--config names another)
+  &lt;include path&gt;
+      each file an include line of the config names, read from the working
+      tree
+  &lt;setup and step files&gt;
+      the files a job runs (its setup only with --setup), each without a
+      shell, from the repository&#x27;s root
+  &lt;version files&gt;
+      read for the version a row shows: the repository&#x27;s version file
+      (version_file of .vendored/configs/git-semver.json, default VERSION)
+      or .vendored/manifests/&lt;vendor&gt;.version for a vendor&#x27;s step
+  --result PATH
+      written: the job&#x27;s result as JSON
+
+EXIT STATUS
+  0  the job passed, or failed and is not blocking
+  1  a blocking job failed or could not run
+  2  the config is invalid (one error per line) or the command line is wrong</pre></details>
+<details class="help"><summary>git-cicd run-jobs --help</summary><pre class="term">usage: git-cicd run-jobs [-h] [--config CONFIG] --decisions FILE --results DIR
+                         [--setup] [--log-groups]
+
+run every needed job that declares no secret and no permission beyond its
+trigger&#x27;s default, one after another, each with its own result; none when the
+config&#x27;s runner_jobs is per-job, where each job runs in a runner job of its
+own
+
+options:
+  -h, --help        show this help message and exit
+  --config CONFIG   config file (default: .vendored/configs/git-cicd.json at
+                    the repository root)
+  --decisions FILE  the JSON written by decide --json
+  --results DIR     write each job&#x27;s result JSON to DIR/git-cicd-
+                    result-&lt;key&gt;/result.json
+  --setup           run each job&#x27;s setup script first
+  --log-groups      put each job&#x27;s output in a collapsible log group named by
+                    its row (::group:: ... ::endgroup::), closed by the job&#x27;s
+                    result line, which is printed again after the group
+
+FILES
+  .vendored/configs/git-cicd.json
+      the config, read and validated as a whole (--config names another)
+  &lt;include path&gt;
+      each file an include line of the config names, read from the working
+      tree
+  &lt;setup and step files&gt;
+      the files a job runs (its setup only with --setup), each without a
+      shell, from the repository&#x27;s root
+  &lt;version files&gt;
+      read for the version a row shows: the repository&#x27;s version file
+      (version_file of .vendored/configs/git-semver.json, default VERSION)
+      or .vendored/manifests/&lt;vendor&gt;.version for a vendor&#x27;s step
+  --decisions FILE
+      the JSON decide --json wrote
+  --results DIR
+      written: DIR/git-cicd-result-&lt;key&gt;/result.json per job
+
+EXIT STATUS
+  0  the jobs ran, whatever their results (the report gives the verdict)
+  2  the decisions cannot be read, the config is invalid or the command line
+     is wrong</pre></details>
+<details class="help"><summary>git-cicd generate --help</summary><pre class="term">usage: git-cicd generate [-h] [--config CONFIG]
+
+write .github/workflows/git-cicd-&lt;trigger&gt;.yml (open, merge, cron) and git-
+cicd-manual-&lt;job&gt;.yml for each job that allows manual runs from the config,
+and remove every git-cicd workflow it does not generate
+
+options:
+  -h, --help       show this help message and exit
+  --config CONFIG  config file (default: .vendored/configs/git-cicd.json at
+                   the repository root)
+
+FILES
+  .vendored/configs/git-cicd.json
+      the config, read and validated as a whole (--config names another)
+  &lt;include path&gt;
+      each file an include line of the config names, read from the working
+      tree
+  templates/workflows/*.yml
+      the workflow templates beside the tool
+  .github/workflows/git-cicd-*.yml
+      written; a git-cicd workflow the config does not generate is removed
+
+EXIT STATUS
+  0  the workflows were written
+  2  the config is invalid (one error per line) or the command line is wrong</pre></details>
+<details class="help"><summary>git-cicd verify --help</summary><pre class="term">usage: git-cicd verify [-h] [--config CONFIG]
+
+check that .github/workflows/git-cicd-&lt;trigger&gt;.yml (open, merge, cron) and
+git-cicd-manual-&lt;job&gt;.yml for each job that allows manual runs match what the
+config generates and no other git-cicd workflow is there
+
+options:
+  -h, --help       show this help message and exit
+  --config CONFIG  config file (default: .vendored/configs/git-cicd.json at
+                   the repository root)
+
+FILES
+  .vendored/configs/git-cicd.json
+      the config, read and validated as a whole (--config names another)
+  &lt;include path&gt;
+      each file an include line of the config names, read from the working
+      tree
+  templates/workflows/*.yml
+      the workflow templates beside the tool
+  .github/workflows/git-cicd-*.yml
+      compared with what the config generates
+
+EXIT STATUS
+  0  the workflows match the config
+  1  a workflow differs, is missing or is not generated by the config
+  2  the config is invalid (one error per line) or the command line is wrong</pre></details>
+<details class="help"><summary>git-cicd report --help</summary><pre class="term">usage: git-cicd report [-h] [--config CONFIG] --decisions FILE --results DIR
+                       [--trigger {open,merge,cron,manual}]
+                       [--verdict-out PATH]
+
+one line per job with times, and one verdict
+
+options:
+  -h, --help            show this help message and exit
+  --config CONFIG       config file (default: .vendored/configs/git-cicd.json
+                        at the repository root)
+  --decisions FILE      the JSON written by decide --json
+  --results DIR         directory holding run-job --result files (any nesting)
+  --trigger {open,merge,cron,manual}
+  --verdict-out PATH    write the commit status state (success or failure) and
+                        description, one per line, to PATH
+
+FILES
+  .vendored/configs/git-cicd.json
+      the config, read and validated as a whole (--config names another)
+  &lt;include path&gt;
+      each file an include line of the config names, read from the working
+      tree
+  .github/workflows/git-cicd-*.yml
+      the generated workflows, one per trigger and git-cicd-manual-&lt;job&gt;.yml
+      per job with manual runs
+  &lt;version files&gt;
+      read for the version a row shows: the repository&#x27;s version file
+      (version_file of .vendored/configs/git-semver.json, default VERSION)
+      or .vendored/manifests/&lt;vendor&gt;.version for a vendor&#x27;s step
+  --decisions FILE
+      the JSON decide --json wrote
+  --results DIR
+      the result files run-job and run-jobs wrote (any nesting)
+  --verdict-out PATH
+      written: the commit status state and description
+  $GITHUB_STEP_SUMMARY
+      appended to when set: the report
+
+EXIT STATUS
+  0  the verdict passed
+  1  the verdict failed
+  2  the config is invalid (a failed verdict is written first) or the
+     command line is wrong</pre></details>
+<details class="help"><summary>git-cicd check --help</summary><pre class="term">usage: git-cicd check [-h] [--config CONFIG] [--target TARGET]
+                      [--source SOURCE] [--base BASE] [--head HEAD]
+                      [--job NAME] [--any-target] [--force] [--setup]
+
+decide, run the needed jobs one after another and report, locally (no GitHub
+needed)
+
+options:
+  -h, --help       show this help message and exit
+  --config CONFIG  config file (default: .vendored/configs/git-cicd.json at
+                   the repository root)
+  --target TARGET  target branch (default: $CICD_TARGET_BRANCH when it is set
+                   and not empty, else the upstream&#x27;s branch, else
+                   origin/HEAD, else main)
+  --source SOURCE  source branch (default: the current branch)
+  --base BASE      base revision (default: origin/&lt;target&gt; if it exists, else
+                   &lt;target&gt;)
+  --head HEAD      head revision (default: HEAD)
+  --job NAME       consider only this job; give it more than once for several
+                   (each is still bound by its branches and paths, unless
+                   --any-target or --force says otherwise)
+  --any-target     do not apply the jobs&#x27; branches, and decide the rest as the
+                   host does (trigger, paths, needs_nothing, what forces a
+                   job); the report says so. With --job: only those jobs,
+                   decided so. With --force: --force decides, it sets paths
+                   aside too
+  --force          run the jobs (with --job: those jobs) whatever their
+                   branches and paths say; the report says they were not
+                   applied. No flag runs a job with a declared secret that is
+                   not set: it is reported as not run locally and does not
+                   fail the verdict
+  --setup          run setup scripts (they install things for real)
+
+FILES
+  .vendored/configs/git-cicd.json
+      the config, read and validated as a whole (--config names another)
+  &lt;include path&gt;
+      each file an include line of the config names, read from the working
+      tree
+  .github/workflows/git-cicd-*.yml
+      the generated workflows, one per trigger and git-cicd-manual-&lt;job&gt;.yml
+      per job with manual runs
+  &lt;setup and step files&gt;
+      the files a job runs (its setup only with --setup), each without a
+      shell, from the repository&#x27;s root
+  &lt;version files&gt;
+      read for the version a row shows: the repository&#x27;s version file
+      (version_file of .vendored/configs/git-semver.json, default VERSION)
+      or .vendored/manifests/&lt;vendor&gt;.version for a vendor&#x27;s step
+
+EXIT STATUS
+  0  the verdict passed
+  1  the verdict failed
+  2  the config is invalid (one error per line) or the command line is wrong</pre></details>
+<details class="help"><summary>git-cicd start --help</summary><pre class="term">usage: git-cicd start [-h] [--repo URL] [--branch NAME] [--input NAME=VALUE]
+                      JOB
+
+Start one manual run of JOB (its config key in the target repository) as the
+owner of the token in $CICD_WRITE_TOKEN. Decides nothing: the target&#x27;s own run
+checks who may start it and its inputs.
+
+positional arguments:
+  JOB
+
+options:
+  -h, --help          show this help message and exit
+  --repo URL          a URL git can fetch (default: this repository&#x27;s origin)
+  --branch NAME       the branch to run on (default: the target&#x27;s default
+                      branch)
+  --input NAME=VALUE  an input of the job (may repeat)
+
+FILES
+  (none)
+      reads no file of the repository: the target and its default branch are
+      asked of git (another repository&#x27;s with the token); the token is
+      $CICD_WRITE_TOKEN
+
+EXIT STATUS
+  0  the run was started
+  1  it could not be started (the reason is printed)
+  2  the command line is wrong</pre></details>
+<details class="help"><summary>git-cicd workspace --help</summary><pre class="term">usage: git-cicd workspace [-h] COMMAND ...
+
+The repositories an owner manages (git-cicd.workspace.json) and what must be
+true of them where they are hosted.
+
+positional arguments:
+  COMMAND
+    check     report where each repository&#x27;s host differs from what its tools
+              require and the policy says
+    list      list the repositories the workspace file names
+
+options:
+  -h, --help  show this help message and exit
+
+FILES
+  git-cicd.workspace.json
+      the workspace file (format 1): &quot;repositories&quot; (name: {&quot;url&quot;: ...}),
+      and, both optional (absent means an empty list), &quot;requirements&quot; (path
+      globs where installed tools&#x27; requirement files are found) and &quot;policy&quot;
+      (the owner&#x27;s statements); read at the root of the checkout this runs
+      in unless --file names another
+  git-host.requires.json
+      what an installed tool requires of the host, read from each
+      repository&#x27;s default branch through git where &quot;requirements&quot; says
+
+EXIT STATUS
+  0  everything met or nothing to check (check), or the repositories were
+     listed (list)
+  1  check: a difference or a conflict (also with some facts unknown)
+  2  a file or the command line is wrong
+  3  check: facts were unknown and nothing else was found</pre></details>
+<details class="help"><summary>git-cicd workspace check --help</summary><pre class="term">usage: git-cicd workspace check [-h] [--file PATH] [--json]
+
+For each repository the workspace file names: gather its installed tools&#x27;
+requirement files through git, join them with the policy&#x27;s statements, read
+the host&#x27;s facts and report each statement as met, differs, unknown or
+conflict. The file&#x27;s &quot;requirements&quot; and &quot;policy&quot; are optional: with neither,
+one line says there is nothing to check; with one, a line says which is absent
+and the other is checked. Reads only; writes nothing to any repository or
+host. CICD_READ_TOKEN, when set, is used to read private repositories and the
+host.
+
+options:
+  -h, --help   show this help message and exit
+  --file PATH  the workspace file (default: git-cicd.workspace.json at the
+               root of the checkout)
+  --json       print one JSON object (&quot;format&quot;: 1)
+
+FILES
+  git-cicd.workspace.json
+      the workspace file (format 1): &quot;repositories&quot; (name: {&quot;url&quot;: ...}),
+      and, both optional (absent means an empty list), &quot;requirements&quot; (path
+      globs where installed tools&#x27; requirement files are found) and &quot;policy&quot;
+      (the owner&#x27;s statements); read at the root of the checkout this runs
+      in unless --file names another
+  git-host.requires.json
+      what an installed tool requires of the host, read from each
+      repository&#x27;s default branch through git where &quot;requirements&quot; says
+
+EXIT STATUS
+  0  everything met, or nothing to check
+  1  a difference or a conflict (also with some facts unknown)
+  2  a file or the command line is wrong
+  3  facts were unknown and nothing else was found</pre></details>
+<details class="help"><summary>git-cicd workspace list --help</summary><pre class="term">usage: git-cicd workspace list [-h] [--file PATH] [--json]
+
+Print the repositories the workspace file names, one per line (name, then
+URL), or with --json as the file writes them.
+
+options:
+  -h, --help   show this help message and exit
+  --file PATH  the workspace file (default: git-cicd.workspace.json at the
+               root of the checkout)
+  --json       print the repositories as one JSON object, as the file writes
+               them
+
+FILES
+  git-cicd.workspace.json
+      the workspace file (format 1): &quot;repositories&quot; (name: {&quot;url&quot;: ...}),
+      and, both optional (absent means an empty list), &quot;requirements&quot; (path
+      globs where installed tools&#x27; requirement files are found) and &quot;policy&quot;
+      (the owner&#x27;s statements); read at the root of the checkout this runs
+      in unless --file names another
+  git-host.requires.json
+      what an installed tool requires of the host, read from each
+      repository&#x27;s default branch through git where &quot;requirements&quot; says
+
+EXIT STATUS
+  0  the repositories were listed
+  2  a file or the command line is wrong</pre></details>
+<details class="help"><summary>git-cicd docs --help</summary><pre class="term">usage: git-cicd docs [-h] COMMAND ...
+
+The documentation site of the config&#x27;s docs section: the packages&#x27; contracts
+and the pages build steps write.
+
+positional arguments:
+  COMMAND
+    build     write the site
+    publish   build the site and push it to a branch of origin
+
+options:
+  -h, --help  show this help message and exit
+
+FILES
+  .vendored/configs/git-cicd.json
+      the config, read and validated as a whole (--config names another)
+  &lt;contract.json&gt;
+      each contract the docs section names, and what it points at: config
+      schemas, jobs file, docs/cli.md, git-host.requires.json, documents
+  VERSION
+      beside each contract, when there: the package&#x27;s version, one line
+  &lt;steps&gt;
+      run in order before rendering, each with a temporary build directory
+      as its last argument, into which it writes &lt;slug&gt;.md pages
+  templates/fonts/
+      the fonts and their licences beside the tool, copied to fonts/ of the
+      site
+  &lt;out&gt;
+      docs build: emptied and rewritten (default: out of the docs section,
+      _site); a non-empty directory without .git-cicd-docs is refused
+  &lt;branch&gt; of origin
+      docs publish: replaced by the site and an empty .nojekyll, in one
+      commit on its history (branch of the docs section, default gh-pages);
+      the checkout is left as it is
+
+EXIT STATUS
+  0  the site was written, or published (or nothing had changed)
+  1  a step failed, or the site could not be published
+  2  the config or a contract is invalid, a branch is refused, markdown is
+     not installed, or the command line is wrong</pre></details>
+<details class="help"><summary>git-cicd docs build --help</summary><pre class="term">usage: git-cicd docs build [-h] [--out DIR] [--config CONFIG]
+
+Run the docs section&#x27;s steps, then write the site of its contracts and the
+steps&#x27; pages: static HTML and one CSS file, relative links only, nothing
+fetched from another host; the same inputs give the same bytes. Needs the
+Python package markdown.
+
+options:
+  -h, --help       show this help message and exit
+  --out DIR        the output directory (default: out of the docs section,
+                   _site, at the repository root)
+  --config CONFIG  config file (default: .vendored/configs/git-cicd.json at
+                   the repository root)
+
+FILES
+  .vendored/configs/git-cicd.json
+      the config, read and validated as a whole (--config names another)
+  &lt;contract.json&gt;
+      each contract the docs section names, and what it points at: config
+      schemas, jobs file, docs/cli.md, git-host.requires.json, documents
+  VERSION
+      beside each contract, when there: the package&#x27;s version, one line
+  &lt;steps&gt;
+      run in order before rendering, each with a temporary build directory
+      as its last argument, into which it writes &lt;slug&gt;.md pages
+  templates/fonts/
+      the fonts and their licences beside the tool, copied to fonts/ of the
+      site
+  &lt;out&gt;
+      docs build: emptied and rewritten (default: out of the docs section,
+      _site); a non-empty directory without .git-cicd-docs is refused
+
+EXIT STATUS
+  0  the site was written
+  1  a step failed, or wrote a page that is not &lt;slug&gt;.md with front matter
+  2  the config or a contract is invalid (one error per line), markdown is
+     not installed, or the command line is wrong</pre></details>
+<details class="help"><summary>git-cicd docs publish --help</summary><pre class="term">usage: git-cicd docs publish [-h] [--config CONFIG]
+
+Build the site as docs build does, in a temporary directory, and push it to
+the docs section&#x27;s branch of origin as one commit on top of its history, never
+forced; when the branch already holds the site nothing is pushed. Pushes with
+the token in $CICD_WRITE_TOKEN, offered to an https:// origin only. Needs the
+Python package markdown.
+
+options:
+  -h, --help       show this help message and exit
+  --config CONFIG  config file (default: .vendored/configs/git-cicd.json at
+                   the repository root)
+
+FILES
+  .vendored/configs/git-cicd.json
+      the config, read and validated as a whole (--config names another)
+  &lt;contract.json&gt;
+      each contract the docs section names, and what it points at: config
+      schemas, jobs file, docs/cli.md, git-host.requires.json, documents
+  VERSION
+      beside each contract, when there: the package&#x27;s version, one line
+  &lt;steps&gt;
+      run in order before rendering, each with a temporary build directory
+      as its last argument, into which it writes &lt;slug&gt;.md pages
+  templates/fonts/
+      the fonts and their licences beside the tool, copied to fonts/ of the
+      site
+  &lt;branch&gt; of origin
+      docs publish: replaced by the site and an empty .nojekyll, in one
+      commit on its history (branch of the docs section, default gh-pages);
+      the checkout is left as it is
+
+EXIT STATUS
+  0  the site was published, or the branch already holds it
+  1  a step failed or wrote a page that is not &lt;slug&gt;.md with front matter,
+     CICD_WRITE_TOKEN is not set, or git could not read or push to origin
+  2  the branch is refused (the default branch, the branch this runs on, or
+     the default branch cannot be read), the config or a contract is invalid
+     (one error per line), markdown is not installed, or the command line is
+     wrong</pre></details>
+</section>
+<section class="file" id="files">
+<header><h2>Files</h2><span class="path">git-cicd/contract.json</span></header>
+<ul class="tree">
+<li><div class="entry"><code>.vendored/</code></div>
+<ul class="tree">
+<li><div class="entry"><code>configs/</code></div>
+<ul class="tree">
+<li><div class="entry"><code>git-cicd.json</code><span class="tags"><span class="pill" title="access">r</span></span></div>
+<p class="comment"># JSON, config.schema</p>
+<p>jobs and settings</p>
+</li>
+<li><div class="entry"><code>git-semver.json</code><span class="tags"><span class="pill" title="access">r</span></span></div>
+<p>defined by <a href="../git-semver/index.html">git-semver</a></p>
+</li>
+</ul>
+</li>
+<li><div class="entry"><code>pkg/</code></div>
+<ul class="tree">
+<li><div class="entry"><code>&lt;vendor&gt;/</code></div>
+<ul class="tree">
+<li><div class="entry"><code>git-host.requires.json</code><span class="tags"><span class="pill" title="access">r</span><span class="pill quiet" title="optional">optional</span></span></div>
+<p class="comment"># JSON, requires.schema</p>
+<p>host requirements, read through git</p>
+</li>
+</ul>
+</li>
+</ul>
+</li>
+<li><div class="entry"><code>manifests/</code></div>
+<ul class="tree">
+<li><div class="entry"><code>&lt;vendor&gt;.version</code><span class="tags"><span class="pill" title="access">r</span></span></div>
+<p>defined by <a href="../git-vendored/index.html">git-vendored</a></p>
+</li>
+</ul>
+</li>
+</ul>
+</li>
+<li><div class="entry"><code>&lt;include path&gt;</code><span class="tags"><span class="pill" title="access">r</span><span class="pill quiet" title="optional">optional</span></span></div>
+<p class="comment"># JSON, {source, jobs}</p>
+<p>jobs an include line takes</p>
+</li>
+<li><div class="entry"><code>.github/</code></div>
+<ul class="tree">
+<li><div class="entry"><code>workflows/</code></div>
+<ul class="tree">
+<li><div class="entry"><code>git-cicd-&lt;trigger&gt;.yml</code><span class="tags"><span class="pill" title="access">rw</span></span></div>
+<p class="comment"># GitHub Actions workflow</p>
+<p>written by generate, checked by verify</p>
+</li>
+<li><div class="entry"><code>git-cicd-manual-&lt;job&gt;.yml</code><span class="tags"><span class="pill" title="access">rw</span><span class="pill quiet" title="optional">optional</span></span></div>
+<p class="comment"># GitHub Actions workflow</p>
+<p>one per job with manual runs</p>
+</li>
+</ul>
+</li>
+</ul>
+</li>
+<li><div class="entry"><code>git-cicd.workspace.json</code><span class="tags"><span class="pill" title="access">r</span><span class="pill quiet" title="optional">optional</span></span></div>
+<p class="comment"># JSON, workspace.schema</p>
+<p>read by workspace check and list</p>
+</li>
+<li><div class="entry"><code>VERSION</code><span class="tags"><span class="pill" title="access">r</span></span></div>
+<p>defined by <a href="../git-semver/index.html">git-semver</a></p>
+</li>
+</ul>
+</section>
+<section class="file" id="environment">
+<header><h2>Environment</h2><span class="path">git-cicd/contract.json</span></header>
+<ul class="keys">
+<li class="key"><div><code class="name">CICD_READ_TOKEN</code><div class="tags"><span class="pill" title="access">r</span></div></div>
+<div><p>reads private repositories and the host</p>
+</div></li>
+<li class="key"><div><code class="name">CICD_WRITE_TOKEN</code><div class="tags"><span class="pill" title="access">r</span></div></div>
+<div><p>starts runs, pushes, opens pull requests</p>
+</div></li>
+<li class="key"><div><code class="name">CICD_TARGET_BRANCH</code><div class="tags"><span class="pill" title="access">rw</span></div></div>
+<div><p>the branch a change goes into</p>
+</div></li>
+<li class="key"><div><code class="name">CICD_SOURCE_BRANCH</code><div class="tags"><span class="pill" title="access">w</span></div></div>
+<div><p>the branch a change comes from</p>
+</div></li>
+<li class="key"><div><code class="name">CICD_BASE</code><div class="tags"><span class="pill" title="access">w</span></div></div>
+<div><p>the base revision of the change</p>
+</div></li>
+<li class="key"><div><code class="name">CICD_HEAD</code><div class="tags"><span class="pill" title="access">w</span></div></div>
+<div><p>the head revision of the change</p>
+</div></li>
+<li class="key"><div><code class="name">CICD_TRIGGER</code><div class="tags"><span class="pill" title="access">w</span></div></div>
+<div><p>open, merge, cron or manual</p>
+</div></li>
+<li class="key"><div><code class="name">CICD_JOB</code><div class="tags"><span class="pill" title="access">w</span></div></div>
+<div><p>the job&#x27;s config key</p>
+</div></li>
+<li class="key"><div><code class="name">CICD_CHANGED_FILES</code><div class="tags"><span class="pill" title="access">w</span></div></div>
+<div><p>file listing the changed paths</p>
+</div></li>
+<li class="key"><div><code class="name">CICD_INPUT_&lt;NAME&gt;</code><div class="tags"><span class="pill" title="access">w</span></div></div>
+<div><p>a manual run&#x27;s input</p>
+</div></li>
+<li class="key"><div><code class="name">CICD_ACTOR_ROLE</code><div class="tags"><span class="pill" title="access">r</span></div></div>
+<div><p>role of who started a manual run</p>
+</div></li>
+<li class="key"><div><code class="name">CICD_ACTOR</code><div class="tags"><span class="pill" title="access">r</span></div></div>
+<div><p>who started a manual run</p>
+</div></li>
+<li class="key"><div><code class="name">CICD_MANUAL_FORM</code><div class="tags"><span class="pill" title="access">r</span></div></div>
+<div><p>a manual run&#x27;s form values</p>
+</div></li>
+<li class="key"><div><code class="name">GITHUB_OUTPUT</code><div class="tags"><span class="pill" title="access">r</span></div></div>
+<div><p>file for a step&#x27;s outputs</p>
+</div></li>
+<li class="key"><div><code class="name">GITHUB_STEP_SUMMARY</code><div class="tags"><span class="pill" title="access">r</span></div></div>
+<div><p>file for the job summary</p>
+</div></li>
+<li class="key"><div><code class="name">GITHUB_TOKEN</code><div class="tags"><span class="pill" title="access">r</span></div></div>
+<div><p>the workflow&#x27;s token, kept out of output</p>
+</div></li>
+</ul>
+</section>
+<section class="file" id="host-requirements">
+<header><h2>Host requirements</h2><span class="path">git-cicd/git-host.requires.json</span></header>
+<ul class="keys">
+<li class="key"><div><code class="name">branch.required_statuses</code><div class="tags"><span class="pill quiet" title="scope">main</span></div></div>
+<div><p>git-cicd reports a change&#x27;s verdict only as this status, so unless main requires it a change with a failed or pending verdict can still land on main, the...</p>
+<details><summary>More</summary><p>git-cicd reports a change&#x27;s verdict only as this status, so unless main requires it a change with a failed or pending verdict can still land on main, the branch the documented setup merges into.</p></details>
+</div></li>
+<li class="key"><div><code class="name">ci.schedules_enabled</code></div>
+<div><p>git-cicd starts a job with cron in on only from the host&#x27;s scheduled CI runs, so with schedules off such a job silently never runs</p>
+<details><summary>More</summary><p>this holds for the documented setup, where the weekly update of the vendored tools is such a job.</p></details>
+</div></li>
+</ul>
+</section>
+<section class="file" id="documents">
+<header><h2>Documents</h2><span class="path">git-cicd/contract.json</span></header>
+<ul class="links">
+<li><a href="README.html">README.md</a></li>
+<li><a href="docs/what-a-run-costs.html">docs/what-a-run-costs.md</a></li>
+</ul>
+</section>
+<p class="also"><a href="../shared.html">Shared files and variables</a></p>
+</div>
+</div>
+</main>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-cicd 0.15.0</span></footer>
+</div>
+</body>
+</html>

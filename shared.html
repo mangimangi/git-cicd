@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shared files and variables - git- tools</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="git-cicd/index.html">git-cicd</a>
+<a href="git-vendored/index.html">git-vendored</a>
+<a href="git-semver/index.html">git-semver</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<div class="pkg-head">
+<p class="crumb"><a href="index.html">git- tools</a></p>
+<h1>Shared files and variables</h1>
+</div>
+<section class="file" id="files">
+<header><h2>Files</h2></header>
+<ul class="keys">
+<li class="key"><div><code class="name">.vendored/configs/git-cicd.json</code></div>
+<div><p class="comment"># JSON, config.schema</p>
+<p>jobs and settings</p>
+<ul class="users">
+<li><a href="git-cicd/index.html">git-cicd</a><span class="pill" title="access">r</span></li>
+<li><a href="git-vendored/index.html">git-vendored</a><span class="pill" title="access">r</span></li>
+</ul>
+</div></li>
+<li class="key"><div><code class="name">.github/workflows/git-cicd-&lt;trigger&gt;.yml</code></div>
+<div><p class="comment"># GitHub Actions workflow</p>
+<p>written by generate, checked by verify</p>
+<ul class="users">
+<li><a href="git-cicd/index.html">git-cicd</a><span class="pill" title="access">rw</span></li>
+<li><a href="git-vendored/index.html">git-vendored</a><span class="pill" title="access">w</span></li>
+</ul>
+</div></li>
+<li class="key"><div><code class="name">.vendored/manifests/&lt;vendor&gt;.version</code></div>
+<div><p class="comment"># one line, X.Y.Z</p>
+<p>the installed version</p>
+<ul class="users">
+<li><a href="git-vendored/index.html">git-vendored</a><span class="pill" title="access">rw</span></li>
+<li><a href="git-cicd/index.html">git-cicd</a><span class="pill" title="access">r</span></li>
+</ul>
+</div></li>
+<li class="key"><div><code class="name">.vendored/configs/git-semver.json</code></div>
+<div><p class="comment"># JSON, config.schema</p>
+<p>components and their files</p>
+<ul class="users">
+<li><a href="git-semver/index.html">git-semver</a><span class="pill" title="access">r</span></li>
+<li><a href="git-cicd/index.html">git-cicd</a><span class="pill" title="access">r</span></li>
+</ul>
+</div></li>
+<li class="key"><div><code class="name">VERSION</code></div>
+<div><p class="comment"># one line, X.Y.Z</p>
+<p>a component&#x27;s version_file</p>
+<ul class="users">
+<li><a href="git-semver/index.html">git-semver</a><span class="pill" title="access">rw</span></li>
+<li><a href="git-cicd/index.html">git-cicd</a><span class="pill" title="access">r</span></li>
+</ul>
+</div></li>
+<li class="key"><div><code class="name">release-labels.json</code></div>
+<div><p class="comment"># JSON, labels.schema</p>
+<p>written by label and unlabel</p>
+<ul class="users">
+<li><a href="git-semver/index.html">git-semver</a><span class="pill" title="access">rw</span></li>
+<li><a href="git-vendored/index.html">git-vendored</a><span class="pill" title="access">r</span></li>
+</ul>
+</div></li>
+</ul>
+</section>
+<section class="file" id="environment">
+<header><h2>Environment</h2></header>
+<ul class="keys">
+<li class="key"><div><code class="name">CICD_READ_TOKEN</code></div>
+<div><p>reads private repositories and the host</p>
+<ul class="users">
+<li><a href="git-cicd/index.html">git-cicd</a><span class="pill" title="access">r</span></li>
+<li><a href="git-vendored/index.html">git-vendored</a><span class="pill" title="access">r</span></li>
+</ul>
+</div></li>
+<li class="key"><div><code class="name">CICD_WRITE_TOKEN</code></div>
+<div><p>starts runs, pushes, opens pull requests</p>
+<ul class="users">
+<li><a href="git-cicd/index.html">git-cicd</a><span class="pill" title="access">r</span></li>
+<li><a href="git-vendored/index.html">git-vendored</a><span class="pill" title="access">r</span></li>
+<li><a href="git-semver/index.html">git-semver</a><span class="pill" title="access">r</span></li>
+</ul>
+</div></li>
+<li class="key"><div><code class="name">CICD_TARGET_BRANCH</code></div>
+<div><p>the branch a change goes into</p>
+<ul class="users">
+<li><a href="git-cicd/index.html">git-cicd</a><span class="pill" title="access">rw</span></li>
+<li><a href="git-semver/index.html">git-semver</a><span class="pill" title="access">r</span></li>
+</ul>
+</div></li>
+<li class="key"><div><code class="name">CICD_SOURCE_BRANCH</code></div>
+<div><p>the branch a change comes from</p>
+<ul class="users">
+<li><a href="git-cicd/index.html">git-cicd</a><span class="pill" title="access">w</span></li>
+<li><a href="git-vendored/index.html">git-vendored</a><span class="pill" title="access">r</span></li>
+<li><a href="git-semver/index.html">git-semver</a><span class="pill" title="access">r</span></li>
+</ul>
+</div></li>
+<li class="key"><div><code class="name">CICD_BASE</code></div>
+<div><p>the base revision of the change</p>
+<ul class="users">
+<li><a href="git-cicd/index.html">git-cicd</a><span class="pill" title="access">w</span></li>
+<li><a href="git-semver/index.html">git-semver</a><span class="pill" title="access">r</span></li>
+</ul>
+</div></li>
+<li class="key"><div><code class="name">CICD_HEAD</code></div>
+<div><p>the head revision of the change</p>
+<ul class="users">
+<li><a href="git-cicd/index.html">git-cicd</a><span class="pill" title="access">w</span></li>
+<li><a href="git-semver/index.html">git-semver</a><span class="pill" title="access">r</span></li>
+</ul>
+</div></li>
+<li class="key"><div><code class="name">CICD_TRIGGER</code></div>
+<div><p>open, merge, cron or manual</p>
+<ul class="users">
+<li><a href="git-cicd/index.html">git-cicd</a><span class="pill" title="access">w</span></li>
+<li><a href="git-semver/index.html">git-semver</a><span class="pill" title="access">r</span></li>
+</ul>
+</div></li>
+<li class="key"><div><code class="name">CICD_INPUT_&lt;NAME&gt;</code></div>
+<div><p>a manual run&#x27;s input</p>
+<ul class="users">
+<li><a href="git-cicd/index.html">git-cicd</a><span class="pill" title="access">w</span></li>
+<li><a href="git-vendored/index.html">git-vendored</a><span class="pill" title="access">r</span></li>
+<li><a href="git-semver/index.html">git-semver</a><span class="pill" title="access">r</span></li>
+</ul>
+</div></li>
+<li class="key"><div><code class="name">GITHUB_OUTPUT</code></div>
+<div><p>file for a step&#x27;s outputs</p>
+<ul class="users">
+<li><a href="git-cicd/index.html">git-cicd</a><span class="pill" title="access">r</span></li>
+<li><a href="git-vendored/index.html">git-vendored</a><span class="pill" title="access">r</span></li>
+</ul>
+</div></li>
+<li class="key"><div><code class="name">GITHUB_TOKEN</code></div>
+<div><p>the workflow&#x27;s token, kept out of output</p>
+<ul class="users">
+<li><a href="git-cicd/index.html">git-cicd</a><span class="pill" title="access">r</span></li>
+<li><a href="git-vendored/index.html">git-vendored</a><span class="pill" title="access">r</span></li>
+<li><a href="git-semver/index.html">git-semver</a><span class="pill" title="access">r</span></li>
+</ul>
+</div></li>
+<li class="key"><div><code class="name">VENDORED_OVERRIDES</code></div>
+<div><p>dependency overrides</p>
+<details><summary>More</summary><p>blocks releases</p></details>
+<ul class="users">
+<li><a href="git-vendored/index.html">git-vendored</a><span class="pill" title="access">r</span></li>
+<li><a href="git-semver/index.html">git-semver</a><span class="pill" title="access">r</span></li>
+</ul>
+</div></li>
+<li class="key"><div><code class="name">GH_TOKEN</code></div>
+<div><p>a GitHub token gh reads</p>
+<ul class="users">
+<li><a href="git-vendored/index.html">git-vendored</a><span class="pill" title="access">r</span></li>
+<li><a href="git-semver/index.html">git-semver</a><span class="pill" title="access">r</span></li>
+</ul>
+</div></li>
+</ul>
+</section>
+</main>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git- tools</span></footer>
+</div>
+</body>
+</html>
