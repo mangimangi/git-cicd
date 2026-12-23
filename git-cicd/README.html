@@ -3226,8 +3226,8 @@ each declares), with include lines:</p>
 <td><code>check-upgrade</code></td>
 <td><code>Open / Check Upgrade / git-cicd:check-upgrade</code></td>
 <td><code>open</code>, every branch, <code>paths</code> the three packages and <code>ci/</code>; by hand too (no inputs); no secret</td>
-<td><code>ci/check-upgrade</code></td>
-<td>the upgrade check (below)</td>
+<td><code>ci/setup-check-upgrade.sh</code>, <code>ci/check-upgrade</code>, <code>ci/check-installed-tools.sh</code></td>
+<td>the upgrade check, then this repository's tests that use the installed tools, with the commit under test installed (below); setup is <code>test-git-cicd</code>'s</td>
 </tr>
 <tr>
 <td><code>update-vendored</code></td>
@@ -3273,8 +3273,8 @@ and the regenerated <code>.github/workflows/git-cicd-*.yml</code>) are in the <c
 <code>check-vendored</code> and in no <code>test-</code> job's, so it runs <code>check-vendored</code> and
 <code>check-version</code>. The <code>test-</code> jobs name <code>.vendored/configs/**</code>, and
 <code>test-git-cicd</code> also <code>.vendored/manifests/*.registry</code>: what is edited here by
-hand. A test that reads an installed tool and breaks with its new release
-fails in the next pull request that needs that suite.</p>
+hand. A test that reads an installed tool and would break with its new
+release is found before that release, by <code>check-upgrade</code> (below).</p>
 <p><strong>How this repository is updated.</strong> Nothing here runs on a schedule: the
 workspace's <code>update-vendored-workspace</code> job (git-vendored's, which looks
 daily for newer releases) starts <code>update-vendored</code> in the repositories that
@@ -3302,6 +3302,18 @@ versions, the vendor check, <code>git-cicd generate</code> and <code>verify</cod
 git-semver, and that a second update changes nothing; it changes nothing
 outside its scratch directory and pushes nothing. Run it by hand from the
 repository's root with <code>python3 ci/check-upgrade</code>.</p>
+<p><strong>The same job proves this repository's own update.</strong> Its second step,
+<code>ci/check-installed-tools.sh</code>, installs the three packages from the commit
+under test into a scratch copy of this repository and runs there the tests
+that use the tools installed under <code>.vendored/</code>, so a release that would
+break them fails before its tag, not after its install here (which needs no
+suite). They are the pytest tests marked <code>installed_tools</code>, of every suite. A
+test that reads anything under <code>.vendored/</code> but <code>.vendored/configs/</code> without
+the marker fails in its own suite (the guard
+<code>ci/pytest-plugins/installed_tools.py</code>, which every suite's <code>conftest.py</code>
+loads), so none is left out; a bats test may not read it. The step only reads
+the checkout and fetches nothing; <code>bash ci/check-installed-tools.sh</code> runs it
+by hand on the committed <code>HEAD</code>, pushed or not.</p>
 <p><strong>How a release happens.</strong> git-cicd's version is raised in the pull request,
 not after the merge (<code>"bump_on": "pull_request"</code> in
 <code>.vendored/configs/git-semver.json</code>). The package is git-semver's component
