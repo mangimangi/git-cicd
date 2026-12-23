@@ -150,18 +150,8 @@ class TestRegisteredVendorForRepo:
             target = "o/repo:b"
             name = None
             private = False
-        assert inst._run_vendors(Args, {}, None, None) == \
+        assert inst._run_vendors(Args, {}, None) == \
             [("b", {"repo": "o/repo", "private": False, "package": "b"})]
-
-    def test_a_package_of_git_vendored_is_not_git_vendored(self, tmp_path,
-                                                            monkeypatch):
-        monkeypatch.chdir(tmp_path)
-        (tmp_path / ".vendored").mkdir()
-        (tmp_path / ".vendored" / "install").write_text("")
-        vendors = {"x": {"repo": "mangimangi/git-vendored", "package": "x"}}
-        assert inst.unregistered_git_vendored(vendors) is not None
-        vendors = {"gv": {"repo": "mangimangi/git-vendored"}}
-        assert inst.unregistered_git_vendored(vendors) is None
 
 
 # ── the registry keeps `package` ──────────────────────────────────────────

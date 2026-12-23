@@ -31,7 +31,7 @@ GitHub-specific shortcut (downloads each file from `raw.githubusercontent.com` a
 curl -fsSL https://raw.githubusercontent.com/mangimangi/git-cicd/refs/tags/git-vendored/v0.5.0/git-vendored/install.sh | bash -s 0.5.0
 ```
 
-The bootstrap registers git-vendored when nothing does yet: `.vendored/manifests/git-vendored.registry` names `mangimangi/git-cicd` (the repository it was installed from) and the package `git-vendored`, with a `{}` `.vendored/configs/git-vendored.json` beside it, so `.vendored/install git-vendored` (or `all`) updates it from the newest `git-vendored/vX.Y.Z` of that repository. An existing registry is never overwritten, but for one: a registration naming `mangimangi/git-vendored` and no package (an install of a release of that repository) is moved to the package, in every form the installer reads: a registry file (from 0.5.1 on); from 0.7.1 on also a `_vendor` block or the pre-`_vendor` top-level registry fields in `.vendored/configs/git-vendored.json` (moved into the registry file, the config's other keys kept, so a config holding only the block becomes `{}`), and an entry in `.vendored/config.json`'s `vendors` (rewritten in place while `.vendored/configs/` holds no `.json` file, so the installer still reads every vendor of `config.json` and splits it on its next run; otherwise removed and moved into the registry file). Its `repo` and `package` are rewritten to the repository installed from and `git-vendored`, its other fields kept, and the bootstrap says so in one line for each move. A registration naming another repository or a package is left as it is, and so is everything when the bootstrap installs from `mangimangi/git-vendored` itself or runs without `python3`. `mangimangi/git-vendored` is retired (archived and private): **a repository that installed git-vendored from there gets no update until this bootstrap moves it**; see [Moving an install to the packages](#moving-an-install-to-the-packages).
+The bootstrap registers git-vendored when nothing does yet: `.vendored/manifests/git-vendored.registry` names `mangimangi/git-cicd` (the repository it was installed from) and the package `git-vendored`, with a `{}` `.vendored/configs/git-vendored.json` beside it, so `.vendored/install git-vendored` (or `all`) updates it from the newest `git-vendored/vX.Y.Z` of that repository. An existing registry is never overwritten. This bootstrap is the one way in: an install from before the packages stops it in one line, with nothing changed; see [An install that is refused](#an-install-that-is-refused).
 
 This creates:
 - `.vendored/install` — add new vendors or update existing ones
@@ -58,7 +58,7 @@ python3 .vendored/install https://git.example.com/team/repo-name.git  # any URL 
 python3 .vendored/install owner/suite:tool                         # package `tool` of owner/suite
 ```
 
-git-vendored itself is the vendor `mangimangi/git-cicd:git-vendored` (see [Quick Start](#quick-start)); an install of it from the retired `mangimangi/git-vendored` cannot update until the bootstrap moves it (see [Moving an install to the packages](#moving-an-install-to-the-packages)).
+git-vendored itself is the vendor `mangimangi/git-cicd:git-vendored` (see [Quick Start](#quick-start)).
 
 A vendor is named by a URL git can fetch (`https://`, `ssh://`, `git@host:path`, `file://`) or by the `owner/repo` shorthand, which means that repository on github.com. Its default vendor name is the URL's last path component without `.git`.
 
@@ -78,7 +78,7 @@ Use `--name` to override the vendor key:
 python3 .vendored/install owner/repo-name --name my-custom-name
 ```
 
-If `owner/repo-name` is already registered (a vendor's registry `repo` is that repository), the same command updates it instead of failing, and says which vendor it updates. If the name it would use is registered for a different repository, it fails naming both, unless it is a package's address and that vendor is the root vendor of a repository named after the package: then the vendor is moved to the package (see [Moving an install to the packages](#moving-an-install-to-the-packages)). Surrounding whitespace is trimmed from the arguments; an empty target, one with whitespace inside, or a malformed `owner/repo` is rejected with a message naming what is wrong, before any network call.
+If `owner/repo-name` is already registered (a vendor's registry `repo` is that repository), the same command updates it instead of failing, and says which vendor it updates. If the name it would use is registered for a different repository, it fails naming both. Surrounding whitespace is trimmed from the arguments; an empty target, one with whitespace inside, or a malformed `owner/repo` is rejected with a message naming what is wrong, before any network call.
 
 ## How Updates Work
 
@@ -106,9 +106,9 @@ In a repository that uses git-cicd, the update runs as the `update-vendored` job
 
 The update first brings git-vendored itself to the target version and installs the rest with that version's code. Run for `all`, `git-vendored` or git-vendored's repo, the installed `.vendored/install` resolves the target git-vendored (`--version`, default `latest`) from its tags (`git ls-remote --tags`) and its labels (see [Labels](#labels-versions-a-publisher-ruled-out)), or at an override (see [Installing at an override](#installing-at-an-override-for-a-test)), and when that is not the installed version it clones it at `v<X.Y.Z>` into a temporary directory outside the repository and runs that version's installer with the same arguments (`GIT_VENDORED_HANDOVER` is set for that run, so it does not hand over again). So a defect in the installed installer (version resolution, fetching vendors, manifests, pull requests) does not stop the update: a repository whose installed version is defective runs the same job, `.vendored/install all --pr` (the `update-vendored` job, or `install-vendored.yml`). This holds for every installed version from 0.1.0 on. When git-vendored's registry names a `package` (as a bootstrap from `mangimangi/git-cicd` writes it: `"repo": "mangimangi/git-cicd", "package": "git-vendored"`), the target is resolved in that package's tag series (`git-vendored/vX.Y.Z`; a version may be named `X.Y.Z`, `vX.Y.Z` or `git-vendored/vX.Y.Z`, and labels are those keyed by the full tag), the repository is cloned at that tag and its `git-vendored/templates/install` runs; `mangimangi/git-cicd:git-vendored` names it as a target too, while `mangimangi/git-cicd` alone is that repository's root vendor. A registry that names no package resolves the root tags `vX.Y.Z` of the repository it names. If the handover cannot list or fetch git-vendored, it fails with `::error::` and does not fall back to the installed code.
 
-**git-cicd's workflows are regenerated.** When git-cicd is installed in the repository (`.vendored/pkg/git-cicd/git-cicd` and `.vendored/configs/git-cicd.json` exist), an install or update that changed a vendor ends by running `.vendored/pkg/git-cicd/git-cicd generate` from the repository's root, with the git-cicd installed now, so a vendor's new jobs file (such as git-vendored's `jobs.json`) reaches the generated `.github/workflows/git-cicd-*.yml` in the same commit and pull request; it says in one line which workflows changed, or that none did. When git-cicd itself is the last vendor the run changed, its own installer has just generated them and nothing is run again, unless git-cicd was moved to its package (its installer ran with the config set aside; see [Moving an install to the packages](#moving-an-install-to-the-packages)). Without git-cicd nothing is run. If `generate` fails, its message and the reason are printed on stderr, the pull request (`--pr`) is still opened with the vendor changes and a section saying why the workflows were not regenerated, and the run exits non-zero. A job that now asks for a secret its include line's limit leaves out is such a failure: git-cicd's refusal, quoted in that section, names the secret and the limit, and the owner widens the line on the pull request's branch and runs `generate` there (git-vendored neither reads the jobs files it ships nor edits git-cicd's config; see [Upgrading to 0.6.0](#upgrading-to-060)).
+**git-cicd's workflows are regenerated.** When git-cicd is installed in the repository (`.vendored/pkg/git-cicd/git-cicd` and `.vendored/configs/git-cicd.json` exist), an install or update that changed a vendor ends by running `.vendored/pkg/git-cicd/git-cicd generate` from the repository's root, with the git-cicd installed now, so a vendor's new jobs file (such as git-vendored's `jobs.json`) reaches the generated `.github/workflows/git-cicd-*.yml` in the same commit and pull request; it says in one line which workflows changed, or that none did. When git-cicd itself is the last vendor the run changed, its own installer has just generated them and nothing is run again. Without git-cicd nothing is run. If `generate` fails, its message and the reason are printed on stderr, the pull request (`--pr`) is still opened with the vendor changes and a section saying why the workflows were not regenerated, and the run exits non-zero. A job that now asks for a secret its include line's limit leaves out is such a failure: git-cicd's refusal, quoted in that section, names the secret and the limit, and the owner widens the line on the pull request's branch and runs `generate` there (git-vendored neither reads the jobs files it ships nor edits git-cicd's config; see [Upgrading to 0.6.0](#upgrading-to-060)).
 
-`all` includes a git-vendored that is installed but has no registry or config: it is registered first (`.vendored/manifests/git-vendored.registry`, plus `.vendored/configs/git-vendored.json` as `{}` when missing), `.vendored/install git-vendored` too. Only an install from before the package (0.5.0) has none, and the source the installer registers for it is the retired `mangimangi/git-vendored`, which cannot be read: run the bootstrap instead, which registers the package.
+A git-vendored that is installed but not registered stops `all` and `.vendored/install git-vendored`, with nothing changed: run the bootstrap, which registers it ([An install that is refused](#an-install-that-is-refused)).
 
 A repository on a version before 0.1.0 has no handover. Its one repair is the package's bootstrap installer, run from the repository's root:
 
@@ -556,24 +556,42 @@ Reports required-missing fields as errors (non-zero exit), unknown/misplaced fie
 
 then runs `.vendored/pkg/git-cicd/git-cicd generate` and commits the workflows. A limit wider than a job asks for is allowed, so the line can be widened while 0.5.x is still installed. Without it, the update installs 0.6.0 but `git-cicd generate` refuses (`secret CICD_READ_TOKEN is not in the include line's limit`): the pull request is still opened, with the 0.6.0 files and a "Workflows not regenerated" section quoting that refusal, and the run exits non-zero until the line is widened and the workflows regenerated on that branch. Declaring the secret does not require setting it: with no `CICD_READ_TOKEN` secret, private vendors are read with `CICD_WRITE_TOKEN` as before.
 
-### Moving an install to the packages
+### An install that is refused
 
-git-vendored, git-semver and git-cicd are the packages `git-vendored`, `git-semver` and `git-cicd` of `mangimangi/git-cicd`. A repository that installed them before the packages (git-vendored from `mangimangi/git-vendored`, git-semver from `mangimangi/git-semver`, git-cicd as the root vendor of `mangimangi/git-cicd`; the first two repositories are retired, archived and private) is moved to the packages with these three commands, from its root, on a branch named `chore/install-vendors` (the vendor check accepts the change of several vendors' files there). `<X.Y.Z>` is a git-vendored release from 0.5.1 on:
+git-vendored, git-semver and git-cicd are installed only as the packages `git-vendored`, `git-semver` and `git-cicd` of `mangimangi/git-cicd`, and the way in is the bootstrap from there ([Quick Start](#quick-start)). From 0.8.0 on an install from before the packages is not updated or moved. A run that meets one stops with exit status 1 and one line, before it reads any source or writes any file:
 
-```bash
-git clone --depth 1 --branch git-vendored/v<X.Y.Z> https://github.com/mangimangi/git-cicd.git <tmpdir>
-VENDOR_CHECKOUT=<tmpdir> bash <tmpdir>/git-vendored/install.sh <X.Y.Z>
-python3 .vendored/install mangimangi/git-cicd:git-semver
-python3 .vendored/install mangimangi/git-cicd:git-cicd
-```
+- a vendor registered to a repository that is retired (archived and private: `mangimangi/git-vendored`, `mangimangi/git-semver`, `mangimangi/git-host`), or to the root of `mangimangi/git-cicd` (a registry naming it with no `package`), when the run is for that vendor or for `all`:
 
-Then commit what they changed; `.vendored/check` passes on that branch, and a later `.vendored/install all` changes nothing. In a session whose token variables (`GH_TOKEN`, `GITHUB_TOKEN`) hold a placeholder and whose git proxy supplies the real credential, the installer's read with the placeholder's header is refused; from 0.7.2 on it reads the repository again without the header, with git's own credentials, says so in one line naming the repository, and goes on (before, it stopped with `Cannot access repo`, and only `env -u GITHUB_TOKEN -u GH_TOKEN` got past it). What each does:
+  ```
+  ::error::git-semver is registered to the retired repository mangimangi/git-semver. Nothing was changed. Remove the registration, if there is one, and bootstrap from mangimangi/git-cicd (git-vendored's README, "An install that is refused")
+  ```
 
-1. **The bootstrap** installs git-vendored `<X.Y.Z>` from the package over the old install, and moves its registry: `.vendored/manifests/git-vendored.registry` named `mangimangi/git-vendored` and no package; it now names `mangimangi/git-cicd` and the package `git-vendored`, its other fields (`automerge`, `protected`, ...) kept. From 0.7.1 on every old form of registration is moved this way (see [Quick Start](#quick-start)): a registry file, a `_vendor` block or the top-level registry fields in `.vendored/configs/git-vendored.json`, and an entry in `.vendored/config.json`'s `vendors`. `.vendored/manifests/git-vendored.files` and `.version` are those of `<X.Y.Z>`, and `.commit` is the commit installed (from 0.7.1 on; before, an older install's `.commit` was left and the next install warned that the tag "now points at" another commit). Without the move, the next update would look for git-vendored in the retired `mangimangi/git-vendored` and fail.
-2. **`.vendored/install mangimangi/git-cicd:git-semver`** finds the vendor `git-semver` registered as the root vendor of `mangimangi/git-semver`, a repository named after the package, and moves it: the package's latest (or `--version`) is installed in its place (always, even at the same version number), with `.vendored/configs/git-semver.json` set aside while the package's installer runs, so the installer writes the config it ships and with it its registry; then the repository's file is put back as it was, byte for byte. It is the repository's: git-semver 0.6.0 refuses a config without `"bump_on": "pull_request"` (see [git-semver's README](../git-semver/README.md)), which the repository sets itself. The registry becomes the package's (`repo` `mangimangi/git-cicd`, `package` `git-semver`, its `protected` and `allowed`), the repository's own fields (`automerge`, `private`, `dependency_mode`) kept; `.files`, `.version` and `.commit` are the package's; each file the old manifest listed that the new one does not is removed and named (git-semver 0.5.1's `.github/workflows/version-bump.yml`).
-3. **`.vendored/install mangimangi/git-cicd:git-cicd`** does the same for git-cicd. A git-cicd installed through the root `install.sh` of `mangimangi/git-cicd` at v0.6.1 already follows the package (that installer hands over to it), so the command finds it registered and changes nothing; an older root install (the vendor `git-cicd` of `mangimangi/git-cicd` with no package) is moved to the package as in 2, and the workflows are generated again from the repository's config afterwards.
+- a git-vendored that is installed but has no registration (`git-vendored is installed but not registered. ...`), when the run is for it or for `all`;
+- such a repository given as the source to install from (`mangimangi/git-semver is the retired repository ...`), or named by a missing dependency.
 
-The move is made only for a vendor registered under the package's name (or `--name`) as the root vendor of a repository whose name is the package's; any other vendor of that name is refused as before. The move is proved by unit tests on local repositories (`tests/test_move_to_package.py`, `tests/bats/install.bats`); `ci/check-install.sh` no longer runs it, since the old repositories cannot be read, but its `current` case still proves that `.vendored/install all` changes nothing with the three packages up to date.
+A run for another vendor goes on. `all` reads git-vendored's own package first when that is registered, and names every refused vendor in the one line. The bootstrap (`install.sh`) refuses a git-vendored registered that way too (`Error: git-vendored is registered to ...`), in every place a registration is read: `.vendored/manifests/git-vendored.registry`, `.vendored/configs/git-vendored.json` (its `_vendor` block or its top level), and `vendors` in `.vendored/config.json` while `.vendored/configs/` holds no `.json` file.
+
+The remedy, from the repository's root, on a branch named `chore/install-vendors` (the vendor check accepts the change of several vendors' files there):
+
+1. Remove git-vendored's registration, if there is one (delete `.vendored/manifests/git-vendored.registry`, or the `_vendor` block, fields or entry in the files above), and run the bootstrap, which registers the package:
+
+   ```bash
+   rm -f .vendored/manifests/git-vendored.registry
+   git clone --depth 1 --branch git-vendored/v<X.Y.Z> https://github.com/mangimangi/git-cicd.git <tmpdir>
+   VENDOR_CHECKOUT=<tmpdir> bash <tmpdir>/git-vendored/install.sh <X.Y.Z>
+   ```
+
+2. For git-semver and git-cicd, each when it is the one refused, remove the vendor, add the package, and put the repository's own config back (removing a vendor removes it):
+
+   ```bash
+   python3 .vendored/remove git-semver --force
+   python3 .vendored/install mangimangi/git-cicd:git-semver
+   git checkout -- .vendored/configs/git-semver.json
+   ```
+
+   After git-cicd, run `.vendored/pkg/git-cicd/git-cicd generate`, so the workflows are those of the restored config. A registry field the repository set itself (`automerge`, `private`, `dependency_mode`) is set again in `.vendored/manifests/<vendor>.registry`, and a `_vendor` block in a restored config is deleted. git-host has no package: `python3 .vendored/remove git-host --force` is all (its checks are `git-cicd workspace check`).
+
+Then commit what changed; a later `.vendored/install all` changes nothing.
 
 ### From v1 to v2
 
@@ -597,7 +615,7 @@ This requires the vendor repo to have updated its `install.sh` to use `$VENDOR_I
 
 ## Developing git-vendored
 
-git-vendored is developed in [`mangimangi/git-cicd`](https://github.com/mangimangi/git-cicd) as its package `git-vendored/`, beside the package `git-cicd/`; its history up to 0.4.1 came across from `mangimangi/git-vendored`, which is retired (archived and private); the package is released from here since 0.5.0. That repository's `README.md` and `AGENTS.md` say how to work on it. Its checks run the way CI runs them, from the repository's root:
+git-vendored is developed in [`mangimangi/git-cicd`](https://github.com/mangimangi/git-cicd) as its package `git-vendored/`, beside the package `git-cicd/`; its history from the repository it was developed in before came with it; the package is released from here since 0.5.0. That repository's `README.md` and `AGENTS.md` say how to work on it. Its checks run the way CI runs them, from the repository's root:
 
 ```bash
 git-cicd/git-cicd check --setup     # first run: ci/setup.sh (which runs git-vendored/ci/setup.sh), then the jobs

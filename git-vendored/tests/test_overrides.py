@@ -411,19 +411,16 @@ class TestInstall:
         class A:
             target, name, private = "o/x", None, False
         cfg = {"repo": "o/x"}
-        assert inst._run_vendors(A, {}, None, None) == [
+        assert inst._run_vendors(A, {}, None) == [
             ("x", {"repo": "o/x", "private": False})]
         A.target = "x"
-        assert inst._run_vendors(A, {"x": cfg}, None, None) == [("x", cfg)]
+        assert inst._run_vendors(A, {"x": cfg}, None) == [("x", cfg)]
         A.target = "nope"
-        assert inst._run_vendors(A, {"x": cfg}, None, None) == []
-        A.target = "git-vendored"
-        assert inst._run_vendors(A, {}, None, cfg) == [("git-vendored", cfg)]
+        assert inst._run_vendors(A, {"x": cfg}, None) == []
         A.target = "all"
-        assert inst._run_vendors(A, {"x": cfg}, None, cfg) == [
-            ("git-vendored", cfg), ("x", cfg)]
+        assert inst._run_vendors(A, {"x": cfg}, None) == [("x", cfg)]
         A.target = "o/x"
-        assert inst._run_vendors(A, {"x": cfg}, "x", None) == [("x", cfg)]
+        assert inst._run_vendors(A, {"x": cfg}, "x") == [("x", cfg)]
 
     def test_find_override_malformed(self, monkeypatch):
         monkeypatch.setenv(ENV, "tool=next,y")

@@ -374,6 +374,7 @@ class TestPullRequestNamesTheSkipped:
 # ── through a handover: git-vendored itself among the updated ─────────────
 
 GV_REGISTRY = {
+    "package": "git-vendored",
     "install_branch": "chore/install-git-vendored",
     "protected": [".vendored/**", ".github/workflows/install-vendored.yml",
                   ".github/workflows/check-vendor.yml"],
@@ -383,13 +384,15 @@ GV_REGISTRY = {
 
 def git_vendored_release(vendor_repo, version):
     repo = vendor_repo("git-vendored")
-    shutil.copy(ROOT / "install.sh", repo.path / "install.sh")
+    package = repo.path / "git-vendored"
+    package.mkdir()
+    shutil.copy(ROOT / "install.sh", package / "install.sh")
     shutil.copy(ROOT / "git-host.requires.json",
-                repo.path / "git-host.requires.json")
-    shutil.copytree(ROOT / "templates", repo.path / "templates",
+                package / "git-host.requires.json")
+    shutil.copytree(ROOT / "templates", package / "templates",
                     ignore=shutil.ignore_patterns("__pycache__"))
     repo.commit("release")
-    repo.tag(f"v{version}")
+    repo.tag(f"git-vendored/v{version}")
     return repo
 
 
@@ -426,7 +429,8 @@ class TestThroughAHandover:
         result = run_program(".vendored/install", ["all"], path)
         out = result.stdout + result.stderr
         assert result.returncode == 1, out
-        assert "handing the update over to git-vendored v9.0.0" in out
+        assert ("handing the update over to git-vendored "
+                "git-vendored/v9.0.0") in out
         assert (manifests / "git-vendored.version").read_text().strip() == \
             "9.0.0"
         for name in NAMES:

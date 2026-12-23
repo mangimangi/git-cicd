@@ -236,7 +236,8 @@ def consumer(vendor_repo, tmp_path, monkeypatch):
     (path / ".vendored" / "configs").mkdir()
     (path / ".vendored" / "config.json").write_text('{"vendors": {}}\n')
     (manifests / "git-vendored.registry").write_text(
-        json.dumps({"repo": gv.url, "protected": [".vendored/**"]}))
+        json.dumps({"repo": gv.url, "package": "git-vendored",
+                    "protected": [".vendored/**"]}))
     (path / ".vendored" / "configs" / "git-vendored.json").write_text("{}\n")
     (manifests / "git-vendored.version").write_text("0.7.0\n")
     (manifests / "git-vendored.files").write_text(".vendored/install\n")
@@ -255,7 +256,7 @@ class TestHandover:
         assert result.returncode == 0, out
         assert "handing the update over" not in out
         assert (f"::warning::git-vendored: installed 0.7.0, latest of "
-                f"{gv.url} is 0.4.1; {LINE}") in out
+                f"{gv.url} is git-vendored/v0.4.1 (0.4.1); {LINE}") in out
         assert out.count(LINE) == 1
         assert (path / ".vendored/manifests/git-vendored.version") \
             .read_text() == "0.7.0\n"
@@ -267,7 +268,8 @@ class TestHandover:
                              ["git-vendored", "--version", "0.4.1"], path)
         out = result.stdout + result.stderr
         assert result.returncode == 0, out
-        assert "handing the update over to git-vendored v0.4.1" in out
+        assert ("handing the update over to git-vendored "
+                "git-vendored/v0.4.1") in out
         assert (path / ".vendored/manifests/git-vendored.version") \
             .read_text().strip() == "0.4.1"
 

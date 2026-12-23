@@ -23,11 +23,11 @@ from here since `git-vendored/v0.5.0`, git-semver since `git-semver/v0.6.0`.
 `mangimangi/git-cicd` is installed only by package: it has no root vendor
 any more (the root `install.sh` that handed root installs over to the
 package, and the root `VERSION`, ended with the root tag `v0.6.1`, which
-keeps them). An install
-made before the packages is moved to them with the commands of
-[git-vendored/README.md](git-vendored/README.md), "Moving an install to the
-packages" (`mangimangi/git-vendored` and `mangimangi/git-semver` are
-retired, archived and private: nothing is installed or updated from them).
+keeps them). The way in is git-vendored's bootstrap from this repository
+([git-vendored/README.md](git-vendored/README.md), "Quick Start"), then
+`.vendored/install mangimangi/git-cicd:<package>` for the others. An install
+from before the packages is refused, in one line naming the remedy (the same
+README, "An install that is refused").
 
 ## Working on this repository
 
