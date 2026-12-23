@@ -1,9 +1,9 @@
 """An include line's limit states a taken job's triggers (`on`), schedule
-(`cron`) and branches (`branches`).
+(`cron`), branches (`branches`) and paths (`paths`).
 
 A limit's `on` replaces the job's own triggers (any distinct ones, or
-none), its `cron` the schedule and its `branches` the branches; absent, the
-job keeps the file's. Every check of a repository's own job applies to the
+none), its `cron` the schedule, its `branches` the branches and its `paths`
+the paths; absent, the job keeps the file's. Every check of a repository's own job applies to the
 resulting job, which is the one the normalized config holds, so decide,
 generate, verify, check and the report all see it. Each test builds its
 scratch repository itself (rule 13).
@@ -124,11 +124,11 @@ def test_a_malformed_on_is_refused(shared, value):
 def test_the_limit_object_names_on_when_it_is_not_an_object(shared):
     lines = refused(shared, taking(nightly=[]))
     assert any("the limit must be an object (secrets, permissions, on, "
-               "cron, branches)" in l for l in lines), lines
+               "cron, branches, paths)" in l for l in lines), lines
     lines = refused(shared, taking(nightly={"schedule": "0 3 * * *"}))
     assert any(f"include {SHARED}: job nightly: unknown field schedule in "
                "the limit (allowed: secrets, permissions, on, cron, "
-               "branches)" in l for l in lines), lines
+               "branches, paths)" in l for l in lines), lines
 
 
 def test_medici_dev_line_validates_against_git_vendoreds_jobs(repo):
@@ -385,3 +385,75 @@ def test_write_on_open_is_refused_for_the_resulting_job(shared):
     assert any(f"{CONFIG_FILE}: include {SHARED}: job writer: permission "
                "contents: write is not allowed on a job with open in on" in l
                for l in lines), lines
+
+
+# ── paths ───────────────────────────────────────────────────────────────────
+
+def decide_paths(repo, limit, changed, **top):
+    """The decisions on open for a change to the files `changed`, in a config
+    that takes `sited` (paths docs/**) and `strict` (no paths) with the same
+    limit and has a job of its own with paths."""
+    file = json.loads((repo.path / SHARED).read_text())
+    file["jobs"]["sited"] = dict(STRICT, paths=["docs/**"])
+    repo.write(SHARED, json.dumps(file) + "\n")
+    config = taking(sited=limit, strict=limit)
+    config["jobs"]["own"] = {"on": ["open"], "branches": ["**"],
+                             "paths": ["src/**"], "steps": ["ci/test.sh"]}
+    config.update(top)
+    repo.config(config)
+    base = repo.commit("base")
+    for rel in changed:
+        repo.write(rel, "changed\n")
+    head = repo.commit("change")
+    _, jobs = decide(repo, "--trigger=open", "--target=main",
+                     "--source=feature", f"--base={base}", f"--head={head}")
+    return {n: j["needed"] for n, j in jobs.items()}, jobs
+
+
+def test_limit_paths_replace_the_jobs(shared):
+    """Both when the file's job has paths and when it has none; the file they
+    match is in no other job's paths and is covered all the same."""
+    needed, jobs = decide_paths(shared, {"paths": ["site/**"]}, ["site/a"])
+    assert needed == {"own": False, "sited": True, "strict": True}
+    assert jobs["strict"]["reason"] == "1 changed file match paths"
+    assert jobs["own"]["reason"] == "no changed file matches paths"
+
+
+def test_limit_paths_leave_out_what_they_do_not_match(shared):
+    needed, _ = decide_paths(shared, {"paths": ["site/**"]}, ["src/a"])
+    assert needed == {"own": True, "sited": False, "strict": False}
+    # the file's own paths are gone: docs/** covers nothing any more
+    shared.git("reset", "-q", "--hard")
+    needed, jobs = decide_paths(shared, {"paths": ["site/**"]}, ["docs/a"])
+    assert needed == {"own": True, "sited": True, "strict": True}
+    assert "docs/a is in no job's paths" in jobs["sited"]["reason"]
+
+
+def test_without_limit_paths_the_files_stay(shared):
+    needed, _ = decide_paths(shared, {}, ["docs/a"])
+    assert needed == {"own": False, "sited": True, "strict": True}
+    needed, _ = decide_paths(shared, {}, ["src/a"])
+    assert needed == {"own": True, "sited": False, "strict": True}
+
+
+@pytest.mark.parametrize("value", [[], "docs/**", [1], None, {}, [""]])
+def test_malformed_limit_paths_are_refused(shared, value):
+    lines = refused(shared, taking(strict={"paths": value}))
+    assert any(f"{CONFIG_FILE}: include {SHARED}: job strict: the limit's "
+               "paths must be a non-empty array of patterns" in l
+               for l in lines), lines
+
+
+@pytest.mark.parametrize("field,value", [
+    ("steps", ["ci/test.sh"]), ("setup", "ci/test.sh"), ("inputs", {}),
+    ("name", "Other")])
+def test_what_a_limit_still_cannot_change(shared, field, value):
+    lines = refused(shared, taking(strict={"paths": ["a"], field: value}))
+    assert any(f"include {SHARED}: job strict: unknown field {field} in the "
+               "limit" in l for l in lines), lines
+
+
+def test_limit_paths_widen_nothing(shared):
+    lines = refused(shared, taking(weekly={"paths": ["docs/**"]}))
+    assert any("job weekly: secret CICD_READ_TOKEN is not in the include "
+               "line's limit (allowed: none)" in l for l in lines), lines

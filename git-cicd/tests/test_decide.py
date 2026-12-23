@@ -105,34 +105,129 @@ def test_config_changed_forces_all(repo):
     for name in ("test", "lint"):
         assert jobs[name]["needed"] is True
         assert jobs[name]["reason"] == (
-            "config or job script changed: .vendored/configs/git-cicd.json")
+            "the config changed")
     assert jobs["release"]["needed"] is False
 
 
-def test_job_script_changed_forces_all(repo):
+def three_jobs(repo, needs_nothing=("docs/**",)):
+    """Three jobs with scripts covered by the cheap job `scripts`, so that a
+    changed script forces nothing but the jobs that name it."""
+    return setup_repo(repo, jobs={
+        "test": {"on": ["open"], "branches": ["**"], "paths": ["src/**"],
+                 "setup": "ci/setup.sh", "steps": ["ci/test.sh"]},
+        "lint": {"on": ["open"], "branches": ["main"], "paths": ["src/*.py"],
+                 "steps": ["ci/lint.sh", ["ci/test.sh", "--fast"]]},
+        "scripts": {"on": ["open"], "branches": ["**"], "paths": ["ci/**"],
+                    "steps": ["README.sh"]},
+        "release": {"on": ["merge"], "branches": ["main"],
+                    "paths": ["VERSION"], "steps": ["ci/bump.sh"]},
+    }, needs_nothing=list(needs_nothing))
+
+
+@pytest.fixture
+def scripted(repo):
+    repo.script("README.sh")
+    return repo
+
+
+@pytest.mark.parametrize("changed,forced", [
+    (["ci/lint.sh"], ["lint"]),            # one job's step
+    (["ci/setup.sh"], ["test"]),           # a setup file
+    (["ci/test.sh"], ["test", "lint"]),    # two jobs name it
+    (["ci/lint.sh", "ci/test.sh"], ["test", "lint"]),
+])
+def test_script_forces_only_the_jobs_that_name_it(scripted, changed, forced):
+    base = three_jobs(scripted)
+    for rel in changed:
+        scripted.script(rel, "echo changed\n")
+    scripted.commit("touch")
+    _, jobs = decide(scripted, base)
+    for name in ("test", "lint"):
+        assert jobs[name]["needed"] is (name in forced)
+        if name not in forced:
+            assert jobs[name]["reason"] == "no changed file matches paths"
+    if len(changed) == 1:
+        for name in forced:
+            assert jobs[name]["reason"] == f"its script changed: {changed[0]}"
+    else:
+        assert jobs["lint"]["reason"] == (
+            "its script changed: ci/lint.sh, ci/test.sh")
+    # the ordinary rules, over the forcing file too
+    assert jobs["scripts"]["reason"] == (
+        f"{len(changed)} changed file{'s' if len(changed) > 1 else ''} "
+        "match paths")
+    # branches still bind
+    _, jobs = decide(scripted, base, target="plan/x")
+    assert jobs["lint"]["needed"] is False
+
+
+def test_script_of_a_job_of_another_trigger_forces_nothing(scripted):
+    base = three_jobs(scripted)
+    scripted.script("ci/bump.sh", "echo changed\n")
+    scripted.commit("touch")
+    _, jobs = decide(scripted, base)
+    assert [n for n, j in jobs.items() if j["needed"]] == ["scripts"]
+    assert jobs["release"]["reason"] == "not an open job"
+    _, jobs = decide(scripted, base, trigger="merge")
+    assert jobs["release"]["needed"] is True
+    assert jobs["release"]["reason"] == "its script changed: ci/bump.sh"
+
+
+def test_uncovered_script_forces_all(repo):
     base = setup_repo(repo)
-    repo.script("ci/bump.sh", "echo changed\n")  # named by a merge job only
+    repo.script("ci/test.sh", "echo changed\n")  # in no paths
     repo.commit("touch script")
-    _, jobs = decide(repo, base)
-    assert jobs["test"]["needed"] and jobs["lint"]["needed"]
-    assert jobs["test"]["reason"] == "config or job script changed: ci/bump.sh"
+    data, jobs = decide(repo, base)
+    assert jobs["test"]["reason"] == "its script changed: ci/test.sh"
+    assert jobs["lint"]["needed"] is True
+    assert jobs["lint"]["reason"] == (
+        "ci/test.sh is in no job's paths and not in needs_nothing")
+    assert jobs["release"]["needed"] is False
+    assert set(data) == {"trigger", "target", "source", "base", "head",
+                         "changed_files", "jobs", "max_parallel"}
+    for job in data["jobs"]:
+        assert set(job) == {"name", "title", "needed", "reason", "blocking"}
 
 
-def test_setup_script_changed_forces_all(repo):
-    base = setup_repo(repo)
-    repo.script("ci/setup.sh", "echo changed\n")
-    repo.commit("touch setup")
-    _, jobs = decide(repo, base)
-    assert jobs["lint"]["needed"]
-    assert "ci/setup.sh" in jobs["lint"]["reason"]
-
-
-def test_script_in_needs_nothing_still_forces(repo):
+def test_script_in_needs_nothing_forces_only_its_jobs(repo):
     base = setup_repo(repo, needs_nothing=["ci/**"])
     repo.script("ci/test.sh", "echo changed\n")
     repo.commit("touch")
     _, jobs = decide(repo, base)
-    assert jobs["test"]["needed"] and jobs["lint"]["needed"]
+    assert jobs["test"]["needed"] is True
+    assert jobs["test"]["reason"] == "its script changed: ci/test.sh"
+    assert jobs["lint"]["needed"] is False
+    assert jobs["lint"]["reason"] == "only needs_nothing files changed"
+
+
+def test_config_comes_before_a_script(repo):
+    base = setup_repo(repo)
+    cfg = repo.path / ".vendored/configs/git-cicd.json"
+    cfg.write_text(cfg.read_text() + "\n")
+    repo.script("ci/test.sh", "echo changed\n")
+    repo.commit("both")
+    _, jobs = decide(repo, base)
+    assert jobs["test"]["reason"] == jobs["lint"]["reason"] == (
+        "the config changed")
+
+
+def test_config_path_in_use_and_default_both_force(repo):
+    setup_repo(repo, needs_nothing=["**"])
+    text = (repo.path / ".vendored/configs/git-cicd.json").read_text()
+    repo.write("other.json", text)
+    base = repo.commit("a second config")
+    for rel in ("other.json", ".vendored/configs/git-cicd.json"):
+        repo.write(rel, text + "\n")
+        head = repo.commit("touch " + rel)
+        result = repo.run("decide", "--config=other.json", "--trigger=open",
+                          "--target=main", "--source=feature",
+                          f"--base={base}", f"--head={head}", "--json")
+        assert result.returncode == 0, result.stderr
+        jobs = {j["name"]: j for j in json.loads(result.stdout)["jobs"]}
+        for name in ("test", "lint"):
+            assert jobs[name]["reason"] == "the config changed"
+        assert jobs["release"]["needed"] is False
+        repo.git("reset", "-q", "--hard", base)
 
 
 def test_file_in_no_paths_forces_all(repo):
@@ -375,8 +470,10 @@ def test_merge_job_script_forces(repo):
     repo.script("ci/test.sh", "echo changed\n")  # an open job's script
     repo.commit("script")
     _, jobs = decide_merge(repo, before)
+    # in no job's paths, so every merge job is needed; none of them names it
     assert jobs["release"]["needed"] and jobs["docs"]["needed"]
-    assert jobs["docs"]["reason"] == "config or job script changed: ci/test.sh"
+    assert jobs["docs"]["reason"] == (
+        "ci/test.sh is in no job's paths and not in needs_nothing")
 
 
 @pytest.mark.parametrize("before,why", [
@@ -1158,21 +1255,78 @@ def test_included_open_job_not_needed_for_other_paths(repo):
     assert jobs["shared"]["reason"] == "target plan/x does not match branches"
 
 
-@pytest.mark.parametrize("needs_nothing", [None, ["shared/**"]])
-def test_included_file_changed_forces_all(repo, needs_nothing):
-    base = setup_included(repo, needs_nothing=needs_nothing)
+def test_included_file_changed_forces_only_its_jobs(repo):
+    base = setup_included(repo, needs_nothing=["shared/**"])
     path = repo.path / SHARED
     path.write_text(path.read_text() + "\n")
     repo.commit("touch included file")
     _, jobs = decide(repo, base)
-    for name in ("test", "shared"):
-        assert jobs[name]["needed"] is True
-        assert jobs[name]["reason"] == (
-            f"config or job script changed: {SHARED}")
+    assert jobs["shared"]["needed"] is True
+    assert jobs["shared"]["reason"] == f"taken from {SHARED}, which changed"
+    assert jobs["test"]["needed"] is False
+    assert jobs["test"]["reason"] == "only needs_nothing files changed"
     # branches still bind
     _, jobs = decide(repo, base, target="plan/x")
     assert jobs["shared"]["needed"] is False
+
+
+def test_uncovered_included_file_forces_all(repo):
+    base = setup_included(repo)
+    path = repo.path / SHARED
+    path.write_text(path.read_text() + "\n")
+    repo.commit("touch included file")
+    _, jobs = decide(repo, base)
+    assert jobs["shared"]["reason"] == f"taken from {SHARED}, which changed"
     assert jobs["test"]["needed"] is True
+    assert jobs["test"]["reason"] == (
+        f"{SHARED} is in no job's paths and not in needs_nothing")
+
+
+def test_install_shaped_change_runs_only_what_it_touches(repo):
+    """An install pull request: included jobs.json files and .vendored/pkg
+    scripts change, and .vendored/** is in one cheap job's paths."""
+    semver, vendored = (".vendored/pkg/git-semver", ".vendored/pkg/git-vendored")
+    for rel in (f"{semver}/git-semver", f"{semver}/release",
+                f"{vendored}/update.sh", "ci/check-vendored.sh"):
+        repo.script(rel)
+    repo.write(f"{semver}/jobs.json", json.dumps({"jobs": {
+        "check-version": {"on": ["open"], "branches": ["main"],
+                          "paths": ["VERSION"],
+                          "steps": [f"{semver}/git-semver"]},
+        "release": {"on": ["merge"], "branches": ["main"],
+                    "steps": [f"{semver}/release"]}}}))
+    repo.write(f"{vendored}/jobs.json", json.dumps({"jobs": {
+        "check-install": {"on": ["open"], "branches": ["main"],
+                          "paths": ["install.sh"],
+                          "steps": [f"{vendored}/update.sh"]},
+        "update-vendored": {"on": [], "branches": ["main"],
+                            "steps": [f"{vendored}/update.sh"]}}}))
+    base = setup_repo(repo, jobs={
+        "check-vendored": {"on": ["open"], "branches": ["**"],
+                           "paths": [".vendored/**"],
+                           "steps": ["ci/check-vendored.sh"]},
+        "test": {"on": ["open"], "branches": ["**"], "paths": ["src/**"],
+                 "setup": "ci/setup.sh", "steps": ["ci/test.sh"]},
+        "lint": {"on": ["open"], "branches": ["**"], "paths": ["src/**"],
+                 "steps": ["ci/lint.sh"]},
+    }, include=[
+        {"path": f"{semver}/jobs.json",
+         "jobs": {"check-version": {}, "release": {}}},
+        {"path": f"{vendored}/jobs.json",
+         "jobs": {"check-install": {}, "update-vendored": {}}}])
+    for rel in (f"{semver}/jobs.json", f"{vendored}/jobs.json"):
+        path = repo.path / rel
+        path.write_text(path.read_text() + "\n")
+    repo.script(f"{semver}/git-semver", "echo new\n")
+    repo.commit("install")
+    _, jobs = decide(repo, base)
+    assert {n: j["reason"] for n, j in jobs.items() if j["needed"]} == {
+        "check-vendored": "3 changed files match paths",
+        "check-version": f"its script changed: {semver}/git-semver",
+        "check-install": f"taken from {vendored}/jobs.json, which changed"}
+    # merging it: only the merge job taken from the changed file
+    _, jobs = decide(repo, base, trigger="merge")
+    assert [n for n, j in jobs.items() if j["needed"]] == ["release"]
 
 
 def test_check_verdict_counts_an_included_job(repo):

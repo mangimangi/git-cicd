@@ -57,6 +57,8 @@ def installed_files(package, ref):
                        "git-semver/templates/jobs.json": "jobs.json"},
     }[package]
     if package == "git-cicd":
+        if ref is None:  # shipped since 0.14.0
+            source["git-cicd/templates/setup-docs.sh"] = "setup-docs.sh"
         for name in WORKFLOWS + ["manual"]:
             source[f"git-cicd/templates/workflows/{name}.yml"] = \
                 f"templates/workflows/{name}.yml"
@@ -216,3 +218,27 @@ def test_after_the_update_a_scheduled_job_can_be_taken_by_hand_only(
     assert (folder / "git-cicd-manual-update-vendored-workspace.yml"
             ).is_file()
     assert (folder / "git-cicd-manual-check-host.yml").is_file()
+
+
+def test_after_the_update_publish_docs_can_be_taken(released):
+    """The job git-cicd ships since 0.14.0, which the released 0.8.2 does
+    not have, taken with the paths the README's include line gives."""
+    for package in RELEASED:
+        released.install(package, None)
+    released.ok("generate")
+    released.commit("install all")
+    config = scratch_config()
+    for line in config["include"]:
+        if line["path"] == ".vendored/pkg/git-cicd/jobs.json":
+            line["jobs"]["publish-docs"] = {
+                "secrets": ["CICD_WRITE_TOKEN"],
+                "paths": ["tool/contract.json", "tool/docs/**"]}
+    config["docs"] = {"title": "tools", "contracts": ["tool/contract.json"]}
+    released.config(config)
+    assert released.ok("validate").stdout.strip() == "config ok: 8 jobs"
+    released.ok("generate")
+    released.commit("take publish-docs")
+    released.ok("verify")
+    assert "Publish Docs / git-cicd:publish-docs" in released.workflows()
+    assert (released.path / ".github" / "workflows" /
+            "git-cicd-manual-publish-docs.yml").is_file()

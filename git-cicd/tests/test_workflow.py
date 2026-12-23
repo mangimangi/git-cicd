@@ -65,6 +65,7 @@ def bare(template, tool=TOOL, branches="['main']", open_branches=""):
     permission renders it: the `run` prototype and the report job left out,
     the Merge trigger's branches, the Open trigger's branches line (none
     when its open jobs name `**`) and the tool path filled in."""
+    template = git_cicd.mode_text({}, template)
     template = template.replace("__BRANCHES__", branches)
     template = template.replace("__OPEN_BRANCHES__\n", open_branches)
     template = template.replace("__RUNNER__", "ubuntu-latest")
