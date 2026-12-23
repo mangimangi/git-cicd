@@ -3486,13 +3486,20 @@ def token_git_env(url, token):
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="",
                LC_ALL="C")
     env.pop("GIT_CONFIG_PARAMETERS", None)
+    header = f"http.{url}.extraHeader"
+    return git_config_env(env, [
+        ("credential.helper", ""), (header, ""),
+        (header, f"Authorization: Basic {_basic(token)}")])
+
+
+def git_config_env(env, entries):
+    """`env` with the (key, value) `entries` added to the git config it
+    holds (GIT_CONFIG_COUNT)."""
+    env = dict(env)
     try:
         n = int(env.get("GIT_CONFIG_COUNT", "0"))
     except ValueError:
         n = 0
-    header = f"http.{url}.extraHeader"
-    entries = [("credential.helper", ""), (header, ""),
-               (header, f"Authorization: Basic {_basic(token)}")]
     for i, (key, value) in enumerate(entries, n):
         env[f"GIT_CONFIG_KEY_{i}"] = key
         env[f"GIT_CONFIG_VALUE_{i}"] = value
@@ -6935,8 +6942,8 @@ def cmd_docs_build(args, root):
 #
 # `docs publish` builds the site into a temporary directory and pushes it to
 # a branch of origin as one commit on the branch's history. Everything is
-# git's plumbing with an index of its own, so the checkout's HEAD, index and
-# files stay as they are, and nothing is written to a git config.
+# git's plumbing with an index of its own, so the checkout's HEAD, index,
+# refs and files stay as they are, and nothing is written to a git config.
 
 # The file that tells a branch-serving host to serve the files as they are.
 DOCS_NOJEKYLL = ".nojekyll"
@@ -7042,8 +7049,14 @@ def publish_site(root, site, branch, url, token, index):
         root, "could not commit the site", "commit-tree", tree, *parent,
         "-m", f"docs: the site of {source}",
         env=dict(os.environ, **DOCS_AUTHOR))
+    # Pushed to a remote that only this command's environment defines, with a
+    # URL and no fetch refspec, so there is no tracking ref to update. Given
+    # the URL itself, a newer git (2.56) finds the configured remote with that
+    # URL and writes its refs/remotes/origin/<branch> into the checkout.
+    remote = f"git-cicd-publish-{commit}"
     _publish_git(root, f"could not push to {branch}", "push", "--quiet",
-                 url, f"{commit}:{ref}", env=env)
+                 remote, f"{commit}:{ref}",
+                 env=git_config_env(env, [(f"remote.{remote}.url", url)]))
     return f"published the site of {source} to {branch} ({commit[:12]})"
 
 

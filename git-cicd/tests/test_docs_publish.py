@@ -258,8 +258,14 @@ def test_the_token_goes_only_through_gits_environment(site, watched):
         if (f"http.{URL}.extraHeader", f"Authorization: Basic {BASIC}") \
                 in pairs:
             offered[call["argv"][0]] = call["argv"]
+            if call["argv"][0] == "push":
+                remotes = [p for p in pairs if p[0].startswith("remote.")]
     assert set(offered) == {"ls-remote", "fetch", "push"}
-    assert URL in offered["push"]
+    # the push names a remote of its own with a URL and no fetch refspec: with
+    # the URL as argument, git 2.56 updates origin's tracking ref, which an
+    # older git running these tests would not show
+    assert URL not in offered["push"]
+    assert remotes == [(f"remote.{offered['push'][2]}.url", URL)]
     assert not any(a.startswith(("-f", "--force", "+"))
                    for a in offered["push"])
     config = (site.repo.path / ".git/config").read_text()
@@ -268,7 +274,9 @@ def test_the_token_goes_only_through_gits_environment(site, watched):
 
 def test_a_remote_that_is_not_https_is_not_offered_the_token(site, watched):
     site.repo.git("remote", "set-url", "origin", str(site.remote))
+    before = site.repo.git("for-each-ref")
     assert publish(site, PATH=watched.PATH).returncode == 0
+    assert site.repo.git("for-each-ref") == before
     assert "index.html" in tree(site)
     calls = json.dumps(watched.calls())
     assert '"push"' in calls
