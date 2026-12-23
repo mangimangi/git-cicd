@@ -50,6 +50,7 @@ def recorded(key):
 def outputs(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("recorded")
     real_transport = git_cicd.github_transport
+    real_query = git_cicd.github_query
     try:
         return world.build(
             git_cicd, tmp,
@@ -57,6 +58,7 @@ def outputs(tmp_path_factory):
             "CICD_READ_TOKEN", world.NAMES["file"][1])
     finally:
         git_cicd.github_transport = real_transport
+        git_cicd.github_query = real_query
         git_cicd._GITHUB_CLIENTS.clear()
 
 
@@ -76,9 +78,9 @@ def test_the_recording_shows_every_outcome_and_no_token():
 
 
 def test_the_token_is_read_from_cicd_read_token_only(outputs):
-    """The world sets CICD_READ_TOKEN: the anonymous re-read of repo-a's
-    merge settings (git-host 0.1.1's fix) shows the token was sent, and the
-    reports above never carry its value."""
+    """The world sets CICD_READ_TOKEN: repo-a's merge settings, missing from
+    the REST answer, come from GraphQL, which is asked only with a token, and
+    the reports above never carry its value."""
     assert "GIT_HOST_TOKEN" not in (ROOT / "git-cicd").read_text()
     data = json.loads(outputs["json"].split("\n", 1)[1])
     repo_a = data["repositories"][0]["results"]

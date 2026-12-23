@@ -1919,24 +1919,23 @@ one, for **GitHub** (`github.com`).
   a repository (and a pattern or secret name) and hands it over in the
   vocabulary's neutral form, or says it is unknown and why. It decides
   nothing: comparing is the check's.
-- It reads only: it issues HTTP `GET` requests to the GitHub REST API
-  (`api.github.com`), with the standard library, and nothing else. It is
-  authenticated with `CICD_READ_TOKEN` when that is set (sent as an
-  `Authorization` header, never printed).
-- A fact readable without a token is read that way when the token sent
-  cannot see it. GitHub shows a public repository's merge settings
-  (`merge.methods`, `merge.delete_source_branch`,
-  `merge.auto_merge_allowed`) to anyone, but leaves them out of its answer
-  to a token without Administration: read; when the token's answer lacks the
-  setting, the repository is read once more without the token (no
-  `Authorization` header) and that value is reported. Only when neither
-  answer carries it, as for a private repository, which cannot be read
-  without a token, is the fact unknown, naming the permission the token
-  needs. `repository.visibility` and `tag.protected` need only Metadata:
-  read, which every token has, so no token sees less of them than none.
+- It reads only, with the standard library, from `api.github.com`: HTTP
+  `GET` requests to the GitHub REST API and one fixed GraphQL query (a
+  `POST` to `/graphql` that changes nothing). It is authenticated with
+  `CICD_READ_TOKEN` when that is set (sent as an `Authorization` header,
+  never printed).
+- The merge settings (`merge.methods`, `merge.delete_source_branch`,
+  `merge.auto_merge_allowed`) are taken from the REST answer for the
+  repository when it carries them. GitHub leaves them out for a token that
+  may not push to the repository or administer it, a read-only one with
+  Administration: read included; then they are asked of GraphQL, which
+  shows them to any token that can read the repository, in one query per
+  repository. GraphQL takes a token: without `CICD_READ_TOKEN` it is not
+  asked. When neither carries a setting the fact is unknown, and its line
+  says what was tried and what the host answered, naming no permission.
 - An answer saying the token may not read something (HTTP 401, 403, or 404
-  on a settings endpoint) makes the fact unknown, naming the permission the
-  token needs (the table below); so do other HTTP errors, network errors
+  on a settings endpoint) makes any other fact unknown, naming the permission
+  the token needs (the table below); so do other HTTP errors, network errors
   and answers missing
   the setting. Never met, never a crash.
 - Branch and tag facts are answered from every rule GitHub holds for the
@@ -1988,9 +1987,9 @@ repository for the settings marked Administration):
 | Fact | What is read | Permission the token needs |
 |---|---|---|
 | `repository.visibility` | the repository | Metadata: read |
-| `merge.methods` | the repository's merge settings | Administration: read |
-| `merge.delete_source_branch` | the repository's settings | Administration: read |
-| `merge.auto_merge_allowed` | the repository's settings | Administration: read |
+| `merge.methods` | the repository's merge settings (REST, else GraphQL) | Metadata: read |
+| `merge.delete_source_branch` | the repository's merge settings (REST, else GraphQL) | Metadata: read |
+| `merge.auto_merge_allowed` | the repository's merge settings (REST, else GraphQL) | Metadata: read |
 | `branch.change_request_required` | branch protection and rulesets | Administration: read |
 | `branch.required_statuses` | branch protection and rulesets | Administration: read |
 | `branch.up_to_date_before_merge` | branch protection and rulesets | Administration: read |

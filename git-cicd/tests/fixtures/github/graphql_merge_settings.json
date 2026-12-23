@@ -1,0 +1,11 @@
+{
+  "data": {
+    "repository": {
+      "mergeCommitAllowed": false,
+      "squashMergeAllowed": true,
+      "rebaseMergeAllowed": false,
+      "deleteBranchOnMerge": true,
+      "autoMergeAllowed": true
+    }
+  }
+}
