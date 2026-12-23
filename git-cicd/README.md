@@ -595,7 +595,7 @@ generated `.github/workflows/git-cicd-*.yml`. Take a config with these jobs:
 {
   "include": [
     {"path": ".vendored/pkg/git-semver/jobs.json",
-     "jobs": {"check-version": {}, "release": {"secrets": ["CICD_WRITE_TOKEN"]}}}
+     "jobs": {"check-version": {"secrets": ["CICD_WRITE_TOKEN"]}, "release": {}}}
   ],
   "jobs": {
     "check-vendored": {"on": ["open"], "branches": ["**"],
