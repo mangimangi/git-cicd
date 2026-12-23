@@ -636,6 +636,9 @@ def _validate_job(root, name, job, missing_cron_hint=""):
         # repository: the `source` of the included file it is taken from,
         # None for the repository's own jobs and a file without one
         "source": None,
+        # the included file the job is taken from (its path), a change to
+        # which forces the job (forced_reason); None for an own job
+        "included_from": None,
     }
     return errors, normalized
 
@@ -981,6 +984,7 @@ def _validate_includes(value, root, config_where, own_names):
                               "job allows no manual run (manual: false), so "
                               "it could never run; keep one of its triggers")
             normalized["source"] = source
+            normalized["included_from"] = _norm(path)
             jobs[name] = normalized
     return errors, jobs, paths
 
@@ -1321,15 +1325,11 @@ def _norm(path):
     return os.path.normpath(path).replace(os.sep, "/")
 
 
-def job_scripts(config):
-    """Every file any job names (setup and step files), whatever its
-    triggers."""
-    files = set()
-    for job in config["jobs"].values():
-        if job["setup"]:
-            files.add(_norm(job["setup"]))
-        for step in job["steps"]:
-            files.add(_norm(step[0]))
+def job_scripts(job):
+    """The files one job names: its setup and step files."""
+    files = {_norm(step[0]) for step in job["steps"]}
+    if job["setup"]:
+        files.add(_norm(job["setup"]))
     return files
 
 
@@ -1485,6 +1485,22 @@ def decide_cron(config, root, cron):
     }
 
 
+def forced_reason(job, files, config_paths):
+    """Why the changed files force this one job whatever its paths and
+    needs_nothing say, or None: the config changed, else a setup or step file
+    the job names, else the included file the job is taken from."""
+    if any(_norm(f) in config_paths for f in files):
+        return "the config changed"
+    scripts = job_scripts(job)
+    touched = [f for f in files if _norm(f) in scripts]
+    if touched:
+        return "its script changed: " + _name_files(touched)
+    included = job.get("included_from")
+    if included and any(_norm(f) == included for f in files):
+        return f"taken from {included}, which changed"
+    return None
+
+
 def _article(word):
     return "an" if word[:1] in "aeiou" else "a"
 
@@ -1492,7 +1508,15 @@ def _article(word):
 def decide(config, root, trigger, target, source, base, head, files=None,
            diff_error=None, job=None, cron=None):
     """Decide every declared job for the trigger, one decision each, with a
-    reason. Return the decision record (what `decide --json` prints)."""
+    reason. Return the decision record (what `decide --json` prints).
+
+    On open and merge a job the trigger and branches allow is forced, in this
+    order, by a change to the config, to its own setup or step files or to the
+    included file it is taken from (forced_reason: per job), then by what
+    forces every job: no changed files, a diff that cannot be computed, or a
+    changed file in no job's paths and not in needs_nothing. A job nothing
+    forces is decided by needs_nothing and its paths, over all the changed
+    files, those that force another job included."""
     check_trigger(config, trigger)
     if trigger == "manual":
         job = manual_job_key(config, repo_name(root, config), job)
@@ -1508,36 +1532,29 @@ def decide(config, root, trigger, target, source, base, head, files=None,
         if not files:
             force = "no changed files found"
         else:
-            # A change to the config, an included file or a job's script
-            # forces every job the trigger and branches allow.
-            forcing = (job_scripts(config)
-                       | {config_relpath(config, root), CONFIG_PATH}
-                       | set(config.get("includes", [])))
-            touched = [f for f in files if _norm(f) in forcing]
-            if touched:
-                force = "config or job script changed: " + _name_files(touched)
-            else:
-                covering = [j["paths"] for j in config["jobs"].values()
-                            if j["paths"] is not None]
-                uncovered = [f for f in files
-                             if not match_any(needs_nothing, f)
-                             and not any(match_any(p, f) for p in covering)]
-                if uncovered:
-                    verb = "is" if len(uncovered) == 1 else "are"
-                    force = (f"{_name_files(uncovered)} {verb} in no job's "
-                             "paths and not in needs_nothing")
+            covering = [j["paths"] for j in config["jobs"].values()
+                        if j["paths"] is not None]
+            uncovered = [f for f in files
+                         if not match_any(needs_nothing, f)
+                         and not any(match_any(p, f) for p in covering)]
+            if uncovered:
+                verb = "is" if len(uncovered) == 1 else "are"
+                force = (f"{_name_files(uncovered)} {verb} in no job's "
+                         "paths and not in needs_nothing")
     else:
         force = f"cannot compute the diff: {diff_error}"
 
     relevant = [f for f in (files or []) if not match_any(needs_nothing, f)]
+    config_paths = {config_relpath(config, root), CONFIG_PATH}
     decisions = []
     for name, job in config["jobs"].items():
+        forced = forced_reason(job, files or [], config_paths) or force
         if trigger not in job["on"]:
             needed, reason = False, f"not {_article(trigger)} {trigger} job"
         elif not match_any(job["branches"], target or ""):
             needed, reason = False, f"target {target} does not match branches"
-        elif force:
-            needed, reason = True, force
+        elif forced:
+            needed, reason = True, forced
         elif not relevant:
             needed, reason = False, "only needs_nothing files changed"
         elif job["paths"] is None:

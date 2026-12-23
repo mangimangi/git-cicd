@@ -756,6 +756,9 @@ def test_included_job_normalized_as_an_own_job(scripts):
     included = git_cicd.load_config(str(scripts.path))["jobs"]
     scripts.config({"jobs": {"upgrade-check": declared}})
     own = git_cicd.load_config(str(scripts.path))
+    # but for the file it comes from, which a change to that file forces
+    assert included["upgrade-check"].pop("included_from") == SHARED
+    assert own["jobs"]["upgrade-check"].pop("included_from") is None
     assert included == own["jobs"]
     assert own["includes"] == []
 

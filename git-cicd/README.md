@@ -451,10 +451,10 @@ commands all see the resulting job; a schedule a limit sets is in the cron
 workflow like any other, and the row names, `--job` names and artifacts are
 the job's as before.
 
-**An update to the file.** A change to an included file makes the jobs needed,
-like a change to the config: every `open` or `merge` job whose `branches`
-match (see [When a job runs](#when-a-job-runs)), even when the file is in
-`needs_nothing`. When an update changes a taken job in a way the workflows
+**An update to the file.** A change to an included file makes needed the
+`open` or `merge` jobs taken from it whose `branches` match, even when the
+file is in `needs_nothing`; every other job is decided by the ordinary rules
+(see [When a job runs](#when-a-job-runs)). When an update changes a taken job in a way the workflows
 carry (its triggers, the Merge branches, its permissions, its manual inputs),
 run `generate` and commit the workflows in the same pull request. A
 repository's own update script can do that. When it was not done, `verify`
@@ -557,11 +557,20 @@ any sequence without `/` (so `*.md` is Markdown at the repository root only),
   the config's `manual_role` is refused, and
   the run's verdict is FAILED with the reason in the report, never silently.
 - A change affects **every** `open` or `merge` job whose `branches` match when it touches
-  the git-cicd config, a file it includes (`include`) or any script any job
-  names (setup or step, whatever the job's triggers); when a changed file is in no job's `paths` and not in
+  the git-cicd config; when a changed file is in no job's `paths` and not in
   `needs_nothing`; or when the diff cannot be computed or is empty. So "not
-  needed" only happens on purpose. `branches` always binds; forcing overrides
-  `paths` only.
+  needed" only happens on purpose.
+- A change to a script (setup or step file) affects the jobs that name it, and
+  a change to an included file (`include`) the jobs taken from that file,
+  whatever their `paths` and `needs_nothing` say. Every other job is decided by
+  the ordinary rules on all the changed files, that script or included file
+  among them: a script in no job's `paths` and not in `needs_nothing` still
+  affects every job.
+- `branches` and the trigger always bind; forcing overrides `paths` and
+  `needs_nothing` only. When several reasons hold for one job, it shows the
+  first of: `the config changed`, `its script changed: <file>`,
+  `taken from <included file>, which changed`, then the file in no job's
+  `paths`.
 - `branches` is what is run for a target, on the host and in a local
   `git-cicd check` alike: one field, one meaning. Only the local command can
   set it aside, with `check --force`, which runs the jobs whatever their
@@ -569,10 +578,57 @@ any sequence without `/` (so `*.md` is Markdown at the repository root only),
   ([Running the checks locally](#running-the-checks-locally)).
 - The changed files are `git diff --name-only --no-renames BASE...HEAD`: what
   the branch changed since it left the base (both paths of a rename count).
-- A file in `needs_nothing` never makes a job needed, unless it is the config,
-  an included file or a job script.
+- A file in `needs_nothing` never makes a job needed, unless it is the config
+  (every job), a script the job names or the included file the job is taken
+  from (that job only).
 
 Every decision carries a reason, and the report shows it.
+
+### Example: installing or updating a tool
+
+A pull request that installs or updates a vendored tool changes files under
+`.vendored/`: the tool's scripts and its `jobs.json` (which `include` lines
+take jobs from), its manifest and, when the workflows change with it, the
+generated `.github/workflows/git-cicd-*.yml`. Take a config with these jobs:
+
+```json
+{
+  "include": [
+    {"path": ".vendored/pkg/git-semver/jobs.json",
+     "jobs": {"check-version": {}, "release": {"secrets": ["CICD_WRITE_TOKEN"]}}}
+  ],
+  "jobs": {
+    "check-vendored": {"on": ["open"], "branches": ["**"],
+                       "paths": [".vendored/**", ".github/workflows/git-cicd-*.yml"],
+                       "steps": ["ci/check-vendored.sh"]},
+    "test": {"on": ["open"], "branches": ["**"], "paths": ["src/**", "tests/**"],
+             "steps": ["ci/test.sh"]}
+  },
+  "needs_nothing": ["*.md", "docs/**"]
+}
+```
+
+On a pull request that updates git-semver (its `jobs.json` and its scripts):
+
+| Job | Runs | Why |
+|---|---|---|
+| `check-vendored` | yes | its `paths` match the files under `.vendored/` |
+| `check-version` | yes | `its script changed` (else `taken from .vendored/pkg/git-semver/jobs.json, which changed`) |
+| `release` | no | it is a `merge` job; it is needed when the pull request is merged |
+| `test` | no | `no changed file matches paths` |
+
+For an install pull request to stay this quiet:
+
+- cover `.vendored/**` with a job's `paths` (a cheap check, as here) or with
+  `needs_nothing`. Uncovered, its files are in no job's `paths` and every job
+  runs;
+- cover the regenerated `.github/workflows/git-cicd-*.yml` the same way: they
+  change with the tool too;
+- give `paths` to every job that should not run: a job without `paths` is
+  needed by any change outside `needs_nothing`.
+
+A change to the config itself, `.vendored/configs/git-cicd.json`, still runs
+every job, also in such a pull request.
 
 ## What a script is given
 
@@ -622,8 +678,9 @@ Every decision carries a reason, and the report shows it.
   `workflow_dispatch`, never in a `run:` block. The job's name reaches a
   command only as its validated config key (`--job=<key>`), never from the
   form.
-- A change to the config or to a job's scripts makes every job run, and the
-  report says so.
+- A change to the config makes every job run, and a change to a job's script
+  the jobs that name it; the report says so
+  ([When a job runs](#when-a-job-runs)).
 
 ## The report and the `Verdict / git-cicd:verdict` status
 

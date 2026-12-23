@@ -405,7 +405,8 @@ def needed_tests(*files):
     ("git-cicd/README.md", [CICD, CI]),
     ("git-cicd/docs/cli.md", [CICD, CI]),
     ("git-vendored/tests/test_check.py", [VENDORED, CI]),
-    ("git-vendored/ci/check-install.sh", list(TEST_JOBS)),  # a job's script
+    # the script of check-install: no other job is forced by it
+    ("git-vendored/ci/check-install.sh", [VENDORED, CI]),
     ("git-vendored/ci/test.sh", [VENDORED, CI]),
     ("git-semver/tests/test_labels.py", [SEMVER, CI]),
     # the tool and its workflow templates: the other packages' suites run
