@@ -2,6 +2,15 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.15.0] - 2026-12-23
+
+### Added
+- `git-cicd check --any-target` does not apply the jobs' `branches` and decides everything else as the host does: the trigger, `paths`, `needs_nothing` and what forces a job. The decision and the report say on a line of their own that branches were not applied and the verdict is not the host's for this target. `check --target plan/x --any-target --setup` checks a pull request below the default branch without naming jobs. `--force` and `--job` keep their meaning; `check --help` says how the three combine (gcd-1396)
+
+### Changed
+- `git-cicd check`, with or without the switches, no longer runs a needed job that declares a secret which is unset or empty in the environment. Before, it ran the job without the secret. The job's row says `not run locally` with the names of the missing secrets, a summary line lists every such job, and the verdict does not fail for it. With its secrets set the job runs as before; `run-job` and the host's runs do not change (gcd-1396)
+- When `check` runs nothing because no job is for the target, its last line names `--any-target` beside `--force` (gcd-1396)
+
 ## [0.14.0] - 2026-12-23
 
 ### Upgrading
