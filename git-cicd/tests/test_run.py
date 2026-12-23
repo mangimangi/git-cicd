@@ -702,7 +702,7 @@ def test_a_failure_with_the_secret_set_says_nothing_of_it(repo, log):
 
 
 def test_a_passing_job_with_the_secret_unset_is_not_stopped(repo, log):
-    """The fork's pull request and the local check: the job goes on and
+    """The fork's pull request (run-job): the job goes on and
     passes; only the note before the steps names the secret."""
     base, head = secret_job(repo, log, ["CICD_READ_TOKEN"])
     result = run_on(repo, "open", base, head, env=env_for(log))

@@ -638,10 +638,12 @@ git-vendored.version" ]
 
 # ── checkout mode (VENDOR_CHECKOUT): bootstrap with git ─────────────────
 
-# A git-vendored checkout: this repository's own templates, which is what
-# `git clone --branch v<X.Y.Z>` of git-vendored gives.
+# A checkout of the repository holding git-vendored ($REPO_CO), its package
+# this one's own templates ($CO, its git-vendored/), which is what
+# `git clone --branch git-vendored/v<X.Y.Z>` of mangimangi/git-cicd gives.
 make_gv_checkout() {
-    CO="$BATS_TEST_TMPDIR/gv-checkout"
+    REPO_CO="$BATS_TEST_TMPDIR/gv-checkout"
+    CO="$REPO_CO/git-vendored"
     mkdir -p "$CO"
     cp -R "$REPO_ROOT/templates" "$CO/templates"
     cp "$REPO_ROOT/install.sh" "$CO/install.sh"
@@ -650,7 +652,7 @@ make_gv_checkout() {
 
 @test "checkout: every file is copied from VENDOR_CHECKOUT, no gh or curl even with GH_TOKEN" {
     make_gv_checkout
-    export GH_TOKEN=tok VENDOR_CHECKOUT="$CO"
+    export GH_TOKEN=tok VENDOR_CHECKOUT="$REPO_CO"
     run_install 1.2.3 o/r
     [ "$status" -eq 0 ]
     [ "$(stub_calls gh)" -eq 0 ]
@@ -670,7 +672,7 @@ make_gv_checkout() {
 @test "checkout: works with gh absent from PATH (git bootstrap)" {
     make_gv_checkout
     use_no_gh
-    run env PATH="$RUN_PATH" VENDOR_CHECKOUT="$CO" bash "$CO/install.sh" 1.2.3
+    run env PATH="$RUN_PATH" VENDOR_CHECKOUT="$REPO_CO" bash "$CO/install.sh" 1.2.3
     [ "$status" -eq 0 ]
     [ "$(stub_calls curl)" -eq 0 ]
     cmp "$CO/templates/install" .vendored/install
@@ -679,7 +681,7 @@ make_gv_checkout() {
 @test "checkout: config.json gets content only, not the checkout's mode" {
     make_gv_checkout
     chmod +x "$CO/templates/config.json"
-    export VENDOR_CHECKOUT="$CO"
+    export VENDOR_CHECKOUT="$REPO_CO"
     run_install 1.2.3 o/r
     [ "$status" -eq 0 ]
     [ ! -x .vendored/config.json ]
@@ -688,7 +690,7 @@ make_gv_checkout() {
 @test "checkout: a file missing from the checkout fails the install" {
     make_gv_checkout
     rm "$CO/templates/check"
-    export VENDOR_CHECKOUT="$CO"
+    export VENDOR_CHECKOUT="$REPO_CO"
     run_install 1.2.3 o/r
     [ "$status" -ne 0 ]
     [[ "$output" == *"templates/check not found in the git-vendored checkout"* ]]
@@ -698,7 +700,7 @@ make_gv_checkout() {
 @test "checkout: git-host.requires.json missing from the checkout fails the install" {
     make_gv_checkout
     rm "$CO/git-host.requires.json"
-    export VENDOR_CHECKOUT="$CO"
+    export VENDOR_CHECKOUT="$REPO_CO"
     run_install 1.2.3 o/r
     [ "$status" -ne 0 ]
     [[ "$output" == *"git-host.requires.json not found in the git-vendored checkout"* ]]
@@ -724,7 +726,7 @@ make_gv_checkout() {
 @test "checkout: a workflow missing from the checkout is skipped, not fatal" {
     make_gv_checkout
     rm "$CO/templates/github/workflows/check-vendor.yml"
-    export VENDOR_CHECKOUT="$CO" VENDOR_MANIFEST="$BATS_TEST_TMPDIR/m.files"
+    export VENDOR_CHECKOUT="$REPO_CO" VENDOR_MANIFEST="$BATS_TEST_TMPDIR/m.files"
     run_install 1.2.3 o/r
     [ "$status" -eq 0 ]
     [ ! -e .github/workflows/check-vendor.yml ]
@@ -757,7 +759,7 @@ expect_shipped() {
 
 @test "shipped jobs: a fresh install installs jobs.json and its step scripts, listed in the manifest" {
     make_gv_checkout
-    export VENDOR_CHECKOUT="$CO" VENDOR_MANIFEST="$BATS_TEST_TMPDIR/m.files"
+    export VENDOR_CHECKOUT="$REPO_CO" VENDOR_MANIFEST="$BATS_TEST_TMPDIR/m.files"
     run_install 1.2.3 o/r
     [ "$status" -eq 0 ]
     for f in "${SHIPPED_FILES[@]}"; do
@@ -785,7 +787,7 @@ expect_shipped() {
     old_files="$(grep -v '^.github/' .vendored/manifests/git-vendored.files)"
 
     make_gv_checkout
-    export VENDOR_CHECKOUT="$CO"
+    export VENDOR_CHECKOUT="$REPO_CO"
     run_install 0.3.2
     [ "$status" -eq 0 ]
     [ "$(cat .vendored/manifests/git-vendored.version)" = "0.3.2" ]
@@ -803,7 +805,7 @@ expect_shipped() {
         echo old > ".vendored/pkg/git-vendored/$f"
         chmod 644 ".vendored/pkg/git-vendored/$f"
     done
-    export VENDOR_CHECKOUT="$CO"
+    export VENDOR_CHECKOUT="$REPO_CO"
     run_install 1.2.3
     [ "$status" -eq 0 ]
     expect_shipped "$CO"
@@ -824,7 +826,7 @@ expect_shipped() {
         make_gv_checkout
         rm "$CO/templates/$f"
         rm -rf .vendored .github
-        export VENDOR_CHECKOUT="$CO"
+        export VENDOR_CHECKOUT="$REPO_CO"
         run_install 1.2.3
         [ "$status" -ne 0 ]
         [[ "$output" == *"templates/$f not found in the git-vendored checkout"* ]]
@@ -957,12 +959,11 @@ PY
 }
 
 @test "registry: an existing registry file is never overwritten" {
-    # Any registry but one naming the old repository with no package (moved:
-    # the tests below): kept, but for its `protected`, which becomes what
+    # Any registry but one from before the packages (refused: the tests
+    # below): kept, but for its `protected`, which becomes what
     # git-vendored declares (gcd-2354.5). One that is not git-vendored's (not
     # an object, not JSON) is kept byte for byte.
     for registry in '{"repo": "someone/git-vendored", "automerge": true}' \
-            '{"repo": "mangimangi/git-vendored", "package": "git-vendored", "automerge": true}' \
             '{"repo": "mangimangi/git-cicd", "package": "git-vendored"}'; do
         rm -rf .vendored .github
         mkdir -p .vendored/manifests
@@ -978,10 +979,9 @@ assert registry == dict(json.loads(sys.argv[1]), protected=[
 PY
         [[ "$output" == *"git-vendored's registry: protected was null, is [\".vendored/**\", "* ]]
         [[ "$output" != *"Registered git-vendored"* ]]
-        [[ "$output" != *"Moved git-vendored"* ]]
         [ ! -e .vendored/configs/git-vendored.json ]
     done
-    for registry in '["mangimangi/git-vendored"]' 'not json'; do
+    for registry in '["someone/git-vendored"]' 'not json'; do
         rm -rf .vendored .github
         mkdir -p .vendored/manifests
         echo "$registry" > .vendored/manifests/git-vendored.registry
@@ -1015,78 +1015,9 @@ PY
     [[ "$output" != *"protected was"* ]]
 }
 
-@test "registry: a registry naming the old repository and no package is moved to the package, its other fields kept" {
-    for repo in mangimangi/git-vendored https://github.com/mangimangi/git-vendored.git \
-            https://github.com/Mangimangi/git-vendored/ git@github.com:mangimangi/git-vendored.git; do
-        rm -rf .vendored .github
-        mkdir -p .vendored/manifests
-        printf '{"repo": "%s", "install_branch": "chore/install-git-vendored", "protected": [".vendored/**"], "automerge": true}\n' "$repo" \
-            > .vendored/manifests/git-vendored.registry
-        run_install 0.5.0
-        [ "$status" -eq 0 ]
-        [[ "$output" == *"Moved git-vendored to the package: .vendored/manifests/git-vendored.registry names mangimangi/git-cicd, package git-vendored (was $repo)"* ]]
-        [[ "$output" != *"Registered git-vendored"* ]]
-        python3 - <<'PY'
-import json
-registry = json.load(open(".vendored/manifests/git-vendored.registry"))
-assert registry == {
-    "repo": "mangimangi/git-cicd", "package": "git-vendored",
-    "install_branch": "chore/install-git-vendored",
-    "protected": [".vendored/**", ".github/workflows/install-vendored.yml",
-                  ".github/workflows/check-vendor.yml"],
-    "automerge": True}, registry
-assert list(registry)[:2] == ["repo", "package"], registry
-PY
-        [ ! -e .vendored/configs/git-vendored.json ]
-        ! grep -q registry .vendored/manifests/git-vendored.files
-    done
-}
-
-@test "registry: the moved registry names the repository installed from; a rerun changes nothing" {
-    mkdir -p .vendored/manifests
-    echo '{"repo": "mangimangi/git-vendored"}' > .vendored/manifests/git-vendored.registry
-    run_install 0.5.0 file:///tmp/tools
-    [ "$status" -eq 0 ]
-    [ "$(python3 -c 'import json; print(json.load(open(".vendored/manifests/git-vendored.registry"))["repo"])')" = file:///tmp/tools ]
-    before="$(registry_of)"
-    run_install 0.5.0 file:///tmp/tools
-    [ "$status" -eq 0 ]
-    [[ "$output" != *"Moved git-vendored"* ]]
-    [ "$(registry_of)" = "$before" ]
-}
-
-@test "registry: installing from the old repository itself leaves its registry as it is" {
-    mkdir -p .vendored/manifests
-    echo '{"repo": "mangimangi/git-vendored"}' > .vendored/manifests/git-vendored.registry
-    run_install 0.5.0 https://github.com/mangimangi/git-vendored.git
-    [ "$status" -eq 0 ]
-    [ "$(registry_of)" = '{"repo": "mangimangi/git-vendored"}' ]
-    [[ "$output" != *"Moved git-vendored"* ]]
-}
-
-@test "registry: a checkout laid out as the old repository leaves its registry as it is" {
-    make_gv_checkout  # laid out as the old repository: its files at the root
-    mkdir -p .vendored/manifests
-    echo '{"repo": "mangimangi/git-vendored"}' > .vendored/manifests/git-vendored.registry
-    VENDOR_CHECKOUT="$CO" run_install 0.5.0
-    [ "$status" -eq 0 ]
-    [ "$(registry_of)" = '{"repo": "mangimangi/git-vendored"}' ]
-    [[ "$output" != *"Moved git-vendored"* ]]
-}
-
-@test "registry: without python3 a registry naming the old repository is left as it is" {
-    mkdir -p .vendored/manifests
-    echo '{"repo": "mangimangi/git-vendored"}' > .vendored/manifests/git-vendored.registry
-    use_system_tools  # no python3 on PATH
-    run_install 0.5.0
-    [ "$status" -eq 0 ]
-    [ "$(registry_of)" = '{"repo": "mangimangi/git-vendored"}' ]
-}
-
 @test "registry: a config naming a repo (in _vendor or at its top) is a registry; nothing is written" {
-    # Another repository than the old one (that one is moved: the tests below)
     for config in '{"_vendor": {"repo": "someone/git-vendored"}}' '{"repo": "someone/git-vendored"}' \
-            '{"_vendor": {"repo": "mangimangi/git-vendored", "package": "git-vendored"}}'; do
+            '{"_vendor": {"repo": "mangimangi/git-cicd", "package": "git-vendored"}}'; do
         rm -rf .vendored .github
         mkdir -p .vendored/configs
         echo "$config" > .vendored/configs/git-vendored.json
@@ -1121,261 +1052,106 @@ PY
     [ ! -e .vendored/manifests/git-vendored.registry ]
 }
 
-# ── every old registration moved (gcd-dd2d.1) ───────────────────────────
+# ── installs from before the packages are refused (gcd-4051) ──────────────
 
-# madreperla's .vendored/configs/git-vendored.json at its main (git-vendored
-# 0.0.31: no registry file, no .commit; .vendored/config.json {"vendors": {}}),
-# verbatim (.pearls/docs/epics/gcd-dd2d.md, "Old layouts found").
-MADREPERLA_CONFIG='{
-  "_vendor": {
-    "repo": "mangimangi/git-vendored",
-    "install_branch": "chore/install-git-vendored",
-    "protected": [
-      ".vendored/**",
-      ".github/workflows/install-vendored.yml",
-      ".github/workflows/check-vendor.yml"
-    ],
-    "allowed": [
-      ".vendored/config.json"
-    ]
-  }
-}'
-# A snapshot of every file under .vendored/ that names a registration.
-registration_state() {
-    local f
-    for f in .vendored/manifests/git-vendored.registry .vendored/configs/*.json .vendored/config.json; do
-        [ -e "$f" ] && { echo "== $f"; cat "$f"; }
+README_REFUSED="git-vendored's README, \"An install that is refused\""
+# Every file of the repository, with its content.
+state() { find . -type f | sort | while read -r f; do echo "== $f"; cat "$f"; done; find . -type d | sort; }
+
+# expect_refused <why>: the bootstrap stops with the one line, writes nothing
+# and reads nothing.
+expect_refused() {
+    local before
+    before="$(state)"
+    : > "$STUB_LOG"
+    run_install 0.5.0
+    [ "$status" -eq 1 ]
+    [ "$output" = "Error: git-vendored is registered to $1. Nothing was changed. Remove the registration and bootstrap from mangimangi/git-cicd ($README_REFUSED)" ]
+    [ "$(state)" = "$before" ]
+    [ ! -s "$STUB_LOG" ]
+}
+
+@test "refused: git-vendored registered to a retired repository, in every spelling, with or without a package" {
+    mkdir -p .vendored/manifests
+    for repo in mangimangi/git-vendored https://github.com/mangimangi/git-vendored.git \
+            https://github.com/Mangimangi/git-vendored/ git@github.com:mangimangi/git-vendored.git \
+            ssh://git@github.com:22/mangimangi/git-vendored https://x:y@github.com/mangimangi/git-vendored; do
+        printf '{"repo": "%s", "automerge": true}\n' "$repo" > .vendored/manifests/git-vendored.registry
+        expect_refused "the retired repository mangimangi/git-vendored"
     done
-    return 0
-}
-refute_grep_manifest() { ! grep -q -e registry -e configs .vendored/manifests/git-vendored.files; }
-# No file under .vendored/ (but the installed files) names the old repository.
-refute_old_repo() {
-    ! grep -rl 'mangimangi/git-vendored' .vendored/manifests .vendored/configs .vendored/config.json
-}
-
-@test "move: madreperla's _vendor block becomes the registry file at the package; the config becomes {}; a rerun changes nothing" {
-    mkdir -p .vendored/configs
-    printf '%s\n' "$MADREPERLA_CONFIG" > .vendored/configs/git-vendored.json
-    echo '{"vendors": {}}' > .vendored/config.json
-    run_install 0.5.0
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"Moved git-vendored to the package: .vendored/manifests/git-vendored.registry names mangimangi/git-cicd, package git-vendored (was mangimangi/git-vendored)"* ]]
-    [[ "$output" != *"Registered git-vendored"* ]]
-    python3 - <<'PY'
-import json
-registry = json.load(open(".vendored/manifests/git-vendored.registry"))
-assert registry == {
-    "repo": "mangimangi/git-cicd", "package": "git-vendored",
-    "install_branch": "chore/install-git-vendored",
-    "protected": [".vendored/**", ".github/workflows/install-vendored.yml",
-                  ".github/workflows/check-vendor.yml"],
-    "allowed": [".vendored/config.json"]}, registry
-assert list(registry)[:2] == ["repo", "package"], registry
-assert json.load(open(".vendored/configs/git-vendored.json")) == {}
-assert json.load(open(".vendored/config.json")) == {"vendors": {}}
-PY
-    refute_old_repo
-    refute_grep_manifest
-    before="$(registration_state)"
-    run_install 0.5.0
-    [ "$status" -eq 0 ]
-    [[ "$output" != *"Moved git-vendored"* ]]
-    [[ "$output" != *"Registered git-vendored"* ]]
-    [ "$(registration_state)" = "$before" ]
+    echo '{"repo": "mangimangi/git-vendored", "package": "git-vendored"}' > .vendored/manifests/git-vendored.registry
+    expect_refused "the retired repository mangimangi/git-vendored"
+    echo '{"repo": "mangimangi/git-semver"}' > .vendored/manifests/git-vendored.registry
+    expect_refused "the retired repository mangimangi/git-semver"
+    echo '{"repo": "mangimangi/git-host"}' > .vendored/manifests/git-vendored.registry
+    expect_refused "the retired repository mangimangi/git-host"
 }
 
-@test "move: a _vendor block naming the old repository beside a registry file: both end naming the package" {
-    # pearls' registry file, and a stale block in the config
-    mkdir -p .vendored/manifests .vendored/configs
-    echo '{"repo": "mangimangi/git-vendored", "install_branch": "chore/install-git-vendored", "protected": [".vendored/**"], "allowed": [".vendored/config.json"]}' \
-        > .vendored/manifests/git-vendored.registry
-    echo '{"_vendor": {"repo": "https://github.com/mangimangi/git-vendored.git", "automerge": true}, "mine": 1}' \
-        > .vendored/configs/git-vendored.json
-    echo '{}' > .vendored/config.json
-    run_install 0.5.0
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"Moved git-vendored to the package: .vendored/manifests/git-vendored.registry names mangimangi/git-cicd, package git-vendored (was mangimangi/git-vendored)"* ]]
-    [[ "$output" == *"Moved git-vendored to the package: .vendored/configs/git-vendored.json no longer names https://github.com/mangimangi/git-vendored.git (.vendored/manifests/git-vendored.registry is the registry)"* ]]
-    python3 - <<'PY'
-import json
-registry = json.load(open(".vendored/manifests/git-vendored.registry"))
-assert registry == {
-    "repo": "mangimangi/git-cicd", "package": "git-vendored",
-    "install_branch": "chore/install-git-vendored",
-    # protected: what git-vendored declares (gcd-2354.5)
-    "protected": [".vendored/**", ".github/workflows/install-vendored.yml",
-                  ".github/workflows/check-vendor.yml"],
-    "allowed": [".vendored/config.json"]}, registry
-assert json.load(open(".vendored/configs/git-vendored.json")) == {"mine": 1}
-PY
-    refute_old_repo
-    before="$(registration_state)"
-    run_install 0.5.0
-    [[ "$output" != *"Moved git-vendored"* ]]
-    [ "$(registration_state)" = "$before" ]
+@test "refused: git-vendored registered to the root of mangimangi/git-cicd" {
+    mkdir -p .vendored/manifests
+    echo '{"repo": "https://github.com/mangimangi/git-cicd.git"}' > .vendored/manifests/git-vendored.registry
+    expect_refused "the root of mangimangi/git-cicd, which is installed only by package"
 }
 
-@test "move: the pre-_vendor top-level fields move into the registry file; other keys stay in the config" {
-    mkdir -p .vendored/configs
-    echo '{"repo": "mangimangi/git-vendored", "install_branch": "chore/install-git-vendored", "private": false, "automerge": true, "tool_option": "x"}' \
-        > .vendored/configs/git-vendored.json
-    run_install 0.5.0
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"Moved git-vendored to the package: .vendored/manifests/git-vendored.registry names mangimangi/git-cicd, package git-vendored (was mangimangi/git-vendored)"* ]]
-    python3 - <<'PY'
-import json
-registry = json.load(open(".vendored/manifests/git-vendored.registry"))
-assert registry == {
-    "repo": "mangimangi/git-cicd", "package": "git-vendored",
-    "install_branch": "chore/install-git-vendored",
-    "private": False, "automerge": True,
-    # what git-vendored declares (gcd-2354.5)
-    "protected": [".vendored/**", ".github/workflows/install-vendored.yml",
-                  ".github/workflows/check-vendor.yml"]}, registry
-assert list(registry)[:2] == ["repo", "package"], registry
-assert json.load(open(".vendored/configs/git-vendored.json")) == {"tool_option": "x"}
-PY
-    refute_old_repo
-    before="$(registration_state)"
-    run_install 0.5.0
-    [[ "$output" != *"Moved git-vendored"* ]]
-    [ "$(registration_state)" = "$before" ]
-}
-
-@test "move: a config.json vendors entry with configs/ holding no .json is rewritten in place; nothing else is written" {
-    mkdir -p .vendored
-    cat > .vendored/config.json <<'JSON'
-{"other": 1, "vendors": {
-  "git-vendored": {"repo": "mangimangi/git-vendored", "install_branch": "chore/install-git-vendored", "protected": [".vendored/**"], "automerge": true},
-  "pearls": {"repo": "mangimangi/pearls", "install_branch": "chore/install-pearls"}}}
-JSON
-    run_install 0.5.0
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"Moved git-vendored to the package: .vendored/config.json names mangimangi/git-cicd, package git-vendored (was mangimangi/git-vendored)"* ]]
-    [[ "$output" != *"Registered git-vendored"* ]]
-    [ ! -e .vendored/manifests/git-vendored.registry ]
-    [ -z "$(ls -A .vendored/configs)" ]
-    python3 - <<'PY'
-import json
-raw = json.load(open(".vendored/config.json"))
-assert raw == {"other": 1, "vendors": {
-    "git-vendored": {"repo": "mangimangi/git-cicd", "package": "git-vendored",
-                     "install_branch": "chore/install-git-vendored",
-                     "protected": [".vendored/**"], "automerge": True},
-    "pearls": {"repo": "mangimangi/pearls", "install_branch": "chore/install-pearls"}}}, raw
-assert list(raw["vendors"]["git-vendored"])[:2] == ["repo", "package"]
-PY
-    refute_old_repo
-    before="$(registration_state)"
-    run_install 0.5.0
-    [[ "$output" != *"Moved git-vendored"* ]]
-    [[ "$output" != *"Registered git-vendored"* ]]
-    [ "$(registration_state)" = "$before" ]
-}
-
-@test "move: a config.json vendors entry with configs/ holding .json files is removed and becomes the registry file" {
-    mkdir -p .vendored/configs
-    echo '{"_vendor": {"repo": "mangimangi/pearls"}}' > .vendored/configs/pearls.json
-    echo '{"vendors": {"git-vendored": {"repo": "mangimangi/git-vendored", "protected": [".vendored/**"], "tool_option": "y"}, "pearls": {"repo": "mangimangi/pearls"}}}' \
-        > .vendored/config.json
-    run_install 0.5.0
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"Moved git-vendored to the package: .vendored/manifests/git-vendored.registry names mangimangi/git-cicd, package git-vendored (was mangimangi/git-vendored)"* ]]
-    [[ "$output" != *"Registered git-vendored"* ]]
-    python3 - <<'PY'
-import json
-assert json.load(open(".vendored/manifests/git-vendored.registry")) == {
-    "repo": "mangimangi/git-cicd", "package": "git-vendored",
-    "protected": [".vendored/**", ".github/workflows/install-vendored.yml",
-                  ".github/workflows/check-vendor.yml"]}
-assert json.load(open(".vendored/configs/git-vendored.json")) == {"tool_option": "y"}
-assert json.load(open(".vendored/config.json")) == {
-    "vendors": {"pearls": {"repo": "mangimangi/pearls"}}}
-assert json.load(open(".vendored/configs/pearls.json")) == {"_vendor": {"repo": "mangimangi/pearls"}}
-PY
-    refute_old_repo
-    before="$(registration_state)"
-    run_install 0.5.0
-    [[ "$output" != *"Moved git-vendored"* ]]
-    [ "$(registration_state)" = "$before" ]
-}
-
-@test "move: a config.json vendors entry beside an installed registry is removed; the registry stays the one read" {
-    mkdir -p .vendored/manifests .vendored/configs
-    echo '{"repo": "mangimangi/git-cicd", "package": "git-vendored"}' > .vendored/manifests/git-vendored.registry
-    echo '{}' > .vendored/configs/git-vendored.json
-    echo '{"vendors": {"git-vendored": {"repo": "mangimangi/git-vendored"}}}' > .vendored/config.json
-    run_install 0.5.0
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"Moved git-vendored to the package: .vendored/config.json no longer names mangimangi/git-vendored (.vendored/manifests/git-vendored.registry is the registry)"* ]]
-    python3 - <<'PY'
-import json
-assert json.load(open(".vendored/manifests/git-vendored.registry")) == {
-    "repo": "mangimangi/git-cicd", "package": "git-vendored",
-    "protected": [".vendored/**", ".github/workflows/install-vendored.yml",
-                  ".github/workflows/check-vendor.yml"]}
-PY
-    [ "$(cat .vendored/configs/git-vendored.json)" = '{}' ]
-    python3 -c 'import json; assert json.load(open(".vendored/config.json")) == {"vendors": {}}'
-}
-
-@test "move: a form naming another repository, or a package, is left byte for byte" {
-    for form in config:'{"_vendor": {"repo": "someone/git-vendored"}}' \
-            config:'{"_vendor": {"repo": "mangimangi/git-vendored", "package": "git-vendored"}}' \
-            config:'{"repo": "someone/git-vendored", "x": 1}' \
-            config:'{"repo": "mangimangi/git-vendored", "package": "git-vendored", "x": 1}' \
-            config:'{"_vendor": "mangimangi/git-vendored"}' \
-            json:'{"vendors": {"git-vendored": {"repo": "someone/git-vendored"}}}' \
-            json:'{"vendors": {"git-vendored": {"repo": "mangimangi/git-vendored", "package": "git-vendored"}}}' \
-            json:'{"vendors": {"pearls": {"repo": "mangimangi/git-vendored"}}}' \
-            json:'{"vendors": ["git-vendored"]}'; do
-        rm -rf .vendored .github
+@test "refused: every form of registration the installer reads" {
+    for form in config:'{"_vendor": {"repo": "mangimangi/git-vendored"}, "mine": 1}' \
+            config:'{"repo": "mangimangi/git-vendored", "x": 1}' \
+            json:'{"vendors": {"git-vendored": {"repo": "mangimangi/git-vendored"}}}'; do
+        rm -rf .vendored
         mkdir -p .vendored/configs
         case "$form" in
             config:*) printf '%s\n' "${form#config:}" > .vendored/configs/git-vendored.json ;;
             json:*) printf '%s\n' "${form#json:}" > .vendored/config.json ;;
         esac
-        before="$(registration_state)"
-        run_install 0.5.0
-        [ "$status" -eq 0 ]
-        [[ "$output" != *"Moved git-vendored"* ]]
-        case "$form" in
-            config:*) [ "$(cat .vendored/configs/git-vendored.json)" = "${form#config:}" ] ;;
-            json:*) [ "$(cat .vendored/config.json)" = "${form#json:}" ] ;;
-        esac
+        expect_refused "the retired repository mangimangi/git-vendored"
     done
 }
 
-@test "move: without python3, every old form is left as it is" {
-    mkdir -p .vendored/configs
-    printf '%s\n' "$MADREPERLA_CONFIG" > .vendored/configs/git-vendored.json
-    echo '{"vendors": {"git-vendored": {"repo": "mangimangi/git-vendored"}}}' > .vendored/config.json
-    before="$(registration_state)"
+@test "refused: without python3 too, from a registry file or a config" {
     use_system_tools  # no python3 on PATH
-    run_install 0.5.0
-    [ "$status" -eq 0 ]
-    [ "$(registration_state)" = "$before" ]
-    [ ! -e .vendored/manifests/git-vendored.registry ]
+    for file in manifests/git-vendored.registry configs/git-vendored.json; do
+        rm -rf .vendored
+        mkdir -p .vendored/manifests .vendored/configs
+        echo '{"automerge": true, "repo": "mangimangi/git-vendored"}' > ".vendored/$file"
+        expect_refused "the retired repository mangimangi/git-vendored"
+        echo '{"repo": "mangimangi/git-cicd", "package": "git-vendored"}' > ".vendored/$file"
+        run_install 0.5.0
+        [ "$status" -eq 0 ]
+    done
 }
 
-@test "move: installing from the old repository, or a checkout laid out as it, leaves every form as it is" {
-    for how in old-repo old-checkout; do
+@test "refused: a retired repository given to install from" {
+    for repo in mangimangi/git-vendored https://github.com/mangimangi/git-vendored.git; do
+        run_install 0.5.0 "$repo"
+        [ "$status" -eq 1 ]
+        [ "$output" = "Error: install.sh was given the retired repository mangimangi/git-vendored to install from. Nothing was changed. Bootstrap from mangimangi/git-cicd ($README_REFUSED)" ]
+        [ ! -e .vendored ]
+        [ ! -s "$STUB_LOG" ]
+    done
+}
+
+@test "refused, then the remedy: with the registration removed, the bootstrap registers the package" {
+    mkdir -p .vendored/manifests
+    echo '{"repo": "mangimangi/git-vendored"}' > .vendored/manifests/git-vendored.registry
+    expect_refused "the retired repository mangimangi/git-vendored"
+    rm .vendored/manifests/git-vendored.registry
+    run_install 0.5.0
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Registered git-vendored: .vendored/manifests/git-vendored.registry names mangimangi/git-cicd, package git-vendored"* ]]
+}
+
+@test "not refused: another repository, another vendor's registration, an entry config.json no longer has read" {
+    for json in '{"vendors": {"git-vendored": {"repo": "someone/git-vendored"}}}' \
+            '{"vendors": {"pearls": {"repo": "mangimangi/git-vendored"}}}' \
+            '{"vendors": ["git-vendored"]}' \
+            read:'{"vendors": {"git-vendored": {"repo": "mangimangi/git-vendored"}}}'; do
         rm -rf .vendored .github
         mkdir -p .vendored/configs
-        printf '%s\n' "$MADREPERLA_CONFIG" > .vendored/configs/git-vendored.json
-        echo '{"vendors": {"git-vendored": {"repo": "mangimangi/git-vendored"}}}' > .vendored/config.json
-        before="$(registration_state)"
-        if [ "$how" = old-repo ]; then
-            run_install 0.5.0 mangimangi/git-vendored
-        else
-            make_gv_checkout  # laid out as the old repository
-            VENDOR_CHECKOUT="$CO" run_install 0.5.0
-        fi
+        case "$json" in read:*) echo '{}' > .vendored/configs/other.json ;; esac
+        printf '%s\n' "${json#read:}" > .vendored/config.json
+        run_install 0.5.0
         [ "$status" -eq 0 ]
-        [[ "$output" != *"Moved git-vendored"* ]]
-        [ "$(registration_state)" = "$before" ]
-        [ ! -e .vendored/manifests/git-vendored.registry ]
+        [ "$(cat .vendored/config.json)" = "${json#read:}" ]
     done
 }
 

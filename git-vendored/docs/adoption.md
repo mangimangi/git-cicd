@@ -160,10 +160,17 @@ runs the same job; nothing else is needed. If the target cannot be listed or
 fetched, the update fails with `::error::` and never falls back to the
 installed code.
 
-A repository on a version before 0.1.0 repairs with the package's bootstrap
-installer, from its root:
+There is one way in, for a new repository and for one on a version before
+0.1.0 alike: the package's bootstrap installer from `mangimangi/git-cicd`, run
+from the repository's root:
 
 ```bash
 git clone --depth 1 --branch git-vendored/v<X.Y.Z> https://github.com/mangimangi/git-cicd.git <tmpdir>
 VENDOR_CHECKOUT=<tmpdir> bash <tmpdir>/git-vendored/install.sh <X.Y.Z>
 ```
+
+An install from before the packages (git-vendored, git-semver or git-cicd
+registered to a retired repository or to the root of `mangimangi/git-cicd`,
+or a git-vendored with no registration) is refused in one line, with nothing
+changed: remove the registration and bootstrap as above (README, "An install
+that is refused").

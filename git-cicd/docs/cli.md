@@ -344,7 +344,7 @@ EXIT STATUS
 ```text
 usage: git-cicd check [-h] [--config CONFIG] [--target TARGET]
                       [--source SOURCE] [--base BASE] [--head HEAD]
-                      [--job NAME] [--force] [--setup]
+                      [--job NAME] [--any-target] [--force] [--setup]
 
 decide, run the needed jobs one after another and report, locally (no GitHub
 needed)
@@ -361,11 +361,18 @@ options:
                    <target>)
   --head HEAD      head revision (default: HEAD)
   --job NAME       consider only this job; give it more than once for several
-                   (without --force each is still bound by its branches and
-                   paths)
+                   (each is still bound by its branches and paths, unless
+                   --any-target or --force says otherwise)
+  --any-target     do not apply the jobs' branches, and decide the rest as the
+                   host does (trigger, paths, needs_nothing, what forces a
+                   job); the report says so. With --job: only those jobs,
+                   decided so. With --force: --force decides, it sets paths
+                   aside too
   --force          run the jobs (with --job: those jobs) whatever their
                    branches and paths say; the report says they were not
-                   applied
+                   applied. No flag runs a job with a declared secret that is
+                   not set: it is reported as not run locally and does not
+                   fail the verdict
   --setup          run setup scripts (they install things for real)
 
 FILES

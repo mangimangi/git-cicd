@@ -185,7 +185,8 @@ def test_job_without_force_is_bound_by_branches(project):
         in result.stdout
     assert result.stdout.strip().splitlines()[-1] == (
         "PASSED - nothing was run: no job is for target dev (run with "
-        "--force to run them anyway)")
+        "--any-target to leave only branches unapplied, or with --force to "
+        "run them anyway)")
 
 
 def test_job_with_force_runs_whatever_its_branches(project):
@@ -200,7 +201,8 @@ def test_nothing_run_because_of_branches_names_the_flag(project):
     assert result.returncode == 0
     assert result.stdout.strip().splitlines()[-1] == (
         "PASSED - nothing was run: no job is for target plan/x (run with "
-        "--force to run them anyway)")
+        "--any-target to leave only branches unapplied, or with --force to "
+        "run them anyway)")
 
 
 def test_nothing_run_because_of_paths_says_so(project):
@@ -345,6 +347,79 @@ def test_works_without_github_env(project):
     assert not list(project.path.glob("*summary*"))
 
 
+ANY_TARGET_NOTE = ("--any-target: branches were not applied, so this verdict "
+                   "is not the host's for target plan/x")
+PLAN = ["--target", "plan/x", "--base", "main"]
+
+
+def test_any_target_leaves_only_branches_unapplied(project):
+    """gcd-1396: jobs limited to main run for a plan target with the switch
+    when their paths match, and not without it; the trigger and paths
+    bind."""
+    result = check(project, *PLAN)
+    assert logged(project) == []
+    assert ANY_TARGET_NOTE not in result.stdout
+
+    result = check(project, "--any-target", *PLAN)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert logged(project) == ["first a.sh", "first b.sh", "second b.sh"]
+    assert "docs: not needed (no changed file matches paths)" in result.stdout
+    assert "release: not needed (not an open job)" in result.stdout
+    # on a line of its own, in the decision and in the report
+    assert result.stdout.splitlines().count(f"  {ANY_TARGET_NOTE}") == 2
+    assert f"  {ANY_TARGET_NOTE}" in report_lines(result)
+
+
+def test_any_target_applies_paths_and_force_does_not(project):
+    result = check(project, "--any-target", "--job", "docs", *PLAN)
+    assert logged(project) == []
+    assert result.stdout.splitlines()[-1] == (
+        "PASSED - nothing was run: no changed file matches a job's paths "
+        "(run with --force to run them anyway)")
+    check(project, "--force", "--job", "docs", *PLAN)
+    assert logged(project) == ["docs a.sh"]
+
+
+def test_any_target_with_force_and_job(project):
+    """--force decides beside --any-target; --job narrows either."""
+    result = check(project, "--any-target", "--force", "--job", "docs", *PLAN)
+    assert logged(project) == ["docs a.sh"]
+    assert ANY_TARGET_NOTE in result.stdout
+    assert FORCE_NOTE in result.stdout
+    project.log.unlink()
+    check(project, "--any-target", "--job", "second", *PLAN)
+    assert logged(project) == ["second b.sh"]
+
+
+def test_any_target_applies_needs_nothing(project):
+    project.git("checkout", "-q", "-b", "notes", "main")
+    project.write("notes.md", "x\n")
+    project.commit("only needs_nothing")
+    result = check(project, "--any-target", *PLAN)
+    assert logged(project) == []
+    assert "first: not needed (only needs_nothing files changed)" \
+        in result.stdout
+
+
+def test_any_target_a_changed_job_script_forces_only_its_job(project):
+    """ci/** is covered by needs_nothing, so only the forcing rule can make
+    a job needed: ci/setup.sh is the setup of `first` alone."""
+    config = json.loads((project.path / git_cicd.CONFIG_PATH).read_text())
+    config["needs_nothing"].append("ci/**")
+    project.git("checkout", "-q", "main")
+    project.config(config)
+    project.commit("cover ci")
+    project.git("checkout", "-q", "-b", "script")
+    project.script("ci/setup.sh", LOG + "true\n")
+    project.commit("setup changed")
+    result = check(project, "--any-target", *PLAN)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert logged(project) == ["first a.sh", "first b.sh"]
+    assert "first: needed (its script changed: ci/setup.sh)" in result.stdout
+    assert "second: not needed (only needs_nothing files changed)" \
+        in result.stdout
+
+
 SECRETS_ECHO = ('echo "$GITHUB_TOKEN/${CICD_WRITE_TOKEN-unset}/'
                 '${CICD_READ_TOKEN-unset}" >> "$LOG"\n')
 ALL_SECRETS = {"GITHUB_TOKEN": "t", "CICD_WRITE_TOKEN": "w",
@@ -373,23 +448,100 @@ def test_check_gives_a_declared_secret(project):
     assert "declared secret" not in result.stdout
 
 
-def test_check_without_a_declared_secret_runs_the_job_and_names_it_at_the_failure(
-        project):
-    """gcd-2354.3: a local check without the secret a job declares runs the
-    job as before (it goes on); when the job fails, the run-job line and
-    the report row name the secret that was not set."""
-    project.script("ci/a.sh", SECRETS_ECHO + 'exit 128\n')
+def declare(project, **secrets):
+    """Commit, on the feature branch, the secrets each named job declares."""
+    config = json.loads((project.path / git_cicd.CONFIG_PATH).read_text())
+    for name, names in secrets.items():
+        config["jobs"][name]["secrets"] = names
+    project.config(config)
+    assert project.run("generate").returncode == 0
+    project.commit("declare")
+
+
+def report_lines(result):
+    """The report part of a check's output."""
+    lines = result.stdout.splitlines()
+    return lines[next(i for i, line in enumerate(lines)
+                      if line.startswith("git-cicd report")):]
+
+
+@pytest.mark.parametrize("env", [{}, {"CICD_READ_TOKEN": ""}])
+@pytest.mark.parametrize("flags", [
+    [], ["--any-target", "--target", "plan/x", "--base", "main"],
+    ["--force"]])
+def test_a_needed_job_without_its_secret_is_not_run_locally(
+        project, tmp_path, flags, env):
+    """gcd-1396: with a declared secret unset or empty the job is not run,
+    with and without the switches: its row and a summary line name the
+    missing secrets only, and the verdict does not fail."""
+    declare(project, second=["CICD_READ_TOKEN", "CICD_WRITE_TOKEN"])
+    summary = tmp_path / "summary.md"
+    result = check(project, "--setup", *flags, CICD_WRITE_TOKEN="w",
+                   GITHUB_STEP_SUMMARY=str(summary), **env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "first a.sh" in logged(project)
+    assert not [x for x in logged(project) if x.startswith("second")]
+    report = report_lines(result)
+    row = next(x for x in report if x.startswith("  Second / "))
+    assert row.endswith("  not run locally (declared secret CICD_READ_TOKEN "
+                        "is not set)")
+    note = ("  not run locally, a declared secret is not set: second "
+            "(CICD_READ_TOKEN)")
+    assert note in report
+    assert result.stdout.splitlines().count(note) == 2  # decision and report
+    assert report[-1].startswith("PASSED - ")
+    assert report[-1].endswith(" passed, 1 not run locally")
+    # the job summary: no runner job ran it
+    assert ("| not run locally |  |  | declared secret CICD_READ_TOKEN is "
+            "not set |") in summary.read_text()
+
+
+def test_a_needed_job_with_its_secrets_set_runs_locally(project):
+    declare(project, second=["CICD_READ_TOKEN", "CICD_WRITE_TOKEN"])
+    for flags in ([], ["--any-target", "--target", "plan/x", "--base",
+                       "main"]):
+        project.log.unlink(missing_ok=True)
+        result = check(project, *flags, **ALL_SECRETS)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "second b.sh" in logged(project)
+        assert "not run locally" not in result.stdout
+
+
+def test_every_needed_job_without_its_secret_says_nothing_was_run(project):
+    declare(project, first=["CICD_READ_TOKEN"],
+            second=["CICD_READ_TOKEN", "CICD_WRITE_TOKEN"])
+    result = check(project, "--job", "first", "--job", "second")
+    assert result.returncode == 0
+    assert logged(project) == []
+    assert ("  not run locally, a declared secret is not set: first "
+            "(CICD_READ_TOKEN); second (CICD_READ_TOKEN, CICD_WRITE_TOKEN)"
+            ) in report_lines(result)
+    assert result.stdout.splitlines()[-1] == (
+        "PASSED - nothing was run: 2 of 4 jobs needed, 2 not run locally")
+
+
+def test_a_job_left_out_does_not_hide_another_jobs_failure(project):
+    declare(project, second=["CICD_READ_TOKEN"])
+    project.script("ci/a.sh", LOG + "exit 1\n")
+    project.commit("a.sh fails")
+    result = check(project)
+    assert result.returncode == 1
+    assert result.stdout.splitlines()[-1].startswith("FAILED - ")
+
+
+def test_a_job_that_is_not_needed_is_not_reported_for_its_secret(project):
     config = json.loads((project.path / git_cicd.CONFIG_PATH).read_text())
     config["jobs"]["docs"]["secrets"] = ["CICD_READ_TOKEN"]
+    project.git("checkout", "-q", "main")
     project.config(config)
-    project.commit("declare")
-    result = check(project, "--job", "docs", "--force", GITHUB_TOKEN="t")
-    assert result.returncode == 1
-    assert logged(project) == ["t/unset/unset"]  # the step ran
-    assert ("job docs: step 1/1 ci/a.sh failed; declared secret "
-            "CICD_READ_TOKEN is not set (not set in the repository, or not "
-            "passed to this run)") in result.stdout
-    assert "; declared secret CICD_READ_TOKEN is not set)" in result.stdout
+    assert project.run("generate").returncode == 0
+    project.commit("declare on main")
+    project.git("checkout", "-q", "-b", "other")
+    project.write("src/app.py", "z\n")
+    project.commit("src")
+    result = check(project)
+    assert "docs: not needed (no changed file matches paths)" in result.stdout
+    assert "not run locally" not in result.stdout
 
 
 def test_stale_workflow_fails_verdict(project):

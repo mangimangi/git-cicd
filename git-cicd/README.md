@@ -139,7 +139,8 @@ Secrets and variables → Actions* with exactly that name.
   `run-job` says so with the secret, `job <job>: step 1/1 <step> failed;
   declared secret <NAME> is not set (not set in the repository, or not
   passed to this run)`, and the job's report row ends its failure with
-  `; declared secret <NAME> is not set`.
+  `; declared secret <NAME> is not set`. A local `check` does not run such a
+  job at all ([Running the checks locally](#running-the-checks-locally)).
 - `GITHUB_TOKEN` (the workflow's own token) reaches every job, declared or
   not.
 - No secret value is ever printed, in a log, the report or an error.
@@ -592,8 +593,9 @@ any sequence without `/` (so `*.md` is Markdown at the repository root only),
   `paths`.
 - `branches` is what is run for a target, on the host and in a local
   `git-cicd check` alike: one field, one meaning. Only the local command can
-  set it aside, with `check --force`, which runs the jobs whatever their
-  `branches` and `paths` say and says so in the report
+  set it aside, and says so in the report: `check --any-target` leaves
+  `branches` alone unapplied, `check --force` runs the jobs whatever their
+  `branches` and `paths` say
   ([Running the checks locally](#running-the-checks-locally)).
 - The changed files are `git diff --name-only --no-renames BASE...HEAD`: what
   the branch changed since it left the base (both paths of a rename count).
@@ -2389,22 +2391,13 @@ is the way to install or upgrade it.
 4. Upgrades are the same job, started with the vendor `git-cicd` (or `all`);
    each one opens a new install pull request.
 
-**An existing install follows by itself.** Before 0.6.0 git-cicd was released
-at the root of `mangimangi/git-cicd` (tags `vX.Y.Z`), and installs made then
-are root vendors of `mangimangi/git-cicd`. The last root release, `v0.6.0`,
-installs the package from the same commit and ships the registry that names
-it (`"package": "git-cicd"`), so the next update of such an install brings it
-to 0.6.0 and from then on it follows `git-cicd/vX.Y.Z`; nobody edits
-anything. A repository whose git-vendored is older than 0.4.0 (which cannot
-install a package) takes the repository's newest release, whichever package's
-tag it is, and stays a root vendor until it updates git-vendored. From 0.6.1
-both installers take what such a git-vendored hands them: a version
-(`X.Y.Z`, `vX.Y.Z`), the package's tag (`git-cicd/vX.Y.Z`, also as the
-`vgit-cicd/vX.Y.Z` it puts in `VENDOR_REF`) or another package's tag
-(`<package>/vX.Y.Z`, which installs git-cicd as it is at that commit and says
-on stderr that updating git-vendored to 0.4.0 or later stops it); a full
-commit id (an override of git-vendored) is taken as given. Anything else
-fails, naming what was given. The version an install reports is
+**An install from before the package is refused.** git-cicd is installed only
+as the package `mangimangi/git-cicd:git-cicd`. git-vendored (from 0.8.0 on)
+stops in one line, with nothing changed, on a git-cicd registered to the root
+of `mangimangi/git-cicd` (a registry with no `package`, from before 0.6.0);
+its README, "An install that is refused", has the remedy. The installer takes
+a version (`X.Y.Z`, `vX.Y.Z`), the package's tag (`git-cicd/vX.Y.Z`) or a full
+commit id (an override of git-vendored). The version an install reports is
 `git-cicd/VERSION` at the commit it installs.
 
 **The one exception is git-vendored itself.** A repository with no `.vendored/`
@@ -2492,7 +2485,7 @@ same report and verdict as the `Verdict / git-cicd:verdict` status.
 
 ```
 git-cicd check [--target BRANCH] [--source BRANCH] [--base REV] [--head REV]
-               [--job NAME ...] [--force] [--setup]
+               [--job NAME ...] [--any-target] [--force] [--setup]
 ```
 
 Defaults, chosen so that a branch is checked against its target without
@@ -2525,19 +2518,28 @@ so a wrong guess is visible:
 git-cicd check: target plan/x (from CICD_TARGET_BRANCH; pass --target or set CICD_TARGET_BRANCH to name another)
 ```
 
-**A repository that keeps its host runs to `main`** (its jobs say
-`"branches": ["main"]`, so pull requests into an integration branch spend no
-runner minutes) still checks a change locally before it is pushed: with
-`--target plan/x` no job is for that target, and `--force` runs them anyway.
-Name the jobs to leave out one that is only about `main`, such as a version
-check that would fail the unit for not raising the version:
+**A pull request below the default branch** (into `plan/x`, in a repository
+whose jobs say `"branches": ["main"]` so that such pull requests spend no
+runner minutes) gets no verdict from the host. One command checks it locally,
+in every repository, whatever its jobs are:
 
 ```bash
-git-cicd check --target plan/x --force --job test --job check-vendored
+.vendored/pkg/git-cicd/git-cicd check --target plan/x --any-target --setup
 ```
 
-`branches` stays what the host runs; `--force` changes only this local run,
-and its report says `branches` and `paths` were not applied.
+`--any-target` does not apply the jobs' `branches` and decides everything else
+as the host does for a pull request into `main`: the trigger, `paths`,
+`needs_nothing` and what forces a job. So it names no jobs: the config says
+which ones the change needs.
+
+What it does not cover: **a needed job that declares a secret which is not
+set** (or is empty) where the command runs. That job is not run; its row says
+`not run locally (declared secret <NAME> is not set)`, a line of the report
+lists every such job with the names of its missing secrets, and the verdict
+does not fail for it. A `PASSED` with such a line says nothing about those
+jobs: the host runs them on the pull request into `main`. Set the secret in
+the environment to run one locally. A version check that declares a secret
+(git-semver's `check-version`) is left out this way too.
 
 - `--setup` runs each job's `setup` script first. It is off by default because
   locally setup installs things for real; without it the report notes
@@ -2545,28 +2547,35 @@ and its report says `branches` and `paths` were not applied.
   Pass it the first time.
 - `--job NAME` considers only that job; give it more than once
   (`--job test --job check-vendored`) and exactly those jobs are considered,
-  every other one is reported as not selected. Without `--force` each stays
-  bound by its `branches` and by the decision: a job the change does not need
-  is reported as not needed. An unknown job name exits 2.
+  every other one is reported as not selected. Without `--any-target` or
+  `--force` each stays bound by its `branches` and by the decision: a job the
+  change does not need is reported as not needed. An unknown job name exits 2.
+- `--any-target` leaves the jobs' `branches` unapplied and nothing else. The
+  decision and the report say so on a line of its own (`--any-target: branches
+  were not applied, so this verdict is not the host's for target plan/x`).
+  With `--job` it decides exactly the named jobs this way. With `--force`,
+  `--force` decides: it sets `paths` aside too.
 - `--force` runs the jobs (with `--job`, exactly those) of the `open` trigger
   whatever their `branches` and their `paths` say. The report says so on a
   line of its own (`--force: branches and paths were not applied, so this
   verdict is not the one the host would compute`), and each forced job's
   reason is `forced with --force (branches and paths not applied)`. Without
   the flag nothing changes. A job that is not an `open` job is never run.
+- A needed job with a declared secret that is not set is not run, whatever the
+  flags (see above): neither `--any-target`, `--job` nor `--force` runs it.
 - A local check that runs no job says so on its last line, with the reason,
-  and names `--force` when the jobs were left out by their `branches` or
-  `paths`; the exit status stays 0. For example
-  `PASSED - nothing was run: no job is for target plan/x (run with --force to
-  run them anyway)`, or `PASSED - nothing was run: no changed file matches a
+  and names the flag that runs jobs left out by their `branches` or `paths`;
+  the exit status stays 0. For example
+  `PASSED - nothing was run: no job is for target plan/x (run with
+  --any-target to leave only branches unapplied, or with --force to run them
+  anyway)`, or `PASSED - nothing was run: no changed file matches a
   job's paths (run with --force to run them anyway)`. The host's verdict
   keeps its wording (`0 of N jobs needed: ...`).
 - Scripts get the same environment as in CI: every `CICD_` variable, and
   `GITHUB_TOKEN` passed through unchanged when it is set. A documented secret
   (`CICD_WRITE_TOKEN`, `CICD_READ_TOKEN`) in the caller's
   environment reaches a script only when its job declares it and it is
-  non-empty; every other one is removed, as on every trigger in CI, and a
-  declared one that is not set is named in the report.
+  non-empty; every other one is removed, as on every trigger in CI.
 
 Exit codes:
 
@@ -2586,7 +2595,7 @@ Exit codes:
 | `run-job JOB --trigger open\|merge\|cron\|manual --target … --head SHA [--setup] [--result PATH]` | setup when asked, then the steps; result JSON with the times |
 | `generate` / `verify` | write / check the generated workflows (`.github/workflows/git-cicd-open.yml` when a job has `open` in `on`, `.github/workflows/git-cicd-merge.yml` when a job has `merge` in `on`, `.github/workflows/git-cicd-cron.yml` when a job has `cron` in `on`, and `.github/workflows/git-cicd-manual-<job>.yml` for each job that allows manual runs); `generate` removes, and `verify` fails on, every git-cicd workflow the config does not generate: a `git-cicd-manual-*.yml` no job accounts for, the old single `git-cicd-manual.yml` and the old `.github/workflows/git-cicd.yml` |
 | `report --decisions FILE --results DIR [--trigger open\|merge\|cron\|manual] [--verdict-out PATH]` | the report and verdict from `decide --json` and `run-job --result` files; `--verdict-out` writes the status state (`success`/`failure`) and description, one per line (on cron one line per branch head: `<sha> TAB <state> TAB <description>`) |
-| `check [--target B] [--job NAME …] [--force] [--setup] […]` | the local command above; `--job` (repeatable) considers exactly the named jobs, `--force` runs them whatever their `branches` and `paths` say |
+| `check [--target B] [--job NAME …] [--any-target] [--force] [--setup] […]` | the local command above; `--job` (repeatable) considers exactly the named jobs, `--any-target` does not apply their `branches`, `--force` runs them whatever their `branches` and `paths` say |
 | `start JOB [--repo URL] [--branch NAME] [--input NAME=VALUE …]` | start one manual run of JOB in this repository (its `origin`) or the one at URL, on NAME (default: its default branch), with `CICD_WRITE_TOKEN`; decides nothing about the target ([Starting a job from a script or another repository](#starting-a-job-from-a-script-or-another-repository)) |
 | `workspace check [--file PATH] [--json]` | for each repository the workspace file (`git-cicd.workspace.json` at the checkout's root) names, gather its tools' requirement files through git, join them with the policy, read each fact from the host with `CICD_READ_TOKEN` and report met, differs, unknown or conflict; exit 0, 1, 2 or 3 ([A workspace](#a-workspace)) |
 | `workspace list [--file PATH] [--json]` | the repositories the workspace file names, one `name url` per line, or as JSON |
@@ -2610,8 +2619,7 @@ git-cicd checks, releases and updates itself with itself. It is the package
 `git-cicd/git-cicd`, its installer `git-cicd/install.sh`, templates under
 `git-cicd/templates/`, tests under `git-cicd/tests/` and
 `git-cicd/tests/bats/`); the job scripts are in `ci/` at the repository's
-root, and so is the root `install.sh`, which hands installs made before the
-package over to it. Its workflows run the package's script,
+root. Its workflows run the package's script,
 `git-cicd/git-cicd`, so CI tests the code in the pull request. Its own
 config declares the jobs below (with git-vendored's own `check-install` and
 `check-vendor-contract`, described in git-vendored's README) and takes
@@ -2683,9 +2691,7 @@ the templates) raises the package's version in the same pull request: run
 `.vendored/pkg/git-semver/git-semver bump patch --subdir git-cicd --no-push`
 (or `minor`, `major`; `--description "..."` sets the changelog entry) on the
 branch, which updates `git-cicd/VERSION` and `git-cicd/CHANGELOG.md` and
-commits them, and push that commit. The root component keeps the series of
-the root `install.sh` alone (`VERSION`, its changelog off); its last release
-is `v0.6.1`. `check-version` fails the pull request until the version is
+commits them, and push that commit. `check-version` fails the pull request until the version is
 higher than `main`'s. Merging into `main` runs `release`, which tags the
 merged commit with that version (`git-cicd/vX.Y.Z`) and publishes its GitHub
 release; nothing is pushed to `main` and no `latest` tag is moved. A merge

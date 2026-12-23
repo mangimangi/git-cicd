@@ -2,6 +2,11 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.7.6] - 2026-12-23
+
+### Changed
+- README: one way in, git-vendored's bootstrap from `mangimangi/git-cicd` and then `.vendored/install mangimangi/git-cicd:git-semver`; a git-semver registered to an earlier source is refused by git-vendored 0.8.0, no longer moved (gcd-4051)
+
 ## [0.7.5] - 2026-12-23
 
 ### Changed

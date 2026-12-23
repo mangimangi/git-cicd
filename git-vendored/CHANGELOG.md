@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.8.0] - 2026-12-23
+
+### Removed
+- removed: support for installs from before the packages of `mangimangi/git-cicd`; no path registers or reads `mangimangi/git-vendored`, `mangimangi/git-semver` or `mangimangi/git-host`. `install.sh` no longer moves an old registration to the package, nor reads a checkout with git-vendored's files at its root; `.vendored/install` no longer registers an unregistered git-vendored to the retired repository, and `.vendored/install <repo>:<package>` no longer moves a root vendor to a package (gcd-4051)
+
+### Changed
+- changed: such an install stops the run (exit 1) in one line, before anything is read or written; so does a retired repository, or `mangimangi/git-cicd` without a package, given as the source, and a missing dependency naming one (README, "An install that is refused") (gcd-4051)
+- changed: a failed handover names the package's bootstrap as the repair for every registration (gcd-4051)
+- README and `docs/adoption.md` describe one way in, the bootstrap from `mangimangi/git-cicd` (gcd-4051)
+
+### Upgrading
+- Nothing to do for a repository whose vendors are registered to the packages of `mangimangi/git-cicd`: `.vendored/install` behaves as before.
+- Any other install is refused; README, "An install that is refused", has the remedy. The lines, from `.vendored/install`:
+  - `::error::git-vendored is registered to the retired repository mangimangi/git-vendored. Nothing was changed. Remove the registration, if there is one, and bootstrap from mangimangi/git-cicd (git-vendored's README, "An install that is refused")` (likewise `git-semver`, `git-host`)
+  - `::error::git-cicd is registered to the root of mangimangi/git-cicd, which is installed only by package. Nothing was changed. Remove the registration, if there is one, and bootstrap from mangimangi/git-cicd (git-vendored's README, "An install that is refused")`
+  - `::error::git-vendored is installed but not registered. Nothing was changed. Remove the registration, if there is one, and bootstrap from mangimangi/git-cicd (git-vendored's README, "An install that is refused")`
+  - `::error::mangimangi/git-semver is the retired repository mangimangi/git-semver. Nothing was changed. Remove the registration, ...` (the source given)
+  - `::error::Dependency 'git-semver' names the retired repository mangimangi/git-semver; it was not installed. Remove the registration, ...`
+- And from the bootstrap, `install.sh`:
+  - `Error: git-vendored is registered to the retired repository mangimangi/git-vendored. Nothing was changed. Remove the registration and bootstrap from mangimangi/git-cicd (git-vendored's README, "An install that is refused")`
+  - `Error: install.sh was given the retired repository mangimangi/git-vendored to install from. Nothing was changed. Bootstrap from mangimangi/git-cicd (git-vendored's README, "An install that is refused")`
+
 ## [0.7.7] - 2026-12-23
 
 ### Changed
