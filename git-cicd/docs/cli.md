@@ -410,7 +410,8 @@ options:
 FILES
   (none)
       reads no file of the repository: the target and its default branch are
-      asked of git; the token is $CICD_WRITE_TOKEN
+      asked of git (another repository's with the token); the token is
+      $CICD_WRITE_TOKEN
 
 EXIT STATUS
   0  the run was started
@@ -544,9 +545,14 @@ FILES
   <contract.json>
       each contract the docs section names, and what it points at: config
       schemas, jobs file, docs/cli.md, git-host.requires.json, documents
+  VERSION
+      beside each contract, when there: the package's version, one line
   <steps>
       run in order before rendering, each with a temporary build directory
       as its last argument, into which it writes <slug>.md pages
+  templates/fonts/
+      the fonts and their licences beside the tool, copied to fonts/ of the
+      site
   <out>
       emptied and rewritten (default: out of the docs section, _site); a
       non-empty directory without .git-cicd-docs is refused
@@ -581,9 +587,14 @@ FILES
   <contract.json>
       each contract the docs section names, and what it points at: config
       schemas, jobs file, docs/cli.md, git-host.requires.json, documents
+  VERSION
+      beside each contract, when there: the package's version, one line
   <steps>
       run in order before rendering, each with a temporary build directory
       as its last argument, into which it writes <slug>.md pages
+  templates/fonts/
+      the fonts and their licences beside the tool, copied to fonts/ of the
+      site
   <out>
       emptied and rewritten (default: out of the docs section, _site); a
       non-empty directory without .git-cicd-docs is refused

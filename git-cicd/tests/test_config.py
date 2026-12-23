@@ -1045,9 +1045,54 @@ def test_docs_section_accepted(scripts):
     assert scripts.run("validate").returncode == 0
     config = git_cicd.load_config(str(scripts.path))
     assert config["docs"] == {
-        "title": "My tools", "contracts": ["a/contract.json"],
-        "out": "build/site",
+        "title": "My tools", "intro": None, "flow": [],
+        "contracts": ["a/contract.json"], "out": "build/site",
         "steps": [["ci/pages.sh"], ["ci/pages.sh", "--x"]]}
+
+
+def test_docs_intro_and_flow_accepted(scripts):
+    flow = [{"label": "Change", "text": "A pull request opens."},
+            {"label": "Verdict", "text": "One status."}]
+    scripts.config(docs(intro="Tools under `.vendored/`.", flow=flow))
+    result = scripts.run("validate")
+    assert result.returncode == 0, result.stderr
+    config = git_cicd.load_config(str(scripts.path))
+    assert config["docs"]["intro"] == "Tools under `.vendored/`."
+    assert config["docs"]["flow"] == flow
+
+
+STEP = {"label": "Change", "text": "It opens."}
+
+
+@pytest.mark.parametrize("fields,expected", [
+    *[({"intro": value}, ["intro must be a non-empty line of text"])
+      for value in ("", " ", "a\nb", "a\rb", None, 3)],
+    *[({"flow": value}, ["flow must be a non-empty array of steps (each an "
+                         "object with label and text)"])
+      for value in ([], {}, "Change", None)],
+    ({"flow": [STEP, "x"]}, ["flow 2 must be an object (label, text)"]),
+    ({"flow": [STEP, {"label": "Run"}]},
+     ["flow 2: missing required field text"]),
+    ({"flow": [{"text": "It opens."}]},
+     ["flow 1: missing required field label"]),
+    ({"flow": [{**STEP, "icon": "x"}]},
+     ["flow 1: unknown field icon (allowed: label, text)"]),
+    ({"flow": [{"label": "", "text": "a\nb"}]},
+     ["flow 1: label must be a non-empty line of text",
+      "flow 1: text must be a non-empty line of text"]),
+    ({"intro": "", "flow": [{}]},
+     ["intro must be a non-empty line of text",
+      "flow 1: missing required field label",
+      "flow 1: missing required field text"]),
+])
+def test_docs_intro_and_flow_refused(scripts, fields, expected):
+    """One line per problem, naming the field."""
+    scripts.config(docs(**fields))
+    result = scripts.run("validate")
+    assert result.returncode == 2
+    lines = [line for line in (result.stdout + result.stderr).splitlines()
+             if "config: docs: " in line]
+    assert [line.partition("config: docs: ")[2] for line in lines] == expected
 
 
 def test_docs_defaults(scripts):
@@ -1061,9 +1106,10 @@ def test_docs_defaults(scripts):
 
 @pytest.mark.parametrize("config,expected", [
     ({"jobs": {"test": job()}, "docs": []},
-     "config: docs must be an object (title, contracts, out, steps)"),
+     "config: docs must be an object (title, intro, flow, contracts, out, "
+     "steps)"),
     (docs(extra=1), "config: docs: unknown field extra (allowed: title, "
-     "contracts, out, steps)"),
+     "intro, flow, contracts, out, steps)"),
     ({"jobs": {"test": job()}, "docs": {"contracts": ["a"]}},
      "config: docs: missing required field title"),
     (docs(title=""), "config: docs: title must be a non-empty line of text"),

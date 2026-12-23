@@ -2,6 +2,32 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.13.1] - 2026-12-23
+
+### Fixed
+- `git-cicd start <job> --repo <url>` without `--branch` finds the default branch of another private repository `CICD_WRITE_TOKEN` can read: the token is offered to `git ls-remote` for that one read, to an `https://` URL only, as an `http.<url>.extraHeader` in git's environment (never argv, a URL, a config file or the output) that replaces the header a CI checkout leaves for its own repository. Before, git used the checkout's credential and the repository read as "not found", so `update-vendored-workspace` could not start the update there. If the host refuses the token, the read is tried once more with git's own credentials (gcd-7573)
+- A repository neither can read fails with one line naming it (without credentials), saying the token in `CICD_WRITE_TOKEN` cannot read it or it does not exist, and to pass `--branch`; when `CICD_READ_TOKEN` is set the line says start does not use it (gcd-7573)
+- Checked for the same fault and free of it: git-vendored's `update-vendored-workspace` script's own reads (each repository's default branch, each vendor source's tags and labels). They go through the installer's `_hv_read_git`, which already drops the checkout's header and offers `CICD_READ_TOKEN` to the URL read, so git-vendored is unchanged; only the `git-cicd start` it calls had the fault (gcd-7573)
+
+### Changed
+- README, "Starting a job from a script or another repository": what the token reads and needs without `--branch` ("Contents: Read" on a private repository); `start --help` says so in short (gcd-7573)
+
+## [0.13.0] - 2026-12-22
+
+### Upgrading
+- Nothing to do: existing configs need no change, an existing `docs` section builds as it is and its pages keep their paths. A config that adds `docs.intro` or `docs.flow` needs this release installed first: 0.12.1 refuses the fields (`config: docs: unknown field intro`).
+
+### Added
+- The fonts of the documentation site ship with git-cicd: Bricolage Grotesque, IBM Plex Sans and IBM Plex Mono (Latin subset, six woff2 files, about 170 KB), with their licences (SIL OFL 1.1) and `SOURCES.md` (npm package, version and sha256 of each) in `templates/fonts/`, installed under `.vendored/pkg/git-cicd/templates/fonts/`. `docs build` writes them and the licences to `fonts/` of the site and refers to them by relative path; one missing beside the tool ends the build with one line and exit 2, before the output is emptied (gcd-8199.1)
+- `docs.intro` (one line of Markdown) and `docs.flow` (a strip of steps, each a `label` and a `text`, the last drawn inverted), both optional: the front page's own text (gcd-8199.4)
+- The front page shows each package as a large row with its version, read from the `VERSION` file beside its `contract.json` (none is shown without the file), and its numbers of config files, jobs and commands, counted from its contract; the package's page shows the same (gcd-8199.4)
+- A package's commands are a table: each subcommand with its description, taken from the program's own `--help` in `docs/cli.md`; a test compares the rows of the three packages with what the programs print (gcd-8199.3)
+
+### Changed
+- The look of every page: ink on paper, light and dark, one heavy rule over hairlines, mono labels; a top bar with a link to each package; a package's page with its facts and a column *on this page* with counts; config keys as two-column rows, with a `default X` pill where the schema has a `default`; jobs as cards; a footer. Rows and columns stack at phone width (gcd-8199.2)
+- The full `--help` of a command with subcommands, and of each subcommand, is closed by default under the table (gcd-8199.3)
+- Sections are titled Jobs, Commands, Files, Environment, Host requirements and Documents, with the path they come from at the right; a config section stays headed by its file (gcd-8199.2)
+
 ## [0.12.1] - 2026-12-22
 
 ### Changed
