@@ -48,7 +48,7 @@ needs no suite, only `check-vendored` and `check-version`. Each needed job
 runs in a runner job of its own, at the same time as the others
 (`"runner_jobs": "per-job"`), and one report gives the one verdict. A merge
 into `main` that changes what the documentation site is built from publishes
-it to the branch `gh-pages` (the job `publish-docs`, which git-cicd ships).
+it to the branch `docs` (the job `publish-docs`, which git-cicd ships).
 `ci/test.sh` runs every suite and
 `ci/test.sh <suite>` one (`git-cicd`, `git-vendored`, `git-semver` or `ci`):
 it runs each package's tests from that package's

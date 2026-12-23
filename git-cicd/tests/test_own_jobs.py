@@ -298,6 +298,13 @@ def test_publish_docs_is_included_from_git_cicd():
     assert job["paths"] == limit["paths"]
 
 
+def test_the_site_is_published_to_the_branch_docs():
+    """This repository's site goes to the branch `docs`; the package's
+    default, for a config that names no branch, stays gh-pages."""
+    assert git_cicd.load_config(str(REPO_ROOT))["docs"]["branch"] == "docs"
+    assert git_cicd.DEFAULT_DOCS_BRANCH == "gh-pages"
+
+
 def needed_on_merge(*files):
     config = git_cicd.load_config(str(REPO_ROOT))
     decision = git_cicd.decide(config, str(REPO_ROOT), "merge", "main", "main",
