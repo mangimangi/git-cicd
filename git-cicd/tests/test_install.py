@@ -16,6 +16,7 @@ ROOT = Path(__file__).parent.parent
 REPO_ROOT = ROOT.parent  # the repository: .vendored/ is there
 INSTALL_SH = ROOT / "install.sh"
 SHIPPED = ["git-cicd", "git-host.requires.json", "templates/jobs.json",
+           "templates/setup-docs.sh",
            "templates/workflows/open.yml",
            "templates/workflows/merge.yml", "templates/workflows/cron.yml",
            "templates/workflows/manual.yml",
@@ -35,7 +36,7 @@ FONTS = ["templates/fonts/" + name for name in (
 )]
 SHIPPED += FONTS
 # files shipped since 0.7.0 (an older ref's mirror has none of them)
-ADDED_AFTER_0_6_1 = ["templates/jobs.json", *FONTS]
+ADDED_AFTER_0_6_1 = ["templates/jobs.json", "templates/setup-docs.sh", *FONTS]
 # the version an install says: git-cicd's at the commit installed
 VERSION = (ROOT / "VERSION").read_text().strip()
 INSTALL_DIR = ".vendored/pkg/git-cicd"
@@ -315,6 +316,7 @@ def test_manifest_lists_installed_files(tmp_path, project):
     assert files == [f"{INSTALL_DIR}/git-cicd",
                      f"{INSTALL_DIR}/git-host.requires.json",
                      f"{INSTALL_DIR}/jobs.json",
+                     f"{INSTALL_DIR}/setup-docs.sh",
                      f"{INSTALL_DIR}/templates/workflows/open.yml",
                      f"{INSTALL_DIR}/templates/workflows/merge.yml",
                      f"{INSTALL_DIR}/templates/workflows/cron.yml",
@@ -330,6 +332,8 @@ def test_manifest_lists_installed_files(tmp_path, project):
     assert CONFIG not in files
     for f in files:
         assert (project / f).is_file()
+    # publish-docs runs it as its setup
+    assert os.access(project / INSTALL_DIR / "setup-docs.sh", os.X_OK)
 
 
 def test_the_installed_tool_builds_a_site_with_its_fonts(tmp_path, project):
@@ -380,6 +384,9 @@ def test_host_requirements_copied_from_the_vendor_checkout(tmp_path, project):
     assert ((project / INSTALL_DIR / "jobs.json").read_bytes()
             == (ROOT / "templates" / "jobs.json").read_bytes())
     assert f"{INSTALL_DIR}/jobs.json" in files
+    assert ((project / INSTALL_DIR / "setup-docs.sh").read_bytes()
+            == (ROOT / "templates" / "setup-docs.sh").read_bytes())
+    assert f"{INSTALL_DIR}/setup-docs.sh" in files
     # every file of templates/fonts/, byte for byte, and in the manifest
     assert {f"templates/fonts/{p.name}" for p in
             (ROOT / "templates" / "fonts").iterdir()} == set(FONTS)
@@ -743,7 +750,8 @@ def test_add_installs_the_package_with_the_files_of_a_root_install(
         tmp_path, vendor_world):
     """(a) `.vendored/install <file-url>:git-cicd` installs the package: the
     manifest lists the same files as a root install of 0.5.2 does (and the
-    jobs git-cicd ships since 0.7.0, jobs.json, and the fonts of 0.13.0), the
+    jobs git-cicd ships since 0.7.0, jobs.json, the fonts of 0.13.0 and
+    publish-docs' setup of 0.14.0, setup-docs.sh), the
     registry names the package, and (c) git-cicd verify passes."""
     url, env = vendor_world
     package = consumer(tmp_path / "package", env)
@@ -760,11 +768,12 @@ def test_add_installs_the_package_with_the_files_of_a_root_install(
     assert "package" not in installed(root, "registry")
     assert_verifies(root, env)
 
-    # the same files, the jobs git-cicd ships since 0.7.0 (jobs.json) and
-    # the fonts it ships since 0.13.0
+    # the same files, the jobs git-cicd ships since 0.7.0 (jobs.json), the
+    # fonts it ships since 0.13.0 and setup-docs.sh since 0.14.0
     assert sorted(installed(package, "files")) == sorted(
-        installed(root, "files") + [f"{INSTALL_DIR}/jobs.json"]
+        installed(root, "files") + [f"{INSTALL_DIR}/jobs.json",
+                                    f"{INSTALL_DIR}/setup-docs.sh"]
         + [f"{INSTALL_DIR}/{font}" for font in FONTS])
-    assert len(installed(package, "files")) == 8 + len(FONTS)
+    assert len(installed(package, "files")) == 9 + len(FONTS)
     for rel in installed(package, "files"):
         assert (package / rel).is_file(), rel

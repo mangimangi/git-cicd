@@ -513,13 +513,17 @@ git-cicd ships one job file, `templates/jobs.json` of the package, installed
 as `.vendored/pkg/git-cicd/jobs.json` next to the tool. It names its source,
 `"source": "git-cicd"`, so the rows of its jobs show as
 `<name> / git-cicd:<job>` in every repository that takes them (`Check Host /
-git-cicd:check-host`), like git-cicd's own rows. It holds one job:
+git-cicd:check-host`), like git-cicd's own rows. It holds two jobs:
 
 | Job | Name | Runs | Holds | Step |
 |---|---|---|---|---|
 | `check-host` | Check Host | weekly on a schedule (`0 6 * * 1`, Mondays 06:00 UTC) on `main`, and by hand | `CICD_READ_TOKEN` | `.vendored/pkg/git-cicd/git-cicd workspace check` ([A workspace](#a-workspace)) |
+| `publish-docs` | Publish Docs | when a change lands on `main` (`merge`), and by hand | `CICD_WRITE_TOKEN` | `.vendored/pkg/git-cicd/git-cicd docs publish`, after its setup `.vendored/pkg/git-cicd/setup-docs.sh` ([Publishing it](#publishing-it)) |
 
-A workspace takes it with this include line in its config, whose limit
+A repository with a documentation site takes `publish-docs`; the include line,
+with the `paths` to give it, is under [Publishing it](#publishing-it).
+
+A workspace takes `check-host` with this include line in its config, whose limit
 allows the token it reads the host with:
 
 ```json
@@ -533,7 +537,7 @@ schedule, the limit states its triggers, none (see
 limit states when the job runs"; a limit's `cron` moves the schedule):
 `"check-host": {"secrets": ["CICD_READ_TOKEN"], "on": []}`; `generate` then
 writes only its manual workflow. A repository that includes nothing never
-sees the job: installing git-cicd runs nothing new.
+sees either job: installing git-cicd runs nothing new.
 
 ### Patterns
 
@@ -2229,6 +2233,52 @@ repository's `origin`: the `docs` section's `branch`, `gh-pages` without one.
   branch it runs on (the one checked out, or `CICD_TARGET_BRANCH` in a job),
   and when the default branch cannot be read.
 
+**In CI**, take the shipped job `publish-docs`
+([The jobs git-cicd ships](#the-jobs-git-cicd-ships)), which runs this command
+when a change lands on `main`, and by hand:
+
+```json
+"include": [{
+  "path": ".vendored/pkg/git-cicd/jobs.json",
+  "jobs": {"publish-docs": {
+    "secrets": ["CICD_WRITE_TOKEN"],
+    "paths": [
+      ".vendored/configs/git-cicd.json",
+      "tool-a/contract.json", "tool-a/VERSION", "tool-a/README.md",
+      "tool-a/docs/**", "tool-a/templates/**", "tool-a/git-host.requires.json",
+      "ci/docs-pages.sh"
+    ]
+  }}
+}]
+```
+
+1. **`secrets`**: the job pushes with `CICD_WRITE_TOKEN`, so the line allows it,
+   and the token may write the repository's contents.
+2. **`paths`**: what the site is built from, which a shipped job cannot know.
+   Name the config, each contract in `docs.contracts` and the files it points
+   at (its config schemas, jobs file, `docs/cli.md`, `git-host.requires.json`
+   and documents) with the `VERSION` beside it, and the scripts of `docs.steps`
+   with what they read. Without `paths` any change outside `needs_nothing`
+   needs the job, which does no harm: an unchanged site pushes nothing.
+3. Run `generate` and commit the workflows it writes. A repository whose
+   default branch is not `main` gives its name in the line's `branches`.
+4. **Once, on the host**: after the first publish made the branch, set the
+   host to serve the site from the `gh-pages` branch (on GitHub: *Settings*,
+   *Pages*, *Deploy from a branch*, `gh-pages`, `/ (root)`).
+
+**A site published from a private repository is public** on the host's free
+plans: anyone can read its pages, so publish only what may be read by anyone.
+
+**Pages of your own** come from `docs.steps`: a script that writes
+`<slug>.md` files with front matter into the directory it is given (*Steps*,
+above). The step runs in the job with the job's environment, its token
+included.
+
+The job's setup, `setup-docs.sh`, installs a pinned version of the Python
+package markdown into the runner's user site when `python3` does not have it.
+Run by hand without the package, the command prints the one line above and
+exits 2.
+
 ### Looking at it locally
 
 From the repository's root, with a `docs` section in the config:
@@ -2315,7 +2365,8 @@ What lands where:
 |---|---|---|
 | `.vendored/pkg/git-cicd/git-cicd` | the tool | replaced |
 | `.vendored/pkg/git-cicd/git-host.requires.json` | what git-cicd requires of its host (below) | replaced |
-| `.vendored/pkg/git-cicd/jobs.json` | the jobs git-cicd ships for a repository to include: `check-host` ([The jobs git-cicd ships](#the-jobs-git-cicd-ships)) | replaced; runs only where an include line takes it |
+| `.vendored/pkg/git-cicd/jobs.json` | the jobs git-cicd ships for a repository to include: `check-host` and `publish-docs` ([The jobs git-cicd ships](#the-jobs-git-cicd-ships)) | replaced; runs only where an include line takes it |
+| `.vendored/pkg/git-cicd/setup-docs.sh` | the setup of the shipped job `publish-docs`: the Python package markdown | replaced; runs only with that job |
 | `.vendored/pkg/git-cicd/templates/workflows/<trigger>.yml` | the templates `generate` fills, one per generated trigger | replaced |
 | `.vendored/pkg/git-cicd/templates/fonts/` | the fonts `docs build` writes into a site, their licences (`OFL-*.txt`) and `SOURCES.md` | replaced |
 | `.vendored/manifests/git-cicd.schema` | the config schema, for `.vendored/audit` | replaced |

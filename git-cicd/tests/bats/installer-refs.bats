@@ -117,6 +117,7 @@ assert_installed() {
     cmp "$MIRROR/git-cicd/git-cicd" "$INSTALL_DIR/git-cicd"
     cmp "$MIRROR/git-cicd/git-host.requires.json" "$INSTALL_DIR/git-host.requires.json"
     cmp "$MIRROR/git-cicd/templates/jobs.json" "$INSTALL_DIR/jobs.json"
+    cmp "$MIRROR/git-cicd/templates/setup-docs.sh" "$INSTALL_DIR/setup-docs.sh"
     local trigger
     for trigger in open merge cron manual; do
         cmp "$MIRROR/git-cicd/templates/workflows/$trigger.yml" \
@@ -130,6 +131,7 @@ assert_installed() {
         "$INSTALL_DIR/git-cicd" \
         "$INSTALL_DIR/git-host.requires.json" \
         "$INSTALL_DIR/jobs.json" \
+        "$INSTALL_DIR/setup-docs.sh" \
         "$INSTALL_DIR/templates/workflows/open.yml" \
         "$INSTALL_DIR/templates/workflows/merge.yml" \
         "$INSTALL_DIR/templates/workflows/cron.yml" \
