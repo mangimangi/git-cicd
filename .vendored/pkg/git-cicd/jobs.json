@@ -8,6 +8,14 @@
       "branches": ["main"],
       "secrets": ["CICD_READ_TOKEN"],
       "steps": [[".vendored/pkg/git-cicd/git-cicd", "workspace", "check"]]
+    },
+    "publish-docs": {
+      "name": "Publish Docs",
+      "on": ["merge"],
+      "branches": ["main"],
+      "secrets": ["CICD_WRITE_TOKEN"],
+      "setup": ".vendored/pkg/git-cicd/setup-docs.sh",
+      "steps": [[".vendored/pkg/git-cicd/git-cicd", "docs", "publish"]]
     }
   }
 }
