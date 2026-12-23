@@ -2138,7 +2138,7 @@ columns stack, and only a code block or a table scrolls sideways.
 From the repository's root, with a `docs` section in the config:
 
 ```sh
-python3 -m pip install markdown      # once; ci/setup.sh installs it for the test job
+python3 -m pip install markdown      # once; ci/setup.sh installs it for the test jobs
 git-cicd/git-cicd docs build         # or .vendored/pkg/git-cicd/git-cicd docs build
 open _site/index.html                # xdg-open on Linux; any browser, from disk
 ```
@@ -2412,7 +2412,9 @@ each declares), with include lines:
 
 | Job | Row | Trigger | Script | What |
 |---|---|---|---|---|
-| `test` | `Open / Unit Tests / git-cicd:test` | `open`, every branch, `paths` the code; not by hand (`"manual": false`) | `ci/setup.sh`, `ci/test.sh` | setup installs pytest, pytest-cov and coverage (7.10 or later) for the Python floor (`>=3.11` in `git-cicd/pyproject.toml`), and bats-core when `bats` is not on PATH; the step runs, for each package of the repository (the list `PACKAGES` in `ci/test.sh`, today `git-cicd`) and from that package's directory, its pytest suite, prints the line coverage of its script with the missing lines and fails below 99%, then runs its bats tests (`git-cicd/tests/bats/`: both `install.sh` files and the `ci/` scripts) |
+| `test-git-cicd` | `Open / Test git-cicd / git-cicd:test-git-cicd` | `open`, every branch, `paths` what the suite reads; not by hand (`"manual": false`) | `ci/setup-git-cicd.sh`, `ci/test.sh git-cicd` | setup installs pytest, pytest-cov, coverage (7.10 or later), pytest-xdist, jsonschema and markdown for the Python floor (`>=3.11` in `git-cicd/pyproject.toml`), and bats-core when `bats` is not on PATH; the step runs, from the package's directory, its pytest suite, prints the line coverage of its script with the missing lines and fails below 99%, then runs its bats tests (`git-cicd/tests/bats/`: `install.sh` and the `ci/` scripts) |
+| `test-git-vendored`, `test-git-semver` | `Open / Test git-vendored / git-cicd:test-git-vendored`, `Open / Test git-semver / git-cicd:test-git-semver` | the same | `ci/setup-<package>.sh`, `ci/test.sh <package>` | the package's own `ci/setup.sh` and `ci/test.sh`, run from its directory, at its own 99% gate |
+| `test-ci` | `Open / Test CI Scripts / git-cicd:test-ci` | the same | `ci/setup-ci.sh`, `ci/test.sh ci` | the tests of `ci/check-upgrade` (`ci/tests/`), failing below 99% line coverage of it, then the build of the documentation site of the three packages into a temporary directory; setup installs a virtualenv of its own, without jsonschema and bats |
 | `check-vendored` | `Open / Check Vendored / git-cicd:check-vendored` | `open`, every branch; not by hand (`"manual": false`) | `ci/check-vendored.sh` | `python3 .vendored/check --base "$CICD_BASE"`; it sets `GITHUB_HEAD_REF` from `CICD_SOURCE_BRANCH` when unset, so a local `check` lets `chore/install-*` branches through like Actions does |
 | `check-version` | `Open / Check Version / git-cicd:check-version` | git-semver's, included from `.vendored/pkg/git-semver/jobs.json` with the limit `{"secrets": ["CICD_WRITE_TOKEN"]}`; `open`, pull requests into `main`; not by hand (`"manual": false`) | `.vendored/pkg/git-semver/git-semver check-bump` | fails a pull request that changes a file of a component in `.vendored/configs/git-semver.json` without raising that component's version above the base's: the component `git-cicd` (the package's files, `git-cicd/VERSION`) or the root (the root `install.sh`, `VERSION`) |
 | `release` | `Merge / Release / git-cicd:release` | git-semver's, included from `.vendored/pkg/git-semver/jobs.json` with an empty limit; `merge` on `main`; by hand (no inputs) | `.vendored/pkg/git-semver/release` | git-semver's `release` with no subcommand; with `"bump_on": "pull_request"` it tags the landed commit with each component's version that has no tag yet (`git-cicd/vX.Y.Z` from `git-cicd/VERSION`, `vX.Y.Z` from the root `VERSION`), pushes the tag and creates its GitHub release. It never bumps, commits or pushes to `main` |
@@ -2427,7 +2429,7 @@ ships `check-version` and `release` the same way, and this config writes
 neither by hand.
 `update-vendored`, `remove-vendored` and `check-version` declare the secret
 `CICD_WRITE_TOKEN` (`check-version` so that `git-semver check-bump` can push
-a missing bump; it runs in a runner job of its own on `open`); `test`, `check-vendored`, `check-upgrade` and `release` declare
+a missing bump; it runs in a runner job of its own on `open`); the `test-` jobs, `check-vendored`, `check-upgrade` and `release` declare
 no secrets and
 no permissions, so `release` runs with `merge`'s default token and no secret.
 
@@ -2489,7 +2491,7 @@ and its own fields: `vendor` (for example `mangimangi/git-cicd:git-semver`),
 `gh workflow run git-cicd-manual-update-vendored.yml --ref main -f vendor=mangimangi/git-cicd:git-semver`,
 and a removal from **Remove Vendored / git-cicd:remove-vendored**
 (`gh workflow run git-cicd-manual-remove-vendored.yml --ref main -f vendor=pearls`).
-`test`, `check-version` and `check-vendored` run on pull requests and have no
+The `test-` jobs, `check-version` and `check-vendored` run on pull requests and have no
 manual workflow (`"manual": false`). `check-upgrade` has one too (the
 workflow **Check Upgrade / git-cicd:check-upgrade**, no fields), since its
 job does not say `"manual": false`. A change to a job's inputs
@@ -2501,14 +2503,26 @@ workflow, git-vendored's vendor check and install workflows) are removed from
 this repository;
 git-semver and git-vendored still install them into other repositories.
 
+**One test job per suite.** `ci/test.sh` runs every suite, `ci/test.sh
+<suite>` one: `git-cicd`, `git-vendored`, `git-semver` (a package's pytest and
+bats) or `ci` (the tests of `ci/check-upgrade`, then the documentation site's
+build). Each is the step of a job of its own, `test-<suite>`, whose `paths`
+name every file the suite reads, also outside its own directory (another
+package's files, `ci/`, `.vendored/`, `.github/workflows/`), so a change runs
+the suites that read it and no other. A test that starts to read a file
+outside those `paths` adds it there.
+
 `ci/setup.sh` installs the test-only dependencies (pytest, pytest-cov,
-coverage, pytest-xdist and jsonschema; git-cicd itself needs none of them)
+coverage, pytest-xdist, jsonschema and markdown; of git-cicd's commands only
+`docs build` needs one of them, markdown)
 into a virtualenv, and each package's own `ci/setup.sh` installs pytest-xdist
-into its own. The `test` step runs pytest in parallel (pytest-xdist, `-n auto`:
+into its own. `ci/setup.sh <suite>` installs only what that suite uses; a job's
+`setup` takes no arguments, so each job names `ci/setup-<suite>.sh`, which
+calls it. The step runs pytest in parallel (pytest-xdist, `-n auto`:
 one worker per core) when pytest-xdist is installed, and serially, with one
 line saying so, when it is not; a missing pytest-xdist never fails the step.
 
-The `test` step measures line coverage of `git-cicd` in the pytest process
+The suite `git-cicd` measures line coverage of `git-cicd` in the pytest process
 (each pytest-xdist worker) and in every `python3 git-cicd …` a test starts as a subprocess, including
 the copies tests install into temporary repositories; `git-cicd/pyproject.toml`
 (`[tool.coverage]`) maps them onto one `git-cicd` row. Each run writes its

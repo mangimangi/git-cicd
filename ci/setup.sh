@@ -1,30 +1,59 @@
 #!/bin/bash
-# ci/setup.sh - setup for this repository's own `test` job.
+# ci/setup.sh [suite] - install what this repository's test suites need, from
+# its root: everything without an argument, else what the one suite of
+# ci/test.sh named (git-cicd, git-vendored, git-semver or ci) uses. A job's
+# `setup` is one file without arguments, so each job `test-<suite>` names
+# ci/setup-<suite>.sh, which calls this script with its suite. An unknown name
+# installs nothing and exits 2.
 #
-# Reads the Python floor from requires-python in git-cicd/pyproject.toml (the
-# git-cicd package's), uses that
-# Python if present (python3.X, the runner tool cache) or installs it with uv
-# (itself installed into a small venv when missing), and installs the test-only dependencies (pytest,
-# pytest-cov, coverage, pytest-xdist, with which ci/test.sh runs pytest in
-# parallel, jsonschema for the workspace formats' and the contracts' schemas,
-# and markdown, which `git-cicd docs build` renders Markdown with: the one
-# git-cicd command with a dependency, tested and run by ci/test.sh) into a
-# virtualenv the test step finds on disk. The other commands need none of them. No Python version is written in the
-# workflow or the config: this script is the only place that decides it.
+# git-cicd: a virtualenv ($CACHE/venv-<floor>) with pytest, pytest-cov,
+# coverage, pytest-xdist (with which ci/test.sh runs pytest in parallel),
+# jsonschema for the workspace formats' and the contracts' schemas, and
+# markdown, which `git-cicd docs build` renders Markdown with (the one git-cicd
+# command with a dependency; the other commands need none of these); and
+# bats-core (the shell tests under git-cicd/tests/bats/) in the cache when
+# `bats` is not on PATH: the pinned release's npm tarball (bats-core publishes
+# itself to npm as `bats`), checked against its sha256.
 #
-# It also installs bats-core (the shell tests under <package>/tests/bats/) into the
-# cache when `bats` is not on PATH: the pinned release's npm tarball (bats-core
-# publishes itself to npm as `bats`), checked against its sha256. Setup may
-# download; the tests themselves use no network.
+# ci: a virtualenv of its own ($CACHE/ci-venv-<floor>, so two jobs' setups
+# never replace each other's) with the same but jsonschema, and no bats.
+# Without an argument it is not made: ci/test.sh then runs that suite with
+# git-cicd's virtualenv, which holds all of it.
 #
-# Then, for each package that has its own <package>/ci/setup.sh (git-vendored:
-# pyyaml, coverage with a subprocess hook, pytest-xdist, in its own virtualenv under
+# Both use the Python floor of requires-python in git-cicd/pyproject.toml:
+# that Python if present (python3.X, the runner tool cache) or installed with
+# uv (itself installed into a small venv when missing). No Python version is
+# written in the workflow or the config: this script is the only place that
+# decides it. Setup may download; the tests themselves use no network.
+#
+# A package that has its own <package>/ci/setup.sh (git-vendored: pyyaml,
+# coverage with a subprocess hook, pytest-xdist, in its own virtualenv under
 # $XDG_CACHE_HOME/git-vendored-ci; git-semver: pytest, coverage 7.10+, pyyaml,
-# pytest-xdist and a bats, in its own virtualenv under $XDG_CACHE_HOME/git-semver-ci),
-# runs that script from the package's
+# pytest-xdist and a bats, in its own virtualenv under
+# $XDG_CACHE_HOME/git-semver-ci) is handed to it, run from the package's
 # directory, as ci/test.sh runs the package's own <package>/ci/test.sh. A
 # failing package setup fails this one.
 set -euo pipefail
+
+case "$#:${1:-}" in
+    0:|1:git-cicd|1:git-vendored|1:git-semver|1:ci) SUITE="${1:-}" ;;
+    *)
+        echo "ci/setup.sh: expected no argument or one suite (git-cicd, git-vendored, git-semver, ci), got: $*" >&2
+        exit 2 ;;
+esac
+
+# package_setup FILE: run a package's own ci/setup.sh from its directory.
+package_setup() {
+    local package="${1%%/*}"
+    echo "ci/setup.sh: $package has its own ci/setup.sh; running $1"
+    (cd "$package" && bash ci/setup.sh)
+}
+
+case "$SUITE" in
+    git-vendored|git-semver)
+        package_setup "$SUITE/ci/setup.sh"
+        exit 0 ;;
+esac
 
 PYPROJECT=git-cicd/pyproject.toml
 FLOOR="$(sed -n 's/^requires-python *= *">= *\([0-9][0-9.]*\)".*/\1/p' "$PYPROJECT" | head -n1)"
@@ -33,7 +62,6 @@ if [ -z "$FLOOR" ]; then
     exit 1
 fi
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/git-cicd"
-VENV="$CACHE/venv-$FLOOR"
 TOOLS="$CACHE/tools"   # holds uv when it has to be installed
 BATS_VERSION=1.11.1
 BATS_SHA256=1d8a88fc70bc5a518c7cf17e5201b80b24e9475be95abe6508b3197a64b73365
@@ -69,12 +97,15 @@ else
     exit 1
 fi
 
-"$PYTHON" -m venv --clear "$VENV"
-"$VENV/bin/python" -m pip install --quiet --upgrade pip
-# coverage >= 7.10 measures subprocesses (pyproject.toml patch = ["subprocess"]);
-# pytest-xdist runs the suite in parallel (pytest-cov combines its workers' data).
-"$VENV/bin/python" -m pip install --quiet pytest pytest-cov "coverage>=7.10" pytest-xdist jsonschema markdown
-"$VENV/bin/python" --version
+# virtualenv DIR PACKAGE...: a fresh virtualenv with the packages.
+virtualenv() {
+    local venv="$1"
+    shift
+    "$PYTHON" -m venv --clear "$venv"
+    "$venv/bin/python" -m pip install --quiet --upgrade pip
+    "$venv/bin/python" -m pip install --quiet "$@"
+    "$venv/bin/python" --version
+}
 
 install_bats() {
     if command -v bats >/dev/null 2>&1; then
@@ -108,11 +139,19 @@ install_bats() {
     echo "ci/setup.sh: installed bats $BATS_VERSION at $BATS_DIR/bin/bats"
 }
 
-install_bats
+# coverage >= 7.10 measures subprocesses (pyproject.toml patch = ["subprocess"]);
+# pytest-xdist runs the suite in parallel (pytest-cov combines its workers' data).
+TEST_PACKAGES=(pytest pytest-cov "coverage>=7.10" pytest-xdist)
+
+if [ "$SUITE" != ci ]; then
+    virtualenv "$CACHE/venv-$FLOOR" "${TEST_PACKAGES[@]}" jsonschema markdown
+    install_bats
+else
+    virtualenv "$CACHE/ci-venv-$FLOOR" "${TEST_PACKAGES[@]}" markdown
+fi
+[ -z "$SUITE" ] || exit 0
 
 for PACKAGE_SETUP in */ci/setup.sh; do
     [ -f "$PACKAGE_SETUP" ] || continue
-    PACKAGE="${PACKAGE_SETUP%%/*}"
-    echo "ci/setup.sh: $PACKAGE has its own ci/setup.sh; running $PACKAGE_SETUP"
-    (cd "$PACKAGE" && bash ci/setup.sh)
+    package_setup "$PACKAGE_SETUP"
 done

@@ -1,5 +1,6 @@
 #!/bin/bash
-# ci/test.sh - the step of git-semver's own `test` job: pytest under coverage,
+# ci/test.sh - git-semver's suite, which the job `test-git-semver` runs
+# (`ci/test.sh git-semver` from the repository's root): pytest under coverage,
 # the coverage gate, and the bats tests of the shell scripts.
 #
 # Coverage measures the two shipped Python scripts, git-semver and release

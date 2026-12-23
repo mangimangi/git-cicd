@@ -1,5 +1,6 @@
 #!/bin/bash
-# ci/setup.sh - setup for git-vendored's own `test` job.
+# ci/setup.sh - setup for git-vendored's suite (the job
+# `test-git-vendored` of the repository).
 #
 # Reads the Python floor from requires-python in pyproject.toml, uses that
 # Python if present (python3.X, the runner tool cache: $RUNNER_TOOL_CACHE,

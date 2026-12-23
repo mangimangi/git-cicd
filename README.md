@@ -41,9 +41,14 @@ merge into `main` tags it `<package>/vX.Y.Z`, and the `update-vendored` job
 installs that release here in a pull request of its own.
 
 The repository's own jobs are in `.vendored/configs/git-cicd.json` and their
-scripts in `ci/`; `ci/test.sh` runs each package's tests from that package's
+scripts in `ci/`, one test job per suite (`test-git-cicd`,
+`test-git-vendored`, `test-git-semver`, `test-ci`), each needed only when a
+file its suite reads changes. `ci/test.sh` runs every suite and
+`ci/test.sh <suite>` one (`git-cicd`, `git-vendored`, `git-semver` or `ci`):
+it runs each package's tests from that package's
 directory (the list `PACKAGES` in it), and hands a package that has its own
-`<package>/ci/test.sh` (git-vendored, git-semver) to it, then builds the
+`<package>/ci/test.sh` (git-vendored, git-semver) to it, then, as the suite
+`ci`, runs the tests of `ci/check-upgrade` and builds the
 documentation site of the three packages (the config's `docs` section) into a
 temporary directory; `git-cicd/git-cicd docs build` writes it to `_site/`
 (ignored by git) to look at. From the root,

@@ -390,3 +390,77 @@ docs_out() {
     [ "$status" -eq 4 ]
     [[ "$output" == *"ci/test.sh: the tests of ci/check-upgrade (ci/tests/)"* ]]
 }
+
+# ── One suite: ci/test.sh <suite> ───────────────────────────────────────────
+
+# suites_run: what ran, one word each, in order: pytest and bats of the
+# generic path, a package's own ci/test.sh by the package's name.
+suites_run() {
+    sed -n -e 's/^call python -m pytest .*/pytest/p' -e 's/^call bats$/bats/p' \
+        -e 's/^call package-test.sh \(.*\)\/ci\/test.sh/\1/p' "$LOG" | paste -sd' '
+}
+
+@test "without an argument every suite runs, in order" {
+    mkdir -p ci/tests
+    fake_python "$VENV/bin/python"
+    run bash ci/test.sh
+    [ "$status" -eq 0 ]
+    [ "$(suites_run)" = "pytest bats git-vendored git-semver pytest" ]
+    [[ "$output" == *"ci/test.sh: the documentation site"* ]]
+}
+
+@test "the suite git-cicd runs its pytest and bats alone" {
+    mkdir -p ci/tests
+    fake_python "$VENV/bin/python"
+    run bash ci/test.sh git-cicd
+    [ "$status" -eq 0 ]
+    [ "$(suites_run)" = "pytest bats" ]
+    [ "$(pytest_call)" = "call python -m pytest tests/ -v -n auto --cov --cov-report=term-missing --cov-config=pyproject.toml" ]
+    [[ "$output" != *"documentation site"* ]]
+}
+
+@test "the suites git-vendored and git-semver are the package's own script alone, with its exit code" {
+    export FAKE_PACKAGE_TEST_EXIT=3
+    local package
+    for package in git-vendored git-semver; do
+        : > "$LOG"
+        run bash ci/test.sh "$package"
+        [ "$status" -eq 3 ]
+        [ "$(suites_run)" = "$package" ]
+        grep -qx "package-token GH_TOKEN=git-cicd-test-sentinel" "$LOG"
+    done
+}
+
+@test "the suite ci runs the tests of ci/check-upgrade and builds the site, with its own virtualenv" {
+    mkdir -p ci/tests
+    fake_python "$XDG_CACHE_HOME/git-cicd/ci-venv-3.11/bin/python"
+    run bash ci/test.sh ci
+    [ "$status" -eq 0 ]
+    [ "$(suites_run)" = "pytest" ]
+    grep -q "^call python git-cicd/git-cicd docs build --out " "$LOG"
+}
+
+@test "a failing pytest fails the one suite run" {
+    mkdir -p ci/tests
+    export FAKE_PYTEST_EXIT=4
+    fake_python "$VENV/bin/python"
+    run bash ci/test.sh git-cicd
+    [ "$status" -eq 4 ]
+    run bash ci/test.sh ci
+    [ "$status" -eq 4 ]
+}
+
+@test "several names run those suites, in the usual order" {
+    fake_python "$VENV/bin/python"
+    run bash ci/test.sh git-semver git-cicd
+    [ "$status" -eq 0 ]
+    [ "$(suites_run)" = "pytest bats git-semver" ]
+}
+
+@test "an unknown suite runs nothing and exits 2" {
+    fake_python "$VENV/bin/python"
+    run bash ci/test.sh git-cicd nope
+    [ "$status" -eq 2 ]
+    [ "$output" = "ci/test.sh: no suite named 'nope' (the suites: git-cicd git-vendored git-semver ci)" ]
+    [ -z "$(logged)" ]
+}

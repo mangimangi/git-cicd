@@ -1,8 +1,8 @@
 {
   "repository": "git-cicd",
   "jobs": {
-    "test": {
-      "name": "Unit Tests",
+    "test-git-cicd": {
+      "name": "Test git-cicd",
       "on": [
         "open"
       ],
@@ -11,14 +11,118 @@
       ],
       "paths": [
         "git-cicd/**",
+        "git-vendored/check-vendor-contract",
+        "git-vendored/README.md",
+        "git-vendored/VERSION",
+        "git-vendored/contract.json",
+        "git-vendored/docs/**",
+        "git-vendored/git-host.requires.json",
+        "git-vendored/templates/**",
+        "git-semver/git-semver",
+        "git-semver/release",
+        "git-semver/README.md",
+        "git-semver/VERSION",
+        "git-semver/contract.json",
+        "git-semver/docs/**",
+        "git-semver/git-host.requires.json",
+        "git-semver/templates/**",
+        "ci/*.sh",
+        "ci/check-upgrade",
+        ".vendored/**",
+        ".github/workflows/**"
+      ],
+      "setup": "ci/setup-git-cicd.sh",
+      "steps": [
+        [
+          "ci/test.sh",
+          "git-cicd"
+        ]
+      ],
+      "manual": false
+    },
+    "test-git-vendored": {
+      "name": "Test git-vendored",
+      "on": [
+        "open"
+      ],
+      "branches": [
+        "**"
+      ],
+      "paths": [
+        "git-vendored/**",
+        "git-cicd/git-cicd",
+        "git-cicd/templates/workflows/**",
+        "ci/*.sh",
+        "ci/check-upgrade",
+        ".vendored/install",
+        ".vendored/configs/**",
+        ".vendored/pkg/git-semver/**",
+        ".vendored/pkg/git-vendored/**"
+      ],
+      "setup": "ci/setup-git-vendored.sh",
+      "steps": [
+        [
+          "ci/test.sh",
+          "git-vendored"
+        ]
+      ],
+      "manual": false
+    },
+    "test-git-semver": {
+      "name": "Test git-semver",
+      "on": [
+        "open"
+      ],
+      "branches": [
+        "**"
+      ],
+      "paths": [
+        "git-semver/**",
+        "git-cicd/git-cicd",
+        "git-cicd/templates/workflows/**",
+        "git-vendored/VERSION",
+        "git-vendored/git-host.requires.json",
+        "git-vendored/install.sh",
+        "git-vendored/templates/**",
+        "ci/*.sh",
+        ".vendored/configs/**",
+        ".vendored/pkg/git-cicd/**",
+        ".vendored/pkg/git-semver/**",
+        ".vendored/pkg/git-vendored/**",
+        ".github/workflows/**"
+      ],
+      "setup": "ci/setup-git-semver.sh",
+      "steps": [
+        [
+          "ci/test.sh",
+          "git-semver"
+        ]
+      ],
+      "manual": false
+    },
+    "test-ci": {
+      "name": "Test CI Scripts",
+      "on": [
+        "open"
+      ],
+      "branches": [
+        "**"
+      ],
+      "paths": [
+        "ci/**",
+        "git-cicd/**",
         "git-vendored/**",
         "git-semver/**",
-        "ci/**",
-        ".vendored/pkg/git-vendored/jobs.json"
+        ".vendored/configs/**",
+        ".vendored/pkg/git-semver/**",
+        ".vendored/pkg/git-vendored/**"
       ],
-      "setup": "ci/setup.sh",
+      "setup": "ci/setup-ci.sh",
       "steps": [
-        "ci/test.sh"
+        [
+          "ci/test.sh",
+          "ci"
+        ]
       ],
       "manual": false
     },
@@ -127,9 +231,7 @@
     ".pearls/**",
     ".madreperla/**",
     "*.md",
-    "git-cicd/*.md",
-    "LICENSE",
-    "git-cicd/docs/**"
+    "LICENSE"
   ],
   "docs": {
     "title": "git- tools",

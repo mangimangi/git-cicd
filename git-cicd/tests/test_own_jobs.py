@@ -1,4 +1,4 @@
-"""git-cicd's own jobs: the config declares test and
+"""git-cicd's own jobs: the config declares a test job per suite,
 check-vendored, check-upgrade (ci/check-upgrade, proved by ci/tests/), and
 git-vendored's own check-install and check-vendor-contract (the package
 git-vendored/ of this repository; their scripts are under git-vendored/ci/
@@ -22,6 +22,13 @@ from tests.conftest import (REPO_ROOT, Repo, copy_committed_vendored, git_cicd,
 
 GIT_VENDORED_JOBS = ".vendored/pkg/git-vendored/jobs.json"
 GIT_SEMVER_JOBS = ".vendored/pkg/git-semver/jobs.json"
+
+# The test jobs, one per suite of ci/test.sh, and their display names.
+CICD, VENDORED, SEMVER, CI = TEST_JOBS = {
+    "test-git-cicd": "Test git-cicd",
+    "test-git-vendored": "Test git-vendored",
+    "test-git-semver": "Test git-semver",
+    "test-ci": "Test CI Scripts"}
 
 
 # What an included job is (its name, triggers, steps, inputs and their
@@ -110,7 +117,7 @@ def test_this_repository_declares_its_own_jobs():
     config = git_cicd.load_config(str(REPO_ROOT))
     jobs = config["jobs"]
     # the config's own, then the included ones in include order
-    assert list(jobs) == ["test", "check-vendored",
+    assert list(jobs) == [*TEST_JOBS, "check-vendored",
                           "check-install", "check-vendor-contract",
                           "check-upgrade", "update-vendored",
                           "remove-vendored", "check-version", "release"]
@@ -132,8 +139,6 @@ def test_this_repository_declares_its_own_jobs():
     assert validate["secrets"] == []
     assert validate["steps"] == [["git-vendored/ci/check-vendor-contract.sh"]]
     assert list(validate["inputs"]) == ["repo", "version"]
-    # the test job runs both packages' suites
-    assert "git-vendored/**" in jobs["test"]["paths"]
 
     version = jobs["check-version"]
     assert version["title"] == "Check Version"
@@ -161,7 +166,7 @@ def test_this_repository_declares_its_own_jobs():
     assert check["paths"] is None
     assert check["steps"] == [["ci/check-vendored.sh"]]
     # the open jobs run on pull requests, never by hand
-    assert check["manual"] is False and jobs["test"]["manual"] is False
+    assert check["manual"] is False
     assert version["manual"] is False
 
     # update-vendored and remove-vendored are git-vendored's, included:
@@ -356,12 +361,84 @@ def test_semver_files_list_every_template():
     assert not (REPO_ROOT / "install.sh").exists()
 
 
-def test_test_job_watches_no_root_installer():
-    """The test job's paths are the packages and ci/; the root install.sh is
-    gone (gcd-478d.3)."""
+def test_test_jobs_watch_no_root_installer():
+    """The root install.sh is gone (gcd-478d.3) and no test job names it: one
+    that came back is in no job's paths, so it runs every job, and
+    test_package_versions.py refuses it."""
     config = json.loads((REPO_ROOT / ".vendored/configs/git-cicd.json")
                         .read_text())
-    assert "install.sh" not in config["jobs"]["test"]["paths"]
+    for name in TEST_JOBS:
+        assert "install.sh" not in config["jobs"][name]["paths"], name
+    assert needed_tests("install.sh") == list(TEST_JOBS)
+
+
+def test_one_test_job_per_suite():
+    """Each suite of ci/test.sh is the step of a job of its own, with the
+    setup of that suite alone: open, every branch, never by hand, no
+    secret."""
+    config = git_cicd.load_config(str(REPO_ROOT))
+    assert [n for n in config["jobs"] if n.startswith("test")] == \
+        list(TEST_JOBS)
+    for name, title in TEST_JOBS.items():
+        job, suite = config["jobs"][name], name.removeprefix("test-")
+        assert job["title"] == title
+        assert job["on"] == ["open"] and job["branches"] == ["**"]
+        assert job["setup"] == f"ci/setup-{suite}.sh"
+        assert job["steps"] == [["ci/test.sh", suite]]
+        assert job["manual"] is False
+        assert job["secrets"] == [] and job["permissions"] == {}
+
+
+def needed_tests(*files):
+    """The test jobs a pull request that changes files needs."""
+    config = git_cicd.load_config(str(REPO_ROOT))
+    decision = git_cicd.decide(config, str(REPO_ROOT), "open", "main", "topic",
+                               None, None, files=list(files))
+    return [j["name"] for j in decision["jobs"]
+            if j["needed"] and j["name"] in TEST_JOBS]
+
+
+@pytest.mark.parametrize("path,expected", [
+    # read by the package's own suite, and by test-ci, which reads all three
+    ("git-cicd/install.sh", [CICD, CI]),
+    ("git-cicd/tests/test_run.py", [CICD, CI]),
+    ("git-cicd/README.md", [CICD, CI]),
+    ("git-cicd/docs/cli.md", [CICD, CI]),
+    ("git-vendored/tests/test_check.py", [VENDORED, CI]),
+    ("git-vendored/ci/check-install.sh", list(TEST_JOBS)),  # a job's script
+    ("git-vendored/ci/test.sh", [VENDORED, CI]),
+    ("git-semver/tests/test_labels.py", [SEMVER, CI]),
+    # the tool and its workflow templates: the other packages' suites run
+    # them on the jobs they ship (their test_shipped_jobs.py)
+    ("git-cicd/git-cicd", list(TEST_JOBS)),
+    ("git-cicd/templates/workflows/open.yml", list(TEST_JOBS)),
+    # git-semver's test_package_install.py installs through this checkout's
+    # git-vendored
+    ("git-vendored/install.sh", [VENDORED, SEMVER, CI]),
+    # the contracts, --help texts and shipped jobs of all three are tested by
+    # git-cicd's test_contracts.py, test_docs_build.py, test_include_on.py
+    ("git-vendored/contract.json", [CICD, VENDORED, CI]),
+    ("git-vendored/check-vendor-contract", [CICD, VENDORED, CI]),
+    ("git-vendored/templates/jobs.json", list(TEST_JOBS)),
+    ("git-semver/git-semver", [CICD, SEMVER, CI]),
+    ("git-semver/docs/README.md", [CICD, SEMVER, CI]),
+    # ci/: only its own suite reads ci/tests/; the scripts are run by the
+    # bats of git-cicd and git-vendored, and every suite loads this config
+    ("ci/tests/test_cli.py", [CI]),
+    ("ci/check-upgrade.baselines.json", [CI]),
+    ("ci/setup.sh", list(TEST_JOBS)),
+    ("ci/test.sh", list(TEST_JOBS)),
+    (".vendored/install", [CICD, VENDORED]),
+    (".vendored/manifests/git-semver.registry", [CICD]),
+    (".vendored/pkg/git-cicd/git-cicd", [CICD, SEMVER]),
+    (".vendored/configs/git-semver.json", list(TEST_JOBS)),
+    (".github/workflows/git-cicd-open.yml", [CICD, SEMVER]),
+    # read by no suite
+    ("README.md", []),
+    (".pearls/issues.jsonl", []),
+])
+def test_a_change_needs_the_suites_that_read_it(path, expected):
+    assert needed_tests(path) == expected
 
 
 FAKE = """#!/usr/bin/env python3
@@ -380,7 +457,9 @@ def own(repo, tmp_path):
     """A repository with this repository's ci/ scripts and config, the
     included jobs.json files, and fake vendored tools (git-vendored's
     shipped step scripts among them)."""
-    for name in ("check-vendored.sh", "check-upgrade", "setup.sh", "test.sh"):
+    for name in ("check-vendored.sh", "check-upgrade", "setup.sh", "test.sh",
+                 *(f"setup-{job.removeprefix('test-')}.sh"
+                   for job in TEST_JOBS)):
         dest = repo.path / "ci" / name
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(REPO_ROOT / "ci" / name, dest)
@@ -630,7 +709,7 @@ def test_own_declarations():
     declared = {n: (j["secrets"], j["permissions"])
                 for n, j in config["jobs"].items()}
     assert declared == {
-        "test": ([], {}), "check-version": (["CICD_WRITE_TOKEN"], {}),
+        **{name: ([], {}) for name in TEST_JOBS}, "check-version": (["CICD_WRITE_TOKEN"], {}),
         "release": ([], {}), "check-vendored": ([], {}),
         "check-install": (["CICD_WRITE_TOKEN"], {}), "check-vendor-contract": ([], {}),
         "update-vendored": (included()["update-vendored"]["secrets"], {}),

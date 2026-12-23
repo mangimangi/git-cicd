@@ -227,8 +227,9 @@ The change needed `test`, `check-vendored` and `upgrade-check` (3 of 6 jobs;
 branches"). All three hold nothing, so the run is **one runner job**:
 
 (Measured before the rename: the first runner job is now named `Checks /
-git-cicd:run`, its steps renamed for what they do; the figures stand as
-measured.)
+git-cicd:run`, its steps renamed for what they do; and the job `test`, here
+and below, is now one job per suite: `test-git-cicd`, `test-git-vendored`,
+`test-git-semver` and `test-ci`. The figures stand as measured.)
 
 | runner job | started | completed | seconds | billed |
 |---|---|---|---|---|
