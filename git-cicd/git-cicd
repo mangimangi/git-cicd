@@ -88,10 +88,13 @@ TOP_LEVEL_FIELDS = ("_vendor", "jobs", "needs_nothing", "max_parallel",
                     "repository", "manual_role", "include", "runner", "docs")
 # `docs`: what `docs build` renders (the site's title, the front page's intro
 # and strip of steps, the contracts, the output directory and the steps that
-# add pages), checked here with the rest of the config.
-DOCS_FIELDS = ("title", "intro", "flow", "contracts", "out", "steps")
+# add pages) and the branch `docs publish` pushes it to, checked here with the
+# rest of the config.
+DOCS_FIELDS = ("title", "intro", "flow", "contracts", "out", "steps",
+               "branch")
 DOCS_FLOW_FIELDS = ("label", "text")
 DEFAULT_DOCS_OUT = "_site"
+DEFAULT_DOCS_BRANCH = "gh-pages"
 # `runner`: the label (or labels) the runner adapter, the generated
 # workflows, writes as runs-on of every runner job. A plain label only, so
 # no expression or YAML can reach a workflow from the config.
@@ -1114,12 +1117,21 @@ def _validate_docs_flow(flow, where):
     return errors
 
 
+def _is_branch_name(value):
+    """True for a string git takes as a branch's name."""
+    if not (isinstance(value, str) and value.isprintable()) \
+            or value.startswith("-") or value == "HEAD":
+        return False
+    return git("check-ref-format", f"refs/heads/{value}").returncode == 0
+
+
 def _validate_docs(root, docs):
     """(errors, normalized) for the config's `docs` section: title (one
     line), intro (one line of Markdown, optional), flow (the front page's
     strip, a non-empty array of {label, text}, optional), contracts (a non-empty array of distinct repository paths), out
-    (a repository path, default DEFAULT_DOCS_OUT) and steps (each a file or
-    [file, fixed args...], run without a shell, as a job's steps)."""
+    (a repository path, default DEFAULT_DOCS_OUT), steps (each a file or
+    [file, fixed args...], run without a shell, as a job's steps) and branch
+    (a branch name, default DEFAULT_DOCS_BRANCH)."""
     where = "config: docs"
     if not isinstance(docs, dict):
         return [f"{where} must be an object ({', '.join(DOCS_FIELDS)})"], None
@@ -1156,6 +1168,11 @@ def _validate_docs(root, docs):
         if not out_errors and _norm(out) == ".":
             out_errors = [f"{where}: out cannot be the repository's root"]
         errors.extend(out_errors)
+    branch = docs.get("branch", DEFAULT_DOCS_BRANCH)
+    if not _is_branch_name(branch):
+        errors.append(f"{where}: branch must be a branch name git takes (the "
+                      "branch docs publish pushes the site to; default "
+                      f"{DEFAULT_DOCS_BRANCH})")
     steps = docs.get("steps", [])
     norm_steps = []
     if not isinstance(steps, list):
@@ -1173,7 +1190,7 @@ def _validate_docs(root, docs):
     return [], {"title": title, "intro": docs.get("intro"),
                 "flow": [dict(step) for step in docs.get("flow", [])],
                 "contracts": list(contracts), "out": out,
-                "steps": norm_steps}
+                "steps": norm_steps, "branch": branch}
 
 
 def _form_default(decl):
@@ -3382,13 +3399,15 @@ def token_git_env(url, token):
     return env
 
 
-def default_branch(root, url, this_repo, token, read_token_set=False):
+def default_branch(root, url, this_repo, token, read_token_set=False,
+                   hint="; pass --branch"):
     """The target's default branch: for this repository its origin/HEAD
     when the checkout knows it, else what the remote's HEAD points at
     (`git ls-remote --symref`). Another repository is read with `token`
     (token_git_env) and, when the host refuses that, once more with git's
     own credentials. `read_token_set`: CICD_READ_TOKEN is set too, which
-    the failure then says is not what start reads with."""
+    the failure then says is not what start reads with. `hint` ends the
+    failure's message: what whoever asked can do about it."""
     if this_repo:
         local = _git_out(root, "symbolic-ref", "--quiet", "--short",
                          "refs/remotes/origin/HEAD")
@@ -3418,11 +3437,11 @@ def default_branch(root, url, this_repo, token, read_token_set=False):
             "repository, or it does not exist"
             + (f" ({READ_TOKEN_ENV} is set, but start uses only "
                f"{START_TOKEN_ENV})" if read_token_set else "")
-            + "; pass --branch")
+            + hint)
     reason = failed.replace(url, shown_url(url)).replace(
         _basic(token), "***").splitlines()
     raise StartError(what + (f" ({reason[-1]})" if reason else "")
-                     + "; pass --branch")
+                     + hint)
 
 
 def start_run(root, job, repo=None, branch=None, inputs=None, env=None):
@@ -6774,18 +6793,33 @@ footer { margin-top: 96px; border-top: 1px solid var(--ink);
 """
 
 
-def cmd_docs_build(args, root):
-    """Write the site of the config's docs section."""
+def load_docs_config(args, root, command):
+    """The config of a docs command, or UsageError without a docs section."""
     config = load_config(root, args.config)
     if config["docs"] is None:
-        raise UsageError(f"docs build: the config has no docs section "
+        raise UsageError(f"{command}: the config has no docs section "
                          f"({config['path']})")
+    return config
+
+
+def import_markdown():
+    """The Python package markdown, or None after the one line that says it
+    is missing."""
     try:
         import markdown
         import markdown.extensions
         import markdown.treeprocessors
     except ImportError:
         print(DOCS_MARKDOWN_MISSING, file=sys.stderr)
+        return None
+    return markdown
+
+
+def cmd_docs_build(args, root):
+    """Write the site of the config's docs section."""
+    config = load_docs_config(args, root, "docs build")
+    markdown = import_markdown()
+    if markdown is None:
         return 2
     out = args.out if args.out else os.path.join(root, config["docs"]["out"])
     code, errors = build_docs(config, root, out, markdown)
@@ -6794,6 +6828,174 @@ def cmd_docs_build(args, root):
     if code == 0:
         print(f"wrote the site to {out}")
     return code
+
+
+# ── Docs publish ────────────────────────────────────────────────────────────
+#
+# `docs publish` builds the site into a temporary directory and pushes it to
+# a branch of origin as one commit on the branch's history. Everything is
+# git's plumbing with an index of its own, so the checkout's HEAD, index and
+# files stay as they are, and nothing is written to a git config.
+
+# The file that tells a branch-serving host to serve the files as they are.
+DOCS_NOJEKYLL = ".nojekyll"
+# The commit's identity, through the environment: a runner has none.
+DOCS_AUTHOR = {"GIT_AUTHOR_NAME": "git-cicd",
+               "GIT_AUTHOR_EMAIL": "git-cicd@invalid",
+               "GIT_COMMITTER_NAME": "git-cicd",
+               "GIT_COMMITTER_EMAIL": "git-cicd@invalid"}
+
+
+class PublishError(Exception):
+    """The site could not be published; the message says why in one line."""
+
+
+def _git_reason(stderr):
+    """The one line of git's messages that says what failed: the refused
+    ref, else the first fatal or error line, else the last line."""
+    lines = [line.strip() for line in stderr.splitlines() if line.strip()]
+    for found in ([x for x in lines if "rejected]" in x],
+                  [x for x in lines if x.startswith(("fatal:", "error:"))],
+                  lines[-1:]):
+        if found:
+            return " ".join(found[0].split())
+    return "git gave no reason"
+
+
+def _publish_git(root, what, *args, env=None, data=None):
+    """git's output, stripped, or PublishError naming what failed."""
+    result = subprocess.run(["git", *args], cwd=root, capture_output=True,
+                            env=env, input=data)
+    if result.returncode != 0:
+        raise PublishError(f"{what}: " + _git_reason(
+            result.stderr.decode("utf-8", "replace")))
+    return result.stdout.decode("utf-8", "surrogateescape").strip()
+
+
+def refuse_docs_branch(root, branch, url, token):
+    """Raise UsageError when the site must not go to `branch`: it is the
+    branch this runs on (checked out, or CICD_TARGET_BRANCH in a job, whose
+    checkout may be detached) or the default branch, or the default branch
+    cannot be read, so nobody knows that it is not."""
+    said = f"docs publish: refusing to publish to {branch}"
+    running = [_git_out(root, "symbolic-ref", "--quiet", "--short", "HEAD"),
+               os.environ.get(TARGET_ENV)]
+    if branch in running:
+        raise UsageError(f"{said}: it is the branch this runs on (name "
+                         "another in the config's docs.branch)")
+    try:
+        default = default_branch(root, url, True, token, hint="")
+    except StartError as e:
+        raise UsageError(f"{said}: {e}, so it could be the default "
+                         "branch") from None
+    if branch == default:
+        raise UsageError(f"{said}: it is the repository's default branch "
+                         "(name another in the config's docs.branch)")
+
+
+def site_tree(root, site, index):
+    """Write the files under `site` to git's object store as they are (no
+    ignore rule, attribute or filter applies) and return their tree's id.
+    `index` is the path of a temporary index."""
+    files = sorted(os.path.relpath(os.path.join(at, name), site)
+                   for at, _, names in os.walk(site) for name in names)
+    blobs = _publish_git(
+        root, "could not store the site", "hash-object", "-w", "--no-filters",
+        "--stdin-paths", data="".join(
+            os.path.join(site, rel) + "\n" for rel in files).encode()).split()
+    env = dict(os.environ, GIT_INDEX_FILE=index)
+    _publish_git(root, "could not store the site", "update-index", "-z",
+                 "--index-info", env=env, data="".join(
+                     f"100644 {blob}\t{_norm(rel)}\0"
+                     for blob, rel in zip(blobs, files)).encode())
+    return _publish_git(root, "could not store the site", "write-tree",
+                        env=env)
+
+
+def publish_site(root, site, branch, url, token, index):
+    """Push the files under `site` to `branch` of `url`, as one commit on
+    top of its history (without a parent when there is no such branch).
+    Return the line that says what happened. The push is never forced: it
+    fails when the branch moved in between."""
+    env = token_git_env(url, token) if url.lower().startswith(TOKEN_SCHEMES) \
+        else dict(os.environ, GIT_TERMINAL_PROMPT="0", LC_ALL="C")
+    ref = f"refs/heads/{branch}"
+    tree = site_tree(root, site, index)
+    listed = _publish_git(root, f"could not read {branch}", "ls-remote", url,
+                          ref, env=env)
+    head = next((line.split("\t")[0] for line in listed.splitlines()
+                 if line.endswith("\t" + ref)), None)
+    parent = []
+    if head:
+        _publish_git(root, f"could not fetch {branch}", "fetch", "--quiet",
+                     "--no-tags", "--no-write-fetch-head", "--no-auto-gc",
+                     url, ref, env=env)
+        held = _publish_git(root, f"could not read {branch}", "rev-parse",
+                            "--verify", "--end-of-options",
+                            f"{head}^{{tree}}")
+        if held == tree:
+            return f"nothing to publish: {branch} already holds this site"
+        parent = ["-p", head]
+    source = short_head(root, "HEAD")
+    commit = _publish_git(
+        root, "could not commit the site", "commit-tree", tree, *parent,
+        "-m", f"docs: the site of {source}",
+        env=dict(os.environ, **DOCS_AUTHOR))
+    _publish_git(root, f"could not push to {branch}", "push", "--quiet",
+                 url, f"{commit}:{ref}", env=env)
+    return f"published the site of {source} to {branch} ({commit[:12]})"
+
+
+def cmd_docs_publish(args, root):
+    """Build the site and push it to the docs section's branch."""
+    config = load_docs_config(args, root, "docs publish")
+    branch = config["docs"]["branch"]
+    url = _git_out(root, "config", "--get", "remote.origin.url")
+    token = platform_token(START_TOKEN_ENV)
+    if url.lower().startswith(TOKEN_SCHEMES):
+        url = shown_url(url)  # the token is the one credential offered
+
+    def said(error):
+        """The error without a token or a URL's credentials."""
+        text = re.sub(r"(://)[^@/\s]*@", r"\1", str(error))
+        for secret in filter(None, (token, token and _basic(token))):
+            text = text.replace(secret, "***")
+        return text
+
+    if not url:
+        print("git-cicd docs publish: this repository has no origin remote",
+              file=sys.stderr)
+        return 1
+    if not token:
+        print(f"git-cicd docs publish: no token: {START_TOKEN_ENV} is not set "
+              "(a git-cicd job holds it only when it declares the secret)",
+              file=sys.stderr)
+        return 1
+    try:
+        refuse_docs_branch(root, branch, url, token)
+    except UsageError as e:
+        raise UsageError(said(e)) from None
+    markdown = import_markdown()
+    if markdown is None:
+        return 2
+    tmp = tempfile.mkdtemp(prefix="git-cicd-publish-")
+    try:
+        site = os.path.join(tmp, "site")
+        code, errors = build_docs(config, root, site, markdown)
+        for line in errors:
+            print(line, file=sys.stderr)
+        if code != 0:
+            return code
+        with open(os.path.join(site, DOCS_NOJEKYLL), "wb"):
+            pass
+        print(said(publish_site(root, site, branch, url, token,
+                                os.path.join(tmp, "index"))))
+    except PublishError as e:
+        print(f"git-cicd docs publish: {said(e)}", file=sys.stderr)
+        return 1
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return 0
 
 
 # Every command's --help ends in man-style FILES and EXIT STATUS sections
@@ -6844,6 +7046,24 @@ HELP_VERSIONS = ("<version files>", "read for the version a row shows: "
                  "the repository's version file (version_file of "
                  ".vendored/configs/git-semver.json, default VERSION) or "
                  ".vendored/manifests/<vendor>.version for a vendor's step")
+HELP_DOCS = [HELP_CONFIG,
+             ("<contract.json>", "each contract the docs section "
+              "names, and what it points at: config schemas, jobs "
+              "file, docs/cli.md, git-host.requires.json, documents"),
+             ("VERSION", "beside each contract, when there: the "
+              "package's version, one line"),
+             ("<steps>", "run in order before rendering, each with "
+              "a temporary build directory as its last argument, "
+              "into which it writes <slug>.md pages"),
+             ("templates/fonts/", "the fonts and their licences "
+              "beside the tool, copied to fonts/ of the site")]
+HELP_DOCS_OUT = ("<out>", "docs build: emptied and rewritten (default: out "
+                 f"of the docs section, {DEFAULT_DOCS_OUT}); a non-empty "
+                 f"directory without {DOCS_MARKER} is refused")
+HELP_DOCS_BRANCH = ("<branch> of origin", "docs publish: replaced by the "
+                    f"site and an empty {DOCS_NOJEKYLL}, in one commit on "
+                    "its history (branch of the docs section, default "
+                    f"{DEFAULT_DOCS_BRANCH}); the checkout is left as it is")
 HELP_USAGE = (2, "the config is invalid (one error per line) or the "
               "command line is wrong")
 HELP_FILES = {
@@ -6882,20 +7102,9 @@ HELP_FILES = {
                 "report")],
     "check": [HELP_CONFIG, HELP_INCLUDES, HELP_WORKFLOWS, HELP_STEPS,
               HELP_VERSIONS],
-    "docs build": [HELP_CONFIG,
-                   ("<contract.json>", "each contract the docs section "
-                    "names, and what it points at: config schemas, jobs "
-                    "file, docs/cli.md, git-host.requires.json, documents"),
-                   ("VERSION", "beside each contract, when there: the "
-                    "package's version, one line"),
-                   ("<steps>", "run in order before rendering, each with "
-                    "a temporary build directory as its last argument, "
-                    "into which it writes <slug>.md pages"),
-                   ("templates/fonts/", "the fonts and their licences "
-                    "beside the tool, copied to fonts/ of the site"),
-                   ("<out>", "emptied and rewritten (default: out of the "
-                    f"docs section, {DEFAULT_DOCS_OUT}); a non-empty "
-                    f"directory without {DOCS_MARKER} is refused")],
+    "docs": [*HELP_DOCS, HELP_DOCS_OUT, HELP_DOCS_BRANCH],
+    "docs build": [*HELP_DOCS, HELP_DOCS_OUT],
+    "docs publish": [*HELP_DOCS, HELP_DOCS_BRANCH],
     "start": [("(none)", "reads no file of the repository: the target and "
                "its default branch are asked of git (another "
                "repository's with the token); the token is "
@@ -6925,6 +7134,21 @@ HELP_EXIT = {
                 "first) or the command line is wrong")],
     "check": [(0, "the verdict passed"), (1, "the verdict failed"),
               HELP_USAGE],
+    "docs": [(0, "the site was written, or published (or nothing had "
+              "changed)"),
+             (1, "a step failed, or the site could not be published"),
+             (2, "the config or a contract is invalid, a branch is refused, "
+              "markdown is not installed, or the command line is wrong")],
+    "docs publish": [(0, "the site was published, or the branch already "
+                      "holds it"),
+                     (1, "a step failed or wrote a page that is not "
+                      f"<slug>.md with front matter, {START_TOKEN_ENV} is "
+                      "not set, or git could not read or push to origin"),
+                     (2, "the branch is refused (the default branch, the "
+                      "branch this runs on, or the default branch cannot be "
+                      "read), the config or a contract is invalid (one "
+                      "error per line), markdown is not installed, or the "
+                      "command line is wrong")],
     "docs build": [(0, "the site was written"),
                    (1, "a step failed, or wrote a page that is not "
                     "<slug>.md with front matter"),
@@ -7070,12 +7294,13 @@ def build_parser():
 
 
 def add_docs_parser(sub):
-    """`docs build`: the static site of the config's docs section."""
+    """`docs build` and `docs publish`: the static site of the config's
+    docs section, written to a directory or pushed to a branch."""
     d = sub.add_parser(
-        "docs", help="build the documentation site of the config's docs "
-        "section", description="The documentation site of the config's "
+        "docs", help="build or publish the documentation site of the "
+        "config's docs section", description="The documentation site of the config's "
         "docs section: the packages' contracts and the pages build steps "
-        "write.", epilog=help_epilog("docs build"),
+        "write.", epilog=help_epilog("docs"),
         formatter_class=HelpFormatter)
     commands = d.add_subparsers(dest="docs_command", metavar="COMMAND")
     commands.required = True
@@ -7091,9 +7316,20 @@ def add_docs_parser(sub):
                    help="the output directory (default: out of the docs "
                         f"section, {DEFAULT_DOCS_OUT}, at the repository "
                         "root)")
-    p.add_argument("--config", default=None,
-                   help=f"config file (default: {CONFIG_PATH} at the "
-                        "repository root)")
+    q = commands.add_parser(
+        "publish", help="build the site and push it to a branch of origin",
+        description="Build the site as docs build does, in a temporary "
+        "directory, and push it to the docs section's branch of origin as "
+        "one commit on top of its history, never forced; when the branch "
+        "already holds the site nothing is pushed. Pushes with the token in "
+        f"${START_TOKEN_ENV}, offered to an https:// origin only. Needs the "
+        "Python package markdown.",
+        epilog=help_epilog("docs publish"), formatter_class=HelpFormatter)
+    q.set_defaults(func=cmd_docs_publish)
+    for each in (p, q):
+        each.add_argument("--config", default=None,
+                          help=f"config file (default: {CONFIG_PATH} at the "
+                               "repository root)")
 
 
 WORKSPACE_FILES = f"""\
