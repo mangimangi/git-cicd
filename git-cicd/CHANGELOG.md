@@ -2,6 +2,16 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.13.1] - 2026-12-23
+
+### Fixed
+- `git-cicd start <job> --repo <url>` without `--branch` finds the default branch of another private repository `CICD_WRITE_TOKEN` can read: the token is offered to `git ls-remote` for that one read, to an `https://` URL only, as an `http.<url>.extraHeader` in git's environment (never argv, a URL, a config file or the output) that replaces the header a CI checkout leaves for its own repository. Before, git used the checkout's credential and the repository read as "not found", so `update-vendored-workspace` could not start the update there. If the host refuses the token, the read is tried once more with git's own credentials (gcd-7573)
+- A repository neither can read fails with one line naming it (without credentials), saying the token in `CICD_WRITE_TOKEN` cannot read it or it does not exist, and to pass `--branch`; when `CICD_READ_TOKEN` is set the line says start does not use it (gcd-7573)
+- Checked for the same fault and free of it: git-vendored's `update-vendored-workspace` script's own reads (each repository's default branch, each vendor source's tags and labels). They go through the installer's `_hv_read_git`, which already drops the checkout's header and offers `CICD_READ_TOKEN` to the URL read, so git-vendored is unchanged; only the `git-cicd start` it calls had the fault (gcd-7573)
+
+### Changed
+- README, "Starting a job from a script or another repository": what the token reads and needs without `--branch` ("Contents: Read" on a private repository); `start --help` says so in short (gcd-7573)
+
 ## [0.13.0] - 2026-12-22
 
 ### Upgrading

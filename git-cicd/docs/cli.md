@@ -410,7 +410,8 @@ options:
 FILES
   (none)
       reads no file of the repository: the target and its default branch are
-      asked of git; the token is $CICD_WRITE_TOKEN
+      asked of git (another repository's with the token); the token is
+      $CICD_WRITE_TOKEN
 
 EXIT STATUS
   0  the run was started

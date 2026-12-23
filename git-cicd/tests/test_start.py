@@ -6,9 +6,14 @@ No test reaches the network: the request is replaced at its one boundary
 Default branches are read with `git ls-remote` from local bare repositories
 that the hosted URLs are rewritten to (`url.<path>.insteadOf`)."""
 
+import base64
+import http.server
 import io
 import json
+import os
+import shutil
 import socket
+import threading
 import urllib.error
 import urllib.request
 
@@ -310,6 +315,200 @@ def test_usage_errors(this, sent, token, capsys, args, message):
     assert code == 2
     assert message in err
     assert sent == []
+
+
+# ── Another private repository's default branch ─────────────────────────────
+
+BASIC = base64.b64encode(f"x-access-token:{TOKEN}".encode()).decode()
+CHECKOUT = "Basic Y2hlY2tvdXQ6b3du"     # what actions/checkout left behind
+HELPER = "Basic " + base64.b64encode(b"me:pw").decode()
+
+
+def pkt(text):
+    return f"{len(text) + 4:04x}{text}".encode()
+
+
+class PrivateHost:
+    """A git host on loopback with one private repository, acme/private,
+    default branch `develop`: it answers only the Authorization header in
+    `accepts`, and as GitHub does otherwise: 401 without a header, `refusal`
+    to any other. `seen` is the headers of each request."""
+
+    def __init__(self):
+        self.accepts, self.refusal, self.seen = f"Basic {BASIC}", 404, []
+        host = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                got = self.headers.get_all("Authorization") or []
+                host.seen.append(got)
+                body = b""
+                if got == [host.accepts]:
+                    self.send_response(200)
+                    self.send_header(
+                        "Content-Type",
+                        "application/x-git-upload-pack-advertisement")
+                    sha = "1" * 40
+                    body = (pkt("# service=git-upload-pack\n") + b"0000"
+                            + pkt(f"{sha} HEAD\0symref=HEAD:"
+                                  "refs/heads/develop\n")
+                            + pkt(f"{sha} refs/heads/develop\n") + b"0000")
+                elif got:
+                    self.send_response(host.refusal)
+                else:
+                    self.send_response(401)
+                    self.send_header("WWW-Authenticate", 'Basic realm="x"')
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0),
+                                                      Handler)
+        self.base = f"http://127.0.0.1:{self.server.server_port}"
+        self.url = f"{self.base}/acme/private"
+        threading.Thread(target=self.server.serve_forever,
+                         daemon=True).start()
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+@pytest.fixture
+def private(this, sent, token, monkeypatch, tmp_path):
+    """The private host, seen from a checkout holding a credential of its
+    own for it. It speaks plain http, so the test lets the token go there,
+    and stands in for a host start has an adapter for. git reads no config
+    of the machine's and uses no proxy."""
+    host = PrivateHost()
+    monkeypatch.setattr(git_cicd, "TOKEN_SCHEMES", ("http://127.0.0.1:",))
+    monkeypatch.setitem(git_cicd.START_ADAPTERS, "127.0.0.1",
+                        git_cicd.github_start_run)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    for name in ("GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GIT_ASKPASS",
+                 "SSH_ASKPASS"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    this.git("config", f"http.{host.base}/.extraheader",
+             f"AUTHORIZATION: {CHECKOUT}")
+    yield host
+    host.close()
+
+
+@pytest.mark.parametrize("count", [None, "1", "junk"])
+def test_a_private_repository_is_read_with_the_token(
+        this, private, sent, monkeypatch, capsys, count):
+    """Only the token's header is sent: not the checkout's, nor one the
+    caller's environment carries."""
+    if count:
+        monkeypatch.setenv("GIT_CONFIG_COUNT", count)
+        monkeypatch.setenv("GIT_CONFIG_KEY_0", "http.extraHeader")
+        monkeypatch.setenv("GIT_CONFIG_VALUE_0", f"Authorization: {CHECKOUT}")
+        monkeypatch.setenv("GIT_CONFIG_PARAMETERS", "'http.extraheader="
+                           f"Authorization: {CHECKOUT}'")
+    code, out, err = start(capsys, "update-vendored", "--repo", private.url)
+    assert (code, err) == (0, "")
+    assert out.startswith("started update-vendored in 127.0.0.1/acme/private "
+                          "on develop: ")
+    assert sent[0]["body"]["ref"] == "develop"
+    assert private.seen == [[f"Basic {BASIC}"]]
+
+
+def test_the_token_is_only_in_gits_environment(this, private, sent, tmp_path,
+                                               monkeypatch, capsys):
+    """Not in any git argv (so in no URL git is given), a config file or
+    the output, in its plain or its header form."""
+    log = tmp_path / "argv.log"
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    wrapper = bin_dir / "git"
+    wrapper.write_text(f"""#!/bin/sh
+printf '%s\\n' "$*" >> '{log}'
+exec '{shutil.which("git")}' "$@"
+""")
+    wrapper.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    config = this.path / ".git" / "config"
+    before = config.read_text()
+    code, out, err = start(capsys, "deploy", "--repo", private.url)
+    assert code == 0
+    private.accepts = "nobody"
+    failed, out2, err2 = start(capsys, "deploy", "--repo", private.url)
+    assert failed == 1
+    argv = log.read_text()
+    assert f"ls-remote --symref {private.url} HEAD" in argv
+    for secret in (TOKEN, BASIC):
+        assert secret not in argv + out + err + out2 + err2
+        assert secret not in sent[0]["url"]
+    assert config.read_text() == before
+    assert "GIT_CONFIG_COUNT" not in os.environ
+
+
+@pytest.mark.parametrize("refusal", [401, 403, 404])
+@pytest.mark.parametrize("read_token", [False, True])
+def test_a_repository_the_token_cannot_read(private, sent, monkeypatch,
+                                            capsys, refusal, read_token):
+    private.accepts, private.refusal = "nobody", refusal
+    if read_token:
+        monkeypatch.setenv("CICD_READ_TOKEN", "read-token-value")
+    url = private.url.replace("http://", "http://user:pw@")
+    monkeypatch.setattr(git_cicd, "TOKEN_SCHEMES", ("http://user:pw@",))
+    code, out, err = start(capsys, "deploy", "--repo", url)
+    assert (code, out) == (1, "")
+    assert err == (
+        f"git-cicd start: could not read the default branch of {private.url}:"
+        " the token in CICD_WRITE_TOKEN cannot read this repository, or it "
+        "does not exist"
+        + (" (CICD_READ_TOKEN is set, but start uses only CICD_WRITE_TOKEN)"
+           if read_token else "") + "; pass --branch\n")
+    assert sent == []
+
+
+def test_gits_own_credentials_when_the_token_is_refused(
+        this, private, sent, tmp_path, capsys):
+    """A credential helper still reads what it read before the token was
+    offered, and is never told to forget its credential."""
+    this.git("config", "--unset-all", f"http.{private.base}/.extraheader")
+    log = tmp_path / "helper.log"
+    this.git("config", "credential.helper",
+             f"!f() {{ echo \"$1\" >> '{log}'; test \"$1\" != get || "
+             "printf 'username=me\\npassword=pw\\n'; }; f")
+    private.accepts, private.refusal = HELPER, 401
+    code, out, _ = start(capsys, "deploy", "--repo", private.url)
+    assert code == 0 and " on develop: " in out
+    assert private.seen[0] == [f"Basic {BASIC}"]
+    assert private.seen[-1] == [HELPER]
+    assert "erase" not in log.read_text().split()
+
+
+def test_an_unreachable_host_is_not_called_unreadable(private, sent, capsys):
+    private.close()
+    code, _, err = start(capsys, "deploy", "--repo", private.url)
+    assert code == 1
+    assert err.startswith("git-cicd start: could not read the default branch "
+                          f"of {private.url} (fatal: unable to access ")
+    assert "CICD_WRITE_TOKEN" not in err
+    assert err.endswith("; pass --branch\n") and err.count("\n") == 1
+
+
+@pytest.mark.parametrize("url", [None, "http://github.com/acme/other",
+                                 "git@github.com:acme/other"])
+def test_the_token_is_offered_to_no_other_read(this, sent, token, monkeypatch,
+                                               capsys, url):
+    """This repository is read as before, and a URL that is not https never
+    gets the token."""
+    if url:
+        this.git("config", "--add",
+                 f"url.{this.path.parent}/other.git.insteadOf", url)
+    monkeypatch.setattr(git_cicd, "token_git_env", None)  # a call would fail
+    code, out, _ = start(capsys, "deploy", *(["--repo", url] if url else []))
+    assert code == 0
+    assert (" on develop: " if url else " on trunk: ") in out
 
 
 # ── As a subprocess (the command line, no network) ─────────────────────────
