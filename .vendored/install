@@ -16,21 +16,13 @@ Usage:
     registered updates it. Surrounding whitespace is trimmed from the
     arguments.
 
-    Moving a vendor to a package: <url|owner/repo>:<package> for a vendor
-    registered under the package's name as the root vendor of a repository
-    named after it (as mangimangi/git-semver is the vendor git-semver, or
-    mangimangi/git-cicd the vendor git-cicd) moves that vendor to the
-    package: the package's latest (or --version) is installed in its place,
-    its registry becomes the one the package ships (the repository's own
-    fields, as automerge, kept), its config is the repository's as it was,
-    and the files of its old install that the package's install does not
-    list are removed.
-
-    `all` and `git-vendored` also cover a git-vendored that is installed
-    (.vendored/install or .vendored/manifests/git-vendored.version) but not
-    registered, as after a bootstrap with install.sh: it is updated first
-    and registered (.vendored/manifests/git-vendored.registry, and
-    .vendored/configs/git-vendored.json as `{}` when missing).
+    An install made before the packages of mangimangi/git-cicd is refused
+    in one line, with nothing changed: a vendor registered to a retired
+    repository (mangimangi/git-vendored, mangimangi/git-semver,
+    mangimangi/git-host) or to the root of mangimangi/git-cicd, and a
+    git-vendored that is installed but not registered. The way in is the
+    bootstrap from mangimangi/git-cicd (README, "An install that is
+    refused").
 
 Output (key=value lines for workflow consumption):
     vendor=<name>
@@ -1101,6 +1093,14 @@ def resolve_deps(deps, token, mode, installing_set=None, private=False):
         if installing_set is None:
             installing_set = []
         for dep_name, dep_info in missing:
+            # Before any is installed: a source nothing is installed from.
+            why = dep_info.get("repo") and refused_source(
+                *_dep_target(dep_name, dep_info))
+            if why:
+                print(f"::error::Dependency '{dep_name}' names {why}; "
+                      f"it was not installed. {REFUSED_REMEDY}")
+                sys.exit(1)
+        for dep_name, dep_info in missing:
             dep_repo = dep_info.get("repo")
             if not dep_repo:
                 print(f"::error::Dependency '{dep_name}' has no repo field")
@@ -1820,20 +1820,11 @@ def install_branch_for(result, vendors):
 
 def install_existing_vendor(vendor_name, vendor_config, requested_version,
                             force=False, deps_mode=None, installing_set=None,
-                            post_install_only=False, allow_labelled=False,
-                            moving=False):
+                            post_install_only=False, allow_labelled=False):
     """Update path: resolve version, skip if current, run install.sh.
 
-    `moving`: the vendor is being moved to the (repo, package) of
-    `vendor_config` from another source (move_vendor): its config file is
-    set aside while install.sh runs, so the installer writes the one it
-    ships (with its registry) as on a first install; the registry is taken
-    from it (refresh_registry) and the repository's file is put back byte
-    for byte; then the files of the old manifest the new one does not list
-    are removed.
-
     When install.sh fails, the vendor's config, registry and config.json
-    are put back as they were (restore_vendor_state), moving or not.
+    are put back as they were (restore_vendor_state).
     """
     if installing_set is None:
         installing_set = []
@@ -1858,7 +1849,7 @@ def install_existing_vendor(vendor_name, vendor_config, requested_version,
     recorded = read_manifest_commit(vendor_name)
 
     if (requested_version == "latest" and not resolved.override
-            and not moving and goes_down(current_version, target_version)):
+            and goes_down(current_version, target_version)):
         # An update to latest never goes down a version (gcd-dd2d.2): a
         # registry still naming a source whose newest release is older
         # than the install would undo it. --force does not lift this; a
@@ -1905,12 +1896,6 @@ def install_existing_vendor(vendor_name, vendor_config, requested_version,
         print(f"{vendor_name}: {current_version or 'none'} -> {target_version}")
         snapshot = snapshot_vendor_state(vendor_name)
         coordinator = _coordinator_hash()
-        old_files = read_manifest(vendor_name) if moving else None
-        config_path = os.path.join(CONFIGS_DIR, f"{vendor_name}.json")
-        if moving and snapshot["config"] is not None:
-            print(f"  {config_path} set aside while the package's installer "
-                  "runs (so it ships its registry); put back after")
-            os.remove(config_path)
         try:
             given, given_ref = installer_ref(resolved, package)
             manifest_files = download_and_run_install(
@@ -1919,7 +1904,7 @@ def install_existing_vendor(vendor_name, vendor_config, requested_version,
                 ref=given_ref, package=package)
         except BaseException:
             # A failed install leaves the vendor's config, registry and
-            # config.json as they were (moving or not).
+            # config.json as they were.
             restore_vendor_state(vendor_name, snapshot)
             raise
         # Read now: the checkout is removed before a re-exec below.
@@ -1928,20 +1913,12 @@ def install_existing_vendor(vendor_name, vendor_config, requested_version,
     # The registry and manifest become those of the installed version.
     # Done before a re-exec so the new coordinator sees them.
     registry = refresh_registry(vendor_name, vendor_config, snapshot)
-    if moving and snapshot["config"] is not None:
-        # The repository's config, byte for byte: only the registry the
-        # package's installer shipped in it was taken.
-        with open(config_path, "wb") as f:
-            f.write(snapshot["config"])
-
     # Process manifest if install.sh wrote one: it replaces the old one.
     if manifest_files:
         validate_manifest(manifest_files)
         write_manifest(vendor_name, manifest_files)
         write_manifest_version(vendor_name, target_version)
         write_manifest_commit(vendor_name, resolved.commit)
-        if moving:
-            remove_unlisted(old_files, manifest_files)
     else:
         drop_missing_from_manifest(vendor_name)
 
@@ -2840,69 +2817,6 @@ def registered_vendor_for_repo(repo, vendors, name=None, package=None):
     return None
 
 
-def vendor_to_move(repo, vendors, name=None, package=None):
-    """The vendor `<repo>:<package>` moves to a package, or None.
-
-    It is the vendor registered under the name the add path would use
-    (--name, else the package's name) as the root vendor (no package) of a
-    repository whose name is the package's: an install of the package from
-    before it was a package of `repo` (git-semver from mangimangi/git-semver,
-    moved to mangimangi/git-cicd:git-semver; or git-cicd, the root vendor of
-    mangimangi/git-cicd, moved to its package git-cicd). None for a root
-    vendor address, or when (`repo`, `package`) is registered already (that
-    vendor is updated).
-    """
-    if not package:
-        return None
-    for vcfg in vendors.values():
-        if vcfg.get("repo") == repo and vcfg.get("package") == package:
-            return None
-    key = name or vendor_name_for(repo, package)
-    vcfg = vendors.get(key)
-    if (vcfg is None or vcfg.get("package") or not vcfg.get("repo")
-            or vendor_name_for(vcfg["repo"]) != package):
-        return None
-    return key
-
-
-def move_vendor(name, vendor_config, repo, package, args):
-    """Move vendor `name` to the package `package` of `repo`.
-
-    Installs the package (latest, or --version) in place of the vendor's
-    old install, always (its version may be the old one's), through the
-    update path with `moving` set (install_existing_vendor). The result is
-    marked `moved`.
-    """
-    old = vendor_config["repo"]
-    print(f"{name} is registered for {old}; moving it to "
-          f"{format_address(repo, package)}")
-    moved = {**_marked(name, vendor_config, args.private), "repo": repo,
-             "package": package}
-    result = install_existing_vendor(name, moved, args.version, True,
-                                     deps_mode=args.deps,
-                                     allow_labelled=args.allow_labelled,
-                                     moving=True)
-    # Its installer ran with the config set aside: the workflows are
-    # generated again from the repository's (regenerate_after_install).
-    result["moved"] = True
-    return result
-
-
-def remove_unlisted(old_files, new_files):
-    """Remove the files of a moved vendor's old install the new one lacks.
-
-    Each path the old manifest listed and the new one does not is removed
-    when it is a file (or a link), and said.
-    """
-    keep = set(new_files or [])
-    for path in old_files or []:
-        if path in keep or not (os.path.isfile(path) or os.path.islink(path)):
-            continue
-        os.remove(path)
-        print(f"  removed {path} (the old install's; the package does not "
-              "install it)")
-
-
 def _is_repo_spec(arg):
     """Check if an argument names a repository: owner/repo or a git URL.
 
@@ -2913,64 +2827,49 @@ def _is_repo_spec(arg):
     return "/" in arg or _is_url(arg)
 
 
-# git-vendored's own registry, as this repository's install carries it
-# (.vendored/manifests/git-vendored.registry). Used to register a
-# git-vendored that is installed but has no registry or config: install.sh
-# does not self-register, so a bootstrapped repository has none.
 GIT_VENDORED = "git-vendored"
-GIT_VENDORED_REGISTRY = {
-    "repo": "mangimangi/git-vendored",
-    "install_branch": "chore/install-git-vendored",
-    "protected": [".vendored/**", ".github/workflows/install-vendored.yml",
-                  ".github/workflows/check-vendor.yml"],
-    "allowed": [".vendored/config.json"],
-}
 
 
-def _repo_key(repo):
-    """A repo spec compared loosely: its git URL, `.git` and `/` stripped."""
-    url = vendor_git_url(str(repo or "").strip()).rstrip("/")
-    if url.endswith(".git"):
-        url = url[:-4]
-    return url.lower()
+def refuse_unsupported(target, vendors, name=None):
+    """Stop, with nothing changed, when this run meets an install (or is
+    given a source) from before the packages of mangimangi/git-cicd.
 
-
-def unregistered_git_vendored(vendors):
-    """git-vendored's registry when it is installed but not registered.
-
-    Installed: .vendored/install is a file or
-    .vendored/manifests/git-vendored.version exists. Registered: a vendor
-    has the key `git-vendored` (whatever its repo: it is not overwritten) or
-    a repo naming git-vendored. Returns None when there is nothing to
-    register.
+    Checked before anything is read from a source or written: the vendors
+    this run names (`all`: every one; an address: the vendor registered for
+    it or under the name it would be added as) whose registry names a source
+    refused_source refuses, a git-vendored that is installed
+    (.vendored/install or .vendored/manifests/git-vendored.version) but not
+    registered, and an address that is itself refused. One line names each
+    state and the remedy.
     """
-    installed = (os.path.isfile(".vendored/install") or os.path.isfile(
-        os.path.join(MANIFESTS_DIR, f"{GIT_VENDORED}.version")))
-    if not installed or GIT_VENDORED in vendors:
-        return None
-    ours = _repo_key(GIT_VENDORED_REGISTRY["repo"])
-    for vcfg in vendors.values():
-        # A package of that repository is another vendor, not git-vendored.
-        if _repo_key(vcfg.get("repo")) == ours and not vcfg.get("package"):
-            return None
-    return dict(GIT_VENDORED_REGISTRY)
-
-
-def register_git_vendored(registry):
-    """Register git-vendored: its .registry and a `{}` config when missing.
-
-    Written before the update, so it is registered also when it is already
-    at the target version (and skipped); an update then makes the registry
-    that of the installed version (refresh_registry).
-    """
-    print(f"{GIT_VENDORED} is installed but not registered; registering it "
-          f"({registry['repo']})")
-    write_registry(GIT_VENDORED, registry)
-    config_path = os.path.join(CONFIGS_DIR, f"{GIT_VENDORED}.json")
-    if not os.path.isfile(config_path):
-        os.makedirs(CONFIGS_DIR, exist_ok=True)
-        with open(config_path, "w") as f:
-            f.write("{}\n")
+    named = dict(vendors)
+    covers_git_vendored = target in ("all", GIT_VENDORED)
+    states = []
+    if target != "all" and _is_repo_spec(target):
+        repo, package = parse_address(target)
+        key = name or vendor_name_for(repo, package)
+        named = {n: v for n, v in vendors.items() if n == key
+                 or (v.get("repo"), v.get("package")) == (repo, package)}
+        covers_git_vendored = key == GIT_VENDORED
+        why = refused_source(repo, package)
+        if why and not named:
+            states.append(f"{target} is {why}")
+    elif target != "all":
+        named = {target: vendors[target]} if target in vendors else {}
+    for vendor_name, registry in named.items():
+        why = refused_source(registry.get("repo"), registry.get("package"))
+        if why:
+            states.append(f"{vendor_name} is registered to {why}")
+    installed = (os.path.isfile(_HV_INSTALLED)
+                 or os.path.isfile(_HV_VERSION_FILE))
+    if covers_git_vendored and installed and not any(
+            n == GIT_VENDORED or v.get("package") == GIT_VENDORED
+            for n, v in vendors.items()):
+        states.append(f"{GIT_VENDORED} is installed but not registered")
+    if states:
+        print(f"::error::{'; '.join(states)}. Nothing was changed. "
+              f"{REFUSED_REMEDY}")
+        sys.exit(1)
 
 
 def _marked(vendor_name, vendor_config, private):
@@ -3109,21 +3008,11 @@ def main():
         sys.exit(1)
 
 
-def _run_vendors(args, vendors, registered_name, gv_registry, moving=None):
-    """[(name, vendor_config)] of the vendors this run names, as run() does.
-
-    A vendor `moving` to a package is named by its new address.
-    """
+def _run_vendors(args, vendors, registered_name):
+    """[(name, vendor_config)] of the vendors this run names, as run() does."""
     target = args.target
-    if moving:
-        repo, package = parse_address(target)
-        return [(moving, {**vendors[moving], "repo": repo,
-                          "package": package})]
     if target == "all":
-        named = list(vendors.items())
-        if gv_registry:
-            named.insert(0, (GIT_VENDORED, gv_registry))
-        return named
+        return list(vendors.items())
     if _is_repo_spec(target):
         if registered_name:
             return [(registered_name, vendors[registered_name])]
@@ -3132,8 +3021,6 @@ def _run_vendors(args, vendors, registered_name, gv_registry, moving=None):
         if package:
             vendor_config["package"] = package
         return [(args.name or vendor_name_for(repo, package), vendor_config)]
-    if gv_registry:
-        return [(GIT_VENDORED, gv_registry)]
     if target in vendors:
         return [(target, vendors[target])]
     return []
@@ -3145,19 +3032,15 @@ def regenerate_after_install(results, post_install_only=False):
     None, or why `git-cicd generate` failed (regenerate_workflows). Nothing
     is run without git-cicd installed, or when no vendor changed. When
     git-cicd is the last vendor this run changed, its own installer has just
-    generated them and nothing is run again, unless git-cicd was moved to a
-    package (its installer generated them with its config set aside, see
-    move_vendor); a --post-install-only re-exec does not know the order of
-    the installs, so it always runs generate.
+    generated them and nothing is run again; a --post-install-only re-exec does
+    not know the order of the installs, so it always runs generate.
     """
     if not git_cicd_installed():
         return None
     changed = [r["vendor"] for r in results if r.get("changed")]
     if not changed:
         return None
-    last = [r for r in results if r.get("changed")][-1]
-    if (changed[-1] == "git-cicd" and not post_install_only
-            and not last.get("moved")):
+    if changed[-1] == "git-cicd" and not post_install_only:
         print("git-cicd generate: not run again (git-cicd's own installer "
               "ran it, after every other vendor this run installed)")
         return None
@@ -3201,6 +3084,11 @@ def run(args, parser):
         refuse_pr_under_override()
         require_write_token_in_ci(args.allow_workflow_token)
 
+    if not args.post_install_only:
+        # Before the migrations below, so a refused run changes nothing.
+        refuse_unsupported(args.target, load_config().get("vendors", {}),
+                           args.name)
+
     # Migrate monolithic config.json to per-vendor configs/ if needed
     if _should_migrate_config():
         with open(CONFIG_PATH) as f:
@@ -3243,34 +3131,19 @@ def run(args, parser):
         return
 
     registered_name = None
-    moving = None
     repo, package = parse_address(args.target)
     if args.target != "all" and _is_repo_spec(args.target):
-        moving = vendor_to_move(repo, vendors, args.name, package)
-        if moving is None:
-            registered_name = registered_vendor_for_repo(repo, vendors,
-                                                         args.name, package)
+        registered_name = registered_vendor_for_repo(repo, vendors,
+                                                     args.name, package)
 
-    # An installed git-vendored with no registry or config is treated as
-    # registered: `all` and `git-vendored` by name update and register it.
-    gv_registry = None
-    if args.target in ("all", GIT_VENDORED):
-        gv_registry = unregistered_git_vendored(vendors)
-    prepare_overrides(_run_vendors(args, vendors, registered_name or moving,
-                                   gv_registry, moving))
-    if gv_registry:
-        register_git_vendored(gv_registry)
+    prepare_overrides(_run_vendors(args, vendors, registered_name))
 
     if args.target == "all":
         # Update all registered vendors
-        if not vendors and not gv_registry:
+        if not vendors:
             print("No vendors configured in .vendored/config.json")
             sys.exit(0)
         sorted_names = topological_sort(vendors)
-        if gv_registry:
-            # git-vendored first, before the rest in dependency order
-            vendors = {GIT_VENDORED: gv_registry, **vendors}
-            sorted_names = [GIT_VENDORED] + sorted_names
         results = []
         refused = []
         unreadable = []
@@ -3307,11 +3180,6 @@ def run(args, parser):
                 print(f"::error::{name} could not be read ({reason}); it was "
                       "not installed")
             sys.exit(1)
-    elif moving:
-        # A root vendor of another repository, moved to the package
-        result = move_vendor(moving, vendors[moving], repo, package, args)
-        output_result(result)
-        results = [result]
     elif _is_repo_spec(args.target) and registered_name:
         # Repo (URL or owner/repo) of a registered vendor — update path
         name = registered_name
@@ -3332,16 +3200,6 @@ def run(args, parser):
                                     private=args.private,
                                     allow_labelled=args.allow_labelled,
                                     package=package)
-        output_result(result)
-        results = [result]
-    elif gv_registry:
-        # git-vendored by name, installed but just registered — update path
-        result = install_existing_vendor(
-            GIT_VENDORED, _marked(GIT_VENDORED, gv_registry, args.private),
-            args.version, args.force,
-            deps_mode=args.deps,
-            allow_labelled=args.allow_labelled
-        )
         output_result(result)
         results = [result]
     elif args.target in vendors:
@@ -3391,7 +3249,6 @@ def run(args, parser):
 
 HANDOVER_ENV = "GIT_VENDORED_HANDOVER"
 _HV_NAME = "git-vendored"
-_HV_DEFAULT_REPO = "mangimangi/git-vendored"
 _HV_INSTALLED = ".vendored/install"
 _HV_VERSION_FILE = ".vendored/manifests/git-vendored.version"
 _HV_REGISTRY_FILE = ".vendored/manifests/git-vendored.registry"
@@ -3403,16 +3260,47 @@ _HV_ALLOW_LABELLED = "--allow-labelled"
 _HV_SKIP_OPTIONS = {"--list", "--post-install-only", "-h", "--help"}
 _HV_REPAIR = (
     "Repair with the bootstrap installer, from the repository's root:\n"
-    "  git clone --depth 1 --branch v<X.Y.Z> <git-vendored URL> <tmpdir>\n"
-    "  VENDOR_CHECKOUT=<tmpdir> bash <tmpdir>/install.sh <X.Y.Z>"
+    "  git clone --depth 1 --branch git-vendored/v<X.Y.Z> <repository URL> <tmpdir>\n"
+    "  VENDOR_CHECKOUT=<tmpdir> bash <tmpdir>/git-vendored/install.sh <X.Y.Z>"
 )
-# The same, when git-vendored is a package of the repository its registry
-# names (`package`, as `git-vendored` of mangimangi/git-cicd).
-_HV_PACKAGE_REPAIR = (
-    "Repair with the bootstrap installer, from the repository's root:\n"
-    "  git clone --depth 1 --branch {package}/v<X.Y.Z> <repository URL> <tmpdir>\n"
-    "  VENDOR_CHECKOUT=<tmpdir> bash <tmpdir>/{package}/install.sh <X.Y.Z>"
+
+# What git-vendored, git-semver and git-cicd are installed from: the packages
+# of one repository, which has no root vendor any more. The repositories
+# they were released from before are retired (archived and private): nothing
+# registers or reads them.
+PACKAGES_REPO = "mangimangi/git-cicd"
+RETIRED_REPOS = ("mangimangi/git-vendored", "mangimangi/git-semver",
+                 "mangimangi/git-host")
+REFUSED_REMEDY = (
+    "Remove the registration, if there is one, and "
+    f"bootstrap from {PACKAGES_REPO} (git-vendored's README, \"An install "
+    "that is refused\")"
 )
+_GITHUB_PREFIX = re.compile(
+    r"(?:(?:https?|ssh|git)://(?:[^/@]*@)?github\.com(?::\d+)?/"
+    r"|(?:[^/@:]*@)?github\.com:)")
+
+
+def _github_name(repo):
+    """owner/repo of a github.com spec in any form, lower case; any other
+    spec as it is, lower case."""
+    name = str(repo or "").strip().lower()
+    match = _GITHUB_PREFIX.match(name)
+    if match:
+        name = name[match.end():]
+    return re.sub(r"\.git$", "", name.rstrip("/"))
+
+
+def refused_source(repo, package=None):
+    """What `repo` (and `package`) is when nothing is installed from it: a
+    retired repository, or the root of PACKAGES_REPO; None for any other."""
+    name = _github_name(repo)
+    if name in RETIRED_REPOS:
+        return f"the retired repository {name}"
+    if name == PACKAGES_REPO and not package:
+        return (f"the root of {PACKAGES_REPO}, which is installed only by "
+                "package")
+    return None
 
 
 def _hv_parse(argv):
@@ -3568,13 +3456,12 @@ def _hv_scrub(text, token):
     return text
 
 
-def _hv_fail(repo, what, detail, package=None):
+def _hv_fail(repo, what, detail):
     print(f"::error::git-vendored handover: cannot {what} {repo}")
     if detail:
         print(detail)
     print("The installed installer is not used in its place.")
-    print(_HV_PACKAGE_REPAIR.format(package=package) if package
-          else _HV_REPAIR)
+    print(_HV_REPAIR)
     sys.exit(1)
 
 
@@ -3636,7 +3523,7 @@ def _hv_resolve(repo, url, requested, token, allow_labelled=False,
     found, why = find_override(_HV_NAME, url, token, package)
     if why:
         _hv_fail(repo, f"use {overrides_value()[0]} for",
-                 _hv_scrub(why, token), package)
+                 _hv_scrub(why, token))
     if found:
         ref, sha = found
         print(f"::warning::git-vendored: handing over to override {ref} "
@@ -3646,12 +3533,11 @@ def _hv_resolve(repo, url, requested, token, allow_labelled=False,
         ["git", "ls-remote", "--tags", url],
         capture_output=True, text=True, env=env))
     if listed.returncode != 0:
-        _hv_fail(repo, "list the tags of", _hv_scrub(listed.stderr, token),
-                 package)
+        _hv_fail(repo, "list the tags of", _hv_scrub(listed.stderr, token))
     labels, why = read_labels(url, token)
     if labels is None:
         _hv_fail(repo, f"read the labels ({LABELS_FILE}) of",
-                 _hv_scrub(why, token), package)
+                 _hv_scrub(why, token))
     prefix = f"{package}/" if package else ""
     bare = requested
     if prefix and bare.startswith(prefix):
@@ -3661,14 +3547,14 @@ def _hv_resolve(repo, url, requested, token, allow_labelled=False,
     choice = choose_version(_parse_ls_remote(listed.stdout), labels, bare,
                             prefix)
     if choice.problem in ("no-tag", "no-versions"):
-        _hv_fail(repo, f"find version {requested} in", "", package)
+        _hv_fail(repo, f"find version {requested} in", "")
     if choice.problem == "all-labelled":
         lines = []
         for version, ruling in choice.passed:
             lines += [f"{version}: {line.strip()}"
                       for line in _hv_lines(ruling, token)]
         _hv_fail(repo, "find a version no label rules out of",
-                 "\n".join("  " + line for line in lines), package)
+                 "\n".join("  " + line for line in lines))
     if choice.problem == "labelled":
         lines = _hv_lines(choice.ruling, token)
         if not allow_labelled:
@@ -3676,7 +3562,7 @@ def _hv_resolve(repo, url, requested, token, allow_labelled=False,
                      "label) of", "\n".join(lines + [
                          f"To install it anyway, name it with --version "
                          f"{requested} {_HV_ALLOW_LABELLED}. Nothing was "
-                         "changed."]), package)
+                         "changed."]))
         print(f"::warning::git-vendored {choice.version} is ruled out by a "
               f"label; handing over to it because {_HV_ALLOW_LABELLED} was "
               "given:")
@@ -3725,8 +3611,12 @@ def handover(argv=None):
         return None
     target, requested, force, allow_labelled = parsed
     registry = _hv_registry()
-    repo = str(registry.get("repo") or _HV_DEFAULT_REPO)
+    repo = str(registry.get("repo") or "")
     package = str(registry.get("package") or "") or None
+    if not repo or refused_source(repo, package):
+        # not registered, or to a source nothing is installed from: the
+        # installer proper refuses (refuse_unsupported) before reading it
+        return None
     url = _hv_url(repo)
     if package:
         # git-vendored is the package: named by its address, not the
@@ -3771,12 +3661,12 @@ def handover(argv=None):
             cloned = _hv_fetch_commit(url, sha, checkout, token)
         if cloned.returncode != 0:
             _hv_fail(repo, f"fetch {shown} of",
-                     _hv_scrub(cloned.stderr, token), package)
+                     _hv_scrub(cloned.stderr, token))
         installer = (f"{package}/templates/install" if package
                      else "templates/install")
         script = os.path.join(checkout, *installer.split("/"))
         if not os.path.isfile(script):
-            _hv_fail(repo, f"find {installer} at {shown} of", "", package)
+            _hv_fail(repo, f"find {installer} at {shown} of", "")
         print(f"git-vendored {installed or '(none)'} -> {version}: handing "
               f"the update over to git-vendored {shown}")
         sys.stdout.flush()

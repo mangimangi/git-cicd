@@ -1581,9 +1581,11 @@ def _article(word):
 
 
 def decide(config, root, trigger, target, source, base, head, files=None,
-           diff_error=None, job=None, cron=None):
+           diff_error=None, job=None, cron=None, any_target=False):
     """Decide every declared job for the trigger, one decision each, with a
     reason. Return the decision record (what `decide --json` prints).
+    any_target (a local check's --any-target) leaves the jobs' branches
+    unapplied on open and merge and changes nothing else.
 
     On open and merge a job the trigger and branches allow is forced, in this
     order, by a change to the config, to its own setup or step files or to the
@@ -1626,7 +1628,7 @@ def decide(config, root, trigger, target, source, base, head, files=None,
         forced = forced_reason(job, files or [], config_paths) or force
         if trigger not in job["on"]:
             needed, reason = False, f"not {_article(trigger)} {trigger} job"
-        elif not match_any(job["branches"], target or ""):
+        elif not any_target and not match_any(job["branches"], target or ""):
             needed, reason = False, f"target {target} does not match branches"
         elif forced:
             needed, reason = True, forced
@@ -1747,6 +1749,26 @@ def absent_secrets(declared):
     """The declared secrets that are unset or empty in the caller's
     environment (names only)."""
     return [n for n in declared if not os.environ.get(n)]
+
+
+# The state of a needed job a local check leaves out: a secret it declares is
+# not set there. It is neither a pass nor a failure.
+NOT_RUN_LOCALLY = "not run locally"
+
+
+def left_out_result(name, facts, absent):
+    """The result of a needed job a local check does not run because the
+    declared secrets `absent` (names only) are not set."""
+    return dict(not_run_result(name, facts, None), state=NOT_RUN_LOCALLY,
+                absent_secrets=absent)
+
+
+def left_out_note(left_out):
+    """The summary line of a local check's jobs left out for a missing
+    secret: left_out is {job name: [secret names]}."""
+    return (f"{NOT_RUN_LOCALLY}, a declared secret is not set: "
+            + "; ".join(f"{name} ({', '.join(absent)})"
+                        for name, absent in left_out.items()))
 
 
 def script_env(job_name, facts, changed_files_path, inputs=None,
@@ -2955,6 +2977,10 @@ def job_rows(config, decision, results, root=None, repo=None):
                 state = r.get("state")
                 if state == "passed":
                     row.update(state="passed", detail="")
+                elif state == NOT_RUN_LOCALLY:
+                    # the names are the row's own detail, not notes under it
+                    row.update(state=NOT_RUN_LOCALLY, seconds=None, notes=[],
+                               detail="; ".join(secret_notes(absent)))
                 elif state == "could not run":
                     row.update(state="could not run", detail=(
                         "setup failed" if setup or not r.get("error")
@@ -2963,7 +2989,7 @@ def job_rows(config, decision, results, root=None, repo=None):
                     row.update(state="failed", detail=(
                         f"step {r.get('failed_step')}, "
                         + _exit_text(r.get("exit_code"), r.get("error"))))
-                if row["state"] != "passed" and absent:
+                if row["state"] in ("failed", "could not run") and absent:
                     # The failure names the secrets that were not set: a
                     # job with one unset goes on, so this is where it shows.
                     row["detail"] += "; " + "; ".join(secret_notes(absent))
@@ -3007,10 +3033,13 @@ def verdict_line(rows, decision, workflow_ok, local=False):
                        else "no jobs are declared"))
     else:
         parts = [f"{len(needed)} of {total} jobs needed"]
-        for state in ("passed", "failed", "could not run"):
+        for state in ("passed", "failed", "could not run", NOT_RUN_LOCALLY):
             if counts.get(state):
                 parts.append(f"{counts[state]} {state}")
-        text = f"{word} - " + ", ".join(parts)
+        text = f"{word} - "
+        if counts.get(NOT_RUN_LOCALLY) == len(needed):
+            text += "nothing was run: "
+        text += ", ".join(parts)
         if nonblocking_bad:
             text += f" ({nonblocking_bad} non-blocking)"
     if not workflow_ok:
@@ -3097,7 +3126,7 @@ def format_markdown(rows, verdict, workflow_text, setup_note=False,
         state = r["state"] + ("" if r["blocking"] else " (non-blocking)")
         time_text = _secs(r["seconds"]) if r["seconds"] is not None else ""
         runner = r.get("runner")
-        ran = "" if r["state"] == "not needed" else \
+        ran = "" if r["state"] in ("not needed", NOT_RUN_LOCALLY) else \
             RUNNER_TEXT.get(runner, _md_code(runner) if runner else "")
         lines.append(f"| {_md_code(r['display'])} | {_md(state)} | "
                      f"{time_text} | {ran} | {_md(r['detail'])} |")
@@ -3319,14 +3348,16 @@ def default_base(root, target):
 
 
 def check(config, root, target=None, source=None, base=None, head=None,
-          job=None, force=False, setup=False):
+          job=None, force=False, setup=False, any_target=False):
     """Decide, run the needed jobs one after another, report. Return the
     exit code (0 passed, 1 failed).
 
     job is None (every job) or a list of job names (exactly those are
     considered). With force, every considered job of the open trigger runs
-    whatever its branches and its paths say, and the report says so on a
-    line of its own."""
+    whatever its branches and its paths say; with any_target only the
+    branches are not applied. The decision and the report say either on a
+    line of its own. A needed job with a declared secret that is not set is
+    not run, and does not fail the verdict."""
     selected = list(dict.fromkeys(job or []))
     for name in selected:
         if name not in config["jobs"]:
@@ -3343,7 +3374,8 @@ def check(config, root, target=None, source=None, base=None, head=None,
 
     files, diff_error = changed_files(root, base_sha, head_sha)
     decision = decide(config, root, "open", target, source, base_sha,
-                      head_sha, files=files, diff_error=diff_error)
+                      head_sha, files=files, diff_error=diff_error,
+                      any_target=any_target)
     picked = ", ".join(f"--job {n}" for n in selected)
     for d in decision["jobs"]:
         if selected and d["name"] not in selected:
@@ -3352,16 +3384,31 @@ def check(config, root, target=None, source=None, base=None, head=None,
               and "open" in config["jobs"][d["name"]]["on"]):
             d.update(needed=True, reason="forced with --force (branches "
                                          "and paths not applied)")
+    notes = decision["ignored"] = []
+    if any_target:
+        notes.append("--any-target: branches were not applied, so this "
+                     "verdict is not the host's for target "
+                     f"{target}")
     if force:
-        decision.setdefault("ignored", []).append(
+        notes.append(
             "--force: branches and paths were not applied, so this verdict "
             "is not the one the host would compute")
+    left_out = {}
+    for name in needed_jobs(decision):
+        absent = absent_secrets(config["jobs"][name]["secrets"])
+        if absent:
+            left_out[name] = absent
+    if left_out:
+        notes.append(left_out_note(left_out))
     print(format_decision(decision), flush=True)
 
     facts = {"trigger": "open", "target": target, "source": source,
              "base": base_sha, "head": head_sha}
     results = {}
     for name in needed_jobs(decision):
+        if name in left_out:
+            results[name] = left_out_result(name, facts, left_out[name])
+            continue
         results[name] = run_job(config, root, name, facts, setup=setup,
                                 files=files or [])
     print("", flush=True)
@@ -3371,8 +3418,9 @@ def check(config, root, target=None, source=None, base=None, head=None,
 
 
 def nothing_run_reason(decision):
-    """Why a local check ran no job, in plain words, naming --force when a
-    job of the trigger was left out by its branches or its paths."""
+    """Why a local check ran no job, in plain words, naming the flag that
+    runs a job of the trigger left out by its branches (--any-target,
+    --force) or by its paths (--force)."""
     target = decision.get("target")
     considered = [d for d in decision["jobs"]
                   if not d["reason"].startswith(("not selected (",
@@ -3384,7 +3432,9 @@ def nothing_run_reason(decision):
     hint = " (run with --force to run them anyway)"
     branch_reason = f"target {target} does not match branches"
     if all(d["reason"] == branch_reason for d in considered):
-        return f"no job is for target {target}" + hint
+        return (f"no job is for target {target} (run with --any-target to "
+                "leave only branches unapplied, or with --force to run them "
+                "anyway)")
     reasons = []
     for d in considered:
         if d["reason"] == branch_reason:
@@ -5528,7 +5578,8 @@ def cmd_check(args, root):
     config = load_config(root, args.config)
     return check(config, root, target=args.target, source=args.source,
                  base=args.base, head=args.head, job=args.job,
-                 force=args.force, setup=args.setup)
+                 force=args.force, setup=args.setup,
+                 any_target=args.any_target)
 
 
 def add_change_args(p, required=True):
@@ -7378,12 +7429,21 @@ def build_parser():
     p.add_argument("--head", help="head revision (default: HEAD)")
     p.add_argument("--job", metavar="NAME", action="append",
                    help="consider only this job; give it more than once for "
-                        "several (without --force each is still bound by "
-                        "its branches and paths)")
+                        "several (each is still bound by its branches and "
+                        "paths, unless --any-target or --force says "
+                        "otherwise)")
+    p.add_argument("--any-target", action="store_true",
+                   help="do not apply the jobs' branches, and decide the "
+                        "rest as the host does (trigger, paths, "
+                        "needs_nothing, what forces a job); the report says "
+                        "so. With --job: only those jobs, decided so. With "
+                        "--force: --force decides, it sets paths aside too")
     p.add_argument("--force", action="store_true",
                    help="run the jobs (with --job: those jobs) whatever "
                         "their branches and paths say; the report says "
-                        "they were not applied")
+                        "they were not applied. No flag runs a job with a "
+                        "declared secret that is not set: it is reported as "
+                        "not run locally and does not fail the verdict")
     p.add_argument("--setup", action="store_true",
                    help="run setup scripts (they install things for real)")
 
