@@ -43,7 +43,13 @@ installs that release here in a pull request of its own.
 The repository's own jobs are in `.vendored/configs/git-cicd.json` and their
 scripts in `ci/`, one test job per suite (`test-git-cicd`,
 `test-git-vendored`, `test-git-semver`, `test-ci`), each needed only when a
-file its suite reads changes. `ci/test.sh` runs every suite and
+file its suite reads changes; a pull request that installs a release here
+needs no suite, only `check-vendored` and `check-version`. Each needed job
+runs in a runner job of its own, at the same time as the others
+(`"runner_jobs": "per-job"`), and one report gives the one verdict. A merge
+into `main` that changes what the documentation site is built from publishes
+it to the branch `gh-pages` (the job `publish-docs`, which git-cicd ships).
+`ci/test.sh` runs every suite and
 `ci/test.sh <suite>` one (`git-cicd`, `git-vendored`, `git-semver` or `ci`):
 it runs each package's tests from that package's
 directory (the list `PACKAGES` in it), and hands a package that has its own

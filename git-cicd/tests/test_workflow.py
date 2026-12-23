@@ -60,12 +60,14 @@ def generate(repo, config):
     return (repo.path / WORKFLOW).read_text()
 
 
-def bare(template, tool=TOOL, branches="['main']", open_branches=""):
+def bare(template, tool=TOOL, branches="['main']", open_branches="",
+         config={}):
     """A template as a config without a job that declares a secret or a
     permission renders it: the `run` prototype and the report job left out,
     the Merge trigger's branches, the Open trigger's branches line (none
-    when its open jobs name `**`) and the tool path filled in."""
-    template = git_cicd.mode_text({}, template)
+    when its open jobs name `**`) and the tool path filled in; config's
+    runner_jobs says which mode's text."""
+    template = git_cicd.mode_text(config, template)
     template = template.replace("__BRANCHES__", branches)
     template = template.replace("__OPEN_BRANCHES__\n", open_branches)
     template = template.replace("__RUNNER__", "ubuntu-latest")
@@ -446,7 +448,8 @@ def test_this_repository_is_migrated():
                               manual_path("check-upgrade"),
                               manual_path("update-vendored"),
                               manual_path("remove-vendored"),
-                              manual_path("release")]
+                              manual_path("release"),
+                              manual_path("publish-docs")]
     assert not (REPO_ROOT / CRON).exists()
     assert not (REPO_ROOT / OLD_MANUAL).exists()
     for path, text in rendered.items():
@@ -457,24 +460,24 @@ def test_open_file_is_unchanged_from_the_committed_copy(tool_repo):
     """The open workflow stays byte-identical as the other triggers are
     built: the committed copy in this repository is what the installed
     release's template renders (rule 7; the package's own template is the
-    same once released), the template's fixed text followed by the runner job of
-    check-install and check-version (both declare CICD_WRITE_TOKEN, so they
-    share one; check-version, included from git-semver's jobs.json, follows
-    the config's own jobs) and the report job."""
+    same once released), the template's fixed text followed by the runner
+    job of each open job (runner_jobs is per-job here) and the report job."""
     committed = (REPO_ROOT / WORKFLOW).read_text()
     own = own_tool_path()
-    from tests.test_own_jobs import CHECK_INSTALL, CHECK_VERSION, own_job
-    group = f"run-{own_job(CHECK_INSTALL)}-{own_job(CHECK_VERSION)}"
-    fixed = committed.split(f"\n  {group}:\n", 1)[0]
+    first_run = re.compile(r"\n  run-[a-z-]+:\n")
+    fixed = first_run.split(committed, maxsplit=1)[0]
     assert fixed != committed
+    per_job = {"runner_jobs": "per-job"}
     installed = Path(own_tool().__file__).parent / "templates" / "workflows"
     tool_repo.install_tool()
     shutil.copy2(installed / "open.yml", tool_repo.path / ".vendored" / "pkg"
                  / "git-cicd" / "templates" / "workflows" / "open.yml")
-    text = generate(tool_repo, base_config())
+    text = generate(tool_repo, {**base_config(), **per_job})
+    text = first_run.split(text, maxsplit=1)[0]
     assert text == fixed.replace(f"python3 {own} ", f"python3 {TOOL} ") \
         .replace(f"#   {own} generate", f"#   {TOOL} generate")
-    assert bare((installed / "open.yml").read_text(), own) == fixed
+    assert bare((installed / "open.yml").read_text(), own,
+                config=per_job) == fixed
 
 
 def test_verify_missing_file(tool_repo):

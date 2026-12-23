@@ -1,5 +1,6 @@
 {
   "repository": "git-cicd",
+  "runner_jobs": "per-job",
   "jobs": {
     "test-git-cicd": {
       "name": "Test git-cicd",
@@ -28,8 +29,8 @@
         "git-semver/templates/**",
         "ci/*.sh",
         "ci/check-upgrade",
-        ".vendored/**",
-        ".github/workflows/**"
+        ".vendored/configs/**",
+        ".vendored/manifests/*.registry"
       ],
       "setup": "ci/setup-git-cicd.sh",
       "steps": [
@@ -54,10 +55,7 @@
         "git-cicd/templates/workflows/**",
         "ci/*.sh",
         "ci/check-upgrade",
-        ".vendored/install",
-        ".vendored/configs/**",
-        ".vendored/pkg/git-semver/**",
-        ".vendored/pkg/git-vendored/**"
+        ".vendored/configs/**"
       ],
       "setup": "ci/setup-git-vendored.sh",
       "steps": [
@@ -85,11 +83,7 @@
         "git-vendored/install.sh",
         "git-vendored/templates/**",
         "ci/*.sh",
-        ".vendored/configs/**",
-        ".vendored/pkg/git-cicd/**",
-        ".vendored/pkg/git-semver/**",
-        ".vendored/pkg/git-vendored/**",
-        ".github/workflows/**"
+        ".vendored/configs/**"
       ],
       "setup": "ci/setup-git-semver.sh",
       "steps": [
@@ -113,9 +107,7 @@
         "git-cicd/**",
         "git-vendored/**",
         "git-semver/**",
-        ".vendored/configs/**",
-        ".vendored/pkg/git-semver/**",
-        ".vendored/pkg/git-vendored/**"
+        ".vendored/configs/**"
       ],
       "setup": "ci/setup-ci.sh",
       "steps": [
@@ -133,6 +125,10 @@
       ],
       "branches": [
         "**"
+      ],
+      "paths": [
+        ".vendored/**",
+        ".github/workflows/git-cicd-*.yml"
       ],
       "steps": [
         "ci/check-vendored.sh"
@@ -224,6 +220,43 @@
           ]
         },
         "release": {}
+      }
+    },
+    {
+      "path": ".vendored/pkg/git-cicd/jobs.json",
+      "jobs": {
+        "publish-docs": {
+          "secrets": [
+            "CICD_WRITE_TOKEN"
+          ],
+          "paths": [
+            ".vendored/configs/git-cicd.json",
+            ".vendored/pkg/git-cicd/templates/fonts/**",
+            "git-cicd/contract.json",
+            "git-cicd/VERSION",
+            "git-cicd/README.md",
+            "git-cicd/CHANGELOG.md",
+            "git-cicd/docs/**",
+            "git-cicd/git-host.requires.json",
+            "git-cicd/templates/jobs.json",
+            "git-cicd/templates/*.schema",
+            "git-vendored/contract.json",
+            "git-vendored/VERSION",
+            "git-vendored/README.md",
+            "git-vendored/CHANGELOG.md",
+            "git-vendored/docs/**",
+            "git-vendored/git-host.requires.json",
+            "git-vendored/templates/jobs.json",
+            "git-semver/contract.json",
+            "git-semver/VERSION",
+            "git-semver/README.md",
+            "git-semver/CHANGELOG.md",
+            "git-semver/docs/**",
+            "git-semver/git-host.requires.json",
+            "git-semver/templates/jobs.json",
+            "git-semver/templates/*.schema"
+          ]
+        }
       }
     }
   ],
