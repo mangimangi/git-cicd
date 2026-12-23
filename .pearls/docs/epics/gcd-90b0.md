@@ -113,4 +113,68 @@ check-install: passed
 
 The same day: `python3 ci/check-upgrade --local` passed every baseline (2). Tests: git-cicd 1726, git-vendored 1514, git-semver 557 and ci 165 passed; every bats file passed, `ci-check-install.bats` with 135 of 135.
 
-**The pull request's own run** of `check-install`, anonymous and with the repository's `CICD_WRITE_TOKEN`, starts when the pull request is opened; the job runs on nothing else, so its lines are quoted in the pull request, not here.
+## The pull request's own run (AC2)
+
+Pull request #132 (`gcd-90b0/impl` into `plan/git-dev-f30c`), opened by the planning session because `check-install` runs on nothing else. Its `pull_request` run [51282043740](https://github.com/mangimangi/git-cicd/actions/runs/51282043740), at commit `2d19c175493f4e8ffb603a84c967fa5992eb7c72`, ended in success, `Verdict / git-cicd:verdict` "PASSED - 4 of 9 jobs needed, 4 passed". The job [Check Install](https://github.com/mangimangi/git-cicd/actions/runs/51282043740/job/158418229304) ran with the repository's own `CICD_WRITE_TOKEN`. From its log (the lines on installed git-semver versions, each case's result and the totals; the rest left out):
+
+```
+check-install: git-semver 0.7.3 installed, manifests complete
+check-install: git-semver 0.7.4 installed, manifests complete
+check-install: anonymous run, case install, passed
+check-install: anonymous run, case labelled, passed
+check-install: anonymous run, case override, passed
+check-install: git-semver 0.7.3 installed, manifests complete
+check-install: anonymous run, case remove, passed
+check-install: anonymous run, case registry, passed
+check-install: git-semver 0.7.3 installed, manifests complete
+check-install: anonymous run, case upgrade, passed
+check-install: git-semver 0.7.3 installed, manifests complete
+check-install: git-semver 0.7.4 installed, manifests complete
+check-install: anonymous run, case unreadable, passed
+check-install: anonymous run, case regenerate, passed
+check-install: anonymous run, case regenerate-old-limit, passed
+check-install: anonymous run, case regenerate-control, passed
+check-install: anonymous run, case package, passed
+check-install: anonymous run, case root, passed
+check-install: anonymous run, case package-labelled, passed
+check-install: anonymous run, case package-override, passed
+check-install: anonymous run, case package-bare, passed
+check-install: anonymous run, case refused-header, passed
+check-install: anonymous run, case manifest-drop, passed
+check-install: anonymous run, case registry-protected, passed
+check-install: anonymous run, case current, passed
+check-install: anonymous run, case workspace, passed
+check-install: anonymous run passed
+check-install: time: anonymous run: 52s
+check-install: git-semver 0.7.3 installed, manifests complete
+check-install: git-semver 0.7.4 installed, manifests complete
+check-install: token (CICD_WRITE_TOKEN) run, case install, passed
+check-install: token (CICD_WRITE_TOKEN) run, case labelled, passed
+check-install: token (CICD_WRITE_TOKEN) run, case override, passed
+check-install: git-semver 0.7.3 installed, manifests complete
+check-install: token (CICD_WRITE_TOKEN) run, case remove, passed
+check-install: token (CICD_WRITE_TOKEN) run, case registry, passed
+check-install: git-semver 0.7.3 installed, manifests complete
+check-install: token (CICD_WRITE_TOKEN) run, case upgrade, passed
+check-install: git-semver 0.7.3 installed, manifests complete
+check-install: git-semver 0.7.4 installed, manifests complete
+check-install: token (CICD_WRITE_TOKEN) run, case unreadable, passed
+check-install: token (CICD_WRITE_TOKEN) run, case regenerate, passed
+check-install: token (CICD_WRITE_TOKEN) run, case regenerate-old-limit, passed
+check-install: token (CICD_WRITE_TOKEN) run, case regenerate-control, passed
+check-install: token (CICD_WRITE_TOKEN) run, case package, not run: it reads nothing the token changes (the anonymous run proved it)
+check-install: token (CICD_WRITE_TOKEN) run, case root, not run: it reads nothing the token changes (the anonymous run proved it)
+check-install: token (CICD_WRITE_TOKEN) run, case package-labelled, not run: it reads nothing the token changes (the anonymous run proved it)
+check-install: token (CICD_WRITE_TOKEN) run, case package-override, not run: it reads nothing the token changes (the anonymous run proved it)
+check-install: token (CICD_WRITE_TOKEN) run, case package-bare, not run: it reads nothing the token changes (the anonymous run proved it)
+check-install: token (CICD_WRITE_TOKEN) run, case refused-header, not run: it reads nothing the token changes (the anonymous run proved it)
+check-install: token (CICD_WRITE_TOKEN) run, case manifest-drop, passed
+check-install: token (CICD_WRITE_TOKEN) run, case registry-protected, passed
+check-install: token (CICD_WRITE_TOKEN) run, case current, passed
+check-install: token (CICD_WRITE_TOKEN) run, case workspace, not run: it reads nothing the token changes (the anonymous run proved it)
+check-install: token (CICD_WRITE_TOKEN) run passed
+check-install: time: token (CICD_WRITE_TOKEN) run: 43s
+check-install: passed
+```
+
+Commits after that one change only `.pearls/` and `.madreperla/` records.
