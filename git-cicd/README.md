@@ -52,7 +52,7 @@ Top level:
 |---|---|---|---|
 | `jobs` | object | required | job name → job. Names: letters, digits, `-`, `_` (they become runner and artifact names) |
 | `needs_nothing` | array of patterns | `[]` | files that need no job: documents, tracker records |
-| `max_parallel` | positive integer | `3` | on cron, how many branches of one runner job (a job's own, or a group's) run at once |
+| `max_parallel` | positive integer | `3` on cron, else no bound | on cron, with either `runner_jobs`, how many branches of one runner job (a job's own, or a group's) run at once; the default 3 applies to cron only. On `open` and `merge` with `runner_jobs` `per-job`, and only when set, how many jobs of a run go at once ([lanes](#a-runner-job-for-each-job)); changing it there means running `generate` and committing. With `single` it does nothing on `open` and `merge` |
 | `runner_jobs` | `single` or `per-job` | `single` | how the generated workflows spread the jobs over runner jobs: `single` runs the jobs that hold nothing one after another in the runner job that decides, and the others in groups ([One runner job where it can be](#one-runner-job-where-it-can-be)); `per-job` gives every job a runner job of its own ([A runner job for each job](#a-runner-job-for-each-job)). Changing it means running `generate` and committing |
 | `repository` | string (letters, digits, `.`, `-`, `_`) | none | the repository's name as rows show it (`<repo>` in `<name> / <repo>:<job>`); without it, the last path segment of the `origin` remote's URL, else the checkout's directory name (see [Rows](#rows)) |
 | `manual_role` | `"admin"` or `"write"` | `"admin"` | who may start a manual run: only an admin of the repository, or anyone who can write to it; see [Who can start a manual run](#who-can-start-a-manual-run) |
@@ -1066,7 +1066,8 @@ With `"runner_jobs": "per-job"` in the config, on every trigger:
   of the config.
 - Every job the trigger can need has a runner job of its own, id `run-<job>`,
   named by its row, with its own secrets and permissions only. It starts when
-  the decision is made and is skipped when the job is not needed. Jobs that
+  the decision is made (unless `max_parallel` holds it back, below) and is
+  skipped when the job is not needed. Jobs that
   declare the same secrets are not grouped.
 - `Report / git-cicd:report` collects the results and posts the one verdict,
   each job its own row, as in `single`. A run that needs no job is still the
@@ -1077,9 +1078,30 @@ Setup, results and artifacts are the same in both. What differs:
 | | `single` | `per-job` |
 |---|---|---|
 | **The checks list** of a pull request | `Checks / git-cicd:run`; a row for each job or group that declares something, skipped when not needed; `Report / git-cicd:report` when the config has such a job. The other jobs are rows of the report only | `Checks / git-cicd:run`; a row for every `open` job, skipped when it is not needed; `Report / git-cicd:report` |
-| **Time** | the jobs that hold nothing run one after another, and the others wait for them | as long as the longest job, with deciding and the report around it |
+| **Time** | the jobs that hold nothing run one after another, and the others wait for them | as long as the longest job (without `max_parallel`), with deciding and the report around it |
 | **Cost** (runner jobs are billed per started minute in private repositories, [what a run costs](docs/what-a-run-costs.md)) | one runner job when every needed job holds nothing | the decision, the report and one for each needed job, each rounded up to a whole minute: a manual run of a job that holds nothing is three runner jobs where `single` has one |
 | **What jobs share** | the jobs of one runner job share its machine and checkout, in config order | nothing: no machine, no checkout, no order |
+
+**`max_parallel` bounds how many run at once.** Without it in the config every
+job of an `open` or `merge` run starts on the decision. With `max_parallel` N
+at most N of the config's jobs run at once, those with secrets included.
+`generate` deals the trigger's jobs, in config order, into N **lanes** (with N
+of 2: the first, third and fifth job in one, the second and fourth in the
+other), and a job waits for every earlier job of its lane:
+
+- an earlier job that failed or was not needed does not stop it; one that was
+  cancelled does (a newer push superseded the run);
+- a job that is not needed is skipped at once and holds nothing up;
+- the lanes are fixed when the workflow is generated, whichever jobs a change
+  needs and however long they take: a lane with long jobs can still be running
+  while another is done, so put two long jobs next to each other in the config
+  to have them in different lanes;
+- changing `max_parallel` in `per-job` changes the workflows: run `generate`
+  and commit them.
+
+On `cron` the field keeps its one meaning in both modes, how many branches of
+one runner job run at once (3 without it), and it does not bound how many jobs
+do. A manual workflow has one job.
 
 So **in `per-job` a job that relied on what an earlier one left behind breaks**
 (a built file, an installed tool): give it a `setup` that makes what it needs.

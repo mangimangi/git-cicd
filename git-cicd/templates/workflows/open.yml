@@ -122,8 +122,12 @@ __PER_JOB__
 # template's `run` job: `run-<job>`, named by the job's row. It starts when
 # decide is done, on a machine and a checkout of its own, and is skipped when
 # decide's `own` output does not name its job (a job-level `if`; the names are
-# literal text, so a skipped job shows its row, never an expression). The jobs
-# run in no order: what one leaves in its working tree no other sees. The
+# literal text, so a skipped job shows its row, never an expression). With
+# `max_parallel` N in the config the jobs are dealt, in config order, into N
+# lanes, and a runner job also `needs` every earlier job of its lane, so at
+# most N run at once: it runs when they are done, failed and skipped ones
+# included, but not when one was cancelled. Without `max_parallel` nothing
+# bounds them. What one job leaves in its working tree no other sees. The
 # platform bills every runner job rounded up to a whole minute. Then the last
 # job, `Report / git-cicd:report`, reports over every result and posts the
 # final verdict; it runs only when decide's `own_any` output is true. In a run
@@ -183,7 +187,8 @@ __SINGLE__
 # cancel-in-progress, so a newer push cancels the older run's jobs. `decide` also fails when the pull
 __PER_JOB__
 # The groups are on the jobs: `decide` (one per pull request) and each config
-# job's runner job (one per pull request and job), with
+# job's runner job (one per pull request and job; with `max_parallel` in the
+# config, one per pull request and lane), with
 # cancel-in-progress, so a newer push cancels the older run's jobs. `decide` also fails when the pull
 __END__
 # request's head has moved on, so a superseded run runs no job and its

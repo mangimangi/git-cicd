@@ -82,7 +82,11 @@ FONT_DIR = os.path.join("templates", "fonts")
 VERDICT_STATUS = "Verdict / git-cicd:verdict"
 
 TRIGGERS = ("open", "merge", "cron")
+# `max_parallel`: on cron, how many branches of one runner job run at once
+# (this default); with `runner_jobs` per-job, and only when the config sets
+# it, how many jobs of an open or merge run do (job_lanes).
 DEFAULT_MAX_PARALLEL = 3
+LANE_TRIGGERS = ("open", "merge")
 
 # `runner_jobs`: how the generated workflows spread the config's jobs over
 # runner jobs. single: the jobs that hold nothing in the runner job that
@@ -758,6 +762,22 @@ def runner_job_id(members):
     return "run-" + "-".join(members)
 
 
+def job_lanes(config, trigger):
+    """{job: (lane, the earlier jobs of its lane)} when the config bounds how
+    many jobs of an open or merge run go at once: `runner_jobs` per-job with
+    `max_parallel` set to N. The trigger's jobs are dealt in config order into
+    N lanes, numbered from 1; a runner job waits for every earlier job of its
+    lane, so one job of a lane runs at a time and N at most. Empty when
+    nothing bounds them."""
+    if not (per_job(config) and config.get("max_parallel_set")
+            and trigger in LANE_TRIGGERS):
+        return {}
+    names = own_runner_jobs(config, trigger)
+    count = config["max_parallel"]
+    return {name: (i % count + 1, names[i % count:i:count])
+            for i, name in enumerate(names)}
+
+
 def group_of(config, trigger, name):
     """The members of the group the job runs in on the trigger, or None for
     a job that runs in the runner job that decides (or does not run on the
@@ -1117,6 +1137,7 @@ def validate_config(data, root, path=None):
         "includes": includes,
         "needs_nothing": list(needs_nothing),
         "max_parallel": max_parallel,
+        "max_parallel_set": "max_parallel" in data,
         "runner_jobs": runner_jobs,
         "repository": repository,
         "manual_role": manual_role,
@@ -2329,6 +2350,25 @@ def _own_condition(name):
     return f"contains(needs.decide.outputs.own, '\"{name}\"')"
 
 
+def _lane_text(text, lane, earlier):
+    """A runner job of a lane (job_lanes): its template text waiting for the
+    earlier jobs of the lane, whatever became of them unless one was cancelled
+    (a newer push superseded the run), and on open in the lane's concurrency
+    group, not the job's: a superseded run's later job that started late would
+    cancel the newer run's job of the same name. A lane's first job waits for
+    decide alone, as without lanes."""
+    text = text.replace("pull_request.number }}-__JOB__\n",
+                        f"pull_request.number }}}}-lane-{lane}\n")
+    if not earlier:
+        return text
+    needed = _own_condition("__JOB__")
+    text = text.replace("    needs: decide\n", "    needs: [decide, " + ", ".join(
+        runner_job_id([name]) for name in earlier) + "]\n")
+    return text.replace(f"    if: {needed}\n", (
+        "    if: ${{ !cancelled() && needs.decide.result == 'success' && "
+        f"{needed} && !contains(needs.*.result, 'cancelled') }}}}\n"))
+
+
 def _member_steps(steps, trigger, name, grouped):
     """One job's steps in its runner job: the template's, with the job's
     name. In a group of several each job's steps run only when the job is
@@ -2359,7 +2399,8 @@ def own_jobs_block(config, template, trigger, repo):
     declaration, written literally from validated words) and, for each of
     its jobs, the job's steps (_member_steps) with one env line per declared
     secret (a documented name). A group of one is written exactly as a job
-    of its own always was."""
+    of its own always was. With lanes (job_lanes) a runner job also waits for
+    the earlier jobs of its lane (_lane_text)."""
     m = RUN_JOB_RE.search(template)
     if m is None or trigger not in TRIGGER_PERMISSIONS:
         return ""
@@ -2367,6 +2408,7 @@ def own_jobs_block(config, template, trigger, repo):
     cut = proto.index("\n" + RUN_STEP) + 1
     head, steps = proto[:cut], proto[cut:]
     blocks = []
+    lanes = job_lanes(config, trigger)
     for rid, members in runner_groups(config, trigger):
         first = config["jobs"][members[0]]
         key = rid[len("run-"):]
@@ -2384,6 +2426,8 @@ def own_jobs_block(config, template, trigger, repo):
             text = text.replace(
                 "fromJSON(needs.decide.outputs.own_branches)['__JOB__']",
                 f"fromJSON(needs.decide.outputs.group_branches)['{rid}']")
+        if members[0] in lanes:
+            text = _lane_text(text, *lanes[members[0]])
         text = text.replace("__JOB__", key)
         parts = []
         for name in members:

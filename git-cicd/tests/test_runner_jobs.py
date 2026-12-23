@@ -16,6 +16,7 @@ generated files and run the tool as their steps do.
 """
 
 import io
+import itertools
 import json
 import os
 import subprocess
@@ -287,6 +288,135 @@ def test_each_runner_job_waits_only_for_the_decision(scratch):
             runner_jobs(parsed["open"]).items()} == {
         n: {"group": f"{pull}-{n}", "cancel-in-progress": True}
         for n in ON_CHANGE}
+
+
+# ── max_parallel: lanes ─────────────────────────────────────────────────────
+
+FIVE = {"a": job(), "b": job(secrets=["CICD_WRITE_TOKEN"]), "c": job(),
+        "elsewhere": job(on=[]), "d": job(permissions={"issues": "read"}),
+        "e": job()}
+LANES = {1: ["abcde"], 2: ["ace", "bd"], 3: ["ad", "be", "c"],
+         5: list("abcde"), 9: list("abcde")}
+
+
+def needs_of(body):
+    needs = body["needs"]
+    return [needs] if isinstance(needs, str) else needs
+
+
+@pytest.mark.parametrize("trigger", ["open", "merge"])
+@pytest.mark.parametrize("bound", LANES)
+def test_lanes_bound_how_many_run_at_once(scratch, bound, trigger):
+    parsed, _ = generated(scratch, per_job(FIVE, max_parallel=bound))
+    jobs = runner_jobs(parsed[trigger])
+    assert list(jobs) == list("abcde")
+    for lane in LANES[bound]:
+        for i, name in enumerate(lane):
+            assert needs_of(jobs[name]) == [
+                "decide", *[f"run-{n}" for n in lane[:i]]]
+    # two jobs can run at once when neither needs the other: every set of
+    # jobs that can has at most `bound`
+    needs = {n: {x[len("run-"):] for x in needs_of(b)} for n, b in
+             jobs.items()}
+    together = [group for size in range(1, 6)
+                for group in itertools.combinations(jobs, size)
+                if not any(a in needs[b] for a in group for b in group)]
+    assert max(map(len, together)) == min(bound, 5)
+    assert parsed[trigger]["jobs"]["verdict"]["needs"] == [
+        "decide", *[f"run-{n}" for n in "abcde"]]
+
+
+def runs(body, own, results, run_cancelled=False):
+    """What a runner job's `if` says, given decide's `own` output and the
+    results of the jobs it needs. Without a status function the host adds
+    success(): every needed job succeeded."""
+    text = body["if"]
+    needed = [results[n] for n in needs_of(body)]
+    if not text.startswith("${{"):
+        text = f"success() && {text}"
+    terms = {
+        "success()": not run_cancelled and set(needed) == {"success"},
+        "!cancelled()": not run_cancelled,
+        "needs.decide.result == 'success'": results["decide"] == "success",
+        "!contains(needs.*.result, 'cancelled')": "cancelled" not in needed,
+        **{condition(n): f'"{n}"' in own for n in FIVE}}
+    return all(terms[t] for t in
+               text.removeprefix("${{ ").removesuffix(" }}").split(" && "))
+
+
+@pytest.mark.parametrize("trigger", ["open", "merge"])
+def test_when_a_job_of_a_lane_runs(scratch, trigger):
+    parsed, _ = generated(scratch, per_job(FIVE, max_parallel=2))
+    jobs = runner_jobs(parsed[trigger])
+    own = json.dumps(["a", "c", "e"])
+    good = {"decide": "success", "run-a": "success", "run-c": "success"}
+    assert "!cancelled()" in jobs["e"]["if"]
+    assert runs(jobs["e"], own, good)
+    for result in ("failure", "skipped"):
+        for earlier in ("run-a", "run-c"):
+            assert runs(jobs["e"], own, {**good, earlier: result})
+    assert not runs(jobs["e"], json.dumps(["a", "c"]), good)
+    assert not runs(jobs["e"], own, good, run_cancelled=True)
+    for decided in ("failure", "skipped", "cancelled"):
+        assert not runs(jobs["e"], own, {**good, "decide": decided})
+        assert not runs(jobs["a"], own, {"decide": decided})
+    # a cancelled job behind a skipped one still stops the lane
+    assert not runs(jobs["e"], own, {**good, "run-a": "cancelled",
+                                     "run-c": "skipped"})
+    # the first job of a lane waits for decide alone
+    assert jobs["a"]["if"] == condition("a")
+    assert runs(jobs["a"], own, good)
+
+
+def test_a_lane_has_one_concurrency_group_on_open(scratch):
+    parsed, _ = generated(scratch, per_job(FIVE, max_parallel=2))
+    pull = "git-cicd-open-${{ github.event.pull_request.number }}"
+    assert {n: b["concurrency"] for n, b in
+            runner_jobs(parsed["open"]).items()} == {
+        n: {"group": f"{pull}-lane-{lane}", "cancel-in-progress": True}
+        for n, lane in zip("abcde", [1, 2, 1, 2, 1])}
+    assert not any("concurrency" in b for b in
+                   runner_jobs(parsed["merge"]).values())
+
+
+def test_unset_max_parallel_bounds_cron_only(scratch, tmp_path):
+    """Every job waits for decide alone on open and merge
+    (test_each_runner_job_waits_only_for_the_decision); on cron the matrix's
+    bound is decide's output, 3 without the field, and lanes never apply."""
+    config = git_cicd.validate_config(per_job(), str(scratch.path))
+    assert config["max_parallel_set"] is False
+    for trigger in git_cicd.ALL_TRIGGERS:
+        assert git_cicd.job_lanes(config, trigger) == {}
+    for top, bound in (({}, 3), ({"max_parallel": 1}, 1)):
+        parsed, _ = generated(scratch, per_job(**top))
+        for body in runner_jobs(parsed["cron"]).values():
+            assert body["needs"] == "decide"
+            assert body["strategy"]["max-parallel"] == \
+                "${{ fromJSON(needs.decide.outputs.max_parallel) }}"
+        assert runner_jobs(parsed["manual-plain"])["plain"]["needs"] == \
+            "decide"
+        head = scratch.commit("cron")
+        scratch.git("update-ref", "refs/remotes/origin/main", head)
+        out = tmp_path / f"output-{bound}"
+        assert scratch.run("decide", "--trigger=cron", f"--cron={CRON}",
+                           env={"GITHUB_OUTPUT": str(out)}).returncode == 0
+        assert f"max_parallel={bound}\n" in out.read_text()
+
+
+def test_single_ignores_max_parallel_on_open_and_merge(scratch):
+    _, without = generated(scratch, MIXED)
+    for config in (dict(MIXED, max_parallel=1),
+                   dict(MIXED, max_parallel=2, runner_jobs="single")):
+        _, texts = generated(scratch, config)
+        assert texts == without
+
+
+def test_a_change_of_max_parallel_in_per_job_is_verified(scratch):
+    generated(scratch, per_job(max_parallel=2))
+    scratch.config(per_job(max_parallel=1))
+    assert scratch.run("verify").returncode == 1
+    assert scratch.run("generate").returncode == 0
+    assert scratch.run("verify").returncode == 0
 
 
 def test_on_cron_a_job_keeps_its_matrix_over_its_branches(scratch):
