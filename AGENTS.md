@@ -62,7 +62,7 @@ On the host every job has a runner job of its own (`"runner_jobs": "per-job"`, w
 and checkouts of their own, `Report / git-cicd:report` posts the one verdict. A job finds nothing
 an earlier job left behind: what it needs, its own `setup` installs. A merge into `main` that
 changes what the documentation site is built from (the `paths` of `publish-docs` in its include
-line) publishes the site to the branch `gh-pages`; a document or schema newly named in a
+line) publishes the site to the branch `docs`; a document or schema newly named in a
 `contract.json` outside those `paths` is added there in the same pull request. From source,
 `verify` (inside `check`) reports `workflows do not match config` after a change to a template
 under `git-cicd/templates/workflows/`, until the next `update-vendored`: the source differs from
@@ -86,7 +86,7 @@ removes under `.github/workflows/`; a change to a template under `git-cicd/templ
 reaches `.github/workflows/` only after its release and `update-vendored`.
 The config's `docs` section names the three packages' `contract.json`; `git-cicd/git-cicd docs build`
 (it needs the Python package markdown, which `ci/setup.sh` installs) writes their site to `_site/`,
-which git ignores and nobody commits; the job `publish-docs` builds it with the installed release and pushes it to `gh-pages` on merge. The suite `ci` (`ci/test.sh ci`) builds it last, from source
+which git ignores and nobody commits; the job `publish-docs` builds it with the installed release and pushes it to `docs` on merge. The suite `ci` (`ci/test.sh ci`) builds it last, from source
 into a temporary directory, so a contract that does not build fails the job `test-ci`.
 `python3 ci/check-upgrade` runs the upgrade check by hand (`ci/test.sh ci` runs its tests,
 `ci/tests/`, at 99% line coverage of `ci/check-upgrade`).

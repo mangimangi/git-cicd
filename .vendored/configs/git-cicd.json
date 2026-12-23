@@ -280,6 +280,7 @@
       "git-vendored/contract.json",
       "git-semver/contract.json"
     ],
-    "out": "_site"
+    "out": "_site",
+    "branch": "docs"
   }
 }
