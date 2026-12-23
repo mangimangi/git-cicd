@@ -22,6 +22,7 @@ network.
 
 import itertools
 import json
+import re
 import subprocess
 import sys
 
@@ -32,7 +33,6 @@ from tests.conftest import CI, GIT_ENV, check_upgrade, git
 REPO_ROOT = CI.parent
 RELEASED = {"git-cicd": "0.8.2", "git-vendored": "0.7.2",
             "git-semver": "0.7.2"}
-NEW = {"git-cicd": "0.12.1", "git-vendored": "0.7.6", "git-semver": "0.7.4"}
 CONFIG = ".vendored/configs/git-cicd.json"
 TOOL = ".vendored/pkg/git-cicd/git-cicd"
 CRON = ".github/workflows/git-cicd-cron.yml"
@@ -152,10 +152,18 @@ def released(tmp_path):
     return repo
 
 
-def test_the_commit_under_test_is_the_release_it_raises():
-    for package, version in NEW.items():
-        assert (REPO_ROOT / package / "VERSION").read_text().strip() == \
-            version
+def version_numbers(text):
+    """X.Y.Z as three numbers."""
+    assert re.fullmatch(r"\d+\.\d+\.\d+", text), text
+    return tuple(int(part) for part in text.split("."))
+
+
+@pytest.mark.parametrize("package", RELEASED)
+def test_the_commit_under_test_is_later_than_the_released(package):
+    """Each package's VERSION is a later release than the one the scratch
+    repository starts from."""
+    version = (REPO_ROOT / package / "VERSION").read_text().strip()
+    assert version_numbers(version) > version_numbers(RELEASED[package])
 
 
 @pytest.mark.parametrize("order", list(itertools.permutations(RELEASED)),

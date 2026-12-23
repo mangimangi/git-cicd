@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -20,8 +21,21 @@ SHIPPED = ["git-cicd", "git-host.requires.json", "templates/jobs.json",
            "templates/workflows/manual.yml",
            "templates/config.json",
            "templates/config.schema", "VERSION"]
+FONTS = ["templates/fonts/" + name for name in (
+    "bricolage-grotesque-latin-opsz-normal.woff2",
+    "ibm-plex-sans-latin-400-normal.woff2",
+    "ibm-plex-sans-latin-600-normal.woff2",
+    "ibm-plex-mono-latin-400-normal.woff2",
+    "ibm-plex-mono-latin-500-normal.woff2",
+    "ibm-plex-mono-latin-600-normal.woff2",
+    "OFL-bricolage-grotesque.txt",
+    "OFL-ibm-plex-sans.txt",
+    "OFL-ibm-plex-mono.txt",
+    "SOURCES.md",
+)]
+SHIPPED += FONTS
 # files shipped since 0.7.0 (an older ref's mirror has none of them)
-ADDED_AFTER_0_6_1 = ["templates/jobs.json"]
+ADDED_AFTER_0_6_1 = ["templates/jobs.json", *FONTS]
 # the version an install says: git-cicd's at the commit installed
 VERSION = (ROOT / "VERSION").read_text().strip()
 INSTALL_DIR = ".vendored/pkg/git-cicd"
@@ -305,6 +319,7 @@ def test_manifest_lists_installed_files(tmp_path, project):
                      f"{INSTALL_DIR}/templates/workflows/merge.yml",
                      f"{INSTALL_DIR}/templates/workflows/cron.yml",
                      f"{INSTALL_DIR}/templates/workflows/manual.yml",
+                     *[f"{INSTALL_DIR}/{font}" for font in FONTS],
                      ".vendored/manifests/git-cicd.schema"]
     assert not any(f.startswith(".github/workflows/") for f in files)
     # the new config has no job, so no workflow at all: not even Open
@@ -315,6 +330,30 @@ def test_manifest_lists_installed_files(tmp_path, project):
     assert CONFIG not in files
     for f in files:
         assert (project / f).is_file()
+
+
+def test_the_installed_tool_builds_a_site_with_its_fonts(tmp_path, project):
+    """`docs build` run from .vendored/pkg/git-cicd/ reads the fonts
+    install.sh put beside it."""
+    result = run_install(project, INSTALL_SH, env={
+        "VENDOR_CHECKOUT": str(REPO_ROOT)})
+    assert result.returncode == 0, result.stdout + result.stderr
+    (project / "tool").mkdir()
+    (project / "tool" / "contract.json").write_text(json.dumps(
+        {"format": 1, "name": "tool", "summary": "Does a thing."}))
+    config = json.loads((project / CONFIG).read_text())
+    config["docs"] = {"title": "tools", "contracts": ["tool/contract.json"]}
+    (project / CONFIG).write_text(json.dumps(config))
+    result = subprocess.run(
+        [sys.executable, f"{INSTALL_DIR}/git-cicd", "docs", "build"],
+        cwd=project, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    fonts = project / "_site" / "fonts"
+    assert {f"templates/fonts/{p.name}" for p in fonts.iterdir()} == {
+        font for font in FONTS if not font.endswith("SOURCES.md")}
+    for path in fonts.iterdir():
+        assert path.read_bytes() == (
+            ROOT / "templates" / "fonts" / path.name).read_bytes()
 
 
 def test_host_requirements_copied_from_the_vendor_checkout(tmp_path, project):
@@ -341,6 +380,13 @@ def test_host_requirements_copied_from_the_vendor_checkout(tmp_path, project):
     assert ((project / INSTALL_DIR / "jobs.json").read_bytes()
             == (ROOT / "templates" / "jobs.json").read_bytes())
     assert f"{INSTALL_DIR}/jobs.json" in files
+    # every file of templates/fonts/, byte for byte, and in the manifest
+    assert {f"templates/fonts/{p.name}" for p in
+            (ROOT / "templates" / "fonts").iterdir()} == set(FONTS)
+    for font in FONTS:
+        assert ((project / INSTALL_DIR / font).read_bytes()
+                == (ROOT / font).read_bytes()), font
+        assert f"{INSTALL_DIR}/{font}" in files
     for rel in ("git-cicd", "templates/workflows/open.yml"):
         assert ((project / INSTALL_DIR / rel).read_bytes()
                 == (ROOT / rel).read_bytes())
@@ -697,7 +743,7 @@ def test_add_installs_the_package_with_the_files_of_a_root_install(
         tmp_path, vendor_world):
     """(a) `.vendored/install <file-url>:git-cicd` installs the package: the
     manifest lists the same files as a root install of 0.5.2 does (and the
-    jobs git-cicd ships since 0.7.0, jobs.json), the
+    jobs git-cicd ships since 0.7.0, jobs.json, and the fonts of 0.13.0), the
     registry names the package, and (c) git-cicd verify passes."""
     url, env = vendor_world
     package = consumer(tmp_path / "package", env)
@@ -714,9 +760,11 @@ def test_add_installs_the_package_with_the_files_of_a_root_install(
     assert "package" not in installed(root, "registry")
     assert_verifies(root, env)
 
-    # the same files, and the jobs git-cicd ships since 0.7.0 (jobs.json)
+    # the same files, the jobs git-cicd ships since 0.7.0 (jobs.json) and
+    # the fonts it ships since 0.13.0
     assert sorted(installed(package, "files")) == sorted(
-        installed(root, "files") + [f"{INSTALL_DIR}/jobs.json"])
-    assert len(installed(package, "files")) == 8
+        installed(root, "files") + [f"{INSTALL_DIR}/jobs.json"]
+        + [f"{INSTALL_DIR}/{font}" for font in FONTS])
+    assert len(installed(package, "files")) == 8 + len(FONTS)
     for rel in installed(package, "files"):
         assert (package / rel).is_file(), rel
