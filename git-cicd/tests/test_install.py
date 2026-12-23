@@ -452,6 +452,7 @@ OTHER_WORKFLOWS = [".github/workflows/version-bump.yml",
                    ".github/workflows/sub/git-cicd-open.yml"]
 
 
+@pytest.mark.installed_tools
 def test_allowed_covers_every_per_trigger_workflow(tmp_path):
     """The editable list covers the generated files, those still to come
     included, and nothing else under .github/workflows: in a scratch
@@ -729,6 +730,7 @@ def assert_verifies(path, env):
     assert "workflows match config" in result.stdout
 
 
+@pytest.mark.installed_tools
 def test_add_installs_the_package(tmp_path, vendor_world):
     """`.vendored/install <file-url>:git-cicd` installs the package: the
     manifest lists exactly the files git-cicd ships, each on disk, the

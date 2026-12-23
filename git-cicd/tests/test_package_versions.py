@@ -19,6 +19,9 @@ import pytest
 
 from tests.conftest import REPO_ROOT, Repo, copy_working_tree
 
+# The installed git-semver runs in every scratch copy.
+pytestmark = pytest.mark.installed_tools
+
 SEMVER = ".vendored/pkg/git-semver/git-semver"
 # What check-bump says of the root, which has no component.
 ROOT_SKIPPED = "root: skipped (no 'files' configured)"

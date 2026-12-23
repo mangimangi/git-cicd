@@ -28,6 +28,7 @@
         "git-semver/git-host.requires.json",
         "git-semver/templates/**",
         "ci/*.sh",
+        "ci/pytest-plugins/**",
         "ci/check-upgrade",
         ".vendored/configs/**",
         ".vendored/manifests/*.registry"
@@ -54,6 +55,7 @@
         "git-cicd/git-cicd",
         "git-cicd/templates/workflows/**",
         "ci/*.sh",
+        "ci/pytest-plugins/**",
         "ci/check-upgrade",
         ".vendored/configs/**"
       ],
@@ -83,6 +85,7 @@
         "git-vendored/install.sh",
         "git-vendored/templates/**",
         "ci/*.sh",
+        "ci/pytest-plugins/**",
         ".vendored/configs/**"
       ],
       "setup": "ci/setup-git-semver.sh",
@@ -189,8 +192,10 @@
         "git-semver/**",
         "ci/**"
       ],
+      "setup": "ci/setup-check-upgrade.sh",
       "steps": [
-        "ci/check-upgrade"
+        "ci/check-upgrade",
+        "ci/check-installed-tools.sh"
       ]
     }
   },

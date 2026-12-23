@@ -10,6 +10,13 @@ it belongs to no package. Standard library and the git command line only.
 Each package is used only through its documented command line and files,
 as a repository would.
 
+It proves that repositories can be upgraded. That this repository can be,
+too, is proved by the step beside it in the job `check-upgrade`,
+ci/check-installed-tools.sh: this repository's own tests that use the tools
+installed under .vendored/ (the pytest marker `installed_tools`) pass in a
+scratch copy of it with the three packages installed from the commit under
+test. That step needs pytest; this one stays without dependencies.
+
 Run from the root of a repository's checkout (the caller). The check works
 in scratch git repositories it creates in a temporary directory outside the
 caller and removes afterwards; it never changes the caller, pushes nothing

@@ -18,6 +18,12 @@ ROOT = Path(__file__).parent.parent
 REPO_ROOT = ROOT.parent
 SCRIPT = ROOT / "git-cicd"
 
+# The marker installed_tools and its guard: a test that reads the tools
+# installed under this repository's .vendored/ unmarked fails.
+sys.path.insert(0, str(REPO_ROOT / "ci" / "pytest-plugins"))
+import installed_tools  # noqa: E402, F401 - first, to see what is read below
+pytest_plugins = ["installed_tools"]
+
 
 def _import_extensionless(name, filename):
     """Import a script without .py extension as a Python module."""

@@ -2639,7 +2639,7 @@ each declares), with include lines:
 | `check-vendored` | `Open / Check Vendored / git-cicd:check-vendored` | `open`, every branch, `paths` `.vendored/**` and the generated `.github/workflows/git-cicd-*.yml`; not by hand (`"manual": false`) | `ci/check-vendored.sh` | `python3 .vendored/check --base "$CICD_BASE"`; it sets `GITHUB_HEAD_REF` from `CICD_SOURCE_BRANCH` when unset, so a local `check` lets `chore/install-*` branches through like Actions does |
 | `check-version` | `Open / Check Version / git-semver:check-version` | git-semver's, included from `.vendored/pkg/git-semver/jobs.json` with the limit `{"secrets": ["CICD_WRITE_TOKEN"]}`; `open`, pull requests into `main`; not by hand (`"manual": false`) | `.vendored/pkg/git-semver/git-semver check-bump` | fails a pull request that changes a file of a component in `.vendored/configs/git-semver.json` without raising that component's version above the base's: the component `git-cicd` (the package's files, `git-cicd/VERSION`) or the root (the root `install.sh`, `VERSION`) |
 | `release` | `Merge / Release / git-semver:release` | git-semver's, included from `.vendored/pkg/git-semver/jobs.json` with an empty limit; `merge` on `main`; by hand (no inputs) | `.vendored/pkg/git-semver/release` | git-semver's `release` with no subcommand; with `"bump_on": "pull_request"` it tags the landed commit with each component's version that has no tag yet (`git-cicd/vX.Y.Z` from `git-cicd/VERSION`, `vX.Y.Z` from the root `VERSION`), pushes the tag and creates its GitHub release. It never bumps, commits or pushes to `main` |
-| `check-upgrade` | `Open / Check Upgrade / git-cicd:check-upgrade` | `open`, every branch, `paths` the three packages and `ci/`; by hand too (no inputs); no secret | `ci/check-upgrade` | the upgrade check (below) |
+| `check-upgrade` | `Open / Check Upgrade / git-cicd:check-upgrade` | `open`, every branch, `paths` the three packages and `ci/`; by hand too (no inputs); no secret | `ci/setup-check-upgrade.sh`, `ci/check-upgrade`, `ci/check-installed-tools.sh` | the upgrade check, then this repository's tests that use the installed tools, with the commit under test installed (below); setup is `test-git-cicd`'s |
 | `update-vendored` | `Update Vendored / git-vendored:update-vendored` | git-vendored's, included from `.vendored/pkg/git-vendored/jobs.json` with the limit `{"secrets": ["CICD_WRITE_TOKEN"]}`; started, never scheduled (`"on": []`): by the workspace's `update-vendored-workspace` (git-vendored's), `git-cicd start update-vendored` or by hand, on `main`, with the inputs `vendor` (default all), `version` (default latest), `private` (false or true; default false) | `.vendored/pkg/git-vendored/update-vendored.sh` (shipped by git-vendored) | runs `.vendored/install` for the vendor and opens the install pull request with `CICD_WRITE_TOKEN` (git-vendored's README, "The jobs git-vendored ships"); only CI runs it |
 | `publish-docs` | `Merge / Publish Docs / git-cicd:publish-docs` | git-cicd's own shipped job, included from `.vendored/pkg/git-cicd/jobs.json` with the limit `secrets` `["CICD_WRITE_TOKEN"]` and `paths` what the site is built from (the config, the installed fonts, and each package's contract, version, README, changelog, `docs/`, schemas, jobs file and host requirements); `merge` on `main`; by hand (no inputs) | `.vendored/pkg/git-cicd/setup-docs.sh`, `.vendored/pkg/git-cicd/git-cicd docs publish` | builds the documentation site of the three packages with the installed release and pushes it to the branch `docs`; an unchanged site pushes nothing ([Publishing it](#publishing-it)) |
 | `remove-vendored` | `Remove Vendored / git-vendored:remove-vendored` | git-vendored's, included like `update-vendored` with the same limit; started, never scheduled (`"on": []`): by hand or `git-cicd start remove-vendored`, on `main`, with the one required input `vendor` | `.vendored/pkg/git-vendored/remove-vendored.sh` (shipped by git-vendored) | runs `.vendored/remove <vendor> --pr`, which pushes `chore/remove-<vendor>` and opens the removal pull request with `CICD_WRITE_TOKEN`; it never requests auto-merge; only CI runs it |
@@ -2667,8 +2667,8 @@ and the regenerated `.github/workflows/git-cicd-*.yml`) are in the `paths` of
 `check-vendored` and in no `test-` job's, so it runs `check-vendored` and
 `check-version`. The `test-` jobs name `.vendored/configs/**`, and
 `test-git-cicd` also `.vendored/manifests/*.registry`: what is edited here by
-hand. A test that reads an installed tool and breaks with its new release
-fails in the next pull request that needs that suite.
+hand. A test that reads an installed tool and would break with its new
+release is found before that release, by `check-upgrade` (below).
 
 **How this repository is updated.** Nothing here runs on a schedule: the
 workspace's `update-vendored-workspace` job (git-vendored's, which looks
@@ -2698,6 +2698,19 @@ versions, the vendor check, `git-cicd generate` and `verify`, `decide`,
 git-semver, and that a second update changes nothing; it changes nothing
 outside its scratch directory and pushes nothing. Run it by hand from the
 repository's root with `python3 ci/check-upgrade`.
+
+**The same job proves this repository's own update.** Its second step,
+`ci/check-installed-tools.sh`, installs the three packages from the commit
+under test into a scratch copy of this repository and runs there the tests
+that use the tools installed under `.vendored/`, so a release that would
+break them fails before its tag, not after its install here (which needs no
+suite). They are the pytest tests marked `installed_tools`, of every suite. A
+test that reads anything under `.vendored/` but `.vendored/configs/` without
+the marker fails in its own suite (the guard
+`ci/pytest-plugins/installed_tools.py`, which every suite's `conftest.py`
+loads), so none is left out; a bats test may not read it. The step only reads
+the checkout and fetches nothing; `bash ci/check-installed-tools.sh` runs it
+by hand on the committed `HEAD`, pushed or not.
 
 **How a release happens.** git-cicd's version is raised in the pull request,
 not after the merge (`"bump_on": "pull_request"` in
