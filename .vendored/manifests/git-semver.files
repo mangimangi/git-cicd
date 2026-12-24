@@ -2,4 +2,3 @@
 .vendored/pkg/git-semver/git-host.requires.json
 .vendored/pkg/git-semver/git-semver
 .vendored/pkg/git-semver/jobs.json
-.vendored/pkg/git-semver/release
