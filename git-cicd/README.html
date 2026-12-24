@@ -235,6 +235,12 @@ in the README.</p>
 <td>the secrets the job's scripts receive; nothing undeclared is passed; see <a href="#declared-secrets-and-permissions">Declared secrets and permissions</a></td>
 </tr>
 <tr>
+<td><code>secrets_optional_locally</code></td>
+<td>array of names from the job's <code>secrets</code></td>
+<td><code>[]</code></td>
+<td>the declared secrets the job can do without in a local <code>check</code>, which then runs it without them; nothing on the host reads it; see <a href="#running-the-checks-locally">Running the checks locally</a></td>
+</tr>
+<tr>
 <td><code>permissions</code></td>
 <td>object, scope → <code>read</code> or <code>write</code></td>
 <td><code>{}</code></td>
@@ -309,7 +315,9 @@ Secrets and variables → Actions</em> with exactly that name.</p>
   declared secret &lt;NAME&gt; is not set (not set in the repository, or not
   passed to this run)</code>, and the job's report row ends its failure with
   <code>; declared secret &lt;NAME&gt; is not set</code>. A local <code>check</code> does not run such a
-  job at all (<a href="#running-the-checks-locally">Running the checks locally</a>).</li>
+  job at all, unless every secret it lacks is in the job's
+  <code>secrets_optional_locally</code>
+  (<a href="#running-the-checks-locally">Running the checks locally</a>).</li>
 <li><code>GITHUB_TOKEN</code> (the workflow's own token) reaches every job, declared or
   not.</li>
 <li>No secret value is ever printed, in a log, the report or an error.</li>
@@ -3020,10 +3028,38 @@ which ones the change needs.</p>
 set</strong> (or is empty) where the command runs. That job is not run; its row says
 <code>not run locally (declared secret &lt;NAME&gt; is not set)</code>, a line of the report
 lists every such job with the names of its missing secrets, and the verdict
-does not fail for it. A <code>PASSED</code> with such a line says nothing about those
-jobs: the host runs them on the pull request into <code>main</code>. Set the secret in
-the environment to run one locally. A version check that declares a secret
+does not fail for it, unless the job was named with <code>--job</code> (below). A
+<code>PASSED</code> with such a line says nothing about those jobs: the host runs them on
+the pull request into <code>main</code>. Set the secret in the environment to run one
+locally. A version check that declares a secret
 (git-semver's <code>check-version</code>) is left out this way too.</p>
+<p><strong>A job named with <code>--job</code> that is not run for a missing secret fails the
+verdict</strong>, blocking or not: it was asked for and nothing was checked. The exit
+status is 1 and the last line names the job and the secret:</p>
+<pre><code>FAILED - 2 of 7 jobs needed, 1 passed, 1 not run locally; named with --job and not run, a declared secret is not set: contract (CICD_READ_TOKEN)
+</code></pre>
+<p>A job that was not named (every job is considered, as with <code>--any-target</code>
+alone) is reported and does not fail the verdict.</p>
+<p><strong>A job that needs a secret on the host only says so</strong> with
+<code>secrets_optional_locally</code>, the names of the declared secrets it can do without
+in a local check:</p>
+<pre><code class="language-json">&quot;contract&quot;: {
+  &quot;on&quot;: [&quot;open&quot;], &quot;branches&quot;: [&quot;main&quot;], &quot;steps&quot;: [&quot;ci/contract.sh&quot;],
+  &quot;secrets&quot;: [&quot;CICD_READ_TOKEN&quot;],
+  &quot;secrets_optional_locally&quot;: [&quot;CICD_READ_TOKEN&quot;]
+}
+</code></pre>
+<p>Its script clones with the token on the host and with the machine's own git
+access when the variable is absent. When every secret such a job lacks is on
+that list, <code>check</code> runs it without those variables; its row says
+<code>run without CICD_READ_TOKEN, optional locally</code>, and a line of the report lists
+every such job. When it also lacks a declared secret that is not on the list,
+it is not run locally, and the report names that secret. The field works the
+same in a config's own job and in an included file: the job's owner writes it
+there, the include line does not repeat it (a limit has no such field), and the
+limit's <code>secrets</code> still bounds the job's. A name the job does not declare in
+<code>secrets</code> is a config error. On the host nothing changes: the generated
+workflows are the same with and without it, and <code>run-job</code> does not read it.</p>
 <ul>
 <li><code>--setup</code> runs each job's <code>setup</code> script first. It is off by default because
   locally setup installs things for real; without it the report notes
@@ -3045,8 +3081,10 @@ the environment to run one locally. A version check that declares a secret
   verdict is not the one the host would compute</code>), and each forced job's
   reason is <code>forced with --force (branches and paths not applied)</code>. Without
   the flag nothing changes. A job that is not an <code>open</code> job is never run.</li>
-<li>A needed job with a declared secret that is not set is not run, whatever the
-  flags (see above): neither <code>--any-target</code>, <code>--job</code> nor <code>--force</code> runs it.</li>
+<li>A needed job with a declared secret that is not set, and not in its
+  <code>secrets_optional_locally</code>, is not run, whatever the flags (see above):
+  neither <code>--any-target</code>, <code>--job</code> nor <code>--force</code> runs it. Named with <code>--job</code>, it
+  fails the verdict.</li>
 <li>A local check that runs no job says so on its last line, with the reason,
   and names the flag that runs jobs left out by their <code>branches</code> or <code>paths</code>;
   the exit status stays 0. For example
@@ -3076,7 +3114,7 @@ the environment to run one locally. A version check that declares a secret
 </tr>
 <tr>
 <td>1</td>
-<td>verdict FAILED (a blocking job failed or could not run, or the generated workflows do not match the config)</td>
+<td>verdict FAILED (a blocking job failed or could not run, a local <code>check</code> did not run a job named with <code>--job</code> because a declared secret is not set, or the generated workflows do not match the config)</td>
 </tr>
 <tr>
 <td>2</td>
@@ -3396,7 +3434,7 @@ git-cicd/git-cicd check
 </code></pre>
 </article>
 </main>
-<footer><span>Built by git-cicd docs build from contract.json</span><span>git-cicd 0.15.0</span></footer>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-cicd 0.16.0</span></footer>
 </div>
 </body>
 </html>

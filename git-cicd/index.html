@@ -21,7 +21,7 @@
 <p class="crumb"><a href="../index.html">git- tools</a> / package</p>
 <h1>git-cicd</h1>
 <p class="sum">Decides which of a repository&#x27;s jobs a change needs, runs them and reports one verdict.</p>
-<div class="facts"><span class="pill solid" title="version">v0.15.0</span><span class="pill" title="contract">git-cicd/contract.json</span><span class="pill quiet" title="count">3 config files</span><span class="pill quiet" title="count">2 jobs</span><span class="pill quiet" title="count">15 commands</span></div>
+<div class="facts"><span class="pill solid" title="version">v0.16.0</span><span class="pill" title="contract">git-cicd/contract.json</span><span class="pill quiet" title="count">3 config files</span><span class="pill quiet" title="count">2 jobs</span><span class="pill quiet" title="count">15 commands</span></div>
 </div>
 <div class="cols">
 <aside class="toc" aria-label="On this page">
@@ -44,7 +44,7 @@
 <ul class="keys">
 <li class="key"><div><code class="name">jobs</code><div class="tags"><span class="pill" title="type">object</span><span class="pill solid" title="required">required</span></div></div>
 <div><p>Job name</p>
-<details><summary>More</summary><p>(letters, digits, - and _) -&gt; job. A job declares: name (optional display name, a non-empty single line of printable characters, shown exactly as written; write it in title case, e.g. Unit Tests; default: the job name in title case, - and _ as spaces, e.g. unit-tests shows as Unit Tests; rows show as &lt;name&gt; / &lt;repo&gt;:&lt;job&gt; (&lt;name&gt; / &lt;source&gt;:&lt;job&gt; for a job taken from an included file that names its source, see include), and so does the name of the job&#x27;s manual workflow when it allows manual runs), on (array of open, merge, cron; none means manual-only), branches (required, non-empty array of patterns; literal names for cron jobs; the branches of the merge jobs are the Merge workflow&#x27;s push branches, so they cannot contain ${{ or a control character, and changing them means running generate and committing), paths (array of patterns), setup (one executable repository file), steps (required, ordered, non-empty; each a file or [file, fixed args...], run without a shell), cron (five-field expression, required exactly when on contains cron), manual (boolean, default true), blocking (boolean, default true), inputs (object: input name, lowercase letters, digits and _ starting with a letter -&gt; declaration with description, required (boolean, default false), default (string, not with required) and choices (non-empty array of distinct strings); every value is a string, reaching scripts as CICD_INPUT_&lt;NAME upper-cased&gt;; each job that allows manual runs has a generated manual workflow of its own, .github/workflows/git-cicd-manual-&lt;job&gt;.yml, whose form holds only that job&#x27;s inputs, in the order declared, with their descriptions, defaults, required and, for choices, a dropdown (another job may declare an input of the same name differently: its form has its own), at most 25 inputs per job (GitHub&#x27;s limit on a manually started workflow); there is no job field and no input name is reserved; descriptions, defaults and choices of manual jobs cannot contain ${{; changing them means running generate and committing; a manual run gives the job the values of the fields it declares, ignores (and reports) any other non-empty field a script sends, and refuses a required input left empty or a value outside its choices)., secrets (array of distinct secret names from CICD_WRITE_TOKEN and CICD_READ_TOKEN; a script&#x27;s environment holds a documented secret if and only if its job declares it and it is set non-empty, on every trigger and in a local check; a declared secret that is not set reaches the script unset and the report names it)., permissions (object, scope -&gt; level, in GitHub&#x27;s syntax, e.g. {&quot;packages&quot;: &quot;write&quot;}: the permissions of the workflow&#x27;s own token beyond the trigger&#x27;s default, scopes contents, pull-requests, issues, packages, levels read and write; no write on a job with open in on, since open runs a pull request&#x27;s own code; the job runs with its trigger&#x27;s default merged with the declaration, the higher level winning, and no other job gains anything from it; changing it means running generate and committing). Unknown fields are refused; enforced by git-cicd validate.</p></details>
+<details><summary>More</summary><p>(letters, digits, - and _) -&gt; job. A job declares: name (optional display name, a non-empty single line of printable characters, shown exactly as written; write it in title case, e.g. Unit Tests; default: the job name in title case, - and _ as spaces, e.g. unit-tests shows as Unit Tests; rows show as &lt;name&gt; / &lt;repo&gt;:&lt;job&gt; (&lt;name&gt; / &lt;source&gt;:&lt;job&gt; for a job taken from an included file that names its source, see include), and so does the name of the job&#x27;s manual workflow when it allows manual runs), on (array of open, merge, cron; none means manual-only), branches (required, non-empty array of patterns; literal names for cron jobs; the branches of the merge jobs are the Merge workflow&#x27;s push branches, so they cannot contain ${{ or a control character, and changing them means running generate and committing), paths (array of patterns), setup (one executable repository file), steps (required, ordered, non-empty; each a file or [file, fixed args...], run without a shell), cron (five-field expression, required exactly when on contains cron), manual (boolean, default true), blocking (boolean, default true), inputs (object: input name, lowercase letters, digits and _ starting with a letter -&gt; declaration with description, required (boolean, default false), default (string, not with required) and choices (non-empty array of distinct strings); every value is a string, reaching scripts as CICD_INPUT_&lt;NAME upper-cased&gt;; each job that allows manual runs has a generated manual workflow of its own, .github/workflows/git-cicd-manual-&lt;job&gt;.yml, whose form holds only that job&#x27;s inputs, in the order declared, with their descriptions, defaults, required and, for choices, a dropdown (another job may declare an input of the same name differently: its form has its own), at most 25 inputs per job (GitHub&#x27;s limit on a manually started workflow); there is no job field and no input name is reserved; descriptions, defaults and choices of manual jobs cannot contain ${{; changing them means running generate and committing; a manual run gives the job the values of the fields it declares, ignores (and reports) any other non-empty field a script sends, and refuses a required input left empty or a value outside its choices)., secrets (array of distinct secret names from CICD_WRITE_TOKEN and CICD_READ_TOKEN; a script&#x27;s environment holds a documented secret if and only if its job declares it and it is set non-empty, on every trigger and in a local check; a declared secret that is not set reaches the script unset and the report names it)., secrets_optional_locally (array of distinct names from the job&#x27;s secrets: those it can do without in a local check, see below)., permissions (object, scope -&gt; level, in GitHub&#x27;s syntax, e.g. {&quot;packages&quot;: &quot;write&quot;}: the permissions of the workflow&#x27;s own token beyond the trigger&#x27;s default, scopes contents, pull-requests, issues, packages, levels read and write; no write on a job with open in on, since open runs a pull request&#x27;s own code; the job runs with its trigger&#x27;s default merged with the declaration, the higher level winning, and no other job gains anything from it; changing it means running generate and committing). Unknown fields are refused; enforced by git-cicd validate.</p></details>
 </div></li>
 <li class="key"><div><code class="name">needs_nothing</code><div class="tags"><span class="pill" title="type">array</span></div></div>
 <div><p>Path patterns</p>
@@ -466,7 +466,9 @@ options:
   --head HEAD      head revision (default: HEAD)
   --job NAME       consider only this job; give it more than once for several
                    (each is still bound by its branches and paths, unless
-                   --any-target or --force says otherwise)
+                   --any-target or --force says otherwise). A job named here
+                   that is needed and not run because a declared secret is not
+                   set fails the verdict
   --any-target     do not apply the jobs&#x27; branches, and decide the rest as the
                    host does (trigger, paths, needs_nothing, what forces a
                    job); the report says so. With --job: only those jobs,
@@ -475,8 +477,10 @@ options:
   --force          run the jobs (with --job: those jobs) whatever their
                    branches and paths say; the report says they were not
                    applied. No flag runs a job with a declared secret that is
-                   not set: it is reported as not run locally and does not
-                   fail the verdict
+                   not set, unless the job lists the secret in
+                   secrets_optional_locally (it then runs without it, and the
+                   report says so): it is reported as not run locally, which
+                   fails the verdict only for a job named with --job
   --setup          run setup scripts (they install things for real)
 
 FILES
@@ -878,7 +882,7 @@ EXIT STATUS
 </div>
 </div>
 </main>
-<footer><span>Built by git-cicd docs build from contract.json</span><span>git-cicd 0.15.0</span></footer>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-cicd 0.16.0</span></footer>
 </div>
 </body>
 </html>
