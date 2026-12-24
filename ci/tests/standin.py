@@ -18,20 +18,17 @@ from tests.conftest import git
 STANDINS = Path(__file__).parent / "standins"
 TOOLS = ("git-vendored", "git-semver", "git-cicd")
 DEFAULT_KNOBS = {
-    "git-vendored": {"handover": True, "regenerates": True},
-    "git-semver": {"ships_jobs": True},
-    "git-cicd": {"format": "1", "triggers": ["open", "merge", "cron"]},
+    "git-vendored": {"handover": True, "regenerates": True,
+                     "jobs_description": "Vendor to update, or all"},
+    "git-semver": {},
+    "git-cicd": {"format": "1"},
 }
 # Versions each package is released at by default.
 DEFAULT_VERSIONS = {tool: ["0.1.0", "0.2.0"] for tool in TOOLS}
 LATEST = dict.fromkeys(TOOLS, "latest")
 PREVIOUS = dict.fromkeys(TOOLS, "previous")
-START = dict.fromkeys(TOOLS, "0.1.0")
 # The shipped file's two baselines.
-BASELINES = {
-    "released": dict(LATEST, registered=True),
-    "previous": dict(PREVIOUS, registered=True),
-}
+BASELINES = {"released": LATEST, "previous": PREVIOUS}
 SEMVER_CONFIG = ".vendored/configs/git-semver.json"
 
 
@@ -41,12 +38,11 @@ def vtuple(version):
 
 class Tool:
     """One package of the stand-in source: the files of
-    tests/standins/<name>/ in the directory <package>/ (its name by
-    default), released as the tags <package>/vX.Y.Z."""
+    tests/standins/<name>/ in the directory <name>/, released as the tags
+    <name>/vX.Y.Z."""
 
-    def __init__(self, path, name, package=None):
+    def __init__(self, path, name):
         self.name = name
-        self.package = package or name
         self.path = path
         self.url = str(path)
 
@@ -54,13 +50,13 @@ class Tool:
         """Commit this package's files with knobs for version and its
         VERSION file, and the other files given ({path from the root:
         text}); its sha."""
-        home = self.path / self.package
+        home = self.path / self.name
         home.mkdir(exist_ok=True)
         for item in (STANDINS / self.name).iterdir():
             shutil.copy2(item, home / item.name) if item.is_file() else \
                 shutil.copytree(item, home / item.name, dirs_exist_ok=True)
         settings = dict(DEFAULT_KNOBS[self.name], version=version,
-                        source=self.url, package=self.package)
+                        source=self.url, package=self.name)
         settings.update(knobs or {})
         (home / "standin.json").write_text(json.dumps(settings, indent=2)
                                            + "\n")
@@ -70,7 +66,7 @@ class Tool:
             (self.path / path).write_text(text)
         git(self.path, "add", "-A")
         git(self.path, "commit", "--quiet", "--allow-empty", "-m",
-            message or f"{self.package} {version}")
+            message or f"{self.name} {version}")
         return git(self.path, "rev-parse", "HEAD")
 
     def release(self, version, knobs=None):
@@ -79,11 +75,11 @@ class Tool:
         # git-semver's releases are annotated tags (ls-remote lists them
         # twice, the tag and its commit), the others lightweight.
         annotated = ["-a", "-m", version] if self.name == "git-semver" else []
-        git(self.path, "tag", *annotated, f"{self.package}/v{version}")
+        git(self.path, "tag", *annotated, f"{self.name}/v{version}")
         return sha
 
     def newest(self):
-        tags = git(self.path, "tag", "--list", f"{self.package}/v*").split()
+        tags = git(self.path, "tag", "--list", f"{self.name}/v*").split()
         return max((t.split("/v")[-1] for t in tags), key=vtuple)
 
     def unreleased(self, knobs=None, branch="next", version=None,
@@ -95,7 +91,7 @@ class Tool:
         release nothing."""
         git(self.path, "checkout", "--quiet", "-B", branch)
         sha = self.commit(version or self.newest(), knobs, files=files,
-                          message=f"{self.package}: unreleased")
+                          message=f"{self.name}: unreleased")
         git(self.path, "checkout", "--quiet", "main")
         return sha
 
@@ -130,15 +126,13 @@ class World:
         self.baselines = root / "baselines.json"
         self.write_baselines(baselines or BASELINES)
 
-    def write_baselines(self, baselines, sources=None, packages=None):
-        """The baselines file: every package of the stand-in source (or the
-        sources and packages given; a package None is a root series)."""
-        sources = dict(dict.fromkeys(TOOLS, self.url), **(sources or {}))
+    def write_baselines(self, baselines, packages=None):
+        """The baselines file: every package of the stand-in source, each
+        released as its own name (or the packages given)."""
         packages = dict({tool: tool for tool in TOOLS}, **(packages or {}))
         self.baselines.write_text(json.dumps({
-            "tools": {n: dict({"source": s}, **({"package": packages[n]}
-                                                if packages[n] else {}))
-                      for n, s in sources.items()},
+            "tools": {n: {"source": self.url, "package": packages[n]}
+                      for n in TOOLS},
             "baselines": baselines,
         }, indent=2) + "\n")
         return self.baselines

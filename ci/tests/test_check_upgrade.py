@@ -7,7 +7,7 @@ import os
 import pytest
 
 from tests.conftest import GIT_ENV, git, run_check
-from tests.standin import BASELINES, LATEST, PREVIOUS, START, TOOLS, World
+from tests.standin import BASELINES, LATEST, PREVIOUS, TOOLS, World
 
 FAKE_TOKEN = "ghp_FAKEtoken0123456789abcdefABCDEF0123"
 ALL = "git-vendored, git-semver, git-cicd"
@@ -31,7 +31,7 @@ def make_caller(tmp_path, origin=None, name="caller"):
     return path
 
 
-def clone_caller(tmp_path, world, ref, name="caller", origin=None):
+def clone_caller(tmp_path, world, ref="main", name="caller", origin=None):
     """A checkout of the stand-in source at ref (its origin the source, or
     the given URL for it)."""
     path = tmp_path / name
@@ -65,18 +65,30 @@ AT_RELEASES = ("every tool is at the expected version: git-vendored 0.2.0 "
                "0.2.0 (git-cicd/)")
 
 
-def test_a_caller_that_is_not_the_source_passes_every_baseline_and_skips_steps_3_and_4(
-        tmp_path, world, tmpdir_env):
-    caller = make_caller(tmp_path, origin=str(tmp_path / "elsewhere"))
+@pytest.mark.parametrize("origin, named", [
+    (None, "no origin remote"),
+    ("https://user:secret@example.invalid/x/y.git",
+     "origin https://example.invalid/x/y.git")])
+def test_a_caller_that_is_not_the_source_is_refused(tmp_path, world,
+                                                    tmpdir_env, origin, named):
+    caller = make_caller(tmp_path, origin=origin)
     before = snapshot(caller)
     result = check(world, caller, tmpdir_env)
+    assert result.returncode == 2, result.stdout
+    assert result.stdout == (
+        f"check-upgrade: the caller {caller} ({named}) is not a checkout of "
+        f"the packages' source ({world.url}); run the check from the root of "
+        "one\n")
+    assert snapshot(caller) == before
+    assert list(tmpdir_env.iterdir()) == []
+
+
+def test_every_baseline_is_upgraded_to_the_releases(tmp_path, world,
+                                                    tmpdir_env):
+    result = check(world, clone_caller(tmp_path, world), tmpdir_env)
     out = result.stdout
     assert result.returncode == 0, out
-    assert ("is not a checkout of the packages' source; steps 3 and 4 are "
-            "skipped") in out
     for name in ("released", "previous"):
-        for step in ("as released", "to the commit under test"):
-            assert f"[{name}] {step}: skipped: the caller" in out
         assert f"[{name}] to the releases: {AT_RELEASES}" in out
         assert (f"[{name}] to the releases: git-cicd workspace check (no host "
                 "read) finds the requirement files valid: "
@@ -84,25 +96,12 @@ def test_a_caller_that_is_not_the_source_passes_every_baseline_and_skips_steps_3
                 ".vendored/pkg/git-semver/git-host.requires.json") in out
         assert f"baseline {name}: passed" in out
     assert ("[previous] start: install git-vendored 0.1.0, git-semver 0.1.0, "
-            "git-cicd 0.1.0 (git-vendored registered)") in out
+            "git-cicd 0.1.0\n") in out
     assert ("[previous] start: bootstrap git-vendored 0.1.0 (clone "
             "git-vendored/v0.1.0, run its git-vendored/install.sh with "
             "VENDOR_CHECKOUT)") in out
-    assert ("[released] start: git-semver is the package git-semver of its "
-            "source (tags git-semver/vX.Y.Z)") in out
     assert "git-cicd decide --trigger cron" in out
     assert "check-upgrade: every baseline passed (2)" in out
-    assert snapshot(caller) == before
-    assert list(tmpdir_env.iterdir()) == []
-
-
-def test_a_caller_without_an_origin_is_not_the_source(tmp_path, world,
-                                                      tmpdir_env):
-    caller = make_caller(tmp_path)
-    result = check(world, caller, tmpdir_env, "--baseline", "previous")
-    assert result.returncode == 0, result.stdout
-    assert ("the caller (no origin remote) is not a checkout of the packages' "
-            "source") in result.stdout
 
 
 def test_a_checkout_of_the_source_is_upgraded_to_the_commit_under_test(
@@ -117,8 +116,7 @@ def test_a_checkout_of_the_source_is_upgraded_to_the_commit_under_test(
             f"commit under test is {sha}") in out
     for name in ("released", "previous"):
         step = f"[{name}] to the commit under test"
-        assert (f"{step}: the caller is {ALL}: install them at the commit "
-                f"under test {sha}") in out
+        assert (f"{step}: install {ALL} at the commit under test {sha}") in out
         assert (f"{step}: run .vendored/install all with VENDORED_OVERRIDES "
                 f"naming {ALL} at {sha}") in out
         assert (f"{step}: expect {ALL} at the commit under test") in out
@@ -126,7 +124,6 @@ def test_a_checkout_of_the_source_is_upgraded_to_the_commit_under_test(
                 + ", ".join(f"{tool} at {sha}" for tool in TOOLS)) in out
         assert f"{step}: git status is clean" in out
         assert f"baseline {name}: passed" in out
-    assert "GIT_DEPS_OVERRIDES" not in out
     assert snapshot(caller) == before
     assert list(tmpdir_env.iterdir()) == []
 
@@ -182,7 +179,7 @@ def test_an_install_that_leaves_workflows_not_matching_the_config_is_caught(
     world = World(tmp_path, knobs={
         ("git-cicd", "0.2.0"): {"format": "2", "no_regenerate": True},
         ("git-vendored", "0.2.0"): {"regenerates": False}})
-    result = check(world, make_caller(tmp_path), tmpdir_env)
+    result = check(world, clone_caller(tmp_path, world), tmpdir_env)
     out = result.stdout
     assert result.returncode == 1, out
     assert ('FAILED: baseline previous, step "to the releases", tool '
@@ -202,7 +199,7 @@ def test_all_failing_on_another_packages_config_is_caught(tmp_path,
                                                           tmpdir_env):
     world = World(tmp_path, knobs={
         ("git-vendored", "0.2.0"): {"crash_on_cicd_config": True}})
-    result = check(world, make_caller(tmp_path), tmpdir_env, "--baseline",
+    result = check(world, clone_caller(tmp_path, world), tmpdir_env, "--baseline",
                    "previous")
     out = result.stdout
     assert result.returncode == 1, out
@@ -218,14 +215,14 @@ def test_an_installer_that_cannot_install_the_next_version_is_caught(
     # vendor; a baseline already at the newest releases updates nothing.
     world = World(tmp_path, knobs={
         ("git-vendored", "0.2.0"): {"fails_on_update": True}})
-    world.write_baselines({"old": START, "newest": LATEST})
-    result = check(world, make_caller(tmp_path), tmpdir_env)
+    world.write_baselines({"old": PREVIOUS, "newest": LATEST})
+    result = check(world, clone_caller(tmp_path, world), tmpdir_env)
     out = result.stdout
     assert result.returncode == 1, out
     assert ('FAILED: baseline old, step "to the releases", tool '
             "git-vendored: .vendored/install all failed") in out
     assert "::error::Cannot access repo" in out
-    assert "baseline newest: passed" in out
+    assert "[newest] to the releases: git status is clean" in out
 
 
 # ── Other failures the proofs catch ─────────────────────────────────────────
@@ -233,7 +230,7 @@ def test_an_installer_that_cannot_install_the_next_version_is_caught(
 def test_a_package_left_behind_by_all_is_named(tmp_path, tmpdir_env):
     world = World(tmp_path, knobs={
         ("git-vendored", "0.2.0"): {"skip_vendors": ["git-cicd"]}})
-    result = check(world, make_caller(tmp_path), tmpdir_env, "--baseline",
+    result = check(world, clone_caller(tmp_path, world), tmpdir_env, "--baseline",
                    "previous")
     assert result.returncode == 1
     assert ('FAILED: baseline previous, step "to the releases", tool '
@@ -245,7 +242,7 @@ def test_a_second_install_all_that_changes_the_repository_fails(tmp_path,
                                                                 tmpdir_env):
     world = World(tmp_path, knobs={
         ("git-vendored", "0.2.0"): {"touch_on_all": True}})
-    result = check(world, make_caller(tmp_path), tmpdir_env, "--baseline",
+    result = check(world, clone_caller(tmp_path, world), tmpdir_env, "--baseline",
                    "released")
     assert result.returncode == 1
     assert ('FAILED: baseline released, step "to the releases", tool '
@@ -297,9 +294,9 @@ def test_a_vendor_check_failure_on_an_install_commit_is_named(tmp_path,
     # git-vendored at its newest release has nothing to update in itself,
     # so the install commit holds git-semver alone.
     world.write_baselines({"one": {"git-vendored": "latest",
-                                   "git-semver": "0.2.0",
+                                   "git-semver": "previous",
                                    "git-cicd": "latest"}})
-    result = check(world, make_caller(tmp_path), tmpdir_env)
+    result = check(world, clone_caller(tmp_path, world), tmpdir_env)
     out = result.stdout
     assert result.returncode == 1, out
     assert "as a pull request from chore/install-git-semver-v0.3.0" in out
@@ -308,60 +305,27 @@ def test_a_vendor_check_failure_on_an_install_commit_is_named(tmp_path,
     assert "git-cicd: .vendored/pkg/git-cicd/git-cicd" in out
 
 
-# ── Where a baseline's versions do not support everything ──────────────────
-
-def test_the_scratch_config_has_only_the_triggers_the_baseline_git_cicd_takes(
-        tmp_path, tmpdir_env):
-    world = World(tmp_path, knobs={
-        ("git-cicd", "0.1.0"): {"triggers": ["open", "merge"]}})
-    result = check(world, make_caller(tmp_path), tmpdir_env, "--baseline",
-                   "previous")
-    assert result.returncode == 0, result.stdout
-    assert ("[previous] start: write a git-cicd config with a job on open, "
-            "merge, including") in result.stdout
-
-
-def test_a_git_cicd_that_takes_none_of_the_jobs_keeps_its_own_config(
-        tmp_path, tmpdir_env):
-    world = World(tmp_path, knobs={("git-cicd", "0.1.0"): {"triggers": []}})
-    result = check(world, make_caller(tmp_path), tmpdir_env, "--baseline",
-                   "previous")
-    assert result.returncode == 0, result.stdout
-    assert "the installed git-cicd takes none of the scratch jobs" in \
-        result.stdout
-
-
 # ── Sources ─────────────────────────────────────────────────────────────────
 
 def test_an_unreachable_source_could_not_be_checked_and_every_baseline_runs(
         tmp_path, world, tmpdir_env):
-    world.write_baselines(BASELINES,
-                          sources={"git-semver": str(tmp_path / "no-such")})
-    result = check(world, make_caller(tmp_path), tmpdir_env)
+    caller = clone_caller(tmp_path, world)
+    world.path.rename(tmp_path / "moved")
+    result = check(world, caller, tmpdir_env)
     out = result.stdout
     assert result.returncode == 1, out
     for name in BASELINES:
         assert (f'COULD NOT BE CHECKED: baseline {name}, step "start", tool '
-                f"git-semver: {tmp_path / 'no-such'} could not be read") in out
+                f"git-vendored: {world.url} could not be read") in out
         assert (f'baseline {name}: could not be checked at step "start", '
-                "tool git-semver") in out
+                "tool git-vendored") in out
     assert "check-upgrade: 2 of 2 baselines did not pass" in out
 
 
-def test_a_baseline_version_with_no_tag_fails_naming_it(tmp_path, world,
-                                                        tmpdir_env):
-    world.write_baselines({"typo": dict(START, **{"git-semver": "9.9.9"})})
-    result = check(world, make_caller(tmp_path), tmpdir_env)
-    assert result.returncode == 1
-    assert ('FAILED: baseline typo, step "start", tool git-semver: git-semver '
-            "9.9.9 has no tag in") in result.stdout
-    assert "(series git-semver/vX.Y.Z)" in result.stdout
-
-
 def test_a_series_with_no_version_tag_fails(tmp_path, world, tmpdir_env):
-    world.write_baselines({"b": dict(START, **{"git-semver": "latest"})},
+    world.write_baselines({"b": LATEST},
                           packages={"git-semver": "nothing"})
-    result = check(world, make_caller(tmp_path), tmpdir_env)
+    result = check(world, clone_caller(tmp_path, world), tmpdir_env)
     assert result.returncode == 1
     assert (f"tool git-semver: {world.url} has no version tag in the series "
             "nothing/vX.Y.Z") in result.stdout
@@ -370,26 +334,32 @@ def test_a_series_with_no_version_tag_fails(tmp_path, world, tmpdir_env):
 def test_a_git_vendored_tag_that_cannot_be_cloned_could_not_be_checked(
         tmp_path, world, tmpdir_env):
     # The tag is listed, but it names a blob: no branch can be cloned at it.
-    other = tmp_path / "other"
-    git(tmp_path, "clone", "--quiet", "--mirror", world.url, str(other))
-    blob = git(other, "rev-parse", "HEAD:.vendored/configs/git-semver.json")
-    git(other, "tag", "-f", "git-vendored/v0.1.0", blob)
-    world.write_baselines({"b": START}, sources={"git-vendored": str(other)})
-    result = check(world, make_caller(tmp_path), tmpdir_env)
+    caller = clone_caller(tmp_path, world)
+    blob = git(world.path, "rev-parse",
+               "HEAD:.vendored/configs/git-semver.json")
+    git(world.path, "tag", "-f", "git-vendored/v0.1.0", blob)
+    result = check(world, caller, tmpdir_env, "--baseline", "previous")
     assert result.returncode == 1, result.stdout
-    assert ('COULD NOT BE CHECKED: baseline b, step "start", tool '
-            f"git-vendored: {other} could not be read") in result.stdout
+    assert ('COULD NOT BE CHECKED: baseline previous, step "start", tool '
+            f"git-vendored: {world.url} could not be read") in result.stdout
 
 
 # ── Tokens ──────────────────────────────────────────────────────────────────
 
 def test_no_token_in_the_environment_is_printed(tmp_path, world, tmpdir_env):
-    caller = make_caller(
-        tmp_path, origin=f"https://user:{FAKE_TOKEN}@example.invalid/x/y.git")
-    result = check(world, caller, tmpdir_env, "--baseline", "released", env={
+    result = check(world, clone_caller(tmp_path, world), tmpdir_env,
+                   "--baseline", "released", env={
         "GITHUB_TOKEN": FAKE_TOKEN, "CICD_WRITE_TOKEN": FAKE_TOKEN + "w",
         "CICD_READ_TOKEN": FAKE_TOKEN + "r", "GH_TOKEN": FAKE_TOKEN + "g"})
     assert result.returncode == 0, result.stdout
+    assert "FAKE" not in result.stdout + result.stderr
+
+
+def test_no_token_in_the_origin_is_printed(tmp_path, world, tmpdir_env):
+    caller = make_caller(
+        tmp_path, origin=f"https://user:{FAKE_TOKEN}@example.invalid/x/y.git")
+    result = check(world, caller, tmpdir_env)
+    assert result.returncode == 2, result.stdout
     assert "FAKE" not in result.stdout + result.stderr
     assert "(origin https://example.invalid/x/y.git)" in result.stdout
 
@@ -398,7 +368,7 @@ def test_a_failure_output_holding_a_token_is_redacted(tmp_path, tmpdir_env):
     world = World(tmp_path, knobs={
         ("git-vendored", "0.2.0"): {"crash_on_cicd_config": True}})
     # A token value that also appears in what a command prints.
-    result = check(world, make_caller(tmp_path), tmpdir_env, "--baseline",
+    result = check(world, clone_caller(tmp_path, world), tmpdir_env, "--baseline",
                    "previous", env={"GH_TOKEN": "vendors"})
     assert result.returncode == 1
     assert "KeyError: '***'" in result.stdout
@@ -430,7 +400,7 @@ def test_no_token_or_gh_reaches_a_scratch_repository(tmp_path, tmpdir_env):
 # ── Options ─────────────────────────────────────────────────────────────────
 
 def test_baseline_limits_the_run_to_one(tmp_path, world, tmpdir_env):
-    result = check(world, make_caller(tmp_path), tmpdir_env, "--baseline",
+    result = check(world, clone_caller(tmp_path, world), tmpdir_env, "--baseline",
                    "previous")
     assert result.returncode == 0, result.stdout
     assert "baselines: previous (from" in result.stdout
@@ -440,7 +410,7 @@ def test_baseline_limits_the_run_to_one(tmp_path, world, tmpdir_env):
 
 def test_an_unknown_baseline_exits_2_listing_the_known_ones(tmp_path, world,
                                                             tmpdir_env):
-    result = check(world, make_caller(tmp_path), tmpdir_env, "--baseline",
+    result = check(world, clone_caller(tmp_path, world), tmpdir_env, "--baseline",
                    "olde")
     assert result.returncode == 2
     assert ("check-upgrade: unknown baseline 'olde' (known: released, "
@@ -450,7 +420,7 @@ def test_an_unknown_baseline_exits_2_listing_the_known_ones(tmp_path, world,
 
 def test_the_environment_variable_names_the_baselines_file(tmp_path, world,
                                                            tmpdir_env):
-    caller = make_caller(tmp_path)
+    caller = clone_caller(tmp_path, world)
     full = dict(GIT_ENV, TMPDIR=str(tmpdir_env),
                 CHECK_UPGRADE_BASELINES=str(world.baselines))
     result = run_check("--baseline", "released", cwd=caller, env=full)
@@ -458,23 +428,9 @@ def test_the_environment_variable_names_the_baselines_file(tmp_path, world,
     assert f"(from {world.baselines})" in result.stdout
 
 
-def test_the_old_environment_variable_is_not_read(tmp_path, world,
-                                                  tmpdir_env):
-    world.write_baselines({"only-here": START})
-    full = dict(GIT_ENV, TMPDIR=str(tmpdir_env),
-                UPGRADE_CHECK_BASELINES=str(world.baselines))
-    result = run_check("--baseline", "only-here", cwd=make_caller(tmp_path),
-                       env=full)
-    # The shipped file is read (and nothing is fetched: the baseline is
-    # refused first).
-    assert result.returncode == 2
-    assert ("check-upgrade: unknown baseline 'only-here' (known: released, "
-            "previous)") in result.stdout
-
-
 def test_the_option_wins_over_the_environment_variable(tmp_path, world,
                                                        tmpdir_env):
-    caller = make_caller(tmp_path)
+    caller = clone_caller(tmp_path, world)
     other = tmp_path / "other.json"
     other.write_text("not json")
     result = check(world, caller, tmpdir_env, "--baseline", "released",
@@ -488,7 +444,7 @@ def test_the_option_wins_over_the_environment_variable(tmp_path, world,
 
 
 def test_a_temporary_directory_inside_the_caller_is_refused(tmp_path, world):
-    caller = make_caller(tmp_path)
+    caller = clone_caller(tmp_path, world)
     inside = caller / "tmp"
     inside.mkdir()
     result = check(world, caller, inside)
@@ -500,7 +456,7 @@ def test_a_temporary_directory_inside_the_caller_is_refused(tmp_path, world):
 def test_a_bootstrap_that_fails_is_named(tmp_path, tmpdir_env):
     world = World(tmp_path, knobs={
         ("git-vendored", "0.1.0"): {"bootstrap_fails": True}})
-    result = check(world, make_caller(tmp_path), tmpdir_env, "--baseline",
+    result = check(world, clone_caller(tmp_path, world), tmpdir_env, "--baseline",
                    "previous")
     assert result.returncode == 1
     assert ('FAILED: baseline previous, step "start", tool git-vendored: the '
@@ -515,8 +471,8 @@ def test_a_labelled_newest_release_is_not_expected(tmp_path, tmpdir_env, name):
     world = World(tmp_path)
     # A name the check does not know rules nothing out.
     world.label({"git-semver/v0.2.0": [name], "git-cicd/v0.2.0": ["note"]})
-    world.write_baselines({"b": START})
-    result = check(world, make_caller(tmp_path), tmpdir_env)
+    world.write_baselines({"b": PREVIOUS})
+    result = check(world, clone_caller(tmp_path, world), tmpdir_env)
     out = result.stdout
     assert result.returncode == 0, out
     assert ("[b] to the releases: expect git-vendored at the newest release no "
@@ -533,8 +489,8 @@ def test_an_installer_that_installs_a_labelled_release_is_caught(tmp_path,
     world = World(tmp_path, knobs={
         ("git-vendored", "0.2.0"): {"ignores_labels": True}})
     world.label({"git-cicd/v0.2.0": ["defect"]})
-    world.write_baselines({"b": START})
-    result = check(world, make_caller(tmp_path), tmpdir_env)
+    world.write_baselines({"b": PREVIOUS})
+    result = check(world, clone_caller(tmp_path, world), tmpdir_env)
     assert result.returncode == 1, result.stdout
     assert ('FAILED: baseline b, step "to the releases", tool git-cicd: '
             "1 tool(s) left behind: git-cicd is at 0.2.0, not the expected "
@@ -544,11 +500,11 @@ def test_an_installer_that_installs_a_labelled_release_is_caught(tmp_path,
 def test_a_labels_file_of_format_2_could_not_be_checked(tmp_path, tmpdir_env):
     world = World(tmp_path)
     world.label({}, text='{"format": 2, "versions": {}}\n')
-    world.write_baselines({"b": START})
-    result = check(world, make_caller(tmp_path), tmpdir_env)
+    world.write_baselines({"b": PREVIOUS})
+    result = check(world, clone_caller(tmp_path, world), tmpdir_env)
     out = result.stdout
     assert result.returncode == 1, out
-    # Named versions are looked up in the labels at the start.
+    # The labels are read first at the start, to choose its versions.
     assert ('COULD NOT BE CHECKED: baseline b, step "start", tool '
             f"git-vendored: release-labels.json of {world.url} cannot be "
             "read: it has format 2; the check reads format 1") in out
@@ -568,7 +524,7 @@ def test_a_labels_file_of_format_2_could_not_be_checked(tmp_path, tmpdir_env):
 def test_a_workspace_check_that_does_not_prove_fails(tmp_path, tmpdir_env,
                                                      knobs, message):
     world = World(tmp_path, knobs={("git-cicd", "0.2.0"): knobs})
-    result = check(world, make_caller(tmp_path), tmpdir_env, "--baseline",
+    result = check(world, clone_caller(tmp_path, world), tmpdir_env, "--baseline",
                    "released")
     assert result.returncode == 1, result.stdout
     assert ('FAILED: baseline released, step "to the releases", tool '
@@ -578,50 +534,21 @@ def test_a_workspace_check_that_does_not_prove_fails(tmp_path, tmpdir_env,
 
 def test_a_step_with_no_install_commit_says_so(tmp_path, tmpdir_env):
     world = World(tmp_path)
-    result = check(world, make_caller(tmp_path), tmpdir_env, "--baseline",
+    result = check(world, clone_caller(tmp_path, world), tmpdir_env, "--baseline",
                    "released")
     assert result.returncode == 0, result.stdout
     assert ("[released] to the releases: .vendored/check: no install commit to "
             "check (nothing changed)") in result.stdout
 
 
-# ── A registered git-vendored, and previous ─────────────────────────────────
-
-def test_a_git_vendored_passes_registered_or_not(tmp_path, tmpdir_env):
-    world = World(tmp_path)
-    world.write_baselines({"unregistered": START,
-                           "registered": dict(START, registered=True)})
-    result = check(world, make_caller(tmp_path), tmpdir_env)
-    out = result.stdout
-    assert result.returncode == 0, out
-    for name in ("unregistered", "registered"):
-        assert f"[{name}] to the releases: {AT_RELEASES}" in out
-        assert f"baseline {name}: passed" in out
-    assert ("[registered] start: register git-vendored: the installed "
-            "installer updates git-vendored by name at its own version "
-            "0.1.0") in out
-    assert "[unregistered] start: register" not in out
-
-
 def test_a_package_with_one_release_starts_previous_at_it(tmp_path,
                                                           tmpdir_env):
     world = World(tmp_path, versions={"git-cicd": ["0.1.0"]})
-    world.write_baselines({"previous": dict(PREVIOUS, registered=True)})
-    result = check(world, make_caller(tmp_path), tmpdir_env)
+    result = check(world, clone_caller(tmp_path, world), tmpdir_env,
+                   "--baseline", "previous")
     out = result.stdout
     assert result.returncode == 0, out
     assert ("[previous] start: note: git-cicd has only one release no label "
             "rules out (0.1.0), so there is no release before the newest: the "
             "baseline starts it at that one") in out
     assert "note: git-semver has only one release" not in out
-
-
-def test_a_registration_that_leaves_no_registry_fails(tmp_path, tmpdir_env):
-    world = World(tmp_path, knobs={("git-vendored", "0.1.0"):
-                                   {"no_registry": True}})
-    world.write_baselines({"b": dict(START, registered=True)})
-    result = check(world, make_caller(tmp_path), tmpdir_env)
-    assert result.returncode == 1, result.stdout
-    assert ('FAILED: baseline b, step "start", tool git-vendored: git-vendored '
-            "is not registered (no .vendored/manifests/git-vendored.registry) "
-            "after updating it by name") in result.stdout
