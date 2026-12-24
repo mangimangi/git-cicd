@@ -25,6 +25,13 @@ checks and cannot merge where a status is required. That token may not push work
 No token is printed, and none is written to a git config file. For a read it reaches git through the environment, never
 on a command line.
 
+## Where GitHub is assumed
+
+In one marked section of `.vendored/install`, the host adapter, which `check` and `remove` use too: what `owner/repo`
+stands for, the form a token takes in git, opening and updating the pull request and asking for auto-merge, the author
+of its commits, and the variables of a run. Only the pull request needs `gh`; everything else is git. The section begins
+with the functions another host would provide.
+
 ## What the host must provide
 
 `git-host.requires.json`, installed beside the jobs, states it for

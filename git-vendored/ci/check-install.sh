@@ -234,8 +234,8 @@ BELOW_LABELLED="0.7.1"
 # Never printed by the candidate: it reads labels itself.
 NOT_CONSULTED="labels were not consulted"
 GV_MANIFEST=".vendored/manifests/git-vendored"
-# The workflows the bootstrap installs into a repository without git-cicd
-# jobs for them (manifest-drop deletes them).
+# The workflows the bootstrap of a release before 0.12.0 installed and listed
+# (manifest-drop lists them in the manifest, not there).
 GV_WORKFLOWS=(.github/workflows/install-vendored.yml
               .github/workflows/check-vendor.yml)
 # What the bootstrap installs for git-cicd to include (gv-2792): the three
@@ -566,7 +566,7 @@ case_labelled() {
     [ -n "$want" ] || fail "no release of $SOURCE_URL below $CANDIDATE is free of labels"
     run_logged "$log" python3 .vendored/install git-vendored \
         || fail "latest from the candidate $CANDIDATE failed"
-    expect_in "$log" "::warning::git-vendored: installed $CANDIDATE, latest of $SOURCE_URL is $PACKAGE/v$want ($want)"
+    expect_in "$log" "git-vendored: installed $CANDIDATE, latest of $SOURCE_URL is $PACKAGE/v$want ($want)"
     expect_in "$log" "an update to latest never goes down a version"
     have="$(cat .vendored/manifests/git-vendored.version)"
     [ "$have" = "$CANDIDATE" ] \
@@ -764,7 +764,7 @@ case_unreadable() {
     if VENDORED_OVERRIDES="$SOURCE_URL:$PACKAGE=$sha" run_logged "$log" python3 .vendored/install all; then
         fail "all with the unreadable $UNREADABLE_NAME exited 0"
     fi
-    expect_in "$log" "::error::$UNREADABLE_NAME could not be read"
+    expect_in "$log" "$UNREADABLE_NAME could not be read"
     expect_in "$log" "$UNREADABLE_NAME: a \"not found\" answer usually means a private repository"
     expect_gv "$sha" "$sha" "$log"
     have="$(cat ".vendored/manifests/$VENDOR_NAME.version" 2>/dev/null || true)"
@@ -1167,7 +1167,7 @@ case_refused_header() {
         run_logged "$log" python3 .vendored/install "$url:a" || status=$?
     [ "$status" -eq 0 ] \
         || fail "the install with a placeholder token through the proxy failed (exit $status)"
-    expect_in "$log" "::notice::$url: the token's Authorization header was refused and git's own credentials worked"
+    expect_in "$log" "$url: the token's Authorization header was refused and git's own credentials worked"
     expect_not_in "$log" "$PLACEHOLDER"
     SUITE_URL="$url" check_package a 1.1.0
     echo "check-install: a placeholder token's header refused, a installed with git's own credentials"
@@ -1175,13 +1175,13 @@ case_refused_header() {
 
 #   manifest-drop - the manifest lists only files that are there after a
 #              plain install (gcd-2354.2), from madreperla's state: the
-#              candidate bootstrapped (it installs $GV_WORKFLOWS and lists
-#              them), both workflows deleted and committed, the manifest
-#              still listing them. `.vendored/install git-vendored` (no
+#              candidate bootstrapped, $GV_WORKFLOWS (which an earlier
+#              release installed and the repository deleted) listed in its
+#              manifest, committed. `.vendored/install git-vendored` (no
 #              --force, against the real $SOURCE_URL: git-vendored is
 #              already at the newest release, or above it until the
 #              candidate is released, and is not installed either way)
-#              exits 0, installs neither workflow again, leaves
+#              exits 0, installs neither workflow, leaves
 #              git-vendored at $CANDIDATE and its manifest without them,
 #              says so in one line; committed, `.vendored/check --base
 #              <deletion commit>` passes as on chore/install-git-vendored.
@@ -1189,17 +1189,15 @@ case_manifest_drop() {
     local base wf log="$SCRATCH_LOG"
     bootstrap
     for wf in "${GV_WORKFLOWS[@]}"; do
-        [ -f "$wf" ] || fail "the bootstrap installed no $wf"
-        grep -qxF -- "$wf" "$GV_MANIFEST.files" \
-            || fail "$wf is not listed in $GV_MANIFEST.files after the bootstrap"
-        rm -f "$wf"
+        [ ! -e "$wf" ] || fail "the bootstrap installed $wf"
+        echo "$wf" >> "$GV_MANIFEST.files"
     done
     commit "the repository no longer has git-vendored's two workflows"
     base="$(git rev-parse HEAD)"
     run_logged "$log" python3 .vendored/install git-vendored \
         || fail ".vendored/install git-vendored failed"
     for wf in "${GV_WORKFLOWS[@]}"; do
-        [ ! -e "$wf" ] || fail "$wf was installed again"
+        [ ! -e "$wf" ] || fail "$wf was installed"
         ! grep -qxF -- "$wf" "$GV_MANIFEST.files" \
             || fail "$wf is still listed in $GV_MANIFEST.files"
     done
@@ -1211,7 +1209,7 @@ case_manifest_drop() {
         GITHUB_HEAD_REF=chore/install-git-vendored \
         python3 .vendored/check --base "$base" \
         || fail ".vendored/check fails on the manifest the installer rewrote"
-    echo "check-install: deleted workflows dropped from git-vendored's manifest, not installed again"
+    echo "check-install: deleted workflows dropped from git-vendored's manifest, not installed"
 }
 
 #   current  - `all` in an up-to-date repository changes nothing: the
@@ -1253,7 +1251,7 @@ case_current() {
         expect_in "$log" "$DOWN_LINE"
     fi
     if [ "$newest" != "$CANDIDATE" ]; then
-        expect_not_in "$log" "::warning::git-vendored: tag "
+        expect_not_in "$log" "git-vendored: tag "
     fi
     "$CICD" verify || fail "git-cicd verify fails after all"
     echo "check-install: all in an up-to-date repository changed nothing; git-vendored stays at $CANDIDATE (newest released: ${newest:-none})"

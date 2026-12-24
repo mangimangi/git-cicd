@@ -10,7 +10,8 @@ the manifest as it was; only a forced reinstall rewrote it.
 The repository holding the package is a local one (file://) with this
 checkout's package tagged git-vendored/v0.5.0 and v0.5.1 (the suite of
 test_package_self_update.py); the adopter is bootstrapped at the newest,
-v0.5.1, from a checkout of it, as a consumer at the current version is.
+v0.5.1, from a checkout of it, as a consumer at the current version is, with
+the two workflows a release before 0.12.0 installed there and listed.
 Nothing reaches the network.
 """
 
@@ -40,11 +41,12 @@ def adopter(suite, tmp_path):  # noqa: F811
     path = _scratch(tmp_path / "adopter")
     _run(path, "bash", checkout / PACKAGE / "install.sh", "0.5.1", suite.url,
          env=_env(VENDOR_CHECKOUT=str(checkout)))
-    _commit(path, "bootstrap git-vendored 0.5.1")
-    listed = (path / MANIFEST).read_text().splitlines()
+    (path / WORKFLOWS[0]).parent.mkdir(parents=True)
     for workflow in WORKFLOWS:
-        assert (path / workflow).is_file()
-        assert workflow in listed
+        (path / workflow).write_text("# from an earlier release\n")
+    with open(path / MANIFEST, "a") as f:
+        f.write("".join(f"{workflow}\n" for workflow in WORKFLOWS))
+    _commit(path, "git-vendored 0.5.1, with an earlier release's workflows")
     return path
 
 

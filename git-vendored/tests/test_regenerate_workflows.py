@@ -25,6 +25,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from conftest import printed  # noqa: E402
+
 
 ROOT = Path(__file__).resolve().parent.parent
 INSTALL = ROOT / "templates" / "install"
@@ -319,7 +321,7 @@ class TestInstallFailure:
         assert exc.value.code == 1
         err = capsys.readouterr().err
         assert FAIL_MESSAGE in err
-        assert ("::error::The workflows could not be regenerated: "
+        assert ("error: The workflows could not be regenerated: "
                 f"{inst.GIT_CICD_PROGRAM} generate failed: {FAIL_MESSAGE}"
                 ) in err
         assert pushed(origin, "chore/install-tool-v1.1.0",
@@ -427,7 +429,7 @@ class TestRemove:
         assert FAIL_MESSAGE in body
         err = capsys.readouterr().err
         assert FAIL_MESSAGE in err
-        assert "::error::The workflows could not be regenerated" in err
+        assert "error: The workflows could not be regenerated" in err
 
     def test_failing_generate_without_pr_exits_non_zero(
             self, installed, adopter, monkeypatch):
@@ -440,13 +442,13 @@ class TestRemove:
 
 # ── the shared helper, in each script's copy ──────────────────────────────
 
-@pytest.mark.parametrize("module", [inst, rem], ids=["install", "remove"])
+@pytest.mark.parametrize("module", [inst, rem.install], ids=["install", "remove"])
 class TestRegenerateWorkflows:
     def test_without_git_cicd_nothing(self, module, adopter, tmp_path,
                                       capsys):
         assert module.regenerate_workflows() is None
         assert calls(tmp_path) == []
-        assert capsys.readouterr().out == ""
+        assert printed(capsys) == ""
 
     def test_no_change(self, module, adopter, monkeypatch, tmp_path, capsys):
         with_git_cicd(adopter)
@@ -454,7 +456,7 @@ class TestRegenerateWorkflows:
         assert module.regenerate_workflows() is None
         assert calls(tmp_path) == [f"{adopter}|generate"]
         assert "git-cicd generate: no workflow changed" in \
-            capsys.readouterr().out
+            printed(capsys)
 
     def test_a_failure_without_output(self, module, adopter, monkeypatch,
                                       capsys):
@@ -467,5 +469,5 @@ class TestRegenerateWorkflows:
         with_git_cicd(adopter)
         (adopter / module.GIT_CICD_PROGRAM).chmod(0o644)
         assert "Permission denied" in module.regenerate_workflows()
-        assert "::error::The workflows could not be regenerated" in \
+        assert "error: The workflows could not be regenerated" in \
             capsys.readouterr().err

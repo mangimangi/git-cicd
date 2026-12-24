@@ -17,6 +17,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from conftest import printed  # noqa: E402
+
 ROOT = Path(__file__).parent.parent
 REMOVE = ROOT / "templates" / "remove"
 INSTALL = ROOT / "templates" / "install"
@@ -169,7 +171,8 @@ class TestProposes:
         assert git(repo, "log", "-1", "--format=%s", BRANCH) == \
             "chore: remove tool"
         assert git(repo, "log", "-1", "--format=%an <%ae>", BRANCH) == \
-            f"{rem.BOT_NAME} <{rem.BOT_EMAIL}>"
+            ("github-actions[bot] "
+             "<github-actions[bot]@users.noreply.github.com>")
         files = pushed_files(repo)
         assert ".vendored/pkg/tool/run" not in files
         assert ".github/workflows/tool.yml" not in files
@@ -237,7 +240,7 @@ class TestProposes:
         # refused for want of CICD_WRITE_TOKEN and nothing is said about it.
         monkeypatch.delenv("CICD_WRITE_TOKEN")
         monkeypatch.setenv("VENDOR_PAT", "old-pat-value")
-        assert rem.write_token() == ""
+        assert rem.install.write_token() == ""
         with pytest.raises(SystemExit) as exc:
             run_main(monkeypatch, "tool", "--pr")
         assert exc.value.code == 1
@@ -357,7 +360,7 @@ class TestRefusals:
         with pytest.raises(SystemExit) as exc:
             run_main(monkeypatch, "nope", "--pr")
         assert exc.value.code == 1
-        assert "::error::Unknown vendor: nope" in capsys.readouterr().out
+        assert "error: Unknown vendor: nope" in printed(capsys)
         assert state(repo) == before and not gh
 
     def test_no_manifest(self, repo, gh, monkeypatch, capsys):
@@ -368,7 +371,7 @@ class TestRefusals:
             run_main(monkeypatch, "tool", "--pr")
         assert exc.value.code == 1
         assert "No manifest found for vendor 'tool'" in \
-            capsys.readouterr().out
+            printed(capsys)
         assert state(repo) == before and not gh
 
     def test_status_unreadable(self, repo, gh, monkeypatch, capsys):
@@ -383,7 +386,7 @@ class TestRefusals:
         with pytest.raises(SystemExit):
             run_main(monkeypatch, "tool", "--pr")
         assert "cannot read the working tree's status: fatal: broken" in \
-            capsys.readouterr().out
+            printed(capsys)
 
 
 # ── failures after the branch is made: the start is restored ──────────────
@@ -439,7 +442,7 @@ class TestFailuresRestore:
         with pytest.raises(SystemExit) as exc:
             run_main(monkeypatch, "tool", "--pr")
         assert exc.value.code == 1
-        assert "::error::Could not" in capsys.readouterr().out
+        assert "error: Could not" in printed(capsys)
         assert state(repo) == before
 
     def test_workflow_refusal_leaves_them_out(self, repo, gh, monkeypatch,
@@ -483,57 +486,82 @@ class TestFailuresRestore:
         monkeypatch.setattr(rem.subprocess, "run", run)
         with pytest.raises(SystemExit):
             run_main(monkeypatch, "tool", "--pr")
-        assert "Could not commit the removal" in capsys.readouterr().out
+        assert "Could not commit the removal" in printed(capsys)
         assert state(repo) == before
 
 
 # ── the code shared with install ──────────────────────────────────────────
 
-SHARED = ("WRITE_TOKEN_ENV", "OVERRIDES_ENV", "overrides_value",
-          "WORKFLOWS_DIR", "write_token", "overrides_set",
-          "staged_workflow_files", "unstage_workflow_files", "_auth_env",
-          "_auth_header", "_scrub", "_push_url", "push_branch", "_gh_env",
-          "open_pull_request", "GIT_CICD_PROGRAM", "GIT_CICD_CONFIG", "git_cicd_installed", "workflow_snapshot",
-          "regenerate_workflows", "regeneration_note")
+def _functions(path):
+    return {node.name: node for node in ast.parse(path.read_text()).body
+            if isinstance(node, ast.FunctionDef)}
 
 
-def _definitions(path):
-    source = path.read_text()
-    found = {}
-    for node in ast.parse(source).body:
-        if isinstance(node, ast.FunctionDef):
-            found[node.name] = ast.get_source_segment(source, node)
-        elif isinstance(node, ast.Assign) and len(node.targets) == 1 \
-                and isinstance(node.targets[0], ast.Name):
-            found[node.targets[0].id] = ast.get_source_segment(source, node)
-    return found
+def _code(function):
+    """What a function does: its body without the docstring."""
+    body = function.body[1:] if ast.get_docstring(function) else function.body
+    return ast.dump(ast.Module(body, []))
 
 
 class TestSharedWithInstall:
-    @pytest.mark.parametrize("name", SHARED)
-    def test_same_as_install(self, name):
-        assert _definitions(REMOVE)[name] == _definitions(INSTALL)[name], (
-            f"{name} in templates/remove differs from templates/install's")
+    def test_remove_holds_no_function_of_the_installers(self):
+        theirs, ours = _functions(INSTALL), _functions(REMOVE)
+        # The names both have, for different things: the program's main, and
+        # the registries (remove still reads the older forms the installer
+        # refuses, so that such a vendor can be removed).
+        assert set(ours) & set(theirs) == {"main", "load_config"}
+        copied = {_code(f) for f in theirs.values()}
+        assert [n for n, f in ours.items() if _code(f) in copied] == []
 
-    def test_remove_does_not_import_install(self):
-        source = REMOVE.read_text()
-        assert "templates/install" not in "".join(
-            line for line in source.splitlines()
-            if line.lstrip().startswith(("import", "from")))
-        assert "SourceFileLoader" not in source
+    def test_the_installer_beside_it_is_the_one_used(self):
+        assert rem.INSTALLER_PATH == str(INSTALL)
+        assert rem.install.push_branch.__code__.co_filename == str(INSTALL)
+
+    def test_without_the_installer_it_says_so(self, tmp_path):
+        alone = tmp_path / "remove"
+        alone.write_bytes(REMOVE.read_bytes())
+        result = subprocess.run([sys.executable, str(alone), "tool"],
+                                capture_output=True, text=True)
+        assert result.returncode == 1
+        assert result.stderr.startswith(
+            f"error: cannot read the installer {tmp_path / 'install'}: ")
+
+    def test_no_installer_in_process(self, tmp_path, capsys):
+        with pytest.raises(SystemExit) as exc:
+            rem.load_installer(str(tmp_path / "install"))
+        assert exc.value.code == 1
+        assert "cannot read the installer" in capsys.readouterr().err
+
+    def test_reading_it_leaves_nothing_behind(self, tmp_path):
+        """No __pycache__ beside the commands: it would be an uncommitted
+        file in the repository, which --pr refuses, or commits."""
+        for script in (REMOVE, INSTALL, CHECK):
+            (tmp_path / script.name).write_bytes(script.read_bytes())
+        env = {k: v for k, v in os.environ.items()
+               if k != "PYTHONDONTWRITEBYTECODE"}
+        for name in ("remove", "check"):
+            subprocess.run([sys.executable, str(tmp_path / name), "x"],
+                           cwd=tmp_path, capture_output=True, env=env)
+        assert sorted(p.name for p in tmp_path.iterdir()) == [
+            "check", "install", "remove"]
 
 
 class TestSharedHelpers:
     def test_auth_env_with_a_malformed_count(self):
-        env = rem._auth_env({"GIT_CONFIG_COUNT": "x",
-                             "GIT_CONFIG_PARAMETERS": "'a.b=c'"},
-                            "", rem._auth_header("t"))
+        env = rem.install._auth_env({"GIT_CONFIG_COUNT": "x",
+                                     "GIT_CONFIG_PARAMETERS": "'a.b=c'"},
+                                    "", rem.install._auth_header("t"))
         assert env["GIT_CONFIG_COUNT"] == "2"
         assert env["GIT_CONFIG_KEY_0"] == "http.extraHeader"
         assert env["GIT_CONFIG_VALUE_0"] == ""
         assert "GIT_CONFIG_PARAMETERS" not in env
 
-    def test_push_url_without_origin(self, tmp_path, monkeypatch):
-        monkeypatch.chdir(tmp_path)
-        subprocess.run(["git", "init", "-q"], check=True)
-        assert rem._push_url() == "https://github.com/"
+    def test_a_branch_that_has_a_pull_request(self, repo, gh, monkeypatch,
+                                              capsys):
+        gh.answer = MagicMock(returncode=1, stdout="",
+                              stderr="a pull request already exists")
+        with pytest.raises(SystemExit) as exc:
+            run_main(monkeypatch, "tool", "--pr")
+        assert exc.value.code == 1
+        assert f"Failed to create PR: {BRANCH} has a pull request already" \
+            in capsys.readouterr().out

@@ -116,12 +116,15 @@ class TestManifest:
         version_path = tmp_repo / ".vendored" / "manifests" / "git-vendored.version"
         assert version_path.read_text().strip() == "0.2.0"
 
-    def test_manifest_includes_workflow_files(self, tmp_repo):
+    def test_nothing_is_written_outside_vendored(self, tmp_repo):
+        """A first install creates nothing under .github/, nor anywhere else
+        but .vendored/, and lists nothing there."""
+        before = {p.name for p in tmp_repo.iterdir()}
         run_installer("0.1.0")
-        manifest_path = tmp_repo / ".vendored" / "manifests" / "git-vendored.files"
-        content = manifest_path.read_text()
-        assert ".github/workflows/install-vendored.yml" in content
-        assert ".github/workflows/check-vendor.yml" in content
+        assert {p.name for p in tmp_repo.iterdir()} - before == {".vendored"}
+        listed = (tmp_repo / ".vendored/manifests/git-vendored.files"
+                  ).read_text().splitlines()
+        assert all(f.startswith(".vendored/") for f in listed)
 
     def test_writes_to_vendor_manifest_env(self, tmp_repo):
         """When VENDOR_MANIFEST is set, install.sh writes to that path too."""
@@ -139,63 +142,6 @@ class TestManifest:
         manifest_path = tmp_repo / ".vendored" / "manifests" / "git-vendored.files"
         lines = [l.strip() for l in manifest_path.read_text().strip().split("\n") if l.strip()]
         assert lines == sorted(lines)
-
-
-class TestWorkflowTemplate:
-    """Verify workflow template properties for token handling, automerge, and PR creation."""
-
-    @pytest.fixture(autouse=True)
-    def load_template(self):
-        import yaml
-
-        template_path = ROOT / "templates" / "github" / "workflows" / "install-vendored.yml"
-        self.raw = template_path.read_text()
-        self.workflow = yaml.safe_load(self.raw)
-        self.steps = self.workflow["jobs"]["install"]["steps"]
-
-    def _step(self, name_prefix):
-        """Find a step by name prefix."""
-        for step in self.steps:
-            if step.get("name", "").startswith(name_prefix):
-                return step
-        raise KeyError(f"No step starting with {name_prefix!r}")
-
-    def test_install_step_ignores_old_name_vendor_pat(self):
-        """VENDOR_PAT is retired (gcd-56ee.3): the template neither hands it
-        to the install step nor reads its secret."""
-        install_step = self._step("Run vendored install")
-        assert "VENDOR_PAT" not in install_step["env"]
-        assert "VENDOR_PAT" not in self.raw
-
-    def test_install_step_provides_new_token_names(self):
-        """CICD_WRITE_TOKEN opens the PR; CICD_READ_TOKEN reads private repos."""
-        env = self._step("Run vendored install")["env"]
-        assert "secrets.CICD_WRITE_TOKEN" in env["CICD_WRITE_TOKEN"]
-        assert "secrets.CICD_READ_TOKEN" in env["CICD_READ_TOKEN"]
-        assert env["GH_TOKEN"] == ("${{ secrets.token || "
-                                   "secrets.CICD_WRITE_TOKEN || github.token }}")
-
-    def test_install_step_provides_github_token(self):
-        """Install step should expose GITHUB_TOKEN for PR creation."""
-        install_step = self._step("Run vendored install")
-        assert install_step["env"]["GITHUB_TOKEN"] == "${{ github.token }}"
-
-    def test_install_step_uses_pr_flag(self):
-        """Install step must pass --pr flag for CI PR creation."""
-        install_step = self._step("Run vendored install")
-        assert "--pr" in install_step["run"]
-
-    def test_install_step_references_vendored_install(self):
-        """Install step must call .vendored/install, not .vendored/update."""
-        install_step = self._step("Run vendored install")
-        run_script = install_step["run"]
-        assert "python3 .vendored/install" in run_script
-        assert "python3 .vendored/update" not in run_script
-
-    def test_no_pr_creation_step(self):
-        """PR creation logic is in the script, not a separate workflow step."""
-        step_names = [s.get("name", "") for s in self.steps]
-        assert not any("Create Pull Request" in n for n in step_names)
 
 
 class TestPackageInstaller:

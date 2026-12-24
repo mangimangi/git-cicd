@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import labels_file
+from conftest import labels_file, printed
 
 ROOT = Path(__file__).parent.parent
 INSTALL = ROOT / "templates" / "install"
@@ -300,8 +300,8 @@ class TestLatest:
             with pytest.raises(SystemExit) as exc:
                 _main(monkeypatch, repo.url, *extra)
             assert exc.value.code == 1
-            out = capsys.readouterr().out
-            assert (f"::error::Every version of {repo.url} is ruled out by a "
+            out = printed(capsys)
+            assert (f"error: Every version of {repo.url} is ruled out by a "
                     "label") in out
             assert "  1.0.0: defect: bad 1.0.0" in out
             assert ("--allow-labelled does not apply to latest" in out) == \
@@ -341,8 +341,8 @@ class TestNamed:
         with pytest.raises(SystemExit) as exc:
             _main(monkeypatch, repo.url, "--version", "1.1.0")
         assert exc.value.code == 1
-        out = capsys.readouterr().out
-        assert (f"::error::{repo.url} 1.1.0 is ruled out by a label "
+        out = printed(capsys)
+        assert (f"error: {repo.url} 1.1.0 is ruled out by a label "
                 f"(release-labels.json of {repo.url}):") in out
         assert "  defect: no install works (fixed in 1.2.0)" in out
         assert ("To install it anyway, name it with --version 1.1.0 "
@@ -357,7 +357,7 @@ class TestNamed:
         with pytest.raises(SystemExit) as exc:
             _main(monkeypatch, repo.url)
         assert exc.value.code == 1
-        assert "ruled out by a label" in capsys.readouterr().out
+        assert "ruled out by a label" in printed(capsys)
 
     def test_update_refused_by_name(self, vendor_repo, adopter, monkeypatch):
         repo, _ = self._tool(vendor_repo)
@@ -376,10 +376,10 @@ class TestNamed:
         assert version(adopter) == "1.1.0"
         commit = adopter / ".vendored" / "manifests" / "tool.commit"
         assert commit.read_text() == shas["1.1.0"] + "\n"
-        out = capsys.readouterr().out
-        assert (f"::warning::{repo.url} 1.1.0 is ruled out by a label; "
+        out = printed(capsys)
+        assert (f"warning: {repo.url} 1.1.0 is ruled out by a label; "
                 "installing it because --allow-labelled was given:") in out
-        assert ("::warning::  defect: no install works (fixed in 1.2.0)"
+        assert ("warning:   defect: no install works (fixed in 1.2.0)"
                 in out)
 
     def test_unlabelled_named_version_installs(self, vendor_repo, adopter,
@@ -401,7 +401,7 @@ class TestNamed:
         repo.commit()
         with pytest.raises(inst.VendorUnreadable):
             inst.resolve_version("bare", repo.url, "latest", "")
-        assert "has no version tags" in capsys.readouterr().out
+        assert "has no version tags" in printed(capsys)
 
     def test_labels_text_scrubbed_of_the_token(self, vendor_repo, adopter,
                                                capsys):
@@ -431,8 +431,8 @@ class TestUnreadableLabels:
         with pytest.raises(SystemExit) as exc:
             _main(monkeypatch, repo.url)
         assert exc.value.code == 1
-        out = capsys.readouterr().out
-        assert (f"::error::Cannot read the labels of {repo.url} "
+        out = printed(capsys)
+        assert (f"error: Cannot read the labels of {repo.url} "
                 f"({name}), so") in out
         assert why.format(name=name) in out
         assert porcelain(adopter) == before
@@ -443,7 +443,7 @@ class TestUnreadableLabels:
         monkeypatch.setattr(inst, "list_tags", lambda *a: {})
         with pytest.raises(inst.VendorUnreadable):
             inst.resolve_version(url, url, "latest", "")
-        assert "(release-labels.json)" in capsys.readouterr().out
+        assert "(release-labels.json)" in printed(capsys)
 
 
 class TestAll:
@@ -464,8 +464,8 @@ class TestAll:
         assert exc.value.code == 1
         assert version(adopter, "other") == "1.1.0"
         assert version(adopter, "tool") == "1.0.0"
-        out = capsys.readouterr().out
-        assert ("::error::tool 1.1.0 was refused: a label rules it out "
+        out = printed(capsys)
+        assert ("error: tool 1.1.0 was refused: a label rules it out "
                 "(see above); it was not installed") in out
 
     def test_pr_names_the_refused(self, vendor_repo, adopter, monkeypatch):

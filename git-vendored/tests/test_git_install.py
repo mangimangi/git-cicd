@@ -17,6 +17,8 @@ from pathlib import Path
 
 import pytest
 
+from conftest import printed  # noqa: E402
+
 ROOT = Path(__file__).parent.parent
 INSTALL = ROOT / "templates" / "install"
 
@@ -132,8 +134,8 @@ class TestFetchVendor:
             with inst.fetch_vendor(repo.url, "v9.9.9", "s3cret"):
                 pass  # pragma: no cover - the fetch fails before this
         assert exc_info.value.code == 1
-        out = capsys.readouterr().out
-        assert f"::error::Failed to fetch {repo.url} at v9.9.9" in out
+        out = printed(capsys)
+        assert f"error: Failed to fetch {repo.url} at v9.9.9" in out
         assert "s3cret" not in out
         assert made and not os.path.exists(made[0])
 
@@ -144,7 +146,7 @@ class TestFetchVendor:
             with inst.fetch_vendor(repo.url, "v1.0.0", "", listed):
                 pass  # pragma: no cover - the check fails before this
         assert exc_info.value.code == 1
-        out = capsys.readouterr().out
+        out = printed(capsys)
         assert listed in out and commit in out
         assert "moved while fetching" in out
 
@@ -216,8 +218,8 @@ class TestInstallFromGit:
         with pytest.raises(SystemExit) as exc_info:
             _main(monkeypatch, repo.url)
         assert exc_info.value.code == 1
-        out = capsys.readouterr().out
-        assert f"::error::Repo does not implement git-vendored: {repo.url}" in out
+        out = printed(capsys)
+        assert f"error: Repo does not implement git-vendored: {repo.url}" in out
         assert not any(os.path.exists(p) for p in made)
 
     def test_failing_install_sh_removes_checkout(self, vendor_repo, adopter,
@@ -229,7 +231,7 @@ class TestInstallFromGit:
         made = _mkdtemp_spy(monkeypatch)
         with pytest.raises(SystemExit):
             _main(monkeypatch, repo.url)
-        assert "install.sh failed" in capsys.readouterr().out
+        assert "install.sh failed" in printed(capsys)
         assert made and not any(os.path.exists(p) for p in made)
 
     def test_url_target_named_by_basename_without_git(self, vendor_repo,
@@ -266,7 +268,7 @@ class TestTargets:
                             lambda *a, **k: calls.append(a))
         with pytest.raises(SystemExit):
             _main(monkeypatch, "a/b/c")
-        assert "owner/repo must contain exactly one '/'" in capsys.readouterr().out
+        assert "owner/repo must contain exactly one '/'" in printed(capsys)
         assert calls == []
 
 
@@ -301,8 +303,8 @@ class TestNoGh:
         repo.move_tag("v1.0.0")
         result = run_installer(["tool"], adopter, no_gh_path)
         assert result.returncode == 0, result.stdout + result.stderr
-        assert (f"::warning::tool: tag v1.0.0 now points at {c2}, "
-                f"recorded {c1}") in result.stdout
+        assert (f"warning: tool: tag v1.0.0 now points at {c2}, "
+                f"recorded {c1}") in result.stderr
         assert "already at v1.0.0, skipping" in result.stdout
 
 

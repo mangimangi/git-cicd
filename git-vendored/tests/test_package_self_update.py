@@ -38,8 +38,7 @@ REGISTRY = {
     "repo": "mangimangi/git-cicd",
     "package": PACKAGE,
     "install_branch": "chore/install-git-vendored",
-    "protected": [".vendored/**", ".github/workflows/install-vendored.yml",
-                  ".github/workflows/check-vendor.yml"],
+    "protected": [".vendored/**"],
 }
 
 
@@ -168,11 +167,13 @@ def test_bootstrap_installs_what_0_4_1_installs_and_registers_the_package(
     assert "Installing git-vendored v0.5.0\n" in result.stdout
     manifest = ".vendored/manifests/git-vendored.files"
     # what 0.4.1 installs, and the step of update-vendored-workspace, shipped
-    # since 0.7.0 (gcd-f993.1), without feedback, gone in 0.10.0 (gcd-1342)
+    # since 0.7.0 (gcd-f993.1), without feedback, gone in 0.10.0 (gcd-1342),
+    # and the two workflows, gone in 0.12.0 (gcd-bdaf)
     added = ".vendored/pkg/git-vendored/update-vendored-workspace"
-    gone = ".vendored/feedback"
+    gone = {".vendored/feedback", ".github/workflows/install-vendored.yml",
+            ".github/workflows/check-vendor.yml"}
     assert (path / manifest).read_text().splitlines() == sorted(
-        {*(before / manifest).read_text().splitlines(), added} - {gone})
+        {*(before / manifest).read_text().splitlines(), added} - gone)
     assert (path / ".vendored/manifests/git-vendored.version").read_text() \
         == "0.5.0\n"
     # 0.4.1 also created .vendored/config.json, which nothing needs now;
@@ -181,8 +182,8 @@ def test_bootstrap_installs_what_0_4_1_installs_and_registers_the_package(
                   ".vendored/configs/git-vendored.json",
                   ".vendored/manifests/git-vendored.commit"}
     assert set(_installed_files(path)) - registered == \
-        (set(_installed_files(before)) | {added}) - {".vendored/config.json",
-                                                     gone}
+        (set(_installed_files(before)) | {added}) - gone \
+        - {".vendored/config.json"}
     assert not registered & set(_installed_files(before))
     assert _registry(path) == REGISTRY
     assert json.loads(

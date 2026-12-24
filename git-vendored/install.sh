@@ -32,11 +32,8 @@
 #     jobs git-vendored ships: .vendored/pkg/git-vendored/jobs.json with its
 #     step scripts update-vendored.sh, remove-vendored.sh and
 #     update-vendored-workspace
-#   - Installs workflow templates in .github/workflows/ on the bootstrap
-#     install only (no earlier git-vendored install), and not one whose job
-#     the repository's git-cicd config already runs; an upgrade never adds one,
-#     and changes one only to drop the option --deps=install, which
-#     .vendored/install no longer has
+#   - Writes nothing outside .vendored/: a repository runs updates and the
+#     check with the jobs above, or calls the commands from what runs its jobs
 #   - Writes manifest to $VENDOR_MANIFEST and .vendored/manifests/ (v2 contract):
 #     git-vendored.files, git-vendored.version, and git-vendored.commit, the
 #     commit installed (VENDOR_CHECKOUT's HEAD when it is a git work tree of
@@ -177,18 +174,7 @@ fi
 
 echo "Installing $PACKAGE v$VERSION"
 
-# Bootstrap or upgrade? Decided before anything is written: any of these is
-# left by an earlier git-vendored install.
-EARLIER_INSTALL=""
-for marker in .vendored/manifests/git-vendored.version \
-        .vendored/manifests/git-vendored.files .vendored/install; do
-    if [ -e "$marker" ]; then
-        EARLIER_INSTALL="$marker"
-        break
-    fi
-done
-
-mkdir -p .vendored/configs .vendored/manifests .github/workflows
+mkdir -p .vendored/configs .vendored/manifests
 
 # The commands - always updated
 for script in install check remove audit lib/vendor-helpers.sh; do
@@ -208,77 +194,6 @@ for script in update-vendored.sh remove-vendored.sh update-vendored-workspace; d
 done
 fetch_file "templates/jobs.json" ".vendored/pkg/git-vendored/jobs.json"
 
-# Workflow templates. A workflow that is present stays (and is listed in the
-# manifest). One that is absent is installed only on the bootstrap install:
-# on an upgrade, absent means the repository removed it on purpose, and it
-# is not installed either when a git-cicd job already runs the command it
-# exists for (a workflow's own token cannot push workflow files anyway).
-GIT_CICD_CONFIG=".vendored/configs/git-cicd.json"
-
-# git_cicd_job_running <command>: print the name of a job in the git-cicd
-# config with a step that names <command> or runs a script in the repository
-# that does; print nothing (and succeed) when there is none.
-git_cicd_job_running() {
-    [ -f "$GIT_CICD_CONFIG" ] || return 0
-    command -v python3 &>/dev/null || return 0
-    python3 - "$GIT_CICD_CONFIG" "$1" <<'PY' 2>/dev/null || true
-import json, os, re, shlex, sys
-config_path, command = sys.argv[1], sys.argv[2]
-pattern = re.compile(r"(?<![\w./-])(\./)?" + re.escape(command) + r"(?![\w./-])")
-with open(config_path) as f:
-    jobs = json.load(f).get("jobs", {})
-for name, job in jobs.items():
-    for step in job.get("steps", []):
-        words = step if isinstance(step, list) else shlex.split(str(step))
-        text = " ".join(str(w) for w in words)
-        if pattern.search(text):
-            print(name)
-            sys.exit(0)
-        script = str(words[0]) if words else ""
-        if script and os.path.isfile(script):
-            with open(script, errors="replace") as s:
-                if pattern.search(s.read()):
-                    print(name)
-                    sys.exit(0)
-PY
-}
-
-# drop_removed_option <workflow>: take `--deps=install` out of an installed
-# install-vendored.yml. Versions before 0.10.0 shipped it there,
-# .vendored/install no longer has it, and nothing else rewrites the workflow,
-# so the update would leave one that fails.
-drop_removed_option() {
-    local text
-    grep -q -- '\.vendored/install .* --deps=install' "$1" || return 0
-    text="$(sed '/\.vendored\/install /s/ --deps=install//' "$1")"
-    printf '%s\n' "$text" > "$1"
-    echo "Removed --deps=install from $1: .vendored/install has no such option any more"
-}
-
-install_workflow() {
-    local workflow="$1" command="$2" job
-    if [ -f ".github/workflows/$workflow" ]; then
-        echo "Workflow .github/workflows/$workflow already exists, skipping"
-        drop_removed_option ".github/workflows/$workflow"
-        INSTALLED_FILES+=(".github/workflows/$workflow")
-        return
-    fi
-    if [ -n "$EARLIER_INSTALL" ]; then
-        echo "Not installing .github/workflows/$workflow: this is an upgrade ($EARLIER_INSTALL exists) and the repository has no such workflow"
-        return
-    fi
-    job="$(git_cicd_job_running "$command")"
-    if [ -n "$job" ]; then
-        echo "Not installing .github/workflows/$workflow: git-cicd job '$job' in $GIT_CICD_CONFIG already runs $command"
-        return
-    fi
-    fetch_file "templates/github/workflows/$workflow" ".github/workflows/$workflow"
-    echo "Installed .github/workflows/$workflow"
-}
-
-install_workflow "install-vendored.yml" ".vendored/install"
-install_workflow "check-vendor.yml" ".vendored/check"
-
 # With no registry installed (the bootstrap), write git-vendored's own,
 # naming this repository and the package, so the next update's handover
 # resolves git-vendored in the package's tag series ($PACKAGE/vX.Y.Z) of
@@ -290,19 +205,8 @@ json_string() {
     printf '"%s"' "$s"
 }
 # PROTECTED: what git-vendored declares protected in this repository (its
-# registry's `protected`, a vendor-owned field): .vendored/**, and each of
-# its two workflows only when this install installed it or kept it (it is
-# in INSTALLED_FILES), so a workflow the repository does not have is not
-# named and a generated .github/workflows/git-cicd-*.yml is never git-vendored's.
-PROTECTED=(".vendored/**")
-for workflow in .github/workflows/install-vendored.yml .github/workflows/check-vendor.yml; do
-    for file in "${INSTALLED_FILES[@]}"; do
-        if [ "$file" = "$workflow" ]; then
-            PROTECTED+=("$workflow")
-            break
-        fi
-    done
-done
+# registry's `protected`, a vendor-owned field).
+PROTECTED=".vendored/**"
 
 if [ -z "$REGISTERED" ]; then
     {
@@ -311,13 +215,7 @@ if [ -z "$REGISTERED" ]; then
         echo "  \"package\": \"$PACKAGE\","
         echo "  \"install_branch\": \"chore/install-git-vendored\","
         echo "  \"protected\": ["
-        for i in "${!PROTECTED[@]}"; do
-            if [ "$i" -lt $((${#PROTECTED[@]} - 1)) ]; then
-                echo "    $(json_string "${PROTECTED[$i]}"),"
-            else
-                echo "    $(json_string "${PROTECTED[$i]}")"
-            fi
-        done
+        echo "    $(json_string "$PROTECTED")"
         echo "  ]"
         echo "}"
     } > "$REGISTRY_FILE"
@@ -341,7 +239,7 @@ fi
 declare_protected() {
     [ -f "$REGISTRY_FILE" ] || return 0
     command -v python3 &>/dev/null || return 0
-    python3 - "$REGISTRY_FILE" "$PACKAGE" "${PROTECTED[@]}" <<'PY'
+    python3 - "$REGISTRY_FILE" "$PACKAGE" "$PROTECTED" <<'PY'
 import json, sys
 path, package, *declared = sys.argv[1:]
 try:

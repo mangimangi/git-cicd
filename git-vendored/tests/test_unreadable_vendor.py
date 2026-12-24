@@ -24,6 +24,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from conftest import printed  # noqa: E402
+
 
 ROOT = Path(__file__).resolve().parent.parent
 INSTALL = ROOT / "templates" / "install"
@@ -208,15 +210,15 @@ class TestAllPastAnUnreadableVendor:
         for name in others:
             assert version(adopter, name) == "1.1.0"
         assert version(adopter, bad) == "1.0.0"
-        out = capsys.readouterr().out
+        out = printed(capsys)
         # What was printed before, then the hint, for the failed vendor.
-        assert f"::error::Cannot access repo: {missing}" in out
-        assert f"::error::{bad}: {HINT}: .vendored/install {bad} --private" \
+        assert f"error: Cannot access repo: {missing}" in out
+        assert f"error: {bad}: {HINT}: .vendored/install {bad} --private" \
             in out
         results = json.loads(out.split("results=", 1)[1].splitlines()[0])
         assert [r["vendor"] for r in results] == others
         assert out.rstrip().endswith(
-            f"::error::{bad} could not be read (cannot access repo "
+            f"error: {bad} could not be read (cannot access repo "
             f"{missing}); it was not installed")
 
     def test_unreadable_labels_are_skipped_too(self, vendor_repo, adopter,
@@ -234,11 +236,11 @@ class TestAllPastAnUnreadableVendor:
         assert exc.value.code == 1
         assert [version(adopter, n) for n in NAMES] == \
             ["1.1.0", "1.0.0", "1.1.0"]
-        out = capsys.readouterr().out
-        assert "::error::Cannot read the labels of" in out
+        out = printed(capsys)
+        assert "error: Cannot read the labels of" in out
         assert "release-labels.json is not valid JSON" in out
-        assert f"::error::beta: {HINT}" in out
-        assert "::error::beta could not be read (cannot read the labels of" \
+        assert f"error: beta: {HINT}" in out
+        assert "error: beta could not be read (cannot read the labels of" \
             in out
 
     def test_one_named_vendor_fails_as_before(self, vendor_repo, adopter,
@@ -248,8 +250,8 @@ class TestAllPastAnUnreadableVendor:
         with pytest.raises(SystemExit) as exc:
             _main(monkeypatch, "beta")
         assert exc.value.code == 1
-        out = capsys.readouterr().out
-        assert "::error::Cannot access repo:" in out
+        out = printed(capsys)
+        assert "error: Cannot access repo:" in out
         assert HINT not in out
         assert [version(adopter, n) for n in NAMES] == ["1.0.0"] * 3
 
@@ -265,9 +267,9 @@ class TestAllPastAnUnreadableVendor:
         with pytest.raises(SystemExit) as exc:
             _main(monkeypatch, "all", "--pr")
         assert exc.value.code == 1
-        out = capsys.readouterr().out
+        out = printed(capsys)
         for name in NAMES:
-            assert f"::error::{name} could not be read" in out
+            assert f"error: {name} could not be read" in out
         assert prs == [] and "results=" not in out
 
     def test_fetch_failure_is_skipped(self, vendor_repo, adopter,
@@ -290,8 +292,8 @@ class TestAllPastAnUnreadableVendor:
         assert exc.value.code == 1
         assert [version(adopter, n) for n in NAMES] == \
             ["1.1.0", "1.0.0", "1.1.0"]
-        out = capsys.readouterr().out
-        assert "::error::beta could not be read (failed to fetch" in out
+        out = printed(capsys)
+        assert "error: beta could not be read (failed to fetch" in out
 
     def test_private_vendor_without_a_token_is_skipped(
             self, vendor_repo, adopter, monkeypatch, capsys, tmp_path):
@@ -302,9 +304,9 @@ class TestAllPastAnUnreadableVendor:
         assert exc.value.code == 1
         assert version(adopter, "alpha") == "1.1.0"
         assert version(adopter, "gamma") == "1.1.0"
-        assert ("::error::beta could not be read (CICD_READ_TOKEN (or "
+        assert ("error: beta could not be read (CICD_READ_TOKEN (or "
                 "CICD_WRITE_TOKEN) is required for a private vendor)"
-                in capsys.readouterr().out)
+                in printed(capsys))
 
 
 class TestPullRequestNamesTheSkipped:
@@ -425,8 +427,8 @@ class TestThroughAHandover:
             want = "1.0.0" if name == bad else "1.1.0"
             assert (manifests / f"{name}.version").read_text().strip() == \
                 want
-        assert f"::error::{bad}: {HINT}" in out
-        assert f"::error::{bad} could not be read (cannot access repo" in out
+        assert f"error: {bad}: {HINT}" in out
+        assert f"error: {bad} could not be read (cannot access repo" in out
         results = json.loads(out.split("results=", 1)[1].splitlines()[0])
         assert {r["vendor"] for r in results} == \
             {"git-vendored", *(n for n in NAMES if n != bad)}
