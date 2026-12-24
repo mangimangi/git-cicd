@@ -119,7 +119,7 @@ class TestVendorRead:
 
     def test_no_header_without_a_token(self, server, checkout):
         base, seen = server
-        assert inst.ls_remote_tags(f"{base}/o/tool.git", "") is None
+        assert inst.ls_remote(f"{base}/o/tool.git", "")[0] is None
         assert seen
         assert all(headers == [] for headers in seen)
 
@@ -136,7 +136,7 @@ class TestVendorRead:
         base, _ = server
         url = f"{base}/o/tool.git"
         with pytest.raises(SystemExit) as exc_info:
-            inst.list_tags(url, SENTINEL)
+            inst.resolve_version("tool", url, "latest", SENTINEL)
         assert exc_info.value.code == 1
         captured = capsys.readouterr()
         assert captured.err == f"error: Cannot access repo: {url}\n"
@@ -150,7 +150,8 @@ class TestVendorRead:
         repo = vendor_repo()
         commit = repo.commit("one")
         repo.tag("v1.0.0")
-        assert inst.ls_remote_tags(repo.url, SENTINEL) == {"v1.0.0": commit}
+        assert inst.ls_remote(repo.url, SENTINEL) == (
+            {"v1.0.0": commit}, None)
 
 
 class TestPush:
@@ -188,7 +189,7 @@ def test_token_never_in_argv_or_config(vendor_repo, checkout, monkeypatch):
     repo = vendor_repo()
     repo.commit("one")
     repo.tag("v1.0.0")
-    inst.ls_remote_tags(repo.url, SENTINEL)
+    inst.ls_remote(repo.url, SENTINEL)
     inst.push_branch("HEAD", SENTINEL)
     for cmd in calls:
         assert not any(SENTINEL in p or _basic(SENTINEL) in p for p in cmd)

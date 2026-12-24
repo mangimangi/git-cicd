@@ -57,9 +57,7 @@ FORBIDDEN = re.compile(
     r"github|GH_TOKEN|\bgh (?:pr|api|auth|run|release|repo)\b|[\"']gh[\"' ]|"
     r"\bwith gh\b|x-access-token|::(?:error|warning|notice)::|actions/", re.I)
 
-# (file, section "# ── Name ──") -> why the scan leaves it out. None needs to
-# be: the handover too calls the adapter and say(), which are in the same
-# file, so it still runs whole inside an older release.
+# (file, section "# ── Name ──") -> why the scan leaves it out. None is.
 ALLOWED = {}
 
 

@@ -138,10 +138,7 @@ def resolve(tags, requested_version, package=None):
 
     For a package, in its own series `<package>/vX.Y.Z`.
     """
-    requested = requested_version or "latest"
-    if (requested.startswith("v")
-            and INSTALL._parse_version(requested[1:]) is not None):
-        requested = requested[1:]
+    requested = INSTALL.bare_version(requested_version or "latest")
     resolved, why = INSTALL.pick_version(tags, requested,
                                          INSTALL.package_prefix(package))
     if resolved is None and package:

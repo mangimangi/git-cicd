@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.12.1] - 2026-12-24
+
+### Changed
+- Nothing changes for a repository: the same commands, options and exit codes, and an update hands over as before (gcd-7dec)
+- The handover of `.vendored/install` uses the installer's own functions for the command line, the registry, the token, git and the choice of a version, instead of a second copy of each. What two releases rely on when one hands over to the other is stated in one place, above the handover (gcd-7dec)
+- `.vendored/install` reads top to bottom, in the order of a run, and is about 180 lines shorter (gcd-7dec)
+- A wrong command line, and `--version git-vendored/vX.Y.Z` (not a form `--version` takes), now fail before the handover instead of after it, with the same exit code (gcd-7dec)
+
 ## [0.12.0] - 2026-12-24
 
 ### Upgrading

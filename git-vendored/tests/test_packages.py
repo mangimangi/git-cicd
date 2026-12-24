@@ -267,6 +267,7 @@ class TestOverrides:
         assert inst.override_matches("o/suite:a", "a", url, "a")
         assert not inst.override_matches("o/suite:a", "b", url, "b")
         assert not inst.override_matches("o/suite:a", "suite", url)
+        assert not inst.override_matches("o/suite:-a", "a", url, "a")
         assert inst.override_matches("a", "a", url, "a")
         assert not inst.override_matches("b", "a", url, "a")
 

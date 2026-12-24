@@ -5,7 +5,7 @@
 # the anonymous and token runs, the copied extraheader, cleanup of the
 # scratch, failures, that a sentinel token never reaches the output, and the
 # seven cases (install, labelled, override, remove (with --pr), registry,
-# upgrade, unreadable), regenerate, the five cases of a scratch
+# upgrade, unreadable), regenerate, previous, the five cases of a scratch
 # vendor repository (package, root, package-labelled, package-override,
 # package-bare), refused-header (gcd-2354.1), manifest-drop (gcd-2354.2),
 # current (`all` with everything up to date)
@@ -515,12 +515,12 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     logged "python3 [.vendored/check] [--base] [install-commit-sha]"
     logged "check branch=chore/install-git-semver head=chore/install-git-semver"
     logged "git init -q ."
-    [ "$(count 'python3 [.vendored/install]')" -eq 33 ]
+    [ "$(count 'python3 [.vendored/install]')" -eq 34 ]
     ! logged "gh_token=$SENTINEL"
-    [ "$(count 'gh_token=<unset> others=')" -eq 90 ]
-    [ "$(count 'commit -q -m')" -eq 60 ]
-    # the candidate is bootstrapped in sixteen cases, all but regenerate (upgrade and
-    # unreadable start from it), from the package directory
+    [ "$(count 'gh_token=<unset> others=')" -eq 94 ]
+    [ "$(count 'commit -q -m')" -eq 61 ]
+    # the candidate is bootstrapped in sixteen cases, all but regenerate and
+    # previous (upgrade and unreadable start from it), from the package directory
     [ "$(count 'install.sh [7.8.9]')" -eq 16 ]
     no_scratch_left
 }
@@ -534,10 +534,10 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     [[ "$output" != *"anonymous run only"* ]]
     [[ "$output" != *"$SENTINEL"* ]]
     [[ "$output" != *outer* ]]
-    [ "$(count 'gh_token=<unset> others=')" -eq 90 ]
+    [ "$(count 'gh_token=<unset> others=')" -eq 94 ]
     # the token run leaves out the seven cases that read nothing the
     # token changes (ANONYMOUS_ONLY): their 38 calls and 7 bootstraps
-    [ "$(count "gh_token=$SENTINEL others=")" -eq 52 ]
+    [ "$(count "gh_token=$SENTINEL others=")" -eq 56 ]
     ! logged "others=outer"
     [ "$(count 'install.sh [7.8.9]')" -eq 25 ]
     no_scratch_left
@@ -548,7 +548,7 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     [ "$status" -eq 0 ]
     local name label
     for name in install labelled override remove registry upgrade unreadable \
-            regenerate \
+            regenerate previous \
             package root package-labelled package-override package-bare \
             refused-header manifest-drop current workspace; do
         [ "$(grep -cE "^check-install: time: anonymous run, case $name: [0-9]+s$" <<< "$output")" -eq 1 ]
@@ -585,9 +585,9 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     run_step CICD_WRITE_TOKEN="$SENTINEL"
     [ "$status" -eq 0 ]
     logged "git -C $WORK get-regexp"
-    # every case of the anonymous run (17) and of the token run (10: the
+    # every case of the anonymous run (18) and of the token run (11: the
     # seven of ANONYMOUS_ONLY left out)
-    [ "$(wc -l < "$STUB_GIT_CONFIG")" -eq 27 ]
+    [ "$(wc -l < "$STUB_GIT_CONFIG")" -eq 29 ]
     while IFS=$'\t' read -r dir key value; do
         [[ "$dir" == "$WORK/.check-install."* ]]
         [ "$key" = "http.https://github.com/.extraheader" ]
@@ -988,11 +988,12 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     logged "all overrides=https://github.com/mangimangi/git-cicd.git:git-vendored=$CHECKOUT_SHA"
     [[ "$output" == *"all from the bootstrapped package git-vendored 7.8.9 handed over within https://github.com/mangimangi/git-cicd.git and ended at $CHECKOUT_SHA"* ]]
     [[ "$output" == *"anonymous run, case upgrade, passed"* ]]
-    # No release is cloned for it: only the regenerate case starts from one.
-    [ "$(grep -c "^release install.sh" "$STUB_LOG")" -eq 1 ]
-    # The override is set for that run, the unreadable case's and the
-    # regenerate case's.
-    [ "$(grep -c "^all overrides=https" "$STUB_LOG")" -eq 3 ]
+    # No release is cloned for it: only the regenerate and previous cases
+    # start from one.
+    [ "$(grep -c "^release install.sh" "$STUB_LOG")" -eq 2 ]
+    # The override is set for that run, the unreadable case's, the
+    # regenerate case's and the previous case's.
+    [ "$(grep -c "^all overrides=https" "$STUB_LOG")" -eq 4 ]
     # Between the bootstrap and the first overridden all (the upgrade
     # case's), git-semver 0.7.3 is installed: a vendor that sorts before
     # git-vendored, as the update job meets one.
@@ -1054,13 +1055,21 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     [[ "$output" == *".vendored/install is not the installer under test"* ]]
 }
 
+@test "previous: the newest release, bootstrapped, hands over to the commit under test" {
+    run_step
+    [ "$status" -eq 0 ]
+    logged "git clone -q --depth 1 --branch git-vendored/v0.2.0 -c advice.detachedHead=false https://github.com/mangimangi/git-cicd.git .git/gv-release"
+    logged "release install.sh [0.2.0]"
+    [[ "$output" == *"check-install: the release git-vendored 0.2.0 handed over to $CHECKOUT_SHA"* ]]
+}
+
 @test "unreadable: all goes past the unreadable vendor, updates the others, fails naming it" {
     run_step
     [ "$status" -eq 0 ]
     logged "python3 [.vendored/install] [mangimangi/git-cicd:git-semver] [--version] [0.7.3]"
     [[ "$output" == *"all went past the unreadable no-such-vendor: git-semver 0.5.0 and git-vendored $CHECKOUT_SHA installed"* ]]
     [[ "$output" == *"anonymous run, case unreadable, passed"* ]]
-    [ "$(grep -c "^all overrides=https" "$STUB_LOG")" -eq 3 ]
+    [ "$(grep -c "^all overrides=https" "$STUB_LOG")" -eq 4 ]
 }
 
 @test "unreadable: all exiting 0 fails the step" {

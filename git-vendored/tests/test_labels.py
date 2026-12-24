@@ -315,14 +315,15 @@ class TestLatest:
         label(repo, {"comp/v1.1.0": [("defect", "bad", None)],
                      "v1.0.0": [("defect", "root series, not this", None)]})
         resolved = inst.resolve_version("tool", repo.url, "latest", "",
-                                        prefix="comp/")
+                                        package="comp")
         assert (resolved.version, resolved.tag) == ("1.0.0", "comp/v1.0.0")
         out = capsys.readouterr().out
-        assert "passed over 1.1.0 (newer than 1.0.0): defect: bad" in out
+        assert ("passed over comp/v1.1.0 (newer than comp/v1.0.0): "
+                "defect: bad") in out
         assert "not consulted" not in out
         with pytest.raises(inst.LabelledVersionRefused):
             inst.resolve_version("tool", repo.url, "1.1.0", "",
-                                 prefix="comp/")
+                                 package="comp")
 
 
 class TestNamed:
@@ -440,7 +441,7 @@ class TestUnreadableLabels:
     def test_unfetchable_names_the_file(self, tmp_path, monkeypatch,
                                         capsys):
         url = (tmp_path / "missing").as_uri()
-        monkeypatch.setattr(inst, "list_tags", lambda *a: {})
+        monkeypatch.setattr(inst, "ls_remote", lambda *a: ({}, None))
         with pytest.raises(inst.VendorUnreadable):
             inst.resolve_version(url, url, "latest", "")
         assert "(release-labels.json)" in printed(capsys)
