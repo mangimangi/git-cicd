@@ -2,6 +2,18 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.16.0] - 2026-12-24
+
+### Upgrading
+- A caller that names a job with `git-cicd check --job NAME` now gets a failing verdict (exit 1) when that job is needed and a secret it declares is not set, where 0.15.0 left the job out and said PASSED. Set the secret, or, when the job does its work locally without it, list it in the job's `secrets_optional_locally`; or do not name the job.
+- A config or a shipped jobs file that uses `secrets_optional_locally` needs this release installed first: 0.15.0 refuses the field.
+
+### Added
+- The job field `secrets_optional_locally`: the names of the declared secrets a job can do without in a local check. `git-cicd check` runs a needed job whose only unset secrets are among them, without those variables, and its row and a line of the report say which secrets it ran without; another unset secret still leaves the job not run locally. It is valid in a config's own job and in an included file, comes along through an include line (whose limit still bounds the job's `secrets`), and a name the job does not declare in `secrets` is a config error. Nothing on the host reads it: the generated workflows and `run-job` are the same with and without it (gcd-711a)
+
+### Changed
+- `git-cicd check --job NAME` fails when a job named so, blocking or not, is not run because a declared secret is not set: the last line names the job and the secret. A job that was not named is reported and does not fail the verdict, as in 0.15.0 (gcd-711a)
+
 ## [0.15.0] - 2026-12-23
 
 ### Added
