@@ -64,13 +64,18 @@ that was read. When the host refuses the token, the read is tried once with git'
 checks and cannot merge where a status is required. That token may not push workflow files either.</p>
 <p>No token is printed, and none is written to a git config file. For a read it reaches git through the environment, never
 on a command line.</p>
+<h2 id="where-github-is-assumed">Where GitHub is assumed</h2>
+<p>In one marked section of <code>.vendored/install</code>, the host adapter, which <code>check</code> and <code>remove</code> use too: what <code>owner/repo</code>
+stands for, the form a token takes in git, opening and updating the pull request and asking for auto-merge, the author
+of its commits, and the variables of a run. Only the pull request needs <code>gh</code>; everything else is git. The section begins
+with the functions another host would provide.</p>
 <h2 id="what-the-host-must-provide">What the host must provide</h2>
 <p><code>git-host.requires.json</code>, installed beside the jobs, states it for
 <a href="../../git-cicd/docs/workspace.html"><code>git-cicd workspace check</code></a>: the secret <code>CICD_WRITE_TOKEN</code> is present, and scheduled
 runs are enabled, for the jobs that run on a schedule.</p>
 </article>
 </main>
-<footer><span>Built by git-cicd docs build from contract.json</span><span>git-vendored 0.11.0</span></footer>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-vendored 0.12.0</span></footer>
 </div>
 </body>
 </html>

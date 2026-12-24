@@ -34,32 +34,9 @@
 <p>git-vendored's own files under <code>pkg/git-vendored/</code> are <a href="jobs.html">the jobs it ships</a> with their scripts, and
 <code>git-host.requires.json</code>, what it <a href="tokens.html#what-the-host-must-provide">requires of the host</a>. Everything but
 <code>configs/</code> is <a href="protection.html">protected</a>.</p>
+<p>git-vendored installs nothing outside <code>.vendored/</code>. What runs an update or the check is <a href="jobs.html">a job</a> of git-cicd, or
+your own, calling the commands.</p>
 <p>Data a tool keeps, such as an issue tracker's records, is not under <code>.vendored/</code>; it stays where the tool puts it.</p>
-<h2 id="the-two-workflows">The two workflows</h2>
-<p>The first install adds two GitHub workflows, for a repository that does not use git-cicd:</p>
-<table>
-<thead>
-<tr>
-<td>Workflow</td>
-<td>What it does</td>
-<td>The git-cicd job instead</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>install-vendored.yml</code></td>
-<td>runs <code>.vendored/install all --pr</code> on Mondays at 09:00 UTC, and by hand</td>
-<td><a href="jobs.html"><code>update-vendored</code></a></td>
-</tr>
-<tr>
-<td><code>check-vendor.yml</code></td>
-<td>runs <code>.vendored/check</code> on every pull request</td>
-<td><a href="protection.html"><code>check-vendored</code></a></td>
-</tr>
-</tbody>
-</table>
-<p>It leaves out one whose job git-cicd's config already runs. Later installs never add them, so delete the ones you
-replaced.</p>
 <h2 id="checking-the-configs">Checking the configs</h2>
 <pre><code class="language-bash">python3 .vendored/audit
 </code></pre>
@@ -67,7 +44,7 @@ replaced.</p>
 unknown field, or one that belongs to another vendor, is a warning.</p>
 </article>
 </main>
-<footer><span>Built by git-cicd docs build from contract.json</span><span>git-vendored 0.11.0</span></footer>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-vendored 0.12.0</span></footer>
 </div>
 </body>
 </html>

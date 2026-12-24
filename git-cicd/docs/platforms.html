@@ -240,8 +240,13 @@ it is the one in use.</p>
 </table>
 <h2 id="outside-the-tool">Outside the tool</h2>
 <ul>
+<li>git-vendored, which git-cicd is installed by and so cannot be called from it, has a host adapter of its own, in the
+  same form: a marked section of <code>.vendored/install</code>, registered in a table <code>HOSTS</code>, with its functions listed above
+  it. It holds what <code>owner/repo</code> stands for, the form of a token, the change request and its auto-merge, the author of
+  the commits, the variables of a run, and the form an error takes in its log. <code>.vendored/check</code> and <code>.vendored/remove</code>
+  use the same section, and a test fails when GitHub is named outside it.</li>
 <li><code>gh</code>, GitHub's command line, is still needed for two things in the three packages:</li>
-<li>git-vendored's <code>.vendored/install --pr</code> and <code>.vendored/remove --pr</code> open and update their pull request with it, and
+<li>git-vendored's <code>.vendored/install --pr</code> and <code>.vendored/remove --pr</code> open and update their pull request with it, in that section only, and
     so do the jobs <code>update-vendored</code> and <code>remove-vendored</code> that run them;</li>
 <li>git-semver's <code>release</code> makes the release page of a tag with it.</li>
 <li>Installing a package takes git and a checkout: its <code>install.sh</code> copies its files from the checkout git-vendored hands

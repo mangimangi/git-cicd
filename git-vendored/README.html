@@ -51,8 +51,8 @@ the job <code>update-vendored</code> that git-vendored ships. It runs through <a
   }
 }
 </code></pre>
-<p>Add the secret <code>CICD_WRITE_TOKEN</code> to the repository (<a href="docs/tokens.html">which token does what</a>). These two jobs do the
-work of the two workflows the install added, so delete <code>.github/workflows/install-vendored.yml</code> and <code>check-vendor.yml</code>.</p>
+<p>Add the secret <code>CICD_WRITE_TOKEN</code> to the repository (<a href="docs/tokens.html">which token does what</a>). A repository without
+git-cicd runs an update by calling <code>.vendored/install all --pr</code> from whatever runs its jobs.</p>
 <h2 id="the-first-run">The first run</h2>
 <pre><code class="language-bash">.vendored/pkg/git-cicd/git-cicd generate          # writes the workflows of the two jobs
 git add -A &amp;&amp; git commit -m &quot;install git-vendored and git-cicd&quot;
@@ -131,7 +131,7 @@ Releases are in <span>CHANGELOG.md</span>. <span>AGENTS.md</span> says how to wo
 <a href="docs/refused-install.html">The remedy</a> is to remove the registration it names and install again as above.</p>
 </article>
 </main>
-<footer><span>Built by git-cicd docs build from contract.json</span><span>git-vendored 0.11.0</span></footer>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-vendored 0.12.0</span></footer>
 </div>
 </body>
 </html>

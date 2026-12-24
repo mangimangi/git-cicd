@@ -28,8 +28,8 @@ release. Run it on every pull request, as this git-cicd job:</p>
   &quot;steps&quot;: [&quot;.vendored/check&quot;]
 }
 </code></pre>
-<p>or with the workflow <code>check-vendor.yml</code> the first install adds. Name in <code>paths</code> whatever else your vendors install
-outside <code>.vendored/</code>.</p>
+<p>or, without git-cicd, by calling <code>.vendored/check</code> from whatever runs your jobs. Name in <code>paths</code> whatever else your
+vendors install outside <code>.vendored/</code>.</p>
 <h2 id="what-it-refuses">What it refuses</h2>
 <ul>
 <li>A change to a file a vendor's manifest lists, or to the vendor's own files under <code>.vendored/manifests/</code>.</li>
@@ -79,7 +79,7 @@ them, <code>**</code> any number of directories: <code>dir/**</code> is everythi
 <code>CICD_SOURCE_BRANCH</code>, else <code>GITHUB_HEAD_REF</code>, else git.</p>
 </article>
 </main>
-<footer><span>Built by git-cicd docs build from contract.json</span><span>git-vendored 0.11.0</span></footer>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-vendored 0.12.0</span></footer>
 </div>
 </body>
 </html>
