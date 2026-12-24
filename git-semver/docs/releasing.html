@@ -20,8 +20,9 @@
 <article class="doc">
 <p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-semver</a> / docs/releasing.md</p>
 <h1 id="releasing">Releasing</h1>
-<p>A release is a version tag on a commit of the default branch, with a GitHub release page. <code>release</code>, the step of the
-shipped job <a href="jobs.html"><code>release</code></a>, makes both when a change lands. It never bumps, commits or pushes to the branch.</p>
+<p>A release is a version tag on a commit of the default branch, with a GitHub release page. <code>git-semver release</code>, the
+step of the shipped job <a href="jobs.html"><code>release</code></a>, makes both when a change lands. Nothing else creates or pushes a tag, and
+<code>release</code> never bumps, commits or pushes to the branch.</p>
 <h2 id="what-release-does">What release does</h2>
 <p>For each component it reads the version at the landed commit and looks for its tag:</p>
 <table>
@@ -58,11 +59,36 @@ shipped job <a href="jobs.html"><code>release</code></a>, makes both when a chan
 <li>Every component is checked before the first tag is made. A second run at the same commit changes nothing.</li>
 <li>A merge that raised no version releases nothing.</li>
 <li>Started by hand it does the same for the current commit, for a release whose run did not finish. It takes no inputs.</li>
-<li>It runs on <code>merge</code> and by hand only, needs <code>gh</code>, and uses the workflow's own token, <code>GITHUB_TOKEN</code>.</li>
+<li>It runs on <code>merge</code> and by hand only.</li>
 </ul>
-<p>It reads which commit landed from <a href="../../git-cicd/docs/scripts.html#the-environment">git-cicd's variables</a>, or from GitHub
-Actions' own outside git-cicd.</p>
-<p><code>git-semver tag --push</code> tags the current versions by hand, without release pages.</p>
+<p>It reads what started the run and which commit landed from
+<a href="../../git-cicd/docs/scripts.html#the-environment">git-cicd's variables</a>: <code>CICD_TRIGGER</code>, <code>CICD_HEAD</code> and <code>CICD_BASE</code>. In a
+shell, <code>CICD_TRIGGER=manual git-semver release</code> releases the current commit.</p>
+<h2 id="the-release-page">The release page</h2>
+<p>Tagging is git and works with any host. The page is the host's: it is made once every tag is pushed, with GitHub's
+command line <code>gh</code> and the workflow's own token, <code>GITHUB_TOKEN</code>.</p>
+<table>
+<thead>
+<tr>
+<td>When</td>
+<td>What happens</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>making a page fails</td>
+<td>the run fails (exit 1) and says so; the tag stays. The next run at the same commit makes the page</td>
+</tr>
+<tr>
+<td><code>"release_page": false</code> in the <a href="config.html">config</a></td>
+<td>tags only</td>
+</tr>
+<tr>
+<td><code>origin</code> is not on GitHub</td>
+<td>tags only, and one line says so</td>
+</tr>
+</tbody>
+</table>
 <h2 id="tags">Tags</h2>
 <ul>
 <li>A tag is <code>vX.Y.Z</code>, or <code>&lt;component&gt;/vX.Y.Z</code>. It is annotated, pushed by name, and never moved, deleted or forced.</li>
@@ -70,8 +96,8 @@ Actions' own outside git-cicd.</p>
   version is the highest tag that no <a href="labels.html">label</a> rules out. A <code>latest</code> tag is ignored wherever tags are read.</li>
 </ul>
 <h2 id="only-the-default-branch">Only the default branch</h2>
-<p>Every command that creates a version tag first checks that the commit is on the default branch, as the remote has it.
-Otherwise it stops: nothing is tagged, pushed or released. No option turns this off.</p>
+<p><code>release</code> first checks that the commit is on the default branch, as the remote has it. Otherwise it stops: nothing is
+tagged, pushed or released. No option turns this off.</p>
 <p>The branch is the config's <code>default_branch</code>, else the remote's own. When neither can be read, the command stops and
 asks for the key. A shallow clone fetches what it needs to answer.</p>
 <p><code>git-semver releasable [&lt;ref&gt;]</code> makes the same check for a script that releases by other means: exit 0 when the commit
@@ -91,7 +117,7 @@ read or change files work as usual.</p>
 <a href="../../git-cicd/docs/workspace.html"><code>git-cicd workspace check</code></a>.</p>
 </article>
 </main>
-<footer><span>Built by git-cicd docs build from contract.json</span><span>git-semver 0.8.0</span></footer>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-semver 0.9.0</span></footer>
 </div>
 </body>
 </html>

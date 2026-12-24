@@ -23,7 +23,6 @@
 <p><code>.vendored/configs/git-semver.json</code> is yours: the installer writes it only when it is missing.</p>
 <pre><code class="language-json">{
   &quot;version_file&quot;: &quot;VERSION&quot;,
-  &quot;bump_on&quot;: &quot;pull_request&quot;,
   &quot;files&quot;: [&quot;src/**/*.py&quot;, &quot;lib/*.js&quot;],
   &quot;updates&quot;: {&quot;src/version.py&quot;: [&quot;VERSION = &quot;]},
   &quot;changelog&quot;: {&quot;file&quot;: &quot;CHANGELOG.md&quot;, &quot;ignore_prefixes&quot;: [&quot;chore:&quot;, &quot;docs:&quot;]}
@@ -38,11 +37,6 @@
 </tr>
 </thead>
 <tbody>
-<tr>
-<td><code>bump_on</code></td>
-<td>required</td>
-<td><code>"pull_request"</code>, the only value: the pull request raises the version. <code>release</code> and <code>check-bump</code> refuse a config without it</td>
-</tr>
 <tr>
 <td><code>version_file</code></td>
 <td><code>VERSION</code></td>
@@ -67,6 +61,11 @@
 <td><code>push_bump</code></td>
 <td><code>true</code></td>
 <td>whether <code>check-bump</code> may <a href="bumping.html#the-bump-it-pushes-itself">push a missing patch bump</a></td>
+</tr>
+<tr>
+<td><code>release_page</code></td>
+<td><code>true</code></td>
+<td>whether <code>release</code> makes a <a href="releasing.html#the-release-page">release page</a> of each tag</td>
 </tr>
 <tr>
 <td><code>default_branch</code></td>
@@ -135,7 +134,6 @@ quotes, which are kept; after any other it is bare, so the pattern ends with the
 <p>Any other top-level key whose value is an object is a component with a version of its own. It takes <code>version_file</code>,
 <code>files</code>, <code>updates</code> and <code>changelog</code>, and its tags are <code>&lt;component&gt;/vX.Y.Z</code>:</p>
 <pre><code class="language-json">{
-  &quot;bump_on&quot;: &quot;pull_request&quot;,
   &quot;changelog&quot;: {&quot;ignore_prefixes&quot;: [&quot;chore:&quot;]},
   &quot;frontend&quot;: {
     &quot;version_file&quot;: &quot;frontend/VERSION&quot;,
@@ -153,11 +151,11 @@ quotes, which are kept; after any other it is bare, so the pattern ends with the
 <li>A component without <code>changelog</code> takes <code>enabled</code> and <code>ignore_prefixes</code> from the top level. Its file is
   <code>&lt;component&gt;/CHANGELOG.md</code>.</li>
 <li><code>check-bump</code> checks every component. <code>--subdir &lt;component&gt;</code> makes a command work on one.</li>
-<li><code>install</code> and keys that start with <code>_</code> are never components.</li>
+<li>The keys in the first table, and keys that start with <code>_</code>, are never components.</li>
 </ul>
 </article>
 </main>
-<footer><span>Built by git-cicd docs build from contract.json</span><span>git-semver 0.8.0</span></footer>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-semver 0.9.0</span></footer>
 </div>
 </body>
 </html>

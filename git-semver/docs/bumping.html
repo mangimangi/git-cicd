@@ -22,36 +22,15 @@
 <h1 id="raising-the-version">Raising the version</h1>
 <p>The version is raised in the pull request that changes the release's files, and tagged after the merge.</p>
 <h2 id="git-semver-bump">git-semver bump</h2>
-<pre><code class="language-bash">git-semver bump patch --no-push                       # or minor, or major
-git-semver bump minor --no-push --subdir backend      # one component
-git-semver bump patch --no-push --description &quot;Reads a config without files&quot;
+<pre><code class="language-bash">git-semver bump patch                       # or minor, or major
+git-semver bump minor --subdir backend      # one component
+git-semver bump patch --description &quot;Reads a config without files&quot;
 </code></pre>
 <p>It writes the new version to the version file and to the files in <a href="config.html#other-files-that-hold-the-version"><code>updates</code></a>,
-adds a changelog entry, and commits. <code>git-semver</code> stands for <code>.vendored/pkg/git-semver/git-semver</code> here.</p>
-<table>
-<thead>
-<tr>
-<td>Option</td>
-<td>What is done</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>--no-push</code></td>
-<td>files and commit; what a pull request needs</td>
-</tr>
-<tr>
-<td><code>--no-commit</code></td>
-<td>files only</td>
-</tr>
-<tr>
-<td>neither</td>
-<td>files, commit, tag, and a push of both. Refused off the <a href="releasing.html#only-the-default-branch">default branch</a></td>
-</tr>
-</tbody>
-</table>
-<p><code>git-semver bump-all --since &lt;commit&gt;</code> raises every component whose files changed since that commit, in one commit.
-<code>git-semver check --since &lt;commit&gt;</code> only says whether a bump is needed: exit 0 when it is, 1 when not.</p>
+and adds a changelog entry. It edits files and nothing else: commit them in the pull request, and
+<a href="releasing.html"><code>release</code></a> tags the version after the merge. <code>git-semver</code> stands for <code>.vendored/pkg/git-semver/git-semver</code>
+here.</p>
+<p><code>git-semver check --since &lt;commit&gt;</code> only says whether a bump is needed: exit 0 when it is, 1 when not.</p>
 <h2 id="git-semver-check-bump">git-semver check-bump</h2>
 <p>The check of a pull request, the step of the shipped job <a href="jobs.html"><code>check-version</code></a>. For every component it compares
 the files changed since the branch left its target with the component's <code>files</code>:</p>
@@ -120,7 +99,7 @@ branches to be up to date before merging (<a href="releasing.html#what-the-host-
 the second one is checked again against the first.</p>
 </article>
 </main>
-<footer><span>Built by git-cicd docs build from contract.json</span><span>git-semver 0.8.0</span></footer>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-semver 0.9.0</span></footer>
 </div>
 </body>
 </html>

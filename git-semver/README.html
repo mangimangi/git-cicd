@@ -26,10 +26,10 @@ branch you release from.</p>
 <ul>
 <li><strong>In a pull request</strong>, <code>git-semver check-bump</code> fails when a named file changed and the version did not go up. It can
   push the missing patch bump itself; a minor or major one is the author's decision.</li>
-<li><strong>On the merge</strong>, <code>release</code> tags the landed commit and creates its GitHub release.</li>
+<li><strong>On the merge</strong>, <code>git-semver release</code> tags the landed commit and creates its GitHub release.</li>
 <li><strong>Several components</strong> of one repository can each have a version, a changelog and tags of their own.</li>
 </ul>
-<p>It is two Python scripts that need Python 3.11 or later and git.</p>
+<p>It is one Python script that needs Python 3.11 or later and git.</p>
 <h2 id="install">Install</h2>
 <p>git-semver is installed and updated by <a href="../git-vendored/README.html">git-vendored</a>, from the address
 <code>mangimangi/git-cicd:git-semver</code>. In a repository that has git-vendored
@@ -37,17 +37,16 @@ branch you release from.</p>
 <pre><code class="language-bash">git switch -c chore/install-git-semver
 .vendored/install mangimangi/git-cicd:git-semver
 </code></pre>
-<p>This adds <code>git-semver</code> and <code>release</code> under <code>.vendored/pkg/git-semver/</code> and, when there is none, the config
+<p>This adds <code>git-semver</code> and its jobs file under <code>.vendored/pkg/git-semver/</code> and, when there is none, the config
 <code>.vendored/configs/git-semver.json</code>.</p>
 <h2 id="the-smallest-config">The smallest config</h2>
 <p>In <code>.vendored/configs/git-semver.json</code>:</p>
 <pre><code class="language-json">{
-  &quot;bump_on&quot;: &quot;pull_request&quot;,
   &quot;files&quot;: [&quot;src/**&quot;]
 }
 </code></pre>
-<p>The version is in the file <code>VERSION</code>. The two scripts run as jobs of <a href="../git-cicd/README.html">git-cicd</a> that git-semver
-ships. Take them in <code>.vendored/configs/git-cicd.json</code>, beside the jobs you have:</p>
+<p>The version is in the file <code>VERSION</code>. Two of its commands run as jobs of <a href="../git-cicd/README.html">git-cicd</a> that
+git-semver ships. Take them in <code>.vendored/configs/git-cicd.json</code>, beside the jobs you have:</p>
 <pre><code class="language-json">{
   &quot;include&quot;: [{
     &quot;path&quot;: &quot;.vendored/pkg/git-semver/jobs.json&quot;,
@@ -62,7 +61,8 @@ ships. Take them in <code>.vendored/configs/git-cicd.json</code>, beside the job
 git add -A &amp;&amp; git commit -m &quot;version 0.1.0&quot;                    # its merge into main releases v0.1.0
 </code></pre>
 <p>From then on, on a branch that changes a file under <code>src/</code>:</p>
-<pre><code class="language-bash">.vendored/pkg/git-semver/git-semver bump patch --no-push       # raises VERSION, writes CHANGELOG.md, commits
+<pre><code class="language-bash">.vendored/pkg/git-semver/git-semver bump patch                 # raises VERSION, writes CHANGELOG.md
+git commit -am &quot;raise the version&quot;
 </code></pre>
 <p><code>check-version</code> passes, and the merge into <code>main</code> tags <code>v0.1.1</code>. A changelog entry is written only when <code>CHANGELOG.md</code>
 exists.</p>
@@ -114,7 +114,7 @@ Releases are in <span>CHANGELOG.md</span>. <span>AGENTS.md</span> says how to wo
 licence is <span>MIT</span>.</p>
 </article>
 </main>
-<footer><span>Built by git-cicd docs build from contract.json</span><span>git-semver 0.8.0</span></footer>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-semver 0.9.0</span></footer>
 </div>
 </body>
 </html>
