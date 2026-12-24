@@ -98,8 +98,8 @@ def test_the_shipped_baselines_file_loads():
                                     "https://github.com/mangimangi/git-cicd")
     assert packages == {tool: tool for tool in uc.TOOLS}
     assert baselines == {
-        "released": {**dict.fromkeys(uc.TOOLS, "latest"),
-                     "git-docs": "none"},
+        "released": dict.fromkeys(uc.TOOLS, "latest"),
+        # git-docs has one release: nothing is behind the newest yet
         "previous": {**dict.fromkeys(uc.TOOLS, "previous"),
                      "git-docs": "none"},
     }

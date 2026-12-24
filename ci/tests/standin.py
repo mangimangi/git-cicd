@@ -26,10 +26,10 @@ DEFAULT_KNOBS = {
 }
 # Versions each package is released at by default.
 DEFAULT_VERSIONS = {tool: ["0.1.0", "0.2.0"] for tool in TOOLS}
-# As in the shipped file, the repository starts without git-docs.
+# The repository starts without git-docs, as the shipped file's previous does.
 LATEST = {**dict.fromkeys(TOOLS, "latest"), "git-docs": "none"}
 PREVIOUS = {**dict.fromkeys(TOOLS, "previous"), "git-docs": "none"}
-# The shipped file's two baselines.
+# Two baselines named as the shipped file's.
 BASELINES = {"released": LATEST, "previous": PREVIOUS}
 SEMVER_CONFIG = ".vendored/configs/git-semver.json"
 
