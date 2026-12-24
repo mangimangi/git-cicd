@@ -624,6 +624,32 @@ def test_each_documented_secret_accepted(scripts, name):
     assert config["jobs"]["t"]["secrets"] == [name]
 
 
+def test_secrets_optional_locally(scripts):
+    scripts.config({"jobs": {"t": job(
+        secrets=["CICD_READ_TOKEN", "CICD_WRITE_TOKEN"],
+        secrets_optional_locally=["CICD_READ_TOKEN"]), "u": job()}})
+    jobs = git_cicd.load_config(str(scripts.path))["jobs"]
+    assert jobs["t"]["secrets_optional_locally"] == ["CICD_READ_TOKEN"]
+    assert jobs["u"]["secrets_optional_locally"] == []
+
+
+@pytest.mark.parametrize("value,error", [
+    (["CICD_WRITE_TOKEN"], "job t: secret 'CICD_WRITE_TOKEN' in "
+     "secrets_optional_locally is not one the job declares in secrets"),
+    (["NPM_TOKEN"], "job t: secret 'NPM_TOKEN' in secrets_optional_locally "
+     "is not one the job declares in secrets"),
+    (["CICD_READ_TOKEN"] * 2, "job t: secret CICD_READ_TOKEN listed more "
+     "than once in secrets_optional_locally"),
+    ("CICD_READ_TOKEN", "job t: secrets_optional_locally must be an array "
+     "of names from the job's secrets"),
+    (None, "job t: secrets_optional_locally must be an array of names from "
+     "the job's secrets"),
+])
+def test_secrets_optional_locally_refused(scripts, value, error):
+    refused(scripts, {"jobs": {"t": job(
+        secrets=["CICD_READ_TOKEN"], secrets_optional_locally=value)}}, error)
+
+
 def test_secrets_default_empty(scripts):
     scripts.config({"jobs": {"t": job()}})
     config = git_cicd.load_config(str(scripts.path))

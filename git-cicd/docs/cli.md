@@ -362,7 +362,9 @@ options:
   --head HEAD      head revision (default: HEAD)
   --job NAME       consider only this job; give it more than once for several
                    (each is still bound by its branches and paths, unless
-                   --any-target or --force says otherwise)
+                   --any-target or --force says otherwise). A job named here
+                   that is needed and not run because a declared secret is not
+                   set fails the verdict
   --any-target     do not apply the jobs' branches, and decide the rest as the
                    host does (trigger, paths, needs_nothing, what forces a
                    job); the report says so. With --job: only those jobs,
@@ -371,8 +373,10 @@ options:
   --force          run the jobs (with --job: those jobs) whatever their
                    branches and paths say; the report says they were not
                    applied. No flag runs a job with a declared secret that is
-                   not set: it is reported as not run locally and does not
-                   fail the verdict
+                   not set, unless the job lists the secret in
+                   secrets_optional_locally (it then runs without it, and the
+                   report says so): it is reported as not run locally, which
+                   fails the verdict only for a job named with --job
   --setup          run setup scripts (they install things for real)
 
 FILES

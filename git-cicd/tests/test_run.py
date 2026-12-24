@@ -646,6 +646,27 @@ def failing_secret_job(repo, log, secrets, setup=None):
     return setup_repo(repo, {"j": job}, log)
 
 
+def test_run_job_does_not_read_what_is_optional_locally(repo, log, tmp_path):
+    """gcd-711a: the host's run says the same with and without the field."""
+    base, head = secret_job(repo, log, ["CICD_READ_TOKEN"])
+    said, results = [], []
+    for fields in ({}, {"secrets_optional_locally": ["CICD_READ_TOKEN"]}):
+        config = json.loads((repo.path / git_cicd.CONFIG_PATH).read_text())
+        config["jobs"]["j"].update(fields)
+        repo.config(config)
+        out = tmp_path / "result.json"
+        result = run_on(repo, "open", base, head, "--result", str(out),
+                        env=env_for(log))
+        assert result.returncode == 0, result.stdout + result.stderr
+        said.append([x for x in result.stdout.splitlines()
+                     if "declared secret" in x])
+        data = json.loads(out.read_text())
+        results.append((sorted(data), data["state"], data["absent_secrets"]))
+    assert said[0] == ["==> git-cicd: job j: declared secret "
+                       "CICD_READ_TOKEN is not set"]
+    assert said[1] == said[0] and results[1] == results[0]
+
+
 def test_a_failure_names_the_unset_declared_secret(repo, log, tmp_path):
     base, head = failing_secret_job(repo, log, ["CICD_READ_TOKEN"])
     out = tmp_path / "result.json"
