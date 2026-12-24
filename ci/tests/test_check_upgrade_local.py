@@ -8,9 +8,8 @@ import subprocess
 import pytest
 
 from tests.conftest import GIT_ENV, check_upgrade as uc, git
-from tests.standin import START, World
-from tests.test_check_upgrade import (ALL, FAKE_TOKEN, check, clone_caller,
-                                      make_caller)
+from tests.standin import World
+from tests.test_check_upgrade import ALL, FAKE_TOKEN, check, clone_caller
 
 TOKENS = {"GITHUB_TOKEN": FAKE_TOKEN, "GH_TOKEN": FAKE_TOKEN + "g",
           "CICD_WRITE_TOKEN": FAKE_TOKEN + "w",
@@ -92,18 +91,6 @@ def test_an_unpushed_release_is_rehearsed_from_the_local_checkout(
     assert "git-semver/v0.3.0" not in git(world.path, "tag", "--list")
 
 
-def test_local_changes_nothing_for_a_caller_that_is_not_the_source(
-        tmp_path, tmpdir_env):
-    world = World(tmp_path)
-    world.write_baselines({"b": START})
-    result = check(world, make_caller(tmp_path), tmpdir_env, "--local")
-    out = result.stdout
-    assert result.returncode == 0, out
-    assert ("is not a checkout of the packages' source; steps 3 and 4 are "
-            "skipped (--local changes nothing)") in out
-    assert "[b] to the commit under test: skipped" in out
-
-
 @pytest.mark.parametrize("value", ["", "0", "no"])
 def test_the_environment_variable_turns_local_on_only_when_true(
         tmp_path, tmpdir_env, value):
@@ -143,7 +130,7 @@ def test_a_source_whose_tags_cannot_be_read_fails_the_local_copy(tmp_path):
         caller = tmp_path
         scratch = tmp_path
         label = ALL
-        tags = uc.Tags({}, uc.scratch_env({"PATH": "/usr/bin:/bin"},
+        tags = uc.Tags({}, {}, uc.scratch_env({"PATH": "/usr/bin:/bin"},
                                           tmp_path), tmp_path)
     with pytest.raises(uc.StepFailed) as failure:
         uc.LocalCopy(Ctx()).build("to the commit under test")

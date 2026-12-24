@@ -1,43 +1,41 @@
 """The upgrade check against the ways the packages release: jobs a package
-ships into a repository's git-cicd config, labelled releases, and a
-package followed into another series its registry names. Each test builds
-its own stand-in source (tests/standin.py) with `git init`, tags and a
-labels file; no network, no token."""
+ships into a repository's git-cicd config, and labelled releases. Each test
+builds its own stand-in source (tests/standin.py) with `git init`, tags and
+a labels file; no network, no token."""
 
-from tests.standin import LATEST, PREVIOUS, START, Tool, World
-from tests.test_check_upgrade import check, clone_caller, make_caller
+from tests.standin import LATEST, PREVIOUS, World
+from tests.test_check_upgrade import check, clone_caller
 
 GV_JOBS = ".vendored/pkg/git-vendored/jobs.json"
+GC_JOBS = ".vendored/pkg/git-cicd/jobs.json"
 GS_JOBS = ".vendored/pkg/git-semver/jobs.json"
 
 
 # ── Shipped jobs ────────────────────────────────────────────────────────────
 
-# git-vendored 0.1.0 ships jobs.json; 0.2.0 rewords an input of its
+# git-vendored 0.2.0 rewords an input of its
 # update-vendored job. git-cicd has one release, so its own install never
 # regenerates the workflows on the way.
-def jobs_world(tmp_path, knobs=None, semver_knobs=None):
-    knobs = dict(knobs or {})
-    knobs.setdefault("jobs_description", "Vendor to update, or all (reworded)")
+def jobs_world(tmp_path, knobs=None):
     world = World(
         tmp_path, versions={"git-cicd": ["0.1.0"]},
-        knobs={("git-vendored", "0.1.0"): {"jobs_description": "Vendor to update"},
-               ("git-vendored", "0.2.0"): knobs,
-               ("git-semver", "0.1.0"): semver_knobs,
-               ("git-semver", "0.2.0"): semver_knobs})
-    world.write_baselines({"b": START})
+        knobs={("git-vendored", "0.2.0"): dict(
+            {"jobs_description": "Vendor to update, or all (reworded)"},
+            **(knobs or {}))})
+    world.write_baselines({"b": PREVIOUS})
     return world
 
 
 def test_the_scratch_config_includes_the_shipped_jobs(tmp_path, tmpdir_env):
     world = jobs_world(tmp_path)
-    result = check(world, make_caller(tmp_path), tmpdir_env)
+    result = check(world, clone_caller(tmp_path, world), tmpdir_env)
     out = result.stdout
     assert result.returncode == 0, out
     assert ("[b] start: write a git-cicd config with a job on open, merge, "
-            "cron, including update-vendored, remove-vendored of "
-            f"{GV_JOBS}, including check-version, release of {GS_JOBS}, and "
-            "generate its workflows") in out
+            "cron, including update-vendored, remove-vendored, "
+            f"update-vendored-workspace of {GV_JOBS}, including check-host "
+            f"of {GC_JOBS}, including check-version, release of {GS_JOBS}, "
+            "and generate its workflows") in out
     # git-vendored regenerates: the workflows match, and the check did not
     # regenerate them.
     assert ("[b] to the releases: the committed workflows match the config, "
@@ -46,20 +44,9 @@ def test_the_scratch_config_includes_the_shipped_jobs(tmp_path, tmpdir_env):
     assert "baseline b: passed" in out
 
 
-def test_a_git_semver_that_ships_no_jobs_leaves_them_out(tmp_path,
-                                                         tmpdir_env):
-    world = jobs_world(tmp_path, semver_knobs={"ships_jobs": False})
-    result = check(world, make_caller(tmp_path), tmpdir_env)
-    out = result.stdout
-    assert result.returncode == 0, out
-    assert ("[b] start: write a git-cicd config with a job on open, merge, "
-            "cron, including update-vendored, remove-vendored of "
-            f"{GV_JOBS}, and generate its workflows") in out
-
-
 def test_an_installer_that_does_not_regenerate_fails(tmp_path, tmpdir_env):
     world = jobs_world(tmp_path, {"regenerates": False})
-    result = check(world, make_caller(tmp_path), tmpdir_env)
+    result = check(world, clone_caller(tmp_path, world), tmpdir_env)
     out = result.stdout
     assert result.returncode == 1, out
     assert ('FAILED: baseline b, step "to the releases", tool git-vendored: the '
@@ -87,22 +74,6 @@ def test_git_vendored_at_the_commit_under_test_is_held_to_it_too(
             "which regenerates them") in out
 
 
-def test_a_git_cicd_that_takes_no_include_leaves_the_shipped_jobs_out(
-        tmp_path, tmpdir_env):
-    world = World(
-        tmp_path, versions={"git-cicd": ["0.1.0"]},
-        knobs={("git-vendored", "0.2.0"): {"jobs_description": "Vendor"},
-               ("git-cicd", "0.1.0"): {"no_include": True}})
-    world.write_baselines({"b": START})
-    result = check(world, make_caller(tmp_path), tmpdir_env)
-    out = result.stdout
-    assert result.returncode == 0, out
-    assert ("[b] start: the installed git-cicd takes no config that includes "
-            "the shipped jobs: they are left out") in out
-    assert ("[b] start: write a git-cicd config with a job on open, merge, "
-            "cron, and generate") in out
-
-
 # ── Labels ──────────────────────────────────────────────────────────────────
 
 THREE = {"git-vendored": ["0.1.0", "0.2.0", "0.3.0"]}
@@ -112,15 +83,15 @@ def test_latest_starts_below_a_labelled_newest_tag(tmp_path, tmpdir_env):
     world = World(tmp_path, versions=THREE)
     world.label({"git-vendored/v0.3.0": ["defect"],
                  "git-semver/v0.2.0": ["defect"]})
-    world.write_baselines({"released": dict(LATEST, registered=True)})
-    result = check(world, make_caller(tmp_path), tmpdir_env)
+    world.write_baselines({"released": LATEST})
+    result = check(world, clone_caller(tmp_path, world), tmpdir_env)
     out = result.stdout
     assert result.returncode == 0, out
     assert ("[released] start: note: git-vendored latest is "
             "git-vendored/v0.2.0, skipping git-vendored/v0.3.0, ruled out by "
             "a label in release-labels.json") in out
     assert ("[released] start: install git-vendored 0.2.0, git-semver 0.1.0, "
-            "git-cicd 0.2.0 (git-vendored registered)") in out
+            "git-cicd 0.2.0\n") in out
     assert ("[released] to the releases: every tool is at the expected "
             "version: git-vendored 0.2.0 (git-vendored/), git-semver 0.1.0 "
             "(git-semver/), git-cicd 0.2.0 (git-cicd/)") in out
@@ -130,8 +101,8 @@ def test_latest_starts_below_a_labelled_newest_tag(tmp_path, tmpdir_env):
 def test_previous_skips_a_labelled_second_newest(tmp_path, tmpdir_env):
     world = World(tmp_path, versions=THREE)
     world.label({"git-vendored/v0.2.0": ["eol"]})
-    world.write_baselines({"previous": dict(PREVIOUS, registered=True)})
-    result = check(world, make_caller(tmp_path), tmpdir_env)
+    world.write_baselines({"previous": PREVIOUS})
+    result = check(world, clone_caller(tmp_path, world), tmpdir_env)
     out = result.stdout
     assert result.returncode == 0, out
     assert ("[previous] start: note: git-vendored previous is "
@@ -142,48 +113,12 @@ def test_previous_skips_a_labelled_second_newest(tmp_path, tmpdir_env):
     assert "baseline previous: passed" in out
 
 
-def test_a_named_labelled_version_could_not_be_checked_and_does_not_fail(
-        tmp_path, tmpdir_env):
-    world = World(tmp_path)
-    world.label({"git-semver/v0.1.0": ["eol"]})
-    world.write_baselines({"named": START,
-                           "other": dict(START, **{"git-semver": "0.2.0"})})
-    result = check(world, make_caller(tmp_path), tmpdir_env)
-    out = result.stdout
-    assert result.returncode == 0, out
-    assert ('baseline named: could not be checked: 0.1.0 is labelled eol (step '
-            '"start", tool git-semver)') in out
-    assert "baseline other: passed" in out
-    assert ("check-upgrade: no baseline failed (2; 1 could not be checked for "
-            "the stated reason)") in out
-
-
 def test_a_package_entirely_labelled_fails(tmp_path, tmpdir_env):
     world = World(tmp_path)
     world.label({"git-semver/v0.1.0": ["eol"],
                  "git-semver/v0.2.0": ["defect"]})
-    world.write_baselines({"b": dict(START, **{"git-semver": "latest"})})
-    result = check(world, make_caller(tmp_path), tmpdir_env)
+    world.write_baselines({"b": LATEST})
+    result = check(world, clone_caller(tmp_path, world), tmpdir_env)
     assert result.returncode == 1, result.stdout
     assert ("every release of git-semver (git-semver/…) is ruled out by a "
             "label in release-labels.json") in result.stdout
-
-
-# ── Following a package ─────────────────────────────────────────────────────
-
-def test_a_package_follows_a_shipped_registry_into_another_series(
-        tmp_path, tmpdir_env):
-    world = World(tmp_path, knobs={("git-semver", "0.2.0"):
-                                   {"ships_package": "git-semver-next"}})
-    Tool(world.path, "git-semver", package="git-semver-next").release("0.3.0")
-    world.write_baselines({"b": START})
-    result = check(world, make_caller(tmp_path), tmpdir_env)
-    out = result.stdout
-    assert result.returncode == 0, out
-    assert ("[b] to the releases: git-semver now follows git-semver-next/… "
-            "(its installed registry names the package git-semver-next): run "
-            ".vendored/install all again, as its next update does") in out
-    assert ("[b] to the releases: every tool is at the expected version: "
-            "git-vendored 0.2.0 (git-vendored/), git-semver 0.3.0 "
-            "(git-semver-next/), git-cicd 0.2.0 (git-cicd/)") in out
-    assert "baseline b: passed (git-semver now follows git-semver-next/…)" in out

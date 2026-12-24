@@ -11,22 +11,8 @@ if grep -q '"fails_on_tag": true' "$SRC/standin.json" && [[ "${VENDOR_REF:-}" ==
     exit 1
 fi
 mkdir -p "$DIR" .vendored/configs
-cp "$SRC/git-semver" "$SRC/git-host.requires.json" "$DIR/"
+cp "$SRC/git-semver" "$SRC/git-host.requires.json" "$SRC/jobs.json" "$DIR/"
 chmod +x "$DIR/git-semver"
 [ -f .vendored/configs/git-semver.json ] || echo '{"version_file": "VERSION"}' > .vendored/configs/git-semver.json
-# The knob ships_package: this release ships a registry naming that package
-# of its source, which the vendor follows from its next update.
-PACKAGE="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("ships_package", ""))' "$SRC/standin.json")"
-if [ -n "$PACKAGE" ]; then
-    mkdir -p .vendored/manifests
-    printf '{"repo": "%s", "package": "%s", "install_branch": "chore/install-git-semver"}\n' \
-        "$VENDOR_REPO" "$PACKAGE" > .vendored/manifests/git-semver.registry
-fi
-FILES=("$DIR/git-semver" "$DIR/git-host.requires.json")
-# The knob ships_jobs: this release ships jobs.json (check-version, release).
-if grep -q '"ships_jobs": true' "$SRC/standin.json"; then
-    cp "$SRC/jobs.json" "$DIR/"
-    FILES+=("$DIR/jobs.json")
-fi
-printf '%s\n' "${FILES[@]}" > "${VENDOR_MANIFEST:-/dev/null}"
+printf '%s\n' "$DIR/git-semver" "$DIR/git-host.requires.json" "$DIR/jobs.json" > "${VENDOR_MANIFEST:-/dev/null}"
 echo "Done! git-semver v$VERSION installed."

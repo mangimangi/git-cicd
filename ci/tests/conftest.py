@@ -56,7 +56,7 @@ def _guarded(name):
     return (name in TOKEN_NAMES
             or name.startswith(("CICD_", "GITHUB_", "VENDORED_", "VENDOR_",
                                 "CHECK_UPGRADE_"))
-            or name in ("GIT_DEPS_OVERRIDES", "CI"))
+            or name == "CI")
 
 
 # git run by the tests sees no global or system config of the machine, and
