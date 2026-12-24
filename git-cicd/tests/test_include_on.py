@@ -457,3 +457,57 @@ def test_limit_paths_widen_nothing(shared):
     lines = refused(shared, taking(weekly={"paths": ["docs/**"]}))
     assert any("job weekly: secret CICD_READ_TOKEN is not in the include "
                "line's limit (allowed: none)" in l for l in lines), lines
+
+
+# ── secrets_optional_locally ────────────────────────────────────────────────
+
+OPTIONAL = {"secrets_optional_locally": ["CICD_READ_TOKEN"]}
+
+
+def share(repo, **fields):
+    """Write the included file with these fields added to `weekly`."""
+    repo.write(SHARED, json.dumps({"jobs": {
+        "weekly": dict(WEEKLY, **fields)}}) + "\n")
+
+
+def test_what_is_optional_locally_comes_with_the_file(shared):
+    share(shared, **OPTIONAL)
+    jobs = jobs_of(shared, taking(weekly={"secrets": ["CICD_READ_TOKEN"]}))
+    assert jobs["weekly"]["secrets"] == ["CICD_READ_TOKEN"]
+    assert jobs["weekly"]["secrets_optional_locally"] == ["CICD_READ_TOKEN"]
+
+
+def test_the_limit_still_bounds_a_secret_that_is_optional_locally(shared):
+    share(shared, **OPTIONAL)
+    assert ("secret CICD_READ_TOKEN is not in the include line's limit"
+            in "\n".join(refused(shared, taking(weekly={}))))
+
+
+def test_an_undeclared_secret_optional_locally_is_refused_in_a_file(shared):
+    share(shared, secrets_optional_locally=["CICD_WRITE_TOKEN"])
+    errors = refused(shared, taking(
+        weekly={"secrets": ["CICD_READ_TOKEN"]}))
+    assert ("job weekly: secret 'CICD_WRITE_TOKEN' in "
+            "secrets_optional_locally is not one the job declares in "
+            "secrets") in "\n".join(errors)
+
+
+@pytest.mark.parametrize("runner_jobs", ["single", "per-job"])
+def test_optional_locally_leaves_every_workflow_byte_identical(
+        shared, runner_jobs):
+    """An included and an own job, on every trigger, with and without."""
+    def generated(fields):
+        share(shared, on=["open", "merge", "cron"], **fields)
+        config = taking(weekly={"secrets": ["CICD_READ_TOKEN"]})
+        config["runner_jobs"] = runner_jobs
+        config["jobs"] = {"own": dict(
+            NIGHTLY, on=["open", "merge", "cron"],
+            secrets=["CICD_READ_TOKEN", "CICD_WRITE_TOKEN"], **fields)}
+        shared.config(config)
+        result = shared.run("generate")
+        assert result.returncode == 0, result.stdout + result.stderr
+        return {p.name: p.read_bytes() for p in
+                (shared.path / ".github/workflows").iterdir()}
+    without = generated({})
+    assert len(without) == 5  # open, merge, cron and two manual ones
+    assert generated(OPTIONAL) == without

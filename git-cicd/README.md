@@ -79,6 +79,7 @@ in the README.
 | `blocking` | boolean | `true` | `false` makes the job non-blocking: its failure is reported and does not fail the verdict; a failed non-blocking job leaves its runner job green (`run-job` exits 0) and the report shows it as failed (non-blocking) |
 | `inputs` | object | `{}` | the inputs a manual run of the job takes, input name → declaration; see [Declared inputs](#declared-inputs) |
 | `secrets` | array of `CICD_WRITE_TOKEN`, `CICD_READ_TOKEN` | `[]` | the secrets the job's scripts receive; nothing undeclared is passed; see [Declared secrets and permissions](#declared-secrets-and-permissions) |
+| `secrets_optional_locally` | array of names from the job's `secrets` | `[]` | the declared secrets the job can do without in a local `check`, which then runs it without them; nothing on the host reads it; see [Running the checks locally](#running-the-checks-locally) |
 | `permissions` | object, scope → `read` or `write` | `{}` | permissions of the workflow's own token beyond the trigger's default (`{"packages": "write"}`); see [Declared secrets and permissions](#declared-secrets-and-permissions) |
 
 **Title case by convention and by default, never by rewriting.** A job
@@ -140,7 +141,9 @@ Secrets and variables → Actions* with exactly that name.
   declared secret <NAME> is not set (not set in the repository, or not
   passed to this run)`, and the job's report row ends its failure with
   `; declared secret <NAME> is not set`. A local `check` does not run such a
-  job at all ([Running the checks locally](#running-the-checks-locally)).
+  job at all, unless every secret it lacks is in the job's
+  `secrets_optional_locally`
+  ([Running the checks locally](#running-the-checks-locally)).
 - `GITHUB_TOKEN` (the workflow's own token) reaches every job, declared or
   not.
 - No secret value is ever printed, in a log, the report or an error.
@@ -2536,10 +2539,46 @@ What it does not cover: **a needed job that declares a secret which is not
 set** (or is empty) where the command runs. That job is not run; its row says
 `not run locally (declared secret <NAME> is not set)`, a line of the report
 lists every such job with the names of its missing secrets, and the verdict
-does not fail for it. A `PASSED` with such a line says nothing about those
-jobs: the host runs them on the pull request into `main`. Set the secret in
-the environment to run one locally. A version check that declares a secret
+does not fail for it, unless the job was named with `--job` (below). A
+`PASSED` with such a line says nothing about those jobs: the host runs them on
+the pull request into `main`. Set the secret in the environment to run one
+locally. A version check that declares a secret
 (git-semver's `check-version`) is left out this way too.
+
+**A job named with `--job` that is not run for a missing secret fails the
+verdict**, blocking or not: it was asked for and nothing was checked. The exit
+status is 1 and the last line names the job and the secret:
+
+```
+FAILED - 2 of 7 jobs needed, 1 passed, 1 not run locally; named with --job and not run, a declared secret is not set: contract (CICD_READ_TOKEN)
+```
+
+A job that was not named (every job is considered, as with `--any-target`
+alone) is reported and does not fail the verdict.
+
+**A job that needs a secret on the host only says so** with
+`secrets_optional_locally`, the names of the declared secrets it can do without
+in a local check:
+
+```json
+"contract": {
+  "on": ["open"], "branches": ["main"], "steps": ["ci/contract.sh"],
+  "secrets": ["CICD_READ_TOKEN"],
+  "secrets_optional_locally": ["CICD_READ_TOKEN"]
+}
+```
+
+Its script clones with the token on the host and with the machine's own git
+access when the variable is absent. When every secret such a job lacks is on
+that list, `check` runs it without those variables; its row says
+`run without CICD_READ_TOKEN, optional locally`, and a line of the report lists
+every such job. When it also lacks a declared secret that is not on the list,
+it is not run locally, and the report names that secret. The field works the
+same in a config's own job and in an included file: the job's owner writes it
+there, the include line does not repeat it (a limit has no such field), and the
+limit's `secrets` still bounds the job's. A name the job does not declare in
+`secrets` is a config error. On the host nothing changes: the generated
+workflows are the same with and without it, and `run-job` does not read it.
 
 - `--setup` runs each job's `setup` script first. It is off by default because
   locally setup installs things for real; without it the report notes
@@ -2561,8 +2600,10 @@ the environment to run one locally. A version check that declares a secret
   verdict is not the one the host would compute`), and each forced job's
   reason is `forced with --force (branches and paths not applied)`. Without
   the flag nothing changes. A job that is not an `open` job is never run.
-- A needed job with a declared secret that is not set is not run, whatever the
-  flags (see above): neither `--any-target`, `--job` nor `--force` runs it.
+- A needed job with a declared secret that is not set, and not in its
+  `secrets_optional_locally`, is not run, whatever the flags (see above):
+  neither `--any-target`, `--job` nor `--force` runs it. Named with `--job`, it
+  fails the verdict.
 - A local check that runs no job says so on its last line, with the reason,
   and names the flag that runs jobs left out by their `branches` or `paths`;
   the exit status stays 0. For example
@@ -2582,7 +2623,7 @@ Exit codes:
 | Code | Meaning |
 |---|---|
 | 0 | verdict PASSED |
-| 1 | verdict FAILED (a blocking job failed or could not run, or the generated workflows do not match the config) |
+| 1 | verdict FAILED (a blocking job failed or could not run, a local `check` did not run a job named with `--job` because a declared secret is not set, or the generated workflows do not match the config) |
 | 2 | config or usage error, or a refused manual `run-job` |
 
 ## Commands

@@ -509,15 +509,160 @@ def test_a_needed_job_with_its_secrets_set_runs_locally(project):
 
 def test_every_needed_job_without_its_secret_says_nothing_was_run(project):
     declare(project, first=["CICD_READ_TOKEN"],
-            second=["CICD_READ_TOKEN", "CICD_WRITE_TOKEN"])
-    result = check(project, "--job", "first", "--job", "second")
+            second=["CICD_READ_TOKEN", "CICD_WRITE_TOKEN"],
+            docs=["CICD_READ_TOKEN"])  # needed too: the config changed
+    result = check(project)
     assert result.returncode == 0
     assert logged(project) == []
     assert ("  not run locally, a declared secret is not set: first "
-            "(CICD_READ_TOKEN); second (CICD_READ_TOKEN, CICD_WRITE_TOKEN)"
-            ) in report_lines(result)
+            "(CICD_READ_TOKEN); second (CICD_READ_TOKEN, CICD_WRITE_TOKEN); "
+            "docs (CICD_READ_TOKEN)") in report_lines(result)
     assert result.stdout.splitlines()[-1] == (
-        "PASSED - nothing was run: 2 of 4 jobs needed, 2 not run locally")
+        "PASSED - nothing was run: 3 of 4 jobs needed, 3 not run locally")
+
+
+OPTIONAL_LINE = ("  run without a secret that is optional locally: second "
+                 "(CICD_READ_TOKEN)")
+
+
+def declare_optional(project, secrets, optional, **fields):
+    """Commit `second` with these secrets, `optional` of them optional
+    locally, and a step that logs which secrets it sees."""
+    project.script("ci/b.sh", SECRETS_ECHO)
+    config = json.loads((project.path / git_cicd.CONFIG_PATH).read_text())
+    config["jobs"]["second"].update(
+        secrets=secrets, secrets_optional_locally=optional, **fields)
+    project.config(config)
+    assert project.run("generate").returncode == 0
+    project.commit("declare optional")
+
+
+@pytest.mark.parametrize("env", [{}, {"CICD_READ_TOKEN": ""}])
+@pytest.mark.parametrize("flags", [[], ["--job", "second"]])
+def test_a_job_runs_without_a_secret_it_can_do_without(
+        project, tmp_path, flags, env):
+    """gcd-711a: the job runs without the variable, named or not; its row
+    and a summary line say which secret it ran without."""
+    declare_optional(project, ["CICD_READ_TOKEN", "CICD_WRITE_TOKEN"],
+                     ["CICD_READ_TOKEN"])
+    summary = tmp_path / "summary.md"
+    result = check(project, *flags, GITHUB_TOKEN="t", CICD_WRITE_TOKEN="w",
+                   GITHUB_STEP_SUMMARY=str(summary), **env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "t/w/unset" in logged(project)
+    report = report_lines(result)
+    row = next(x for x in report if x.startswith("  Second / "))
+    assert "  passed (run without CICD_READ_TOKEN, optional locally)" in row
+    assert OPTIONAL_LINE in report
+    assert report[-1].startswith("PASSED - ")
+    assert "not run locally" not in result.stdout
+    text = summary.read_text()
+    assert "| run without CICD_READ_TOKEN, optional locally |" in text
+    assert "- " + OPTIONAL_LINE.strip() in text
+
+
+def test_a_job_with_its_optional_secret_set_is_given_it(project):
+    declare_optional(project, ["CICD_READ_TOKEN"], ["CICD_READ_TOKEN"])
+    result = check(project, "--job", "second", **ALL_SECRETS)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert logged(project) == ["t/unset/r"]
+    assert "optional locally" not in result.stdout
+
+
+def test_another_unset_secret_still_leaves_the_job_out(project):
+    """Only the secret that keeps the job from running is named."""
+    declare_optional(project, ["CICD_READ_TOKEN", "CICD_WRITE_TOKEN"],
+                     ["CICD_READ_TOKEN"])
+    result = check(project)
+    assert result.returncode == 0, result.stdout + result.stderr
+    # first's two steps and docs' (needed: the config changed), not second's
+    assert logged(project) == ["first a.sh", "/unset/unset", "docs a.sh"]
+    report = report_lines(result)
+    row = next(x for x in report if x.startswith("  Second / "))
+    assert row.endswith("  not run locally (declared secret CICD_WRITE_TOKEN "
+                        "is not set)")
+    assert ("  not run locally, a declared secret is not set: second "
+            "(CICD_WRITE_TOKEN)") in report
+    assert "optional locally" not in result.stdout
+
+
+def test_a_failure_without_an_optional_secret_names_it(project):
+    declare_optional(project, ["CICD_READ_TOKEN"], ["CICD_READ_TOKEN"],
+                     steps=["ci/fail.sh"])
+    result = check(project, "--job", "second")
+    assert result.returncode == 1
+    assert ("failed (step ci/fail.sh, exit 1; run without CICD_READ_TOKEN, "
+            "optional locally)") in result.stdout
+
+
+@pytest.mark.parametrize("blocking", [True, False])
+@pytest.mark.parametrize("flags", [[], ["--force"], ["--any-target"]])
+def test_a_named_job_not_run_for_a_secret_fails_the_verdict(
+        project, flags, blocking):
+    """gcd-711a: asked for by name and left out is no pass, whatever else
+    passed and whether or not the job is blocking."""
+    config = json.loads((project.path / git_cicd.CONFIG_PATH).read_text())
+    config["jobs"]["second"]["blocking"] = blocking
+    project.config(config)
+    declare(project, second=["CICD_READ_TOKEN"])
+    result = check(project, "--job", "first", "--job", "second", *flags)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert logged(project) == ["first a.sh", "first b.sh"]
+    assert result.stdout.splitlines()[-1] == (
+        "FAILED - 2 of 4 jobs needed, 1 passed, 1 not run locally; named "
+        "with --job and not run, a declared secret is not set: second "
+        "(CICD_READ_TOKEN)")
+
+
+def test_an_unnamed_job_not_run_for_a_secret_does_not_fail(project):
+    declare(project, second=["CICD_READ_TOKEN"])
+    result = check(project, "--any-target", "--target", "plan/x", "--base",
+                   "main")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.splitlines()[-1] == (
+        "PASSED - 3 of 4 jobs needed, 2 passed, 1 not run locally")
+
+
+def test_a_named_job_the_change_does_not_need_does_not_fail(project):
+    declare(project, docs=["CICD_READ_TOKEN"])
+    project.git("checkout", "-q", "-b", "other")
+    project.write("src/app.py", "z\n")
+    project.commit("src")
+    result = check(project, "--job", "docs", "--base", "feature")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "named with --job" not in result.stdout
+
+
+def test_check_help_states_both_rules(project):
+    text = " ".join(project.run("check", "--help").stdout.split())
+    assert ("A job named here that is needed and not run because a declared "
+            "secret is not set fails the verdict") in text
+    assert "lists the secret in secrets_optional_locally" in text
+
+
+def test_an_included_job_runs_without_its_optional_secret(project):
+    """The file's declaration travels: the include line only bounds the
+    secrets, it does not repeat what is optional."""
+    project.git("checkout", "-q", "main")
+    project.script("ci/a.sh", SECRETS_ECHO)
+    project.write("shared/jobs.json", json.dumps({"jobs": {"inc": {
+        "on": ["open"], "branches": ["main"], "paths": ["src/**"],
+        "secrets": ["CICD_READ_TOKEN"],
+        "secrets_optional_locally": ["CICD_READ_TOKEN"],
+        "steps": ["ci/a.sh"]}}}))
+    cfg = json.loads((project.path / git_cicd.CONFIG_PATH).read_text())
+    cfg["include"] = [{"path": "shared/jobs.json", "jobs": {
+        "inc": {"secrets": ["CICD_READ_TOKEN"]}}}]
+    project.config(cfg)
+    assert project.run("generate").returncode == 0
+    project.commit("include")
+    project.git("checkout", "-q", "feature")
+    project.git("rebase", "-q", "main")
+    result = check(project, "--job", "inc", GITHUB_TOKEN="t")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert logged(project) == ["t/unset/unset"]
+    assert ("  run without a secret that is optional locally: inc "
+            "(CICD_READ_TOKEN)") in report_lines(result)
 
 
 def test_a_job_left_out_does_not_hide_another_jobs_failure(project):
