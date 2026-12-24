@@ -170,7 +170,8 @@ def test_the_header_names_what_exists():
     listed = inside[inside.index("# GitHub is assumed outside"):
                     inside.index("# Inside it there is one client")]
     names = {n for n in re.findall(r"\b[A-Za-z]*_\w+\b", listed)
-             if not n.startswith("GITHUB_") and n != "platform_token"}
+             if not n.startswith(("GITHUB_", "CICD_"))
+             and n != "platform_token"}
     assert {"render_workflow", "status_description", "_basic"} <= names
     for name in names:
         assert re.search(rf"^(?:def )?{name}\b", outside, re.M), name

@@ -3386,10 +3386,9 @@ def nothing_run_reason(decision):
 # repositories to start runs in is the caller's list, never the tool's.
 #
 # This part is the runner's neutral side: the repository URL, the branch,
-# the inputs and the token. Everything specific to a runner (its host, its
-# API, how a job's manual workflow is named and how inputs are sent) is in
-# the platform adapter section below, which start_run reaches through its
-# registry of start functions, by host.
+# the inputs and the token. How a runner is asked (its host, its API and
+# how inputs are sent) is in the platform adapter section below, which
+# start_run reaches through its registry of start functions, by host.
 
 # The one secret start uses (a git-cicd job's script holds it only when the
 # job declares it). Whether CICD_READ_TOKEN is set is looked at only to word
@@ -4010,8 +4009,8 @@ def load_policy(path):
 # (scope: the pattern, the secret's name, or None) and returning the fact's
 # value in the vocabulary's neutral form, or Unknown(reason). An adapter
 # fetches a fact and hands it over; it decides nothing. ADAPTERS maps a host
-# name (as found in a repository's URL) to its adapter; the platform-specific
-# code lives only in the host adapter section below.
+# name (as found in a repository's URL) to its adapter, which is in the
+# platform adapter section below.
 
 READ_TOKEN_ENV = "CICD_READ_TOKEN"
 
@@ -4556,22 +4555,24 @@ def _workspace_fail(args, message):
 # occur nowhere else. The rest of git-cicd reaches this section only through
 # named functions and registries: START_ADAPTERS (start a manual run, used by
 # `start`), ADAPTERS (read host facts, used by `workspace check`),
-# platform_token (the value of a token git-cicd itself uses) and
-# PlatformError (a request that failed).
+# platform_token (the value of a token) and PlatformError (a request that
+# failed).
 #
 # GitHub is assumed outside this section too:
 #
 #   the config's words: DECLARABLE_SECRETS, PERMISSION_SCOPES,
 #     PERMISSION_LEVELS, TRIGGER_PERMISSIONS, ACTOR_ROLES, DEFAULT_RUNNER,
-#     MANUAL_FORM_LIMIT, EXPRESSION_MARK, DEFAULT_DOCS_BRANCH
+#     RUNNER_LABEL_RE, REPOSITORY_RE, MANUAL_FORM_LIMIT, EXPRESSION_MARK,
+#     DEFAULT_DOCS_BRANCH
 #   validation: _validate_job (${{ in branches), _validate_permissions,
-#     _validate_manual_form, _validate_own_rows
+#     _validate_manual_form, _validate_own_rows, _validate_runner_ids
 #   which jobs share a runner job: effective_permissions, holds_nothing,
 #     held_set, own_runner_jobs, runner_groups, runner_job_id
 #   the workflow files, their syntax and events (with templates/workflows/):
-#     WORKFLOWS, MANUAL_WORKFLOW_PREFIX, GENERATED_PATTERN, schedule_block,
-#     filter_pattern_ok, trigger_branches, branches_flow, branches_block,
-#     open_branches_block, branches_note, form_block, runner_text,
+#     WORKFLOWS, MANUAL_WORKFLOW_PREFIX, GENERATED_PATTERN, FILTER_SPECIAL,
+#     FILTERED_TRIGGERS, RUN_JOB_RE, REPORT_JOB_RE, RUN_STEP, UPLOAD_STEP,
+#     schedule_block, filter_pattern_ok, trigger_branches, branches_flow,
+#     branches_block, open_branches_block, branches_note, form_block, runner_text,
 #     _own_condition, _member_steps, own_jobs_block, render_workflow,
 #     render_workflows, manual_workflow_path, manual_path_job,
 #     rendered_triggers, stale_triggers, generated_files, stale_paths,
@@ -4585,10 +4586,11 @@ def _workspace_fail(args, message):
 #   the site: cmd_docs_publish (.nojekyll)
 #   the help: build_parser, HELP_WORKFLOWS, HELP_FILES
 #
-# Tokens outside it: absent_secrets, script_env and redact read the
-# environment's declared secrets, to pass them to a job's scripts and to keep
-# their values out of a report; token_git_env hands git a token that
-# platform_token read.
+# Tokens are read outside it too: absent_secrets, script_env and redact read
+# the environment's declared secrets, to pass them to a job's scripts and to
+# keep their values out of a report; ASKPASS, the script Fetched gives git,
+# reads CICD_READ_TOKEN from the environment git-cicd passes on. token_git_env
+# hands git a token that platform_token read.
 #
 # Inside it there is one client: every request goes through http_send (the
 # one boundary tests replace; the suite refuses every connection), every
@@ -4634,9 +4636,10 @@ class PlatformError(StartError):
 
 
 def platform_token(name):
-    """The one place git-cicd reads a token it uses itself: the value of the
-    environment variable `name` (CICD_WRITE_TOKEN for start and docs publish,
-    CICD_READ_TOKEN for reading the host), or "" when it is not set."""
+    """The value of the token in the environment variable `name`
+    (CICD_WRITE_TOKEN for start and docs publish, CICD_READ_TOKEN for reading
+    the host), or "" when it is not set. git-cicd's own Python code reads the
+    tokens it uses here; git's askpass script (ASKPASS) reads its own."""
     return os.environ.get(name, "")
 
 

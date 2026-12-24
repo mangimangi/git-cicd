@@ -1,6 +1,6 @@
 # gcd-530f: legacy, dead code and lanes out of git-cicd
 
-The record of gcd-530f. Version 0.17.0. `git-cicd/git-cicd`: **7,682 lines before, 7,575 after**
+The record of gcd-530f. Version 0.17.0. `git-cicd/git-cicd`: **7,682 lines before, 7,578 after**
 (the header's new list adds about 40). Line numbers are those of the file before, at `0e9f3b0`.
 
 ## One conflict in the brief, for the owner
@@ -49,7 +49,8 @@ Their tests went with them, and the sentences about them in `README.md`, `AGENTS
 ## Corrected
 
 - The header of "platform adapter: GitHub" claims only that the API is reached there, and lists by name where
-  else GitHub is assumed and which functions outside read a token's variable. A test
+  else GitHub is assumed and what outside reads a token's variable. The `platform_token` docstring and two
+  comments that sent the reader there for everything platform-specific say the same. A test
   (`test_the_header_names_what_exists`) fails when a listed name is gone; it cannot find a missing one.
 - The module docstring lists `run-jobs` and `docs publish`.
 

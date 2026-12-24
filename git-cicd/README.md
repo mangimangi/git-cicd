@@ -1458,7 +1458,7 @@ git-cicd or changes the config runs `generate` and commits what it writes in
 the same pull request, from any branch; the vendor check accepts it.
 `git-cicd verify` regenerates every file in memory, compares each whole file,
 and fails naming the command to run when one is missing or differs, or when
-the old single file is still there; that catches a stale file and any hand
+one the config does not generate is still there; that catches a stale file and any hand
 edit.
 
 ### Upgrading to 0.2.0: a job declares its secrets and permissions
@@ -1576,8 +1576,7 @@ started update-vendored in github.com/acme/web on main: https://github.com/acme/
 (the link is there when the runner gives one). When it could not start the
 run it exits 1 with the reason in plain words: no token, the token may not
 start runs there, the repository has no manual workflow for the job (the job
-may not allow manual runs, or the repository is on a git-cicd older than
-per-job manual workflows), an input or branch the runner refused, or a host
+may not allow manual runs), an input or branch the runner refused, or a host
 git-cicd has no runner adapter for. A malformed `--input` exits 2. It never
 prints the token, nor credentials in a URL.
 
