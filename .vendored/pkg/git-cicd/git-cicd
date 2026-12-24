@@ -17,6 +17,9 @@ Subcommands:
   generate   write the generated workflows (one per trigger) from the config
   verify     check that the generated workflows match the config
   report     one line per job with times, and one verdict
+  post-status, wait-turn, read-role
+             what a generated workflow asks of the host: set the verdict's
+             status, wait for earlier runs, read who started a manual run
   check      decide, run and report locally, without the host
   start      start a job's manual run in this repository or another
   workspace  check (or list) the repositories a workspace manages: what
@@ -173,7 +176,17 @@ def default_title(name):
 #   log_group     given a row's name, returns the line that opens its group in
 #                 the log; given None, the line that closes it
 #   words         returns what the core's help, messages and reports need to
-#                 name: files, variables, secret variables, roles
+#                 name: files, variables, secret variables, roles, and the
+#                 variable that holds the run's own token
+#   this_run      returns the run this process is part of: the repository's
+#                 address, the run's id and link, and the row of the machine
+#                 it is on (repository, id, link, job); None outside a run
+#   earlier_runs  given a run, a branch and a function that reads the host
+#                 (the host's `read` for this repository), returns (the ids of
+#                 the unfinished runs before it in the branch's queue, None),
+#                 or (None, why they are unknown)
+#   output        given a name and a value, hands it to the machine's later
+#                 steps, when the runner asks
 #
 # The host's (HOSTS: the host's name in a repository's address -> its adapter):
 #
@@ -185,9 +198,21 @@ def default_title(name):
 #                 vocabulary, its scope, a token (name, value) and a function
 #                 (pattern, name) -> bool, returns (the fact's value, None), or
 #                 (None, why it is unknown)
-#   status        given whether the verdict passed, its line and the failed
-#                 jobs, returns (state, description) as the host takes them
+#   status        given whether the verdict passed (None: it is still to
+#                 come), its line and the failed jobs, returns (state,
+#                 description) as the host takes them
 #   credentials   given a token's value, returns the user:password git sends
+#   read          given the repository's path on the host, what to read of it
+#                 and a token (name, value), returns (the answer, None), or
+#                 (None, why there is none)
+#   set_status    given the repository's path, a commit, the status's name,
+#                 state, description and link, and a token, sets it; returns
+#                 None, or why it was not set
+#   open_request  given the repository's path, a commit and a token, returns
+#                 (whether an open pull request has the commit as its head,
+#                 None), or (None, why that is unknown)
+#   role          given the repository's path, a person and a token, returns
+#                 (their role there, None), or (None, why it is unknown)
 
 RUNNERS = {}
 HOSTS = {}
@@ -4682,6 +4707,60 @@ def write_github_output(config, decision, own):
             f.write(f"max_parallel={decision['max_parallel']}\n")
 
 
+# The rows of git-cicd's own runner jobs, by their ids in the templates.
+GITHUB_JOB_ROWS = {"decide": "Checks / git-cicd:run",
+                   "verdict": "Report / git-cicd:report"}
+
+
+def github_this_run():
+    """The interface's this_run, from the variables GitHub sets for every
+    step."""
+    server, repository, run_id, job = (
+        os.environ.get(name, "") for name in (
+            "GITHUB_SERVER_URL", "GITHUB_REPOSITORY", "GITHUB_RUN_ID",
+            "GITHUB_JOB"))
+    if not (server and repository and job and run_id.isdecimal()):
+        return None
+    address = f"{server}/{repository}"
+    return {"repository": address, "id": int(run_id),
+            "link": f"{address}/actions/runs/{run_id}",
+            "job": GITHUB_JOB_ROWS.get(job, job)}
+
+
+def _in_merge_queue(rel):
+    """Whether a workflow's runs share the queue of merge and manual runs:
+    the Merge workflow, each job's manual workflow, and the single manual
+    workflow of early versions (a run still queued across an upgrade)."""
+    middle = rel[len(MANUAL_WORKFLOW_PREFIX):]
+    return (rel in (WORKFLOWS["merge"][1],
+                    ".github/workflows/git-cicd-manual.yml")
+            or (rel.startswith(MANUAL_WORKFLOW_PREFIX)
+                and rel.endswith(MANUAL_WORKFLOW_SUFFIX)
+                and "/" not in middle))
+
+
+def github_earlier_runs(run, branch, read):
+    """The interface's earlier_runs: a lower run id is an earlier run."""
+    answer, reason = read("actions/runs?per_page=100&branch="
+                          + urllib.parse.quote(branch, safe=""))
+    if reason:
+        return None, reason
+    runs = answer.get("workflow_runs") if isinstance(answer, dict) else None
+    if not isinstance(runs, list):
+        return None, "the answer has no list of runs"
+    return [r["id"] for r in runs
+            if r["status"] != "completed" and r["id"] < run["id"]
+            and _in_merge_queue(r["path"])], None
+
+
+def write_github_value(name, value):
+    """The interface's output: one line of $GITHUB_OUTPUT, when it is set."""
+    path = os.environ.get("GITHUB_OUTPUT")
+    if path:
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(f"{name}={value}\n")
+
+
 def write_github_summary(text):
     """Append the text to $GITHUB_STEP_SUMMARY, when it is set."""
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -4709,6 +4788,9 @@ def github_words():
         "schedule": "github.event.schedule",
         "log_group": "::group:: ... ::endgroup::",
         "secrets": ("GITHUB_TOKEN",),
+        "token": "GITHUB_TOKEN",
+        "run": "GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID and "
+               "GITHUB_JOB",
         "roles": ACTOR_ROLES,
     }
 
@@ -4725,6 +4807,9 @@ RUNNERS["github-actions"] = {
     "summary": write_github_summary,
     "log_group": github_log_group,
     "words": github_words,
+    "this_run": github_this_run,
+    "earlier_runs": github_earlier_runs,
+    "output": write_github_value,
 }
 
 # ═══ END runner adapter: GitHub Actions ═══════════════════════════════════
@@ -4867,6 +4952,64 @@ def github_start_run(path, job, file, branch, inputs, token):
                       "refuses, or a branch it does not have)")
     return None, (f"{GITHUB_HOST} answered HTTP {status} when asked to "
                   f"start {job} in {where}{said}")
+
+
+# ── What a run asks: the status, open pull requests, a role ─────────────────
+
+def github_read(path, what, token):
+    """The interface's read: GET /repos/<path>/<what>."""
+    try:
+        status, text = http_send(
+            "GET", f"{GITHUB_API}/repos/{path}/{what}",
+            _github_headers(token[1]), None, timeout=GITHUB_TIMEOUT)
+    except PlatformError as e:
+        return None, str(e)
+    if status != 200:
+        return None, str(github_failure(status, text))
+    try:
+        return json.loads(text), None
+    except ValueError:
+        return None, f"{GITHUB_HOST}'s answer is not JSON"
+
+
+def github_set_status(path, commit, name, state, description, link, token):
+    """The interface's set_status: a commit status, `name` its context."""
+    body = json.dumps({"state": state, "context": name,
+                       "description": description,
+                       "target_url": link}).encode()
+    try:
+        status, text = http_send(
+            "POST", f"{GITHUB_API}/repos/{path}/statuses/{commit}",
+            dict(_github_headers(token[1]),
+                 **{"Content-Type": "application/json"}), body,
+            timeout=GITHUB_TIMEOUT)
+    except PlatformError as e:
+        return str(e)
+    return None if status == 201 else str(github_failure(status, text))
+
+
+def github_open_request(path, commit, token):
+    """The interface's open_request. The listing also names closed pull
+    requests, and open ones that only contain the commit."""
+    pulls, reason = github_read(path, f"commits/{commit}/pulls", token)
+    if reason:
+        return None, reason
+    if not isinstance(pulls, list):
+        return None, f"{GITHUB_HOST}'s answer is not a list"
+    return any(p["state"] == "open" and p["head"]["sha"] == commit
+               for p in pulls), None
+
+
+def github_role(path, person, token):
+    """The interface's role: the person's repository permission."""
+    who = urllib.parse.quote(person, safe="")
+    answer, reason = github_read(path, f"collaborators/{who}/permission",
+                                 token)
+    if reason:
+        return None, reason
+    role = answer.get("permission") if isinstance(answer, dict) else None
+    return (role, None) if isinstance(role, str) else (
+        None, f"{GITHUB_HOST}'s answer names no permission")
 
 
 # ── Reading host facts (workspace check) ───────────────────────────────────
@@ -5465,8 +5608,8 @@ def status_description(verdict, failed=()):
 
 def github_status(passed, verdict, failed):
     """The interface's status: a commit status's state and description."""
-    return ("success" if passed else "failure",
-            status_description(verdict, failed))
+    state = {None: "pending", True: "success"}.get(passed, "failure")
+    return state, status_description(verdict, failed)
 
 
 def github_credentials(token):
@@ -5480,6 +5623,10 @@ HOSTS[GITHUB_HOST] = {
     "read_fact": github_read_fact,
     "status": github_status,
     "credentials": github_credentials,
+    "read": github_read,
+    "set_status": github_set_status,
+    "open_request": github_open_request,
+    "role": github_role,
 }
 
 # ═══ END host adapter: GitHub ═════════════════════════════════════════════
@@ -5670,6 +5817,130 @@ def cmd_report(args, root):
     else:
         write_verdict(root, args.verdict_out, passed, verdict, failed_jobs(rows))
     return 0 if passed else 1
+
+
+# What a generated workflow asks of the host. Each command is one step of it,
+# and works for a config that is not valid: none reads one.
+
+QUEUE_POLL_SECONDS = 20
+
+
+class RunError(Exception):
+    """What a run asked of the host was not done; the message says why."""
+
+
+def current_run():
+    """(run, host adapter, the repository's path on the host, the run's
+    token as (name, value)) of the run this process is part of."""
+    words = runner_adapter()["words"]()
+    run = runner_adapter()["this_run"]()
+    if run is None:
+        raise RunError(f"this is not a run ({words['run']} say which)")
+    location = remote_location(run["repository"])
+    if location is None or location[0] not in HOSTS:
+        raise RunError(f"no host adapter for {run['repository']}")
+    name = words["token"]
+    token = (name, platform_token(name))
+    if not token[1]:
+        raise RunError(f"{name} is not set")
+    return run, HOSTS[location[0]], location[1], token
+
+
+def decided_heads(path):
+    """The commits a cron decision is for, each once."""
+    decision = load_decisions(path)
+    if decision is None:
+        raise RunError(f"cannot read the decisions in {path}")
+    return sorted({sha for sha in (decision.get("heads") or {}).values()
+                   if sha})
+
+
+def statuses_to_post(args, status, job):
+    """[(commit, state, description)] for post-status: pending, or what
+    report wrote to the --verdict file (write_verdict, write_cron_verdicts),
+    or a failure on every commit when it did not get that far."""
+    if args.pending:
+        missing = status(None, "waiting for the verdict", ())
+    else:
+        missing = status(False, "FAILED - the report did not run to the end "
+                         f"(see the {job} job)", ())
+        try:
+            with open(args.verdict, encoding="utf-8") as f:
+                lines = f.read().splitlines()
+        except OSError:
+            lines = None
+        if args.decisions and lines is not None:
+            return [tuple(line.split("\t", 2)) for line in lines]
+        if lines:
+            return [(args.head, *lines[:2])]
+    heads = decided_heads(args.decisions) if args.decisions else [args.head]
+    return [(sha, *missing) for sha in heads]
+
+
+def cmd_post_status(args, root):
+    """Set the verdict's status on --head, or on every head of --decisions.
+    An open pull request with the commit as its head owns the status: its
+    Open run sets it, and a run of another trigger leaves it alone, so that
+    a Merge run that needs nothing never turns a failed one green."""
+    if bool(args.head) == bool(args.decisions):
+        raise UsageError("post-status needs --head SHA or --decisions FILE")
+    run, host, path, token = current_run()
+    failures = []
+    for sha, state, description in statuses_to_post(args, host["status"],
+                                                    run["job"]):
+        owned, reason = (False, None) if args.trigger == "open" else \
+            host["open_request"](path, sha, token)
+        if owned:
+            print(f"an open pull request has {sha} as its head: its Open run "
+                  f"sets the {VERDICT_STATUS} status"
+                  + ("" if args.pending else
+                     f"; this run's verdict is the {run['job']} check"))
+            continue
+        reason = reason or host["set_status"](
+            path, sha, VERDICT_STATUS, state, description, run["link"], token)
+        if reason:
+            failures.append(f"{sha}: {reason}")
+        else:
+            print(f"{VERDICT_STATUS} on {sha}: {state} ({description})")
+    if failures:
+        raise RunError(f"{VERDICT_STATUS} was not set on "
+                       + "; ".join(failures))
+    return 0
+
+
+def cmd_wait_turn(args, root):
+    """Wait until no earlier run of the branch's queue is unfinished."""
+    run, host, path, token = current_run()
+    while True:
+        earlier, reason = runner_adapter()["earlier_runs"](
+            run, args.branch, lambda what: host["read"](path, what, token))
+        if reason:
+            raise RunError(f"could not read the earlier runs on "
+                           f"{args.branch}: {reason}")
+        if not earlier:
+            return 0
+        print("waiting for earlier runs on this branch to finish:", *earlier,
+              flush=True)
+        time.sleep(QUEUE_POLL_SECONDS)
+
+
+def cmd_read_role(args, root):
+    """Hand decide the role of who started a manual run (MANUAL_ACTOR_ENV).
+    It is empty for a role git-cicd does not know, and never written when it
+    could not be read; decide refuses the run in both cases."""
+    actor = os.environ.get(MANUAL_ACTOR_ENV, "")
+    if not actor:
+        raise RunError(f"{MANUAL_ACTOR_ENV} is not set")
+    _, host, path, token = current_run()
+    role, reason = host["role"](path, actor, token)
+    if reason:
+        raise RunError(f"could not read the role of {_actor_label(actor)}: "
+                       f"{reason}")
+    known = role in runner_adapter()["words"]()["roles"]
+    print(f"role of {_actor_label(actor)}: "
+          + (role if known else "none that git-cicd knows"))
+    runner_adapter()["output"]("role", role if known else "")
+    return 0
 
 
 def cmd_start(args, root):
@@ -7377,6 +7648,11 @@ def help_files():
                     "and description"),
                    (words["summary"], "appended to when set: the "
                     "report")],
+        "post-status": [("--decisions FILE", "the JSON decide --json wrote"),
+                        ("--verdict FILE", "what report --verdict-out wrote")],
+        "wait-turn": [("(none)", "reads no file")],
+        "read-role": [(words["outputs"], "appended to when set: the role, as "
+                       "the step output role")],
         "check": [HELP_CONFIG, HELP_INCLUDES, workflows, HELP_STEPS,
                   HELP_VERSIONS],
         "docs": [*HELP_DOCS, HELP_DOCS_OUT, HELP_DOCS_BRANCH],
@@ -7392,7 +7668,8 @@ def help_files():
 HELP_EXIT = {
     "git-cicd": [(0, "the command did what it was asked"),
                  (1, "what it checked failed: a blocking job, the "
-                  "verdict, verify, a start, or a workspace difference"),
+                  "verdict, verify, a start, what a run asked of the host, or "
+                  "a workspace difference"),
                  HELP_USAGE,
                  (3, "workspace check: facts were unknown and nothing "
                   "else was found")],
@@ -7411,6 +7688,16 @@ HELP_EXIT = {
     "report": [(0, "the verdict passed"), (1, "the verdict failed"),
                (2, "the config is invalid (a failed verdict is written "
                 "first) or the command line is wrong")],
+    "post-status": [(0, "the status was set, or an open pull request owns "
+                     "it"),
+                    (1, "a status could not be set (the reason is printed)"),
+                    (2, "the command line is wrong")],
+    "wait-turn": [(0, "no earlier run is unfinished"),
+                  (1, "the runs could not be read (the reason is printed)"),
+                  (2, "the command line is wrong")],
+    "read-role": [(0, "the role was read (empty: one git-cicd does not know)"),
+                  (1, "it could not be read (the reason is printed)"),
+                  (2, "the command line is wrong")],
     "check": [(0, "the verdict passed"), (1, "the verdict failed"),
               HELP_USAGE],
     "docs": [(0, "the site was written, or published (or nothing had "
@@ -7531,6 +7818,43 @@ def build_parser():
     p.add_argument("--verdict-out", metavar="PATH",
                    help="write the commit status state (success or failure) "
                         "and description, one per line, to PATH")
+
+    def add_step(name, func, help_text):
+        """A step of the generated workflows that reads no config."""
+        p = sub.add_parser(
+            name, help=f"{help_text} (a step of the generated workflows)",
+            description=f"A step of the generated "
+            f"workflows: {help_text}. Which run it is part of is read from "
+            f"{words['run']}; the host is asked with the run's own token, "
+            f"{words['token']}.", epilog=help_epilog(name),
+            formatter_class=HelpFormatter)
+        p.set_defaults(func=func, outside_repo=True)
+        return p
+
+    p = add_step("post-status", cmd_post_status,
+                 f"set the commit status {VERDICT_STATUS}, unless the "
+                 "trigger is not open and an open pull request has the "
+                 "commit as its head (its Open run sets it)")
+    p.add_argument("--trigger", required=True, choices=ALL_TRIGGERS)
+    p.add_argument("--head", metavar="SHA", help="the commit")
+    p.add_argument("--decisions", metavar="FILE",
+                   help="instead of --head, on cron: the JSON written by "
+                        "decide --json, for the head of each branch")
+    what = p.add_mutually_exclusive_group(required=True)
+    what.add_argument("--pending", action="store_true",
+                      help="the verdict is still to come")
+    what.add_argument("--verdict", metavar="FILE",
+                      help="the verdict report --verdict-out wrote; a failure "
+                           "when it did not run to the end")
+
+    p = add_step("wait-turn", cmd_wait_turn,
+                 "wait until no earlier merge or manual run on the branch is "
+                 "queued or running")
+    p.add_argument("--branch", required=True, metavar="NAME")
+
+    add_step("read-role", cmd_read_role,
+             "read the role of the person who started a manual run "
+             f"(${MANUAL_ACTOR_ENV}), for decide")
 
     p = add("check", cmd_check, "decide, run the needed jobs one after "
             f"another and report, locally (no {words['platform']} needed)")
@@ -7680,7 +8004,8 @@ def add_workspace_parser(sub):
 
     def add(name, func, help_text, description, epilog):
         p = commands.add_parser(
-            name, help=help_text, description=description, epilog=epilog,
+            name, help=f"{help_text} (a step of the generated workflows)",
+            description=description, epilog=epilog,
             formatter_class=HelpFormatter)
         p.set_defaults(func=func, outside_repo=True)
         p.add_argument("--file", metavar="PATH", default=None,
@@ -7731,6 +8056,10 @@ def main(argv=None):
     except UsageError as e:
         print(f"git-cicd: {e}", file=sys.stderr)
         return 2
+    except RunError as e:
+        line = " ".join(redact(str(e), os.environ).split())
+        print(f"git-cicd {args.command}: {line}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
