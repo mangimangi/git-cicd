@@ -1465,7 +1465,8 @@ def test_open_merge_cron_ignore_inputs_and_manual_flags(tool_repo):
             assert not (REPO_ROOT / path).exists()
             continue
         installed = (committed_with / f"{trigger}.yml").read_text()
-        assert own_tool().render_workflow(own, own_tool_path(), installed) == \
+        assert own_tool().render_workflow(own, own_tool_path(), installed,
+                                          trigger) == \
             (REPO_ROOT / path).read_text(), path
 
 
