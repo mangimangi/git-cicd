@@ -2,19 +2,21 @@
 nothing run in the runner job that decides) or `per-job` (a runner job for
 each job).
 
-`single` must generate, byte for byte, what git-cicd RECORDED generates for
-the same config. That output is recorded in tests/fixtures/, with the configs
-it came from and the files they include, so the test needs neither tags nor
-network. When a later release changes a template on purpose, record it again
-from that release's tag: set RECORDED to its version, remove the old fixture
-and run, from the package directory of a checkout with the tag,
+`single` must generate what git-cicd RECORDED generates for the same config:
+the same events, permissions, runner jobs and steps, read as YAML. Only the
+steps that ask something of the host differ (ASKS): since 0.18.0 each is one
+call of the tool, after a checkout, where it was shell with gh and jq. That
+output is recorded in tests/fixtures/, with the configs it came from and the
+files they include, so the test needs neither tags nor network. When a later
+release changes a template on purpose, record it again from that release's
+tag: set RECORDED to its version, remove the old fixture and run, from the
+package directory of a checkout with the tag,
 
     WORKFLOWS_RECORD=1 python3 -m pytest tests/test_runner_jobs.py -k recorded
 
 What 0.17.1 generates is recorded the same way (its cases are UNCHANGED), for
 this repository's config, a default one and one with secret-holding, cron and
-manual jobs: the move of everything GitHub into two adapters changed no byte.
-WORKFLOWS_RECORD=1 writes that fixture too, when it is missing.
+manual jobs. WORKFLOWS_RECORD=1 writes that fixture too, when it is missing.
 
 The workflows' behaviour on the host is not proved here: these tests read the
 generated files and run the tool as their steps do.
@@ -120,6 +122,7 @@ def record(repo, version, cases):
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         tar.extractall(repo.path / INSTALLED, filter="data")
     repo.tool = repo.path / INSTALLED / "git-cicd"
+    repo.own_templates = False
     for case in cases.values():
         lay_out(repo, case, case["config"])
         result = repo.run("generate")
@@ -129,7 +132,37 @@ def record(repo, version, cases):
     fixture(version).write_text(json.dumps(cases, indent=1) + "\n")
 
 
-def generates_the_recorded_bytes(repo, case, config):
+# The steps that ask something of the host. How they ask changed in 0.18.0
+# (test_run_commands.py runs them); that they are there, and when, did not.
+PENDING = "Mark the verdict pending"
+ASKS = {PENDING, "Wait for earlier runs on this branch to finish",
+        "Read the starter's role", "Post the verdict"}
+
+
+def recorded_shape(text):
+    """A recorded workflow without how ASKS were written, and with the
+    pending mark after the checkout where it was the step before it (open)."""
+    data = shape(text)
+    steps = data["jobs"]["decide"]["steps"]
+    if [s["name"] for s in steps[:2]] == [PENDING, "Check out the commit"]:
+        steps[:2] = steps[1::-1]
+    return data
+
+
+def shape(text):
+    """A workflow without how ASKS are written, and without the checkout that
+    gives those before the queue the tool."""
+    data = yaml.safe_load(text)
+    for runner_job in data["jobs"].values():
+        runner_job["steps"] = [
+            {k: v for k, v in step.items() if step["name"] not in ASKS
+             or k not in ("env", "run", "continue-on-error")}
+            for step in runner_job["steps"]
+            if step["name"] != "Check out git-cicd"]
+    return data
+
+
+def generates_the_recorded_workflows(repo, case, config):
     repo.install_tool()
     lay_out(repo, case, config)
     result = repo.run("generate")
@@ -137,13 +170,13 @@ def generates_the_recorded_bytes(repo, case, config):
     made = workflows(repo)
     assert list(made) == list(case["workflows"])
     for file, text in case["workflows"].items():
-        assert made[file] == text, file
+        assert shape(made[file]) == recorded_shape(text), file
 
 
 @pytest.mark.parametrize("setting", [{}, {"runner_jobs": "single"}],
                          ids=["absent", "single"])
 @pytest.mark.parametrize("name", ["this-repository", "template", "mixed"])
-def test_single_generates_the_recorded_bytes(repo, name, setting):
+def test_single_generates_the_recorded_workflows(repo, name, setting):
     if os.environ.get("WORKFLOWS_RECORD") and not FIXTURE.exists():
         record(repo, RECORDED, {
             "this-repository": own_case(RECORDED),
@@ -151,7 +184,7 @@ def test_single_generates_the_recorded_bytes(repo, name, setting):
                 "git-cicd/templates/config.json")), "included": {}},
             "mixed": {"config": MIXED, "included": {}}})
     case = json.loads(FIXTURE.read_text())[name]
-    generates_the_recorded_bytes(repo, case, dict(case["config"], **setting))
+    generates_the_recorded_workflows(repo, case, dict(case["config"], **setting))
 
 
 def test_the_recorded_cases_cover_every_workflow():
@@ -187,7 +220,7 @@ def test_the_adapters_generate_what_0_17_1_did(repo, name):
     case = json.loads(path.read_text())[name]
     assert case["config"] == (UNCHANGED[name] or case["config"])
     assert case["workflows"]
-    generates_the_recorded_bytes(repo, case, case["config"])
+    generates_the_recorded_workflows(repo, case, case["config"])
 
 
 # ── the field ───────────────────────────────────────────────────────────────
@@ -378,13 +411,10 @@ def test_the_header_describes_per_job(scratch):
     _, texts = generated(scratch, per_job())
     _, single = generated(scratch, MIXED)
     for workflow, text in texts.items():
-        assert "This is a rule, not a switch" in single[workflow]
+        assert "# Runner jobs: `Checks / git-cicd:run`" in single[workflow]
         header = text[:text.index("\nname: ")]
         flat = " ".join(line.lstrip("# ") for line in header.splitlines())
-        for gone in ("This is a rule", "HOLDS NOTHING", "hold nothing",
-                     "holds nothing", "One runner job where it can be",
-                     "one group", "share a runner job"):
-            assert gone not in flat, (workflow, gone)
+        assert "share a runner job" not in flat, workflow
         assert "One runner job per job (`runner_jobs` is `per-job`" in flat
         for marker in ("__SINGLE__", "__PER_JOB__", "__END__"):
             assert marker not in text and marker not in single[workflow]

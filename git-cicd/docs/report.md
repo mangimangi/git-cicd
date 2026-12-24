@@ -6,8 +6,8 @@
 wait on it from a script (`GET /repos/{owner}/{repo}/commits/{ref}/status`). No name in it changes with a version, and
 no job's own check is a thing to require: a job that is not needed, or that shares a machine, may have none.
 
-- The first step of a run sets it to **pending**; the last sets it to **success** or **failure**, with the verdict line
-  as its description, failed jobs first.
+- A run sets it to **pending** once it has checked out, and its last step to **success** or **failure**, with the
+  verdict line as its description, failed jobs first.
 - It is never green for a run that was cancelled, replaced or died. It stays pending, or fails.
 - Before the host has created the run there is no status yet: treat an absent one like a pending one.
 - **A pull request into a branch no `open` job names gets no run and no status.** A tool that waits must first know

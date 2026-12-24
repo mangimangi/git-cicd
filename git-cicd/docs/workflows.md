@@ -26,7 +26,8 @@ Which jobs a change needs is decided when a workflow runs, so most of the config
 ## Runner jobs
 
 A *runner job* is one job of a workflow run: one machine. `Checks / git-cicd:run` is always the first. It sets the
-status to pending and decides which jobs are needed. How the needed jobs are then spread is the config's `runner_jobs`.
+status to pending as soon as it has checked out git-cicd, and decides which jobs are needed. How the needed jobs are
+then spread is the config's `runner_jobs`.
 
 A job *declares something* when it has `secrets`, or `permissions` above its trigger's default.
 
@@ -75,7 +76,15 @@ statuses.
 
 **The queue.** A Merge or manual run waits, in its first runner job, until no earlier Merge or manual run on the same
 branch is queued or running. A GitHub concurrency group would cancel a waiting run when a newer one joins, and a
-release must not be skipped.
+release must not be skipped. It checks out twice: first the tool, to mark the commit and wait, then the full history,
+which so holds what the runs before it pushed.
+
+**A replaced Open run.** A newer push cancels the older run's jobs. A run that finds the pull request's head has moved
+on fails before it starts a job, since that job would cancel the newer run's.
+
+**When a step cannot reach the host.** A status that cannot be set, or a queue that cannot be read, fails the step and
+the run. When the checkout itself fails there is no tool to post a verdict: the run is red, and the status stays absent
+or pending, which is never a pass.
 
 **Schedules.**
 

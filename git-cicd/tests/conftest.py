@@ -4,6 +4,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -79,8 +80,16 @@ def git(repo, *args):
     return result.stdout.strip()
 
 
+# gh or jq as a word of its own (not gh-pages, a path or part of a name)
+GH_OR_JQ = re.compile(r"(?<![\w./-])(?:gh|jq)(?![\w./-])")
+
+
 class Repo:
     """A temporary git repository with helpers to write files and commit."""
+
+    # Whether run() checks what `generate` wrote for gh and jq: False for a
+    # test that generates with the templates of an earlier release.
+    own_templates = True
 
     def __init__(self, path):
         self.path = path
@@ -133,9 +142,14 @@ class Repo:
         if env:
             run_env.update(env)
         script = getattr(self, "tool", SCRIPT)
-        return subprocess.run([sys.executable, str(script), *args],
-                              cwd=cwd or self.path, capture_output=True,
-                              text=True, env=run_env)
+        result = subprocess.run([sys.executable, str(script), *args],
+                                cwd=cwd or self.path, capture_output=True,
+                                text=True, env=run_env)
+        if args[:1] == ("generate",) and self.own_templates:
+            # For every config of the suite: no workflow runs gh or jq.
+            for path in self.path.glob(".github/workflows/git-cicd-*.yml"):
+                assert not GH_OR_JQ.search(path.read_text()), path
+        return result
 
 
 def vendor_check(repo_path, base, branch):

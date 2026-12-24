@@ -187,7 +187,10 @@ def test_the_reader_only_reads():
     GraphQL query, which is no mutation."""
     reader = HOST[HOST.index("# ── Reading host facts"):]
     assert re.findall(r'http_send\("(\w+)"', reader) == ["GET", "POST"]
-    assert re.findall(r'http_send\("(\w+)"', HOST) == ["POST", "GET", "POST"]
+    # before it: starting a run; reading for a run, and setting its status
+    asks = HOST[:HOST.index("# ── Reading host facts")]
+    assert re.findall(r'http_send\(\s*"(\w+)"', asks) == \
+        ["POST", "GET", "POST"]
     assert git_cicd.GITHUB_MERGE_QUERY.startswith("query(")
     assert "mutation" not in reader
     for verb in ("PUT", "PATCH", "DELETE"):
@@ -258,7 +261,13 @@ def stand_in_runner(log):
                                                             "the pipeline"),
                           "generated": "ci/pipeline", "templates": "(none)",
                           "outputs": "(none)", "summary": "(none)",
-                          "schedule": "(none)", "log_group": "[...]"},
+                          "schedule": "(none)", "log_group": "[...]",
+                          "token": "STAND_IN_TOKEN", "run": "(the test)"},
+        "this_run": lambda: {
+            "repository": "https://forge.example/team/thing", "id": 7,
+            "link": "https://forge.example/runs/7", "job": "the machine"},
+        "earlier_runs": lambda run, branch, read: read(f"queue/{branch}"),
+        "output": lambda name, value: log.append((name, value)),
     }
 
 
@@ -270,8 +279,13 @@ def stand_in_host(log):
         "start": start,
         "read_fact": lambda url, fact, scope, token, matches: (True, None),
         "status": lambda passed, verdict, failed: (
-            "green" if passed else "red", f"{verdict} {list(failed)}"),
+            "grey" if passed is None else "green" if passed else "red",
+            f"{verdict} {list(failed)}"),
         "credentials": lambda token: f"me:{token}",
+        "read": lambda path, what, token: ([], None),
+        "set_status": lambda *args: log.append(args),
+        "open_request": lambda path, commit, token: (False, None),
+        "role": lambda path, person, token: ("admin", None),
     }
 
 
@@ -374,6 +388,20 @@ def test_a_stand_ins_failure_and_its_secret(stand_in, tmp_path, capfd,
                           f"--verdict-out={verdict}"]) == 1
     assert verdict.read_text().startswith("red\nFAILED")
     assert verdict.read_text().endswith("['test']\n")
+
+
+def test_a_stand_in_is_asked_what_a_run_asks(stand_in, capfd, monkeypatch):
+    monkeypatch.setenv("STAND_IN_TOKEN", "t")
+    monkeypatch.setenv("CICD_ACTOR", "sam")
+    assert git_cicd.main(["post-status", "--trigger=merge", "--head=abc",
+                          "--pending"]) == 0
+    assert git_cicd.main(["wait-turn", "--branch=main"]) == 0
+    assert git_cicd.main(["read-role"]) == 0
+    assert stand_in.log == [
+        ("team/thing", "abc", "Verdict / git-cicd:verdict", "grey",
+         "waiting for the verdict []", "https://forge.example/runs/7",
+         ("STAND_IN_TOKEN", "t")),
+        ("role", "admin")]
 
 
 def test_a_stand_in_starts_a_run_and_reads_a_fact(stand_in, capfd,

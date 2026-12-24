@@ -2,6 +2,22 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.18.0] - 2026-12-24
+
+### Upgrading
+- Every generated workflow changes: run `git-cicd generate` and commit what it writes (an update through git-vendored does it). A runner machine no longer needs `gh` or `jq`; Python and git are enough.
+- An open pull request whose branch was made before the update needs the updated branch merged into it. GitHub runs the new workflow for it with the git-cicd of its own head, which does not know the new commands: its run fails, and never passes, until then.
+
+### Added
+- The commands `post-status`, `wait-turn` and `read-role`, steps of the generated workflows: set the status `Verdict / git-cicd:verdict`, wait for earlier merge and manual runs on the branch, read the role of who started a manual run (gcd-047f)
+
+### Changed
+- The generated workflows call git-cicd for everything they ask of the host, where they ran `gh` and `jq`. The status, its states, descriptions and link, the queue and the refusal of a role are as before (gcd-047f)
+- The verdict is marked pending just after the checkout, no longer before it. Merge and manual runs check out twice: the tool first, then, after the wait, the full history (gcd-047f)
+- When the checkout itself fails, no failing verdict is posted: the run is red and the status stays absent or pending (gcd-047f)
+- A starter's role that cannot be read shows as a failed step with the reason; the run is refused as before (gcd-047f)
+- The comments of the generated workflows are short; `docs/workflows.md` holds the rest (gcd-047f)
+
 ## [0.17.2] - 2026-12-24
 
 ### Changed

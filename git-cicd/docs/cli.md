@@ -11,35 +11,43 @@ Decide which jobs a change needs, run them, report.
 
 positional arguments:
   COMMAND
-    validate  load and validate the config
-    decide    decide which jobs a change needs
-    run-job   run one job: setup when asked, then its steps, without a shell;
-              exits 0 when it passed or is non-blocking (the report gives the
-              verdict), 1 when a blocking job failed or could not run
-    run-jobs  run every needed job that declares no secret and no permission
-              beyond its trigger's default, one after another, each with its
-              own result; none when the config's runner_jobs is per-job, where
-              each job runs in a runner job of its own
-    generate  write .github/workflows/git-cicd-<trigger>.yml (open, merge,
-              cron) and git-cicd-manual-<job>.yml for each job that allows
-              manual runs from the config, and remove every git-cicd workflow
-              it does not generate
-    verify    check that .github/workflows/git-cicd-<trigger>.yml (open,
-              merge, cron) and git-cicd-manual-<job>.yml for each job that
-              allows manual runs match what the config generates and no other
-              git-cicd workflow is there
-    report    one line per job with times, and one verdict
-    check     decide, run the needed jobs one after another and report,
-              locally (no GitHub needed)
-    start     start a job's manual run in this repository or another
-    workspace
-              check or list the repositories a workspace manages (git-
-              cicd.workspace.json)
-    docs      build or publish the documentation site of the config's docs
-              section
+    validate   load and validate the config
+    decide     decide which jobs a change needs
+    run-job    run one job: setup when asked, then its steps, without a shell;
+               exits 0 when it passed or is non-blocking (the report gives the
+               verdict), 1 when a blocking job failed or could not run
+    run-jobs   run every needed job that declares no secret and no permission
+               beyond its trigger's default, one after another, each with its
+               own result; none when the config's runner_jobs is per-job,
+               where each job runs in a runner job of its own
+    generate   write .github/workflows/git-cicd-<trigger>.yml (open, merge,
+               cron) and git-cicd-manual-<job>.yml for each job that allows
+               manual runs from the config, and remove every git-cicd workflow
+               it does not generate
+    verify     check that .github/workflows/git-cicd-<trigger>.yml (open,
+               merge, cron) and git-cicd-manual-<job>.yml for each job that
+               allows manual runs match what the config generates and no other
+               git-cicd workflow is there
+    report     one line per job with times, and one verdict
+    post-status
+               set the commit status Verdict / git-cicd:verdict, unless the
+               trigger is not open and an open pull request has the commit as
+               its head (its Open run sets it) (a step of the generated
+               workflows)
+    wait-turn  wait until no earlier merge or manual run on the branch is
+               queued or running (a step of the generated workflows)
+    read-role  read the role of the person who started a manual run
+               ($CICD_ACTOR), for decide (a step of the generated workflows)
+    check      decide, run the needed jobs one after another and report,
+               locally (no GitHub needed)
+    start      start a job's manual run in this repository or another
+    workspace  check or list the repositories a workspace manages (git-
+               cicd.workspace.json)
+    docs       build or publish the documentation site of the config's docs
+               section
 
 options:
-  -h, --help  show this help message and exit
+  -h, --help   show this help message and exit
 
 FILES
   .vendored/configs/git-cicd.json
@@ -56,7 +64,7 @@ FILES
 EXIT STATUS
   0  the command did what it was asked
   1  what it checked failed: a blocking job, the verdict, verify, a start,
-     or a workspace difference
+     what a run asked of the host, or a workspace difference
   2  the config is invalid (one error per line) or the command line is wrong
   3  workspace check: facts were unknown and nothing else was found
 ```
@@ -339,6 +347,88 @@ EXIT STATUS
      command line is wrong
 ```
 
+## git-cicd post-status
+
+```text
+usage: git-cicd post-status [-h] --trigger {open,merge,cron,manual}
+                            [--head SHA] [--decisions FILE]
+                            (--pending | --verdict FILE)
+
+A step of the generated workflows: set the commit status Verdict / git-
+cicd:verdict, unless the trigger is not open and an open pull request has the
+commit as its head (its Open run sets it). Which run it is part of is read
+from GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID and GITHUB_JOB; the
+host is asked with the run's own token, GITHUB_TOKEN.
+
+options:
+  -h, --help            show this help message and exit
+  --trigger {open,merge,cron,manual}
+  --head SHA            the commit
+  --decisions FILE      instead of --head, on cron: the JSON written by decide
+                        --json, for the head of each branch
+  --pending             the verdict is still to come
+  --verdict FILE        the verdict report --verdict-out wrote; a failure when
+                        it did not run to the end
+
+FILES
+  --decisions FILE
+      the JSON decide --json wrote
+  --verdict FILE
+      what report --verdict-out wrote
+
+EXIT STATUS
+  0  the status was set, or an open pull request owns it
+  1  a status could not be set (the reason is printed)
+  2  the command line is wrong
+```
+
+## git-cicd wait-turn
+
+```text
+usage: git-cicd wait-turn [-h] --branch NAME
+
+A step of the generated workflows: wait until no earlier merge or manual run
+on the branch is queued or running. Which run it is part of is read from
+GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID and GITHUB_JOB; the host
+is asked with the run's own token, GITHUB_TOKEN.
+
+options:
+  -h, --help     show this help message and exit
+  --branch NAME
+
+FILES
+  (none)
+      reads no file
+
+EXIT STATUS
+  0  no earlier run is unfinished
+  1  the runs could not be read (the reason is printed)
+  2  the command line is wrong
+```
+
+## git-cicd read-role
+
+```text
+usage: git-cicd read-role [-h]
+
+A step of the generated workflows: read the role of the person who started a
+manual run ($CICD_ACTOR), for decide. Which run it is part of is read from
+GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID and GITHUB_JOB; the host
+is asked with the run's own token, GITHUB_TOKEN.
+
+options:
+  -h, --help  show this help message and exit
+
+FILES
+  $GITHUB_OUTPUT
+      appended to when set: the role, as the step output role
+
+EXIT STATUS
+  0  the role was read (empty: one git-cicd does not know)
+  1  it could not be read (the reason is printed)
+  2  the command line is wrong
+```
+
 ## git-cicd check
 
 ```text
@@ -445,8 +535,9 @@ true of them where they are hosted.
 positional arguments:
   COMMAND
     check     report where each repository's host differs from what its tools
-              require and the policy says
-    list      list the repositories the workspace file names
+              require and the policy says (a step of the generated workflows)
+    list      list the repositories the workspace file names (a step of the
+              generated workflows)
 
 options:
   -h, --help  show this help message and exit
