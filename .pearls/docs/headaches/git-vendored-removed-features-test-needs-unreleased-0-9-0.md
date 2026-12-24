@@ -17,3 +17,5 @@ ERROR tests/test_removed_features.py::test_an_update_removes_the_installed_feedb
 git-vendored test_removed_features needs release 0.9.0 in git history, which was never released (0.10.1 followed), so
 test_an_update_removes_the_installed_feedback errors on the plan branch and ci/test.sh git-vendored fails for every
 change (seen in gcd-2bbe, also on its base 8ec9a0f).
+
+Fixed with gcd-2bbe: the test starts from 0.8.0, which is in the history.

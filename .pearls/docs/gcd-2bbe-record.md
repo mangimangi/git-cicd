@@ -90,3 +90,9 @@ and was not read.
   order, the normalized config, the workflows and each job's place were equal.
 - One difference is possible in theory: the report's "Ran in" for a job the decision does not list at all and that
   does not run on the trigger says `decide` where it said `own`. `decide` lists every job, so no run reaches it.
+
+## One test outside this unit
+
+git-vendored's `test_an_update_removes_the_installed_feedback` failed on every branch from `main` since #156: it starts
+from release 0.9.0, which that squash merge left out of the history. It now starts from 0.8.0, the release before,
+which is tagged and still ships `feedback` and `--deps`. Only the test changed, so git-vendored's version stays.
