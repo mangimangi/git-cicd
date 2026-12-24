@@ -183,7 +183,7 @@ class Look:
     def fetch_head(self, tree, url):
         """Fetch `url`'s default branch into `tree` as the installer reads a
         vendor: the read token's header, else git's own credentials."""
-        return self.installer._hv_read_git(url, self.token, lambda env: git(
+        return self.installer.read_git(url, self.token, lambda env: git(
             "-C", tree, "fetch", "-q", "--depth", "1", url, "HEAD", env=env))
 
     def should_start(self, name, url):

@@ -294,30 +294,6 @@ class TestSnapshotAndDiff:
         assert entry is None
 
 
-# ── Tests: PostValidate ───────────────────────────────────────────────────
-
-class TestPostValidate:
-    def test_valid_entry_passes(self):
-        entry = {
-            "repo": "owner/tool",
-            "protected": [".tool/**"],
-            "install_branch": "chore/install-tool",
-        }
-        inst.validate_entry("tool", entry)
-
-    def test_missing_repo_fails(self):
-        entry = {"protected": [".tool/**"], "install_branch": "chore/install-tool"}
-        with pytest.raises(SystemExit) as exc_info:
-            inst.validate_entry("tool", entry)
-        assert exc_info.value.code == 1
-
-    def test_missing_protected_fails(self):
-        entry = {"repo": "owner/tool", "install_branch": "chore/install-tool"}
-        with pytest.raises(SystemExit) as exc_info:
-            inst.validate_entry("tool", entry)
-        assert exc_info.value.code == 1
-
-
 # ── Tests: resolve_version (git tags) ────────────────────────────────────
 
 SHA_A = "a" * 40
@@ -401,7 +377,7 @@ class TestGitEnv:
     @patch("vendored_install.subprocess.run")
     def test_ls_remote_token_not_in_argv(self, mock_run):
         mock_run.return_value = MagicMock(returncode=0, stdout="")
-        inst.ls_remote_tags("owner/tool", "s3cret")
+        inst.ls_remote("owner/tool", "s3cret")
         cmd = mock_run.call_args[0][0]
         assert cmd == ["git", "ls-remote", "--tags",
                        "https://github.com/owner/tool.git"]
@@ -414,7 +390,8 @@ class TestGitEnv:
         mock_run.return_value = MagicMock(
             returncode=0,
             stdout=f"garbage\n{SHA_A}\trefs/heads/main\n{SHA_B}\trefs/tags/v1.0.0\n")
-        assert inst.ls_remote_tags("owner/tool", "") == {"v1.0.0": SHA_B}
+        assert inst.ls_remote("owner/tool", "") == (
+            {"v1.0.0": SHA_B}, None)
 
 
 class TestPickVersion:
@@ -490,7 +467,7 @@ class TestResolveVersion:
         repo.tag("v1.0.0")
         c = repo.tag("sub/v9.9.9")
         resolved = inst.resolve_version("tool", repo.url, "latest", "",
-                                        prefix="sub/")
+                                        package="sub")
         assert resolved == inst.Resolved("9.9.9", "sub/v9.9.9", c)
 
     def test_explicit_v_and_bare(self, vendor_repo):

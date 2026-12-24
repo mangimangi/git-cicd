@@ -147,6 +147,14 @@
 #              than one vendor).
 #              The scratch's include line limits update-vendored to
 #              $REGEN_LIMIT, the line git-vendored's docs/jobs.md gives.
+#   previous - the previous release hands over to this commit. git-vendored's
+#              newest release is bootstrapped with its own install.sh from its
+#              tag, and that release's own `.vendored/install all` runs with
+#              the package overridden to the commit under test: it must say it
+#              hands over there, and git-vendored and .vendored/install must
+#              end as in `upgrade`. The other direction, this commit handing
+#              over to a later release, needs a release that does not exist
+#              yet: tests/test_handover.py runs a stand-in.
 #   package, root, package-labelled, package-override, package-bare - the
 #              vendors of a repository with packages (gv-38d8.5), each from a scratch vendor repository
 #              the case builds with `git init` inside its scratch and reads
@@ -847,6 +855,20 @@ case_regenerate() {
     echo "check-install: all from git-vendored $REGEN_FROM to $sha regenerated $REGEN_WORKFLOW in the update's commit; git-cicd verify and the vendor check pass"
 }
 
+case_previous() {
+    local release sha="$CHECKOUT_HEAD" log="$SCRATCH_LOG"
+    release="$(released_gv)"
+    [ -n "$release" ] || fail "$SOURCE_URL has no release of $PACKAGE"
+    bootstrap_release "$release"
+    VENDORED_OVERRIDES="$SOURCE_URL:$PACKAGE=$sha" run_logged "$log" python3 .vendored/install all \
+        || fail "all from the release git-vendored $release to $sha failed"
+    expect_in "$log" "handing over to override $sha ($sha)"
+    expect_gv "$sha" "$sha" "$log"
+    cmp -s .vendored/install "$PACKAGE_DIR/templates/install" \
+        || fail ".vendored/install is not the installer under test"
+    echo "check-install: the release git-vendored $release handed over to $sha"
+}
+
 # ── Package vendors (gv-38d8.5) ───────────────────────────────────────────
 #
 # The scratch vendor repository the package cases install from: built with
@@ -1402,7 +1424,7 @@ ANONYMOUS_ONLY=" package root package-labelled package-override package-bare ref
 run_once() {
     local name start=$SECONDS
     for name in install labelled override remove registry upgrade unreadable \
-            regenerate \
+            regenerate previous \
             package root package-labelled package-override package-bare \
             refused-header manifest-drop current workspace; do
         if [ -n "${2:-}" ] && [[ "$ANONYMOUS_ONLY" == *" $name "* ]]; then

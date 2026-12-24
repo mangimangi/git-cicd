@@ -22,6 +22,8 @@ from pathlib import Path
 
 import pytest
 
+from conftest import REPO_ROOT, labels_file, printed, released_commit
+
 ROOT = Path(__file__).resolve().parent.parent
 INSTALL = ROOT / "templates" / "install"
 
@@ -196,7 +198,7 @@ class TestHandsOver:
 # ── when it does not ──────────────────────────────────────────────────────
 
 class TestNoHandover:
-    @pytest.mark.parametrize("text", [None, "not json", "[]", "{}"])
+    @pytest.mark.parametrize("text", [None, "[]", "{}"])
     def test_no_registry_that_names_a_repo(self, gv, adopter, monkeypatch,
                                            text):
         path = adopter / ".vendored/manifests/git-vendored.registry"
@@ -210,12 +212,19 @@ class TestNoHandover:
         assert calls == []
 
     @pytest.mark.parametrize("argv", [
-        ["--list"], ["--help"], ["-h"],
-        ["tool"], ["owner/tool"], [], ["  "],
+        ["--list"], ["tool"], ["owner/tool"], [], ["  "],
     ])
     def test_skipped(self, gv, adopter, monkeypatch, argv):
         calls = spy_run(monkeypatch)
         assert inst.handover(argv) is None
+        assert calls == []
+
+    @pytest.mark.parametrize("flag", ["--help", "-h"])
+    def test_help_is_the_installed_installers(self, gv, adopter, monkeypatch,
+                                              capsys, flag):
+        calls = spy_run(monkeypatch)
+        assert run_handover(["all", flag]) == 0
+        assert capsys.readouterr().out.startswith("usage: ")
         assert calls == []
 
     def test_handover_variable_set(self, gv, adopter, monkeypatch):
@@ -320,31 +329,50 @@ class TestPieces:
     def test_parse(self, monkeypatch):
         monkeypatch.delenv("VENDORED_VENDOR", raising=False)
         monkeypatch.delenv("VENDORED_VERSION", raising=False)
-        assert inst._hv_parse(["all", "--version"]) == \
-            ("all", "latest", False, False)
-        assert inst._hv_parse(["--version", "1.2.3", "all", "x"]) == \
-            ("all", "1.2.3", False, False)
-        assert inst._hv_parse(["all", "--allow-labelled", "--version", "1.0.0"]) \
-            == ("all", "1.0.0", False, True)
-        assert inst._hv_parse(["--list=x"]) is None
+
+        def parsed(*argv):
+            args, unknown = inst.parse_command_line(list(argv))
+            return (args.target, args.version, args.force,
+                    args.allow_labelled, unknown)
+        assert parsed("all", "--version", " ") == \
+            ("all", "latest", False, False, [])
+        assert parsed("--version", " 1.2.3", "all", "x", "--new") == \
+            ("all", "1.2.3", False, False, ["x", "--new"])
+        assert parsed("all", "--allow-labelled", "--version", "1.0.0") == \
+            ("all", "1.0.0", False, True, [])
+
+    def test_a_wrong_command_line_stops_before_any_read(
+            self, gv, adopter, monkeypatch, capsys):
+        calls = spy_run(monkeypatch)
+        assert run_handover(["all", "--version"]) == 2
+        assert "--version: expected one argument" in capsys.readouterr().err
+        assert calls == []
+
+    def test_an_unknown_option_is_the_targets_to_judge(self, gv, adopter):
+        argv = ["all", "--of-a-later-release", "--pr"]
+        assert run_handover(argv) == 0
+        assert log(adopter)["argv"] == argv
 
     def test_url(self):
-        assert inst._hv_url("o/r") == "https://github.com/o/r.git"
-        assert inst._hv_url("git@h:o/r.git") == "git@h:o/r.git"
-        assert inst._hv_url("a/b/c") == "a/b/c"
+        assert inst.vendor_git_url("o/r") == "https://github.com/o/r.git"
+        assert inst.vendor_git_url("git@h:o/r.git") == "git@h:o/r.git"
+        assert inst.vendor_git_url("a/b/c") == "a/b/c"
 
-    def test_registry_unreadable_or_not_an_object(self, adopter):
-        reg = adopter / ".vendored/manifests/git-vendored.registry"
-        reg.write_text("not json")
-        cfg = adopter / ".vendored/configs/git-vendored.json"
-        cfg.write_text("[1]")
-        assert inst._hv_registry() == {}
-        cfg.write_text(json.dumps({"_vendor": {"private": True}}))
-        assert inst._hv_registry() == {}
+    def test_a_registry_that_is_not_json_stops_the_run(self, gv, adopter,
+                                                       monkeypatch):
+        """As it stops load_config, before anything is read or changed."""
+        (adopter / ".vendored/manifests/git-vendored.registry").write_text(
+            "not json")
+        calls = spy_run(monkeypatch)
+        with pytest.raises(ValueError):
+            inst.handover(["all"])
+        with pytest.raises(ValueError):
+            inst.read_registry("git-vendored")
+        assert calls == []
 
     # The one token order (docs/tokens.md): private CICD_READ_TOKEN,
-    # CICD_WRITE_TOKEN; public GITHUB_TOKEN, GH_TOKEN. The
-    # handover picks as the installer's get_auth_token does.
+    # CICD_WRITE_TOKEN; public GITHUB_TOKEN, GH_TOKEN. An install needs a
+    # read token for a private vendor; the handover goes on without one.
     @pytest.mark.parametrize("env, private, public", [
         ({}, None, ""),
         ({"GH_TOKEN": "gh"}, None, "gh"),
@@ -359,19 +387,23 @@ class TestPieces:
     def test_token_order(self, monkeypatch, env, private, public):
         for name, value in env.items():
             monkeypatch.setenv(name, value)
-        assert inst._hv_token(False) == public
+        registry = {"private": True}
         assert inst.get_auth_token() == public
+        assert inst.get_auth_token(registry, required=False) == \
+            (private or public)
         if private is not None:
-            assert inst._hv_token(True) == private
-            assert inst.get_auth_token(private=True) == private
+            assert inst.get_auth_token(registry) == private
+        else:
+            with pytest.raises(inst.VendorUnreadable):
+                inst.get_auth_token(registry)
 
     def test_old_name_vendor_pat_is_ignored(self, monkeypatch, capsys):
         # VENDOR_PAT is retired (gcd-56ee.3): never read, nothing said.
         monkeypatch.setenv("VENDOR_PAT", "vp")
-        assert inst._hv_token(True) == ""
+        assert inst.get_auth_token(private=True, required=False) == ""
         monkeypatch.setenv("GITHUB_TOKEN", "gt")
-        assert inst._hv_token(True) == "gt"
-        assert inst._hv_token(False) == "gt"
+        assert inst.get_auth_token(private=True, required=False) == "gt"
+        assert inst.get_auth_token() == "gt"
         assert capsys.readouterr().err == ""
 
     def test_private_registry_reads_with_read_token(self, gv, adopter,
@@ -397,7 +429,7 @@ class TestPieces:
     def test_git_env_resets_inherited(self, monkeypatch):
         monkeypatch.setenv("GIT_CONFIG_PARAMETERS", "'http.extraheader'='x'")
         monkeypatch.setenv("GIT_CONFIG_COUNT", "bogus")
-        env = inst._hv_git_env("", "file:///x")
+        env = inst._git_env("", "file:///x")
         assert "GIT_CONFIG_PARAMETERS" not in env
         assert env["GIT_CONFIG_COUNT"] == "1"
         assert env["GIT_CONFIG_KEY_0"] == "http.file:///x.extraHeader"
@@ -405,9 +437,9 @@ class TestPieces:
         assert env["GIT_TERMINAL_PROMPT"] == "0"
 
     def test_scrub(self):
-        assert inst._hv_scrub(None, "t") == ""
-        assert inst._hv_scrub(" a t b ", "t") == "a *** b"
-        assert inst._hv_scrub("a t", "") == "a t"
+        assert inst._scrub(None, "t") == ""
+        assert inst._scrub(" a t b ", "t") == "a *** b"
+        assert inst._scrub("a t", "") == "a t"
 
 
 # ── acceptance: a broken installed installer still updates ────────────────
@@ -419,7 +451,8 @@ def _broken(*args, **kwargs):
     sys.exit(97)
 
 
-ls_remote = list_tags = fetch_vendor = resolve_version = _broken
+resolve_version = fetch_vendor = install_existing_vendor = _broken
+download_and_run_install = create_pull_request = _broken
 '''
 
 TOOL_INSTALL_SH = """#!/bin/bash
@@ -439,7 +472,7 @@ GV_REGISTRY = {
 
 
 def broken_candidate():
-    """The candidate with its installer-proper vendor reads failing at once."""
+    """The candidate with all it does after the handover failing at once."""
     text = INSTALL.read_text()
     marker = '\nif __name__ == "__main__":'
     assert text.count(marker) == 1
@@ -535,9 +568,97 @@ class TestBrokenInstalledInstaller:
         assert not (path / ".github/workflows/install-vendored.yml").exists()
 
 
+# ── the protocol, between releases ────────────────────────────────────────
+
+# The release before this source; its own installer is read from this
+# repository's history.
+PREVIOUS = "0.12.0"
+
+
+def released_package(version, dest):
+    """git-vendored's package as released at `version`, below `dest`."""
+    commit = released_commit(version)
+    assert commit, (f"git-vendored's release {version} is not in this "
+                    "repository's history (a shallow checkout?)")
+    archive = subprocess.run(
+        ["git", "-C", str(REPO_ROOT), "archive", commit, "git-vendored"],
+        capture_output=True, check=True)
+    subprocess.run(["tar", "-x", "-C", str(dest)], input=archive.stdout,
+                   check=True)
+
+
+class TestBetweenReleases:
+    """Each side run as a program, as a repository runs it."""
+
+    def _installed(self, tmp_path, monkeypatch, source, version):
+        """A repository with git-vendored `version` of `source` installed by
+        its own install.sh."""
+        for name in (inst.HANDOVER_ENV, "VENDORED_OVERRIDES",
+                     "VENDORED_VENDOR", "VENDORED_VERSION"):
+            monkeypatch.delenv(name, raising=False)
+        path = tmp_path / "repository"
+        path.mkdir()
+        subprocess.run(["git", "init", "-q", str(path)], check=True)
+        subprocess.run(
+            ["bash", str(source.path / "git-vendored" / "install.sh"),
+             version, source.url], cwd=path, check=True, capture_output=True,
+            env=dict(os.environ, VENDOR_CHECKOUT=str(source.path)))
+        return path
+
+    def test_the_previous_release_hands_over_to_this_source(
+            self, vendor_repo, tmp_path, monkeypatch):
+        source = vendor_repo("source")
+        released_package(PREVIOUS, source.path)
+        source.commit(PREVIOUS)
+        source.tag(f"git-vendored/v{PREVIOUS}")
+        path = self._installed(tmp_path, monkeypatch, source, PREVIOUS)
+        installed = (path / ".vendored/install").read_bytes()
+        assert installed != INSTALL.read_bytes()
+
+        shutil.rmtree(source.path / "git-vendored")
+        for name in ("install.sh", "git-host.requires.json", "templates"):
+            copy = shutil.copytree if (ROOT / name).is_dir() else shutil.copy
+            (source.path / "git-vendored").mkdir(exist_ok=True)
+            copy(ROOT / name, source.path / "git-vendored" / name)
+        source.commit("this source")
+        source.tag("git-vendored/v99.0.0")
+
+        result = run_program(".vendored/install", ["all"], path)
+        out = result.stdout + result.stderr
+        assert result.returncode == 0, out
+        assert (f"git-vendored {PREVIOUS} -> 99.0.0: handing the update over "
+                "to git-vendored git-vendored/v99.0.0") in out
+        manifests = path / ".vendored/manifests"
+        assert (manifests / "git-vendored.version").read_text() == "99.0.0\n"
+        assert (path / ".vendored/install").read_bytes() == \
+            INSTALL.read_bytes()
+        again = run_program(".vendored/install", ["all"], path)
+        assert again.returncode == 0 and "handing" not in again.stdout
+
+    def test_this_source_hands_over_to_a_later_release(
+            self, vendor_repo, tmp_path, monkeypatch):
+        source = git_vendored_release(vendor_repo, "99.0.0")
+        path = self._installed(tmp_path, monkeypatch, source, "99.0.0")
+        source.write("git-vendored/templates/install", RECORDER)
+        source.commit("a later release")
+        source.tag("git-vendored/v99.1.0")
+        monkeypatch.setenv("HANDOVER_TEST_LOG", str(tmp_path / "log.json"))
+        monkeypatch.setenv("HANDOVER_TEST_EXIT", "7")
+
+        argv = ["all", "--pr", "--an-option-of-the-later-one", "value"]
+        result = run_program(".vendored/install", argv, path)
+        assert result.returncode == 7, result.stdout + result.stderr
+        ran = json.loads((tmp_path / "log.json").read_text())
+        assert ran["argv"] == argv and ran["handover"] == "99.1.0"
+        assert os.path.realpath(ran["cwd"]) == os.path.realpath(path)
+        assert ran["script"].endswith("/git-vendored/templates/install")
+        assert not os.path.exists(ran["script"])
+        assert (path / ".vendored/install").read_bytes() == \
+            INSTALL.read_bytes()
+
+
 # ── the target resolved from labels, or at an override ────────────────────
 
-from conftest import labels_file, printed  # noqa: E402
 
 
 @pytest.fixture
@@ -735,15 +856,15 @@ class TestOverride:
                                                     capsys):
         sha = self._next(gv)
         monkeypatch.setenv(OV, "git-vendored=next")
-        monkeypatch.setattr(inst, "_hv_fetch_commit", lambda *a: (
+        monkeypatch.setattr(inst, "_fetch_commit", lambda *a: (
             subprocess.CompletedProcess([], 128, "", "fatal: gone")))
         assert run_handover(["all"]) == 1
         assert f"cannot fetch next ({sha}) of" in printed(capsys)
         assert log(adopter) is None
 
     def test_fetch_commit_failure_is_returned(self, gv, adopter, tmp_path):
-        result = inst._hv_fetch_commit(gv.url, "3" * 40, str(tmp_path / "co"),
-                                       "")
+        result = inst._fetch_commit(gv.url, "3" * 40, str(tmp_path / "co"),
+                                    "")
         assert result.returncode != 0
 
     def test_pr_refused_while_overrides_set(self, gv, adopter, fresh_run,
@@ -795,9 +916,8 @@ class TestPackage:
         assert ("0.0.1 -> 0.5.1: handing the update over to git-vendored "
                 "git-vendored/v0.5.1") in capsys.readouterr().out
 
-    @pytest.mark.parametrize("named", ["0.5.0", "v0.5.0",
-                                       "git-vendored/v0.5.0"])
-    def test_a_named_version_in_any_form(self, gv_package, adopter, named,
+    @pytest.mark.parametrize("named", ["0.5.0", "v0.5.0"])
+    def test_a_named_version_with_or_without_v(self, gv_package, adopter, named,
                                          fresh_run):
         assert run_handover(["git-vendored", "--version", named]) == 0
         assert log(adopter)["handover"] == "0.5.0"
@@ -806,8 +926,7 @@ class TestPackage:
                                                   fresh_run):
         (adopter / ".vendored/manifests/git-vendored.version").write_text(
             "0.5.0\n")
-        assert inst.handover(["all", "--version",
-                              "git-vendored/v0.5.0"]) is None
+        assert inst.handover(["all", "--version", "v0.5.0"]) is None
         assert log(adopter) is None
 
     def test_by_its_address(self, gv_package, adopter, fresh_run):
