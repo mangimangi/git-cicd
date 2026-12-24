@@ -24,7 +24,7 @@ setup() {
     [[ "$output" == *"VENDOR_INSTALL_DIR is required"* ]]
 }
 
-@test "copies every file from VENDOR_CHECKOUT, the two tools executable, with neither gh nor curl on PATH" {
+@test "copies every file from VENDOR_CHECKOUT, the tool executable, with neither gh nor curl on PATH" {
     [ -z "$(command -v gh curl)" ]
     run bash "$ROOT/install.sh" 1.2.3
     [ "$status" -eq 0 ]
@@ -33,8 +33,7 @@ setup() {
     dir=.vendored/pkg/git-semver
     same() { [ "$(cat "$ROOT/$1")" = "$(cat "$2")" ]; }
     same git-semver "$dir/git-semver"
-    same release "$dir/release"
-    [ -x "$dir/git-semver" ] && [ -x "$dir/release" ]
+    [ -x "$dir/git-semver" ] && [ ! -e "$dir/release" ]
     same git-host.requires.json "$dir/git-host.requires.json"
     same templates/jobs.json "$dir/jobs.json"
     [ ! -x "$dir/jobs.json" ]
@@ -128,7 +127,6 @@ setup() {
     run bash "$ROOT/install.sh" 1.2.3
     [ "$status" -eq 0 ]
     [ "$(cat "$VENDOR_MANIFEST")" = ".vendored/pkg/git-semver/git-semver
-.vendored/pkg/git-semver/release
 .vendored/pkg/git-semver/git-host.requires.json
 .vendored/pkg/git-semver/jobs.json
 .vendored/manifests/git-semver.schema" ]
@@ -151,5 +149,5 @@ setup() {
     export VENDOR_CHECKOUT="$BATS_TEST_TMPDIR/checkout"
     run bash "$ROOT/install.sh" 1.2.3
     [ "$status" -ne 0 ]
-    [[ "$output" == *"Error: git-semver/release not found in the vendor checkout"* ]]
+    [[ "$output" == *"Error: git-semver/git-host.requires.json not found in the vendor checkout"* ]]
 }

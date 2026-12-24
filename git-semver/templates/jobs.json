@@ -29,7 +29,10 @@
         "main"
       ],
       "steps": [
-        ".vendored/pkg/git-semver/release"
+        [
+          ".vendored/pkg/git-semver/git-semver",
+          "release"
+        ]
       ]
     }
   }

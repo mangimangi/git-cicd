@@ -3,8 +3,8 @@
 repository takes with an include line (gcd-56ee.6).
 
 Each test builds its world in a scratch repository of its own (rule 13):
-git init, this checkout's git-cicd copied in as the installer puts it, stub
-step files where git-semver installs its tools, and a config. Nothing of
+git init, this checkout's git-cicd copied in as the installer puts it, a stub
+step file where git-semver installs its tool, and a config. Nothing of
 this repository's .vendored/ is run; the job definitions are read from the
 files (the shipped jobs.json, and this repository's own config, which takes
 them with the include line), never restated here.
@@ -45,8 +45,8 @@ def _git(cwd, *args):
 
 
 class Scratch:
-    """A scratch repository with git-cicd installed and git-semver's tools
-    as stub step files."""
+    """A scratch repository with git-cicd installed and git-semver's tool
+    as a stub step file."""
 
     def __init__(self, path):
         self.path = path
@@ -57,11 +57,10 @@ class Scratch:
                         tool_dir / "templates" / "workflows")
         shutil.copy2(GIT_CICD / "git-cicd", tool_dir / "git-cicd")
         self.tool = tool_dir / "git-cicd"
-        for step in ("git-semver", "release"):
-            stub = path / ".vendored" / "pkg" / "git-semver" / step
-            stub.parent.mkdir(parents=True, exist_ok=True)
-            stub.write_text("#!/bin/sh\nexit 0\n")
-            stub.chmod(0o755)
+        stub = path / ".vendored" / "pkg" / "git-semver" / "git-semver"
+        stub.parent.mkdir(parents=True, exist_ok=True)
+        stub.write_text("#!/bin/sh\nexit 0\n")
+        stub.chmod(0o755)
         (path / INSTALLED).write_text(JOBS.read_text())
 
     def config(self, data):
@@ -95,6 +94,10 @@ def test_the_file_holds_check_version_and_release():
     # the rows of its jobs name git-semver: <name> / git-semver:<job>
     assert data["source"] == "git-semver"
     assert list(data["jobs"]) == ["check-version", "release"]
+    # both steps are commands of the one tool
+    assert [job["steps"] for job in data["jobs"].values()] == [
+        [[".vendored/pkg/git-semver/git-semver", command]]
+        for command in ("check-bump", "release")]
     # both run only on main, what a private repository wants
     for job in data["jobs"].values():
         assert job["branches"] == ["main"]

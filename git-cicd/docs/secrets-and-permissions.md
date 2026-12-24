@@ -6,7 +6,7 @@ declaration, on every trigger.
 ```json
 "release": {
   "on": ["merge"], "branches": ["main"],
-  "steps": [".vendored/pkg/git-semver/release", "ci/publish-image.sh"],
+  "steps": [[".vendored/pkg/git-semver/git-semver", "release"], "ci/publish-image.sh"],
   "permissions": {"packages": "write"}
 },
 "contract": {

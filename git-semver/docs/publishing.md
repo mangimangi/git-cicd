@@ -11,7 +11,7 @@ Run it as a step after `release` in the same job. The job is then your own, in p
 "release": {
   "on": ["merge"],
   "branches": ["main"],
-  "steps": [".vendored/pkg/git-semver/release", "ci/publish-image.sh"]
+  "steps": [[".vendored/pkg/git-semver/git-semver", "release"], "ci/publish-image.sh"]
 }
 ```
 

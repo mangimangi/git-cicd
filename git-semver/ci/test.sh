@@ -3,12 +3,12 @@
 # (`ci/test.sh git-semver` from the repository's root): pytest under coverage,
 # the coverage gate, and the bats tests of the shell scripts.
 #
-# Coverage measures the two shipped Python scripts, git-semver and release
+# Coverage measures the shipped Python script, git-semver
 # (pyproject.toml, [tool.coverage.*]), including runs a test starts as a
 # subprocess (and every pytest-xdist worker: pytest runs in parallel when
 # pytest-xdist is installed, serially with one line saying so when it is not);
-# this script combines the per-process data, prints the per-file
-# report with missing lines, and fails when the total or either file is below
+# this script combines the per-process data, prints the
+# report with missing lines, and fails when the coverage is below
 # 99%. Then it runs the bats tests under tests/bats/.
 #
 # Uses the virtualenv (and the bats linked into it) that ci/setup.sh creates
@@ -40,7 +40,6 @@ bats_jobs() {
 FLOOR="$(sed -n 's/^requires-python *= *">= *\([0-9][0-9.]*\)".*/\1/p' pyproject.toml | head -n1)"
 VENV="${XDG_CACHE_HOME:-$HOME/.cache}/git-semver-ci/venv-$FLOOR"
 MIN_COVERAGE=99
-COVERED=(git-semver release)
 SETUP_HINT="run: git-cicd/git-cicd check --setup (from the repository's root)"
 
 if [ -n "$FLOOR" ] && [ -x "$VENV/bin/python" ]; then
@@ -78,20 +77,9 @@ fi
 "$PYTHON" -m coverage run -m pytest tests/ -v "${XDIST[@]}" || status=1
 "$PYTHON" -m coverage combine --quiet || status=1
 "$PYTHON" -m coverage report --fail-under="$MIN_COVERAGE" || {
-    echo "ci/test.sh: total line coverage is below $MIN_COVERAGE%" >&2
+    echo "ci/test.sh: line coverage is below $MIN_COVERAGE%" >&2
     status=1
 }
-for file in "${COVERED[@]}"; do
-    total=""
-    if ! total="$("$PYTHON" -m coverage report --include="$file" --format=total \
-            --fail-under="$MIN_COVERAGE")"; then
-        # The figure is the first line; coverage adds its own failure line.
-        figure="${total%%$'\n'*}"
-        echo "ci/test.sh: $file is at ${figure:-no}% line coverage, below $MIN_COVERAGE%" >&2
-        status=1
-    fi
-done
-
 # shellcheck disable=SC2046 # bats_jobs is words or nothing
 "$BATS" $(bats_jobs) tests/bats || status=1
 exit "$status"

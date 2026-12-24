@@ -143,7 +143,7 @@ def test_test_job_runs_on_a_change_to_the_package():
 
 def test_check_version_job():
     """Pull requests into main must raise the version when they change a
-    file git-semver watches (bump_on: pull_request)."""
+    file git-semver watches."""
     job = _semver_jobs()["check-version"]
     assert job["on"] == ["open"]
     assert job["branches"] == ["main"]
@@ -153,13 +153,15 @@ def test_check_version_job():
 
 
 def test_release_job():
-    """release tags the landed commit: no subcommand, and none of the bump
-    inputs, which git-semver refuses in bump_on: pull_request mode."""
+    """release tags the landed commit and takes no inputs."""
     job = _semver_jobs()["release"]
     assert job["on"] == ["merge"]
     assert job["branches"] == ["main"]
     assert job.get("manual", True) is True
-    assert job["steps"] == [".vendored/pkg/git-semver/release"]
+    # a command of the tool since git-semver 0.9.0, a script before
+    assert job["steps"] in (
+        [[".vendored/pkg/git-semver/git-semver", "release"]],
+        [".vendored/pkg/git-semver/release"])
     assert "inputs" not in job
 
 
@@ -169,7 +171,6 @@ def test_semver_files_are_not_needs_nothing():
         needs_nothing = json.load(f)["needs_nothing"]
     with SEMVER_CONFIG_PATH.open() as f:
         semver = json.load(f)
-    assert semver["bump_on"] == "pull_request"
     for pattern in semver[PACKAGE]["files"]:
         assert pattern not in needs_nothing
     # The package's README and docs are among those files and its tests read

@@ -23,7 +23,7 @@
 #   VENDOR_MANIFEST    - Where to write the list of installed files (optional)
 #
 # Behavior:
-#   - Always updates: git-semver (core script), release, git-host.requires.json,
+#   - Always updates: git-semver (the tool), git-host.requires.json,
 #     jobs.json (the git-cicd jobs git-semver ships, check-version and
 #     release, which a repository takes with an include line) and the config
 #     schema (.vendored/manifests/git-semver.schema)
@@ -102,7 +102,6 @@ echo "Installing $PACKAGE v$VERSION"
 
 # Code - always updated
 fetch_file "git-semver" "$INSTALL_DIR/git-semver" +x
-fetch_file "release" "$INSTALL_DIR/release" +x
 
 # What git-semver requires of its host, read by `git-cicd workspace check`
 fetch_file "git-host.requires.json" "$INSTALL_DIR/git-host.requires.json"

@@ -5,7 +5,7 @@
 | Job | When | Secret | What it runs |
 |---|---|---|---|
 | `check-version` | a pull request into `main`; not by hand | `CICD_WRITE_TOKEN` | [`git-semver check-bump`](bumping.md#git-semver-check-bump) |
-| `release` | a change lands on `main`; by hand | none | [`release`](releasing.md) |
+| `release` | a change lands on `main`; by hand | none | [`git-semver release`](releasing.md) |
 
 Take them with an include line in `.vendored/configs/git-cicd.json`:
 

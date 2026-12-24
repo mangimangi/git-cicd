@@ -75,6 +75,10 @@ def own_job(step):
 
 
 CHECK_VERSION = [".vendored/pkg/git-semver/git-semver", "check-bump"]
+# The release job's steps in git-semver's jobs file: a command of the tool
+# since 0.9.0, a script of its own before.
+RELEASE_STEPS = ([[".vendored/pkg/git-semver/git-semver", "release"]],
+                 [[".vendored/pkg/git-semver/release"]])
 CHECK_VENDORED = "ci/check-vendored.sh"
 CHECK_INSTALL = "git-vendored/ci/check-install.sh"
 
@@ -155,14 +159,13 @@ def test_this_repository_declares_its_own_jobs():
     # so check-bump can push a missing bump
     assert version["secrets"] == ["CICD_WRITE_TOKEN"]
 
-    # release tags the landed commit with the version it carries: no
-    # subcommand, no ci/ script and no inputs (git-semver refuses them when
-    # bump_on is pull_request)
+    # release tags the landed commit with the version it carries: no ci/
+    # script and no inputs
     release = jobs["release"]
     assert release["title"] == "Release"
     assert release["on"] == ["merge"] and release["branches"] == ["main"]
     assert release["paths"] is None and release["manual"] is True
-    assert release["steps"] == [[".vendored/pkg/git-semver/release"]]
+    assert release["steps"] in RELEASE_STEPS
     assert release["inputs"] == {}
     assert not (REPO_ROOT / "ci" / "release.sh").exists()
 
@@ -282,8 +285,7 @@ def test_check_version_and_release_are_included_from_git_semver():
         assert list(job["inputs"]) == list(decl.get("inputs") or {}), name
     # the steps are the ones this repository wrote by hand before
     assert config["jobs"]["check-version"]["steps"] == [CHECK_VERSION]
-    assert config["jobs"]["release"]["steps"] == [
-        [".vendored/pkg/git-semver/release"]]
+    assert config["jobs"]["release"]["steps"] in RELEASE_STEPS
 
 
 def test_publish_docs_is_included_from_git_cicd():
@@ -347,7 +349,7 @@ def test_a_merge_that_changes_the_site_publishes_it(path):
 
 @pytest.mark.parametrize("path", [
     "git-cicd/tests/test_run.py", "git-vendored/templates/install",
-    "git-semver/release", "ci/test.sh", "README.md",
+    "git-semver/install.sh", "ci/test.sh", "README.md",
     ".vendored/manifests/git-cicd.version"])
 def test_a_merge_that_leaves_the_site_alone_does_not_publish(path):
     assert "publish-docs" not in needed_on_merge(path)
@@ -586,8 +588,7 @@ def own(repo, tmp_path):
     for config in (".vendored/configs/git-cicd.json", GIT_VENDORED_JOBS,
                    GIT_SEMVER_JOBS, GIT_CICD_JOBS):
         repo.write(config, (REPO_ROOT / config).read_text())
-    fakes = [".vendored/pkg/git-semver/release",
-             ".vendored/pkg/git-semver/git-semver", ".vendored/install",
+    fakes = [".vendored/pkg/git-semver/git-semver", ".vendored/install",
              ".vendored/check", ".vendored/remove",
              # the package git-vendored's own job scripts
              "git-vendored/ci/check-install.sh",
@@ -621,15 +622,22 @@ def run_job(repo, job, trigger, head, base=None, branch="main", inputs=None,
     return result
 
 
+def assert_release(call):
+    """The call is the release job's one step, as the installed git-semver
+    ships it."""
+    (step,) = shipped_steps(included()["release"])
+    assert step in [steps[0] for steps in RELEASE_STEPS]
+    assert call["tool"].endswith(step[0])
+    assert call["argv"] == step[1:]
+
+
 def test_release_tags_the_landed_commit_on_a_merge(own):
     before = own.commit("before")
     landed = own.commit("feat: something")
     result = run_job(own, "release", "merge", landed, base=before)
     assert result.returncode == 0, result.stdout + result.stderr
     (call,) = calls(own)
-    assert call["tool"].endswith(".vendored/pkg/git-semver/release")
-    # no subcommand: release reads bump_on and tags what landed
-    assert call["argv"] == []
+    assert_release(call)
     env = call["env"]
     assert env["CICD_TRIGGER"] == "merge"
     assert env["CICD_BASE"] == before and env["CICD_HEAD"] == landed
@@ -642,7 +650,7 @@ def test_release_by_hand_takes_no_inputs(own):
     result = run_job(own, "release", "manual", sha, inputs={})
     assert result.returncode == 0, result.stdout + result.stderr
     (call,) = calls(own)
-    assert call["argv"] == []
+    assert_release(call)
     assert call["env"]["CICD_TRIGGER"] == "manual"
 
 
@@ -994,7 +1002,7 @@ def test_an_owner_may_not_change_a_vendor_owned_field_and_its_files(tmp_path):
     installed when this was written, git-vendored 0.3.3, reads `allowed`
     from the head, so a branch that widens it over the file it edits still
     passes there.)"""
-    protected = ".vendored/pkg/git-semver/release"
+    protected = ".vendored/pkg/git-semver/git-semver"
 
     def widen_allowed_and_edit(path, registry):
         allowed = json.loads(registry.read_text()).get("allowed", [])

@@ -93,10 +93,14 @@ A runner's machine needs Python 3.11 or later and git. The rest is in the workfl
   it. It holds what `owner/repo` stands for, the form of a token, the change request and its auto-merge, the author of
   the commits, the variables of a run, and the form an error takes in its log. `.vendored/check` and `.vendored/remove`
   use the same section, and a test fails when GitHub is named outside it.
+- git-semver has one too, in the same form, in the file `git-semver`: the form of a token and the git config key it goes
+  under, the name its commits and tags are made in, the release page of a tag, and the form an error takes in a run's
+  log. What a run is for it reads from git-cicd's `CICD_*` variables. A host without release pages leaves those two
+  functions out, and gets tags only.
 - `gh`, GitHub's command line, is still needed for two things in the three packages:
   - git-vendored's `.vendored/install --pr` and `.vendored/remove --pr` open and update their pull request with it, in that section only, and
     so do the jobs `update-vendored` and `remove-vendored` that run them;
-  - git-semver's `release` makes the release page of a tag with it.
+  - `git-semver release` makes the release page of a tag with it, in that section only. The tag itself needs git alone.
 - Installing a package takes git and a checkout: its `install.sh` copies its files from the checkout git-vendored hands
   it.
 - The [shipped job](include.md#the-jobs-git-cicd-ships) `publish-docs` pushes with git only. Serving the branch as a

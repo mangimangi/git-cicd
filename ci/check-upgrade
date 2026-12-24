@@ -71,7 +71,7 @@ STEP_RELEASES = "to the releases"
 STEP_RELEASED = "as released"
 STEP_COMMIT = "to the commit under test"
 
-# How git-semver's release (bump_on pull_request) finds what a commit would
+# How git-semver's release finds what a commit would
 # release: the components of the repository's git-semver config, the root
 # (its version_file, VERSION by default) and each subdirectory (a key that
 # is not reserved and does not start with _, whose value is an object; its
@@ -79,8 +79,8 @@ STEP_COMMIT = "to the commit under test"
 # vX.Y.Z at the root and <subdir>/vX.Y.Z for a subdirectory (format_tag).
 SEMVER_CONFIG = ".vendored/configs/git-semver.json"
 SEMVER_RESERVED_KEYS = frozenset({
-    "version_file", "files", "updates", "changelog", "install", "bump_on",
-    "push_bump", "default_branch",
+    "version_file", "files", "updates", "changelog", "push_bump",
+    "default_branch", "release_page",
 })
 SEMVER_VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
 # The branch of the stand-in release source its HEAD names (the commit
@@ -790,8 +790,8 @@ class Baseline:
 
     def write_configs(self):
         """A git-cicd config with a job of each trigger kind and the jobs
-        the packages ship, and a git-semver config with bump_on
-        pull_request."""
+        the packages ship, and a git-semver config (with bump_on, which
+        git-semver needs before 0.9.0 and ignores since)."""
         script = self.repo / JOB_SCRIPT
         script.parent.mkdir(parents=True, exist_ok=True)
         script.write_text(f"#!/bin/sh\n# a job of {PROG}'s scratch git-cicd "

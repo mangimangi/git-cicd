@@ -4,9 +4,12 @@
 Subcommands:
     version                          Print current version
     check [--since <commit>]         Check if a bump is needed (exit 0=yes, 1=no)
-    bump [patch|minor|major] [opts]  Bump version, commit, tag, push
-    bump-all --since <commit> [opts] Check all components, bump all triggered
-    tag [--push] [--subdir <name>]   Create version tags from VERSION files
+    bump [patch|minor|major] [opts]  Raise the version in the files that hold it
+                                     (files only: committing is yours)
+    release                          Tag the versions the landed commit raised,
+                                     push the tags and make their release pages
+                                     (a git-cicd job's step, on a merge or by
+                                     hand)
     released [<ref>]                 Print the version tags at a commit (read-only)
     releasable [<ref>]               Exit 0 when a commit is on the default branch
                                      (the only commits a version may tag)
@@ -23,6 +26,9 @@ Subcommands:
                                      push it with CICD_WRITE_TOKEN (by default
                                      no commit it cannot push; --fix commits
                                      anyway)
+
+A pull request raises the version (bump, or check-bump's own commit); after
+the merge release tags it. Nothing else creates or pushes a tag.
 
 Config: .vendored/configs/git-semver.json (see docs/config.md)
 """
@@ -41,19 +47,172 @@ from pathlib import Path
 
 CONFIG_PATH = ".vendored/configs/git-semver.json"
 DEFAULT_VERSION_FILE = "VERSION"
+PUSH_REMOTE = "origin"
 
-# Keys reserved for root-level config (not subdirectory names). "install" is
-# no longer read, but an old config's install object stays reserved so it is
-# never read as a subdirectory component.
+# The config's own top-level keys; any other that holds an object is a component
 RESERVED_KEYS = frozenset({
-    "version_file", "files", "updates", "changelog", "install", "bump_on",
-    "push_bump", "default_branch",
+    "version_file", "files", "updates", "changelog", "push_bump",
+    "default_branch", "release_page",
 })
 
 
 class SemverError(Exception):
     """Raised for git-semver operational errors."""
     pass
+
+
+# ── Adapters: the host ──────────────────────────────────────────────────────
+#
+# The host is where the repository lives and what its release pages are on;
+# its CI is what runs the shipped jobs. All that is particular to one is in
+# its adapter, a marked section below ("host adapter: ..."). The rest of this
+# file (the core) names none and calls only these functions. An adapter is a
+# mapping from their names to plain functions; it reads nothing of the core
+# but what it is given. An `address` is that of the repository's remote.
+#
+# The host's (HOSTS: the host's name in an address -> its adapter):
+#
+#   credentials   given a token's value, returns the user:password git sends
+#   header_key    given an address, returns the git config key of the http
+#                 header that carries a token to its host: the key the host's
+#                 CI leaves its own token under
+#   identity      returns the (name, email) the host's CI commits and tags with
+#   has_page      given an address and a tag, returns (whether the tag has a
+#                 release page, None), or (None, why it cannot tell)
+#   make_page     given an address and a tag, makes the tag's release page;
+#                 returns None, or why not. A host without release pages
+#                 leaves out has_page and make_page
+#   in_run        returns whether this process is part of a run of the host's
+#                 CI
+#   annotation    given a level (error, warning, notice) and a text, returns
+#                 the line that shows it on the run's page
+
+HOSTS = {}
+
+
+def host_name(address):
+    """The host's name in a repository's address, "" for one without (a
+    path)."""
+    match = re.match(r"(?:[a-z+]+://)?(?:[^/@]*@)?([^/:]+)", address, re.I)
+    return match.group(1).lower() if match else ""
+
+
+def host_adapter(address=""):
+    """The adapter of the host in an address. One without a host, or with one
+    that has no adapter, gets the first registered: a token and a committer
+    have a form everywhere. What needs the host itself, the release page,
+    looks in HOSTS instead."""
+    return HOSTS.get(host_name(address)) or next(iter(HOSTS.values()))
+
+
+def say(level, text):
+    """Print an error, a warning or a notice (`level`): the one way to.
+
+    In a run of a host's CI on stdout, in the form its page shows; anywhere
+    else plainly on stderr, after what stdout holds already.
+    """
+    for host in HOSTS.values():
+        if host["in_run"]():
+            print(host["annotation"](level, text))
+            return
+    sys.stdout.flush()
+    print(f"{level}: {text}", file=sys.stderr, flush=True)
+
+
+# ═══ BEGIN host adapter: GitHub ═════════════════════════════════════════════
+#
+# github.com and GitHub Actions. A release page is a GitHub release, made with
+# GitHub's command line, gh: only here. What it relies on:
+#
+#   GITHUB_ACTIONS           set in every run
+#   GH_TOKEN, GITHUB_TOKEN   the token gh uses; it reads either itself
+#
+# actions/checkout leaves the workflow's token in the checkout's git config,
+# under http.https://<host>/.extraheader; a push made with it starts no
+# workflow.
+
+GITHUB_HOST = "github.com"
+GITHUB_ADDRESS_RE = re.compile(
+    r"^(?:[a-z]+://(?:[^/@]*@)?github\.com(?::[0-9]+)?/"
+    r"|(?:[^/@:]*@)?github\.com:)", re.I)
+# gh's message when a release does not exist; it exits 1 for that as for any
+# other failure, so the message tells them apart.
+GITHUB_NO_RELEASE = "release not found"
+
+
+def github_credentials(token):
+    """The interface's credentials: any token is the password of the user
+    x-access-token."""
+    return f"x-access-token:{token}"
+
+
+def github_header_key(address):
+    """The interface's header_key. An address that is not https sends no
+    header; it gets github.com's."""
+    match = re.match(r"https://(?:[^/@]*@)?([^/]+)", address, re.I)
+    server = match.group(1).lower() if match else GITHUB_HOST
+    return f"http.https://{server}/.extraheader"
+
+
+def github_identity():
+    """The interface's identity."""
+    return ("github-actions[bot]",
+            "github-actions[bot]@users.noreply.github.com")
+
+
+def github_release(action, address, tag, *options):
+    """Run `gh release <action> <tag>`: None, or why it failed."""
+    repository = GITHUB_ADDRESS_RE.sub("", address, count=1)
+    repository = repository.rstrip("/").removesuffix(".git")
+    command = ["gh", "release", action, tag, "--repo", repository]
+    try:
+        result = subprocess.run([*command, *options], capture_output=True,
+                                text=True)
+    except OSError as e:
+        return f"gh could not be run: {e}"
+    if result.returncode == 0:
+        return None
+    return (f"`{' '.join(command)}` failed (exit {result.returncode}): "
+            f"{result.stderr.strip()}")
+
+
+def github_has_page(address, tag):
+    """The interface's has_page."""
+    why = github_release("view", address, tag)
+    if why is None:
+        return True, None
+    if GITHUB_NO_RELEASE in why.lower():
+        return False, None
+    return None, why
+
+
+def github_make_page(address, tag):
+    """The interface's make_page: with the notes GitHub generates."""
+    return github_release("create", address, tag, "--title", tag,
+                          "--generate-notes")
+
+
+def github_in_run():
+    """The interface's in_run."""
+    return bool(os.environ.get("GITHUB_ACTIONS"))
+
+
+def github_annotation(level, text):
+    """The interface's annotation: a workflow command."""
+    return f"::{level}::{text}"
+
+
+HOSTS[GITHUB_HOST] = {
+    "credentials": github_credentials,
+    "header_key": github_header_key,
+    "identity": github_identity,
+    "has_page": github_has_page,
+    "make_page": github_make_page,
+    "in_run": github_in_run,
+    "annotation": github_annotation,
+}
+
+# ═══ END host adapter: GitHub ═══════════════════════════════════════════════
 
 
 # ── Config ──────────────────────────────────────────────────────────────────
@@ -69,6 +228,8 @@ def load_config(config_path=None):
             raw = json.load(f)
         except json.JSONDecodeError as e:
             raise SemverError(f"{path}: invalid JSON: {e}") from None
+    if not isinstance(raw, dict):
+        raise SemverError(f"{path}: the top level must be an object")
 
     # Filter out framework-owned _vendor key
     config = {k: v for k, v in raw.items() if k != "_vendor"}
@@ -96,6 +257,11 @@ def get_subdir_config(config, subdir):
     if subdir not in subdirs:
         raise SemverError(f"Subdirectory '{subdir}' not found in config")
     return subdirs[subdir]
+
+
+def get_components(config):
+    """[(subdir, its config)]: the root (None) and every subdirectory."""
+    return [(None, config), *get_subdirectories(config).items()]
 
 
 def get_version_file(config):
@@ -173,13 +339,9 @@ def read_version(version_file):
 
 def parse_version(version_str):
     """Parse 'X.Y.Z' into (major, minor, patch) ints."""
-    parts = version_str.split(".")
-    if len(parts) != 3:
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version_str):
         raise SemverError(f"Invalid version format: {version_str}")
-    try:
-        return int(parts[0]), int(parts[1]), int(parts[2])
-    except ValueError:
-        raise SemverError(f"Invalid version format: {version_str}")
+    return tuple(int(part) for part in version_str.split("."))
 
 
 def compute_new_version(major, minor, patch, bump_type):
@@ -338,7 +500,7 @@ def apply_updates(updates, new_version):
     for filepath, action in updates.items():
         path = Path(filepath)
         if not path.exists():
-            print(f"Warning: {filepath} not found, skipping")
+            say("warning", f"{filepath} not found, skipping")
             continue
         if action == "file":
             path.write_text(new_version + "\n")
@@ -370,7 +532,7 @@ def update_changelog(changelog_file, new_version, description=None,
     """Update changelog with a new version entry."""
     path = Path(changelog_file)
     if not path.exists():
-        print(f"Warning: {changelog_file} not found, skipping changelog")
+        say("warning", f"{changelog_file} not found, skipping changelog")
         return
 
     if description:
@@ -438,7 +600,7 @@ def bump_component(config, subdir=None, bump_type="patch", description=None):
     """Bump version for a single component (root or subdirectory).
 
     Updates version file, applies file updates, updates changelog.
-    Returns (subdir, old_version, new_version, tag_name).
+    Returns (old_version, new_version).
     """
     if subdir:
         effective = get_subdir_config(config, subdir)
@@ -461,7 +623,6 @@ def bump_component(config, subdir=None, bump_type="patch", description=None):
 
     new_major, new_minor, new_patch = compute_new_version(major, minor, patch, bump_type)
     new_version = format_version(new_major, new_minor, new_patch)
-    tag = format_tag(new_version, subdir)
 
     label = subdir or "root"
     print(f"Bumping {label} ({bump_type}): {current} -> {new_version}")
@@ -478,7 +639,7 @@ def bump_component(config, subdir=None, bump_type="patch", description=None):
     if cl_enabled:
         update_changelog(cl_file, new_version, description, cl_ignore, subdir=subdir)
 
-    return subdir, current, new_version, tag
+    return current, new_version
 
 
 # ── Labels ──────────────────────────────────────────────────────────────────
@@ -744,39 +905,17 @@ def check_bump_component(changed, base, head, effective, subdir=None):
     return False, [
         f"{label}: FAIL: {why}, but the version was not raised: {found} "
         f"(base {base} has {base_version if base_version is not None else 'no version'})",
-        f"  fix: run `{bump_fix_command(subdir)}` on the branch and push the commit "
+        f"  fix: run `{bump_fix_command(subdir)}` on the branch, commit and push "
         "(minor or major instead of patch are accepted too)",
     ], fixable
 
 
 def bump_fix_command(subdir=None):
     """The command a person runs to make the bump check-bump asks for."""
-    fix = "git-semver bump patch --no-push"
+    fix = "git-semver bump patch"
     if subdir:
         fix += f" --subdir {subdir}"
     return fix
-
-
-BUMP_ON = "pull_request"
-
-
-def bump_on_refusal(value, config_path):
-    """The message refusing a "bump_on" other than "pull_request"."""
-    given = ("has no \"bump_on\"" if value is None
-             else f"sets \"bump_on\" to {json.dumps(value)}")
-    return (f"{config_path} {given}: bump-on-merge was removed in git-semver "
-            f"0.6.0, and the version is always bumped in the pull request. "
-            f"Set \"bump_on\": \"pull_request\" in {config_path} and raise "
-            f"the version in each pull request with `git-semver bump "
-            f"<patch|minor|major> --no-push` (checked by `git-semver "
-            f"check-bump`); release then tags the merged commit.")
-
-
-def require_bump_on(config, config_path=None):
-    """Raise SemverError unless the config sets "bump_on": "pull_request"."""
-    value = config.get("bump_on")
-    if value != BUMP_ON:
-        raise SemverError(bump_on_refusal(value, config_path or CONFIG_PATH))
 
 
 def resolve_fix_mode(args, config):
@@ -806,12 +945,13 @@ def bump_written_paths(config, subdir=None):
     return paths
 
 
-def commit_identity_args():
-    """`-c` options naming a committer when git has none configured (CI)."""
+def identity_args():
+    """`-c` options naming who commits and tags when git has nobody
+    configured (CI): the host's own identity."""
     if git("config", "user.email", check=False).stdout.strip():
         return []
-    return ["-c", "user.name=git-semver",
-            "-c", "user.email=git-semver@users.noreply.github.com"]
+    name, email = host_adapter(remote_address())["identity"]()
+    return ["-c", f"user.name={name}", "-c", f"user.email={email}"]
 
 
 def fix_missing_bumps(config, base, head, fixable):
@@ -838,14 +978,14 @@ def fix_missing_bumps(config, base, head, fixable):
         for path in bump_written_paths(config, subdir):
             if path not in paths:
                 paths.append(path)
-        _, old, new, _ = bump_component(config, subdir=subdir, bump_type="patch")
+        old, new = bump_component(config, subdir=subdir, bump_type="patch")
         assert parse_version(new) > base_tuple, (new, base_tuple)
         raised.append((subdir or "root", old, new))
 
     summary = ", ".join(f"{label} {old} -> {new}" for label, old, new in raised)
     message = f"chore: bump version ({summary})"
     git("add", "--", *paths)
-    git(*commit_identity_args(), "commit", "-m", message)
+    git(*identity_args(), "commit", "-m", message)
     sha = git("rev-parse", "HEAD").stdout.strip()
     print(f"Committed {sha}: {message}")
     return raised, sha
@@ -853,14 +993,17 @@ def fix_missing_bumps(config, base, head, fixable):
 
 # ── Pushing the fix ─────────────────────────────────────────────────────────
 
-PUSH_REMOTE = "origin"
-TOKEN_HEADER_KEY = "http.https://github.com/.extraheader"
+def remote_address():
+    """The address of the repository's remote as its config states it, ""
+    when there is none."""
+    return git("config", "--get", f"remote.{PUSH_REMOTE}.url",
+               check=False).stdout.strip()
 
 
 # ── Default branch ──────────────────────────────────────────────────────────
 #
-# A version exists only for a commit on the default branch: every path that
-# creates a version tag first asks require_on_default_branch. The default
+# A version exists only for a commit on the default branch: release asks
+# require_on_default_branch before it tags. The default
 # branch is the config's "default_branch" when stated, else origin/HEAD (the
 # local symbolic ref, else the remote's own HEAD), and its tip is as the
 # remote has it. Reachability is `git merge-base --is-ancestor`. There is no
@@ -975,84 +1118,55 @@ def require_on_default_branch(config, rev="HEAD"):
 #
 # An installer (git-vendored) installs a tool at an unreleased ref for one
 # run, for a test, under VENDORED_OVERRIDES. A version built or tested that
-# way is not released: every path that creates or pushes a version tag or
-# creates a release first asks require_no_override, which only checks that
-# the variable is non-empty (its value is neither parsed nor printed).
+# way is not released: release first asks require_no_override, which only
+# checks that the variable is non-empty (its value is neither parsed nor
+# printed).
 #
 # An empty value is no value, as git-vendored's installer (overrides_value)
 # reads it.
-OVERRIDES_VARS = ("VENDORED_OVERRIDES",)
-
-
-def active_override():
-    """The first override variable set non-empty, else None."""
-    return next((name for name in OVERRIDES_VARS if os.environ.get(name)),
-                None)
-
-
-def override_refusal():
-    """The refusal message while a dependency override is active, else None."""
-    name = active_override()
-    if name is None:
-        return None
-    return (f"refusing to tag or release: a dependency override is active "
-            f"({name} is set); run again without {name}")
+OVERRIDES_VAR = "VENDORED_OVERRIDES"
 
 
 def require_no_override():
     """Raise SemverError while a dependency override is active."""
-    reason = override_refusal()
-    if reason:
-        raise SemverError(reason)
-
-
-def require_bump_tags_default_branch(config):
-    """Before a bump that tags: HEAD on the default branch, checked out as it.
-
-    The bump commit is made on the current branch and pushed to it, so that
-    branch must be the default branch and HEAD must already be on it.
-    """
-    branch = require_on_default_branch(config, "HEAD")
-    current = git("symbolic-ref", "--quiet", "--short", "HEAD",
-                  check=False).stdout.strip()
-    if current != branch:
-        where = f"branch {current}" if current else "a detached HEAD"
+    if os.environ.get(OVERRIDES_VAR):
         raise SemverError(
-            f"refusing to tag: the bump commit would be made on {where}, not "
-            f"on the default branch {branch}; bump with --no-push and tag "
-            f"after it lands on {branch}")
+            f"refusing to tag or release: a dependency override is active "
+            f"({OVERRIDES_VAR} is set); run again without {OVERRIDES_VAR}")
 
 
-def token_header(token):
-    """The extraheader value actions/checkout writes for a token."""
-    basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-    return f"AUTHORIZATION: basic {basic}"
+def basic_auth(token):
+    """`token` as the remote's host takes it in git's basic authorization."""
+    pair = host_adapter(remote_address())["credentials"](token)
+    return base64.b64encode(pair.encode()).decode()
 
 
 def token_git_env(token):
-    """An environment that gives git `token` for github.com and nothing else.
+    """An environment that gives git `token` for the remote's host and
+    nothing else.
 
     The token travels as config in GIT_CONFIG_* variables, never on the
-    command line or in .git/config. The first, empty entry resets the
-    extraheader actions/checkout persisted (with GITHUB_TOKEN, whose pushes
-    start no workflow), the second adds the token's.
+    command line or in .git/config. The first, empty entry resets the header
+    a CI checkout persisted under the same key (with the run's own token,
+    whose pushes start no run), the second adds the token's.
     """
+    address = remote_address()
+    key = host_adapter(address)["header_key"](address)
     env = dict(os.environ)
     env.update({
         "GIT_TERMINAL_PROMPT": "0",
         "GIT_CONFIG_COUNT": "2",
-        "GIT_CONFIG_KEY_0": TOKEN_HEADER_KEY,
+        "GIT_CONFIG_KEY_0": key,
         "GIT_CONFIG_VALUE_0": "",
-        "GIT_CONFIG_KEY_1": TOKEN_HEADER_KEY,
-        "GIT_CONFIG_VALUE_1": token_header(token),
+        "GIT_CONFIG_KEY_1": key,
+        "GIT_CONFIG_VALUE_1": f"AUTHORIZATION: basic {basic_auth(token)}",
     })
     return env
 
 
 def redact(text, token):
-    """`text` with the token, its basic-auth form and its header removed."""
-    basic = token_header(token).split(" ", 2)[2]
-    for secret in (basic, token):
+    """`text` with the token and its basic-auth form removed."""
+    for secret in (basic_auth(token), token):
         text = text.replace(secret, "***")
     return text
 
@@ -1102,7 +1216,7 @@ def print_fix_commands(labels):
     """One `fix:` line per component label, naming the bump command."""
     for label in labels:
         command = bump_fix_command(None if label == "root" else label)
-        print(f"  fix: run `{command}` on the branch and push the commit")
+        print(f"  fix: run `{command}` on the branch, commit and push")
 
 
 def push_fix(raised, sha, args, reason):
@@ -1138,9 +1252,6 @@ def cmd_check_bump(args):
     head defaults to HEAD) for the root and every subdirectory component.
     The check itself is local and needs no token or network.
 
-    The config must set `"bump_on": "pull_request"`; any other value, or
-    none, is refused (bump-on-merge was removed in 0.6.0).
-
     Fixing mode (--fix/--no-fix, else `push_bump`, default on): when every failing component failed only
     because its version equals the base's, each is raised by a patch the
     way `bump` does it and one commit is made on top of the checked-out
@@ -1164,7 +1275,6 @@ def cmd_check_bump(args):
     bump, and the pushed commit's own run is the one that can pass).
     """
     config = load_config(args.config)
-    require_bump_on(config, args.config)
     base = getattr(args, "base", None) or os.environ.get("CICD_BASE", "")
     head = getattr(args, "head", None) or os.environ.get("CICD_HEAD", "") or "HEAD"
     if not base:
@@ -1175,11 +1285,10 @@ def cmd_check_bump(args):
     verify_commit(head)
 
     changed = get_changed_files_between(base, head)
-    components = [(None, config)] + list(get_subdirectories(config).items())
     ok = True
     fixable = []
     unfixable = []
-    for subdir, effective in components:
+    for subdir, effective in get_components(config):
         passed, lines, can_fix = check_bump_component(
             changed, base, head, effective, subdir)
         ok = ok and passed
@@ -1215,196 +1324,175 @@ def cmd_check_bump(args):
     return 1
 
 
-def push_tags(tags):
-    """Push each of `tags` to origin by name, never forced.
-
-    Not `git push --tags`: that would also push any other local tag, such
-    as a stale `latest`, and fail on "would clobber existing tag".
-    """
-    for tag in tags:
-        git("push", PUSH_REMOTE, tag, check=True)
-
-
 def cmd_bump(args):
-    """Bump version, update files, commit, tag, push."""
+    """Raise a component's version in the files that hold it. Files only: the
+    commit is the caller's, and the tag is release's, after the merge."""
     config = load_config(args.config)
-    subdir = getattr(args, "subdir", None)
-    bump_type = args.bump_type or "patch"
-
-    if not args.no_commit and not args.no_push:
-        require_no_override()
-        require_bump_tags_default_branch(config)
-
-    _, _, new_version, tag = bump_component(
-        config, subdir=subdir, bump_type=bump_type, description=args.description
-    )
-
-    if args.no_commit:
-        print(f"\nVersion bumped to {new_version} (files only, no commit)")
-        return
-
-    # Commit
-    git("add", "-A")
-    git("commit", "-m", f"chore: bump version to {tag}")
-    print(f"Committed: chore: bump version to {tag}")
-
-    if args.no_push:
-        print(f"\nVersion bumped to {new_version} (no push)")
-        return
-
-    # Tag
-    git("tag", "-a", tag, "-m", tag)
-    print(f"Tagged: {tag}")
-
-    # Push the commit, then the new tag by name (never forced, never --tags)
-    git("push", check=True)
-    push_tags([tag])
-    print(f"\nVersion bumped to {new_version} and pushed")
+    _, new_version = bump_component(
+        config, subdir=args.subdir, bump_type=args.bump_type,
+        description=args.description)
+    print(f"\nVersion bumped to {new_version}: commit the changed files")
 
 
-def cmd_bump_all(args):
-    """Check all components and bump those with changes since the given commit.
+# ── Releasing ───────────────────────────────────────────────────────────────
+#
+# The one place that creates and pushes a version tag. Tagging is git and
+# names no host. The release page is the host's: it is made after the tags
+# are pushed, and one that fails leaves them.
 
-    Iterates root config (if it has files/updates) and all subdirectory configs.
-    Produces a single commit with tags for each bumped component.
+ZERO_SHA = "0" * 40
+RELEASE_TRIGGERS = ("merge", "manual")
+# What a job of one's own may still offer in its form: none applies.
+REFUSED_INPUTS = ("BUMP_TYPE", "SUBDIRECTORY", "CHANGELOG_DESCRIPTION")
+
+
+def version_file_changed(base, landed, version_file):
+    """Did base..landed change version_file? True when it cannot be told."""
+    if not base or base == ZERO_SHA:
+        return True
+    return git("diff", "--quiet", base, landed, "--", version_file,
+               check=False).returncode != 0
+
+
+def plan_tags(config, landed, base):
+    """Work out the tags to create at `landed`. Returns (new, at_landed, errors).
+
+    `new` are the tags to create; `at_landed` the (label, tag) of version
+    tags already pointing at `landed`, which may lack a release page.
     """
-    config = load_config(args.config)
-    since = args.since
-    if not since:
-        raise SemverError("--since is required for bump-all")
-    bump_type = args.bump_type or "patch"
-
-    changed = get_changed_files(since)
-    if not changed:
-        print("No files changed")
-        return
-
-    triggered = []  # root (None) and subdirectory names, in config order
-
-    # Check root config
-    if config.get("files"):
-        matches = check_files_changed(changed, config["files"])
-        if matches:
-            for filepath, pattern in matches:
-                print(f"Root matched: {filepath} (pattern: {pattern})")
-            triggered.append(None)
-
-    # Check subdirectories
-    for name, subconfig in get_subdirectories(config).items():
-        if subconfig.get("files"):
-            matches = check_files_changed(changed, subconfig["files"])
-            if matches:
-                for filepath, pattern in matches:
-                    print(f"{name} matched: {filepath} (pattern: {pattern})")
-                triggered.append(name)
-
-    if not triggered:
-        print("No components triggered")
-        return
-
-    if not args.no_commit and not args.no_push:
-        require_no_override()
-        require_bump_tags_default_branch(config)
-
-    bumps = [  # list of (subdir, old_ver, new_ver, tag)
-        bump_component(config, subdir=name, bump_type=bump_type,
-                       description=args.description)
-        for name in triggered
-    ]
-
-    if args.no_commit:
-        print(f"\nBumped {len(bumps)} component(s) (files only, no commit)")
-        return
-
-    # Single commit for all bumps
-    tags = [tag for _, _, _, tag in bumps]
-    tags_str = ", ".join(tags)
-    git("add", "-A")
-    git("commit", "-m", f"chore: bump version {tags_str}")
-    print(f"Committed: chore: bump version {tags_str}")
-
-    if args.no_push:
-        print(f"\nBumped {len(bumps)} component(s) (no push)")
-        return
-
-    # Create tags
-    for _, _, _, tag in bumps:
-        git("tag", "-a", tag, "-m", tag)
-    print(f"Tagged: {tags_str}")
-
-    # Push the commit, then the new tags by name (never forced, never --tags)
-    git("push", check=True)
-    push_tags(tags)
-    print(f"\nBumped {len(bumps)} component(s) and pushed")
+    new, at_landed, errors = [], [], []
+    for subdir, effective in get_components(config):
+        label = subdir or "root"
+        version_file = get_version_file(effective)
+        version = read_version_at(landed, version_file)
+        if version is None:
+            print(f"{label}: no {version_file} at {landed[:12]}, skipping")
+            continue
+        if _try_parse_version(version) is None:
+            errors.append(f"{label}: {version_file} holds {version!r}, "
+                          "not a valid X.Y.Z version")
+            continue
+        tag = format_tag(version, subdir)
+        holder = tag_commit(tag)
+        if holder is None:
+            print(f"{label}: {tag} is not tagged yet, tagging {landed[:12]}")
+            new.append(tag)
+        elif holder == landed:
+            at_landed.append((label, tag))
+        elif is_ancestor(holder, landed):
+            print(f"{label}: {tag} is already released (at {holder[:12]})")
+        elif not version_file_changed(base, landed, version_file):
+            print(f"{label}: {tag} is tagged at {holder[:12]} and this merge "
+                  f"did not change {version_file}; nothing to release")
+        else:
+            errors.append(
+                f"{label}: this merge set {version_file} to {version}, but "
+                f"{tag} is already tagged at {holder}, which is not this "
+                f"commit or an ancestor of it (two pull requests bumped to "
+                f"the same version?). Raise the version to one that is not "
+                f"tagged in a new pull request "
+                f"(`{bump_fix_command(subdir)}`) and merge it.")
+    return new, at_landed, errors
 
 
-def cmd_tag(args):
-    """Create version tags from VERSION files.
+def wants_release_page(config):
+    """The config's "release_page": whether a tag gets a page (default true)."""
+    value = config.get("release_page", True)
+    if not isinstance(value, bool):
+        raise SemverError(f"release_page is {json.dumps(value)}; it must be "
+                          "true or false")
+    return value
 
-    Reads the current version from each component's version_file and creates
-    annotated tags. Idempotent: if the tag for a component's current version
-    already exists (at any commit), it is skipped — this is the expected case
-    in a monorepo where only the bumped component has a new version.
+
+def make_release_pages(new, at_landed):
+    """Make the page of each tag that has none; returns the tags given one.
+
+    Raises SemverError at the first that fails: every tag is pushed by then
+    and stays, and the next run at the commit makes the pages still missing.
+    """
+    address = remote_address()
+    host = HOSTS.get(host_name(address), {})
+    if "make_page" not in host:
+        print(f"No release page: git-semver knows none on {PUSH_REMOTE}'s host")
+        return []
+    made = []
+    for label, tag in [(None, tag) for tag in new] + at_landed:
+        has_page, why = host["has_page"](address, tag)
+        if why is not None:
+            raise SemverError(f"cannot tell whether {tag} has a release page "
+                              f"(the tag is pushed and stays): {why}")
+        if has_page:
+            print(f"{label}: {tag} is already released" if label
+                  else f"{tag} already has a release page")
+            continue
+        print(f"{label}: {tag} is already tagged, no release page: creating "
+              "it" if label else f"Creating release for {tag}")
+        why = host["make_page"](address, tag)
+        if why is not None:
+            raise SemverError(f"no release page for {tag} (the tag is pushed "
+                              f"and stays; run release again at this commit "
+                              f"for the page): {why}")
+        made.append(tag)
+    return made
+
+
+def cmd_release(args):
+    """Tag the versions the landed commit raised, push the tags, then make
+    their release pages.
+
+    The commit is CICD_HEAD (else HEAD) and the one before the merge
+    CICD_BASE; CICD_TRIGGER must be merge or manual. Everything is checked
+    before the first tag: no override is active, no version is tagged at an
+    unrelated commit, and the commit is on the default branch. Never bumps,
+    commits, pushes to a branch, or moves or forces a tag.
     """
     require_no_override()
+    trigger = os.environ.get("CICD_TRIGGER", "")
+    if trigger not in RELEASE_TRIGGERS:
+        given = f"is {trigger!r}" if trigger else "is not set"
+        raise SemverError(f"release runs on a merge or by hand: CICD_TRIGGER "
+                          f"must be merge or manual, and {given}")
     config = load_config(args.config)
-    subdir = getattr(args, "subdir", None)
+    with_page = wants_release_page(config)
+    inputs = [name.lower() for name in REFUSED_INPUTS
+              if os.environ.get(f"CICD_INPUT_{name}")]
+    if inputs:
+        raise SemverError(
+            f"input(s) {', '.join(inputs)} do not apply: a pull request "
+            "raises the version (`git-semver bump <patch|minor|major>`), and "
+            "release only tags the current commit")
 
-    components = []  # list of (subdir, version, tag_name)
+    head = os.environ.get("CICD_HEAD") or "HEAD"
+    verify_commit(head)
+    landed = git("rev-parse", f"{head}^{{commit}}").stdout.strip()
+    print(f"Releasing {landed[:12]} ({trigger})")
+    new, at_landed, errors = plan_tags(
+        config, landed, os.environ.get("CICD_BASE", ""))
+    if errors:
+        for error in errors:
+            say("error", error)
+        print("Nothing was tagged or pushed.")
+        return 1
+    if not new and not at_landed:
+        print("Nothing to release: every version is already tagged")
+        return 0
+    require_on_default_branch(config, landed)
 
-    if subdir:
-        effective = get_subdir_config(config, subdir)
-        version = read_version(get_version_file(effective))
-        components.append((subdir, version, format_tag(version, subdir)))
+    identity = identity_args() if new else []
+    for tag in new:
+        git(*identity, "tag", "-a", tag, "-m", tag, landed)
+    # By name, never forced: `git push --tags` would also push any other
+    # local tag, such as a stale `latest`.
+    for tag in new:
+        git("push", PUSH_REMOTE, tag)
+        print(f"Tagged {tag} at {landed[:12]} and pushed it")
+    pages = make_release_pages(new, at_landed) if with_page else []
+    released = new + [tag for tag in pages if tag not in new]
+    if released:
+        print(f"Released {', '.join(released)} at {landed[:12]}")
     else:
-        # Root config (if it has a version_file)
-        root_vf = get_version_file(config)
-        if Path(root_vf).exists():
-            version = read_version(root_vf)
-            components.append((None, version, format_tag(version)))
-
-        # All subdirectories
-        for name, subconfig in get_subdirectories(config).items():
-            vf = get_version_file(subconfig)
-            if Path(vf).exists():
-                version = read_version(vf)
-                components.append((name, version, format_tag(version, name)))
-
-    if not components:
-        print("No version files found")
-        return
-
-    to_create = []  # list of (label, tag_name)
-    for comp_subdir, version, tag_name in components:
-        # If a tag for this version already exists (at any commit), skip it.
-        # In a monorepo only the bumped component has a new version; untouched
-        # components still point at their prior tag, which is expected — not an error.
-        label = comp_subdir or "root"
-        result = git("tag", "-l", tag_name, check=False)
-        if result.stdout.strip() == tag_name:
-            print(f"Tag {tag_name} already exists ({label}), skipping")
-            continue
-        to_create.append((label, tag_name))
-
-    if to_create:
-        require_on_default_branch(config, "HEAD")
-
-    tags_created = []
-    for label, tag_name in to_create:
-        git("tag", "-a", tag_name, "-m", tag_name)
-        print(f"Tagged {label}: {tag_name}")
-        tags_created.append(tag_name)
-
-    if not tags_created:
-        print("No tags created")
-        return
-
-    tags_str = ", ".join(tags_created)
-    print(f"Created tags: {tags_str}")
-
-    if getattr(args, "push", False):
-        push_tags(tags_created)
-        print("Tags pushed")
+        print("Nothing to release: every version is already tagged")
+    return 0
 
 
 # Tag names format_tag produces: v<X.Y.Z> (root) or <subdir>/v<X.Y.Z>.
@@ -1433,8 +1521,8 @@ def version_tags_at(ref):
 def cmd_releasable(args):
     """Exit 0 when a commit (default HEAD) is on the default branch, else refuse.
 
-    The check every tagging path makes, for a script that tags or releases
-    by other means. Reads the config when there is one.
+    The check release makes, for a script that tags or releases by other
+    means. Reads the config when there is one.
     """
     ref = getattr(args, "ref", None) or "HEAD"
     path = args.config or CONFIG_PATH
@@ -1674,7 +1762,8 @@ HELP_LABELS = (LABELS_FILE, "the labels on released versions, at the root "
                "of the working tree (format 1, templates/labels.schema)")
 HELP_GIT_ONLY = ("(none)", "reads no file: the answer comes from git (the "
                  "commit and its tags)")
-HELP_ERROR = (1, "an error, said on stderr as Error: ...")
+HELP_ERROR = (1, "an error, said on stderr as error: ... (in a CI run, as "
+              "an annotation)")
 HELP_USAGE = (2, "the command line is wrong")
 HELP_FILES = {
     "git-semver": [HELP_CONFIG, HELP_VERSION_RW, HELP_CHANGELOG,
@@ -1682,9 +1771,9 @@ HELP_FILES = {
     "version": [HELP_CONFIG, HELP_VERSION],
     "check": [HELP_CONFIG],
     "bump": [HELP_CONFIG, HELP_VERSION_RW, HELP_CHANGELOG, HELP_UPDATES],
-    "bump-all": [HELP_CONFIG, HELP_VERSION_RW, HELP_CHANGELOG,
-                 HELP_UPDATES],
-    "tag": [HELP_CONFIG, HELP_VERSION],
+    "release": [HELP_CONFIG, ("<version_file>", "each component's version "
+                              "(default VERSION), read through git at the "
+                              "landed commit")],
     "released": [HELP_GIT_ONLY],
     "releasable": [(CONFIG_PATH, "read when it exists, for default_branch "
                     "(else the remote's HEAD)")],
@@ -1706,10 +1795,13 @@ HELP_EXIT = {
     "check": [(0, "a bump is needed"), (1, "no bump is needed, or an "
               "error"), HELP_USAGE],
     "bump": [(0, "the version was raised"), HELP_ERROR, HELP_USAGE],
-    "bump-all": [(0, "every triggered component was raised (or none "
-                  "was)"), HELP_ERROR, HELP_USAGE],
-    "tag": [(0, "the tags were made (or were there)"), HELP_ERROR,
-            HELP_USAGE],
+    "release": [(0, "the landed commit's versions are tagged and have their "
+                 "release pages (or there was nothing to release)"),
+                (1, "refused, with nothing tagged: a trigger other than merge "
+                 "or manual, a manual input, an override active, a commit not "
+                 "on the default branch, a version already tagged at another "
+                 "commit; or a tag, push or release page failed (a pushed tag "
+                 "stays)"), HELP_USAGE],
     "released": [(0, "the version tags at the commit were printed (none "
                   "is no error)"), HELP_ERROR, HELP_USAGE],
     "releasable": [(0, "the commit is on the default branch"),
@@ -1762,7 +1854,11 @@ def build_parser():
     check_parser.add_argument("--subdir", default=None, help="Subdirectory name")
 
     # bump
-    bump_parser = add("bump", help="Bump version")
+    bump_parser = add(
+        "bump", help="Raise the version, in files only",
+        description="Raise the version in the files that hold it and add a "
+        "changelog entry. Files only: commit them in the pull request; "
+        "release tags the version after the merge.")
     bump_parser.add_argument(
         "bump_type", nargs="?", default="patch",
         choices=["patch", "minor", "major"],
@@ -1770,33 +1866,14 @@ def build_parser():
     )
     bump_parser.add_argument("--subdir", default=None, help="Subdirectory name")
     bump_parser.add_argument("--description", default=None, help="Changelog description override")
-    bump_parser.add_argument("--no-push", action="store_true", help="Skip tag and push")
-    bump_parser.add_argument("--no-commit", action="store_true", help="Skip commit and push")
 
-    # bump-all
-    bump_all_parser = add(
-        "bump-all", help="Check and bump all triggered components",
-    )
-    bump_all_parser.add_argument(
-        "bump_type", nargs="?", default="patch",
-        choices=["patch", "minor", "major"],
-        help="Bump type (default: patch)",
-    )
-    bump_all_parser.add_argument(
-        "--since", required=True, help="Commit ref to diff since",
-    )
-    bump_all_parser.add_argument(
-        "--description", default=None, help="Changelog description override",
-    )
-    bump_all_parser.add_argument("--no-push", action="store_true", help="Skip tag and push")
-    bump_all_parser.add_argument(
-        "--no-commit", action="store_true", help="Skip commit and push",
-    )
-
-    # tag
-    tag_parser = add("tag", help="Create version tags from VERSION files")
-    tag_parser.add_argument("--push", action="store_true", help="Push tags after creation")
-    tag_parser.add_argument("--subdir", default=None, help="Subdirectory name (tags all if omitted)")
+    # release
+    add("release", help="Tag and release what the landed commit raised",
+        description="Tag the landed commit with each version that has no tag "
+        "yet, push the tags by name, then make the host's release page of "
+        "each version tag of the commit that has none (release_page: false "
+        "in the config: no pages). A step of a git-cicd job on a merge or by "
+        "hand: reads CICD_TRIGGER, CICD_HEAD and CICD_BASE.")
 
     # released
     released_parser = add(
@@ -1903,8 +1980,7 @@ def main():
         "version": cmd_version,
         "check": cmd_check,
         "bump": cmd_bump,
-        "bump-all": cmd_bump_all,
-        "tag": cmd_tag,
+        "release": cmd_release,
         "released": cmd_released,
         "releasable": cmd_releasable,
         "build-name": cmd_build_name,
@@ -1919,7 +1995,7 @@ def main():
         if isinstance(result, int):
             sys.exit(result)
     except SemverError as e:
-        print(f"Error: {e}", file=sys.stderr)
+        say("error", str(e))
         sys.exit(1)
 
 

@@ -6,18 +6,17 @@ Generated from each command's `--help` by `tests/test_cli_md.py`; do not edit. R
 
 ```text
 usage: git-semver [-h] [--config CONFIG]
-                  {version,check,bump,bump-all,tag,released,releasable,build-name,label,unlabel,labels,check-bump}
+                  {version,check,bump,release,released,releasable,build-name,label,unlabel,labels,check-bump}
                   ...
 
 Config-driven semantic versioning for git repos
 
 positional arguments:
-  {version,check,bump,bump-all,tag,released,releasable,build-name,label,unlabel,labels,check-bump}
+  {version,check,bump,release,released,releasable,build-name,label,unlabel,labels,check-bump}
     version             Print current version
     check               Check if bump is needed
-    bump                Bump version
-    bump-all            Check and bump all triggered components
-    tag                 Create version tags from VERSION files
+    bump                Raise the version, in files only
+    release             Tag and release what the landed commit raised
     released            Print the version tags released at a commit
     releasable          Exit 0 when a commit is on the default branch (may be
                         tagged)
@@ -78,7 +77,7 @@ FILES
 
 EXIT STATUS
   0  the version was printed
-  1  an error, said on stderr as Error: ...
+  1  an error, said on stderr as error: ... (in a CI run, as an annotation)
   2  the command line is wrong
 ```
 
@@ -109,10 +108,11 @@ EXIT STATUS
 
 ```text
 usage: git-semver bump [-h] [--subdir SUBDIR] [--description DESCRIPTION]
-                       [--no-push] [--no-commit]
                        [{patch,minor,major}]
 
-Bump version
+Raise the version in the files that hold it and add a changelog entry. Files
+only: commit them in the pull request; release tags the version after the
+merge.
 
 positional arguments:
   {patch,minor,major}   Bump type (default: patch)
@@ -122,8 +122,6 @@ options:
   --subdir SUBDIR       Subdirectory name
   --description DESCRIPTION
                         Changelog description override
-  --no-push             Skip tag and push
-  --no-commit           Skip commit and push
 
 FILES
   .vendored/configs/git-semver.json
@@ -140,72 +138,38 @@ FILES
 
 EXIT STATUS
   0  the version was raised
-  1  an error, said on stderr as Error: ...
+  1  an error, said on stderr as error: ... (in a CI run, as an annotation)
   2  the command line is wrong
 ```
 
-## git-semver bump-all
+## git-semver release
 
 ```text
-usage: git-semver bump-all [-h] --since SINCE [--description DESCRIPTION]
-                           [--no-push] [--no-commit]
-                           [{patch,minor,major}]
+usage: git-semver release [-h]
 
-Check and bump all triggered components
-
-positional arguments:
-  {patch,minor,major}   Bump type (default: patch)
+Tag the landed commit with each version that has no tag yet, push the tags by
+name, then make the host's release page of each version tag of the commit that
+has none (release_page: false in the config: no pages). A step of a git-cicd
+job on a merge or by hand: reads CICD_TRIGGER, CICD_HEAD and CICD_BASE.
 
 options:
-  -h, --help            show this help message and exit
-  --since SINCE         Commit ref to diff since
-  --description DESCRIPTION
-                        Changelog description override
-  --no-push             Skip tag and push
-  --no-commit           Skip commit and push
+  -h, --help  show this help message and exit
 
 FILES
   .vendored/configs/git-semver.json
       the config: the root component and one per subdirectory (--config
       names another)
   <version_file>
-      a component's version, X.Y.Z (default VERSION), read and raised
-  <changelog file>
-      written on a bump when changelog is enabled (default CHANGELOG.md,
-      <subdir>/CHANGELOG.md)
-  <updates files>
-      the files the component's updates names, rewritten with the new
-      version
+      each component's version (default VERSION), read through git at the
+      landed commit
 
 EXIT STATUS
-  0  every triggered component was raised (or none was)
-  1  an error, said on stderr as Error: ...
-  2  the command line is wrong
-```
-
-## git-semver tag
-
-```text
-usage: git-semver tag [-h] [--push] [--subdir SUBDIR]
-
-Create version tags from VERSION files
-
-options:
-  -h, --help       show this help message and exit
-  --push           Push tags after creation
-  --subdir SUBDIR  Subdirectory name (tags all if omitted)
-
-FILES
-  .vendored/configs/git-semver.json
-      the config: the root component and one per subdirectory (--config
-      names another)
-  <version_file>
-      a component's version, X.Y.Z (default VERSION, <subdir>/VERSION for a
-      subdirectory)
-
-EXIT STATUS
-  0  the tags were made (or were there)
-  1  an error, said on stderr as Error: ...
+  0  the landed commit's versions are tagged and have their release pages
+     (or there was nothing to release)
+  1  refused, with nothing tagged: a trigger other than merge or manual, a
+     manual input, an override active, a commit not on the default branch, a
+     version already tagged at another commit; or a tag, push or release
+     page failed (a pushed tag stays)
   2  the command line is wrong
 ```
 
@@ -228,7 +192,7 @@ FILES
 
 EXIT STATUS
   0  the version tags at the commit were printed (none is no error)
-  1  an error, said on stderr as Error: ...
+  1  an error, said on stderr as error: ... (in a CI run, as an annotation)
   2  the command line is wrong
 ```
 
@@ -305,7 +269,7 @@ FILES
 
 EXIT STATUS
   0  the label was written
-  1  an error, said on stderr as Error: ...
+  1  an error, said on stderr as error: ... (in a CI run, as an annotation)
   2  the command line is wrong
 ```
 
@@ -331,7 +295,7 @@ FILES
 
 EXIT STATUS
   0  the label was removed, or was not there
-  1  an error, said on stderr as Error: ...
+  1  an error, said on stderr as error: ... (in a CI run, as an annotation)
   2  the command line is wrong
 ```
 
@@ -357,7 +321,7 @@ FILES
 
 EXIT STATUS
   0  the labels were listed
-  1  an error, said on stderr as Error: ...
+  1  an error, said on stderr as error: ... (in a CI run, as an annotation)
   2  the command line is wrong
 ```
 
@@ -405,36 +369,4 @@ EXIT STATUS
   1  a component changed without raising its version (also when a fix commit
      was made), or an error
   2  the command line is wrong
-```
-
-## release
-
-```text
-usage: release [-h]
-
-Tag and release the versions the landed commit raised: run with no
-arguments from a git-cicd job on a merge or a manual run. For each
-component whose version has no tag yet, an annotated tag at the landed
-commit, pushed by name; then a GitHub release page for each version tag of
-the landed commit that has none. It never bumps, commits or pushes to the
-branch.
-
-options:
-  -h, --help  show this help message and exit
-
-FILES
-  .vendored/configs/git-semver.json
-      the config: the components, their version files and "bump_on":
-      "pull_request" (any other value is refused)
-  <version_file>
-      each component's version (default VERSION), read through git at the
-      landed commit and the one before it
-
-EXIT STATUS
-  0  the landed commit's versions are tagged and released (or there was
-     nothing to release)
-  1  refused or failed: a trigger other than merge or manual, a manual
-     input given, an override active, a commit not on the default branch,
-     a version already tagged at another commit, a failed tag, push or
-     release page, or an argument other than -h/--help
 ```

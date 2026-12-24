@@ -59,8 +59,7 @@
 # A package that has its own <package>/ci/test.sh (git-vendored: its gate is
 # a coverage run with a subprocess hook, pyyaml, GIT_VENDORED_ROOT and a
 # per-file 99% check besides the total; git-semver: coverage with subprocess
-# measurement, pyyaml, and a 99% check of git-semver and release in total and
-# per file) is handed to it instead: that script
+# measurement, pyyaml, and a 99% check of git-semver) is handed to it instead: that script
 # runs from the package's directory, with the token sentinels below, and runs
 # the package's pytest and bats suites at the package's own gate; its exit
 # code counts like any other suite's. A package without one (git-cicd) takes

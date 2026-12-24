@@ -121,7 +121,9 @@ class TestGetSubdirectories:
             "files": [],
             "updates": {},
             "changelog": True,
-            "install": {"on_merge": True},
+            "push_bump": True,
+            "default_branch": "main",
+            "release_page": False,
         }
         assert git_semver.get_subdirectories(config) == {}
 
@@ -154,13 +156,17 @@ class TestGetSubdirectories:
         subdirs = git_semver.get_subdirectories(config)
         assert set(subdirs.keys()) == {"frontend", "backend"}
 
-    def test_install_not_detected_as_subdir(self):
-        config = {
-            "files": [],
-            "updates": {},
-            "install": {"on_merge": True, "automerge": True},
-        }
-        assert git_semver.get_subdirectories(config) == {}
+    def test_components_are_the_root_and_the_subdirectories(self):
+        config = {"files": [], "frontend": {"files": ["f"]}}
+        assert git_semver.get_components(config) == [
+            (None, config), ("frontend", {"files": ["f"]})]
+
+    def test_a_config_that_is_no_object_is_refused(self, tmp_path):
+        path = tmp_path / "c.json"
+        path.write_text("[]")
+        with pytest.raises(git_semver.SemverError,
+                           match="the top level must be an object"):
+            git_semver.load_config(path)
 
 
 class TestGetSubdirConfig:
