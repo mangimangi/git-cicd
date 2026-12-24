@@ -83,15 +83,14 @@ install() {
 @test "VENDOR_REF names the tag over the argument" {
     VENDOR_REF=v2.0.0 install 1.0.0
     [ "$status" -eq 0 ]
-    grep -qx "fetch v2.0.0 git-cicd" "$LOG"
-    ! grep -q "fetch v1.0.0" "$LOG"
+    grep -qx "fetch git-cicd/v2.0.0 git-cicd" "$LOG"
+    ! grep -q "fetch git-cicd/v1.0.0" "$LOG"
     [[ "$output" == "Installing git-cicd v$VERSION from mangimangi/git-cicd"* ]]
 }
 
 @test "an upgrade replaces the code, keeps the config and regenerates" {
     mkdir -p "$INSTALL_DIR/templates" .github/workflows .vendored/configs
     echo "old tool" > "$INSTALL_DIR/git-cicd"
-    echo "old template" > "$INSTALL_DIR/templates/workflow.yml"
     echo "old workflow" > .github/workflows/git-cicd.yml
     # the single Manual workflow of 0.4.2, and a manual workflow of a job
     # that is gone
@@ -123,7 +122,6 @@ before, after, template = (json.load(open(p)) for p in sys.argv[1:])
 assert after.pop("_vendor") == template["_vendor"]
 assert after == before, after
 PY
-    [ ! -e "$INSTALL_DIR/templates/workflow.yml" ]
     [ ! -e .github/workflows/git-cicd.yml ]
     grep -q "0 3 \* \* \*" .github/workflows/git-cicd-cron.yml
     # exactly the expected files: one per trigger the config uses and one

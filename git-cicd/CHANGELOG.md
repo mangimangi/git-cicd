@@ -2,6 +2,18 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.17.0] - 2026-12-24
+
+### Upgrading
+- Nothing to do under git-vendored 0.4.0 or later. `install.sh` given another package's tag (`git-vendored/v0.5.0`) fails, where it installed git-cicd at that commit with a warning. Run by hand without `VENDOR_CHECKOUT`, it hands `gh` `GITHUB_TOKEN` when it is set, before `GH_TOKEN`.
+
+### Removed
+- `install.sh`: the version form of git-vendored before 0.4.0, and the clean-up of the old `templates/workflow.yml` (gcd-a00c)
+
+### Fixed
+- `install.sh` reads a bare version `X.Y.Z` or `vX.Y.Z` from the tag `git-cicd/vX.Y.Z`; it asked for the root tag `vX.Y.Z`, which no release has (gcd-a00c)
+- `install.sh` refuses another package's tag, and takes the token for a download as git-vendored does, `GITHUB_TOKEN` then `GH_TOKEN` (gcd-a00c)
+
 ## [0.16.0] - 2026-12-24
 
 ### Upgrading

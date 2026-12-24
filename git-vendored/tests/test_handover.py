@@ -192,25 +192,25 @@ class TestHandsOver:
         assert log(adopter)["handover"] == "0.2.0"
         assert run_handover(["all", "--force", "--version", "0.2.0"]) == 0
 
-    def test_repo_from_config_vendor_block(self, gv, adopter):
-        os.remove(".vendored/manifests/git-vendored.registry")
-        (adopter / ".vendored/configs/git-vendored.json").write_text(
-            json.dumps({"_vendor": {"repo": gv.url}}))
-        assert run_handover(["all"]) == 0
-        assert log(adopter)["handover"] == "0.2.0"
-
-    def test_repo_from_config_top_level(self, gv, adopter):
-        os.remove(".vendored/manifests/git-vendored.registry")
-        (adopter / ".vendored/configs/git-vendored.json").write_text(
-            json.dumps({"repo": gv.url}))
-        assert run_handover(["all"]) == 0
-
 
 # ── when it does not ──────────────────────────────────────────────────────
 
 class TestNoHandover:
+    @pytest.mark.parametrize("text", [None, "not json", "[]", "{}"])
+    def test_no_registry_that_names_a_repo(self, gv, adopter, monkeypatch,
+                                           text):
+        path = adopter / ".vendored/manifests/git-vendored.registry"
+        path.unlink()
+        if text is not None:
+            path.write_text(text)
+        (adopter / ".vendored/configs/git-vendored.json").write_text(
+            json.dumps({"_vendor": {"repo": gv.url}, "repo": gv.url}))
+        calls = spy_run(monkeypatch)
+        assert inst.handover(["all"]) is None
+        assert calls == []
+
     @pytest.mark.parametrize("argv", [
-        ["--list"], ["all", "--post-install-only"], ["--help"], ["-h"],
+        ["--list"], ["--help"], ["-h"],
         ["tool"], ["owner/tool"], [], ["  "],
     ])
     def test_skipped(self, gv, adopter, monkeypatch, argv):

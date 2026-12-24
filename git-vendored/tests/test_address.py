@@ -224,16 +224,6 @@ class TestRefreshRegistry:
                                            "protected": ["p"]}
         assert inst.load_config()["vendors"]["a"]["package"] == "a"
 
-    def test_migrate_config_keeps_package(self, tmp_path, monkeypatch):
-        monkeypatch.chdir(tmp_path)
-        (tmp_path / ".vendored").mkdir()
-        raw = {"vendors": {"a": {"repo": "o/r", "package": "a",
-                                 "protected": ["p"], "own": 1}}}
-        (tmp_path / ".vendored" / "config.json").write_text(json.dumps(raw))
-        inst.migrate_config(raw)
-        assert inst.read_registry("a")["package"] == "a"
-
-
 # ── end to end: two packages of one repository ────────────────────────────
 
 @pytest.fixture

@@ -74,13 +74,6 @@ AT=refs/tags/git-semver
     [ "$(cat .vendored/pkg/git-semver/release)" = "curl:$RAW/$AT/v1.2.3/git-semver/release" ]
 }
 
-@test "git-vendored before 0.4.0 (VENDOR_REF v<tag>, the tag in \$1) installs the tag" {
-    export VENDOR_REF=vgit-semver/v1.2.3
-    run bash "$ROOT/install.sh" git-semver/v1.2.3
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"Installing git-semver v1.2.3 from"* ]]
-}
-
 @test "a commit id is installed at that commit" {
     sha=0123456789abcdef0123456789abcdef01234567
     run bash "$ROOT/install.sh" "$sha"
@@ -127,6 +120,19 @@ AT=refs/tags/git-semver
     not_logged "curl "
 }
 
+@test "token order: GITHUB_TOKEN, then GH_TOKEN, is the token gh is handed (git-vendored's order)" {
+    stub gh 'echo "$GH_TOKEN" >> "$BATS_TEST_TMPDIR/token"; echo x | base64'
+    export GITHUB_TOKEN=gt GH_TOKEN=tok
+    run bash "$ROOT/install.sh" 1.2.3
+    [ "$status" -eq 0 ]
+    [ "$(sort -u "$BATS_TEST_TMPDIR/token")" = gt ]
+    rm "$BATS_TEST_TMPDIR/token"
+    unset GITHUB_TOKEN
+    run bash "$ROOT/install.sh" 1.2.3
+    [ "$status" -eq 0 ]
+    [ "$(sort -u "$BATS_TEST_TMPDIR/token")" = tok ]
+}
+
 @test "falls back to curl when GH_TOKEN is set but gh is missing" {
     export GH_TOKEN=t
     run bash "$ROOT/install.sh" 1.2.3
@@ -138,14 +144,6 @@ AT=refs/tags/git-semver
     gh_stub
     run bash "$ROOT/install.sh" 1.2.3
     not_logged "gh "
-}
-
-@test "removes scripts left by older versions" {
-    mkdir -p .vendored/pkg/git-semver
-    touch .vendored/pkg/git-semver/bump-and-release .vendored/pkg/git-semver/semver
-    run bash "$ROOT/install.sh" 1.2.3
-    [ ! -e .vendored/pkg/git-semver/bump-and-release ]
-    [ ! -e .vendored/pkg/git-semver/semver ]
 }
 
 @test "creates the config from the template when it is missing" {

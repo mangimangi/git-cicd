@@ -151,18 +151,6 @@ class TestPrivateFlag:
         assert registry(adopter, "tool")["private"] is True
         assert version(adopter, "tool") == "1.1.0"
 
-    def test_registry_only_in_the_config_is_marked(self, vendor_repo, adopter,
-                                                   monkeypatch):
-        repo = make_tool(vendor_repo, "tool")
-        _main(monkeypatch, repo.url)
-        reg_file = adopter / ".vendored" / "manifests" / "tool.registry"
-        reg = json.loads(reg_file.read_text())
-        reg_file.unlink()
-        (adopter / ".vendored" / "configs" / "tool.json").write_text(
-            json.dumps({"_vendor": reg}))
-        _main(monkeypatch, "tool", "--private")
-        assert registry(adopter, "tool")["private"] is True
-
     def test_already_private_is_not_rewritten(self, vendor_repo, adopter,
                                               monkeypatch, capsys):
         repo = make_tool(vendor_repo, "tool")

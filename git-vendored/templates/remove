@@ -104,9 +104,6 @@ def unstage_workflow_files():
 # config it generates the workflows from (gv-5bd7).
 GIT_CICD_PROGRAM = ".vendored/pkg/git-cicd/git-cicd"
 GIT_CICD_CONFIG = ".vendored/configs/git-cicd.json"
-# For a test only: with a value, the workflows are not regenerated (the
-# check-install control case shows what that leaves).
-NO_REGENERATE_ENV = "GIT_VENDORED_NO_REGENERATE"
 
 
 def git_cicd_installed():
@@ -140,10 +137,6 @@ def regenerate_workflows():
     exits non-zero).
     """
     if not git_cicd_installed():
-        return None
-    if os.environ.get(NO_REGENERATE_ENV):
-        print(f"git-cicd generate: not run ({NO_REGENERATE_ENV} is set, "
-              "for a test)")
         return None
     before = workflow_snapshot()
     try:

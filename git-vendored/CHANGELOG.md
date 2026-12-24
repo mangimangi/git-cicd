@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.9.0] - 2026-12-24
+
+### Upgrading
+- Nothing to do where every vendor has its `.vendored/manifests/<vendor>.registry`, as 0.8.0 leaves it. An empty `.vendored/config.json` (`{}` or `{"vendors": {}}`) is ignored; it may be deleted.
+- A `.vendored/config.json` that lists vendors stops every run in one line, before anything is written: `::error::.vendored/config.json lists vendors (tool), a registry no longer read. Nothing was changed. Remove the registration, if there is one, and bootstrap from mangimangi/git-cicd (git-vendored's README, "An install that is refused")`. The bootstrap (`install.sh`) refuses it too.
+- A vendor whose registry is only in `.vendored/configs/<vendor>.json` (a `_vendor` block, or a `repo` at its top level) is no longer registered: add it again by its address.
+- `.vendored/install --pr` opens its pull request into the branch the run started from, no longer always into `main`, and is refused with HEAD detached. A job that checks out a commit instead of a branch checks out the branch.
+
+### Removed
+- `.vendored/config.json` as a registry: the split into per-vendor files, every fallback that read it, and its creation by `install.sh` (gcd-a00c)
+- The merge of `.<vendor>/config.json` into `.vendored/configs/<vendor>.json`, and the guess of a vendor's installed version from its `allowed` and `protected` patterns (gcd-a00c)
+- `_vendor` and a top-level `repo` in `.vendored/configs/<vendor>.json` as places a registry is read from. A `_vendor` block stays the way a package's `install.sh` hands its registry over (gcd-a00c)
+- `--post-install-only` and the re-exec of a newly installed `.vendored/install`: the handover already runs the target version's installer (gcd-a00c)
+- The test-only variable `GIT_VENDORED_NO_REGENERATE` (gcd-a00c)
+- `install.sh`: the version form of git-vendored before 0.4.0, and the clean-up of `.vendored/add`, `.vendored/update` and `.vendored/.version` (gcd-a00c)
+
+### Fixed
+- `.vendored/install --pr` opened its pull request into a fixed `main`; it goes into the branch the run started from, as `.vendored/remove --pr`'s does (gcd-a00c)
+- `check-vendor-contract` runs the vendor's installer in a git repository, as every real install does, so it passes for `mangimangi/git-cicd:git-cicd` (gcd-a00c)
+
 ## [0.8.0] - 2026-12-23
 
 ### Removed

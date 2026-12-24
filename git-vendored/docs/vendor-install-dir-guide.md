@@ -8,7 +8,7 @@ git-vendored is consolidating per-vendor dotdirs (`.pearls/`, `.dogfood/`, `.sem
 
 ```
 .vendored/
-  configs/<vendor>.json    # per-vendor config (replaces monolithic config.json)
+  configs/<vendor>.json    # per-vendor config
   pkg/<vendor>/            # vendor-installed files (replaces dotdirs at repo root)
   manifests/<vendor>.files    # file manifest
   manifests/<vendor>.version
@@ -151,9 +151,7 @@ The config file at `.vendored/configs/<vendor>.json` is purely user-owned. The f
 }
 ```
 
-### Backwards Compatibility
-
-The framework reads registry data with fallback: `.registry` file > `_vendor` key in config > flat top-level keys. Existing repos with `_vendor` in their configs continue to work. The next `install` run migrates `_vendor` out of the config file.
+The framework reads the registry from the `.registry` file only. A `_vendor` block in the config is how `install.sh` hands its registry over; the framework moves it to the `.registry` file.
 
 ## Reading Project Config from Vendor Tools
 
@@ -197,7 +195,6 @@ MY_SETTING=$(jq -r '.my_setting // empty' "$CONFIG_FILE")
 |----------|----------|
 | `.vendored/configs/<vendor>.json` exists | Read project config from top-level keys |
 | `.vendored/configs/<vendor>.json` missing | Fall back to legacy `.<vendor>/config.json` |
-| Registry read order | `.registry` file > `_vendor` key in config > flat top-level keys |
 
 ## Data Files
 
@@ -224,7 +221,7 @@ After migration, vendor dot-directories transition from "code + config + data" t
 # Before migration
 .my-tool/
   script.sh         # code  → moves to .vendored/pkg/my-tool/
-  config.json        # config → merges into .vendored/configs/my-tool.json
+  config.json        # config → the repository moves it to .vendored/configs/my-tool.json
   data.db            # data  → stays here
   .gitattributes     # git   → stays here
 
@@ -252,7 +249,7 @@ Data files in dot-directories are covered by `protected` patterns (e.g. `".pearl
 1. **Read `VENDOR_INSTALL_DIR`** — use it as the base directory for installed files, with fallback to the original location
 2. **Update manifest paths** — ensure manifest entries reflect the actual install location (which changes when `VENDOR_INSTALL_DIR` is set)
 3. **Update config loading** — read project config from `.vendored/configs/<vendor>.json` (ignoring `_vendor`), with fallback to the legacy dot-directory config
-4. **No other changes required** — the framework handles config migration, directory creation, and cleanup
+4. **No other changes required** — the framework creates the directories
 
 ## Fallback Behavior
 
@@ -276,8 +273,3 @@ Consumer repos (repos that have vendors installed) migrate by:
    python3 .vendored/remove my-vendor --force
    python3 .vendored/install owner/my-vendor
    ```
-
-The framework handles config migration automatically:
-
-1. **Registry migration**: When it detects a monolithic `config.json` with a `vendors` key and no per-vendor configs, it splits the config into individual files with `_vendor` namespace.
-2. **Project config migration**: When legacy project configs exist at `.<vendor>/config.json` and a per-vendor config exists at `.vendored/configs/<vendor>.json`, it merges the project config into the top level of the vendored config and removes the legacy file.

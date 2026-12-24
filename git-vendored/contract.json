@@ -3,7 +3,7 @@
   "name": "git-vendored",
   "summary": "Installs, updates, removes and protects the vendored tools under .vendored/.",
   "config": [
-    {"path": ".vendored/config.json", "description": "the vendors a repository has"}
+    {"path": ".vendored/config.json", "description": "the vendor list of older installs"}
   ],
   "jobs": "templates/jobs.json",
   "commands": [
@@ -16,10 +16,10 @@
     {"name": "check-vendor-contract", "help": "docs/cli.md"}
   ],
   "files": [
-    {"path": ".vendored/config.json", "access": "rw",
-     "format": "JSON, {vendors}", "description": "the vendor list"},
+    {"path": ".vendored/config.json", "access": "rw", "optional": true,
+     "format": "JSON, {vendors}", "description": "the vendor list of older installs; install refuses one that lists vendors"},
     {"path": ".vendored/configs/<vendor>.json", "access": "rw",
-     "format": "JSON, the vendor's config", "description": "a vendor's config and _vendor block"},
+     "format": "JSON, the vendor's config", "description": "the repository's config of a vendor"},
     {"path": ".vendored/manifests/<vendor>.version", "access": "rw",
      "format": "one line, X.Y.Z", "description": "the installed version"},
     {"path": ".vendored/manifests/<vendor>.commit", "access": "rw",
@@ -50,7 +50,6 @@
     {"name": "VENDORED_VENDOR", "access": "r", "description": "the vendor to install"},
     {"name": "VENDORED_VERSION", "access": "r", "description": "the version to install"},
     {"name": "VENDORED_PRIVATE", "access": "r", "description": "the vendor repository is private"},
-    {"name": "GIT_VENDORED_NO_REGENERATE", "access": "r", "description": "skip regenerating workflows"},
     {"name": "GIT_VENDORED_HANDOVER", "access": "rw", "description": "set by install for its own handover"},
     {"name": "GIT_CICD", "access": "r", "description": "the git-cicd to start runs with"},
     {"name": "GH_TOKEN", "access": "r", "description": "a GitHub token gh reads"},
