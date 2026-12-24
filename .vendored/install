@@ -11,7 +11,8 @@ Usage:
                               [--allow-labelled]
 
     A vendor is named by a URL git can fetch (https://, ssh://,
-    git@host:path, file://) or the owner/repo shorthand for github.com. It is
+    git@host:path, file://) or the owner/repo shorthand (a repository
+    on the first host this installer knows). It is
     fetched once with git at its version's tag. A repository that is already
     registered updates it. Surrounding whitespace is trimmed from the
     arguments.
@@ -36,17 +37,17 @@ Environment:
                        carries workflow files (needs workflow write
                        permission), opens the PR and requests auto-merge,
                        so the PR's checks run. Also reads private vendors
-                       when CICD_READ_TOKEN is not set. Under CI
-                       (GITHUB_ACTIONS set), --pr fails before changing
-                       anything when it is missing, unless
-                       --allow-workflow-token is given.
+                       when CICD_READ_TOKEN is not set. In a run of the
+                       host's CI, --pr fails before changing anything when
+                       it is missing, unless --allow-workflow-token is
+                       given.
     CICD_READ_TOKEN  - Reads private vendor repos (vendor.private: true);
                        needs no write permission
-    GITHUB_TOKEN     - Auth for public repos; opens the PR in --pr mode when
-                       no write token is set (such a PR gets no checks)
-    GH_TOKEN         - Fallback auth token
-    A private vendor is read with CICD_READ_TOKEN, then CICD_WRITE_TOKEN;
-    a public one with GITHUB_TOKEN, then GH_TOKEN.
+    The host's own variables (its two tokens among them) are named in its
+    section below. A private vendor is read with CICD_READ_TOKEN, then
+    CICD_WRITE_TOKEN; a public one with the run's own token, then the one of
+    the host's command line. The run's own token opens the PR in --pr mode
+    when no write token is set (such a PR gets no checks).
     VENDORED_OVERRIDES - Installs vendors at an unreleased ref, for one
                        run (a test). Read by this installer: a
                        comma-separated list of <name-or-source>=<ref>
@@ -81,7 +82,7 @@ rules out is refused unless --allow-labelled is given (never for
 vendor whose labels file cannot be read is not installed; one with no
 labels file has no labels. An update to `latest` never installs a lower
 version than the one installed: when latest resolves lower, nothing is
-installed for that vendor, one ::warning:: line names the installed
+installed for that vendor, one warning line names the installed
 version, the resolved one and the source, and `all` goes on (exit code
 unchanged; --force does not lift it). A version named with --version is
 installed as asked, lower or not; an override is not compared.
@@ -134,6 +135,231 @@ VENDOR_OWNED_FIELDS = {"repo", "package", "install_branch", "protected",
 # Registry fields the consuming repository owns: its own choices about auth
 # and merging. An update keeps them as they are.
 REPO_OWNED_FIELDS = REGISTRY_FIELDS - VENDOR_OWNED_FIELDS
+
+
+# ── Adapters: the host ────────────────────────────────────────────────────
+#
+# The host is where the repository lives, where owner/repo is looked up and
+# where a change is proposed; its CI is what runs the shipped jobs. All that
+# is particular to one is in its adapter, a marked section below ("host
+# adapter: ..."). The rest of this file (the core), and check and remove
+# beside it, name none and call only these functions. An adapter is a mapping
+# from their names to plain functions; it reads nothing of the core but what
+# it is given. `why` is the host's own message: the core takes the token out
+# of it.
+#
+# The host's (HOSTS: the host's name in an address -> its adapter):
+#
+#   repository_url    given owner/repo, returns the URL git fetches it from
+#   repository_name   given a repository's address in any form, returns
+#                     owner/repo when it is on this host, else the address
+#   credentials       given a token's value, returns the user:password git
+#                     sends
+#   tokens            returns (the token of the run itself, the token a shell
+#                     holds for the host's command line), "" for one not set
+#   token_env         given a token, returns the variables that hand it to a
+#                     command that talks to the host
+#   identity          returns the (name, email) the host's CI commits with
+#   open_request      given a title, a text, a branch, the branch it goes
+#                     into and a token, opens a change request; returns (its
+#                     address, None), (None, None) when the branch has one
+#                     already, or (None, why)
+#   update_request    given a branch, a title, a text and a token, gives the
+#                     branch's open change request that title and text;
+#                     returns None, or why not
+#   merge_request     given a change request's address and a token, asks the
+#                     host to merge it once its checks pass; returns None, or
+#                     why not
+#   in_run            returns whether this process is part of a run of the
+#                     host's CI
+#   change            returns the (source, target) branches of the change this
+#                     run is for, "" for one not known
+#   annotation        given a level (error, warning, notice) and a text,
+#                     returns the line that shows it on the run's page
+#   output            given a mapping of names to values, hands them to the
+#                     run's later steps, when the run asks
+#   words             returns what messages need to name: the host's CI
+#                     (runner), where its workflow files are (workflows), the
+#                     word in its refusal of a push for them
+#                     (workflows_refused), and the commands that open and
+#                     update a change request by hand (open_by_hand,
+#                     update_by_hand)
+
+HOSTS = {}
+
+
+def host_adapter(address=""):
+    """The adapter of the host in a repository's address. An address without
+    a host (owner/repo, a path), or with one that has no adapter, gets the
+    first one registered."""
+    match = re.match(r"(?:[a-z+]+://)?(?:[^/@]*@)?([^/:]+)", address or "",
+                     re.I)
+    adapter = HOSTS.get(match.group(1).lower()) if match else None
+    return adapter or next(iter(HOSTS.values()))
+
+
+def ci_host():
+    """The adapter of the host whose CI runs this process; outside CI the
+    first one registered."""
+    return next((host for host in HOSTS.values() if host["in_run"]()),
+                host_adapter())
+
+
+def say(level, text):
+    """Print an error, a warning or a notice (`level`): the one way to.
+
+    In a run of the host's CI on stdout, in the form its page shows; anywhere
+    else plainly on stderr, after what stdout holds already.
+    """
+    host = ci_host()
+    if host["in_run"]():
+        print(host["annotation"](level, text))
+        return
+    sys.stdout.flush()
+    print(f"{level}: {text}", file=sys.stderr, flush=True)
+
+
+# ═══ BEGIN host adapter: GitHub ═══════════════════════════════════════════
+#
+# github.com and GitHub Actions. A change request is a pull request, opened
+# with GitHub's command line, gh: only here. What the core relies on:
+#
+#   GITHUB_TOKEN     the workflow's own token. GitHub starts no workflow for
+#                    a pull request opened, or a branch pushed, with it, and
+#                    it may not push files under .github/workflows/.
+#   GH_TOKEN         the token gh uses
+#   GITHUB_ACTIONS   set in every run
+#   GITHUB_HEAD_REF, GITHUB_BASE_REF
+#                    a pull request's source and target branch
+#   GITHUB_OUTPUT    the file a step writes its outputs to
+#
+# actions/checkout leaves the workflow's token as an http.extraHeader for
+# github.com in the checkout's git config; the core resets every such header.
+
+GITHUB_HOST = "github.com"
+GITHUB_ADDRESS_RE = re.compile(
+    r"(?:(?:https?|ssh|git)://(?:[^/@]*@)?github\.com(?::\d+)?/"
+    r"|(?:[^/@:]*@)?github\.com:)", re.I)
+
+
+def github_repository_url(name):
+    """The interface's repository_url."""
+    return f"https://{GITHUB_HOST}/{name}.git"
+
+
+def github_repository_name(address):
+    """The interface's repository_name."""
+    match = GITHUB_ADDRESS_RE.match(address)
+    return address[match.end():] if match else address
+
+
+def github_credentials(token):
+    """The interface's credentials: any token is the password of the user
+    x-access-token."""
+    return f"x-access-token:{token}"
+
+
+def github_tokens():
+    """The interface's tokens."""
+    return os.environ.get("GITHUB_TOKEN", ""), os.environ.get("GH_TOKEN", "")
+
+
+def github_token_env(token):
+    """The interface's token_env: GH_TOKEN, as it is without a token."""
+    return {"GH_TOKEN": token or os.environ.get("GH_TOKEN", "")}
+
+
+def github_identity():
+    """The interface's identity."""
+    return ("github-actions[bot]",
+            "github-actions[bot]@users.noreply.github.com")
+
+
+def github_pr(token, *args):
+    """Run `gh pr <args>` with `token`: (its stdout, None), or (None, all it
+    printed) when it failed."""
+    result = subprocess.run(["gh", "pr", *args], capture_output=True,
+                            text=True,
+                            env={**os.environ, **github_token_env(token)})
+    if result.returncode != 0:
+        return None, (result.stdout or "") + (result.stderr or "")
+    return result.stdout.strip(), None
+
+
+def github_open_request(title, text, branch, into, token):
+    """The interface's open_request."""
+    address, why = github_pr(token, "create", "--title", title, "--body",
+                             text, "--head", branch, "--base", into)
+    if why is not None and "already exists" in why:
+        return None, None
+    return address, why
+
+
+def github_update_request(branch, title, text, token):
+    """The interface's update_request."""
+    return github_pr(token, "edit", branch, "--title", title, "--body",
+                     text)[1]
+
+
+def github_merge_request(address, token):
+    """The interface's merge_request: auto-merge, squashed."""
+    return github_pr(token, "merge", address, "--auto", "--squash")[1]
+
+
+def github_in_run():
+    """The interface's in_run."""
+    return bool(os.environ.get("GITHUB_ACTIONS"))
+
+
+def github_change():
+    """The interface's change."""
+    return (os.environ.get("GITHUB_HEAD_REF", ""),
+            os.environ.get("GITHUB_BASE_REF", ""))
+
+
+def github_annotation(level, text):
+    """The interface's annotation: a workflow command."""
+    return f"::{level}::{text}"
+
+
+def github_output(values):
+    """The interface's output: lines appended to $GITHUB_OUTPUT."""
+    path = os.environ.get("GITHUB_OUTPUT")
+    if path:
+        with open(path, "a") as f:
+            for name, value in values.items():
+                f.write(f"{name}={value}\n")
+
+
+def github_words():
+    """The interface's words."""
+    return {
+        "runner": "GitHub Actions",
+        "workflows": ".github/workflows/",
+        "workflows_refused": "workflow",
+        "open_by_hand": "gh pr create --head {branch} --base {into} --fill",
+        "update_by_hand": "gh pr edit {branch} --title {title}",
+    }
+
+
+HOSTS[GITHUB_HOST] = {
+    "repository_url": github_repository_url,
+    "repository_name": github_repository_name,
+    "credentials": github_credentials,
+    "tokens": github_tokens,
+    "token_env": github_token_env,
+    "identity": github_identity,
+    "open_request": github_open_request,
+    "update_request": github_update_request,
+    "merge_request": github_merge_request,
+    "in_run": github_in_run,
+    "change": github_change,
+    "annotation": github_annotation,
+    "output": github_output,
+    "words": github_words,
+}
+
+# ═══ END host adapter: GitHub ═════════════════════════════════════════════
 
 
 # ── Config helpers ────────────────────────────────────────────────────────
@@ -261,23 +487,28 @@ def read_token():
             or os.environ.get(WRITE_TOKEN_ENV, ""))
 
 
+def public_token():
+    """Token public vendors are read with: the run's own, then the one of
+    the host's command line."""
+    own, shell = ci_host()["tokens"]()
+    return own or shell
+
+
 def get_auth_token(vendor_config=None, private=False):
     """Get the appropriate auth token for a vendor."""
     if private or (vendor_config and vendor_config.get("private")):
         token = read_token()
         if not token:
-            print(f"::error::{READ_TOKEN_ENV} (or {WRITE_TOKEN_ENV}) required "
-                  "for private vendor repos")
+            say("error",
+                f"{READ_TOKEN_ENV} (or {WRITE_TOKEN_ENV}) required "
+                "for private vendor repos")
             raise VendorUnreadable(f"{READ_TOKEN_ENV} (or {WRITE_TOKEN_ENV}) "
                                    "is required for a private vendor")
         return token
-    return os.environ.get("GITHUB_TOKEN", "") or os.environ.get("GH_TOKEN", "")
+    return public_token()
 
 
 # ── Git access ────────────────────────────────────────────────────────────
-
-GITHUB_URL = "https://github.com/{}.git"
-
 
 def _is_url(repo):
     """True if `repo` is a git URL rather than the owner/repo shorthand."""
@@ -288,11 +519,11 @@ def vendor_git_url(repo):
     """Return a URL git can fetch for a configured vendor `repo`.
 
     The owner/repo shorthand (exactly one '/', no ':', no scheme) means that
-    repository on github.com. Anything else (https://, ssh://, git@host:path,
-    file://) is passed to git unchanged.
+    repository on the first host registered. Anything else (https://,
+    ssh://, git@host:path, file://) is passed to git unchanged.
     """
     if not _is_url(repo) and repo.count("/") == 1:
-        return GITHUB_URL.format(repo)
+        return host_adapter()["repository_url"](repo)
     return repo
 
 
@@ -311,9 +542,9 @@ def parse_address(text):
     `owner/repo:package` (or `<url>:package`) names one package of a
     repository; `owner/repo` (or a URL) names the repository's root vendor.
     The package is what follows a colon that comes after the last `/`, so
-    `git@github.com:owner/repo:package` and
+    `git@host:owner/repo:package` and
     `https://host/owner/repo.git:package` parse, while the scp-style colon
-    of `git@github.com:owner/repo` (and of `git@host:repo`, which has no
+    of `git@host:owner/repo` (and of `git@host:repo`, which has no
     `/` at all) is never read as one. The single place an address is split:
     a registry stores the two parts as `repo` and `package`. Raises
     AddressError when the part after that colon is not a package name
@@ -359,7 +590,7 @@ def _auth_env(env, url, header=None):
 
     `http.extraHeader` is multi-valued and git sends every value that
     applies, so a header inherited from the working repository's local
-    config (actions/checkout leaves one for github.com there) or from the
+    config (a CI checkout leaves one for its host there) or from the
     caller's GIT_CONFIG_* would be sent next to, or instead of, the
     installer's own. An empty value resets the list: it is added first,
     under the exact URL (the most specific match there is, and read after
@@ -383,6 +614,12 @@ def _auth_env(env, url, header=None):
     return env
 
 
+def _basic(token, url=None):
+    """`token` as the host of `url` takes it in git's basic authorization."""
+    pair = host_adapter(url)["credentials"](token)
+    return base64.b64encode(pair.encode()).decode()
+
+
 def _git_env(token, url=None):
     """Environment that hands `token` to git for one command only.
 
@@ -399,8 +636,7 @@ def _git_env(token, url=None):
     env["GIT_TERMINAL_PROMPT"] = "0"
     header = None
     if token and url not in _HEADER_REFUSED:
-        basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-        header = f"Authorization: Basic {basic}"
+        header = f"Authorization: Basic {_basic(token, url)}"
     return _auth_env(env, url, header)
 
 
@@ -432,7 +668,7 @@ def list_tags(repo, token):
     """Tag -> commit for a vendor, or exit when the repo cannot be read."""
     tags, detail = ls_remote(repo, token)
     if tags is None:
-        print(f"::error::Cannot access repo: {repo}")
+        say("error", f"Cannot access repo: {repo}")
         if detail:
             print(detail)
         print(f"Ensure the repo exists; a private vendor needs "
@@ -489,7 +725,7 @@ def fetch_vendor(repo, tag, token, commit=None, by_commit=False):
             ))
         if result.returncode != 0:
             at = f"{tag} ({commit})" if by_commit else tag
-            print(f"::error::Failed to fetch {repo} at {at}")
+            say("error", f"Failed to fetch {repo} at {at}")
             detail = _scrub(result.stderr, token)
             if detail:
                 print(detail)
@@ -500,8 +736,9 @@ def fetch_vendor(repo, tag, token, commit=None, by_commit=False):
                 capture_output=True, text=True,
             ).stdout.strip()
             if head != commit:
-                print(f"::error::{repo}: tag {tag} moved while fetching: "
-                      f"listed at {commit}, fetched {head}")
+                say("error",
+                    f"{repo}: tag {tag} moved while fetching: "
+                    f"listed at {commit}, fetched {head}")
                 sys.exit(1)
         yield checkout
     finally:
@@ -538,8 +775,9 @@ def refuse_packages_only(repo, tags):
     names = package_names(tags)
     if not names:
         return
-    print(f"::error::{repo} has no installer at its root (install.sh); it "
-          f"releases packages: {', '.join(names)}")
+    say("error",
+        f"{repo} has no installer at its root (install.sh); it "
+        f"releases packages: {', '.join(names)}")
     print("Name the package to install with owner/repo:<package>:")
     for name in names:
         print(f"  .vendored/install {format_address(repo, name)}")
@@ -562,8 +800,9 @@ def check_install_sh(checkout, repo, package=None, token=None):
             tags, _ = ls_remote(repo, token)
             if tags:
                 refuse_packages_only(repo, tags)
-        print(f"::error::Repo does not implement git-vendored: "
-              f"{format_address(repo, package)}")
+        say("error",
+            f"Repo does not implement git-vendored: "
+            f"{format_address(repo, package)}")
         if package:
             print(f"Expected {path} for package {package}.")
         else:
@@ -678,8 +917,9 @@ def _labelled(vendor_name, repo, requested_version, choice, token,
     """
     where = f"{LABELS_FILE} of {repo}"
     if choice.problem == "all-labelled":
-        print(f"::error::Every version of {vendor_name} is ruled out by a "
-              f"label ({where}); nothing was installed")
+        say("error",
+            f"Every version of {vendor_name} is ruled out by a "
+            f"label ({where}); nothing was installed")
         for version, ruling in choice.passed:
             for label in ruling:
                 print(f"  {shown_version(version, prefix)}: "
@@ -691,15 +931,17 @@ def _labelled(vendor_name, repo, requested_version, choice, token,
     labels = [_scrub(label_text(label), token) for label in choice.ruling]
     named = choice.tag if prefix else requested_version
     if allow_labelled:
-        print(f"::warning::{vendor_name} "
-              f"{choice.tag if prefix else choice.version} is ruled out by "
-              f"a label; installing it because {ALLOW_LABELLED_FLAG} was "
-              "given:")
+        say("warning",
+            f"{vendor_name} "
+            f"{choice.tag if prefix else choice.version} is ruled out by "
+            f"a label; installing it because {ALLOW_LABELLED_FLAG} was "
+            "given:")
         for line in labels:
-            print(f"::warning::  {line}")
+            say("warning", f"  {line}")
         return Resolved(choice.version, choice.tag, choice.commit)
-    print(f"::error::{vendor_name} {named} is ruled out by a "
-          f"label ({where}):")
+    say("error",
+        f"{vendor_name} {named} is ruled out by a "
+        f"label ({where}):")
     for line in labels:
         print(f"  {line}")
     print(f"To install it anyway, name it with --version {requested_version} "
@@ -721,13 +963,14 @@ def vendor_override(name, repo, token, package=None):
     if found is None and why is None:
         return None
     if found is None:
-        print(f"::error::{_scrub(why, token)}")
+        say("error", _scrub(why, token))
         print("Nothing was installed.")
         sys.exit(1)
     ref, sha = found
     version = override_version(ref, package)
-    print(f"::warning::{name}: installing override {ref} ({sha}), "
-          "not a release; labels not consulted")
+    say("warning",
+        f"{name}: installing override {ref} ({sha}), "
+        "not a release; labels not consulted")
     sys.stdout.flush()
     return Resolved(version, ref, sha, version)
 
@@ -743,7 +986,7 @@ def prepare_overrides(run_vendors):
     env_name, value = overrides_value()
     overrides, why = parse_overrides(value, env_name)
     if overrides is None:
-        print(f"::error::{why}")
+        say("error", why)
         print("Nothing was changed.")
         sys.exit(1)
     used = set()
@@ -764,7 +1007,7 @@ def prepare_overrides(run_vendors):
             sys.exit(1)
         found, why = find_override(name, url, token, package)
         if found is None:
-            print(f"::error::{_scrub(why, token)}")
+            say("error", _scrub(why, token))
             print("Nothing was changed.")
             sys.exit(1)
     for key in overrides:
@@ -808,25 +1051,28 @@ def resolve_version(vendor_name, repo, requested_version, token, prefix="",
     tags = list_tags(repo, token)
     labels, why = read_labels(vendor_git_url(repo), token)
     if labels is None:
-        print(f"::error::Cannot read the labels of {repo} "
-              f"({LABELS_FILE}), "
-              f"so {vendor_name} is not installed (labels must be read to "
-              "resolve a version)")
+        say("error",
+            f"Cannot read the labels of {repo} "
+            f"({LABELS_FILE}), "
+            f"so {vendor_name} is not installed (labels must be read to "
+            "resolve a version)")
         print(_scrub(why, token))
         raise VendorUnreadable(f"cannot read the labels of {repo}")
     choice = choose_version(tags, labels, requested_version, prefix)
     if choice.problem == "no-tag":
         wanted = (f" ({shown_version(requested_version, shown)})"
                   if shown else "")
-        print(f"::error::Version {requested_version} of {vendor_name} "
-              f"has no tag{wanted} in {repo}")
+        say("error",
+            f"Version {requested_version} of {vendor_name} "
+            f"has no tag{wanted} in {repo}")
         raise VendorUnreadable(f"version {requested_version} has no tag in "
                                f"{repo}")
     if choice.problem == "no-versions":
         if not package and not prefix:
             refuse_packages_only(repo, tags)
-        print(f"::error::{repo} has no version tags "
-              f"(expected tags like {prefix}v1.0.0)")
+        say("error",
+            f"{repo} has no version tags "
+            f"(expected tags like {prefix}v1.0.0)")
         raise VendorUnreadable(f"{repo} has no {prefix}version tags")
     if choice.problem:
         return _labelled(vendor_name, repo, requested_version, choice, token,
@@ -941,7 +1187,7 @@ def validate_manifest(files):
     """Validate that all files listed in manifest exist on disk."""
     missing = [f for f in files if not os.path.isfile(f)]
     if missing:
-        print("::error::Manifest lists files that don't exist on disk:")
+        say("error", "Manifest lists files that don't exist on disk:")
         for f in missing:
             print(f"  - {f}")
         sys.exit(1)
@@ -1025,7 +1271,7 @@ def download_and_run_install(repo, version, token, vendor_name=None,
 
     try:
         run_env = os.environ.copy()
-        run_env["GH_TOKEN"] = token if token else run_env.get("GH_TOKEN", "")
+        run_env.update(host_adapter(vendor_git_url(repo))["token_env"](token))
         # v2 contract env vars
         run_env["VENDOR_REPO"] = repo
         run_env["VENDOR_REF"] = ref
@@ -1052,9 +1298,10 @@ def download_and_run_install(repo, version, token, vendor_name=None,
         if run_result.stderr:
             print(run_result.stderr, end="", file=sys.stderr)
         if run_result.returncode != 0:
-            print(f"::error::{installer_path(package)} failed for "
-                  f"{format_address(repo, package)} "
-                  f"(exit {run_result.returncode})")
+            say("error",
+                f"{installer_path(package)} failed for "
+                f"{format_address(repo, package)} "
+                f"(exit {run_result.returncode})")
             sys.exit(1)
 
         # Read manifest if install.sh wrote one
@@ -1085,7 +1332,8 @@ def validate_entry(vendor_name, entry):
     required = ["repo", "protected", "install_branch"]
     missing = [f for f in required if f not in entry]
     if missing:
-        print(f"::error::Vendor '{vendor_name}' missing required fields: {', '.join(missing)}")
+        say("error",
+            f"Vendor '{vendor_name}' missing required fields: {', '.join(missing)}")
         print("install.sh must self-register with: repo, protected, install_branch")
         sys.exit(1)
 
@@ -1281,7 +1529,7 @@ def _add_from_checkout(repo, resolved, token, name, private, checkout,
 
     # Check not already registered
     if name in vendors:
-        print(f"::error::Vendor '{name}' is already registered.")
+        say("error", f"Vendor '{name}' is already registered.")
         print("Use .vendored/install <vendor> to update existing vendors.")
         sys.exit(1)
 
@@ -1289,9 +1537,10 @@ def _add_from_checkout(repo, resolved, token, name, private, checkout,
     # package and the repository's root vendor, are separate vendors.
     for vname, vcfg in vendors.items():
         if vcfg.get("repo") == repo and vcfg.get("package") == package:
-            print(f"::error::Vendor '{vname}' already registered for "
-                  f"{format_address(repo, package)}; it cannot be added "
-                  f"again as '{name}'.")
+            say("error",
+                f"Vendor '{vname}' already registered for "
+                f"{format_address(repo, package)}; it cannot be added "
+                f"again as '{name}'.")
             print("Use .vendored/install <vendor> to update existing vendors.")
             sys.exit(1)
 
@@ -1429,8 +1678,9 @@ def install_existing_vendor(vendor_name, vendor_config, requested_version,
     """
     repo = vendor_config.get("repo")
     if not repo:
-        print(f"::error::Vendor '{vendor_name}' has no repo in its registry "
-              f"(.vendored/manifests/{vendor_name}.registry)")
+        say("error",
+            f"Vendor '{vendor_name}' has no repo in its registry "
+            f"(.vendored/manifests/{vendor_name}.registry)")
         sys.exit(1)
     token = get_auth_token(vendor_config)
     package = vendor_config.get("package")
@@ -1448,10 +1698,11 @@ def install_existing_vendor(vendor_name, vendor_config, requested_version,
         # version named with --version is installed as asked.
         shown = (f"{resolved.tag} ({target_version})" if package
                  else target_version)
-        print(f"::warning::{vendor_name}: installed {current_version}, "
-              f"latest of {vendor_git_url(repo)} is {shown}; not installed: "
-              "an update to latest never goes down a version (name it with "
-              "--version to install it)")
+        say("warning",
+            f"{vendor_name}: installed {current_version}, "
+            f"latest of {vendor_git_url(repo)} is {shown}; not installed: "
+            "an update to latest never goes down a version (name it with "
+            "--version to install it)")
         drop_missing_from_manifest(vendor_name)
         return _result(vendor_name, current_version, resolved, False)
 
@@ -1465,8 +1716,9 @@ def install_existing_vendor(vendor_name, vendor_config, requested_version,
         current = current_version == target_version
         at = resolved.tag if package else f"v{target_version}"
         if current and recorded and recorded != resolved.commit:
-            print(f"::warning::{vendor_name}: tag {resolved.tag} now points "
-                  f"at {resolved.commit}, recorded {recorded}")
+            say("warning",
+                f"{vendor_name}: tag {resolved.tag} now points "
+                f"at {resolved.commit}, recorded {recorded}")
 
     if current and not force:
         print(f"{vendor_name}: already at {at}, skipping")
@@ -1521,16 +1773,6 @@ def install_existing_vendor(vendor_name, vendor_config, requested_version,
 
 # ── Output ────────────────────────────────────────────────────────────────
 
-def write_github_output(pairs):
-    """Write key=value pairs to $GITHUB_OUTPUT file if env var is set."""
-    output_file = os.environ.get("GITHUB_OUTPUT")
-    if not output_file:
-        return
-    with open(output_file, "a") as f:
-        for key, value in pairs.items():
-            f.write(f"{key}={value}\n")
-
-
 def output_result(result):
     """Output a single vendor result as key=value lines."""
     print(f"vendor={result['vendor']}")
@@ -1541,7 +1783,7 @@ def output_result(result):
     config = load_config()
     install_branch = install_branch_for(result, config.get("vendors", {}))
 
-    write_github_output({
+    ci_host()["output"]({
         "vendor": result["vendor"],
         "old_version": result["old_version"],
         "new_version": result["new_version"],
@@ -1559,7 +1801,7 @@ def output_results(results):
         print(f"results={json.dumps(changed)}")
         print(f"changed_count={len(changed)}")
 
-        write_github_output({
+        ci_host()["output"]({
             "changed_vendors": json.dumps(changed),
             "changed_count": str(len(changed)),
             "changed": str(len(changed) > 0).lower(),
@@ -1637,14 +1879,16 @@ def _pr_metadata(results):
         }
 
 
-WORKFLOWS_DIR = ".github/workflows/"
+def workflows_dir():
+    """Where the host's workflow files are, with a trailing `/`."""
+    return host_adapter()["words"]()["workflows"]
 
 
 def staged_workflow_files():
-    """Return the staged paths under .github/workflows/ (written or removed)."""
+    """Return the staged workflow files (written or removed)."""
     result = subprocess.run(
         ["git", "diff", "--cached", "--name-only", "--no-renames", "--",
-         WORKFLOWS_DIR],
+         workflows_dir()],
         capture_output=True, text=True,
     )
     out = result.stdout if isinstance(result.stdout, str) else ""
@@ -1652,9 +1896,9 @@ def staged_workflow_files():
 
 
 def unstage_workflow_files():
-    """Unstage .github/workflows/ (the files stay on disk)."""
+    """Unstage the workflow files (they stay on disk)."""
     subprocess.run(
-        ["git", "reset", "HEAD", "--", WORKFLOWS_DIR],
+        ["git", "reset", "HEAD", "--", workflows_dir()],
         capture_output=True,
     )
 
@@ -1672,11 +1916,12 @@ def git_cicd_installed():
 
 
 def workflow_snapshot():
-    """{path: content} of the files directly under .github/workflows/."""
+    """{path: content} of the workflow files."""
     found = {}
-    if os.path.isdir(WORKFLOWS_DIR):
-        for name in os.listdir(WORKFLOWS_DIR):
-            path = WORKFLOWS_DIR + name
+    directory = workflows_dir()
+    if os.path.isdir(directory):
+        for name in os.listdir(directory):
+            path = directory + name
             if os.path.isfile(path):
                 with open(path, "rb") as f:
                     found[path] = f.read()
@@ -1710,8 +1955,9 @@ def regenerate_workflows():
         why = lines[-1].strip() if lines else f"exit {code}"
         if output:
             print(output, file=sys.stderr)
-        print(f"::error::The workflows could not be regenerated: "
-              f"{GIT_CICD_PROGRAM} generate failed: {why}", file=sys.stderr)
+        say("error",
+            f"The workflows could not be regenerated: "
+            f"{GIT_CICD_PROGRAM} generate failed: {why}")
         return why
     after = workflow_snapshot()
     changed = sorted(path for path in set(before) | set(after)
@@ -1731,7 +1977,7 @@ def regeneration_note(why):
         "### Workflows not regenerated",
         "",
         f"`{GIT_CICD_PROGRAM} generate` failed after this change, so the "
-        "workflows under `.github/workflows/` were not regenerated from "
+        f"workflows under `{workflows_dir()}` were not regenerated from "
         f"`{GIT_CICD_CONFIG}` and git-cicd's check fails here until they "
         "are:",
         "",
@@ -1740,33 +1986,33 @@ def regeneration_note(why):
         "```",
         "",
         f"Fix the cause, then run `{GIT_CICD_PROGRAM} generate` on this "
-        "branch and commit `.github/workflows/`.",
+        f"branch and commit `{workflows_dir()}`.",
     ])
 
 
-def _auth_header(token):
-    """The HTTP header value git sends to authenticate with `token`."""
-    basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-    return f"AUTHORIZATION: basic {basic}"
+def _auth_header(token, url=None):
+    """The HTTP header value git sends `url`'s host for `token`."""
+    return f"AUTHORIZATION: basic {_basic(token, url)}"
 
 
 def _scrub(text, token):
     """Remove a token (and its header form) from text that is printed."""
     text = (text or "").strip()
     if token:
-        for secret in (token, _auth_header(token).split()[-1]):
-            text = text.replace(secret, "***")
+        for url in HOSTS:
+            text = text.replace(_basic(token, url), "***")
+        text = text.replace(token, "***")
     return text
 
 
 def _push_url():
-    """origin's push URL, or github.com's root when it cannot be read."""
+    """origin's push URL, or the first host's root when it cannot be read."""
     result = subprocess.run(
         ["git", "remote", "get-url", "--push", "origin"],
         capture_output=True, text=True,
     )
     url = (result.stdout or "").strip() if result.returncode == 0 else ""
-    return url or "https://github.com/"
+    return url or f"https://{next(iter(HOSTS))}/"
 
 
 def push_branch(branch, token=None):
@@ -1778,43 +2024,17 @@ def push_branch(branch, token=None):
 
     With a token (the write token), it is passed as an http.extraHeader for
     origin's push URL through GIT_CONFIG_* (see _auth_env): never in argv,
-    never printed, never written to .git/config. actions/checkout persists
-    its own GITHUB_TOKEN header in the local config, so the headers are reset
-    first and git sends the token's header alone. Without a token, git
+    never printed, never written to .git/config. A CI checkout may keep the
+    header of the run's own token in the local config, so the headers are
+    reset first and git sends the token's header alone. Without a token, git
     pushes with what the checkout configured.
     """
     env = None
     if token:
-        env = _auth_env(os.environ.copy(), _push_url(), _auth_header(token))
+        url = _push_url()
+        env = _auth_env(os.environ.copy(), url, _auth_header(token, url))
     return subprocess.run(
         ["git", "push", "--force-with-lease", "-u", "origin", branch],
-        capture_output=True, text=True, env=env,
-    )
-
-
-def _gh_env(token):
-    """The environment gh runs in: GH_TOKEN set to `token` when given."""
-    env = os.environ.copy()
-    if token:
-        env["GH_TOKEN"] = token
-    return env
-
-
-def open_pull_request(title, body, head, base, env):
-    """Open a pull request of `head` into `base` with gh (the host act)."""
-    return subprocess.run(
-        ["gh", "pr", "create", "--title", title, "--body", body,
-         "--head", head, "--base", base],
-        capture_output=True, text=True, env=env,
-    )
-
-
-def update_pull_request(title, body, head, env):
-    """Set the title and body of the open pull request of `head` with gh
-    (the host act), so a reused pull request says what the branch now
-    installs."""
-    return subprocess.run(
-        ["gh", "pr", "edit", head, "--title", title, "--body", body],
         capture_output=True, text=True, env=env,
     )
 
@@ -1843,11 +2063,11 @@ def workflow_files_note(results, paths):
     for vendor in owners:
         if vendor == "git-cicd":
             lines.append(f"- {vendor}: run `.vendored/pkg/git-cicd/git-cicd "
-                         "generate` and commit `.github/workflows/`")
+                         f"generate` and commit `{workflows_dir()}`")
         else:
             lines.append(f"- {vendor}: run `python3 .vendored/install "
                          f"{vendor} --force` with a token that may write "
-                         "workflow files and commit `.github/workflows/`")
+                         f"workflow files and commit `{workflows_dir()}`")
     lines += ["", f"Set a `{WRITE_TOKEN_ENV}` secret with workflow write "
               "permission, declared by the job that runs the install, to "
               "carry them in future install PRs."]
@@ -1858,22 +2078,25 @@ def require_write_token_in_ci(allow_workflow_token=False):
     """Fail --pr under CI when no write token is set, before anything changes.
 
     Without CICD_WRITE_TOKEN the pull request
-    would be opened with the workflow's own GITHUB_TOKEN: GitHub starts no
-    workflows for it, so it gets no checks and cannot merge where a verdict
-    is required, and where Actions may not open pull requests the run fails
-    after pushing its branch. Outside CI (GITHUB_ACTIONS unset), or with
-    --allow-workflow-token, nothing is checked. run() calls it after
+    would be opened with the run's own token: the host starts no workflows
+    for it, so it gets no checks and cannot merge where a verdict is
+    required, and where a run may not open pull requests it fails after
+    pushing its branch. Outside CI, or with --allow-workflow-token, nothing
+    is checked. run() calls it after
     refuse_pr_under_override, so under an override that refusal is the one
     given.
     """
-    if allow_workflow_token or not os.environ.get("GITHUB_ACTIONS"):
+    host = ci_host()
+    if allow_workflow_token or not host["in_run"]():
         return
     if write_token():
         return
-    print(f"::error::--pr needs a {WRITE_TOKEN_ENV} secret in CI: without it "
-          "the pull request would be opened with the workflow's own token, "
-          "so no checks would run on it (and where GitHub Actions may not "
-          "open pull requests, the run would fail after pushing its branch).")
+    say("error",
+        f"--pr needs a {WRITE_TOKEN_ENV} secret in CI: without it "
+        "the pull request would be opened with the workflow's own token, "
+        "so no checks would run on it (and where "
+        f"{host['words']()['runner']} may not open pull requests, "
+        "the run would fail after pushing its branch).")
     print(f"Add a {WRITE_TOKEN_ENV} secret (a token that may push branches, "
           "open pull requests and write workflow files) and declare it in "
           "the git-cicd job that runs this install, so the job is given it.")
@@ -1894,9 +2117,10 @@ def starting_branch():
     )
     branch = result.stdout.strip()
     if not branch:
-        print("::error::--pr needs a checked-out branch (HEAD is detached): "
-              "the pull request goes into the branch the command starts "
-              "from. Nothing was changed.")
+        say("error",
+            "--pr needs a checked-out branch (HEAD is detached): "
+            "the pull request goes into the branch the command starts "
+            "from. Nothing was changed.")
         sys.exit(1)
     return branch
 
@@ -1930,10 +2154,11 @@ def create_pull_request(results, base, skipped=None, regen_failure=None):
     """
     overridden = [r["vendor"] for r in results if r.get("overridden")]
     if overridden:
-        print(f"::error::No pull request: {', '.join(overridden)} "
-              "installed at a VENDORED_OVERRIDES override (an unreleased "
-              "ref, for a "
-              "test); nothing was pushed.")
+        say("error",
+            f"No pull request: {', '.join(overridden)} "
+            "installed at a VENDORED_OVERRIDES override (an unreleased "
+            "ref, for a "
+            "test); nothing was pushed.")
         sys.exit(1)
     meta = get_pr_metadata(results, skipped)
     if meta is None:
@@ -1945,22 +2170,16 @@ def create_pull_request(results, base, skipped=None, regen_failure=None):
     body = meta["body"]
 
     # The pull request is opened (and auto-merge requested) with the write
-    # token (CICD_WRITE_TOKEN) when it is set:
-    # GitHub starts no workflows for a pull request opened with a workflow's
-    # own GITHUB_TOKEN, so it would get no checks.
+    # token (CICD_WRITE_TOKEN) when it is set: the host starts no workflows
+    # for one opened with a run's own token, so it would get no checks.
+    host = host_adapter(_push_url())
+    words = host["words"]()
     pat = write_token()
-    pr_token = pat or os.environ.get("GITHUB_TOKEN", "")
-    gh_env = _gh_env(pr_token)
+    pr_token = pat or host["tokens"]()[0]
 
-    subprocess.run(
-        ["git", "config", "user.name", "github-actions[bot]"],
-        check=True, capture_output=True,
-    )
-    subprocess.run(
-        ["git", "config", "user.email",
-         "github-actions[bot]@users.noreply.github.com"],
-        check=True, capture_output=True,
-    )
+    for key, value in zip(("user.name", "user.email"), host["identity"]()):
+        subprocess.run(["git", "config", key, value],
+                       check=True, capture_output=True)
 
     subprocess.run(
         ["git", "checkout", "-b", branch],
@@ -1968,11 +2187,10 @@ def create_pull_request(results, base, skipped=None, regen_failure=None):
     )
     subprocess.run(["git", "add", "-A"], check=True, capture_output=True)
 
-    # Workflow files (.github/workflows/) this install wrote or removed.
-    # The workflow's own GITHUB_TOKEN may not push them (it lacks the
-    # `workflows` permission), so they are kept only when a write token is set
-    # and the push is made with it; otherwise they are unstaged and the PR
-    # body lists them with what to run and commit.
+    # Workflow files this install wrote or removed. The run's own token may
+    # not push them, so they are kept only when a write token is set and the
+    # push is made with it; otherwise they are unstaged and the PR body lists
+    # them with what to run and commit.
     workflow_files = staged_workflow_files()
     keep_workflows = bool(workflow_files and pat)
     left_out = []
@@ -2006,13 +2224,14 @@ def create_pull_request(results, base, skipped=None, regen_failure=None):
         capture_output=True,
     )
     # Every push is made with the write token when it is set, not only one
-    # that carries workflow files: a push with the checkout's GITHUB_TOKEN
-    # to a branch whose pull request already exists starts no checks there
-    # (gv-27ec: a later `all` run updated chore/install-vendors as
-    # github-actions[bot], and the new head got no verdict).
+    # that carries workflow files: a push with the run's own token to a
+    # branch whose pull request already exists starts no checks there
+    # (gv-27ec: a later `all` run updated chore/install-vendors with it, and
+    # the new head got no verdict).
     push_result = push_branch(branch, pat)
     if (push_result.returncode != 0 and keep_workflows
-            and "workflow" in (push_result.stderr or "").lower()):
+            and words["workflows_refused"]
+            in (push_result.stderr or "").lower()):
         # The write token may not write workflow files: leave them out and push
         # the rest, so the install still ends with a pull request.
         print("Push with workflow files was refused (the token may not "
@@ -2046,52 +2265,46 @@ def create_pull_request(results, base, skipped=None, regen_failure=None):
     if not pat:
         body += NO_CHECKS_NOTE
 
-    pr_result = open_pull_request(title, body, branch, base, gh_env)
-
-    if pr_result.returncode != 0:
-        output = pr_result.stdout + pr_result.stderr
-        if "already exists" in output:
-            print(f"PR already exists for {branch}")
-            edit_result = update_pull_request(title, body, branch, gh_env)
-            if edit_result.returncode != 0:
-                reason = _scrub((edit_result.stdout or "")
-                                + (edit_result.stderr or ""), pr_token)
-                print(f"Failed to update the PR for {branch}: {reason}")
-                print(f"The branch {branch} was pushed but its pull request "
-                      "still has the title and description of an earlier "
-                      "install. Update them by hand:")
-                print(f"  gh pr edit {branch} --title {shlex.quote(title)}")
-                sys.exit(1)
-            print(f"Updated PR for {branch}: title and description")
-            return
-        print(f"Failed to create PR: {_scrub(output, pr_token)}")
+    pr_url, why = host["open_request"](title, body, branch, base, pr_token)
+    if pr_url is None and why is None:
+        print(f"PR already exists for {branch}")
+        why = host["update_request"](branch, title, body, pr_token)
+        if why is not None:
+            print(f"Failed to update the PR for {branch}: "
+                  f"{_scrub(why, pr_token)}")
+            print(f"The branch {branch} was pushed but its pull request "
+                  "still has the title and description of an earlier "
+                  "install. Update them by hand:")
+            by_hand = words["update_by_hand"].format(
+                branch=branch, title=shlex.quote(title))
+            print(f"  {by_hand}")
+            sys.exit(1)
+        print(f"Updated PR for {branch}: title and description")
+        return
+    if why is not None:
+        print(f"Failed to create PR: {_scrub(why, pr_token)}")
         print(f"The branch {branch} was pushed but has no pull request. "
               "Open it by hand:")
-        print(f"  gh pr create --head {branch} --base {base} --fill")
+        by_hand = words["open_by_hand"].format(branch=branch, into=base)
+        print(f"  {by_hand}")
         if not pat:
-            print("If GitHub Actions may not create pull requests here, set "
-                  f"a {WRITE_TOKEN_ENV} secret so the pull request is opened "
-                  "with it.")
+            print(f"If {words['runner']} may not create pull requests here, "
+                  f"set a {WRITE_TOKEN_ENV} secret so the pull request is "
+                  "opened with it.")
         sys.exit(1)
-
-    pr_url = pr_result.stdout.strip()
     print(f"Created PR: {pr_url}")
 
     if meta["automerge"]:
-        merge_result = subprocess.run(
-            ["gh", "pr", "merge", pr_url, "--auto", "--squash"],
-            capture_output=True, text=True, env=gh_env,
-        )
-        if merge_result.returncode == 0:
+        why = host["merge_request"](pr_url, pr_token)
+        if why is None:
             print(f"Auto-merge requested for {pr_url}")
         else:
             # Not a failure: where the host does not allow auto-merge the
             # request is ignored and the pull request stays open.
-            reason = _scrub((merge_result.stdout or "")
-                            + (merge_result.stderr or ""), pr_token)
             print(f"Auto-merge could not be requested for {pr_url} (the "
-                  f"host may not allow auto-merge here): {reason}; the pull "
-                  "request stays open for a person to merge")
+                  "host may not allow auto-merge here): "
+                  f"{_scrub(why, pr_token)}; the pull request stays open "
+                  "for a person to merge")
 
     return pr_url
 
@@ -2128,9 +2341,10 @@ def apply_env_args(args, argv):
         if value in _TRUE_VALUES:
             args.private = True
         elif value not in _FALSE_VALUES:
-            print(f"::error::Invalid {ENV_PRIVATE} "
-                  f"{os.environ[ENV_PRIVATE]!r}: expected true/1/yes or "
-                  "false/0/no")
+            say("error",
+                f"Invalid {ENV_PRIVATE} "
+                f"{os.environ[ENV_PRIVATE]!r}: expected true/1/yes or "
+                "false/0/no")
             sys.exit(1)
 
 
@@ -2173,9 +2387,10 @@ def registered_vendor_for_repo(repo, vendors, name=None, package=None):
     for vname, vcfg in vendors.items():
         if vcfg.get("repo") == repo and vcfg.get("package") == package:
             if name and name != vname:
-                print(f"::error::Vendor '{vname}' is already registered "
-                      f"for {address}; it cannot be added again as "
-                      f"'{name}'.")
+                say("error",
+                    f"Vendor '{vname}' is already registered "
+                    f"for {address}; it cannot be added again as "
+                    f"'{name}'.")
                 print(f"Use .vendored/install {vname} to update it.")
                 sys.exit(1)
             return vname
@@ -2183,8 +2398,9 @@ def registered_vendor_for_repo(repo, vendors, name=None, package=None):
     if key in vendors:
         other = format_address(vendors[key].get("repo", "(no repo recorded)"),
                                vendors[key].get("package"))
-        print(f"::error::Vendor '{key}' is already registered for {other}, "
-              f"not {address}.")
+        say("error",
+            f"Vendor '{key}' is already registered for {other}, "
+            f"not {address}.")
         print("Use --name <name> to add it under another name.")
         sys.exit(1)
     return None
@@ -2257,8 +2473,9 @@ def refuse_unsupported(target, vendors, name=None):
         states.append(f"{CONFIG_PATH} lists vendors ({', '.join(listed)}), "
                       "a registry no longer read")
     if states:
-        print(f"::error::{'; '.join(states)}. Nothing was changed. "
-              f"{REFUSED_REMEDY}")
+        say("error",
+            f"{'; '.join(states)}. Nothing was changed. "
+            f"{REFUSED_REMEDY}")
         sys.exit(1)
 
 
@@ -2297,17 +2514,17 @@ def list_vendors():
 
 
 # The end of --help: what install reads and writes, and its exit codes.
-HELP_EPILOG = """\
+HELP_EPILOG = f"""\
 FILES
   .vendored/config.json
       the vendor list of older installs: refused when it lists vendors
   .vendored/configs/<vendor>.json
       the repository's config of a vendor; written on a first install
-  .vendored/manifests/<vendor>.{version,commit,files,registry,schema}
+  .vendored/manifests/<vendor>.{{version,commit,files,registry,schema}}
       what is installed, from where and which files: read and rewritten
   .vendored/pkg/<vendor>/, .vendored/install, check, remove, audit
       the vendor's files, as its install.sh writes them
-  .github/workflows/
+  {workflows_dir()}
       regenerated with git-cicd generate when .vendored/configs/git-cicd.json
       is there
   release-labels.json
@@ -2378,8 +2595,9 @@ def main():
         # an option this version no longer has must not stop the update to it.
         args, unknown = parser.parse_known_args()
         if unknown:
-            print("::warning::ignored, not options of this git-vendored: "
-                  f"{' '.join(unknown)}")
+            say("warning",
+                "ignored, not options of this git-vendored: "
+                f"{' '.join(unknown)}")
     else:
         args = parser.parse_args()
     try:
@@ -2452,7 +2670,7 @@ def run(args, parser):
     args.target = args.target.strip()
     target_error = validate_target(args.target)
     if target_error:
-        print(f"::error::Invalid vendor argument {raw_target!r}: {target_error}")
+        say("error", f"Invalid vendor argument {raw_target!r}: {target_error}")
         print("Expected one of: <vendor> (a registered vendor name), "
               "a git URL, owner/repo, or all")
         sys.exit(1)
@@ -2495,7 +2713,7 @@ def run(args, parser):
                 refused.append(e)
             except VendorUnreadable as e:
                 # Nothing of it was written: go on with the other vendors.
-                print(f"::error::{PRIVATE_HINT.format(name=name)}")
+                say("error", f"{PRIVATE_HINT.format(name=name)}")
                 unreadable.append((name, e.reason))
         if results:
             output_results(results)
@@ -2511,11 +2729,13 @@ def run(args, parser):
                 create_pull_request(results, base, skipped,
                                     regen_failure=regen_failure)
             for e in refused:
-                print(f"::error::{e.vendor_name} {e.version} was refused: a "
-                      "label rules it out (see above); it was not installed")
+                say("error",
+                    f"{e.vendor_name} {e.version} was refused: a "
+                    "label rules it out (see above); it was not installed")
             for name, reason in unreadable:
-                print(f"::error::{name} could not be read ({reason}); it was "
-                      "not installed")
+                say("error",
+                    f"{name} could not be read ({reason}); it was "
+                    "not installed")
             sys.exit(1)
     elif _is_repo_spec(args.target) and registered_name:
         # Repo (URL or owner/repo) of a registered vendor — update path
@@ -2549,11 +2769,12 @@ def run(args, parser):
         results = [result]
     elif os.path.isfile(os.path.join(CONFIGS_DIR, f"{args.target}.json")):
         # The repository's own config (no registry): not a vendor
-        print(f"::error::'{args.target}' is not a registered vendor: "
-              f"{CONFIGS_DIR}/{args.target}.json has no registry")
+        say("error",
+            f"'{args.target}' is not a registered vendor: "
+            f"{CONFIGS_DIR}/{args.target}.json has no registry")
         sys.exit(1)
     else:
-        print(f"::error::Unknown vendor: {args.target}")
+        say("error", f"Unknown vendor: {args.target}")
         print(f"Registered vendors: {', '.join(sorted(vendors.keys()))}")
         print("To add a new vendor, use: .vendored/install <url|owner/repo>")
         sys.exit(1)
@@ -2573,11 +2794,13 @@ def run(args, parser):
 # repo) brings git-vendored to the target version and installs everything with
 # *that* version's code, so a defect in this installer proper (fetching
 # vendors, manifests, pull requests) cannot stop the update. Deliberately
-# self-contained (stdlib only): it calls nothing above this line, and has its
-# own tag listing, shallow clone and auth environment. It resolves the target
-# through the same functions the installer proper uses, in the "Labels and
-# overrides" section below (find_override, read_labels, choose_version), which
-# are self-contained too: so a version a label rules out is refused here as
+# self-contained (stdlib only): above this line it calls only the host's
+# adapter, say(), and the small functions that read a token, give it its form
+# (_basic) and take it out of a text (_scrub). It has its own tag listing,
+# shallow clone and auth environment. It resolves the target through the same
+# functions the installer proper uses, in the "Labels and overrides" section
+# below (find_override, read_labels, choose_version), which are
+# self-contained too: so a version a label rules out is refused here as
 # there, and an override is honoured here as there.
 
 HANDOVER_ENV = "GIT_VENDORED_HANDOVER"
@@ -2608,25 +2831,12 @@ REFUSED_REMEDY = (
     f"bootstrap from {PACKAGES_REPO} (git-vendored's README, \"An install "
     "that is refused\")"
 )
-_GITHUB_PREFIX = re.compile(
-    r"(?:(?:https?|ssh|git)://(?:[^/@]*@)?github\.com(?::\d+)?/"
-    r"|(?:[^/@:]*@)?github\.com:)")
-
-
-def _github_name(repo):
-    """owner/repo of a github.com spec in any form, lower case; any other
-    spec as it is, lower case."""
-    name = str(repo or "").strip().lower()
-    match = _GITHUB_PREFIX.match(name)
-    if match:
-        name = name[match.end():]
-    return re.sub(r"\.git$", "", name.rstrip("/"))
-
-
 def refused_source(repo, package=None):
     """What `repo` (and `package`) is when nothing is installed from it: a
     retired repository, or the root of PACKAGES_REPO; None for any other."""
-    name = _github_name(repo)
+    repo = str(repo or "").strip()
+    name = host_adapter(repo)["repository_name"](repo).lower()
+    name = re.sub(r"\.git$", "", name.rstrip("/"))
     if name in RETIRED_REPOS:
         return f"the retired repository {name}"
     if name == PACKAGES_REPO and not package:
@@ -2680,10 +2890,10 @@ def _hv_parse(argv):
 
 
 def _hv_url(repo):
-    """owner/repo means github.com; any other spec is a URL git takes."""
+    """owner/repo is on the first host; any other spec is a URL git takes."""
     repo = repo.strip()
     if "://" not in repo and ":" not in repo and repo.count("/") == 1:
-        return f"https://github.com/{repo}.git"
+        return host_adapter()["repository_url"](repo)
     return repo
 
 
@@ -2701,19 +2911,17 @@ def _hv_token(private):
     """The token to read git-vendored with, in get_auth_token's order.
 
     Private: CICD_READ_TOKEN, then CICD_WRITE_TOKEN (read_token); then, or
-    for a public
-    repository, GITHUB_TOKEN, GH_TOKEN.
+    for a public repository, public_token's.
     """
     token = read_token() if private else ""
-    return (token or os.environ.get("GITHUB_TOKEN", "")
-            or os.environ.get("GH_TOKEN", ""))
+    return token or public_token()
 
 
 def _hv_git_env(token, url):
     """Env for one git command: only the handover's own header, if any.
 
     As _auth_env: GIT_CONFIG_PARAMETERS is dropped, then an empty
-    `http.<url>.extraHeader` resets every inherited header (actions/checkout
+    `http.<url>.extraHeader` resets every inherited header (a CI checkout
     leaves one in the repository's local config) and the token's header
     follows. The token never goes in argv, a URL or a config file.
     """
@@ -2726,8 +2934,7 @@ def _hv_git_env(token, url):
         n = 0
     values = [""]
     if token and url not in _HEADER_REFUSED:
-        basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-        values.append(f"Authorization: Basic {basic}")
+        values.append(f"Authorization: Basic {_basic(token, url)}")
     for i, value in enumerate(values):
         env[f"GIT_CONFIG_KEY_{n + i}"] = f"http.{url}.extraHeader"
         env[f"GIT_CONFIG_VALUE_{n + i}"] = value
@@ -2751,8 +2958,8 @@ def _hv_read_git(url, token, run):
     is tried once more without one: every inherited header still reset,
     GIT_TERMINAL_PROMPT=0 kept, so git's own credentials (a credential
     helper, a proxy) answer, as a plain `git ls-remote` would. Where a
-    proxy supplies the credential and refuses any other (GH_TOKEN and
-    GITHUB_TOKEN holding a placeholder), only that read works. When it
+    proxy supplies the credential and refuses any other (the token
+    variables holding a placeholder), only that read works. When it
     does, `url` is read that way for the rest of the run, said once on
     stderr naming the URL (never the token). When it fails too, the first
     result is returned, so the caller reports git's message as before. No
@@ -2765,24 +2972,21 @@ def _hv_read_git(url, token, run):
     if retry.returncode != 0:
         return result
     _HEADER_REFUSED.add(url)
-    print(f"::notice::{url}: the token's Authorization header was refused "
-          "and git's own credentials worked; reading it without the "
-          "header for the rest of this run", file=sys.stderr)
+    say("notice",
+        f"{url}: the token's Authorization header was refused "
+        "and git's own credentials worked; reading it without the "
+        "header for the rest of this run")
     sys.stderr.flush()
     return retry
 
 
 def _hv_scrub(text, token):
     """git's message with the token (and its header form) removed."""
-    text = (text or "").strip()
-    if token:
-        basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-        text = text.replace(basic, "***").replace(token, "***")
-    return text
+    return _scrub(text, token)
 
 
 def _hv_fail(repo, what, detail):
-    print(f"::error::git-vendored handover: cannot {what} {repo}")
+    say("error", f"git-vendored handover: cannot {what} {repo}")
     if detail:
         print(detail)
     print("The installed installer is not used in its place.")
@@ -2851,8 +3055,9 @@ def _hv_resolve(repo, url, requested, token, allow_labelled=False,
                  _hv_scrub(why, token))
     if found:
         ref, sha = found
-        print(f"::warning::git-vendored: handing over to override {ref} "
-              f"({sha}), not a release; labels not consulted")
+        say("warning",
+            f"git-vendored: handing over to override {ref} "
+            f"({sha}), not a release; labels not consulted")
         return override_version(ref, package), ref, sha
     listed = _hv_read_git(url, token, lambda env: subprocess.run(
         ["git", "ls-remote", "--tags", url],
@@ -2888,11 +3093,12 @@ def _hv_resolve(repo, url, requested, token, allow_labelled=False,
                          f"To install it anyway, name it with --version "
                          f"{requested} {_HV_ALLOW_LABELLED}. Nothing was "
                          "changed."]))
-        print(f"::warning::git-vendored {choice.version} is ruled out by a "
-              f"label; handing over to it because {_HV_ALLOW_LABELLED} was "
-              "given:")
+        say("warning",
+            f"git-vendored {choice.version} is ruled out by a "
+            f"label; handing over to it because {_HV_ALLOW_LABELLED} was "
+            "given:")
         for line in lines:
-            print(f"::warning::{line}")
+            say("warning", f"{line}")
     for version, ruling in choice.passed:
         why = "; ".join(line.strip() for line in _hv_lines(ruling, token))
         print(f"git-vendored: passed over {version} (newer than "
@@ -3269,9 +3475,10 @@ def refuse_pr_while_overridden():
     """
     if not overrides_set():
         return
-    print(f"::error::--pr is refused while {OVERRIDES_ENV} is set: an "
-          "override installs a vendor at an unreleased ref, for a test, and "
-          "such an install is never proposed in a pull request.")
+    say("error",
+        f"--pr is refused while {OVERRIDES_ENV} is set: an "
+        "override installs a vendor at an unreleased ref, for a test, and "
+        "such an install is never proposed in a pull request.")
     print(f"Unset {OVERRIDES_ENV} to open a pull request. Nothing was "
           "changed.")
     sys.exit(1)
