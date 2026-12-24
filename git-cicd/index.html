@@ -13,6 +13,7 @@
 <a href="index.html" aria-current="page">git-cicd</a>
 <a href="../git-vendored/index.html">git-vendored</a>
 <a href="../git-semver/index.html">git-semver</a>
+<a href="../git-docs/index.html">git-docs</a>
 </nav>
 </header>
 <div class="wrap">
@@ -21,16 +22,16 @@
 <p class="crumb"><a href="../index.html">git- tools</a> / package</p>
 <h1>git-cicd</h1>
 <p class="sum">Decides which of a repository&#x27;s jobs a change needs, runs them and reports one verdict.</p>
-<div class="facts"><span class="pill solid" title="version">v0.19.1</span><span class="pill" title="contract">git-cicd/contract.json</span><span class="pill quiet" title="count">3 config files</span><span class="pill quiet" title="count">2 jobs</span><span class="pill quiet" title="count">18 commands</span></div>
+<div class="facts"><span class="pill solid" title="version">v0.20.0</span><span class="pill" title="contract">git-cicd/contract.json</span><span class="pill quiet" title="count">3 config files</span><span class="pill quiet" title="count">1 job</span><span class="pill quiet" title="count">15 commands</span></div>
 </div>
 <div class="cols">
 <aside class="toc" aria-label="On this page">
 <ol>
-<li><a href="#git-cicd-json">git-cicd.json <span>9</span></a></li>
+<li><a href="#git-cicd-json">git-cicd.json <span>8</span></a></li>
 <li><a href="#git-cicd-workspace-json">git-cicd.workspace.json <span>4</span></a></li>
 <li><a href="#git-host-requires-json">git-host.requires.json <span>3</span></a></li>
-<li><a href="#jobs">Jobs <span>2</span></a></li>
-<li><a href="#commands">Commands <span>18</span></a></li>
+<li><a href="#jobs">Jobs <span>1</span></a></li>
+<li><a href="#commands">Commands <span>15</span></a></li>
 <li><a href="#files">Files <span>9</span></a></li>
 <li><a href="#environment">Environment <span>20</span></a></li>
 <li><a href="#host-requirements">Host requirements <span>2</span></a></li>
@@ -74,10 +75,6 @@
 <div><p>A setting of the runner adapter</p>
 <details><summary>More</summary><p>(the generated workflows): the runner label written as runs-on of every generated runner job, or a non-empty array of labels (a self-hosted runner&#x27;s labels, e.g. [&quot;self-hosted&quot;, &quot;linux&quot;], or a smaller or larger hosted runner&#x27;s label). Each label is letters, digits, ., _ and -; anything else is refused by validate, so no expression or YAML reaches a workflow. Default: ubuntu-latest. Changing it means running generate and committing.</p></details>
 </div></li>
-<li class="key"><div><code class="name">docs</code><div class="tags"><span class="pill" title="type">object</span></div></div>
-<div><p>What git-cicd docs build renders and docs publish pushes to a branch</p>
-<details><summary>More</summary><p>(default: none; both refuse a config without it). An object with title (required: the site&#x27;s title, one line), intro (one line of Markdown, default none: the paragraph under the title on the front page), flow (non-empty array, default none: the strip of steps on the front page, each an object with exactly label, a word or two, and text, a sentence, both one line of plain text; the last is drawn inverted), contracts (required, non-empty array of distinct repository paths to contract.json files, in the format of templates/contract.schema; each is rendered as a page, in this order; the VERSION file beside one, when there, is the version its package is shown with), out (the output directory, a repository path other than the root; default _site; --out names another; emptied and rewritten each build, and refused when it is not empty and holds no site docs build wrote), steps (array, default none: each a file or [file, fixed args...], run without a shell from the repository&#x27;s root before rendering, with the build directory appended as its last argument; a step writes Markdown pages &lt;slug&gt;.md, each starting with the front matter --- / name: &lt;page name&gt; / description: &lt;a few words&gt; / ---; a failing step fails the build) and branch (the branch of origin docs publish pushes the site to, a name git takes as a branch&#x27;s; default gh-pages; publishing to the repository&#x27;s default branch or to the branch it runs on is refused when docs publish runs). Unknown fields are refused; enforced by git-cicd validate.</p></details>
-</div></li>
 </ul>
 </section>
 <section class="file" id="git-cicd-workspace-json">
@@ -120,13 +117,6 @@
 <li>.vendored/pkg/git-cicd/git-cicd workspace check</li>
 </ol>
 </article>
-<article class="job">
-<header><b>publish-docs</b><span>Publish Docs</span></header>
-<div class="when"><span class="pill" title="trigger"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/></svg>merge</span><span class="pill" title="branch"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5v7M4.5 10c0-3 7-2 7-5.5"/><circle cx="4.5" cy="3" r="1.3"/><circle cx="4.5" cy="13" r="1.3"/><circle cx="11.5" cy="3" r="1.3"/></svg>main</span><span class="pill quiet" title="secret"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="5.5" cy="6.5" r="3.5"/><path d="M8 9l5.5 4.5M11 11.5l1.5-1.5"/></svg>CICD_WRITE_TOKEN</span></div>
-<ol>
-<li>.vendored/pkg/git-cicd/git-cicd docs publish</li>
-</ol>
-</article>
 </div>
 </section>
 <section class="file" id="commands">
@@ -148,9 +138,6 @@
 <li><code>workspace</code><span>check or list the repositories a workspace manages (git-cicd.workspace.json)</span></li>
 <li><code>workspace check</code><span>report where each repository&#x27;s host differs from what its tools require and the policy says (a step of the generated workflows)</span></li>
 <li><code>workspace list</code><span>list the repositories the workspace file names (a step of the generated workflows)</span></li>
-<li><code>docs</code><span>build or publish the documentation site of the config&#x27;s docs section</span></li>
-<li><code>docs build</code><span>write the site</span></li>
-<li><code>docs publish</code><span>build the site and push it to a branch of origin</span></li>
 </ul>
 <details class="help"><summary>git-cicd --help</summary><pre class="term">usage: git-cicd [-h] COMMAND ...
 
@@ -190,8 +177,6 @@ positional arguments:
     start      start a job&#x27;s manual run in this repository or another
     workspace  check or list the repositories a workspace manages (git-
                cicd.workspace.json)
-    docs       build or publish the documentation site of the config&#x27;s docs
-               section
 
 options:
   -h, --help   show this help message and exit
@@ -700,123 +685,6 @@ FILES
 EXIT STATUS
   0  the repositories were listed
   2  a file or the command line is wrong</pre></details>
-<details class="help"><summary>git-cicd docs --help</summary><pre class="term">usage: git-cicd docs [-h] COMMAND ...
-
-The documentation site of the config&#x27;s docs section: the packages&#x27; contracts
-and the pages build steps write.
-
-positional arguments:
-  COMMAND
-    build     write the site
-    publish   build the site and push it to a branch of origin
-
-options:
-  -h, --help  show this help message and exit
-
-FILES
-  .vendored/configs/git-cicd.json
-      the config, read and validated as a whole (--config names another)
-  &lt;contract.json&gt;
-      each contract the docs section names, and what it points at: config
-      schemas, jobs file, docs/cli.md, git-host.requires.json, documents
-  VERSION
-      beside each contract, when there: the package&#x27;s version, one line
-  &lt;steps&gt;
-      run in order before rendering, each with a temporary build directory
-      as its last argument, into which it writes &lt;slug&gt;.md pages
-  templates/fonts/
-      the fonts and their licences beside the tool, copied to fonts/ of the
-      site
-  &lt;out&gt;
-      docs build: emptied and rewritten (default: out of the docs section,
-      _site); a non-empty directory without .git-cicd-docs is refused
-  &lt;branch&gt; of origin
-      docs publish: replaced by the site and an empty .nojekyll, in one
-      commit on its history (branch of the docs section, default gh-pages);
-      the checkout is left as it is
-
-EXIT STATUS
-  0  the site was written, or published (or nothing had changed)
-  1  a step failed, or the site could not be published
-  2  the config or a contract is invalid, a branch is refused, markdown is
-     not installed, or the command line is wrong</pre></details>
-<details class="help"><summary>git-cicd docs build --help</summary><pre class="term">usage: git-cicd docs build [-h] [--out DIR] [--config CONFIG]
-
-Run the docs section&#x27;s steps, then write the site of its contracts and the
-steps&#x27; pages: static HTML and one CSS file, relative links only, nothing
-fetched from another host; the same inputs give the same bytes. Needs the
-Python package markdown.
-
-options:
-  -h, --help       show this help message and exit
-  --out DIR        the output directory (default: out of the docs section,
-                   _site, at the repository root)
-  --config CONFIG  config file (default: .vendored/configs/git-cicd.json at
-                   the repository root)
-
-FILES
-  .vendored/configs/git-cicd.json
-      the config, read and validated as a whole (--config names another)
-  &lt;contract.json&gt;
-      each contract the docs section names, and what it points at: config
-      schemas, jobs file, docs/cli.md, git-host.requires.json, documents
-  VERSION
-      beside each contract, when there: the package&#x27;s version, one line
-  &lt;steps&gt;
-      run in order before rendering, each with a temporary build directory
-      as its last argument, into which it writes &lt;slug&gt;.md pages
-  templates/fonts/
-      the fonts and their licences beside the tool, copied to fonts/ of the
-      site
-  &lt;out&gt;
-      docs build: emptied and rewritten (default: out of the docs section,
-      _site); a non-empty directory without .git-cicd-docs is refused
-
-EXIT STATUS
-  0  the site was written
-  1  a step failed, or wrote a page that is not &lt;slug&gt;.md with front matter
-  2  the config or a contract is invalid (one error per line), markdown is
-     not installed, or the command line is wrong</pre></details>
-<details class="help"><summary>git-cicd docs publish --help</summary><pre class="term">usage: git-cicd docs publish [-h] [--config CONFIG]
-
-Build the site as docs build does, in a temporary directory, and push it to
-the docs section&#x27;s branch of origin as one commit on top of its history, never
-forced; when the branch already holds the site nothing is pushed. Pushes with
-the token in $CICD_WRITE_TOKEN, offered to an https:// origin only. Needs the
-Python package markdown.
-
-options:
-  -h, --help       show this help message and exit
-  --config CONFIG  config file (default: .vendored/configs/git-cicd.json at
-                   the repository root)
-
-FILES
-  .vendored/configs/git-cicd.json
-      the config, read and validated as a whole (--config names another)
-  &lt;contract.json&gt;
-      each contract the docs section names, and what it points at: config
-      schemas, jobs file, docs/cli.md, git-host.requires.json, documents
-  VERSION
-      beside each contract, when there: the package&#x27;s version, one line
-  &lt;steps&gt;
-      run in order before rendering, each with a temporary build directory
-      as its last argument, into which it writes &lt;slug&gt;.md pages
-  templates/fonts/
-      the fonts and their licences beside the tool, copied to fonts/ of the
-      site
-  &lt;branch&gt; of origin
-      docs publish: replaced by the site and an empty .nojekyll, in one
-      commit on its history (branch of the docs section, default gh-pages);
-      the checkout is left as it is
-
-EXIT STATUS
-  0  the site was published, or the branch already holds it
-  1  a step failed or wrote a page that is not &lt;slug&gt;.md with front matter,
-     CICD_WRITE_TOKEN is not set, or git could not read or push to origin
-  2  the branch is refused (the default branch, the branch this runs on, or
-     the default branch cannot be read), the config or a contract is invalid
-     (one error per line), markdown is not installed, or the command line is
-     wrong</pre></details>
 </section>
 <section class="file" id="files">
 <header><h2>Files</h2><span class="path">git-cicd/contract.json</span></header>
@@ -970,6 +838,7 @@ EXIT STATUS
 <li><a href="docs/secrets-and-permissions.html">docs/secrets-and-permissions.md</a></li>
 <li><a href="docs/inputs.html">docs/inputs.md</a></li>
 <li><a href="docs/include.html">docs/include.md</a></li>
+<li><a href="docs/shipping-a-job.html">docs/shipping-a-job.md</a></li>
 <li><a href="docs/when-a-job-runs.html">docs/when-a-job-runs.md</a></li>
 <li><a href="docs/scripts.html">docs/scripts.md</a></li>
 <li><a href="docs/report.html">docs/report.md</a></li>
@@ -980,7 +849,6 @@ EXIT STATUS
 <li><a href="docs/workspace.html">docs/workspace.md</a></li>
 <li><a href="docs/host-facts.html">docs/host-facts.md</a></li>
 <li><a href="docs/platforms.html">docs/platforms.md</a></li>
-<li><a href="docs/site.html">docs/site.md</a></li>
 <li><a href="docs/installing.html">docs/installing.md</a></li>
 <li><a href="docs/cli.html">docs/cli.md</a></li>
 </ul>
@@ -989,7 +857,7 @@ EXIT STATUS
 </div>
 </div>
 </main>
-<footer><span>Built by git-cicd docs build from contract.json</span><span>git-cicd 0.19.1</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.20.0</span></footer>
 </div>
 </body>
 </html>

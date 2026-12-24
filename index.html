@@ -13,39 +13,46 @@
 <a href="git-cicd/index.html">git-cicd</a>
 <a href="git-vendored/index.html">git-vendored</a>
 <a href="git-semver/index.html">git-semver</a>
+<a href="git-docs/index.html">git-docs</a>
 </nav>
 </header>
 <div class="wrap">
 <main>
 <div class="hero">
 <h1>git<span class="dash">-</span> tools</h1>
-<p>Three small programs that live in a repository under <code>.vendored/</code>. Together they decide which jobs a change needs, run them, report one verdict, and release what merges.</p>
+<p>Four small programs that live in a repository under <code>.vendored/</code>. Together they decide which jobs a change needs, run them, report one verdict, release what merges, and publish the documentation.</p>
 </div>
 <ol class="flow">
 <li><b>Change</b><span>A pull request opens against a branch a job names.</span></li>
 <li><b>Needed</b><span>Each job&#x27;s paths are matched against the changed files.</span></li>
 <li><b>Run</b><span>Only the needed jobs run, in one runner job where they can.</span></li>
-<li><b>Verdict</b><span>One required status: PASSED, 4 of 9 jobs needed, 4 passed.</span></li>
+<li><b>Verdict</b><span>One required status: PASSED - 4 of 9 jobs needed, 4 passed.</span></li>
 </ol>
 <h2 class="label">Packages</h2>
 <ul class="pkgs">
 <li><a href="git-cicd/index.html">
 <h3>git-cicd</h3>
 <p>Decides which of a repository&#x27;s jobs a change needs, runs them and reports one verdict.</p>
-<span class="ver">0.19.1</span>
-<span class="counts">3 config files · 2 jobs · 18 commands</span>
+<span class="ver">0.20.0</span>
+<span class="counts">3 config files · 1 job · 15 commands</span>
 </a></li>
 <li><a href="git-vendored/index.html">
 <h3>git-vendored</h3>
 <p>Installs, updates, removes and protects the vendored tools under .vendored/.</p>
-<span class="ver">0.12.1</span>
+<span class="ver">0.12.2</span>
 <span class="counts">1 config file · 3 jobs · 6 commands</span>
 </a></li>
 <li><a href="git-semver/index.html">
 <h3>git-semver</h3>
 <p>Tells a repository&#x27;s versions, raises them in a pull request and releases them on merge.</p>
-<span class="ver">0.9.0</span>
+<span class="ver">0.10.0</span>
 <span class="counts">2 config files · 2 jobs · 11 commands</span>
+</a></li>
+<li><a href="git-docs/index.html">
+<h3>git-docs</h3>
+<p>Builds and publishes a documentation site from the packages&#x27; contracts; needs the Python package markdown.</p>
+<span class="ver">0.1.0</span>
+<span class="counts">2 config files · 1 job · 2 commands</span>
 </a></li>
 </ul>
 <h2 class="label">Shared</h2>
@@ -53,7 +60,7 @@
 <a href="shared.html"><b>Shared files and variables</b><span>What several packages read and write, and which of them defines it.</span></a>
 </div>
 </main>
-<footer><span>Built by git-cicd docs build from contract.json</span><span>git- tools</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git- tools</span></footer>
 </div>
 </body>
 </html>

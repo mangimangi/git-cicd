@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-cicd/docs/shipping-a-job.md - git- tools</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="../index.html" aria-current="page">git-cicd</a>
+<a href="../../git-vendored/index.html">git-vendored</a>
+<a href="../../git-semver/index.html">git-semver</a>
+<a href="../../git-docs/index.html">git-docs</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-cicd</a> / docs/shipping-a-job.md</p>
+<h1 id="shipping-a-job">Shipping a job</h1>
+<p>A package can ship jobs that other repositories <a href="include.html">take with an include line</a>. These are the rules for writing
+one, each with its reason.</p>
+<h2 id="whose-job-it-is">Whose job it is</h2>
+<ul>
+<li><strong>The package that owns the concern ships the job.</strong> The job then changes in the same release as the tool it runs. It
+  is a file <code>jobs.json</code>, installed as <code>.vendored/pkg/&lt;package&gt;/jobs.json</code>; its steps are files installed beside it.</li>
+<li><strong><code>source</code> names the package's repository</strong>, or the package where a repository holds several. The rows then read
+  <code>&lt;name&gt; / &lt;source&gt;:&lt;job&gt;</code> in every repository, so a reader of a failed row knows whose job it is.</li>
+</ul>
+<h2 id="what-it-asks-for">What it asks for</h2>
+<ul>
+<li><strong>Ask for the least.</strong> A job that asks for more than an include line allows makes the config invalid. So a release that
+  adds a secret or a permission breaks every consumer until each widens its line: it is a breaking change, and its
+  changelog says so.</li>
+<li><strong>A secret the job can do without locally is in <code>secrets_optional_locally</code>.</strong> Otherwise
+  <a href="check-locally.html#a-secret-that-is-not-set">a local check</a> does not run the job where the secret is not set.</li>
+</ul>
+<h2 id="defaults-not-policy">Defaults, not policy</h2>
+<ul>
+<li><strong>Triggers, schedule, branches and paths are defaults.</strong> They depend on the consumer's branches and files, and the
+  include line overrides each. Say in your documents which <code>paths</code> to give.</li>
+<li><strong>Ship no schedule</strong>, unless the job is for a <a href="workspace.html">workspace</a>. A schedule costs every consumer runner time it
+  did not choose; a workspace is one repository, set up to do such work.</li>
+<li><strong>Put nothing of one consumer in <code>steps</code>, <code>setup</code>, <code>inputs</code> or <code>name</code>.</strong> An include line cannot change these.</li>
+</ul>
+<h2 id="what-a-step-may-use">What a step may use</h2>
+<ul>
+<li><strong>A step reads the run from <code>CICD_*</code> only</strong> (<a href="scripts.html">What a script is given</a>), never from a runner's own
+  variables. It then runs the same on another runner and in a local check.</li>
+<li><strong>It calls no host's command line.</strong> That tool is not on every machine and knows one host. Git reaches any host.</li>
+<li><strong>A token goes to git as a header, for the host of the address being read</strong> (<code>http.&lt;url&gt;.extraHeader</code>, through git's
+  environment). In a URL or an argument it would show in logs and process lists, and a header for all hosts would send
+  it to the wrong one.</li>
+<li><strong><code>setup</code> reaches the step through the disk only.</strong> They are two processes, so a variable <code>setup</code> exports is lost.</li>
+<li><strong>The step works without <code>setup</code></strong> where the machine has what <code>setup</code> installs, and otherwise says in one line what is
+  missing. A local check runs the same job, by default without its setup.</li>
+</ul>
+<h2 id="installing-it">Installing it</h2>
+<ul>
+<li><strong>The installer copies from the checkout with the helper library</strong> (<a href="../../git-vendored/docs/writing-a-vendor.html">Writing a
+  vendor</a>): <code>jobs.json</code>, each step file and <code>setup</code>. The library lists each
+  file in the manifest, and a file that is not listed is neither protected nor updated.</li>
+<li><strong>It ships the registry block</strong>, the <code>_vendor</code> key of the config it writes. The block names the package, its install
+  branch and what is protected, so the job's files change only by an update.</li>
+</ul>
+<h2 id="proving-it">Proving it</h2>
+<ol>
+<li><code>git-vendored/check-vendor-contract &lt;repo&gt;[:&lt;package&gt;]</code> checks the installer and what it lists.</li>
+<li>A test installs the package into an empty repository and writes a config whose include line takes the job. There
+   <code>git-cicd validate</code>, <code>generate</code> and <code>verify</code> pass. git-docs's
+   <span>test_install.py</span> does this.</li>
+</ol>
+</article>
+</main>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.20.0</span></footer>
+</div>
+</body>
+</html>

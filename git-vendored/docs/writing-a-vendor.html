@@ -13,6 +13,7 @@
 <a href="../../git-cicd/index.html">git-cicd</a>
 <a href="../index.html" aria-current="page">git-vendored</a>
 <a href="../../git-semver/index.html">git-semver</a>
+<a href="../../git-docs/index.html">git-docs</a>
 </nav>
 </header>
 <div class="wrap">
@@ -131,9 +132,13 @@ out: they are the repository's, and dropped. A vendor that ships no block keeps 
 </code></pre>
 <p><code>type</code> is <code>string</code>, <code>number</code>, <code>boolean</code>, <code>array</code> or <code>object</code>.</p>
 <p>A tool reads its settings from <code>.vendored/configs/&lt;vendor&gt;.json</code>, and keeps its data outside <code>.vendored/</code>.</p>
+<h2 id="jobs-for-git-cicd">Jobs for git-cicd</h2>
+<p>A vendor can ship jobs a repository takes into <a href="../../git-cicd/README.html">git-cicd</a> with an include line. Install them as
+<code>$VENDOR_INSTALL_DIR/jobs.json</code>, with the scripts they run beside it. <a href="../../git-cicd/docs/shipping-a-job.html">Shipping a
+job</a> has the rules.</p>
 </article>
 </main>
-<footer><span>Built by git-cicd docs build from contract.json</span><span>git-vendored 0.12.1</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-vendored 0.12.2</span></footer>
 </div>
 </body>
 </html>

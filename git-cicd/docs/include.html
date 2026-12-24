@@ -13,6 +13,7 @@
 <a href="../index.html" aria-current="page">git-cicd</a>
 <a href="../../git-vendored/index.html">git-vendored</a>
 <a href="../../git-semver/index.html">git-semver</a>
+<a href="../../git-docs/index.html">git-docs</a>
 </nav>
 </header>
 <div class="wrap">
@@ -21,7 +22,7 @@
 <p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-cicd</a> / docs/include.md</p>
 <h1 id="taking-jobs-from-a-file">Taking jobs from a file</h1>
 <p>A check several repositories run is written once, as jobs in a file, and taken by each with an <em>include line</em> in its
-own config:</p>
+own config. This page is for who takes a job; <a href="shipping-a-job.html">Shipping a job</a> is for who writes one.</p>
 <pre><code class="language-json">&quot;include&quot;: [{
   &quot;path&quot;: &quot;.vendored/pkg/git-semver/jobs.json&quot;,
   &quot;jobs&quot;: {&quot;check-version&quot;: {&quot;secrets&quot;: [&quot;CICD_WRITE_TOKEN&quot;]}, &quot;release&quot;: {}}
@@ -121,8 +122,8 @@ the vendors it updates.</p>
 <li>the job asks for more than its limit;</li>
 <li>the job, with the limit's fields in place, fails a check any job must pass.</li>
 </ul>
-<h2 id="the-jobs-git-cicd-ships">The jobs git-cicd ships</h2>
-<p><code>.vendored/pkg/git-cicd/jobs.json</code> holds two jobs. A repository that takes neither never sees them.</p>
+<h2 id="the-job-git-cicd-ships">The job git-cicd ships</h2>
+<p><code>.vendored/pkg/git-cicd/jobs.json</code> holds one job. A repository that does not take it never sees it.</p>
 <table>
 <thead>
 <tr>
@@ -139,23 +140,19 @@ the vendors it updates.</p>
 <td><code>CICD_READ_TOKEN</code></td>
 <td><a href="workspace.html"><code>git-cicd workspace check</code></a></td>
 </tr>
-<tr>
-<td><code>publish-docs</code></td>
-<td>when a change lands on <code>main</code>; by hand</td>
-<td><code>CICD_WRITE_TOKEN</code></td>
-<td><a href="site.html#publishing-it"><code>git-cicd docs publish</code></a></td>
-</tr>
 </tbody>
 </table>
-<p>A workspace takes <code>check-host</code> with:</p>
+<p>A workspace takes it with:</p>
 <pre><code class="language-json">&quot;include&quot;: [{&quot;path&quot;: &quot;.vendored/pkg/git-cicd/jobs.json&quot;,
              &quot;jobs&quot;: {&quot;check-host&quot;: {&quot;secrets&quot;: [&quot;CICD_READ_TOKEN&quot;]}}}]
 </code></pre>
 <p><code>{"secrets": ["CICD_READ_TOKEN"], "on": []}</code> keeps it without its schedule, for a workspace that pays for runner
-minutes. The line for <code>publish-docs</code> is under <a href="site.html#publishing-it">Publishing it</a>.</p>
+minutes.</p>
+<p>git-vendored, git-semver and git-docs ship jobs too: <a href="../../git-vendored/docs/jobs.html">updates and removals</a>,
+<a href="../../git-semver/docs/jobs.html">versions and releases</a>, <a href="../../git-docs/docs/publishing.html#in-ci">the documentation site</a>.</p>
 </article>
 </main>
-<footer><span>Built by git-cicd docs build from contract.json</span><span>git-cicd 0.19.1</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.20.0</span></footer>
 </div>
 </body>
 </html>

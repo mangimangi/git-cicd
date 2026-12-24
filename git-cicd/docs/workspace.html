@@ -13,6 +13,7 @@
 <a href="../index.html" aria-current="page">git-cicd</a>
 <a href="../../git-vendored/index.html">git-vendored</a>
 <a href="../../git-semver/index.html">git-semver</a>
+<a href="../../git-docs/index.html">git-docs</a>
 </nav>
 </header>
 <div class="wrap">
@@ -37,7 +38,7 @@ reports what is met and what differs. It only reads: changing a setting is left 
 <p><strong>Keep a workspace private</strong>, and the output of the check with it: the report names missing secrets and who may bypass
 a branch's rules.</p>
 <h2 id="running-the-check">Running the check</h2>
-<p>Take the job <code>check-host</code> that git-cicd ships (<a href="include.html#the-jobs-git-cicd-ships">its include line</a>); it runs weekly
+<p>Take the job <code>check-host</code> that git-cicd ships (<a href="include.html#the-job-git-cicd-ships">its include line</a>); it runs weekly
 and by hand. Give the workspace the secret <code>CICD_READ_TOKEN</code>, a token that can read the repositories and
 <a href="host-facts.html#token-permissions">what each fact needs</a>. By hand, from the workspace's checkout:</p>
 <pre><code class="language-bash">CICD_READ_TOKEN=... .vendored/pkg/git-cicd/git-cicd workspace check
@@ -366,7 +367,7 @@ read, never its value.</p>
 file. It exits 0, or 2 when the file or the command line is wrong.</p>
 </article>
 </main>
-<footer><span>Built by git-cicd docs build from contract.json</span><span>git-cicd 0.19.1</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.20.0</span></footer>
 </div>
 </body>
 </html>

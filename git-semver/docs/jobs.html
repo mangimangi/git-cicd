@@ -13,6 +13,7 @@
 <a href="../../git-cicd/index.html">git-cicd</a>
 <a href="../../git-vendored/index.html">git-vendored</a>
 <a href="../index.html" aria-current="page">git-semver</a>
+<a href="../../git-docs/index.html">git-docs</a>
 </nav>
 </header>
 <div class="wrap">
@@ -53,7 +54,7 @@
 </code></pre>
 <p>and <a href="../../git-cicd/docs/config.html#regenerate">regenerate the workflows</a>.</p>
 <ul>
-<li><strong><code>CICD_WRITE_TOKEN</code> need not be set.</strong> Without it <code>check-version</code> only checks.</li>
+<li><strong><code>CICD_WRITE_TOKEN</code> need not be set.</strong> Without it <code>check-version</code> only checks, also in a local <code>git-cicd check</code>.</li>
 <li><strong>For another branch than <code>main</code></strong> give both <code>"branches"</code> in the line
   (<a href="../../git-cicd/docs/include.html#the-limit">The limit</a>).</li>
 <li><code>release</code> needs no added permission: on a merge the workflow's own token may already write tags and releases.</li>
@@ -61,7 +62,7 @@
 </ul>
 </article>
 </main>
-<footer><span>Built by git-cicd docs build from contract.json</span><span>git-semver 0.9.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-semver 0.10.0</span></footer>
 </div>
 </body>
 </html>

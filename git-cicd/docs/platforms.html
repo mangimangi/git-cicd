@@ -13,6 +13,7 @@
 <a href="../index.html" aria-current="page">git-cicd</a>
 <a href="../../git-vendored/index.html">git-vendored</a>
 <a href="../../git-semver/index.html">git-semver</a>
+<a href="../../git-docs/index.html">git-docs</a>
 </nav>
 </header>
 <div class="wrap">
@@ -27,7 +28,7 @@ behind one adapter, a marked section of the file <code>git-cicd</code>:</p>
 <li>the <strong>host</strong> is where the repository lives. Today: GitHub.</li>
 </ul>
 <p>Everything else is the core. It names neither and calls an adapter only through the functions below; a test fails when
-GitHub is named outside the two sections. One exception remains: <code>docs publish</code> writes the file <code>.nojekyll</code>.</p>
+GitHub is named outside the two sections.</p>
 <h2 id="what-each-adapter-owns">What each adapter owns</h2>
 <table>
 <thead>
@@ -249,18 +250,18 @@ it is the one in use.</p>
   under, the name its commits and tags are made in, the release page of a tag, and the form an error takes in a run's
   log. What a run is for it reads from git-cicd's <code>CICD_*</code> variables. A host without release pages leaves those two
   functions out, and gets tags only.</li>
-<li><code>gh</code>, GitHub's command line, is still needed for two things in the three packages:</li>
+<li><code>gh</code>, GitHub's command line, is still needed for two things in the four packages:</li>
 <li>git-vendored's <code>.vendored/install --pr</code> and <code>.vendored/remove --pr</code> open and update their pull request with it, in that section only, and
     so do the jobs <code>update-vendored</code> and <code>remove-vendored</code> that run them;</li>
 <li><code>git-semver release</code> makes the release page of a tag with it, in that section only. The tag itself needs git alone.</li>
 <li>Installing a package takes git and a checkout: its <code>install.sh</code> copies its files from the checkout git-vendored hands
   it.</li>
-<li>The <a href="include.html#the-jobs-git-cicd-ships">shipped job</a> <code>publish-docs</code> pushes with git only. Serving the branch as a
-  site is <a href="site.html">the host's setting</a>.</li>
+<li>git-docs has the smallest one, in the same form, in the file <code>git-docs</code>: the form of a token, and the empty file GitHub
+  wants on a branch it serves as pages (<a href="../../git-docs/docs/publishing.html#what-is-particular-to-a-host">its page</a>).</li>
 </ul>
 </article>
 </main>
-<footer><span>Built by git-cicd docs build from contract.json</span><span>git-cicd 0.19.1</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.20.0</span></footer>
 </div>
 </body>
 </html>

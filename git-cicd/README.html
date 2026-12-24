@@ -13,6 +13,7 @@
 <a href="index.html" aria-current="page">git-cicd</a>
 <a href="../git-vendored/index.html">git-vendored</a>
 <a href="../git-semver/index.html">git-semver</a>
+<a href="../git-docs/index.html">git-docs</a>
 </nav>
 </header>
 <div class="wrap">
@@ -25,7 +26,8 @@
 which jobs a change needs, runs them and reports every decision, so "nothing ran" is never read as "passed".</p>
 <p>It runs jobs when a pull request opens, when a change lands on a branch, on a schedule, by hand, and locally with one
 command. A run gives one verdict, the commit status <code>Verdict / git-cicd:verdict</code>: the one thing to require and wait on.</p>
-<p>It is one Python 3 file that needs git and the standard library, and it ships no checks of its own.</p>
+<p>It is one Python file that needs Python 3.11 or later and git. It has no dependency: the standard library is enough. It
+ships no checks of its own.</p>
 <h2 id="install">Install</h2>
 <p>git-cicd is installed and updated by <a href="../git-vendored/README.html">git-vendored</a>, from the address
 <code>mangimangi/git-cicd:git-cicd</code>. In a repository that has git-vendored
@@ -79,7 +81,11 @@ git add .vendored .github ci &amp;&amp; git commit -m &quot;install git-cicd&quo
 </tr>
 <tr>
 <td><a href="docs/include.html">Taking jobs from a file</a></td>
-<td>include lines, their limits, and the jobs git-cicd ships</td>
+<td>include lines, their limits, and the job git-cicd ships</td>
+</tr>
+<tr>
+<td><a href="docs/shipping-a-job.html">Shipping a job</a></td>
+<td>the rules for a job other repositories take, each with its reason</td>
 </tr>
 <tr>
 <td><a href="docs/when-a-job-runs.html">When a job runs</a></td>
@@ -122,10 +128,6 @@ git add .vendored .github ci &amp;&amp; git commit -m &quot;install git-cicd&quo
 <td>the runner and the host, and what another one would provide</td>
 </tr>
 <tr>
-<td><a href="docs/site.html">The documentation site</a></td>
-<td><code>git-cicd docs build</code> and <code>docs publish</code></td>
-</tr>
-<tr>
 <td><a href="docs/installing.html">Installing</a></td>
 <td>what lands where, updates, what the host must provide</td>
 </tr>
@@ -135,12 +137,12 @@ git add .vendored .github ci &amp;&amp; git commit -m &quot;install git-cicd&quo
 </tr>
 </tbody>
 </table>
-<p>The same pages, with the config's keys and the shipped jobs, are the documentation site on the branch
-<span><code>docs</code></span>. Releases are in <span>CHANGELOG.md</span>.
+<p>The same pages, with the config's keys and the shipped job, are the documentation site on the branch
+<span><code>docs</code></span>, which <a href="../git-docs/README.html">git-docs</a> makes. Releases are in <span>CHANGELOG.md</span>.
 <span>AGENTS.md</span> says how to work on git-cicd itself.</p>
 </article>
 </main>
-<footer><span>Built by git-cicd docs build from contract.json</span><span>git-cicd 0.19.1</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.20.0</span></footer>
 </div>
 </body>
 </html>
