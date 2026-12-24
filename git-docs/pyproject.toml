@@ -1,0 +1,29 @@
+[project]
+name = "git-docs"
+description = "The documentation site of the packages in a repository"
+requires-python = ">=3.11"
+dependencies = ["markdown"]
+dynamic = ["version"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.coverage.run]
+# Measure the tool wherever it runs: in the pytest process, and in every
+# `python3 git-docs ...` a test starts (coverage >= 7.10), the copies tests
+# install into temporary repositories included.
+include = ["*/git-docs"]
+patch = ["subprocess"]
+parallel = true
+
+[tool.coverage.paths]
+# Report every copy of the script as the package's git-docs: one row.
+git-docs = ["./", "*/.vendored/pkg/git-docs/"]
+
+[tool.coverage.report]
+# The job test-git-docs fails below 99% line coverage of git-docs. A line is
+# excluded with `# pragma: no cover` only when no test can reach it, with a
+# comment saying why.
+fail_under = 99
+show_missing = true
+skip_empty = true

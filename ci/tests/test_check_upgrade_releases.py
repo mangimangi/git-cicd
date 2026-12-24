@@ -33,9 +33,9 @@ def test_the_scratch_config_includes_the_shipped_jobs(tmp_path, tmpdir_env):
     assert result.returncode == 0, out
     assert ("[b] start: write a git-cicd config with a job on open, merge, "
             "cron, including update-vendored, remove-vendored, "
-            f"update-vendored-workspace of {GV_JOBS}, including check-host "
-            f"of {GC_JOBS}, including check-version, release of {GS_JOBS}, "
-            "and generate its workflows") in out
+            f"update-vendored-workspace of {GV_JOBS}, including "
+            f"check-version, release of {GS_JOBS}, including check-host of "
+            f"{GC_JOBS}, and generate its workflows") in out
     # git-vendored regenerates: the workflows match, and the check did not
     # regenerate them.
     assert ("[b] to the releases: the committed workflows match the config, "

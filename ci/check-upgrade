@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""check-upgrade: prove that a repository using the three packages of this
-repository (git-vendored, git-semver, git-cicd) can be upgraded to the commit
+"""check-upgrade: prove that a repository using the packages of this repository
+(git-vendored, git-semver, git-cicd, git-docs) can be upgraded to the commit
 under test.
 
 A scratch repository starts at each baseline of ci/check-upgrade.baselines.json
@@ -9,12 +9,12 @@ the newest releases, then to the release the commit under test would become,
 then to the commit under test; each upgrade is proved (--help lists how).
 
 This is the first step of this repository's own job `check-upgrade`: it tests
-the three packages together, so it belongs to no package. It uses the standard
+the four packages together, so it belongs to no package. It uses the standard
 library and the git command line only, and each package only through its
 documented command line and files, as a repository would. The second step,
 ci/check-installed-tools.sh, proves the same commit against this repository
 itself: its tests that use the tools installed under .vendored/ (the pytest
-marker `installed_tools`) pass in a scratch copy of it with the three packages
+marker `installed_tools`) pass in a scratch copy of it with the four packages
 installed from the commit under test. That step needs pytest; this one stays
 without dependencies.
 
@@ -36,18 +36,22 @@ import urllib.parse
 from pathlib import Path
 
 PROG = "check-upgrade"
-TOOLS = ("git-vendored", "git-semver", "git-cicd")
-# The three packages, as a message or a failure of all of them names them.
+TOOLS = ("git-vendored", "git-semver", "git-cicd", "git-docs")
+# The four packages, as a message or a failure of all of them names them.
 ALL = ", ".join(TOOLS)
 BASELINES_ENV = "CHECK_UPGRADE_BASELINES"
 LOCAL_ENV = "CHECK_UPGRADE_LOCAL"
 
 # The versions a baseline names, resolved at run time: the newest release no
 # defect or eol label rules out (Tags.released), and the release before that
-# one, also skipping labelled releases.
+# one, also skipping labelled releases. Or none: the baseline's repository does
+# not have the package, and adds it in steps 3 and 4 (a package not released
+# yet has nothing to start at). git-vendored installs the others, so it is
+# always there.
 LATEST = "latest"
 PREVIOUS = "previous"
-REQUESTS = (LATEST, PREVIOUS)
+NONE = "none"
+REQUESTS = (LATEST, PREVIOUS, NONE)
 # A tool's key, beside its source, naming the package it is released as: its
 # versions are the tags <package>/vX.Y.Z of the source, its labels the keys
 # <package>/vX.Y.Z, and it is installed as <source>:<package>.
@@ -96,8 +100,9 @@ LOCAL_BRANCH = "check-upgrade-local"
 # update-vendored (CICD_WRITE_TOKEN and CICD_READ_TOKEN), remove-vendored
 # (CICD_WRITE_TOKEN) and update-vendored-workspace (CICD_READ_TOKEN and
 # CICD_WRITE_TOKEN), git-semver's check-version (CICD_WRITE_TOKEN) and
-# release (no secret), and git-cicd's check-host (CICD_READ_TOKEN). So every
-# upgrade takes jobs from the three packages' job files, and generate and
+# release (no secret), git-cicd's check-host (CICD_READ_TOKEN) and git-docs's
+# publish-docs (CICD_WRITE_TOKEN). So every
+# upgrade takes jobs from the job files of the packages it has, and generate and
 # verify prove them after each install all, whatever order the installer took
 # the packages in.
 SHIPPED_JOBS = {
@@ -115,7 +120,17 @@ SHIPPED_JOBS = {
         "check-version": {"secrets": ["CICD_WRITE_TOKEN"]},
         "release": {},
     },
+    ".vendored/pkg/git-docs/jobs.json": {
+        "publish-docs": {"secrets": ["CICD_WRITE_TOKEN"]},
+    },
 }
+
+
+def jobs_of(tool):
+    """The include line that takes a package's shipped jobs."""
+    path = f".vendored/pkg/{tool}/jobs.json"
+    return {"path": path, "jobs": SHIPPED_JOBS[path]}
+
 
 # No token value is ever printed: each is removed from all output. No token
 # reaches a command in a scratch repository: nothing there pushes or opens a
@@ -149,7 +164,7 @@ PR_BRANCH = "chore/check-upgrade"
 
 DESCRIPTION = """\
 Upgrade a scratch repository from each baseline to the releases of
-git-vendored, git-semver and git-cicd, then to the release the commit under
+git-vendored, git-semver, git-cicd and git-docs, then to the release the commit under
 test would become, then to the commit under test, and prove each upgrade.
 
 For each baseline in check-upgrade.baselines.json (beside this script, or
@@ -158,8 +173,9 @@ scratch repository:
 
   1. start: bootstrap git-vendored at the baseline version (latest: the
      newest release no label rules out, previous: the one before it), whose
-     install.sh registers it, install git-semver and git-cicd at theirs
-     (each from its series <package>/vX.Y.Z, as <source>:<package>), write
+     install.sh registers it, install the other packages at theirs (none:
+     the package is left out here and added in steps 3 and 4),
+     each from its series <package>/vX.Y.Z, as <source>:<package>, write
      a git-cicd config including the jobs the packages ship and a
      git-semver config; commit
   2. to the releases: .vendored/install all, as the update job runs it;
@@ -172,11 +188,13 @@ scratch repository:
      (url.<copy>.insteadOf; nothing is tagged or pushed anywhere real), and
      runs .vendored/install all with no override: the installed packages
      choose the newest version themselves, as they would the day it is
-     tagged; commit. When it would release nothing, a line says so and the
+     tagged; add each package the repository does not have yet
+     (.vendored/install <source>:<package>); commit. When it would release nothing, a line says so and the
      step is not run. A stand-in that cannot be built fails the baseline.
-  4. to the commit under test: install the three packages at the commit
+  4. to the commit under test: install the four packages at the commit
      under test ($CICD_HEAD, else HEAD of the caller) with
-     VENDORED_OVERRIDES, which git-vendored reads itself; commit
+     VENDORED_OVERRIDES, which git-vendored reads itself, adding one that
+     is still missing; commit
 
 The caller, the current directory, must be a checkout of the packages'
 source.
@@ -273,9 +291,9 @@ def load_baselines(path):
     """Read a baselines file: ({tool: source}, {baseline: {tool: version}},
     {tool: package}).
 
-    A version is 'latest' (the newest release) or 'previous' (the release
-    before the newest), resolved at run time. Every baseline names
-    git-vendored, git-semver and git-cicd, and every tool it names has a
+    A version is 'latest' (the newest release), 'previous' (the release
+    before the newest), both resolved at run time, or 'none' (not installed;
+    never git-vendored). Every baseline names all of TOOLS, and every tool it names has a
     source and the package it is released as.
     """
     try:
@@ -324,7 +342,11 @@ def load_baselines(path):
                               "under tools")
             elif version not in REQUESTS:
                 errors.append(f"baselines: {name}: {tool}: version "
-                              f"{version!r} is neither latest nor previous")
+                              f"{version!r} is neither latest, previous "
+                              "nor none")
+            elif version == NONE and tool == TOOLS[0]:
+                errors.append(f"baselines: {name}: {tool} installs the other "
+                              "packages: it cannot be none")
         baselines[name] = dict(versions)
     if errors:
         raise UsageError(f"baselines file {path}:\n  " + "\n  ".join(errors))
@@ -416,7 +438,7 @@ def run_git(args, cwd, env=None):
 
 def caller_origin(caller, sources, env):
     """The caller's origin, as it may be printed. UsageError when it is not
-    the source of the three packages."""
+    the source of the packages."""
     code, out = run_git(["remote", "get-url", "origin"], caller, env)
     origin = out.strip().splitlines()[0] if code == 0 and out.strip() else None
     if origin is None or any(normalize_url(source) != normalize_url(origin)
@@ -626,7 +648,10 @@ class Baseline:
 
     def __init__(self, name, requests, ctx):
         self.name = name
-        self.requests = requests
+        self.requests = {tool: request for tool, request in requests.items()
+                         if request != NONE}
+        # The packages the repository has, or is about to: add() adds one.
+        self.has = [tool for tool in TOOLS if tool in self.requests]
         self.ctx = ctx
         self.out = ctx.out
         # Where a step's expected versions come from: the sources, or in
@@ -750,8 +775,12 @@ class Baseline:
                          f"skipping {', '.join(skipped)}, ruled out by a "
                          f"label in {LABELS_FILE}")
         described = ", ".join(f"{tool} {format_version(versions[tool][0])}"
-                              for tool in TOOLS)
+                              for tool in self.has)
         self.say(f"install {described}")
+        for tool in TOOLS:
+            if tool not in self.has:
+                self.say(f"note: the baseline starts without {tool}, which a "
+                         "later step adds")
         self.repo.mkdir()
         self.git("init", "--quiet", "--initial-branch=main")
         self.git("config", "commit.gpgsign", "false")
@@ -780,7 +809,7 @@ class Baseline:
                  what="the bootstrap failed", env=env)
         shutil.rmtree(checkout, ignore_errors=True)
 
-        for tool in TOOLS[1:]:
+        for tool in self.has[1:]:
             version = format_version(versions[tool][0])
             self.say(f"install {tool} {version} with .vendored/install")
             self.install([self.target(tool), "--version", version],
@@ -799,13 +828,12 @@ class Baseline:
                           "config\nexit 0\n")
         script.chmod(0o755)
         triggers = ", ".join(job["on"][0] for job in GIT_CICD_JOBS.values())
-        shipped = "".join(f", including {', '.join(jobs)} of {path}"
-                          for path, jobs in SHIPPED_JOBS.items())
+        include = [jobs_of(tool) for tool in self.has]
+        shipped = "".join(f", including {', '.join(line['jobs'])} of "
+                          f"{line['path']}" for line in include)
         self.say(f"write a git-cicd config with a job on {triggers}"
                  f"{shipped}, and generate its workflows")
-        self.extend_config("git-cicd", jobs=GIT_CICD_JOBS, include=[
-            {"path": path, "jobs": jobs}
-            for path, jobs in SHIPPED_JOBS.items()])
+        self.extend_config("git-cicd", jobs=GIT_CICD_JOBS, include=include)
         self.run("git-cicd", self.python(self.tool_path("git-cicd"))
                  + ["generate"], what="git-cicd generate failed")
         self.say("write a git-semver config with bump_on pull_request")
@@ -820,6 +848,28 @@ class Baseline:
         config.update(fields)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(config, indent=2) + "\n")
+
+    def add_missing(self, env):
+        """Add each package the repository does not have, as `update-vendored`
+        adds a new vendor, and take the jobs it ships. The install commits."""
+        commits = []
+        for tool in TOOLS:
+            if tool in self.has:
+                continue
+            self.say(f"add {tool}, which the repository does not have, with "
+                     ".vendored/install, and take its jobs")
+            base = self.head()
+            self.install([self.target(tool)], what=f"adding {tool} failed",
+                         env=env)
+            commits.append((base, self.commit(f"{PROG}: add {tool}")))
+            self.has.append(tool)
+            path = self.repo / ".vendored/configs/git-cicd.json"
+            include = json_object(path.read_text())["include"]
+            self.extend_config("git-cicd", include=[*include, jobs_of(tool)])
+            self.run("git-cicd", self.python(self.tool_path("git-cicd"))
+                     + ["generate"], what="git-cicd generate failed")
+            self.commit(f"{PROG}: take the jobs of {tool}")
+        return commits
 
     def to_releases(self):
         """Step 2: .vendored/install all with no override, as the update job
@@ -864,6 +914,7 @@ class Baseline:
             commits = [(base, sha)] if sha else []
             maker = self.maker()
             self.hold_workflows(commits, maker)
+            commits += self.add_missing(env)
             self.prove(commits, chooser=chooser, maker=maker, env=env)
         finally:
             self.tags = self.ctx.tags
@@ -938,7 +989,7 @@ class Baseline:
         return f"{vendor} {old} → {new} ({path})"
 
     def to_commit_under_test(self):
-        """Step 4: the three packages at the commit under test, installed
+        """Step 4: the four packages at the commit under test, installed
         through VENDORED_OVERRIDES naming their source, which git-vendored
         reads itself; then the proofs. With --local the source is the local
         copy of the caller (git's url.<copy>.insteadOf in the environment of
@@ -966,7 +1017,7 @@ class Baseline:
         base = self.head()
         output = self.install(["all"], what=".vendored/install all with the "
                               "override failed", env=env)
-        silent = [tool for tool in TOOLS
+        silent = [tool for tool in self.has
                   if f"{tool}: installing override" not in output]
         if silent:
             raise StepFailed(self.step, "git-vendored",
@@ -979,6 +1030,7 @@ class Baseline:
         commits = [(base, sha)] if sha else []
         # git-vendored at the commit under test makes this update itself.
         self.hold_workflows(commits, maker=None)
+        commits += self.add_missing(env)
         self.prove(commits, env=env, at_commit=True)
 
     def registry_repo(self, tool):
@@ -1028,7 +1080,7 @@ class Baseline:
                  f"by {installer_name(maker)}")
         expected = []
         behind = []
-        for tool in TOOLS:
+        for tool in self.has:
             want = self.expected(tool)
             have = self.manifest(tool, "version") or ""
             expected.append(f"{tool} {format_version(want)} "

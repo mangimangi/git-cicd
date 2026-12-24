@@ -18,6 +18,7 @@ UNCHANGED = {
     "git-semver": "git-semver/VERSION 0.2.0 is the newest tag "
                   "git-semver/v0.2.0",
     "git-cicd": "git-cicd/VERSION 0.2.0 is the newest tag git-cicd/v0.2.0",
+    "git-docs": "git-docs/VERSION 0.2.0 is the newest tag git-docs/v0.2.0",
 }
 
 
@@ -39,7 +40,8 @@ def test_a_release_every_installer_can_take_passes_as_released(
                 "git-semver/v0.3.0 (no VERSION; "
                 f"{UNCHANGED['git-vendored']}; git-semver/VERSION 0.3.0, "
                 "newest tag git-semver/v0.2.0: would release "
-                f"git-semver/v0.3.0; {UNCHANGED['git-cicd']}): a local copy "
+                f"git-semver/v0.3.0; {UNCHANGED['git-cicd']}; "
+                f"{UNCHANGED['git-docs']}): a local copy "
                 f"of {world.url} at {sha} carries it, reached by git in "
                 "place of the source; nothing is tagged or pushed anywhere "
                 "real") in out
@@ -47,7 +49,8 @@ def test_a_release_every_installer_can_take_passes_as_released(
                 "(as the update job does the day the release is tagged)") in out
         assert (f"[{name}] {STEP}: every tool is at the expected version: "
                 "git-vendored 0.2.0 (git-vendored/), git-semver 0.3.0 "
-                "(git-semver/), git-cicd 0.2.0 (git-cicd/)") in out
+                "(git-semver/), git-cicd 0.2.0 (git-cicd/), git-docs 0.2.0 "
+                "(git-docs/)") in out
         assert (f"[{name}] {STEP}: .vendored/check on") in out
         assert "as a pull request from chore/install-git-semver-v0.3.0" in out
         # The step comes after "to the releases" and before "to the commit
@@ -234,3 +237,41 @@ def test_only_the_components_of_the_semver_config_are_rehearsed(
     assert (f"[previous] {STEP}: the commit under test would release "
             "git-semver/v0.3.0 (no VERSION; git-semver/VERSION 0.3.0, newest "
             "tag git-semver/v0.2.0: would release git-semver/v0.3.0)") in out
+
+
+# ── A package the repository does not have yet ──────────────────────────────
+
+def test_a_packages_first_release_is_added_as_released(tmp_path, tmpdir_env):
+    """git-docs has no release at all; the commit under test holds its first
+    version. The repository starts without it and adds it from the would-be
+    tag, with the job it ships."""
+    world = World(tmp_path, versions={"git-docs": []})
+    sha = world["git-docs"].unreleased(version="0.1.0")
+    result = check(world, clone_caller(tmp_path, world, sha), tmpdir_env,
+                   "--baseline", "released")
+    out = result.stdout
+    assert result.returncode == 0, out
+    assert ("[released] start: note: the baseline starts without git-docs, "
+            "which a later step adds") in out
+    assert "git-docs" not in out[out.index("[released] to the releases: exp"):
+                                 out.index(f"[released] {STEP}")]
+    assert "newest tag none: would release git-docs/v0.1.0" in out
+    assert (f"[released] {STEP}: add git-docs, which the repository does not "
+            "have, with .vendored/install, and take its jobs") in out
+    assert "as a pull request from chore/install-git-docs-v0.1.0" in out
+    assert "git-docs 0.1.0 (git-docs/)" in out
+    # installed there, it is updated like the others in the last step
+    last = out[out.index("[released] to the commit under test"):]
+    assert "add git-docs" not in last and f"git-docs at {sha}" in last
+
+
+def test_a_package_that_cannot_be_added_fails(tmp_path, tmpdir_env):
+    world = World(tmp_path)
+    sha = world["git-docs"].unreleased(
+        files={"git-docs/install.sh": "echo no such luck\nexit 1\n"})
+    result = check(world, clone_caller(tmp_path, world, sha), tmpdir_env,
+                   "--baseline", "released")
+    assert result.returncode == 1
+    assert ('FAILED: baseline released, step "to the commit under test", '
+            "tool git-vendored: adding git-docs failed") in result.stdout
+    assert "no such luck" in result.stdout

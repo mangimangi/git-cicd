@@ -1,0 +1,181 @@
+"""install.sh, run as git-vendored runs it, and what it installs at work in a
+repository that holds nothing else: git-docs needs no git-cicd, and git-cicd
+runs its job through an include line alone."""
+
+import json
+import os
+import subprocess
+import sys
+
+import pytest
+
+from tests.conftest import REPO_ROOT, ROOT, clean_env, git
+
+INSTALL_DIR = ".vendored/pkg/git-docs"
+CONFIG = ".vendored/configs/git-docs.json"
+CICD_DIR = ".vendored/pkg/git-cicd"
+FONTS = sorted(p.name for p in (ROOT / "templates/fonts").iterdir())
+
+
+@pytest.fixture
+def project(repo, tmp_path):
+    """An empty repository; project.install() runs install.sh in it, and
+    returns the manifest."""
+    manifest = tmp_path / "manifest"
+
+    def install():
+        manifest.unlink(missing_ok=True)
+        result = subprocess.run(
+            ["bash", str(ROOT / "install.sh"), "1.2.3"], cwd=repo.path,
+            capture_output=True, text=True, env=clean_env(
+                VENDOR_CHECKOUT=str(REPO_ROOT), VENDOR_PACKAGE="git-docs",
+                VENDOR_REF="git-docs/v1.2.3", VENDOR_INSTALL_DIR=INSTALL_DIR,
+                VENDOR_MANIFEST=str(manifest),
+                VENDOR_LIB=str(REPO_ROOT / "git-vendored/templates/lib"
+                               "/vendor-helpers.sh")))
+        assert result.returncode == 0, result.stdout + result.stderr
+        return manifest.read_text().splitlines()
+    repo.install = install
+    return repo
+
+
+def tool(repo, *args, **env):
+    """The installed git-docs, run from a shell."""
+    return subprocess.run([sys.executable, f"{INSTALL_DIR}/git-docs", *args],
+                          cwd=repo.path, capture_output=True, text=True,
+                          env=clean_env(**env))
+
+
+def test_what_is_installed(project):
+    files = project.install()
+    assert sorted(files) == sorted([
+        f"{INSTALL_DIR}/git-docs", f"{INSTALL_DIR}/jobs.json",
+        f"{INSTALL_DIR}/setup-docs.sh", ".vendored/manifests/git-docs.schema",
+        *(f"{INSTALL_DIR}/templates/fonts/{name}" for name in FONTS)])
+    for rel, source in (("git-docs", "git-docs"),
+                        ("jobs.json", "templates/jobs.json"),
+                        ("setup-docs.sh", "templates/setup-docs.sh"),
+                        *((f"templates/fonts/{n}",) * 2 for n in FONTS)):
+        assert (project.path / INSTALL_DIR / rel).read_bytes() == \
+            (ROOT / source).read_bytes(), rel
+    for rel in ("git-docs", "setup-docs.sh"):
+        assert os.access(project.path / INSTALL_DIR / rel, os.X_OK), rel
+    written = {str(p.relative_to(project.path))
+               for p in project.path.rglob("*")
+               if p.is_file() and ".git" not in p.parts}
+    assert written == {*files, CONFIG}
+
+
+def test_the_config_is_made_once_with_the_registry(project):
+    project.install()
+    config = json.loads((project.path / CONFIG).read_text())
+    assert config["_vendor"] == {
+        "repo": "mangimangi/git-cicd", "package": "git-docs",
+        "install_branch": "chore/install-git-docs",
+        "protected": [f"{INSTALL_DIR}/**"], "allowed": [CONFIG]}
+    # it says what is still to be filled in
+    assert "config: contracts must be a non-empty array" in \
+        tool(project, "build").stderr
+    project.config({"title": "mine", "contracts": ["a/contract.json"]})
+    before = (project.path / CONFIG).read_bytes()
+    project.install()
+    assert (project.path / CONFIG).read_bytes() == before
+
+
+def test_build_and_publish_run_without_git_cicd(project, tmp_path):
+    project.install()
+    project.write("tool/contract.json", json.dumps(
+        {"format": 1, "name": "tool", "summary": "Does a thing."}))
+    project.config({"title": "tools", "contracts": ["tool/contract.json"]})
+    project.commit()
+    remote = tmp_path / "remote.git"
+    git(tmp_path, "init", "-q", "--bare", "-b", "main", str(remote))
+    project.git("remote", "add", "origin", str(remote))
+    project.git("push", "-q", "origin", "main")
+    # nothing of git-cicd, or of any other package, is there
+    assert os.listdir(project.path / ".vendored/pkg") == ["git-docs"]
+
+    result = tool(project, "build")
+    assert result.returncode == 0, result.stderr
+    site = project.path / "_site"
+    assert "Does a thing." in (site / "index.html").read_text()
+    assert {p.name for p in (site / "fonts").iterdir()} == {
+        name for name in FONTS if name != "SOURCES.md"}
+
+    result = tool(project, "publish", CICD_WRITE_TOKEN="t")
+    assert result.returncode == 0, result.stderr
+    assert "Does a thing." in git(remote, "show", "gh-pages:index.html")
+
+
+# ── The job, taken by git-cicd ──────────────────────────────────────────────
+
+def taking(**limit):
+    return {"jobs": {}, "include": [{
+        "path": f"{INSTALL_DIR}/jobs.json", "jobs": {"publish-docs": {
+            "secrets": ["CICD_WRITE_TOKEN"], **limit}}}]}
+
+
+@pytest.fixture
+def cicd(project):
+    """The project with git-docs installed, and git-cicd's tool with its
+    workflow templates beside it."""
+    project.install()
+    for source, rel in [("git-cicd/git-cicd", "git-cicd"), *(
+            (f"git-cicd/templates/workflows/{t}.yml",
+             f"templates/workflows/{t}.yml")
+            for t in ("open", "merge", "cron", "manual"))]:
+        project.write(f"{CICD_DIR}/{rel}", (REPO_ROOT / source).read_text())
+
+    def run(*args):
+        return subprocess.run(
+            [sys.executable, f"{CICD_DIR}/git-cicd", *args], cwd=project.path,
+            capture_output=True, text=True, env=clean_env())
+    project.cicd = run
+    project.take = lambda config: project.write(
+        ".vendored/configs/git-cicd.json", json.dumps(config))
+    return project
+
+
+def test_the_include_line_is_all_it_takes(cicd):
+    cicd.take(taking())
+    result = cicd.cicd("validate")
+    assert (result.returncode, result.stdout) == (0, "config ok: 1 jobs\n"), \
+        result.stderr
+    assert cicd.cicd("generate").returncode == 0
+    workflows = cicd.path / ".github/workflows"
+    assert sorted(p.name for p in workflows.iterdir()) == [
+        "git-cicd-manual-publish-docs.yml", "git-cicd-merge.yml"]
+    for path in workflows.iterdir():
+        text = path.read_text()
+        assert '"Publish Docs / git-docs:publish-docs"' in text
+        assert "CICD_WRITE_TOKEN: ${{ secrets.CICD_WRITE_TOKEN }}" in text
+    cicd.commit()
+    assert cicd.cicd("verify").returncode == 0
+
+
+def test_a_line_without_the_secret_is_refused(cicd):
+    cicd.take(taking(secrets=[]))
+    result = cicd.cicd("validate")
+    assert result.returncode == 2
+    assert "job publish-docs: secret CICD_WRITE_TOKEN is not in the " \
+        "include line's limit" in result.stderr
+
+
+@pytest.mark.parametrize("limit,changed,needed", [
+    ({"paths": ["tool/**"]}, "tool/contract.json", True),
+    ({"paths": ["tool/**"]}, "src/a", False), ({}, "src/a", True)])
+def test_the_lines_paths_decide_when_it_runs(cicd, limit, changed, needed):
+    cicd.script("ci/test.sh")
+    cicd.take({**taking(**limit), "jobs": {"test": {
+        "on": ["merge"], "branches": ["main"], "paths": ["src/**"],
+        "steps": ["ci/test.sh"]}}})
+    base = cicd.commit("base")
+    cicd.write(changed, "changed\n")
+    head = cicd.commit("change")
+    result = cicd.cicd("decide", "--trigger=merge", "--target=main",
+                       "--source=main", f"--base={base}", f"--head={head}",
+                       "--json")
+    assert result.returncode == 0, result.stderr
+    decided = {j["name"]: j["needed"]
+               for j in json.loads(result.stdout)["jobs"]}
+    assert decided["publish-docs"] is needed

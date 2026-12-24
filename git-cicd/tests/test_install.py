@@ -4,7 +4,6 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -14,29 +13,15 @@ from tests.conftest import Repo, copy_working_tree, git_cicd, vendor_check
 ROOT = Path(__file__).parent.parent
 REPO_ROOT = ROOT.parent  # the repository: .vendored/ is there
 INSTALL_SH = ROOT / "install.sh"
-FONTS = ["templates/fonts/" + name for name in (
-    "bricolage-grotesque-latin-opsz-normal.woff2",
-    "ibm-plex-sans-latin-400-normal.woff2",
-    "ibm-plex-sans-latin-600-normal.woff2",
-    "ibm-plex-mono-latin-400-normal.woff2",
-    "ibm-plex-mono-latin-500-normal.woff2",
-    "ibm-plex-mono-latin-600-normal.woff2",
-    "OFL-bricolage-grotesque.txt",
-    "OFL-ibm-plex-sans.txt",
-    "OFL-ibm-plex-mono.txt",
-    "SOURCES.md",
-)]
 INSTALL_DIR = ".vendored/pkg/git-cicd"
 # what an install lists in its manifest, in install.sh's order
 MANIFEST_FILES = [f"{INSTALL_DIR}/git-cicd",
                   f"{INSTALL_DIR}/git-host.requires.json",
                   f"{INSTALL_DIR}/jobs.json",
-                  f"{INSTALL_DIR}/setup-docs.sh",
                   f"{INSTALL_DIR}/templates/workflows/open.yml",
                   f"{INSTALL_DIR}/templates/workflows/merge.yml",
                   f"{INSTALL_DIR}/templates/workflows/cron.yml",
                   f"{INSTALL_DIR}/templates/workflows/manual.yml",
-                  *[f"{INSTALL_DIR}/{font}" for font in FONTS],
                   ".vendored/manifests/git-cicd.schema"]
 CONFIG = ".vendored/configs/git-cicd.json"
 WORKFLOW = ".github/workflows/git-cicd-open.yml"
@@ -278,31 +263,6 @@ def test_manifest_lists_installed_files(tmp_path, project):
     assert CONFIG not in files
     for f in files:
         assert (project / f).is_file()
-    # publish-docs runs it as its setup
-    assert os.access(project / INSTALL_DIR / "setup-docs.sh", os.X_OK)
-
-
-def test_the_installed_tool_builds_a_site_with_its_fonts(tmp_path, project):
-    """`docs build` run from .vendored/pkg/git-cicd/ reads the fonts
-    install.sh put beside it."""
-    result = run_install(project)
-    assert result.returncode == 0, result.stdout + result.stderr
-    (project / "tool").mkdir()
-    (project / "tool" / "contract.json").write_text(json.dumps(
-        {"format": 1, "name": "tool", "summary": "Does a thing."}))
-    config = json.loads((project / CONFIG).read_text())
-    config["docs"] = {"title": "tools", "contracts": ["tool/contract.json"]}
-    (project / CONFIG).write_text(json.dumps(config))
-    result = subprocess.run(
-        [sys.executable, f"{INSTALL_DIR}/git-cicd", "docs", "build"],
-        cwd=project, capture_output=True, text=True)
-    assert result.returncode == 0, result.stderr
-    fonts = project / "_site" / "fonts"
-    assert {f"templates/fonts/{p.name}" for p in fonts.iterdir()} == {
-        font for font in FONTS if not font.endswith("SOURCES.md")}
-    for path in fonts.iterdir():
-        assert path.read_bytes() == (
-            ROOT / "templates" / "fonts" / path.name).read_bytes()
 
 
 def test_host_requirements_copied_from_the_vendor_checkout(tmp_path, project):
@@ -329,16 +289,6 @@ def test_host_requirements_copied_from_the_vendor_checkout(tmp_path, project):
     assert ((project / INSTALL_DIR / "jobs.json").read_bytes()
             == (ROOT / "templates" / "jobs.json").read_bytes())
     assert f"{INSTALL_DIR}/jobs.json" in files
-    assert ((project / INSTALL_DIR / "setup-docs.sh").read_bytes()
-            == (ROOT / "templates" / "setup-docs.sh").read_bytes())
-    assert f"{INSTALL_DIR}/setup-docs.sh" in files
-    # every file of templates/fonts/, byte for byte, and in the manifest
-    assert {f"templates/fonts/{p.name}" for p in
-            (ROOT / "templates" / "fonts").iterdir()} == set(FONTS)
-    for font in FONTS:
-        assert ((project / INSTALL_DIR / font).read_bytes()
-                == (ROOT / font).read_bytes()), font
-        assert f"{INSTALL_DIR}/{font}" in files
     for rel in ("git-cicd", "templates/workflows/open.yml"):
         assert ((project / INSTALL_DIR / rel).read_bytes()
                 == (ROOT / rel).read_bytes())

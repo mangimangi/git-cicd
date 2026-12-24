@@ -10,7 +10,7 @@ from tests.conftest import GIT_ENV, git, run_check
 from tests.standin import BASELINES, LATEST, PREVIOUS, TOOLS, World
 
 FAKE_TOKEN = "ghp_FAKEtoken0123456789abcdefABCDEF0123"
-ALL = "git-vendored, git-semver, git-cicd"
+ALL = "git-vendored, git-semver, git-cicd, git-docs"
 
 
 @pytest.fixture
@@ -275,7 +275,7 @@ def test_an_override_that_installed_the_release_fails(tmp_path, tmpdir_env):
     out = result.stdout
     assert result.returncode == 1
     assert ('FAILED: baseline released, step "to the commit under test", tool '
-            "git-semver, git-cicd: 2 tool(s) left behind: git-semver's "
+            "git-semver, git-cicd, git-docs: 3 tool(s) left behind: git-semver's "
             "manifest holds commit") in out
     assert f"not the commit under test {sha}" in out
 
@@ -295,7 +295,8 @@ def test_a_vendor_check_failure_on_an_install_commit_is_named(tmp_path,
     # so the install commit holds git-semver alone.
     world.write_baselines({"one": {"git-vendored": "latest",
                                    "git-semver": "previous",
-                                   "git-cicd": "latest"}})
+                                   "git-cicd": "latest",
+                                   "git-docs": "none"}})
     result = check(world, clone_caller(tmp_path, world), tmpdir_env)
     out = result.stdout
     assert result.returncode == 1, out

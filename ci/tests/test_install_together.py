@@ -54,12 +54,13 @@ def installed_files(package, ref):
                 "update-vendored-workspace"},
         "git-semver": {"git-semver/git-semver": "git-semver",
                        "git-semver/templates/jobs.json": "jobs.json"},
+        "git-docs": {"git-docs/git-docs": "git-docs",
+                     "git-docs/templates/jobs.json": "jobs.json",
+                     "git-docs/templates/setup-docs.sh": "setup-docs.sh"},
     }[package]
     if package == "git-semver" and ref is not None:  # a command since 0.9.0
         source["git-semver/release"] = "release"
     if package == "git-cicd":
-        if ref is None:  # shipped since 0.14.0
-            source["git-cicd/templates/setup-docs.sh"] = "setup-docs.sh"
         for name in WORKFLOWS + ["manual"]:
             source[f"git-cicd/templates/workflows/{name}.yml"] = \
                 f"templates/workflows/{name}.yml"
@@ -126,7 +127,8 @@ def scratch_config(limits=None):
     """A job of its own and the shipped jobs, with the include lines
     ci/check-upgrade's scratch config gives them (limits replaces some)."""
     include = []
-    for path, jobs in check_upgrade.SHIPPED_JOBS.items():
+    for package in RELEASED:
+        path, jobs = check_upgrade.jobs_of(package).values()
         jobs = {name: dict(limit, **(limits or {}).get(name, {}))
                 for name, limit in jobs.items()}
         include.append({"path": path, "jobs": jobs})
@@ -221,25 +223,25 @@ def test_after_the_update_a_scheduled_job_can_be_taken_by_hand_only(
     assert (folder / "git-cicd-manual-check-host.yml").is_file()
 
 
-def test_after_the_update_publish_docs_can_be_taken(released):
-    """The job git-cicd ships since 0.14.0, which the released 0.8.2 does
-    not have, taken with the paths docs/site.md's include line gives."""
+def test_after_the_update_git_docs_can_be_added(released):
+    """The package that did not exist at the released versions, added with the
+    include line its docs/publishing.md gives."""
     for package in RELEASED:
         released.install(package, None)
     released.ok("generate")
     released.commit("install all")
+    released.install("git-docs", None)
     config = scratch_config()
-    for line in config["include"]:
-        if line["path"] == ".vendored/pkg/git-cicd/jobs.json":
-            line["jobs"]["publish-docs"] = {
-                "secrets": ["CICD_WRITE_TOKEN"],
-                "paths": ["tool/contract.json", "tool/docs/**"]}
-    config["docs"] = {"title": "tools", "contracts": ["tool/contract.json"]}
+    config["include"].append({
+        "path": ".vendored/pkg/git-docs/jobs.json",
+        "jobs": {"publish-docs": {
+            "secrets": ["CICD_WRITE_TOKEN"],
+            "paths": ["tool/contract.json", "tool/docs/**"]}}})
     released.config(config)
     assert released.ok("validate").stdout.strip() == "config ok: 8 jobs"
     released.ok("generate")
-    released.commit("take publish-docs")
+    released.commit("add git-docs")
     released.ok("verify")
-    assert "Publish Docs / git-cicd:publish-docs" in released.workflows()
+    assert "Publish Docs / git-docs:publish-docs" in released.workflows()
     assert (released.path / ".github" / "workflows" /
             "git-cicd-manual-publish-docs.yml").is_file()

@@ -6,8 +6,6 @@
       "git-cicd/install.sh",
       "git-cicd/git-host.requires.json",
       "git-cicd/templates/jobs.json",
-      "git-cicd/templates/setup-docs.sh",
-      "git-cicd/templates/fonts/**",
       "git-cicd/templates/workflows/open.yml",
       "git-cicd/templates/workflows/merge.yml",
       "git-cicd/templates/workflows/cron.yml",
@@ -16,7 +14,6 @@
       "git-cicd/templates/config.schema",
       "git-cicd/templates/requires.schema",
       "git-cicd/templates/workspace.schema",
-      "git-cicd/templates/contract.schema",
       "git-cicd/contract.json",
       "git-cicd/docs/cli.md"
     ],
@@ -55,6 +52,21 @@
     "changelog": {
       "enabled": true,
       "file": "git-semver/CHANGELOG.md"
+    }
+  },
+  "git-docs": {
+    "version_file": "git-docs/VERSION",
+    "files": [
+      "git-docs/git-docs",
+      "git-docs/install.sh",
+      "git-docs/templates/**",
+      "git-docs/docs/**",
+      "git-docs/README.md",
+      "git-docs/contract.json"
+    ],
+    "changelog": {
+      "enabled": true,
+      "file": "git-docs/CHANGELOG.md"
     }
   }
 }

@@ -141,7 +141,7 @@ def test_it(tmp_path):
 
 
 def test_every_suite_loads_the_guard():
-    assert {"ci", "git-cicd", "git-semver", "git-vendored"} <= set(SUITES)
+    assert {"ci", "git-cicd", "git-semver", "git-vendored", "git-docs"} <= set(SUITES)
     for suite in SUITES:
         text = (REPO_ROOT / suite / "tests/conftest.py").read_text()
         assert ("\nimport installed_tools " in text
@@ -176,7 +176,7 @@ def test_no_bats_test_reads_the_installed_tools():
 INSTALLER = """\
 import os, subprocess, sys
 from pathlib import Path
-assert sys.argv[1:] == ["all"]
+assert sys.argv[1:] in (["all"], ["mangimangi/git-cicd:git-docs"])
 assert not [k for k in os.environ if k.startswith(("CICD_", "GITHUB_"))]
 source, sha = os.environ["VENDORED_OVERRIDES"].split("=")
 for end in ("", ".git"):
@@ -184,8 +184,10 @@ for end in ("", ".git"):
                     sha], check=True)
 Path(".vendored/tool").write_bytes(subprocess.run(
     ["git", "show", "FETCH_HEAD:tool"], check=True, capture_output=True).stdout)
-Path(".vendored/manifests").mkdir()
-for name in ("git-vendored", "git-semver", "git-cicd"):
+names = [sys.argv[1].rpartition(":")[2]]
+if names == ["all"]:
+    names = [p.stem for p in Path(".vendored/manifests").glob("*.registry")]
+for name in names:
     Path(f".vendored/manifests/{name}.commit").write_text(sha + "\\n")
 print("installed")
 """
@@ -205,6 +207,8 @@ def test_unmarked():
 @pytest.fixture
 def step(project, tmp_path, tmpdir_env):
     write(project / ".vendored/install", INSTALLER)
+    for name in ("git-vendored", "git-semver", "git-cicd"):  # not git-docs
+        write(project / f".vendored/manifests/{name}.registry", "{}\n")
     write(project / "suite/tests/test_tool.py", USES_TOOL)
     write(project / "git-cicd/pyproject.toml",
           "[project]\nrequires-python = \">=3.11\"\n")
@@ -271,6 +275,16 @@ def test_an_install_that_does_not_happen_fails(step, project, old, new, said):
     assert result.returncode == 1
     assert said in result.said
     assert "1 passed" not in result.said
+
+
+def test_a_package_that_cannot_be_added_fails(step, project):
+    write(project / ".vendored/install", INSTALLER + (
+        'if sys.argv[1] != "all":\n    sys.exit("no such package")\n'))
+    result = step()
+    assert result.returncode == 1
+    assert "no such package" in result.said
+    assert "git-docs could not be added at the commit under test" in \
+        result.said
 
 
 def test_no_marked_test_at_all_fails(step, project):

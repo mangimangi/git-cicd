@@ -2,6 +2,14 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.10.0] - 2026-12-24
+
+### Upgrading
+- The shipped `check-version` uses the job field `secrets_optional_locally`, which git-cicd before 0.16.0 refuses. Update git-cicd first where it is older.
+
+### Changed
+- A local `git-cicd check` runs `check-version` also where `CICD_WRITE_TOKEN` is not set: it then only checks. It was reported as not run. Nothing changes on the host (gcd-54f8)
+
 ## [0.9.0] - 2026-12-24
 
 ### Upgrading

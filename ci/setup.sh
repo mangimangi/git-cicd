@@ -1,7 +1,7 @@
 #!/bin/bash
 # ci/setup.sh [suite] - install what this repository's test suites need, from
 # its root: everything without an argument, else what the one suite of
-# ci/test.sh named (git-cicd, git-vendored, git-semver or ci) uses. A job's
+# ci/test.sh named (git-cicd, git-vendored, git-semver, git-docs or ci) uses. A job's
 # `setup` is one file without arguments, so each job `test-<suite>` names
 # ci/setup-<suite>.sh, which calls this script with its suite. An unknown name
 # installs nothing and exits 2. The job `check-upgrade` names
@@ -9,20 +9,21 @@
 #
 # git-cicd: a virtualenv ($CACHE/venv-<floor>) with pytest, pytest-cov,
 # coverage, pytest-xdist (with which ci/test.sh runs pytest in parallel),
-# jsonschema for the workspace formats' and the contracts' schemas, pyyaml to
-# read generated workflows, and
-# markdown, which `git-cicd docs build` renders Markdown with (the one git-cicd
-# command with a dependency; the other commands need none of these); and
+# jsonschema for the workspace formats' schemas and pyyaml to read generated
+# workflows (the tool itself needs none of these); and
 # bats-core (the shell tests under git-cicd/tests/bats/) in the cache when
 # `bats` is not on PATH: the pinned release's npm tarball (bats-core publishes
 # itself to npm as `bats`), checked against its sha256.
+#
+# git-docs: a virtualenv of its own ($CACHE/docs-venv-<floor>) with the same
+# but pyyaml, and with markdown, which git-docs renders Markdown with; no bats.
 #
 # ci: a virtualenv of its own ($CACHE/ci-venv-<floor>, so two jobs' setups
 # never replace each other's) with the same but jsonschema and pyyaml, and no bats.
 # Without an argument it is not made: ci/test.sh then runs that suite with
 # git-cicd's virtualenv, which holds all of it.
 #
-# Both use the Python floor of requires-python in git-cicd/pyproject.toml:
+# All three use the Python floor of requires-python in git-cicd/pyproject.toml:
 # that Python if present (python3.X, the runner tool cache) or installed with
 # uv (itself installed into a small venv when missing). No Python version is
 # written in the workflow or the config: this script is the only place that
@@ -38,9 +39,9 @@
 set -euo pipefail
 
 case "$#:${1:-}" in
-    0:|1:git-cicd|1:git-vendored|1:git-semver|1:ci) SUITE="${1:-}" ;;
+    0:|1:git-cicd|1:git-vendored|1:git-semver|1:git-docs|1:ci) SUITE="${1:-}" ;;
     *)
-        echo "ci/setup.sh: expected no argument or one suite (git-cicd, git-vendored, git-semver, ci), got: $*" >&2
+        echo "ci/setup.sh: expected no argument or one suite (git-cicd, git-vendored, git-semver, git-docs, ci), got: $*" >&2
         exit 2 ;;
 esac
 
@@ -145,12 +146,16 @@ install_bats() {
 # pytest-xdist runs the suite in parallel (pytest-cov combines its workers' data).
 TEST_PACKAGES=(pytest pytest-cov "coverage>=7.10" pytest-xdist)
 
-if [ "$SUITE" != ci ]; then
-    virtualenv "$CACHE/venv-$FLOOR" "${TEST_PACKAGES[@]}" jsonschema pyyaml markdown
-    install_bats
-else
-    virtualenv "$CACHE/ci-venv-$FLOOR" "${TEST_PACKAGES[@]}" markdown
-fi
+case "$SUITE" in
+    ""|git-cicd)
+        virtualenv "$CACHE/venv-$FLOOR" "${TEST_PACKAGES[@]}" jsonschema pyyaml
+        install_bats ;;
+    ci) virtualenv "$CACHE/ci-venv-$FLOOR" "${TEST_PACKAGES[@]}" ;;
+esac
+case "$SUITE" in
+    ""|git-docs)
+        virtualenv "$CACHE/docs-venv-$FLOOR" "${TEST_PACKAGES[@]}" jsonschema markdown ;;
+esac
 [ -z "$SUITE" ] || exit 0
 
 for PACKAGE_SETUP in */ci/setup.sh; do

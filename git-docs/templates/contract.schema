@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "git-cicd.contract.schema",
+  "$id": "git-docs.contract.schema",
   "title": "contract.json",
-  "description": "What one package reads, writes and offers (format 1), at the package's root: pointers to its own data (config schemas, jobs file, generated help, host requirements, documents) and the files and variables it uses in a repository. A file or variable several packages use is defined once, by the package that owns it; the others reference it with owner and state only their own access. description fields are display only, a few words; nothing reads them for behaviour. Read by git-cicd docs build.",
+  "description": "What one package reads, writes and offers (format 1), at the package's root: pointers to its own data (config schemas, jobs file, generated help, host requirements, documents) and the files and variables it uses in a repository. A file or variable several packages use is defined once, by the package that owns it; the others reference it with owner and state only their own access. description fields are display only, a few words; nothing reads them for behaviour. Read by git-docs build.",
   "type": "object",
   "required": [
     "format",
