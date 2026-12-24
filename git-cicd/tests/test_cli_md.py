@@ -2,7 +2,7 @@
 
 Each command git-cicd installs ends its --help in man-style FILES and EXIT
 STATUS sections, and docs/cli.md holds each --help in a fixed order (the
-renderer, git-cicd docs build, reads the file and never runs a tool).
+renderer, git-docs build, reads the file and never runs a tool).
 
 Regenerate, from the package directory, on the floor Python of
 pyproject.toml (requires-python):
@@ -46,9 +46,6 @@ COMMANDS = [
     ('git-cicd workspace', 'git-cicd', ['workspace']),
     ('git-cicd workspace check', 'git-cicd', ['workspace', 'check']),
     ('git-cicd workspace list', 'git-cicd', ['workspace', 'list']),
-    ('git-cicd docs', 'git-cicd', ['docs']),
-    ('git-cicd docs build', 'git-cicd', ['docs', 'build']),
-    ('git-cicd docs publish', 'git-cicd', ['docs', 'publish']),
 ]
 
 

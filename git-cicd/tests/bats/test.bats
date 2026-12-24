@@ -9,6 +9,7 @@ setup() {
     stub bats
     package_test_sh git-vendored
     package_test_sh git-semver
+    package_test_sh git-docs   # but where a test removes it: the generic path
     # No GNU parallel unless a test makes one, whatever the host has.
     gnu_parallel no
     cores 4
@@ -296,92 +297,6 @@ SH
     [ "$(sed -n 's/^coverage-file //p' "$LOG" | sort -u | wc -l)" -eq 2 ]
 }
 
-# docs_python: the virtualenv's python, which runs `docs build` for real: the
-# fake for everything else, the host's python3 for git-cicd/git-cicd, with a
-# stand-in for the markdown package so no test needs it installed.
-docs_python() {
-    fake_python "$VENV/bin/fake"
-    mkdir -p "$BATS_TEST_TMPDIR/modules/markdown"
-    touch "$BATS_TEST_TMPDIR/modules/markdown/extensions.py" \
-        "$BATS_TEST_TMPDIR/modules/markdown/treeprocessors.py"
-    cat > "$BATS_TEST_TMPDIR/modules/markdown/__init__.py" <<'PY'
-def markdown(text, **kwargs):
-    return "<p>rendered</p>"
-PY
-    cat > "$VENV/bin/python" <<SH
-#!/bin/bash
-if [ "\$1" = git-cicd/git-cicd ]; then
-    echo "call python \$*" >> "\$LOG"
-    PYTHONPATH="$BATS_TEST_TMPDIR/modules" exec "$(command -v python3)" "\$@"
-fi
-exec "$VENV/bin/fake" "\$@"
-SH
-    chmod +x "$VENV/bin/python"
-}
-
-# docs_repo: the source tool with the fonts beside it, a package's contract
-# and a config whose docs section names it.
-docs_repo() {
-    cp "$ROOT/git-cicd" git-cicd/git-cicd
-    mkdir -p git-cicd/templates
-    cp -r "$ROOT/templates/fonts" git-cicd/templates/fonts
-    mkdir -p .vendored/configs
-    cat > .vendored/configs/git-cicd.json <<'JSON'
-{"jobs": {"test": {"on": ["open"], "branches": ["**"], "steps": ["ci/test.sh"]}},
- "docs": {"title": "tools", "contracts": ["git-cicd/contract.json"]}}
-JSON
-    echo '{"format": 1, "name": "git-cicd", "summary": "Runs jobs."}' > git-cicd/contract.json
-}
-
-# docs_out: the directory the site was built into.
-docs_out() {
-    sed -n 's/^call python git-cicd\/git-cicd docs build --out //p' "$LOG"
-}
-
-@test "the documentation site is built last, into a temporary directory that is removed" {
-    docs_repo
-    docs_python
-    run bash ci/test.sh
-    [ "$status" -eq 0 ]
-    [ -n "$(docs_out)" ]
-    [[ "$output" == *"wrote the site to $(docs_out)"* ]]
-    [ ! -e "$(docs_out)" ]
-    [ ! -e _site ]
-    [[ "$(grep "^call " "$LOG" | tail -n1)" == "call python git-cicd/git-cicd docs build --out "* ]]
-}
-
-@test "a broken contract fails the step, and the temporary directory is removed" {
-    docs_repo
-    docs_python
-    echo '{"format": 1, "name": "git-cicd"}' > git-cicd/contract.json
-    run bash ci/test.sh
-    [ "$status" -eq 2 ]
-    [[ "$output" == *"git-cicd/contract.json"*"summary"* ]]
-    [ -n "$(docs_out)" ]
-    [ ! -e "$(docs_out)" ]
-}
-
-@test "locally without markdown, the step says the site was not built" {
-    export FAKE_MISSING=markdown
-    fake_python "$VENV/bin/python"
-    run bash ci/test.sh
-    [ "$status" -eq 0 ]
-    [ "$(grep -c "markdown is not installed" <<< "$output")" -eq 1 ]
-    [[ "$output" == *"ci/test.sh: markdown is not installed; the documentation site was not built (run: git-cicd/git-cicd check --setup)"* ]]
-    [ -z "$(docs_out)" ]
-}
-
-@test "in CI without markdown, the step fails, after the suites ran" {
-    export FAKE_MISSING=markdown CI=true
-    fake_python "$VENV/bin/python"
-    run bash ci/test.sh
-    [ "$status" -eq 1 ]
-    [[ "$output" == *"ci/test.sh: markdown is not installed, so the documentation site cannot be built; run: git-cicd/git-cicd check --setup"* ]]
-    [ -n "$(pytest_call)" ]
-    grep -qx "call bats" "$LOG"
-    [ -z "$(docs_out)" ]
-}
-
 @test "a failing suite of ci/check-upgrade fails the step" {
     mkdir -p ci/tests
     export FAKE_PYTEST_EXIT=4
@@ -405,8 +320,7 @@ suites_run() {
     fake_python "$VENV/bin/python"
     run bash ci/test.sh
     [ "$status" -eq 0 ]
-    [ "$(suites_run)" = "pytest bats git-vendored git-semver pytest" ]
-    [[ "$output" == *"ci/test.sh: the documentation site"* ]]
+    [ "$(suites_run)" = "pytest bats git-vendored git-semver git-docs pytest" ]
 }
 
 @test "the suite git-cicd runs its pytest and bats alone" {
@@ -416,7 +330,6 @@ suites_run() {
     [ "$status" -eq 0 ]
     [ "$(suites_run)" = "pytest bats" ]
     [ "$(pytest_call)" = "call python -m pytest tests/ -v -n auto --cov --cov-report=term-missing --cov-config=pyproject.toml" ]
-    [[ "$output" != *"documentation site"* ]]
 }
 
 @test "the suites git-vendored and git-semver are the package's own script alone, with its exit code" {
@@ -431,13 +344,20 @@ suites_run() {
     done
 }
 
-@test "the suite ci runs the tests of ci/check-upgrade and builds the site, with its own virtualenv" {
+@test "the suite ci runs the tests of ci/check-upgrade, with its own virtualenv" {
     mkdir -p ci/tests
     fake_python "$XDG_CACHE_HOME/git-cicd/ci-venv-3.11/bin/python"
     run bash ci/test.sh ci
     [ "$status" -eq 0 ]
     [ "$(suites_run)" = "pytest" ]
-    grep -q "^call python git-cicd/git-cicd docs build --out " "$LOG"
+}
+
+@test "the suite git-docs runs its pytest alone, with its own virtualenv" {
+    rm -r git-docs/ci
+    fake_python "$XDG_CACHE_HOME/git-cicd/docs-venv-3.11/bin/python"
+    run bash ci/test.sh git-docs
+    [ "$status" -eq 0 ]
+    [ "$(suites_run)" = "pytest" ]
 }
 
 @test "a failing pytest fails the one suite run" {
@@ -461,6 +381,6 @@ suites_run() {
     fake_python "$VENV/bin/python"
     run bash ci/test.sh git-cicd nope
     [ "$status" -eq 2 ]
-    [ "$output" = "ci/test.sh: no suite named 'nope' (the suites: git-cicd git-vendored git-semver ci)" ]
+    [ "$output" = "ci/test.sh: no suite named 'nope' (the suites: git-cicd git-vendored git-semver git-docs ci)" ]
     [ -z "$(logged)" ]
 }

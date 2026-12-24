@@ -1,0 +1,13 @@
+{
+  "source": "git-docs",
+  "jobs": {
+    "publish-docs": {
+      "name": "Publish Docs",
+      "on": ["merge"],
+      "branches": ["main"],
+      "secrets": ["CICD_WRITE_TOKEN"],
+      "setup": ".vendored/pkg/git-docs/setup-docs.sh",
+      "steps": [[".vendored/pkg/git-docs/git-docs", "publish"]]
+    }
+  }
+}

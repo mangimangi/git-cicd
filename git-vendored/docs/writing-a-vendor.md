@@ -103,3 +103,9 @@ A `templates/config.schema` in the vendor (a package's own first) is installed f
 `type` is `string`, `number`, `boolean`, `array` or `object`.
 
 A tool reads its settings from `.vendored/configs/<vendor>.json`, and keeps its data outside `.vendored/`.
+
+## Jobs for git-cicd
+
+A vendor can ship jobs a repository takes into [git-cicd](../../git-cicd/README.md) with an include line. Install them as
+`$VENDOR_INSTALL_DIR/jobs.json`, with the scripts they run beside it. [Shipping a
+job](../../git-cicd/docs/shipping-a-job.md) has the rules.

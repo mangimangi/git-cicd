@@ -7,7 +7,8 @@ which jobs a change needs, runs them and reports every decision, so "nothing ran
 It runs jobs when a pull request opens, when a change lands on a branch, on a schedule, by hand, and locally with one
 command. A run gives one verdict, the commit status `Verdict / git-cicd:verdict`: the one thing to require and wait on.
 
-It is one Python 3 file that needs git and the standard library, and it ships no checks of its own.
+It is one Python file that needs Python 3.11 or later and git. It has no dependency: the standard library is enough. It
+ships no checks of its own.
 
 ## Install
 
@@ -60,7 +61,8 @@ Push the branch and open the pull request: its run posts the verdict on the comm
 | [The config](docs/config.md) | every field of the config and of a job, and the patterns |
 | [Secrets and permissions](docs/secrets-and-permissions.md) | what a job declares, and what its token needs |
 | [Inputs](docs/inputs.md) | the values a manual run takes |
-| [Taking jobs from a file](docs/include.md) | include lines, their limits, and the jobs git-cicd ships |
+| [Taking jobs from a file](docs/include.md) | include lines, their limits, and the job git-cicd ships |
+| [Shipping a job](docs/shipping-a-job.md) | the rules for a job other repositories take, each with its reason |
 | [When a job runs](docs/when-a-job-runs.md) | how a change decides which jobs are needed |
 | [What a script is given](docs/scripts.md) | environment, exit codes, and no injection |
 | [The report and the verdict](docs/report.md) | the rows, the report, the status to wait on |
@@ -71,10 +73,9 @@ Push the branch and open the pull request: its run posts the verdict on the comm
 | [A workspace](docs/workspace.md) | checking the hosts of many repositories |
 | [Reading GitHub's settings](docs/host-facts.md) | how each host fact is read, and the token it needs |
 | [Where GitHub is assumed](docs/platforms.md) | the runner and the host, and what another one would provide |
-| [The documentation site](docs/site.md) | `git-cicd docs build` and `docs publish` |
 | [Installing](docs/installing.md) | what lands where, updates, what the host must provide |
 | [Commands](docs/cli.md) | the `--help` of every command |
 
-The same pages, with the config's keys and the shipped jobs, are the documentation site on the branch
-[`docs`](https://github.com/mangimangi/git-cicd/tree/docs). Releases are in [CHANGELOG.md](CHANGELOG.md).
+The same pages, with the config's keys and the shipped job, are the documentation site on the branch
+[`docs`](https://github.com/mangimangi/git-cicd/tree/docs), which [git-docs](../git-docs/README.md) makes. Releases are in [CHANGELOG.md](CHANGELOG.md).
 [AGENTS.md](../AGENTS.md) says how to work on git-cicd itself.

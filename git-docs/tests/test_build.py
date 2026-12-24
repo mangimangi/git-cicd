@@ -1,8 +1,7 @@
-"""git-cicd docs build: the docs section's site, from contracts and steps.
+"""git-docs build: the site of the config, from contracts and steps.
 
 Each test builds its own repository (the `repo` fixture) and its own output
-directories under its tmp_path. markdown is a dependency of docs build only;
-ci/setup.sh installs it, and the test of its absence removes it itself.
+directories under its tmp_path. ci/setup.sh installs markdown, and the test of its absence removes it itself.
 """
 
 import hashlib
@@ -16,21 +15,17 @@ import sys
 from html.parser import HTMLParser
 from pathlib import Path
 
-import markdown  # noqa: F401  (docs build needs it; ci/setup.sh installs it)
 import pytest
 
-from tests.conftest import REPO_ROOT, git_cicd
+from tests.conftest import REPO_ROOT, ROOT, clean_env, git_docs
 
-FONT_DIR = REPO_ROOT / "git-cicd" / "templates" / "fonts"
+FONT_DIR = ROOT / "templates" / "fonts"
 WOFF2 = ["bricolage-grotesque-latin-opsz-normal.woff2",
          *[f"ibm-plex-sans-latin-{w}-normal.woff2" for w in (400, 600)],
          *[f"ibm-plex-mono-latin-{w}-normal.woff2" for w in (400, 500, 600)]]
 LICENCES = ["OFL-bricolage-grotesque.txt", "OFL-ibm-plex-sans.txt",
             "OFL-ibm-plex-mono.txt"]
 SITE_FONTS = WOFF2 + LICENCES
-
-JOBS = {"test": {"on": ["open"], "branches": ["**"],
-                 "steps": ["ci/test.sh"]}}
 
 FIELDS_SCHEMA = {"fields": {
     "jobs": {"type": "object", "required": True,
@@ -149,6 +144,9 @@ See [the guide](docs/guide.md#start), [the other tool](../tool-b/README.md),
 """
 
 
+PACKAGES = ("git-cicd", "git-vendored", "git-semver", "git-docs")
+
+
 def contract_a(**extra):
     doc = {
         "format": 1, "name": "tool-a", "summary": "Does a thing.",
@@ -188,9 +186,8 @@ def write_json(repo, rel, data):
 
 @pytest.fixture
 def site_repo(repo):
-    """A repository with two packages, tool-a and tool-b, and a docs
-    section naming their contracts."""
-    repo.script("ci/test.sh")
+    """A repository with two packages, tool-a and tool-b, and a config
+    naming their contracts."""
     write_json(repo, "tool-a/contract.json", contract_a())
     write_json(repo, "tool-a/templates/config.schema", FIELDS_SCHEMA)
     write_json(repo, "tool-a/templates/labels.schema", JSON_SCHEMA)
@@ -209,14 +206,13 @@ def site_repo(repo):
 
 
 def docs_config(repo, **docs):
-    section = {"title": "My tools",
-               "contracts": ["tool-a/contract.json", "tool-b/contract.json"]}
-    section.update(docs)
-    repo.config({"jobs": JOBS, "docs": section})
+    repo.config({"title": "My tools",
+                 "contracts": ["tool-a/contract.json",
+                               "tool-b/contract.json"], **docs})
 
 
 def build(repo, out, *args):
-    return repo.run("docs", "build", "--out", str(out), *args)
+    return repo.run("build", "--out", str(out), *args)
 
 
 def files_of(out):
@@ -232,7 +228,7 @@ def test_build_writes_the_site(site_repo, tmp_path):
     assert result.returncode == 0, result.stderr
     assert result.stdout == f"wrote the site to {out}\n"
     assert set(files_of(out)) == {
-        ".git-cicd-docs", "index.html", "style.css", "shared.html",
+        ".git-docs", "index.html", "style.css", "shared.html",
         "tool-a/index.html", "tool-a/README.html", "tool-a/docs/guide.html",
         "tool-b/index.html", "tool-b/README.html"} | {
         f"fonts/{name}" for name in SITE_FONTS}
@@ -243,12 +239,12 @@ def test_build_writes_the_site(site_repo, tmp_path):
     assert 'href="shared.html"' in index
 
 
-def test_default_out_is_the_docs_sections(site_repo):
-    result = site_repo.run("docs", "build")
+def test_default_out_is_the_configs(site_repo):
+    result = site_repo.run("build")
     assert result.returncode == 0, result.stderr
     assert (site_repo.path / "_site" / "index.html").is_file()
     docs_config(site_repo, out="build/site")
-    assert site_repo.run("docs", "build").returncode == 0
+    assert site_repo.run("build").returncode == 0
     assert (site_repo.path / "build/site/index.html").is_file()
 
 
@@ -277,9 +273,9 @@ def test_a_directory_that_holds_no_site_is_refused(site_repo, tmp_path):
     (out / "keep.txt").write_text("mine")
     result = build(site_repo, out)
     assert result.returncode == 2
-    assert "holds no site of docs build (.git-cicd-docs)" in result.stderr
+    assert "holds no site of git-docs build (.git-docs)" in result.stderr
     assert (out / "keep.txt").read_text() == "mine"
-    result = site_repo.run("docs", "build", "--out", ".")
+    result = site_repo.run("build", "--out", ".")
     assert result.returncode == 2
     assert (site_repo.path / "tool-a" / "contract.json").is_file()
     file = tmp_path / "a-file"
@@ -459,32 +455,29 @@ def test_a_missing_font_fails_before_the_output_is_emptied(
     assert build(site_repo, out).returncode == 0
     before = files_of(out)
     # an installed copy's path, which coverage counts as the tool's own
-    tool = tmp_path / ".vendored" / "pkg" / "git-cicd"
+    tool = tmp_path / ".vendored" / "pkg" / "git-docs"
     tool.mkdir(parents=True)
-    shutil.copy(REPO_ROOT / "git-cicd" / "git-cicd", tool / "git-cicd")
-    shutil.copytree(REPO_ROOT / "git-cicd" / "templates", tool / "templates")
+    shutil.copy(ROOT / "git-docs", tool / "git-docs")
+    shutil.copytree(ROOT / "templates", tool / "templates")
     (tool / "templates" / "fonts" / name).unlink()
     result = subprocess.run(
-        [sys.executable, str(tool / "git-cicd"), "docs", "build", "--out",
+        [sys.executable, str(tool / "git-docs"), "build", "--out",
          str(out)], cwd=site_repo.path, capture_output=True, text=True)
     assert result.returncode == 2
     assert len(result.stderr.splitlines()) == 1
-    assert "docs build: cannot read the font file" in result.stderr
+    assert "build: cannot read the font file" in result.stderr
     assert name in result.stderr
     assert files_of(out) == before
 
 
 def real_site(repo, tmp_path):
-    """The site of this checkout's three packages, copied in."""
-    for package in ("git-cicd", "git-vendored", "git-semver"):
+    """The site of this checkout's packages, copied in."""
+    for package in PACKAGES:
         shutil.copytree(REPO_ROOT / package, repo.path / package,
                         ignore=shutil.ignore_patterns("tests", "__pycache__",
                                                       ".coverage*"))
-    repo.script("ci/test.sh")
-    repo.config({"jobs": JOBS, "docs": {
-        "title": "git-cicd",
-        "contracts": ["git-cicd/contract.json", "git-vendored/contract.json",
-                      "git-semver/contract.json"]}})
+    repo.config({"title": "git- tools",
+                 "contracts": [f"{p}/contract.json" for p in PACKAGES]})
     out = tmp_path / "site"
     result = build(repo, out)
     assert result.returncode == 0, result.stderr
@@ -500,7 +493,7 @@ def test_the_real_contracts_build(repo, tmp_path):
     assert "<h2>labels.json</h2>" not in page  # headed by the path's file
     assert "<h2>release-labels.json</h2>" in page
     assert "<summary>git-semver check-bump --help</summary>" in page
-    for package in ("git-cicd", "git-vendored", "git-semver"):
+    for package in PACKAGES:
         contract = json.loads(
             (REPO_ROOT / package / "contract.json").read_text())
         for doc in contract["docs"]:
@@ -564,7 +557,7 @@ def test_a_failing_step_fails_the_build(site_repo, tmp_path):
     out = tmp_path / "site"
     result = build(site_repo, out)
     assert result.returncode == 1
-    assert result.stderr.strip() == ("git-cicd docs build: step 1 "
+    assert result.stderr.strip() == ("git-docs build: step 1 "
                                      "(ci/pages.sh 'a b') failed (exit 3)")
     assert not out.exists()
 
@@ -604,11 +597,11 @@ def test_a_step_writes_only_slug_pages(site_repo, tmp_path, make):
 
 
 def test_front_matter_parsing():
-    fields, body = git_cicd.parse_front_matter(
+    fields, body = git_docs.parse_front_matter(
         "---\nname: A: b\ndescription: c\nignored line\n---\n# x\n")
     assert fields == {"name": "A: b", "description": "c"}
     assert body == "# x\n"
-    assert git_cicd.parse_front_matter("") == (None, "")
+    assert git_docs.parse_front_matter("") == (None, "")
 
 
 # ── Broken contracts and config ─────────────────────────────────────────────
@@ -707,7 +700,7 @@ def test_two_contracts_of_one_name(site_repo, tmp_path):
     write_json(site_repo, "tool-b/contract.json", doc)
     result = build(site_repo, tmp_path / "site")
     assert result.returncode == 2
-    assert "config: docs: two contracts are named tool-a" in result.stderr
+    assert "config: two contracts are named tool-a" in result.stderr
 
 
 @pytest.mark.parametrize("rel,content,expected", [
@@ -733,37 +726,28 @@ def test_a_broken_pointed_file_fails(site_repo, tmp_path, rel, content,
 
 
 def test_schema_keys_of_odd_entries():
-    keys, errors = git_cicd.schema_keys(
+    keys, errors = git_docs.schema_keys(
         {"fields": {"a": "not an object"}}, "w")
     assert errors == [] and keys == [{"key": "a", "type": "",
                                       "required": False, "description": ""}]
-    keys, errors = git_cicd.schema_keys(
+    keys, errors = git_docs.schema_keys(
         {"$schema": "x", "properties": {"b": 1}}, "w")
     assert errors == [] and keys[0]["key"] == "b"
 
 
 def test_short_line():
-    assert git_cicd.short_line("One. Two.") == "One"
-    assert git_cicd.short_line("A thing (with more)") == "A thing"
+    assert git_docs.short_line("One. Two.") == "One"
+    assert git_docs.short_line("A thing (with more)") == "A thing"
     long = "word " * 40
-    line = git_cicd.short_line(long)
+    line = git_docs.short_line(long)
     assert len(line) <= 90 and line.endswith("...")
 
 
-def test_no_docs_section(repo, tmp_path):
-    repo.script("ci/test.sh")
-    repo.config({"jobs": JOBS})
-    result = build(repo, tmp_path / "site")
-    assert result.returncode == 2
-    assert "docs build: the config has no docs section" in result.stderr
-
-
 def test_an_invalid_config_fails_before_anything(site_repo, tmp_path):
-    site_repo.config({"jobs": JOBS, "docs": {"title": ""}})
+    site_repo.config({"title": ""})
     result = build(site_repo, tmp_path / "site")
     assert result.returncode == 2
-    assert "config: docs: title must be a non-empty line of text" in \
-        result.stderr
+    assert "config: title must be a non-empty line of text" in result.stderr
 
 
 def test_without_markdown_one_line_and_exit_2(site_repo, tmp_path):
@@ -772,22 +756,12 @@ def test_without_markdown_one_line_and_exit_2(site_repo, tmp_path):
     shadow = tmp_path / "shadow"
     shadow.mkdir()
     (shadow / "markdown.py").write_text("raise ImportError('no markdown')\n")
-    result = site_repo.run("docs", "build", "--out", str(tmp_path / "site"),
+    result = site_repo.run("build", "--out", str(tmp_path / "site"),
                            env={"PYTHONPATH": str(shadow)})
     assert result.returncode == 2
-    assert result.stderr == ("git-cicd docs build: needs the Python package "
+    assert result.stderr == ("git-docs build: needs the Python package "
                              "markdown (pip install markdown)\n")
     assert result.stdout == ""
-    # every other command is unaffected
-    result = site_repo.run("validate", env={"PYTHONPATH": str(shadow)})
-    assert result.returncode == 0, result.stderr
-
-
-def test_docs_help_ends_in_files_and_exit_status():
-    for argv in (["docs", "--help"], ["docs", "build", "--help"]):
-        with pytest.raises(SystemExit) as e:
-            git_cicd.main(argv)
-        assert e.value.code == 0
 
 
 def test_in_process_build(site_repo, tmp_path, monkeypatch):
@@ -795,7 +769,7 @@ def test_in_process_build(site_repo, tmp_path, monkeypatch):
     too."""
     monkeypatch.chdir(site_repo.path)
     out = tmp_path / "site"
-    assert git_cicd.main(["docs", "build", "--out", str(out)]) == 0
+    assert git_docs.main(["build", "--out", str(out)]) == 0
     assert (out / "index.html").is_file()
     assert sys.modules["markdown"] is not None
 
@@ -810,7 +784,7 @@ def built_page(site_repo, tmp_path, rel="tool-a/index.html"):
 
 
 def pill(kind, text, form=""):
-    icon = git_cicd.PILL_ICONS.get(kind)
+    icon = git_docs.PILL_ICONS.get(kind)
     icon = (f'<svg viewBox="0 0 16 16" aria-hidden="true">{icon}</svg>'
             if icon else "")
     return (f'<span class="pill{form and " " + form}" title="{kind}">'
@@ -867,7 +841,7 @@ def test_every_page_has_the_top_bar_and_the_footer(full_site):
             for name in ("tool-a", "tool-b")], path
         footer = re.search(r"<footer>(.*?)</footer>", pages[path]).group(1)
         assert footer == (
-            "<span>Built by git-cicd docs build from contract.json</span>"
+            "<span>Built by git-docs build from contract.json</span>"
             f"<span>{whose[package]}</span>"), path
 
 
@@ -935,22 +909,22 @@ def test_a_schemas_default_is_a_pill(site_repo, tmp_path):
     assert page.count(">default ") == 2  # no other key has one
     for value, text in ((False, "false"), ("", '""'), (None, "null"),
                         (["é"], '["é"]'), ("x", "x")):
-        keys, _ = git_cicd.schema_keys(
+        keys, _ = git_docs.schema_keys(
             {"fields": {"a": {"default": value}}}, "w")
-        assert git_cicd._default_text(keys[0]["default"]) == f"default {text}"
+        assert git_docs._default_text(keys[0]["default"]) == f"default {text}"
 
 
 def test_a_description_is_its_first_sentence_and_the_rest():
-    assert git_cicd._desc("") == ""
-    assert git_cicd._desc("One.") == "<p>One.</p>\n"
-    assert git_cicd._desc("A <b> (or c)") == (
+    assert git_docs._desc("") == ""
+    assert git_docs._desc("One.") == "<p>One.</p>\n"
+    assert git_docs._desc("A <b> (or c)") == (
         "<p>A &lt;b&gt;</p>\n<details><summary>More</summary><p>(or c)</p>"
         "</details>\n")
-    assert git_cicd._desc("One; two\n three") == (
+    assert git_docs._desc("One; two\n three") == (
         "<p>One</p>\n<details><summary>More</summary><p>two three</p>"
         "</details>\n")
     long = "word " * 40 + "end"  # cut: the whole text is under More
-    assert git_cicd._desc(long).endswith(
+    assert git_docs._desc(long).endswith(
         f"...</p>\n<details><summary>More</summary><p>{long}</p>"
         "</details>\n")
 
@@ -970,14 +944,14 @@ def test_a_job_shows_its_pills_and_numbered_steps(site_repo, tmp_path):
 def test_the_icons_are_the_ones_pills_use(full_site):
     """A trigger, a branch and a secret have an icon, nothing else has, and
     no icon is left that no pill uses."""
-    assert set(git_cicd.PILL_ICONS) == {"trigger", "branch", "secret"}
+    assert set(git_docs.PILL_ICONS) == {"trigger", "branch", "secret"}
     seen = set()
     for text in full_site.values():
         for kind, start in re.findall(
                 r'<span class="pill[^"]*" title="([a-z]+)">(.{0,4})', text):
-            assert (start == "<svg") == (kind in git_cicd.PILL_ICONS), kind
+            assert (start == "<svg") == (kind in git_docs.PILL_ICONS), kind
             seen.add(kind)
-    assert seen >= set(git_cicd.PILL_ICONS) | set(git_cicd.PILL_FORMS)
+    assert seen >= set(git_docs.PILL_ICONS) | set(git_docs.PILL_FORMS)
 
 
 def test_no_script_handler_or_style_on_any_page(full_site):
@@ -1204,7 +1178,7 @@ def test_a_command_without_subcommands_shows_its_help(site_repo, tmp_path):
 
 
 def test_subcommand_descriptions():
-    parse = git_cicd.subcommand_descriptions
+    parse = git_docs.subcommand_descriptions
     assert parse("usage: x\n\nno block\n") == {}
     # a dash of its own is no broken word; the argument after the group
     # and its wrapped text are no subcommand's
@@ -1213,10 +1187,11 @@ def test_subcommand_descriptions():
                  "         of its own") == {"a": "this - that"}
 
 
-# The programs the three contracts name, by package.
+# The programs the contracts name, by package.
 PROGRAMS = {
     "git-cicd": {"git-cicd": "git-cicd"},
     "git-semver": {"git-semver": "git-semver"},
+    "git-docs": {"git-docs": "git-docs"},
     "git-vendored": {
         **{name: f"templates/{name}" for name in (
             "install", "check", "remove", "audit",
@@ -1229,7 +1204,7 @@ def printed_subcommands(program, words=()):
     width where argparse wraps nothing, nested ones after their parent."""
     result = subprocess.run(
         [sys.executable, str(program), *words, "--help"],
-        env={**os.environ, "COLUMNS": "1000"}, capture_output=True,
+        env=clean_env(COLUMNS="1000"), capture_output=True,
         text=True)
     assert result.returncode == 0, result.stderr
     block = re.search(r"^positional arguments:\n(.*?)\n\n", result.stdout,
@@ -1244,7 +1219,7 @@ def printed_subcommands(program, words=()):
 
 
 def test_the_rows_are_what_the_programs_print(repo, tmp_path):
-    """The three real packages: no row's name or description differs from
+    """The real packages: no row's name or description differs from
     the program's own --help, and the counts follow their docs/cli.md."""
     out = real_site(repo, tmp_path)
     counts = {}
@@ -1264,7 +1239,8 @@ def test_the_rows_are_what_the_programs_print(repo, tmp_path):
         counts[package] = int(re.search(
             r'<a href="#commands">Commands <span>(\d+)<', page).group(1))
         assert counts[package] == len(set(headings) - parents), package
-    assert counts == {"git-cicd": 18, "git-semver": 11, "git-vendored": 6}
+    assert counts == {"git-cicd": 15, "git-semver": 11, "git-vendored": 6,
+                      "git-docs": 2}
 
 
 def colours(css):

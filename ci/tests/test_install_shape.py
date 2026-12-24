@@ -1,5 +1,6 @@
-"""The three install.sh share one part, word for word: what is given, the
-checkout, the copy, the manifest. What differs is what each installs."""
+"""Three install.sh share one part, word for word: what is given, the
+checkout, the copy, the manifest. What differs is what each installs. git-docs's
+copies with the helper library alone, so it has no such part."""
 
 import re
 
@@ -23,7 +24,7 @@ def test_the_shared_part_is_the_same_in_all_three():
 
 @pytest.mark.parametrize("path", [
     *(f"{p}/install.sh" for p in PACKAGES),
-    "git-vendored/templates/lib/vendor-helpers.sh"])
+    "git-docs/install.sh", "git-vendored/templates/lib/vendor-helpers.sh"])
 def test_no_download_is_left(path):
     """No gh, no curl, no host's address, no token."""
     text = (REPO_ROOT / path).read_text()

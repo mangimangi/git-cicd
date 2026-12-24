@@ -2,6 +2,21 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.20.0] - 2026-12-24
+
+### Upgrading
+- Only a repository with a `docs` section, or that takes the job `publish-docs`, has something to do, and does it **before** the update: 0.20.0 refuses the `docs` key (`config: unknown field docs`), and an update that meets it fails. In this order:
+  1. Add the vendor `mangimangi/git-cicd:git-docs` (`.vendored/install mangimangi/git-cicd:git-docs`, or the job `update-vendored` with that address).
+  2. Move what is under `docs` in `.vendored/configs/git-cicd.json` to the top level of `.vendored/configs/git-docs.json`, and delete the key `docs`.
+  3. In the include line of `publish-docs`, change `path` to `.vendored/pkg/git-docs/jobs.json`, and in its `paths` name `.vendored/configs/git-docs.json` and `.vendored/pkg/git-docs/**`. Run `generate` and commit what it writes.
+- `git-cicd docs build` and `docs publish` are `git-docs build` and `git-docs publish`. The row of the job is now `Publish Docs / git-docs:publish-docs`.
+
+### Removed
+- The documentation site: the commands `docs build` and `docs publish`, the config section `docs`, the job `publish-docs` with `setup-docs.sh`, the fonts, and the schema of `contract.json`. They are the package git-docs. git-cicd has no dependency left: Python and git are enough (gcd-54f8)
+
+### Added
+- The page "Shipping a job" (`docs/shipping-a-job.md`): the rules for a job other repositories take, each with its reason (gcd-54f8)
+
 ## [0.19.1] - 2026-12-24
 
 ### Changed

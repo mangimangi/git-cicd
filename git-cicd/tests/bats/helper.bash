@@ -42,6 +42,8 @@ common_setup() {
     cp "$REPO_ROOT"/ci/*.sh "$REPO/ci/"
     mkdir -p "$REPO/git-cicd/tests/bats"
     cp "$ROOT/pyproject.toml" "$REPO/git-cicd/"
+    mkdir -p "$REPO/git-docs"
+    cp "$REPO_ROOT/git-docs/pyproject.toml" "$REPO/git-docs/"
     cd "$REPO"
 }
 

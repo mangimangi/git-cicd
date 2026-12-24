@@ -1,6 +1,6 @@
-# Stand-ins for the three packages
+# Stand-ins for the four packages
 
-Small local versions of git-vendored, git-semver and git-cicd that behave as
+Small local versions of git-vendored, git-semver, git-cicd and git-docs that behave as
 the real packages document (their install contract, manifests, the handover,
 overrides and labels read by git-vendored itself, generate/verify/decide,
 version and check-bump, `git-cicd workspace check` over the installed

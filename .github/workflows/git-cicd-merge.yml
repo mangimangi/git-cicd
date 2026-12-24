@@ -136,45 +136,9 @@ jobs:
           path: ${{ runner.temp }}/git-cicd/result.json
           if-no-files-found: ignore
 
-  run-publish-docs:
-    name: "Publish Docs / git-cicd:publish-docs"
-    needs: decide
-    if: contains(needs.decide.outputs.own, '"publish-docs"')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: write
-    steps:
-      - name: Check out the commit
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-
-      - name: Run publish-docs (its own log group)
-        env:
-          BRANCH: ${{ github.ref_name }}
-          BASE: ${{ github.event.before }}
-          HEAD_SHA: ${{ github.sha }}
-          GITHUB_TOKEN: ${{ github.token }}
-          CICD_WRITE_TOKEN: ${{ secrets.CICD_WRITE_TOKEN }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/git-cicd"
-          python3 .vendored/pkg/git-cicd/git-cicd run-job publish-docs --trigger=merge --target="$BRANCH" \
-            --source="$BRANCH" --base="$BASE" --head="$HEAD_SHA" \
-            --setup --log-groups --result="$RUNNER_TEMP/git-cicd/result.json"
-
-      - name: Upload its result
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: git-cicd-result-publish-docs
-          path: ${{ runner.temp }}/git-cicd/result.json
-          if-no-files-found: ignore
-
   verdict:
     name: Report / git-cicd:report
-    needs: [decide, run-release, run-publish-docs]
+    needs: [decide, run-release]
     if: always() && !github.event.deleted && needs.decide.outputs.own_any == 'true'
     runs-on: ubuntu-latest
     permissions:

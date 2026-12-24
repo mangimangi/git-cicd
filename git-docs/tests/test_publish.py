@@ -1,8 +1,7 @@
-"""git-cicd docs publish: the site, built and pushed to a branch of origin.
+"""git-docs publish: the site, built and pushed to a branch of origin.
 
 No test reaches the network: origin is an https:// URL that git rewrites to a
-local bare repository of the test's own (`url.<path>.insteadOf`), as in
-tests/test_start.py. That the token reaches a host is shown by what git is
+local bare repository of the test's own (`url.<path>.insteadOf`). That the token reaches a host is shown by what git is
 given in its environment, never against a live host.
 """
 
@@ -14,10 +13,9 @@ import stat
 import subprocess
 from types import SimpleNamespace
 
-import markdown  # noqa: F401  (docs publish needs it, as docs build does)
 import pytest
 
-from tests.conftest import git, git_cicd
+from tests.conftest import git, git_docs
 
 TOKEN = "ghp_secret-token-value"
 BASIC = base64.b64encode(f"x-access-token:{TOKEN}".encode()).decode()
@@ -25,19 +23,15 @@ URL = "https://host.example/acme/this.git"
 
 
 def write_config(repo, **docs):
-    section = {"title": "My tools", "contracts": ["tool/contract.json"]}
-    section.update(docs)
-    repo.config({"jobs": {"test": {"on": ["open"], "branches": ["**"],
-                                   "steps": ["ci/test.sh"]}},
-                 "docs": section})
+    repo.config({"title": "My tools", "contracts": ["tool/contract.json"],
+                 **docs})
 
 
 @pytest.fixture
 def site(repo, tmp_path):
-    """A repository with a docs section, on the branch `work`, whose origin
+    """A repository with a config, on the branch `work`, whose origin
     is an https:// URL served from a bare repository with the default branch
     `trunk`."""
-    repo.script("ci/test.sh")
     repo.write("tool/contract.json", json.dumps(
         {"format": 1, "name": "tool", "summary": "Does a thing.",
          "docs": ["README.md", "docs/guide.md"]}))
@@ -57,7 +51,7 @@ def site(repo, tmp_path):
 def publish(site, *args, token=TOKEN, **env):
     if token:
         env["CICD_WRITE_TOKEN"] = token
-    result = site.repo.run("docs", "publish", *args, env=env)
+    result = site.repo.run("publish", *args, env=env)
     said = result.stdout + result.stderr
     assert TOKEN not in said and BASIC not in said
     return result
@@ -82,9 +76,9 @@ def tree(site, rev="gh-pages"):
 
 
 def built(site):
-    """{path: bytes} docs build writes."""
+    """{path: bytes} build writes."""
     out = site.tmp / "built"
-    result = site.repo.run("docs", "build", "--out", str(out))
+    result = site.repo.run("build", "--out", str(out))
     assert result.returncode == 0, result.stderr
     return {str(p.relative_to(out)): p.read_bytes()
             for p in out.rglob("*") if p.is_file()}
@@ -105,10 +99,10 @@ def test_the_first_publish_makes_the_branch(site):
                              f"({head[:12]})\n")
     assert git(site.remote, "rev-list", "--count", "gh-pages") == "1"
     assert tree(site) == {**built(site), ".nojekyll": b""}
-    assert ".git-cicd-docs" in tree(site)
+    assert ".git-docs" in tree(site)
     assert git(site.remote, "log", "-1", "--format=%an <%ae> %cn <%ce>",
-               "gh-pages") == ("git-cicd <git-cicd@invalid> "
-                               "git-cicd <git-cicd@invalid>")
+               "gh-pages") == ("git-docs <git-docs@invalid> "
+                               "git-docs <git-docs@invalid>")
 
 
 def test_a_second_publish_adds_one_commit(site):
@@ -178,9 +172,9 @@ def test_the_default_branch_is_refused(site):
     result = publish(site)
     assert result.returncode == 2
     assert result.stderr == (
-        "git-cicd: docs publish: refusing to publish to trunk: it is the "
+        "git-docs: publish: refusing to publish to trunk: it is the "
         "repository's default branch (name another in the config's "
-        "docs.branch)\n")
+        "branch)\n")
     assert refs(site) == before
 
 
@@ -207,7 +201,7 @@ def test_an_unreadable_default_branch_is_refused(site):
     result = publish(site)
     assert result.returncode == 2
     assert result.stderr == (
-        "git-cicd: docs publish: refusing to publish to gh-pages: could not "
+        "git-docs: publish: refusing to publish to gh-pages: could not "
         f"read the default branch of {URL}, so it could be the default "
         "branch\n")
     assert refs(site) == before
@@ -288,7 +282,7 @@ def test_without_the_token_nothing_is_pushed(site):
     result = publish(site, token=None)
     assert (result.returncode, result.stdout) == (1, "")
     assert result.stderr == (
-        "git-cicd docs publish: no token: CICD_WRITE_TOKEN is not set (a "
+        "git-docs publish: no token: CICD_WRITE_TOKEN is not set (a "
         "git-cicd job holds it only when it declares the secret)\n")
     assert refs(site) == before
 
@@ -312,7 +306,7 @@ def test_a_refused_push_is_not_forced(site):
                      f"{os.environ['PATH']}")
     assert (result.returncode, result.stdout) == (1, "")
     assert result.stderr.startswith(
-        "git-cicd docs publish: could not push to gh-pages: ! [rejected]")
+        "git-docs publish: could not push to gh-pages: ! [rejected]")
     assert result.stderr.count("\n") == 1
     assert git(site.remote, "rev-parse", "gh-pages") == git(
         site.remote, "rev-parse", "trunk")
@@ -339,7 +333,7 @@ def test_an_origin_that_cannot_be_read(site):
     result = publish(site)
     assert result.returncode == 1
     assert result.stderr.startswith(
-        "git-cicd docs publish: could not read gh-pages: fatal: ")
+        "git-docs publish: could not read gh-pages: fatal: ")
     assert result.stderr.count("\n") == 1
 
 
@@ -347,7 +341,7 @@ def test_no_origin(site):
     site.repo.git("remote", "remove", "origin")
     result = publish(site)
     assert result.returncode == 1
-    assert result.stderr == ("git-cicd docs publish: this repository has no "
+    assert result.stderr == ("git-docs publish: this repository has no "
                              "origin remote\n")
 
 
@@ -361,20 +355,13 @@ def test_a_failing_step_publishes_nothing(site):
     assert refs(site) == before
 
 
-def test_no_docs_section(site):
-    site.repo.config({"jobs": {}})
-    result = publish(site)
-    assert result.returncode == 2
-    assert "docs publish: the config has no docs section" in result.stderr
-
-
 def test_markdown_missing(site, monkeypatch, capsys):
     import sys
     monkeypatch.setitem(sys.modules, "markdown", None)
     monkeypatch.setenv("CICD_WRITE_TOKEN", TOKEN)
     before = refs(site)
-    assert git_cicd.main(["docs", "publish"]) == 2
-    assert capsys.readouterr().err == git_cicd.DOCS_MARKDOWN_MISSING + "\n"
+    assert git_docs.main(["publish"]) == 2
+    assert capsys.readouterr().err == git_docs.DOCS_MARKDOWN_MISSING + "\n"
     assert refs(site) == before
 
 
@@ -384,4 +371,4 @@ def test_markdown_missing(site, monkeypatch, capsys):
     ("", "git gave no reason"),
 ])
 def test_the_line_shown_of_gits_messages(stderr, line):
-    assert git_cicd._git_reason(stderr) == line
+    assert git_docs._git_reason(stderr) == line

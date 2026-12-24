@@ -1,16 +1,18 @@
 # Working on this repository
 
-How to develop the packages `git-cicd/`, `git-vendored/` and `git-semver/`. What each does is in its `README.md`.
+How to develop the packages `git-cicd/`, `git-vendored/`, `git-semver/` and `git-docs/`. What each does is in its `README.md`.
 
 ## Where things are
 
 | Path | What |
 |---|---|
-| `<package>/` | `README.md`, `docs/`, `CHANGELOG.md`, `VERSION`, `contract.json`, `install.sh`, `git-host.requires.json`, `tests/`, `tests/bats/` |
+| `<package>/` | `README.md`, `docs/`, `CHANGELOG.md`, `VERSION`, `contract.json`, `install.sh`, `tests/`, and where it has them `git-host.requires.json` and `tests/bats/` |
 | `git-cicd/git-cicd` | the tool: the core, and one adapter each for the runner and the host (`git-cicd/docs/platforms.md`) |
-| `git-cicd/templates/` | the workflow templates, schemas, shipped jobs, and the site's fonts |
+| `git-cicd/templates/` | the workflow templates, schemas and shipped job |
 | `git-vendored/templates/` | what its installer ships: the commands, the jobs and their scripts |
 | `git-semver/git-semver` | the tool: the core, and one host adapter |
+| `git-docs/git-docs` | the tool: the site's build and publish, and one host adapter |
+| `git-docs/templates/` | the schemas (of `contract.json` too), the shipped job with its setup, and the site's fonts |
 | `ci/`, `<package>/ci/` | the job scripts, the upgrade check and its tests, the pytest plugin every suite loads |
 | `.vendored/` | the installed releases; in `configs/`, this repository's jobs (`git-cicd.json`) and versions (`git-semver.json`) |
 | `.pearls/` | issues (`prl list`, `prl show <id>`), records and planning |
@@ -22,7 +24,7 @@ From the root, with the source under change:
 ```bash
 git-cicd/git-cicd check --setup --target <branch>    # once: installs what the suites need, then runs the needed jobs
 git-cicd/git-cicd check --target <branch>            # afterwards
-ci/test.sh <suite>                                   # one suite: git-cicd, git-vendored, git-semver or ci
+ci/test.sh <suite>                                   # one suite: git-cicd, git-vendored, git-semver, git-docs or ci
 ```
 
 - For a target other than `main`, add `--force` and a `--job` for each suite the change needs, and `check-vendored`.
@@ -32,11 +34,13 @@ ci/test.sh <suite>                                   # one suite: git-cicd, git-
   runs the tests that use the installed tools with your commit installed. Together they are the job `check-upgrade`.
 - `env -u PYTHONUNBUFFERED bash git-vendored/ci/check-install.sh` proves installs on the real path. It fetches the
   commit under test from GitHub, so push first.
-- `git-cicd/git-cicd docs build` writes the site to `_site/`, which git ignores.
+- `git-docs/git-docs build` writes the site to `_site/`, which git ignores. It needs `.vendored/configs/git-docs.json`,
+  or another config with `--config`, and the Python package `markdown`.
 
 ## Writing tests
 
-- **Coverage is at least 99%** of lines, in total, for `git-cicd/git-cicd` and `ci/check-upgrade`, and also per file
+- **Coverage is at least 99%** of lines, in total, for `git-cicd/git-cicd`, `git-docs/git-docs` and
+  `ci/check-upgrade`, and also per file
   for git-vendored's and git-semver's scripts. A change adds its tests in the same pull request. A line is excluded
   only when no test can reach it, with the reason beside it.
 - **Tests run in parallel** and share nothing: no fixed temporary path, no listing of the shared one. A test that must
@@ -54,7 +58,8 @@ ci/test.sh <suite>                                   # one suite: git-cicd, git-
 - Each job has a machine of its own here (`"runner_jobs": "per-job"`), so its `setup` installs all it needs.
 - After a change to `.vendored/configs/git-cicd.json` run `.vendored/pkg/git-cicd/git-cicd generate` and commit what it
   writes and removes.
-- A document added to a `contract.json` must match the `paths` of `publish-docs`, which publishes the site on a merge.
+- A document added to a `contract.json` must match the `paths` of `publish-docs`, once this repository takes that job from
+  git-docs: it publishes the site on a merge.
 
 ## Releasing
 
@@ -67,7 +72,7 @@ ci/test.sh <suite>                                   # one suite: git-cicd, git-
 
 The owner's, with their numbers; the full text is `rules.md` in the owner's private workspace, `mangimangi/git-dev`.
 
-- **1.** Three packages in one repository, each with its own version, installer, tests and tags.
+- **1.** Four packages in one repository, each with its own version, installer, tests and tags.
 - **2.** A new need is a feature of the package that owns the concern. A new package, repository or script is the
   owner's decision.
 - **3.** A unit names the problem it answers, felt here or by a consumer. Otherwise it is a roadmap entry.

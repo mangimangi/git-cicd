@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.12.2] - 2026-12-24
+
+### Changed
+- Documents only: "Writing a vendor" links the rules for shipping a git-cicd job, and the README names git-docs, which makes the documentation site (gcd-54f8)
+
 ## [0.12.1] - 2026-12-24
 
 ### Changed

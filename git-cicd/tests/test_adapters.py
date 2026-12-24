@@ -2,7 +2,7 @@
 adapter: a marked section of git-cicd, registered in RUNNERS or HOSTS, that
 the core calls through the functions listed above the registries.
 
-The core names neither (a scan with one allowlist), the sections read nothing
+The core names neither (a scan), the sections read nothing
 of the core, and a stand-in of each carries a whole run. Inside the host's
 section there is one client: one function that sends a request (http_send, the
 only urlopen) and one failure type (PlatformError); one core function reads a
@@ -47,27 +47,18 @@ def test_two_sections():
 
 FORBIDDEN = re.compile(
     r"github|\bgh |::(?:end)?group::|::error::|::warning::|::notice::|"
-    r"x-access-token|runs-on|\$\{\{|\.nojekyll|actions/", re.I)
-
-# The sections of the core ("# ── Name ──") the scan leaves out.
-ALLOWED = {
-    # The documentation generator leaves this file in a later unit, whole.
-    # Until then its .nojekyll stays here: the file that tells a host that
-    # serves a branch as a site to serve the files as they are. Its other
-    # section, "Docs build", names neither and needs no exception.
-    "Docs publish",
-}
+    r"x-access-token|runs-on|\$\{\{|actions/", re.I)
 
 
 def named(text):
-    """(section, line) of every line of the core, not in an allowed section,
-    that names the runner or the host."""
+    """(section, line) of every line of the core that names the runner or the
+    host."""
     found, at = [], None
     for line in text.splitlines():
         heading = re.match(r"# ── (.*?) ─", line)
         if heading:
             at = heading.group(1)
-        if at not in ALLOWED and FORBIDDEN.search(line):
+        if FORBIDDEN.search(line):
             found.append((at, line.strip()))
     return found
 
@@ -76,22 +67,14 @@ def test_the_core_names_neither():
     assert named(CORE) == []
 
 
-def test_every_exception_is_a_section_that_needs_it():
-    parts = re.split(r"(?m)^# ── (.*?) ─.*$", CORE)
-    bodies = dict(zip(parts[1::2], parts[2::2]))
-    for name in ALLOWED:
-        assert FORBIDDEN.search(bodies[name]), name
-
-
 @pytest.mark.parametrize("line", [
     "# on GitHub", 'os.environ.get("GITHUB_OUTPUT")', 'run("gh api x")',
     'print("::group::x")', 'print("::endgroup::")', 'print("::error::x")',
     'print("::warning::x")', 'print("::notice::x")',
     'f"x-access-token:{t}"', '"runs-on: x"', 'MARK = "${{"',
-    'open(".nojekyll")', '"uses: actions/checkout"'])
+    '"uses: actions/checkout"'])
 def test_the_scan_finds_each_word(line):
     assert named(CORE + "\n# ── More ───\n" + line) == [("More", line)]
-    assert named(CORE + "\n# ── Docs publish ───\n" + line) == []
 
 
 # ── The interface ───────────────────────────────────────────────────────────
