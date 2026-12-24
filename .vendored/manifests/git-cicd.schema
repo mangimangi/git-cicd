@@ -64,7 +64,7 @@
     "max_parallel": {
       "type": "integer",
       "required": false,
-      "description": "How many run at once (positive integer). On cron, with either runner_jobs: how many branches of one runner job (a job's own, or a group's); default 3, which applies to cron only. On open and merge with runner_jobs per-job: how many jobs of a run, those with secrets included; without the field nothing bounds them. generate deals the trigger's jobs, in config order, into that many lanes, and a job waits for the earlier jobs of its lane, so changing the field in per-job means running generate and committing. On open and merge with runner_jobs single it does nothing: the jobs that hold nothing run one after another in the runner job that decides. A manual workflow has one job, so nothing to bound."
+      "description": "How many branches of one runner job of a cron run (a job's own, or a group's) run at once, with either runner_jobs (positive integer; default 3). It bounds nothing on open, merge and manual runs."
     },
     "runner_jobs": {
       "type": "string",

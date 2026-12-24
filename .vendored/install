@@ -22,7 +22,8 @@ Usage:
     mangimangi/git-host) or to the root of mangimangi/git-cicd, and a
     git-vendored that is installed but not registered. The way in is the
     bootstrap from mangimangi/git-cicd (README, "An install that is
-    refused").
+    refused"). So is a .vendored/config.json that lists vendors, a
+    registry no longer read; one that lists none is ignored.
 
 Output (key=value lines for workflow consumption):
     vendor=<name>
@@ -101,7 +102,6 @@ import argparse
 import base64
 import collections
 import contextlib
-import hashlib
 import json
 import os
 import re
@@ -120,19 +120,19 @@ MANIFESTS_DIR = ".vendored/manifests"
 # accepts changes to protected files on it; keep the two in sync.
 MULTI_VENDOR_INSTALL_BRANCH = "chore/install-vendors"
 
-# Registry fields managed by the framework (stored under _vendor key)
+# The fields of a registry (a .registry file, or the `_vendor` block an
+# install.sh hands over)
 REGISTRY_FIELDS = {"repo", "package", "install_branch", "protected",
-                   "allowed", "private", "automerge", "dogfood",
-                   "dependency_mode", "support"}
+                   "allowed", "private", "automerge"}
 
 # Registry fields the vendor owns: replaced by what the installed version
 # ships on every install (add or update). They describe the vendor's files
 # and identity.
 VENDOR_OWNED_FIELDS = {"repo", "package", "install_branch", "protected",
-                       "allowed", "dogfood", "support"}
+                       "allowed"}
 
-# Registry fields the consuming repository owns: its own choices about auth,
-# merging and dependencies. An update keeps them as they are.
+# Registry fields the consuming repository owns: its own choices about auth
+# and merging. An update keeps them as they are.
 REPO_OWNED_FIELDS = REGISTRY_FIELDS - VENDOR_OWNED_FIELDS
 
 
@@ -150,59 +150,41 @@ def read_registry(vendor_name):
         return json.load(f)
 
 
-def _extract_vendor_registry(raw, vendor_name=None):
-    """Extract registry fields from a per-vendor config file's contents.
+def load_config():
+    """Return the registered vendors: {"vendors": {"name": {...}, ...}}.
 
-    A file under .vendored/configs/ is a vendor only when a registry says
-    so: a .vendored/manifests/<vendor>.registry file, a _vendor block in
-    the file, or (the pre-_vendor form) top-level registry fields that
-    include `repo`. Returns None for any other file: it is the repository's
-    own configuration (for example a tool's job config in its own repo).
+    A file under .vendored/configs/ is a vendor's when
+    .vendored/manifests/<vendor>.registry, the only place a registry is
+    read from, exists; any other is the repository's own configuration (for
+    example a tool's job config in its own repo).
     """
-    if vendor_name:
-        registry = read_registry(vendor_name)
-        if registry is not None:
-            return registry
-    if "_vendor" in raw:
-        return dict(raw["_vendor"])
-    if "repo" in raw:
-        return dict(raw)
-    return None
-
-
-def load_config(config_path=CONFIG_PATH):
-    """Load and return the vendored config.
-
-    Scans .vendored/configs/ for per-vendor <vendor>.json files first.
-    Falls back to monolithic config.json if configs/ dir doesn't exist
-    or has no .json files.
-
-    Return format: {"vendors": {"name": {...}, ...}}
-
-    Registry fields are read from .vendored/manifests/<vendor>.registry
-    when available, falling back to _vendor key in the config file.
-    """
-    # Try per-vendor configs first
+    vendors = {}
     if os.path.isdir(CONFIGS_DIR):
-        json_files = [f for f in os.listdir(CONFIGS_DIR) if f.endswith(".json")]
-        if json_files:
-            vendors = {}
-            for filename in sorted(json_files):
-                vendor_name = filename[:-5]  # strip .json
-                filepath = os.path.join(CONFIGS_DIR, filename)
-                with open(filepath) as f:
-                    raw = json.load(f)
-                registry = _extract_vendor_registry(raw, vendor_name)
+        for filename in sorted(os.listdir(CONFIGS_DIR)):
+            if filename.endswith(".json"):
+                vendor_name = filename[:-5]
+                registry = read_registry(vendor_name)
                 if registry is not None:
                     vendors[vendor_name] = registry
-            return {"vendors": vendors}
+    return {"vendors": vendors}
 
-    # Fallback to monolithic config.json
-    if not os.path.isfile(config_path):
-        print(f"::error::Config not found: {config_path}")
-        sys.exit(1)
-    with open(config_path) as f:
-        return json.load(f)
+
+def vendor_blocks():
+    """{vendor: its `_vendor` block} of the files under .vendored/configs/.
+
+    The block is how a package's install.sh hands its registry to this
+    installer, which moves it to the .registry file; it registers nothing by
+    itself.
+    """
+    blocks = {}
+    if os.path.isdir(CONFIGS_DIR):
+        for filename in sorted(os.listdir(CONFIGS_DIR)):
+            if filename.endswith(".json"):
+                with open(os.path.join(CONFIGS_DIR, filename)) as f:
+                    raw = json.load(f)
+                if "_vendor" in raw:
+                    blocks[filename[:-5]] = dict(raw["_vendor"])
+    return blocks
 
 
 def write_registry(vendor_name, registry):
@@ -215,64 +197,23 @@ def write_registry(vendor_name, registry):
 
 
 def save_vendor_config(vendor_name, vendor_config):
-    """Write a single vendor's config to configs/<vendor>.json and registry.
+    """Write a vendor's registry, and its config without the `_vendor` block.
 
-    Registry fields are written to .vendored/manifests/<vendor>.registry.
-    The config file retains only project config (no _vendor key).
-    For backwards compatibility, _vendor is also kept in the config file
-    until all consumers have migrated.
+    Registry fields go to .vendored/manifests/<vendor>.registry.
+    configs/<vendor>.json (created when missing) keeps the repository's own
+    keys; the `_vendor` block its install.sh handed over is taken out.
     """
     os.makedirs(CONFIGS_DIR, exist_ok=True)
     filepath = os.path.join(CONFIGS_DIR, f"{vendor_name}.json")
-
-    # Read existing file to preserve project config keys
     existing = {}
     if os.path.isfile(filepath):
         with open(filepath) as f:
             existing = json.load(f)
-
-    # Build registry dict from the vendor_config
-    registry = {k: v for k, v in vendor_config.items() if k in REGISTRY_FIELDS}
-
-    # Write registry to dedicated .registry file
-    write_registry(vendor_name, registry)
-
-    # Start with existing top-level keys (project config), excluding _vendor
-    merged = {k: v for k, v in existing.items() if k != "_vendor"}
-    # Remove any registry fields that leaked to top level (from flat configs)
-    for key in REGISTRY_FIELDS:
-        merged.pop(key, None)
-
-    # Strip _vendor from config (registry now lives in .registry file)
-    # Config file becomes purely user-owned project config
-
+    write_registry(vendor_name, {k: v for k, v in vendor_config.items()
+                                 if k in REGISTRY_FIELDS})
     with open(filepath, "w") as f:
-        json.dump(merged, f, indent=2)
-        f.write("\n")
-
-
-def delete_vendor_config(vendor_name):
-    """Delete a vendor's config file from configs/."""
-    filepath = os.path.join(CONFIGS_DIR, f"{vendor_name}.json")
-    if os.path.isfile(filepath):
-        os.remove(filepath)
-
-
-def save_config(config):
-    """Write config back to disk.
-
-    If per-vendor configs/ is in use, writes individual files.
-    Otherwise writes monolithic config.json.
-    """
-    if os.path.isdir(CONFIGS_DIR):
-        json_files = [f for f in os.listdir(CONFIGS_DIR) if f.endswith(".json")]
-        if json_files:
-            for vendor_name, vendor_config in config.get("vendors", {}).items():
-                save_vendor_config(vendor_name, vendor_config)
-            return
-
-    with open(CONFIG_PATH, "w") as f:
-        json.dump(config, f, indent=2)
+        json.dump({k: v for k, v in existing.items() if k != "_vendor"},
+                  f, indent=2)
         f.write("\n")
 
 
@@ -935,6 +876,35 @@ def drop_missing_from_manifest(vendor_name):
           f"(not there): {', '.join(gone)}")
 
 
+def remove_no_longer_shipped(vendor_name, before, shipped):
+    """Delete the files the vendor's manifest listed that the version just
+    installed does not ship.
+
+    Only files under .vendored/ that are the vendor's alone: one another
+    vendor's manifest lists stays, and so does everything under configs/
+    (the repository's) and manifests/ (this installer's). A listed file
+    outside .vendored/, such as a workflow, may have become the
+    repository's own and stays too. One line names the files deleted.
+    """
+    keep = set(shipped)
+    if os.path.isdir(MANIFESTS_DIR):
+        for filename in os.listdir(MANIFESTS_DIR):
+            if filename.endswith(".files") and filename[:-6] != vendor_name:
+                keep.update(read_manifest(filename[:-6]))
+    keep = {os.path.normpath(path) for path in keep}
+    removed = []
+    for path in sorted({os.path.normpath(path) for path in before} - keep):
+        if (path.startswith(".vendored/")
+                and not path.startswith((f"{CONFIGS_DIR}/",
+                                         f"{MANIFESTS_DIR}/"))
+                and (os.path.isfile(path) or os.path.islink(path))):
+            os.remove(path)
+            removed.append(path)
+    if removed:
+        print(f"{vendor_name}: removed (no longer shipped): "
+              f"{', '.join(removed)}")
+
+
 def read_manifest_version(vendor_name):
     """Read a vendor's version from manifest storage."""
     version_path = os.path.join(MANIFESTS_DIR, f"{vendor_name}.version")
@@ -977,25 +947,7 @@ def validate_manifest(files):
         sys.exit(1)
 
 
-# ── Dependency helpers ────────────────────────────────────────────────────
-
-def write_deps(vendor_name, dep_names):
-    """Write a vendor's resolved deps to .vendored/manifests/<vendor>.deps."""
-    os.makedirs(MANIFESTS_DIR, exist_ok=True)
-    deps_path = os.path.join(MANIFESTS_DIR, f"{vendor_name}.deps")
-    with open(deps_path, "w") as f:
-        for name in sorted(dep_names):
-            f.write(f"{name}\n")
-
-
-def read_deps(vendor_name):
-    """Read a vendor's cached deps. Returns list of dep names, or None."""
-    deps_path = os.path.join(MANIFESTS_DIR, f"{vendor_name}.deps")
-    if not os.path.isfile(deps_path):
-        return None
-    with open(deps_path) as f:
-        return [line.strip() for line in f if line.strip()]
-
+# ── Package files ─────────────────────────────────────────────────────────
 
 def _package_file(checkout, package, *parts):
     """A vendor file of the checkout: under <package>/ first for a package
@@ -1011,14 +963,6 @@ def _for_package(package):
     """`package=` for a call that reads a package's files; nothing for a
     root vendor, so a root vendor's calls are made as they always were."""
     return {"package": package} if package else {}
-
-
-def download_deps(checkout, package=None):
-    """Read deps.json from a vendor checkout (<package>/deps.json first).
-
-    Returns parsed dict or None if no (valid) deps.json exists.
-    """
-    return _read_json(_package_file(checkout, package, "deps.json"))
 
 
 def download_schema(checkout, package=None):
@@ -1040,214 +984,17 @@ def write_schema(vendor_name, schema):
         f.write("\n")
 
 
-def check_deps(deps):
-    """Check which declared deps are satisfied.
-
-    For each dep, checks if the vendor is installed by file existence:
-    .vendored/configs/<dep_name>.json or .vendored/manifests/<dep_name>.version.
-
-    Returns (satisfied, missing) where each is a list of (dep_name, dep_info).
-    """
-    satisfied = []
-    missing = []
-    for dep_name, dep_info in deps.items():
-        config_exists = os.path.isfile(
-            os.path.join(CONFIGS_DIR, f"{dep_name}.json")
-        )
-        version_exists = os.path.isfile(
-            os.path.join(MANIFESTS_DIR, f"{dep_name}.version")
-        )
-        if config_exists or version_exists:
-            satisfied.append((dep_name, dep_info))
-        else:
-            missing.append((dep_name, dep_info))
-    return satisfied, missing
-
-
-def resolve_deps(deps, token, mode, installing_set=None, private=False):
-    """Apply dependency mode for resolved deps.
-
-    Modes:
-      - "error": exit if any deps missing (default)
-      - "warn": print warning for missing deps, continue
-      - "skip": no-op
-      - "install": auto-install missing deps (with cycle detection)
-    """
-    if mode == "skip":
-        return
-    if deps is None:
-        return
-
-    satisfied, missing = check_deps(deps)
-
-    if not missing:
-        return
-
-    if mode == "warn":
-        print("  Warning: missing dependencies:")
-        for dep_name, dep_info in missing:
-            print(f"    - {dep_name} ({_dep_address(dep_info)})")
-        return
-
-    if mode == "install":
-        if installing_set is None:
-            installing_set = []
-        for dep_name, dep_info in missing:
-            # Before any is installed: a source nothing is installed from.
-            why = dep_info.get("repo") and refused_source(
-                *_dep_target(dep_name, dep_info))
-            if why:
-                print(f"::error::Dependency '{dep_name}' names {why}; "
-                      f"it was not installed. {REFUSED_REMEDY}")
-                sys.exit(1)
-        for dep_name, dep_info in missing:
-            dep_repo = dep_info.get("repo")
-            if not dep_repo:
-                print(f"::error::Dependency '{dep_name}' has no repo field")
-                sys.exit(1)
-            dep_repo, dep_package = _dep_target(dep_name, dep_info)
-            # Per-dep private field in deps.json, falling back to parent's flag
-            dep_private = dep_info.get("private", private)
-            dep_token = get_auth_token(private=dep_private) if dep_private != private else token
-            print(f"  {dep_name}: not installed, auto-installing...")
-            result = install_new_vendor(dep_repo, "latest", dep_token,
-                                        name=dep_name,
-                                        deps_mode="install",
-                                        installing_set=installing_set,
-                                        private=dep_private,
-                                        package=dep_package)
-            print(f"  Added vendor: {dep_name}")
-        return
-
-    # mode == "error" (default)
-    print("::error::Missing vendor dependencies:")
-    for dep_name, dep_info in missing:
-        address = _dep_address(dep_info)
-        print(f"  - {dep_name} ({address})")
-        print(f"    Install with: python3 .vendored/install {address}")
-    sys.exit(1)
-
-
-def _dep_target(dep_name, dep_info):
-    """(repo, package) of a deps.json entry.
-
-    `repo` may be typed as an address (owner/repo:package); a `package`
-    field names the package too, and wins. Exits on an invalid address.
-    """
-    try:
-        repo, package = parse_address(dep_info["repo"])
-    except AddressError as e:
-        print(f"::error::Dependency '{dep_name}': {e}")
-        sys.exit(1)
-    return repo, dep_info.get("package") or package
-
-
-def _dep_address(dep_info):
-    """A deps.json entry as an address, for messages."""
-    repo = dep_info.get("repo", "unknown")
-    package = dep_info.get("package")
-    if package and not repo.endswith(f":{package}"):
-        return format_address(repo, package)
-    return repo
-
-
-def _get_dep_mode(args_deps, vendor_config):
-    """Resolve dependency mode: CLI flag > per-vendor config > default 'error'."""
-    if args_deps is not None:
-        return args_deps
-    if vendor_config:
-        return vendor_config.get("dependency_mode", "error")
-    return "error"
-
-
-def topological_sort(vendors):
-    """Sort vendors by dependency graph (deps first).
-
-    Reads cached .vendored/manifests/<vendor>.deps for each vendor.
-    Returns sorted list of vendor names.
-    Falls back to alphabetical order if no deps exist.
-    Detects cycles and exits with error.
-    """
-    vendor_names = sorted(vendors.keys())
-
-    # Build adjacency: edges from dep -> dependent
-    # in_degree[v] = number of deps v has among installed vendors
-    in_degree = {name: 0 for name in vendor_names}
-    dependents = {name: [] for name in vendor_names}  # dep -> list of dependents
-    vendor_set = set(vendor_names)
-
-    for name in vendor_names:
-        deps = read_deps(name)
-        if not deps:
-            continue
-        for dep_name in deps:
-            if dep_name in vendor_set:
-                in_degree[name] += 1
-                dependents[dep_name].append(name)
-
-    # Kahn's algorithm
-    queue = sorted([n for n in vendor_names if in_degree[n] == 0])
-    result = []
-
-    while queue:
-        node = queue.pop(0)
-        result.append(node)
-        for dependent in sorted(dependents[node]):
-            in_degree[dependent] -= 1
-            if in_degree[dependent] == 0:
-                queue.append(dependent)
-                queue.sort()  # maintain alphabetical order among peers
-
-    if len(result) != len(vendor_names):
-        # Cycle detected — find the cycle members
-        cycle = [n for n in vendor_names if n not in result]
-        print(f"::error::Circular dependency detected among vendors: {', '.join(cycle)}")
-        sys.exit(1)
-
-    return result
-
-
-# ── Version detection ─────────────────────────────────────────────────────
-
-def get_current_version(vendor_name, vendor_config=None):
-    """Read the currently installed version for a vendor.
-
-    Checks manifest storage first, then falls back to legacy detection.
-    """
-    # Check manifest storage first
-    version = read_manifest_version(vendor_name)
-    if version:
-        return version
-
-    # Legacy fallback: scan config patterns
-    if not vendor_config:
-        return None
-
-    candidates = []
-
-    for pattern in vendor_config.get("allowed", []):
-        if ".version" in pattern or "prl-version" in pattern:
-            if "*" not in pattern and "?" not in pattern:
-                candidates.append(pattern)
-
-    for pattern in vendor_config.get("protected", []):
-        if pattern.endswith("/**"):
-            base_dir = pattern[:-3]
-            candidates.append(f"{base_dir}/.version")
-            break
-
-    for path in candidates:
-        if os.path.isfile(path):
-            return open(path).read().strip()
-
-    return None
+def install_order(names):
+    """The order vendors are installed and listed in: git-vendored first,
+    so every other vendor is installed beside its new version (the helper
+    library VENDOR_LIB names), then the others by name."""
+    return sorted(names, key=lambda name: (name != "git-vendored", name))
 
 
 # ── Install execution ─────────────────────────────────────────────────────
 
 def download_and_run_install(repo, version, token, vendor_name=None,
-                             vendor_config=None, checkout=None, ref=None,
-                             package=None):
+                             checkout=None, ref=None, package=None):
     """Run the vendor's install.sh from its checkout.
 
     Runs `bash <checkout>/install.sh <version>` in the adopting repository;
@@ -1260,8 +1007,7 @@ def download_and_run_install(repo, version, token, vendor_name=None,
     checkout's absolute path) for the v2 contract. Still passes version as
     positional arg for v1 backwards compat.
 
-    VENDOR_INSTALL_DIR is set to .vendored/pkg/<vendor>/ unless the vendor
-    has dogfood: true (dogfood vendors install into framework paths).
+    VENDOR_INSTALL_DIR is set to .vendored/pkg/<vendor>/.
 
     Returns: list of manifest files if install.sh wrote a manifest, else None.
     """
@@ -1272,10 +1018,8 @@ def download_and_run_install(repo, version, token, vendor_name=None,
     manifest_fd, manifest_path = tempfile.mkstemp(suffix=".manifest")
     os.close(manifest_fd)
 
-    # Determine install dir (skip for dogfood vendors)
     install_dir = None
-    is_dogfood = vendor_config.get("dogfood", False) if vendor_config else False
-    if vendor_name and not is_dogfood:
+    if vendor_name:
         install_dir = f".vendored/pkg/{vendor_name}"
         os.makedirs(install_dir, exist_ok=True)
 
@@ -1325,57 +1069,6 @@ def download_and_run_install(repo, version, token, vendor_name=None,
             os.unlink(manifest_path)
 
 
-# ── Post-install hooks ─────────────────────────────────────────────────────
-
-def run_post_install_hook(vendor_name, install_dir, version):
-    """Run post-install.sh if it exists and .git/ is present.
-
-    After install.sh completes, checks for hooks/post-install.sh in the
-    vendor's install directory. Runs it with VENDOR_NAME, VENDOR_PKG_DIR,
-    and PROJECT_DIR set. Writes a version stamp to manifests.
-
-    Skipped for dogfood vendors (no install_dir) or non-git contexts.
-    """
-    if not install_dir:
-        return
-
-    hook_path = os.path.join(install_dir, "hooks", "post-install.sh")
-    if not os.path.isfile(hook_path):
-        return
-
-    if not os.path.isdir(".git"):
-        return
-
-    project_dir = os.path.abspath(".")
-    pkg_dir = os.path.abspath(install_dir)
-
-    env = os.environ.copy()
-    env["VENDOR_NAME"] = vendor_name
-    env["VENDOR_PKG_DIR"] = pkg_dir
-    env["PROJECT_DIR"] = project_dir
-
-    print(f"  Running post-install hook for {vendor_name}...")
-    result = subprocess.run(
-        ["bash", hook_path],
-        capture_output=True, text=True, env=env,
-        cwd=project_dir,
-    )
-    if result.stdout:
-        print(result.stdout, end="")
-    if result.stderr:
-        print(result.stderr, end="", file=sys.stderr)
-    if result.returncode != 0:
-        print(f"::error::post-install.sh failed for {vendor_name} "
-              f"(exit {result.returncode})")
-        sys.exit(1)
-
-    # Write version stamp
-    os.makedirs(MANIFESTS_DIR, exist_ok=True)
-    stamp_path = os.path.join(MANIFESTS_DIR, f"{vendor_name}.post-installed")
-    with open(stamp_path, "w") as f:
-        f.write(f"{version}\n")
-
-
 # ── Post-validation (add path) ────────────────────────────────────────────
 
 def find_new_entry(before_vendors, after_vendors):
@@ -1418,7 +1111,6 @@ def snapshot_vendor_state(vendor_name):
     return {
         "config": _read_bytes(config_path),
         "registry": _read_bytes(registry_path),
-        "legacy": _read_bytes(CONFIG_PATH),
     }
 
 
@@ -1426,16 +1118,15 @@ def restore_vendor_state(vendor_name, snapshot):
     """Put back what snapshot_vendor_state saw, byte for byte.
 
     After a failed install (gcd-dd2d.4): the vendor's
-    .vendored/configs/<vendor>.json, its .vendored/manifests/<vendor>.registry
-    and .vendored/config.json are what they were before install.sh ran; a
-    file that did not exist then is removed. The installer may have written
-    its registry into the config (the vendor contract's `_vendor` block)
-    before failing.
+    .vendored/configs/<vendor>.json and its
+    .vendored/manifests/<vendor>.registry are what they were before
+    install.sh ran; a file that did not exist then is removed. The installer
+    may have written its registry into the config (the vendor contract's
+    `_vendor` block) before failing.
     """
     paths = {
         "config": os.path.join(CONFIGS_DIR, f"{vendor_name}.json"),
         "registry": os.path.join(MANIFESTS_DIR, f"{vendor_name}.registry"),
-        "legacy": CONFIG_PATH,
     }
     for key, path in paths.items():
         before = snapshot[key]
@@ -1450,26 +1141,17 @@ def restore_vendor_state(vendor_name, snapshot):
 def _shipped_registry(vendor_name, snapshot):
     """Return the registry the installed version shipped, or None.
 
-    Looked for in the same places the add path reads: the `_vendor` block of
-    .vendored/configs/<vendor>.json, the vendor's entry under `vendors` in the
-    legacy .vendored/config.json, or a .vendored/manifests/<vendor>.registry
-    install.sh wrote. A block left over from before the install (the file is
-    byte-for-byte what it was) is not counted as shipped, unless no registry
-    file existed, in which case it is the registry in use anyway.
+    It is the `_vendor` block install.sh wrote into
+    .vendored/configs/<vendor>.json, or the
+    .vendored/manifests/<vendor>.registry it wrote. A block left over from
+    before the install (the file is byte-for-byte what it was) is not
+    counted as shipped.
     """
-    config_path = os.path.join(CONFIGS_DIR, f"{vendor_name}.json")
-    after = _read_bytes(config_path)
-    if after is not None:
+    after = _read_bytes(os.path.join(CONFIGS_DIR, f"{vendor_name}.json"))
+    if after is not None and after != snapshot["config"]:
         raw = json.loads(after)
-        changed = after != snapshot["config"]
-        if "_vendor" in raw and (changed or snapshot["registry"] is None):
+        if "_vendor" in raw:
             return dict(raw["_vendor"])
-
-    after = _read_bytes(CONFIG_PATH)
-    if after is not None and after != snapshot["legacy"]:
-        entry = json.loads(after).get("vendors", {}).get(vendor_name)
-        if entry is not None:
-            return {k: v for k, v in entry.items() if k in REGISTRY_FIELDS}
 
     registry_path = os.path.join(MANIFESTS_DIR, f"{vendor_name}.registry")
     after = _read_bytes(registry_path)
@@ -1482,9 +1164,9 @@ def _restore_project_config(vendor_name, snapshot):
     """Keep the repository's own .vendored/configs/<vendor>.json.
 
     The repository's keys keep the values they had before the install; a key
-    install.sh added that the repository did not have is kept. `_vendor` and
-    registry fields are stripped, as save_vendor_config() does. When nothing
-    but `_vendor` changed, the file is restored byte for byte.
+    install.sh added that the repository did not have is kept. `_vendor` is
+    taken out, as save_vendor_config() does. When nothing but `_vendor`
+    changed, the file is restored byte for byte.
     """
     config_path = os.path.join(CONFIGS_DIR, f"{vendor_name}.json")
     after = _read_bytes(config_path)
@@ -1496,46 +1178,14 @@ def _restore_project_config(vendor_name, snapshot):
         return
     old = json.loads(before) if before is not None else {}
     new = json.loads(after)
-    merged = {k: v for k, v in new.items()
-              if k != "_vendor" and k not in REGISTRY_FIELDS}
-    for k, v in old.items():
-        if k != "_vendor" and k not in REGISTRY_FIELDS:
-            merged[k] = v
-    old_project = {k: v for k, v in old.items()
-                   if k != "_vendor" and k not in REGISTRY_FIELDS}
-    if before is not None and merged == old and old == old_project:
+    merged = {k: v for k, v in {**new, **old}.items() if k != "_vendor"}
+    if before is not None and merged == old:
         data = before
     else:
         data = (json.dumps(merged, indent=2) + "\n").encode()
     if data != after:
         with open(config_path, "wb") as f:
             f.write(data)
-
-
-def _clean_legacy_entry(vendor_name, snapshot):
-    """Drop an entry install.sh wrote into the legacy config.json.
-
-    Only when the vendor already has its per-vendor config (it is registered
-    there) and the entry is new, as the add path does after migrating it.
-    """
-    after = _read_bytes(CONFIG_PATH)
-    if after is None or after == snapshot["legacy"]:
-        return
-    if not os.path.isfile(os.path.join(CONFIGS_DIR, f"{vendor_name}.json")):
-        return
-    before = json.loads(snapshot["legacy"]) if snapshot["legacy"] else {}
-    if vendor_name in before.get("vendors", {}):
-        return
-    raw_config = json.loads(after)
-    raw_vendors = raw_config.get("vendors", {})
-    if vendor_name not in raw_vendors:
-        return
-    del raw_vendors[vendor_name]
-    if not raw_vendors:
-        del raw_config["vendors"]
-    with open(CONFIG_PATH, "w") as f:
-        json.dump(raw_config, f, indent=2)
-        f.write("\n")
 
 
 def refresh_registry(vendor_name, old_registry, snapshot):
@@ -1554,16 +1204,11 @@ def refresh_registry(vendor_name, old_registry, snapshot):
                     if k in REGISTRY_FIELDS}
     shipped = _shipped_registry(vendor_name, snapshot)
     _restore_project_config(vendor_name, snapshot)
-    _clean_legacy_entry(vendor_name, snapshot)
     if shipped is None:
-        # Keep the registry in force; write it out when it lived only in
-        # the config file, whose registry fields were just stripped.
+        # Keep the registry in force, also when install.sh removed it.
         registry_path = os.path.join(MANIFESTS_DIR, f"{vendor_name}.registry")
-        if snapshot["registry"] is not None:
-            with open(registry_path, "wb") as f:
-                f.write(snapshot["registry"])
-        elif old_registry:
-            write_registry(vendor_name, old_registry)
+        with open(registry_path, "wb") as f:
+            f.write(snapshot["registry"])
         return old_registry
 
     registry = {k: v for k, v in shipped.items() if k in VENDOR_OWNED_FIELDS}
@@ -1587,8 +1232,7 @@ def refresh_registry(vendor_name, old_registry, snapshot):
 
 # ── Core install logic ────────────────────────────────────────────────────
 
-def install_new_vendor(repo, version, token, name=None, deps_mode=None,
-                       installing_set=None, private=False,
+def install_new_vendor(repo, version, token, name=None, private=False,
                        allow_labelled=False, package=None):
     """First-time add: pre-validate, run install.sh, post-validate.
 
@@ -1597,15 +1241,6 @@ def install_new_vendor(repo, version, token, name=None, deps_mode=None,
     """
     if not name:
         name = vendor_name_for(repo, package)
-    if installing_set is None:
-        installing_set = []
-    address = format_address(repo, package)
-    if address in installing_set:
-        chain = " -> ".join(installing_set) + " -> " + address
-        print(f"::error::Circular dependency detected: {chain}")
-        sys.exit(1)
-    installing_set.append(address)
-
     # Pre-validate: the version's tag, then that tag has an installer
     # A root vendor's messages name its repo, as before; a package's name
     # the vendor (one repo has several).
@@ -1615,8 +1250,7 @@ def install_new_vendor(repo, version, token, name=None, deps_mode=None,
     with fetch_vendor(repo, resolved.tag, token, resolved.commit,
                       by_commit=bool(resolved.override)) as checkout:
         check_install_sh(checkout, repo, package, token)
-        return _add_from_checkout(repo, resolved, token, name, deps_mode,
-                                  installing_set, private, checkout,
+        return _add_from_checkout(repo, resolved, token, name, private, checkout,
                                   package=package)
 
 
@@ -1624,8 +1258,8 @@ def _without_repo_owned(vendor_name, entry):
     """Return `entry` without the repository-owned registry fields.
 
     A first install takes from what the vendor's installer wrote only the
-    fields the vendor owns (and the non-registry config keys, as before):
-    `private`, `automerge` and `dependency_mode` are the repository's own
+    fields the vendor owns:
+    `private` and `automerge` are the repository's own
     choices, as on every update (refresh_registry). One line names the
     fields dropped, so a vendor author sees why one did not stick.
     """
@@ -1636,17 +1270,11 @@ def _without_repo_owned(vendor_name, entry):
     return {k: v for k, v in entry.items() if k not in REPO_OWNED_FIELDS}
 
 
-def _add_from_checkout(repo, resolved, token, name, deps_mode,
-                       installing_set, private, checkout, package=None):
+def _add_from_checkout(repo, resolved, token, name, private, checkout,
+                       package=None):
     """The add path once the vendor is fetched at the resolved tag."""
     resolved_version = resolved.version
     ref = resolved.tag
-
-    # Check dependencies
-    deps = download_deps(checkout, **_for_package(package))
-    if deps:
-        mode = deps_mode if deps_mode is not None else "error"
-        resolve_deps(deps, token, mode, installing_set, private=private)
 
     config = load_config()
     vendors = config.get("vendors", {})
@@ -1667,8 +1295,8 @@ def _add_from_checkout(repo, resolved, token, name, deps_mode,
             print("Use .vendored/install <vendor> to update existing vendors.")
             sys.exit(1)
 
-    # Snapshot config before
-    before_vendors = dict(vendors)
+    # What is registered or handed over before the installer runs
+    before = {**vendor_blocks(), **vendors}
 
     # Run install.sh (no vendor_config for new vendors — they don't have one yet)
     print(f"Adding {format_address(repo, package)} "
@@ -1681,37 +1309,19 @@ def _add_from_checkout(repo, resolved, token, name, deps_mode,
             repo, given, token, vendor_name=name,
             checkout=checkout, ref=given_ref, package=package)
     except BaseException:
-        # A failed install leaves the vendor's config, registry and
-        # config.json as they were: one the installer created is removed.
+        # A failed install leaves the vendor's config and registry as they
+        # were: one the installer created is removed.
         restore_vendor_state(name, snapshot)
         raise
 
-    # Post-validate: reload config and find new entry
-    after_config = load_config()
-    after_vendors = after_config.get("vendors", {})
-
-    new_key, new_entry = find_new_entry(before_vendors, after_vendors)
+    # The registry the installer handed over: under this vendor's name, else
+    # under another its installer chose.
+    new_key, new_entry = name, _shipped_registry(name, snapshot)
+    if new_entry is None:
+        new_key, new_entry = find_new_entry(
+            before, {**vendor_blocks(), **load_config()["vendors"]})
     if new_key is not None:
         new_entry = _without_repo_owned(new_key, new_entry)
-
-    # install.sh writes to config.json (monolithic), but load_config() may be
-    # reading from configs/ (per-vendor). Check config.json directly as fallback.
-    if new_key is None and os.path.isfile(CONFIG_PATH):
-        with open(CONFIG_PATH) as f:
-            raw_config = json.load(f)
-        raw_vendors = raw_config.get("vendors", {})
-        new_key, new_entry = find_new_entry(before_vendors, raw_vendors)
-        if new_key and new_entry:
-            new_entry = _without_repo_owned(new_key, new_entry)
-            # Migrate the new entry into per-vendor config
-            save_vendor_config(new_key, new_entry)
-            # Clean up from config.json
-            del raw_config["vendors"][new_key]
-            if not raw_config["vendors"]:
-                del raw_config["vendors"]
-            with open(CONFIG_PATH, "w") as f:
-                json.dump(raw_config, f, indent=2)
-                f.write("\n")
 
     # Auto-register: if install.sh didn't write a config or wrote one without
     # _vendor fields, the framework generates the registry entry from what it
@@ -1755,18 +1365,10 @@ def _add_from_checkout(repo, resolved, token, name, deps_mode,
         write_manifest_version(new_key, recorded_version(resolved))
         write_manifest_commit(new_key, resolved.commit)
 
-    # Cache resolved deps
-    if deps:
-        write_deps(new_key, list(deps.keys()))
-
     # Install the schema if the vendor provides one
     schema = download_schema(checkout, **_for_package(package))
     if schema:
         write_schema(new_key, schema)
-
-    # Run post-install hook
-    install_dir = f".vendored/pkg/{new_key}" if not new_entry.get("dogfood") else None
-    run_post_install_hook(new_key, install_dir, resolved_version)
 
     print(f"\nAdded vendor: {new_key}")
     print(f"  repo: {new_entry['repo']}")
@@ -1819,33 +1421,23 @@ def install_branch_for(result, vendors):
 
 
 def install_existing_vendor(vendor_name, vendor_config, requested_version,
-                            force=False, deps_mode=None, installing_set=None,
-                            post_install_only=False, allow_labelled=False):
+                            force=False, allow_labelled=False):
     """Update path: resolve version, skip if current, run install.sh.
 
-    When install.sh fails, the vendor's config, registry and config.json
-    are put back as they were (restore_vendor_state).
+    When install.sh fails, the vendor's config and registry are put back
+    as they were (restore_vendor_state).
     """
-    if installing_set is None:
-        installing_set = []
     repo = vendor_config.get("repo")
     if not repo:
         print(f"::error::Vendor '{vendor_name}' has no repo in its registry "
               f"(.vendored/manifests/{vendor_name}.registry)")
         sys.exit(1)
-    address = format_address(repo, vendor_config.get("package"))
-    if address in installing_set:
-        chain = " -> ".join(installing_set) + " -> " + address
-        print(f"::error::Circular dependency detected: {chain}")
-        sys.exit(1)
-    installing_set.append(address)
-
     token = get_auth_token(vendor_config)
     package = vendor_config.get("package")
     resolved = resolve_version(vendor_name, repo, requested_version, token,
                                allow_labelled=allow_labelled, package=package)
     target_version = recorded_version(resolved)
-    current_version = get_current_version(vendor_name, vendor_config)
+    current_version = read_manifest_version(vendor_name)
     recorded = read_manifest_commit(vendor_name)
 
     if (requested_version == "latest" and not resolved.override
@@ -1887,35 +1479,28 @@ def install_existing_vendor(vendor_name, vendor_config, requested_version,
                       by_commit=bool(resolved.override)) as checkout:
         check_install_sh(checkout, repo, package, token)
 
-        # Check dependencies for the target version
-        deps = download_deps(checkout, **_for_package(package))
-        if deps:
-            mode = _get_dep_mode(deps_mode, vendor_config)
-            resolve_deps(deps, token, mode, installing_set)
-
         print(f"{vendor_name}: {current_version or 'none'} -> {target_version}")
         snapshot = snapshot_vendor_state(vendor_name)
-        coordinator = _coordinator_hash()
+        # Read before install.sh runs: git-vendored's writes its own manifest.
+        listed_before = read_manifest(vendor_name) or []
         try:
             given, given_ref = installer_ref(resolved, package)
             manifest_files = download_and_run_install(
                 repo, given, token, vendor_name=vendor_name,
-                vendor_config=vendor_config, checkout=checkout,
-                ref=given_ref, package=package)
+                checkout=checkout, ref=given_ref, package=package)
         except BaseException:
-            # A failed install leaves the vendor's config, registry and
-            # config.json as they were.
+            # A failed install leaves the vendor's config and registry as
+            # they were.
             restore_vendor_state(vendor_name, snapshot)
             raise
-        # Read now: the checkout is removed before a re-exec below.
         schema = download_schema(checkout, **_for_package(package))
 
     # The registry and manifest become those of the installed version.
-    # Done before a re-exec so the new coordinator sees them.
     registry = refresh_registry(vendor_name, vendor_config, snapshot)
     # Process manifest if install.sh wrote one: it replaces the old one.
     if manifest_files:
         validate_manifest(manifest_files)
+        remove_no_longer_shipped(vendor_name, listed_before, manifest_files)
         write_manifest(vendor_name, manifest_files)
         write_manifest_version(vendor_name, target_version)
         write_manifest_commit(vendor_name, resolved.commit)
@@ -1926,23 +1511,9 @@ def install_existing_vendor(vendor_name, vendor_config, requested_version,
     if registry.get("allowed"):
         print(f"  allowed: {', '.join(registry['allowed'])}")
 
-    # Self-bootstrap: if install.sh updated the coordinator on disk,
-    # re-exec so post-install steps use the new code.
-    if not post_install_only:
-        _maybe_reexec(coordinator)
-
-    # Cache resolved deps
-    if deps:
-        write_deps(vendor_name, list(deps.keys()))
-
     # Install the schema if the vendor provides one
     if schema:
         write_schema(vendor_name, schema)
-
-    # Run post-install hook
-    is_dogfood = vendor_config.get("dogfood", False)
-    install_dir = f".vendored/pkg/{vendor_name}" if not is_dogfood else None
-    run_post_install_hook(vendor_name, install_dir, resolved.version)
 
     return _result(vendor_name, current_version or "none", resolved, True,
                    vendor_config.get("install_branch"))
@@ -2092,9 +1663,6 @@ def unstage_workflow_files():
 # config it generates the workflows from (gv-5bd7).
 GIT_CICD_PROGRAM = ".vendored/pkg/git-cicd/git-cicd"
 GIT_CICD_CONFIG = ".vendored/configs/git-cicd.json"
-# For a test only: with a value, the workflows are not regenerated (the
-# check-install control case shows what that leaves).
-NO_REGENERATE_ENV = "GIT_VENDORED_NO_REGENERATE"
 
 
 def git_cicd_installed():
@@ -2128,10 +1696,6 @@ def regenerate_workflows():
     exits non-zero).
     """
     if not git_cicd_installed():
-        return None
-    if os.environ.get(NO_REGENERATE_ENV):
-        print(f"git-cicd generate: not run ({NO_REGENERATE_ENV} is set, "
-              "for a test)")
         return None
     before = workflow_snapshot()
     try:
@@ -2318,6 +1882,25 @@ def require_write_token_in_ci(allow_workflow_token=False):
     sys.exit(1)
 
 
+def starting_branch():
+    """The branch checked out now, which --pr opens its pull request into.
+
+    Read before anything changes; with HEAD detached there is none, and
+    --pr is refused, as .vendored/remove --pr is.
+    """
+    result = subprocess.run(
+        ["git", "symbolic-ref", "--quiet", "--short", "HEAD"],
+        capture_output=True, text=True,
+    )
+    branch = result.stdout.strip()
+    if not branch:
+        print("::error::--pr needs a checked-out branch (HEAD is detached): "
+              "the pull request goes into the branch the command starts "
+              "from. Nothing was changed.")
+        sys.exit(1)
+    return branch
+
+
 def refuse_pr_under_override():
     """Fail --pr while VENDORED_OVERRIDES is set.
 
@@ -2334,8 +1917,9 @@ NO_CHECKS_NOTE = (
     f"this pull request; a `{WRITE_TOKEN_ENV}` secret changes that.")
 
 
-def create_pull_request(results, skipped=None, regen_failure=None):
-    """Create a PR with vendor install changes.
+def create_pull_request(results, base, skipped=None, regen_failure=None):
+    """Create a PR with vendor install changes into the branch `base`, the
+    one the run started from (starting_branch).
 
     `skipped` names the vendors an `all` run could not install, for the body.
     `regen_failure` is why `git-cicd generate` failed after the install, for
@@ -2462,7 +2046,7 @@ def create_pull_request(results, skipped=None, regen_failure=None):
     if not pat:
         body += NO_CHECKS_NOTE
 
-    pr_result = open_pull_request(title, body, branch, "main", gh_env)
+    pr_result = open_pull_request(title, body, branch, base, gh_env)
 
     if pr_result.returncode != 0:
         output = pr_result.stdout + pr_result.stderr
@@ -2483,7 +2067,7 @@ def create_pull_request(results, skipped=None, regen_failure=None):
         print(f"Failed to create PR: {_scrub(output, pr_token)}")
         print(f"The branch {branch} was pushed but has no pull request. "
               "Open it by hand:")
-        print(f"  gh pr create --head {branch} --base main --fill")
+        print(f"  gh pr create --head {branch} --base {base} --fill")
         if not pat:
             print("If GitHub Actions may not create pull requests here, set "
                   f"a {WRITE_TOKEN_ENV} secret so the pull request is opened "
@@ -2510,217 +2094,6 @@ def create_pull_request(results, skipped=None, regen_failure=None):
                   "request stays open for a person to merge")
 
     return pr_url
-
-
-# ── Config migration ──────────────────────────────────────────────────────
-
-def migrate_config(raw_config):
-    """Split monolithic config.json vendors into individual configs/<vendor>.json.
-
-    Called when config.json has a 'vendors' key and configs/ has no .json files.
-    Writes configs with _vendor namespace key.
-    Idempotent: running twice doesn't duplicate or corrupt data.
-    """
-    vendors = raw_config.get("vendors", {})
-    if not vendors:
-        return
-
-    os.makedirs(CONFIGS_DIR, exist_ok=True)
-    for vendor_name, vendor_config in vendors.items():
-        filepath = os.path.join(CONFIGS_DIR, f"{vendor_name}.json")
-        # Extract registry fields and write to .registry file
-        registry = {k: v for k, v in vendor_config.items() if k in REGISTRY_FIELDS}
-        write_registry(vendor_name, registry)
-        # Config file gets only non-registry fields (empty for pure-registry configs)
-        project_keys = {k: v for k, v in vendor_config.items() if k not in REGISTRY_FIELDS}
-        with open(filepath, "w") as f:
-            json.dump(project_keys, f, indent=2)
-            f.write("\n")
-        print(f"  Migrated config: {vendor_name} -> {filepath}", file=sys.stderr)
-
-    # Remove vendors key from config.json (file remains for framework-level use)
-    del raw_config["vendors"]
-    with open(CONFIG_PATH, "w") as f:
-        json.dump(raw_config, f, indent=2)
-        f.write("\n")
-
-    print(f"Config migration complete: {len(vendors)} vendor(s) split into {CONFIGS_DIR}/",
-          file=sys.stderr)
-
-
-def _should_migrate_config():
-    """Check if config migration is needed."""
-    if not os.path.isfile(CONFIG_PATH):
-        return False
-    # Check if configs/ already has .json files
-    if os.path.isdir(CONFIGS_DIR):
-        json_files = [f for f in os.listdir(CONFIGS_DIR) if f.endswith(".json")]
-        if json_files:
-            return False
-    # Check if monolithic config has vendors
-    with open(CONFIG_PATH) as f:
-        raw = json.load(f)
-    return "vendors" in raw and bool(raw["vendors"])
-
-
-def migrate_project_configs():
-    """Merge legacy per-vendor project configs into configs/<vendor>.json.
-
-    For each vendor with a per-vendor config file, checks if a legacy project
-    config exists at .<vendor-name>/config.json. If found, merges its contents
-    into the top level of configs/<vendor>.json (never overwrites _vendor key).
-    Removes the old config file after successful merge.
-
-    Idempotent: if top-level project keys already exist and legacy file is gone,
-    this is a no-op.
-    """
-    if not os.path.isdir(CONFIGS_DIR):
-        return
-
-    json_files = [f for f in os.listdir(CONFIGS_DIR) if f.endswith(".json")]
-    if not json_files:
-        return
-
-    for filename in sorted(json_files):
-        vendor_name = filename[:-5]  # strip .json
-        # Look for legacy project config at .<vendor>/config.json
-        legacy_path = os.path.join(f".{vendor_name}", "config.json")
-        if not os.path.isfile(legacy_path):
-            continue
-
-        # Read legacy project config
-        with open(legacy_path) as f:
-            try:
-                project_config = json.load(f)
-            except json.JSONDecodeError:
-                print(f"  Warning: could not parse {legacy_path}, skipping",
-                      file=sys.stderr)
-                continue
-
-        # Read current vendor config
-        vendor_filepath = os.path.join(CONFIGS_DIR, filename)
-        with open(vendor_filepath) as f:
-            vendor_data = json.load(f)
-        if _extract_vendor_registry(vendor_data, vendor_name) is None:
-            # The repository's own config, not a vendor's: leave it alone
-            continue
-
-        # Merge: project config keys go to top level, never overwrite _vendor
-        for key, value in project_config.items():
-            if key != "_vendor":
-                vendor_data[key] = value
-
-        # Write merged config back
-        with open(vendor_filepath, "w") as f:
-            json.dump(vendor_data, f, indent=2)
-            f.write("\n")
-
-        # Remove legacy config file
-        os.remove(legacy_path)
-        print(f"  Merged project config: {legacy_path} -> {vendor_filepath}",
-              file=sys.stderr)
-
-        # Clean up empty dot-directory.
-        # After code migrates to pkg/<vendor>/ and config merges into
-        # configs/<vendor>.json, the dot-directory may still contain vendor
-        # data files (e.g. .pearls/issues.jsonl, .semver/.version) and git
-        # infrastructure (.gitattributes, .gitignore). These stay in the
-        # dot-directory — data files are vendor-owned, not framework-managed.
-        # Only remove the directory if it's truly empty.
-        dotdir = os.path.dirname(legacy_path)
-        try:
-            os.rmdir(dotdir)
-            print(f"  Removed empty directory: {dotdir}", file=sys.stderr)
-        except OSError:
-            pass  # Directory has data files — retained as vendor data zone
-
-
-def _should_migrate_project_configs():
-    """Check if any legacy project configs need migrating."""
-    if not os.path.isdir(CONFIGS_DIR):
-        return False
-    json_files = [f for f in os.listdir(CONFIGS_DIR) if f.endswith(".json")]
-    for filename in json_files:
-        vendor_name = filename[:-5]
-        legacy_path = os.path.join(f".{vendor_name}", "config.json")
-        if os.path.isfile(legacy_path):
-            return True
-    return False
-
-
-# ── Self-bootstrap ────────────────────────────────────────────────────────
-
-# _maybe_reexec's default: whether the install changed the coordinator is
-# not known, so only the running and on-disk installers are compared.
-_UNKNOWN = object()
-
-def _file_hash(path):
-    """Return SHA-256 hex digest of a file's contents."""
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(8192), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-def _coordinator_hash():
-    """SHA-256 of the on-disk .vendored/install, or None when it is absent."""
-    if not os.path.isfile(_HV_INSTALLED):
-        return None
-    return _file_hash(_HV_INSTALLED)
-
-
-def _maybe_reexec(before=_UNKNOWN):
-    """Re-exec with the new on-disk coordinator if this install wrote it.
-
-    After git-vendored's install.sh writes a new .vendored/install, the
-    in-memory coordinator is stale.  Re-exec so post-install steps (PR
-    creation, output) run using the new code.
-
-    `before` is _coordinator_hash() taken before the install: when the
-    on-disk coordinator is the same as then, this install did not write it
-    and nothing is re-executed (another vendor's install never makes the
-    older .vendored/install the one to run). Never under a handover
-    (GIT_VENDORED_HANDOVER set): the running installer is the target
-    version's, from its checkout, and .vendored/install on disk is the older
-    one it is replacing (gv-27ec: re-executing it after the first vendor
-    left git-vendored itself at the old version).
-
-    Only called when --post-install-only is NOT already set (guards
-    against infinite re-exec).
-    """
-    if os.environ.get(HANDOVER_ENV):
-        return
-    install_on_disk = _HV_INSTALLED
-    if not os.path.isfile(install_on_disk):
-        return
-    if before is not _UNKNOWN and _file_hash(install_on_disk) == before:
-        return
-
-    running_script = os.path.abspath(__file__)
-    on_disk_abs = os.path.abspath(install_on_disk)
-
-    # If we ARE the on-disk file (e.g. during tests or local dev), skip
-    if running_script == on_disk_abs:
-        return
-
-    if _file_hash(running_script) == _file_hash(on_disk_abs):
-        return
-
-    # Coordinator changed — re-exec with --post-install-only
-    new_argv = [sys.executable, on_disk_abs]
-    # Forward original args, add --post-install-only
-    for arg in sys.argv[1:]:
-        new_argv.append(arg)
-    new_argv.append("--post-install-only")
-
-    print("Coordinator updated on disk, re-executing with new version...")
-    # execv replaces the process without flushing Python's buffers: when
-    # stdout is a pipe or a file (CI, a log) everything printed so far
-    # (the override line among it) would be lost.
-    sys.stdout.flush()
-    sys.stderr.flush()
-    os.execv(sys.executable, new_argv)
 
 
 # ── CLI ───────────────────────────────────────────────────────────────────
@@ -2830,6 +2203,18 @@ def _is_repo_spec(arg):
 GIT_VENDORED = "git-vendored"
 
 
+def config_json_vendors():
+    """The vendors .vendored/config.json lists, a registry of installs from
+    before the per-vendor files; none when it is absent, empty or not JSON."""
+    try:
+        with open(CONFIG_PATH) as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return []
+    vendors = data.get("vendors") if isinstance(data, dict) else None
+    return sorted(vendors) if isinstance(vendors, dict) else []
+
+
 def refuse_unsupported(target, vendors, name=None):
     """Stop, with nothing changed, when this run meets an install (or is
     given a source) from before the packages of mangimangi/git-cicd.
@@ -2839,8 +2224,9 @@ def refuse_unsupported(target, vendors, name=None):
     it or under the name it would be added as) whose registry names a source
     refused_source refuses, a git-vendored that is installed
     (.vendored/install or .vendored/manifests/git-vendored.version) but not
-    registered, and an address that is itself refused. One line names each
-    state and the remedy.
+    registered, an address that is itself refused, and, whatever the target,
+    a .vendored/config.json that lists vendors. One line names each state
+    and the remedy.
     """
     named = dict(vendors)
     covers_git_vendored = target in ("all", GIT_VENDORED)
@@ -2866,6 +2252,10 @@ def refuse_unsupported(target, vendors, name=None):
             n == GIT_VENDORED or v.get("package") == GIT_VENDORED
             for n, v in vendors.items()):
         states.append(f"{GIT_VENDORED} is installed but not registered")
+    listed = config_json_vendors()
+    if listed:
+        states.append(f"{CONFIG_PATH} lists vendors ({', '.join(listed)}), "
+                      "a registry no longer read")
     if states:
         print(f"::error::{'; '.join(states)}. Nothing was changed. "
               f"{REFUSED_REMEDY}")
@@ -2882,22 +2272,17 @@ def _marked(vendor_name, vendor_config, private):
     """
     if not private or vendor_config.get("private") is True:
         return vendor_config
-    registry = read_registry(vendor_name)
-    if registry is None:
-        registry = {k: v for k, v in vendor_config.items()
-                    if k in REGISTRY_FIELDS}
-    registry["private"] = True
-    write_registry(vendor_name, registry)
+    vendor_config = {**vendor_config, "private": True}
+    write_registry(vendor_name, vendor_config)
     print(f"{vendor_name}: marked private in "
           f"{MANIFESTS_DIR}/{vendor_name}.registry")
-    return {**vendor_config, "private": True}
+    return vendor_config
 
 
 def list_vendors():
-    """List installed vendors in dependency order, one per line.
+    """List installed vendors in install order, one per line.
 
-    Scans .vendored/manifests/ for .version files to find installed vendors,
-    then topologically sorts by dependency order.
+    Scans .vendored/manifests/ for .version files to find installed vendors.
     """
     if not os.path.isdir(MANIFESTS_DIR):
         return
@@ -2907,12 +2292,7 @@ def list_vendors():
         if filename.endswith(".version"):
             vendor_names.append(filename[:-8])  # strip .version
 
-    if not vendor_names:
-        return
-
-    # Build a minimal vendors dict for topological_sort
-    vendors = {name: {} for name in vendor_names}
-    for name in topological_sort(vendors):
+    for name in install_order(vendor_names):
         print(name)
 
 
@@ -2920,12 +2300,12 @@ def list_vendors():
 HELP_EPILOG = """\
 FILES
   .vendored/config.json
-      the vendor list of older installs, read and kept current
+      the vendor list of older installs: refused when it lists vendors
   .vendored/configs/<vendor>.json
-      a vendor's config and its _vendor block; written on a first install
-  .vendored/manifests/<vendor>.{version,commit,files,registry,schema,deps}
+      the repository's config of a vendor; written on a first install
+  .vendored/manifests/<vendor>.{version,commit,files,registry,schema}
       what is installed, from where and which files: read and rewritten
-  .vendored/pkg/<vendor>/, .vendored/install, check, remove, audit, feedback
+  .vendored/pkg/<vendor>/, .vendored/install, check, remove, audit
       the vendor's files, as its install.sh writes them
   .github/workflows/
       regenerated with git-cicd generate when .vendored/configs/git-cicd.json
@@ -2972,17 +2352,9 @@ def main():
         help="Override the vendor key name (new vendor only)"
     )
     parser.add_argument(
-        "--deps", default=None,
-        choices=["error", "warn", "install", "skip"],
-        help="Dependency handling mode (default: from config or 'error')"
-    )
-    parser.add_argument(
-        "--post-install-only", action="store_true",
-        help="Skip install, only run post-install steps (used by self-bootstrap)"
-    )
-    parser.add_argument(
         "--list", action="store_true", dest="list_vendors",
-        help="List installed vendors in dependency order"
+        help="List installed vendors in the order `all` installs them: "
+             "git-vendored first, then the others by name"
     )
     parser.add_argument(
         "--private", action="store_true",
@@ -3001,7 +2373,15 @@ def main():
              "publisher's label (defect, eol) rules it out; never applies "
              "to latest"
     )
-    args = parser.parse_args()
+    if os.environ.get(HANDOVER_ENV):
+        # The arguments are those of the installed version, which handed over:
+        # an option this version no longer has must not stop the update to it.
+        args, unknown = parser.parse_known_args()
+        if unknown:
+            print("::warning::ignored, not options of this git-vendored: "
+                  f"{' '.join(unknown)}")
+    else:
+        args = parser.parse_args()
     try:
         run(args, parser)
     except LabelledVersionRefused:
@@ -3026,21 +2406,20 @@ def _run_vendors(args, vendors, registered_name):
     return []
 
 
-def regenerate_after_install(results, post_install_only=False):
+def regenerate_after_install(results):
     """Regenerate git-cicd's workflows after the run's installs (gv-5bd7).
 
     None, or why `git-cicd generate` failed (regenerate_workflows). Nothing
     is run without git-cicd installed, or when no vendor changed. When
     git-cicd is the last vendor this run changed, its own installer has just
-    generated them and nothing is run again; a --post-install-only re-exec does
-    not know the order of the installs, so it always runs generate.
+    generated them and nothing is run again.
     """
     if not git_cicd_installed():
         return None
     changed = [r["vendor"] for r in results if r.get("changed")]
     if not changed:
         return None
-    if changed[-1] == "git-cicd" and not post_install_only:
+    if changed[-1] == "git-cicd":
         print("git-cicd generate: not run again (git-cicd's own installer "
               "ran it, after every other vendor this run installed)")
         return None
@@ -3083,52 +2462,11 @@ def run(args, parser):
         # refused because of it, in CI or not and with a token or without.
         refuse_pr_under_override()
         require_write_token_in_ci(args.allow_workflow_token)
-
-    if not args.post_install_only:
-        # Before the migrations below, so a refused run changes nothing.
-        refuse_unsupported(args.target, load_config().get("vendors", {}),
-                           args.name)
-
-    # Migrate monolithic config.json to per-vendor configs/ if needed
-    if _should_migrate_config():
-        with open(CONFIG_PATH) as f:
-            raw = json.load(f)
-        migrate_config(raw)
-
-    # Merge legacy project configs (.<vendor>/config.json) into configs/
-    if _should_migrate_project_configs():
-        migrate_project_configs()
+        base = starting_branch()
 
     config = load_config()
-    vendors = config.get("vendors", {})
-
-    if args.post_install_only:
-        # Self-bootstrap re-exec: install already happened, just do
-        # post-install steps (output, PR creation) with the new coordinator.
-        # Build results for ALL vendors with manifest versions — the initial
-        # install may have written deps to disk before re-exec triggered.
-        results = []
-        for vname in vendors:
-            ver = read_manifest_version(vname)
-            if ver:
-                r = {
-                    "vendor": vname,
-                    "old_version": "unknown",
-                    "new_version": ver,
-                    "changed": True,
-                }
-                output_result(r)
-                results.append(r)
-        if not results:
-            print(f"::error::No manifest versions found for post-install")
-            sys.exit(1)
-        regen_failure = regenerate_after_install(results,
-                                                 post_install_only=True)
-        if args.pr:
-            create_pull_request(results, regen_failure=regen_failure)
-        if regen_failure:
-            sys.exit(1)
-        return
+    vendors = config["vendors"]
+    refuse_unsupported(args.target, vendors, args.name)
 
     registered_name = None
     repo, package = parse_address(args.target)
@@ -3141,19 +2479,17 @@ def run(args, parser):
     if args.target == "all":
         # Update all registered vendors
         if not vendors:
-            print("No vendors configured in .vendored/config.json")
+            print("No vendors registered (.vendored/manifests/<vendor>.registry)")
             sys.exit(0)
-        sorted_names = topological_sort(vendors)
         results = []
         refused = []
         unreadable = []
-        for name in sorted_names:
+        for name in install_order(vendors):
             vcfg = vendors[name]
             try:
                 results.append(
                     install_existing_vendor(
                         name, vcfg, args.version, args.force,
-                        deps_mode=args.deps,
                         allow_labelled=args.allow_labelled))
             except LabelledVersionRefused as e:
                 refused.append(e)
@@ -3172,7 +2508,8 @@ def run(args, parser):
             skipped += [f"{name}: could not be read ({reason})"
                         for name, reason in unreadable]
             if args.pr and results:
-                create_pull_request(results, skipped, regen_failure=regen_failure)
+                create_pull_request(results, base, skipped,
+                                    regen_failure=regen_failure)
             for e in refused:
                 print(f"::error::{e.vendor_name} {e.version} was refused: a "
                       "label rules it out (see above); it was not installed")
@@ -3187,7 +2524,6 @@ def run(args, parser):
         result = install_existing_vendor(
             name, _marked(name, vendors[name], args.private), args.version,
             args.force,
-            deps_mode=args.deps,
             allow_labelled=args.allow_labelled
         )
         output_result(result)
@@ -3196,7 +2532,6 @@ def run(args, parser):
         # New vendor (URL or owner/repo) — add path
         token = get_auth_token(private=args.private)
         result = install_new_vendor(repo, args.version, token, args.name,
-                                    deps_mode=args.deps,
                                     private=args.private,
                                     allow_labelled=args.allow_labelled,
                                     package=package)
@@ -3208,7 +2543,6 @@ def run(args, parser):
             args.target, _marked(args.target, vendors[args.target],
                                  args.private),
             args.version, args.force,
-            deps_mode=args.deps,
             allow_labelled=args.allow_labelled
         )
         output_result(result)
@@ -3227,37 +2561,35 @@ def run(args, parser):
     if args.target != "all":
         regen_failure = regenerate_after_install(results)
     if args.pr:
-        create_pull_request(results, regen_failure=regen_failure)
+        create_pull_request(results, base, regen_failure=regen_failure)
     if regen_failure:
         sys.exit(1)
 
 
 # ── Handover to the target git-vendored ───────────────────────────────────
 #
-# Run from the __main__ block before main(): before argparse, the config
-# migrations and load_config. The repository's normal update (`all`, or
-# git-vendored by name or by its repo) brings git-vendored to the target
-# version and installs everything with *that* version's code, so a defect
-# in this installer proper (fetching vendors, manifests, pull requests)
-# cannot stop the update. Deliberately self-contained (stdlib only): it
-# calls nothing above this line, and has its own tag listing, shallow clone
-# and auth environment. It resolves the target through the same functions
-# the installer proper uses, in the "Labels and overrides" section below
-# (find_override, read_labels, choose_version), which are self-contained
-# too: so a version a label rules out is refused here as there, and an
-# override is honoured here as there.
+# Run from the __main__ block before main(): before argparse and load_config.
+# The repository's normal update (`all`, or git-vendored by name or by its
+# repo) brings git-vendored to the target version and installs everything with
+# *that* version's code, so a defect in this installer proper (fetching
+# vendors, manifests, pull requests) cannot stop the update. Deliberately
+# self-contained (stdlib only): it calls nothing above this line, and has its
+# own tag listing, shallow clone and auth environment. It resolves the target
+# through the same functions the installer proper uses, in the "Labels and
+# overrides" section below (find_override, read_labels, choose_version), which
+# are self-contained too: so a version a label rules out is refused here as
+# there, and an override is honoured here as there.
 
 HANDOVER_ENV = "GIT_VENDORED_HANDOVER"
 _HV_NAME = "git-vendored"
 _HV_INSTALLED = ".vendored/install"
 _HV_VERSION_FILE = ".vendored/manifests/git-vendored.version"
 _HV_REGISTRY_FILE = ".vendored/manifests/git-vendored.registry"
-_HV_CONFIG_FILE = ".vendored/configs/git-vendored.json"
 # Options of main() that take a value (the handover reads only --version).
-_HV_VALUE_OPTIONS = {"--version", "--name", "--deps"}
+_HV_VALUE_OPTIONS = {"--version", "--name"}
 # A flag with no value: a version a label rules out may be handed over to.
 _HV_ALLOW_LABELLED = "--allow-labelled"
-_HV_SKIP_OPTIONS = {"--list", "--post-install-only", "-h", "--help"}
+_HV_SKIP_OPTIONS = {"--list", "-h", "--help"}
 _HV_REPAIR = (
     "Repair with the bootstrap installer, from the repository's root:\n"
     "  git clone --depth 1 --branch git-vendored/v<X.Y.Z> <repository URL> <tmpdir>\n"
@@ -3309,7 +2641,7 @@ def _hv_parse(argv):
     Mirrors main()'s arguments without argparse: the first positional is
     the target (else VENDORED_VENDOR), --version (else VENDORED_VERSION,
     else latest), --force and --allow-labelled. None (no handover) for
-    --list, --post-install-only, --help or no target.
+    --list, --help or no target.
     """
     target = None
     version = None
@@ -3356,20 +2688,13 @@ def _hv_url(repo):
 
 
 def _hv_registry():
-    """git-vendored's registry: the .registry file, else its config's."""
-    for path, key in ((_HV_REGISTRY_FILE, None), (_HV_CONFIG_FILE, "_vendor")):
-        try:
-            with open(path) as f:
-                data = json.load(f)
-        except (OSError, ValueError):
-            continue
-        if not isinstance(data, dict):
-            continue
-        if key:
-            data = data.get(key) if isinstance(data.get(key), dict) else data
-        if data.get("repo"):
-            return data
-    return {}
+    """git-vendored's registry, or {} when it has none that names a repo."""
+    try:
+        with open(_HV_REGISTRY_FILE) as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) and data.get("repo") else {}
 
 
 def _hv_token(private):
@@ -3676,7 +3001,6 @@ def handover(argv=None):
     finally:
         shutil.rmtree(checkout, ignore_errors=True)
     sys.exit(code)
-
 
 
 # ── Labels and overrides ──────────────────────────────────────────────────

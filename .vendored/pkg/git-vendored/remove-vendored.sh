@@ -2,7 +2,7 @@
 # .vendored/pkg/git-vendored/remove-vendored.sh - shipped by git-vendored:
 # the step of the `remove-vendored` job in .vendored/pkg/git-vendored/jobs.json
 # (a git-cicd job a repository takes with an include line; see git-vendored's
-# README, "The jobs git-vendored ships"). It removes one vendor with the
+# docs/jobs.md). It removes one vendor with the
 # repository's .vendored/remove and opens the removal pull request. Run it
 # from the repository's root. .vendored/remove commits the removal on
 # chore/remove-<vendor>, pushes it and opens the pull request into the
