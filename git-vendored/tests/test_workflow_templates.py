@@ -104,7 +104,7 @@ def test_injection_text_reaches_install_as_one_argument(tmp_path):
     assert "INJECTED" not in result.stdout
     assert "INJECTED" not in result.stderr
     assert argv == [".vendored/install", vendor, "--version", "1.2.3",
-                    "--pr", "--deps=install"]
+                    "--pr"]
 
 
 def test_injection_text_in_version_is_one_argument(tmp_path):
@@ -120,7 +120,7 @@ def test_private_true_adds_private(tmp_path):
                              private="true")
     assert result.returncode == 0, result.stderr
     assert argv == [".vendored/install", "owner/repo", "--version", "latest",
-                    "--pr", "--deps=install", "--private"]
+                    "--pr", "--private"]
 
 
 def test_private_false_adds_nothing(tmp_path):
@@ -133,4 +133,4 @@ def test_unset_inputs_give_all_and_latest(tmp_path):
     result, argv = _run_step(tmp_path)
     assert result.returncode == 0, result.stderr
     assert argv == [".vendored/install", "all", "--version", "latest",
-                    "--pr", "--deps=install"]
+                    "--pr"]

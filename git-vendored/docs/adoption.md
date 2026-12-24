@@ -101,43 +101,7 @@ These are set by the framework before the vendor `install.sh` runs:
 
 ---
 
-## 2. Vendor Support Config
-
-Vendors can add an optional `support` key to their config for richer feedback
-and bug-reporting info.
-
-### Schema
-
-```json
-{
-  "repo": "owner/repo",
-  "support": {
-    "issues": "https://github.com/owner/repo/issues",
-    "instructions": "Include your .vendored/manifests/<vendor>.version in bug reports.",
-    "labels": ["vendored", "bug"]
-  }
-}
-```
-
-All fields inside `support` are optional:
-
-- `issues` -- URL for filing issues. If absent, derived automatically from the
-  `repo` field as `https://github.com/{repo}/issues`.
-- `instructions` -- Free-text guidance shown to users when they run feedback.
-- `labels` -- Suggested labels for issue filing.
-
-### Usage
-
-The `.vendored/feedback` command surfaces this info:
-
-```
-python3 .vendored/feedback            # all installed vendors
-python3 .vendored/feedback <vendor>   # specific vendor
-```
-
----
-
-## 3. Session-Hook Orchestration (Removed)
+## 2. Session-Hook Orchestration (Removed)
 
 Session-hook orchestration (`vendored-session.sh`, `--setup-hooks`, agent
 session hooks in `.claude/settings.json` and `.codex/config.toml`) was removed
@@ -145,11 +109,10 @@ in phase 4.5. Target repos now use the image-baked model where health checks
 run via `session.sh` in the medici image.
 
 git-vendored's scope is now limited to:
-- Host-side tool installs (git-semver, git-dogfood)
+- Host-side tool installs (git-semver)
 - File-protection checks (`.vendored/check`)
-- Vendor feedback (``.vendored/feedback``)
 
-## 4. Updates Hand Over to the Target git-vendored
+## 3. Updates Hand Over to the Target git-vendored
 
 From 0.1.0, the normal update (`.vendored/install all`, `git-vendored` by
 name, or git-vendored's repo; the `update-vendored` job runs

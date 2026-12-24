@@ -165,17 +165,6 @@ class TestGetFilesToRemove:
         files = rem.get_files_to_remove("tool")
         assert ".vendored/manifests/tool.registry" in files
 
-    def test_includes_post_installed_stamp(self, tmp_repo):
-        """The installer's post-install stamp goes with the vendor (gv-38d8.6)."""
-        manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True)
-        (manifests_dir / "tool.files").write_text(".tool/script.sh\n")
-        assert ".vendored/manifests/tool.post-installed" not in \
-            rem.get_files_to_remove("tool")
-        (manifests_dir / "tool.post-installed").write_text("1.0.0\n")
-        assert ".vendored/manifests/tool.post-installed" in \
-            rem.get_files_to_remove("tool")
-
     def test_error_when_no_manifest(self, tmp_repo):
         """Without a manifest, get_files_to_remove should exit with error."""
         with pytest.raises(SystemExit) as exc_info:
@@ -386,120 +375,6 @@ class TestMain:
         assert not (tmp_repo / ".tool").exists()
 
 
-# ── Tests: Reverse dependency check ──────────────────────────────────────
-
-class TestReverseDeps:
-    def test_check_reverse_deps_none(self, tmp_repo):
-        """No .deps files returns empty list."""
-        result = rem.check_reverse_deps("tool")
-        assert result == []
-
-    def test_check_reverse_deps_found(self, tmp_repo):
-        """Vendor-a.deps contains 'tool' -> ['vendor-a']."""
-        manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True)
-        (manifests_dir / "vendor-a.deps").write_text("tool\n")
-
-        result = rem.check_reverse_deps("tool")
-        assert result == ["vendor-a"]
-
-    def test_check_reverse_deps_multiple(self, tmp_repo):
-        """Two vendors depend on same tool."""
-        manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True)
-        (manifests_dir / "vendor-a.deps").write_text("tool\n")
-        (manifests_dir / "vendor-b.deps").write_text("tool\nother\n")
-
-        result = rem.check_reverse_deps("tool")
-        assert sorted(result) == ["vendor-a", "vendor-b"]
-
-    def test_check_reverse_deps_skips_self(self, tmp_repo):
-        """Tool's own .deps file is ignored."""
-        manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True)
-        (manifests_dir / "tool.deps").write_text("tool\n")
-
-        result = rem.check_reverse_deps("tool")
-        assert result == []
-
-    def test_remove_warns_on_reverse_deps(self, make_config, tmp_repo, capsys):
-        """Removing a dep'd-on vendor prints warning."""
-        make_config({"vendors": {"tool": SAMPLE_VENDOR, "other": SAMPLE_VENDOR}})
-        manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True)
-        (manifests_dir / "tool.files").write_text(".tool/script.sh\n")
-        (manifests_dir / "other.deps").write_text("tool\n")
-
-        (tmp_repo / ".tool").mkdir()
-        (tmp_repo / ".tool" / "script.sh").write_text("#!/bin/bash")
-
-        with patch("sys.argv", ["remove", "tool"]):
-            with patch("builtins.input", return_value="n"):
-                with pytest.raises(SystemExit) as exc_info:
-                    rem.main()
-                assert exc_info.value.code == 0
-
-        out = capsys.readouterr().out
-        assert "Warning" in out
-        assert "other" in out
-        # Files should still exist (aborted)
-        assert (tmp_repo / ".tool" / "script.sh").exists()
-
-    def test_remove_force_skips_reverse_dep_prompt(self, make_config, tmp_repo, capsys):
-        """--force bypasses the reverse dep prompt."""
-        make_config({"vendors": {"tool": SAMPLE_VENDOR, "other": SAMPLE_VENDOR}})
-        manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True)
-        (manifests_dir / "tool.files").write_text(".tool/script.sh\n")
-        (manifests_dir / "tool.version").write_text("1.0.0\n")
-        (manifests_dir / "other.deps").write_text("tool\n")
-
-        (tmp_repo / ".tool").mkdir()
-        (tmp_repo / ".tool" / "script.sh").write_text("#!/bin/bash")
-
-        with patch("sys.argv", ["remove", "tool", "--force"]):
-            rem.main()
-
-        out = capsys.readouterr().out
-        assert "Warning" in out
-        assert "Removed" in out
-        assert not (tmp_repo / ".tool" / "script.sh").exists()
-
-    def test_remove_cleans_up_deps_file(self, make_config, tmp_repo, capsys):
-        """.deps file deleted during removal."""
-        make_config({"vendors": {"tool": SAMPLE_VENDOR}})
-        manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True)
-        (manifests_dir / "tool.files").write_text(".tool/script.sh\n")
-        (manifests_dir / "tool.version").write_text("1.0.0\n")
-        (manifests_dir / "tool.deps").write_text("some-dep\n")
-
-        (tmp_repo / ".tool").mkdir()
-        (tmp_repo / ".tool" / "script.sh").write_text("#!/bin/bash")
-
-        with patch("sys.argv", ["remove", "tool", "--force"]):
-            rem.main()
-
-        assert not (manifests_dir / "tool.deps").exists()
-
-    def test_remove_without_deps_file_still_works(self, make_config, tmp_repo, capsys):
-        """Vendor with no .deps file removes cleanly."""
-        make_config({"vendors": {"tool": SAMPLE_VENDOR}})
-        manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True)
-        (manifests_dir / "tool.files").write_text(".tool/script.sh\n")
-        (manifests_dir / "tool.version").write_text("1.0.0\n")
-
-        (tmp_repo / ".tool").mkdir()
-        (tmp_repo / ".tool" / "script.sh").write_text("#!/bin/bash")
-
-        with patch("sys.argv", ["remove", "tool", "--force"]):
-            rem.main()
-
-        assert "Removed" in capsys.readouterr().out
-        assert not (tmp_repo / ".tool" / "script.sh").exists()
-
-
 # ── Tests: registry file, config deletion, prompts, what removal leaves ──
 
 def _write_manifests(tmp_repo, vendor, files, **extra):
@@ -562,17 +437,12 @@ class TestDeleteVendorConfig:
 
 
 class TestPrompts:
-    def _setup(self, make_config, tmp_repo, with_dependent=False):
-        vendors = {"tool": SAMPLE_VENDOR}
-        extra = {"version": "1.0.0\n"}
-        if with_dependent:
-            vendors["other"] = SAMPLE_VENDOR
-        make_config({"vendors": vendors})
+    def _setup(self, make_config, tmp_repo):
+        make_config({"vendors": {"tool": SAMPLE_VENDOR,
+                                 "other": SAMPLE_VENDOR}})
         _write_file(tmp_repo, ".tool/script.sh")
-        manifests_dir = _write_manifests(tmp_repo, "tool", [".tool/script.sh"], **extra)
-        if with_dependent:
-            (manifests_dir / "other.deps").write_text("tool\n")
-        return manifests_dir
+        _write_manifests(tmp_repo, "tool", [".tool/script.sh"],
+                         version="1.0.0\n")
 
     def test_eof_on_confirm_aborts(self, make_config, tmp_repo, capsys):
         """No stdin (EOF) at the confirm prompt is treated as 'no'."""
@@ -587,25 +457,12 @@ class TestPrompts:
         config = json.loads((tmp_repo / ".vendored" / "config.json").read_text())
         assert "tool" in config["vendors"]
 
-    def test_eof_on_reverse_dep_prompt_aborts(self, make_config, tmp_repo, capsys):
-        manifests_dir = self._setup(make_config, tmp_repo, with_dependent=True)
-        with patch("sys.argv", ["remove", "tool"]):
-            with patch("builtins.input", side_effect=EOFError) as mock_input:
-                with pytest.raises(SystemExit) as exc_info:
-                    rem.main()
-        assert exc_info.value.code == 0
-        assert mock_input.call_count == 1  # never reaches the second prompt
-        out = capsys.readouterr().out
-        assert "  - other" in out
-        assert "Aborted." in out
-        assert (manifests_dir / "tool.files").exists()
-
-    def test_yes_to_both_prompts_removes(self, make_config, tmp_repo, capsys):
-        self._setup(make_config, tmp_repo, with_dependent=True)
+    def test_yes_to_the_prompt_removes(self, make_config, tmp_repo, capsys):
+        self._setup(make_config, tmp_repo)
         with patch("sys.argv", ["remove", "tool"]):
             with patch("builtins.input", return_value="YES") as mock_input:
                 rem.main()
-        assert mock_input.call_count == 2
+        assert mock_input.call_count == 1
         assert not (tmp_repo / ".tool" / "script.sh").exists()
         config = json.loads((tmp_repo / ".vendored" / "config.json").read_text())
         assert config["vendors"] == {"other": SAMPLE_VENDOR}
@@ -671,7 +528,7 @@ class TestWhatRemovalLeaves:
         untracked = _write_file(tmp_repo, ".vendored/pkg/tool/local-notes.txt")
 
         manifests_dir = _write_manifests(
-            tmp_repo, "tool", listed, version="1.0.0\n", deps="other\n",
+            tmp_repo, "tool", listed, version="1.0.0\n",
             schema="{}\n", registry=json.dumps(SAMPLE_VENDOR))
         (manifests_dir / "other.files").write_text(".vendored/pkg/other/run.sh\n")
         (manifests_dir / "other.version").write_text("2.0.0\n")
@@ -681,7 +538,7 @@ class TestWhatRemovalLeaves:
 
         for rel in listed:
             assert not (tmp_repo / rel).exists()
-        for suffix in ("files", "version", "deps", "schema", "registry"):
+        for suffix in ("files", "version", "schema", "registry"):
             assert not (manifests_dir / f"tool.{suffix}").exists()
         assert not (configs_dir / "tool.json").exists()
         assert not (tmp_repo / ".vendored/pkg/tool/bin").exists()
@@ -694,7 +551,7 @@ class TestWhatRemovalLeaves:
         assert other_workflow.exists()
         assert other_pkg.exists()
         assert untracked.exists()
-        assert "(8 files deleted)" in capsys.readouterr().out
+        assert "(7 files deleted)" in capsys.readouterr().out
 
 
 class TestUnregisteredConfig:

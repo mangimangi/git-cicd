@@ -133,7 +133,7 @@ class TestHandsOver:
     def test_all_hands_over_to_latest_with_same_argv(self, gv, adopter,
                                                      monkeypatch, capsys):
         made = spy_mkdtemp(monkeypatch)
-        argv = ["all", "--pr", "--deps", "install", "--force"]
+        argv = ["all", "--pr", "--name", "x", "--force"]
         assert run_handover(argv) == 0
         rec = log(adopter)
         assert rec["argv"] == argv
@@ -176,7 +176,7 @@ class TestHandsOver:
     def test_env_arguments(self, gv, adopter, monkeypatch):
         monkeypatch.setenv("VENDORED_VENDOR", " all ")
         monkeypatch.setenv("VENDORED_VERSION", "0.2.0")
-        assert run_handover(["--name", "x", "--deps=warn"]) == 0
+        assert run_handover(["--name", "x"]) == 0
         assert log(adopter)["handover"] == "0.2.0"
 
     def test_not_installed_before(self, gv, adopter, capsys):

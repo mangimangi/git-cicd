@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.10.0] - 2026-12-24
+
+### Upgrading
+- Nothing changes for a repository that used none of the removed features. The update deletes `.vendored/feedback` and takes `--deps=install`, which has no meaning any more, out of an installed `.github/workflows/install-vendored.yml`.
+- A script or workflow of your own that calls `.vendored/install` with `--deps` drops the option: after the update it is refused (`unrecognized arguments`). The update itself still works from such a call: an option the target version does not have is ignored in the run handed over to it, with one `::warning::`.
+- The registry fields `dogfood`, `support` and `dependency_mode`, and a vendor's `deps.json` and `hooks/post-install.sh`, are ignored. The next update of a vendor that ships its registry drops the fields; until then `.vendored/check` treats them as any unknown field, protected.
+- A vendor another one needs is installed by its own address, `.vendored/install <address>`.
+- The bootstrap (`install.sh`) run by hand over an earlier install does not delete `.vendored/feedback`; delete it, or run `.vendored/install all`.
+
+### Removed
+- The registry field `dogfood`: every vendor is given `VENDOR_INSTALL_DIR`, `.vendored/pkg/<vendor>` (gcd-1342)
+- The registry field `support` and the command `.vendored/feedback` (gcd-1342)
+- Post-install hooks (`hooks/post-install.sh`) and the stamp `.vendored/manifests/<vendor>.post-installed` (gcd-1342)
+- Dependencies between vendors: `deps.json`, `.vendored/install --deps`, the registry field `dependency_mode`, `.vendored/manifests/<vendor>.deps`, and the warning of `.vendored/remove` that another vendor depends on the one removed (gcd-1342)
+
+### Changed
+- `.vendored/install all` installs git-vendored first, then the other vendors by name; `--list` prints that order. Before, it was by name, after each vendor's dependencies (gcd-1342)
+- An update deletes the files under `.vendored/` that the vendor's previous manifest listed and the installed version does not ship, naming them in one line; before, they stayed, listed nowhere. Files another vendor lists, `.vendored/configs/`, `.vendored/manifests/` and files outside `.vendored/` are kept (gcd-1342)
+
 ## [0.9.0] - 2026-12-24
 
 ### Upgrading

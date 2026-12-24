@@ -1,10 +1,10 @@
 """A first install writes only the vendor-owned registry fields (gcd-56ee.8).
 
-`private`, `automerge` and `dependency_mode` are the consuming repository's
+`private` and `automerge` are the consuming repository's
 own choices. An update already keeps them from the old registry; a first
 install (`.vendored/install <repo>`) takes none of them from what the
 vendor's installer wrote, only `--private` sets `private`. Each vendor here
-is a local git repository whose install.sh ships all three, in a `_vendor`
+is a local git repository whose install.sh ships both, in a `_vendor`
 block in .vendored/configs/<vendor>.json.
 """
 
@@ -34,11 +34,11 @@ def _import_install():
 
 inst = _import_install()
 
-REPO_OWNED = ("private", "automerge", "dependency_mode")
+REPO_OWNED = ("private", "automerge")
 DROPPED_LINE = ("tool: not taken from the vendor's installer "
-                "(repository-owned): automerge, dependency_mode, private")
+                "(repository-owned): automerge, private")
 
-# The registry block the vendor ships: vendor-owned fields and all three
+# The registry block the vendor ships: vendor-owned fields and both
 # repository-owned ones. No `repo`: the framework fills in the file:// URL.
 SHIPPED = {
     "install_branch": "chore/install-tool",
@@ -46,7 +46,6 @@ SHIPPED = {
     "allowed": [".vendored/configs/tool.json"],
     "private": True,
     "automerge": True,
-    "dependency_mode": "install",
 }
 
 INSTALL_HEAD = """#!/bin/bash
@@ -140,7 +139,6 @@ class TestFirstInstallFromConfigs:
         registry = _registry(adopter)
         assert registry["private"] is True
         assert "automerge" not in registry
-        assert "dependency_mode" not in registry
         assert DROPPED_LINE in capsys.readouterr().out
 
     def test_update_keeps_fields_set_by_hand(self, vendor_repo, adopter,
@@ -149,8 +147,7 @@ class TestFirstInstallFromConfigs:
         _main(monkeypatch, repo.url)
         # The repository sets its own fields in an ordinary change
         path = adopter / ".vendored" / "manifests" / "tool.registry"
-        registry = dict(_registry(adopter), automerge=False,
-                        dependency_mode="warn")
+        registry = dict(_registry(adopter), automerge=False)
         path.write_text(json.dumps(registry, indent=2) + "\n")
         _release(repo, "2.0.0")
         capsys.readouterr()
@@ -159,7 +156,6 @@ class TestFirstInstallFromConfigs:
             == "2.0.0\n"
         after = _registry(adopter)
         assert after["automerge"] is False
-        assert after["dependency_mode"] == "warn"
         assert "private" not in after
         # An update says nothing of dropped fields: it keeps the repository's
         assert "not taken from the vendor's installer" not in \

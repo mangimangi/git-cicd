@@ -38,7 +38,6 @@ This creates:
 - `.vendored/check` — enforce file protection rules
 - `.vendored/remove` — cleanly uninstall a vendor
 - `.vendored/audit` — validate configs against vendor schemas
-- `.vendored/feedback` — show support and bug-reporting info for installed vendors
 - `.vendored/configs/` — per-vendor config files (`<vendor>.json`)
 - `.vendored/pkg/` — vendor-installed files (`<vendor>/`)
 - `.vendored/pkg/git-vendored/git-host.requires.json` — what git-vendored requires of its host (see [What the host must provide](#what-the-host-must-provide))
@@ -61,11 +60,11 @@ git-vendored itself is the vendor `mangimangi/git-cicd:git-vendored` (see [Quick
 
 A vendor is named by a URL git can fetch (`https://`, `ssh://`, `git@host:path`, `file://`) or by the `owner/repo` shorthand, which means that repository on github.com. Its default vendor name is the URL's last path component without `.git`.
 
-**A package of a repository** is named by its address with `:<package>` after it: `owner/repo:package`, or `<url>:package`. The package is what follows a colon that comes after the last `/`, so `git@github.com:owner/repo:tool` and `https://host/owner/repo.git:tool` name package `tool`, while `git@github.com:owner/repo` names the repository's root vendor. A package name is letters, digits, `.`, `_` and `-`, starting with a letter or digit. Package `<name>` is installed by `<name>/install.sh` at a tag of its own series `<name>/vX.Y.Z` (see [Vendor Contract](#vendor-contract)), and its default vendor name is `<name>`. Its registry records `repo` and `package` separately; the combined form is only how it is typed (on the command line, as the `vendor` input of `update-vendored`, in a `deps.json` entry, as an override key). Two packages of one repository, or a package and the repository's root vendor, are separate vendors; the same package added again under another `--name` is refused, naming both. Naming a repository that has no `install.sh` at its root but releases packages (tags `<name>/vX.Y.Z`) installs nothing: the error lists the packages and the `owner/repo:<package>` form to use.
+**A package of a repository** is named by its address with `:<package>` after it: `owner/repo:package`, or `<url>:package`. The package is what follows a colon that comes after the last `/`, so `git@github.com:owner/repo:tool` and `https://host/owner/repo.git:tool` name package `tool`, while `git@github.com:owner/repo` names the repository's root vendor. A package name is letters, digits, `.`, `_` and `-`, starting with a letter or digit. Package `<name>` is installed by `<name>/install.sh` at a tag of its own series `<name>/vX.Y.Z` (see [Vendor Contract](#vendor-contract)), and its default vendor name is `<name>`. Its registry records `repo` and `package` separately; the combined form is only how it is typed (on the command line, as the `vendor` input of `update-vendored`, as an override key). Two packages of one repository, or a package and the repository's root vendor, are separate vendors; the same package added again under another `--name` is refused, naming both. Naming a repository that has no `install.sh` at its root but releases packages (tags `<name>/vX.Y.Z`) installs nothing: the error lists the packages and the `owner/repo:<package>` form to use.
 
 This will:
 1. Resolve the version from the repo's version tags (`git ls-remote --tags`; a package's own series `<name>/vX.Y.Z`), then fetch the vendor once with git at that tag (a shallow clone into a temporary directory outside the repository, removed afterwards) and verify it has `install.sh` at its root (`<name>/install.sh` for a package)
-2. Run the vendor's installer from that checkout with `VENDOR_REPO`, `VENDOR_REF`, `VENDOR_MANIFEST`, `VENDOR_INSTALL_DIR` and `VENDOR_CHECKOUT` set (and `VENDOR_PACKAGE` for a package); `deps.json` and `templates/config.schema` are read from the same checkout (under `<name>/` first for a package)
+2. Run the vendor's installer from that checkout with `VENDOR_REPO`, `VENDOR_REF`, `VENDOR_MANIFEST`, `VENDOR_INSTALL_DIR` and `VENDOR_CHECKOUT` set (and `VENDOR_PACKAGE` for a package); `templates/config.schema` is read from the same checkout (under `<name>/` first for a package)
 3. Read the manifest output and store it at `.vendored/manifests/<vendor>.files`
 4. Store the version at `.vendored/manifests/<vendor>.version` and the commit its tag points at at `.vendored/manifests/<vendor>.commit`
 
@@ -171,7 +170,7 @@ The token reaches git only through its environment (the vendor URL's HTTP header
 
 ### Which token does what
 
-The install uses two secrets, split by what a token may do. A git-cicd job is given a secret only when it declares it, so the job that runs `.vendored/install --pr` must declare `CICD_WRITE_TOKEN` (and `CICD_READ_TOKEN` when it installs a private vendor). The shipped `update-vendored` job declares both, so `CICD_READ_TOKEN`, when the repository sets it, reads private vendors and their dependencies.
+The install uses two secrets, split by what a token may do. A git-cicd job is given a secret only when it declares it, so the job that runs `.vendored/install --pr` must declare `CICD_WRITE_TOKEN` (and `CICD_READ_TOKEN` when it installs a private vendor). The shipped `update-vendored` job declares both, so `CICD_READ_TOKEN`, when the repository sets it, reads private vendors.
 
 | Token | What the install does with it | Read in this order | Fine-grained token permissions (on the repositories named) | Classic token scopes |
 |-------|-------------------------------|--------------------|-------------------------------------------------------------|----------------------|
@@ -256,9 +255,9 @@ Take them with an include line in `.vendored/configs/git-cicd.json` (git-cicd's 
 "include": [{"path": ".vendored/pkg/git-vendored/jobs.json", "jobs": {"update-vendored": {"secrets": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]}, "remove-vendored": {"secrets": ["CICD_WRITE_TOKEN"]}}}]
 ```
 
-then run `.vendored/pkg/git-cicd/git-cicd generate` and commit the workflows it writes. The file names its source, `"source": "git-vendored"`, so the rows of its jobs show as `<name> / git-vendored:<job>` in every repository that takes them (git-cicd 0.9.0 and later): `Update Vendored / git-vendored:update-vendored`, `Remove Vendored / git-vendored:remove-vendored` and `Update Vendored Workspace / git-vendored:update-vendored-workspace`, in the check runs, the manual workflows' names, the report and the job summary. The limit on each job is the most it may ask for: `update-vendored` asks for `CICD_WRITE_TOKEN` (the pull request) and `CICD_READ_TOKEN` (private vendors and their dependencies), `remove-vendored` for `CICD_WRITE_TOKEN` alone, and neither for a permission, and a later `jobs.json` that asks for more makes the config invalid until the line is widened. A config that has its own job named `update-vendored` or `remove-vendored` renames or removes it first: a job name is taken once.
+then run `.vendored/pkg/git-cicd/git-cicd generate` and commit the workflows it writes. The file names its source, `"source": "git-vendored"`, so the rows of its jobs show as `<name> / git-vendored:<job>` in every repository that takes them (git-cicd 0.9.0 and later): `Update Vendored / git-vendored:update-vendored`, `Remove Vendored / git-vendored:remove-vendored` and `Update Vendored Workspace / git-vendored:update-vendored-workspace`, in the check runs, the manual workflows' names, the report and the job summary. The limit on each job is the most it may ask for: `update-vendored` asks for `CICD_WRITE_TOKEN` (the pull request) and `CICD_READ_TOKEN` (private vendors), `remove-vendored` for `CICD_WRITE_TOKEN` alone, and neither for a permission, and a later `jobs.json` that asks for more makes the config invalid until the line is widened. A config that has its own job named `update-vendored` or `remove-vendored` renames or removes it first: a job name is taken once.
 
-- **`update-vendored`** (Update Vendored): started, never scheduled in the shipped file (`"on": []`; an include line may schedule it, see "Your own schedule or settings" below), on `main`, by hand (Actions tab -> **Manual** workflow) or from another repository (`git-cicd start update-vendored`). Its step runs `.vendored/install <vendor> --version <version> --pr --deps=install` from the repository's root, plus `--private` when `private` is `true`. Inputs: `vendor` (default `all`), `version` (default `latest`), `private` (`false` or `true`, default `false`; needed once, when adding a private vendor). It declares `CICD_WRITE_TOKEN` and `CICD_READ_TOKEN`: `CICD_READ_TOKEN` reaches `.vendored/install` unchanged and reads private vendors and their dependencies (else `CICD_WRITE_TOKEN` does); `GH_TOKEN` is set from `CICD_WRITE_TOKEN` when it is set, so the pull request's checks run (see [`--pr` in CI needs `CICD_WRITE_TOKEN`](#--pr-in-ci-needs-cicd_write_token)). `--allow-labelled` is never passed.
+- **`update-vendored`** (Update Vendored): started, never scheduled in the shipped file (`"on": []`; an include line may schedule it, see "Your own schedule or settings" below), on `main`, by hand (Actions tab -> **Manual** workflow) or from another repository (`git-cicd start update-vendored`). Its step runs `.vendored/install <vendor> --version <version> --pr` from the repository's root, plus `--private` when `private` is `true`. Inputs: `vendor` (default `all`), `version` (default `latest`), `private` (`false` or `true`, default `false`; needed once, when adding a private vendor). It declares `CICD_WRITE_TOKEN` and `CICD_READ_TOKEN`: `CICD_READ_TOKEN` reaches `.vendored/install` unchanged and reads private vendors (else `CICD_WRITE_TOKEN` does); `GH_TOKEN` is set from `CICD_WRITE_TOKEN` when it is set, so the pull request's checks run (see [`--pr` in CI needs `CICD_WRITE_TOKEN`](#--pr-in-ci-needs-cicd_write_token)). `--allow-labelled` is never passed.
 - **`remove-vendored`** (Remove Vendored): started by hand only (`"on": []`), on `main`. Its step runs `.vendored/remove <vendor> --pr` from the repository's root, which commits the removal on `chore/remove-<vendor>`, pushes it and opens the pull request (never auto-merged; see [Removing a Vendor](#removing-a-vendor)). Input: `vendor` (required; an empty value is refused before anything runs). It hands `CICD_WRITE_TOKEN` to `.vendored/remove`, which also becomes `GH_TOKEN`.
 
 Each input reaches the command as one argument, never through a shell, so a value is passed verbatim and never executed; no token is printed.
@@ -322,8 +321,7 @@ Each vendor has its own config file at `.vendored/configs/<vendor>.json`:
   "install_branch": "chore/install-my-tool",
   "allowed": [".vendored/pkg/my-tool/config.json"],
   "private": false,
-  "automerge": false,
-  "dogfood": false
+  "automerge": false
 }
 ```
 
@@ -334,7 +332,6 @@ Each vendor has its own config file at `.vendored/configs/<vendor>.json`:
 | `allowed` | no | Patterns ([path patterns](#path-patterns)) of vendor-managed files that users *can* edit |
 | `private` | no | If `true`, the vendor is read with `CICD_READ_TOKEN` (else `CICD_WRITE_TOKEN`) |
 | `automerge` | no | If `true`, request auto-merge on vendor update PRs (default: `false`). A PR that updates several vendors (`chore/install-vendors`) requests it only when every vendor it changes has `true`; one with `false` or unset is enough to not request it, and a vendor the run skipped does not count. Where the host does not allow auto-merge, the request is ignored and the PR stays open |
-| `dogfood` | no | If `true`, skips `VENDOR_INSTALL_DIR` (installs into framework paths) |
 
 **Note:** The `protected` field is preserved in per-vendor config for v1 fallback compatibility. Protection rules are derived automatically from manifests at `.vendored/manifests/<vendor>.files`. For v1 vendors without manifests, `check` falls back to config `protected` patterns ([path patterns](#path-patterns)).
 
@@ -349,7 +346,7 @@ A repository can also release **packages**, each a vendor of its own, addressed 
 
 1. **`<name>/install.sh`** is its installer, run with `VENDOR_CHECKOUT` the repository's root (not `<name>/`), `VENDOR_PACKAGE=<name>` and `VENDOR_REF` the full tag `<name>/vX.Y.Z`. The helpers `fetch_file` and `fetch_dir` resolve a relative path under `<name>/` when `VENDOR_PACKAGE` is set, so a package's installer is written as a root one is (`fetch_file tool.sh ...` copies `<name>/tool.sh`).
 2. **Its versions are the tags `<name>/vX.Y.Z`** (or `<name>/X.Y.Z`), a series of its own: `latest` is the highest of that series, `--version X` (or `vX`) is the tag `<name>/vX`, and `.vendored/manifests/<vendor>.version` records the bare `X.Y.Z`. Labels for it are keyed by the full tag (`<name>/vX.Y.Z`); a root key never applies to a package, nor the reverse.
-3. **`<name>/deps.json` and `<name>/templates/config.schema`** are read first; when a package has none, the repository's root ones are read.
+3. **`<name>/templates/config.schema`** is read first; when a package has none, the repository's root one is read.
 
 A repository may have a root vendor and packages, or packages only. A root vendor's installer runs with `VENDOR_PACKAGE` removed from its environment.
 
@@ -368,7 +365,7 @@ A repository may have a root vendor and packages, or packages only. A root vendo
 | `VENDOR_LIB` | Path of the helper library (`fetch_file`, `fetch_dir`), when installed |
 | `GH_TOKEN` | Auth token (when available), for an installer that downloads by itself |
 
-`VENDOR_INSTALL_DIR` is set for non-dogfood vendors. Vendors SHOULD install their primary files under this directory but MAY install to other paths (workflows) when the target system requires specific locations. If not set, the vendor falls back to its original file layout.
+`VENDOR_INSTALL_DIR` is always `.vendored/pkg/<vendor>`. Vendors SHOULD install their primary files under this directory but MAY install to other paths (workflows) when the target system requires specific locations.
 
 ### Manifest
 
@@ -386,6 +383,8 @@ A repository may have a root vendor and packages, or packages only. A root vendo
 
 On every install, add or update, `.vendored/manifests/<vendor>.files` is replaced by the manifest that install wrote, so it always lists the files of the installed version. When an install leaves the manifest as it was (the vendor already at the version, `latest` not installed because it would go down a version, or an `install.sh` that wrote none), the files it lists that the repository no longer has (a workflow it deleted) are dropped from it, one line naming them (`<vendor>: dropped from .vendored/manifests/<vendor>.files (not there): ...`); nothing is installed again.
 
+An update deletes the files under `.vendored/` that the vendor's previous manifest listed and the installed version does not ship, one line naming them (`<vendor>: removed (no longer shipped): ...`). It keeps a file another vendor's manifest lists, everything under `.vendored/configs/` and `.vendored/manifests/`, and every file outside `.vendored/`.
+
 ### Registry
 
 A vendor's registry lives in `.vendored/manifests/<vendor>.registry`. `install.sh` ships it as a `_vendor` block in `.vendored/configs/<vendor>.json` (or by writing the `.registry` file itself). The framework moves it into the `.registry` file and strips `_vendor` from the config. When `install.sh` fails (on an update or an add, from 0.7.1 on), `.vendored/configs/<vendor>.json` and `.vendored/manifests/<vendor>.registry` are put back byte for byte as they were before it ran (one that did not exist is removed), so a `_vendor` block the installer wrote before failing is not left behind.
@@ -394,56 +393,21 @@ On every install, add or update, the registry is that of the installed version:
 
 | Owned by | Fields | On an update |
 |----------|--------|--------------|
-| the vendor | `repo`, `package`, `install_branch`, `protected`, `allowed`, `dogfood`, `support` | replaced by what the installed version ships; a field it no longer ships is removed (`repo` and `package` keep their old values if `repo` is missing; `package` keeps its old value if the same `repo` is shipped without it) |
-| the repository | `private`, `automerge`, `dependency_mode` | kept as they are |
+| the vendor | `repo`, `package`, `install_branch`, `protected`, `allowed` | replaced by what the installed version ships; a field it no longer ships is removed (`repo` and `package` keep their old values if `repo` is missing; `package` keeps its old value if the same `repo` is shipped without it) |
+| the repository | `private`, `automerge` | kept as they are |
 
-A first install (`.vendored/install <repo>`) writes only the vendor-owned fields: a `private`, `automerge` or `dependency_mode` that `install.sh` writes is dropped, and one line names what was dropped (`<vendor>: not taken from the vendor's installer (repository-owned): automerge, dependency_mode, private`). `--private` sets `"private": true`; the repository sets the others itself, as below.
+A first install (`.vendored/install <repo>`) writes only the vendor-owned fields: a `private` or `automerge` that `install.sh` writes is dropped, and one line names what was dropped (`<vendor>: not taken from the vendor's installer (repository-owned): automerge, private`). `--private` sets `"private": true`; the repository sets the others itself, as below.
 
 The repository's own `.vendored/configs/<vendor>.json` is never overwritten: its keys keep their values (a key `install.sh` adds is kept). If the installed version ships no registry at all, the existing one is kept unchanged. git-vendored itself ships its `protected` on every install and update (from 0.7.2 on; before, only on a first registration, so an old wider value such as medici's `[".github/**", ".vendored/**"]` stayed in force): its `install.sh` sets the registry file's `protected` to `.vendored/**` and those of its two workflows (`.github/workflows/install-vendored.yml`, `check-vendor.yml`) this install installed or kept, so a workflow the repository does not have, and a generated `.github/workflows/git-cicd-*.yml`, is never named. A different value is replaced, the other fields kept, in one line: `git-vendored's registry: protected was [...], is [...] (what git-vendored declares for this repository; .vendored/manifests/git-vendored.registry)`; an equal one is left as it is. `.vendored/check` reads `protected` only for a vendor with no manifest; with one, it protects the manifest's paths. So when a vendor changes which files it allows (git-cicd v0.0.4 allows `.github/workflows/git-cicd-*.yml` where v0.0.2 allowed `.github/workflows/git-cicd.yml`), `.vendored/check` uses the new rules as soon as the install is merged.
 
-The repository changes its own fields by editing the `.registry` file in an ordinary pull request (for example to set `"automerge": true`): `.vendored/check` allows a change to `private`, `automerge` or `dependency_mode`, and rejects one to any vendor-owned field, naming the file and the fields (see [Protection Rules](#protection-rules)).
-
-### Dependencies (`deps.json`)
-
-A vendor repo may include a `deps.json` at its root to declare dependencies on other vendors. When a consumer installs the vendor with `--deps=install`, missing dependencies are automatically installed.
-
-```json
-{
-  "pearls": {"repo": "mangimangi/pearls", "private": true},
-  "some-tool": {"repo": "owner/some-tool"}
-}
-```
-
-Each key is the dependency's vendor name, and the value is an object with:
-
-| Field | Required | Description |
-|-------|----------|-------------|
-| `repo` | yes | A git URL of the dependency, or the `owner/name` shorthand for github.com; may be typed as an address with a package, `owner/name:package` |
-| `package` | no | The package of `repo` the dependency is (installed by `<package>/install.sh`, under the vendor name the key gives); wins over a package typed in `repo` |
-| `private` | no | If `true`, the dependency is read with `CICD_READ_TOKEN` (else `CICD_WRITE_TOKEN`). When omitted, inherits the parent vendor's `--private` flag |
-
-Usage:
-
-```bash
-# Auto-install dependencies
-python3 .vendored/install owner/my-tool --deps=install
-
-# Private vendor with private dependencies
-CICD_READ_TOKEN=<token> python3 .vendored/install owner/my-tool --private --deps=install
-```
-
-Dependency modes (`--deps`):
-- `error` (default) — exit if any dependencies are missing
-- `warn` — print a warning and continue
-- `skip` — ignore dependencies entirely
-- `install` — auto-install missing dependencies
+The repository changes its own fields by editing the `.registry` file in an ordinary pull request (for example to set `"automerge": true`): `.vendored/check` allows a change to `private` or `automerge`, and rejects one to any vendor-owned field, naming the file and the fields (see [Protection Rules](#protection-rules)).
 
 ## Protection Rules
 
 `.vendored/check` runs on every PR via `check-vendor.yml`:
 
-- Files listed in `.vendored/manifests/<vendor>.files` cannot be modified, nor the vendor's own `.files`, `.version`, `.commit`, `.deps`, `.post-installed` (and `.schema`) manifests
-- The vendor's `.registry` may change only in its repository-owned fields (`private`, `automerge`, `dependency_mode`). A change to a vendor-owned field (`repo`, `package`, `install_branch`, `protected`, `allowed`, `dogfood`, `support`, the installer's one definition), to a field in neither set (unknown means protected), a registry that is not valid JSON, or one deleted while the vendor stays installed is a violation; the message names the file and the fields. A `.registry` new on the branch is a violation too
+- Files listed in `.vendored/manifests/<vendor>.files` cannot be modified, nor the vendor's own `.files`, `.version`, `.commit` (and `.schema`) manifests
+- The vendor's `.registry` may change only in its repository-owned fields (`private`, `automerge`). A change to a vendor-owned field (`repo`, `package`, `install_branch`, `protected`, `allowed`, the installer's one definition), to a field in neither set (unknown means protected), a registry that is not valid JSON, or one deleted while the vendor stays installed is a violation; the message names the file and the fields. A `.registry` new on the branch is a violation too
 - Exception: files matching `allowed` patterns in config can be edited
 - Exception: PRs from branches matching `install_branch` prefix bypass checks for that vendor
 - `allowed` and `install_branch` are read from the vendor's registry at the base branch (the registry on the branch only for a vendor new on it), so a pull request cannot widen the exemptions it is checked against; `.vendored/install --pr` names an update's branch from the registry as it was before the update
@@ -472,7 +436,6 @@ No wrapper script is needed. The source branch (which decides whether an `instal
   check                          # framework command: file protection checks
   remove                         # framework command: uninstall vendors
   audit                          # framework command: validate configs against schemas
-  feedback                       # framework command: vendor support/bug-report info
   lib/                           # shared helper modules
     vendor-helpers.sh
   configs/
@@ -494,7 +457,6 @@ No wrapper script is needed. The source branch (which decides whether an `instal
     my-tool.version              # single line: version string
     my-tool.commit               # single line: commit of the installed version's tag
     my-tool.schema               # config schema (if vendor provides one)
-    my-tool.deps                 # dependency list (if vendor declares deps)
     pearls.files
     pearls.version
 ```
@@ -503,7 +465,7 @@ No wrapper script is needed. The source branch (which decides whether an `instal
 > `--setup-hooks`, agent session hooks) was removed in phase 4.5. Target repos
 > now use the image-baked model where health checks run via `session.sh` in the
 > medici image. git-vendored's scope is now limited to host-side tool installs
-> (git-semver, git-dogfood) and file-protection checks.
+> (git-semver) and file-protection checks.
 
 Vendor data files (e.g. `.pearls/issues.jsonl`, `.semver/.version`) remain in their original `.<vendor>/` directories — these are vendor-owned, not framework-managed. After migration, dot-directories become data-only zones. See `docs/vendor-install-dir-guide.md` for details.
 
@@ -564,7 +526,7 @@ git-vendored, git-semver and git-cicd are installed only as the packages `git-ve
 
 - a git-vendored that is installed but has no registration (`git-vendored is installed but not registered. ...`), when the run is for it or for `all`;
 - a `.vendored/config.json` that lists vendors, the registry of installs from before the per-vendor files (`.vendored/config.json lists vendors (tool), a registry no longer read. ...`), whatever the run is for; one that lists none (`{}` or `{"vendors": {}}`) is ignored and may be deleted;
-- such a repository given as the source to install from (`mangimangi/git-semver is the retired repository ...`), or named by a missing dependency.
+- such a repository given as the source to install from (`mangimangi/git-semver is the retired repository ...`).
 
 A run for another vendor goes on. `all` reads git-vendored's own package first when that is registered, and names every refused vendor in the one line. The bootstrap (`install.sh`) refuses a git-vendored registered that way too (`Error: git-vendored is registered to ...`, read from `.vendored/manifests/git-vendored.registry`, the one place a registration is read), and a `.vendored/config.json` that lists vendors.
 
@@ -586,7 +548,7 @@ The remedy, from the repository's root, on a branch named `chore/install-vendors
    git checkout -- .vendored/configs/git-semver.json
    ```
 
-   After git-cicd, run `.vendored/pkg/git-cicd/git-cicd generate`, so the workflows are those of the restored config. A registry field the repository set itself (`automerge`, `private`, `dependency_mode`) is set again in `.vendored/manifests/<vendor>.registry`, and a `_vendor` block in a restored config is deleted. git-host has no package: `python3 .vendored/remove git-host --force` is all (its checks are `git-cicd workspace check`).
+   After git-cicd, run `.vendored/pkg/git-cicd/git-cicd generate`, so the workflows are those of the restored config. A registry field the repository set itself (`automerge`, `private`) is set again in `.vendored/manifests/<vendor>.registry`, and a `_vendor` block in a restored config is deleted. git-host has no package: `python3 .vendored/remove git-host --force` is all (its checks are `git-cicd workspace check`).
 
 Then commit what changed; a later `.vendored/install all` changes nothing.
 
@@ -613,7 +575,7 @@ git-cicd/git-cicd check --job test-git-vendored  # one job
 
 The repository's jobs are declared in its `.vendored/configs/git-cicd.json`; after a change there, run `git-cicd/git-cicd generate` and commit what it writes under `.github/workflows/` (`git-cicd/git-cicd verify` checks they match). git-vendored's own job scripts are in `git-vendored/ci/`. The jobs that concern git-vendored:
 
-- `test-git-vendored` (Test git-vendored): runs when a change touches `git-vendored/**` or a file outside it that the suite reads (the job's `paths`). The repository's `ci/setup-git-vendored.sh` and `ci/test.sh git-vendored` hand git-vendored to its own `git-vendored/ci/setup.sh` and `git-vendored/ci/test.sh`, run from `git-vendored/`. `git-vendored/ci/setup.sh` installs the Python floor that `requires-python` in `git-vendored/pyproject.toml` names (`>=3.11`; on GitHub runners it looks in the tool cache at `$RUNNER_TOOL_CACHE`), plus `pytest`, `pyyaml` and `coverage` (with a startup hook so subprocess runs are measured), into a virtualenv under `$XDG_CACHE_HOME/git-vendored-ci`. `git-vendored/ci/test.sh` runs `pytest tests/ -v` under coverage and prints the line coverage of the seven shipped Python scripts (`templates/install`, `templates/check`, `templates/remove`, `templates/audit`, `templates/feedback`, `templates/update-vendored-workspace`, `check-vendor-contract`); scripts a test starts as a subprocess are counted too. The job fails when the total or any one of those files is below 99% (`fail_under` in `git-vendored/pyproject.toml`, and a per-file check in `git-vendored/ci/test.sh`): a change that lowers coverage below 99% adds its tests in the same pull request. A line is excluded (`# pragma: no cover`) only when no test can reach it, with the reason on the line. Then it runs the bats tests in `git-vendored/tests/bats/` (stubs, no network) for `install.sh`, `templates/lib/vendor-helpers.sh`, the shipped job scripts and the `ci/` scripts; a failing bats test fails the job.
+- `test-git-vendored` (Test git-vendored): runs when a change touches `git-vendored/**` or a file outside it that the suite reads (the job's `paths`). The repository's `ci/setup-git-vendored.sh` and `ci/test.sh git-vendored` hand git-vendored to its own `git-vendored/ci/setup.sh` and `git-vendored/ci/test.sh`, run from `git-vendored/`. `git-vendored/ci/setup.sh` installs the Python floor that `requires-python` in `git-vendored/pyproject.toml` names (`>=3.11`; on GitHub runners it looks in the tool cache at `$RUNNER_TOOL_CACHE`), plus `pytest`, `pyyaml` and `coverage` (with a startup hook so subprocess runs are measured), into a virtualenv under `$XDG_CACHE_HOME/git-vendored-ci`. `git-vendored/ci/test.sh` runs `pytest tests/ -v` under coverage and prints the line coverage of the six shipped Python scripts (`templates/install`, `templates/check`, `templates/remove`, `templates/audit`, `templates/update-vendored-workspace`, `check-vendor-contract`); scripts a test starts as a subprocess are counted too. The job fails when the total or any one of those files is below 99% (`fail_under` in `git-vendored/pyproject.toml`, and a per-file check in `git-vendored/ci/test.sh`): a change that lowers coverage below 99% adds its tests in the same pull request. A line is excluded (`# pragma: no cover`) only when no test can reach it, with the reason on the line. Then it runs the bats tests in `git-vendored/tests/bats/` (stubs, no network) for `install.sh`, `templates/lib/vendor-helpers.sh`, the shipped job scripts and the `ci/` scripts; a failing bats test fails the job.
 - `check-install` (Check Install): runs on every pull request that changes `git-vendored/**` or `ci/**`, before anything is released, and is the only check that reaches the network. `git-vendored/ci/check-install.sh` lists its cases at its top: in scratch repositories inside the CI checkout it bootstraps this commit's package (`VENDOR_CHECKOUT=<checkout> bash git-vendored/install.sh $(cat git-vendored/VERSION)`) and proves installs, updates, labels, overrides, removals, registries, package vendors, the update through the package's own handover, and the regeneration of git-cicd's workflows on the real path. It runs once with no token, then, when the declared `CICD_WRITE_TOKEN` is set, once more with it as `GH_TOKEN`; no token is printed, it opens no pull request and pushes nothing. Its override cases fetch the commit under test from GitHub, so run locally they pass only once the branch is pushed; run it with `env -u PYTHONUNBUFFERED bash git-vendored/ci/check-install.sh` to see output-buffering bugs CI hits.
 - `check-vendor-contract` (Check Vendor Contract): by hand only. `git-vendored/ci/check-vendor-contract.sh` runs the package's `git-vendored/check-vendor-contract <repo> --version <version>` to check whether a repository implements the vendor contract (nothing is installed). Inputs: `repo` (a git URL, or `owner/repo` for github.com, either with `:package` for a package of the repository; required) and `version` (default `latest`). `check-vendor-contract` reads the vendor with git, the way an install does.
 - `check-vendored`, `check-version`, `release`, `check-upgrade` (the upgrade check, `ci/check-upgrade`), `update-vendored` and `remove-vendored` are the repository's, described in its `README.md` and `AGENTS.md`; `update-vendored` and `remove-vendored` are [the jobs git-vendored ships](#the-jobs-git-vendored-ships), taken from the git-vendored installed in that repository with an include line, as any repository takes them.

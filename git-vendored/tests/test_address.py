@@ -33,7 +33,6 @@ def _import(path, name):
 
 
 inst = _import("templates/install", "vendored_install_addr")
-fb = _import("templates/feedback", "vendored_feedback_addr")
 
 # ── the parser ────────────────────────────────────────────────────────────
 
@@ -290,8 +289,8 @@ class TestTwoPackages:
                                           "protected": ["p"]})
         resolved = inst.Resolved("1.0.0", "a/v1.0.0", "0" * 40)
         with pytest.raises(SystemExit):
-            inst._add_from_checkout(repo.url, resolved, "", "second", None,
-                                    [], False, str(repo.path), package="a")
+            inst._add_from_checkout(repo.url, resolved, "", "second", False,
+                                    str(repo.path), package="a")
         assert (f"Vendor 'first' already registered for {repo.url}:a; it "
                 "cannot be added again as 'second'.") in \
             capsys.readouterr().out
@@ -320,31 +319,3 @@ class TestTwoPackages:
             _main(monkeypatch, "owner/repo:-x")
         assert exc_info.value.code == 1
         assert "is not a package name" in capsys.readouterr().out
-
-
-# ── feedback ──────────────────────────────────────────────────────────────
-
-class TestFeedback:
-    def test_prints_a_package_vendor(self, tmp_path, monkeypatch, capsys):
-        monkeypatch.chdir(tmp_path)
-        manifests = tmp_path / ".vendored" / "manifests"
-        manifests.mkdir(parents=True)
-        (tmp_path / ".vendored" / "configs").mkdir()
-        (tmp_path / ".vendored" / "configs" / "git-semver.json").write_text("{}")
-        (manifests / "git-semver.registry").write_text(json.dumps(
-            {"repo": "mangimangi/git-cicd", "package": "git-semver"}))
-        (manifests / "git-semver.version").write_text("0.6.0\n")
-        monkeypatch.setattr(sys, "argv", ["feedback"])
-        fb.main()
-        out = capsys.readouterr().out
-        assert "    repo:    mangimangi/git-cicd\n" in out
-        assert "    package: git-semver\n" in out
-        assert "    version: 0.6.0" in out
-
-    def test_root_vendor_prints_no_package(self, tmp_path, monkeypatch, capsys):
-        monkeypatch.chdir(tmp_path)
-        fb.print_vendor_feedback("t", {"repo": "o/t"})
-        assert "package" not in capsys.readouterr().out
-
-    def test_fields_copy_includes_package(self):
-        assert fb.REGISTRY_FIELDS == inst.REGISTRY_FIELDS

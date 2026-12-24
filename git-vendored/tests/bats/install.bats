@@ -12,11 +12,10 @@ SHIPPED_FILES=(update-vendored.sh remove-vendored.sh update-vendored-workspace j
 DEFAULT_REPO="mangimangi/git-cicd"
 # The package's tag and its directory in the repository (gcd-ab12.3).
 PKG="git-vendored"
-REQUIRED=(install check remove feedback audit lib/vendor-helpers.sh)
+REQUIRED=(install check remove audit lib/vendor-helpers.sh)
 UNSORTED_MANIFEST=".vendored/install
 .vendored/check
 .vendored/remove
-.vendored/feedback
 .vendored/audit
 .vendored/lib/vendor-helpers.sh
 .vendored/pkg/git-vendored/git-host.requires.json
@@ -30,7 +29,6 @@ SORTED_MANIFEST=".github/workflows/check-vendor.yml
 .github/workflows/install-vendored.yml
 .vendored/audit
 .vendored/check
-.vendored/feedback
 .vendored/install
 .vendored/lib/vendor-helpers.sh
 .vendored/pkg/git-vendored/git-host.requires.json
@@ -165,7 +163,7 @@ run_install() {
     for w in install-vendored.yml check-vendor.yml; do
         assert_logged "curl [-fsSL] [$RAW/o/r/refs/tags/$PKG/v1.2.3/$PKG/templates/github/workflows/$w] [-o] [.github/workflows/$w]"
     done
-    [ "$(stub_calls curl)" -eq 13 ]
+    [ "$(stub_calls curl)" -eq 12 ]
 }
 
 @test "empty GH_TOKEN takes the curl path" {
@@ -173,7 +171,7 @@ run_install() {
     run_install 1.2.3 o/r
     [ "$status" -eq 0 ]
     [ "$(stub_calls gh)" -eq 0 ]
-    [ "$(stub_calls curl)" -eq 13 ]
+    [ "$(stub_calls curl)" -eq 12 ]
 }
 
 @test "GH_TOKEN set but gh not on PATH takes the curl path" {
@@ -181,7 +179,7 @@ run_install() {
     use_no_gh
     run_install 1.2.3 o/r
     [ "$status" -eq 0 ]
-    [ "$(stub_calls curl)" -eq 13 ]
+    [ "$(stub_calls curl)" -eq 12 ]
     [ "$(stub_calls gh)" -eq 0 ]
     [ "$(cat .vendored/install)" = "curl:$RAW/o/r/refs/tags/$PKG/v1.2.3/$PKG/templates/install" ]
     # curl in install.sh never sends an auth header
@@ -224,7 +222,7 @@ run_install() {
         assert_logged "gh [api] [repos/o/r/contents/$PKG/templates/github/workflows/$w?ref=$PKG/v1.2.3] [--jq] [.content]"
         [ "$(cat ".github/workflows/$w")" = "gh:$PKG/templates/github/workflows/$w@$PKG/v1.2.3" ]
     done
-    [ "$(stub_calls gh)" -eq 13 ]
+    [ "$(stub_calls gh)" -eq 12 ]
 }
 
 @test "gh path decodes multi-line base64 content byte for byte" {
@@ -296,6 +294,25 @@ run_install() {
     [ "$(cat .github/workflows/check-vendor.yml)" = mine2 ]
     refute_logged_match "templates/github/workflows"
     [ "$(cat .vendored/manifests/git-vendored.files)" = "$SORTED_MANIFEST" ]
+}
+
+@test "an installed install-vendored.yml loses --deps=install, and nothing else of it changes" {
+    mkdir -p .github/workflows .vendored/manifests
+    echo 0.9.0 > .vendored/manifests/git-vendored.version
+    cat > .github/workflows/install-vendored.yml <<'YML'
+            python3 .vendored/install "$VENDOR" --version "$VERSION" --pr --deps=install --private
+            python3 .vendored/install "$VENDOR" --version "$VERSION" --pr --deps=install
+            other-tool --deps=install
+YML
+    run_install 1.0.0
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Removed --deps=install from .github/workflows/install-vendored.yml"* ]]
+    [ "$(cat .github/workflows/install-vendored.yml)" = '            python3 .vendored/install "$VENDOR" --version "$VERSION" --pr --private
+            python3 .vendored/install "$VENDOR" --version "$VERSION" --pr
+            other-tool --deps=install' ]
+    run_install 1.0.0
+    [ "$status" -eq 0 ]
+    [[ "$output" != *"Removed --deps=install"* ]]
 }
 
 @test "one workflow present, one installed" {
@@ -678,7 +695,7 @@ make_gv_checkout() {
     export VENDOR_CHECKOUT=""
     run_install 1.2.3 o/r
     [ "$status" -eq 0 ]
-    [ "$(stub_calls curl)" -eq 13 ]
+    [ "$(stub_calls curl)" -eq 12 ]
 }
 
 # ── the git-cicd jobs git-vendored ships (gv-2792) ─────────────────────

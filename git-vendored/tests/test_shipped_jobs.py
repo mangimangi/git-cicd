@@ -169,7 +169,7 @@ def test_the_two_jobs():
     assert update["name"] == "Update Vendored"
     assert update["on"] == []
     assert update["branches"] == ["main"]
-    # the read token reads private vendors and their dependencies
+    # the read token reads private vendors
     assert update["secrets"] == ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]
     assert update["steps"] == [f"{PKG}/update-vendored.sh"]
     inputs = update["inputs"]
@@ -200,7 +200,7 @@ def test_the_scripts_are_executable(script):
 def test_no_git_vendored_command_reads_them():
     """The tools are not married: nothing in the commands git-vendored
     installs names the shipped jobs or their scripts."""
-    for name in ("install", "remove", "check", "audit", "feedback"):
+    for name in ("install", "remove", "check", "audit"):
         text = (ROOT / "templates" / name).read_text()
         for shipped in ("jobs.json",) + SCRIPTS:
             assert shipped not in text, f"templates/{name} names {shipped}"

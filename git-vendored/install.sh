@@ -44,7 +44,9 @@
 #     update-vendored-workspace
 #   - Installs workflow templates in .github/workflows/ on the bootstrap
 #     install only (no earlier git-vendored install), and not one whose job
-#     the repository's git-cicd config already runs; an upgrade never adds one
+#     the repository's git-cicd config already runs; an upgrade never adds one,
+#     and changes one only to drop the option --deps=install, which
+#     .vendored/install no longer has
 #   - Writes manifest to $VENDOR_MANIFEST and .vendored/manifests/ (v2 contract):
 #     git-vendored.files, git-vendored.version, and git-vendored.commit, the
 #     commit installed (VENDOR_CHECKOUT's HEAD when it is a git work tree of
@@ -211,17 +213,12 @@ fetch_file "templates/remove" ".vendored/remove"
 chmod +x .vendored/remove
 INSTALLED_FILES+=(".vendored/remove")
 
-# Download vendor helper library
-echo "Downloading .vendored/feedback..."
-fetch_file "templates/feedback" ".vendored/feedback"
-chmod +x .vendored/feedback
-INSTALLED_FILES+=(".vendored/feedback")
-
 echo "Downloading .vendored/audit..."
 fetch_file "templates/audit" ".vendored/audit"
 chmod +x .vendored/audit
 INSTALLED_FILES+=(".vendored/audit")
 
+# Download vendor helper library
 echo "Downloading .vendored/lib/vendor-helpers.sh..."
 fetch_file "templates/lib/vendor-helpers.sh" ".vendored/lib/vendor-helpers.sh"
 chmod +x .vendored/lib/vendor-helpers.sh
@@ -284,10 +281,23 @@ for name, job in jobs.items():
 PY
 }
 
+# drop_removed_option <workflow>: take `--deps=install` out of an installed
+# install-vendored.yml. Versions before 0.10.0 shipped it there,
+# .vendored/install no longer has it, and nothing else rewrites the workflow,
+# so the update would leave one that fails.
+drop_removed_option() {
+    local text
+    grep -q -- '\.vendored/install .* --deps=install' "$1" || return 0
+    text="$(sed '/\.vendored\/install /s/ --deps=install//' "$1")"
+    printf '%s\n' "$text" > "$1"
+    echo "Removed --deps=install from $1: .vendored/install has no such option any more"
+}
+
 install_workflow() {
     local workflow="$1" command="$2" job
     if [ -f ".github/workflows/$workflow" ]; then
         echo "Workflow .github/workflows/$workflow already exists, skipping"
+        drop_removed_option ".github/workflows/$workflow"
         INSTALLED_FILES+=(".github/workflows/$workflow")
         return
     fi

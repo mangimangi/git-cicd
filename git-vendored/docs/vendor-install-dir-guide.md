@@ -4,7 +4,7 @@ This guide describes how vendor repos need to update their `install.sh` scripts 
 
 ## Overview
 
-git-vendored is consolidating per-vendor dotdirs (`.pearls/`, `.dogfood/`, `.semver/`) into a structured layout under `.vendored/`:
+git-vendored is consolidating per-vendor dotdirs (`.pearls/`, `.semver/`) into a structured layout under `.vendored/`:
 
 ```
 .vendored/
@@ -25,9 +25,7 @@ The framework now passes `VENDOR_INSTALL_DIR` to vendor `install.sh` scripts:
 
 | Env var | Value | When set |
 |---------|-------|----------|
-| `VENDOR_INSTALL_DIR` | `.vendored/pkg/<vendor>` | Non-dogfood vendors |
-
-Dogfood vendors (`"dogfood": true` in config) do NOT receive `VENDOR_INSTALL_DIR` — they install directly into framework paths.
+| `VENDOR_INSTALL_DIR` | `.vendored/pkg/<vendor>` | Always |
 
 ### Expected Behavior
 
@@ -35,10 +33,6 @@ When `VENDOR_INSTALL_DIR` is set, vendor `install.sh` SHOULD:
 
 1. Install its primary files under `$VENDOR_INSTALL_DIR`
 2. List all installed files in the manifest (at `$VENDOR_MANIFEST`)
-
-When `VENDOR_INSTALL_DIR` is NOT set, vendor `install.sh` SHOULD:
-
-1. Fall back to its original file layout (backwards compat)
 
 ### Files That Can Live Outside VENDOR_INSTALL_DIR
 
@@ -134,7 +128,6 @@ Framework-owned metadata is stored at `.vendored/manifests/<vendor>.registry`:
 | `repo` | string | yes | GitHub repository (`owner/name`) |
 | `install_branch` | string | yes | Branch prefix for vendor update PRs |
 | `private` | bool | no | Read with the `CICD_READ_TOKEN` secret (else `CICD_WRITE_TOKEN`) |
-| `dogfood` | bool | no | Excluded from `VENDOR_INSTALL_DIR` |
 | `automerge` | bool | no | Auto-merge vendor update PRs |
 | `protected` | list | yes | Glob patterns of protected files |
 | `allowed` | list | no | Files users can edit (exceptions to protection) |

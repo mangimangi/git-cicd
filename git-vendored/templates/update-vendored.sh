@@ -23,14 +23,14 @@
 # a private one with CICD_READ_TOKEN, then CICD_WRITE_TOKEN, and opens the
 # pull request with CICD_WRITE_TOKEN (README, "Tokens"). The job declares
 # both secrets, so CICD_READ_TOKEN, when set, reaches .vendored/install
-# unchanged through the environment and reads private vendors and a private
-# vendor's dependencies (no export is needed). A non-empty CICD_WRITE_TOKEN
+# unchanged through the environment and reads private vendors
+# (no export is needed). A non-empty CICD_WRITE_TOKEN
 # becomes GH_TOKEN (the pull request); otherwise GH_TOKEN and GITHUB_TOKEN
 # are left as they are. No token is printed.
 set -euo pipefail
 
 ARGS=(.vendored/install "${CICD_INPUT_VENDOR:-all}"
-      --version "${CICD_INPUT_VERSION:-latest}" --pr --deps=install)
+      --version "${CICD_INPUT_VERSION:-latest}" --pr)
 if [ "${CICD_INPUT_PRIVATE:-}" = "true" ]; then
     ARGS+=(--private)
 fi

@@ -365,33 +365,16 @@ class TestInstall:
         assert porcelain(adopter) == before
         assert manifest(adopter, "other") == "1.0.0"
 
-    def test_dependency_named_by_an_override(self, vendor_repo, adopter,
-                                             monkeypatch, capsys):
-        dep, sha = make_tool(vendor_repo, "dep")
+    def test_an_unknown_ref_stops_where_the_vendor_is_resolved(
+            self, vendor_repo, adopter, monkeypatch, capsys):
         repo, _ = make_tool(vendor_repo)
-        repo.write("deps.json", json.dumps({"dep": {"repo": dep.url}}))
-        repo.commit("deps")
-        repo.tag("v2.0.0")
-        monkeypatch.setenv(ENV, "dep=next")
-        _main(monkeypatch, repo.url, "--deps", "install")
-        assert manifest(adopter, "dep") == "next"
-        assert manifest(adopter, "dep", "commit") == sha
-
-    def test_dependency_with_unknown_ref_stops(self, vendor_repo, adopter,
-                                               monkeypatch, capsys):
-        dep, _ = make_tool(vendor_repo, "dep")
-        repo, _ = make_tool(vendor_repo)
-        repo.write("deps.json", json.dumps({"dep": {"repo": dep.url}}))
-        repo.commit("deps")
-        repo.tag("v2.0.0")
-        monkeypatch.setenv(ENV, "dep=gone")
+        monkeypatch.setenv(ENV, "tool=gone")
         with pytest.raises(SystemExit) as exc:
-            _main(monkeypatch, repo.url, "--deps", "install")
+            inst.vendor_override("tool", repo.url, "")
         assert exc.value.code == 1
         out = capsys.readouterr().out
-        assert f"::error::{ENV}: dep=gone: " in out
+        assert f"::error::{ENV}: tool=gone: " in out
         assert "Nothing was installed." in out
-        assert manifest(adopter, "dep") is None
 
     def test_private_vendor_without_token_stops(self, vendor_repo, adopter,
                                                 monkeypatch, capsys):

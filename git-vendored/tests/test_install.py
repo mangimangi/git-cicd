@@ -566,12 +566,10 @@ class TestInstallExistingVendor:
         assert result["old_version"] == "1.0.0"
         mock_download.assert_not_called()
 
-    @patch("vendored_install.download_deps", return_value=None)
     @patch("vendored_install.download_and_run_install")
     @patch("vendored_install.resolve_version")
     @patch("vendored_install.get_auth_token")
-    def test_installs_new_version(self, mock_token, mock_resolve, mock_download,
-                                   mock_deps, tmp_repo):
+    def test_installs_new_version(self, mock_token, mock_resolve, mock_download, tmp_repo):
         mock_token.return_value = "token"
         mock_resolve.return_value = res("2.0.0")
         mock_download.return_value = None  # v1 compat: no manifest
@@ -583,12 +581,10 @@ class TestInstallExistingVendor:
         assert result["new_version"] == "2.0.0"
         mock_download.assert_called_once()
 
-    @patch("vendored_install.download_deps", return_value=None)
     @patch("vendored_install.download_and_run_install")
     @patch("vendored_install.resolve_version")
     @patch("vendored_install.get_auth_token")
-    def test_fresh_install(self, mock_token, mock_resolve, mock_download,
-                            mock_deps, tmp_repo):
+    def test_fresh_install(self, mock_token, mock_resolve, mock_download, tmp_repo):
         mock_token.return_value = "token"
         mock_resolve.return_value = res("1.0.0")
         mock_download.return_value = None
@@ -598,12 +594,10 @@ class TestInstallExistingVendor:
         assert result["old_version"] == "none"
         assert result["new_version"] == "1.0.0"
 
-    @patch("vendored_install.download_deps", return_value=None)
     @patch("vendored_install.download_and_run_install")
     @patch("vendored_install.resolve_version")
     @patch("vendored_install.get_auth_token")
-    def test_force_reinstall(self, mock_token, mock_resolve, mock_download,
-                              mock_deps, tmp_repo):
+    def test_force_reinstall(self, mock_token, mock_resolve, mock_download, tmp_repo):
         """--force should reinstall even when at target version."""
         mock_token.return_value = "token"
         mock_resolve.return_value = res("1.0.0")
@@ -614,12 +608,10 @@ class TestInstallExistingVendor:
         assert result["changed"] is True
         mock_download.assert_called_once()
 
-    @patch("vendored_install.download_deps", return_value=None)
     @patch("vendored_install.download_and_run_install")
     @patch("vendored_install.resolve_version")
     @patch("vendored_install.get_auth_token")
-    def test_manifest_stored_on_update(self, mock_token, mock_resolve, mock_download,
-                                        mock_deps, tmp_repo):
+    def test_manifest_stored_on_update(self, mock_token, mock_resolve, mock_download, tmp_repo):
         """When install.sh emits a manifest, it should be stored."""
         mock_token.return_value = "token"
         mock_resolve.return_value = res("2.0.0")
@@ -648,13 +640,12 @@ class TestInstallExistingVendor:
         assert result["changed"] is False
         mock_download.assert_not_called()
 
-    @patch("vendored_install.download_deps", return_value=None)
     @patch("vendored_install.download_and_run_install")
     @patch("vendored_install.resolve_version")
     @patch("vendored_install.get_auth_token")
-    def test_passes_vendor_name_and_config_to_download(self, mock_token, mock_resolve,
-                                                        mock_download, mock_deps, tmp_repo):
-        """install_existing_vendor passes vendor_name and vendor_config to download."""
+    def test_passes_vendor_name_to_download(self, mock_token, mock_resolve,
+                                            mock_download, tmp_repo):
+        """install_existing_vendor passes vendor_name to download."""
         mock_token.return_value = "token"
         mock_resolve.return_value = res("2.0.0")
         mock_download.return_value = None
@@ -662,7 +653,6 @@ class TestInstallExistingVendor:
         inst.install_existing_vendor("tool", SAMPLE_VENDOR, "latest")
         _, kwargs = mock_download.call_args
         assert kwargs["vendor_name"] == "tool"
-        assert kwargs["vendor_config"] == SAMPLE_VENDOR
 
 
 # ── Tests: recorded commit (.vendored/manifests/<vendor>.commit) ──────────
@@ -677,12 +667,11 @@ class TestRecordedCommit:
         assert inst.read_manifest_commit("tool") == SHA_A
 
     @patch("vendored_install.download_schema", return_value=None)
-    @patch("vendored_install.download_deps", return_value=None)
     @patch("vendored_install.download_and_run_install")
     @patch("vendored_install.resolve_version")
     @patch("vendored_install.get_auth_token", return_value="")
     def test_commit_written_on_upgrade(self, mock_token, mock_resolve,
-                                       mock_download, mock_deps, mock_schema,
+                                       mock_download, mock_schema,
                                        tmp_repo):
         mock_resolve.return_value = res("2.0.0", commit=SHA_B)
         (tmp_repo / ".tool").mkdir()
@@ -710,12 +699,11 @@ class TestRecordedCommit:
         assert inst.read_manifest_commit("tool") == SHA_A
 
     @patch("vendored_install.download_schema", return_value=None)
-    @patch("vendored_install.download_deps", return_value=None)
     @patch("vendored_install.download_and_run_install")
     @patch("vendored_install.resolve_version")
     @patch("vendored_install.get_auth_token", return_value="")
     def test_moved_tag_forced_records_new_commit(
-            self, mock_token, mock_resolve, mock_download, mock_deps,
+            self, mock_token, mock_resolve, mock_download,
             mock_schema, tmp_repo, capsys):
         mock_resolve.return_value = res("1.0.0", commit=SHA_B)
         (tmp_repo / ".tool").mkdir()
@@ -756,12 +744,11 @@ class TestRecordedCommit:
 # ── Tests: install_new_vendor (add path) ──────────────────────────────────
 
 class TestInstallNewVendor:
-    @patch("vendored_install.download_deps", return_value=None)
     @patch("vendored_install.download_and_run_install")
     @patch("vendored_install.resolve_version")
     @patch("vendored_install.check_install_sh")
     def test_add_new_vendor(self, mock_install_sh,
-                            mock_version, mock_download, mock_deps,
+                            mock_version, mock_download,
                             make_config, tmp_repo, capsys):
         mock_version.return_value = res("1.0.0")
         make_config({"vendors": {}})
@@ -784,11 +771,10 @@ class TestInstallNewVendor:
         out = capsys.readouterr().out
         assert "Added vendor: new-tool" in out
 
-    @patch("vendored_install.download_deps", return_value=None)
     @patch("vendored_install.resolve_version")
     @patch("vendored_install.check_install_sh")
     def test_add_already_registered_fails(self, mock_install_sh,
-                                           mock_version, mock_deps, make_config):
+                                           mock_version, make_config):
         mock_version.return_value = res("1.0.0")
         make_config({"vendors": {"existing": {"repo": "owner/existing-tool"}}})
 
@@ -796,12 +782,11 @@ class TestInstallNewVendor:
             inst.install_new_vendor("owner/existing-tool", "latest", "token")
         assert exc_info.value.code == 1
 
-    @patch("vendored_install.download_deps", return_value=None)
     @patch("vendored_install.download_and_run_install")
     @patch("vendored_install.resolve_version")
     @patch("vendored_install.check_install_sh")
     def test_add_with_custom_name(self, mock_install_sh,
-                                   mock_version, mock_download, mock_deps,
+                                   mock_version, mock_download,
                                    make_config, tmp_repo, capsys):
         mock_version.return_value = res("1.0.0")
         make_config({"vendors": {}})
@@ -820,12 +805,11 @@ class TestInstallNewVendor:
         out = capsys.readouterr().out
         assert "Added vendor: my-custom-name" in out
 
-    @patch("vendored_install.download_deps", return_value=None)
     @patch("vendored_install.download_and_run_install")
     @patch("vendored_install.resolve_version", return_value=res("1.0.0"))
     @patch("vendored_install.check_install_sh")
     def test_add_takes_the_name_the_installer_chose(
-            self, mock_install_sh, mock_version, mock_download, mock_deps,
+            self, mock_install_sh, mock_version, mock_download,
             tmp_repo):
         """The block may be handed over under another name than the
         repository's; one left in another config is not taken for it."""
@@ -836,12 +820,11 @@ class TestInstallNewVendor:
         assert result["vendor"] == "chosen"
         assert inst.load_config() == {"vendors": {"chosen": SAMPLE_VENDOR}}
 
-    @patch("vendored_install.download_deps", return_value=None)
     @patch("vendored_install.download_and_run_install")
     @patch("vendored_install.resolve_version")
     @patch("vendored_install.check_install_sh")
     def test_add_with_manifest(self, mock_install_sh,
-                                mock_version, mock_download, mock_deps,
+                                mock_version, mock_download,
                                 make_config, tmp_repo, capsys):
         """When install.sh emits a manifest, it should be stored on add."""
         mock_version.return_value = res("1.0.0")
@@ -874,23 +857,15 @@ class TestInstallNewVendor:
 
 # ── Tests: VENDOR_INSTALL_DIR ─────────────────────────────────────────────
 
-DOGFOOD_VENDOR = {
-    "repo": "mangimangi/git-vendored",
-    "install_branch": "chore/install-git-vendored",
-    "dogfood": True,
-    "protected": [".vendored/**"],
-}
-
-
 class TestVendorInstallDir:
     @patch("vendored_install.subprocess.run")
     def test_sets_vendor_install_dir(self, mock_run, tmp_repo, monkeypatch):
-        """VENDOR_INSTALL_DIR is set for non-dogfood vendors."""
+        """VENDOR_INSTALL_DIR is set for every vendor."""
         mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
 
         inst.download_and_run_install(
             "owner/tool", "1.0.0", "token",
-            vendor_name="tool", vendor_config=SAMPLE_VENDOR,
+            vendor_name="tool",
             checkout=str(tmp_repo)
         )
         # Find the bash call (the one running install.sh)
@@ -907,26 +882,10 @@ class TestVendorInstallDir:
 
         inst.download_and_run_install(
             "owner/tool", "1.0.0", "token",
-            vendor_name="tool", vendor_config=SAMPLE_VENDOR,
+            vendor_name="tool",
             checkout=str(tmp_repo)
         )
         assert (tmp_repo / ".vendored" / "pkg" / "tool").is_dir()
-
-    @patch("vendored_install.subprocess.run")
-    def test_dogfood_no_install_dir(self, mock_run, tmp_repo, monkeypatch):
-        """Dogfood vendors do NOT get VENDOR_INSTALL_DIR."""
-        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
-
-        inst.download_and_run_install(
-            "mangimangi/git-vendored", "1.0.0", "token",
-            vendor_name="git-vendored", vendor_config=DOGFOOD_VENDOR,
-            checkout=str(tmp_repo)
-        )
-        bash_calls = [c for c in mock_run.call_args_list
-                      if c[0][0][0] == "bash"]
-        assert len(bash_calls) >= 1
-        env = bash_calls[0][1].get("env", {})
-        assert "VENDOR_INSTALL_DIR" not in env
 
     @patch("vendored_install.subprocess.run")
     def test_no_vendor_name_no_install_dir(self, mock_run, tmp_repo, monkeypatch):
@@ -1605,159 +1564,6 @@ class TestCLIRouting:
             assert exc_info.value.code == 1
 
 
-# ── Tests: Dependency Resolution ─────────────────────────────────────────
-
-class TestDependencyResolution:
-    def test_download_deps_returns_dict(self, tmp_path):
-        """download_deps parses deps.json from the vendor checkout."""
-        deps = {"git-semver": {"repo": "mangimangi/git-semver"}}
-        (tmp_path / "deps.json").write_text(json.dumps(deps))
-        assert inst.download_deps(str(tmp_path)) == deps
-
-    def test_download_deps_returns_none_when_missing(self, tmp_path):
-        """download_deps returns None when no deps.json exists."""
-        assert inst.download_deps(str(tmp_path)) is None
-
-    def test_check_deps_all_satisfied(self, tmp_repo):
-        """check_deps returns all deps as satisfied when installed."""
-        configs_dir = tmp_repo / ".vendored" / "configs"
-        configs_dir.mkdir(parents=True)
-        register(tmp_repo, "git-semver", {"repo": "mangimangi/git-semver"})
-
-        deps = {"git-semver": {"repo": "mangimangi/git-semver"}}
-        satisfied, missing = inst.check_deps(deps)
-        assert len(satisfied) == 1
-        assert len(missing) == 0
-        assert satisfied[0][0] == "git-semver"
-
-    def test_check_deps_missing(self, tmp_repo):
-        """check_deps reports missing deps."""
-        deps = {"git-semver": {"repo": "mangimangi/git-semver"}}
-        satisfied, missing = inst.check_deps(deps)
-        assert len(satisfied) == 0
-        assert len(missing) == 1
-        assert missing[0][0] == "git-semver"
-
-    def test_check_deps_by_file_existence(self, tmp_repo):
-        """check_deps finds dep satisfied via manifests/<dep>.version file."""
-        manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True, exist_ok=True)
-        (manifests_dir / "git-semver.version").write_text("1.0.0\n")
-
-        deps = {"git-semver": {"repo": "mangimangi/git-semver"}}
-        satisfied, missing = inst.check_deps(deps)
-        assert len(satisfied) == 1
-        assert len(missing) == 0
-
-    def test_resolve_deps_error_mode_exits(self, tmp_repo):
-        """Missing deps in error mode triggers sys.exit(1)."""
-        deps = {"git-semver": {"repo": "mangimangi/git-semver"}}
-        with pytest.raises(SystemExit) as exc_info:
-            inst.resolve_deps(deps, "token", "error")
-        assert exc_info.value.code == 1
-
-    def test_resolve_deps_warn_mode_continues(self, tmp_repo, capsys):
-        """Missing deps in warn mode prints warning but doesn't exit."""
-        deps = {"git-semver": {"repo": "mangimangi/git-semver"}}
-        inst.resolve_deps(deps, "token", "warn")
-        out = capsys.readouterr().out
-        assert "Warning" in out
-        assert "git-semver" in out
-
-    def test_resolve_deps_skip_mode_noop(self, tmp_repo):
-        """Skip mode does nothing, even with missing deps."""
-        deps = {"git-semver": {"repo": "mangimangi/git-semver"}}
-        # Should not raise
-        inst.resolve_deps(deps, "token", "skip")
-
-    def test_resolve_deps_no_deps_noop(self, tmp_repo):
-        """No deps.json (None) is a no-op."""
-        inst.resolve_deps(None, "token", "error")
-
-    def test_deps_flag_parsed(self):
-        """CLI --deps=warn is parsed correctly."""
-        import argparse
-        parser = argparse.ArgumentParser()
-        parser.add_argument("target")
-        parser.add_argument("--version", default="latest")
-        parser.add_argument("--force", action="store_true")
-        parser.add_argument("--pr", action="store_true")
-        parser.add_argument("--name", default=None)
-        parser.add_argument("--deps", default=None,
-                            choices=["error", "warn", "install", "skip"])
-        args = parser.parse_args(["owner/tool", "--deps=warn"])
-        assert args.deps == "warn"
-
-    def test_deps_config_default(self, tmp_repo):
-        """dependency_mode from per-vendor config used when no CLI flag."""
-        vendor_config = {"repo": "owner/tool", "dependency_mode": "warn"}
-        mode = inst._get_dep_mode(None, vendor_config)
-        assert mode == "warn"
-
-    def test_deps_cli_overrides_config(self, tmp_repo):
-        """CLI flag takes priority over config dependency_mode."""
-        vendor_config = {"repo": "owner/tool", "dependency_mode": "warn"}
-        mode = inst._get_dep_mode("skip", vendor_config)
-        assert mode == "skip"
-
-    def test_write_and_read_deps(self, tmp_repo):
-        """write_deps creates .deps file, read_deps reads it back."""
-        inst.write_deps("tool", ["git-semver", "other-dep"])
-        result = inst.read_deps("tool")
-        assert result == ["git-semver", "other-dep"]
-
-        # Verify file location
-        deps_path = tmp_repo / ".vendored" / "manifests" / "tool.deps"
-        assert deps_path.is_file()
-
-    def test_read_deps_returns_none_when_missing(self, tmp_repo):
-        """read_deps returns None when no .deps file exists."""
-        result = inst.read_deps("nonexistent")
-        assert result is None
-
-    @patch("vendored_install.download_deps")
-    @patch("vendored_install.download_and_run_install")
-    @patch("vendored_install.subprocess.run")
-    def test_deps_cached_after_install(self, mock_run, mock_download_install,
-                                        mock_download_deps, tmp_repo):
-        """After install_existing_vendor, .deps file exists."""
-        # Set up vendor config
-        configs_dir = tmp_repo / ".vendored" / "configs"
-        configs_dir.mkdir(parents=True)
-        register(tmp_repo, "tool", SAMPLE_VENDOR)
-
-        # Set up manifest for current version
-        manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True, exist_ok=True)
-        (manifests_dir / "tool.version").write_text("1.0.0\n")
-
-        # Set up dep vendor as installed
-        register(tmp_repo, "git-semver", {"repo": "mangimangi/git-semver"})
-
-        # Mock version resolution (git ls-remote --tags)
-        mock_run.return_value = MagicMock(
-            returncode=0, stdout=f"{SHA_A}\trefs/tags/v2.0.0\n", stderr="")
-
-        # Mock deps.json download
-        deps = {"git-semver": {"repo": "mangimangi/git-semver"}}
-        mock_download_deps.return_value = deps
-
-        # Mock install.sh
-        mock_download_install.return_value = [".tool/script.sh"]
-        (tmp_repo / ".tool").mkdir(exist_ok=True)
-        (tmp_repo / ".tool" / "script.sh").write_text("#!/bin/bash")
-
-        result = inst.install_existing_vendor(
-            "tool", SAMPLE_VENDOR, "2.0.0", force=True
-        )
-
-        assert result["changed"] is True
-        # .deps file should be written
-        deps_file = manifests_dir / "tool.deps"
-        assert deps_file.is_file()
-        assert "git-semver" in deps_file.read_text()
-
-
 # ── Tests: Schema Handling ────────────────────────────────────────────────
 
 class TestSchemaHandling:
@@ -1816,11 +1622,9 @@ class TestSchemaHandling:
         assert loaded == new_schema
 
     @patch("vendored_install.download_schema")
-    @patch("vendored_install.download_deps")
     @patch("vendored_install.download_and_run_install")
     @patch("vendored_install.subprocess.run")
-    def test_schema_installed_on_update(self, mock_run, mock_download_install,
-                                         mock_download_deps, mock_download_schema,
+    def test_schema_installed_on_update(self, mock_run, mock_download_install, mock_download_schema,
                                          tmp_repo):
         """install_existing_vendor downloads and writes schema."""
         configs_dir = tmp_repo / ".vendored" / "configs"
@@ -1834,7 +1638,6 @@ class TestSchemaHandling:
         mock_run.return_value = MagicMock(
             returncode=0, stdout=f"{SHA_A}\trefs/tags/v2.0.0\n", stderr="")
         mock_download_install.return_value = [".tool/script.sh"]
-        mock_download_deps.return_value = None
 
         schema = {"vendor": "tool", "fields": {"prefix": {"required": True, "type": "string"}}}
         mock_download_schema.return_value = schema
@@ -1855,11 +1658,9 @@ class TestSchemaHandling:
         assert loaded == schema
 
     @patch("vendored_install.download_schema")
-    @patch("vendored_install.download_deps")
     @patch("vendored_install.download_and_run_install")
     @patch("vendored_install.subprocess.run")
-    def test_no_schema_no_file(self, mock_run, mock_download_install,
-                                mock_download_deps, mock_download_schema,
+    def test_no_schema_no_file(self, mock_run, mock_download_install, mock_download_schema,
                                 tmp_repo):
         """install_existing_vendor with no schema skips writing .schema file."""
         configs_dir = tmp_repo / ".vendored" / "configs"
@@ -1873,7 +1674,6 @@ class TestSchemaHandling:
         mock_run.return_value = MagicMock(
             returncode=0, stdout=f"{SHA_A}\trefs/tags/v2.0.0\n", stderr="")
         mock_download_install.return_value = [".tool/script.sh"]
-        mock_download_deps.return_value = None
         mock_download_schema.return_value = None
 
         tool_dir = tmp_path = tmp_repo / ".tool"
@@ -1888,539 +1688,11 @@ class TestSchemaHandling:
         assert not schema_path.exists()
 
 
-# ── Tests: Auto-install mode and cycle detection ─────────────────────────
-
-class TestAutoInstallAndCycleDetection:
-    @patch("vendored_install.install_new_vendor")
-    def test_resolve_deps_install_mode(self, mock_install_new, tmp_repo, capsys):
-        """Missing dep in install mode triggers install_new_vendor call."""
-        mock_install_new.return_value = {"changed": True}
-        deps = {"git-semver": {"repo": "owner/git-semver"}}
-
-        inst.resolve_deps(deps, "token", "install")
-        mock_install_new.assert_called_once()
-        call_args = mock_install_new.call_args
-        assert call_args[0][0] == "owner/git-semver"
-        assert call_args[0][1] == "latest"
-        assert call_args[1]["name"] == "git-semver"
-
-    @patch("vendored_install.check_install_sh")
-    @patch("vendored_install.resolve_version", return_value=res("1.0.0"))
-    def test_auto_install_recursive(self, mock_ver, mock_check_sh,
-                                    tmp_repo, capsys):
-        """dep A depends on dep B: installing A auto-installs B first."""
-        dep_graph = {
-            "owner/dep-a": {"dep-b": "owner/dep-b"},
-            "owner/dep-b": None,
-        }
-        fake_deps, fake_install = _make_fake_install_env(tmp_repo, dep_graph)
-
-        with patch("vendored_install.download_deps", side_effect=fake_deps), \
-             patch("vendored_install.download_and_run_install", side_effect=fake_install):
-            result = inst.install_new_vendor(
-                "owner/dep-a", "latest", "token", deps_mode="install"
-            )
-
-        assert result["changed"] is True
-        manifests_dir = tmp_repo / ".vendored" / "manifests"
-        for name in ["dep-a", "dep-b"]:
-            assert (manifests_dir / f"{name}.version").is_file(), \
-                f"{name} not installed"
-
-    @patch("vendored_install.check_install_sh")
-    @patch("vendored_install.resolve_version", return_value=res("1.0.0"))
-    def test_circular_dependency_detected(self, mock_ver, mock_check_sh,
-                                          tmp_repo):
-        """Circular dep A -> B -> A detected via real recursive path."""
-        dep_graph = {
-            "owner/vendor-a": {"vendor-b": "owner/vendor-b"},
-            "owner/vendor-b": {"vendor-a": "owner/vendor-a"},
-        }
-        fake_deps, fake_install = _make_fake_install_env(tmp_repo, dep_graph)
-
-        with patch("vendored_install.download_deps", side_effect=fake_deps), \
-             patch("vendored_install.download_and_run_install", side_effect=fake_install):
-            with pytest.raises(SystemExit) as exc_info:
-                inst.install_new_vendor(
-                    "owner/vendor-a", "latest", "token", deps_mode="install"
-                )
-        assert exc_info.value.code == 1
-
-    def test_self_dependency_detected(self, tmp_repo):
-        """Vendor that depends on itself is detected as circular."""
-        # install_new_vendor checks repo in installing_set
-        installing_set = ["owner/tool"]
-        with pytest.raises(SystemExit) as exc_info:
-            inst.install_new_vendor("owner/tool", "latest", "token",
-                                    installing_set=installing_set)
-        assert exc_info.value.code == 1
-
-    @patch("vendored_install.check_install_sh")
-    @patch("vendored_install.resolve_version", return_value=res("1.0.0"))
-    def test_installing_set_prevents_revisit(self, mock_ver, mock_check_sh,
-                                             tmp_repo):
-        """Same dep required by two vendors is only installed once via installing_set."""
-        # Diamond: A -> B, A -> C, B -> D, C -> D. D should be installed once.
-        install_calls = []
-        dep_graph = {
-            "owner/a": {"b": "owner/b", "c": "owner/c"},
-            "owner/b": {"d": "owner/d"},
-            "owner/c": {"d": "owner/d"},
-            "owner/d": None,
-        }
-        fake_deps, orig_fake_install = _make_fake_install_env(tmp_repo, dep_graph)
-
-        def tracking_install(repo, version, token, vendor_name=None,
-                             vendor_config=None, **kwargs):
-            install_calls.append(repo)
-            return orig_fake_install(repo, version, token,
-                                     vendor_name=vendor_name,
-                                     vendor_config=vendor_config, **kwargs)
-
-        with patch("vendored_install.download_deps", side_effect=fake_deps), \
-             patch("vendored_install.download_and_run_install", side_effect=tracking_install):
-            inst.install_new_vendor(
-                "owner/a", "latest", "token", deps_mode="install"
-            )
-
-        d_count = install_calls.count("owner/d")
-        assert d_count == 1, f"owner/d installed {d_count} times: {install_calls}"
-
-    @patch("vendored_install.install_new_vendor")
-    def test_auto_install_uses_latest_version(self, mock_install_new, tmp_repo):
-        """Auto-installed deps use 'latest' version."""
-        mock_install_new.return_value = {"changed": True}
-        deps = {"dep": {"repo": "owner/dep"}}
-        inst.resolve_deps(deps, "token", "install")
-        call_args = mock_install_new.call_args
-        assert call_args[0][1] == "latest"
-
-    def test_workflow_template_has_deps_install(self):
-        """install-vendored.yml contains --deps=install."""
-        workflow_path = ROOT / "templates" / "github" / "workflows" / "install-vendored.yml"
-        content = workflow_path.read_text()
-        assert "--deps=install" in content
-
-    @patch("vendored_install.install_new_vendor")
-    def test_resolve_deps_install_passes_private_from_dep_info(
-        self, mock_install_new, tmp_repo, monkeypatch
-    ):
-        """deps.json private field is passed to install_new_vendor."""
-        monkeypatch.setenv("CICD_READ_TOKEN", "read-secret")
-        mock_install_new.return_value = {"changed": True}
-        deps = {"priv-dep": {"repo": "owner/priv-dep", "private": True}}
-
-        inst.resolve_deps(deps, "public-token", "install", private=False)
-        call_kwargs = mock_install_new.call_args[1]
-        assert call_kwargs["private"] is True
-
-    @patch("vendored_install.install_new_vendor")
-    def test_resolve_deps_install_inherits_parent_private(
-        self, mock_install_new, tmp_repo
-    ):
-        """When dep has no private field, inherits parent's private flag."""
-        mock_install_new.return_value = {"changed": True}
-        deps = {"dep": {"repo": "owner/dep"}}
-
-        inst.resolve_deps(deps, "token", "install", private=True)
-        call_kwargs = mock_install_new.call_args[1]
-        assert call_kwargs["private"] is True
-
-    @patch("vendored_install.install_new_vendor")
-    def test_resolve_deps_install_dep_private_overrides_parent(
-        self, mock_install_new, tmp_repo, monkeypatch
-    ):
-        """Per-dep private=false overrides parent's private=true."""
-        monkeypatch.setenv("GH_TOKEN", "gh-token")
-        mock_install_new.return_value = {"changed": True}
-        deps = {"pub-dep": {"repo": "owner/pub-dep", "private": False}}
-
-        inst.resolve_deps(deps, "parent-pat-token", "install", private=True)
-        call_kwargs = mock_install_new.call_args[1]
-        assert call_kwargs["private"] is False
-
-
-# ── Tests: Recursive auto-install integration ────────────────────────────
-
-def _make_fake_install_env(tmp_repo, dep_graph):
-    """Set up mocks for integration-testing recursive install_new_vendor.
-
-    dep_graph maps repo -> {dep_name: dep_repo, ...} (or None for no deps).
-    Each repo gets a fake install.sh that registers itself via config files.
-    Only external I/O is mocked; the actual install_new_vendor recursion
-    through resolve_deps is exercised.
-    """
-    import base64 as b64
-
-    manifests_dir = tmp_repo / ".vendored" / "manifests"
-    manifests_dir.mkdir(parents=True, exist_ok=True)
-    # Create initial empty config.json (load_config needs it before any
-    # per-vendor configs exist in configs/)
-    config_path = tmp_repo / ".vendored" / "config.json"
-    if not config_path.is_file():
-        config_path.write_text(json.dumps({}, indent=2) + "\n")
-
-    def fake_download_deps(checkout):
-        deps = dep_graph.get(_fetched_repo(checkout))
-        if not deps:
-            return None
-        return {name: {"repo": r} for name, r in deps.items()}
-
-    def fake_download_and_run_install(repo, version, token,
-                                       vendor_name=None, vendor_config=None, **kwargs):
-        """Simulate install.sh: write config file and return manifest."""
-        name = vendor_name or repo.split("/")[-1]
-        # install.sh self-registers by writing to config.json
-        config_path = tmp_repo / ".vendored" / "config.json"
-        if config_path.is_file():
-            raw = json.loads(config_path.read_text())
-        else:
-            raw = {}
-        vendors = raw.setdefault("vendors", {})
-        vendors[name] = {
-            "repo": repo,
-            "install_branch": f"chore/install-{name}",
-            "protected": [f".vendored/pkg/{name}/**"],
-        }
-        config_path.write_text(json.dumps(raw, indent=2) + "\n")
-
-        # Create a fake installed file
-        pkg_dir = tmp_repo / ".vendored" / "pkg" / name
-        pkg_dir.mkdir(parents=True, exist_ok=True)
-        (pkg_dir / "main.sh").write_text("#!/bin/bash\n")
-        return [f".vendored/pkg/{name}/main.sh"]
-
-    return fake_download_deps, fake_download_and_run_install
-
-
-class TestRecursiveAutoInstallIntegration:
-    """Integration tests for recursive dep chain auto-install.
-
-    These tests do NOT mock install_new_vendor — instead they mock only
-    the external I/O (GitHub API calls, install.sh execution) so the
-    real install_new_vendor -> resolve_deps -> install_new_vendor
-    recursion is exercised.
-    """
-
-    @patch("vendored_install.check_install_sh")
-    @patch("vendored_install.resolve_version", return_value=res("1.0.0"))
-    def test_linear_chain_a_depends_on_b(
-        self, mock_ver, mock_check_sh, tmp_repo
-    ):
-        """A depends on B: installing A auto-installs B first."""
-        dep_graph = {
-            "owner/a": {"b": "owner/b"},
-            "owner/b": None,
-        }
-        fake_deps, fake_install = _make_fake_install_env(tmp_repo, dep_graph)
-
-        with patch("vendored_install.download_deps", side_effect=fake_deps), \
-             patch("vendored_install.download_and_run_install", side_effect=fake_install):
-            result = inst.install_new_vendor(
-                "owner/a", "latest", "token", deps_mode="install"
-            )
-
-        assert result["changed"] is True
-        # Both vendors should be registered (manifests + version written)
-        manifests_dir = tmp_repo / ".vendored" / "manifests"
-        for name in ["a", "b"]:
-            assert (manifests_dir / f"{name}.version").is_file(), \
-                f"{name} not installed"
-            assert (manifests_dir / f"{name}.files").is_file(), \
-                f"{name} manifest missing"
-        # Deps cached for A
-        deps_file = manifests_dir / "a.deps"
-        assert deps_file.is_file()
-        assert "b" in deps_file.read_text()
-
-    @patch("vendored_install.check_install_sh")
-    @patch("vendored_install.resolve_version", return_value=res("1.0.0"))
-    def test_three_level_chain_a_b_c(
-        self, mock_ver, mock_check_sh, tmp_repo
-    ):
-        """A depends on B, B depends on C: all three get installed."""
-        dep_graph = {
-            "owner/a": {"b": "owner/b"},
-            "owner/b": {"c": "owner/c"},
-            "owner/c": None,
-        }
-        fake_deps, fake_install = _make_fake_install_env(tmp_repo, dep_graph)
-
-        with patch("vendored_install.download_deps", side_effect=fake_deps), \
-             patch("vendored_install.download_and_run_install", side_effect=fake_install):
-            result = inst.install_new_vendor(
-                "owner/a", "latest", "token", deps_mode="install"
-            )
-
-        assert result["changed"] is True
-        manifests_dir = tmp_repo / ".vendored" / "manifests"
-        for name in ["a", "b", "c"]:
-            assert (manifests_dir / f"{name}.version").is_file(), \
-                f"{name} not installed"
-
-    @patch("vendored_install.check_install_sh")
-    @patch("vendored_install.resolve_version", return_value=res("1.0.0"))
-    def test_diamond_deps_installed_once(
-        self, mock_ver, mock_check_sh, tmp_repo
-    ):
-        """Diamond: A->B, A->C, B->D, C->D. D installed once, not twice."""
-        install_calls = []
-        dep_graph = {
-            "owner/a": {"b": "owner/b", "c": "owner/c"},
-            "owner/b": {"d": "owner/d"},
-            "owner/c": {"d": "owner/d"},
-            "owner/d": None,
-        }
-        fake_deps, orig_fake_install = _make_fake_install_env(tmp_repo, dep_graph)
-
-        def tracking_install(repo, version, token, vendor_name=None,
-                             vendor_config=None, **kwargs):
-            install_calls.append(repo)
-            return orig_fake_install(repo, version, token,
-                                     vendor_name=vendor_name,
-                                     vendor_config=vendor_config, **kwargs)
-
-        with patch("vendored_install.download_deps", side_effect=fake_deps), \
-             patch("vendored_install.download_and_run_install", side_effect=tracking_install):
-            result = inst.install_new_vendor(
-                "owner/a", "latest", "token", deps_mode="install"
-            )
-
-        assert result["changed"] is True
-        # D should appear in install_calls only once (second time it's
-        # already registered so check_deps sees it as satisfied)
-        d_count = install_calls.count("owner/d")
-        assert d_count == 1, f"owner/d installed {d_count} times: {install_calls}"
-
-    @patch("vendored_install.check_install_sh")
-    @patch("vendored_install.resolve_version", return_value=res("1.0.0"))
-    def test_circular_chain_detected_in_real_recursion(
-        self, mock_ver, mock_check_sh, tmp_repo
-    ):
-        """Circular A->B->A detected via installing_set in real recursion."""
-        dep_graph = {
-            "owner/a": {"b": "owner/b"},
-            "owner/b": {"a": "owner/a"},
-        }
-        fake_deps, fake_install = _make_fake_install_env(tmp_repo, dep_graph)
-
-        with patch("vendored_install.download_deps", side_effect=fake_deps), \
-             patch("vendored_install.download_and_run_install", side_effect=fake_install):
-            with pytest.raises(SystemExit) as exc_info:
-                inst.install_new_vendor(
-                    "owner/a", "latest", "token", deps_mode="install"
-                )
-            assert exc_info.value.code == 1
-
-    @patch("vendored_install.check_install_sh")
-    @patch("vendored_install.resolve_version", return_value=res("1.0.0"))
-    def test_installing_set_threaded_through_chain(
-        self, mock_ver, mock_check_sh, tmp_repo
-    ):
-        """installing_set accumulates repos across the recursive chain."""
-        captured_sets = []
-        dep_graph = {
-            "owner/a": {"b": "owner/b"},
-            "owner/b": {"c": "owner/c"},
-            "owner/c": None,
-        }
-        fake_deps, orig_fake_install = _make_fake_install_env(tmp_repo, dep_graph)
-
-        orig_install_new = inst.install_new_vendor
-
-        def spy_install_new(repo, version, token, **kwargs):
-            # Capture the installing_set at entry
-            iset = kwargs.get("installing_set")
-            if iset is not None:
-                captured_sets.append((repo, list(iset)))
-            return orig_install_new(repo, version, token, **kwargs)
-
-        with patch("vendored_install.download_deps", side_effect=fake_deps), \
-             patch("vendored_install.download_and_run_install", side_effect=orig_fake_install), \
-             patch("vendored_install.install_new_vendor", side_effect=spy_install_new):
-            spy_install_new("owner/a", "latest", "token",
-                            deps_mode="install", installing_set=None)
-
-        # B should see A already in installing_set, C should see A and B
-        repos_seen = {repo: iset for repo, iset in captured_sets}
-        if "owner/b" in repos_seen:
-            assert "owner/a" in repos_seen["owner/b"]
-        if "owner/c" in repos_seen:
-            assert "owner/a" in repos_seen["owner/c"]
-            assert "owner/b" in repos_seen["owner/c"]
-
-
-# ── Tests: Topological sort ──────────────────────────────────────────────
-
-class TestTopologicalSort:
-    def test_topo_sort_no_deps(self, tmp_repo):
-        """All vendors independent -> alphabetical order."""
-        vendors = {"c-tool": {}, "a-tool": {}, "b-tool": {}}
-        result = inst.topological_sort(vendors)
-        assert result == ["a-tool", "b-tool", "c-tool"]
-
-    def test_topo_sort_linear(self, tmp_repo):
-        """A depends on B -> B before A."""
-        manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True, exist_ok=True)
-        (manifests_dir / "vendor-a.deps").write_text("vendor-b\n")
-
-        vendors = {"vendor-a": {}, "vendor-b": {}}
-        result = inst.topological_sort(vendors)
-        assert result.index("vendor-b") < result.index("vendor-a")
-
-    def test_topo_sort_diamond(self, tmp_repo):
-        """A depends on B and C, B depends on D, C depends on D -> D first."""
-        manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True, exist_ok=True)
-        (manifests_dir / "a.deps").write_text("b\nc\n")
-        (manifests_dir / "b.deps").write_text("d\n")
-        (manifests_dir / "c.deps").write_text("d\n")
-
-        vendors = {"a": {}, "b": {}, "c": {}, "d": {}}
-        result = inst.topological_sort(vendors)
-        assert result.index("d") < result.index("b")
-        assert result.index("d") < result.index("c")
-        assert result.index("b") < result.index("a")
-        assert result.index("c") < result.index("a")
-
-    def test_topo_sort_cycle_detected(self, tmp_repo):
-        """A depends on B, B depends on A -> sys.exit(1)."""
-        manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True, exist_ok=True)
-        (manifests_dir / "a.deps").write_text("b\n")
-        (manifests_dir / "b.deps").write_text("a\n")
-
-        vendors = {"a": {}, "b": {}}
-        with pytest.raises(SystemExit) as exc_info:
-            inst.topological_sort(vendors)
-        assert exc_info.value.code == 1
-
-    def test_topo_sort_missing_dep_ignored(self, tmp_repo):
-        """Dep not installed -> no edge, no crash."""
-        manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True, exist_ok=True)
-        (manifests_dir / "a.deps").write_text("not-installed\n")
-
-        vendors = {"a": {}}
-        result = inst.topological_sort(vendors)
-        assert result == ["a"]
-
-    def test_topo_sort_single_vendor(self, tmp_repo):
-        """One vendor returns [vendor]."""
-        vendors = {"only-one": {}}
-        result = inst.topological_sort(vendors)
-        assert result == ["only-one"]
-
-    @patch("vendored_install.topological_sort")
-    @patch("vendored_install.install_existing_vendor")
-    @patch("vendored_install.output_results")
-    def test_install_all_uses_topo_sort(self, mock_output, mock_update,
-                                         mock_topo, make_config):
-        """install all calls topological_sort."""
-        mock_topo.return_value = ["tool"]
-        mock_update.return_value = {"vendor": "tool", "old_version": "1.0.0",
-                                     "new_version": "2.0.0", "changed": True}
-        make_config({"vendors": {"tool": SAMPLE_VENDOR}})
-
-        with patch("sys.argv", ["install", "all"]):
-            inst.main()
-        mock_topo.assert_called_once()
-
-
-# ── Tests: run_post_install_hook ─────────────────────────────────────────
-
-class TestRunPostInstallHook:
-    def test_runs_hook_when_exists(self, tmp_repo):
-        """Runs post-install.sh and writes version stamp."""
-        install_dir = str(tmp_repo / ".vendored" / "pkg" / "tool")
-        hooks_dir = tmp_repo / ".vendored" / "pkg" / "tool" / "hooks"
-        hooks_dir.mkdir(parents=True)
-        hook_script = hooks_dir / "post-install.sh"
-        hook_script.write_text("#!/bin/bash\necho hook-ran\n")
-        hook_script.chmod(0o755)
-
-        # Create .git/ so the hook runs
-        (tmp_repo / ".git").mkdir()
-        (tmp_repo / ".vendored" / "manifests").mkdir(parents=True, exist_ok=True)
-
-        inst.run_post_install_hook("tool", install_dir, "1.0.0")
-
-        stamp = tmp_repo / ".vendored" / "manifests" / "tool.post-installed"
-        assert stamp.exists()
-        assert stamp.read_text().strip() == "1.0.0"
-
-    def test_skips_when_no_hook(self, tmp_repo):
-        """Skips silently when no post-install.sh exists."""
-        install_dir = str(tmp_repo / ".vendored" / "pkg" / "tool")
-        (tmp_repo / ".vendored" / "pkg" / "tool").mkdir(parents=True)
-        (tmp_repo / ".git").mkdir()
-
-        # Should not raise
-        inst.run_post_install_hook("tool", install_dir, "1.0.0")
-
-        stamp = tmp_repo / ".vendored" / "manifests" / "tool.post-installed"
-        assert not stamp.exists()
-
-    def test_skips_when_no_git(self, tmp_repo):
-        """Skips when .git/ does not exist."""
-        install_dir = str(tmp_repo / ".vendored" / "pkg" / "tool")
-        hooks_dir = tmp_repo / ".vendored" / "pkg" / "tool" / "hooks"
-        hooks_dir.mkdir(parents=True)
-        (hooks_dir / "post-install.sh").write_text("#!/bin/bash\necho nope\n")
-
-        inst.run_post_install_hook("tool", install_dir, "1.0.0")
-
-        stamp = tmp_repo / ".vendored" / "manifests" / "tool.post-installed"
-        assert not stamp.exists()
-
-    def test_skips_when_no_install_dir(self, tmp_repo):
-        """Skips for dogfood vendors (install_dir is None)."""
-        inst.run_post_install_hook("tool", None, "1.0.0")
-
-    def test_sets_env_vars(self, tmp_repo):
-        """Sets VENDOR_NAME, VENDOR_PKG_DIR, PROJECT_DIR env vars."""
-        install_dir = str(tmp_repo / ".vendored" / "pkg" / "tool")
-        hooks_dir = tmp_repo / ".vendored" / "pkg" / "tool" / "hooks"
-        hooks_dir.mkdir(parents=True)
-        # Script that writes env vars to a file for verification
-        env_out = tmp_repo / "env_output.txt"
-        hook_script = hooks_dir / "post-install.sh"
-        hook_script.write_text(
-            f'#!/bin/bash\necho "$VENDOR_NAME|$VENDOR_PKG_DIR|$PROJECT_DIR" > {env_out}\n'
-        )
-        hook_script.chmod(0o755)
-
-        (tmp_repo / ".git").mkdir()
-        (tmp_repo / ".vendored" / "manifests").mkdir(parents=True, exist_ok=True)
-
-        inst.run_post_install_hook("tool", install_dir, "1.0.0")
-
-        parts = env_out.read_text().strip().split("|")
-        assert parts[0] == "tool"
-        assert parts[1] == os.path.abspath(install_dir)
-        assert parts[2] == os.path.abspath(str(tmp_repo))
-
-    def test_exits_on_hook_failure(self, tmp_repo):
-        """Exits with error if post-install.sh fails."""
-        install_dir = str(tmp_repo / ".vendored" / "pkg" / "tool")
-        hooks_dir = tmp_repo / ".vendored" / "pkg" / "tool" / "hooks"
-        hooks_dir.mkdir(parents=True)
-        hook_script = hooks_dir / "post-install.sh"
-        hook_script.write_text("#!/bin/bash\nexit 1\n")
-        hook_script.chmod(0o755)
-
-        (tmp_repo / ".git").mkdir()
-
-        with pytest.raises(SystemExit):
-            inst.run_post_install_hook("tool", install_dir, "1.0.0")
-
-
 # ── Tests: list_vendors ──────────────────────────────────────────────────
 
 class TestListVendors:
     def test_lists_vendors_alphabetically(self, tmp_repo, capsys):
-        """Lists vendors sorted alphabetically when no deps."""
+        """Lists vendors sorted by name."""
         manifests = tmp_repo / ".vendored" / "manifests"
         manifests.mkdir(parents=True)
         (manifests / "beta.version").write_text("1.0.0\n")
@@ -2430,18 +1702,15 @@ class TestListVendors:
         output = capsys.readouterr().out.strip().split("\n")
         assert output == ["alpha", "beta"]
 
-    def test_lists_vendors_in_dependency_order(self, tmp_repo, capsys):
-        """Lists vendors respecting dependency order."""
+    def test_lists_git_vendored_first(self, tmp_repo, capsys):
         manifests = tmp_repo / ".vendored" / "manifests"
         manifests.mkdir(parents=True)
-        (manifests / "app.version").write_text("1.0.0\n")
-        (manifests / "lib.version").write_text("1.0.0\n")
-        # app depends on lib
-        (manifests / "app.deps").write_text("lib\n")
+        for name in ("tool", "git-vendored", "a-tool"):
+            (manifests / f"{name}.version").write_text("1.0.0\n")
 
         inst.list_vendors()
         output = capsys.readouterr().out.strip().split("\n")
-        assert output == ["lib", "app"]
+        assert output == ["git-vendored", "a-tool", "tool"]
 
     def test_empty_manifests_dir(self, tmp_repo, capsys):
         """Outputs nothing when no vendors installed."""
@@ -2460,18 +1729,6 @@ class TestListVendors:
 # ── Tests: gh API decoding edge cases ────────────────────────────────────
 
 class TestCheckoutReaders:
-    def test_download_deps_invalid_json_returns_none(self, tmp_path):
-        """A deps.json that isn't valid JSON is treated as no deps."""
-        (tmp_path / "deps.json").write_text("{not json")
-        assert inst.download_deps(str(tmp_path)) is None
-
-    def test_download_deps_missing_returns_none(self, tmp_path):
-        assert inst.download_deps(str(tmp_path)) is None
-
-    def test_download_deps_reads_checkout(self, tmp_path):
-        (tmp_path / "deps.json").write_text('{"a": {"repo": "o/a"}}')
-        assert inst.download_deps(str(tmp_path)) == {"a": {"repo": "o/a"}}
-
     def test_download_schema_invalid_json_returns_none(self, tmp_path):
         """A config.schema that isn't valid JSON is treated as no schema."""
         (tmp_path / "templates").mkdir()
@@ -2492,23 +1749,6 @@ class TestCheckoutReaders:
         assert "Expected install.sh at repository root." in out
         (tmp_path / "install.sh").write_text("#!/bin/bash\n")
         inst.check_install_sh(str(tmp_path), "owner/tool")
-
-
-# ── Tests: dependency mode and missing-repo deps ─────────────────────────
-
-class TestDepModeAndMissingRepo:
-    def test_dep_mode_defaults_to_error_without_config(self):
-        assert inst._get_dep_mode(None, None) == "error"
-        assert inst._get_dep_mode(None, {}) == "error"
-
-    def test_install_mode_dep_without_repo_exits(self, tmp_repo, capsys):
-        """deps.json entry with no repo can't be auto-installed."""
-        with patch("vendored_install.install_new_vendor") as mock_new:
-            with pytest.raises(SystemExit) as exc_info:
-                inst.resolve_deps({"broken": {}}, "token", "install")
-        assert exc_info.value.code == 1
-        mock_new.assert_not_called()
-        assert "Dependency 'broken' has no repo field" in capsys.readouterr().out
 
 
 # ── Tests: download_and_run_install contract ─────────────────────────────
@@ -2586,21 +1826,6 @@ class TestDownloadAndRunInstall:
         assert "install.sh failed for owner/tool (exit 3)" in captured.out
 
 
-class TestPostInstallHookStderr:
-    def test_hook_stderr_relayed(self, tmp_repo, capsys):
-        install_dir = str(tmp_repo / ".vendored" / "pkg" / "tool")
-        hooks_dir = tmp_repo / ".vendored" / "pkg" / "tool" / "hooks"
-        hooks_dir.mkdir(parents=True)
-        (hooks_dir / "post-install.sh").write_text(
-            "#!/bin/bash\necho hook-warning >&2\n")
-        (tmp_repo / ".git").mkdir()
-
-        inst.run_post_install_hook("tool", install_dir, "1.0.0")
-        assert "hook-warning" in capsys.readouterr().err
-        stamp = tmp_repo / ".vendored" / "manifests" / "tool.post-installed"
-        assert stamp.read_text().strip() == "1.0.0"
-
-
 # ── Tests: install_new_vendor auto-registration ──────────────────────────
 
 class TestInstallNewVendorAutoRegister:
@@ -2614,7 +1839,6 @@ class TestInstallNewVendorAutoRegister:
 
         with patch("vendored_install.check_install_sh"), \
              patch("vendored_install.resolve_version", return_value=res("1.2.0")), \
-             patch("vendored_install.download_deps", return_value=None), \
              patch("vendored_install.download_and_run_install",
                    side_effect=fake_install), \
              patch("vendored_install.download_schema",
@@ -2667,11 +1891,10 @@ class TestInstallNewVendorAutoRegister:
         assert written == schema
         assert "allowed: .tool/config.json" in capsys.readouterr().out
 
-    @patch("vendored_install.download_deps", return_value=None)
     @patch("vendored_install.resolve_version", return_value=res("1.0.0"))
     @patch("vendored_install.check_install_sh")
     def test_name_already_registered_exits(self, mock_sh,
-                                           mock_ver, mock_deps,
+                                           mock_ver,
                                            make_config, capsys):
         make_config({"vendors": {"tool": {"repo": "other/tool"}}})
         with patch("vendored_install.download_and_run_install") as mock_dl:
@@ -2680,16 +1903,6 @@ class TestInstallNewVendorAutoRegister:
         assert exc_info.value.code == 1
         mock_dl.assert_not_called()
         assert "Vendor 'tool' is already registered." in capsys.readouterr().out
-
-
-class TestInstallExistingVendorCycle:
-    def test_repo_already_in_chain_exits(self, tmp_repo, capsys):
-        with pytest.raises(SystemExit) as exc_info:
-            inst.install_existing_vendor("tool", SAMPLE_VENDOR, "latest",
-                                         installing_set=["owner/app", "owner/tool"])
-        assert exc_info.value.code == 1
-        assert ("Circular dependency detected: owner/app -> owner/tool -> owner/tool"
-                in capsys.readouterr().out)
 
 
 # ── Tests: PR push failure ───────────────────────────────────────────────
@@ -2823,8 +2036,7 @@ def _fake_install_sh(tmp_repo, vendor_block=NEW_CICD_VENDOR, files=NEW_CICD_FILE
 
 
 def _upgrade(tmp_repo, registry, **fake_kwargs):
-    with patch("vendored_install.download_deps", return_value=None), \
-         patch("vendored_install.download_schema", return_value=None), \
+    with patch("vendored_install.download_schema", return_value=None), \
          patch("vendored_install.resolve_version", return_value=res("0.0.4")), \
          patch("vendored_install.get_auth_token", return_value="token"), \
          patch("vendored_install.download_and_run_install",
@@ -2856,15 +2068,13 @@ class TestRegistryRefresh:
         assert text == CICD_PROJECT_CONFIG
 
     def test_repo_owned_fields_survive(self, tmp_repo):
-        old = dict(OLD_CICD_REGISTRY, private=True, automerge=True,
-                   dependency_mode="warn")
+        old = dict(OLD_CICD_REGISTRY, private=True, automerge=True)
         _setup_cicd_repo(tmp_repo, old)
         shipped = dict(NEW_CICD_VENDOR, private=False, automerge=False)
         _upgrade(tmp_repo, dict(old), vendor_block=shipped)
         reg = _registry(tmp_repo)
         assert reg["private"] is True
         assert reg["automerge"] is True
-        assert reg["dependency_mode"] == "warn"
         assert reg["allowed"] == NEW_CICD_VENDOR["allowed"]
 
     def test_repo_owned_field_not_taken_from_shipped(self, tmp_repo):
@@ -2874,13 +2084,12 @@ class TestRegistryRefresh:
         assert "private" not in _registry(tmp_repo)
 
     def test_vendor_owned_field_removed_when_not_shipped(self, tmp_repo):
-        old = dict(OLD_CICD_REGISTRY, support={"issues": "x"})
+        old = dict(OLD_CICD_REGISTRY)
         _setup_cicd_repo(tmp_repo, old)
         shipped = {k: v for k, v in NEW_CICD_VENDOR.items() if k != "allowed"}
         _upgrade(tmp_repo, dict(old), vendor_block=shipped)
         reg = _registry(tmp_repo)
         assert "allowed" not in reg
-        assert "support" not in reg
 
     def test_repo_falls_back_to_existing(self, tmp_repo):
         _setup_cicd_repo(tmp_repo, OLD_CICD_REGISTRY)
@@ -2924,8 +2133,7 @@ class TestRegistryRefresh:
             raw["_vendor"] = NEW_CICD_VENDOR
             path.write_text(json.dumps(raw))
             return None
-        with patch("vendored_install.download_deps", return_value=None), \
-             patch("vendored_install.download_schema", return_value=None), \
+        with patch("vendored_install.download_schema", return_value=None), \
              patch("vendored_install.resolve_version", return_value=res("0.0.4")), \
              patch("vendored_install.get_auth_token", return_value="t"), \
              patch("vendored_install.download_and_run_install", side_effect=_run):
@@ -2951,8 +2159,7 @@ class TestRegistryRefresh:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps({"_vendor": NEW_CICD_VENDOR, "jobs": {}}))
             return None
-        with patch("vendored_install.download_deps", return_value=None), \
-             patch("vendored_install.download_schema", return_value=None), \
+        with patch("vendored_install.download_schema", return_value=None), \
              patch("vendored_install.resolve_version", return_value=res("0.0.5")), \
              patch("vendored_install.get_auth_token", return_value="t"), \
              patch("vendored_install.download_and_run_install", side_effect=_run):
@@ -2968,8 +2175,7 @@ class TestRegistryRefresh:
         def _run(*a, **k):
             path.unlink()
             return None
-        with patch("vendored_install.download_deps", return_value=None), \
-             patch("vendored_install.download_schema", return_value=None), \
+        with patch("vendored_install.download_schema", return_value=None), \
              patch("vendored_install.resolve_version", return_value=res("0.0.4")), \
              patch("vendored_install.get_auth_token", return_value="t"), \
              patch("vendored_install.download_and_run_install", side_effect=_run):
@@ -3062,8 +2268,6 @@ class TestInstallBranchFromBeforeTheUpdate:
     def _base(self, tmp_repo):
         self._git(tmp_repo, "init", "-q", "-b", "main")
         _setup_cicd_repo(tmp_repo, OLD_CICD_REGISTRY)
-        (tmp_repo / ".vendored/manifests/git-cicd.post-installed").write_text(
-            "0.0.2\n")
         self._git(tmp_repo, "add", "-A")
         self._git(tmp_repo, "commit", "-qm", "base")
 
@@ -3074,8 +2278,6 @@ class TestInstallBranchFromBeforeTheUpdate:
         self._base(tmp_repo)
         result = _upgrade(tmp_repo, dict(OLD_CICD_REGISTRY),
                           vendor_block=shipped)
-        (tmp_repo / ".vendored/manifests/git-cicd.post-installed").write_text(
-            "0.0.4\n")
         assert _registry(tmp_repo)["install_branch"] == \
             shipped["install_branch"]
         assert _registry(tmp_repo)["allowed"] == shipped["allowed"]
@@ -3433,11 +2635,11 @@ class TestVendorArgument:
     def test_owner_repo_of_registered_vendor_updates(self, make_config):
         make_config({"vendors": {"git-cicd": NEW_CICD_VENDOR}})
         update, add, _ = self._run(["owner/git-cicd", "--version", "0.0.4",
-                                    "--force", "--deps", "install"])
+                                    "--force"])
         add.assert_not_called()
         args, kwargs = update.call_args
         assert args == ("git-cicd", NEW_CICD_VENDOR, "0.0.4", True)
-        assert kwargs == {"deps_mode": "install", "allow_labelled": False}
+        assert kwargs == {"allow_labelled": False}
 
     def test_owner_repo_registered_under_other_name_updates(self, make_config):
         make_config({"vendors": {"cicd": NEW_CICD_VENDOR}})
@@ -3830,8 +3032,7 @@ class TestUnregisteredConfig:
             p.write_text("# v2\n")
             return [".tool/bin"]
 
-        with patch("vendored_install.download_deps", return_value=None), \
-             patch("vendored_install.download_schema", return_value=None), \
+        with patch("vendored_install.download_schema", return_value=None), \
              patch("vendored_install.resolve_version", return_value=res("2.0.0")), \
              patch("vendored_install.get_auth_token", return_value=None), \
              patch("vendored_install.download_and_run_install",
