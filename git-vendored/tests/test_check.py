@@ -136,7 +136,7 @@ class TestMatchesAnyPattern:
 
     @pytest.mark.parametrize("pattern,inside,outside", [
         # the registries' and docs' shapes (git-vendored/templates/config.json,
-        # docs/vendor-install-dir-guide.md, the shipped registries)
+        # docs/writing-a-vendor.md, the shipped registries)
         (".vendored/**", [".vendored/install", ".vendored/pkg/x/y.json"],
          ["README.md", ".vendoredx/a", "a/.vendored/b"]),
         (".vendored/pkg/git-cicd/**", [".vendored/pkg/git-cicd/git-cicd",

@@ -55,5 +55,10 @@
     {"name": "GITHUB_BASE_REF", "access": "r", "description": "a pull request's target branch"}
   ],
   "requires": "git-host.requires.json",
-  "docs": ["README.md", "docs/README.md", "docs/adoption.md", "docs/vendor-install-dir-guide.md"]
+  "docs": [
+    "README.md", "docs/adding.md", "docs/updating.md", "docs/removing.md", "docs/jobs.md",
+    "docs/tokens.md", "docs/labels.md", "docs/overrides.md", "docs/protection.md",
+    "docs/registry.md", "docs/layout.md", "docs/writing-a-vendor.md", "docs/refused-install.md",
+    "docs/cli.md"
+  ]
 }

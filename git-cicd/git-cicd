@@ -3584,7 +3584,7 @@ def start_run(root, job, repo=None, branch=None, inputs=None):
 # adapter: GitHub" below, reading host facts) and reports each difference,
 # and each fact it could not read as unknown. It only reads.
 
-# Exit codes of workspace check (the table is in the README and in --help).
+# Exit codes of workspace check (the table is in docs/workspace.md and in --help).
 EXIT_OK = 0        # everything met
 EXIT_FINDING = 1   # a difference or a conflict
 EXIT_USAGE = 2     # a file or the command line is wrong
@@ -4686,7 +4686,7 @@ def github_failure(status, text):
 # event. `return_run_details` asks for the run's id and link in the answer
 # (200); without them GitHub answers 204.
 GITHUB_DISPATCH_PATH = "/repos/{path}/actions/workflows/{workflow}/dispatches"
-# The token's permission, in GitHub's words (and the README's).
+# The token's permission, in GitHub's words (and docs/host-facts.md's).
 GITHUB_PERMISSION = ('the repository permission "Actions: Read and write" '
                      "(a fine-grained token) or the repo scope (a classic "
                      "token)")
@@ -4759,7 +4759,7 @@ GITHUB_PAGE = 100           # items per page
 GITHUB_MAX_PAGES = 20       # a listing longer than this is cut short
 GITHUB_TIMEOUT = 30
 
-# What a token needs to read each fact (the README's token-permissions
+# What a token needs to read each fact (docs/host-facts.md's token-permissions
 # table says the same, word for word).
 GITHUB_NEEDS = {
     "repository.visibility": "Metadata: read",

@@ -156,7 +156,7 @@ Start update-vendored in every repository of a workspace that needs it.
 .vendored/pkg/git-vendored/update-vendored-workspace - shipped by
 git-vendored: the step of the `update-vendored-workspace` job in
 .vendored/pkg/git-vendored/jobs.json (a git-cicd job a workspace takes with
-an include line; see git-vendored's README, "The jobs git-vendored ships").
+an include line; see git-vendored's docs/jobs.md).
 Run it from the workspace's root. It takes no arguments.
 
 The repositories are the workspace's own list, as git-cicd gives it:

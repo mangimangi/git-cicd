@@ -342,7 +342,7 @@ class TestPieces:
         cfg.write_text(json.dumps({"_vendor": {"private": True}}))
         assert inst._hv_registry() == {}
 
-    # The one token order (README, "Tokens"): private CICD_READ_TOKEN,
+    # The one token order (docs/tokens.md): private CICD_READ_TOKEN,
     # CICD_WRITE_TOKEN; public GITHUB_TOKEN, GH_TOKEN. The
     # handover picks as the installer's get_auth_token does.
     @pytest.mark.parametrize("env, private, public", [

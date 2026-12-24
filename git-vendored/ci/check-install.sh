@@ -146,7 +146,7 @@
 #              on chore/install-vendors (the branch of an update of more
 #              than one vendor).
 #              The scratch's include line limits update-vendored to
-#              $REGEN_LIMIT, the line git-vendored's README gives.
+#              $REGEN_LIMIT, the line git-vendored's docs/jobs.md gives.
 #   package, root, package-labelled, package-override, package-bare - the
 #              vendors of a repository with packages (gv-38d8.5), each from a scratch vendor repository
 #              the case builds with `git init` inside its scratch and reads
@@ -264,7 +264,7 @@ CICD_SPEC="mangimangi/git-cicd"
 CICD_PACKAGE="git-cicd"
 CICD=".vendored/pkg/git-cicd/git-cicd"
 REGEN_WORKFLOW=".github/workflows/git-cicd-manual-update-vendored.yml"
-# update-vendored's include-line limit: the line the README gives.
+# update-vendored's include-line limit: the line docs/jobs.md gives.
 REGEN_LIMIT='["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]'
 # refused-header: the placeholder a session's token variables hold, and the
 # credential its git proxy takes (git's credential helper gives it).

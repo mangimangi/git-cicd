@@ -23,7 +23,8 @@
 #                 VERSION and the programs whose --help the site shows
 #                 (test_contracts, test_docs_build, test_include_on,
 #                 test_package_versions); ci/*.sh (its bats) and ci/check-upgrade
-#                 (is executable); all of .vendored/ (test_own_jobs archives
+#                 (is executable); the root's README.md and AGENTS.md
+#                 (test_documents); all of .vendored/ (test_own_jobs archives
 #                 it, test_install installs with it); .github/workflows/ (the
 #                 committed workflows are what generate writes)
 #   git-vendored  git-cicd/git-cicd and git-cicd/templates/workflows/

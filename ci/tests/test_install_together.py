@@ -222,7 +222,7 @@ def test_after_the_update_a_scheduled_job_can_be_taken_by_hand_only(
 
 def test_after_the_update_publish_docs_can_be_taken(released):
     """The job git-cicd ships since 0.14.0, which the released 0.8.2 does
-    not have, taken with the paths the README's include line gives."""
+    not have, taken with the paths docs/site.md's include line gives."""
     for package in RELEASED:
         released.install(package, None)
     released.ok("generate")

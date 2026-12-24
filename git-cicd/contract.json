@@ -50,5 +50,10 @@
     {"name": "GITHUB_TOKEN", "access": "r", "description": "the workflow's token, kept out of output"}
   ],
   "requires": "git-host.requires.json",
-  "docs": ["README.md", "docs/what-a-run-costs.md"]
+  "docs": [
+    "README.md", "docs/config.md", "docs/secrets-and-permissions.md", "docs/inputs.md",
+    "docs/include.md", "docs/when-a-job-runs.md", "docs/scripts.md", "docs/report.md",
+    "docs/workflows.md", "docs/what-a-run-costs.md", "docs/start.md", "docs/check-locally.md",
+    "docs/workspace.md", "docs/host-facts.md", "docs/site.md", "docs/installing.md", "docs/cli.md"
+  ]
 }

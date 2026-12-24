@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.10.1] - 2026-12-24
+
+### Changed
+- The README is an introduction; its reference is one page per subject under `docs/`, with the vendor contract in `docs/writing-a-vendor.md` in place of `docs/adoption.md` and `docs/vendor-install-dir-guide.md`. No behaviour changes (gcd-0c92)
+
 ## [0.10.0] - 2026-12-24
 
 ### Upgrading
@@ -76,7 +81,7 @@
 ## [0.7.5] - 2026-12-22
 
 ### Fixed
-- fixed: `.vendored/check` matches `protected` and `allowed` patterns (and a manifest's or registry's paths) with one path matcher, stated in its docstring and in README, "Protection Rules" ([path patterns](README.md#path-patterns)): `*` matches any characters within one path segment (never `/`), `?` one character other than `/`, `**` any number of segments (a trailing `dir/**` everything under `dir`; a `**/` segment may also match no directory, so `docs/**/*.md` matches `docs/a.md`), everything else literal, the pattern matching the whole path. There is no fallback to the file's name: before, a pattern with `**` that did not match was tried again on the file's basename, so `a/**/b/**/x.py` matched `a/d/x.py` (idea check-double-star-over-match). `fnmatch` is no longer used (gcd-4f9f.3)
+- fixed: `.vendored/check` matches `protected` and `allowed` patterns (and a manifest's or registry's paths) with one path matcher, stated in its docstring and in its documentation ([path patterns](docs/protection.md#path-patterns)): `*` matches any characters within one path segment (never `/`), `?` one character other than `/`, `**` any number of segments (a trailing `dir/**` everything under `dir`; a `**/` segment may also match no directory, so `docs/**/*.md` matches `docs/a.md`), everything else literal, the pattern matching the whole path. There is no fallback to the file's name: before, a pattern with `**` that did not match was tried again on the file's basename, so `a/**/b/**/x.py` matched `a/d/x.py` (idea check-double-star-over-match). `fnmatch` is no longer used (gcd-4f9f.3)
 
 ### Changed
 - changed: `*` no longer crosses `/`: `.vendored/*` does not match `.vendored/a/b`, and `.github/workflows/git-cicd-*.yml` matches `.github/workflows/git-cicd-open.yml` but not `.github/workflows/git-cicd-x/y.yml`; a pattern ending in `/` (`tools/**/`) names directories, so it matches no file (use `tools/**`). Every shipped registry pattern (`.vendored/**`, `.vendored/pkg/<package>/**`, `.vendored/configs/<file>.json`, `.github/workflows/git-cicd-*.yml`, `.pearls/**`) means the same as before; a registry whose `protected` relied on `dir/*` reaching nested files matters only for a vendor without a manifest, the only case `protected` is read (gcd-4f9f.3)
@@ -154,7 +159,7 @@
 - fixed: the shipped `update-vendored` job declares `CICD_READ_TOKEN` beside `CICD_WRITE_TOKEN`, so under git-cicd a private vendor and a private vendor's dependencies are read with the read token; before, the job never saw it and read them with the write token, and a repository giving only a read token to its private vendors could not update them. The include line takes `{"update-vendored": {"secrets": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]}}` (gcd-56ee.7)
 
 ### Upgrading
-- An include line that limits `update-vendored` to `["CICD_WRITE_TOKEN"]` must be widened to `{"update-vendored": {"secrets": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]}}` (in `.vendored/configs/git-cicd.json`, then `git-cicd generate`), before the update or on its pull request (README, "Upgrading to 0.6.0"). A limit wider than the job asks for is allowed, so it can be widened while 0.5.x is installed. Without it the update still installs 0.6.0 and opens its pull request, but `git-cicd generate` refuses (`secret CICD_READ_TOKEN is not in the include line's limit`), the pull request carries a "Workflows not regenerated" section quoting that, and the run exits non-zero until the line is widened. git-vendored does not edit git-cicd's config or read the jobs files it ships (README, "The tools are not married"); declaring the secret needs no `CICD_READ_TOKEN` to be set (gcd-56ee.12)
+- An include line that limits `update-vendored` to `["CICD_WRITE_TOKEN"]` must be widened to `{"update-vendored": {"secrets": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]}}` (in `.vendored/configs/git-cicd.json`, then `git-cicd generate`), before the update or on its pull request. A limit wider than the job asks for is allowed, so it can be widened while 0.5.x is installed. Without it the update still installs 0.6.0 and opens its pull request, but `git-cicd generate` refuses (`secret CICD_READ_TOKEN is not in the include line's limit`), the pull request carries a "Workflows not regenerated" section quoting that, and the run exits non-zero until the line is widened. git-vendored does not edit git-cicd's config or read the jobs files it ships; declaring the secret needs no `CICD_READ_TOKEN` to be set (gcd-56ee.12)
 
 - `ci/check-install.sh`: the regenerate cases' scratch include line limits `update-vendored` to `["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]`, the line the README gives; the new case `regenerate-old-limit` updates a scratch with the old limit `["CICD_WRITE_TOKEN"]` and proves what such an adopter sees: 0.6.0 installed, the run non-zero with git-cicd's refusal naming `CICD_READ_TOKEN` and the installer's "could not be regenerated", then the line widened, `generate`, `git-cicd verify` and `.vendored/check` passing (gcd-56ee.11)
 

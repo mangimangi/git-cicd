@@ -92,7 +92,7 @@ LOCAL_BRANCH = "check-upgrade-local"
 
 # The jobs a package ships for a repository's git-cicd config to include, as
 # a real repository does, each with the limit this repository's own config
-# (or, for a workspace's jobs, the package's README) gives it: git-vendored's
+# (or, for a workspace's jobs, the package's docs) gives it: git-vendored's
 # update-vendored (CICD_WRITE_TOKEN and CICD_READ_TOKEN), remove-vendored
 # (CICD_WRITE_TOKEN) and update-vendored-workspace (CICD_READ_TOKEN and
 # CICD_WRITE_TOKEN), git-semver's check-version (CICD_WRITE_TOKEN) and

@@ -4,7 +4,6 @@ opens a network connection (conftest's guard fails any that tries)."""
 
 import io
 import json
-import re
 import urllib.error
 
 import pytest
@@ -88,15 +87,6 @@ def api(monkeypatch):
 
 def read(fact, scope=None, repository=REPO):
     return git_cicd.GITHUB_ADAPTER[fact](repository, scope)
-
-
-def readme_needs():
-    """The README's token-permissions table: fact -> permission."""
-    text = (ROOT / "README.md").read_text()
-    section = text[text.index("### Token permissions"):]
-    rows = re.findall(r"^\| `([a-z_.]+)` \| [^|]* \| ([^|]+) \|$", section,
-                      re.M)
-    return {fact: need.strip() for fact, need in rows}
 
 
 # ── Shape ───────────────────────────────────────────────────────────────────
@@ -457,9 +447,6 @@ class TestUnknown:
     def test_every_fact_has_a_refusal_case(self):
         assert set(SETTINGS) == set(git_cicd.FACTS)
 
-    def test_the_readme_table_names_every_fact(self):
-        assert readme_needs() == git_cicd.GITHUB_NEEDS
-
     @pytest.mark.parametrize("status", [401, 403, 404])
     @pytest.mark.parametrize("fact", [f for f in SETTINGS
                                       if not f.startswith("merge.")])
@@ -470,7 +457,7 @@ class TestUnknown:
                             else "not_found")
         got = read(fact, scope)
         assert isinstance(got, git_cicd.Unknown), got
-        need = readme_needs()[fact]
+        need = git_cicd.GITHUB_NEEDS[fact]
         assert f"(HTTP {status}): it needs {need}" in got.reason
 
     def test_organization_secrets_refused(self, api):
@@ -649,7 +636,7 @@ class TestMergeSettings:
 
     def test_they_need_what_every_token_has(self):
         for fact in MERGE_FACTS:
-            assert readme_needs()[fact] == "Metadata: read"
+            assert git_cicd.GITHUB_NEEDS[fact] == "Metadata: read"
 
     def test_the_request_through_the_one_boundary(self, monkeypatch):
         """The real github_query: one POST of the fixed query to /graphql

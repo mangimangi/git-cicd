@@ -500,7 +500,11 @@ def test_the_real_contracts_build(repo, tmp_path):
     assert "<h2>labels.json</h2>" not in page  # headed by the path's file
     assert "<h2>release-labels.json</h2>" in page
     assert "<summary>git-semver check-bump --help</summary>" in page
-    assert (out / "git-vendored" / "docs" / "adoption.html").is_file()
+    for package in ("git-cicd", "git-vendored", "git-semver"):
+        contract = json.loads(
+            (REPO_ROOT / package / "contract.json").read_text())
+        for doc in contract["docs"]:
+            assert (out / package / doc).with_suffix(".html").is_file(), doc
 
 
 # ── Steps ───────────────────────────────────────────────────────────────────
