@@ -41,7 +41,8 @@
 #                 (test_contracts, test_build); git-cicd/git-cicd, its workflow
 #                 templates and git-vendored's helper library (test_install)
 #   ci            all four packages (test_install_together,
-#                 test_install_shape, test_shipped_jobs)
+#                 test_install_shape, test_shipped_jobs, test_own_site);
+#                 .vendored/pkg/git-docs/ (test_own_site runs it)
 #
 # Every suite's conftest.py also loads ci/pytest-plugins/installed_tools.py:
 # the marker `installed_tools` of the tests that read what a release installs
@@ -96,7 +97,9 @@
 # run of the check a test starts, failing below 99%), with the Python of
 # git-cicd/pyproject.toml's floor (the virtualenv `ci/setup.sh ci` creates,
 # else git-cicd's). The documentation site of the four packages is built by
-# git-docs's own suite: a contract.json or a page that does not build fails it.
+# git-docs's own suite with the source, and here with the installed release and
+# this repository's config (ci/tests/test_own_site.py): a contract.json or a
+# page that does not build fails them.
 #
 # The suite never reads a real token: git-cicd/tests/conftest.py (an autouse
 # fixture) and git-cicd/tests/bats/helper.bash remove CICD_WRITE_TOKEN,

@@ -1,4 +1,30 @@
 {
-  "title": "Documentation",
-  "contracts": []
+  "title": "git- tools",
+  "intro": "Four small programs that live in a repository under `.vendored/`. Together they decide which jobs a change needs, run them, report one verdict, release what merges, and publish the documentation.",
+  "flow": [
+    {
+      "label": "Change",
+      "text": "A pull request opens against a branch a job names."
+    },
+    {
+      "label": "Needed",
+      "text": "Each job's paths are matched against the changed files."
+    },
+    {
+      "label": "Run",
+      "text": "Only the needed jobs run, in one runner job where they can."
+    },
+    {
+      "label": "Verdict",
+      "text": "One required status: PASSED - 4 of 9 jobs needed, 4 passed."
+    }
+  ],
+  "contracts": [
+    "git-cicd/contract.json",
+    "git-vendored/contract.json",
+    "git-semver/contract.json",
+    "git-docs/contract.json"
+  ],
+  "out": "_site",
+  "branch": "docs"
 }
