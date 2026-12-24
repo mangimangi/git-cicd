@@ -226,8 +226,10 @@ def test_jobs_of_their_own_render_in_config_order(tool_repo):
 
 def test_a_template_without_a_run_job_gets_no_job_of_its_own(tool_repo):
     config = load(tool_repo, SIBLINGS)
-    assert git_cicd.render_workflow(config, TOOL, "x\n", "merge") == "x\n"
-    assert git_cicd.own_jobs_block(config, "x\n", "merge", "r") == ""
+    assert git_cicd.render_workflow(config, TOOL, "x\n", "merge",
+                                    "+".join) == "x\n"
+    assert git_cicd.own_jobs_block(config, "x\n", "merge",
+                                   "+".join) == ""
 
 
 # ── decide ──────────────────────────────────────────────────────────────────

@@ -11,6 +11,11 @@ and run, from the package directory of a checkout with the tag,
 
     WORKFLOWS_RECORD=1 python3 -m pytest tests/test_runner_jobs.py -k recorded
 
+What 0.17.1 generates is recorded the same way (its cases are UNCHANGED), for
+this repository's config, a default one and one with secret-holding, cron and
+manual jobs: the move of everything GitHub into two adapters changed no byte.
+WORKFLOWS_RECORD=1 writes that fixture too, when it is missing.
+
 The workflows' behaviour on the host is not proved here: these tests read the
 generated files and run the tool as their steps do.
 """
@@ -18,6 +23,7 @@ generated files and run the tool as their steps do.
 import io
 import json
 import os
+import shutil
 import subprocess
 import tarfile
 from pathlib import Path
@@ -28,7 +34,14 @@ import yaml
 from tests.conftest import REPO_ROOT, git_cicd
 
 RECORDED = "0.13.2"
-FIXTURE = Path(__file__).parent / "fixtures" / f"workflows-{RECORDED}.json"
+ADAPTERS_FROM = "0.17.1"
+
+
+def fixture(version):
+    return Path(__file__).parent / "fixtures" / f"workflows-{version}.json"
+
+
+FIXTURE = fixture(RECORDED)
 CONFIG = ".vendored/configs/git-cicd.json"
 INSTALLED = ".vendored/pkg/git-cicd"
 FOLDER = ".github/workflows"
@@ -58,8 +71,8 @@ MIXED = {"jobs": {
 
 # ── single: what 0.13.2 generates ───────────────────────────────────────────
 
-def tag_file(path):
-    return subprocess.run(["git", "show", f"git-cicd/v{RECORDED}:{path}"],
+def tag_file(path, version=RECORDED):
+    return subprocess.run(["git", "show", f"git-cicd/v{version}:{path}"],
                           cwd=REPO_ROOT, capture_output=True, text=True,
                           check=True).stdout
 
@@ -91,17 +104,17 @@ def lay_out(repo, case, config):
     repo.config(config)
 
 
-def record(repo):
-    """Write the fixture with the tool of the tag RECORDED."""
-    own = json.loads(tag_file(CONFIG))
-    cases = {
-        "this-repository": {"config": own, "included": {
-            line["path"]: tag_file(line["path"]) for line in own["include"]}},
-        "template": {"config": json.loads(
-            tag_file("git-cicd/templates/config.json")), "included": {}},
-        "mixed": {"config": MIXED, "included": {}}}
+def own_case(version):
+    own = json.loads(tag_file(CONFIG, version))
+    return {"config": own, "included": {
+        line["path"]: tag_file(line["path"], version)
+        for line in own["include"]}}
+
+
+def record(repo, version, cases):
+    """Write the version's fixture with the tool of its tag."""
     archive = subprocess.run(
-        ["git", "archive", f"git-cicd/v{RECORDED}:git-cicd", "git-cicd",
+        ["git", "archive", f"git-cicd/v{version}:git-cicd", "git-cicd",
          "templates/workflows"], cwd=REPO_ROOT, capture_output=True,
         check=True).stdout
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
@@ -112,7 +125,19 @@ def record(repo):
         result = repo.run("generate")
         assert result.returncode == 0, result.stderr
         case["workflows"] = workflows(repo)
-    FIXTURE.write_text(json.dumps(cases, indent=1) + "\n")
+        shutil.rmtree(repo.path / FOLDER)
+    fixture(version).write_text(json.dumps(cases, indent=1) + "\n")
+
+
+def generates_the_recorded_bytes(repo, case, config):
+    repo.install_tool()
+    lay_out(repo, case, config)
+    result = repo.run("generate")
+    assert result.returncode == 0, result.stderr
+    made = workflows(repo)
+    assert list(made) == list(case["workflows"])
+    for file, text in case["workflows"].items():
+        assert made[file] == text, file
 
 
 @pytest.mark.parametrize("setting", [{}, {"runner_jobs": "single"}],
@@ -120,16 +145,13 @@ def record(repo):
 @pytest.mark.parametrize("name", ["this-repository", "template", "mixed"])
 def test_single_generates_the_recorded_bytes(repo, name, setting):
     if os.environ.get("WORKFLOWS_RECORD") and not FIXTURE.exists():
-        record(repo)
+        record(repo, RECORDED, {
+            "this-repository": own_case(RECORDED),
+            "template": {"config": json.loads(tag_file(
+                "git-cicd/templates/config.json")), "included": {}},
+            "mixed": {"config": MIXED, "included": {}}})
     case = json.loads(FIXTURE.read_text())[name]
-    repo.install_tool()
-    lay_out(repo, case, dict(case["config"], **setting))
-    result = repo.run("generate")
-    assert result.returncode == 0, result.stderr
-    made = workflows(repo)
-    assert list(made) == list(case["workflows"])
-    for file, text in case["workflows"].items():
-        assert made[file] == text, file
+    generates_the_recorded_bytes(repo, case, dict(case["config"], **setting))
 
 
 def test_the_recorded_cases_cover_every_workflow():
@@ -141,6 +163,31 @@ def test_the_recorded_cases_cover_every_workflow():
             "git-cicd-manual-secret.yml"} <= set(cases["mixed"]["workflows"])
     assert "  run-secret-same:\n" in \
         cases["mixed"]["workflows"]["git-cicd-open.yml"]
+
+
+# ── what 0.17.1 generates, before the adapters ──────────────────────────────
+
+# case -> its config; this repository's is read from the tag
+UNCHANGED = {
+    "this-repository": None,
+    "default": {"jobs": {"test": job(on=["open"]), "land": job()}},
+    "mixed": MIXED,
+    "mixed-per-job": dict(MIXED, runner_jobs="per-job",
+                          runner=["self-hosted", "linux"], max_parallel=2),
+}
+
+
+@pytest.mark.parametrize("name", UNCHANGED)
+def test_the_adapters_generate_what_0_17_1_did(repo, name):
+    path = fixture(ADAPTERS_FROM)
+    if os.environ.get("WORKFLOWS_RECORD") and not path.exists():
+        record(repo, ADAPTERS_FROM, {
+            n: {"config": c, "included": {}} if c else own_case(ADAPTERS_FROM)
+            for n, c in UNCHANGED.items()})
+    case = json.loads(path.read_text())[name]
+    assert case["config"] == (UNCHANGED[name] or case["config"])
+    assert case["workflows"]
+    generates_the_recorded_bytes(repo, case, case["config"])
 
 
 # ── the field ───────────────────────────────────────────────────────────────

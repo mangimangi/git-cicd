@@ -2,6 +2,11 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.17.2] - 2026-12-24
+
+### Changed
+- Nothing changes for a repository: every command, message, exit code and generated workflow is as before. Inside the tool, everything that assumes GitHub Actions or GitHub is in one of two marked sections, the runner adapter and the host adapter, which the rest calls through a short list of functions. The new page "Where GitHub is assumed" (`docs/platforms.md`) lists it all, and what another runner or host would provide (gcd-2bbe)
+
 ## [0.17.1] - 2026-12-24
 
 ### Changed
