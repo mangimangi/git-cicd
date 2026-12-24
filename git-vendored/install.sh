@@ -1,43 +1,33 @@
 #!/bin/bash
-# git-vendored/install.sh - Install or update git-vendored in a project
-#
-# git-vendored is the package git-vendored/ of mangimangi/git-cicd, released
-# as tags git-vendored/vX.Y.Z of that repository. This is the package's
-# installer under git-vendored's package contract, and the bootstrap a person
-# runs from a checkout of the repository.
+# git-vendored/install.sh - Install or update git-vendored in a project: the
+# installer of the package git-vendored of mangimangi/git-cicd
 #
 # Usage:
 #   install.sh <version> [<repo>]
 #
-# Bootstrap with git (any host), from the target repo's root:
+# git-vendored runs it on an update. The first install, the bootstrap, is run
+# by hand from the root of the project, out of a clone from any host:
 #   git clone --depth 1 --branch git-vendored/v<X.Y.Z> <repository URL> <tmpdir>
 #   VENDOR_CHECKOUT=<tmpdir> bash <tmpdir>/git-vendored/install.sh <X.Y.Z>
+# It needs that checkout and nothing else: no network, no token.
 #
-# The version is given as git-vendored/vX.Y.Z (the package's tag), vX.Y.Z or
-# X.Y.Z, or as a 40-character commit id (an override installs one); anything
-# else, another package's tag among it, is refused naming what was given. It
-# is checked, never glued onto: the tag a download reads is
-# git-vendored/vX.Y.Z (or the commit), and the version recorded X.Y.Z (or
-# the commit).
+# The version is git-vendored/vX.Y.Z (the package's tag), vX.Y.Z, X.Y.Z or a
+# 40-character commit id (an override installs one). Anything else, another
+# package's tag among it, is refused naming what was given.
 #
-# Environment (v2 contract — preferred):
-#   VENDOR_REF       - Git ref (version) to install at. Falls back to $1.
-#   VENDOR_CHECKOUT  - The repository holding git-vendored, checked out at
-#                      that version: files are copied from its git-vendored/
-#                      (content only; no gh, no curl). Set by the framework
-#                      on an upgrade; set it by hand to bootstrap with git.
-#   VENDOR_PACKAGE   - Set by the framework for a package vendor: the
-#                      package, which must be git-vendored.
-#   VENDOR_REPO      - owner/repo to download from when no VENDOR_CHECKOUT
-#                      is given. Falls back to $2 / mangimangi/git-cicd.
-#   GITHUB_TOKEN, GH_TOKEN - Without VENDOR_CHECKOUT: the first set is the
-#                      token for gh api downloads (the installer's order for
-#                      a public vendor; handed to gh as GH_TOKEN). With
-#                      neither, files come by curl (public repos only).
-#   VENDOR_MANIFEST  - Path to write manifest of installed files (v2 contract).
+# Environment (git-vendored sets it):
+#   VENDOR_CHECKOUT    - The repository checked out at the version (its root,
+#                        required): every file is copied from its git-vendored/
+#   VENDOR_REF         - The version (falls back to $1)
+#   VENDOR_PACKAGE     - The package, which must be git-vendored when set
+#   VENDOR_REPO        - The repository to register git-vendored to, where it
+#                        is not registered (falls back to <repo>, then to
+#                        mangimangi/git-cicd); a name to record, never read from
+#   VENDOR_MANIFEST    - Where to write the list of installed files (optional)
 #
 # Behavior:
 #   - Always updates: .vendored/install, .vendored/check, .vendored/remove,
+#     .vendored/audit, .vendored/lib/vendor-helpers.sh,
 #     .vendored/pkg/git-vendored/git-host.requires.json, and the git-cicd
 #     jobs git-vendored ships: .vendored/pkg/git-vendored/jobs.json with its
 #     step scripts update-vendored.sh, remove-vendored.sh and
@@ -50,9 +40,8 @@
 #   - Writes manifest to $VENDOR_MANIFEST and .vendored/manifests/ (v2 contract):
 #     git-vendored.files, git-vendored.version, and git-vendored.commit, the
 #     commit installed (VENDOR_CHECKOUT's HEAD when it is a git work tree of
-#     its own, else a commit id given as the version, else the tag's commit
-#     in $VENDOR_REPO by git ls-remote); when none can be read, an earlier
-#     .commit is removed and one line says so
+#     its own, else a commit id given as the version); when neither can be
+#     read, an earlier .commit is removed and one line says so
 #   - Registers git-vendored when it is not (no
 #     .vendored/manifests/git-vendored.registry): writes that file naming
 #     $VENDOR_REPO (mangimangi/git-cicd) and the package git-vendored, and a
@@ -69,44 +58,80 @@
 set -euo pipefail
 
 PACKAGE=git-vendored
+USAGE="Usage: install.sh <version> [<repo>]"
+RUN_WITH="VENDOR_CHECKOUT=<clone of mangimangi/git-cicd> bash <clone>/git-vendored/install.sh <version> (git-vendored's README, \"Install\")"
+
+# ── The same in every install.sh of mangimangi/git-cicd ──────────────────
+
 SEMVER='[0-9]+\.[0-9]+\.[0-9]+'
-NAME='[a-uw-z0-9][a-z0-9._-]*'  # not v...: a v glued onto a tag (vgit-vendored/v0.5.0) is no tag
-GIVEN="${VENDOR_REF:-${1:?Usage: install.sh <version> [<repo>]}}"
-# TAG: the tag (or commit) of the repository to install from; VERSION: what
-# is recorded. Both checked, never glued onto the string given.
-if [[ "$GIVEN" =~ ^v?($SEMVER)$ ]]; then
-    VERSION="${BASH_REMATCH[1]}"
-    TAG="$PACKAGE/v$VERSION"
+NAME='[a-uw-z0-9][a-z0-9._-]*'  # not v...: a v glued onto a tag (vname/v0.6.0) is no tag
+GIVEN="${VENDOR_REF:-${1:?$USAGE}}"
+# VERSION: X.Y.Z, or the commit id given
+if [[ "$GIVEN" =~ ^(v|$PACKAGE/v)?($SEMVER)$ ]]; then
+    VERSION="${BASH_REMATCH[2]}"
 elif [[ "$GIVEN" =~ ^[0-9a-f]{40}$ ]]; then
     VERSION="$GIVEN"
-    TAG="$GIVEN"  # a commit (git-vendored's override installs one)
-elif [[ "$GIVEN" =~ ^($NAME)/v($SEMVER)$ ]]; then
-    if [ "${BASH_REMATCH[1]}" != "$PACKAGE" ]; then
-        echo "Error: install.sh was given '$GIVEN', a tag of the package ${BASH_REMATCH[1]}, not of $PACKAGE" >&2
-        exit 1
-    fi
-    VERSION="${BASH_REMATCH[2]}"
-    TAG="$GIVEN"
+elif [[ "$GIVEN" =~ ^($NAME)/v$SEMVER$ ]]; then
+    echo "Error: install.sh was given '$GIVEN', a tag of the package ${BASH_REMATCH[1]}, not of $PACKAGE" >&2
+    exit 1
 else
     echo "Error: install.sh was given '$GIVEN', which is neither a version (X.Y.Z or vX.Y.Z) nor a tag of $PACKAGE ($PACKAGE/vX.Y.Z) nor a commit id" >&2
     exit 1
 fi
-if [ -n "${VENDOR_PACKAGE:-}" ] && [ "$VENDOR_PACKAGE" != "$PACKAGE" ]; then
+if [ "${VENDOR_PACKAGE:-$PACKAGE}" != "$PACKAGE" ]; then
     echo "Error: install.sh is $PACKAGE's installer, but VENDOR_PACKAGE is '$VENDOR_PACKAGE'" >&2
     exit 1
 fi
+if [ ! -d "${VENDOR_CHECKOUT:-}" ]; then
+    echo "Error: VENDOR_CHECKOUT is '${VENDOR_CHECKOUT:-}', not a directory: install.sh copies from a checkout of its repository. Run it with: $RUN_WITH" >&2
+    exit 1
+fi
+
+INSTALLED_FILES=()  # the manifest
+
+# copy_file <path in the package> <destination>: copy a file from the
+# checkout. Its content only: the mode is the default one.
+copy_file() {
+    local src="$VENDOR_CHECKOUT/$PACKAGE/$1"
+    if [ -L "$src" ] || [ ! -f "$src" ]; then
+        echo "Error: $PACKAGE/$1 not found in the vendor checkout" >&2
+        return 1
+    fi
+    mkdir -p "$(dirname "$2")"
+    cat "$src" > "$2"
+}
+
+# fetch_file <path in the package> <destination> [+x]: copy a file, make it
+# executable with +x, and list it in the manifest.
+fetch_file() {
+    copy_file "$1" "$2"
+    if [ "${3:-}" = "+x" ]; then
+        chmod +x "$2"
+    fi
+    INSTALLED_FILES+=("$2")
+}
+
+write_manifest() {
+    if [ -n "${VENDOR_MANIFEST:-}" ]; then
+        printf '%s\n' "${INSTALLED_FILES[@]}" > "$VENDOR_MANIFEST"
+    fi
+}
+
+# ── What this one installs ───────────────────────────────────────────────
+
 VENDORED_REPO="${VENDOR_REPO:-${2:-mangimangi/git-cicd}}"
 
 # refused_source <repo> [<package>]: print what <repo> is when nothing is
 # installed from it, else nothing: a retired repository, or mangimangi/git-cicd
-# without a package (it has no root vendor any more). The same rule, in the
-# same words, as refused_source of templates/install.
+# without a package (it has no root vendor any more). By its name alone or in
+# an address of any host; not a local path. The words are those of
+# refused_source of templates/install.
 refused_source() {
     local name why=""
-    local github='((https?|ssh|git)://([^/@]*@)?github\.com(:[0-9]+)?/|([^/@:]*@)?github\.com:)?'
+    local host='((https?|ssh|git)://[^/]+/|([^/@:]*@)?[^/@:]+:)?'
     shopt -s nocasematch
     for name in mangimangi/git-vendored mangimangi/git-semver mangimangi/git-host mangimangi/git-cicd; do
-        [[ "$1" =~ ^$github$name(\.git)?/*$ ]] || continue
+        [[ "$1" =~ ^$host$name(\.git)?/*$ ]] || continue
         if [ "$name" != mangimangi/git-cicd ]; then
             why="the retired repository $name"
         elif [ -z "${2:-}" ]; then
@@ -122,37 +147,6 @@ if [ -n "$WHY" ]; then
     echo "Error: install.sh was given $WHY to install from. Nothing was changed. Bootstrap from mangimangi/git-cicd ($README_REFUSED)" >&2
     exit 1
 fi
-
-# Track installed files for manifest
-INSTALLED_FILES=()
-
-# File download helper - copies from $VENDOR_CHECKOUT when given (content
-# only, so modes are what a download gives); otherwise gh api when
-# GITHUB_TOKEN or GH_TOKEN is set (in that order, the installer's), curl
-# otherwise
-fetch_file() {
-    local repo_path="$PACKAGE/$1"
-    local dest="$2"
-    local ref="$TAG"
-
-    if [ -n "${VENDOR_CHECKOUT:-}" ] && [ -d "$VENDOR_CHECKOUT" ]; then
-        local src="$VENDOR_CHECKOUT/$repo_path"
-        if [ -L "$src" ] || [ ! -f "$src" ]; then
-            echo "Error: $repo_path not found in the git-vendored checkout" >&2
-            return 1
-        fi
-        cat "$src" > "$dest"
-    elif [ -n "${GITHUB_TOKEN:-${GH_TOKEN:-}}" ] && command -v gh &>/dev/null; then
-        GH_TOKEN="${GITHUB_TOKEN:-${GH_TOKEN:-}}" gh api "repos/$VENDORED_REPO/contents/$repo_path?ref=$ref" --jq '.content' | base64 -d > "$dest"
-    else
-        local base="https://raw.githubusercontent.com/$VENDORED_REPO"
-        if [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then
-            curl -fsSL "$base/$ref/$repo_path" -o "$dest"
-        else
-            curl -fsSL "$base/refs/tags/$ref/$repo_path" -o "$dest"
-        fi
-    fi
-}
 
 REGISTRY_FILE=".vendored/manifests/$PACKAGE.registry"
 REGISTRY_CONFIG=".vendored/configs/$PACKAGE.json"
@@ -181,7 +175,7 @@ if [ -f "$REGISTRY_FILE" ]; then
     fi
 fi
 
-echo "Installing git-vendored v$VERSION from $VENDORED_REPO"
+echo "Installing $PACKAGE v$VERSION"
 
 # Bootstrap or upgrade? Decided before anything is written: any of these is
 # left by an earlier git-vendored install.
@@ -194,63 +188,31 @@ for marker in .vendored/manifests/git-vendored.version \
     fi
 done
 
-# Create directories
-mkdir -p .vendored .vendored/manifests .vendored/configs .vendored/pkg .vendored/lib .github/workflows
+mkdir -p .vendored/configs .vendored/manifests .github/workflows
 
-# Download vendored scripts
-echo "Downloading .vendored/install..."
-fetch_file "templates/install" ".vendored/install"
-chmod +x .vendored/install
-INSTALLED_FILES+=(".vendored/install")
+# The commands - always updated
+for script in install check remove audit lib/vendor-helpers.sh; do
+    fetch_file "templates/$script" ".vendored/$script" +x
+done
 
-echo "Downloading .vendored/check..."
-fetch_file "templates/check" ".vendored/check"
-chmod +x .vendored/check
-INSTALLED_FILES+=(".vendored/check")
-
-echo "Downloading .vendored/remove..."
-fetch_file "templates/remove" ".vendored/remove"
-chmod +x .vendored/remove
-INSTALLED_FILES+=(".vendored/remove")
-
-echo "Downloading .vendored/audit..."
-fetch_file "templates/audit" ".vendored/audit"
-chmod +x .vendored/audit
-INSTALLED_FILES+=(".vendored/audit")
-
-# Download vendor helper library
-echo "Downloading .vendored/lib/vendor-helpers.sh..."
-fetch_file "templates/lib/vendor-helpers.sh" ".vendored/lib/vendor-helpers.sh"
-chmod +x .vendored/lib/vendor-helpers.sh
-INSTALLED_FILES+=(".vendored/lib/vendor-helpers.sh")
-
-# What git-vendored requires of its host (read by `git-host check`). Under
-# .vendored/pkg/git-vendored/ so one pattern, .vendored/pkg/*/git-host.requires.json,
-# finds every installed tool's file.
-echo "Downloading .vendored/pkg/git-vendored/git-host.requires.json..."
-mkdir -p .vendored/pkg/git-vendored
+# What git-vendored requires of its host. Under .vendored/pkg/git-vendored/ so
+# one pattern, .vendored/pkg/*/git-host.requires.json, finds every tool's file.
 fetch_file "git-host.requires.json" ".vendored/pkg/git-vendored/git-host.requires.json"
-INSTALLED_FILES+=(".vendored/pkg/git-vendored/git-host.requires.json")
 
 # The git-cicd jobs git-vendored ships and their step scripts. A repository
 # that uses git-cicd takes them with an include line in its own config; no
 # git-vendored command reads them, and a repository without git-cicd ignores
 # them.
 for script in update-vendored.sh remove-vendored.sh update-vendored-workspace; do
-    echo "Downloading .vendored/pkg/git-vendored/$script..."
-    fetch_file "templates/$script" ".vendored/pkg/git-vendored/$script"
-    chmod +x ".vendored/pkg/git-vendored/$script"
-    INSTALLED_FILES+=(".vendored/pkg/git-vendored/$script")
+    fetch_file "templates/$script" ".vendored/pkg/git-vendored/$script" +x
 done
-echo "Downloading .vendored/pkg/git-vendored/jobs.json..."
 fetch_file "templates/jobs.json" ".vendored/pkg/git-vendored/jobs.json"
-INSTALLED_FILES+=(".vendored/pkg/git-vendored/jobs.json")
 
 # Workflow templates. A workflow that is present stays (and is listed in the
 # manifest). One that is absent is installed only on the bootstrap install:
 # on an upgrade, absent means the repository removed it on purpose, and it
 # is not installed either when a git-cicd job already runs the command it
-# exists for (GITHUB_TOKEN cannot push workflow files anyway).
+# exists for (a workflow's own token cannot push workflow files anyway).
 GIT_CICD_CONFIG=".vendored/configs/git-cicd.json"
 
 # git_cicd_job_running <command>: print the name of a job in the git-cicd
@@ -310,13 +272,8 @@ install_workflow() {
         echo "Not installing .github/workflows/$workflow: git-cicd job '$job' in $GIT_CICD_CONFIG already runs $command"
         return
     fi
-    if fetch_file "templates/github/workflows/$workflow" ".github/workflows/$workflow" 2>/dev/null; then
-        echo "Installed .github/workflows/$workflow"
-        INSTALLED_FILES+=(".github/workflows/$workflow")
-    else
-        # gh path's redirect leaves an empty file behind on failure
-        rm -f ".github/workflows/$workflow"
-    fi
+    fetch_file "templates/github/workflows/$workflow" ".github/workflows/$workflow"
+    echo "Installed .github/workflows/$workflow"
 }
 
 install_workflow "install-vendored.yml" ".vendored/install"
@@ -411,68 +368,33 @@ declare_protected
 # The commit installed, recorded as .vendored/manifests/git-vendored.commit
 # beside .version (gcd-dd2d.3), so the next install of this version does not
 # warn that its tag "now points at" another commit than one an earlier
-# install recorded. It is the commit the files came from: with
-# VENDOR_CHECKOUT a git work tree of its own (its top level), its HEAD;
-# else a commit id given as the version; else what the tag points at in
-# $VENDORED_REPO (git ls-remote, the peeled tag preferred). Prints nothing
-# when none can be read.
+# install recorded: the checkout's HEAD when it is a git work tree of its own
+# (not a directory inside one), else a commit id given as the version. Prints
+# nothing when neither can be read.
 installed_commit() {
-    local top here url lines sha ref peeled="" plain=""
-    if [ -n "${VENDOR_CHECKOUT:-}" ] && [ -d "$VENDOR_CHECKOUT" ] && command -v git &>/dev/null; then
-        top="$(git -C "$VENDOR_CHECKOUT" rev-parse --show-toplevel 2>/dev/null)" || top=""
-        here="$(cd "$VENDOR_CHECKOUT" && pwd -P)"
-        if [ -n "$top" ] && [ "$(cd "$top" && pwd -P)" = "$here" ]; then
-            if git -C "$VENDOR_CHECKOUT" rev-parse --verify -q 'HEAD^{commit}' 2>/dev/null; then
-                return 0
-            fi
-        fi
-    fi
-    if [[ "$TAG" =~ ^[0-9a-f]{40}$ ]]; then
-        echo "$TAG"
+    if [ -z "$(git -C "$VENDOR_CHECKOUT" rev-parse --show-prefix 2>/dev/null)" ] \
+            && git -C "$VENDOR_CHECKOUT" rev-parse --verify -q 'HEAD^{commit}' 2>/dev/null; then
         return 0
     fi
-    command -v git &>/dev/null || return 0
-    url="$VENDORED_REPO"
-    [[ "$url" == *://* || "$url" == *@*:* ]] || url="https://github.com/$url"
-    lines="$(GIT_TERMINAL_PROMPT=0 git ls-remote "$url" "refs/tags/$TAG" "refs/tags/$TAG^{}" 2>/dev/null)" || return 0
-    while IFS=$'\t' read -r sha ref; do
-        [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || continue
-        if [ "$ref" = "refs/tags/$TAG^{}" ]; then
-            peeled="$sha"
-        elif [ "$ref" = "refs/tags/$TAG" ]; then
-            plain="$sha"
-        fi
-    done <<<"$lines"
-    if [ -n "${peeled:-$plain}" ]; then
-        echo "${peeled:-$plain}"
-    fi
-}
-
-# Write manifest (v2 contract)
-write_manifest() {
-    # Write to $VENDOR_MANIFEST if set (framework reads this)
-    if [ -n "${VENDOR_MANIFEST:-}" ]; then
-        printf '%s\n' "${INSTALLED_FILES[@]}" > "$VENDOR_MANIFEST"
-    fi
-
-    # Also write to .vendored/manifests/ for direct storage
-    printf '%s\n' "${INSTALLED_FILES[@]}" | sort > .vendored/manifests/git-vendored.files
-    echo "$VERSION" > .vendored/manifests/git-vendored.version
-
-    # The commit installed (not listed in the manifest, as .version is not).
-    # Run by the framework (VENDOR_MANIFEST set), the framework writes the
-    # same commit after this.
-    local commit
-    commit="$(installed_commit)"
-    if [ -n "$commit" ]; then
-        echo "$commit" > .vendored/manifests/git-vendored.commit
-    else
-        rm -f .vendored/manifests/git-vendored.commit
-        echo "Not recording the commit of $TAG: it could not be read (no git checkout, commit id or readable tag); the next install records it"
+    if [[ "$VERSION" =~ ^[0-9a-f]{40}$ ]]; then
+        echo "$VERSION"
     fi
 }
 
 write_manifest
 
+# The same under .vendored/manifests/, for the bootstrap: on an update
+# git-vendored writes these three itself after this. .version and .commit are
+# not listed in the manifest.
+printf '%s\n' "${INSTALLED_FILES[@]}" | sort > .vendored/manifests/git-vendored.files
+echo "$VERSION" > .vendored/manifests/git-vendored.version
+COMMIT="$(installed_commit)"
+if [ -n "$COMMIT" ]; then
+    echo "$COMMIT" > .vendored/manifests/git-vendored.commit
+else
+    rm -f .vendored/manifests/git-vendored.commit
+    echo "Not recording the commit of $PACKAGE v$VERSION: the checkout is no git work tree of its own; the next install records it"
+fi
+
 echo ""
-echo "Done! git-vendored v$VERSION installed."
+echo "Done! $PACKAGE v$VERSION installed."

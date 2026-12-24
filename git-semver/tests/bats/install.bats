@@ -1,29 +1,15 @@
 #!/usr/bin/env bats
-# Tests of install.sh: what it downloads, from where, what it keeps, and the
-# manifest it writes.
+# Tests of install.sh, run from this checkout: what it copies, what it keeps,
+# and the manifest it writes. The sandbox's PATH holds neither gh nor curl
+# (nor git, nor python3).
 
 load helpers
 
-# curl -fsSL URL -o DEST writes "curl:URL"; a URL matching $CURL_FAIL fails.
-# gh api repos/R/contents/P?ref=REF --jq .content prints "gh:P?ref=REF", base64.
 setup() {
     sandbox
-    stub curl '
-url="$2"; dest="$4"
-if [ -n "${CURL_FAIL:-}" ] && [[ "$url" == *$CURL_FAIL* ]]; then exit 22; fi
-printf "curl:%s\n" "$url" > "$dest"'
     export VENDOR_INSTALL_DIR=.vendored/pkg/git-semver
+    export VENDOR_CHECKOUT="$(dirname "$ROOT")"  # the repository holding git-semver/
 }
-
-gh_stub() {
-    stub gh '
-path="${2#repos/*/contents/}"
-printf "gh:%s\n" "$path" | base64'
-}
-
-RAW=https://raw.githubusercontent.com/mangimangi/git-cicd
-# The package's files at its tag: <repo>/refs/tags/git-semver/vX.Y.Z/git-semver/<path>
-AT=refs/tags/git-semver
 
 @test "fails with usage when no version is given" {
     run bash "$ROOT/install.sh"
@@ -38,47 +24,66 @@ AT=refs/tags/git-semver
     [[ "$output" == *"VENDOR_INSTALL_DIR is required"* ]]
 }
 
-@test "installs git-semver and release, executable, from the version's tag" {
+@test "copies every file from VENDOR_CHECKOUT, the two tools executable, with neither gh nor curl on PATH" {
+    [ -z "$(command -v gh curl)" ]
     run bash "$ROOT/install.sh" 1.2.3
     [ "$status" -eq 0 ]
-    [[ "$output" == *"Installing git-semver v1.2.3 from mangimangi/git-cicd"* ]]
-    [ "$(cat .vendored/pkg/git-semver/git-semver)" = "curl:$RAW/$AT/v1.2.3/git-semver/git-semver" ]
-    [ "$(cat .vendored/pkg/git-semver/release)" = "curl:$RAW/$AT/v1.2.3/git-semver/release" ]
-    [ -x .vendored/pkg/git-semver/git-semver ] && [ -x .vendored/pkg/git-semver/release ]
-    [[ "$output" == *"Done! git-semver v1.2.3 installed."* ]]
+    [ "${lines[0]}" = "Installing git-semver v1.2.3" ]
+    [[ "$output" == *"Done! git-semver v1.2.3 installed." ]]
+    dir=.vendored/pkg/git-semver
+    same() { [ "$(cat "$ROOT/$1")" = "$(cat "$2")" ]; }
+    same git-semver "$dir/git-semver"
+    same release "$dir/release"
+    [ -x "$dir/git-semver" ] && [ -x "$dir/release" ]
+    same git-host.requires.json "$dir/git-host.requires.json"
+    same templates/jobs.json "$dir/jobs.json"
+    [ ! -x "$dir/jobs.json" ]
+    same templates/config.schema .vendored/manifests/git-semver.schema
+}
+
+@test "without VENDOR_CHECKOUT, or with one that is no directory: refused in one line, nothing written" {
+    export GH_TOKEN=t
+    for checkout in unset "" "$BATS_TEST_TMPDIR/nowhere"; do
+        export VENDOR_CHECKOUT="$checkout"
+        [ "$checkout" != unset ] || { unset VENDOR_CHECKOUT; checkout=""; }
+        run bash "$ROOT/install.sh" 1.2.3
+        [ "$status" -eq 1 ]
+        [ "$output" = "Error: VENDOR_CHECKOUT is '$checkout', not a directory: install.sh copies from a checkout of its repository. Run it with: .vendored/install mangimangi/git-cicd:git-semver" ]
+        [ ! -e .vendored ]
+    done
 }
 
 @test "VENDOR_REF wins over the argument and loses its v prefix" {
     export VENDOR_REF=v2.0.0
     run bash "$ROOT/install.sh" 1.2.3
     [ "$status" -eq 0 ]
-    [ "$(cat .vendored/pkg/git-semver/release)" = "curl:$RAW/$AT/v2.0.0/git-semver/release" ]
+    [[ "$output" == *"Done! git-semver v2.0.0 installed." ]]
 }
 
 @test "a v prefix on the argument is stripped" {
     run bash "$ROOT/install.sh" v1.2.3
-    [[ "$output" == *"Installing git-semver v1.2.3 from"* ]]
+    [[ "$output" == *"Installing git-semver v1.2.3"* ]]
 }
 
 @test "the package's tag is taken as given" {
     run bash "$ROOT/install.sh" git-semver/v1.2.3
     [ "$status" -eq 0 ]
-    [[ "$output" == *"Installing git-semver v1.2.3 from mangimangi/git-cicd"* ]]
-    [ "$(cat .vendored/pkg/git-semver/release)" = "curl:$RAW/$AT/v1.2.3/git-semver/release" ]
+    [[ "$output" == *"Installing git-semver v1.2.3"* ]]
+    [[ "$output" == *"Done! git-semver v1.2.3 installed." ]]
 }
 
-@test "git-vendored's package handover (VENDOR_PACKAGE, VENDOR_REF the tag) installs the tag" {
+@test "git-vendored's package handover (VENDOR_PACKAGE, VENDOR_REF the tag) installs" {
     export VENDOR_PACKAGE=git-semver VENDOR_REF=git-semver/v1.2.3
     run bash "$ROOT/install.sh" git-semver/v1.2.3
     [ "$status" -eq 0 ]
-    [ "$(cat .vendored/pkg/git-semver/release)" = "curl:$RAW/$AT/v1.2.3/git-semver/release" ]
+    [[ "$output" == *"Done! git-semver v1.2.3 installed." ]]
 }
 
-@test "a commit id is installed at that commit" {
+@test "a commit id (an override) is taken as given" {
     sha=0123456789abcdef0123456789abcdef01234567
     run bash "$ROOT/install.sh" "$sha"
     [ "$status" -eq 0 ]
-    [ "$(cat .vendored/pkg/git-semver/release)" = "curl:$RAW/$sha/git-semver/release" ]
+    [[ "$output" == *"Done! git-semver v$sha installed." ]]
 }
 
 @test "another package's tag is refused, naming it" {
@@ -104,51 +109,9 @@ AT=refs/tags/git-semver
     [[ "$output" == *"Error: install.sh is git-semver's installer, but VENDOR_PACKAGE is 'git-cicd'"* ]]
 }
 
-@test "VENDOR_REPO picks the source repository" {
-    export VENDOR_REPO=someone/fork
-    run bash "$ROOT/install.sh" 1.2.3
-    [ "$(cat .vendored/pkg/git-semver/git-semver)" = "curl:https://raw.githubusercontent.com/someone/fork/$AT/v1.2.3/git-semver/git-semver" ]
-}
-
-@test "downloads with gh api when GH_TOKEN is set and gh exists" {
-    gh_stub
-    export GH_TOKEN=t
-    run bash "$ROOT/install.sh" 1.2.3
-    [ "$status" -eq 0 ]
-    logged "gh api repos/mangimangi/git-cicd/contents/git-semver/git-semver?ref=git-semver/v1.2.3 --jq .content"
-    [ "$(cat .vendored/pkg/git-semver/git-semver)" = "gh:git-semver/git-semver?ref=git-semver/v1.2.3" ]
-    not_logged "curl "
-}
-
-@test "token order: GITHUB_TOKEN, then GH_TOKEN, is the token gh is handed (git-vendored's order)" {
-    stub gh 'echo "$GH_TOKEN" >> "$BATS_TEST_TMPDIR/token"; echo x | base64'
-    export GITHUB_TOKEN=gt GH_TOKEN=tok
-    run bash "$ROOT/install.sh" 1.2.3
-    [ "$status" -eq 0 ]
-    [ "$(sort -u "$BATS_TEST_TMPDIR/token")" = gt ]
-    rm "$BATS_TEST_TMPDIR/token"
-    unset GITHUB_TOKEN
-    run bash "$ROOT/install.sh" 1.2.3
-    [ "$status" -eq 0 ]
-    [ "$(sort -u "$BATS_TEST_TMPDIR/token")" = tok ]
-}
-
-@test "falls back to curl when GH_TOKEN is set but gh is missing" {
-    export GH_TOKEN=t
-    run bash "$ROOT/install.sh" 1.2.3
-    [ "$status" -eq 0 ]
-    [ "$(cat .vendored/pkg/git-semver/git-semver)" = "curl:$RAW/$AT/v1.2.3/git-semver/git-semver" ]
-}
-
-@test "uses curl when gh exists but GH_TOKEN is not set" {
-    gh_stub
-    run bash "$ROOT/install.sh" 1.2.3
-    not_logged "gh "
-}
-
 @test "creates the config from the template when it is missing" {
     run bash "$ROOT/install.sh" 1.2.3
-    [ "$(cat .vendored/configs/git-semver.json)" = "curl:$RAW/$AT/v1.2.3/git-semver/templates/config.json" ]
+    [ "$(cat .vendored/configs/git-semver.json)" = "$(cat "$ROOT/templates/config.json")" ]
     [[ "$output" == *"Created .vendored/configs/git-semver.json"* ]]
 }
 
@@ -158,18 +121,6 @@ AT=refs/tags/git-semver
     run bash "$ROOT/install.sh" 1.2.3
     [ "$(cat .vendored/configs/git-semver.json)" = '{"mine": true}' ]
     [[ "$output" != *"Created .vendored/configs"* ]]
-}
-
-@test "installs the config schema into the manifests" {
-    run bash "$ROOT/install.sh" 1.2.3
-    [ "$(cat .vendored/manifests/git-semver.schema)" = "curl:$RAW/$AT/v1.2.3/git-semver/templates/config.schema" ]
-}
-
-@test "a core script that cannot be downloaded fails the install" {
-    export CURL_FAIL=/release
-    run bash "$ROOT/install.sh" 1.2.3
-    [ "$status" -ne 0 ]
-    [[ "$output" != *"Done!"* ]]
 }
 
 @test "writes the manifest of installed files when VENDOR_MANIFEST is set" {
@@ -194,35 +145,6 @@ AT=refs/tags/git-semver
     [ ! -e manifest ] && [ -z "$(ls "$BATS_TEST_TMPDIR" | grep -x manifest)" ]
 }
 
-@test "with VENDOR_CHECKOUT, files are copied from the checkout: no curl, no gh" {
-    gh_stub
-    export GH_TOKEN=t
-    export VENDOR_CHECKOUT="$(dirname "$ROOT")"  # the repository holding git-semver/
-    export VENDOR_MANIFEST="$BATS_TEST_TMPDIR/manifest"
-    run bash "$ROOT/install.sh" 1.2.3
-    [ "$status" -eq 0 ]
-    [ "$(cat .vendored/pkg/git-semver/git-semver)" = "$(cat "$ROOT/git-semver")" ]
-    [ "$(cat .vendored/pkg/git-semver/git-host.requires.json)" = "$(cat "$ROOT/git-host.requires.json")" ]
-    [ "$(cat .vendored/manifests/git-semver.schema)" = "$(cat "$ROOT/templates/config.schema")" ]
-    grep -qxF .vendored/pkg/git-semver/git-host.requires.json "$VENDOR_MANIFEST"
-    [ "$(cat .vendored/pkg/git-semver/jobs.json)" = "$(cat "$ROOT/templates/jobs.json")" ]
-    grep -qxF .vendored/pkg/git-semver/jobs.json "$VENDOR_MANIFEST"
-    not_logged "curl "
-    not_logged "gh "
-}
-
-@test "installs git-host.requires.json next to the tool" {
-    run bash "$ROOT/install.sh" 1.2.3
-    [ "$status" -eq 0 ]
-    [ "$(cat .vendored/pkg/git-semver/git-host.requires.json)" = "curl:$RAW/$AT/v1.2.3/git-semver/git-host.requires.json" ]
-}
-
-@test "installs jobs.json, the git-cicd jobs git-semver ships, next to the tool" {
-    run bash "$ROOT/install.sh" 1.2.3
-    [ "$status" -eq 0 ]
-    [ "$(cat .vendored/pkg/git-semver/jobs.json)" = "curl:$RAW/$AT/v1.2.3/git-semver/templates/jobs.json" ]
-}
-
 @test "a file missing from VENDOR_CHECKOUT fails the install, naming it" {
     mkdir -p "$BATS_TEST_TMPDIR/checkout/git-semver"
     cp "$ROOT/git-semver" "$BATS_TEST_TMPDIR/checkout/git-semver/"
@@ -230,5 +152,4 @@ AT=refs/tags/git-semver
     run bash "$ROOT/install.sh" 1.2.3
     [ "$status" -ne 0 ]
     [[ "$output" == *"Error: git-semver/release not found in the vendor checkout"* ]]
-    not_logged "curl "
 }

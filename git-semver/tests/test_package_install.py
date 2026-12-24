@@ -170,7 +170,7 @@ def test_installs_what_0_5_1_installed_less_the_removals_then_updates(
     # The package, installed by its address with this checkout's git-vendored.
     result = run(world, sys.executable, ".vendored/install", ADDRESS,
                  "--version", "0.6.0")
-    assert "Installing git-semver v0.6.0 from" in result.stdout
+    assert "Installing git-semver v0.6.0\n" in result.stdout
     assert manifest(world) == expected - REMOVED_IN_0_6_0 | ADDED_SINCE
     for rel in manifest(world):
         assert (world / rel).is_file(), rel
