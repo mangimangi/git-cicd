@@ -45,32 +45,24 @@
 #   - Installs workflow templates in .github/workflows/ on the bootstrap
 #     install only (no earlier git-vendored install), and not one whose job
 #     the repository's git-cicd config already runs; an upgrade never adds one
-#   - Preserves .vendored/config.json (only creates if missing)
 #   - Writes manifest to $VENDOR_MANIFEST and .vendored/manifests/ (v2 contract):
 #     git-vendored.files, git-vendored.version, and git-vendored.commit, the
 #     commit installed (VENDOR_CHECKOUT's HEAD when it is a git work tree of
 #     its own, else a commit id given as the version, else the tag's commit
 #     in $VENDOR_REPO by git ls-remote); when none can be read, an earlier
 #     .commit is removed and one line says so
-#   - Registers git-vendored when nothing does yet (no
-#     .vendored/manifests/git-vendored.registry, no
-#     .vendored/configs/git-vendored.json naming a repo, and no entry naming
-#     a repo in .vendored/config.json's vendors while .vendored/configs/
-#     holds no .json file): writes the registry naming $VENDOR_REPO
-#     (mangimangi/git-cicd) and the package git-vendored, and a `{}`
-#     .vendored/configs/git-vendored.json when that is missing, so the next
-#     update hands over within the package's own tag series. An existing
+#   - Registers git-vendored when it is not (no
+#     .vendored/manifests/git-vendored.registry): writes that file naming
+#     $VENDOR_REPO (mangimangi/git-cicd) and the package git-vendored, and a
+#     `{}` .vendored/configs/git-vendored.json when that is missing, so the
+#     next update hands over within the package's own tag series. An existing
 #     registry is never overwritten. Neither file is in the manifest.
 #   - Refuses, before anything is written, an install from before the
-#     packages: git-vendored registered (in any form the installer reads: a
-#     registry file, a _vendor block or the top-level registry fields of
-#     .vendored/configs/git-vendored.json, or an entry in
-#     .vendored/config.json's vendors while .vendored/configs/ holds no
-#     .json file) to a retired repository or to the root of
-#     mangimangi/git-cicd, and a retired repository given as $VENDOR_REPO.
-#     One line names the state and the remedy.
-#   - Cleans up old .vendored/add and .vendored/update (merged into install)
-#   - Cleans up deprecated .vendored/.version (replaced by manifests)
+#     packages: git-vendored registered to a retired repository or to the
+#     root of mangimangi/git-cicd, a .vendored/config.json that lists
+#     vendors (a registry no longer read; one that lists none is ignored),
+#     and a retired repository given as $VENDOR_REPO. One line names the
+#     state and the remedy.
 #
 set -euo pipefail
 
@@ -78,11 +70,6 @@ PACKAGE=git-vendored
 SEMVER='[0-9]+\.[0-9]+\.[0-9]+'
 NAME='[a-uw-z0-9][a-z0-9._-]*'  # not v...: a v glued onto a tag (vgit-vendored/v0.5.0) is no tag
 GIVEN="${VENDOR_REF:-${1:?Usage: install.sh <version> [<repo>]}}"
-# git-vendored before 0.4.0 passes a package's tag <name>/vX.Y.Z as $1 and
-# v<tag> as VENDOR_REF (vgit-vendored/v0.5.0, not a ref): the tag is $1
-if [ "${VENDOR_REF:-}" = "v${1:-}" ] && [[ "${1:-}" =~ ^$NAME/v$SEMVER$ ]]; then
-    GIVEN="$1"
-fi
 # TAG: the tag (or commit) of the repository to install from; VERSION: what
 # is recorded. Both checked, never glued onto the string given.
 if [[ "$GIVEN" =~ ^v?($SEMVER)$ ]]; then
@@ -165,75 +152,27 @@ fetch_file() {
     fi
 }
 
-# registration: git-vendored's registration as the installer reads it: a
-# registry file, else a config (its _vendor block, else its top level), else,
-# while .vendored/configs/ holds no .json file, an entry in config.json's
-# vendors. Prints its repo and its package, one line each, and succeeds when
-# there is one: a file that is not JSON or not an object counts, printing
-# nothing (it is not this installer's to replace); one naming no repo does
-# not. Without python3 the first file present counts, and config.json never;
-# the first "repo" and "package" in it are what is printed.
 REGISTRY_FILE=".vendored/manifests/$PACKAGE.registry"
 REGISTRY_CONFIG=".vendored/configs/$PACKAGE.json"
-registration() {
-    local file key text
-    if ! command -v python3 &>/dev/null; then
-        for file in "$REGISTRY_FILE" "$REGISTRY_CONFIG"; do
-            [ -f "$file" ] || continue
-            text="$(cat "$file")"
-            for key in repo package; do
-                if [[ "$text" =~ \"$key\"[[:space:]]*:[[:space:]]*\"([^\"]*)\" ]]; then
-                    echo "${BASH_REMATCH[1]}"
-                else
-                    echo
-                fi
-            done
-            return 0
-        done
-        return 1
+# registry_field <key>: the registry's value of <key> (a string), or nothing.
+registry_field() {
+    local text
+    text="$(cat "$REGISTRY_FILE")"
+    if [[ "$text" =~ \"$1\"[[:space:]]*:[[:space:]]*\"([^\"]*)\" ]]; then
+        echo "${BASH_REMATCH[1]}"
     fi
-    python3 - "$REGISTRY_FILE" "$REGISTRY_CONFIG" .vendored/config.json .vendored/configs "$PACKAGE" <<'PY'
-import json, os, sys
-registry_file, config, config_json, configs_dir, package = sys.argv[1:]
-def load(path):
-    try:
-        with open(path) as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return None
-def found(entry):
-    if isinstance(entry, dict):
-        print(entry.get("repo") or "")
-        print(entry.get("package") or "")
-    sys.exit(0)
-if os.path.exists(registry_file):
-    found(load(registry_file))
-if os.path.isfile(config):
-    data = load(config)
-    if isinstance(data, dict):
-        block = data.get("_vendor")
-        data = block if isinstance(block, dict) else data
-        if not data.get("repo"):
-            sys.exit(1)
-    found(data)
-if os.path.isdir(configs_dir) and any(
-        f.endswith(".json") for f in os.listdir(configs_dir)):
-    sys.exit(1)  # config.json's vendors are no longer read
-raw = load(config_json)
-vendors = raw.get("vendors") if isinstance(raw, dict) else None
-entry = vendors.get(package) if isinstance(vendors, dict) else None
-if isinstance(entry, dict) and entry.get("repo"):
-    found(entry)
-sys.exit(1)
-PY
 }
 
 # An install from before the packages is refused before anything is written.
+if [ -f .vendored/config.json ] \
+        && [[ "$(cat .vendored/config.json)" =~ \"vendors\"[[:space:]]*:[[:space:]]*\{[[:space:]]*\" ]]; then
+    echo "Error: .vendored/config.json lists vendors, a registry no longer read. Nothing was changed. Remove them from it and bootstrap from mangimangi/git-cicd ($README_REFUSED)" >&2
+    exit 1
+fi
 REGISTERED=""
-if REGISTRATION="$(registration)"; then
+if [ -f "$REGISTRY_FILE" ]; then
     REGISTERED=yes
-    { read -r REG_REPO || true; read -r REG_PACKAGE || true; } <<<"$REGISTRATION"
-    WHY="$(refused_source "$REG_REPO" "$REG_PACKAGE")"
+    WHY="$(refused_source "$(registry_field repo)" "$(registry_field package)")"
     if [ -n "$WHY" ]; then
         echo "Error: git-vendored is registered to $WHY. Nothing was changed. Remove the registration and bootstrap from mangimangi/git-cicd ($README_REFUSED)" >&2
         exit 1
@@ -246,7 +185,7 @@ echo "Installing git-vendored v$VERSION from $VENDORED_REPO"
 # left by an earlier git-vendored install.
 EARLIER_INSTALL=""
 for marker in .vendored/manifests/git-vendored.version \
-        .vendored/manifests/git-vendored.files .vendored/.version .vendored/install; do
+        .vendored/manifests/git-vendored.files .vendored/install; do
     if [ -e "$marker" ]; then
         EARLIER_INSTALL="$marker"
         break
@@ -309,18 +248,6 @@ done
 echo "Downloading .vendored/pkg/git-vendored/jobs.json..."
 fetch_file "templates/jobs.json" ".vendored/pkg/git-vendored/jobs.json"
 INSTALLED_FILES+=(".vendored/pkg/git-vendored/jobs.json")
-
-# Clean up old add/update scripts (merged into install)
-rm -f .vendored/add .vendored/update
-
-# Clean up deprecated .vendored/.version (replaced by manifests/<vendor>.version)
-rm -f .vendored/.version
-
-# config.json - only create if missing (preserves user settings)
-if [ ! -f .vendored/config.json ]; then
-    fetch_file "templates/config.json" ".vendored/config.json"
-    echo "Created .vendored/config.json"
-fi
 
 # Workflow templates. A workflow that is present stays (and is listed in the
 # manifest). One that is absent is installed only on the bootstrap install:
@@ -385,14 +312,10 @@ install_workflow() {
 install_workflow "install-vendored.yml" ".vendored/install"
 install_workflow "check-vendor.yml" ".vendored/check"
 
-# v2 contract: install.sh does NOT self-register in config.json.
-# The framework handles registration after reading the manifest.
-#
-# But the registry: with none installed (the bootstrap), write git-vendored's
-# own, naming this repository and the package, so the next update's handover
+# With no registry installed (the bootstrap), write git-vendored's own,
+# naming this repository and the package, so the next update's handover
 # resolves git-vendored in the package's tag series ($PACKAGE/vX.Y.Z) of
-# $VENDORED_REPO. An existing registry, in any place the installer reads one
-# (registration, above), is never overwritten.
+# $VENDORED_REPO. An existing registry is never overwritten.
 json_string() {
     local s="$1"
     s="${s//\\/\\\\}"
@@ -428,9 +351,6 @@ if [ -z "$REGISTERED" ]; then
                 echo "    $(json_string "${PROTECTED[$i]}")"
             fi
         done
-        echo "  ],"
-        echo "  \"allowed\": ["
-        echo "    \".vendored/config.json\""
         echo "  ]"
         echo "}"
     } > "$REGISTRY_FILE"

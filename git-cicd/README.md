@@ -2826,7 +2826,7 @@ was not checked.
 
 The bats tests (`git-cicd/tests/bats/*.bats`, with
 `git-cicd/tests/bats/helper.bash`) run each `ci/` script, the package's
-`install.sh` and the root `install.sh` in a temporary git repository with fake
+`install.sh` in a temporary git repository with fake
 vendored tools that log their arguments and environment, and use no network.
 `ci/setup.sh` installs bats-core 1.11.1 (its npm tarball, checked against a
 pinned sha256) into `${XDG_CACHE_HOME:-~/.cache}/git-cicd/bats` when `bats`

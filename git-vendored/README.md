@@ -25,7 +25,7 @@ rm -rf "$tmp"
 
 With `VENDOR_CHECKOUT` set, `git-vendored/install.sh` copies every file from that checkout's `git-vendored/`: no `gh`, no `curl`, no token. It takes the version as `0.5.0`, `v0.5.0` or `git-vendored/v0.5.0` (or a 40-character commit id) and refuses anything else, another package's tag among it, naming what it was given.
 
-GitHub-specific shortcut (downloads each file from `raw.githubusercontent.com` at the tag `git-vendored/v0.5.0`, or through `gh api` when `GH_TOKEN` is set):
+GitHub-specific shortcut (downloads each file from `raw.githubusercontent.com` at the tag `git-vendored/v0.5.0`, or through `gh api` when `GITHUB_TOKEN` or `GH_TOKEN` is set, in that order):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/mangimangi/git-cicd/refs/tags/git-vendored/v0.5.0/git-vendored/install.sh | bash -s 0.5.0
@@ -39,7 +39,6 @@ This creates:
 - `.vendored/remove` — cleanly uninstall a vendor
 - `.vendored/audit` — validate configs against vendor schemas
 - `.vendored/feedback` — show support and bug-reporting info for installed vendors
-- `.vendored/config.json` — framework-level config (legacy vendor registry)
 - `.vendored/configs/` — per-vendor config files (`<vendor>.json`)
 - `.vendored/pkg/` — vendor-installed files (`<vendor>/`)
 - `.vendored/pkg/git-vendored/git-host.requires.json` — what git-vendored requires of its host (see [What the host must provide](#what-the-host-must-provide))
@@ -337,8 +336,6 @@ Each vendor has its own config file at `.vendored/configs/<vendor>.json`:
 | `automerge` | no | If `true`, request auto-merge on vendor update PRs (default: `false`). A PR that updates several vendors (`chore/install-vendors`) requests it only when every vendor it changes has `true`; one with `false` or unset is enough to not request it, and a vendor the run skipped does not count. Where the host does not allow auto-merge, the request is ignored and the PR stays open |
 | `dogfood` | no | If `true`, skips `VENDOR_INSTALL_DIR` (installs into framework paths) |
 
-**Backwards compatibility:** If `.vendored/configs/` has no `.json` files, the framework falls back to reading from a monolithic `.vendored/config.json` with a `vendors` key. The first time `install` runs after upgrading, it automatically migrates the monolithic config into per-vendor files.
-
 **Note:** The `protected` field is preserved in per-vendor config for v1 fallback compatibility. Protection rules are derived automatically from manifests at `.vendored/manifests/<vendor>.files`. For v1 vendors without manifests, `check` falls back to config `protected` patterns ([path patterns](#path-patterns)).
 
 ## Vendor Contract
@@ -385,13 +382,13 @@ A repository may have a root vendor and packages, or packages only. A root vendo
 
 `install.sh` **must not**:
 - Write version files (the framework handles this via `.vendored/manifests/<vendor>.version` and `.vendored/manifests/<vendor>.commit`)
-- Modify `.vendored/config.json` (the framework handles vendor registration)
+- Write `.vendored/config.json` (a registry of older installs, no longer read: one that lists vendors is [refused](#an-install-that-is-refused))
 
 On every install, add or update, `.vendored/manifests/<vendor>.files` is replaced by the manifest that install wrote, so it always lists the files of the installed version. When an install leaves the manifest as it was (the vendor already at the version, `latest` not installed because it would go down a version, or an `install.sh` that wrote none), the files it lists that the repository no longer has (a workflow it deleted) are dropped from it, one line naming them (`<vendor>: dropped from .vendored/manifests/<vendor>.files (not there): ...`); nothing is installed again.
 
 ### Registry
 
-A vendor's registry lives in `.vendored/manifests/<vendor>.registry`. `install.sh` ships it as a `_vendor` block in `.vendored/configs/<vendor>.json` (or as its entry under `vendors` in the legacy `.vendored/config.json`, or by writing the `.registry` file itself). The framework moves it into the `.registry` file and strips `_vendor` from the config. When `install.sh` fails (on an update or an add, from 0.7.1 on), `.vendored/configs/<vendor>.json`, `.vendored/manifests/<vendor>.registry` and `.vendored/config.json` are put back byte for byte as they were before it ran (one that did not exist is removed), so a `_vendor` block the installer wrote before failing is not left behind.
+A vendor's registry lives in `.vendored/manifests/<vendor>.registry`. `install.sh` ships it as a `_vendor` block in `.vendored/configs/<vendor>.json` (or by writing the `.registry` file itself). The framework moves it into the `.registry` file and strips `_vendor` from the config. When `install.sh` fails (on an update or an add, from 0.7.1 on), `.vendored/configs/<vendor>.json` and `.vendored/manifests/<vendor>.registry` are put back byte for byte as they were before it ran (one that did not exist is removed), so a `_vendor` block the installer wrote before failing is not left behind.
 
 On every install, add or update, the registry is that of the installed version:
 
@@ -476,7 +473,6 @@ No wrapper script is needed. The source branch (which decides whether an `instal
   remove                         # framework command: uninstall vendors
   audit                          # framework command: validate configs against schemas
   feedback                       # framework command: vendor support/bug-report info
-  config.json                    # framework-level config (legacy)
   lib/                           # shared helper modules
     vendor-helpers.sh
   configs/
@@ -567,13 +563,14 @@ git-vendored, git-semver and git-cicd are installed only as the packages `git-ve
   ```
 
 - a git-vendored that is installed but has no registration (`git-vendored is installed but not registered. ...`), when the run is for it or for `all`;
+- a `.vendored/config.json` that lists vendors, the registry of installs from before the per-vendor files (`.vendored/config.json lists vendors (tool), a registry no longer read. ...`), whatever the run is for; one that lists none (`{}` or `{"vendors": {}}`) is ignored and may be deleted;
 - such a repository given as the source to install from (`mangimangi/git-semver is the retired repository ...`), or named by a missing dependency.
 
-A run for another vendor goes on. `all` reads git-vendored's own package first when that is registered, and names every refused vendor in the one line. The bootstrap (`install.sh`) refuses a git-vendored registered that way too (`Error: git-vendored is registered to ...`), in every place a registration is read: `.vendored/manifests/git-vendored.registry`, `.vendored/configs/git-vendored.json` (its `_vendor` block or its top level), and `vendors` in `.vendored/config.json` while `.vendored/configs/` holds no `.json` file.
+A run for another vendor goes on. `all` reads git-vendored's own package first when that is registered, and names every refused vendor in the one line. The bootstrap (`install.sh`) refuses a git-vendored registered that way too (`Error: git-vendored is registered to ...`, read from `.vendored/manifests/git-vendored.registry`, the one place a registration is read), and a `.vendored/config.json` that lists vendors.
 
 The remedy, from the repository's root, on a branch named `chore/install-vendors` (the vendor check accepts the change of several vendors' files there):
 
-1. Remove git-vendored's registration, if there is one (delete `.vendored/manifests/git-vendored.registry`, or the `_vendor` block, fields or entry in the files above), and run the bootstrap, which registers the package:
+1. Remove git-vendored's registration, if there is one (delete `.vendored/manifests/git-vendored.registry`), delete a `.vendored/config.json` that lists vendors (each vendor it lists that has no `.vendored/manifests/<vendor>.registry` is added again by its address, `.vendored/install <address>`, after the bootstrap), and run the bootstrap, which registers the package:
 
    ```bash
    rm -f .vendored/manifests/git-vendored.registry
@@ -592,15 +589,6 @@ The remedy, from the repository's root, on a branch named `chore/install-vendors
    After git-cicd, run `.vendored/pkg/git-cicd/git-cicd generate`, so the workflows are those of the restored config. A registry field the repository set itself (`automerge`, `private`, `dependency_mode`) is set again in `.vendored/manifests/<vendor>.registry`, and a `_vendor` block in a restored config is deleted. git-host has no package: `python3 .vendored/remove git-host --force` is all (its checks are `git-cicd workspace check`).
 
 Then commit what changed; a later `.vendored/install all` changes nothing.
-
-### From v1 to v2
-
-If you're upgrading from a v1 git-vendored installation:
-
-1. **Re-bootstrap**: Run the latest `install.sh` — it will clean up deprecated files (`.vendored/add`, `.vendored/update`, `.vendored/.version`) and create `configs/` and `pkg/` directories
-2. **Config migration**: The first time `.vendored/install` runs, it automatically splits the monolithic `config.json` vendors dict into individual `configs/<vendor>.json` files
-3. **Manifests generated on update**: The next time each vendor is updated via `.vendored/install`, a manifest will be generated and stored. Until then, `check` falls back to config `protected` patterns
-4. **Vendor `install.sh` updates**: Vendor repos should update their `install.sh` to use `VENDOR_INSTALL_DIR` for file placement and write a manifest to `$VENDOR_MANIFEST`. The framework still runs old install.sh scripts — they just won't benefit from the new directory layout until updated
 
 ### Migrating vendor file layout
 

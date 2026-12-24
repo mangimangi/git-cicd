@@ -6,9 +6,8 @@ Generated from each command's `--help` by `tests/test_cli_md.py`; do not edit. R
 
 ```text
 usage: install [-h] [--version VERSION] [--force] [--pr] [--name NAME]
-               [--deps {error,warn,install,skip}] [--post-install-only]
-               [--list] [--private] [--allow-workflow-token]
-               [--allow-labelled]
+               [--deps {error,warn,install,skip}] [--list] [--private]
+               [--allow-workflow-token] [--allow-labelled]
                [target]
 
 Install or update vendored tools
@@ -29,8 +28,6 @@ options:
   --deps {error,warn,install,skip}
                         Dependency handling mode (default: from config or
                         'error')
-  --post-install-only   Skip install, only run post-install steps (used by
-                        self-bootstrap)
   --list                List installed vendors in dependency order
   --private             Treat vendor as private (read it with CICD_READ_TOKEN,
                         else CICD_WRITE_TOKEN)
@@ -44,9 +41,9 @@ options:
 
 FILES
   .vendored/config.json
-      the vendor list of older installs, read and kept current
+      the vendor list of older installs: refused when it lists vendors
   .vendored/configs/<vendor>.json
-      a vendor's config and its _vendor block; written on a first install
+      the repository's config of a vendor; written on a first install
   .vendored/manifests/<vendor>.{version,commit,files,registry,schema,deps}
       what is installed, from where and which files: read and rewritten
   .vendored/pkg/<vendor>/, .vendored/install, check, remove, audit, feedback

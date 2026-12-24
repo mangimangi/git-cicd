@@ -475,7 +475,7 @@ class TestAll:
                             lambda *a, **k: prs.append(a))
         with pytest.raises(SystemExit):
             _main(monkeypatch, "all", "--version", "1.1.0", "--pr")
-        ((results, skipped),) = prs
+        ((results, _, skipped),) = prs
         assert [r["vendor"] for r in results] == ["other"]
         assert skipped == ["tool 1.1.0: refused, a publisher's label rules "
                            "it out"]

@@ -579,7 +579,8 @@ class TestTokenSelection:
         monkeypatch.setenv("GH_TOKEN", "gh-tok")
         calls = self._envs(monkeypatch)
         assert val.validate(repo.url) == 0
-        git_calls = [(c, k) for c, k in calls if c[0] == "git" and "-C" not in c]
+        git_calls = [(c, k) for c, k in calls if c[0] == "git" and "-C" not in c
+                     and c[1] != "init"]
         assert git_calls
         for cmd, kw in git_calls:
             assert not any("gh-tok" in part for part in cmd)
@@ -654,6 +655,18 @@ class TestValidatePackage:
         assert "  [PASS] install.sh exists (pkg/install.sh)" in out
         assert "  [PASS] Version resolvable (2.0.0)" in out
         assert "Result: PASS (8/8 checks passed)" in out
+
+    def test_package_whose_installer_needs_a_git_repository(self, vendor_repo,
+                                                            capsys):
+        """As git-cicd's, which runs `git-cicd generate`: every real install
+        runs in a git repository, and the repository is the sandbox's own."""
+        repo = _suite(vendor_repo)
+        repo.write("pkg/install.sh", PACKAGE_SCRIPT + (
+            "[ \"$(git rev-parse --show-toplevel)\" = \"$(pwd -P)\" ]\n"))
+        repo.commit("needs a repository")
+        repo.git("tag", "-f", "pkg/v2.0.0")
+        assert val.validate(f"{repo.url}:pkg") == 0, capsys.readouterr().out
+        assert "Result: PASS (8/8 checks passed)" in capsys.readouterr().out
 
     @pytest.mark.parametrize("version", ["1.0.0", "v1.0.0"])
     def test_package_named_version(self, vendor_repo, capsys, version):

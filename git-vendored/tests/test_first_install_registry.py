@@ -4,9 +4,8 @@
 own choices. An update already keeps them from the old registry; a first
 install (`.vendored/install <repo>`) takes none of them from what the
 vendor's installer wrote, only `--private` sets `private`. Each vendor here
-is a local git repository whose install.sh ships all three, in either place
-the add path reads: a `_vendor` block in .vendored/configs/<vendor>.json, or
-its entry under `vendors` in the legacy .vendored/config.json.
+is a local git repository whose install.sh ships all three, in a `_vendor`
+block in .vendored/configs/<vendor>.json.
 """
 
 import importlib.machinery
@@ -63,26 +62,18 @@ INSTALL_CONFIGS = INSTALL_HEAD + """mkdir -p .vendored/configs
 cp "$VENDOR_CHECKOUT/shipped.json" .vendored/configs/tool.json
 """
 
-# Writes the registry into the legacy .vendored/config.json.
-INSTALL_LEGACY = INSTALL_HEAD + """cp "$VENDOR_CHECKOUT/shipped.json" .vendored/config.json
-"""
 
-
-def make_vendor(vendor_repo, where, version="1.0.0"):
-    """The vendor `tool` at `version`, shipping SHIPPED in `where`."""
+def make_vendor(vendor_repo, version="1.0.0"):
+    """The vendor `tool` at `version`, shipping SHIPPED."""
     repo = vendor_repo("tool")
-    _release(repo, where, version)
+    _release(repo, version)
     return repo
 
 
-def _release(repo, where, version):
-    if where == "configs":
-        repo.write("install.sh", INSTALL_CONFIGS)
-        shipped = {"_vendor": SHIPPED, "prefix": "t"}
-    else:
-        repo.write("install.sh", INSTALL_LEGACY)
-        shipped = {"vendors": {"tool": SHIPPED}}
-    repo.write("shipped.json", json.dumps(shipped, indent=2) + "\n")
+def _release(repo, version):
+    repo.write("install.sh", INSTALL_CONFIGS)
+    repo.write("shipped.json", json.dumps(
+        {"_vendor": SHIPPED, "prefix": "t"}, indent=2) + "\n")
     repo.write("tool.sh", f"echo {version}\n")
     repo.commit(version)
     repo.tag(f"v{version}")
@@ -94,17 +85,6 @@ def adopter(tmp_path, monkeypatch):
     path = tmp_path / "adopter"
     (path / ".vendored").mkdir(parents=True)
     (path / ".vendored" / "config.json").write_text('{"vendors": {}}\n')
-    monkeypatch.chdir(path)
-    return path
-
-
-@pytest.fixture
-def adopter_with_configs(tmp_path, monkeypatch):
-    """A repository whose .vendored/configs/ is in use (no config.json)."""
-    path = tmp_path / "adopter"
-    configs = path / ".vendored" / "configs"
-    configs.mkdir(parents=True)
-    (configs / "own.json").write_text('{"jobs": {}}\n')
     monkeypatch.chdir(path)
     return path
 
@@ -144,7 +124,7 @@ class TestFirstInstallFromConfigs:
 
     def test_repo_owned_fields_not_taken(self, vendor_repo, adopter,
                                          monkeypatch, capsys):
-        repo = make_vendor(vendor_repo, "configs")
+        repo = make_vendor(vendor_repo)
         _main(monkeypatch, repo.url)
         _assert_vendor_owned_only(adopter, repo)
         assert _config(adopter) == {"prefix": "t"}
@@ -155,7 +135,7 @@ class TestFirstInstallFromConfigs:
     def test_private_flag_sets_private_only(self, vendor_repo, adopter,
                                             monkeypatch, capsys):
         monkeypatch.setenv("CICD_READ_TOKEN", "fake-read-token")
-        repo = make_vendor(vendor_repo, "configs")
+        repo = make_vendor(vendor_repo)
         _main(monkeypatch, repo.url, "--private")
         registry = _registry(adopter)
         assert registry["private"] is True
@@ -165,14 +145,14 @@ class TestFirstInstallFromConfigs:
 
     def test_update_keeps_fields_set_by_hand(self, vendor_repo, adopter,
                                              monkeypatch, capsys):
-        repo = make_vendor(vendor_repo, "configs")
+        repo = make_vendor(vendor_repo)
         _main(monkeypatch, repo.url)
         # The repository sets its own fields in an ordinary change
         path = adopter / ".vendored" / "manifests" / "tool.registry"
         registry = dict(_registry(adopter), automerge=False,
                         dependency_mode="warn")
         path.write_text(json.dumps(registry, indent=2) + "\n")
-        _release(repo, "configs", "2.0.0")
+        _release(repo, "2.0.0")
         capsys.readouterr()
         _main(monkeypatch, "tool")
         assert (adopter / ".vendored/manifests/tool.version").read_text() \
@@ -199,48 +179,3 @@ class TestFirstInstallFromConfigs:
         _assert_vendor_owned_only(adopter, repo)
         assert "not taken from the vendor's installer" not in \
             capsys.readouterr().out
-
-
-class TestFirstInstallMigratedFromConfigJson:
-    """install.sh writes the legacy config.json while configs/ is in use."""
-
-    def test_repo_owned_fields_not_taken(self, vendor_repo,
-                                         adopter_with_configs, monkeypatch,
-                                         capsys):
-        root = adopter_with_configs
-        repo = make_vendor(vendor_repo, "legacy")
-        _main(monkeypatch, repo.url)
-        _assert_vendor_owned_only(root, repo)
-        # The entry was moved out of config.json
-        legacy = json.loads((root / ".vendored" / "config.json").read_text())
-        assert "vendors" not in legacy
-        assert capsys.readouterr().out.count(DROPPED_LINE) == 1
-
-    def test_private_flag_sets_private_only(self, vendor_repo,
-                                            adopter_with_configs,
-                                            monkeypatch, capsys):
-        monkeypatch.setenv("CICD_READ_TOKEN", "fake-read-token")
-        root = adopter_with_configs
-        repo = make_vendor(vendor_repo, "legacy")
-        _main(monkeypatch, repo.url, "--private")
-        registry = _registry(root)
-        assert registry["private"] is True
-        assert "automerge" not in registry
-        assert "dependency_mode" not in registry
-
-    def test_update_keeps_fields_set_by_hand(self, vendor_repo,
-                                             adopter_with_configs,
-                                             monkeypatch, capsys):
-        root = adopter_with_configs
-        repo = make_vendor(vendor_repo, "legacy")
-        _main(monkeypatch, repo.url)
-        path = root / ".vendored" / "manifests" / "tool.registry"
-        registry = dict(_registry(root), automerge=True,
-                        dependency_mode="warn")
-        path.write_text(json.dumps(registry, indent=2) + "\n")
-        _release(repo, "legacy", "2.0.0")
-        _main(monkeypatch, "tool")
-        after = _registry(root)
-        assert after["automerge"] is True
-        assert after["dependency_mode"] == "warn"
-        assert "private" not in after

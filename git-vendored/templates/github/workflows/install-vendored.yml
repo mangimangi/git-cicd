@@ -1,5 +1,5 @@
 # .github/workflows/install-vendored.yml
-# Installs or updates vendored tools via .vendored/config.json.
+# Installs or updates vendored tools.
 #
 # Handles all vendors from a single workflow — no per-vendor workflow files.
 # All logic lives in .vendored/install; this workflow just provides triggers.
