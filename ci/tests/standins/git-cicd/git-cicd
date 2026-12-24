@@ -2,7 +2,8 @@
 """Stand-in git-cicd: generate, verify, decide, workspace check.
 
 Knobs (standin.json beside this script): format (written into the
-workflows), no_json (workspace check prints text), gathers_nothing (workspace check gathers no file). A config's
+workflows), no_include (a config with an include is refused), no_json
+(workspace check prints text), gathers_nothing (workspace check gathers no file). A config's
 include entries add the named jobs of a shipped jobs file, with the
 entry's limits; a job declaring a secret its limit leaves out is refused.
 workspace check gathers each repository's
@@ -26,6 +27,9 @@ WORKFLOW = Path(".github/workflows/git-cicd-open.yml")
 def load():
     config = json.loads(CONFIG.read_text())
     errors = []
+    if "include" in config and KNOBS.get("no_include"):
+        print("unknown key: include")
+        sys.exit(2)
     jobs = dict(config.get("jobs", {}))
     for entry in config.get("include", []):
         shipped = json.loads(Path(entry["path"]).read_text())["jobs"]

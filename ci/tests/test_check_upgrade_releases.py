@@ -44,6 +44,20 @@ def test_the_scratch_config_includes_the_shipped_jobs(tmp_path, tmpdir_env):
     assert "baseline b: passed" in out
 
 
+def test_a_git_cicd_that_refuses_the_scratch_config_fails_the_baseline(
+        tmp_path, tmpdir_env):
+    world = World(tmp_path, knobs={("git-cicd", "0.1.0"):
+                                   {"no_include": True}})
+    result = check(world, clone_caller(tmp_path, world), tmpdir_env)
+    out = result.stdout
+    assert result.returncode == 1, out
+    assert ('FAILED: baseline previous, step "start", tool git-cicd: git-cicd '
+            "generate failed") in out
+    assert "    | unknown key: include" in out
+    assert "[previous] to the releases" not in out
+    assert "baseline released: passed" in out
+
+
 def test_an_installer_that_does_not_regenerate_fails(tmp_path, tmpdir_env):
     world = jobs_world(tmp_path, {"regenerates": False})
     result = check(world, clone_caller(tmp_path, world), tmpdir_env)

@@ -12,7 +12,7 @@ The baselines when this was checked: `latest` is git-vendored 0.8.0, git-semver 
 |---|---|---|
 | `follow` | removed | It moved a baseline that names no package, or whose registry changes package, into another tag series. Every baseline names its package, and no registry names another. `package` is now required in the baselines file. |
 | `register` | removed, with the baseline key `registered` | git-vendored's `install.sh` writes the registry on a bootstrap in both 0.7.7 and 0.8.0. Were it to stop, step 4 would fail: git-vendored would print no override line. |
-| The loop in `write_configs` | removed | Both baselines' git-cicd take open, merge and cron jobs and an `include`. A config the installed git-cicd refuses now fails the baseline at `git-cicd generate`; before, it was weakened until it passed. |
+| The loop in `write_configs` | removed | Both baselines' git-cicd take open, merge and cron jobs and an `include`. A config the installed git-cicd refuses now fails the baseline at `git-cicd generate`; before, it was weakened until it passed (`test_a_git_cicd_that_refuses_the_scratch_config_fails_the_baseline`). |
 | "The caller is not the source" | removed | The only caller is this repository's job (and a person in a checkout of it). Such a run skipped steps 3 and 4 and still exited 0. It is now a usage error, exit 2, naming the origin and the source. |
 
 Other paths that served only a baseline older than the two:
@@ -27,7 +27,7 @@ Other paths that served only a baseline older than the two:
 - **`GIT_DEPS_OVERRIDES`**, the old name of `VENDORED_OVERRIDES`: neither git-vendored reads it.
 
 Their tests went with them, as did the stand-ins' knobs only those tests set (`no_registry`, `ships_package`,
-`ships_jobs`, `no_include`, `triggers`) and two tests that only guarded old names
+`ships_jobs`, `triggers`) and two tests that only guarded old names
 (`UPGRADE_CHECK_BASELINES`, the retired repositories).
 
 The tests that ran from an unrelated caller now run from a checkout of the stand-in source, so they go

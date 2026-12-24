@@ -129,7 +129,6 @@ def test_a_source_whose_tags_cannot_be_read_fails_the_local_copy(tmp_path):
         sha = "1" * 40
         caller = tmp_path
         scratch = tmp_path
-        label = ALL
         tags = uc.Tags({}, {}, uc.scratch_env({"PATH": "/usr/bin:/bin"},
                                           tmp_path), tmp_path)
     with pytest.raises(uc.StepFailed) as failure:
