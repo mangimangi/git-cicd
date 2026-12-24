@@ -278,6 +278,28 @@
         },
         "release": {}
       }
+    },
+    {
+      "path": ".vendored/pkg/git-docs/jobs.json",
+      "jobs": {
+        "publish-docs": {
+          "secrets": [
+            "CICD_WRITE_TOKEN"
+          ],
+          "paths": [
+            ".vendored/configs/git-docs.json",
+            ".vendored/pkg/git-docs/**",
+            "git-*/contract.json",
+            "git-*/VERSION",
+            "git-*/README.md",
+            "git-*/CHANGELOG.md",
+            "git-*/docs/**",
+            "git-*/git-host.requires.json",
+            "git-*/templates/jobs.json",
+            "git-*/templates/*.schema"
+          ]
+        }
+      }
     }
   ],
   "needs_nothing": [

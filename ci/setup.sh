@@ -10,7 +10,8 @@
 # git-cicd: a virtualenv ($CACHE/venv-<floor>) with pytest, pytest-cov,
 # coverage, pytest-xdist (with which ci/test.sh runs pytest in parallel),
 # jsonschema for the workspace formats' schemas and pyyaml to read generated
-# workflows (the tool itself needs none of these); and
+# workflows (the tool itself needs none of these), and markdown for the tests of
+# ci/ that ci/check-installed-tools.sh runs with it; and
 # bats-core (the shell tests under git-cicd/tests/bats/) in the cache when
 # `bats` is not on PATH: the pinned release's npm tarball (bats-core publishes
 # itself to npm as `bats`), checked against its sha256.
@@ -19,7 +20,8 @@
 # but pyyaml, and with markdown, which git-docs renders Markdown with; no bats.
 #
 # ci: a virtualenv of its own ($CACHE/ci-venv-<floor>, so two jobs' setups
-# never replace each other's) with the same but jsonschema and pyyaml, and no bats.
+# never replace each other's) with the same but jsonschema and pyyaml, markdown
+# included (ci/tests/test_own_site.py builds the site), and no bats.
 # Without an argument it is not made: ci/test.sh then runs that suite with
 # git-cicd's virtualenv, which holds all of it.
 #
@@ -151,6 +153,12 @@ case "$SUITE" in
         virtualenv "$CACHE/venv-$FLOOR" "${TEST_PACKAGES[@]}" jsonschema pyyaml
         install_bats ;;
     ci) virtualenv "$CACHE/ci-venv-$FLOOR" "${TEST_PACKAGES[@]}" ;;
+esac
+# ci/tests/test_own_site.py builds the site with the installed git-docs, in
+# each virtualenv that runs the tests of ci/.
+case "$SUITE" in
+    ""|git-cicd) "$CACHE/venv-$FLOOR/bin/python" -m pip install --quiet markdown ;;
+    ci) "$CACHE/ci-venv-$FLOOR/bin/python" -m pip install --quiet markdown ;;
 esac
 case "$SUITE" in
     ""|git-docs)
