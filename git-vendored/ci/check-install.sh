@@ -137,9 +137,10 @@
 #              with VENDORED_OVERRIDES ($REGEN_OVERRIDES) setting both
 #              packages installed, git-vendored and git-cicd of
 #              $SOURCE_URL, to the commit under test: the release hands over
-#              to that commit's installer, which installs each there and runs
-#              its `git-cicd generate` after the installs, saying that
-#              $REGEN_WORKFLOW changed. The update is committed: that
+#              to that commit's installer, which installs git-vendored, then
+#              git-cicd, whose own installer generates the workflows from
+#              the new jobs.json and says it wrote $REGEN_WORKFLOW
+#              (.vendored/install says it does not generate again). The update is committed: that
 #              workflow is in the commit, `git-cicd verify` (the
 #              candidate's) passes and `.vendored/check` is clean on it as
 #              on chore/install-vendors (the branch of an update of more
@@ -832,8 +833,8 @@ case_regenerate() {
     expect_in "$log" "git-cicd: installing override $sha ($sha)"
     expect_gv "$sha" "$sha" "$log"
     expect_cicd "$sha"
-    grep -F "git-cicd generate: workflows changed:" "$log" | grep -qF -- "$REGEN_WORKFLOW" \
-        || fail "the update did not say that git-cicd generate changed $REGEN_WORKFLOW"
+    expect_in "$log" "wrote $REGEN_WORKFLOW"
+    expect_in "$log" "git-cicd generate: not run again"
     commit "update git-vendored to $sha"
     git show --name-only --format= HEAD | grep -qxF -- "$REGEN_WORKFLOW" \
         || fail "$REGEN_WORKFLOW is not in the update's commit"

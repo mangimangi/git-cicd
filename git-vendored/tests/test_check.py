@@ -1389,9 +1389,7 @@ class TestReadAtRef:
             ".vendored/manifests/tool.files",
             ".vendored/manifests/tool.version",
             ".vendored/manifests/tool.commit",
-            ".vendored/manifests/tool.registry",
-            ".vendored/manifests/tool.deps",
-            ".vendored/manifests/tool.post-installed"]
+            ".vendored/manifests/tool.registry"]
 
     def test_read_config_at_an_unknown_ref_is_none(self, git_repo):
         assert check.read_config(ref="no-such-ref") is None
@@ -1420,13 +1418,11 @@ TOOL_REGISTRY = {"repo": "o/tool", "install_branch": "chore/install-tool",
 
 @pytest.fixture
 def registered_tool(git_repo):
-    """git_repo whose main also holds tool's .registry (the one in force),
-    .deps and .post-installed; the branch feature checked out."""
+    """git_repo whose main also holds tool's .registry (the one in force);
+    the branch feature checked out."""
     _git(git_repo, "checkout", "-q", "main")
     _write(git_repo, ".vendored/manifests/tool.registry",
            json.dumps(TOOL_REGISTRY))
-    _write(git_repo, ".vendored/manifests/tool.deps", "other\n")
-    _write(git_repo, ".vendored/manifests/tool.post-installed", "1.0.0\n")
     _git(git_repo, "add", "-A")
     _git(git_repo, "commit", "-q", "-m", "registry")
     _git(git_repo, "checkout", "-q", "-B", "feature")
@@ -1439,14 +1435,13 @@ def _set_registry(repo, **fields):
 
 
 class TestExemptionsFromTheBase:
-    @pytest.mark.parametrize("name", ["registry", "deps", "post-installed"])
-    def test_registry_deps_and_post_installed_are_protected(
-            self, registered_tool, monkeypatch, capsys, name):
-        _write(registered_tool, f".vendored/manifests/tool.{name}",
+    def test_registry_is_protected(
+            self, registered_tool, monkeypatch, capsys):
+        _write(registered_tool, ".vendored/manifests/tool.registry",
                '{"repo": "o/edited"}\n')
-        _git(registered_tool, "commit", "-q", "-am", f"edit tool.{name}")
+        _git(registered_tool, "commit", "-q", "-am", "edit tool.registry")
         assert _run_main(monkeypatch, "--base", "main") == 1
-        assert f"    - .vendored/manifests/tool.{name}\n" in \
+        assert "    - .vendored/manifests/tool.registry\n" in \
             capsys.readouterr().out
 
     def test_widening_allowed_does_not_excuse_its_own_edit(
@@ -1514,9 +1509,6 @@ class TestExemptionsFromTheBase:
         _git(registered_tool, "checkout", "-q", "-b", "chore/install-tool-v2")
         _set_registry(registered_tool, install_branch="chore/update-tool",
                       allowed=[".vendored/pkg/tool/run"])
-        _write(registered_tool, ".vendored/manifests/tool.post-installed",
-               "2.0.0\n")
-        _write(registered_tool, ".vendored/manifests/tool.deps", "other\nx\n")
         (registered_tool / ".vendored/pkg/tool/run").write_text("v2\n")
         _git(registered_tool, "commit", "-q", "-am", "install tool v2")
         assert _run_main(monkeypatch, "--base", "main") == 0
@@ -1539,8 +1531,6 @@ class TestExemptionsFromTheBase:
         _write(git_repo, ".vendored/manifests/fresh.files",
                ".vendored/pkg/fresh/run\n")
         _write(git_repo, ".vendored/manifests/fresh.version", "1.0.0\n")
-        _write(git_repo, ".vendored/manifests/fresh.post-installed",
-               "1.0.0\n")
         _write(git_repo, ".vendored/pkg/fresh/run", "fresh\n")
         _git(git_repo, "add", "-A")
         _git(git_repo, "commit", "-q", "-m", "install fresh")
@@ -1574,22 +1564,6 @@ class TestExemptionsFromTheBase:
                                   base_config=base) == ["a/f"]
         assert check.check_vendor("x", head, ["a/f"], "chore/install-x-v2",
                                   base_config=base) == []
-
-
-class TestRemovalWithPostInstalled:
-    def test_removal_deletes_post_installed_and_passes(
-            self, two_vendors, monkeypatch, capsys):
-        _git(two_vendors, "checkout", "-q", "main")
-        _write(two_vendors, ".vendored/manifests/tool.post-installed",
-               "1.0.0\n")
-        _git(two_vendors, "add", "-A")
-        _git(two_vendors, "commit", "-q", "-m", "post-installed")
-        _git(two_vendors, "checkout", "-q", "-B", "chore/remove-tool")
-        _commit_removal(two_vendors)
-        assert not (two_vendors /
-                    ".vendored/manifests/tool.post-installed").exists()
-        assert _run_main(monkeypatch, "--base", "main") == 0
-        assert "No vendor file violations detected." in capsys.readouterr().out
 
 
 # ── Tests: repository-owned registry fields may change (gv-8c5a) ──────────
@@ -1642,7 +1616,7 @@ class TestRepositoryOwnedRegistryFields:
         assert "No vendor file violations detected." in out
 
     @pytest.mark.parametrize("field,value", [
-        ("automerge", True), ("private", True), ("dependency_mode", "warn")])
+        ("automerge", True), ("private", True)])
     def test_repository_owned_field_alone_is_clean(
             self, check_repo, field, value):
         _commit_registry(check_repo, dict(TOOL_REGISTRY, **{field: value}))
@@ -1673,7 +1647,7 @@ class TestRepositoryOwnedRegistryFields:
         assert f"  tool:\n    - {REGISTRY_PATH}\n" in out
         assert f"{REGISTRY_NOTE}: {field}\n" in out
         assert ("Outside an install only the repository's own registry "
-                "fields (automerge, dependency_mode, private) may change."
+                "fields (automerge, private) may change."
                 in out)
 
     def test_vendor_owned_field_removed_is_a_violation(self, check_repo):
@@ -1746,14 +1720,6 @@ class TestRepositoryOwnedRegistryFields:
         assert "  tool:\n    - .vendored/pkg/tool/run\n" in out
         assert REGISTRY_PATH not in out
 
-    @pytest.mark.parametrize("name", ["deps", "post-installed"])
-    def test_deps_and_post_installed_stay_protected(self, check_repo, name):
-        _write(check_repo, f".vendored/manifests/tool.{name}", "changed\n")
-        _git(check_repo, "commit", "-q", "-am", f"edit tool.{name}")
-        code, out = _run_check(check_repo)
-        assert code == 1, out
-        assert f"    - .vendored/manifests/tool.{name}\n" in out
-
     def test_install_branch_rewriting_vendor_owned_fields_is_clean(
             self, check_repo):
         _git(check_repo, "checkout", "-q", "-b", "chore/install-tool-v2")
@@ -1792,20 +1758,19 @@ class TestRegistryChangeInProcess:
 
     def test_repository_owned_change_is_clean(
             self, registered_tool, monkeypatch, capsys):
-        _set_registry(registered_tool, automerge=True, private=True,
-                      dependency_mode="warn")
+        _set_registry(registered_tool, automerge=True, private=True)
         _git(registered_tool, "commit", "-q", "-am", "repository fields")
         assert _run_main(monkeypatch, "--base", "main") == 0
         assert "No vendor file violations detected." in capsys.readouterr().out
 
     def test_vendor_owned_change_names_the_field(
             self, registered_tool, monkeypatch, capsys):
-        _set_registry(registered_tool, automerge=True, support="x", odd=2)
+        _set_registry(registered_tool, automerge=True, allowed=[], odd=2)
         _git(registered_tool, "commit", "-q", "-am", "vendor fields")
         assert _run_main(monkeypatch, "--base", "main") == 1
         out = capsys.readouterr().out
-        assert (f"{REGISTRY_NOTE}s: odd (unknown field, treated as "
-                "vendor-owned), support\n") in out
+        assert (f"{REGISTRY_NOTE}s: allowed, odd (unknown field, treated as "
+                "vendor-owned)\n") in out
 
     def test_invalid_head_registry_still_registers_the_vendor(
             self, registered_tool, monkeypatch, capsys):
@@ -1831,8 +1796,8 @@ class TestRegistryChangeInProcess:
         monkeypatch.setattr(check, "_FIELD_SETS", None)
         vendor_owned, repo_owned = check.registry_field_sets()
         assert vendor_owned == {"repo", "package", "install_branch",
-                                "protected", "allowed", "dogfood", "support"}
-        assert repo_owned == {"private", "automerge", "dependency_mode"}
+                                "protected", "allowed"}
+        assert repo_owned == {"private", "automerge"}
 
     def test_missing_installer_exits_1(self, monkeypatch, tmp_path, capsys):
         monkeypatch.setattr(check, "_FIELD_SETS", None)

@@ -8,7 +8,7 @@ dynamic = ["version"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
-# Line coverage of the seven Python scripts git-vendored ships (they have no
+# Line coverage of the six Python scripts git-vendored ships (they have no
 # .py extension, so they are named by path; `source` discovery would miss
 # them). Subprocess runs are counted: ci/test.sh exports
 # COVERAGE_PROCESS_START=pyproject.toml and ci/setup.sh puts a .pth startup
@@ -23,7 +23,6 @@ include = [
     "${GIT_VENDORED_ROOT-.}/templates/check",
     "${GIT_VENDORED_ROOT-.}/templates/remove",
     "${GIT_VENDORED_ROOT-.}/templates/audit",
-    "${GIT_VENDORED_ROOT-.}/templates/feedback",
     "${GIT_VENDORED_ROOT-.}/check-vendor-contract",
     "${GIT_VENDORED_ROOT-.}/templates/update-vendored-workspace",
 ]

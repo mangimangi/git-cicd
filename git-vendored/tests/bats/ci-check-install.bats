@@ -395,7 +395,8 @@ CICD
                         fi
                         if [ -z "${STUB_NO_REGEN:-}" ]; then
                             .vendored/pkg/git-cicd/git-cicd generate
-                            echo "git-cicd generate: workflows changed: .github/workflows/git-cicd-manual-update-vendored.yml"
+                            echo "wrote .github/workflows/git-cicd-manual-update-vendored.yml"
+                            echo "git-cicd generate: not run again (git-cicd's own installer ran it, after every other vendor this run installed)"
                         fi
                     fi
                     echo "${STUB_UPGRADE_RECORDS:-$sha}" > "$m.version"
@@ -1371,7 +1372,7 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
 @test "regenerate: an update that does not regenerate fails the step" {
     run_step STUB_NO_REGEN=1
     [ "$status" -eq 1 ]
-    [[ "$output" == *"the update did not say that git-cicd generate changed .github/workflows/git-cicd-manual-update-vendored.yml"* ]]
+    [[ "$output" == *"expected in the output: wrote .github/workflows/git-cicd-manual-update-vendored.yml"* ]]
     [[ "$output" == *"case regenerate, failed"* ]]
 }
 

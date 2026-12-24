@@ -34,7 +34,6 @@ COMMANDS = [
     ('check', 'templates/check', []),
     ('remove', 'templates/remove', []),
     ('audit', 'templates/audit', []),
-    ('feedback', 'templates/feedback', []),
     ('update-vendored-workspace', 'templates/update-vendored-workspace', []),
     ('check-vendor-contract', 'check-vendor-contract', []),
 ]

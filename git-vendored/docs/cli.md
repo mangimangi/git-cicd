@@ -6,8 +6,8 @@ Generated from each command's `--help` by `tests/test_cli_md.py`; do not edit. R
 
 ```text
 usage: install [-h] [--version VERSION] [--force] [--pr] [--name NAME]
-               [--deps {error,warn,install,skip}] [--list] [--private]
-               [--allow-workflow-token] [--allow-labelled]
+               [--list] [--private] [--allow-workflow-token]
+               [--allow-labelled]
                [target]
 
 Install or update vendored tools
@@ -25,10 +25,8 @@ options:
   --force               Force reinstall even if already at target version
   --pr                  Create a PR with the changes (for CI use)
   --name NAME           Override the vendor key name (new vendor only)
-  --deps {error,warn,install,skip}
-                        Dependency handling mode (default: from config or
-                        'error')
-  --list                List installed vendors in dependency order
+  --list                List installed vendors in the order `all` installs
+                        them: git-vendored first, then the others by name
   --private             Treat vendor as private (read it with CICD_READ_TOKEN,
                         else CICD_WRITE_TOKEN)
   --allow-workflow-token
@@ -44,9 +42,9 @@ FILES
       the vendor list of older installs: refused when it lists vendors
   .vendored/configs/<vendor>.json
       the repository's config of a vendor; written on a first install
-  .vendored/manifests/<vendor>.{version,commit,files,registry,schema,deps}
+  .vendored/manifests/<vendor>.{version,commit,files,registry,schema}
       what is installed, from where and which files: read and rewritten
-  .vendored/pkg/<vendor>/, .vendored/install, check, remove, audit, feedback
+  .vendored/pkg/<vendor>/, .vendored/install, check, remove, audit
       the vendor's files, as its install.sh writes them
   .github/workflows/
       regenerated with git-cicd generate when .vendored/configs/git-cicd.json
@@ -148,32 +146,6 @@ FILES
 EXIT STATUS
   0  no errors (warnings are OK)
   1  errors: a required field missing or a type mismatch
-```
-
-## feedback
-
-```text
-usage: feedback [-h] [VENDOR]
-
-Show where to get support and report bugs for the installed vendors, or for
-one. Run from the repository's root.
-
-options:
-  -h, --help  show this help message and exit
-
-FILES
-  .vendored/config.json
-      the vendor list of older installs
-  .vendored/configs/<vendor>.json
-      a vendor's _vendor block (its support fields)
-  .vendored/manifests/<vendor>.registry
-      a vendor's registry (its repository and support fields)
-  .vendored/manifests/<vendor>.version
-      which vendors are installed
-
-EXIT STATUS
-  0  the support information was shown (or no vendor is installed)
-  1  an unknown vendor was named
 ```
 
 ## update-vendored-workspace

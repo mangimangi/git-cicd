@@ -496,50 +496,6 @@ class TestBareAddress:
         assert inst.package_names(tags) == ["a", "b"]
 
 
-class TestPackageDependency:
-    def _consumer(self, vendor_repo, dep):
-        consumer = vendor_repo("consumer")
-        consumer.write("install.sh", PACKAGE_INSTALL_SH)
-        consumer.write("tool.sh", "echo consumer\n")
-        consumer.write("deps.json", json.dumps(dep))
-        consumer.commit("v1")
-        consumer.tag("v1.0.0")
-        return consumer
-
-    @pytest.mark.parametrize("form", ["field", "address"])
-    def test_installed_with_deps_install(self, vendor_repo, adopter,
-                                         monkeypatch, form):
-        suite = make_suite(vendor_repo, packages=("a", "b"))
-        entry = ({"repo": suite.url, "package": "b"} if form == "field"
-                 else {"repo": f"{suite.url}:b"})
-        consumer = self._consumer(vendor_repo, {"b": entry})
-        _main(monkeypatch, consumer.url, "--deps=install")
-        reg = json.loads(manifest(adopter, "b", "registry"))
-        assert (reg["repo"], reg["package"]) == (suite.url, "b")
-        assert _installed(adopter, "b") == ("echo b 1.0.0", "b/v1.0.0|b")
-        assert manifest(adopter, "consumer", "version") == "1.0.0"
-
-    def test_missing_package_dependency_is_named(self, vendor_repo, adopter,
-                                                 monkeypatch, capsys):
-        suite = make_suite(vendor_repo, packages=("b",))
-        consumer = self._consumer(vendor_repo, {"b": {"repo": suite.url,
-                                                      "package": "b"}})
-        with pytest.raises(SystemExit):
-            _main(monkeypatch, consumer.url)
-        out = capsys.readouterr().out
-        assert f"  - b ({suite.url}:b)" in out
-        assert f"Install with: python3 .vendored/install {suite.url}:b" in out
-        _main(monkeypatch, consumer.url, "--deps=warn")
-        assert f"    - b ({suite.url}:b)" in capsys.readouterr().out
-
-    def test_invalid_dependency_address(self, vendor_repo, adopter,
-                                        monkeypatch, capsys):
-        consumer = self._consumer(vendor_repo, {"b": {"repo": "o/r:-x"}})
-        with pytest.raises(SystemExit):
-            _main(monkeypatch, consumer.url, "--deps=install")
-        assert "Dependency 'b':" in capsys.readouterr().out
-
-
 # ── a branch override of a package with a strict installer (gcd-42c1.3) ──
 
 # As git-cicd's and git-semver's <package>/install.sh: it takes only a

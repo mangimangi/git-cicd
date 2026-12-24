@@ -38,13 +38,6 @@ def test_help_exits_zero(relpath, tmp_path):
     assert result.stdout.startswith("usage:")
 
 
-def test_feedback_with_no_vendors(tmp_path):
-    (tmp_path / ".vendored").mkdir()
-    result = run_script("templates/feedback", [], tmp_path)
-    assert result.returncode == 0, result.stderr
-    assert "No installed vendors found." in result.stdout
-
-
 def test_audit_with_no_schemas(tmp_path):
     (tmp_path / ".vendored").mkdir()
     result = run_script("templates/audit", [], tmp_path)

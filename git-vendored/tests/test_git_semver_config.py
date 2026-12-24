@@ -58,7 +58,6 @@ def _patterns():
         "git-vendored/templates/install",
         "git-vendored/templates/check",
         "git-vendored/templates/audit",
-        "git-vendored/templates/feedback",
         "git-vendored/templates/remove",
         "git-vendored/templates/config.json",
         "git-vendored/templates/lib/vendor-helpers.sh",

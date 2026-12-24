@@ -260,21 +260,6 @@ class TestSources:
     def test_other_sources(self, repo, package):
         assert inst.refused_source(repo, package) is None
 
-    def test_a_missing_dependency_is_not_installed_from_one(
-            self, adopter, monkeypatch, capsys):
-        """Refused before any missing dependency is installed."""
-        added = []
-        monkeypatch.setattr(inst, "install_new_vendor",
-                            lambda *a, **k: added.append(a))
-        with pytest.raises(SystemExit) as exc_info:
-            inst.resolve_deps({"a": {"repo": "o/a"}, "git-semver": {
-                "repo": "mangimangi/git-semver"}}, "", "install")
-        assert exc_info.value.code == 1
-        assert added == []
-        assert capsys.readouterr().out == (
-            "::error::Dependency 'git-semver' names "
-            f"{retired('git-semver')}; it was not installed. {REMEDY}\n")
-
 
 class TestHandover:
     @pytest.mark.parametrize("registry", [

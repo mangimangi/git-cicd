@@ -1,15 +1,12 @@
-"""update-vendored reads a private vendor's dependencies with CICD_READ_TOKEN
-(gcd-56ee.7).
+"""update-vendored reads a private vendor with CICD_READ_TOKEN (gcd-56ee.7).
 
 The shipped update-vendored job declares CICD_READ_TOKEN beside
 CICD_WRITE_TOKEN, so .vendored/install gets both. With the two set to
-different values, a private vendor is read with the read token, and so is a
-dependency the installer adds for it: one whose deps.json entry has no
-`private` field under a private parent, and one marked `"private": true`
-under a public parent. The dependency is read with real git against a
-loopback HTTP server that records every Authorization header (127.0.0.1
-only: nothing leaves the machine); the header must carry the read token.
-Every token value is a fake one the test sets.
+different values, a private vendor is read with the read token. It is read
+with real git against a loopback HTTP server that records every
+Authorization header (127.0.0.1 only: nothing leaves the machine); the
+header must carry the read token. Every token value is a fake one the test
+sets.
 """
 
 import base64
@@ -92,38 +89,24 @@ def only_the_header(seen, header):
             and all(headers in ([header], []) for headers in seen))
 
 
-def _read_dep(deps, parent_private):
-    """resolve_deps as the installer calls it for a parent read with the
-    token get_auth_token gives it; the dependency's read fails (404), after
-    git has sent its header."""
-    token = inst.get_auth_token(private=parent_private)
+def _read(base, private):
+    """The installer's read of a vendor new to the repository; it fails
+    (404), after git has sent its header."""
+    token = inst.get_auth_token(private=private)
     with pytest.raises(SystemExit):
-        inst.resolve_deps(deps, token, "install", private=parent_private)
+        inst.install_new_vendor(f"{base}/o/tool.git", "latest", token,
+                                private=private)
 
 
-def test_a_private_vendor_is_read_with_the_read_token(tokens):
+def test_a_private_vendor_is_read_with_the_read_token(tokens, server):
     assert inst.get_auth_token({"repo": "o/r", "private": True}) == READ
-    assert inst.get_auth_token(private=True) == READ
-
-
-def test_a_dependency_of_a_private_vendor_is_read_with_the_read_token(
-        tokens, server):
     base, seen = server
-    _read_dep({"dep": {"repo": f"{base}/o/dep.git"}}, parent_private=True)
+    _read(base, private=True)
     assert only_the_header(seen, _basic(READ))
 
 
-def test_a_private_dependency_of_a_public_vendor_is_read_with_the_read_token(
-        tokens, server):
+def test_a_public_vendor_is_read_with_the_public_token(tokens, server):
+    """The control: no private flag, the workflow's token."""
     base, seen = server
-    _read_dep({"dep": {"repo": f"{base}/o/dep.git", "private": True}},
-              parent_private=False)
-    assert only_the_header(seen, _basic(READ))
-
-
-def test_a_public_dependency_of_a_public_vendor_is_read_with_the_public_token(
-        tokens, server):
-    """The control: no private flag anywhere, the workflow's token."""
-    base, seen = server
-    _read_dep({"dep": {"repo": f"{base}/o/dep.git"}}, parent_private=False)
+    _read(base, private=False)
     assert only_the_header(seen, _basic(PUBLIC))
