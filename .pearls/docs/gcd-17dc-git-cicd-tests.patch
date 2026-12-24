@@ -1,0 +1,141 @@
+diff --git a/git-cicd/tests/test_own_jobs.py b/git-cicd/tests/test_own_jobs.py
+index 10cc2aa..9d592af 100644
+--- a/git-cicd/tests/test_own_jobs.py
++++ b/git-cicd/tests/test_own_jobs.py
+@@ -4,7 +4,8 @@ git-vendored's own check-install and check-vendor-contract (the package
+ git-vendored/ of this repository; their scripts are under git-vendored/ci/
+ and git-vendored's tests prove them), and takes
+ update-vendored and remove-vendored from git-vendored's jobs.json,
+-check-version and release from git-semver's jobs.json with include lines, and their steps call the vendored tools the
++check-version and release from git-semver's and publish-docs from git-docs's
++with include lines, and their steps call the vendored tools the
+ way the workflows they replace did. The tools are replaced by fakes that log
+ their argv and environment: no test runs .vendored/install or the git-semver
+ release. The version check also runs the real `git-semver check-bump`, which
+@@ -26,6 +27,7 @@ pytestmark = pytest.mark.installed_tools
+ GIT_VENDORED_JOBS = ".vendored/pkg/git-vendored/jobs.json"
+ GIT_SEMVER_JOBS = ".vendored/pkg/git-semver/jobs.json"
+ GIT_CICD_JOBS = ".vendored/pkg/git-cicd/jobs.json"
++GIT_DOCS_JOBS = ".vendored/pkg/git-docs/jobs.json"
+ 
+ # The test jobs, one per suite of ci/test.sh, and their display names.
+ CICD, VENDORED, SEMVER, DOCS, CI = TEST_JOBS = {
+@@ -129,7 +131,8 @@ def test_this_repository_declares_its_own_jobs():
+     assert list(jobs) == [*TEST_JOBS, "check-vendored",
+                           "check-install", "check-vendor-contract",
+                           "check-upgrade", "update-vendored",
+-                          "remove-vendored", "check-version", "release"]
++                          "remove-vendored", "check-version", "release",
++                          "publish-docs"]
+ 
+     # the package git-vendored's own jobs, under their names of today: a
+     # real install on every pull request that changes the package or ci/,
+@@ -287,13 +290,22 @@ def test_check_version_and_release_are_included_from_git_semver():
+     assert config["jobs"]["release"]["steps"] in RELEASE_STEPS
+ 
+ 
+-def test_no_other_job_is_included():
+-    """The documentation site is git-docs's; its job is taken once git-docs is
+-    installed here."""
++def test_publish_docs_is_included_from_git_docs():
++    """This repository publishes its documentation site with git-docs's job,
++    which holds CICD_WRITE_TOKEN alone; the include line gives its paths. No
++    other job is included."""
+     data = json.loads((REPO_ROOT / ".vendored/configs/git-cicd.json").read_text())
+     assert [line["path"] for line in data["include"]] == [
+-        GIT_VENDORED_JOBS, GIT_SEMVER_JOBS]
+-    assert "docs" not in data
++        GIT_VENDORED_JOBS, GIT_SEMVER_JOBS, GIT_DOCS_JOBS]
++    limit = data["include"][2]["jobs"]["publish-docs"]
++    assert set(data["include"][2]["jobs"]) == {"publish-docs"}
++    assert limit["secrets"] == ["CICD_WRITE_TOKEN"]
++    job = git_cicd.load_config(str(REPO_ROOT))["jobs"]["publish-docs"]
++    decl = shipped(GIT_DOCS_JOBS)["publish-docs"]
++    assert job["on"] == ["merge"] and job["branches"] == ["main"]
++    assert job["steps"] == shipped_steps(decl)
++    assert job["setup"] == decl["setup"]
++    assert job["paths"] == limit["paths"]
+ 
+ 
+ def test_each_manual_job_has_its_own_workflow_and_form():
+@@ -308,7 +320,8 @@ def test_each_manual_job_has_its_own_workflow_and_form():
+     rendered = own_tool().render_workflows(config, own_tool_path())
+     paths = {n: f".github/workflows/git-cicd-manual-{n}.yml"
+              for n in ("check-vendor-contract", "check-upgrade",
+-                       "update-vendored", "remove-vendored", "release")}
++                       "update-vendored", "remove-vendored", "release",
++                       "publish-docs")}
+     assert [p for p in rendered if "-manual" in p] == list(paths.values())
+     assert not (REPO_ROOT / ".github/workflows/git-cicd-manual.yml").exists()
+     assert config["manual_role"] == "admin"  # the default: admins only
+@@ -321,6 +334,7 @@ def test_each_manual_job_has_its_own_workflow_and_form():
+         row = git_cicd.job_row(config, "git-cicd", name)
+         assert f"\nname: {json.dumps(row)}\n" in texts[name]
+     assert form_fields(texts["release"]) == {}
++    assert form_fields(texts["publish-docs"]) == {}
+     # check-vendor-contract is this repository's own job (git-vendored's):
+     # its form is the config's inputs
+     contract = own_job("git-vendored/ci/check-vendor-contract.sh")
+@@ -330,7 +344,7 @@ def test_each_manual_job_has_its_own_workflow_and_form():
+     assert form_fields(texts[contract]) == expected_form(own_contract)
+     declared = included()
+     assert set(declared) == {"update-vendored", "remove-vendored",
+-                             "check-version", "release"}
++                             "check-version", "release", "publish-docs"}
+     # check-upgrade is this repository's own job and takes no input
+     assert form_fields(texts["check-upgrade"]) == {}
+     # check-version is not run by hand: no manual workflow
+@@ -525,7 +539,7 @@ def own(repo, tmp_path):
+         dest.parent.mkdir(parents=True, exist_ok=True)
+         shutil.copy2(REPO_ROOT / "ci" / name, dest)
+     for config in (".vendored/configs/git-cicd.json", GIT_VENDORED_JOBS,
+-                   GIT_SEMVER_JOBS):
++                   GIT_SEMVER_JOBS, GIT_DOCS_JOBS):
+         repo.write(config, (REPO_ROOT / config).read_text())
+     fakes = [".vendored/pkg/git-semver/git-semver", ".vendored/install",
+              ".vendored/check", ".vendored/remove",
+@@ -784,6 +798,7 @@ def test_own_declarations():
+         "update-vendored": (included()["update-vendored"]["secrets"], {}),
+         "remove-vendored": (["CICD_WRITE_TOKEN"], {}),
+         "check-upgrade": ([], {}),
++        "publish-docs": (["CICD_WRITE_TOKEN"], {}),
+     }
+ 
+ 
+@@ -802,8 +817,11 @@ def test_generated_workflows_give_update_vendored_the_write_token(
+     jobs = job_blocks(text)
+     used = [line for line in text.splitlines() if "secrets." in line]
+     if trigger == "merge":
+-        assert set(jobs) == {"decide", "run-release", "verdict"}
+-        assert used == []
++        assert set(jobs) == {"decide", "run-release", "run-publish-docs",
++                             "verdict"}
++        assert used == secret_lines(["CICD_WRITE_TOKEN"])
++        assert all(line in jobs["run-publish-docs"] for line in used)
++        assert "secrets." not in jobs["run-release"]
+     elif job == "release":
+         assert set(jobs) == {"decide", "run-release", "verdict"}
+         assert used == []
+@@ -824,7 +842,7 @@ def test_generated_workflows_give_update_vendored_the_write_token(
+     assert result.returncode == 0, result.stderr
+     values = dict(l.split("=", 1) for l in out.read_text().splitlines())
+     # base and head are one commit: no changed files, so every merge job runs
+-    expected = ["release"] if trigger == "merge" else [job]
++    expected = ["release", "publish-docs"] if trigger == "merge" else [job]
+     assert json.loads(values["own"]) == expected
+ 
+ 
+diff --git a/git-cicd/tests/test_workflow.py b/git-cicd/tests/test_workflow.py
+index ee956ae..f589048 100644
+--- a/git-cicd/tests/test_workflow.py
++++ b/git-cicd/tests/test_workflow.py
+@@ -423,7 +423,8 @@ def test_this_repository_is_migrated():
+                               manual_path("check-upgrade"),
+                               manual_path("update-vendored"),
+                               manual_path("remove-vendored"),
+-                              manual_path("release")]
++                              manual_path("release"),
++                              manual_path("publish-docs")]
+     assert not (REPO_ROOT / CRON).exists()
+     for path, text in rendered.items():
+         assert (REPO_ROOT / path).read_text() == text, path
