@@ -28,7 +28,7 @@ comments and two `why` texts only; no tool behaves differently).
 | `git-cicd/docs/when-a-job-runs.md` | new | 69 |
 | `git-cicd/docs/workflows.md` | new | 98 |
 | `git-cicd/docs/workspace.md` | new | 208 |
-| `git-vendored/README.md` | 587 | 93 |
+| `git-vendored/README.md` | 587 | 87 |
 | `git-vendored/docs/README.md` | 16 | gone |
 | `git-vendored/docs/adding.md` | new | 45 |
 | `git-vendored/docs/adoption.md` | 139 | gone |

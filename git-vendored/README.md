@@ -21,7 +21,7 @@ git clone --quiet --depth 1 --branch "$tag" "$url" "$tmp"
 VENDOR_CHECKOUT="$tmp" bash "$tmp/git-vendored/install.sh" "$tag"
 ```
 
-This is needed once; from then on git-vendored updates itself. [What is installed](docs/layout.md) lists the files.
+This is needed once; from then on git-vendored updates itself.
 
 ## The smallest config
 
@@ -36,16 +36,11 @@ with this in `.vendored/configs/git-cicd.json`:
 
 ```json
 {
-  "include": [{
-    "path": ".vendored/pkg/git-vendored/jobs.json",
-    "jobs": {"update-vendored": {"secrets": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]}}
-  }],
+  "include": [{"path": ".vendored/pkg/git-vendored/jobs.json",
+               "jobs": {"update-vendored": {"secrets": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]}}}],
   "jobs": {
-    "check-vendored": {
-      "on": ["open"], "branches": ["**"],
-      "paths": [".vendored/**", ".github/workflows/**"],
-      "steps": [".vendored/check"]
-    }
+    "check-vendored": {"on": ["open"], "branches": ["**"], "steps": [".vendored/check"],
+                       "paths": [".vendored/**", ".github/workflows/**"]}
   }
 }
 ```
@@ -62,8 +57,7 @@ git push -u origin chore/install-vendors          # then open the pull request a
 .vendored/pkg/git-cicd/git-cicd start update-vendored
 ```
 
-The last line starts the update; so does the workflow **Update Vendored / git-vendored:update-vendored** in the
-*Actions* tab. It opens a pull request when a vendor has a newer release. Without git-cicd,
+The last line starts the update, which opens a pull request when a vendor has a newer release. Without git-cicd,
 `python3 .vendored/install all` updates every vendor in the working tree.
 
 ## Reference
