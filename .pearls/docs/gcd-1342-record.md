@@ -80,3 +80,7 @@ Run on the implementation, in the implementing session, without a token:
 - `python3 ci/check-upgrade --local`: both baselines passed. `ci/check-installed-tools.sh`: passed.
 - `git-vendored/ci/check-install.sh` on the pushed commit: the case `regenerate` failed on the new order, corrected
   as above; run again on the pushed correction, it passed, every case (the anonymous run only).
+
+The recorded evaluation (pass) was made with `origin/main` as its base by the implementing session's mistake; the
+pull request goes into `plan/git-dev-f30c`. That diff holds this unit's whole change and, beside it, the three units
+merged before it (#151, #152, #153). A second evaluation against the right base was refused, the issue being closed.
