@@ -1,0 +1,10 @@
+{
+  "jobs": {
+    "check-host": {
+      "on": [],
+      "branches": ["main"],
+      "steps": [".vendored/pkg/git-cicd/git-cicd"],
+      "secrets": ["CICD_READ_TOKEN"]
+    }
+  }
+}

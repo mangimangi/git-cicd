@@ -233,6 +233,7 @@ def run_dryrun_install(repo, version, script_content, token, result,
     repository's helper library), so a vendor using the helpers validates
     from the checkout without the network. A package's installer gets
     VENDOR_PACKAGE and its full tag as VENDOR_REF, as an install gives it.
+    The sandbox is a git repository, as every real install's is.
     """
     if script_content is None:
         result.failed("Dry-run install", "could not download install.sh")
@@ -252,6 +253,10 @@ def run_dryrun_install(repo, version, script_content, token, result,
         with open(script_path, "w") as f:
             f.write(script_content)
         os.chmod(script_path, 0o755)
+
+        # Every real install runs in a git repository.
+        subprocess.run(["git", "init", "-q", sandbox], check=True,
+                       capture_output=True)
 
         # Create install dir
         abs_install_dir = os.path.join(sandbox, install_dir)

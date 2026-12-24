@@ -512,67 +512,21 @@ class TestPr:
     def test_backstop_refuses_an_overridden_result(self, adopter, capsys):
         with pytest.raises(SystemExit) as exc:
             inst.create_pull_request([{"vendor": "tool", "changed": True,
-                                       "overridden": True}])
+                                       "overridden": True}], "main")
         assert exc.value.code == 1
         assert ("::error::No pull request: tool installed at a "
                 f"{ENV} override") in capsys.readouterr().out
 
 
-# ── the override line survives the self-bootstrap re-exec ─────────────────
-#
-# gv-de3f: when the overridden vendor is git-vendored, its install.sh writes
-# a new .vendored/install and the installer re-execs it (_maybe_reexec). The
-# override line is printed before that, and os.execv drops Python's buffered
-# stdout when it is a pipe or a file: it must be flushed first. These run the
-# installer as a program with stdout piped and Python's buffering on.
+# ── the override line of the installer run as a program ───────────────────
 
-OLD_INSTALLER = """#!/usr/bin/env python3
-print("old installer ran: " + " ".join(__import__("sys").argv[1:]))
-"""
-
-GV_INSTALL_SH = """#!/bin/bash
-set -euo pipefail
-cp "$VENDOR_CHECKOUT/old-install" .vendored/install
-printf '%s\\n' .vendored/install > "$VENDOR_MANIFEST"
-"""
-
-
-def _run_buffered(*args):
-    env = {k: v for k, v in os.environ.items() if k != "PYTHONUNBUFFERED"}
-    return subprocess.run([sys.executable, str(INSTALL), *args],
-                          capture_output=True, text=True, env=env)
-
-
-class TestOverrideLineBeforeReexec:
-    def test_git_vendored_overriding_itself_prints_the_line_once(
-            self, vendor_repo, adopter, monkeypatch):
-        repo = vendor_repo("git-vendored")
-        repo.write("install.sh", GV_INSTALL_SH)
-        repo.write("old-install", OLD_INSTALLER)
-        sha = repo.commit("older installer")
-        (adopter / ".vendored" / "install").write_text(INSTALL.read_text())
-        (adopter / ".vendored" / "config.json").write_text(json.dumps(
-            {"vendors": {"git-vendored": {"repo": repo.url}}}))
-        monkeypatch.setenv(ENV, f"git-vendored={sha}")
-        result = _run_buffered("git-vendored")
-        assert result.returncode == 0, result.stdout + result.stderr
-        out = result.stdout
-        assert "Coordinator updated on disk, re-executing" in out
-        assert "old installer ran:" in out and "--post-install-only" in out
-        line = (f"::warning::git-vendored: installing override {sha} ({sha}), "
-                "not a release; labels not consulted")
-        assert out.count(line) == 1
-        assert out.count("installing override") == 1
-        assert out.index(line) < out.index("old installer ran:")
-        assert manifest(adopter, "git-vendored") == sha
-        assert manifest(adopter, "git-vendored", "commit") == sha
-
+class TestOverrideLine:
     def test_other_vendor_overridden_prints_the_line_once(
             self, vendor_repo, adopter, monkeypatch):
         repo, sha = make_tool(vendor_repo)
         monkeypatch.setenv(ENV, "tool=next")
-        result = _run_buffered(repo.url)
+        result = subprocess.run([sys.executable, str(INSTALL), repo.url],
+                                capture_output=True, text=True)
         assert result.returncode == 0, result.stdout + result.stderr
         out = result.stdout
-        assert "re-executing" not in out
         assert out.count(f"tool: installing override next ({sha})") == 1

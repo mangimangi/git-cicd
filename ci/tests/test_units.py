@@ -2,8 +2,6 @@
 
 import json
 import subprocess
-import sys
-from pathlib import Path
 
 import pytest
 
@@ -83,8 +81,10 @@ def write(tmp_path, data):
     return path
 
 
-SOURCES = {t: {"source": f"https://example.invalid/{t}"} for t in uc.TOOLS}
-GOOD = {"git-vendored": "latest", "git-semver": "0.1.0", "git-cicd": "v0.2.0"}
+SOURCES = {t: {"source": "https://example.invalid/r", "package": t}
+           for t in uc.TOOLS}
+GOOD = {"git-vendored": "latest", "git-semver": "previous",
+        "git-cicd": "latest"}
 
 
 def test_the_shipped_baselines_file_loads():
@@ -97,33 +97,9 @@ def test_the_shipped_baselines_file_loads():
                                     "https://github.com/mangimangi/git-cicd")
     assert packages == {tool: tool for tool in uc.TOOLS}
     assert baselines == {
-        "released": dict.fromkeys(uc.TOOLS, "latest") | {"registered": True},
-        "previous": dict.fromkeys(uc.TOOLS, "previous") | {"registered": True},
+        "released": dict.fromkeys(uc.TOOLS, "latest"),
+        "previous": dict.fromkeys(uc.TOOLS, "previous"),
     }
-
-
-def test_no_old_repository_or_tool_is_named_anywhere_in_the_check():
-    text = uc.default_baselines_path().read_text() + \
-        Path(uc.__file__).read_text()
-    for old in ("mangimangi/git-vendored", "mangimangi/git-semver",
-                "mangimangi/git-host", "git-host/", "GIT_HOST_TOKEN",
-                "git-deps.labels.json", "VENDOR_PAT"):
-        assert old not in text
-
-
-def test_previous_and_registered_load(tmp_path):
-    good = dict(GOOD, **{"git-semver": "previous", "registered": True})
-    _, baselines, _ = uc.load_baselines(write(tmp_path, {
-        "tools": SOURCES, "baselines": {"b": good}}))
-    assert baselines == {"b": good}
-
-
-def test_a_package_beside_a_source_loads(tmp_path):
-    tools = dict(SOURCES, **{"git-cicd": {"source": "u", "package": "git-cicd"}})
-    sources, _, packages = uc.load_baselines(write(tmp_path, {
-        "tools": tools, "baselines": {"b": GOOD}}))
-    assert sources["git-cicd"] == "u"
-    assert packages == {"git-cicd": "git-cicd"}
 
 
 def test_a_tag_belongs_to_one_series():
@@ -136,9 +112,10 @@ def test_a_tag_belongs_to_one_series():
 
 
 def test_a_good_file_loads(tmp_path):
-    sources, baselines, _ = uc.load_baselines(write(tmp_path, {
+    sources, baselines, packages = uc.load_baselines(write(tmp_path, {
         "tools": SOURCES, "baselines": {"b": GOOD}}))
-    assert sources["git-cicd"] == "https://example.invalid/git-cicd"
+    assert sources["git-cicd"] == "https://example.invalid/r"
+    assert packages["git-cicd"] == "git-cicd"
     assert baselines == {"b": GOOD}
 
 
@@ -149,7 +126,7 @@ def test_a_good_file_loads(tmp_path):
     ({"tools": {"git-x": {"source": "u"}}, "baselines": {"b": GOOD}},
      "tools: unknown tool 'git-x'"),
     ({"tools": dict(SOURCES, **{"git-cicd": {"source": " "}}), "baselines": {"b": GOOD}},
-     "tools: git-cicd: expected {\"source\": <git URL>}"),
+     "tools: git-cicd: expected {\"source\": <git URL>, \"package\": <name>}"),
     ({"tools": dict(SOURCES, **{"git-cicd": "u"}), "baselines": {"b": GOOD}},
      "tools: git-cicd: expected"),
     ({"tools": SOURCES, "baselines": {}}, "baselines: no baseline"),
@@ -166,10 +143,13 @@ def test_a_good_file_loads(tmp_path):
     ({"tools": SOURCES, "baselines": {"b": dict(GOOD, **{"git-host": "0.2.0"})}},
      "baselines: b: unknown tool 'git-host'"),
     ({"tools": SOURCES, "baselines": {"b": dict(GOOD, **{"git-semver": "newest"})}},
-     "baselines: b: git-semver: version 'newest' is neither latest, previous "
-     "nor X.Y.Z"),
-    ({"tools": SOURCES, "baselines": {"b": dict(GOOD, registered="yes")}},
-     "baselines: b: registered: expected true or false"),
+     "baselines: b: git-semver: version 'newest' is neither latest nor "
+     "previous"),
+    ({"tools": SOURCES, "baselines": {"b": dict(GOOD, **{"git-cicd": "0.1.0"})}},
+     "baselines: b: git-cicd: version '0.1.0' is neither latest nor previous"),
+    ({"tools": dict(SOURCES, **{"git-cicd": {"source": "u"}}),
+      "baselines": {"b": GOOD}},
+     "tools: git-cicd: package: expected a package name"),
     ({"tools": dict(SOURCES, **{"git-cicd": {"source": "u", "package": "a/b"}}),
       "baselines": {"b": GOOD}},
      "tools: git-cicd: package: expected a package name"),
@@ -181,15 +161,6 @@ def test_a_wrong_file_is_a_usage_error(tmp_path, data, message):
     with pytest.raises(uc.UsageError) as error:
         uc.load_baselines(write(tmp_path, data))
     assert message in str(error.value)
-
-
-@pytest.mark.parametrize("version", ["0.0.1", "v0.1.0", "0.2.3", "latest",
-                                     "previous"])
-def test_any_version_of_any_package_loads(tmp_path, version):
-    versions = dict.fromkeys(uc.TOOLS, version)
-    _, baselines, _ = uc.load_baselines(write(tmp_path, {
-        "tools": SOURCES, "baselines": {"b": versions}}))
-    assert baselines == {"b": versions}
 
 
 def test_a_missing_file_is_a_usage_error(tmp_path):
@@ -224,15 +195,14 @@ def test_the_scratch_environment(tmp_path):
         "GITHUB_TOKEN": "t1", "GH_TOKEN": "t2", "CICD_WRITE_TOKEN": "w",
         "CICD_READ_TOKEN": "r", "VENDORED_VENDOR": "x",
         "VENDORED_OVERRIDES": "a=b", "VENDOR_REF": "x",
-        "GIT_DEPS_OVERRIDES": "a=b", "GIT_DIR": "/x",
-        "COVERAGE_PROCESS_START": "x"}, tmp_path)
+        "GIT_DIR": "/x", "COVERAGE_PROCESS_START": "x"}, tmp_path)
     assert env["PATH"] == "/bin" and env["HOME"] == "/h"
     # No token reaches a scratch repository, the workflow's own included.
     for name in uc.TOKEN_NAMES:
         assert name not in env
     for name in ("CICD_HEAD", "GITHUB_ACTIONS", "CICD_WRITE_TOKEN", "CICD_READ_TOKEN",
                  "VENDORED_VENDOR", "VENDORED_OVERRIDES", "VENDOR_REF",
-                 "GIT_DEPS_OVERRIDES", "GIT_DIR", "COVERAGE_PROCESS_START"):
+                 "GIT_DIR", "COVERAGE_PROCESS_START"):
         assert name not in env
     assert env["GIT_TERMINAL_PROMPT"] == "0"
     assert env["CHECK_UPGRADE_SCRATCH"] == str(tmp_path)
@@ -259,7 +229,8 @@ def test_a_git_that_times_out_fails(monkeypatch, tmp_path):
 
 
 def test_a_command_that_times_out_or_cannot_start_fails_the_step(monkeypatch, tmp_path):
-    ctx = uc.Context({}, {"PATH": "/bin"}, uc.Printer([]), tmp_path, tmp_path)
+    ctx = uc.Context({}, {}, {"PATH": "/bin"}, uc.Printer([]), tmp_path,
+                     tmp_path, "1" * 40)
     baseline = uc.Baseline("b", {}, ctx)
     baseline.repo = tmp_path
 
@@ -283,7 +254,8 @@ def test_json_object():
 
 # ── The labels reader ───────────────────────────────────────────────────────
 
-def labelled_source(tmp_path, text=None, tags=("v0.1.0", "v0.2.0")):
+def labelled_source(tmp_path, text=None, tags=("git-semver/v0.1.0",
+                                               "git-semver/v0.2.0")):
     """A source with the tags given and, when text is given, a
     release-labels.json of that text on its default branch."""
     path = tmp_path / "source"
@@ -303,7 +275,8 @@ def tags_of(tmp_path, source):
     env = uc.scratch_env({"PATH": "/usr/bin:/bin"}, tmp_path)
     work = tmp_path / "work"
     work.mkdir(exist_ok=True)
-    return uc.Tags({"git-semver": source}, env, work)
+    return uc.Tags({"git-semver": source}, {"git-semver": "git-semver"},
+                   env, work)
 
 
 def labels_text(versions):
@@ -327,15 +300,17 @@ def test_a_source_without_a_labels_file_has_no_labels(tmp_path):
 ])
 def test_a_label_on_the_newest_tag(tmp_path, names, released):
     tags = tags_of(tmp_path, labelled_source(
-        tmp_path, labels_text({"v0.2.0": names})))
+        tmp_path, labels_text({"git-semver/v0.2.0": names})))
     assert tags.released("git-semver", "s") == released
 
 
 def test_every_release_ruled_out_fails(tmp_path):
     tags = tags_of(tmp_path, labelled_source(
-        tmp_path, labels_text({"v0.1.0": ["eol"], "v0.2.0": ["defect"]})))
-    with pytest.raises(uc.StepFailed, match="every release of git-semver is "
-                       "ruled out by a label in release-labels.json"):
+        tmp_path, labels_text({"git-semver/v0.1.0": ["eol"],
+                               "git-semver/v0.2.0": ["defect"]})))
+    with pytest.raises(uc.StepFailed, match=r"every release of git-semver "
+                       r"\(git-semver/…\) is ruled out by a label in "
+                       "release-labels.json"):
         tags.released("git-semver", "s")
 
 
@@ -400,9 +375,8 @@ def test_the_redirect_adds_to_the_git_configuration_given(tmp_path, count, first
     environ = {"PATH": "/bin"}
     if count is not None:
         environ["GIT_CONFIG_COUNT"] = count
-    ctx = uc.Context({"git-cicd": "https://github.com/o/git-cicd"}, environ,
-                     uc.Printer([]), tmp_path, tmp_path)
-    ctx.tools = ("git-cicd",)
+    ctx = uc.Context(dict.fromkeys(uc.TOOLS, "https://github.com/o/git-cicd"),
+                     {}, environ, uc.Printer([]), tmp_path, tmp_path, "1" * 40)
     baseline = uc.Baseline("b", {}, ctx)
     env = baseline.redirect("file:///copy.git")
     keys = ["https://github.com/o/git-cicd", "https://github.com/o/git-cicd.git"]

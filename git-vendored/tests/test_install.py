@@ -67,13 +67,28 @@ def tmp_repo(tmp_path, monkeypatch):
     return tmp_path
 
 
+def register(root, name, registry, config=None):
+    """Register a vendor in `root`: its .registry file and its config."""
+    for path, data in ((f"manifests/{name}.registry", registry),
+                       (f"configs/{name}.json", config or {})):
+        file = root / ".vendored" / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(json.dumps(data, indent=2) + "\n")
+
+
+def hand_over(root, name, registry):
+    """What a package's install.sh does: its registry as a `_vendor` block."""
+    path = root / ".vendored" / "configs" / f"{name}.json"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps({"_vendor": registry}) + "\n")
+
+
 @pytest.fixture
 def make_config(tmp_repo):
-    """Write a .vendored/config.json."""
+    """Register the vendors of {"vendors": {name: registry}}."""
     def _make(config_dict):
-        config_path = tmp_repo / ".vendored" / "config.json"
-        config_path.write_text(json.dumps(config_dict, indent=2) + "\n")
-        return str(config_path)
+        for name, registry in config_dict["vendors"].items():
+            register(tmp_repo, name, registry)
     return _make
 
 
@@ -102,104 +117,40 @@ EXISTING_VENDOR = {
 # ── Tests: load_config ────────────────────────────────────────────────────
 
 class TestLoadConfig:
-    def test_loads_valid_config(self, make_config):
-        make_config({"vendors": {"tool": SAMPLE_VENDOR}})
-        config = inst.load_config()
-        assert "vendors" in config
+    def test_no_configs_directory_is_no_vendor(self, tmp_repo):
+        assert inst.load_config() == {"vendors": {}}
 
-    def test_missing_config_exits(self, tmp_repo):
-        with pytest.raises(SystemExit) as exc_info:
-            inst.load_config("/nonexistent/config.json")
-        assert exc_info.value.code == 1
+    def test_reads_each_vendors_registry_file(self, tmp_repo):
+        register(tmp_repo, "tool", SAMPLE_VENDOR, config={"custom_key": 1})
+        register(tmp_repo, "other", EXISTING_VENDOR)
+        assert inst.load_config() == {"vendors": {"other": EXISTING_VENDOR,
+                                                  "tool": SAMPLE_VENDOR}}
 
-    def test_loads_per_vendor_configs(self, tmp_repo):
-        """load_config() scans configs/ for per-vendor .json files (flat format)."""
-        configs_dir = tmp_repo / ".vendored" / "configs"
-        configs_dir.mkdir(parents=True)
-        (configs_dir / "tool.json").write_text(json.dumps(SAMPLE_VENDOR))
-        (configs_dir / "other.json").write_text(json.dumps(EXISTING_VENDOR))
-        config = inst.load_config()
-        assert "vendors" in config
-        assert "tool" in config["vendors"]
-        assert "other" in config["vendors"]
-        assert config["vendors"]["tool"]["repo"] == "owner/tool"
+    @pytest.mark.parametrize("config", [
+        {"_vendor": SAMPLE_VENDOR}, SAMPLE_VENDOR, {"jobs": {}}],
+        ids=["vendor-block", "top-level-repo", "own-config"])
+    def test_a_config_without_a_registry_file_is_no_vendor(self, tmp_repo,
+                                                           config):
+        configs = tmp_repo / ".vendored" / "configs"
+        configs.mkdir()
+        (configs / "tool.json").write_text(json.dumps(config))
+        assert inst.load_config() == {"vendors": {}}
 
-    def test_loads_per_vendor_configs_with_vendor_key(self, tmp_repo):
-        """load_config() extracts registry from _vendor key."""
-        configs_dir = tmp_repo / ".vendored" / "configs"
-        configs_dir.mkdir(parents=True)
-        vendor_file = {"_vendor": SAMPLE_VENDOR, "custom_key": "value"}
-        (configs_dir / "tool.json").write_text(json.dumps(vendor_file))
-        config = inst.load_config()
-        assert "vendors" in config
-        assert "tool" in config["vendors"]
-        assert config["vendors"]["tool"]["repo"] == "owner/tool"
-        # Project config keys should NOT leak into the vendor registry
-        assert "custom_key" not in config["vendors"]["tool"]
-
-    def test_flat_configs_backwards_compat(self, tmp_repo):
-        """Flat configs (no _vendor key) still load correctly."""
-        configs_dir = tmp_repo / ".vendored" / "configs"
-        configs_dir.mkdir(parents=True)
-        (configs_dir / "tool.json").write_text(json.dumps(SAMPLE_VENDOR))
-        config = inst.load_config()
-        assert config["vendors"]["tool"]["repo"] == "owner/tool"
-        assert config["vendors"]["tool"]["install_branch"] == "chore/install-tool"
-
-    def test_per_vendor_configs_take_priority(self, tmp_repo, make_config):
-        """Per-vendor configs take priority over monolithic config.json."""
-        make_config({"vendors": {"old": SAMPLE_VENDOR}})
-        configs_dir = tmp_repo / ".vendored" / "configs"
-        configs_dir.mkdir(parents=True)
-        (configs_dir / "new-tool.json").write_text(json.dumps(EXISTING_VENDOR))
-        config = inst.load_config()
-        assert "new-tool" in config["vendors"]
-        assert "old" not in config["vendors"]
-
-    def test_empty_configs_dir_falls_back(self, tmp_repo, make_config):
-        """Empty configs/ dir falls back to monolithic config.json."""
-        make_config({"vendors": {"tool": SAMPLE_VENDOR}})
-        (tmp_repo / ".vendored" / "configs").mkdir(parents=True)
-        config = inst.load_config()
-        assert "tool" in config["vendors"]
-
-    def test_vendor_name_from_filename(self, tmp_repo):
-        """Vendor name is derived from filename (e.g. pearls.json -> pearls)."""
-        configs_dir = tmp_repo / ".vendored" / "configs"
-        configs_dir.mkdir(parents=True)
-        (configs_dir / "my-vendor.json").write_text(json.dumps(SAMPLE_VENDOR))
-        config = inst.load_config()
-        assert "my-vendor" in config["vendors"]
+    def test_config_json_and_the_dot_directorys_config_are_not_read(
+            self, tmp_repo):
+        (tmp_repo / ".vendored" / "config.json").write_text(
+            json.dumps({"vendors": {"old": SAMPLE_VENDOR}}))
+        (tmp_repo / ".tool").mkdir()
+        dot = tmp_repo / ".tool" / "config.json"
+        dot.write_text('{"mine": 1}')
+        register(tmp_repo, "tool", SAMPLE_VENDOR)
+        assert list(inst.load_config()["vendors"]) == ["tool"]
+        assert dot.read_text() == '{"mine": 1}'
 
 
-# ── Tests: save_config ────────────────────────────────────────────────────
+# ── Tests: save_vendor_config ────────────────────────────────────────────────────
 
-class TestSaveConfig:
-    def test_saves_monolithic_config(self, tmp_repo, make_config):
-        """save_config writes monolithic config.json when configs/ not in use."""
-        make_config({"vendors": {}})
-        config = {"vendors": {"tool": SAMPLE_VENDOR}}
-        inst.save_config(config)
-        loaded = json.loads((tmp_repo / ".vendored" / "config.json").read_text())
-        assert "tool" in loaded["vendors"]
-
-    def test_saves_per_vendor_configs(self, tmp_repo):
-        """save_config writes individual config files and .registry files."""
-        configs_dir = tmp_repo / ".vendored" / "configs"
-        configs_dir.mkdir(parents=True)
-        (configs_dir / "existing.json").write_text(json.dumps({"_vendor": EXISTING_VENDOR}))
-        config = {"vendors": {"tool": SAMPLE_VENDOR, "existing": EXISTING_VENDOR}}
-        inst.save_config(config)
-        assert (configs_dir / "tool.json").is_file()
-        # Config file should not have _vendor (registry is in .registry)
-        loaded = json.loads((configs_dir / "tool.json").read_text())
-        assert "_vendor" not in loaded
-        # Registry should be in .registry file
-        registry_path = tmp_repo / ".vendored" / "manifests" / "tool.registry"
-        assert registry_path.is_file()
-        registry = json.loads(registry_path.read_text())
-        assert registry["repo"] == "owner/tool"
-
+class TestSaveVendorConfig:
     def test_save_vendor_config(self, tmp_repo):
         """save_vendor_config writes config and .registry file."""
         inst.save_vendor_config("tool", SAMPLE_VENDOR)
@@ -231,19 +182,6 @@ class TestSaveConfig:
         # Registry should be in .registry file
         registry = json.loads((tmp_repo / ".vendored" / "manifests" / "tool.registry").read_text())
         assert registry["automerge"] is True
-
-    def test_delete_vendor_config(self, tmp_repo):
-        """delete_vendor_config removes the vendor's config file."""
-        configs_dir = tmp_repo / ".vendored" / "configs"
-        configs_dir.mkdir(parents=True)
-        (configs_dir / "tool.json").write_text(json.dumps(SAMPLE_VENDOR))
-        inst.delete_vendor_config("tool")
-        assert not (configs_dir / "tool.json").exists()
-
-    def test_delete_vendor_config_noop_if_missing(self, tmp_repo):
-        """delete_vendor_config is a no-op if file doesn't exist."""
-        inst.delete_vendor_config("nonexistent")  # should not raise
-
 
 # ── Tests: get_auth_token ─────────────────────────────────────────────────
 
@@ -288,39 +226,6 @@ class TestGetAuthToken:
         with pytest.raises(SystemExit) as exc_info:
             inst.get_auth_token(private=True)
         assert exc_info.value.code == 1
-
-
-# ── Tests: get_current_version ────────────────────────────────────────────
-
-class TestGetCurrentVersion:
-    def test_reads_version_from_allowed(self, tmp_repo):
-        (tmp_repo / ".tool").mkdir()
-        (tmp_repo / ".tool" / ".version").write_text("1.2.3\n")
-        version = inst.get_current_version("tool", SAMPLE_VENDOR)
-        assert version == "1.2.3"
-
-    def test_reads_version_from_protected_dir(self, tmp_repo):
-        vendor_config = {
-            "protected": [".mytool/**"],
-            "allowed": [".mytool/config.json"]
-        }
-        (tmp_repo / ".mytool").mkdir()
-        (tmp_repo / ".mytool" / ".version").write_text("2.0.0\n")
-        version = inst.get_current_version("mytool", vendor_config)
-        assert version == "2.0.0"
-
-    def test_returns_none_if_no_version_file(self, tmp_repo):
-        version = inst.get_current_version("tool", SAMPLE_VENDOR)
-        assert version is None
-
-    def test_prefers_manifest_version(self, tmp_repo):
-        """Manifest version takes priority over legacy version files."""
-        (tmp_repo / ".vendored" / "manifests").mkdir(parents=True)
-        (tmp_repo / ".vendored" / "manifests" / "tool.version").write_text("3.0.0\n")
-        (tmp_repo / ".tool").mkdir()
-        (tmp_repo / ".tool" / ".version").write_text("1.0.0\n")
-        version = inst.get_current_version("tool", SAMPLE_VENDOR)
-        assert version == "3.0.0"
 
 
 # ── Tests: Manifest helpers ───────────────────────────────────────────────
@@ -641,6 +546,12 @@ class TestResolveVersion:
 
 # ── Tests: install_existing_vendor (update path) ─────────────────────────
 
+@pytest.fixture
+def registered_tool(tmp_repo):
+    register(tmp_repo, "tool", SAMPLE_VENDOR)
+
+
+@pytest.mark.usefixtures("registered_tool")
 class TestInstallExistingVendor:
     @patch("vendored_install.download_and_run_install")
     @patch("vendored_install.resolve_version")
@@ -648,8 +559,7 @@ class TestInstallExistingVendor:
     def test_skip_when_current(self, mock_token, mock_resolve, mock_download, tmp_repo):
         mock_token.return_value = "token"
         mock_resolve.return_value = res("1.0.0")
-        (tmp_repo / ".tool").mkdir()
-        (tmp_repo / ".tool" / ".version").write_text("1.0.0")
+        inst.write_manifest_version("tool", "1.0.0")
 
         result = inst.install_existing_vendor("tool", SAMPLE_VENDOR, "latest")
         assert result["changed"] is False
@@ -665,8 +575,7 @@ class TestInstallExistingVendor:
         mock_token.return_value = "token"
         mock_resolve.return_value = res("2.0.0")
         mock_download.return_value = None  # v1 compat: no manifest
-        (tmp_repo / ".tool").mkdir()
-        (tmp_repo / ".tool" / ".version").write_text("1.0.0")
+        inst.write_manifest_version("tool", "1.0.0")
 
         result = inst.install_existing_vendor("tool", SAMPLE_VENDOR, "latest")
         assert result["changed"] is True
@@ -699,8 +608,7 @@ class TestInstallExistingVendor:
         mock_token.return_value = "token"
         mock_resolve.return_value = res("1.0.0")
         mock_download.return_value = None
-        (tmp_repo / ".tool").mkdir()
-        (tmp_repo / ".tool" / ".version").write_text("1.0.0")
+        inst.write_manifest_version("tool", "1.0.0")
 
         result = inst.install_existing_vendor("tool", SAMPLE_VENDOR, "latest", force=True)
         assert result["changed"] is True
@@ -759,6 +667,7 @@ class TestInstallExistingVendor:
 
 # ── Tests: recorded commit (.vendored/manifests/<vendor>.commit) ──────────
 
+@pytest.mark.usefixtures("registered_tool")
 class TestRecordedCommit:
     def test_read_write_commit(self, tmp_repo):
         assert inst.read_manifest_commit("tool") is None
@@ -858,13 +767,11 @@ class TestInstallNewVendor:
         make_config({"vendors": {}})
 
         def fake_download(repo, version, token, **kwargs):
-            config = inst.load_config()
-            config["vendors"]["new-tool"] = {
+            hand_over(tmp_repo, "new-tool", {
                 "repo": "owner/new-tool",
                 "protected": [".new-tool/**"],
                 "install_branch": "chore/install-new-tool",
-            }
-            inst.save_config(config)
+            })
             return None  # v1 compat: no manifest
 
         mock_download.side_effect = fake_download
@@ -900,13 +807,11 @@ class TestInstallNewVendor:
         make_config({"vendors": {}})
 
         def fake_download(repo, version, token, **kwargs):
-            config = inst.load_config()
-            config["vendors"]["my-custom-name"] = {
+            hand_over(tmp_repo, "my-custom-name", {
                 "repo": "owner/tool",
                 "protected": [".tool/**"],
                 "install_branch": "chore/install-tool",
-            }
-            inst.save_config(config)
+            })
             return None
 
         mock_download.side_effect = fake_download
@@ -917,56 +822,19 @@ class TestInstallNewVendor:
 
     @patch("vendored_install.download_deps", return_value=None)
     @patch("vendored_install.download_and_run_install")
-    @patch("vendored_install.resolve_version")
+    @patch("vendored_install.resolve_version", return_value=res("1.0.0"))
     @patch("vendored_install.check_install_sh")
-    def test_add_new_vendor_with_per_vendor_configs_active(
-            self, mock_install_sh, mock_version, mock_download,
-            mock_deps, make_config, tmp_repo, capsys):
-        """install.sh writes to config.json but per-vendor configs are active."""
-        mock_version.return_value = res("1.0.0")
-        # Existing vendor in per-vendor config (makes load_config read from configs/)
-        configs_dir = tmp_repo / ".vendored" / "configs"
-        configs_dir.mkdir(parents=True)
-        (configs_dir / "existing.json").write_text(json.dumps(EXISTING_VENDOR))
-        # Empty config.json (vendors key removed after migration)
-        make_config({})
-
-        new_entry = {
-            "repo": "owner/new-tool",
-            "protected": [".new-tool/**"],
-            "install_branch": "chore/install-new-tool",
-        }
-
-        def fake_download(repo, version, token, **kwargs):
-            # install.sh writes to monolithic config.json (as real install.sh would)
-            config_path = tmp_repo / ".vendored" / "config.json"
-            raw = json.loads(config_path.read_text())
-            raw.setdefault("vendors", {})["new-tool"] = new_entry
-            config_path.write_text(json.dumps(raw, indent=2) + "\n")
-            return None
-
-        mock_download.side_effect = fake_download
-
-        result = inst.install_new_vendor("owner/new-tool", "latest", "token")
-        assert result["vendor"] == "new-tool"
-        assert result["changed"] is True
-
-        # New entry should be migrated to per-vendor config (no _vendor) + .registry
-        assert (configs_dir / "new-tool.json").is_file()
-        migrated = json.loads((configs_dir / "new-tool.json").read_text())
-        assert "_vendor" not in migrated
-        # Registry should be in .registry file
-        registry_path = tmp_repo / ".vendored" / "manifests" / "new-tool.registry"
-        assert registry_path.is_file()
-        registry = json.loads(registry_path.read_text())
-        assert registry["repo"] == "owner/new-tool"
-
-        # config.json should be cleaned up
-        raw = json.loads((tmp_repo / ".vendored" / "config.json").read_text())
-        assert "vendors" not in raw or "new-tool" not in raw.get("vendors", {})
-
-        out = capsys.readouterr().out
-        assert "Added vendor: new-tool" in out
+    def test_add_takes_the_name_the_installer_chose(
+            self, mock_install_sh, mock_version, mock_download, mock_deps,
+            tmp_repo):
+        """The block may be handed over under another name than the
+        repository's; one left in another config is not taken for it."""
+        hand_over(tmp_repo, "another", {"repo": "owner/another"})
+        mock_download.side_effect = lambda *a, **k: hand_over(
+            tmp_repo, "chosen", SAMPLE_VENDOR)
+        result = inst.install_new_vendor("owner/tool", "latest", "token")
+        assert result["vendor"] == "chosen"
+        assert inst.load_config() == {"vendors": {"chosen": SAMPLE_VENDOR}}
 
     @patch("vendored_install.download_deps", return_value=None)
     @patch("vendored_install.download_and_run_install")
@@ -983,13 +851,11 @@ class TestInstallNewVendor:
         (tmp_repo / ".new-tool" / "script.sh").write_text("#!/bin/bash")
 
         def fake_download(repo, version, token, **kwargs):
-            config = inst.load_config()
-            config["vendors"]["new-tool"] = {
+            hand_over(tmp_repo, "new-tool", {
                 "repo": "owner/new-tool",
                 "protected": [".new-tool/**"],
                 "install_branch": "chore/install-new-tool",
-            }
-            inst.save_config(config)
+            })
             return [".new-tool/script.sh"]
 
         mock_download.side_effect = fake_download
@@ -1272,7 +1138,7 @@ class TestCreatePullRequest:
 
         results = [{"vendor": "tool", "old_version": "1.0.0",
                      "new_version": "2.0.0", "changed": True}]
-        pr_url = inst.create_pull_request(results)
+        pr_url = inst.create_pull_request(results, "main")
         assert pr_url == "https://github.com/o/r/pull/1"
 
         calls = [c[0][0] for c in mock_run.call_args_list]
@@ -1294,7 +1160,7 @@ class TestCreatePullRequest:
 
         results = [{"vendor": "tool", "old_version": "1.0.0",
                      "new_version": "2.0.0", "changed": True}]
-        inst.create_pull_request(results)
+        inst.create_pull_request(results, "main")
 
         calls = [c[0][0] for c in mock_run.call_args_list]
         # Should fetch the remote branch first so --force-with-lease
@@ -1317,7 +1183,7 @@ class TestCreatePullRequest:
 
         results = [{"vendor": "tool", "old_version": "1.0.0",
                      "new_version": "2.0.0", "changed": True}]
-        inst.create_pull_request(results)
+        inst.create_pull_request(results, "main")
 
         calls = [c[0][0] for c in mock_run.call_args_list]
         reset_cmds = [c for c in calls
@@ -1343,7 +1209,7 @@ class TestCreatePullRequest:
             {"vendor": "tool-b", "old_version": "1.0.0",
              "new_version": "3.0.0", "changed": True},
         ]
-        pr_url = inst.create_pull_request(results)
+        pr_url = inst.create_pull_request(results, "main")
         assert pr_url == "https://github.com/o/r/pull/1"
 
         calls = [c[0][0] for c in mock_run.call_args_list]
@@ -1357,7 +1223,7 @@ class TestCreatePullRequest:
         make_config({"vendors": {"tool": SAMPLE_VENDOR}})
         results = [{"vendor": "tool", "old_version": "1.0.0",
                      "new_version": "1.0.0", "changed": False}]
-        result = inst.create_pull_request(results)
+        result = inst.create_pull_request(results, "main")
         assert result is None
         out = capsys.readouterr().out
         assert "No vendor changes" in out
@@ -1371,7 +1237,7 @@ class TestCreatePullRequest:
 
         results = [{"vendor": "tool", "old_version": "1.0.0",
                      "new_version": "2.0.0", "changed": True}]
-        result = inst.create_pull_request(results)
+        result = inst.create_pull_request(results, "main")
         assert result is None
         out = capsys.readouterr().out
         assert "No changes to commit" in out
@@ -1388,7 +1254,7 @@ class TestCreatePullRequest:
 
         results = [{"vendor": "tool", "old_version": "1.0.0",
                      "new_version": "2.0.0", "changed": True}]
-        result = inst.create_pull_request(results)
+        result = inst.create_pull_request(results, "main")
         assert result is None
         out = capsys.readouterr().out
         assert "PR already exists" in out
@@ -1424,7 +1290,7 @@ class TestCreatePullRequest:
         results = [{"vendor": "tool", "old_version": "1.0.0",
                      "new_version": "2.0.0", "changed": True}]
         with pytest.raises(SystemExit) as exc_info:
-            inst.create_pull_request(results)
+            inst.create_pull_request(results, "main")
         assert exc_info.value.code == 1
         out = capsys.readouterr().out
         assert ("Failed to update the PR for chore/install-tool-v2.0.0: "
@@ -1444,7 +1310,7 @@ class TestCreatePullRequest:
         results = [{"vendor": "tool", "old_version": "1.0.0",
                      "new_version": "2.0.0", "changed": True}]
         with pytest.raises(SystemExit) as exc_info:
-            inst.create_pull_request(results)
+            inst.create_pull_request(results, "main")
         assert exc_info.value.code == 1
 
     @patch("vendored_install.subprocess.run")
@@ -1456,7 +1322,7 @@ class TestCreatePullRequest:
 
         results = [{"vendor": "tool", "old_version": "1.0.0",
                      "new_version": "2.0.0", "changed": True}]
-        inst.create_pull_request(results)
+        inst.create_pull_request(results, "main")
 
         merge_calls = [c for c in mock_run.call_args_list
                        if c[0][0][0:3] == ["gh", "pr", "merge"]]
@@ -1470,7 +1336,7 @@ class TestCreatePullRequest:
 
         results = [{"vendor": "tool", "old_version": "1.0.0",
                      "new_version": "2.0.0", "changed": True}]
-        inst.create_pull_request(results)
+        inst.create_pull_request(results, "main")
 
         merge_calls = [c for c in mock_run.call_args_list
                        if c[0][0][0:3] == ["gh", "pr", "merge"]]
@@ -1494,7 +1360,7 @@ class TestCreatePullRequest:
 
         results = [{"vendor": "tool", "old_version": "1.0.0",
                      "new_version": "2.0.0", "changed": True}]
-        inst.create_pull_request(results)
+        inst.create_pull_request(results, "main")
 
         pr_create_calls = [c for c in mock_run.call_args_list
                            if c[0][0][0:3] == ["gh", "pr", "create"]]
@@ -1546,7 +1412,7 @@ class TestPullRequestToken:
         monkeypatch.setenv("CICD_WRITE_TOKEN", self.PAT)
         mock_run.side_effect = self._mock()
 
-        assert inst.create_pull_request(self.RESULTS) == \
+        assert inst.create_pull_request(self.RESULTS, "main") == \
             "https://github.com/o/r/pull/3"
         create = self._gh(mock_run, "create")
         merge = self._gh(mock_run, "merge")
@@ -1564,7 +1430,7 @@ class TestPullRequestToken:
             self, mock_run):
         mock_run.side_effect = self._mock()
 
-        inst.create_pull_request(self.RESULTS)
+        inst.create_pull_request(self.RESULTS, "main")
         create = self._gh(mock_run, "create")
         merge = self._gh(mock_run, "merge")
         assert create[0][1]["env"]["GH_TOKEN"] == "workflow-token"
@@ -1581,7 +1447,7 @@ class TestPullRequestToken:
         monkeypatch.delenv("GITHUB_TOKEN")
         mock_run.side_effect = self._mock()
 
-        inst.create_pull_request(self.RESULTS)
+        inst.create_pull_request(self.RESULTS, "main")
         create = self._gh(mock_run, "create")
         assert create[0][1]["env"]["GH_TOKEN"] == "caller-token"
 
@@ -1594,7 +1460,7 @@ class TestPullRequestToken:
             pr_stderr=f"GraphQL: not permitted (createPullRequest) {self.PAT}")
 
         with pytest.raises(SystemExit) as exc:
-            inst.create_pull_request(self.RESULTS)
+            inst.create_pull_request(self.RESULTS, "main")
         assert exc.value.code == 1
         pushes = [c[0][0] for c in mock_run.call_args_list
                   if "push" in c[0][0]]
@@ -1618,7 +1484,7 @@ class TestPullRequestToken:
                       "pull requests (createPullRequest)")
 
         with pytest.raises(SystemExit) as exc:
-            inst.create_pull_request(self.RESULTS)
+            inst.create_pull_request(self.RESULTS, "main")
         assert exc.value.code == 1
         out = capsys.readouterr().out
         assert "chore/install-tool-v2.0.0" in out
@@ -1632,7 +1498,7 @@ class TestPullRequestToken:
             pr_returncode=1, pr_stdout="",
             pr_stderr="a pull request for branch already exists")
 
-        assert inst.create_pull_request(self.RESULTS) is None
+        assert inst.create_pull_request(self.RESULTS, "main") is None
         assert "PR already exists for chore/install-tool-v2.0.0" in \
             capsys.readouterr().out
 
@@ -1656,43 +1522,6 @@ class TestRegistryFiles:
         """read_registry returns None when no .registry file exists."""
         result = inst.read_registry("nonexistent")
         assert result is None
-
-    def test_load_config_prefers_registry_file(self, tmp_repo):
-        """load_config reads from .registry file over _vendor in config."""
-        configs_dir = tmp_repo / ".vendored" / "configs"
-        configs_dir.mkdir(parents=True)
-        # Config has old _vendor data
-        old_config = {"_vendor": {"repo": "owner/old-repo", "install_branch": "old"}}
-        (configs_dir / "tool.json").write_text(json.dumps(old_config))
-
-        # Registry has updated data
-        manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True)
-        registry = {"repo": "owner/new-repo", "install_branch": "new"}
-        (manifests_dir / "tool.registry").write_text(json.dumps(registry))
-
-        config = inst.load_config()
-        assert config["vendors"]["tool"]["repo"] == "owner/new-repo"
-
-    def test_load_config_falls_back_to_vendor_key(self, tmp_repo):
-        """load_config falls back to _vendor when no .registry file exists."""
-        configs_dir = tmp_repo / ".vendored" / "configs"
-        configs_dir.mkdir(parents=True)
-        old_config = {"_vendor": {"repo": "owner/tool", "install_branch": "chore/install-tool"}}
-        (configs_dir / "tool.json").write_text(json.dumps(old_config))
-
-        config = inst.load_config()
-        assert config["vendors"]["tool"]["repo"] == "owner/tool"
-
-    def test_load_config_falls_back_to_flat_keys(self, tmp_repo):
-        """load_config falls back to flat keys when no .registry or _vendor."""
-        configs_dir = tmp_repo / ".vendored" / "configs"
-        configs_dir.mkdir(parents=True)
-        flat_config = {"repo": "owner/tool", "install_branch": "chore/install-tool"}
-        (configs_dir / "tool.json").write_text(json.dumps(flat_config))
-
-        config = inst.load_config()
-        assert config["vendors"]["tool"]["repo"] == "owner/tool"
 
     def test_save_vendor_config_writes_registry(self, tmp_repo):
         """save_vendor_config writes .registry file alongside config."""
@@ -1720,280 +1549,6 @@ class TestRegistryFiles:
 
         result = inst.read_registry("tool")
         assert result["repo"] == "owner/new"
-
-
-# ── Tests: config migration ───────────────────────────────────────────────
-
-class TestMigrateConfig:
-    def test_splits_vendors_into_configs_dir(self, tmp_repo, make_config):
-        """migrate_config creates individual config files and .registry files."""
-        make_config({"vendors": {"tool": SAMPLE_VENDOR, "other": EXISTING_VENDOR}})
-        raw = {"vendors": {"tool": SAMPLE_VENDOR, "other": EXISTING_VENDOR}}
-        inst.migrate_config(raw)
-
-        configs_dir = tmp_repo / ".vendored" / "configs"
-        assert (configs_dir / "tool.json").is_file()
-        assert (configs_dir / "other.json").is_file()
-
-        # Config should not have _vendor (registry is in .registry)
-        tool_config = json.loads((configs_dir / "tool.json").read_text())
-        assert "_vendor" not in tool_config
-        # Registry should be in .registry file
-        registry_path = tmp_repo / ".vendored" / "manifests" / "tool.registry"
-        assert registry_path.is_file()
-        registry = json.loads(registry_path.read_text())
-        assert registry["repo"] == "owner/tool"
-
-    def test_removes_vendors_key_from_config(self, tmp_repo, make_config):
-        """migrate_config removes vendors key from config.json."""
-        make_config({"vendors": {"tool": SAMPLE_VENDOR}})
-        raw = {"vendors": {"tool": SAMPLE_VENDOR}}
-        inst.migrate_config(raw)
-
-        config = json.loads((tmp_repo / ".vendored" / "config.json").read_text())
-        assert "vendors" not in config
-
-    def test_idempotent(self, tmp_repo, make_config):
-        """Running migration twice doesn't corrupt data."""
-        make_config({"vendors": {"tool": SAMPLE_VENDOR}})
-        raw1 = {"vendors": {"tool": SAMPLE_VENDOR}}
-        inst.migrate_config(raw1)
-
-        # Second run — configs/ already has files, so _should_migrate_config is False
-        assert not inst._should_migrate_config()
-
-    def test_should_migrate_when_monolithic(self, tmp_repo, make_config):
-        """_should_migrate_config returns True when vendors in config.json."""
-        make_config({"vendors": {"tool": SAMPLE_VENDOR}})
-        assert inst._should_migrate_config() is True
-
-    def test_should_not_migrate_when_configs_exist(self, tmp_repo, make_config):
-        """_should_migrate_config returns False when configs/ has .json files."""
-        make_config({"vendors": {"tool": SAMPLE_VENDOR}})
-        configs_dir = tmp_repo / ".vendored" / "configs"
-        configs_dir.mkdir(parents=True)
-        (configs_dir / "tool.json").write_text(json.dumps(SAMPLE_VENDOR))
-        assert inst._should_migrate_config() is False
-
-    def test_should_not_migrate_empty_vendors(self, tmp_repo, make_config):
-        """_should_migrate_config returns False when vendors dict is empty."""
-        make_config({"vendors": {}})
-        assert inst._should_migrate_config() is False
-
-    def test_should_not_migrate_no_config(self, tmp_repo):
-        """_should_migrate_config returns False when config.json doesn't exist."""
-        assert inst._should_migrate_config() is False
-
-    def test_preserves_protected_field(self, tmp_repo, make_config):
-        """Protected field is preserved in .registry file."""
-        vendor = dict(SAMPLE_VENDOR, protected=[".tool/**"])
-        make_config({"vendors": {"tool": vendor}})
-        raw = {"vendors": {"tool": vendor}}
-        inst.migrate_config(raw)
-
-        registry_path = tmp_repo / ".vendored" / "manifests" / "tool.registry"
-        assert registry_path.is_file()
-        registry = json.loads(registry_path.read_text())
-        assert registry["protected"] == [".tool/**"]
-
-    def test_logs_migration(self, tmp_repo, make_config, capsys):
-        """Migration logs to stderr for visibility."""
-        make_config({"vendors": {"tool": SAMPLE_VENDOR}})
-        raw = {"vendors": {"tool": SAMPLE_VENDOR}}
-        inst.migrate_config(raw)
-
-        err = capsys.readouterr().err
-        assert "Migrated config: tool" in err
-        assert "migration complete" in err.lower()
-
-
-# ── Tests: project config migration ──────────────────────────────────────
-
-class TestMigrateProjectConfigs:
-    def test_merges_legacy_project_config(self, tmp_repo):
-        """Legacy .<vendor>/config.json is merged into configs/<vendor>.json."""
-        configs_dir = tmp_repo / ".vendored" / "configs"
-        configs_dir.mkdir(parents=True)
-        vendor_data = {"_vendor": SAMPLE_VENDOR}
-        (configs_dir / "tool.json").write_text(json.dumps(vendor_data))
-
-        # Legacy project config
-        (tmp_repo / ".tool").mkdir()
-        project = {"setting": "value", "flag": True}
-        (tmp_repo / ".tool" / "config.json").write_text(json.dumps(project))
-
-        inst.migrate_project_configs()
-
-        merged = json.loads((configs_dir / "tool.json").read_text())
-        assert merged["_vendor"] == SAMPLE_VENDOR
-        assert merged["setting"] == "value"
-        assert merged["flag"] is True
-
-    def test_does_not_overwrite_vendor_key(self, tmp_repo):
-        """_vendor key is never overwritten by project config."""
-        configs_dir = tmp_repo / ".vendored" / "configs"
-        configs_dir.mkdir(parents=True)
-        vendor_data = {"_vendor": SAMPLE_VENDOR}
-        (configs_dir / "tool.json").write_text(json.dumps(vendor_data))
-
-        # Legacy config that happens to have a _vendor key
-        (tmp_repo / ".tool").mkdir()
-        project = {"_vendor": {"repo": "evil/override"}, "setting": "ok"}
-        (tmp_repo / ".tool" / "config.json").write_text(json.dumps(project))
-
-        inst.migrate_project_configs()
-
-        merged = json.loads((configs_dir / "tool.json").read_text())
-        assert merged["_vendor"]["repo"] == "owner/tool"
-        assert merged["setting"] == "ok"
-
-    def test_removes_legacy_config_after_merge(self, tmp_repo):
-        """Legacy config file is deleted after successful merge."""
-        configs_dir = tmp_repo / ".vendored" / "configs"
-        configs_dir.mkdir(parents=True)
-        (configs_dir / "tool.json").write_text(json.dumps({"_vendor": SAMPLE_VENDOR}))
-
-        (tmp_repo / ".tool").mkdir()
-        (tmp_repo / ".tool" / "config.json").write_text(json.dumps({"x": 1}))
-
-        inst.migrate_project_configs()
-
-        assert not (tmp_repo / ".tool" / "config.json").exists()
-
-    def test_idempotent(self, tmp_repo):
-        """Running migration twice doesn't duplicate or corrupt."""
-        configs_dir = tmp_repo / ".vendored" / "configs"
-        configs_dir.mkdir(parents=True)
-        (configs_dir / "tool.json").write_text(json.dumps({"_vendor": SAMPLE_VENDOR}))
-
-        (tmp_repo / ".tool").mkdir()
-        (tmp_repo / ".tool" / "config.json").write_text(json.dumps({"x": 1}))
-
-        inst.migrate_project_configs()
-        # Second run: legacy file is gone, no-op
-        inst.migrate_project_configs()
-
-        merged = json.loads((configs_dir / "tool.json").read_text())
-        assert merged["x"] == 1
-        assert merged["_vendor"] == SAMPLE_VENDOR
-
-    def test_no_legacy_config_is_noop(self, tmp_repo):
-        """No legacy config files means migration is a no-op."""
-        configs_dir = tmp_repo / ".vendored" / "configs"
-        configs_dir.mkdir(parents=True)
-        (configs_dir / "tool.json").write_text(json.dumps({"_vendor": SAMPLE_VENDOR}))
-
-        inst.migrate_project_configs()
-
-        merged = json.loads((configs_dir / "tool.json").read_text())
-        assert merged == {"_vendor": SAMPLE_VENDOR}
-
-    def test_should_migrate_detects_legacy(self, tmp_repo):
-        """_should_migrate_project_configs returns True when legacy configs exist."""
-        configs_dir = tmp_repo / ".vendored" / "configs"
-        configs_dir.mkdir(parents=True)
-        (configs_dir / "tool.json").write_text(json.dumps({"_vendor": SAMPLE_VENDOR}))
-
-        (tmp_repo / ".tool").mkdir()
-        (tmp_repo / ".tool" / "config.json").write_text("{}")
-
-        assert inst._should_migrate_project_configs() is True
-
-    def test_should_migrate_false_when_no_legacy(self, tmp_repo):
-        """_should_migrate_project_configs returns False when no legacy configs."""
-        configs_dir = tmp_repo / ".vendored" / "configs"
-        configs_dir.mkdir(parents=True)
-        (configs_dir / "tool.json").write_text(json.dumps({"_vendor": SAMPLE_VENDOR}))
-
-        assert inst._should_migrate_project_configs() is False
-
-    def test_should_migrate_false_when_no_configs_dir(self, tmp_repo):
-        """_should_migrate_project_configs returns False when no configs/ dir."""
-        assert inst._should_migrate_project_configs() is False
-
-    def test_logs_migration(self, tmp_repo, capsys):
-        """Migration logs to stderr for visibility."""
-        configs_dir = tmp_repo / ".vendored" / "configs"
-        configs_dir.mkdir(parents=True)
-        (configs_dir / "tool.json").write_text(json.dumps({"_vendor": SAMPLE_VENDOR}))
-
-        (tmp_repo / ".tool").mkdir()
-        (tmp_repo / ".tool" / "config.json").write_text(json.dumps({"x": 1}))
-
-        inst.migrate_project_configs()
-
-        err = capsys.readouterr().err
-        assert "Merged project config" in err
-        assert ".tool/config.json" in err
-
-    def test_removes_empty_dotdir(self, tmp_repo):
-        """Empty dot-directory is cleaned up after config migration."""
-        configs_dir = tmp_repo / ".vendored" / "configs"
-        configs_dir.mkdir(parents=True)
-        (configs_dir / "tool.json").write_text(json.dumps({"_vendor": SAMPLE_VENDOR}))
-
-        # Dot-directory with only config.json
-        (tmp_repo / ".tool").mkdir()
-        (tmp_repo / ".tool" / "config.json").write_text(json.dumps({"x": 1}))
-
-        inst.migrate_project_configs()
-
-        assert not (tmp_repo / ".tool").exists()
-
-    def test_preserves_non_empty_dotdir(self, tmp_repo):
-        """Dot-directory with other files is NOT removed."""
-        configs_dir = tmp_repo / ".vendored" / "configs"
-        configs_dir.mkdir(parents=True)
-        (configs_dir / "tool.json").write_text(json.dumps({"_vendor": SAMPLE_VENDOR}))
-
-        # Dot-directory with config.json AND other files
-        (tmp_repo / ".tool").mkdir()
-        (tmp_repo / ".tool" / "config.json").write_text(json.dumps({"x": 1}))
-        (tmp_repo / ".tool" / "data.db").write_text("data")
-
-        inst.migrate_project_configs()
-
-        # config.json removed but dir preserved because of data.db
-        assert not (tmp_repo / ".tool" / "config.json").exists()
-        assert (tmp_repo / ".tool").exists()
-        assert (tmp_repo / ".tool" / "data.db").exists()
-
-    def test_preserves_dotdir_with_data_and_git_infra(self, tmp_repo):
-        """Dot-directory with data files and git infrastructure is retained as data zone."""
-        configs_dir = tmp_repo / ".vendored" / "configs"
-        configs_dir.mkdir(parents=True)
-        (configs_dir / "tool.json").write_text(json.dumps({"_vendor": SAMPLE_VENDOR}))
-
-        # Simulate a vendor dot-dir with data files and git infrastructure
-        dotdir = tmp_repo / ".tool"
-        dotdir.mkdir()
-        (dotdir / "config.json").write_text(json.dumps({"x": 1}))
-        (dotdir / "issues.jsonl").write_text('{"id":"t-1"}\n')
-        (dotdir / ".gitattributes").write_text("*.jsonl merge=custom\n")
-        (dotdir / ".gitignore").write_text("*.lock\n")
-
-        inst.migrate_project_configs()
-
-        # config.json migrated away, but data + git infra preserved
-        assert not (dotdir / "config.json").exists()
-        assert dotdir.exists()
-        assert (dotdir / "issues.jsonl").exists()
-        assert (dotdir / ".gitattributes").exists()
-        assert (dotdir / ".gitignore").exists()
-
-    def test_logs_empty_dir_removal(self, tmp_repo, capsys):
-        """Cleanup of empty dot-directory is logged."""
-        configs_dir = tmp_repo / ".vendored" / "configs"
-        configs_dir.mkdir(parents=True)
-        (configs_dir / "tool.json").write_text(json.dumps({"_vendor": SAMPLE_VENDOR}))
-
-        (tmp_repo / ".tool").mkdir()
-        (tmp_repo / ".tool" / "config.json").write_text(json.dumps({"x": 1}))
-
-        inst.migrate_project_configs()
-
-        err = capsys.readouterr().err
-        assert "Removed empty directory" in err
 
 
 # ── Tests: CLI routing ────────────────────────────────────────────────────
@@ -2067,7 +1622,7 @@ class TestDependencyResolution:
         """check_deps returns all deps as satisfied when installed."""
         configs_dir = tmp_repo / ".vendored" / "configs"
         configs_dir.mkdir(parents=True)
-        (configs_dir / "git-semver.json").write_text(json.dumps({"_vendor": {"repo": "mangimangi/git-semver"}}))
+        register(tmp_repo, "git-semver", {"repo": "mangimangi/git-semver"})
 
         deps = {"git-semver": {"repo": "mangimangi/git-semver"}}
         satisfied, missing = inst.check_deps(deps)
@@ -2086,7 +1641,7 @@ class TestDependencyResolution:
     def test_check_deps_by_file_existence(self, tmp_repo):
         """check_deps finds dep satisfied via manifests/<dep>.version file."""
         manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True)
+        manifests_dir.mkdir(parents=True, exist_ok=True)
         (manifests_dir / "git-semver.version").write_text("1.0.0\n")
 
         deps = {"git-semver": {"repo": "mangimangi/git-semver"}}
@@ -2169,17 +1724,15 @@ class TestDependencyResolution:
         # Set up vendor config
         configs_dir = tmp_repo / ".vendored" / "configs"
         configs_dir.mkdir(parents=True)
-        (configs_dir / "tool.json").write_text(json.dumps({"_vendor": SAMPLE_VENDOR}))
+        register(tmp_repo, "tool", SAMPLE_VENDOR)
 
         # Set up manifest for current version
         manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True)
+        manifests_dir.mkdir(parents=True, exist_ok=True)
         (manifests_dir / "tool.version").write_text("1.0.0\n")
 
         # Set up dep vendor as installed
-        (configs_dir / "git-semver.json").write_text(
-            json.dumps({"_vendor": {"repo": "mangimangi/git-semver"}})
-        )
+        register(tmp_repo, "git-semver", {"repo": "mangimangi/git-semver"})
 
         # Mock version resolution (git ls-remote --tags)
         mock_run.return_value = MagicMock(
@@ -2272,10 +1825,10 @@ class TestSchemaHandling:
         """install_existing_vendor downloads and writes schema."""
         configs_dir = tmp_repo / ".vendored" / "configs"
         configs_dir.mkdir(parents=True)
-        (configs_dir / "tool.json").write_text(json.dumps({"_vendor": SAMPLE_VENDOR}))
+        register(tmp_repo, "tool", SAMPLE_VENDOR)
 
         manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True)
+        manifests_dir.mkdir(parents=True, exist_ok=True)
         (manifests_dir / "tool.version").write_text("1.0.0\n")
 
         mock_run.return_value = MagicMock(
@@ -2311,10 +1864,10 @@ class TestSchemaHandling:
         """install_existing_vendor with no schema skips writing .schema file."""
         configs_dir = tmp_repo / ".vendored" / "configs"
         configs_dir.mkdir(parents=True)
-        (configs_dir / "tool.json").write_text(json.dumps({"_vendor": SAMPLE_VENDOR}))
+        register(tmp_repo, "tool", SAMPLE_VENDOR)
 
         manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True)
+        manifests_dir.mkdir(parents=True, exist_ok=True)
         (manifests_dir / "tool.version").write_text("1.0.0\n")
 
         mock_run.return_value = MagicMock(
@@ -2709,7 +2262,7 @@ class TestTopologicalSort:
     def test_topo_sort_linear(self, tmp_repo):
         """A depends on B -> B before A."""
         manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True)
+        manifests_dir.mkdir(parents=True, exist_ok=True)
         (manifests_dir / "vendor-a.deps").write_text("vendor-b\n")
 
         vendors = {"vendor-a": {}, "vendor-b": {}}
@@ -2719,7 +2272,7 @@ class TestTopologicalSort:
     def test_topo_sort_diamond(self, tmp_repo):
         """A depends on B and C, B depends on D, C depends on D -> D first."""
         manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True)
+        manifests_dir.mkdir(parents=True, exist_ok=True)
         (manifests_dir / "a.deps").write_text("b\nc\n")
         (manifests_dir / "b.deps").write_text("d\n")
         (manifests_dir / "c.deps").write_text("d\n")
@@ -2734,7 +2287,7 @@ class TestTopologicalSort:
     def test_topo_sort_cycle_detected(self, tmp_repo):
         """A depends on B, B depends on A -> sys.exit(1)."""
         manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True)
+        manifests_dir.mkdir(parents=True, exist_ok=True)
         (manifests_dir / "a.deps").write_text("b\n")
         (manifests_dir / "b.deps").write_text("a\n")
 
@@ -2746,7 +2299,7 @@ class TestTopologicalSort:
     def test_topo_sort_missing_dep_ignored(self, tmp_repo):
         """Dep not installed -> no edge, no crash."""
         manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True)
+        manifests_dir.mkdir(parents=True, exist_ok=True)
         (manifests_dir / "a.deps").write_text("not-installed\n")
 
         vendors = {"a": {}}
@@ -2773,277 +2326,6 @@ class TestTopologicalSort:
         with patch("sys.argv", ["install", "all"]):
             inst.main()
         mock_topo.assert_called_once()
-
-
-# ── Tests: Self-bootstrap ────────────────────────────────────────────────
-
-class TestFileHash:
-    def test_returns_consistent_hash(self, tmp_path):
-        f = tmp_path / "test.txt"
-        f.write_text("hello world")
-        assert inst._file_hash(str(f)) == inst._file_hash(str(f))
-
-    def test_different_content_different_hash(self, tmp_path):
-        f1 = tmp_path / "a.txt"
-        f2 = tmp_path / "b.txt"
-        f1.write_text("hello")
-        f2.write_text("world")
-        assert inst._file_hash(str(f1)) != inst._file_hash(str(f2))
-
-    def test_same_content_same_hash(self, tmp_path):
-        f1 = tmp_path / "a.txt"
-        f2 = tmp_path / "b.txt"
-        f1.write_text("same content")
-        f2.write_text("same content")
-        assert inst._file_hash(str(f1)) == inst._file_hash(str(f2))
-
-
-class TestMaybeReexec:
-    def test_no_reexec_when_no_install_on_disk(self, tmp_repo):
-        """No .vendored/install on disk → no re-exec."""
-        # .vendored/install doesn't exist in tmp_repo
-        inst._maybe_reexec()  # should return without error
-
-    def test_no_reexec_when_hashes_match(self, tmp_repo, monkeypatch):
-        """If on-disk coordinator matches running script, no re-exec."""
-        content = "#!/usr/bin/env python3\n# same version"
-        on_disk = tmp_repo / ".vendored" / "install"
-        on_disk.write_text(content)
-
-        # Patch __file__ to point to a different path with same content
-        fake_script = tmp_repo / "fake_install"
-        fake_script.write_text(content)
-        monkeypatch.setattr(inst, "__file__", str(fake_script))
-
-        # Should not call os.execv
-        with patch("os.execv") as mock_execv:
-            inst._maybe_reexec()
-            mock_execv.assert_not_called()
-
-    def test_reexec_when_hashes_differ(self, tmp_repo, monkeypatch):
-        """If on-disk coordinator differs, should re-exec with --post-install-only."""
-        on_disk = tmp_repo / ".vendored" / "install"
-        on_disk.write_text("#!/usr/bin/env python3\n# NEW version")
-
-        fake_script = tmp_repo / "fake_install"
-        fake_script.write_text("#!/usr/bin/env python3\n# OLD version")
-        monkeypatch.setattr(inst, "__file__", str(fake_script))
-
-        monkeypatch.setattr("sys.argv", ["install", "git-vendored", "--pr"])
-
-        with patch("os.execv") as mock_execv:
-            inst._maybe_reexec()
-            mock_execv.assert_called_once()
-            call_args = mock_execv.call_args[0]
-            argv = call_args[1]
-            assert "--post-install-only" in argv
-            assert str(on_disk) in argv[1]
-
-    def _differing(self, tmp_repo, monkeypatch):
-        on_disk = tmp_repo / ".vendored" / "install"
-        on_disk.write_text("#!/usr/bin/env python3\n# OLD installed")
-        running = tmp_repo / "running_install"
-        running.write_text("#!/usr/bin/env python3\n# NEW, handed over")
-        monkeypatch.setattr(inst, "__file__", str(running))
-        monkeypatch.setattr("sys.argv", ["install", "all"])
-        return on_disk
-
-    def test_no_reexec_under_handover(self, tmp_repo, monkeypatch):
-        """gv-27ec: the handed-over installer never re-execs the old one."""
-        self._differing(tmp_repo, monkeypatch)
-        monkeypatch.setenv(inst.HANDOVER_ENV, "0.2.1")
-        with patch("os.execv") as mock_execv:
-            inst._maybe_reexec()
-            inst._maybe_reexec(None)
-            mock_execv.assert_not_called()
-
-    def test_no_reexec_when_the_install_left_it_unchanged(self, tmp_repo,
-                                                          monkeypatch):
-        """Another vendor's install did not write .vendored/install."""
-        monkeypatch.delenv(inst.HANDOVER_ENV, raising=False)
-        self._differing(tmp_repo, monkeypatch)
-        before = inst._coordinator_hash()
-        with patch("os.execv") as mock_execv:
-            inst._maybe_reexec(before)
-            mock_execv.assert_not_called()
-
-    def test_reexec_when_the_install_wrote_it(self, tmp_repo, monkeypatch):
-        monkeypatch.delenv(inst.HANDOVER_ENV, raising=False)
-        on_disk = self._differing(tmp_repo, monkeypatch)
-        before = inst._coordinator_hash()
-        on_disk.write_text("#!/usr/bin/env python3\n# written by install.sh")
-        with patch("os.execv") as mock_execv:
-            inst._maybe_reexec(before)
-            mock_execv.assert_called_once()
-
-    def test_reexec_when_the_install_created_it(self, tmp_repo, monkeypatch):
-        monkeypatch.delenv(inst.HANDOVER_ENV, raising=False)
-        on_disk = self._differing(tmp_repo, monkeypatch)
-        on_disk.unlink()
-        before = inst._coordinator_hash()
-        assert before is None
-        on_disk.write_text("#!/usr/bin/env python3\n# written by install.sh")
-        with patch("os.execv") as mock_execv:
-            inst._maybe_reexec(before)
-            mock_execv.assert_called_once()
-
-    def test_no_reexec_when_same_file(self, tmp_repo, monkeypatch):
-        """If running script IS the on-disk file, no re-exec."""
-        on_disk = tmp_repo / ".vendored" / "install"
-        on_disk.write_text("#!/usr/bin/env python3\n# some content")
-
-        # Point __file__ to the same path
-        monkeypatch.setattr(inst, "__file__", str(on_disk))
-
-        with patch("os.execv") as mock_execv:
-            inst._maybe_reexec()
-            mock_execv.assert_not_called()
-
-
-class TestPostInstallOnly:
-    def test_post_install_only_reads_from_disk(self, tmp_repo, make_config):
-        """--post-install-only builds result from manifest version on disk."""
-        make_config({"vendors": {"tool": SAMPLE_VENDOR}})
-        manifests = tmp_repo / ".vendored" / "manifests"
-        manifests.mkdir(parents=True, exist_ok=True)
-        (manifests / "tool.version").write_text("2.0.0\n")
-
-        with patch("sys.argv", ["install", "tool", "--post-install-only"]):
-            with patch("vendored_install.output_result") as mock_output:
-                with patch("vendored_install.create_pull_request"):
-                    inst.main()
-                result = mock_output.call_args[0][0]
-                assert result["vendor"] == "tool"
-                assert result["new_version"] == "2.0.0"
-                assert result["changed"] is True
-
-    def test_post_install_only_creates_pr_when_flagged(self, tmp_repo, make_config):
-        """--post-install-only --pr should call create_pull_request."""
-        make_config({"vendors": {"tool": SAMPLE_VENDOR}})
-        manifests = tmp_repo / ".vendored" / "manifests"
-        manifests.mkdir(parents=True, exist_ok=True)
-        (manifests / "tool.version").write_text("2.0.0\n")
-
-        with patch("sys.argv", ["install", "tool", "--post-install-only", "--pr"]):
-            with patch("vendored_install.output_result"):
-                with patch("vendored_install.create_pull_request") as mock_pr:
-                    inst.main()
-                    mock_pr.assert_called_once()
-
-    def test_post_install_only_skips_download(self, tmp_repo, make_config):
-        """--post-install-only must NOT call download_and_run_install."""
-        make_config({"vendors": {"tool": SAMPLE_VENDOR}})
-        manifests = tmp_repo / ".vendored" / "manifests"
-        manifests.mkdir(parents=True, exist_ok=True)
-        (manifests / "tool.version").write_text("2.0.0\n")
-
-        with patch("sys.argv", ["install", "tool", "--post-install-only"]):
-            with patch("vendored_install.output_result"):
-                with patch("vendored_install.create_pull_request"):
-                    with patch("vendored_install.download_and_run_install") as mock_dl:
-                        inst.main()
-                        mock_dl.assert_not_called()
-
-    def test_post_install_only_unknown_vendor_exits(self, tmp_repo, make_config):
-        """--post-install-only with unknown vendor exits with error."""
-        make_config({"vendors": {"tool": SAMPLE_VENDOR}})
-        with patch("sys.argv", ["install", "unknown", "--post-install-only"]):
-            with pytest.raises(SystemExit):
-                inst.main()
-
-    def test_post_install_only_no_version_exits(self, tmp_repo, make_config):
-        """--post-install-only with no manifest version exits with error."""
-        make_config({"vendors": {"tool": SAMPLE_VENDOR}})
-        with patch("sys.argv", ["install", "tool", "--post-install-only"]):
-            with pytest.raises(SystemExit):
-                inst.main()
-
-
-    def test_post_install_only_aggregates_all_vendors(self, tmp_repo, make_config):
-        """--post-install-only builds results for ALL vendors with manifest versions."""
-        make_config({"vendors": {
-            "tool": SAMPLE_VENDOR,
-            "dep": {"repo": "owner/dep", "install_branch": "chore/install-dep",
-                    "protected": [".dep/**"]},
-        }})
-        manifests = tmp_repo / ".vendored" / "manifests"
-        manifests.mkdir(parents=True, exist_ok=True)
-        (manifests / "tool.version").write_text("2.0.0\n")
-        (manifests / "dep.version").write_text("1.0.0\n")
-
-        with patch("sys.argv", ["install", "tool", "--post-install-only", "--pr"]):
-            with patch("vendored_install.output_result") as mock_output:
-                with patch("vendored_install.create_pull_request") as mock_pr:
-                    inst.main()
-                    # Both vendors should have results
-                    assert mock_output.call_count == 2
-                    vendors_in_results = {
-                        call[0][0]["vendor"] for call in mock_output.call_args_list
-                    }
-                    assert vendors_in_results == {"tool", "dep"}
-                    # PR should be called with both results
-                    pr_results = mock_pr.call_args[0][0]
-                    assert len(pr_results) == 2
-
-    def test_post_install_only_skips_vendors_without_manifest(self, tmp_repo, make_config):
-        """--post-install-only only includes vendors that have manifest versions."""
-        make_config({"vendors": {
-            "tool": SAMPLE_VENDOR,
-            "other": {"repo": "owner/other", "install_branch": "chore/install-other",
-                      "protected": [".other/**"]},
-        }})
-        manifests = tmp_repo / ".vendored" / "manifests"
-        manifests.mkdir(parents=True, exist_ok=True)
-        (manifests / "tool.version").write_text("2.0.0\n")
-        # "other" has no .version file
-
-        with patch("sys.argv", ["install", "tool", "--post-install-only"]):
-            with patch("vendored_install.output_result") as mock_output:
-                with patch("vendored_install.create_pull_request"):
-                    inst.main()
-                    assert mock_output.call_count == 1
-                    assert mock_output.call_args[0][0]["vendor"] == "tool"
-
-
-class TestInstallExistingVendorBootstrap:
-    """Test that install_existing_vendor triggers re-exec when coordinator changes."""
-
-    @patch("vendored_install.download_and_run_install")
-    @patch("vendored_install._maybe_reexec")
-    @patch("vendored_install.resolve_version")
-    @patch("vendored_install.get_auth_token")
-    @patch("vendored_install.download_deps")
-    def test_calls_maybe_reexec_after_install(self, mock_deps, mock_auth,
-                                               mock_resolve, mock_reexec,
-                                               mock_dl, tmp_repo, make_config):
-        """install_existing_vendor calls _maybe_reexec after download_and_run_install."""
-        mock_auth.return_value = "token"
-        mock_resolve.return_value = res("2.0.0")
-        mock_dl.return_value = None
-        mock_deps.return_value = None
-        make_config({"vendors": {"tool": SAMPLE_VENDOR}})
-
-        inst.install_existing_vendor("tool", SAMPLE_VENDOR, "latest")
-        mock_reexec.assert_called_once()
-
-    @patch("vendored_install.download_and_run_install")
-    @patch("vendored_install._maybe_reexec")
-    @patch("vendored_install.resolve_version")
-    @patch("vendored_install.get_auth_token")
-    @patch("vendored_install.download_deps")
-    def test_skips_reexec_when_post_install_only(self, mock_deps, mock_auth,
-                                                   mock_resolve, mock_reexec,
-                                                   mock_dl, tmp_repo, make_config):
-        """install_existing_vendor skips _maybe_reexec when post_install_only=True."""
-        mock_auth.return_value = "token"
-        mock_resolve.return_value = res("2.0.0")
-        mock_dl.return_value = None
-        mock_deps.return_value = None
-        make_config({"vendors": {"tool": SAMPLE_VENDOR}})
-
-        inst.install_existing_vendor("tool", SAMPLE_VENDOR, "latest",
-                                      post_install_only=True)
-        mock_reexec.assert_not_called()
 
 
 # ── Tests: run_post_install_hook ─────────────────────────────────────────
@@ -3229,13 +2511,6 @@ class TestDepModeAndMissingRepo:
         assert "Dependency 'broken' has no repo field" in capsys.readouterr().out
 
 
-# ── Tests: get_current_version without any config ────────────────────────
-
-class TestGetCurrentVersionNoConfig:
-    def test_no_manifest_and_no_config_returns_none(self, tmp_repo):
-        assert inst.get_current_version("ghost", None) is None
-
-
 # ── Tests: download_and_run_install contract ─────────────────────────────
 
 def _checkout_with(tmp_path, script):
@@ -3331,11 +2606,10 @@ class TestPostInstallHookStderr:
 class TestInstallNewVendorAutoRegister:
     def _run(self, tmp_repo, manifest_files, schema=None, config_entry=None,
              name=None):
-        (tmp_repo / ".vendored" / "config.json").write_text('{"vendors": {}}\n')
 
         def fake_install(repo, version, token, **kwargs):
             if config_entry is not None:
-                inst.save_config({"vendors": {"tool": config_entry}})
+                hand_over(tmp_repo, "tool", config_entry)
             return manifest_files
 
         with patch("vendored_install.check_install_sh"), \
@@ -3439,46 +2713,12 @@ class TestCreatePullRequestPushFailure:
         results = [{"vendor": "tool", "old_version": "1.0.0",
                     "new_version": "2.0.0", "changed": True}]
         with pytest.raises(SystemExit) as exc_info:
-            inst.create_pull_request(results)
+            inst.create_pull_request(results, "main")
         assert exc_info.value.code == 1
         out = capsys.readouterr().out
         assert "git push failed (exit 128):" in out
         assert "stderr: rejected" in out
         assert not any(c[0][0][:2] == ["gh", "pr"] for c in mock_run.call_args_list)
-
-
-# ── Tests: migration no-op and bad legacy config ─────────────────────────
-
-class TestMigrationEdgeCases:
-    def test_migrate_config_empty_vendors_is_noop(self, tmp_repo, make_config):
-        make_config({"vendors": {}, "other": 1})
-        raw = {"vendors": {}, "other": 1}
-        inst.migrate_config(raw)
-        assert raw == {"vendors": {}, "other": 1}
-        assert not (tmp_repo / ".vendored" / "configs").exists()
-
-    def test_migrate_project_configs_without_configs_dir(self, tmp_repo):
-        inst.migrate_project_configs()  # no configs/ — nothing to do
-        assert not (tmp_repo / ".vendored" / "configs").exists()
-
-    def test_migrate_project_configs_with_empty_configs_dir(self, tmp_repo):
-        (tmp_repo / ".vendored" / "configs").mkdir()
-        (tmp_repo / ".tool").mkdir()
-        (tmp_repo / ".tool" / "config.json").write_text('{"a": 1}')
-        inst.migrate_project_configs()
-        assert (tmp_repo / ".tool" / "config.json").is_file()
-
-    def test_unparseable_legacy_config_skipped(self, tmp_repo, capsys):
-        configs = tmp_repo / ".vendored" / "configs"
-        configs.mkdir()
-        (configs / "tool.json").write_text('{"keep": true}\n')
-        (tmp_repo / ".tool").mkdir()
-        (tmp_repo / ".tool" / "config.json").write_text("{broken")
-
-        inst.migrate_project_configs()
-        assert json.loads((configs / "tool.json").read_text()) == {"keep": True}
-        assert (tmp_repo / ".tool" / "config.json").read_text() == "{broken"
-        assert "could not parse .tool/config.json, skipping" in capsys.readouterr().err
 
 
 # ── Tests: main() CLI paths ──────────────────────────────────────────────
@@ -3505,7 +2745,7 @@ class TestMainCLIPaths:
             with pytest.raises(SystemExit) as exc_info:
                 inst.main()
         assert exc_info.value.code == 0
-        assert "No vendors configured" in capsys.readouterr().out
+        assert "No vendors registered" in capsys.readouterr().out
 
     @patch("vendored_install.create_pull_request")
     @patch("vendored_install.install_existing_vendor")
@@ -3515,26 +2755,10 @@ class TestMainCLIPaths:
              "new_version": "2.0.0", "changed": True}
         mock_update.return_value = r
         make_config({"vendors": {"tool": SAMPLE_VENDOR}})
-        with patch("sys.argv", ["install", "all", "--pr"]):
+        with patch("sys.argv", ["install", "all", "--pr"]), \
+             patch("vendored_install.starting_branch", return_value="main"):
             inst.main()
-        mock_pr.assert_called_once_with([r], regen_failure=None)
-
-    @patch("vendored_install.install_existing_vendor")
-    def test_main_merges_legacy_project_config(self, mock_update, tmp_repo,
-                                               capsys):
-        configs = tmp_repo / ".vendored" / "configs"
-        configs.mkdir()
-        (configs / "tool.json").write_text(json.dumps(SAMPLE_VENDOR))
-        (tmp_repo / ".tool").mkdir()
-        (tmp_repo / ".tool" / "config.json").write_text('{"prefix": "t"}')
-        mock_update.return_value = {"vendor": "tool", "old_version": "1.0.0",
-                                    "new_version": "1.0.0", "changed": False}
-        with patch("sys.argv", ["install", "tool"]):
-            inst.main()
-        assert json.loads((configs / "tool.json").read_text())["prefix"] == "t"
-        assert not (tmp_repo / ".tool").exists()
-        mock_update.assert_called_once()
-
+        mock_pr.assert_called_once_with([r], "main", regen_failure=None)
 
 # ── Tests: registry refresh on update (gv-05c2.2) ─────────────────────────
 
@@ -3591,10 +2815,6 @@ def _fake_install_sh(tmp_repo, vendor_block=NEW_CICD_VENDOR, files=NEW_CICD_FILE
                 raw = json.loads(path.read_text())
                 raw["_vendor"] = vendor_block
                 path.write_text(json.dumps(raw, indent=2) + "\n")
-            elif where == "legacy":
-                path = tmp_repo / ".vendored" / "config.json"
-                path.write_text(json.dumps(
-                    {"vendors": {"git-cicd": vendor_block}}, indent=2) + "\n")
             else:
                 path = tmp_repo / ".vendored" / "manifests" / "git-cicd.registry"
                 path.write_text(json.dumps(vendor_block, indent=2) + "\n")
@@ -3677,16 +2897,6 @@ class TestRegistryRefresh:
                  "git-cicd.registry").read_bytes()
         assert after == before
 
-    def test_no_shipped_registry_writes_flat_registry_out(self, tmp_repo):
-        """A registry that lived only as flat config keys is kept."""
-        flat = dict(OLD_CICD_REGISTRY, jobs={})
-        _setup_cicd_repo(tmp_repo, None, config_text=json.dumps(flat))
-        _upgrade(tmp_repo, dict(OLD_CICD_REGISTRY), vendor_block=None)
-        assert _registry(tmp_repo) == OLD_CICD_REGISTRY
-        raw = json.loads((tmp_repo / ".vendored" / "configs" /
-                          "git-cicd.json").read_text())
-        assert raw == {"jobs": {}}
-
     def test_leftover_vendor_block_is_not_shipped(self, tmp_repo):
         """An unchanged _vendor block left from an old add is not shipped."""
         stale = dict(NEW_CICD_VENDOR, allowed=["stale"])
@@ -3697,83 +2907,6 @@ class TestRegistryRefresh:
         raw = json.loads((tmp_repo / ".vendored" / "configs" /
                           "git-cicd.json").read_text())
         assert raw == {"jobs": {}}
-
-    def test_vendor_block_without_registry_file_is_used(self, tmp_repo):
-        config = json.dumps({"_vendor": NEW_CICD_VENDOR, "jobs": {}}) + "\n"
-        _setup_cicd_repo(tmp_repo, None, config_text=config)
-        _upgrade(tmp_repo, dict(NEW_CICD_VENDOR), vendor_block=None)
-        assert _registry(tmp_repo) == NEW_CICD_VENDOR
-
-    def test_shipped_in_legacy_config_json(self, tmp_repo):
-        _setup_cicd_repo(tmp_repo, OLD_CICD_REGISTRY)
-        _upgrade(tmp_repo, dict(OLD_CICD_REGISTRY), where="legacy")
-        assert _registry(tmp_repo)["allowed"] == NEW_CICD_VENDOR["allowed"]
-        legacy = json.loads((tmp_repo / ".vendored" / "config.json").read_text())
-        assert "vendors" not in legacy
-
-    def test_legacy_entry_kept_when_other_vendors_remain(self, tmp_repo):
-        _setup_cicd_repo(tmp_repo, OLD_CICD_REGISTRY)
-        legacy = tmp_repo / ".vendored" / "config.json"
-        legacy.write_text(json.dumps({"vendors": {"other": {"repo": "o/o"}}}))
-
-        def _run(*a, **k):
-            legacy.write_text(json.dumps({"vendors": {
-                "other": {"repo": "o/o"}, "git-cicd": NEW_CICD_VENDOR}}))
-            return None
-        with patch("vendored_install.download_deps", return_value=None), \
-             patch("vendored_install.download_schema", return_value=None), \
-             patch("vendored_install.resolve_version", return_value=res("0.0.4")), \
-             patch("vendored_install.get_auth_token", return_value="t"), \
-             patch("vendored_install.download_and_run_install", side_effect=_run):
-            inst.install_existing_vendor("git-cicd", dict(OLD_CICD_REGISTRY),
-                                         "latest")
-        assert json.loads(legacy.read_text()) == {
-            "vendors": {"other": {"repo": "o/o"}}}
-        assert _registry(tmp_repo)["allowed"] == NEW_CICD_VENDOR["allowed"]
-
-    def test_legacy_entry_already_there_is_left(self, tmp_repo):
-        """An entry the repo already had in config.json is not removed."""
-        _setup_cicd_repo(tmp_repo, OLD_CICD_REGISTRY)
-        legacy = tmp_repo / ".vendored" / "config.json"
-        legacy.write_text(json.dumps({"vendors": {"git-cicd": OLD_CICD_REGISTRY}}))
-        _upgrade(tmp_repo, dict(OLD_CICD_REGISTRY), where="legacy")
-        assert "git-cicd" in json.loads(legacy.read_text())["vendors"]
-
-    def test_legacy_change_without_vendor_entry_ignored(self, tmp_repo):
-        _setup_cicd_repo(tmp_repo, OLD_CICD_REGISTRY)
-        legacy = tmp_repo / ".vendored" / "config.json"
-
-        def _run(*a, **k):
-            legacy.write_text(json.dumps({"vendors": {"other": {}}}))
-            return None
-        with patch("vendored_install.download_deps", return_value=None), \
-             patch("vendored_install.download_schema", return_value=None), \
-             patch("vendored_install.resolve_version", return_value=res("0.0.4")), \
-             patch("vendored_install.get_auth_token", return_value="t"), \
-             patch("vendored_install.download_and_run_install", side_effect=_run):
-            inst.install_existing_vendor("git-cicd", dict(OLD_CICD_REGISTRY),
-                                         "latest")
-        assert _registry(tmp_repo) == OLD_CICD_REGISTRY
-        assert json.loads(legacy.read_text()) == {"vendors": {"other": {}}}
-
-    def test_legacy_entry_without_per_vendor_config_left(self, tmp_repo):
-        """Without configs/<vendor>.json the legacy entry is the registration."""
-        manifests = tmp_repo / ".vendored" / "manifests"
-        manifests.mkdir(parents=True)
-        legacy = tmp_repo / ".vendored" / "config.json"
-
-        def _run(*a, **k):
-            legacy.write_text(json.dumps({"vendors": {"git-cicd": NEW_CICD_VENDOR}}))
-            return None
-        with patch("vendored_install.download_deps", return_value=None), \
-             patch("vendored_install.download_schema", return_value=None), \
-             patch("vendored_install.resolve_version", return_value=res("0.0.4")), \
-             patch("vendored_install.get_auth_token", return_value="t"), \
-             patch("vendored_install.download_and_run_install", side_effect=_run):
-            inst.install_existing_vendor("git-cicd", dict(OLD_CICD_REGISTRY),
-                                         "latest")
-        assert "git-cicd" in json.loads(legacy.read_text())["vendors"]
-        assert _registry(tmp_repo)["allowed"] == NEW_CICD_VENDOR["allowed"]
 
     def test_shipped_as_registry_file(self, tmp_repo):
         _setup_cicd_repo(tmp_repo, OLD_CICD_REGISTRY)
@@ -4034,7 +3167,7 @@ class TestPullRequestWorkflowFiles:
         make_config({"vendors": {"git-cicd": NEW_CICD_VENDOR}})
         mock_run.side_effect = self._mock()
 
-        assert inst.create_pull_request(self._results()) == \
+        assert inst.create_pull_request(self._results(), "main") == \
             "https://github.com/o/r/pull/9"
         calls = self._calls(mock_run)
         assert not [c for c in calls if c[:2] == ["git", "reset"]]
@@ -4067,7 +3200,7 @@ class TestPullRequestWorkflowFiles:
         make_config({"vendors": {"tool": SAMPLE_VENDOR}})
         mock_run.side_effect = self._mock(workflow_files=[])
 
-        inst.create_pull_request(self._results("tool"))
+        inst.create_pull_request(self._results("tool"), "main")
         push = [c for c in mock_run.call_args_list if "push" in c[0][0]
                 and "get-url" not in c[0][0]]
         assert len(push) == 1
@@ -4085,7 +3218,7 @@ class TestPullRequestWorkflowFiles:
         make_config({"vendors": {"tool": SAMPLE_VENDOR}})
         mock_run.side_effect = self._mock(workflow_files=[])
 
-        inst.create_pull_request(self._results("tool"))
+        inst.create_pull_request(self._results("tool"), "main")
         push = [c for c in mock_run.call_args_list if "push" in c[0][0]
                 and "get-url" not in c[0][0]]
         assert len(push) == 1
@@ -4104,7 +3237,7 @@ class TestPullRequestWorkflowFiles:
         make_config({"vendors": {"git-cicd": NEW_CICD_VENDOR}})
         mock_run.side_effect = self._mock()
 
-        inst.create_pull_request(self._results())
+        inst.create_pull_request(self._results(), "main")
         calls = self._calls(mock_run)
         assert ["git", "reset", "HEAD", "--", ".github/workflows/"] in calls
         push = [c for c in calls if "push" in c]
@@ -4123,7 +3256,7 @@ class TestPullRequestWorkflowFiles:
         mock_run.side_effect = self._mock(
             workflow_files=[".github/workflows/tool.yml"])
 
-        inst.create_pull_request(self._results("tool"))
+        inst.create_pull_request(self._results("tool"), "main")
         body = self._body(mock_run)
         assert "- `.github/workflows/tool.yml`" in body
         assert "`python3 .vendored/install tool --force`" in body
@@ -4140,7 +3273,7 @@ class TestPullRequestWorkflowFiles:
             workflow_files=[".github/workflows/tool.yml"])
         results = self._results("tool") + self._results("other")
 
-        inst.create_pull_request(results)
+        inst.create_pull_request(results, "main")
         body = self._body(mock_run)
         assert "install tool --force" in body
         assert "install other --force" not in body
@@ -4157,7 +3290,7 @@ class TestPullRequestWorkflowFiles:
                     f"Token to create or update workflow without `workflow` scope) {PAT}"))
         mock_run.side_effect = self._mock(push_results=[refused])
 
-        assert inst.create_pull_request(self._results()) == \
+        assert inst.create_pull_request(self._results(), "main") == \
             "https://github.com/o/r/pull/9"
         calls = self._calls(mock_run)
         assert ["git", "reset", "--soft", "HEAD~1"] in calls
@@ -4191,7 +3324,7 @@ class TestPullRequestWorkflowFiles:
         mock_run.side_effect = self._mock(push_results=[refused],
                                           only_workflows=True)
 
-        assert inst.create_pull_request(self._results()) is None
+        assert inst.create_pull_request(self._results(), "main") is None
         calls = self._calls(mock_run)
         assert not [c for c in calls if c[:3] == ["gh", "pr", "create"]]
         out = capsys.readouterr().out
@@ -4204,7 +3337,7 @@ class TestPullRequestWorkflowFiles:
         make_config({"vendors": {"git-cicd": NEW_CICD_VENDOR}})
         mock_run.side_effect = self._mock(only_workflows=True)
 
-        assert inst.create_pull_request(self._results()) is None
+        assert inst.create_pull_request(self._results(), "main") is None
         out = capsys.readouterr().out
         assert "No changes to commit" in out
         assert "left out" in out and WF_FILES[1] in out
@@ -4219,7 +3352,7 @@ class TestPullRequestWorkflowFiles:
         mock_run.side_effect = self._mock(push_results=[refused, broken])
 
         with pytest.raises(SystemExit) as exc:
-            inst.create_pull_request(self._results())
+            inst.create_pull_request(self._results(), "main")
         assert exc.value.code == 1
         assert "network down" in capsys.readouterr().out
 
@@ -4235,7 +3368,7 @@ class TestPullRequestWorkflowFiles:
         mock_run.side_effect = self._mock(push_results=[denied])
 
         with pytest.raises(SystemExit) as exc:
-            inst.create_pull_request(self._results())
+            inst.create_pull_request(self._results(), "main")
         assert exc.value.code == 1
         calls = self._calls(mock_run)
         assert len([c for c in calls if "push" in c]) == 1
@@ -4254,7 +3387,7 @@ class TestPullRequestWorkflowFiles:
         make_config({"vendors": {"git-cicd": NEW_CICD_VENDOR}})
         mock_run.side_effect = self._mock(workflow_files=[])
 
-        inst.create_pull_request(self._results())
+        inst.create_pull_request(self._results(), "main")
         push = [c for c in self._calls(mock_run) if "push" in c]
         assert push == [["git", "push", "--force-with-lease", "-u", "origin",
                          "chore/install-git-cicd-v0.0.4"]]
@@ -4515,7 +3648,7 @@ class TestPullRequestWriteToken:
         mock_run.side_effect = self._mock
         results = [{"vendor": "git-cicd", "old_version": "0.0.2",
                     "new_version": "0.0.4", "changed": True}]
-        assert inst.create_pull_request(results) == \
+        assert inst.create_pull_request(results, "main") == \
             "https://github.com/o/r/pull/5"
         calls = mock_run.call_args_list
         push = [c for c in calls if "push" in c[0][0]
@@ -4604,10 +3737,7 @@ class TestRequireWriteTokenInCI:
             self, mock_install, mock_run, tmp_repo, monkeypatch, capsys):
         monkeypatch.setenv("GITHUB_ACTIONS", "true")
         monkeypatch.setenv("GITHUB_TOKEN", "workflow-token")
-        # A monolithic config.json would be migrated (files written) by main.
-        config = {"vendors": {"tool": SAMPLE_VENDOR}}
-        config_path = tmp_repo / ".vendored" / "config.json"
-        config_path.write_text(json.dumps(config, indent=2) + "\n")
+        register(tmp_repo, "tool", SAMPLE_VENDOR)
         before = sorted(p.relative_to(tmp_repo).as_posix()
                         for p in tmp_repo.rglob("*"))
 
@@ -4620,7 +3750,6 @@ class TestRequireWriteTokenInCI:
         after = sorted(p.relative_to(tmp_repo).as_posix()
                        for p in tmp_repo.rglob("*"))
         assert after == before
-        assert json.loads(config_path.read_text()) == config
         out = capsys.readouterr().out
         assert out.startswith("::error::--pr needs a CICD_WRITE_TOKEN secret "
                               "in CI: without it the pull request would be "
@@ -4647,10 +3776,11 @@ class TestRequireWriteTokenInCI:
         mock_install.return_value = result
         make_config({"vendors": {"tool": SAMPLE_VENDOR}})
 
-        with patch("sys.argv", argv):
+        with patch("sys.argv", argv), \
+             patch("vendored_install.starting_branch", return_value="main"):
             inst.main()
         mock_install.assert_called_once()
-        mock_pr.assert_called_once_with([result], regen_failure=None)
+        mock_pr.assert_called_once_with([result], "main", regen_failure=None)
 
     @patch("vendored_install.install_existing_vendor")
     @patch("vendored_install.output_result")
@@ -4686,14 +3816,6 @@ def _repo_with_own_config(tmp_repo):
 
 
 class TestUnregisteredConfig:
-    def test_extract_returns_none_without_registry_or_repo(self, tmp_repo):
-        assert inst._extract_vendor_registry({"jobs": {}}, "git-cicd") is None
-
-    def test_extract_keeps_vendor_block_and_flat_repo(self, tmp_repo):
-        assert inst._extract_vendor_registry(
-            {"_vendor": {"repo": "o/r"}}, "x") == {"repo": "o/r"}
-        assert inst._extract_vendor_registry({"repo": "o/r"}, "x") == {"repo": "o/r"}
-
     def test_load_config_skips_own_config(self, tmp_repo):
         _repo_with_own_config(tmp_repo)
         assert list(inst.load_config()["vendors"]) == ["tool"]
@@ -4712,7 +3834,6 @@ class TestUnregisteredConfig:
              patch("vendored_install.download_schema", return_value=None), \
              patch("vendored_install.resolve_version", return_value=res("2.0.0")), \
              patch("vendored_install.get_auth_token", return_value=None), \
-             patch("vendored_install._maybe_reexec"), \
              patch("vendored_install.download_and_run_install",
                    side_effect=_run) as mock_run, \
              patch("sys.argv", ["install", "all"]):
@@ -4740,15 +3861,6 @@ class TestUnregisteredConfig:
             "::error::'git-cicd' is not a registered vendor: "
             ".vendored/configs/git-cicd.json has no registry"]
         assert own.read_bytes() == before
-
-    def test_legacy_project_config_not_merged_into_own_config(self, tmp_repo):
-        own = _repo_with_own_config(tmp_repo)
-        before = own.read_bytes()
-        (tmp_repo / ".git-cicd").mkdir()
-        (tmp_repo / ".git-cicd" / "config.json").write_text('{"a": 1}')
-        inst.migrate_project_configs()
-        assert own.read_bytes() == before
-        assert (tmp_repo / ".git-cicd" / "config.json").exists()
 
     def test_registry_without_repo_is_an_error(self, tmp_repo, capsys):
         with pytest.raises(SystemExit) as exc_info:

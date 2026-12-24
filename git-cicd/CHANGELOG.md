@@ -9,15 +9,19 @@ Releases of git-cicd. Each entry is written by `git-semver bump` in the pull req
 - A manual run is named by the job's config key: `decide --trigger manual --job` and `run-job --trigger manual` refuse the row name `<name> / <repo>:<job>` as an unknown job. The generated workflows pass the key.
 - `generate` no longer removes, and `verify` no longer fails on, `.github/workflows/git-cicd.yml` (git-cicd 0.0.2 and earlier) and `.github/workflows/git-cicd-manual.yml` (0.4.2 and earlier). A repository that still has one deletes it by hand.
 - `report` reads the result files of this version's `run-job` only: every step has its `file`.
+- Nothing to do under git-vendored 0.4.0 or later. `install.sh` given another package's tag (`git-vendored/v0.5.0`) fails, where it installed git-cicd at that commit with a warning. Run by hand without `VENDOR_CHECKOUT`, it hands `gh` `GITHUB_TOKEN` when it is set, before `GH_TOKEN`.
 
 ### Removed
 - Lanes: `max_parallel` means how many branches of one runner job of a `cron` run go at once, and nothing else. The workflows of a config that does not set it, and of every `single` config, are byte-identical to 0.16.0's (gcd-530f)
 - What was read under an old name or layout: the two single workflow files, a manual job's row name, the `job` field of the old Manual form (now noted like any field the job does not declare), and a step result without `file` (gcd-530f)
 - Functions and parameters that only tests used (gcd-530f)
+- `install.sh`: the version form of git-vendored before 0.4.0, and the clean-up of the old `templates/workflow.yml` (gcd-a00c)
 
 ### Fixed
 - `start`'s message for a repository without the job's manual workflow no longer guesses at a git-cicd of 0.4.2 or earlier (gcd-530f)
 - The header of the platform adapter section says what is true of it and lists where else GitHub is assumed; the tool's docstring lists every command (gcd-530f)
+- `install.sh` reads a bare version `X.Y.Z` or `vX.Y.Z` from the tag `git-cicd/vX.Y.Z`; it asked for the root tag `vX.Y.Z`, which no release has (gcd-a00c)
+- `install.sh` refuses another package's tag, and takes the token for a download as git-vendored does, `GITHUB_TOKEN` then `GH_TOKEN` (gcd-a00c)
 
 ## [0.16.0] - 2026-12-24
 

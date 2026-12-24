@@ -490,23 +490,6 @@ def test_allowed_covers_every_per_trigger_workflow(tmp_path):
         assert other in result.stdout, other
 
 
-def test_upgrade_removes_the_old_template(tmp_path, project):
-    """An install over an earlier version: the old template goes, the
-    per-trigger file is written, verify passes."""
-    script = stub_install_sh(tmp_path)
-    open_job_config(project)
-    old_template = project / INSTALL_DIR / "templates" / "workflow.yml"
-    old_template.parent.mkdir(parents=True)
-    old_template.write_text("old\n")
-    result = run_install(project, script)
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert not old_template.exists()
-    assert (project / WORKFLOW).is_file()
-    verify = subprocess.run(["python3", f"{INSTALL_DIR}/git-cicd", "verify"],
-                            cwd=project, capture_output=True, text=True)
-    assert verify.returncode == 0, verify.stdout
-
-
 def test_no_manifest_without_env(tmp_path, project):
     result = run_install(project, stub_install_sh(tmp_path))
     assert result.returncode == 0
@@ -550,7 +533,7 @@ def test_real_fetch_file_with_curl(tmp_path, project):
     curl.write_text(f"""#!/bin/bash
 # curl -fsSL <url> -o <dest>
 url="$2"; dest="$4"
-prefix="https://raw.githubusercontent.com/owner/fork/refs/tags/v9.9.9/git-cicd/"
+prefix="https://raw.githubusercontent.com/owner/fork/refs/tags/git-cicd/v9.9.9/git-cicd/"
 case "$url" in "$prefix"*) ;; *) echo "unexpected $url" >&2; exit 22;; esac
 cp "{mirror}/${{url#$prefix}}" "$dest"
 """)

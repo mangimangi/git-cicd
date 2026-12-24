@@ -147,21 +147,6 @@ class TestRegistered:
             f"registered to {retired('git-semver')}; git-vendored is "
             "installed but not registered")
 
-    def test_before_config_json_is_split(self, adopter):
-        """The migrations would write: the refusal comes before them."""
-        (adopter / ".vendored/config.json").write_text(json.dumps(
-            {"vendors": {"git-vendored": {
-                "repo": "mangimangi/git-vendored"}}}))
-        assert refused(adopter, "all") == line(
-            f"git-vendored is registered to {retired('git-vendored')}")
-
-    def test_a_vendor_block(self, adopter):
-        (adopter / ".vendored/configs/git-vendored.json").write_text(
-            json.dumps({"_vendor": {"repo": "mangimangi/git-vendored"}}))
-        assert refused(adopter, "git-vendored") == line(
-            f"git-vendored is registered to {retired('git-vendored')}")
-
-
 class TestNotRegistered:
     STATE = "git-vendored is installed but not registered"
 
@@ -192,6 +177,52 @@ class TestNotRegistered:
         assert inst.refuse_unsupported("o/tool", vendors) is None
         assert inst.refuse_unsupported("o/new:pkg", vendors) is None
         assert inst.refuse_unsupported("unknown", vendors) is None
+
+
+class TestConfigJson:
+    """.vendored/config.json, the vendor list of older installs."""
+
+    def write(self, adopter, text):
+        (adopter / ".vendored/config.json").write_text(text)
+
+    @pytest.mark.parametrize("target", ["all", "git-vendored", "git-semver",
+                                        "o/new"])
+    def test_one_that_lists_vendors(self, adopter, handed_over, target):
+        register(adopter, "git-vendored", PACKAGE)
+        self.write(adopter, json.dumps(
+            {"vendors": {"tool": {"repo": "o/tool"}, "a": {}}}))
+        assert refused(adopter, target) == line(
+            ".vendored/config.json lists vendors (a, tool), a registry no "
+            "longer read")
+
+    def test_the_line(self, adopter, capsys):
+        self.write(adopter, json.dumps({"vendors": {"tool": {}}}))
+        with pytest.raises(SystemExit) as exc_info:
+            inst.refuse_unsupported("tool", {"git-vendored": PACKAGE})
+        assert exc_info.value.code == 1
+        assert capsys.readouterr().out == line(
+            ".vendored/config.json lists vendors (tool), a registry no "
+            "longer read") + "\n"
+
+    def test_a_repository_registered_only_there(self, adopter):
+        self.write(adopter, json.dumps(
+            {"vendors": {"git-vendored": PACKAGE}}))
+        assert refused(adopter, "all") == line(
+            "git-vendored is installed but not registered; "
+            ".vendored/config.json lists vendors (git-vendored), a registry "
+            "no longer read")
+
+    @pytest.mark.parametrize("text", [
+        None, "{}", '{"vendors": {}}', '{"vendors": null, "x": 1}', "[]",
+        '{"vendors": ["tool"]}', "not json"])
+    def test_one_that_lists_none_is_ignored(self, adopter, text):
+        path = adopter / ".vendored/config.json"
+        path.unlink()
+        if text is not None:
+            path.write_text(text)
+        assert inst.refuse_unsupported("all", {"git-vendored": PACKAGE}) \
+            is None
+        assert (path.read_text() if path.exists() else None) == text
 
 
 class TestSources:

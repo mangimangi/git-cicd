@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Stand-in git-cicd: validate, generate, verify, decide, workspace check.
+"""Stand-in git-cicd: generate, verify, decide, workspace check.
 
 Knobs (standin.json beside this script): format (written into the
-workflows), triggers (the trigger kinds this version takes), no_include
-(a config with an include is refused), no_json (workspace check prints
-text), gathers_nothing (workspace check gathers no file). A config's
+workflows), no_include (a config with an include is refused), no_json
+(workspace check prints text), gathers_nothing (workspace check gathers no file). A config's
 include entries add the named jobs of a shipped jobs file, with the
 entry's limits; a job declaring a secret its limit leaves out is refused.
 workspace check gathers each repository's
@@ -21,6 +20,7 @@ from pathlib import Path
 
 KNOBS = json.loads((Path(__file__).resolve().parent / "standin.json").read_text())
 CONFIG = Path(".vendored/configs/git-cicd.json")
+TRIGGERS = ("open", "merge", "cron")
 WORKFLOW = Path(".github/workflows/git-cicd-open.yml")
 
 
@@ -44,7 +44,7 @@ def load():
     config["jobs"] = jobs
     for name, job in config.get("jobs", {}).items():
         for trigger in job.get("on", []):
-            if trigger not in KNOBS["triggers"]:
+            if trigger not in TRIGGERS:
                 errors.append(f"job {name}: unknown trigger {trigger}")
         for step in job.get("steps", []):
             step = step[0] if isinstance(step, list) else step
@@ -113,9 +113,7 @@ def main():
     if args.command == "workspace" and args.subcommand == "check":
         return workspace_check(args.file)
     config = load()
-    if args.command == "validate":
-        print(f"config ok: {len(config.get('jobs', {}))} jobs")
-    elif args.command == "generate":
+    if args.command == "generate":
         WORKFLOW.parent.mkdir(parents=True, exist_ok=True)
         WORKFLOW.write_text(workflows(config))
         print(f"wrote {WORKFLOW}")
@@ -125,7 +123,7 @@ def main():
             return 1
         print("workflows match config")
     elif args.command == "decide":
-        if args.trigger not in KNOBS["triggers"]:
+        if args.trigger not in TRIGGERS:
             print(f"unknown trigger {args.trigger}")
             return 2
         for name, job in config.get("jobs", {}).items():

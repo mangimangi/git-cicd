@@ -161,12 +161,11 @@ run_install() {
         assert_logged "curl [-fsSL] [$RAW/o/r/refs/tags/$PKG/v1.2.3/$PKG/templates/$f] [-o] [.vendored/$f]"
         [ "$(cat ".vendored/$f")" = "curl:$RAW/o/r/refs/tags/$PKG/v1.2.3/$PKG/templates/$f" ]
     done
-    assert_logged "curl [-fsSL] [$RAW/o/r/refs/tags/$PKG/v1.2.3/$PKG/templates/config.json] [-o] [.vendored/config.json]"
     assert_logged "curl [-fsSL] [$RAW/o/r/refs/tags/$PKG/v1.2.3/$PKG/git-host.requires.json] [-o] [$HOST_REQUIRES]"
     for w in install-vendored.yml check-vendor.yml; do
         assert_logged "curl [-fsSL] [$RAW/o/r/refs/tags/$PKG/v1.2.3/$PKG/templates/github/workflows/$w] [-o] [.github/workflows/$w]"
     done
-    [ "$(stub_calls curl)" -eq 14 ]
+    [ "$(stub_calls curl)" -eq 13 ]
 }
 
 @test "empty GH_TOKEN takes the curl path" {
@@ -174,7 +173,7 @@ run_install() {
     run_install 1.2.3 o/r
     [ "$status" -eq 0 ]
     [ "$(stub_calls gh)" -eq 0 ]
-    [ "$(stub_calls curl)" -eq 14 ]
+    [ "$(stub_calls curl)" -eq 13 ]
 }
 
 @test "GH_TOKEN set but gh not on PATH takes the curl path" {
@@ -182,7 +181,7 @@ run_install() {
     use_no_gh
     run_install 1.2.3 o/r
     [ "$status" -eq 0 ]
-    [ "$(stub_calls curl)" -eq 14 ]
+    [ "$(stub_calls curl)" -eq 13 ]
     [ "$(stub_calls gh)" -eq 0 ]
     [ "$(cat .vendored/install)" = "curl:$RAW/o/r/refs/tags/$PKG/v1.2.3/$PKG/templates/install" ]
     # curl in install.sh never sends an auth header
@@ -219,14 +218,13 @@ run_install() {
         assert_logged "gh [api] [repos/o/r/contents/$PKG/templates/$f?ref=$PKG/v1.2.3] [--jq] [.content]"
         [ "$(cat ".vendored/$f")" = "gh:$PKG/templates/$f@$PKG/v1.2.3" ]
     done
-    assert_logged "gh [api] [repos/o/r/contents/$PKG/templates/config.json?ref=$PKG/v1.2.3] [--jq] [.content]"
     assert_logged "gh [api] [repos/o/r/contents/$PKG/git-host.requires.json?ref=$PKG/v1.2.3] [--jq] [.content]"
     [ "$(cat "$HOST_REQUIRES")" = "gh:$PKG/git-host.requires.json@$PKG/v1.2.3" ]
     for w in install-vendored.yml check-vendor.yml; do
         assert_logged "gh [api] [repos/o/r/contents/$PKG/templates/github/workflows/$w?ref=$PKG/v1.2.3] [--jq] [.content]"
         [ "$(cat ".github/workflows/$w")" = "gh:$PKG/templates/github/workflows/$w@$PKG/v1.2.3" ]
     done
-    [ "$(stub_calls gh)" -eq 14 ]
+    [ "$(stub_calls gh)" -eq 13 ]
 }
 
 @test "gh path decodes multi-line base64 content byte for byte" {
@@ -270,54 +268,6 @@ run_install() {
         is_executable ".vendored/$f"
         [ "$(cat ".vendored/$f")" != old ]
     done
-}
-
-@test "removes legacy .vendored/add, .vendored/update and .vendored/.version" {
-    mkdir -p .vendored
-    echo x > .vendored/add
-    echo x > .vendored/update
-    echo 0.1 > .vendored/.version
-    run_install 1.0.0
-    [ "$status" -eq 0 ]
-    [ ! -e .vendored/add ]
-    [ ! -e .vendored/update ]
-    [ ! -e .vendored/.version ]
-}
-
-@test "absent legacy files are not an error" {
-    run_install 1.0.0
-    [ "$status" -eq 0 ]
-    [ ! -e .vendored/add ]
-    [ ! -e .vendored/update ]
-    [ ! -e .vendored/.version ]
-}
-
-@test "config.json is created when missing, not executable, not in the manifest" {
-    run_install 1.0.0
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"Created .vendored/config.json"* ]]
-    [ "$(cat .vendored/config.json)" = "curl:$RAW/$DEFAULT_REPO/refs/tags/$PKG/v1.0.0/$PKG/templates/config.json" ]
-    [ ! -x .vendored/config.json ]
-    ! grep -q config.json .vendored/manifests/git-vendored.files
-}
-
-@test "existing config.json is preserved and not fetched" {
-    mkdir -p .vendored
-    echo '{"mine": true}' > .vendored/config.json
-    run_install 1.0.0
-    [ "$status" -eq 0 ]
-    [ "$(cat .vendored/config.json)" = '{"mine": true}' ]
-    [[ "$output" != *"Created .vendored/config.json"* ]]
-    refute_logged_match "templates/config.json"
-    [ "$(stub_calls curl)" -eq 13 ]
-}
-
-@test "config.json download failure exits nonzero (set -e)" {
-    export CURL_FAIL="*templates/config.json"
-    run_install 1.0.0
-    [ "$status" -ne 0 ]
-    [[ "$output" != *"Done!"* ]]
-    [ ! -e .vendored/manifests/git-vendored.files ]
 }
 
 # ── workflows ───────────────────────────────────────────────────────────
@@ -445,7 +395,7 @@ run_install() {
 
 @test "each earlier-install marker makes the run an upgrade" {
     for marker in .vendored/manifests/git-vendored.version \
-            .vendored/manifests/git-vendored.files .vendored/.version .vendored/install; do
+            .vendored/manifests/git-vendored.files .vendored/install; do
         rm -rf .vendored .github
         : > "$STUB_LOG"
         mkdir -p "$(dirname "$marker")"
@@ -661,7 +611,6 @@ make_gv_checkout() {
         cmp "$CO/templates/$f" ".vendored/$f"
         is_executable ".vendored/$f"
     done
-    cmp "$CO/templates/config.json" .vendored/config.json
     cmp "$CO/git-host.requires.json" "$HOST_REQUIRES"
     [ ! -x "$HOST_REQUIRES" ]
     for w in install-vendored.yml check-vendor.yml; do
@@ -676,15 +625,6 @@ make_gv_checkout() {
     [ "$status" -eq 0 ]
     [ "$(stub_calls curl)" -eq 0 ]
     cmp "$CO/templates/install" .vendored/install
-}
-
-@test "checkout: config.json gets content only, not the checkout's mode" {
-    make_gv_checkout
-    chmod +x "$CO/templates/config.json"
-    export VENDOR_CHECKOUT="$REPO_CO"
-    run_install 1.2.3 o/r
-    [ "$status" -eq 0 ]
-    [ ! -x .vendored/config.json ]
 }
 
 @test "checkout: a file missing from the checkout fails the install" {
@@ -738,7 +678,7 @@ make_gv_checkout() {
     export VENDOR_CHECKOUT=""
     run_install 1.2.3 o/r
     [ "$status" -eq 0 ]
-    [ "$(stub_calls curl)" -eq 14 ]
+    [ "$(stub_calls curl)" -eq 13 ]
 }
 
 # ── the git-cicd jobs git-vendored ships (gv-2792) ─────────────────────
@@ -878,13 +818,6 @@ expect_shipped() {
     [ "$(cat .vendored/manifests/git-vendored.version)" = "$sha" ]
 }
 
-@test "package: before 0.4.0's VENDOR_REF=v<tag> with the tag as \$1 is the tag" {
-    export VENDOR_REF=vgit-vendored/v0.5.0
-    run_install git-vendored/v0.5.0
-    [ "$status" -eq 0 ]
-    assert_logged "curl [-fsSL] [$RAW/$DEFAULT_REPO/refs/tags/git-vendored/v0.5.0/git-vendored/templates/install] [-o] [.vendored/install]"
-}
-
 @test "package: VENDOR_PACKAGE naming another package is refused" {
     export VENDOR_PACKAGE=git-semver
     run_install 0.5.0
@@ -944,8 +877,7 @@ assert registry == {
     "repo": "mangimangi/git-cicd", "package": "git-vendored",
     "install_branch": "chore/install-git-vendored",
     "protected": [".vendored/**", ".github/workflows/install-vendored.yml",
-                  ".github/workflows/check-vendor.yml"],
-    "allowed": [".vendored/config.json"]}, registry
+                  ".github/workflows/check-vendor.yml"]}, registry
 assert json.load(open(".vendored/configs/git-vendored.json")) == {}
 PY
     ! grep -q registry .vendored/manifests/git-vendored.files
@@ -1015,41 +947,17 @@ PY
     [[ "$output" != *"protected was"* ]]
 }
 
-@test "registry: a config naming a repo (in _vendor or at its top) is a registry; nothing is written" {
-    for config in '{"_vendor": {"repo": "someone/git-vendored"}}' '{"repo": "someone/git-vendored"}' \
-            '{"_vendor": {"repo": "mangimangi/git-cicd", "package": "git-vendored"}}'; do
-        rm -rf .vendored .github
-        mkdir -p .vendored/configs
-        echo "$config" > .vendored/configs/git-vendored.json
-        run_install 0.5.0
-        [ "$status" -eq 0 ]
-        [ ! -e .vendored/manifests/git-vendored.registry ]
-        [ "$(cat .vendored/configs/git-vendored.json)" = "$config" ]
-    done
-}
-
-@test "registry: a config naming no repo gets the registry beside it and is kept" {
-    for config in '{"mine": true}' '{"_vendor": {"private": true}}' '[]' 'not json'; do
+@test "registry: only the registry file registers; a config is kept and gets the registry beside it" {
+    for config in '{"mine": true}' '{"_vendor": {"repo": "someone/git-vendored"}}' \
+            '{"repo": "someone/git-vendored"}' 'not json'; do
         rm -rf .vendored .github
         mkdir -p .vendored/configs
         echo "$config" > .vendored/configs/git-vendored.json
         run_install 0.5.0
         [ "$status" -eq 0 ]
         [ "$(cat .vendored/configs/git-vendored.json)" = "$config" ]
-        case "$config" in
-            '[]'|'not json') [ ! -e .vendored/manifests/git-vendored.registry ] ;;
-            *) grep -q '"package": "git-vendored"' .vendored/manifests/git-vendored.registry ;;
-        esac
+        grep -q '"repo": "mangimangi/git-cicd"' .vendored/manifests/git-vendored.registry
     done
-}
-
-@test "registry: without python3 a config file is left as the registry in force" {
-    mkdir -p .vendored/configs
-    echo '{}' > .vendored/configs/git-vendored.json
-    use_system_tools  # no python3 on PATH
-    run_install 0.5.0
-    [ "$status" -eq 0 ]
-    [ ! -e .vendored/manifests/git-vendored.registry ]
 }
 
 # ── installs from before the packages are refused (gcd-4051) ──────────────
@@ -1093,31 +1001,14 @@ expect_refused() {
     expect_refused "the root of mangimangi/git-cicd, which is installed only by package"
 }
 
-@test "refused: every form of registration the installer reads" {
-    for form in config:'{"_vendor": {"repo": "mangimangi/git-vendored"}, "mine": 1}' \
-            config:'{"repo": "mangimangi/git-vendored", "x": 1}' \
-            json:'{"vendors": {"git-vendored": {"repo": "mangimangi/git-vendored"}}}'; do
-        rm -rf .vendored
-        mkdir -p .vendored/configs
-        case "$form" in
-            config:*) printf '%s\n' "${form#config:}" > .vendored/configs/git-vendored.json ;;
-            json:*) printf '%s\n' "${form#json:}" > .vendored/config.json ;;
-        esac
-        expect_refused "the retired repository mangimangi/git-vendored"
-    done
-}
-
-@test "refused: without python3 too, from a registry file or a config" {
+@test "refused: without python3 too" {
     use_system_tools  # no python3 on PATH
-    for file in manifests/git-vendored.registry configs/git-vendored.json; do
-        rm -rf .vendored
-        mkdir -p .vendored/manifests .vendored/configs
-        echo '{"automerge": true, "repo": "mangimangi/git-vendored"}' > ".vendored/$file"
-        expect_refused "the retired repository mangimangi/git-vendored"
-        echo '{"repo": "mangimangi/git-cicd", "package": "git-vendored"}' > ".vendored/$file"
-        run_install 0.5.0
-        [ "$status" -eq 0 ]
-    done
+    mkdir -p .vendored/manifests
+    echo '{"automerge": true, "repo": "mangimangi/git-vendored"}' > .vendored/manifests/git-vendored.registry
+    expect_refused "the retired repository mangimangi/git-vendored"
+    echo '{"repo": "mangimangi/git-cicd", "package": "git-vendored"}' > .vendored/manifests/git-vendored.registry
+    run_install 0.5.0
+    [ "$status" -eq 0 ]
 }
 
 @test "refused: a retired repository given to install from" {
@@ -1140,18 +1031,30 @@ expect_refused() {
     [[ "$output" == *"Registered git-vendored: .vendored/manifests/git-vendored.registry names mangimangi/git-cicd, package git-vendored"* ]]
 }
 
-@test "not refused: another repository, another vendor's registration, an entry config.json no longer has read" {
-    for json in '{"vendors": {"git-vendored": {"repo": "someone/git-vendored"}}}' \
-            '{"vendors": {"pearls": {"repo": "mangimangi/git-vendored"}}}' \
-            '{"vendors": ["git-vendored"]}' \
-            read:'{"vendors": {"git-vendored": {"repo": "mangimangi/git-vendored"}}}'; do
-        rm -rf .vendored .github
-        mkdir -p .vendored/configs
-        case "$json" in read:*) echo '{}' > .vendored/configs/other.json ;; esac
-        printf '%s\n' "${json#read:}" > .vendored/config.json
+@test "refused: a config.json that lists vendors, in one line, with nothing written or read" {
+    local before
+    mkdir -p .vendored
+    for json in '{"vendors": {"pearls": {"repo": "o/pearls"}}}' \
+            $'{\n  "x": 1,\n  "vendors": {\n    "git-vendored": {}\n  }\n}'; do
+        printf '%s\n' "$json" > .vendored/config.json
+        before="$(state)"
+        run_install 0.5.0
+        [ "$status" -eq 1 ]
+        [ "$output" = "Error: .vendored/config.json lists vendors, a registry no longer read. Nothing was changed. Remove them from it and bootstrap from mangimangi/git-cicd ($README_REFUSED)" ]
+        [ "$(state)" = "$before" ]
+        [ ! -s "$STUB_LOG" ]
+    done
+}
+
+@test "a config.json that lists no vendor is ignored and kept; none is created" {
+    run_install 0.5.0
+    [ "$status" -eq 0 ]
+    [ ! -e .vendored/config.json ]
+    for json in '{}' '{"vendors": {}}' $'{\n  "vendors": {}\n}' '{"mine": true}'; do
+        printf '%s\n' "$json" > .vendored/config.json
         run_install 0.5.0
         [ "$status" -eq 0 ]
-        [ "$(cat .vendored/config.json)" = "${json#read:}" ]
+        [ "$(cat .vendored/config.json)" = "$json" ]
     done
 }
 

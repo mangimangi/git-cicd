@@ -651,7 +651,6 @@ git-semver's source, tests and changelog are the directory `git-semver/` of [`ma
 | `.vendored/manifests/git-semver.schema` | Schema | No — installed by git-semver, used by `audit` |
 | `.vendored/install` | Implementation | No — updated by `.vendored/install` |
 | `.vendored/check` | Implementation | No — updated by `.vendored/install` |
-| `.vendored/config.json` | Config | Yes — vendor registry |
 | `.vendored/manifests/*` | Meta | Auto-managed |
 | `.github/workflows/check-vendor.yml` | Workflow | No — installed by git-vendored |
 
