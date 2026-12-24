@@ -10,7 +10,7 @@ How to develop the packages `git-cicd/`, `git-vendored/` and `git-semver/`. What
 | `git-cicd/git-cicd` | the tool: the core, and one adapter each for the runner and the host (`git-cicd/docs/platforms.md`) |
 | `git-cicd/templates/` | the workflow templates, schemas, shipped jobs, and the site's fonts |
 | `git-vendored/templates/` | what its installer ships: the commands, the jobs and their scripts |
-| `git-semver/git-semver`, `git-semver/release` | the two tools |
+| `git-semver/git-semver` | the tool: the core, and one host adapter |
 | `ci/`, `<package>/ci/` | the job scripts, the upgrade check and its tests, the pytest plugin every suite loads |
 | `.vendored/` | the installed releases; in `configs/`, this repository's jobs (`git-cicd.json`) and versions (`git-semver.json`) |
 | `.pearls/` | issues (`prl list`, `prl show <id>`), records and planning |
@@ -59,7 +59,8 @@ ci/test.sh <suite>                                   # one suite: git-cicd, git-
 ## Releasing
 
 - A pull request that changes a package's files, as `.vendored/configs/git-semver.json` lists them, raises its version:
-  `.vendored/pkg/git-semver/git-semver bump patch --subdir <package> --no-push`. `check-version` fails without it.
+  `.vendored/pkg/git-semver/git-semver bump patch --subdir <package>`, then commit. `check-version` fails without it.
+  While the installed git-semver is older than 0.9.0, add `--no-commit`: there a plain `bump` also tags and pushes.
 - The merge tags `<package>/vX.Y.Z`.
 - It reaches `.vendored/` by the job `update-vendored`, never by the pull request that changes the package.
 

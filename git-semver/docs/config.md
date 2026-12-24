@@ -5,7 +5,6 @@
 ```json
 {
   "version_file": "VERSION",
-  "bump_on": "pull_request",
   "files": ["src/**/*.py", "lib/*.js"],
   "updates": {"src/version.py": ["VERSION = "]},
   "changelog": {"file": "CHANGELOG.md", "ignore_prefixes": ["chore:", "docs:"]}
@@ -14,12 +13,12 @@
 
 | Key | Default | Meaning |
 |---|---|---|
-| `bump_on` | required | `"pull_request"`, the only value: the pull request raises the version. `release` and `check-bump` refuse a config without it |
 | `version_file` | `VERSION` | the file that holds the version |
 | `files` | none | patterns (`*`, `**`, `?`) of the files whose change needs a higher version |
 | `updates` | none | other files to write the version into, below |
 | `changelog` | enabled | the changelog, below |
 | `push_bump` | `true` | whether `check-bump` may [push a missing patch bump](bumping.md#the-bump-it-pushes-itself) |
+| `release_page` | `true` | whether `release` makes a [release page](releasing.md#the-release-page) of each tag |
 | `default_branch` | the remote's | the branch [whose commits may be released](releasing.md#only-the-default-branch) |
 
 The installed schema is `.vendored/manifests/git-semver.schema`; `.vendored/audit` checks the config against it.
@@ -55,7 +54,6 @@ Any other top-level key whose value is an object is a component with a version o
 
 ```json
 {
-  "bump_on": "pull_request",
   "changelog": {"ignore_prefixes": ["chore:"]},
   "frontend": {
     "version_file": "frontend/VERSION",
@@ -73,4 +71,4 @@ Any other top-level key whose value is an object is a component with a version o
 - A component without `changelog` takes `enabled` and `ignore_prefixes` from the top level. Its file is
   `<component>/CHANGELOG.md`.
 - `check-bump` checks every component. `--subdir <component>` makes a command work on one.
-- `install` and keys that start with `_` are never components.
+- The keys in the first table, and keys that start with `_`, are never components.

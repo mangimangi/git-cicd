@@ -34,8 +34,7 @@ COMMANDS = [
     ('git-semver version', 'git-semver', ['version']),
     ('git-semver check', 'git-semver', ['check']),
     ('git-semver bump', 'git-semver', ['bump']),
-    ('git-semver bump-all', 'git-semver', ['bump-all']),
-    ('git-semver tag', 'git-semver', ['tag']),
+    ('git-semver release', 'git-semver', ['release']),
     ('git-semver released', 'git-semver', ['released']),
     ('git-semver releasable', 'git-semver', ['releasable']),
     ('git-semver build-name', 'git-semver', ['build-name']),
@@ -43,7 +42,6 @@ COMMANDS = [
     ('git-semver unlabel', 'git-semver', ['unlabel']),
     ('git-semver labels', 'git-semver', ['labels']),
     ('git-semver check-bump', 'git-semver', ['check-bump']),
-    ('release', 'release', []),
 ]
 
 
@@ -115,20 +113,3 @@ def test_cli_md_names_every_command_of_the_contract():
     headings = [c[0] for c in COMMANDS]
     assert [n for n in names if n not in headings] == []
     assert all(c["help"] == "docs/cli.md" for c in contract["commands"])
-
-
-@pytest.mark.parametrize("flag", ["-h", "--help"])
-def test_release_help_exits_0(flag, tmp_path):
-    result = subprocess.run([sys.executable, str(ROOT / "release"), flag],
-                            cwd=str(tmp_path), capture_output=True,
-                            text=True, timeout=60)
-    assert result.returncode == 0
-    assert result.stdout.startswith("usage: release [-h]\n")
-
-
-def test_release_any_other_argument_still_fails(tmp_path):
-    result = subprocess.run([sys.executable, str(ROOT / "release"), "foo"],
-                            cwd=str(tmp_path), capture_output=True,
-                            text=True, timeout=60)
-    assert result.returncode == 1
-    assert "release takes no subcommand (given 'foo')" in result.stderr

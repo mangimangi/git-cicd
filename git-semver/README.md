@@ -6,10 +6,10 @@ branch you release from.
 
 - **In a pull request**, `git-semver check-bump` fails when a named file changed and the version did not go up. It can
   push the missing patch bump itself; a minor or major one is the author's decision.
-- **On the merge**, `release` tags the landed commit and creates its GitHub release.
+- **On the merge**, `git-semver release` tags the landed commit and creates its GitHub release.
 - **Several components** of one repository can each have a version, a changelog and tags of their own.
 
-It is two Python scripts that need Python 3.11 or later and git.
+It is one Python script that needs Python 3.11 or later and git.
 
 ## Install
 
@@ -22,7 +22,7 @@ git switch -c chore/install-git-semver
 .vendored/install mangimangi/git-cicd:git-semver
 ```
 
-This adds `git-semver` and `release` under `.vendored/pkg/git-semver/` and, when there is none, the config
+This adds `git-semver` and its jobs file under `.vendored/pkg/git-semver/` and, when there is none, the config
 `.vendored/configs/git-semver.json`.
 
 ## The smallest config
@@ -31,13 +31,12 @@ In `.vendored/configs/git-semver.json`:
 
 ```json
 {
-  "bump_on": "pull_request",
   "files": ["src/**"]
 }
 ```
 
-The version is in the file `VERSION`. The two scripts run as jobs of [git-cicd](../git-cicd/README.md) that git-semver
-ships. Take them in `.vendored/configs/git-cicd.json`, beside the jobs you have:
+The version is in the file `VERSION`. Two of its commands run as jobs of [git-cicd](../git-cicd/README.md) that
+git-semver ships. Take them in `.vendored/configs/git-cicd.json`, beside the jobs you have:
 
 ```json
 {
@@ -60,7 +59,8 @@ git add -A && git commit -m "version 0.1.0"                    # its merge into 
 From then on, on a branch that changes a file under `src/`:
 
 ```bash
-.vendored/pkg/git-semver/git-semver bump patch --no-push       # raises VERSION, writes CHANGELOG.md, commits
+.vendored/pkg/git-semver/git-semver bump patch                 # raises VERSION, writes CHANGELOG.md
+git commit -am "raise the version"
 ```
 
 `check-version` passes, and the merge into `main` tags `v0.1.1`. A changelog entry is written only when `CHANGELOG.md`

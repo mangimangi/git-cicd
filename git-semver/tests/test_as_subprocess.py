@@ -1,7 +1,7 @@
-"""git-semver and release started as real processes, the way CI runs them.
+"""git-semver started as a real process, the way CI runs them.
 
-These run the scripts through their `#!` line as subprocesses, so they cover
-the `if __name__ == "__main__"` entry points and show that coverage counts a
+These run the script as a subprocess, so they cover the
+`if __name__ == "__main__"` entry point and show that coverage counts a
 script a test starts as a subprocess (`patch = ["subprocess"]` in
 pyproject.toml).
 """
@@ -14,11 +14,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
 GIT_SEMVER = str(ROOT / "git-semver")
-RELEASE = str(ROOT / "release")
 
 
 def _env():
-    """The test's environment without the CI variables release reads."""
+    """The test's environment without the CI variables a job gives."""
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(("CICD_", "GITHUB_", "INPUT_"))}
     return env
@@ -47,26 +46,5 @@ class TestGitSemverProcess:
         result = _run(tmp_path, GIT_SEMVER, "--config", ".semver/config.json",
                       "version")
         assert result.returncode == 1
-        assert result.stderr.startswith("Error: ")
+        assert result.stderr.startswith("error: ")
         assert "VERSION" in result.stderr
-
-
-class TestReleaseProcess:
-    def test_any_subcommand_exits_1_saying_release_takes_none(self, tmp_path):
-        result = _run(tmp_path, RELEASE, "frobnicate")
-        assert result.returncode == 1
-        assert "release takes no subcommand (given 'frobnicate')" in result.stderr
-        assert "removed in git-semver 0.6.0" in result.stderr
-
-    def test_no_subcommand_without_trigger_exits_1(self, tmp_path):
-        result = _run(tmp_path, RELEASE)
-        assert result.returncode == 1
-        assert "needs CICD_TRIGGER" in result.stderr
-
-    def test_open_trigger_refused(self, tmp_path):
-        env = dict(_env(), CICD_TRIGGER="open")
-        result = subprocess.run([sys.executable, RELEASE], cwd=tmp_path,
-                                env=env, capture_output=True, text=True,
-                                check=False)
-        assert result.returncode == 1
-        assert "does not run for trigger 'open' (from CICD_TRIGGER)" in result.stderr

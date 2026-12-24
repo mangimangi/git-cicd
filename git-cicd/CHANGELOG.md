@@ -2,6 +2,11 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.19.1] - 2026-12-24
+
+### Changed
+- `contract.json` defines `GITHUB_REPOSITORY`, which git-semver 0.9.0 no longer reads and so no longer defines. No behaviour changes (gcd-feb1)
+
 ## [0.19.0] - 2026-12-24
 
 ### Upgrading

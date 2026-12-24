@@ -54,7 +54,6 @@ class TestInstallFreshProject:
 
         assert result.returncode == 0, f"stderr: {result.stderr}"
         assert (project / ".vendored/pkg/git-semver" / "git-semver").exists()
-        assert (project / ".vendored/pkg/git-semver" / "release").exists()
         assert (project / ".vendored" / "configs" / "git-semver.json").exists()
         # .version file should NOT be created (v2 contract)
         assert not (project / ".vendored/pkg/git-semver" / ".version").exists()
@@ -65,9 +64,6 @@ class TestInstallFreshProject:
 
         mode = (project / ".vendored/pkg/git-semver" / "git-semver").stat().st_mode
         assert mode & 0o111, "git-semver should be executable"
-
-        mode = (project / ".vendored/pkg/git-semver" / "release").stat().st_mode
-        assert mode & 0o111, "release should be executable"
 
     def test_installs_config_schema(self, tmp_path):
         result = _run_install(tmp_path)
@@ -185,7 +181,6 @@ class TestV2EnvVars:
         assert result.returncode == 0, f"stderr: {result.stderr}"
         # Code files go to custom dir
         assert (project / custom_dir / "git-semver").exists()
-        assert (project / custom_dir / "release").exists()
         # Config goes to .vendored/configs/
         assert (project / ".vendored" / "configs" / "git-semver.json").exists()
 
@@ -232,7 +227,7 @@ class TestV2Manifest:
         lines = manifest_path.read_text().strip().split("\n")
         # Should include code files and nothing under .github/
         assert ".vendored/pkg/git-semver/git-semver" in lines
-        assert ".vendored/pkg/git-semver/release" in lines
+        assert ".vendored/pkg/git-semver/release" not in lines
         # the git-cicd jobs git-semver ships, beside the tool
         assert ".vendored/pkg/git-semver/jobs.json" in lines
         assert (project / ".vendored/pkg/git-semver/jobs.json").read_text() \
@@ -284,7 +279,6 @@ class TestV2Manifest:
         assert result.returncode == 0, f"stderr: {result.stderr}"
         lines = manifest_path.read_text().strip().split("\n")
         assert f"{custom_dir}/git-semver" in lines
-        assert f"{custom_dir}/release" in lines
 
 
 
@@ -356,13 +350,16 @@ class TestInstallHostRequirements:
 
 class TestDefaultConfig:
     """templates/config.json: the config a first install writes and the
-    registry the package ships (bump-on-merge removed in 0.6.0)."""
+    registry the package ships."""
 
-    def test_default_config_bumps_in_the_pull_request(self):
+    def test_default_config_holds_only_keys_the_tool_reads(self):
         import json
-        config = json.loads(TEMPLATE_CONFIG)
-        assert config["bump_on"] == "pull_request"
-        assert "install" not in config
+        import git_semver
+        config = {key for key in json.loads(TEMPLATE_CONFIG)
+                  if not key.startswith("_")}
+        assert config <= git_semver.RESERVED_KEYS
+        assert set(json.loads(TEMPLATE_SCHEMA)["fields"]) == \
+            git_semver.RESERVED_KEYS
 
     def test_registry_protects_no_workflow(self):
         import json

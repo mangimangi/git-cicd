@@ -1,7 +1,8 @@
 # Releasing
 
-A release is a version tag on a commit of the default branch, with a GitHub release page. `release`, the step of the
-shipped job [`release`](jobs.md), makes both when a change lands. It never bumps, commits or pushes to the branch.
+A release is a version tag on a commit of the default branch, with a GitHub release page. `git-semver release`, the
+step of the shipped job [`release`](jobs.md), makes both when a change lands. Nothing else creates or pushes a tag, and
+`release` never bumps, commits or pushes to the branch.
 
 ## What release does
 
@@ -18,12 +19,22 @@ For each component it reads the version at the landed commit and looks for its t
 - Every component is checked before the first tag is made. A second run at the same commit changes nothing.
 - A merge that raised no version releases nothing.
 - Started by hand it does the same for the current commit, for a release whose run did not finish. It takes no inputs.
-- It runs on `merge` and by hand only, needs `gh`, and uses the workflow's own token, `GITHUB_TOKEN`.
+- It runs on `merge` and by hand only.
 
-It reads which commit landed from [git-cicd's variables](../../git-cicd/docs/scripts.md#the-environment), or from GitHub
-Actions' own outside git-cicd.
+It reads what started the run and which commit landed from
+[git-cicd's variables](../../git-cicd/docs/scripts.md#the-environment): `CICD_TRIGGER`, `CICD_HEAD` and `CICD_BASE`. In a
+shell, `CICD_TRIGGER=manual git-semver release` releases the current commit.
 
-`git-semver tag --push` tags the current versions by hand, without release pages.
+## The release page
+
+Tagging is git and works with any host. The page is the host's: it is made once every tag is pushed, with GitHub's
+command line `gh` and the workflow's own token, `GITHUB_TOKEN`.
+
+| When | What happens |
+|---|---|
+| making a page fails | the run fails (exit 1) and says so; the tag stays. The next run at the same commit makes the page |
+| `"release_page": false` in the [config](config.md) | tags only |
+| `origin` is not on GitHub | tags only, and one line says so |
 
 ## Tags
 
@@ -33,8 +44,8 @@ Actions' own outside git-cicd.
 
 ## Only the default branch
 
-Every command that creates a version tag first checks that the commit is on the default branch, as the remote has it.
-Otherwise it stops: nothing is tagged, pushed or released. No option turns this off.
+`release` first checks that the commit is on the default branch, as the remote has it. Otherwise it stops: nothing is
+tagged, pushed or released. No option turns this off.
 
 The branch is the config's `default_branch`, else the remote's own. When neither can be read, the command stops and
 asks for the key. A shallow clone fetches what it needs to answer.

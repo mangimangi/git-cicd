@@ -5,21 +5,16 @@ The version is raised in the pull request that changes the release's files, and 
 ## git-semver bump
 
 ```bash
-git-semver bump patch --no-push                       # or minor, or major
-git-semver bump minor --no-push --subdir backend      # one component
-git-semver bump patch --no-push --description "Reads a config without files"
+git-semver bump patch                       # or minor, or major
+git-semver bump minor --subdir backend      # one component
+git-semver bump patch --description "Reads a config without files"
 ```
 
 It writes the new version to the version file and to the files in [`updates`](config.md#other-files-that-hold-the-version),
-adds a changelog entry, and commits. `git-semver` stands for `.vendored/pkg/git-semver/git-semver` here.
+and adds a changelog entry. It edits files and nothing else: commit them in the pull request, and
+[`release`](releasing.md) tags the version after the merge. `git-semver` stands for `.vendored/pkg/git-semver/git-semver`
+here.
 
-| Option | What is done |
-|---|---|
-| `--no-push` | files and commit; what a pull request needs |
-| `--no-commit` | files only |
-| neither | files, commit, tag, and a push of both. Refused off the [default branch](releasing.md#only-the-default-branch) |
-
-`git-semver bump-all --since <commit>` raises every component whose files changed since that commit, in one commit.
 `git-semver check --since <commit>` only says whether a bump is needed: exit 0 when it is, 1 when not.
 
 ## git-semver check-bump

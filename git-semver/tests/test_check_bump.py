@@ -3,6 +3,7 @@
 Local git only: no token, no network.
 """
 
+import base64
 import json
 import subprocess
 import sys
@@ -43,10 +44,8 @@ def args(**kwargs):
     return SimpleNamespace(**defaults)
 
 
-# bump_on must be "pull_request" (bump-on-merge was removed in 0.6.0);
-# push_bump false keeps check-bump check-only by default, as these tests
-# had it before 0.6.0, when their config (no bump_on) meant check only.
-CHECK_ONLY = {"bump_on": "pull_request", "push_bump": False}
+# check-bump only checks, unless a test says otherwise.
+CHECK_ONLY = {"push_bump": False}
 
 
 @pytest.fixture
@@ -90,7 +89,7 @@ class TestCheckBumpRoot:
         assert "src/app.py" in out
         assert "VERSION is still 1.2.3" in out
         assert "base main has 1.2.3" in out
-        assert "`git-semver bump patch --no-push`" in out
+        assert "`git-semver bump patch`" in out
         assert "--subdir" not in out
 
     def test_lower_version_fails(self, repo, capsys):
@@ -101,7 +100,7 @@ class TestCheckBumpRoot:
         assert rc == 1
         assert "went down to 1.2.2" in out
         assert "base main has 1.2.3" in out
-        assert "git-semver bump patch --no-push" in out
+        assert "git-semver bump patch" in out
 
     def test_malformed_version_fails(self, repo, capsys):
         write(repo, "src/app.py", "b\n")
@@ -110,7 +109,7 @@ class TestCheckBumpRoot:
         rc, out = run_check(capsys, base="main")
         assert rc == 1
         assert "'1.3', not a valid X.Y.Z version" in out
-        assert "git-semver bump patch --no-push" in out
+        assert "git-semver bump patch" in out
 
     def test_missing_version_file_fails(self, repo, capsys):
         write(repo, "src/app.py", "b\n")
@@ -212,7 +211,7 @@ class TestCheckBumpSubdir:
         assert "root: no configured file changed" in out
         assert "backend: FAIL" in out
         assert "backend/VERSION is still 0.4.0" in out
-        assert "`git-semver bump patch --no-push --subdir backend`" in out
+        assert "`git-semver bump patch --subdir backend`" in out
 
     def test_subdir_bumped_passes(self, mono, capsys):
         write(mono, "backend/main.py", "b\n")
@@ -284,17 +283,15 @@ class TestCheckBumpInputs:
 
 
 def set_config(repo, **extra):
-    cfg = {"version_file": "VERSION", "files": ["src/**"],
-           "bump_on": "pull_request"}
+    cfg = {"version_file": "VERSION", "files": ["src/**"]}
     cfg.update(extra)
     write(repo, CONFIG, json.dumps(cfg))
 
 
 @pytest.fixture
 def pr_repo(repo):
-    """`repo` with bump_on pull_request, an updates target and a changelog."""
-    set_config(repo, bump_on="pull_request",
-               updates={"pkg.py": ["__version__ = "]})
+    """`repo` with the bump pushed (the default), an updates target and a changelog."""
+    set_config(repo, updates={"pkg.py": ["__version__ = "]})
     write(repo, "pkg.py", '__version__ = "1.2.3"\n')
     write(repo, "CHANGELOG.md", "# Changelog\n\n## [1.2.3] - 2026-01-01\n")
     g(repo, "checkout", "-q", "main")
@@ -327,7 +324,7 @@ class TestCheckBumpFix:
                         "HEAD").split()) == ["CHANGELOG.md", "VERSION", "pkg.py"]
         assert "Raised root: 1.2.3 -> 1.2.4" in out
         assert g(pr_repo, "rev-parse", "HEAD") in out
-        assert "git-semver bump patch --no-push" in out
+        assert "git-semver bump patch" in out
         assert g(pr_repo, "status", "--porcelain") == ""
         # The fixed head now passes the check.
         assert run_check(capsys, base="main")[0] == 0
@@ -343,12 +340,11 @@ class TestCheckBumpFix:
         assert (pr_repo / "VERSION").read_text() == "1.2.3\n"
         assert "Not making the bump: it could not be pushed: no " \
             "CICD_WRITE_TOKEN" in out
-        assert "  fix: run `git-semver bump patch --no-push` on the branch " \
-            "and push the commit" in out
+        assert "  fix: run `git-semver bump patch` on the branch, " \
+            "commit and push" in out
 
     def test_root_and_subdir_one_commit(self, pr_repo, capsys):
-        set_config(pr_repo, bump_on="pull_request",
-                   backend={"version_file": "backend/VERSION",
+        set_config(pr_repo, backend={"version_file": "backend/VERSION",
                             "files": ["backend/**"]})
         write(pr_repo, "backend/VERSION", "0.3.0\n")
         write(pr_repo, "backend/CHANGELOG.md", "# Changelog\n")
@@ -369,7 +365,7 @@ class TestCheckBumpFix:
         assert "## [0.3.1]" in (pr_repo / "backend/CHANGELOG.md").read_text()
 
     def test_only_unbumped_component_raised(self, pr_repo, capsys):
-        set_config(pr_repo, bump_on="pull_request", changelog=False,
+        set_config(pr_repo, changelog=False,
                    backend={"version_file": "backend/VERSION",
                             "files": ["backend/**"]})
         write(pr_repo, "backend/VERSION", "0.3.0\n")
@@ -401,8 +397,7 @@ class TestCheckBumpFix:
 
     @pytest.mark.parametrize("version", ["1.2.2\n", "1.3\n", None])
     def test_down_malformed_missing_never_fixed(self, pr_repo, capsys, version):
-        set_config(pr_repo, bump_on="pull_request",
-                   backend={"version_file": "backend/VERSION",
+        set_config(pr_repo, backend={"version_file": "backend/VERSION",
                             "files": ["backend/**"]})
         write(pr_repo, "backend/VERSION", "0.3.0\n")
         g(pr_repo, "checkout", "-q", "main")
@@ -442,7 +437,7 @@ class TestCheckBumpFix:
         assert "Raised" not in out
 
     def test_push_bump_false_checks_only(self, pr_repo, capsys):
-        set_config(pr_repo, bump_on="pull_request", push_bump=False)
+        set_config(pr_repo, push_bump=False)
         write(pr_repo, "src/app.py", "b\n")
         commit(pr_repo)
         before = count(pr_repo)
@@ -501,11 +496,12 @@ class TestCheckBumpFix:
         commit(pr_repo)
         run_check(capsys, base="main", fix=True)
         assert g(pr_repo, "log", "-1", "--format=%ae") == \
-            "git-semver@users.noreply.github.com"
+            git_semver.HOSTS["github.com"]["identity"]()[1]
 
 
 FAKE_TOKEN = "ghp_FAKEfake0123456789abcdefABCDEF012345"
-FAKE_BASIC = git_semver.token_header(FAKE_TOKEN).split(" ", 2)[2]
+FAKE_BASIC = base64.b64encode(
+    f"x-access-token:{FAKE_TOKEN}".encode()).decode()
 
 
 @pytest.fixture
@@ -584,7 +580,7 @@ class TestCheckBumpPush:
         """
         calls, _ = push_boundary
         repo = Path.cwd()
-        fix_line = "  fix: run `git-semver bump patch --no-push` on the branch"
+        fix_line = "  fix: run `git-semver bump patch` on the branch"
         if pushes == 0:
             head = g(repo, "rev-parse", "HEAD")
             index = (repo / ".git" / "index").read_bytes()
@@ -679,8 +675,7 @@ class TestCheckBumpPush:
 
     def test_subdir_fix_line(self, origin_pr, push_boundary, capsys,
                              monkeypatch):
-        set_config(origin_pr, bump_on="pull_request",
-                   backend={"version_file": "backend/VERSION",
+        set_config(origin_pr, backend={"version_file": "backend/VERSION",
                             "files": ["backend/**"]})
         write(origin_pr, "VERSION", "1.3.0\n")
         write(origin_pr, "backend/VERSION", "0.1.0\n")
@@ -693,8 +688,8 @@ class TestCheckBumpPush:
         monkeypatch.delenv("CICD_WRITE_TOKEN")
         rc, out = run_check(capsys, base="main")
         assert rc == 1
-        assert "  fix: run `git-semver bump patch --no-push --subdir backend`" \
-            " on the branch and push the commit" in out
+        assert "  fix: run `git-semver bump patch --subdir backend`" \
+            " on the branch, commit and push" in out
 
     def test_args_override_env(self, origin_pr, push_boundary, capsys,
                                monkeypatch):
@@ -712,7 +707,7 @@ class TestCheckBumpPush:
         rc, out = run_check(capsys, base="main", fix=False)
         assert rc == 1
         assert calls == [] and count(origin_pr) == before
-        assert "git-semver bump patch --no-push" in out
+        assert "git-semver bump patch" in out
 
     def test_real_push_leaks_no_token(self, origin_pr, capsys):
         rc = git_semver.cmd_check_bump(args(base="main"))
@@ -728,43 +723,6 @@ class TestCheckBumpPush:
         for secret in (FAKE_TOKEN, FAKE_BASIC):
             assert secret not in text
         assert "extraheader" not in text
-
-
-class TestCheckBumpRefusesBumpOnMerge:
-    """bump-on-merge was removed in 0.6.0: check-bump refuses a config whose
-    "bump_on" is not "pull_request", or that has none, saying what to do."""
-
-    @pytest.mark.parametrize("config, said", [
-        ({"bump_on": "merge"}, 'sets "bump_on" to "merge"'),
-        ({}, 'has no "bump_on"'),
-    ])
-    @pytest.mark.parametrize("fix", [None, True, False])
-    def test_refused_with_what_to_do(self, repo, capsys, config, said, fix):
-        write(repo, CONFIG, json.dumps({"files": ["src/**"], **config}))
-        write(repo, "src/app.py", "b\n")
-        head = commit(repo)
-        with pytest.raises(git_semver.SemverError) as exc:
-            git_semver.cmd_check_bump(args(base="main", fix=fix))
-        message = str(exc.value)
-        assert message.startswith(f"{CONFIG} {said}: ")
-        assert "bump-on-merge was removed in git-semver 0.6.0" in message
-        assert '"bump_on": "pull_request"' in message
-        assert "git-semver bump <patch|minor|major> --no-push" in message
-        assert g(repo, "rev-parse", "HEAD") == head
-        assert g(repo, "status", "--porcelain") == ""
-
-    def test_refused_as_a_process_exit_1_without_traceback(self, repo):
-        import os
-        write(repo, CONFIG, json.dumps({"files": ["src/**"],
-                                        "bump_on": "merge"}))
-        env = {k: v for k, v in os.environ.items()
-               if not k.startswith(("CICD_", "GITHUB_", "INPUT_"))}
-        result = subprocess.run(
-            [sys.executable, GIT_SEMVER, "check-bump", "--base", "main"],
-            cwd=repo, env=env, capture_output=True, text=True, check=False)
-        assert result.returncode == 1
-        assert "bump-on-merge was removed in git-semver 0.6.0" in result.stderr
-        assert "Traceback" not in result.stderr
 
 
 class TestCheckBumpProcess:
@@ -784,7 +742,7 @@ class TestCheckBumpProcess:
         commit(repo)
         result = self._run(repo, env_extra={"CICD_BASE": "main"})
         assert result.returncode == 1
-        assert "git-semver bump patch --no-push" in result.stdout
+        assert "git-semver bump patch" in result.stdout
 
     def test_passes_with_exit_0(self, repo):
         write(repo, "src/app.py", "b\n")
@@ -808,7 +766,7 @@ class TestCheckBumpProcess:
         result = self._run(pr_repo, "--base", "main")
         assert result.returncode == 1, result.stderr
         assert "Not making the bump: it could not be pushed" in result.stdout
-        assert "git-semver bump patch --no-push" in result.stdout
+        assert "git-semver bump patch" in result.stdout
         assert g(pr_repo, "rev-parse", "HEAD") == head
         assert g(pr_repo, "status", "--porcelain") == ""
 
@@ -830,4 +788,4 @@ class TestCheckBumpProcess:
     def test_no_base_exits_1_on_stderr(self, repo):
         result = self._run(repo)
         assert result.returncode == 1
-        assert result.stderr.startswith("Error: no base")
+        assert result.stderr.startswith("error: no base")
