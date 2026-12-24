@@ -6,7 +6,7 @@ refused at generate), .vendored/configs/git-cicd.json was left with the
 `_vendor` block its installer writes into it (the vendor contract: an
 installer ships its registry in the config, and git-vendored restores the
 repository's file after a successful install). After a failed installer,
-.vendored/configs/<vendor>.json, its .registry and .vendored/config.json
+.vendored/configs/<vendor>.json and its .registry
 are byte for byte what they were (absent if absent), on the update and add
 paths. Each test builds its scratch vendor repository and reads it through
 a file:// URL; nothing reaches the network.
@@ -41,8 +41,7 @@ inst = _import_install()
 # As git-cicd/install.sh does: sets the `_vendor` block it ships into an
 # existing .vendored/configs/<vendor>.json (its other keys untouched), or
 # creates the file from config.json beside it; then, with a file `fail`
-# beside it, also writes an entry into .vendored/config.json's vendors and
-# fails (as a failing generate does after the config is written).
+# beside it, fails (as a failing generate does after the config is written).
 INSTALL_SH = """#!/bin/bash
 set -euo pipefail
 here="$VENDOR_CHECKOUT"
@@ -60,14 +59,6 @@ with open(config, "w") as f:
     json.dump(data, f, indent=2)
 PY
 if [ -f "$here/fail" ]; then
-    python3 - "$name" <<'PY'
-import json, sys
-path = ".vendored/config.json"
-data = json.load(open(path))
-data.setdefault("vendors", {})[sys.argv[1]] = {"repo": "written/by-failure"}
-with open(path, "w") as f:
-    json.dump(data, f)
-PY
     echo "install.sh: generate refused (the include line's secret limit)" >&2
     exit 1
 fi
@@ -109,8 +100,7 @@ def _main(monkeypatch, *args):
     inst.main()
 
 
-STATE = (".vendored/configs/tool.json", ".vendored/manifests/tool.registry",
-         ".vendored/config.json")
+STATE = (".vendored/configs/tool.json", ".vendored/manifests/tool.registry")
 
 
 def state(adopter):
@@ -120,7 +110,7 @@ def state(adopter):
 
 class TestUpdatePath:
     @pytest.mark.parametrize("target", ["tool", "all"])
-    def test_a_failed_update_leaves_config_registry_and_config_json(
+    def test_a_failed_update_leaves_config_and_registry(
             self, vendor_repo, adopter, monkeypatch, target):
         repo = vendor_repo("tool")
         release(repo, "1.0.0")
@@ -175,13 +165,7 @@ class TestRestoreVendorState:
         snapshot = inst.snapshot_vendor_state("tool")
         (adopter / ".vendored/configs/tool.json").write_text("{}")
         (adopter / ".vendored/manifests/tool.registry").write_text("{}")
-        (adopter / ".vendored/config.json").write_text("{}")
         inst.restore_vendor_state("tool", snapshot)
         assert state(adopter) == {
             ".vendored/configs/tool.json": None,
-            ".vendored/manifests/tool.registry": None,
-            ".vendored/config.json": b'{"vendors": {}}\n'}
-        # unchanged files are not rewritten
-        inst.restore_vendor_state("tool", snapshot)
-        assert state(adopter)[".vendored/config.json"] == \
-            b'{"vendors": {}}\n'
+            ".vendored/manifests/tool.registry": None}

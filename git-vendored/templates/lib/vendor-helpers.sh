@@ -36,7 +36,7 @@
 #   CICD_WRITE_TOKEN - Token that may also write (optional; second choice)
 #   GITHUB_TOKEN     - Auth token (optional; used when none of the above is set)
 #   GH_TOKEN         - Auth token (optional; last choice)
-#   This is the installer's token order (git-vendored's README, "Tokens").
+#   This is the installer's token order (git-vendored's docs/tokens.md).
 set -euo pipefail
 
 # ── Internal helpers ─────────────────────────────────────────────────────

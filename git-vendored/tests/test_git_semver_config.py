@@ -58,16 +58,14 @@ def _patterns():
         "git-vendored/templates/install",
         "git-vendored/templates/check",
         "git-vendored/templates/audit",
-        "git-vendored/templates/feedback",
         "git-vendored/templates/remove",
         "git-vendored/templates/config.json",
         "git-vendored/templates/lib/vendor-helpers.sh",
         "git-vendored/templates/github/workflows/check-vendor.yml",
         "git-vendored/templates/github/workflows/install-vendored.yml",
         # User-facing docs
-        "git-vendored/docs/README.md",
-        "git-vendored/docs/adoption.md",
-        "git-vendored/docs/vendor-install-dir-guide.md",
+        "git-vendored/docs/jobs.md",
+        "git-vendored/docs/writing-a-vendor.md",
         "git-vendored/README.md",
     ],
 )

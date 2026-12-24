@@ -1,10 +1,8 @@
 #!/usr/bin/env bats
 # The installer git-cicd/install.sh given each form of version an installer
-# hands it: a root version or tag, the package's tag, another package's tag,
-# the v<tag> of git-vendored before 0.4.0, and strings that are none of
-# these. With and without VENDOR_CHECKOUT, with and without GH_TOKEN. (The
-# root install.sh that handed root installs over to it is gone, gcd-478d.3:
-# the root tags keep theirs.) Stub gh and curl on PATH log
+# hands it: a bare version, the package's tag, a commit, another package's
+# tag, and strings that are none of these. With and without VENDOR_CHECKOUT,
+# with and without a token. Stub gh and curl on PATH log
 # the ref and path asked for and serve files from a local copy of this
 # checkout at the tags the test declares (TAGS); any other ref is a 404.
 # Nothing reads a real token or the network.
@@ -15,7 +13,7 @@ load helper
 INSTALL_DIR=.vendored/pkg/git-cicd
 # the tags of the repository in this world, and a commit of it (an override)
 COMMIT=cb2e1390f1b6ee9794099ac81360744f73114f81
-TAGS="v0.6.0 v0.6.1 git-cicd/v0.6.0 git-cicd/v0.6.1 git-vendored/v0.5.0 git-semver/v0.6.0 $COMMIT"
+TAGS="git-cicd/v0.6.0 git-cicd/v0.6.1 git-vendored/v0.5.0 git-semver/v0.6.0 $COMMIT"
 
 setup() {
     common_setup
@@ -30,8 +28,8 @@ setup() {
     VERSION="$(cat "$ROOT/VERSION")"
     # ALONE: the installer downloaded by itself (no checkout beside it)
     ALONE="$BATS_TEST_TMPDIR/alone"
-    mkdir -p "$ALONE/package"
-    cp "$ROOT/install.sh" "$ALONE/package/install.sh"
+    mkdir -p "$ALONE"
+    cp "$ROOT/install.sh" "$ALONE/install.sh"
 
     # gh api repos/<repo>/contents/<path>?ref=<ref> --jq .content
     cat > "$STUBS/gh" <<'SH'
@@ -75,10 +73,10 @@ SH
     export VENDOR_INSTALL_DIR="$INSTALL_DIR"
 }
 
-# run_installer package <checkout|alone> <token|none> [VAR=value...] -- [args...]
+# run_installer <checkout|alone> <token|none> [VAR=value...] -- [args...]
 run_installer() {
-    local which="$1" where="$2" token="$3" script
-    shift 3
+    local where="$1" token="$2" script
+    shift 2
     local envs=()
     while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do envs+=("$1"); shift; done
     shift
@@ -89,7 +87,7 @@ run_installer() {
         envs+=("VENDOR_CHECKOUT=$MIRROR")
         script="$MIRROR/git-cicd/install.sh"
     else
-        script="$ALONE/$which/install.sh"
+        script="$ALONE/install.sh"
     fi
     [ "$token" = token ] && envs+=("GH_TOKEN=test-token")
     run --separate-stderr env "${envs[@]}" bash "$script" "$@"
@@ -100,9 +98,9 @@ refs() {
     sed -n 's/^ref //p' "$LOG" 2>/dev/null | sort -u
 }
 
-# assert_installed <expected ref|-> [package whose tag it was]
+# assert_installed <expected ref|->
 assert_installed() {
-    local ref="$1" other="${2:-}"
+    local ref="$1"
     if [ "$status" -ne 0 ]; then
         echo "status $status; stdout: $output; stderr: $stderr" >&2
         return 1
@@ -150,111 +148,82 @@ assert_installed() {
     # the version said is git-cicd's at that commit, not the string given
     [[ "$output" == "Installing git-cicd v$VERSION from mangimangi/git-cicd"* ]]
     [[ "$output" == *"Done! git-cicd v$VERSION installed." ]]
-    # stderr: one line when the tag is another package's
-    local warn="git-cicd: install.sh was given $other, a tag of the package ${other%%/*}, not of git-cicd; installing git-cicd as it is at that commit (updating git-vendored to 0.4.0 or later stops this)"
-    local line count=0
-    while IFS= read -r line; do
-        case "$line" in
-            "") ;;
-            "$warn") count=$((count + 1)) ;;
-            *) echo "unexpected stderr: $line" >&2; return 1 ;;
-        esac
-    done <<< "$stderr"
-    if [ -n "$other" ]; then [ "$count" -eq 1 ]; else [ "$count" -eq 0 ]; fi
+    [ -z "$stderr" ] || { echo "unexpected stderr: $stderr" >&2; return 1; }
 }
 
-# each <expected ref without a checkout> [other package's tag] -- <env/args as run_installer>
+# each <expected ref without a checkout> -- <env/args as run_installer>
 # runs the installer with and without a checkout and a token
 each() {
-    local ref="$1" other=""
-    shift
-    if [ "$1" != "--" ]; then other="$1"; shift; fi
-    shift
-    local which where token
-    for which in package; do
-        for where in checkout alone; do
-            for token in token none; do
-                echo "# $which $where $token: $*" >&2
-                run_installer "$which" "$where" "$token" "$@"
-                if [ "$where" = checkout ]; then
-                    assert_installed - "$other"
-                else
-                    assert_installed "$ref" "$other"
-                fi
-            done
+    local ref="$1" where token
+    shift 2
+    for where in checkout alone; do
+        for token in token none; do
+            echo "# $where $token: $*" >&2
+            run_installer "$where" "$token" "$@"
+            assert_installed "$([ "$where" = checkout ] && echo - || echo "$ref")"
         done
     done
 }
 
-@test "a root version as VENDOR_REF (v0.6.1) installs from the root tag" {
-    each v0.6.1 -- VENDOR_REF=v0.6.1 -- 0.6.1
+# each_refused <version> <message>: refused in every way, asking for no ref
+each_refused() {
+    local where token
+    for where in checkout alone; do
+        for token in token none; do
+            # an empty VENDOR_REF falls back to the argument
+            run_installer "$where" "$token" "VENDOR_REF=$1" -- "$1"
+            [ "$status" -ne 0 ] || { echo "$where $token accepted '$1'" >&2; return 1; }
+            [[ "$stderr" == *"$2"* ]]
+            [ -z "$(refs)" ]
+            [ ! -e "$INSTALL_DIR/git-cicd" ]
+        done
+    done
 }
 
-@test "a bare version as the argument (0.6.1) installs from the root tag" {
-    each v0.6.1 -- -- 0.6.1
+@test "a bare version (v0.6.1, 0.6.1) installs from the package's tag" {
+    each git-cicd/v0.6.1 -- VENDOR_REF=v0.6.1 -- 0.6.1
+    each git-cicd/v0.6.1 -- -- 0.6.1
+    each git-cicd/v0.6.0 -- -- v0.6.0
 }
 
-@test "a root tag as the argument (v0.6.0) installs from that tag" {
-    each v0.6.0 -- -- v0.6.0
-}
-
-@test "the package's tag (git-cicd/v0.6.1), as git-vendored 0.4 gives it, installs from it" {
+@test "the package's tag (git-cicd/v0.6.1), as git-vendored gives it, installs from it" {
     each git-cicd/v0.6.1 -- VENDOR_REF=git-cicd/v0.6.1 -- git-cicd/v0.6.1
-}
-
-@test "git-vendored 0.0.31's v<tag> (VENDOR_REF=vgit-cicd/v0.6.0, the failure of 0.6.0) installs from git-cicd/v0.6.0" {
-    each git-cicd/v0.6.0 -- VENDOR_REF=vgit-cicd/v0.6.0 -- git-cicd/v0.6.0
 }
 
 @test "a full commit id (git-vendored's override) installs from that commit" {
     each "$COMMIT" -- VENDOR_REF="$COMMIT" -- "$COMMIT"
 }
 
-@test "another package's tag (git-vendored/v0.5.0) installs git-cicd at that commit and says so" {
-    each git-vendored/v0.5.0 git-vendored/v0.5.0 -- VENDOR_REF=vgit-vendored/v0.5.0 -- git-vendored/v0.5.0
-    each git-vendored/v0.5.0 git-vendored/v0.5.0 -- -- git-vendored/v0.5.0
-}
-
-@test "another package's tag (git-semver/v0.6.0) installs git-cicd at that commit and says so" {
-    each git-semver/v0.6.0 git-semver/v0.6.0 -- VENDOR_REF=git-semver/v0.6.0 -- git-semver/v0.6.0
+@test "another package's tag is refused, naming it" {
+    each_refused git-vendored/v0.5.0 "Error: install.sh was given 'git-vendored/v0.5.0', a tag of the package git-vendored, not of git-cicd"
+    each_refused git-semver/v0.6.0 "Error: install.sh was given 'git-semver/v0.6.0', a tag of the package git-semver, not of git-cicd"
 }
 
 @test "a string that is neither a version nor a tag fails, naming it, and asks for no ref" {
-    local given which where token
+    local given
     for given in latest 1.2 vgit-cicd/v0.6.0 'git-cicd/v0.6.0/../x' \
         'v0.6.1;x' 'Git-Cicd/v0.6.1' '../v0.6.1' 'git-cicd/0.6.1' cb2e139 \
-        "v$COMMIT" "${COMMIT^^}" ''; do
-        for which in package; do
-            for where in checkout alone; do
-                for token in token none; do
-                    # an empty VENDOR_REF falls back to the argument
-                    run_installer "$which" "$where" "$token" "VENDOR_REF=$given" -- "$given"
-                    [ "$status" -ne 0 ] || { echo "$which $where $token accepted '$given'" >&2; return 1; }
-                    if [ -n "$given" ]; then
-                        [[ "$stderr" == *"Error: install.sh was given '$given', which is neither a version (X.Y.Z or vX.Y.Z) nor a tag of a package of this repository (<package>/vX.Y.Z) nor a commit id"* ]]
-                    fi
-                    [ -z "$(refs)" ]
-                    [ ! -e "$INSTALL_DIR/git-cicd" ]
-                done
-            done
-        done
+        "v$COMMIT" "${COMMIT^^}"; do
+        each_refused "$given" "Error: install.sh was given '$given', which is neither a version (X.Y.Z or vX.Y.Z) nor a tag of git-cicd (git-cicd/vX.Y.Z) nor a commit id"
     done
+    each_refused '' "Usage: install.sh <version>"
 }
 
-@test "a VENDOR_REF v<tag> that is not v\$1 is not taken for git-vendored 0.0.31's" {
-    local which
-    for which in package; do
-        run_installer "$which" alone none VENDOR_REF=vgit-cicd/v0.6.0 -- git-cicd/v0.6.1
-        [ "$status" -eq 1 ]
-        [[ "$stderr" == *"was given 'vgit-cicd/v0.6.0'"* ]]
-        [ -z "$(refs)" ]
-    done
+@test "token order: GITHUB_TOKEN, then GH_TOKEN, is the token gh is handed (git-vendored's order)" {
+    sed -i '2i echo "$GH_TOKEN" >> "$LOG.token"' "$STUBS/gh"
+    run_installer alone token GITHUB_TOKEN=gt -- 0.6.1
+    [ "$status" -eq 0 ]
+    [ "$(sort -u "$LOG.token")" = gt ]
+    rm "$LOG.token"
+    run_installer alone token -- 0.6.1
+    [ "$status" -eq 0 ]
+    [ "$(sort -u "$LOG.token")" = test-token ]
 }
 
 @test "a VERSION at the commit that is not a version fails the install" {
     echo "not-a-version" > "$MIRROR/git-cicd/VERSION"
-    run_installer package checkout none -- 0.6.1
+    run_installer checkout none -- 0.6.1
     [ "$status" -eq 1 ]
-    [[ "$stderr" == *"Error: git-cicd/VERSION at v0.6.1 is not a version: 'not-a-version'"* ]]
+    [[ "$stderr" == *"Error: git-cicd/VERSION at git-cicd/v0.6.1 is not a version: 'not-a-version'"* ]]
     [ ! -e "$INSTALL_DIR/git-cicd" ]
 }

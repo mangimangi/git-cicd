@@ -500,7 +500,11 @@ def test_the_real_contracts_build(repo, tmp_path):
     assert "<h2>labels.json</h2>" not in page  # headed by the path's file
     assert "<h2>release-labels.json</h2>" in page
     assert "<summary>git-semver check-bump --help</summary>" in page
-    assert (out / "git-vendored" / "docs" / "adoption.html").is_file()
+    for package in ("git-cicd", "git-vendored", "git-semver"):
+        contract = json.loads(
+            (REPO_ROOT / package / "contract.json").read_text())
+        for doc in contract["docs"]:
+            assert (out / package / doc).with_suffix(".html").is_file(), doc
 
 
 # ── Steps ───────────────────────────────────────────────────────────────────
@@ -1215,7 +1219,7 @@ PROGRAMS = {
     "git-semver": {"git-semver": "git-semver", "release": "release"},
     "git-vendored": {
         **{name: f"templates/{name}" for name in (
-            "install", "check", "remove", "audit", "feedback",
+            "install", "check", "remove", "audit",
             "update-vendored-workspace")},
         "check-vendor-contract": "check-vendor-contract"}}
 
@@ -1260,7 +1264,7 @@ def test_the_rows_are_what_the_programs_print(repo, tmp_path):
         counts[package] = int(re.search(
             r'<a href="#commands">Commands <span>(\d+)<', page).group(1))
         assert counts[package] == len(set(headings) - parents), package
-    assert counts == {"git-cicd": 15, "git-semver": 13, "git-vendored": 7}
+    assert counts == {"git-cicd": 15, "git-semver": 13, "git-vendored": 6}
 
 
 def colours(css):

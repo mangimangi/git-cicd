@@ -2,6 +2,32 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.17.1] - 2026-12-24
+
+### Changed
+- The README is an introduction (install, the smallest config, the first run); its reference is one page per subject under `docs/`, published on the documentation site. No behaviour changes (gcd-0c92)
+
+## [0.17.0] - 2026-12-24
+
+### Upgrading
+- `max_parallel` with `"runner_jobs": "per-job"` no longer bounds an `open` or `merge` run: every needed job starts on the decision. A repository that sets both runs `generate` and commits what it writes.
+- A manual run is named by the job's config key: `decide --trigger manual --job` and `run-job --trigger manual` refuse the row name `<name> / <repo>:<job>` as an unknown job. The generated workflows pass the key.
+- `generate` no longer removes, and `verify` no longer fails on, `.github/workflows/git-cicd.yml` (git-cicd 0.0.2 and earlier) and `.github/workflows/git-cicd-manual.yml` (0.4.2 and earlier). A repository that still has one deletes it by hand.
+- `report` reads the result files of this version's `run-job` only: every step has its `file`.
+- Nothing to do under git-vendored 0.4.0 or later. `install.sh` given another package's tag (`git-vendored/v0.5.0`) fails, where it installed git-cicd at that commit with a warning. Run by hand without `VENDOR_CHECKOUT`, it hands `gh` `GITHUB_TOKEN` when it is set, before `GH_TOKEN`.
+
+### Removed
+- Lanes: `max_parallel` means how many branches of one runner job of a `cron` run go at once, and nothing else. The workflows of a config that does not set it, and of every `single` config, are byte-identical to 0.16.0's (gcd-530f)
+- What was read under an old name or layout: the two single workflow files, a manual job's row name, the `job` field of the old Manual form (now noted like any field the job does not declare), and a step result without `file` (gcd-530f)
+- Functions and parameters that only tests used (gcd-530f)
+- `install.sh`: the version form of git-vendored before 0.4.0, and the clean-up of the old `templates/workflow.yml` (gcd-a00c)
+
+### Fixed
+- `start`'s message for a repository without the job's manual workflow no longer guesses at a git-cicd of 0.4.2 or earlier (gcd-530f)
+- The header of the platform adapter section says what is true of it and lists where else GitHub is assumed; the tool's docstring lists every command (gcd-530f)
+- `install.sh` reads a bare version `X.Y.Z` or `vX.Y.Z` from the tag `git-cicd/vX.Y.Z`; it asked for the root tag `vX.Y.Z`, which no release has (gcd-a00c)
+- `install.sh` refuses another package's tag, and takes the token for a download as git-vendored does, `GITHUB_TOKEN` then `GH_TOKEN` (gcd-a00c)
+
 ## [0.16.0] - 2026-12-24
 
 ### Upgrading
@@ -98,11 +124,11 @@ Releases of git-cicd. Each entry is written by `git-semver bump` in the pull req
 
 ### Upgrading
 - The workflows regenerate on update: run `git-cicd generate` and commit what it writes, the Open workflow (and its removal when no job has `open` in `on`). A config whose open jobs name `**` (or a pattern a GitHub branch filter reads differently) gets the Open workflow it had, byte for byte.
-- What a consumer sees: a pull request into a branch no `open` job names starts no workflow: no `Checks / git-cicd:run` check and no `Verdict / git-cicd:verdict` status. Branch protection that requires the verdict on such a branch must be changed, or a job must name the branch; a tool waiting on the verdict (medici's `.medici/local-check.yaml` `host_checks`) must first know whether the target is one a job names. `git-cicd decide` and a local `git-cicd check --target <branch>` are unchanged and answer that offline. README, "Upgrading to 0.11.0".
+- What a consumer sees: a pull request into a branch no `open` job names starts no workflow: no `Checks / git-cicd:run` check and no `Verdict / git-cicd:verdict` status. Branch protection that requires the verdict on such a branch must be changed, or a job must name the branch; a tool waiting on the verdict (medici's `.medici/local-check.yaml` `host_checks`) must first know whether the target is one a job names. `git-cicd decide` and a local `git-cicd check --target <branch>` are unchanged and answer that offline.
 
 ### Changed
 - The Open workflow starts only on a pull request into a branch an open job names (gcd-4f9f): its pull_request branches are the union, in config order without duplicates, of the branches of every job with open in on, after the include lines are applied (['main'] when every open job is on main), so a pull request into another branch (a plan or integration branch) starts no runner job. The union holding `**`, or a pattern a GitHub branch filter reads differently (?, +, [, ], !, \, a **/ segment, ***), writes no branches filter at all and generate says so for such a pattern; without an open job the Open workflow is not generated (generate removes it, verify fails while it is there). validate refuses `${{` or a control character in an open job's branches, as for a merge job's. No paths filter: a pull request into a branch a job names always gets a verdict. The Merge workflow already started only for its jobs' branches (gcd-13c9, 0.3.0) and is unchanged; one function now computes both filters (gcd-4f9f.1)
-- README ("The generated workflows": "Branch filters", the mapping between git-cicd's branch patterns and GitHub's filter patterns stated once for Open and Merge; the Open workflow's Event; "The report and the `Verdict / git-cicd:verdict` status"; "Upgrading to 0.11.0") and docs/what-a-run-costs.md (gcd-4f9f.2)
+- The documents state which of git-cicd's branch patterns GitHub reads the same, once, for Open and Merge ([Branch filters](docs/workflows.md#branch-filters)) (gcd-4f9f.2)
 
 ## [0.10.0] - 2026-12-22
 
@@ -181,6 +207,9 @@ git-host is retired; `git-cicd workspace check` does what `git-host check` did. 
 
 ## [0.5.2] - 2026-11-30
 
+### Upgrading
+- The first runner job of every workflow, `Decide / git-cicd:decide` until now, is `Checks / git-cicd:run`. Run `generate` and commit what it writes. A branch rule or a script that required the old check requires the status `Verdict / git-cicd:verdict` instead.
+
 ### Changed
 - Runner jobs named for what they do; the repository takes git-vendored's jobs; its tests survive a vendor's removal (gcd-0297) (#63)
 - chore: install git-vendored v0.3.2 (#62)
@@ -194,6 +223,12 @@ git-host is retired; `git-cicd workspace check` does what `git-host check` did. 
 - chore: install git-semver v0.5.1, git-vendored v0.3.0 (#56)
 
 ## [0.5.0] - 2026-11-29
+
+### Upgrading
+- The one workflow `git-cicd-manual.yml` with its `job` dropdown is replaced by one per job that allows manual runs, `git-cicd-manual-<job>.yml`, named by the job's row, whose form has that job's inputs only. Run `generate`, commit what it writes, and delete `git-cicd-manual.yml`.
+- A script that starts a manual run names the job's own file and drops the `job` field: `gh workflow run git-cicd-manual-release.yml --ref main -f bump_type=minor`.
+- Two jobs may declare an input of one name differently, `job` is an ordinary input name, and the limit of 25 inputs is per job.
+- A job that holds nothing has no check run of its own: its row is in the report. Branch protection that required one requires `Verdict / git-cicd:verdict` instead.
 
 ### Changed
 - gcd-e135: git-cicd start — start a job's manual run in this repository or another (#54)

@@ -2,6 +2,22 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.7.8] - 2026-12-24
+
+### Changed
+- The README is an introduction; its reference is one page per subject under `docs/`. The example of `updates` for a `package.json` now matches one. No behaviour changes (gcd-0c92)
+
+## [0.7.7] - 2026-12-24
+
+### Upgrading
+- Nothing to do under git-vendored 0.4.0 or later. `install.sh` run by hand without `VENDOR_CHECKOUT` hands `gh` `GITHUB_TOKEN` when it is set, before `GH_TOKEN`.
+
+### Removed
+- `install.sh`: the version form of git-vendored before 0.4.0, and the clean-up of the old scripts `bump-and-release` and `semver` (gcd-a00c)
+
+### Fixed
+- `install.sh` takes the token for a download as git-vendored does, `GITHUB_TOKEN` then `GH_TOKEN` (gcd-a00c)
+
 ## [0.7.6] - 2026-12-23
 
 ### Changed

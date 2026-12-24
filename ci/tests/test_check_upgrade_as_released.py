@@ -9,7 +9,7 @@ import pytest
 
 from tests.conftest import git
 from tests.standin import World
-from tests.test_check_upgrade import ALL, check, clone_caller, make_caller
+from tests.test_check_upgrade import ALL, check, clone_caller
 
 STEP = "as released"
 UNCHANGED = {
@@ -119,15 +119,6 @@ def test_a_version_behind_the_newest_tag_would_release_nothing(tmp_path,
         in out
     assert "would release git" not in out
     assert "baseline previous: passed" in out
-
-
-def test_a_caller_that_is_not_the_source_skips_the_step(tmp_path, tmpdir_env):
-    world = World(tmp_path)
-    result = check(world, make_caller(tmp_path), tmpdir_env, "--baseline",
-                   "previous")
-    assert result.returncode == 0, result.stdout
-    assert (f"[previous] {STEP}: skipped: the caller (no origin remote) is not "
-            "a checkout of the packages' source") in result.stdout
 
 
 def test_a_root_and_a_package_released_together_carry_both_tags(

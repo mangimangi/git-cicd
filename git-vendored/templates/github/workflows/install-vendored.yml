@@ -1,5 +1,5 @@
 # .github/workflows/install-vendored.yml
-# Installs or updates vendored tools via .vendored/config.json.
+# Installs or updates vendored tools.
 #
 # Handles all vendors from a single workflow — no per-vendor workflow files.
 # All logic lives in .vendored/install; this workflow just provides triggers.
@@ -7,7 +7,7 @@
 # Triggers:
 #   - schedule: weekly check for all vendors
 #   - workflow_dispatch: manual update of one or all vendors
-#   - workflow_call: for callers like dogfood.yml
+#   - workflow_call: for callers in the repository
 #
 # Auth:
 #   - GITHUB_TOKEN for public vendor repos
@@ -80,7 +80,7 @@ jobs:
           VENDOR="${INPUT_VENDOR:-all}"
           VERSION="${INPUT_VERSION:-latest}"
           if [ "${INPUT_PRIVATE:-}" = "true" ]; then
-            python3 .vendored/install "$VENDOR" --version "$VERSION" --pr --deps=install --private
+            python3 .vendored/install "$VENDOR" --version "$VERSION" --pr --private
           else
-            python3 .vendored/install "$VENDOR" --version "$VERSION" --pr --deps=install
+            python3 .vendored/install "$VENDOR" --version "$VERSION" --pr
           fi

@@ -34,7 +34,7 @@ def _import_install():
 inst = _import_install()
 
 # install.sh of the fixture vendor: copies its files from the checkout itself
-# and writes the manifest; deps.json and the schema sit next to it.
+# and writes the manifest; the schema sits next to it.
 VENDOR_INSTALL_SH = """#!/bin/bash
 set -euo pipefail
 mkdir -p "$VENDOR_INSTALL_DIR"
@@ -194,21 +194,14 @@ class TestInstallFromGit:
         assert len(made) == 4
         assert not any(os.path.exists(p) for p in made)
 
-    def test_deps_and_schema_read_at_the_tag(self, vendor_repo, adopter,
-                                             monkeypatch, capsys):
-        dep, _ = make_tool(vendor_repo, "dep")
+    def test_schema_read_at_the_tag(self, vendor_repo, adopter,
+                                    monkeypatch, capsys):
         repo, _ = make_tool(vendor_repo)
-        repo.write("deps.json", json.dumps({"dep": {"repo": dep.url}}))
-        repo.commit("declare dep")
-        repo.tag("v1.1.0")
         # A change on the default branch after the tag is not seen
-        repo.write("deps.json", json.dumps({"other": {"repo": "o/other"}}))
         repo.write("templates/config.schema", "{broken")
         repo.commit("after the tag")
-        _main(monkeypatch, repo.url, "--deps", "install")
+        _main(monkeypatch, repo.url)
         manifests = adopter / ".vendored" / "manifests"
-        assert (manifests / "tool.deps").read_text() == "dep\n"
-        assert (manifests / "dep.version").read_text() == "1.0.0\n"
         assert json.loads((manifests / "tool.schema").read_text())["v"] == 1
 
     def test_no_install_sh_at_the_tag(self, vendor_repo, adopter, monkeypatch,

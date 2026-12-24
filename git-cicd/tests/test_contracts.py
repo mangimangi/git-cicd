@@ -60,16 +60,6 @@ def test_every_package_path_exists(package):
     assert missing == []
 
 
-@pytest.mark.parametrize("package", PACKAGES)
-def test_every_package_document_is_named(package):
-    """README.md and every docs/*.md (but the generated cli.md) are in docs."""
-    root = REPO_ROOT / package
-    expected = {"README.md"} | {
-        f"docs/{p.name}" for p in (root / "docs").glob("*.md")
-        if p.name != "cli.md"}
-    assert set(contract(package)["docs"]) == expected
-
-
 def definitions(section, key):
     """{path or name: [packages defining it without owner]}."""
     found = {}

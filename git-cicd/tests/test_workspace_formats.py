@@ -2,7 +2,7 @@
 
 Valid files load; each invalid case is rejected (exit code 2) with a message
 naming the file, the statement and the problem; the schemas under templates/
-agree with the loader on every case and on every JSON example in the README.
+agree with the loader on every case and on every JSON example in docs/workspace.md.
 """
 
 import copy
@@ -147,11 +147,6 @@ class TestValid:
         req = git_cicd.load_requirements(path)
         assert req.source == str(path)
         assert req.statements[0].source == str(path)
-
-    def test_policy_text_may_be_given(self):
-        pol = git_cicd.load_policy("label.json", json.dumps(policy()))
-        assert pol.source == "label.json"
-        assert pol.statements == []
 
 
 # ── Invalid files ───────────────────────────────────────────────────────────
@@ -431,27 +426,16 @@ class TestFileErrors:
             str(caught.value)
 
 
-# ── The README's examples and the schemas ──────────────────────────────────
+# ── The documented examples and the schemas ────────────────────────────────
 
-def workspace_section():
-    """The README's section "A workspace" (up to the next "## ")."""
-    text = (ROOT / "README.md").read_text()
-    section = text[text.index("\n## A workspace\n"):]
-    return section[:section.index("\n## ", 1)]
-
-
-def readme_examples():
-    text = workspace_section()
+def documented_examples():
+    text = (ROOT / "docs" / "workspace.md").read_text()
     return [json.loads(block) for block in
             re.findall(r"```json\n(.*?)```", text, re.S)]
 
 
-class TestReadmeExamples:
-    def test_there_are_examples_of_both_files(self):
-        kinds = {"tool" in doc for doc in readme_examples()}
-        assert kinds == {True, False}
-
-    @pytest.mark.parametrize("doc", readme_examples())
+class TestDocumentedExamples:
+    @pytest.mark.parametrize("doc", documented_examples())
     def test_loader_and_schema_give_the_same_verdict(self, doc, tmp_path):
         if "tool" in doc:
             schema = REQUIRES_SCHEMA
@@ -469,11 +453,6 @@ class TestReadmeExamples:
                 loads = False
         assert schema_valid(schema, doc) is loads
         assert loads
-
-
-    def test_the_smallest_file_is_an_example(self):
-        assert ["format", "repositories"] in [list(d)
-                                              for d in readme_examples()]
 
 
 class TestSchemas:
@@ -517,9 +496,3 @@ class TestNoPlatform:
             text = (ROOT / "templates" / name).read_text().lower()
             assert platform not in text, name
 
-    @pytest.mark.parametrize("platform", PLATFORMS)
-    def test_the_readme_formats_section_names_no_platform(self, platform):
-        text = workspace_section()
-        section = text[text.index("### The formats"):]
-        section = section.split("\n### ", 1)[0]
-        assert platform not in section.lower()

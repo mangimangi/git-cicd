@@ -615,10 +615,10 @@ class TestUnreachable:
             fetched.close()
 
     def test_scrub(self, monkeypatch):
-        assert git_cicd.scrub("a tok b", "tok") == "a *** b"
-        assert git_cicd.scrub("a tok b", "") == "a tok b"
+        monkeypatch.delenv("CICD_READ_TOKEN", raising=False)
+        assert git_cicd.scrub("a tok b") == "a tok b"
         monkeypatch.setenv("CICD_READ_TOKEN", "tok")
-        assert git_cicd.scrub("tok") == "***"
+        assert git_cicd.scrub("a tok b") == "a *** b"
 
 
 # ── Hosts and adapters ──────────────────────────────────────────────────────
@@ -830,17 +830,3 @@ class TestExitCodes:
     def test_an_error_is_2(self):
         assert git_cicd.exit_code([self.rep("differs"),
                                    self.rep(errors=["bad"])]) == 2
-
-
-class TestReadme:
-    def test_documents_the_check(self):
-        from tests.conftest import ROOT
-        text = (ROOT / "README.md").read_text()
-        section = text[text.index("\n### git-cicd workspace check\n"):]
-        section = section.split("\n### ", 2)[1]
-        for word in ("--file", "--json", "met", "differs",
-                     "unknown", "conflict", "#### Exit codes", "CICD_READ_TOKEN",
-                     '"format": 1'):
-            assert word in section
-        for platform in ("github", "gitlab", "bitbucket", "gitea"):
-            assert platform not in section.lower()

@@ -72,26 +72,10 @@ fetch_file "templates/remove" ".vendored/remove"
 chmod +x .vendored/remove
 INSTALLED_FILES+=(".vendored/remove")
 
-echo "Downloading .vendored/feedback..."
-fetch_file "templates/feedback" ".vendored/feedback"
-chmod +x .vendored/feedback
-INSTALLED_FILES+=(".vendored/feedback")
-
 echo "Downloading .vendored/lib/vendor-helpers.sh..."
 fetch_file "templates/lib/vendor-helpers.sh" ".vendored/lib/vendor-helpers.sh"
 chmod +x .vendored/lib/vendor-helpers.sh
 INSTALLED_FILES+=(".vendored/lib/vendor-helpers.sh")
-
-# Clean up old add/update scripts (merged into install)
-rm -f .vendored/add .vendored/update
-
-# Clean up deprecated .vendored/.version (replaced by manifests/<vendor>.version)
-rm -f .vendored/.version
-
-if [ ! -f .vendored/config.json ]; then
-    fetch_file "templates/config.json" ".vendored/config.json"
-    echo "Created .vendored/config.json"
-fi
 
 install_workflow() {{
     local workflow="$1"
@@ -103,9 +87,6 @@ install_workflow() {{
 
 install_workflow "install-vendored.yml"
 install_workflow "check-vendor.yml"
-
-# v2 contract: install.sh does NOT self-register in config.json.
-# The framework handles registration after reading the manifest.
 
 # Write manifest (v2 contract)
 write_manifest() {{
@@ -165,34 +146,10 @@ class TestInstaller:
         """v2 contract: install.sh should NOT write .vendored/.version (uses manifests)."""
         run_installer(mock_fetch, "0.1.0")
         assert not (tmp_repo / ".vendored" / ".version").exists()
+        assert not (tmp_repo / ".vendored" / "config.json").exists()
         # Version should be in manifests instead
         version_path = tmp_repo / ".vendored" / "manifests" / "git-vendored.version"
         assert version_path.read_text().strip() == "0.1.0"
-
-    def test_creates_config_if_missing(self, mock_fetch, tmp_repo):
-        run_installer(mock_fetch)
-        config_path = tmp_repo / ".vendored" / "config.json"
-        assert config_path.is_file()
-        config = json.loads(config_path.read_text())
-        assert "vendors" in config
-
-    def test_preserves_existing_config(self, mock_fetch, tmp_repo):
-        """install.sh should not modify existing config.json (v2: framework handles registration)."""
-        (tmp_repo / ".vendored").mkdir(parents=True, exist_ok=True)
-        existing = {"vendors": {"my-tool": {"repo": "me/my-tool"}}}
-        original_text = json.dumps(existing, indent=2) + "\n"
-        (tmp_repo / ".vendored" / "config.json").write_text(original_text)
-        run_installer(mock_fetch)
-        # Config should be unchanged — install.sh does not modify it
-        assert (tmp_repo / ".vendored" / "config.json").read_text() == original_text
-
-    def test_does_not_self_register_in_config(self, mock_fetch, tmp_repo):
-        """v2 contract: install.sh must NOT self-register in config.json."""
-        run_installer(mock_fetch)
-        config = json.loads((tmp_repo / ".vendored" / "config.json").read_text())
-        # The template config.json has an empty vendors dict
-        # install.sh should NOT have added a git-vendored entry
-        assert "git-vendored" not in config.get("vendors", {})
 
     def test_idempotent_reruns(self, mock_fetch, tmp_repo):
         """Running twice should not fail or corrupt state."""
@@ -206,23 +163,6 @@ class TestInstaller:
     def test_exit_code_zero(self, mock_fetch, tmp_repo):
         result = run_installer(mock_fetch)
         assert result.returncode == 0
-
-    def test_cleans_up_old_add_and_update(self, mock_fetch, tmp_repo):
-        """rm -f .vendored/add .vendored/update removes old scripts."""
-        (tmp_repo / ".vendored").mkdir(parents=True, exist_ok=True)
-        old_add = tmp_repo / ".vendored" / "add"
-        old_update = tmp_repo / ".vendored" / "update"
-        old_add.write_text("#!/usr/bin/env python3\n# old add script")
-        old_update.write_text("#!/usr/bin/env python3\n# old update script")
-        assert old_add.is_file()
-        assert old_update.is_file()
-
-        run_installer(mock_fetch)
-
-        assert not old_add.exists()
-        assert not old_update.exists()
-        # install should exist instead
-        assert (tmp_repo / ".vendored" / "install").is_file()
 
     def test_updates_existing_workflow_templates(self, mock_fetch, tmp_repo):
         """Workflow templates are always updated, even if they already exist."""
@@ -238,26 +178,6 @@ class TestInstaller:
         # Should be replaced with the template content, not the stale content
         assert "# stale workflow content" not in content
         assert "python3 .vendored/install" in content
-
-    def test_no_old_add_or_update_after_fresh_install(self, mock_fetch, tmp_repo):
-        """Fresh install should not have .vendored/add or .vendored/update."""
-        run_installer(mock_fetch)
-        assert not (tmp_repo / ".vendored" / "add").exists()
-        assert not (tmp_repo / ".vendored" / "update").exists()
-
-    def test_cleans_up_deprecated_version_file(self, mock_fetch, tmp_repo):
-        """Upgrading from v1 should delete .vendored/.version."""
-        (tmp_repo / ".vendored").mkdir(parents=True, exist_ok=True)
-        deprecated = tmp_repo / ".vendored" / ".version"
-        deprecated.write_text("0.0.1\n")
-        assert deprecated.is_file()
-
-        run_installer(mock_fetch, "0.2.0")
-
-        assert not deprecated.exists()
-        # Version should be in manifests
-        version = (tmp_repo / ".vendored" / "manifests" / "git-vendored.version").read_text().strip()
-        assert version == "0.2.0"
 
     def test_reads_vendor_ref_env_var(self, mock_fetch, tmp_repo):
         """VENDOR_REF env var should be used as version when set."""

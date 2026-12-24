@@ -9,31 +9,31 @@ load shipped-helpers
 
 setup() { shipped_setup update-vendored.sh .vendored/install; }
 
-@test "run from the root: .vendored/install there, all, latest, --pr --deps=install" {
+@test "run from the root: .vendored/install there, all, latest, --pr" {
     run_shipped
     [ "$status" -eq 0 ]
-    [ "$(first_line)" = "stand-in .vendored/install [all] [--version] [latest] [--pr] [--deps=install]" ]
-    logged "argc=5"
+    [ "$(first_line)" = "stand-in .vendored/install [all] [--version] [latest] [--pr]" ]
+    logged "argc=4"
 }
 
 @test "empty inputs get the defaults" {
     run_shipped CICD_INPUT_VENDOR= CICD_INPUT_VERSION= CICD_INPUT_PRIVATE=
     [ "$status" -eq 0 ]
-    [ "$(first_line)" = "stand-in .vendored/install [all] [--version] [latest] [--pr] [--deps=install]" ]
+    [ "$(first_line)" = "stand-in .vendored/install [all] [--version] [latest] [--pr]" ]
 }
 
 @test "each input reaches the command as one argument" {
     run_shipped CICD_INPUT_VENDOR=git-cicd CICD_INPUT_VERSION=0.0.5 CICD_INPUT_PRIVATE=false
     [ "$status" -eq 0 ]
-    [ "$(first_line)" = "stand-in .vendored/install [git-cicd] [--version] [0.0.5] [--pr] [--deps=install]" ]
-    logged "argc=5"
+    [ "$(first_line)" = "stand-in .vendored/install [git-cicd] [--version] [0.0.5] [--pr]" ]
+    logged "argc=4"
 }
 
 @test "private=true adds --private" {
     run_shipped CICD_INPUT_VENDOR=git-cicd CICD_INPUT_PRIVATE=true
     [ "$status" -eq 0 ]
-    [ "$(first_line)" = "stand-in .vendored/install [git-cicd] [--version] [latest] [--pr] [--deps=install] [--private]" ]
-    logged "argc=6"
+    [ "$(first_line)" = "stand-in .vendored/install [git-cicd] [--version] [latest] [--pr] [--private]" ]
+    logged "argc=5"
 }
 
 @test "private other than true does not add --private" {
@@ -49,15 +49,15 @@ setup() { shipped_setup update-vendored.sh .vendored/install; }
 @test "a value with spaces or shell characters is passed verbatim and nothing is executed" {
     run_shipped CICD_INPUT_VENDOR="$EVIL" CICD_INPUT_VERSION="$EVIL" CICD_INPUT_PRIVATE="$EVIL"
     [ "$status" -eq 0 ]
-    [ "$(first_line)" = "stand-in .vendored/install [$EVIL] [--version] [$EVIL] [--pr] [--deps=install]" ]
-    logged "argc=5"
+    [ "$(first_line)" = "stand-in .vendored/install [$EVIL] [--version] [$EVIL] [--pr]" ]
+    logged "argc=4"
     nothing_executed
 }
 
 @test "a value starting with a dash stays one argument in its place" {
     run_shipped CICD_INPUT_VENDOR=--help CICD_INPUT_VERSION="--pr --private"
     [ "$status" -eq 0 ]
-    [ "$(first_line)" = "stand-in .vendored/install [--help] [--version] [--pr --private] [--pr] [--deps=install]" ]
+    [ "$(first_line)" = "stand-in .vendored/install [--help] [--version] [--pr --private] [--pr]" ]
 }
 
 @test "--allow-labelled is never passed, whatever the inputs" {

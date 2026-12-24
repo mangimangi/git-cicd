@@ -83,19 +83,15 @@ install() {
 @test "VENDOR_REF names the tag over the argument" {
     VENDOR_REF=v2.0.0 install 1.0.0
     [ "$status" -eq 0 ]
-    grep -qx "fetch v2.0.0 git-cicd" "$LOG"
-    ! grep -q "fetch v1.0.0" "$LOG"
+    grep -qx "fetch git-cicd/v2.0.0 git-cicd" "$LOG"
+    ! grep -q "fetch git-cicd/v1.0.0" "$LOG"
     [[ "$output" == "Installing git-cicd v$VERSION from mangimangi/git-cicd"* ]]
 }
 
 @test "an upgrade replaces the code, keeps the config and regenerates" {
     mkdir -p "$INSTALL_DIR/templates" .github/workflows .vendored/configs
     echo "old tool" > "$INSTALL_DIR/git-cicd"
-    echo "old template" > "$INSTALL_DIR/templates/workflow.yml"
-    echo "old workflow" > .github/workflows/git-cicd.yml
-    # the single Manual workflow of 0.4.2, and a manual workflow of a job
-    # that is gone
-    echo "old manual workflow" > .github/workflows/git-cicd-manual.yml
+    # a manual workflow of a job that is gone
     echo "gone" > .github/workflows/git-cicd-manual-gone.yml
     echo "not git-cicd's" > .github/workflows/ci.yml
     mkdir -p ci
@@ -109,7 +105,7 @@ JSON
     # the manifest of a version that listed the generated workflows
     printf '%s\n' "$INSTALL_DIR/git-cicd" .github/workflows/git-cicd-open.yml \
         .github/workflows/git-cicd-merge.yml \
-        .github/workflows/git-cicd-manual.yml > "$MANIFEST"
+        .github/workflows/git-cicd-manual-nightly.yml > "$MANIFEST"
     install v1.3.0
     [ "$status" -eq 0 ]
     [[ "$output" != *"Created .vendored/configs/git-cicd.json"* ]]
@@ -123,15 +119,12 @@ before, after, template = (json.load(open(p)) for p in sys.argv[1:])
 assert after.pop("_vendor") == template["_vendor"]
 assert after == before, after
 PY
-    [ ! -e "$INSTALL_DIR/templates/workflow.yml" ]
-    [ ! -e .github/workflows/git-cicd.yml ]
     grep -q "0 3 \* \* \*" .github/workflows/git-cicd-cron.yml
     # exactly the expected files: one per trigger the config uses and one
-    # per manual job; the single Manual workflow and the gone job's are
+    # per manual job; the gone job's is
     # removed, a workflow that is not git-cicd's is left alone
     [ "$(ls .github/workflows)" = "$(printf '%s\n' ci.yml git-cicd-cron.yml \
         git-cicd-manual-nightly.yml git-cicd-open.yml)" ]
-    [[ "$output" == *"removed .github/workflows/git-cicd-manual.yml"* ]]
     [[ "$output" == *"removed .github/workflows/git-cicd-manual-gone.yml"* ]]
     python3 "$INSTALL_DIR/git-cicd" verify
     grep -qx "$INSTALL_DIR/git-cicd" "$MANIFEST"

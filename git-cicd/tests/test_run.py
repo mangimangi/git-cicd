@@ -518,8 +518,8 @@ def test_a_step_that_removes_the_changed_files_list_still_passes(repo, log,
 
 def test_manual_run_gets_only_its_own_fields(repo, log):
     """The job's form holds only its own fields; a field a script sends that
-    the job does not declare is ignored and noted unless it is empty (the
-    old `job` field never is), and the form is never passed on."""
+    the job does not declare is ignored and noted unless it is empty, and
+    the form is never passed on."""
     repo.script("ci/inputs.sh", DUMP_INPUTS)
     repo.config({"jobs": {
         "j": INPUT_JOB,
@@ -527,14 +527,13 @@ def test_manual_run_gets_only_its_own_fields(repo, log):
                   "inputs": {"vendor": {"default": "all"},
                              "private": {"choices": ["false", "true"]}}}}})
     sha = repo.commit("base")
-    form = {"job": "j", "text": "mine", "kind": "b", "empty": "",
+    form = {"text": "mine", "kind": "b", "empty": "",
             "vendor": "someone", "private": ""}
     result = run_inputs(repo, sha, log, inputs=json.dumps(form))
     assert result.returncode == 0, result.stdout + result.stderr
     assert ("==> git-cicd: ignored input vendor (job j does not declare it)"
             in result.stdout)
     assert "private" not in result.stdout
-    assert "ignored input job" not in result.stdout
     assert sorted(logged(log)) == ["CICD_INPUT_EMPTY=", "CICD_INPUT_KIND=b",
                                    "CICD_INPUT_TEXT=mine"]
 
@@ -627,7 +626,7 @@ def test_declared_secret_empty_or_unset_reaches_the_script_unset(
 
 # ── a declared secret that is not set, at a failure (gcd-2354.3) ────────────
 #
-# A job whose declared secret is unset goes on (README: it reaches the
+# A job whose declared secret is unset goes on (docs/secrets-and-permissions.md: it reaches the
 # script unset; a fork's pull request is given none and a job such as
 # check-install reads anonymously without it), so a failure of that job
 # names the secret: medici-dev's clone failed with "could not read

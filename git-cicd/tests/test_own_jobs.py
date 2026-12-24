@@ -532,7 +532,7 @@ def test_an_install_pull_request_needs_only_cheap_jobs(files):
     ("git-vendored/check-vendor-contract", [CICD, VENDORED, CI]),
     ("git-vendored/templates/jobs.json", list(TEST_JOBS)),
     ("git-semver/git-semver", [CICD, SEMVER, CI]),
-    ("git-semver/docs/README.md", [CICD, SEMVER, CI]),
+    ("git-semver/docs/config.md", [CICD, SEMVER, CI]),
     # ci/: only its own suite reads ci/tests/; the scripts are run by the
     # bats of git-cicd and git-vendored, and every suite loads this config
     ("ci/tests/test_cli.py", [CI]),
@@ -549,8 +549,10 @@ def test_an_install_pull_request_needs_only_cheap_jobs(files):
     (".vendored/install", []),
     (".vendored/pkg/git-cicd/git-cicd", []),
     (".github/workflows/git-cicd-open.yml", []),
+    # test_documents.py follows the links of every document
+    ("README.md", [CICD]),
+    ("AGENTS.md", [CICD]),
     # read by no suite
-    ("README.md", []),
     (".pearls/issues.jsonl", []),
 ])
 def test_a_change_needs_the_suites_that_read_it(path, expected):
@@ -897,15 +899,12 @@ def test_scripts_are_executable_and_named_by_the_config():
 def test_every_open_job_has_a_runner_job_of_its_own():
     """The config says `"runner_jobs": "per-job"`: the committed Open workflow
     decides, runs each open job in a runner job of its own on the decision
-    alone (no max_parallel, so no lanes) and reports. check-install and
+    alone and reports. check-install and
     check-version read CICD_WRITE_TOKEN, each in its own; no other job reads
     a secret."""
     from tests.test_workflow import job_blocks, secret_lines
     config = git_cicd.load_config(str(REPO_ROOT))
     assert config["runner_jobs"] == "per-job"
-    data = json.loads(
-        (REPO_ROOT / ".vendored/configs/git-cicd.json").read_text())
-    assert "max_parallel" not in data
     text = (REPO_ROOT / git_cicd.WORKFLOWS["open"][1]).read_text()
     jobs = job_blocks(text)
     runs = {f"run-{name}" for name, job in config["jobs"].items()

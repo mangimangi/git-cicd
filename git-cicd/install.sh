@@ -3,26 +3,19 @@
 # installer of the package git-cicd of mangimangi/git-cicd
 #
 # Usage:
-#   install.sh <version>     (git-cicd/vX.Y.Z, vX.Y.Z or X.Y.Z; another
-#                             package's tag <name>/vX.Y.Z is taken too)
+#   install.sh <version>
 #
-# Run by git-vendored (0.4.0 or later) for the vendor address
-# mangimangi/git-cicd:git-cicd, as `bash <checkout>/git-cicd/install.sh
-# <version>`; the repository's root install.sh (an install made before
-# git-cicd was a package) runs it too.
+# The version is given as git-cicd/vX.Y.Z (the package's tag), vX.Y.Z or
+# X.Y.Z, or as a 40-character commit id (an override of git-vendored
+# installs one); anything else, another package's tag among it, is refused
+# naming what was given. It is checked, never glued onto: the tag a download
+# reads is git-cicd/vX.Y.Z (or the commit).
+#
+# Run by git-vendored for the vendor address mangimangi/git-cicd:git-cicd,
+# as `bash <checkout>/git-cicd/install.sh <version>`.
 #
 # Environment:
-#   VENDOR_REF         - Version to install (falls back to positional $1):
-#                        the package's tag git-cicd/vX.Y.Z, or vX.Y.Z, X.Y.Z.
-#                        Another package's tag of the repository (an old
-#                        git-vendored takes the repository's newest release,
-#                        e.g. git-vendored/vX.Y.Z) installs git-cicd as it is
-#                        at that commit, with a warning; git-vendored before
-#                        0.4.0 sets VENDOR_REF to v<tag> and $1 to the tag,
-#                        and the tag is taken. A full commit id (an override
-#                        of git-vendored) is taken as given. Anything else
-#                        fails: no ref is
-#                        built from an unchecked string
+#   VENDOR_REF         - Version to install (falls back to positional $1)
 #   VENDOR_REPO        - Source repo (falls back to mangimangi/git-cicd)
 #   VENDOR_INSTALL_DIR - Where to install code files (required;
 #                        .vendored/pkg/git-cicd under git-vendored)
@@ -31,10 +24,11 @@
 #                        repository's root; optional, set by git-vendored):
 #                        files are copied from its git-cicd/, and nothing is
 #                        downloaded
-#   GH_TOKEN           - Used for gh api downloads (required for private repos).
-#                        Falls back to curl for public repos when not set.
-#                        Without a checkout, files are read from git-cicd/
-#                        at the tag given (vX.Y.Z for a bare version X.Y.Z).
+#   GITHUB_TOKEN, GH_TOKEN - Without VENDOR_CHECKOUT: the first set is the
+#                        token for gh api downloads (the order git-vendored
+#                        reads a public vendor with; handed to gh as
+#                        GH_TOKEN). With neither, files come by curl (public
+#                        repos only).
 #
 # The version in messages is git-cicd's at the commit installed (its
 # git-cicd/VERSION), never the string given.
@@ -62,10 +56,8 @@
 #     a job uses (.github/workflows/git-cicd-<trigger>.yml; a new config,
 #     with no job, gets none) and one per job that allows
 #     manual runs (.github/workflows/git-cicd-manual-<job>.yml), and removes
-#     every git-cicd workflow the config does not generate, among them the
-#     single git-cicd-manual.yml of 0.4 and earlier and the single
-#     git-cicd.yml before the per-trigger files, so the install pull request
-#     carries the new set. The generated workflows match
+#     every git-cicd workflow the config does not generate, so the install
+#     pull request carries the new set. The generated workflows match
 #     .github/workflows/git-cicd-*.yml and are the repository's to commit
 #     (allowed, never protected), so they are not in the manifest: it lists
 #     only what git-cicd owns, the tool, its templates and the schema
@@ -76,23 +68,20 @@ PACKAGE=git-cicd
 SEMVER='[0-9]+\.[0-9]+\.[0-9]+'
 NAME='[a-uw-z0-9][a-z0-9._-]*'  # not v...: a v glued onto a tag (vgit-cicd/v0.6.0) is no tag
 GIVEN="${VENDOR_REF:-${1:?Usage: install.sh <version>}}"
-# git-vendored before 0.4.0 passes a tag <name>/vX.Y.Z as $1 and v<tag> as
-# VENDOR_REF (vgit-cicd/v0.6.0, not a ref): the tag is $1
-if [ "${VENDOR_REF:-}" = "v${1:-}" ] && [[ "${1:-}" =~ ^$NAME/v$SEMVER$ ]]; then
-    GIVEN="$1"
-fi
-# TAG: the tag of the repository to install from, checked, never glued
+# TAG: the tag (or commit) of the repository to install from, checked, never
+# glued onto the string given.
 if [[ "$GIVEN" =~ ^v?($SEMVER)$ ]]; then
-    TAG="v${BASH_REMATCH[1]}"  # a root release
+    TAG="$PACKAGE/v${BASH_REMATCH[1]}"
 elif [[ "$GIVEN" =~ ^[0-9a-f]{40}$ ]]; then
     TAG="$GIVEN"  # a commit (git-vendored's override installs one)
 elif [[ "$GIVEN" =~ ^($NAME)/v$SEMVER$ ]]; then
-    TAG="$GIVEN"
     if [ "${BASH_REMATCH[1]}" != "$PACKAGE" ]; then
-        echo "git-cicd: install.sh was given $GIVEN, a tag of the package ${BASH_REMATCH[1]}, not of git-cicd; installing git-cicd as it is at that commit (updating git-vendored to 0.4.0 or later stops this)" >&2
+        echo "Error: install.sh was given '$GIVEN', a tag of the package ${BASH_REMATCH[1]}, not of $PACKAGE" >&2
+        exit 1
     fi
+    TAG="$GIVEN"
 else
-    echo "Error: install.sh was given '$GIVEN', which is neither a version (X.Y.Z or vX.Y.Z) nor a tag of a package of this repository (<package>/vX.Y.Z) nor a commit id" >&2
+    echo "Error: install.sh was given '$GIVEN', which is neither a version (X.Y.Z or vX.Y.Z) nor a tag of $PACKAGE ($PACKAGE/vX.Y.Z) nor a commit id" >&2
     exit 1
 fi
 REPO="${VENDOR_REPO:-mangimangi/git-cicd}"
@@ -119,7 +108,8 @@ FONTS=(
 
 # File helper - a path of the package (relative to git-cicd/ of the
 # repository): copied from VENDOR_CHECKOUT when git-vendored gave one, else
-# downloaded at $TAG: gh api when GH_TOKEN is set, curl otherwise
+# downloaded at $TAG: gh api when GITHUB_TOKEN or GH_TOKEN is set (in that
+# order), curl otherwise
 fetch_file() {
     local repo_path="$PACKAGE/$1"
     local dest="$2"
@@ -131,8 +121,8 @@ fetch_file() {
             return 1
         fi
         cat "$VENDOR_CHECKOUT/$repo_path" > "$dest"
-    elif [ -n "${GH_TOKEN:-}" ] && command -v gh &>/dev/null; then
-        gh api "repos/$REPO/contents/$repo_path?ref=$ref" --jq '.content' | base64 -d > "$dest"
+    elif [ -n "${GITHUB_TOKEN:-${GH_TOKEN:-}}" ] && command -v gh &>/dev/null; then
+        GH_TOKEN="${GITHUB_TOKEN:-${GH_TOKEN:-}}" gh api "repos/$REPO/contents/$repo_path?ref=$ref" --jq '.content' | base64 -d > "$dest"
     else
         local base="https://raw.githubusercontent.com/$REPO"
         if [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then
@@ -181,8 +171,6 @@ fetch_file "templates/setup-docs.sh" "$INSTALL_DIR/setup-docs.sh"
 chmod +x "$INSTALL_DIR/setup-docs.sh"
 INSTALLED_FILES+=("$INSTALL_DIR/setup-docs.sh")
 
-# Templates of earlier versions, replaced by templates/workflows/
-rm -f "$INSTALL_DIR/templates/workflow.yml"
 for trigger in "${TRIGGERS[@]}"; do
     fetch_file "templates/workflows/$trigger.yml" \
         "$INSTALL_DIR/templates/workflows/$trigger.yml"
@@ -228,9 +216,8 @@ fetch_file "templates/config.schema" ".vendored/manifests/git-cicd.schema"
 INSTALLED_FILES+=(".vendored/manifests/git-cicd.schema")
 
 # Workflows - regenerated on every install from the config (generate also
-# removes every git-cicd workflow it no longer generates: the single
-# git-cicd-manual.yml and git-cicd.yml of earlier versions, and the manual
-# workflow of a job that no longer allows manual runs). They are the
+# removes every git-cicd workflow the config does not generate, such as the
+# manual workflow of a job that no longer allows manual runs). They are the
 # repository's to commit, not git-cicd's, so they stay out of the manifest.
 python3 "$INSTALL_DIR/git-cicd" generate
 

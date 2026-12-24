@@ -745,9 +745,8 @@ def test_manual_inputs_accepted(repo):
         "bump_type": "minor", "note": "x"}))
     assert data["refused"] is None
     assert data["ignored"] == []
-    # the old `job` field and empty fields of other jobs are not noted
-    data = decide_inputs(repo, json.dumps({
-        "job": "release", "note": "x", "free": ""}))
+    # empty fields of other jobs are not noted
+    data = decide_inputs(repo, json.dumps({"note": "x", "free": ""}))
     assert data["refused"] is None and data["ignored"] == []
     assert data["jobs"][0]["needed"] is True
 
@@ -769,6 +768,7 @@ def test_manual_fields_of_other_jobs_are_ignored_and_noted(repo):
         "unknown": "u", "blank": ""}))
     assert data["refused"] is None
     assert data["ignored"] == [
+        "ignored input job (job release does not declare it)",
         "ignored input vendor (job release does not declare it)",
         "ignored input private (job release does not declare it)",
         "ignored input unknown (job release does not declare it)"]
@@ -1013,9 +1013,8 @@ ROW_JOBS = {
 
 def test_manual_workflows_are_named_for_their_jobs_and_map_both_ways(repo):
     """Each job that allows manual runs has a workflow of its own, named by
-    the job's row name, that passes the bare config key to decide; the row
-    name (what the single Manual workflow's dropdown of 0.4 passed) still
-    names the job, and the bare key does. A job without `name` and two jobs
+    the job's row name, that passes the config key to decide; only the key
+    names the job, its row name is an unknown job. A job without `name` and two jobs
     sharing an input are both covered."""
     setup_repo(repo, jobs=ROW_JOBS)
     repo.install_tool()
@@ -1033,17 +1032,15 @@ def test_manual_workflows_are_named_for_their_jobs_and_map_both_ways(repo):
         assert '        description: ""\n' in form
     assert not (repo.path / ".github/workflows/git-cicd-manual-lint.yml"
                 ).exists()
-    assert not (repo.path / ".github/workflows/git-cicd-manual.yml").exists()
     config = git_cicd.load_config(str(repo.path))
     for row, key in zip(rows, ("update-vendored", "release")):
-        # option -> job, and job -> option
-        assert git_cicd.manual_job_key(config, "repo", row) == key
         assert git_cicd.job_row(config, "repo", key) == row
-        for value in (row, key):
-            data, jobs = decide_manual(repo, value)
-            assert data["job"] == key and data["refused"] is None
-            assert jobs[key]["needed"] is True
-            assert [n for n, j in jobs.items() if j["needed"]] == [key]
+        data, jobs = decide_manual(repo, key)
+        assert data["job"] == key and data["refused"] is None
+        assert [n for n, j in jobs.items() if j["needed"]] == [key]
+        data, jobs = decide_manual(repo, row)
+        assert data["refused"].startswith(f"unknown job {row!r}")
+        assert not any(j["needed"] for j in jobs.values())
 
 
 @pytest.mark.parametrize("value,reason", [
@@ -1061,27 +1058,17 @@ def test_manual_values_the_form_does_not_offer_are_refused(repo, value,
     assert not any(j["needed"] for j in jobs.values())
 
 
-def test_manual_row_name_uses_the_configured_repository(repo):
-    setup_repo(repo, jobs=ROW_JOBS, repository="medici")
-    data, jobs = decide_manual(repo, "Ship It / medici:release")
-    assert data["job"] == "release" and jobs["release"]["needed"] is True
-    data, _ = decide_manual(repo, "Ship It / repo:release")
-    assert data["refused"].startswith("unknown job")
-
-
-def test_run_job_maps_a_row_name_to_its_job(repo):
+def test_run_job_takes_the_config_key_only(repo):
     setup_repo(repo, jobs=ROW_JOBS)
     head = repo.git("rev-parse", "HEAD")
-    result = repo.run("run-job", "Ship It / repo:release", "--trigger=manual",
-                      "--target=main", "--source=main", f"--base={head}",
-                      f"--head={head}")
+    facts = ["--trigger=manual", "--target=main", "--source=main",
+             f"--base={head}", f"--head={head}"]
+    result = repo.run("run-job", "release", *facts)
     assert result.returncode == 0, result.stderr
     assert "==> git-cicd: job release: passed" in result.stdout
-    result = repo.run("run-job", "Ship It / x:release", "--trigger=manual",
-                      "--target=main", "--source=main", f"--base={head}",
-                      f"--head={head}")
+    result = repo.run("run-job", "Ship It / repo:release", *facts)
     assert result.returncode == 2
-    assert "unknown job 'Ship It / x:release'" in result.stderr
+    assert "unknown job 'Ship It / repo:release'" in result.stderr
 
 
 # ── manual: who may start a run (manual_role) ───────────────────────────────

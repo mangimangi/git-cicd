@@ -30,7 +30,7 @@ JOBS = ROOT / "templates" / "jobs.json"
 PKG = ".vendored/pkg/git-vendored"
 SCRIPTS = ("update-vendored.sh", "remove-vendored.sh",
            "update-vendored-workspace")
-# The include line the README gives: update-vendored reads private vendors
+# The include line docs/jobs.md gives: update-vendored reads private vendors
 # with CICD_READ_TOKEN (gcd-56ee.7); both propose with CICD_WRITE_TOKEN.
 # update-vendored-workspace reads the workspace's repositories and their
 # vendors' sources with CICD_READ_TOKEN and starts update-vendored in them
@@ -169,7 +169,7 @@ def test_the_two_jobs():
     assert update["name"] == "Update Vendored"
     assert update["on"] == []
     assert update["branches"] == ["main"]
-    # the read token reads private vendors and their dependencies
+    # the read token reads private vendors
     assert update["secrets"] == ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]
     assert update["steps"] == [f"{PKG}/update-vendored.sh"]
     inputs = update["inputs"]
@@ -200,35 +200,10 @@ def test_the_scripts_are_executable(script):
 def test_no_git_vendored_command_reads_them():
     """The tools are not married: nothing in the commands git-vendored
     installs names the shipped jobs or their scripts."""
-    for name in ("install", "remove", "check", "audit", "feedback"):
+    for name in ("install", "remove", "check", "audit"):
         text = (ROOT / "templates" / name).read_text()
         for shipped in ("jobs.json",) + SCRIPTS:
             assert shipped not in text, f"templates/{name} names {shipped}"
-
-
-def test_readme_gives_the_include_line():
-    readme = (ROOT / "README.md").read_text()
-    assert "## The jobs git-vendored ships" in readme
-    line = ('"include": [{"path": ".vendored/pkg/git-vendored/jobs.json", '
-            '"jobs": {"update-vendored": {"secrets": ["CICD_WRITE_TOKEN", '
-            '"CICD_READ_TOKEN"]}, '
-            '"remove-vendored": {"secrets": ["CICD_WRITE_TOKEN"]}}}]')
-    assert line in readme
-
-
-def test_readme_gives_the_workspace_include_line():
-    """The README's section on update-vendored-workspace gives the line a
-    workspace writes: the three jobs, the workspace job limited to exactly
-    its two secrets, and that line is valid for git-cicd."""
-    readme = (ROOT / "README.md").read_text()
-    assert "### `update-vendored-workspace`" in readme
-    line = json.dumps({"path": f"{PKG}/jobs.json", "jobs": LIMIT})
-    assert f'"include": [{line}]' in readme
-    for needed in ("git-cicd.workspace.json", "git-cicd workspace list",
-                   "`<package>/vX.Y.Z`", "`defect` or `eol`",
-                   "CICD_READ_TOKEN", "CICD_WRITE_TOKEN", "`everywhere`",
-                   "`23 7 * * *`"):
-        assert needed in readme, needed
 
 
 def test_the_file_names_its_source():
@@ -286,24 +261,8 @@ def test_a_workspace_can_take_the_workspace_job_by_hand_only(tmp_path):
     assert "git-cicd-manual-update-vendored-workspace.yml" in texts
 
 
-def test_readme_gives_the_by_hand_only_line():
-    readme = (ROOT / "README.md").read_text()
-    assert ('"update-vendored-workspace": {"secrets": ["CICD_READ_TOKEN", '
-            '"CICD_WRITE_TOKEN"], "on": []}') in readme
-    assert "<name> / git-vendored:<job>" in readme
-
-
 WEEKLY = {"secrets": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"], "on": ["cron"],
           "cron": "17 6 * * 1"}
-
-
-def test_readme_gives_the_weekly_line():
-    """The README's weekly update-vendored line (git-cicd 0.10.0's limit
-    on and cron), as written."""
-    readme = (ROOT / "README.md").read_text()
-    assert ('"update-vendored": {"secrets": ["CICD_WRITE_TOKEN", '
-            '"CICD_READ_TOKEN"], "on": ["cron"], "cron": "17 6 * * 1"}'
-            ) in readme
 
 
 def test_the_weekly_line_schedules_update_vendored(tmp_path):

@@ -98,8 +98,7 @@ def git(*args):
 def _fresh_run(monkeypatch, tmp_path):
     inst._LABELS_READ.clear()
     for name in (inst.HANDOVER_ENV, "VENDORED_PRIVATE", "VENDORED_VENDOR",
-                 "VENDORED_VERSION", inst.NO_REGENERATE_ENV,
-                 "GITHUB_HEAD_REF", "CICD_SOURCE_BRANCH"):
+                 "VENDORED_VERSION", "GITHUB_HEAD_REF", "CICD_SOURCE_BRANCH"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("FAKE_CICD_LOG", str(tmp_path / "cicd.log"))
     monkeypatch.setenv("FAKE_CICD_MODE", "write")
@@ -277,26 +276,6 @@ class TestInstall:
         install(monkeypatch, "all")
         assert calls(tmp_path) == []
 
-    def test_the_test_switch_runs_nothing(
-            self, vendor_repo, adopter, monkeypatch, tmp_path, capsys):
-        with_git_cicd(adopter)
-        monkeypatch.setenv(inst.NO_REGENERATE_ENV, "1")
-        repo = make_vendor(vendor_repo, "tool")
-        install(monkeypatch, repo.url)
-        assert calls(tmp_path) == []
-        assert (f"git-cicd generate: not run ({inst.NO_REGENERATE_ENV} is "
-                "set, for a test)") in capsys.readouterr().out
-
-    def test_a_post_install_only_reexec_runs_it(
-            self, vendor_repo, adopter, monkeypatch, tmp_path):
-        with_git_cicd(adopter)
-        repo = make_vendor(vendor_repo, "tool")
-        install(monkeypatch, repo.url)
-        (tmp_path / "cicd.log").unlink()
-        install(monkeypatch, "tool", "--post-install-only")
-        assert calls(tmp_path) == [f"{adopter}|generate"]
-
-
 class TestGitCicdItself:
     def test_git_cicd_installed_last_is_not_run_again(
             self, vendor_repo, adopter, monkeypatch, tmp_path, capsys):
@@ -381,17 +360,6 @@ class TestInstallFailure:
         body = body_of(recorded)
         assert "- beta: could not be read" in body
         assert "### Workflows not regenerated" in body
-
-    def test_failing_generate_in_a_post_install_only_reexec(
-            self, vendor_repo, adopter, monkeypatch, tmp_path):
-        with_git_cicd(adopter)
-        repo = make_vendor(vendor_repo, "tool")
-        install(monkeypatch, repo.url)
-        monkeypatch.setenv("FAKE_CICD_MODE", "fail")
-        with pytest.raises(SystemExit) as exc:
-            install(monkeypatch, "tool", "--post-install-only")
-        assert exc.value.code == 1
-
 
 # ── removal ───────────────────────────────────────────────────────────────
 
@@ -479,15 +447,6 @@ class TestRegenerateWorkflows:
         assert module.regenerate_workflows() is None
         assert calls(tmp_path) == []
         assert capsys.readouterr().out == ""
-
-    def test_the_test_switch(self, module, adopter, monkeypatch, tmp_path,
-                             capsys):
-        with_git_cicd(adopter)
-        monkeypatch.setenv(module.NO_REGENERATE_ENV, "yes")
-        assert module.regenerate_workflows() is None
-        assert calls(tmp_path) == []
-        assert "not run (GIT_VENDORED_NO_REGENERATE is set, for a test)" in \
-            capsys.readouterr().out
 
     def test_no_change(self, module, adopter, monkeypatch, tmp_path, capsys):
         with_git_cicd(adopter)

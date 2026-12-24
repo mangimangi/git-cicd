@@ -3,7 +3,7 @@
   "name": "git-vendored",
   "summary": "Installs, updates, removes and protects the vendored tools under .vendored/.",
   "config": [
-    {"path": ".vendored/config.json", "description": "the vendors a repository has"}
+    {"path": ".vendored/config.json", "description": "the vendor list of older installs"}
   ],
   "jobs": "templates/jobs.json",
   "commands": [
@@ -11,15 +11,14 @@
     {"name": "check", "help": "docs/cli.md"},
     {"name": "remove", "help": "docs/cli.md"},
     {"name": "audit", "help": "docs/cli.md"},
-    {"name": "feedback", "help": "docs/cli.md"},
     {"name": "update-vendored-workspace", "help": "docs/cli.md"},
     {"name": "check-vendor-contract", "help": "docs/cli.md"}
   ],
   "files": [
-    {"path": ".vendored/config.json", "access": "rw",
-     "format": "JSON, {vendors}", "description": "the vendor list"},
+    {"path": ".vendored/config.json", "access": "rw", "optional": true,
+     "format": "JSON, {vendors}", "description": "the vendor list of older installs; install refuses one that lists vendors"},
     {"path": ".vendored/configs/<vendor>.json", "access": "rw",
-     "format": "JSON, the vendor's config", "description": "a vendor's config and _vendor block"},
+     "format": "JSON, the vendor's config", "description": "the repository's config of a vendor"},
     {"path": ".vendored/manifests/<vendor>.version", "access": "rw",
      "format": "one line, X.Y.Z", "description": "the installed version"},
     {"path": ".vendored/manifests/<vendor>.commit", "access": "rw",
@@ -30,8 +29,6 @@
      "format": "JSON, registry fields", "description": "where a vendor comes from"},
     {"path": ".vendored/manifests/<vendor>.schema", "access": "rw", "optional": true,
      "format": "JSON, fields format", "description": "the vendor's config schema"},
-    {"path": ".vendored/manifests/<vendor>.deps", "access": "rw", "optional": true,
-     "format": "JSON", "description": "a vendor's resolved dependencies"},
     {"path": ".vendored/pkg/<vendor>/", "access": "w",
      "format": "the vendor's files", "description": "an installed vendor"},
     {"path": ".vendored/install", "access": "w", "description": "the installed commands"},
@@ -46,11 +43,10 @@
     {"name": "CICD_INPUT_<NAME>", "owner": "git-cicd", "access": "r"},
     {"name": "GITHUB_TOKEN", "owner": "git-cicd", "access": "r"},
     {"name": "GITHUB_OUTPUT", "owner": "git-cicd", "access": "r"},
-    {"name": "VENDORED_OVERRIDES", "access": "r", "description": "dependency overrides; blocks releases"},
+    {"name": "VENDORED_OVERRIDES", "access": "r", "description": "vendors installed at an unreleased ref, for one run; blocks releases"},
     {"name": "VENDORED_VENDOR", "access": "r", "description": "the vendor to install"},
     {"name": "VENDORED_VERSION", "access": "r", "description": "the version to install"},
     {"name": "VENDORED_PRIVATE", "access": "r", "description": "the vendor repository is private"},
-    {"name": "GIT_VENDORED_NO_REGENERATE", "access": "r", "description": "skip regenerating workflows"},
     {"name": "GIT_VENDORED_HANDOVER", "access": "rw", "description": "set by install for its own handover"},
     {"name": "GIT_CICD", "access": "r", "description": "the git-cicd to start runs with"},
     {"name": "GH_TOKEN", "access": "r", "description": "a GitHub token gh reads"},
@@ -59,5 +55,10 @@
     {"name": "GITHUB_BASE_REF", "access": "r", "description": "a pull request's target branch"}
   ],
   "requires": "git-host.requires.json",
-  "docs": ["README.md", "docs/README.md", "docs/adoption.md", "docs/vendor-install-dir-guide.md"]
+  "docs": [
+    "README.md", "docs/adding.md", "docs/updating.md", "docs/removing.md", "docs/jobs.md",
+    "docs/tokens.md", "docs/labels.md", "docs/overrides.md", "docs/protection.md",
+    "docs/registry.md", "docs/layout.md", "docs/writing-a-vendor.md", "docs/refused-install.md",
+    "docs/cli.md"
+  ]
 }

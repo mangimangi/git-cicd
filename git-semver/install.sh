@@ -3,10 +3,10 @@
 # installer of the package git-semver of mangimangi/git-cicd
 #
 # git-semver is the package git-semver/ of mangimangi/git-cicd, released as
-# the tags git-semver/vX.Y.Z of that repository. git-vendored (0.4.0 or
-# later) runs this installer for the vendor address
-# mangimangi/git-cicd:git-semver, as `bash <checkout>/git-semver/install.sh
-# <version>`, with VENDOR_CHECKOUT set to the checkout.
+# the tags git-semver/vX.Y.Z of that repository. git-vendored runs this
+# installer for the vendor address mangimangi/git-cicd:git-semver, as
+# `bash <checkout>/git-semver/install.sh <version>`, with VENDOR_CHECKOUT set
+# to the checkout.
 #
 # Usage:
 #   install.sh <version>
@@ -29,9 +29,11 @@
 #   VENDOR_CHECKOUT    - A checkout of the repository at the version (its
 #                        root; optional, set by git-vendored): files are
 #                        copied from its git-semver/ (no gh, no curl)
-#   GH_TOKEN           - Without VENDOR_CHECKOUT: used for gh api downloads
-#                        (required for private repos). Falls back to curl
-#                        for public repos when not set.
+#   GITHUB_TOKEN, GH_TOKEN - Without VENDOR_CHECKOUT: the first set is the
+#                        token for gh api downloads (the order git-vendored
+#                        reads a public vendor with; handed to gh as
+#                        GH_TOKEN). With neither, files come by curl (public
+#                        repos only).
 #
 # Behavior:
 #   - Always updates: git-semver (core script), release, git-host.requires.json,
@@ -48,11 +50,6 @@ PACKAGE=git-semver
 SEMVER='[0-9]+\.[0-9]+\.[0-9]+'
 NAME='[a-uw-z0-9][a-z0-9._-]*'  # not v...: a v glued onto a tag (vgit-semver/v0.6.0) is no tag
 GIVEN="${VENDOR_REF:-${1:?Usage: install.sh <version>}}"
-# git-vendored before 0.4.0 passes a package's tag <name>/vX.Y.Z as $1 and
-# v<tag> as VENDOR_REF (vgit-semver/v0.6.0, not a ref): the tag is $1
-if [ "${VENDOR_REF:-}" = "v${1:-}" ] && [[ "${1:-}" =~ ^$NAME/v$SEMVER$ ]]; then
-    GIVEN="$1"
-fi
 # TAG: the tag (or commit) of the repository to install from; VERSION: what
 # is recorded. Both checked, never glued onto the string given.
 if [[ "$GIVEN" =~ ^v?($SEMVER)$ ]]; then
@@ -81,7 +78,8 @@ INSTALL_DIR="${VENDOR_INSTALL_DIR:?VENDOR_INSTALL_DIR is required}"
 
 # File helper - a path of the package (relative to git-semver/ of the
 # repository): copied from VENDOR_CHECKOUT when it is a directory, else
-# downloaded at $TAG: gh api when GH_TOKEN is set, curl otherwise
+# downloaded at $TAG: gh api when GITHUB_TOKEN or GH_TOKEN is set (in that
+# order), curl otherwise
 fetch_file() {
     local repo_path="$PACKAGE/$1"
     local dest="$2"
@@ -93,8 +91,8 @@ fetch_file() {
             return 1
         fi
         cat "$VENDOR_CHECKOUT/$repo_path" > "$dest"
-    elif [ -n "${GH_TOKEN:-}" ] && command -v gh &>/dev/null; then
-        gh api "repos/$SEMVER_REPO/contents/$repo_path?ref=$ref" --jq '.content' | base64 -d > "$dest"
+    elif [ -n "${GITHUB_TOKEN:-${GH_TOKEN:-}}" ] && command -v gh &>/dev/null; then
+        GH_TOKEN="${GITHUB_TOKEN:-${GH_TOKEN:-}}" gh api "repos/$SEMVER_REPO/contents/$repo_path?ref=$ref" --jq '.content' | base64 -d > "$dest"
     else
         local base="https://raw.githubusercontent.com/$SEMVER_REPO"
         if [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then
@@ -126,12 +124,9 @@ INSTALLED_FILES+=("$INSTALL_DIR/release")
 fetch_file "git-host.requires.json" "$INSTALL_DIR/git-host.requires.json"
 INSTALLED_FILES+=("$INSTALL_DIR/git-host.requires.json")
 
-# The git-cicd jobs git-semver ships (README, "The jobs git-semver ships")
+# The git-cicd jobs git-semver ships (docs/jobs.md)
 fetch_file "templates/jobs.json" "$INSTALL_DIR/jobs.json"
 INSTALLED_FILES+=("$INSTALL_DIR/jobs.json")
-
-# Clean up old script names from prior versions
-rm -f "$INSTALL_DIR/bump-and-release" "$INSTALL_DIR/semver"
 
 echo "Installed git-semver v$VERSION"
 

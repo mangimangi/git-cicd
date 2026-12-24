@@ -40,7 +40,6 @@ REGISTRY = {
     "install_branch": "chore/install-git-vendored",
     "protected": [".vendored/**", ".github/workflows/install-vendored.yml",
                   ".github/workflows/check-vendor.yml"],
-    "allowed": [".vendored/config.json"],
 }
 
 
@@ -170,18 +169,21 @@ def test_bootstrap_installs_what_0_4_1_installs_and_registers_the_package(
         result.stdout
     manifest = ".vendored/manifests/git-vendored.files"
     # what 0.4.1 installs, and the step of update-vendored-workspace, shipped
-    # since 0.7.0 (gcd-f993.1)
+    # since 0.7.0 (gcd-f993.1), without feedback, gone in 0.10.0 (gcd-1342)
     added = ".vendored/pkg/git-vendored/update-vendored-workspace"
+    gone = ".vendored/feedback"
     assert (path / manifest).read_text().splitlines() == sorted(
-        (before / manifest).read_text().splitlines() + [added])
+        {*(before / manifest).read_text().splitlines(), added} - {gone})
     assert (path / ".vendored/manifests/git-vendored.version").read_text() \
         == "0.5.0\n"
+    # 0.4.1 also created .vendored/config.json, which nothing needs now;
     # the registry, and the commit installed (gcd-dd2d.3), 0.4.1 wrote neither
     registered = {".vendored/manifests/git-vendored.registry",
                   ".vendored/configs/git-vendored.json",
                   ".vendored/manifests/git-vendored.commit"}
     assert set(_installed_files(path)) - registered == \
-        set(_installed_files(before)) | {added}
+        (set(_installed_files(before)) | {added}) - {".vendored/config.json",
+                                                     gone}
     assert not registered & set(_installed_files(before))
     assert _registry(path) == REGISTRY
     assert json.loads(

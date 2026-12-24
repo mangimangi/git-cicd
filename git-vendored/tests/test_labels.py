@@ -475,7 +475,7 @@ class TestAll:
                             lambda *a, **k: prs.append(a))
         with pytest.raises(SystemExit):
             _main(monkeypatch, "all", "--version", "1.1.0", "--pr")
-        ((results, skipped),) = prs
+        ((results, _, skipped),) = prs
         assert [r["vendor"] for r in results] == ["other"]
         assert skipped == ["tool 1.1.0: refused, a publisher's label rules "
                            "it out"]
@@ -486,15 +486,3 @@ class TestAll:
         _main(monkeypatch, "all")
         assert version(adopter, "tool") == "1.2.0"
         assert version(adopter, "other") == "1.2.0"
-
-    def test_dep_auto_installed_at_latest_follows_the_rule(
-            self, vendor_repo, adopter, monkeypatch, capsys):
-        dep, _ = make_tool(vendor_repo, "dep")
-        label(dep, {"v1.2.0": [("eol", "old", None)]})
-        repo, _ = make_tool(vendor_repo, versions=("1.0.0",))
-        repo.write("deps.json", json.dumps({"dep": {"repo": dep.url}}))
-        repo.commit("deps")
-        repo.tag("v2.0.0")
-        _main(monkeypatch, repo.url, "--deps", "install")
-        assert version(adopter, "dep") == "1.1.0"
-        assert "passed over 1.2.0" in capsys.readouterr().out

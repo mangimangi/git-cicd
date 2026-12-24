@@ -1,5 +1,49 @@
 # Changelog
 
+## [0.10.1] - 2026-12-24
+
+### Changed
+- The README is an introduction; its reference is one page per subject under `docs/`, with the vendor contract in `docs/writing-a-vendor.md` in place of `docs/adoption.md` and `docs/vendor-install-dir-guide.md`. No behaviour changes (gcd-0c92)
+
+## [0.10.0] - 2026-12-24
+
+### Upgrading
+- Nothing changes for a repository that used none of the removed features. The update deletes `.vendored/feedback` and takes `--deps=install`, which has no meaning any more, out of an installed `.github/workflows/install-vendored.yml`.
+- A script or workflow of your own that calls `.vendored/install` with `--deps` drops the option: after the update it is refused (`unrecognized arguments`). The update itself still works from such a call: an option the target version does not have is ignored in the run handed over to it, with one `::warning::`.
+- The registry fields `dogfood`, `support` and `dependency_mode`, and a vendor's `deps.json` and `hooks/post-install.sh`, are ignored. The next update of a vendor that ships its registry drops the fields; until then `.vendored/check` treats them as any unknown field, protected.
+- A vendor another one needs is installed by its own address, `.vendored/install <address>`.
+- The bootstrap (`install.sh`) run by hand over an earlier install does not delete `.vendored/feedback`; delete it, or run `.vendored/install all`.
+
+### Removed
+- The registry field `dogfood`: every vendor is given `VENDOR_INSTALL_DIR`, `.vendored/pkg/<vendor>` (gcd-1342)
+- The registry field `support` and the command `.vendored/feedback` (gcd-1342)
+- Post-install hooks (`hooks/post-install.sh`) and the stamp `.vendored/manifests/<vendor>.post-installed` (gcd-1342)
+- Dependencies between vendors: `deps.json`, `.vendored/install --deps`, the registry field `dependency_mode`, `.vendored/manifests/<vendor>.deps`, and the warning of `.vendored/remove` that another vendor depends on the one removed (gcd-1342)
+
+### Changed
+- `.vendored/install all` installs git-vendored first, then the other vendors by name; `--list` prints that order. Before, it was by name, after each vendor's dependencies (gcd-1342)
+- An update deletes the files under `.vendored/` that the vendor's previous manifest listed and the installed version does not ship, naming them in one line; before, they stayed, listed nowhere. Files another vendor lists, `.vendored/configs/`, `.vendored/manifests/` and files outside `.vendored/` are kept (gcd-1342)
+
+## [0.9.0] - 2026-12-24
+
+### Upgrading
+- Nothing to do where every vendor has its `.vendored/manifests/<vendor>.registry`, as 0.8.0 leaves it. An empty `.vendored/config.json` (`{}` or `{"vendors": {}}`) is ignored; it may be deleted.
+- A `.vendored/config.json` that lists vendors stops every run in one line, before anything is written: `::error::.vendored/config.json lists vendors (tool), a registry no longer read. Nothing was changed. Remove the registration, if there is one, and bootstrap from mangimangi/git-cicd (git-vendored's README, "An install that is refused")`. The bootstrap (`install.sh`) refuses it too.
+- A vendor whose registry is only in `.vendored/configs/<vendor>.json` (a `_vendor` block, or a `repo` at its top level) is no longer registered: add it again by its address.
+- `.vendored/install --pr` opens its pull request into the branch the run started from, no longer always into `main`, and is refused with HEAD detached. A job that checks out a commit instead of a branch checks out the branch.
+
+### Removed
+- `.vendored/config.json` as a registry: the split into per-vendor files, every fallback that read it, and its creation by `install.sh` (gcd-a00c)
+- The merge of `.<vendor>/config.json` into `.vendored/configs/<vendor>.json`, and the guess of a vendor's installed version from its `allowed` and `protected` patterns (gcd-a00c)
+- `_vendor` and a top-level `repo` in `.vendored/configs/<vendor>.json` as places a registry is read from. A `_vendor` block stays the way a package's `install.sh` hands its registry over (gcd-a00c)
+- `--post-install-only` and the re-exec of a newly installed `.vendored/install`: the handover already runs the target version's installer (gcd-a00c)
+- The test-only variable `GIT_VENDORED_NO_REGENERATE` (gcd-a00c)
+- `install.sh`: the version form of git-vendored before 0.4.0, and the clean-up of `.vendored/add`, `.vendored/update` and `.vendored/.version` (gcd-a00c)
+
+### Fixed
+- `.vendored/install --pr` opened its pull request into a fixed `main`; it goes into the branch the run started from, as `.vendored/remove --pr`'s does (gcd-a00c)
+- `check-vendor-contract` runs the vendor's installer in a git repository, as every real install does, so it passes for `mangimangi/git-cicd:git-cicd` (gcd-a00c)
+
 ## [0.8.0] - 2026-12-23
 
 ### Removed
@@ -37,7 +81,7 @@
 ## [0.7.5] - 2026-12-22
 
 ### Fixed
-- fixed: `.vendored/check` matches `protected` and `allowed` patterns (and a manifest's or registry's paths) with one path matcher, stated in its docstring and in README, "Protection Rules" ([path patterns](README.md#path-patterns)): `*` matches any characters within one path segment (never `/`), `?` one character other than `/`, `**` any number of segments (a trailing `dir/**` everything under `dir`; a `**/` segment may also match no directory, so `docs/**/*.md` matches `docs/a.md`), everything else literal, the pattern matching the whole path. There is no fallback to the file's name: before, a pattern with `**` that did not match was tried again on the file's basename, so `a/**/b/**/x.py` matched `a/d/x.py` (idea check-double-star-over-match). `fnmatch` is no longer used (gcd-4f9f.3)
+- fixed: `.vendored/check` matches `protected` and `allowed` patterns (and a manifest's or registry's paths) with one path matcher, stated in its docstring and in its documentation ([path patterns](docs/protection.md#path-patterns)): `*` matches any characters within one path segment (never `/`), `?` one character other than `/`, `**` any number of segments (a trailing `dir/**` everything under `dir`; a `**/` segment may also match no directory, so `docs/**/*.md` matches `docs/a.md`), everything else literal, the pattern matching the whole path. There is no fallback to the file's name: before, a pattern with `**` that did not match was tried again on the file's basename, so `a/**/b/**/x.py` matched `a/d/x.py` (idea check-double-star-over-match). `fnmatch` is no longer used (gcd-4f9f.3)
 
 ### Changed
 - changed: `*` no longer crosses `/`: `.vendored/*` does not match `.vendored/a/b`, and `.github/workflows/git-cicd-*.yml` matches `.github/workflows/git-cicd-open.yml` but not `.github/workflows/git-cicd-x/y.yml`; a pattern ending in `/` (`tools/**/`) names directories, so it matches no file (use `tools/**`). Every shipped registry pattern (`.vendored/**`, `.vendored/pkg/<package>/**`, `.vendored/configs/<file>.json`, `.github/workflows/git-cicd-*.yml`, `.pearls/**`) means the same as before; a registry whose `protected` relied on `dir/*` reaching nested files matters only for a vendor without a manifest, the only case `protected` is read (gcd-4f9f.3)
@@ -115,7 +159,7 @@
 - fixed: the shipped `update-vendored` job declares `CICD_READ_TOKEN` beside `CICD_WRITE_TOKEN`, so under git-cicd a private vendor and a private vendor's dependencies are read with the read token; before, the job never saw it and read them with the write token, and a repository giving only a read token to its private vendors could not update them. The include line takes `{"update-vendored": {"secrets": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]}}` (gcd-56ee.7)
 
 ### Upgrading
-- An include line that limits `update-vendored` to `["CICD_WRITE_TOKEN"]` must be widened to `{"update-vendored": {"secrets": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]}}` (in `.vendored/configs/git-cicd.json`, then `git-cicd generate`), before the update or on its pull request (README, "Upgrading to 0.6.0"). A limit wider than the job asks for is allowed, so it can be widened while 0.5.x is installed. Without it the update still installs 0.6.0 and opens its pull request, but `git-cicd generate` refuses (`secret CICD_READ_TOKEN is not in the include line's limit`), the pull request carries a "Workflows not regenerated" section quoting that, and the run exits non-zero until the line is widened. git-vendored does not edit git-cicd's config or read the jobs files it ships (README, "The tools are not married"); declaring the secret needs no `CICD_READ_TOKEN` to be set (gcd-56ee.12)
+- An include line that limits `update-vendored` to `["CICD_WRITE_TOKEN"]` must be widened to `{"update-vendored": {"secrets": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]}}` (in `.vendored/configs/git-cicd.json`, then `git-cicd generate`), before the update or on its pull request. A limit wider than the job asks for is allowed, so it can be widened while 0.5.x is installed. Without it the update still installs 0.6.0 and opens its pull request, but `git-cicd generate` refuses (`secret CICD_READ_TOKEN is not in the include line's limit`), the pull request carries a "Workflows not regenerated" section quoting that, and the run exits non-zero until the line is widened. git-vendored does not edit git-cicd's config or read the jobs files it ships; declaring the secret needs no `CICD_READ_TOKEN` to be set (gcd-56ee.12)
 
 - `ci/check-install.sh`: the regenerate cases' scratch include line limits `update-vendored` to `["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]`, the line the README gives; the new case `regenerate-old-limit` updates a scratch with the old limit `["CICD_WRITE_TOKEN"]` and proves what such an adopter sees: 0.6.0 installed, the run non-zero with git-cicd's refusal naming `CICD_READ_TOKEN` and the installer's "could not be regenerated", then the line widened, `generate`, `git-cicd verify` and `.vendored/check` passing (gcd-56ee.11)
 

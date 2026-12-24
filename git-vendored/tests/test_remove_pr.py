@@ -214,25 +214,6 @@ class TestProposes:
             env={**env, "CICD_SOURCE_BRANCH": "chore/elsewhere"})
         assert result.returncode != 0
 
-    def test_removal_with_post_installed_passes_the_vendor_check(
-            self, repo, gh, monkeypatch, capsys):
-        """The installer's .post-installed stamp is removed with the vendor,
-        so the check finds nothing left (gv-38d8.6)."""
-        write(repo, ".vendored/manifests/tool.post-installed", "1.2.3\n")
-        git(repo, "add", "-A")
-        git(repo, "commit", "-q", "-m", "post-installed")
-        git(repo, "push", "-q", "origin", "main")
-        run_main(monkeypatch, "tool", "--pr")
-        assert ".vendored/manifests/tool.post-installed" not in \
-            pushed_files(repo)
-        git(repo, "checkout", "-q", BRANCH)
-        env = {k: v for k, v in os.environ.items()
-               if k not in ("CICD_SOURCE_BRANCH", "GITHUB_HEAD_REF")}
-        result = subprocess.run(
-            [sys.executable, str(CHECK), "--base", "main"], cwd=str(repo),
-            capture_output=True, text=True, env=env)
-        assert result.returncode == 0, result.stdout + result.stderr
-
     def test_base_is_the_starting_branch(self, repo, gh, monkeypatch):
         git(repo, "checkout", "-q", "-b", "plan/x")
         run_main(monkeypatch, "tool", "--pr")
@@ -512,8 +493,7 @@ SHARED = ("WRITE_TOKEN_ENV", "OVERRIDES_ENV", "overrides_value",
           "WORKFLOWS_DIR", "write_token", "overrides_set",
           "staged_workflow_files", "unstage_workflow_files", "_auth_env",
           "_auth_header", "_scrub", "_push_url", "push_branch", "_gh_env",
-          "open_pull_request", "GIT_CICD_PROGRAM", "GIT_CICD_CONFIG",
-          "NO_REGENERATE_ENV", "git_cicd_installed", "workflow_snapshot",
+          "open_pull_request", "GIT_CICD_PROGRAM", "GIT_CICD_CONFIG", "git_cicd_installed", "workflow_snapshot",
           "regenerate_workflows", "regeneration_note")
 
 
