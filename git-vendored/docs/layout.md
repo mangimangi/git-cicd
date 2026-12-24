@@ -17,19 +17,10 @@ git-vendored's own files under `pkg/git-vendored/` are [the jobs it ships](jobs.
 `git-host.requires.json`, what it [requires of the host](tokens.md#what-the-host-must-provide). Everything but
 `configs/` is [protected](protection.md).
 
+git-vendored installs nothing outside `.vendored/`. What runs an update or the check is [a job](jobs.md) of git-cicd, or
+your own, calling the commands.
+
 Data a tool keeps, such as an issue tracker's records, is not under `.vendored/`; it stays where the tool puts it.
-
-## The two workflows
-
-The first install adds two GitHub workflows, for a repository that does not use git-cicd:
-
-| Workflow | What it does | The git-cicd job instead |
-|---|---|---|
-| `install-vendored.yml` | runs `.vendored/install all --pr` on Mondays at 09:00 UTC, and by hand | [`update-vendored`](jobs.md) |
-| `check-vendor.yml` | runs `.vendored/check` on every pull request | [`check-vendored`](protection.md) |
-
-It leaves out one whose job git-cicd's config already runs. Later installs never add them, so delete the ones you
-replaced.
 
 ## Checking the configs
 

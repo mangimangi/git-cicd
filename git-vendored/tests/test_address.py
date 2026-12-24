@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import make_suite
+from conftest import make_suite, printed
 
 ROOT = Path(__file__).parent.parent
 
@@ -133,7 +133,7 @@ class TestRegisteredVendorForRepo:
             inst.registered_vendor_for_repo("o/repo", self.VENDORS,
                                             name="other", package="a")
         assert exc_info.value.code == 1
-        out = capsys.readouterr().out
+        out = printed(capsys)
         assert "Vendor 'a' is already registered for o/repo:a" in out
         assert "'other'" in out
 
@@ -142,7 +142,7 @@ class TestRegisteredVendorForRepo:
         with pytest.raises(SystemExit):
             inst.registered_vendor_for_repo("o/repo", vendors, package="a")
         assert ("Vendor 'a' is already registered for o/other:a, not "
-                "o/repo:a.") in capsys.readouterr().out
+                "o/repo:a.") in printed(capsys)
 
     def test_run_vendors_for_a_new_package(self):
         class Args:
@@ -275,7 +275,7 @@ class TestTwoPackages:
         with pytest.raises(SystemExit) as exc_info:
             _main(monkeypatch, f"{repo.url}:a", "--name", "again")
         assert exc_info.value.code == 1
-        out = capsys.readouterr().out
+        out = printed(capsys)
         assert f"Vendor 'a' is already registered for {repo.url}:a" in out
         assert "'again'" in out
         assert not (adopter / ".vendored" / "manifests"
@@ -293,7 +293,7 @@ class TestTwoPackages:
                                     str(repo.path), package="a")
         assert (f"Vendor 'first' already registered for {repo.url}:a; it "
                 "cannot be added again as 'second'.") in \
-            capsys.readouterr().out
+            printed(capsys)
 
     def test_address_of_registered_package_updates_it(
             self, vendor_repo, adopter, monkeypatch, capsys):
@@ -318,4 +318,4 @@ class TestTwoPackages:
         with pytest.raises(SystemExit) as exc_info:
             _main(monkeypatch, "owner/repo:-x")
         assert exc_info.value.code == 1
-        assert "is not a package name" in capsys.readouterr().out
+        assert "is not a package name" in printed(capsys)

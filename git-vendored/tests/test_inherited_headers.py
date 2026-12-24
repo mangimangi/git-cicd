@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pytest
 
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -137,9 +138,10 @@ class TestVendorRead:
         with pytest.raises(SystemExit) as exc_info:
             inst.list_tags(url, SENTINEL)
         assert exc_info.value.code == 1
-        lines = capsys.readouterr().out.splitlines()
-        assert lines[0] == f"::error::Cannot access repo: {url}"
-        assert "not found" in lines[1]
+        captured = capsys.readouterr()
+        assert captured.err == f"error: Cannot access repo: {url}\n"
+        lines = captured.out.splitlines()
+        assert "not found" in lines[0]
         assert "CICD_READ_TOKEN" in lines[-1]
         text = "\n".join(lines)
         assert SENTINEL not in text and _basic(SENTINEL) not in text
@@ -219,7 +221,7 @@ class TestHandover:
         assert only_the_header(seen, f"Basic {_basic(SENTINEL)}")
         captured = capsys.readouterr()
         text = captured.out + captured.err
-        assert "::error::git-vendored handover" in text
+        assert "error: git-vendored handover" in text
         assert SENTINEL not in text and _basic(SENTINEL) not in text
 
     def test_no_header_without_a_token(self, server, checkout, monkeypatch):

@@ -11,6 +11,8 @@ from unittest.mock import patch, MagicMock
 
 import pytest
 
+from conftest import printed  # noqa: E402
+
 # ── Import install script as module ───────────────────────────────────────
 
 ROOT = Path(__file__).parent.parent
@@ -518,8 +520,8 @@ class TestResolveVersion:
         with pytest.raises(SystemExit) as exc_info:
             inst.resolve_version("tool", repo.url, "3.0.0", "")
         assert exc_info.value.code == 1
-        assert (f"::error::Version 3.0.0 of tool has no tag in {repo.url}"
-                in capsys.readouterr().out)
+        assert (f"error: Version 3.0.0 of tool has no tag in {repo.url}"
+                in printed(capsys))
 
     def test_no_version_tags(self, vendor_repo, capsys):
         repo = vendor_repo()
@@ -528,8 +530,8 @@ class TestResolveVersion:
         with pytest.raises(SystemExit) as exc_info:
             inst.resolve_version("tool", repo.url, "latest", "")
         assert exc_info.value.code == 1
-        assert f"::error::{repo.url} has no version tags" in \
-            capsys.readouterr().out
+        assert f"error: {repo.url} has no version tags" in \
+            printed(capsys)
 
     def test_nonexistent_repo(self, vendor_repo, tmp_path, capsys):
         vendor_repo  # isolate git config
@@ -537,8 +539,8 @@ class TestResolveVersion:
         with pytest.raises(SystemExit) as exc_info:
             inst.resolve_version("tool", url, "latest", "s3cret")
         assert exc_info.value.code == 1
-        out = capsys.readouterr().out
-        assert f"::error::Cannot access repo: {url}" in out
+        out = printed(capsys)
+        assert f"error: Cannot access repo: {url}" in out
         assert "CICD_READ_TOKEN" in out
         assert "GH_TOKEN" not in out
         assert "s3cret" not in out
@@ -694,8 +696,8 @@ class TestRecordedCommit:
         result = inst.install_existing_vendor("tool", SAMPLE_VENDOR, "latest")
         assert result["changed"] is False
         mock_download.assert_not_called()
-        assert (f"::warning::tool: tag v1.0.0 now points at {SHA_B}, "
-                f"recorded {SHA_A}") in capsys.readouterr().out
+        assert (f"warning: tool: tag v1.0.0 now points at {SHA_B}, "
+                f"recorded {SHA_A}") in printed(capsys)
         assert inst.read_manifest_commit("tool") == SHA_A
 
     @patch("vendored_install.download_schema", return_value=None)
@@ -714,8 +716,8 @@ class TestRecordedCommit:
         result = inst.install_existing_vendor("tool", SAMPLE_VENDOR, "latest",
                                               force=True)
         assert result["changed"] is True
-        assert "::warning::tool: tag v1.0.0 now points at" in \
-            capsys.readouterr().out
+        assert "warning: tool: tag v1.0.0 now points at" in \
+            printed(capsys)
         assert inst.read_manifest_commit("tool") == SHA_B
 
     @patch("vendored_install.download_and_run_install")
@@ -727,7 +729,7 @@ class TestRecordedCommit:
         mock_resolve.return_value = res("1.0.0", commit=SHA_B)
         inst.write_manifest_version("tool", "1.0.0")
         inst.install_existing_vendor("tool", SAMPLE_VENDOR, "latest")
-        assert "::warning::" not in capsys.readouterr().out
+        assert "warning: " not in capsys.readouterr().out
 
     @patch("vendored_install.download_and_run_install")
     @patch("vendored_install.resolve_version")
@@ -738,7 +740,7 @@ class TestRecordedCommit:
         inst.write_manifest_version("tool", "1.0.0")
         inst.write_manifest_commit("tool", SHA_A)
         inst.install_existing_vendor("tool", SAMPLE_VENDOR, "latest")
-        assert "::warning::" not in capsys.readouterr().out
+        assert "warning: " not in capsys.readouterr().out
 
 
 # ── Tests: install_new_vendor (add path) ──────────────────────────────────
@@ -944,13 +946,13 @@ class TestOutputResult:
         assert "results=" in out
 
 
-# ── Tests: write_github_output ────────────────────────────────────────────
+# ── Tests: github_output ────────────────────────────────────────────
 
 class TestWriteGithubOutput:
     def test_writes_to_github_output_file(self, tmp_repo, monkeypatch):
         output_file = tmp_repo / "github_output.txt"
         monkeypatch.setenv("GITHUB_OUTPUT", str(output_file))
-        inst.write_github_output({"vendor": "tool", "changed": "true"})
+        inst.github_output({"vendor": "tool", "changed": "true"})
         content = output_file.read_text()
         assert "vendor=tool\n" in content
         assert "changed=true\n" in content
@@ -958,7 +960,7 @@ class TestWriteGithubOutput:
     def test_no_file_when_env_unset(self, tmp_repo, monkeypatch):
         monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
         output_file = tmp_repo / "github_output.txt"
-        inst.write_github_output({"vendor": "tool"})
+        inst.github_output({"vendor": "tool"})
         assert not output_file.exists()
 
     def test_single_vendor_writes_github_output(self, make_config, tmp_repo, monkeypatch, capsys):
@@ -995,7 +997,7 @@ class TestWriteGithubOutput:
         output_file = tmp_repo / "github_output.txt"
         output_file.write_text("existing=value\n")
         monkeypatch.setenv("GITHUB_OUTPUT", str(output_file))
-        inst.write_github_output({"new_key": "new_value"})
+        inst.github_output({"new_key": "new_value"})
         content = output_file.read_text()
         assert "existing=value\n" in content
         assert "new_key=new_value\n" in content
@@ -1085,8 +1087,8 @@ class TestCreatePullRequest:
                     stdout=pr_stdout, stderr=pr_stderr,
                 )
             if cmd[0] == "gh" and cmd[1] == "pr" and cmd[2] == "merge":
-                return MagicMock(returncode=0)
-            return MagicMock(returncode=0)
+                return MagicMock(returncode=0, stdout="")
+            return MagicMock(returncode=0, stdout="")
         return side_effect
 
     @patch("vendored_install.subprocess.run")
@@ -1198,7 +1200,7 @@ class TestCreatePullRequest:
                      "new_version": "2.0.0", "changed": True}]
         result = inst.create_pull_request(results, "main")
         assert result is None
-        out = capsys.readouterr().out
+        out = printed(capsys)
         assert "No changes to commit" in out
 
     @patch("vendored_install.subprocess.run")
@@ -1215,7 +1217,7 @@ class TestCreatePullRequest:
                      "new_version": "2.0.0", "changed": True}]
         result = inst.create_pull_request(results, "main")
         assert result is None
-        out = capsys.readouterr().out
+        out = printed(capsys)
         assert "PR already exists" in out
         # the reused pull request gets the title and the full body this run
         # would have opened it with, notes included (no write token here, so
@@ -1251,7 +1253,7 @@ class TestCreatePullRequest:
         with pytest.raises(SystemExit) as exc_info:
             inst.create_pull_request(results, "main")
         assert exc_info.value.code == 1
-        out = capsys.readouterr().out
+        out = printed(capsys)
         assert ("Failed to update the PR for chore/install-tool-v2.0.0: "
                 "HTTP 403 for ***") in out
         assert "gh-secret-token" not in out
@@ -1744,8 +1746,8 @@ class TestCheckoutReaders:
         with pytest.raises(SystemExit) as exc_info:
             inst.check_install_sh(str(tmp_path), "owner/tool")
         assert exc_info.value.code == 1
-        out = capsys.readouterr().out
-        assert "::error::Repo does not implement git-vendored: owner/tool" in out
+        out = printed(capsys)
+        assert "error: Repo does not implement git-vendored: owner/tool" in out
         assert "Expected install.sh at repository root." in out
         (tmp_path / "install.sh").write_text("#!/bin/bash\n")
         inst.check_install_sh(str(tmp_path), "owner/tool")
@@ -1823,7 +1825,7 @@ class TestDownloadAndRunInstall:
         captured = capsys.readouterr()
         assert "progress" in captured.out
         assert "boom" in captured.err
-        assert "install.sh failed for owner/tool (exit 3)" in captured.out
+        assert "install.sh failed for owner/tool (exit 3)" in captured.err
 
 
 # ── Tests: install_new_vendor auto-registration ──────────────────────────
@@ -1902,7 +1904,7 @@ class TestInstallNewVendorAutoRegister:
                 inst.install_new_vendor("owner/tool", "latest", "token")
         assert exc_info.value.code == 1
         mock_dl.assert_not_called()
-        assert "Vendor 'tool' is already registered." in capsys.readouterr().out
+        assert "Vendor 'tool' is already registered." in printed(capsys)
 
 
 # ── Tests: PR push failure ───────────────────────────────────────────────
@@ -2660,14 +2662,14 @@ class TestVendorArgument:
         with pytest.raises(SystemExit) as exc:
             self._run(["someone/git-cicd"])
         assert exc.value.code == 1
-        out = capsys.readouterr().out
+        out = printed(capsys)
         assert "owner/git-cicd" in out and "someone/git-cicd" in out
 
     def test_name_registered_for_other_repo_fails(self, make_config, capsys):
         make_config({"vendors": {"tool": SAMPLE_VENDOR}})
         with pytest.raises(SystemExit):
             self._run(["owner/other", "--name", "tool"])
-        out = capsys.readouterr().out
+        out = printed(capsys)
         assert "owner/tool" in out and "owner/other" in out
 
     def test_env_form(self, make_config, monkeypatch):
@@ -2702,7 +2704,7 @@ class TestVendorArgument:
         with pytest.raises(SystemExit) as exc:
             self._run([])
         assert exc.value.code == 1
-        assert "VENDORED_PRIVATE 'maybe'" in capsys.readouterr().out
+        assert "VENDORED_PRIVATE 'maybe'" in printed(capsys)
 
     def test_args_override_env(self, make_config, monkeypatch):
         make_config({"vendors": {
@@ -2741,7 +2743,7 @@ class TestVendorArgument:
         with pytest.raises(SystemExit) as exc:
             update, add, run = self._run([target])
         assert exc.value.code == 1
-        out = capsys.readouterr().out
+        out = printed(capsys)
         assert f"Invalid vendor argument {target!r}" in out
         assert problem in out
         assert "<vendor>" in out and "owner/repo" in out and "all" in out
@@ -2760,7 +2762,7 @@ class TestVendorArgument:
         monkeypatch.setenv("VENDORED_VENDOR", "")
         with pytest.raises(SystemExit):
             self._run([])
-        assert "Invalid vendor argument ''" in capsys.readouterr().out
+        assert "Invalid vendor argument ''" in printed(capsys)
 
     def test_list_unaffected_by_env(self, make_config, monkeypatch, capsys):
         make_config({"vendors": {}})
@@ -2773,7 +2775,7 @@ class TestVendorArgument:
         make_config({"vendors": {"git-cicd": NEW_CICD_VENDOR}})
         with pytest.raises(SystemExit):
             self._run([" nope "])
-        out = capsys.readouterr().out
+        out = printed(capsys)
         assert "Unknown vendor: nope" in out
         assert "Registered vendors: git-cicd" in out
 
@@ -2816,7 +2818,7 @@ class TestTokenNames:
         with pytest.raises(SystemExit) as exc:
             inst.get_auth_token(PRIVATE_VENDOR)
         assert exc.value.code == 1
-        out = capsys.readouterr().out
+        out = printed(capsys)
         assert "CICD_READ_TOKEN" in out and "CICD_WRITE_TOKEN" in out
         assert "VENDOR_PAT" not in out
 
@@ -2952,7 +2954,7 @@ class TestRequireWriteTokenInCI:
         after = sorted(p.relative_to(tmp_repo).as_posix()
                        for p in tmp_repo.rglob("*"))
         assert after == before
-        out = capsys.readouterr().out
+        out = printed(capsys)
         assert out.startswith("::error::--pr needs a CICD_WRITE_TOKEN secret "
                               "in CI: without it the pull request would be "
                               "opened with the workflow's own token")
@@ -3057,9 +3059,9 @@ class TestUnregisteredConfig:
             with pytest.raises(SystemExit) as exc_info:
                 inst.main()
         assert exc_info.value.code == 1
-        out = capsys.readouterr().out
+        out = printed(capsys)
         assert out.splitlines() == [
-            "::error::'git-cicd' is not a registered vendor: "
+            "error: 'git-cicd' is not a registered vendor: "
             ".vendored/configs/git-cicd.json has no registry"]
         assert own.read_bytes() == before
 
@@ -3067,5 +3069,5 @@ class TestUnregisteredConfig:
         with pytest.raises(SystemExit) as exc_info:
             inst.install_existing_vendor("tool", {"protected": []}, "latest")
         assert exc_info.value.code == 1
-        assert ("::error::Vendor 'tool' has no repo in its registry"
-                in capsys.readouterr().out)
+        assert ("error: Vendor 'tool' has no repo in its registry"
+                in printed(capsys))

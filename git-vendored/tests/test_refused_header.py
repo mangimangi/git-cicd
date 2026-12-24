@@ -184,7 +184,7 @@ class TestReproduction:
                         "v1.1.0": repo.rev("v1.1.0")}
         err = capsys.readouterr().err
         assert _notices(err) == [
-            f"::notice::{url}: the token's Authorization header was refused "
+            f"notice: {url}: the token's Authorization header was refused "
             "and git's own credentials worked; reading it without the header "
             "for the rest of this run"]
         assert PLACEHOLDER not in err
@@ -256,8 +256,8 @@ class TestBothFail:
             inst.list_tags(url, PLACEHOLDER)
         captured = capsys.readouterr()
         lines = captured.out.splitlines()
-        assert lines[0] == f"::error::Cannot access repo: {url}"
-        assert "403" in lines[1]  # git's message from the read with the header
+        assert captured.err == f"error: Cannot access repo: {url}\n"
+        assert "403" in lines[0]  # git's message from the read with the header
         assert lines[-1] == ("Ensure the repo exists; a private vendor needs "
                              "CICD_READ_TOKEN (or CICD_WRITE_TOKEN).")
         assert _notices(captured.err) == []
@@ -370,7 +370,7 @@ class TestUpdateVendoredWorkspace:
         out = result.stdout + result.stderr
         assert result.returncode == 0, out
         assert _notices(result.stderr) == [
-            f"::notice::{base}/one.git: the token's Authorization header was "
+            f"notice: {base}/one.git: the token's Authorization header was "
             "refused and git's own credentials worked; reading it without "
             "the header for the rest of this run"]
         assert "one: behind: tool-a 0.1.0 < 0.2.0" in out

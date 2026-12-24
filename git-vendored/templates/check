@@ -48,10 +48,11 @@ Modes:
 Environment:
     CICD_SOURCE_BRANCH  Source branch of the change (set by git-cicd); read
                         first when set and non-empty
-    GITHUB_HEAD_REF     Source branch of a GitHub pull request; read next
-                        (the current git branch is the last fallback)
-    GITHUB_BASE_REF     Default base when --base is not given
-                        (origin/<GITHUB_BASE_REF>, else origin/main)
+    The host's own variables for the change a CI run is for (named in the
+    host's section of the installer beside this script): its source branch
+    is read next (the current git branch is the last fallback), and its
+    target branch is the default base when --base is not given
+    (origin/<target>, else origin/main).
 
 Exit codes:
     0 - No violations (or all changes are allowed)
@@ -158,31 +159,36 @@ def _read_registry(vendor_name, ref=None):
 INSTALLER_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                               "install")
 
-_FIELD_SETS = None
+_INSTALLER = None
 
 # A field missing from one side of a registry comparison
 _ABSENT = object()
 
 
-def registry_field_sets():
-    """(VENDOR_OWNED_FIELDS, REPO_OWNED_FIELDS) from the installer beside
-    this script. Exits 1, saying why, when it cannot be read."""
-    global _FIELD_SETS
-    if _FIELD_SETS is None:
+def installer():
+    """The installer beside this script, as a module: the host's section, the
+    one way to say a problem and the registry's fields are there only. Exits
+    1, saying why, when it cannot be read."""
+    global _INSTALLER
+    if _INSTALLER is None:
+        sys.dont_write_bytecode = True  # leave no __pycache__ in .vendored/
+        loader = importlib.machinery.SourceFileLoader(
+            "vendored_installer", INSTALLER_PATH)
+        module = importlib.util.module_from_spec(
+            importlib.util.spec_from_loader(loader.name, loader))
         try:
-            loader = importlib.machinery.SourceFileLoader(
-                "vendored_install_fields", INSTALLER_PATH)
-            spec = importlib.util.spec_from_file_location(
-                "vendored_install_fields", INSTALLER_PATH, loader=loader)
-            module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
-            _FIELD_SETS = (frozenset(module.VENDOR_OWNED_FIELDS),
-                           frozenset(module.REPO_OWNED_FIELDS))
-        except (OSError, SyntaxError, AttributeError) as e:
-            print(f"::error::cannot read the registry fields from the "
-                  f"installer {INSTALLER_PATH}: {e}")
+            loader.exec_module(module)
+        except (OSError, SyntaxError) as e:
+            print("error: cannot read the registry fields from the "
+                  f"installer {INSTALLER_PATH}: {e}", file=sys.stderr)
             sys.exit(1)
-    return _FIELD_SETS
+        _INSTALLER = module
+    return _INSTALLER
+
+
+def registry_field_sets():
+    """(VENDOR_OWNED_FIELDS, REPO_OWNED_FIELDS) from the installer."""
+    return installer().VENDOR_OWNED_FIELDS, installer().REPO_OWNED_FIELDS
 
 
 def registry_change(vendor_name, base_ref, head_ref):
@@ -341,14 +347,13 @@ def get_branch_name():
     """Get the change's source branch.
 
     In order: CICD_SOURCE_BRANCH (git-cicd gives it to a job's steps, in
-    Actions and locally), then GITHUB_HEAD_REF (the source branch of a GitHub
-    pull request), then the current git branch. An empty variable counts as
-    unset.
+    CI and locally), then the source branch the host's CI gives, then the
+    current git branch. An empty variable counts as unset.
     """
-    for name in ("CICD_SOURCE_BRANCH", "GITHUB_HEAD_REF"):
-        branch = os.environ.get(name, "")
-        if branch:
-            return branch
+    branch = (os.environ.get("CICD_SOURCE_BRANCH", "")
+              or installer().ci_host()["change"]()[0])
+    if branch:
+        return branch
     # Fallback to git
     result = subprocess.run(
         ["git", "rev-parse", "--abbrev-ref", "HEAD"],
@@ -637,12 +642,8 @@ def main():
         head_ref = "HEAD"
         base_ref = args.base
         if not base_ref:
-            # GitHub Actions sets GITHUB_BASE_REF for PRs
-            github_base = os.environ.get("GITHUB_BASE_REF", "")
-            if github_base:
-                base_ref = f"origin/{github_base}"
-            else:
-                base_ref = "origin/main"
+            target = installer().ci_host()["change"]()[1]
+            base_ref = f"origin/{target or 'main'}"
 
     config_path = ".vendored/config.json"
     config = read_config(config_path)
@@ -696,7 +697,7 @@ def main():
             removal_violations.append(vendor_name)
 
     if all_violations:
-        print("::error::Protected vendor files were modified!")
+        installer().say("error", "Protected vendor files were modified!")
         print()
         for vendor_name, violations in all_violations.items():
             print(f"  {vendor_name}:")
@@ -711,7 +712,7 @@ def main():
                   f"fields ({', '.join(sorted(repo_owned))}) may change.")
             print()
         print("These files are managed by their respective vendor install workflows.")
-        print("To update them, use the install-vendored workflow instead.")
+        print("To update them, use the update-vendored job or .vendored/install instead.")
         for vendor_name in removal_violations:
             print(f"To remove {vendor_name}, commit what "
                   f"`.vendored/remove {vendor_name}` leaves on a branch named "

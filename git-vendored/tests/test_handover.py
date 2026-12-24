@@ -263,8 +263,8 @@ class TestFailure:
         missing = (tmp_path / "nowhere").as_uri()
         register(adopter, missing)
         assert run_handover(["all"]) == 1
-        out = capsys.readouterr().out
-        assert f"::error::git-vendored handover: cannot list the tags of " \
+        out = printed(capsys)
+        assert f"error: git-vendored handover: cannot list the tags of " \
                f"{missing}" in out
         assert "install.sh <X.Y.Z>" in out
         assert "not used in its place" in out
@@ -273,7 +273,7 @@ class TestFailure:
 
     def test_no_such_version(self, gv, adopter, capsys):
         assert run_handover(["all", "--version", "7.7.7"]) == 1
-        assert "cannot find version 7.7.7 in" in capsys.readouterr().out
+        assert "cannot find version 7.7.7 in" in printed(capsys)
 
     def test_no_version_tags(self, vendor_repo, adopter, capsys):
         repo = vendor_repo("empty-gv")
@@ -281,7 +281,7 @@ class TestFailure:
         repo.tag("latest")
         register(adopter, repo.url)
         assert run_handover(["all"]) == 1
-        assert "cannot find version latest" in capsys.readouterr().out
+        assert "cannot find version latest" in printed(capsys)
 
     def test_clone_fails(self, gv, adopter, monkeypatch, capsys):
         monkeypatch.setenv("GH_TOKEN", SENTINEL)
@@ -295,7 +295,7 @@ class TestFailure:
         monkeypatch.setattr(inst.subprocess, "run", run)
         made = spy_mkdtemp(monkeypatch)
         assert run_handover(["all"]) == 1
-        out = capsys.readouterr().out
+        out = printed(capsys)
         assert "cannot fetch v0.2.0 of" in out
         assert "fatal: denied ***" in out and SENTINEL not in out
         assert made and not os.path.exists(made[0])
@@ -310,7 +310,7 @@ class TestFailure:
         made = spy_mkdtemp(monkeypatch)
         assert run_handover(["all"]) == 1
         assert "cannot find templates/install at v1.0.0" in \
-            capsys.readouterr().out
+            printed(capsys)
         assert made and not os.path.exists(made[0])
 
 
@@ -415,7 +415,7 @@ class TestPieces:
 BROKEN = '''
 
 def _broken(*args, **kwargs):
-    print("::error::broken installer proper: vendor read")
+    print("error: broken installer proper: vendor read")
     sys.exit(97)
 
 
@@ -537,7 +537,7 @@ class TestBrokenInstalledInstaller:
 
 # ── the target resolved from labels, or at an override ────────────────────
 
-from conftest import labels_file  # noqa: E402
+from conftest import labels_file, printed  # noqa: E402
 
 
 @pytest.fixture
@@ -594,7 +594,7 @@ class TestLabels:
         before = sorted(p.name for p in adopter.rglob("*"))
         for requested in ("0.2.0", "v0.2.0"):
             assert run_handover(["all", "--version", requested]) == 1
-            out = capsys.readouterr().out
+            out = printed(capsys)
             assert (f"cannot install version {requested} (ruled out by a "
                     "label) of") in out
             assert "  defect: no install works (fixed in 0.3.0)" in out
@@ -610,10 +610,10 @@ class TestLabels:
         assert run_handover(argv) == 0
         rec = log(adopter)
         assert rec["handover"] == "0.2.0" and rec["argv"] == argv
-        out = capsys.readouterr().out
-        assert ("::warning::git-vendored 0.2.0 is ruled out by a label; "
+        out = printed(capsys)
+        assert ("warning: git-vendored 0.2.0 is ruled out by a label; "
                 "handing over to it because --allow-labelled was given:") in out
-        assert "::warning::  defect: no install works (fixed in 0.3.0)" in out
+        assert "warning:   defect: no install works (fixed in 0.3.0)" in out
 
     def test_latest_all_ruled_out_fails_with_the_flag(self, gv, adopter,
                                                       fresh_run, capsys):
@@ -621,7 +621,7 @@ class TestLabels:
                       "v0.0.1": [("defect", "older", None)]})
         for argv in (["all"], ["all", "--allow-labelled"]):
             assert run_handover(argv) == 1
-            out = capsys.readouterr().out
+            out = printed(capsys)
             assert "cannot find a version no label rules out of" in out
             assert "  0.2.0: eol: old" in out
             assert "  0.0.1: defect: older" in out
@@ -633,8 +633,8 @@ class TestLabels:
         gv.write(LABELS, f'{{"format": 2, "x": "{SENTINEL}"}}')
         gv.commit("format 2")
         assert run_handover(["all"]) == 1
-        out = capsys.readouterr().out
-        assert ("::error::git-vendored handover: cannot read the labels "
+        out = printed(capsys)
+        assert ("error: git-vendored handover: cannot read the labels "
                 "(release-labels.json) of") in out
         assert "has format 2" in out
         assert "The installed installer is not used in its place." in out
@@ -675,8 +675,8 @@ class TestOverride:
         assert run_handover(["all"]) == 0
         rec = log(adopter)
         assert rec["handover"] == ref
-        out = capsys.readouterr().out
-        assert (f"::warning::git-vendored: handing over to override {ref} "
+        out = printed(capsys)
+        assert (f"warning: git-vendored: handing over to override {ref} "
                 f"({sha}), not a release; labels not consulted") in out
         assert f"handing the update over to git-vendored {ref} ({sha})" in out
         assert made and not any(os.path.exists(p) for p in made)
@@ -718,8 +718,8 @@ class TestOverride:
                                 capsys, value, why):
         monkeypatch.setenv(OV, value)
         assert run_handover(["all"]) == 1
-        out = capsys.readouterr().out
-        assert ("::error::git-vendored handover: cannot use "
+        out = printed(capsys)
+        assert ("error: git-vendored handover: cannot use "
                 "VENDORED_OVERRIDES for") in out
         assert why in out
         assert log(adopter) is None
@@ -738,7 +738,7 @@ class TestOverride:
         monkeypatch.setattr(inst, "_hv_fetch_commit", lambda *a: (
             subprocess.CompletedProcess([], 128, "", "fatal: gone")))
         assert run_handover(["all"]) == 1
-        assert f"cannot fetch next ({sha}) of" in capsys.readouterr().out
+        assert f"cannot fetch next ({sha}) of" in printed(capsys)
         assert log(adopter) is None
 
     def test_fetch_commit_failure_is_returned(self, gv, adopter, tmp_path):
@@ -750,7 +750,7 @@ class TestOverride:
                                             monkeypatch, capsys):
         monkeypatch.setenv(OV, "git-vendored=next")
         assert run_handover(["all", "--pr"]) == 1
-        out = capsys.readouterr().out
+        out = printed(capsys)
         assert "--pr is refused while VENDORED_OVERRIDES is set" in out
         assert log(adopter) is None
 
@@ -824,7 +824,7 @@ class TestPackage:
                                                       adopter, capsys,
                                                       fresh_run):
         assert run_handover(["all", "--version", "9.9.9"]) == 1
-        out = capsys.readouterr().out
+        out = printed(capsys)
         assert "cannot find version 9.9.9 in" in out
         assert ("--branch git-vendored/v<X.Y.Z> <repository URL>" in out
                 and "<tmpdir>/git-vendored/install.sh" in out)
@@ -891,7 +891,7 @@ class TestPackage:
         repo.tag("git-vendored/v0.5.0")
         register(adopter, repo.url, package="git-vendored")
         assert run_handover(["all"]) == 1
-        out = capsys.readouterr().out
+        out = printed(capsys)
         assert ("cannot find git-vendored/templates/install at "
                 "git-vendored/v0.5.0 of") in out
         assert log(adopter) is None
@@ -901,7 +901,7 @@ class TestPackage:
         register(adopter, (tmp_path / "missing").as_uri(),
                  package="git-vendored")
         assert run_handover(["all"]) == 1
-        out = capsys.readouterr().out
+        out = printed(capsys)
         assert "cannot list the tags of" in out
         assert "--branch git-vendored/v<X.Y.Z>" in out
 
@@ -910,7 +910,7 @@ class TestPackage:
         gv_package.write(LABELS, "{not json")
         gv_package.commit("bad labels")
         assert run_handover(["all"]) == 1
-        out = capsys.readouterr().out
+        out = printed(capsys)
         assert "cannot read the labels" in out
         assert "<tmpdir>/git-vendored/install.sh" in out
 
@@ -920,7 +920,7 @@ class TestPackage:
             "git-vendored/v0.5.1": [("defect", "one", None)],
             "git-vendored/v0.5.0": [("eol", "two", None)]})
         assert run_handover(["all"]) == 1
-        out = capsys.readouterr().out
+        out = printed(capsys)
         assert "find a version no label rules out" in out
         assert "<tmpdir>/git-vendored/install.sh" in out
 
@@ -934,7 +934,7 @@ class TestPackage:
             return real(cmd, *args, **kwargs)
         monkeypatch.setattr(inst.subprocess, "run", failing_clone)
         assert run_handover(["all"]) == 1
-        out = capsys.readouterr().out
+        out = printed(capsys)
         assert "cannot fetch git-vendored/v0.5.1 of" in out
         assert "<tmpdir>/git-vendored/install.sh" in out
 

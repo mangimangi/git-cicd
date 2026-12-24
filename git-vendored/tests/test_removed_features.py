@@ -18,7 +18,7 @@ import sys
 
 import pytest
 
-from conftest import REPO_ROOT, VendorRepo, released_commit
+from conftest import REPO_ROOT, VendorRepo, released_commit, printed
 from test_package_self_update import (PACKAGE, ROOT, _clone, _commit,
                                       _copy_package, _run, _scratch, _env)
 
@@ -91,15 +91,17 @@ def test_an_update_removes_the_installed_feedback(adopter):
     assert FEEDBACK not in _listed(adopter)
     assert f"git-vendored: removed (no longer shipped): {FEEDBACK}\n" in \
         result.stdout
-    assert ("::warning::ignored, not options of this git-vendored: "
-            "--deps=install\n") in result.stdout
+    assert ("warning: ignored, not options of this git-vendored: "
+            "--deps=install\n") in result.stderr
     # nothing it still ships is gone, and only feedback is deleted
     for listed in _listed(adopter):
         assert (adopter / listed).is_file(), listed
     deleted = _run(adopter, "git", "ls-files", "--deleted").stdout
     assert deleted.split() == [FEEDBACK]
-    # the installed workflow and step run the installed version without it
-    assert "--deps" not in (adopter / WORKFLOW).read_text()
+    # the installed step runs the installed version without it; the workflow
+    # is the repository's own now (gcd-bdaf): kept, and not listed
+    assert (adopter / WORKFLOW).is_file()
+    assert WORKFLOW not in _listed(adopter)
     assert "--deps" not in (
         adopter / ".vendored/pkg/git-vendored/update-vendored.sh").read_text()
 
@@ -211,8 +213,8 @@ class TestUnknownOptions:
                                                         capsys):
         monkeypatch.setenv("GIT_VENDORED_HANDOVER", NEW)
         self._main(monkeypatch, "all", "--deps", "install", "--pr")
-        assert capsys.readouterr().out == (
-            "::warning::ignored, not options of this git-vendored: "
+        assert printed(capsys) == (
+            "warning: ignored, not options of this git-vendored: "
             "--deps install\n")
 
     def test_refused_otherwise(self, monkeypatch, capsys):

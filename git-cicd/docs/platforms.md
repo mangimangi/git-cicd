@@ -88,8 +88,13 @@ A runner's machine needs Python 3.11 or later and git. The rest is in the workfl
 
 ## Outside the tool
 
+- git-vendored, which git-cicd is installed by and so cannot be called from it, has a host adapter of its own, in the
+  same form: a marked section of `.vendored/install`, registered in a table `HOSTS`, with its functions listed above
+  it. It holds what `owner/repo` stands for, the form of a token, the change request and its auto-merge, the author of
+  the commits, the variables of a run, and the form an error takes in its log. `.vendored/check` and `.vendored/remove`
+  use the same section, and a test fails when GitHub is named outside it.
 - `gh`, GitHub's command line, is still needed for two things in the three packages:
-  - git-vendored's `.vendored/install --pr` and `.vendored/remove --pr` open and update their pull request with it, and
+  - git-vendored's `.vendored/install --pr` and `.vendored/remove --pr` open and update their pull request with it, in that section only, and
     so do the jobs `update-vendored` and `remove-vendored` that run them;
   - git-semver's `release` makes the release page of a tag with it.
 - Installing a package takes git and a checkout: its `install.sh` copies its files from the checkout git-vendored hands

@@ -21,6 +21,8 @@ from pathlib import Path
 
 import pytest
 
+from conftest import printed  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 INSTALL = ROOT / "templates" / "install"
 
@@ -98,16 +100,16 @@ def refused(path, *args):
                             cwd=str(path), capture_output=True, text=True,
                             timeout=60)
     assert result.returncode == 1, result.stdout + result.stderr
-    assert result.stderr == ""
+    assert result.stdout == ""
     assert tree(path) == before
     assert not (path.parent / "git.log").exists()
-    lines = result.stdout.splitlines()
-    assert len(lines) == 1, result.stdout
+    lines = result.stderr.splitlines()
+    assert len(lines) == 1, result.stderr
     return lines[0]
 
 
 def line(state):
-    return f"::error::{state}. Nothing was changed. {REMEDY}"
+    return f"error: {state}. Nothing was changed. {REMEDY}"
 
 
 class TestRegistered:
@@ -160,7 +162,7 @@ class TestNotRegistered:
         with pytest.raises(SystemExit) as exc_info:
             inst.refuse_unsupported("all", {})
         assert exc_info.value.code == 1
-        assert capsys.readouterr().out == line(self.STATE) + "\n"
+        assert printed(capsys) == line(self.STATE) + "\n"
 
     def test_not_installed(self, adopter):
         (adopter / ".vendored/install").unlink()
@@ -200,7 +202,7 @@ class TestConfigJson:
         with pytest.raises(SystemExit) as exc_info:
             inst.refuse_unsupported("tool", {"git-vendored": PACKAGE})
         assert exc_info.value.code == 1
-        assert capsys.readouterr().out == line(
+        assert printed(capsys) == line(
             ".vendored/config.json lists vendors (tool), a registry no "
             "longer read") + "\n"
 

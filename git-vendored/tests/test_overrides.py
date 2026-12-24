@@ -16,6 +16,8 @@ from pathlib import Path
 
 import pytest
 
+from conftest import printed  # noqa: E402
+
 ROOT = Path(__file__).parent.parent
 INSTALL = ROOT / "templates" / "install"
 ENV = "VENDORED_OVERRIDES"
@@ -227,8 +229,8 @@ class TestInstall:
         pkg = adopter / ".vendored" / "pkg" / "tool"
         assert (pkg / "tool.sh").read_text() == "echo next\n"
         assert (pkg / "ref.txt").read_text() == "next next\n"
-        out = capsys.readouterr().out
-        assert (f"::warning::tool: installing override next ({sha}), "
+        out = printed(capsys)
+        assert (f"warning: tool: installing override next ({sha}), "
                 "not a release; labels not consulted") in out
         assert "passed over" not in out
         assert "new_version=next" in out
@@ -322,8 +324,8 @@ class TestInstall:
             with pytest.raises(SystemExit) as exc:
                 _main(monkeypatch, target)
             assert exc.value.code == 1
-            out = capsys.readouterr().out
-            assert f"::error::{ENV}: " in out
+            out = printed(capsys)
+            assert f"error: {ENV}: " in out
             assert "Nothing was changed." in out
         assert porcelain(adopter) == before
 
@@ -339,7 +341,7 @@ class TestInstall:
         with pytest.raises(SystemExit) as exc:
             _main(monkeypatch, repo.url)
         assert exc.value.code == 1
-        assert str(path) in capsys.readouterr().out
+        assert str(path) in printed(capsys)
         assert porcelain(adopter) == before
 
     @pytest.mark.parametrize("ref", ["gone", "1" * 40, "short"])
@@ -360,8 +362,8 @@ class TestInstall:
         with pytest.raises(SystemExit) as exc:
             _main(monkeypatch, "all")
         assert exc.value.code == 1
-        out = capsys.readouterr().out
-        assert f"::error::{ENV}: tool={ref}: " in out
+        out = printed(capsys)
+        assert f"error: {ENV}: tool={ref}: " in out
         assert porcelain(adopter) == before
         assert manifest(adopter, "other") == "1.0.0"
 
@@ -372,8 +374,8 @@ class TestInstall:
         with pytest.raises(SystemExit) as exc:
             inst.vendor_override("tool", repo.url, "")
         assert exc.value.code == 1
-        out = capsys.readouterr().out
-        assert f"::error::{ENV}: tool=gone: " in out
+        out = printed(capsys)
+        assert f"error: {ENV}: tool=gone: " in out
         assert "Nothing was installed." in out
 
     def test_private_vendor_without_token_stops(self, vendor_repo, adopter,
@@ -388,7 +390,7 @@ class TestInstall:
         with pytest.raises(SystemExit) as exc:
             _main(monkeypatch, "tool")
         assert exc.value.code == 1
-        assert "required for private vendor repos" in capsys.readouterr().out
+        assert "required for private vendor repos" in printed(capsys)
 
     def test_run_vendors(self):
         class A:
@@ -479,8 +481,9 @@ class TestPr:
         with pytest.raises(SystemExit) as exc:
             _main(monkeypatch, repo.url, "--pr")
         assert exc.value.code == 1
-        out = capsys.readouterr().out
-        assert f"::error::--pr is refused while {ENV} is set" in out
+        out = printed(capsys)
+        said = "::error::" if in_ci else "error: "
+        assert f"{said}--pr is refused while {ENV} is set" in out
         assert "Nothing was changed." in out
         assert "needs a CICD_WRITE_TOKEN" not in out
         assert remote() == before_refs and porcelain(adopter) == before_tree
@@ -497,8 +500,8 @@ class TestPr:
             inst.create_pull_request([{"vendor": "tool", "changed": True,
                                        "overridden": True}], "main")
         assert exc.value.code == 1
-        assert ("::error::No pull request: tool installed at a "
-                f"{ENV} override") in capsys.readouterr().out
+        assert ("error: No pull request: tool installed at a "
+                f"{ENV} override") in printed(capsys)
 
 
 # ── the override line of the installer run as a program ───────────────────
@@ -511,5 +514,5 @@ class TestOverrideLine:
         result = subprocess.run([sys.executable, str(INSTALL), repo.url],
                                 capture_output=True, text=True)
         assert result.returncode == 0, result.stdout + result.stderr
-        out = result.stdout
+        out = result.stdout + result.stderr
         assert out.count(f"tool: installing override next ({sha})") == 1

@@ -20,6 +20,8 @@ from pathlib import Path
 
 import pytest
 
+from conftest import printed  # noqa: E402
+
 ROOT = Path(__file__).parent.parent
 
 
@@ -118,9 +120,9 @@ class TestInstallerProper:
         before = state(adopter, vendor)
         capsys.readouterr()
         _main(monkeypatch, vendor)
-        out = capsys.readouterr().out
+        out = printed(capsys)
         shown = "tool/v0.4.1 (0.4.1)" if package else "0.4.1"
-        assert (f"::warning::{vendor}: installed 0.7.0, latest of "
+        assert (f"warning: {vendor}: installed 0.7.0, latest of "
                 f"{repo.url} is {shown}; {LINE}") in out
         assert out.count(LINE) == 1
         assert state(adopter, vendor) == before
@@ -151,8 +153,8 @@ class TestInstallerProper:
         try:
             _main(monkeypatch, "all")
         except SystemExit as exc:  # pragma: no cover - a failure
-            assert not exc.code, capsys.readouterr().out
-        out = capsys.readouterr().out
+            assert not exc.code, printed(capsys)
+        out = printed(capsys)
         assert "atool: installed 0.7.0" in out and LINE in out
         assert state(adopter, "atool") == before
         assert version_of(adopter, "zed") == "1.1.0"
@@ -179,7 +181,7 @@ class TestInstallerProper:
         installed_at_070(vendor_repo, adopter, monkeypatch)
         before = state(adopter)
         _main(monkeypatch, "tool", "--force")
-        assert LINE in capsys.readouterr().out
+        assert LINE in printed(capsys)
         assert state(adopter) == before
 
     def test_an_override_is_not_compared(self, vendor_repo, adopter,
@@ -255,7 +257,7 @@ class TestHandover:
         out = result.stdout + result.stderr
         assert result.returncode == 0, out
         assert "handing the update over" not in out
-        assert (f"::warning::git-vendored: installed 0.7.0, latest of "
+        assert (f"warning: git-vendored: installed 0.7.0, latest of "
                 f"{gv.url} is git-vendored/v0.4.1 (0.4.1); {LINE}") in out
         assert out.count(LINE) == 1
         assert (path / ".vendored/manifests/git-vendored.version") \

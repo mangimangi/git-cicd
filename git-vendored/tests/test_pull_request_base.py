@@ -100,8 +100,9 @@ def test_a_detached_head_is_refused_with_nothing_changed(tool, adopter,
     git("checkout", "-q", "--detach")
     result = install(tool.url, "--pr")
     assert result.returncode == 1
-    assert result.stdout.splitlines() == [
-        "::error::--pr needs a checked-out branch (HEAD is detached): the "
+    assert result.stdout == ""
+    assert result.stderr.splitlines() == [
+        "error: --pr needs a checked-out branch (HEAD is detached): the "
         "pull request goes into the branch the command starts from. Nothing "
         "was changed."]
     assert git("status", "--porcelain") == ""

@@ -26,9 +26,7 @@ from test_package_self_update import (PACKAGE, _clone, _commit, _env, _run,
                                       _scratch, suite)  # noqa: F401
 
 REGISTRY = ".vendored/manifests/git-vendored.registry"
-WORKFLOWS = [".github/workflows/install-vendored.yml",
-             ".github/workflows/check-vendor.yml"]
-DECLARED = [".vendored/**"] + WORKFLOWS
+DECLARED = [".vendored/**"]
 # medici's registration of git-vendored, verbatim but for the repository
 # (here the local suite): .github/** and no `allowed`.
 MEDICI = {"repo": None, "package": "git-vendored",
@@ -77,6 +75,7 @@ def medici(suite, tmp_path):  # noqa: F811
     path, _, _ = _bootstrap(suite, tmp_path, "0.5.0")
     (path / REGISTRY).write_text(
         json.dumps(dict(MEDICI, repo=suite.url), indent=2) + "\n")
+    (path / GENERATED).parent.mkdir(parents=True)
     (path / GENERATED).write_text("# generated\n")
     _commit(path, "git-vendored 0.5.0, registered as medici is")
     return path
@@ -93,10 +92,9 @@ def test_an_update_replaces_medicis_protected_and_says_so(medici, suite):  # noq
     assert registry == dict(MEDICI, repo=suite.url, protected=DECLARED)
     assert _lines(out) == [
         "git-vendored's registry: protected was "
-        '[".github/**", ".vendored/**"], is '
-        '[".vendored/**", ".github/workflows/install-vendored.yml", '
-        '".github/workflows/check-vendor.yml"] (what git-vendored declares '
-        "for this repository; .vendored/manifests/git-vendored.registry)"]
+        '[".github/**", ".vendored/**"], is [".vendored/**"] (what '
+        "git-vendored declares for this repository; "
+        ".vendored/manifests/git-vendored.registry)"]
     _commit(medici, "git-vendored 0.5.1")
     code, out = _generated_change_is_checked(medici)
     assert code == 0, out
@@ -112,20 +110,33 @@ def test_the_bootstrap_replaces_it_too(medici, suite, tmp_path):  # noqa: F811
     assert len(_lines(result.stdout)) == 1
 
 
-def test_only_the_workflows_installed_are_declared(medici, suite):  # noqa: F811
-    """A repository without git-vendored's two workflows: .vendored/**."""
-    for workflow in WORKFLOWS:
-        (medici / workflow).unlink()
-    _commit(medici, "no git-vendored workflows")
-    result = _run(medici, sys.executable, ".vendored/install", PACKAGE)
-    assert _registry(medici)["protected"] == [".vendored/**"]
-    assert _lines(result.stdout + result.stderr) == [
-        "git-vendored's registry: protected was "
-        '[".github/**", ".vendored/**"], is [".vendored/**"] (what '
-        "git-vendored declares for this repository; "
-        ".vendored/manifests/git-vendored.registry)"]
-    for workflow in WORKFLOWS:
-        assert not (medici / workflow).exists()
+def test_an_earlier_releases_workflows_are_kept_and_no_longer_declared(
+        medici, suite):  # noqa: F811
+    """The two workflows a release before 0.12.0 installed: an update leaves
+    the files as they are and takes them out of the manifest and the
+    registry's `protected`; the repository may then delete them."""
+    workflows = [".github/workflows/install-vendored.yml",
+                 ".github/workflows/check-vendor.yml"]
+    manifest = medici / ".vendored/manifests/git-vendored.files"
+    for workflow in workflows:
+        (medici / workflow).write_text(f"# {workflow}\n")
+    manifest.write_text("\n".join(
+        workflows + manifest.read_text().splitlines()) + "\n")
+    (medici / REGISTRY).write_text(json.dumps(
+        dict(MEDICI, repo=suite.url, protected=DECLARED + workflows)))
+    _commit(medici, "as a release before 0.12.0 left it")
+    _run(medici, sys.executable, ".vendored/install", PACKAGE)
+    assert _registry(medici)["protected"] == DECLARED
+    assert not set(workflows) & set(manifest.read_text().splitlines())
+    for workflow in workflows:
+        assert (medici / workflow).read_text() == f"# {workflow}\n"
+    _commit(medici, "git-vendored 0.5.1")
+
+    base = _run(medici, "git", "rev-parse", "HEAD").stdout.strip()
+    _run(medici, "git", "rm", "-q", *workflows)
+    _commit(medici, "the two workflows go")
+    _run(medici, sys.executable, ".vendored/check", "--base", base,
+         env=_env(CICD_SOURCE_BRANCH="feature/x"))
 
 
 def test_a_registry_equal_to_the_declared_value_prints_nothing(
@@ -138,22 +149,6 @@ def test_a_registry_equal_to_the_declared_value_prints_nothing(
     result = _run(path, sys.executable, ".vendored/install", PACKAGE)
     assert _lines(result.stdout + result.stderr) == []
     assert (path / REGISTRY).read_bytes() == before
-
-
-def test_a_first_registration_names_only_the_workflows_installed(
-        suite, tmp_path):  # noqa: F811
-    """With git-cicd jobs running .vendored/install and .vendored/check,
-    neither workflow is installed, and the registration names neither."""
-    checkout = _clone(suite, f"{PACKAGE}/v0.5.0", tmp_path / "co")
-    path = _scratch(tmp_path / "with-cicd")
-    (path / ".vendored" / "configs").mkdir(parents=True)
-    (path / ".vendored/configs/git-cicd.json").write_text(json.dumps({
-        "jobs": {"install": {"steps": ["python3 .vendored/install all"]},
-                 "check": {"steps": ["python3 .vendored/check"]}}}))
-    result = _run(path, "bash", checkout / PACKAGE / "install.sh", "0.5.0",
-                  suite.url, env=_env(VENDOR_CHECKOUT=str(checkout)))
-    assert _registry(path)["protected"] == [".vendored/**"]
-    assert _lines(result.stdout) == []
 
 
 @pytest.mark.parametrize("text", ["not json\n", '["a list"]\n',
