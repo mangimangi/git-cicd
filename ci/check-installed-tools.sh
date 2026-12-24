@@ -6,7 +6,7 @@
 # Those tests run, in the `test-` jobs, against the release installed here,
 # which is the one before the change; a release that breaks them would show
 # only after its tag, in this repository's own update. So this step installs
-# the three packages from the commit under test ($CICD_HEAD, else HEAD) into a
+# the four packages from the commit under test ($CICD_HEAD, else HEAD) into a
 # scratch copy of this repository at that commit, commits that, as the update
 # does, and runs the tests there. They are the pytest tests marked
 # `installed_tools`, of every suite (each <directory>/pyproject.toml with
@@ -24,7 +24,7 @@
 set -euo pipefail
 
 SOURCE=mangimangi/git-cicd   # the packages' source, as their registries name it
-PACKAGES=(git-vendored git-semver git-cicd)
+PACKAGES=(git-vendored git-semver git-cicd git-docs)
 MARKER=installed_tools
 
 say() { echo "ci/check-installed-tools.sh: $*"; }
@@ -81,6 +81,16 @@ if ! VENDORED_OVERRIDES="$SOURCE=$SHA" "$PYTHON" .vendored/install all \
     cat "$SCRATCH/install.log"
     die "the commit under test could not be installed"
 fi
+# A package this repository does not have yet is added, as `update-vendored`
+# adds one.
+for PACKAGE in "${PACKAGES[@]}"; do
+    [ ! -f ".vendored/manifests/$PACKAGE.registry" ] || continue
+    if ! VENDORED_OVERRIDES="$SOURCE=$SHA" "$PYTHON" .vendored/install \
+            "$SOURCE:$PACKAGE" >> "$SCRATCH/install.log" 2>&1; then
+        cat "$SCRATCH/install.log"
+        die "$PACKAGE could not be added at the commit under test"
+    fi
+done
 for PACKAGE in "${PACKAGES[@]}"; do
     HAVE="$(cat ".vendored/manifests/$PACKAGE.commit" 2>/dev/null || true)"
     if [ "$HAVE" != "$SHA" ]; then

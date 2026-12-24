@@ -37,7 +37,6 @@ workflows do not match the config, and CI cannot write them itself.
 | `repository` | letters, digits, `.`, `-`, `_` | the last path segment of `origin`'s URL, else the directory's name | the repository's name, as rows show it ([Rows](report.md#rows)) |
 | `manual_role` | `admin` or `write` | `admin` | who may start a manual run ([Who may start one](start.md#who-may-start-one)) |
 | `runner` | a label, or an array of labels | `ubuntu-latest` | the machine of every runner job ([The runner](workflows.md#the-runner)) |
-| `docs` | object | none | what `docs build` renders ([The documentation site](site.md)) |
 | `_vendor` | anything | | git-vendored's key; ignored |
 
 Any other key is refused, `_comment` keys too.

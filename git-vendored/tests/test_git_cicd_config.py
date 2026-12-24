@@ -65,7 +65,7 @@ def _semver_jobs():
 
 def test_job_set():
     assert set(_jobs()) == {"test-git-cicd", "test-git-vendored",
-                            "test-git-semver", "test-ci", "check-install", "check-vendored",
+                            "test-git-semver", "test-git-docs", "test-ci", "check-install", "check-vendored",
                             "check-vendor-contract", "check-upgrade"}
     assert set(_semver_jobs()) == {"check-version", "release"}
     assert _include_line(SEMVER_JOBS)["jobs"] == {

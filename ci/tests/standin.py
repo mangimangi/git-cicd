@@ -1,7 +1,7 @@
 """A local git repository standing in for the packages' source.
 
 `World(root)` makes one repository (as mangimangi/git-cicd is) holding the
-three packages, each in its own directory from the files in
+four packages, each in its own directory from the files in
 tests/standins/<package>/, with a tagged commit per version
 (`<package>/vX.Y.Z`) and the git-semver config naming each package's
 VERSION file, as the real source has. Each version's knobs are written into
@@ -16,17 +16,19 @@ from pathlib import Path
 from tests.conftest import git
 
 STANDINS = Path(__file__).parent / "standins"
-TOOLS = ("git-vendored", "git-semver", "git-cicd")
+TOOLS = ("git-vendored", "git-semver", "git-cicd", "git-docs")
 DEFAULT_KNOBS = {
     "git-vendored": {"handover": True, "regenerates": True,
                      "jobs_description": "Vendor to update, or all"},
     "git-semver": {},
     "git-cicd": {"format": "1"},
+    "git-docs": {},
 }
 # Versions each package is released at by default.
 DEFAULT_VERSIONS = {tool: ["0.1.0", "0.2.0"] for tool in TOOLS}
-LATEST = dict.fromkeys(TOOLS, "latest")
-PREVIOUS = dict.fromkeys(TOOLS, "previous")
+# As in the shipped file, the repository starts without git-docs.
+LATEST = {**dict.fromkeys(TOOLS, "latest"), "git-docs": "none"}
+PREVIOUS = {**dict.fromkeys(TOOLS, "previous"), "git-docs": "none"}
 # The shipped file's two baselines.
 BASELINES = {"released": LATEST, "previous": PREVIOUS}
 SEMVER_CONFIG = ".vendored/configs/git-semver.json"
@@ -97,7 +99,7 @@ class Tool:
 
 
 class World:
-    """The stand-in source with the three packages released at their
+    """The stand-in source with the four packages released at their
     default versions (or the versions and knobs given), and a baselines
     file naming them."""
 

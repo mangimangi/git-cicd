@@ -1,7 +1,7 @@
 # Taking jobs from a file
 
 A check several repositories run is written once, as jobs in a file, and taken by each with an *include line* in its
-own config:
+own config. This page is for who takes a job; [Shipping a job](shipping-a-job.md) is for who writes one.
 
 ```json
 "include": [{
@@ -85,16 +85,15 @@ Each error is one line naming the config, the included file and the job, with ex
 - the job asks for more than its limit;
 - the job, with the limit's fields in place, fails a check any job must pass.
 
-## The jobs git-cicd ships
+## The job git-cicd ships
 
-`.vendored/pkg/git-cicd/jobs.json` holds two jobs. A repository that takes neither never sees them.
+`.vendored/pkg/git-cicd/jobs.json` holds one job. A repository that does not take it never sees it.
 
 | Job | When | Secret | What it runs |
 |---|---|---|---|
 | `check-host` | weekly, Mondays 06:00 UTC, on `main`; by hand | `CICD_READ_TOKEN` | [`git-cicd workspace check`](workspace.md) |
-| `publish-docs` | when a change lands on `main`; by hand | `CICD_WRITE_TOKEN` | [`git-cicd docs publish`](site.md#publishing-it) |
 
-A workspace takes `check-host` with:
+A workspace takes it with:
 
 ```json
 "include": [{"path": ".vendored/pkg/git-cicd/jobs.json",
@@ -102,4 +101,7 @@ A workspace takes `check-host` with:
 ```
 
 `{"secrets": ["CICD_READ_TOKEN"], "on": []}` keeps it without its schedule, for a workspace that pays for runner
-minutes. The line for `publish-docs` is under [Publishing it](site.md#publishing-it).
+minutes.
+
+git-vendored, git-semver and git-docs ship jobs too: [updates and removals](../../git-vendored/docs/jobs.md),
+[versions and releases](../../git-semver/docs/jobs.md), [the documentation site](../../git-docs/docs/publishing.md#in-ci).

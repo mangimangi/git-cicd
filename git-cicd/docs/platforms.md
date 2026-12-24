@@ -7,7 +7,7 @@ behind one adapter, a marked section of the file `git-cicd`:
 - the **host** is where the repository lives. Today: GitHub.
 
 Everything else is the core. It names neither and calls an adapter only through the functions below; a test fails when
-GitHub is named outside the two sections. One exception remains: `docs publish` writes the file `.nojekyll`.
+GitHub is named outside the two sections.
 
 ## What each adapter owns
 
@@ -97,11 +97,11 @@ A runner's machine needs Python 3.11 or later and git. The rest is in the workfl
   under, the name its commits and tags are made in, the release page of a tag, and the form an error takes in a run's
   log. What a run is for it reads from git-cicd's `CICD_*` variables. A host without release pages leaves those two
   functions out, and gets tags only.
-- `gh`, GitHub's command line, is still needed for two things in the three packages:
+- `gh`, GitHub's command line, is still needed for two things in the four packages:
   - git-vendored's `.vendored/install --pr` and `.vendored/remove --pr` open and update their pull request with it, in that section only, and
     so do the jobs `update-vendored` and `remove-vendored` that run them;
   - `git-semver release` makes the release page of a tag with it, in that section only. The tag itself needs git alone.
 - Installing a package takes git and a checkout: its `install.sh` copies its files from the checkout git-vendored hands
   it.
-- The [shipped job](include.md#the-jobs-git-cicd-ships) `publish-docs` pushes with git only. Serving the branch as a
-  site is [the host's setting](site.md).
+- git-docs has the smallest one, in the same form, in the file `git-docs`: the form of a token, and the empty file GitHub
+  wants on a branch it serves as pages ([its page](../../git-docs/docs/publishing.md#what-is-particular-to-a-host)).

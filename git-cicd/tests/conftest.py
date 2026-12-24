@@ -80,7 +80,7 @@ def git(repo, *args):
     return result.stdout.strip()
 
 
-# gh or jq as a word of its own (not gh-pages, a path or part of a name)
+# gh or jq as a word of its own (not a path or part of a name)
 GH_OR_JQ = re.compile(r"(?<![\w./-])(?:gh|jq)(?![\w./-])")
 
 

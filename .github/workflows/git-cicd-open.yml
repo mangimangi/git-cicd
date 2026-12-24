@@ -217,6 +217,44 @@ jobs:
           path: ${{ runner.temp }}/git-cicd/result.json
           if-no-files-found: ignore
 
+  run-test-git-docs:
+    name: "Test git-docs / git-cicd:test-git-docs"
+    needs: decide
+    if: contains(needs.decide.outputs.own, '"test-git-docs"')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    concurrency:
+      group: git-cicd-open-${{ github.event.pull_request.number }}-test-git-docs
+      cancel-in-progress: true
+    steps:
+      - name: Check out the commit
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Run test-git-docs (its own log group)
+        env:
+          TARGET: ${{ github.base_ref }}
+          SOURCE: ${{ github.head_ref }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/git-cicd"
+          python3 .vendored/pkg/git-cicd/git-cicd run-job test-git-docs --trigger=open --target="$TARGET" \
+            --source="$SOURCE" --base="$BASE" --head="$HEAD_SHA" \
+            --setup --log-groups --result="$RUNNER_TEMP/git-cicd/result.json"
+
+      - name: Upload its result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: git-cicd-result-test-git-docs
+          path: ${{ runner.temp }}/git-cicd/result.json
+          if-no-files-found: ignore
+
   run-test-ci:
     name: "Test CI Scripts / git-cicd:test-ci"
     needs: decide
@@ -411,7 +449,7 @@ jobs:
 
   verdict:
     name: Report / git-cicd:report
-    needs: [decide, run-test-git-cicd, run-test-git-vendored, run-test-git-semver, run-test-ci, run-check-vendored, run-check-install, run-check-upgrade, run-check-version]
+    needs: [decide, run-test-git-cicd, run-test-git-vendored, run-test-git-semver, run-test-git-docs, run-test-ci, run-check-vendored, run-check-install, run-check-upgrade, run-check-version]
     if: always() && needs.decide.outputs.own_any == 'true'
     runs-on: ubuntu-latest
     permissions:

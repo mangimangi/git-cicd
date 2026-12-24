@@ -164,7 +164,9 @@ def shape(text):
 
 def generates_the_recorded_workflows(repo, case, config):
     repo.install_tool()
-    lay_out(repo, case, config)
+    # recorded when the site's settings were a key here; they are git-docs's
+    # since 0.20.0, and no workflow depended on them
+    lay_out(repo, case, {k: v for k, v in config.items() if k != "docs"})
     result = repo.run("generate")
     assert result.returncode == 0, result.stderr
     made = workflows(repo)

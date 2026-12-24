@@ -24,7 +24,7 @@ a branch's rules.
 
 ## Running the check
 
-Take the job `check-host` that git-cicd ships ([its include line](include.md#the-jobs-git-cicd-ships)); it runs weekly
+Take the job `check-host` that git-cicd ships ([its include line](include.md#the-job-git-cicd-ships)); it runs weekly
 and by hand. Give the workspace the secret `CICD_READ_TOKEN`, a token that can read the repositories and
 [what each fact needs](host-facts.md#token-permissions). By hand, from the workspace's checkout:
 

@@ -1,8 +1,8 @@
 #!/bin/bash
 # setup-docs.sh - the setup of the job publish-docs: the Python package
-# markdown, which `git-cicd docs publish` renders with.
+# markdown, which `git-docs publish` renders with.
 #
-# Installed as .vendored/pkg/git-cicd/setup-docs.sh, beside the tool. Does
+# Installed as .vendored/pkg/git-docs/setup-docs.sh, beside the tool. Does
 # nothing when python3 already imports markdown. Otherwise it installs the
 # version below with pip into the user site of the python3 on PATH, the one the
 # tool runs with (`#!/usr/bin/env python3`): a virtualenv would not reach the
@@ -17,7 +17,7 @@ MARKDOWN=markdown==3.11.4
 # first, where a directory markdown/ would pass for the package.
 cd /
 
-# What the tool imports (import_markdown in git-cicd).
+# What the tool imports (import_markdown in git-docs).
 have_markdown() {
     python3 -c "import markdown.extensions, markdown.treeprocessors" 2>/dev/null
 }

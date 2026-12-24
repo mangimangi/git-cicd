@@ -8,7 +8,7 @@ import re
 
 from tests.conftest import REPO_ROOT
 
-PACKAGES = ("git-cicd", "git-vendored", "git-semver")
+PACKAGES = ("git-cicd", "git-vendored", "git-semver", "git-docs")
 LINK = re.compile(r"\]\(([^()\s]+)\)")
 
 

@@ -26,12 +26,9 @@
 #   - Always updates: git-cicd (the tool), git-host.requires.json (what
 #     git-cicd requires of its host, read by `git-cicd workspace check` in a
 #     workspace that names the repository), jobs.json
-#     (the jobs git-cicd ships for a repository to include: check-host and
-#     publish-docs), setup-docs.sh (the setup of publish-docs),
-#     the workflow templates (templates/workflows/<trigger>.yml) and the
-#     fonts `git-cicd docs build` writes into a site, with their licences
-#     and sources (templates/fonts/), under VENDOR_INSTALL_DIR, and the
-#     config schema
+#     (the job git-cicd ships for a repository to include: check-host) and
+#     the workflow templates (templates/workflows/<trigger>.yml), under
+#     VENDOR_INSTALL_DIR, and the config schema
 #   - Preserves .vendored/configs/git-cicd.json (created from the template
 #     only if missing; a new config lists .github/workflows/git-cicd-*.yml
 #     as allowed, so the vendor check lets a pull request regenerate every
@@ -121,20 +118,6 @@ CONFIG=".vendored/configs/git-cicd.json"
 # The templates, one per trigger (see WORKFLOWS in git-cicd); manual.yml is
 # rendered once per job that allows manual runs.
 TRIGGERS=(open merge cron manual)
-# The fonts of a documentation site, their licences and where they come from:
-# every file of templates/fonts/
-FONTS=(
-    bricolage-grotesque-latin-opsz-normal.woff2
-    ibm-plex-sans-latin-400-normal.woff2
-    ibm-plex-sans-latin-600-normal.woff2
-    ibm-plex-mono-latin-400-normal.woff2
-    ibm-plex-mono-latin-500-normal.woff2
-    ibm-plex-mono-latin-600-normal.woff2
-    OFL-bricolage-grotesque.txt
-    OFL-ibm-plex-sans.txt
-    OFL-ibm-plex-mono.txt
-    SOURCES.md
-)
 
 echo "Installing $PACKAGE v$VERSION"
 
@@ -148,20 +131,13 @@ fetch_file "git-cicd" "$INSTALL_DIR/git-cicd" +x
 # git-cicd never reads its own)
 fetch_file "git-host.requires.json" "$INSTALL_DIR/git-host.requires.json"
 
-# The jobs git-cicd ships (check-host, publish-docs), which a repository takes
-# with an include line of its config; a repository that includes nothing never
-# runs them. setup-docs.sh is the setup of publish-docs
+# The job git-cicd ships (check-host), which a repository takes with an include
+# line of its config; a repository that includes nothing never runs it
 fetch_file "templates/jobs.json" "$INSTALL_DIR/jobs.json"
-fetch_file "templates/setup-docs.sh" "$INSTALL_DIR/setup-docs.sh" +x
 
 for trigger in "${TRIGGERS[@]}"; do
     fetch_file "templates/workflows/$trigger.yml" \
         "$INSTALL_DIR/templates/workflows/$trigger.yml"
-done
-
-# Fonts, read by `git-cicd docs build` beside the tool
-for font in "${FONTS[@]}"; do
-    fetch_file "templates/fonts/$font" "$INSTALL_DIR/templates/fonts/$font"
 done
 
 # Config - only created if missing (user-owned; not listed in the manifest).

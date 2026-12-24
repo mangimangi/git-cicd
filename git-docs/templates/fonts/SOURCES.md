@@ -1,10 +1,10 @@
 # Where the fonts come from
 
-The fonts `git-cicd docs build` writes into a site: Latin subset, normal
+The fonts `git-docs build` writes into a site: Latin subset, normal
 style, only the weights the site uses. Each file is copied unchanged from the
 npm package named here (`https://registry.npmjs.org/<package>`), and each
 package's `LICENSE` (SIL Open Font License 1.1) is the `OFL-*.txt` beside it.
-A test (`git-cicd/tests/test_docs_build.py`) compares every file with its
+A test (`git-docs/tests/test_build.py`) compares every file with its
 sha256 below.
 
 | File | npm package | Version | Path in the package | Bytes | sha256 |

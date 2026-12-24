@@ -79,6 +79,7 @@ exists.
 | [Comparison](docs/comparison.md) | beside semantic-release and release-please |
 | [Commands](docs/cli.md) | the `--help` of every command |
 
-The same pages are on the documentation site, on the branch [`docs`](https://github.com/mangimangi/git-cicd/tree/docs).
+The same pages are on the documentation site, on the branch [`docs`](https://github.com/mangimangi/git-cicd/tree/docs),
+which [git-docs](../git-docs/README.md) makes.
 Releases are in [CHANGELOG.md](CHANGELOG.md). [AGENTS.md](../AGENTS.md) says how to work on git-semver itself. The
 licence is [MIT](../LICENSE).

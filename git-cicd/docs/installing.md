@@ -32,8 +32,8 @@ Do not update by hand on an ordinary branch: the vendor check rejects the change
 | Path | What | On an update |
 |---|---|---|
 | `.vendored/pkg/git-cicd/git-cicd` | the tool | replaced |
-| `.vendored/pkg/git-cicd/templates/` | the workflow templates, and the fonts of `docs build` with their licences | replaced |
-| `.vendored/pkg/git-cicd/jobs.json`, `setup-docs.sh` | [the jobs it ships](include.md#the-jobs-git-cicd-ships); used only when taken | replaced |
+| `.vendored/pkg/git-cicd/templates/` | the workflow templates | replaced |
+| `.vendored/pkg/git-cicd/jobs.json` | [the job it ships](include.md#the-job-git-cicd-ships); used only when taken | replaced |
 | `.vendored/pkg/git-cicd/git-host.requires.json` | what it requires of the host | replaced |
 | `.vendored/manifests/git-cicd.schema` | the config's schema, for `.vendored/audit` | replaced |
 | `.vendored/configs/git-cicd.json` | your config | kept |

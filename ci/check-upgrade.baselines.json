@@ -1,12 +1,13 @@
 {
-  "description": "Where ci/check-upgrade, the first step of the job check-upgrade, starts its scratch repositories. Each is upgraded to the newest releases, to the release the commit under test would become, and to that commit. released: at the newest releases. previous: one release behind them, so it is also updated from release to release. The second step, ci/check-installed-tools.sh, uses no baseline: it runs this repository's tests of the installed tools with the commit under test installed.",
+  "description": "Where ci/check-upgrade, the first step of the job check-upgrade, starts its scratch repositories. Each is upgraded to the newest releases, to the release the commit under test would become, and to that commit. released: at the newest releases. previous: one release behind them, so it is also updated from release to release. none: the repository starts without the package and adds it on the way; git-docs is none until it has a release. The second step, ci/check-installed-tools.sh, uses no baseline: it runs this repository's tests of the installed tools with the commit under test installed.",
   "tools": {
     "git-vendored": {"source": "https://github.com/mangimangi/git-cicd", "package": "git-vendored"},
     "git-semver": {"source": "https://github.com/mangimangi/git-cicd", "package": "git-semver"},
-    "git-cicd": {"source": "https://github.com/mangimangi/git-cicd", "package": "git-cicd"}
+    "git-cicd": {"source": "https://github.com/mangimangi/git-cicd", "package": "git-cicd"},
+    "git-docs": {"source": "https://github.com/mangimangi/git-cicd", "package": "git-docs"}
   },
   "baselines": {
-    "released": {"git-vendored": "latest", "git-semver": "latest", "git-cicd": "latest"},
-    "previous": {"git-vendored": "previous", "git-semver": "previous", "git-cicd": "previous"}
+    "released": {"git-vendored": "latest", "git-semver": "latest", "git-cicd": "latest", "git-docs": "none"},
+    "previous": {"git-vendored": "previous", "git-semver": "previous", "git-cicd": "previous", "git-docs": "none"}
   }
 }

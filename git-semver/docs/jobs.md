@@ -18,7 +18,7 @@ Take them with an include line in `.vendored/configs/git-cicd.json`:
 
 and [regenerate the workflows](../../git-cicd/docs/config.md#regenerate).
 
-- **`CICD_WRITE_TOKEN` need not be set.** Without it `check-version` only checks.
+- **`CICD_WRITE_TOKEN` need not be set.** Without it `check-version` only checks, also in a local `git-cicd check`.
 - **For another branch than `main`** give both `"branches"` in the line
   ([The limit](../../git-cicd/docs/include.md#the-limit)).
 - `release` needs no added permission: on a merge the workflow's own token may already write tags and releases.

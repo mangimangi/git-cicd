@@ -84,21 +84,24 @@ def write(tmp_path, data):
 SOURCES = {t: {"source": "https://example.invalid/r", "package": t}
            for t in uc.TOOLS}
 GOOD = {"git-vendored": "latest", "git-semver": "previous",
-        "git-cicd": "latest"}
+        "git-cicd": "latest", "git-docs": "none"}
 
 
 def test_the_shipped_baselines_file_loads():
     sources, baselines, packages = uc.load_baselines(
         uc.default_baselines_path())
     assert uc.default_baselines_path().name == "check-upgrade.baselines.json"
-    assert uc.TOOLS == ("git-vendored", "git-semver", "git-cicd")
-    # The three packages of this repository, nothing else.
+    assert uc.TOOLS == ("git-vendored", "git-semver", "git-cicd",
+                        "git-docs")
+    # The four packages of this repository, nothing else.
     assert sources == dict.fromkeys(uc.TOOLS,
                                     "https://github.com/mangimangi/git-cicd")
     assert packages == {tool: tool for tool in uc.TOOLS}
     assert baselines == {
-        "released": dict.fromkeys(uc.TOOLS, "latest"),
-        "previous": dict.fromkeys(uc.TOOLS, "previous"),
+        "released": {**dict.fromkeys(uc.TOOLS, "latest"),
+                     "git-docs": "none"},
+        "previous": {**dict.fromkeys(uc.TOOLS, "previous"),
+                     "git-docs": "none"},
     }
 
 
@@ -143,10 +146,13 @@ def test_a_good_file_loads(tmp_path):
     ({"tools": SOURCES, "baselines": {"b": dict(GOOD, **{"git-host": "0.2.0"})}},
      "baselines: b: unknown tool 'git-host'"),
     ({"tools": SOURCES, "baselines": {"b": dict(GOOD, **{"git-semver": "newest"})}},
-     "baselines: b: git-semver: version 'newest' is neither latest nor "
-     "previous"),
+     "baselines: b: git-semver: version 'newest' is neither latest, "
+     "previous nor none"),
+    ({"tools": SOURCES, "baselines": {"b": dict(GOOD, **{"git-vendored": "none"})}},
+     "baselines: b: git-vendored installs the other packages: it cannot be "
+     "none"),
     ({"tools": SOURCES, "baselines": {"b": dict(GOOD, **{"git-cicd": "0.1.0"})}},
-     "baselines: b: git-cicd: version '0.1.0' is neither latest nor previous"),
+     "baselines: b: git-cicd: version '0.1.0' is neither latest, previous nor none"),
     ({"tools": dict(SOURCES, **{"git-cicd": {"source": "u"}}),
       "baselines": {"b": GOOD}},
      "tools: git-cicd: package: expected a package name"),

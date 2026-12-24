@@ -45,13 +45,11 @@ assert_installed() {
     cmp "$MIRROR/git-cicd/git-cicd" "$INSTALL_DIR/git-cicd"
     cmp "$MIRROR/git-cicd/git-host.requires.json" "$INSTALL_DIR/git-host.requires.json"
     cmp "$MIRROR/git-cicd/templates/jobs.json" "$INSTALL_DIR/jobs.json"
-    cmp "$MIRROR/git-cicd/templates/setup-docs.sh" "$INSTALL_DIR/setup-docs.sh"
     local trigger
     for trigger in open merge cron manual; do
         cmp "$MIRROR/git-cicd/templates/workflows/$trigger.yml" \
             "$INSTALL_DIR/templates/workflows/$trigger.yml"
     done
-    diff -r "$MIRROR/git-cicd/templates/fonts" "$INSTALL_DIR/templates/fonts"
     cmp "$MIRROR/git-cicd/templates/config.json" .vendored/configs/git-cicd.json
     cmp "$MIRROR/git-cicd/templates/config.schema" .vendored/manifests/git-cicd.schema
     [ ! -e .github/workflows/git-cicd-open.yml ]  # the new config: no job on open
@@ -59,21 +57,10 @@ assert_installed() {
         "$INSTALL_DIR/git-cicd" \
         "$INSTALL_DIR/git-host.requires.json" \
         "$INSTALL_DIR/jobs.json" \
-        "$INSTALL_DIR/setup-docs.sh" \
         "$INSTALL_DIR/templates/workflows/open.yml" \
         "$INSTALL_DIR/templates/workflows/merge.yml" \
         "$INSTALL_DIR/templates/workflows/cron.yml" \
         "$INSTALL_DIR/templates/workflows/manual.yml" \
-        "$INSTALL_DIR/templates/fonts/bricolage-grotesque-latin-opsz-normal.woff2" \
-        "$INSTALL_DIR/templates/fonts/ibm-plex-sans-latin-400-normal.woff2" \
-        "$INSTALL_DIR/templates/fonts/ibm-plex-sans-latin-600-normal.woff2" \
-        "$INSTALL_DIR/templates/fonts/ibm-plex-mono-latin-400-normal.woff2" \
-        "$INSTALL_DIR/templates/fonts/ibm-plex-mono-latin-500-normal.woff2" \
-        "$INSTALL_DIR/templates/fonts/ibm-plex-mono-latin-600-normal.woff2" \
-        "$INSTALL_DIR/templates/fonts/OFL-bricolage-grotesque.txt" \
-        "$INSTALL_DIR/templates/fonts/OFL-ibm-plex-sans.txt" \
-        "$INSTALL_DIR/templates/fonts/OFL-ibm-plex-mono.txt" \
-        "$INSTALL_DIR/templates/fonts/SOURCES.md" \
         .vendored/manifests/git-cicd.schema)" ]
     [[ "$output" == "Installing git-cicd v$1"$'\n'* ]]
     [[ "$output" == *"Done! git-cicd v$1 installed." ]]

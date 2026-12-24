@@ -16,6 +16,7 @@ echo "Bats 9.9.9"
 SH
     chmod +x "$STUBS/bats"
     VENV="$XDG_CACHE_HOME/git-cicd/venv-3.99"
+    DOCS_VENV="$XDG_CACHE_HOME/git-cicd/docs-venv-3.99"
 }
 
 @test "the floor comes from requires-python and is used when present" {
@@ -25,7 +26,7 @@ SH
     [[ "$output" == *"ci/setup.sh: using Python 3.99 at $STUBS/python3.99"* ]]
     [ -x "$VENV/bin/python" ]
     grep -qx "call python -m venv --clear $VENV" "$LOG"
-    grep -qx "call python -m pip install --quiet pytest pytest-cov coverage>=7.10 pytest-xdist jsonschema pyyaml markdown" "$LOG"
+    grep -qx "call python -m pip install --quiet pytest pytest-cov coverage>=7.10 pytest-xdist jsonschema pyyaml" "$LOG"
 }
 
 @test "pytest-xdist is installed into the virtualenv as a test-only dependency" {
@@ -48,7 +49,7 @@ SH
     [ "$status" -eq 0 ]
     [[ "$output" == *"ci/setup.sh: Python 3.99 not found; using Python 3.99.9 locally (CI runs the floor)"* ]]
     [ -x "$VENV/bin/python" ]
-    grep -qx "call python -m pip install --quiet pytest pytest-cov coverage>=7.10 pytest-xdist jsonschema pyyaml markdown" "$LOG"
+    grep -qx "call python -m pip install --quiet pytest pytest-cov coverage>=7.10 pytest-xdist jsonschema pyyaml" "$LOG"
 }
 
 @test "in CI, a missing floor fails and installs nothing" {
@@ -139,13 +140,15 @@ installs() {
     sed -n 's/^call python -m pip install --quiet \(pytest .*\)/\1/p' "$LOG"
 }
 
-@test "without a suite, setup makes one virtualenv for git-cicd and ci, then the packages' own" {
+@test "without a suite, setup makes git-cicd's virtualenv, which ci uses too, git-docs's, then the packages' own" {
     package_setup_sh git-vendored
     package_setup_sh git-semver
     run bash ci/setup.sh
     [ "$status" -eq 0 ]
-    [ "$(installs)" = "$GENERIC jsonschema pyyaml markdown" ]
+    [ "$(installs)" = "$GENERIC jsonschema pyyaml
+$GENERIC jsonschema markdown" ]
     [ -x "$VENV/bin/python" ]
+    [ -x "$DOCS_VENV/bin/python" ]
     [ "$(grep -c "^call package-setup.sh" "$LOG")" -eq 2 ]
 }
 
@@ -154,7 +157,8 @@ installs() {
     package_setup_sh git-semver
     run ci/setup-git-cicd.sh
     [ "$status" -eq 0 ]
-    [ "$(installs)" = "$GENERIC jsonschema pyyaml markdown" ]
+    [ "$(installs)" = "$GENERIC jsonschema pyyaml" ]
+    [ ! -e "$DOCS_VENV" ]
     [ -x "$VENV/bin/python" ]
     [ ! -e "$XDG_CACHE_HOME/git-cicd/ci-venv-3.99" ]
     [[ "$output" == *"ci/setup.sh: using Bats 9.9.9"* ]]
@@ -166,8 +170,20 @@ installs() {
     package_setup_sh git-semver
     run ci/setup-ci.sh
     [ "$status" -eq 0 ]
-    [ "$(installs)" = "$GENERIC markdown" ]
+    [ "$(installs)" = "$GENERIC" ]
     [ -x "$XDG_CACHE_HOME/git-cicd/ci-venv-3.99/bin/python" ]
+    [ ! -e "$VENV" ]
+    [[ "$output" != *"Bats"* ]]
+    [ -z "$(grep "package-setup" "$LOG")" ]
+}
+
+@test "the setup of git-docs installs its own virtualenv, with markdown and without bats" {
+    package_setup_sh git-vendored
+    package_setup_sh git-semver
+    run ci/setup-git-docs.sh
+    [ "$status" -eq 0 ]
+    [ "$(installs)" = "$GENERIC jsonschema markdown" ]
+    [ -x "$DOCS_VENV/bin/python" ]
     [ ! -e "$VENV" ]
     [[ "$output" != *"Bats"* ]]
     [ -z "$(grep "package-setup" "$LOG")" ]
@@ -195,7 +211,7 @@ installs() {
 @test "an unknown suite, or two, installs nothing and exits 2" {
     run bash ci/setup.sh git-cicdd
     [ "$status" -eq 2 ]
-    [ "$output" = "ci/setup.sh: expected no argument or one suite (git-cicd, git-vendored, git-semver, ci), got: git-cicdd" ]
+    [ "$output" = "ci/setup.sh: expected no argument or one suite (git-cicd, git-vendored, git-semver, git-docs, ci), got: git-cicdd" ]
     run bash ci/setup.sh git-cicd ci
     [ "$status" -eq 2 ]
     [ -z "$(logged)" ]

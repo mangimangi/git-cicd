@@ -159,3 +159,19 @@ def test_included_generates_the_same_workflows_as_hand_written(tmp_path):
     _git(included.path, "commit", "-qm", "generate")
     verify = included.run("verify")
     assert verify.returncode == 0, verify.stdout + verify.stderr
+
+
+def test_a_local_check_runs_check_version_without_the_token(scratch):
+    """`git-cicd check` runs the job where CICD_WRITE_TOKEN is not set: it
+    then only checks, and says that it ran without the secret."""
+    scratch.config({"jobs": {}, "include": [INCLUDE]})
+    scratch.workflows()
+    _git(scratch.path, "add", "-A")
+    _git(scratch.path, "commit", "-q", "-m", "base")
+    _git(scratch.path, "checkout", "-q", "-b", "topic")
+    _git(scratch.path, "commit", "-q", "--allow-empty", "-m", "change")
+    result = scratch.run("check", "--target", "main", "--base", "main",
+                         "--job", "check-version")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "PASSED - 1 of 2 jobs needed, 1 passed" in result.stdout
+    assert "CICD_WRITE_TOKEN" in result.stdout

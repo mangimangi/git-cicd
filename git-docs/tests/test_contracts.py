@@ -1,7 +1,7 @@
 """contract.json: the schema shipped in templates/contract.schema and each
 package's contract at its root.
 
-The schema is valid draft 2020-12; the three contracts of this repository
+The schema is valid draft 2020-12; the contracts of this repository
 validate against it; every package-relative path a contract names exists;
 a shared file or variable is defined (without owner) by one package only
 and every owner reference names a package whose contract defines it.
@@ -16,7 +16,7 @@ import pytest
 from tests.conftest import REPO_ROOT, ROOT
 
 SCHEMA = json.loads((ROOT / "templates/contract.schema").read_text())
-PACKAGES = ("git-cicd", "git-vendored", "git-semver")
+PACKAGES = ("git-cicd", "git-vendored", "git-semver", "git-docs")
 
 
 def contract(package):
@@ -30,7 +30,7 @@ def validator():
 def test_schema_is_valid_draft_2020_12():
     jsonschema.Draft202012Validator.check_schema(SCHEMA)
     assert SCHEMA["$schema"] == "https://json-schema.org/draft/2020-12/schema"
-    assert SCHEMA["$id"] == "git-cicd.contract.schema"
+    assert SCHEMA["$id"] == "git-docs.contract.schema"
     assert SCHEMA["title"] == "contract.json"
     assert SCHEMA["additionalProperties"] is False
 
@@ -93,6 +93,7 @@ def test_every_reference_names_its_definition(section, key):
 
 @pytest.mark.parametrize("name,owner", [
     (".vendored/configs/git-cicd.json", "git-cicd"),
+    (".vendored/configs/git-docs.json", "git-docs"),
     ("CICD_READ_TOKEN", "git-cicd"),
     ("CICD_WRITE_TOKEN", "git-cicd"),
     (".vendored/configs/git-semver.json", "git-semver"),
