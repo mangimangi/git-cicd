@@ -2,6 +2,11 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.7.8] - 2026-12-24
+
+### Changed
+- The README is an introduction; its reference is one page per subject under `docs/`. The example of `updates` for a `package.json` now matches one. No behaviour changes (gcd-0c92)
+
 ## [0.7.7] - 2026-12-24
 
 ### Upgrading

@@ -2,7 +2,7 @@
 # .vendored/pkg/git-vendored/update-vendored.sh - shipped by git-vendored:
 # the step of the `update-vendored` job in .vendored/pkg/git-vendored/jobs.json
 # (a git-cicd job a repository takes with an include line; see git-vendored's
-# README, "The jobs git-vendored ships"). It installs or updates vendors with
+# docs/jobs.md). It installs or updates vendors with
 # the repository's .vendored/install and opens a pull request. Run it from
 # the repository's root. .vendored/install hands over to the target
 # git-vendored first (it runs that version's installer with the same
@@ -21,7 +21,7 @@
 #
 # .vendored/install reads a public vendor with GITHUB_TOKEN, then GH_TOKEN,
 # a private one with CICD_READ_TOKEN, then CICD_WRITE_TOKEN, and opens the
-# pull request with CICD_WRITE_TOKEN (README, "Tokens"). The job declares
+# pull request with CICD_WRITE_TOKEN (docs/tokens.md). The job declares
 # both secrets, so CICD_READ_TOKEN, when set, reaches .vendored/install
 # unchanged through the environment and reads private vendors
 # (no export is needed). A non-empty CICD_WRITE_TOKEN

@@ -124,7 +124,7 @@ INSTALLED_FILES+=("$INSTALL_DIR/release")
 fetch_file "git-host.requires.json" "$INSTALL_DIR/git-host.requires.json"
 INSTALLED_FILES+=("$INSTALL_DIR/git-host.requires.json")
 
-# The git-cicd jobs git-semver ships (README, "The jobs git-semver ships")
+# The git-cicd jobs git-semver ships (docs/jobs.md)
 fetch_file "templates/jobs.json" "$INSTALL_DIR/jobs.json"
 INSTALLED_FILES+=("$INSTALL_DIR/jobs.json")
 

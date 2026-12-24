@@ -1,0 +1,59 @@
+# Releasing
+
+A release is a version tag on a commit of the default branch, with a GitHub release page. `release`, the step of the
+shipped job [`release`](jobs.md), makes both when a change lands. It never bumps, commits or pushes to the branch.
+
+## What release does
+
+For each component it reads the version at the landed commit and looks for its tag:
+
+| The version's tag | What happens |
+|---|---|
+| does not exist | it is created at the landed commit, pushed, and given a release page |
+| is at the landed commit, without a page | the page is created |
+| is at the landed commit, with a page, or at an earlier commit of the branch | nothing |
+| is at another commit, and this merge set the version | the run fails and nothing is tagged: raise the version again in a new pull request |
+| is at another commit, and this merge did not touch the version | nothing |
+
+- Every component is checked before the first tag is made. A second run at the same commit changes nothing.
+- A merge that raised no version releases nothing.
+- Started by hand it does the same for the current commit, for a release whose run did not finish. It takes no inputs.
+- It runs on `merge` and by hand only, needs `gh`, and uses the workflow's own token, `GITHUB_TOKEN`.
+
+It reads which commit landed from [git-cicd's variables](../../git-cicd/docs/scripts.md#the-environment), or from GitHub
+Actions' own outside git-cicd.
+
+`git-semver tag --push` tags the current versions by hand, without release pages.
+
+## Tags
+
+- A tag is `vX.Y.Z`, or `<component>/vX.Y.Z`. It is annotated, pushed by name, and never moved, deleted or forced.
+- **There is no `latest` tag.** Moving one breaks `git fetch --tags` in every clone that holds the old one. The newest
+  version is the highest tag that no [label](labels.md) rules out. A `latest` tag is ignored wherever tags are read.
+
+## Only the default branch
+
+Every command that creates a version tag first checks that the commit is on the default branch, as the remote has it.
+Otherwise it stops: nothing is tagged, pushed or released. No option turns this off.
+
+The branch is the config's `default_branch`, else the remote's own. When neither can be read, the command stops and
+asks for the key. A shallow clone fetches what it needs to answer.
+
+`git-semver releasable [<ref>]` makes the same check for a script that releases by other means: exit 0 when the commit
+may be tagged.
+
+## No release under an override
+
+While `VENDORED_OVERRIDES` has a value, nothing is tagged or released. It means that some tool is installed at an
+unreleased commit for a test ([git-vendored's overrides](../../git-vendored/docs/overrides.md)). Commands that only
+read or change files work as usual.
+
+## What the host must provide
+
+- **Version tags cannot be moved or deleted** (`v*` and `*/v*`); creating them must stay possible. git-semver reads
+  tags as the record of what was released.
+- **Branches must be up to date before they merge into `main`**, so two pull requests cannot raise the version to the
+  same number.
+
+`git-host.requires.json`, installed beside the tool, states both for
+[`git-cicd workspace check`](../../git-cicd/docs/workspace.md).

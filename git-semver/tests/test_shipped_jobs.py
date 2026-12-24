@@ -25,7 +25,7 @@ JOBS = PACKAGE / "templates" / "jobs.json"
 GIT_CICD = REPO_ROOT / "git-cicd"                       # the package git-cicd
 OWN_CONFIG = REPO_ROOT / ".vendored" / "configs" / "git-cicd.json"
 INSTALLED = ".vendored/pkg/git-semver/jobs.json"
-# The limit to copy into a repository's include line (README, "The jobs
+# The limit to copy into a repository's include line (docs/jobs.md, "The jobs
 # git-semver ships").
 LIMIT = {"check-version": {"secrets": ["CICD_WRITE_TOKEN"]}, "release": {}}
 INCLUDE = {"path": INSTALLED, "jobs": LIMIT}
@@ -118,7 +118,7 @@ def test_a_limit_without_the_write_token_is_refused(scratch):
 
 
 def test_this_repository_takes_the_shipped_jobs_by_the_include_line():
-    """This repository takes both jobs with the README's include line (the
+    """This repository takes both jobs with docs/jobs.md's include line (the
     limit is what each declares) and writes neither by hand (gcd-f993.6)."""
     config = json.loads(OWN_CONFIG.read_text())
     assert INCLUDE in config["include"]

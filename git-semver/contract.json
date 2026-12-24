@@ -43,5 +43,8 @@
     {"name": "INPUT_<NAME>", "access": "r", "description": "a manual input outside git-cicd"}
   ],
   "requires": "git-host.requires.json",
-  "docs": ["README.md", "docs/README.md"]
+  "docs": [
+    "README.md", "docs/config.md", "docs/bumping.md", "docs/releasing.md", "docs/jobs.md",
+    "docs/publishing.md", "docs/labels.md", "docs/comparison.md", "docs/cli.md"
+  ]
 }

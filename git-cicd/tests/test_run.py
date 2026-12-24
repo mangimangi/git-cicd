@@ -626,7 +626,7 @@ def test_declared_secret_empty_or_unset_reaches_the_script_unset(
 
 # ── a declared secret that is not set, at a failure (gcd-2354.3) ────────────
 #
-# A job whose declared secret is unset goes on (README: it reaches the
+# A job whose declared secret is unset goes on (docs/secrets-and-permissions.md: it reaches the
 # script unset; a fork's pull request is given none and a job such as
 # check-install reads anonymously without it), so a failure of that job
 # names the secret: medici-dev's clone failed with "could not read

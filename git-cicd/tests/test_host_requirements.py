@@ -16,7 +16,7 @@ ROOT = Path(__file__).parent.parent
 REPO_ROOT = ROOT.parent  # the repository: .vendored/ is there
 REQUIRES = ROOT / "git-host.requires.json"
 
-# The vocabulary of format 1 (README, "A workspace", "The vocabulary of format 1"):
+# The vocabulary of format 1 (docs/workspace.md, "The vocabulary of format 1"):
 # fact -> scope ("branch", "tag", "secret" or "repository").
 VOCABULARY = {
     "repository.visibility": "repository",

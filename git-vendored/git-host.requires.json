@@ -11,7 +11,7 @@
     {
       "fact": "ci.schedules_enabled",
       "is": true,
-      "why": "in the documented setup vendor updates are found by the update job's weekly scheduled run, so with scheduled runs off no update change request is ever opened"
+      "why": "an update that starts by itself starts on a schedule, whether in the repository or in the workspace that manages it, so with scheduled runs off no such update is ever opened"
     }
   ]
 }

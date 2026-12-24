@@ -17,12 +17,10 @@ SHA = "455ee13c1f0e5d8b7a2f3e9c6d4b1a0f8e7d6c5b"
 SHA2 = "0123456789abcdef0123456789abcdef01234567"
 
 
-def readme_example():
-    """The labels file example in README.md's "Labels" section."""
-    readme = (ROOT / "README.md").read_text()
-    section = readme[readme.index("### Labels (`release-labels.json`)"):]
-    match = re.search(r"```json\n(.*?)```", section, re.S)
-    return match.group(1)
+def documented_example():
+    """The example of the labels file in docs/labels.md."""
+    text = (ROOT / "docs" / "labels.md").read_text()
+    return re.search(r"```json\n(.*?)```", text, re.S).group(1)
 
 
 def label(**fields):
@@ -54,8 +52,8 @@ class TestLoad:
         data = git_semver.load_labels()
         assert data["versions"]["v0.1.2"][0]["commit"] == SHA
 
-    def test_readme_example_is_valid(self):
-        data = git_semver.parse_labels(readme_example())
+    def test_documented_example_is_valid(self):
+        data = git_semver.parse_labels(documented_example())
         assert set(data["versions"]) == {"v0.1.2", "backend/v2.3.0"}
 
     def test_reason_and_fixed_in_optional(self):
@@ -151,8 +149,8 @@ class TestStrictStructure:
 # ── Writing ─────────────────────────────────────────────────────────────────
 
 class TestWrite:
-    def test_readme_example_round_trips_byte_identical(self, tmp_repo):
-        text = readme_example()
+    def test_documented_example_round_trips_byte_identical(self, tmp_repo):
+        text = documented_example()
         path = tmp_repo / git_semver.LABELS_FILE
         path.write_text(text)
         git_semver.save_labels(path, git_semver.load_labels(path))

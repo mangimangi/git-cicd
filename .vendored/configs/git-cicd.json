@@ -14,6 +14,7 @@
         "git-cicd/**",
         "git-vendored/check-vendor-contract",
         "git-vendored/README.md",
+        "git-vendored/CHANGELOG.md",
         "git-vendored/VERSION",
         "git-vendored/contract.json",
         "git-vendored/docs/**",
@@ -22,6 +23,7 @@
         "git-semver/git-semver",
         "git-semver/release",
         "git-semver/README.md",
+        "git-semver/CHANGELOG.md",
         "git-semver/VERSION",
         "git-semver/contract.json",
         "git-semver/docs/**",
@@ -31,7 +33,9 @@
         "ci/pytest-plugins/**",
         "ci/check-upgrade",
         ".vendored/configs/**",
-        ".vendored/manifests/*.registry"
+        ".vendored/manifests/*.registry",
+        "README.md",
+        "AGENTS.md"
       ],
       "setup": "ci/setup-git-cicd.sh",
       "steps": [
@@ -268,7 +272,6 @@
   "needs_nothing": [
     ".pearls/**",
     ".madreperla/**",
-    "*.md",
     "LICENSE"
   ],
   "docs": {

@@ -34,7 +34,7 @@ val = _import_validate()
 # ── Tests: get_auth_token ────────────────────────────────────────────────
 
 class TestGetAuthToken:
-    # The installer's order (README, "Tokens"): private names, then public.
+    # The installer's order (docs/tokens.md): private names, then public.
     @pytest.mark.parametrize("env, expected", [
         ({"GH_TOKEN": "gh-tok"}, "gh-tok"),
         ({"GH_TOKEN": "gh-tok", "GITHUB_TOKEN": "github-tok"}, "github-tok"),
