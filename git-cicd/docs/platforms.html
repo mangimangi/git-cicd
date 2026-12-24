@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-cicd/docs/platforms.md - git- tools</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="../index.html" aria-current="page">git-cicd</a>
+<a href="../../git-vendored/index.html">git-vendored</a>
+<a href="../../git-semver/index.html">git-semver</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-cicd</a> / docs/platforms.md</p>
+<h1 id="where-github-is-assumed">Where GitHub is assumed</h1>
+<p>git-cicd decides, runs and reports the same way anywhere. Two things around it differ from place to place, and each is
+behind one adapter, a marked section of the file <code>git-cicd</code>:</p>
+<ul>
+<li>the <strong>runner</strong> runs the jobs. Today: GitHub Actions;</li>
+<li>the <strong>host</strong> is where the repository lives. Today: GitHub.</li>
+</ul>
+<p>Everything else is the core. It names neither and calls an adapter only through the functions below; a test fails when
+GitHub is named outside the two sections. One exception remains: <code>docs publish</code> writes the file <code>.nojekyll</code>.</p>
+<h2 id="what-each-adapter-owns">What each adapter owns</h2>
+<table>
+<thead>
+<tr>
+<td>Runner adapter</td>
+<td>Host adapter</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>the generated files: where they are, their language, their templates</td>
+<td>the API: starting a run, reading settings</td>
+</tr>
+<tr>
+<td>the limits its syntax puts on a config</td>
+<td>the commit status: its states, and 140 characters of text</td>
+</tr>
+<tr>
+<td>which jobs share a machine</td>
+<td>the user name a token goes with in git over https</td>
+</tr>
+<tr>
+<td>a step's outputs, the run's summary page, log groups</td>
+<td>the form of a repository's address</td>
+</tr>
+<tr>
+<td>the name of its own token, kept out of reports</td>
+<td>the permissions a token needs (<a href="host-facts.html">per fact</a>)</td>
+</tr>
+</tbody>
+</table>
+<h2 id="what-a-new-one-provides">What a new one provides</h2>
+<p>A mapping from these names to plain functions, registered in the table <code>RUNNERS</code> or <code>HOSTS</code>. An adapter is given all it
+needs as arguments and reads nothing else of git-cicd.</p>
+<p><strong>A runner:</strong></p>
+<table>
+<thead>
+<tr>
+<td>Function</td>
+<td>What it does</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>check_field</code></td>
+<td>checks a config field whose words are the runner's, and gives its default</td>
+</tr>
+<tr>
+<td><code>check_jobs</code></td>
+<td>the errors of jobs that cannot be written into its files</td>
+</tr>
+<tr>
+<td><code>job_groups</code></td>
+<td>the jobs that do not run on the machine that decides, by the machine they share</td>
+</tr>
+<tr>
+<td><code>files</code></td>
+<td>the files to generate: path, text and a note</td>
+</tr>
+<tr>
+<td><code>stale_files</code></td>
+<td>the files in the checkout that the config no longer calls for</td>
+</tr>
+<tr>
+<td><code>manual_file</code></td>
+<td>the file a job's manual run starts from</td>
+</tr>
+<tr>
+<td><code>row_in</code></td>
+<td>the row name written in one of its files</td>
+</tr>
+<tr>
+<td><code>hand_over</code></td>
+<td>hands the decision to the jobs on other machines</td>
+</tr>
+<tr>
+<td><code>summary</code></td>
+<td>adds the report to the run's page</td>
+</tr>
+<tr>
+<td><code>log_group</code></td>
+<td>the lines that open and close a group in the log</td>
+</tr>
+<tr>
+<td><code>words</code></td>
+<td>the names that help, messages and reports show</td>
+</tr>
+</tbody>
+</table>
+<p>Its generated files run the tool's commands: <code>decide</code>, <code>run-jobs</code>, <code>run-job</code>, <code>verify</code> and <code>report</code>. They also pass a
+manual run's form (<code>CICD_MANUAL_FORM</code>) and who started it (<code>CICD_ACTOR</code>, <code>CICD_ACTOR_ROLE</code>), and post the status that
+<code>report --verdict-out</code> wrote.</p>
+<p><strong>A host:</strong></p>
+<table>
+<thead>
+<tr>
+<td>Function</td>
+<td>What it does</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>start</code></td>
+<td>starts a job's manual run</td>
+</tr>
+<tr>
+<td><code>read_fact</code></td>
+<td>reads one <a href="workspace.html">fact</a> of a repository, or says why it is unknown</td>
+</tr>
+<tr>
+<td><code>status</code></td>
+<td>a verdict as a commit status: state and description</td>
+</tr>
+<tr>
+<td><code>credentials</code></td>
+<td>a token as the <code>user:password</code> git sends</td>
+</tr>
+</tbody>
+</table>
+<p>The host is chosen by the repository's address. <code>start</code> and <code>workspace check</code> refuse an address no adapter knows. A
+status and git's credentials take GitHub's form there. One runner is registered, and it is the one in use.</p>
+<h2 id="config-words-that-are-the-runners">Config words that are the runner's</h2>
+<table>
+<thead>
+<tr>
+<td>Field</td>
+<td>What GitHub Actions decides about it</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="secrets-and-permissions.html"><code>permissions</code></a></td>
+<td>the scopes, the levels, and each trigger's default</td>
+</tr>
+<tr>
+<td><a href="workflows.html#the-runner"><code>runner</code></a></td>
+<td>the machine labels, and the default <code>ubuntu-latest</code></td>
+</tr>
+<tr>
+<td><a href="start.html#who-may-start-one"><code>manual_role</code></a></td>
+<td>the roles</td>
+</tr>
+<tr>
+<td><a href="workflows.html#runner-jobs"><code>runner_jobs</code></a></td>
+<td>how jobs are spread over runner jobs</td>
+</tr>
+<tr>
+<td><a href="workflows.html#branch-filters"><code>branches</code></a></td>
+<td>the patterns its branch filter cannot take</td>
+</tr>
+<tr>
+<td><a href="inputs.html"><code>inputs</code></a></td>
+<td>at most 25, and no <code>${{</code> in what its form shows</td>
+</tr>
+</tbody>
+</table>
+<h2 id="what-the-generated-workflows-depend-on">What the generated workflows depend on</h2>
+<p>These are in the workflow templates, not in the tool:</p>
+<table>
+<thead>
+<tr>
+<td>Dependency</td>
+<td>Used for</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>gh</code></td>
+<td>posting the status, the queue of merge and manual runs, the role of who started a run</td>
+</tr>
+<tr>
+<td><code>jq</code></td>
+<td>reading the decision, in the <code>cron</code> workflow</td>
+</tr>
+<tr>
+<td><code>actions/checkout</code></td>
+<td>the checkout</td>
+</tr>
+<tr>
+<td><code>actions/upload-artifact</code>, <code>actions/download-artifact</code></td>
+<td>carrying results to the runner job that reports</td>
+</tr>
+<tr>
+<td>GitHub's contexts, <code>GITHUB_TOKEN</code>, <code>RUNNER_TEMP</code></td>
+<td>the facts of the event, the token, temporary files</td>
+</tr>
+</tbody>
+</table>
+<h2 id="outside-the-tool">Outside the tool</h2>
+<ul>
+<li><code>install.sh</code> downloads git-cicd from GitHub, unless git-vendored hands it the files.</li>
+<li>The <a href="include.html#the-jobs-git-cicd-ships">shipped job</a> <code>publish-docs</code> pushes with git only. Serving the branch as a
+  site is <a href="site.html">the host's setting</a>.</li>
+</ul>
+</article>
+</main>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-cicd 0.17.2</span></footer>
+</div>
+</body>
+</html>
