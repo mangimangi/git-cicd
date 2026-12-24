@@ -56,10 +56,8 @@
 #     a job uses (.github/workflows/git-cicd-<trigger>.yml; a new config,
 #     with no job, gets none) and one per job that allows
 #     manual runs (.github/workflows/git-cicd-manual-<job>.yml), and removes
-#     every git-cicd workflow the config does not generate, among them the
-#     single git-cicd-manual.yml of 0.4 and earlier and the single
-#     git-cicd.yml before the per-trigger files, so the install pull request
-#     carries the new set. The generated workflows match
+#     every git-cicd workflow the config does not generate, so the install
+#     pull request carries the new set. The generated workflows match
 #     .github/workflows/git-cicd-*.yml and are the repository's to commit
 #     (allowed, never protected), so they are not in the manifest: it lists
 #     only what git-cicd owns, the tool, its templates and the schema
@@ -218,9 +216,8 @@ fetch_file "templates/config.schema" ".vendored/manifests/git-cicd.schema"
 INSTALLED_FILES+=(".vendored/manifests/git-cicd.schema")
 
 # Workflows - regenerated on every install from the config (generate also
-# removes every git-cicd workflow it no longer generates: the single
-# git-cicd-manual.yml and git-cicd.yml of earlier versions, and the manual
-# workflow of a job that no longer allows manual runs). They are the
+# removes every git-cicd workflow the config does not generate, such as the
+# manual workflow of a job that no longer allows manual runs). They are the
 # repository's to commit, not git-cicd's, so they stay out of the manifest.
 python3 "$INSTALL_DIR/git-cicd" generate
 

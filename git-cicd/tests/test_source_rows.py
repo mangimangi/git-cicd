@@ -200,16 +200,6 @@ def test_the_manual_workflow_name(world):
     assert world.run("verify").returncode == 0
 
 
-def test_manual_job_key_takes_the_new_row(world):
-    config = load(world, config_taking(**{SOURCED: {
-        "check-version": {"secrets": W}}}))
-    assert git_cicd.manual_job_key(
-        config, "medici", "Check Version / git-semver:check-version") == \
-        "check-version"
-    assert git_cicd.manual_job_key(config, "medici", "check-version") == \
-        "check-version"
-
-
 def test_the_log_group(world):
     config = load(world, config_taking(**{SOURCED: {
         "plain-sv": {}}}))

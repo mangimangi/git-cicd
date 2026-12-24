@@ -19,11 +19,8 @@ MERGE = ".github/workflows/git-cicd-merge.yml"
 MANUAL = ".github/workflows/git-cicd-manual-release.yml"
 MANUAL_TEST = ".github/workflows/git-cicd-manual-test.yml"
 MANUAL_DEPLOY = ".github/workflows/git-cicd-manual-deploy.yml"
-# the single Manual workflow of git-cicd 0.4 and earlier
-OLD_MANUAL = ".github/workflows/git-cicd-manual.yml"
 CRON = ".github/workflows/git-cicd-cron.yml"
 TEMPLATES = ROOT / "templates" / "workflows"
-LEGACY = ".github/workflows/git-cicd.yml"
 TEMPLATE = ROOT / "templates" / "workflows" / "open.yml"
 TOOL = ".vendored/pkg/git-cicd/git-cicd"
 # the tool path the package's script gives in this repository
@@ -347,11 +344,11 @@ def test_schedule_block_fills_only_a_cron_template(tool_repo):
     tool_repo.config(config)
     loaded = git_cicd.load_config(str(tool_repo.path))
     cron = "name: Cron\non:\n__SCHEDULE__\njobs: {}\n"
-    assert git_cicd.render_workflow(loaded, TOOL, cron) == (
+    assert git_cicd.render_workflow(loaded, TOOL, cron, "cron") == (
         'name: Cron\non:\n  schedule:\n    - cron: "0 3 * * *"\n'
         '    - cron: "0 9 * * 1"\njobs: {}\n')
     open_text = TEMPLATE.read_text()
-    assert git_cicd.render_workflow(loaded, TOOL, open_text) == \
+    assert git_cicd.render_workflow(loaded, TOOL, open_text, "open") == \
         bare(open_text)
 
 
@@ -379,36 +376,6 @@ def test_verify_fails_after_hand_edit(tool_repo):
     assert "+      cancel-in-progress: true" in result.stdout
     assert (f"the workflows do not match the config; run: {TOOL} generate "
             f"and commit {WORKFLOW}") in result.stdout
-    assert LEGACY not in result.stdout
-
-
-def test_generate_removes_the_old_single_file(tool_repo):
-    """A repository from before the per-trigger files: generate writes the
-    new file and removes the old one."""
-    tool_repo.config(base_config())
-    (tool_repo.path / LEGACY).parent.mkdir(parents=True)
-    (tool_repo.path / LEGACY).write_text("name: git-cicd\n")
-    result = tool_repo.run("generate")
-    assert result.returncode == 0, result.stderr
-    assert f"wrote {WORKFLOW}" in result.stdout
-    assert f"removed {LEGACY}" in result.stdout
-    assert not (tool_repo.path / LEGACY).exists()
-    assert (tool_repo.path / WORKFLOW).is_file()
-    assert tool_repo.run("verify").returncode == 0
-    # with nothing to remove, generate says nothing about it
-    result = tool_repo.run("generate")
-    assert "removed" not in result.stdout
-
-
-def test_verify_fails_while_the_old_file_is_there(tool_repo):
-    generate(tool_repo, base_config())
-    (tool_repo.path / LEGACY).write_text("name: git-cicd\n")
-    result = tool_repo.run("verify")
-    assert result.returncode == 1
-    assert f"{LEGACY} is still there" in result.stdout
-    assert (f"run: {TOOL} generate and commit {WORKFLOW}, {MERGE}, "
-            f"{MANUAL_TEST}, {MANUAL} and the removal of {LEGACY}") in \
-        result.stdout
 
 
 def test_generated_files_are_named_for_their_triggers():
@@ -438,7 +405,6 @@ def test_generated_files_are_named_for_their_triggers():
 
 @pytest.mark.installed_tools
 def test_this_repository_is_migrated():
-    assert not (REPO_ROOT / LEGACY).exists()
     config = git_cicd.load_config(str(REPO_ROOT))
     rendered = own_tool().render_workflows(config, own_tool_path())
     assert config["repository"] == "git-cicd"
@@ -452,7 +418,6 @@ def test_this_repository_is_migrated():
                               manual_path("release"),
                               manual_path("publish-docs")]
     assert not (REPO_ROOT / CRON).exists()
-    assert not (REPO_ROOT / OLD_MANUAL).exists()
     for path, text in rendered.items():
         assert (REPO_ROOT / path).read_text() == text, path
 
@@ -1492,14 +1457,16 @@ def test_open_merge_cron_ignore_inputs_and_manual_flags(tool_repo):
     for trigger in ("open", "merge", "cron"):
         template = (TEMPLATES / f"{trigger}.yml").read_text()
         assert "__FORM__" not in template
-        assert git_cicd.render_workflow(loaded, TOOL, template) == \
-            git_cicd.render_workflow(bare, TOOL, template), trigger
+        assert git_cicd.render_workflow(loaded, TOOL, template, trigger) == \
+            git_cicd.render_workflow(bare, TOOL, template,
+                                     trigger), trigger
         path = git_cicd.WORKFLOWS[trigger][1]
         if trigger == "cron":
             assert not (REPO_ROOT / path).exists()
             continue
         installed = (committed_with / f"{trigger}.yml").read_text()
-        assert own_tool().render_workflow(own, own_tool_path(), installed) == \
+        assert own_tool().render_workflow(own, own_tool_path(), installed,
+                                          trigger) == \
             (REPO_ROOT / path).read_text(), path
 
 
@@ -2128,8 +2095,7 @@ def test_one_manual_workflow_per_manual_job(tool_repo, names):
 
 def test_a_job_gains_and_a_job_loses_manual_runs(tool_repo):
     """Between two generate runs one job starts and one stops allowing
-    manual runs: their files appear and disappear, the old single file is
-    removed, and generate prints each file it wrote and removed."""
+    manual runs: their files appear and disappear, and generate prints each file it wrote and removed."""
     config = {"jobs": {"keep": manual_job(), "lose": manual_job(),
                        "gain": manual_job(manual=False),
                        "test": dict(base_config()["jobs"]["test"],
@@ -2138,7 +2104,6 @@ def test_a_job_gains_and_a_job_loses_manual_runs(tool_repo):
     assert tool_repo.run("generate").returncode == 0
     assert manual_files(tool_repo) == ["git-cicd-manual-keep.yml",
                                        "git-cicd-manual-lose.yml"]
-    (tool_repo.path / OLD_MANUAL).write_text("name: Manual\n")
     config["jobs"]["lose"]["manual"] = False
     config["jobs"]["gain"]["manual"] = True
     tool_repo.config(config)
@@ -2146,7 +2111,6 @@ def test_a_job_gains_and_a_job_loses_manual_runs(tool_repo):
     assert result.returncode == 1
     assert f"{manual_path('gain')} is missing" in result.stdout
     assert f"{manual_path('lose')} is still there" in result.stdout
-    assert f"{OLD_MANUAL} is still there" in result.stdout
     result = tool_repo.run("generate")
     assert result.returncode == 0, result.stderr
     lines = result.stdout.splitlines()
@@ -2154,10 +2118,7 @@ def test_a_job_gains_and_a_job_loses_manual_runs(tool_repo):
         f"wrote {WORKFLOW}", f"wrote {manual_path('keep')}",
         f"wrote {manual_path('gain')}",
         f"removed {manual_path('lose')} (no job lose allows manual runs; "
-        "commit the removal)",
-        f"removed {OLD_MANUAL} (the single Manual workflow of earlier "
-        "git-cicd versions, replaced by one workflow per job that allows "
-        "manual runs; commit the removal)"]
+        "commit the removal)"]
     assert manual_files(tool_repo) == ["git-cicd-manual-gain.yml",
                                        "git-cicd-manual-keep.yml"]
     assert tool_repo.run("verify").returncode == 0
@@ -2274,24 +2235,14 @@ def test_verify_names_a_left_over_manual_workflow(tool_repo):
     assert tool_repo.run("verify").returncode == 0
 
 
-def test_verify_names_the_left_over_single_manual_workflow(tool_repo):
-    generate(tool_repo, manual_config())
-    (tool_repo.path / OLD_MANUAL).write_text("name: Manual\n")
-    out = verify_says(tool_repo)
-    assert (f"{OLD_MANUAL} is still there, but it is not generated (the "
-            "single Manual workflow of earlier git-cicd versions, replaced "
-            "by one workflow per job that allows manual runs; generate "
-            "removes it)\n") in out
-    assert out.splitlines()[-1].endswith(f"and the removal of {OLD_MANUAL}")
-
-
 def test_a_left_over_manual_workflow_fails_the_verdict(tool_repo):
     generate(tool_repo, manual_config())
-    (tool_repo.path / OLD_MANUAL).write_text("name: Manual\n")
+    left_over = manual_path("gone")
+    (tool_repo.path / left_over).write_text("name: Manual\n")
     root = str(tool_repo.path)
     config = git_cicd.load_config(root)
     workflow = git_cicd.verify_workflow(config, root, tool=TOOL)
-    assert not workflow[0] and OLD_MANUAL in workflow[1]
+    assert not workflow[0] and left_over in workflow[1]
     out = io.StringIO()
     passed, verdict = git_cicd.report(config, root,
                                       {"trigger": "open", "jobs": []}, {},
@@ -2301,7 +2252,7 @@ def test_a_left_over_manual_workflow_fails_the_verdict(tool_repo):
     assert "workflows do not match config: run " in out.getvalue()
     # the same through the command CI runs
     result = tool_repo.run("verify")
-    assert result.returncode == 1 and OLD_MANUAL in result.stdout
+    assert result.returncode == 1 and left_over in result.stdout
 
 
 # ── the one-at-a-time wait selects the merge and manual workflows only ──────

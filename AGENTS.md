@@ -57,8 +57,8 @@ release instead, by the second step of `check-upgrade` (below). Never put `.vend
 `.github/workflows/**` back into a `test-` job's `paths`, and keep them in `check-vendored`'s: a
 file in no job's `paths` makes every job needed.
 
-On the host every job has a runner job of its own (`"runner_jobs": "per-job"`, without
-`max_parallel`): `Checks / git-cicd:run` only decides, the needed jobs start together on machines
+On the host every job has a runner job of its own (`"runner_jobs": "per-job"`):
+`Checks / git-cicd:run` only decides, the needed jobs start together on machines
 and checkouts of their own, `Report / git-cicd:report` posts the one verdict. A job finds nothing
 an earlier job left behind: what it needs, its own `setup` installs. A merge into `main` that
 changes what the documentation site is built from (the `paths` of `publish-docs` in its include

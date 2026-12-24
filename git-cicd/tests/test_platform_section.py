@@ -1,9 +1,8 @@
-"""Everything only the platform knows is in one delimited section of
+"""Every request to the platform's API is made in one delimited section of
 git-cicd (rule 10): the platform adapter, which starts a manual run
-(`start`) and reads host facts (`workspace check`).
+(`start`) and reads host facts (`workspace check`). Its header lists where
+else GitHub is assumed.
 
-Moved from tests/test_start.py (it is no longer start's alone) and extended
-with the host-fact reader's API paths and names, and the reading of tokens.
 Inside the section there is one client: one function that sends a request
 (http_send, the only urlopen), one that reads a token (platform_token) and
 one failure type (PlatformError).
@@ -74,10 +73,10 @@ def test_no_token_is_read_outside_the_section():
     # Inside, only platform_token reads one, from the name it is given.
     assert not TOKEN_READ.search(inside)
     reads = re.findall(r"(?:environ|env)\.get\(", inside)
-    assert reads == ["env.get("]
+    assert reads == ["environ.get("]
     body = inside[inside.index("def platform_token("):]
     body = body[:body.index("\ndef ", 1)]
-    assert "env.get(name" in body
+    assert "os.environ.get(name" in body
 
 
 def test_one_client_one_token_reader_one_failure_type():
@@ -160,6 +159,19 @@ def test_the_failure_type():
 def test_platform_token_reads_the_name_given(monkeypatch):
     monkeypatch.setenv("CICD_READ_TOKEN", "r")
     assert git_cicd.platform_token("CICD_READ_TOKEN") == "r"
+    monkeypatch.delenv("CICD_WRITE_TOKEN", raising=False)
     assert git_cicd.platform_token("CICD_WRITE_TOKEN") == ""
-    assert git_cicd.platform_token("CICD_WRITE_TOKEN",
-                                   {"CICD_WRITE_TOKEN": "w"}) == "w"
+
+
+def test_the_header_names_what_exists():
+    """Every name of the header's list of where else GitHub is assumed is a
+    name of the tool, outside the section."""
+    _, inside, outside = parts()
+    listed = inside[inside.index("# GitHub is assumed outside"):
+                    inside.index("# Inside it there is one client")]
+    names = {n for n in re.findall(r"\b[A-Za-z]*_\w+\b", listed)
+             if not n.startswith(("GITHUB_", "CICD_"))
+             and n != "platform_token"}
+    assert {"render_workflow", "status_description", "_basic"} <= names
+    for name in names:
+        assert re.search(rf"^(?:def )?{name}\b", outside, re.M), name

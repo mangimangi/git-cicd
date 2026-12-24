@@ -210,8 +210,10 @@ def test_other_tokens_are_not_read(this, sent, monkeypatch, capsys):
     (404, '{"message": "Not Found"}',
      ["github.com/acme/other has no manual workflow for the job "
       "update-vendored (.github/workflows/git-cicd-manual-update-vendored"
-      ".yml): the job may not allow manual runs",
-      "older than per-job manual workflows (0.4.2 or earlier)"]),
+      ".yml): the job may not allow manual runs (it says "
+      '"manual": false, or there is no such job); a token that cannot see a '
+      "private repository gets the same answer (github.com said: Not Found)"
+      ]),
     (422, '{"message": "Unexpected inputs provided: [\\"colour\\"]"}',
      ["github.com refused to start update-vendored in github.com/acme/other "
       'on develop: Unexpected inputs provided: ["colour"]']),

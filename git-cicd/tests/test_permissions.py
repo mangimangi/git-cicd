@@ -224,14 +224,9 @@ def test_jobs_of_their_own_render_in_config_order(tool_repo):
     assert "    needs: [decide, run-i, run-p, run-q]\n" in text
 
 
-def test_render_workflow_infers_the_trigger(tool_repo):
+def test_a_template_without_a_run_job_gets_no_job_of_its_own(tool_repo):
     config = load(tool_repo, SIBLINGS)
-    from tests.test_workflow import TEMPLATES
-    template = (TEMPLATES / "merge.yml").read_text()
-    assert git_cicd.render_workflow(config, TOOL, template) == \
-        git_cicd.render_workflow(config, TOOL, template, "merge")
-    # a template without a trigger or a run job gets no job of its own
-    assert git_cicd.render_workflow(config, TOOL, "x\n") == "x\n"
+    assert git_cicd.render_workflow(config, TOOL, "x\n", "merge") == "x\n"
     assert git_cicd.own_jobs_block(config, "x\n", "merge", "r") == ""
 
 

@@ -148,11 +148,6 @@ class TestValid:
         assert req.source == str(path)
         assert req.statements[0].source == str(path)
 
-    def test_policy_text_may_be_given(self):
-        pol = git_cicd.load_policy("label.json", json.dumps(policy()))
-        assert pol.source == "label.json"
-        assert pol.statements == []
-
 
 # ── Invalid files ───────────────────────────────────────────────────────────
 
