@@ -240,13 +240,18 @@ it is the one in use.</p>
 </table>
 <h2 id="outside-the-tool">Outside the tool</h2>
 <ul>
-<li><code>install.sh</code> downloads git-cicd from GitHub, unless git-vendored hands it the files.</li>
+<li><code>gh</code>, GitHub's command line, is still needed for two things in the three packages:</li>
+<li>git-vendored's <code>.vendored/install --pr</code> and <code>.vendored/remove --pr</code> open and update their pull request with it, and
+    so do the jobs <code>update-vendored</code> and <code>remove-vendored</code> that run them;</li>
+<li>git-semver's <code>release</code> makes the release page of a tag with it.</li>
+<li>Installing a package takes git and a checkout: its <code>install.sh</code> copies its files from the checkout git-vendored hands
+  it.</li>
 <li>The <a href="include.html#the-jobs-git-cicd-ships">shipped job</a> <code>publish-docs</code> pushes with git only. Serving the branch as a
   site is <a href="site.html">the host's setting</a>.</li>
 </ul>
 </article>
 </main>
-<footer><span>Built by git-cicd docs build from contract.json</span><span>git-cicd 0.18.0</span></footer>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-cicd 0.19.0</span></footer>
 </div>
 </body>
 </html>

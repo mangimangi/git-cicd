@@ -91,7 +91,7 @@ fi
 </tr>
 <tr>
 <td><code>GH_TOKEN</code></td>
-<td>the token the vendor was read with, for an installer that downloads by itself</td>
+<td>the token the vendor was read with</td>
 </tr>
 </tbody>
 </table>
@@ -103,8 +103,8 @@ fetch_dir  &lt;path in the vendor&gt; &lt;destination&gt;
 <p>They copy from the checkout, create directories and add each file to the manifest. A package's paths are read under
 <code>&lt;name&gt;/</code>. A file gets the default mode, whatever its mode in the vendor's repository; <code>+x</code> makes it executable.
 <code>fetch_dir</code> skips symlinks and submodules. A path that is not there is an error.</p>
-<p>Without <code>VENDOR_CHECKOUT</code>, when the installer is run by hand, they download from GitHub: with a token through <code>gh</code>, else
-with <code>curl</code>. <code>fetch_dir</code> then needs <code>gh</code>.</p>
+<p>They need the checkout and nothing else, neither the network nor a token. Without <code>VENDOR_CHECKOUT</code> they fail in one
+line, so an installer run by hand is given one: a clone of the vendor at the version.</p>
 <h2 id="the-registry">The registry</h2>
 <p>The vendor says how it is updated and protected with a <code>_vendor</code> block in the config it writes:</p>
 <pre><code class="language-json">{
@@ -133,7 +133,7 @@ out: they are the repository's, and dropped. A vendor that ships no block keeps 
 <p>A tool reads its settings from <code>.vendored/configs/&lt;vendor&gt;.json</code>, and keeps its data outside <code>.vendored/</code>.</p>
 </article>
 </main>
-<footer><span>Built by git-cicd docs build from contract.json</span><span>git-vendored 0.10.1</span></footer>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-vendored 0.11.0</span></footer>
 </div>
 </body>
 </html>
