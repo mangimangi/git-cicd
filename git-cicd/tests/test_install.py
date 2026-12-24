@@ -408,7 +408,9 @@ def test_allowed_covers_every_per_trigger_workflow(tmp_path):
     path.mkdir()
     repo = Repo(path)
     (path / ".vendored").mkdir()
-    shutil.copy2(REPO_ROOT / ".vendored" / "check", path / ".vendored" / "check")
+    for command in ("check", "install"):   # check reads install beside it
+        shutil.copy2(REPO_ROOT / ".vendored" / command,
+                     path / ".vendored" / command)
     workflows = ALLOWED_WORKFLOWS + OTHER_WORKFLOWS
     repo.write(".vendored/configs/git-cicd.json", json.dumps({"_vendor": {
         "repo": "mangimangi/git-cicd",
