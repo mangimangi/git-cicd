@@ -387,8 +387,8 @@ def private(this, sent, token, monkeypatch, tmp_path):
     of the machine's and uses no proxy."""
     host = PrivateHost()
     monkeypatch.setattr(git_cicd, "TOKEN_SCHEMES", ("http://127.0.0.1:",))
-    monkeypatch.setitem(git_cicd.START_ADAPTERS, "127.0.0.1",
-                        git_cicd.github_start_run)
+    monkeypatch.setitem(git_cicd.HOSTS, "127.0.0.1",
+                        git_cicd.HOSTS["github.com"])
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     for name in ("GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GIT_ASKPASS",
@@ -568,9 +568,21 @@ def test_http_send_unreachable(monkeypatch):
         raise urllib.error.URLError("Name or service not known")
 
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
-    with pytest.raises(git_cicd.StartError,
+    with pytest.raises(git_cicd.PlatformError,
                        match=r"could not reach h\.example: Name or service"):
         git_cicd.http_send("POST", "https://h.example/p", {}, b"")
+
+
+def test_an_unreachable_api_is_said_in_plain_words(this, token, capsys,
+                                                   monkeypatch):
+    def send(method, url, headers, body):
+        raise git_cicd.PlatformError("api.github.com", None, "refused")
+
+    monkeypatch.setattr(git_cicd, "http_send", send)
+    code, out, err = start(capsys, "release")
+    assert (code, out) == (1, "")
+    assert err == ("git-cicd start: could not reach api.github.com: "
+                   "refused\n")
 
 
 def test_the_suite_refuses_network_connections():

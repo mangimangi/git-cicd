@@ -7,7 +7,7 @@ How to develop the packages `git-cicd/`, `git-vendored/` and `git-semver/`. What
 | Path | What |
 |---|---|
 | `<package>/` | `README.md`, `docs/`, `CHANGELOG.md`, `VERSION`, `contract.json`, `install.sh`, `git-host.requires.json`, `tests/`, `tests/bats/` |
-| `git-cicd/git-cicd` | the tool; the header of its platform-adapter section lists where else it assumes GitHub |
+| `git-cicd/git-cicd` | the tool: the core, and one adapter each for the runner and the host (`git-cicd/docs/platforms.md`) |
 | `git-cicd/templates/` | the workflow templates, schemas, shipped jobs, and the site's fonts |
 | `git-vendored/templates/` | what its installer ships: the commands, the jobs and their scripts |
 | `git-semver/git-semver`, `git-semver/release` | the two tools |

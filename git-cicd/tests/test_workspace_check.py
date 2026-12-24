@@ -42,23 +42,23 @@ class FakeHost:
         self.asked = []
 
     def adapter(self):
-        def reader(fact):
-            def read(repository, scope):
-                self.asked.append((repository.name, fact, scope))
-                value = self.table.get((fact, scope),
-                                       git_cicd.Unknown("not in the table"))
-                if isinstance(value, Exception):
-                    raise value
-                return value
-            return read
-        return {fact: reader(fact) for fact in git_cicd.FACTS}
+        def read_fact(url, fact, scope, token, matches):
+            self.asked.append((url.rsplit("/", 1)[1], fact, scope))
+            value = self.table.get((fact, scope),
+                                   git_cicd.Unknown("not in the table"))
+            if isinstance(value, Exception):
+                raise value
+            if isinstance(value, git_cicd.Unknown):
+                return None, value.reason
+            return value, None
+        return {"read_fact": read_fact}
 
 
 @pytest.fixture
 def host(monkeypatch):
     """Register a fake adapter for HOST; returns a setter for its table."""
     fake = FakeHost({})
-    monkeypatch.setitem(git_cicd.ADAPTERS, HOST, fake.adapter())
+    monkeypatch.setitem(git_cicd.HOSTS, HOST, fake.adapter())
     return fake
 
 
@@ -266,7 +266,9 @@ class TestOutcomes:
 
     def test_an_adapter_without_the_fact_is_unknown(
             self, capsys, workspace, repo, monkeypatch):
-        monkeypatch.setitem(git_cicd.ADAPTERS, HOST, {})
+        monkeypatch.setitem(git_cicd.HOSTS, HOST,
+                            git_cicd.HOSTS["github.com"])
+        monkeypatch.setattr(git_cicd, "GITHUB_FACTS", {})
         url = repo("repo-a", {})
         workspace({"repo-a": url}, [st("ci.schedules_enabled",
                                        **{"is": True})])
@@ -342,8 +344,7 @@ class TestConflicts:
         assert git_cicd.conflicts(statements) is conflict
 
     def test_non_conflicting_statements_are_each_compared(self):
-        adapter = {"branch.required_statuses":
-                   lambda repo, scope: ["A", "B"]}
+        adapter = {"read_fact": lambda *asked: (["A", "B"], None)}
         repo = git_cicd.Repository("r", "u")
         out = git_cicd.compare(repo, [
             S("branch.required_statuses", ["A"], scope="main"),
@@ -354,7 +355,8 @@ class TestConflicts:
                                                 "exactly": False}
 
     def test_different_patterns_are_different_scopes(self):
-        adapter = {"branch.force_push": lambda repo, scope: scope == "main"}
+        adapter = {"read_fact": lambda url, fact, scope, *_: (
+            scope == "main", None)}
         repo = git_cicd.Repository("r", "u")
         out = git_cicd.compare(repo, [
             S("branch.force_push", True, scope="main"),
@@ -362,7 +364,7 @@ class TestConflicts:
         assert [r.outcome for r in out] == ["met", "met"]
 
     def test_a_set_found_is_reported_sorted(self):
-        adapter = {"merge.methods": lambda repo, scope: {"squash", "merge"}}
+        adapter = {"read_fact": lambda *asked: ({"squash", "merge"}, None)}
         out = git_cicd.compare(git_cicd.Repository("r", "u"),
                                [S("merge.methods", ["merge"])], adapter)
         assert out[0].found == ["merge", "squash"]
@@ -648,7 +650,7 @@ class TestHosts:
 
     def test_no_adapter_for_an_unregistered_host(self, capsys, workspace,
                                                  repo, monkeypatch):
-        monkeypatch.setitem(git_cicd.ADAPTERS, "other.example", {})
+        monkeypatch.setitem(git_cicd.HOSTS, "other.example", {})
         url = repo("repo-a", {})
         workspace({"repo-a": url}, [st("ci.schedules_enabled",
                                        **{"is": True})])

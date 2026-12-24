@@ -70,6 +70,7 @@ Push the branch and open the pull request: its run posts the verdict on the comm
 | [Checking locally](docs/check-locally.md) | `git-cicd check` and its options |
 | [A workspace](docs/workspace.md) | checking the hosts of many repositories |
 | [Reading GitHub's settings](docs/host-facts.md) | how each host fact is read, and the token it needs |
+| [Where GitHub is assumed](docs/platforms.md) | the runner and the host, and what another one would provide |
 | [The documentation site](docs/site.md) | `git-cicd docs build` and `docs publish` |
 | [Installing](docs/installing.md) | what lands where, updates, what the host must provide |
 | [Commands](docs/cli.md) | the `--help` of every command |

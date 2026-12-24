@@ -2,10 +2,11 @@
 left of the features removed in 0.10.0 (gcd-1342): `dogfood`, `support` and
 .vendored/feedback, the post-install hooks, `deps.json` and `--deps`.
 
-The update tests start from the real release 0.9.0, read from this
-repository's history, and end at this checkout's package, tagged 0.10.0 in a
-local repository (file://): 0.9.0's installer hands over to this one, as in
-every repository that updates. Nothing reaches the network.
+The update tests start from the real release 0.8.0, the last one before
+0.10.0 that is in this repository's history (0.9.0 was squashed into the
+commit that released 0.10.1), and end at this checkout's package, tagged
+0.10.0 in a local repository (file://): 0.8.0's installer hands over to this
+one, as in every repository that updates. Nothing reaches the network.
 """
 
 import importlib.machinery
@@ -21,7 +22,7 @@ from conftest import REPO_ROOT, VendorRepo, released_commit
 from test_package_self_update import (PACKAGE, ROOT, _clone, _commit,
                                       _copy_package, _run, _scratch, _env)
 
-OLD, NEW = "0.9.0", "0.10.0"
+OLD, NEW = "0.8.0", "0.10.0"
 FEEDBACK = ".vendored/feedback"
 WORKFLOW = ".github/workflows/install-vendored.yml"
 MANIFESTS = ".vendored/manifests"
@@ -41,7 +42,7 @@ inst = _load()
 
 @pytest.fixture
 def adopter(tmp_path, monkeypatch):
-    """A repository with git-vendored 0.9.0, from a source that also has
+    """A repository with git-vendored 0.8.0, from a source that also has
     this checkout's package as 0.10.0."""
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
@@ -81,7 +82,7 @@ def test_an_update_removes_the_installed_feedback(adopter):
     assert FEEDBACK in _listed(adopter)
     assert "--deps=install" in (adopter / WORKFLOW).read_text()
 
-    # the arguments 0.9.0's update-vendored.sh and workflow give, but --pr
+    # the arguments 0.8.0's update-vendored.sh and workflow give, but --pr
     result = _run(adopter, sys.executable, ".vendored/install", "all",
                   "--version", "latest", "--deps=install")
     assert (adopter / MANIFESTS / "git-vendored.version").read_text() \

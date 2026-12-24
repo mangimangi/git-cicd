@@ -22,6 +22,7 @@ MANUAL_DEPLOY = ".github/workflows/git-cicd-manual-deploy.yml"
 CRON = ".github/workflows/git-cicd-cron.yml"
 TEMPLATES = ROOT / "templates" / "workflows"
 TEMPLATE = ROOT / "templates" / "workflows" / "open.yml"
+ROW = "+".join  # the row name of a list of jobs, as render_workflow asks it
 TOOL = ".vendored/pkg/git-cicd/git-cicd"
 # the tool path the package's script gives in this repository
 SOURCE_TOOL = "git-cicd/git-cicd"
@@ -344,11 +345,11 @@ def test_schedule_block_fills_only_a_cron_template(tool_repo):
     tool_repo.config(config)
     loaded = git_cicd.load_config(str(tool_repo.path))
     cron = "name: Cron\non:\n__SCHEDULE__\njobs: {}\n"
-    assert git_cicd.render_workflow(loaded, TOOL, cron, "cron") == (
+    assert git_cicd.render_workflow(loaded, TOOL, cron, "cron", ROW) == (
         'name: Cron\non:\n  schedule:\n    - cron: "0 3 * * *"\n'
         '    - cron: "0 9 * * 1"\njobs: {}\n')
     open_text = TEMPLATE.read_text()
-    assert git_cicd.render_workflow(loaded, TOOL, open_text, "open") == \
+    assert git_cicd.render_workflow(loaded, TOOL, open_text, "open", ROW) == \
         bare(open_text)
 
 
@@ -1453,21 +1454,19 @@ def test_open_merge_cron_ignore_inputs_and_manual_flags(tool_repo):
         job["inputs"] = {}
         job["manual"] = False
     own = git_cicd.load_config(str(REPO_ROOT))
-    committed_with = Path(own_tool().__file__).parent / "templates" / "workflows"
+    committed = own_tool().render_workflows(own, own_tool_path())
     for trigger in ("open", "merge", "cron"):
         template = (TEMPLATES / f"{trigger}.yml").read_text()
         assert "__FORM__" not in template
-        assert git_cicd.render_workflow(loaded, TOOL, template, trigger) == \
+        assert git_cicd.render_workflow(loaded, TOOL, template, trigger,
+                                        ROW) == \
             git_cicd.render_workflow(bare, TOOL, template,
-                                     trigger), trigger
+                                     trigger, ROW), trigger
         path = git_cicd.WORKFLOWS[trigger][1]
         if trigger == "cron":
             assert not (REPO_ROOT / path).exists()
             continue
-        installed = (committed_with / f"{trigger}.yml").read_text()
-        assert own_tool().render_workflow(own, own_tool_path(), installed,
-                                          trigger) == \
-            (REPO_ROOT / path).read_text(), path
+        assert committed[path] == (REPO_ROOT / path).read_text(), path
 
 
 # ── cron: the Cron workflow ─────────────────────────────────────────────────

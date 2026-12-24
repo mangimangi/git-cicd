@@ -86,21 +86,24 @@ def api(monkeypatch):
 
 
 def read(fact, scope=None, repository=REPO):
-    return git_cicd.GITHUB_ADAPTER[fact](repository, scope)
+    """The fact as the core reads it: its value, or Unknown."""
+    return git_cicd.read_fact(git_cicd.HOSTS["github.com"], repository, fact,
+                              scope)
 
 
 # ── Shape ───────────────────────────────────────────────────────────────────
 
 class TestShape:
     def test_one_function_per_fact(self):
-        assert set(git_cicd.GITHUB_ADAPTER) == set(git_cicd.FACTS)
-        assert all(callable(f) for f in git_cicd.GITHUB_ADAPTER.values())
+        assert set(git_cicd.GITHUB_FACTS) == set(git_cicd.FACTS)
+        assert all(callable(f) for f in git_cicd.GITHUB_FACTS.values())
 
     def test_registered_for_its_host_only(self):
-        assert git_cicd.ADAPTERS == {"github.com": git_cicd.GITHUB_ADAPTER}
-        assert git_cicd.adapter_for(URL) is git_cicd.GITHUB_ADAPTER
+        assert list(git_cicd.HOSTS) == ["github.com"]
+        adapter = git_cicd.HOSTS["github.com"]
+        assert git_cicd.adapter_for(URL) is adapter
         assert git_cicd.adapter_for("git@github.com:owner/repo-a.git") is \
-            git_cicd.GITHUB_ADAPTER
+            adapter
         assert git_cicd.adapter_for("https://git.example/o/r") == \
             git_cicd.Unknown("no host adapter for git.example")
 
@@ -721,7 +724,7 @@ class TestTokenAndReadOnly:
         assert methods and set(methods) == {"GET"}
 
     # The reader's GET-only source check and its section check moved to
-    # tests/test_platform_section.py (one platform section, gcd-36c3.2).
+    # tests/test_adapters.py.
 
 
 # ── End to end ──────────────────────────────────────────────────────────────
