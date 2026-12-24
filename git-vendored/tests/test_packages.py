@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import PACKAGE_INSTALL_SH, labels_file, make_suite
+from conftest import PACKAGE_INSTALL_SH, labels_file, make_suite, printed
 
 ROOT = Path(__file__).parent.parent
 
@@ -113,7 +113,7 @@ class TestSeries:
         repo = make_suite(vendor_repo, versions=SERIES)
         with pytest.raises(SystemExit):
             _main(monkeypatch, f"{repo.url}:a", "--version", "3.0.0")
-        out = capsys.readouterr().out
+        out = printed(capsys)
         assert "Version 3.0.0 of a has no tag (a/v3.0.0) in" in out
         assert manifest(adopter, "a", "version") is None
 
@@ -123,7 +123,7 @@ class TestSeries:
         with pytest.raises(SystemExit):
             _main(monkeypatch, f"{repo.url}:c")
         assert "has no version tags (expected tags like c/v1.0.0)" in \
-            capsys.readouterr().out
+            printed(capsys)
 
     def test_update_and_messages_print_the_full_tag(
             self, vendor_repo, adopter, monkeypatch, capsys):
@@ -180,13 +180,13 @@ class TestLabels:
         with pytest.raises(SystemExit) as exc_info:
             _main(monkeypatch, f"{repo.url}:a", "--version", "1.1.0")
         assert exc_info.value.code == 1
-        out = capsys.readouterr().out
-        assert "::error::a a/v1.1.0 is ruled out by a label" in out
+        out = printed(capsys)
+        assert "error: a a/v1.1.0 is ruled out by a label" in out
         assert manifest(adopter, "a", "version") is None
         _main(monkeypatch, f"{repo.url}:a", "--version", "1.1.0",
               "--allow-labelled")
-        assert "::warning::a a/v1.1.0 is ruled out by a label" in \
-            capsys.readouterr().out
+        assert "warning: a a/v1.1.0 is ruled out by a label" in \
+            printed(capsys)
         assert manifest(adopter, "a", "version") == "1.1.0"
 
     def test_every_package_version_labelled(self, vendor_repo, adopter,
@@ -195,7 +195,7 @@ class TestLabels:
         label(repo, {"a/v1.0.0": [("eol", "gone", None)]})
         with pytest.raises(SystemExit):
             _main(monkeypatch, f"{repo.url}:a")
-        out = capsys.readouterr().out
+        out = printed(capsys)
         assert "Every version of a is ruled out" in out
         assert "  a/v1.0.0: eol: gone" in out
 
@@ -217,7 +217,7 @@ class TestOverrides:
         capsys.readouterr()
         monkeypatch.setenv("VENDORED_OVERRIDES", f"{repo.url}={sha}")
         _main(monkeypatch, "all")
-        out = capsys.readouterr().out
+        out = printed(capsys)
         for p in ("a", "b"):
             assert f"{p}: installing override {sha} ({sha})" in out
             assert manifest(adopter, p, "commit") == sha
@@ -229,7 +229,7 @@ class TestOverrides:
         capsys.readouterr()
         monkeypatch.setenv("VENDORED_OVERRIDES", f"a={sha}")
         _main(monkeypatch, "all")
-        out = capsys.readouterr().out
+        out = printed(capsys)
         assert "a: installing override" in out
         assert "b: installing override" not in out
         assert manifest(adopter, "a", "commit") == sha
@@ -241,7 +241,7 @@ class TestOverrides:
         capsys.readouterr()
         monkeypatch.setenv("VENDORED_OVERRIDES", f"git:{repo.url}:b={sha}")
         _main(monkeypatch, "all")
-        out = capsys.readouterr().out
+        out = printed(capsys)
         assert "b: installing override" in out
         assert "a: installing override" not in out
 
@@ -420,7 +420,7 @@ class TestPackageInstaller:
         with pytest.raises(SystemExit) as exc_info:
             _main(monkeypatch, f"{repo.url}:c")
         assert exc_info.value.code == 1
-        out = capsys.readouterr().out
+        out = printed(capsys)
         assert f"Repo does not implement git-vendored: {repo.url}:c" in out
         assert "Expected c/install.sh for package c." in out
         assert manifest(adopter, "c", "version") is None
@@ -434,7 +434,7 @@ class TestPackageInstaller:
         with pytest.raises(SystemExit):
             _main(monkeypatch, f"{repo.url}:a")
         assert f"a/install.sh failed for {repo.url}:a (exit 3)" in \
-            capsys.readouterr().out
+            printed(capsys)
 
     def test_deps_and_schema_under_the_package_first(self, vendor_repo,
                                                      adopter, monkeypatch):
@@ -457,8 +457,8 @@ class TestBareAddress:
         with pytest.raises(SystemExit) as exc_info:
             _main(monkeypatch, repo.url)
         assert exc_info.value.code == 1
-        out = capsys.readouterr().out
-        assert (f"::error::{repo.url} has no installer at its root "
+        out = printed(capsys)
+        assert (f"error: {repo.url} has no installer at its root "
                 "(install.sh); it releases packages: a, b") in out
         assert f"  .vendored/install {repo.url}:a\n" in out
         assert f"  .vendored/install {repo.url}:b\n" in out
@@ -472,7 +472,7 @@ class TestBareAddress:
         repo.tag("v1.0.0")
         with pytest.raises(SystemExit):
             _main(monkeypatch, repo.url)
-        out = capsys.readouterr().out
+        out = printed(capsys)
         assert "it releases packages: a, b" in out
 
     def test_neither_keeps_todays_errors(self, vendor_repo, adopter,
@@ -482,13 +482,13 @@ class TestBareAddress:
         repo.commit("one")
         with pytest.raises(SystemExit):
             _main(monkeypatch, repo.url)
-        out = capsys.readouterr().out
+        out = printed(capsys)
         assert "has no version tags (expected tags like v1.0.0)" in out
         repo.tag("v1.0.0")
         with pytest.raises(SystemExit):
             _main(monkeypatch, repo.url)
         assert "Expected install.sh at repository root." in \
-            capsys.readouterr().out
+            printed(capsys)
 
     def test_package_names(self):
         tags = {"a/v1.0.0": "", "b/1.2": "", "c/latest": "", "v1.0.0": "",
@@ -557,7 +557,7 @@ class TestBranchOverrideOfAPackage:
         monkeypatch.setenv("VENDORED_OVERRIDES",
                            f"{repo.url if key == 'url' else 'a'}=next")
         _main(monkeypatch, target)
-        out = capsys.readouterr().out
+        out = printed(capsys)
         assert f"a: installing override next ({sha})" in out
         # the installer is handed the branch's commit, which every installer
         # here accepts; the manifest records the branch and the commit
@@ -615,5 +615,5 @@ class TestBranchOverrideOfAPackage:
         assert result.returncode != 0, result.stdout + result.stderr
         assert "a: cannot install this" in result.stderr
         assert f"a/install.sh failed for {repo.url}:a (exit 3)" in \
-            result.stdout
+            result.stderr
         assert manifest(adopter, "a", "version") == "1.0.0"

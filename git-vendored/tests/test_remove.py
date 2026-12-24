@@ -10,6 +10,8 @@ from unittest.mock import patch
 
 import pytest
 
+from conftest import printed  # noqa: E402
+
 # Reload module for each test run to pick up code changes
 
 # ── Import remove script as module ────────────────────────────────────────
@@ -105,11 +107,11 @@ class TestReadManifest:
         manifests_dir = tmp_repo / ".vendored" / "manifests"
         manifests_dir.mkdir(parents=True)
         (manifests_dir / "tool.files").write_text(".tool/script.sh\n.tool/lib.py\n")
-        result = rem.read_manifest("tool")
+        result = rem.install.read_manifest("tool")
         assert result == [".tool/script.sh", ".tool/lib.py"]
 
     def test_returns_none_when_missing(self, tmp_repo):
-        assert rem.read_manifest("nonexistent") is None
+        assert rem.install.read_manifest("nonexistent") is None
 
 
 # ── Tests: get_files_to_remove ────────────────────────────────────────────
@@ -486,8 +488,8 @@ class TestUnknownVendorMessage:
             with pytest.raises(SystemExit) as exc_info:
                 rem.main()
         assert exc_info.value.code == 1
-        out = capsys.readouterr().out
-        assert "::error::Unknown vendor: nope" in out
+        out = printed(capsys)
+        assert "error: Unknown vendor: nope" in out
         assert "Registered vendors: alpha, zeta" in out
 
     def test_missing_manifest_message(self, make_config, capsys):
@@ -496,8 +498,8 @@ class TestUnknownVendorMessage:
             with pytest.raises(SystemExit) as exc_info:
                 rem.main()
         assert exc_info.value.code == 1
-        out = capsys.readouterr().out
-        assert "::error::No manifest found for vendor 'tool'" in out
+        out = printed(capsys)
+        assert "error: No manifest found for vendor 'tool'" in out
         assert "Expected: .vendored/manifests/tool.files" in out
 
     def test_no_config_at_all(self, tmp_repo, capsys):
@@ -505,7 +507,7 @@ class TestUnknownVendorMessage:
             with pytest.raises(SystemExit) as exc_info:
                 rem.main()
         assert exc_info.value.code == 1
-        assert "::error::Config not found: .vendored/config.json" in capsys.readouterr().out
+        assert "error: Config not found: .vendored/config.json" in printed(capsys)
 
 
 class TestWhatRemovalLeaves:
@@ -588,8 +590,8 @@ class TestUnregisteredConfig:
             with pytest.raises(SystemExit) as exc_info:
                 rem.main()
         assert exc_info.value.code == 1
-        assert capsys.readouterr().out.splitlines() == [
-            "::error::'git-cicd' is not a registered vendor: "
+        assert printed(capsys).splitlines() == [
+            "error: 'git-cicd' is not a registered vendor: "
             ".vendored/configs/git-cicd.json has no registry"]
         assert own.read_bytes() == before
 

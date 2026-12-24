@@ -11,8 +11,8 @@ release. Run it on every pull request, as this git-cicd job:
 }
 ```
 
-or with the workflow `check-vendor.yml` the first install adds. Name in `paths` whatever else your vendors install
-outside `.vendored/`.
+or, without git-cicd, by calling `.vendored/check` from whatever runs your jobs. Name in `paths` whatever else your
+vendors install outside `.vendored/`.
 
 ## What it refuses
 

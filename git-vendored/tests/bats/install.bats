@@ -18,12 +18,8 @@ UNSORTED_MANIFEST=".vendored/install
 .vendored/pkg/git-vendored/update-vendored.sh
 .vendored/pkg/git-vendored/remove-vendored.sh
 .vendored/pkg/git-vendored/update-vendored-workspace
-.vendored/pkg/git-vendored/jobs.json
-.github/workflows/install-vendored.yml
-.github/workflows/check-vendor.yml"
-SORTED_MANIFEST=".github/workflows/check-vendor.yml
-.github/workflows/install-vendored.yml
-.vendored/audit
+.vendored/pkg/git-vendored/jobs.json"
+SORTED_MANIFEST=".vendored/audit
 .vendored/check
 .vendored/install
 .vendored/lib/vendor-helpers.sh
@@ -152,7 +148,7 @@ run_install() {
 @test "creates the directory layout" {
     run_install 1.0.0
     [ "$status" -eq 0 ]
-    for d in .vendored .vendored/manifests .vendored/configs .vendored/pkg .vendored/lib .github/workflows; do
+    for d in .vendored .vendored/manifests .vendored/configs .vendored/pkg .vendored/lib; do
         [ -d "$d" ]
     done
 }
@@ -177,184 +173,26 @@ run_install() {
     done
 }
 
-# ── workflows ───────────────────────────────────────────────────────────
+# ── nothing outside .vendored/ ──────────────────────────────────────────
 
-@test "workflows are installed" {
+@test "a first install creates nothing under .github/, nor anywhere but .vendored/" {
     run_install 1.0.0
     [ "$status" -eq 0 ]
-    [[ "$output" == *"Installed .github/workflows/install-vendored.yml"* ]]
-    [[ "$output" == *"Installed .github/workflows/check-vendor.yml"* ]]
-    [ -f .github/workflows/install-vendored.yml ]
-    [ -f .github/workflows/check-vendor.yml ]
-    grep -qx .github/workflows/install-vendored.yml .vendored/manifests/git-vendored.files
-    grep -qx .github/workflows/check-vendor.yml .vendored/manifests/git-vendored.files
+    [ "$(ls -A)" = .vendored ]
+    [[ "$output" != *workflow* ]]
 }
 
-@test "existing workflows are skipped, preserved, and still in the manifest" {
-    mkdir -p .github/workflows
-    echo mine1 > .github/workflows/install-vendored.yml
-    echo mine2 > .github/workflows/check-vendor.yml
-    run_install 1.0.0
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"Workflow .github/workflows/install-vendored.yml already exists, skipping"* ]]
-    [[ "$output" == *"Workflow .github/workflows/check-vendor.yml already exists, skipping"* ]]
-    [[ "$output" != *"Installed .github/workflows/"* ]]
-    [ "$(cat .github/workflows/install-vendored.yml)" = mine1 ]
-    [ "$(cat .github/workflows/check-vendor.yml)" = mine2 ]
-    [ "$(cat .vendored/manifests/git-vendored.files)" = "$SORTED_MANIFEST" ]
-}
-
-@test "an installed install-vendored.yml loses --deps=install, and nothing else of it changes" {
+@test "the two workflows of an earlier release are left as they are, and no longer listed" {
     mkdir -p .github/workflows .vendored/manifests
-    echo 0.9.0 > .vendored/manifests/git-vendored.version
-    cat > .github/workflows/install-vendored.yml <<'YML'
-            python3 .vendored/install "$VENDOR" --version "$VERSION" --pr --deps=install --private
-            python3 .vendored/install "$VENDOR" --version "$VERSION" --pr --deps=install
-            other-tool --deps=install
-YML
-    run_install 1.0.0
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"Removed --deps=install from .github/workflows/install-vendored.yml"* ]]
-    [ "$(cat .github/workflows/install-vendored.yml)" = '            python3 .vendored/install "$VENDOR" --version "$VERSION" --pr --private
-            python3 .vendored/install "$VENDOR" --version "$VERSION" --pr
-            other-tool --deps=install' ]
-    run_install 1.0.0
-    [ "$status" -eq 0 ]
-    [[ "$output" != *"Removed --deps=install"* ]]
-}
-
-@test "one workflow present, one installed" {
-    mkdir -p .github/workflows
+    echo "python3 .vendored/install all --pr --deps=install" > .github/workflows/install-vendored.yml
     echo mine > .github/workflows/check-vendor.yml
+    printf '%s\n' .github/workflows/install-vendored.yml .github/workflows/check-vendor.yml \
+        > .vendored/manifests/git-vendored.files
     run_install 1.0.0
     [ "$status" -eq 0 ]
-    [[ "$output" == *"Installed .github/workflows/install-vendored.yml"* ]]
-    [[ "$output" == *"Workflow .github/workflows/check-vendor.yml already exists, skipping"* ]]
+    [ "$(cat .github/workflows/install-vendored.yml)" = "python3 .vendored/install all --pr --deps=install" ]
+    [ "$(cat .github/workflows/check-vendor.yml)" = mine ]
     [ "$(cat .vendored/manifests/git-vendored.files)" = "$SORTED_MANIFEST" ]
-}
-
-# ── bootstrap, upgrade, git-cicd ────────────────────────────────────────
-
-@test "bootstrap (no earlier install): both workflows installed and listed" {
-    run_install 1.0.0
-    [ "$status" -eq 0 ]
-    [ -f .github/workflows/install-vendored.yml ]
-    [ -f .github/workflows/check-vendor.yml ]
-    [ "$(cat .vendored/manifests/git-vendored.files)" = "$SORTED_MANIFEST" ]
-    [[ "$output" != *"Not installing"* ]]
-}
-
-@test "upgrade without the workflows: neither is written or listed" {
-    run_install 1.0.0
-    [ "$status" -eq 0 ]
-    rm .github/workflows/install-vendored.yml .github/workflows/check-vendor.yml
-    export VENDOR_MANIFEST="$BATS_TEST_TMPDIR/out.files"
-    run_install 1.1.0
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"Not installing .github/workflows/install-vendored.yml: this is an upgrade (.vendored/manifests/git-vendored.version exists) and the repository has no such workflow"* ]]
-    [[ "$output" == *"Not installing .github/workflows/check-vendor.yml: this is an upgrade"* ]]
-    [[ "$output" != *"Installed .github/workflows/"* ]]
-    [ ! -e .github/workflows/install-vendored.yml ]
-    [ ! -e .github/workflows/check-vendor.yml ]
-    ! grep -q workflows .vendored/manifests/git-vendored.files
-    ! grep -q workflows "$VENDOR_MANIFEST"
-    [ "$(cat .vendored/manifests/git-vendored.version)" = "1.1.0" ]
-    [[ "$output" == *"Done! git-vendored v1.1.0 installed."* ]]
-}
-
-@test "upgrade keeps a workflow that is present and does not add the missing one" {
-    run_install 1.0.0
-    [ "$status" -eq 0 ]
-    rm .github/workflows/check-vendor.yml
-    echo mine > .github/workflows/install-vendored.yml
-    run_install 1.1.0
-    [ "$status" -eq 0 ]
-    [ "$(cat .github/workflows/install-vendored.yml)" = mine ]
-    [ ! -e .github/workflows/check-vendor.yml ]
-    grep -qx .github/workflows/install-vendored.yml .vendored/manifests/git-vendored.files
-    ! grep -q check-vendor.yml .vendored/manifests/git-vendored.files
-}
-
-@test "each earlier-install marker makes the run an upgrade" {
-    for marker in .vendored/manifests/git-vendored.version \
-            .vendored/manifests/git-vendored.files .vendored/install; do
-        rm -rf .vendored .github
-        mkdir -p "$(dirname "$marker")"
-        echo old > "$marker"
-        run_install 1.0.0
-        [ "$status" -eq 0 ]
-        [[ "$output" == *"this is an upgrade ($marker exists)"* ]]
-        [ ! -e .github/workflows/check-vendor.yml ]
-        [ ! -e .github/workflows/install-vendored.yml ]
-    done
-}
-
-# install.sh reads the git-cicd config with python3.
-write_git_cicd_config() {
-    use_real_python3
-    mkdir -p .vendored/configs ci
-    cat > ci/check-vendored.sh <<'SH'
-#!/bin/bash
-exec python3 .vendored/check --base "$CICD_BASE"
-SH
-    cat > .vendored/configs/git-cicd.json <<'JSON'
-{"jobs": {
-  "test": {"on": ["open"], "steps": ["ci/test.sh"]},
-  "check-vendored": {"on": ["open"], "steps": ["ci/check-vendored.sh"]},
-  "update-vendored": {"on": ["cron"], "steps": [["python3", ".vendored/install", "all", "--pr"]]}
-}}
-JSON
-}
-
-@test "bootstrap on git-cicd: jobs that run .vendored/check and .vendored/install replace both workflows" {
-    write_git_cicd_config
-    run_install 1.0.0
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"Not installing .github/workflows/install-vendored.yml: git-cicd job 'update-vendored' in .vendored/configs/git-cicd.json already runs .vendored/install"* ]]
-    [[ "$output" == *"Not installing .github/workflows/check-vendor.yml: git-cicd job 'check-vendored' in .vendored/configs/git-cicd.json already runs .vendored/check"* ]]
-    [ ! -e .github/workflows/install-vendored.yml ]
-    [ ! -e .github/workflows/check-vendor.yml ]
-    ! grep -q workflows .vendored/manifests/git-vendored.files
-}
-
-@test "bootstrap on git-cicd: a step string naming the command counts; a job that runs neither does not" {
-    use_real_python3
-    mkdir -p .vendored/configs
-    cat > .vendored/configs/git-cicd.json <<'JSON'
-{"jobs": {
-  "check-vendored": {"steps": ["python3 ./.vendored/check --base origin/main"]},
-  "other": {"steps": ["ci/missing.sh", ".vendored/installer"]}
-}}
-JSON
-    run_install 1.0.0
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"Not installing .github/workflows/check-vendor.yml: git-cicd job 'check-vendored'"* ]]
-    [[ "$output" == *"Installed .github/workflows/install-vendored.yml"* ]]
-    [ ! -e .github/workflows/check-vendor.yml ]
-    grep -qx .github/workflows/install-vendored.yml .vendored/manifests/git-vendored.files
-}
-
-@test "bootstrap on git-cicd without python3 on PATH: the config is not read, both workflows installed" {
-    write_git_cicd_config
-    rm "$STUB_BIN/python3"
-    use_system_tools
-    run env PATH="$RUN_PATH" bash -c 'command -v python3'
-    [ "$status" -ne 0 ]
-    run_install 1.0.0
-    [ "$status" -eq 0 ]
-    [ -f .github/workflows/install-vendored.yml ]
-    [ -f .github/workflows/check-vendor.yml ]
-    [[ "$output" != *"Not installing"* ]]
-}
-
-@test "bootstrap with an unreadable git-cicd config installs both workflows" {
-    use_real_python3
-    mkdir -p .vendored/configs
-    echo 'not json' > .vendored/configs/git-cicd.json
-    run_install 1.0.0
-    [ "$status" -eq 0 ]
-    [ -f .github/workflows/install-vendored.yml ]
-    [ -f .github/workflows/check-vendor.yml ]
 }
 
 # ── manifests ───────────────────────────────────────────────────────────
@@ -399,13 +237,13 @@ git-vendored.version" ]
     [ "$(cat .vendored/manifests/git-vendored.version)" = "4.5.6" ]
 }
 
-@test "existing manifest files are overwritten (an upgrade: no workflows added)" {
+@test "existing manifest files are overwritten" {
     mkdir -p .vendored/manifests
     echo stale > .vendored/manifests/git-vendored.files
     echo 0.0.1 > .vendored/manifests/git-vendored.version
     run_install 1.0.0
     [ "$status" -eq 0 ]
-    [ "$(cat .vendored/manifests/git-vendored.files)" = "$(grep -v workflows <<<"$SORTED_MANIFEST")" ]
+    [ "$(cat .vendored/manifests/git-vendored.files)" = "$SORTED_MANIFEST" ]
     [ "$(cat .vendored/manifests/git-vendored.version)" = "1.0.0" ]
 }
 
@@ -441,9 +279,6 @@ git-vendored.version" ]
     done
     cmp "$CO/git-host.requires.json" "$HOST_REQUIRES"
     [ ! -x "$HOST_REQUIRES" ]
-    for w in install-vendored.yml check-vendor.yml; do
-        cmp "$CO/templates/github/workflows/$w" ".github/workflows/$w"
-    done
 }
 
 @test "checkout: installs with neither gh nor curl (nor git, nor python3) on PATH" {
@@ -456,8 +291,7 @@ git-vendored.version" ]
 
 @test "checkout: any file missing from it fails the install, named, with no manifest" {
     for f in git-host.requires.json templates/jobs.json \
-            "${REQUIRED[@]/#/templates/}" "${SHIPPED_SCRIPTS[@]/#/templates/}" \
-            templates/github/workflows/check-vendor.yml; do
+            "${REQUIRED[@]/#/templates/}" "${SHIPPED_SCRIPTS[@]/#/templates/}"; do
         rm -rf .vendored .github
         mv "$CO/$f" "$BATS_TEST_TMPDIR/aside"
         run_install 1.2.3
@@ -615,8 +449,7 @@ registry = json.load(open(".vendored/manifests/git-vendored.registry"))
 assert registry == {
     "repo": "mangimangi/git-cicd", "package": "git-vendored",
     "install_branch": "chore/install-git-vendored",
-    "protected": [".vendored/**", ".github/workflows/install-vendored.yml",
-                  ".github/workflows/check-vendor.yml"]}, registry
+    "protected": [".vendored/**"]}, registry
 assert json.load(open(".vendored/configs/git-vendored.json")) == {}
 PY
     ! grep -q registry .vendored/manifests/git-vendored.files
@@ -645,10 +478,9 @@ PY
 import json, sys
 registry = json.load(open(".vendored/manifests/git-vendored.registry"))
 assert registry == dict(json.loads(sys.argv[1]), protected=[
-    ".vendored/**", ".github/workflows/install-vendored.yml",
-    ".github/workflows/check-vendor.yml"]), registry
+    ".vendored/**"]), registry
 PY
-        [[ "$output" == *"git-vendored's registry: protected was null, is [\".vendored/**\", "* ]]
+        [[ "$output" == *"git-vendored's registry: protected was null, is [\".vendored/**\"]"* ]]
         [[ "$output" != *"Registered git-vendored"* ]]
         [ ! -e .vendored/configs/git-vendored.json ]
     done
@@ -671,15 +503,14 @@ PY
         > .vendored/manifests/git-vendored.registry
     run_install 0.5.0
     [ "$status" -eq 0 ]
-    [[ "$output" == *"git-vendored's registry: protected was [\".github/**\", \".vendored/**\"], is [\".vendored/**\", \".github/workflows/install-vendored.yml\", \".github/workflows/check-vendor.yml\"]"* ]]
+    [[ "$output" == *"git-vendored's registry: protected was [\".github/**\", \".vendored/**\"], is [\".vendored/**\"]"* ]]
     python3 - <<'PY'
 import json
 registry = json.load(open(".vendored/manifests/git-vendored.registry"))
 assert registry == {
     "repo": "mangimangi/git-cicd", "package": "git-vendored",
     "install_branch": "chore/install-git-vendored",
-    "protected": [".vendored/**", ".github/workflows/install-vendored.yml",
-                  ".github/workflows/check-vendor.yml"]}, registry
+    "protected": [".vendored/**"]}, registry
 PY
     run_install 0.5.0
     [ "$status" -eq 0 ]

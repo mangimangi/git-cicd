@@ -27,8 +27,9 @@ nothing of this checkout (its .vendored/, its manifests) is read by a test
 that did not set it up.
 
 CI marker: GITHUB_ACTIONS is set in CI, and the installer's --pr mode refuses
-to run there without a write token. Each test starts without it, so a test
-behaves the same locally and in CI; a test of the CI behaviour sets it.
+to run there without a write token and prints an error in the form a run's
+page shows. Each test starts without it, so a test behaves the same locally and
+in CI; a test of the CI behaviour sets it.
 """
 
 import importlib.machinery
@@ -99,6 +100,13 @@ def _no_ambient_tokens(monkeypatch):
 def _empty_cwd(monkeypatch, tmp_path_factory):
     """Each test starts in an empty current directory of its own."""
     monkeypatch.chdir(tmp_path_factory.mktemp("cwd"))
+
+
+def printed(capsys):
+    """All that was printed: what goes to stdout, then what goes to stderr
+    (outside a run of the host's CI an error or a warning goes there)."""
+    captured = capsys.readouterr()
+    return captured.out + captured.err
 
 
 COVERAGE_ENV_VARS = ("COVERAGE_PROCESS_START", "GIT_VENDORED_ROOT", "COVERAGE_RCFILE")

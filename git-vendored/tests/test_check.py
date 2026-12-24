@@ -10,6 +10,8 @@ from unittest.mock import patch, MagicMock
 
 import pytest
 
+from conftest import printed  # noqa: E402
+
 # ── Import check script as module ──────────────────────────────────────────
 
 ROOT = Path(__file__).parent.parent
@@ -748,11 +750,11 @@ class TestMain:
         (git_repo / ".vendored/pkg/tool/run").write_text("v2\n")
         _git(git_repo, "commit", "-q", "-am", "edit vendor file")
         assert _run_main(monkeypatch, "--base", "main") == 1
-        out = capsys.readouterr().out
-        assert "::error::Protected vendor files were modified!" in out
+        out = printed(capsys)
+        assert "error: Protected vendor files were modified!" in out
         assert "  tool:\n    - .vendored/pkg/tool/run\n" in out
         assert "These files are managed by their respective vendor install workflows." in out
-        assert "To update them, use the install-vendored workflow instead." in out
+        assert "To update them, use the update-vendored job or .vendored/install instead." in out
 
     def test_manifest_file_itself_is_protected(self, git_repo, monkeypatch, capsys):
         (git_repo / ".vendored/manifests/tool.version").write_text("9.9.9\n")
@@ -914,10 +916,10 @@ class TestBaseNotesUnreadChanges:
         (git_repo / ".vendored/pkg/tool/run").write_text("v3\n")
         (git_repo / "README.md").write_text("changed\n")
         assert _run_main(monkeypatch, "--base", "main") == 1
-        out = capsys.readouterr().out
+        out = printed(capsys)
         assert _note_lines(out) == [
             "Note: 1 uncommitted or staged file(s) " + NOTE_TAIL]
-        assert "::error::Protected vendor files were modified!" in out
+        assert "error: Protected vendor files were modified!" in out
         assert "  tool:\n    - .vendored/pkg/tool/run\n" in out
 
     def test_committed_clean_change_plus_uncommitted_file_still_passes(
@@ -1016,8 +1018,8 @@ class TestJudgedByContent:
         (git_repo / ".vendored/pkg/tool/run").write_text("hand edit\n")
         _git(git_repo, "commit", "-q", "-am", "edit vendor file")
         assert _run_main(monkeypatch, "--base", "integration") == 1
-        out = capsys.readouterr().out
-        assert "::error::Protected vendor files were modified!" in out
+        out = printed(capsys)
+        assert "error: Protected vendor files were modified!" in out
         assert "  tool:\n    - .vendored/pkg/tool/run\n" in out
         assert "tool.version" not in out
 
@@ -1026,8 +1028,8 @@ class TestJudgedByContent:
         (git_repo / ".vendored/pkg/tool/run").write_text("v2\n")
         _git(git_repo, "commit", "-q", "-am", "edit vendor file")
         assert _run_main(monkeypatch, "--base", "main") == 1
-        out = capsys.readouterr().out
-        assert "::error::Protected vendor files were modified!" in out
+        out = printed(capsys)
+        assert "error: Protected vendor files were modified!" in out
         assert "  tool:\n    - .vendored/pkg/tool/run\n" in out
 
     def test_branch_behind_base_is_not_flagged(
@@ -1148,8 +1150,8 @@ class TestRemovalBranch:
         _git(two_vendors, "checkout", "-q", "-b", branch)
         _commit_removal(two_vendors)
         assert _run_main(monkeypatch, "--base", "main") == 1
-        out = capsys.readouterr().out
-        assert "::error::Protected vendor files were modified!" in out
+        out = printed(capsys)
+        assert "error: Protected vendor files were modified!" in out
         assert "  tool:\n" in out
         for rel in (".vendored/pkg/tool/run", ".vendored/pkg/tool/lib.py",
                     ".vendored/manifests/tool.files",
@@ -1180,8 +1182,8 @@ class TestRemovalBranch:
         _git(two_vendors, "add", "-A")
         _git(two_vendors, "commit", "-q", "-m", "remove most of tool")
         assert _run_main(monkeypatch, "--base", "main") == 1
-        out = capsys.readouterr().out
-        assert "::error::Protected vendor files were modified!" in out
+        out = printed(capsys)
+        assert "error: Protected vendor files were modified!" in out
         assert "  tool:\n" in out
         assert "    - .vendored/pkg/tool/lib.py (not removed)\n" in out
         assert "    - .vendored/manifests/tool.version (not removed)\n" in out
@@ -1207,8 +1209,8 @@ class TestRemovalBranch:
         _git(two_vendors, "add", "-A")
         _git(two_vendors, "commit", "-q", "-m", "remove tool but edit run")
         assert _run_main(monkeypatch, "--base", "main") == 1
-        out = capsys.readouterr().out
-        assert "::error::Protected vendor files were modified!" in out
+        out = printed(capsys)
+        assert "error: Protected vendor files were modified!" in out
         assert "  tool:\n    - .vendored/pkg/tool/run\n" in out
         assert "run (not removed)" not in out
 
@@ -1219,11 +1221,11 @@ class TestRemovalBranch:
         _git(two_vendors, "add", "-A")
         _git(two_vendors, "commit", "-q", "-m", "remove tool, edit other")
         assert _run_main(monkeypatch, "--base", "main") == 1
-        out = capsys.readouterr().out
-        assert "::error::Protected vendor files were modified!" in out
+        out = printed(capsys)
+        assert "error: Protected vendor files were modified!" in out
         assert "  other:\n    - .vendored/pkg/other/run\n" in out
         assert "  tool:" not in out
-        assert "To update them, use the install-vendored workflow instead." in out
+        assert "To update them, use the update-vendored job or .vendored/install instead." in out
         assert "To remove" not in out
 
     def test_shared_file_left_unchanged_passes(
@@ -1591,14 +1593,14 @@ def check_repo(registered_tool):
 
 def _run_check(repo, branch="feature", *args):
     """`.vendored/check --base main` as a command, on <branch> as git-cicd
-    names it. Returns (exit code, stdout)."""
+    names it. Returns (exit code, what it printed)."""
     import subprocess
     env = dict(os.environ, CICD_SOURCE_BRANCH=branch, GITHUB_HEAD_REF=branch)
     env.pop("GITHUB_BASE_REF", None)
     result = subprocess.run(
         [sys.executable, ".vendored/check", "--base", "main", *args],
         cwd=str(repo), env=env, capture_output=True, text=True)
-    return result.returncode, result.stdout
+    return result.returncode, result.stdout + result.stderr
 
 
 def _commit_registry(repo, registry, message="edit the registry"):
@@ -1749,7 +1751,7 @@ class TestRepositoryOwnedRegistryFields:
                          "drop the installer, set automerge")
         code, out = _run_check(check_repo)
         assert code == 1
-        assert "::error::cannot read the registry fields from the installer" \
+        assert "error: cannot read the registry fields from the installer" \
             in out
 
 
@@ -1793,17 +1795,17 @@ class TestRegistryChangeInProcess:
             f"{REGISTRY_PATH} is not a valid JSON object at the base")
 
     def test_field_sets_are_the_installers(self, monkeypatch):
-        monkeypatch.setattr(check, "_FIELD_SETS", None)
+        monkeypatch.setattr(check, "_INSTALLER", None)
         vendor_owned, repo_owned = check.registry_field_sets()
         assert vendor_owned == {"repo", "package", "install_branch",
                                 "protected", "allowed"}
         assert repo_owned == {"private", "automerge"}
 
     def test_missing_installer_exits_1(self, monkeypatch, tmp_path, capsys):
-        monkeypatch.setattr(check, "_FIELD_SETS", None)
+        monkeypatch.setattr(check, "_INSTALLER", None)
         monkeypatch.setattr(check, "INSTALLER_PATH",
                             str(tmp_path / "no-installer"))
         with pytest.raises(SystemExit) as exc_info:
             check.registry_field_sets()
         assert exc_info.value.code == 1
-        assert "cannot read the registry fields" in capsys.readouterr().out
+        assert "cannot read the registry fields" in capsys.readouterr().err

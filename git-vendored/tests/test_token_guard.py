@@ -125,7 +125,7 @@ class TestOldTokenName:
         with pytest.raises(inst.VendorUnreadable):
             inst.get_auth_token(private=True)
         assert inst.write_token() == ""
-        assert capsys.readouterr().err == ""
+        assert "VENDOR_PAT" not in capsys.readouterr().err
 
     def test_public_vendor_never_reads_it(self, monkeypatch, capsys):
         monkeypatch.setenv("VENDOR_PAT", "fake-o")

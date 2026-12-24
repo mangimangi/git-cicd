@@ -37,13 +37,9 @@ echo "$1" > .vendored/manifests/git-vendored.version
     > .vendored/manifests/git-vendored.registry
 # The commit installed: the checkout's HEAD (gcd-dd2d.3).
 echo "${STUB_BOOTSTRAP_COMMIT:-$CHECKOUT_SHA}" > .vendored/manifests/git-vendored.commit
-# Its two workflows (manifest-drop deletes them), listed in its manifest.
-if [ -z "${STUB_NO_WORKFLOWS:-}" ] && [ ! -f .vendored/manifests/git-vendored.files ]; then
+if [ -n "${STUB_WORKFLOWS:-}" ]; then
     mkdir -p .github/workflows
-    for wf in install-vendored.yml check-vendor.yml; do
-        echo "# $wf" > ".github/workflows/$wf"
-        echo ".github/workflows/$wf" >> .vendored/manifests/git-vendored.files
-    done
+    echo "# a workflow" > .github/workflows/install-vendored.yml
 fi
 # The files it ships for git-cicd, unless a test leaves one out.
 pkg=.vendored/pkg/git-vendored
@@ -290,7 +286,7 @@ case "$1" in
                             echo "git-vendored: dropped from $m (not there): $gone"
                     fi
                 fi
-                [ -z "${STUB_REINSTALLS:-}" ] || echo again > .github/workflows/check-vendor.yml
+                [ -z "${STUB_REINSTALLS:-}" ] || { mkdir -p .github/workflows; echo again > .github/workflows/check-vendor.yml; }
                 mkdir -p .vendored/manifests
                 if [ "$(cat .vendored/manifests/git-vendored.version 2>/dev/null)" != 0.7.1 ]; then
                     [ -n "${STUB_LATEST_CHANGES:-}" ] && touch .changed
@@ -733,7 +729,7 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
 @test "labelled: latest from the candidate without the never-goes-down line fails the step" {
     run_step STUB_NO_DOWN_WARNING=1
     [ "$status" -eq 1 ]
-    [[ "$output" == *"expected in the output: ::warning::git-vendored: installed 7.8.9"* ]]
+    [[ "$output" == *"expected in the output: git-vendored: installed 7.8.9"* ]]
 }
 
 @test "labelled: latest from the candidate that fails fails the step" {
@@ -1077,7 +1073,7 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
 @test "unreadable: the vendor not named fails the step" {
     run_step STUB_UNNAMED=1
     [ "$status" -eq 1 ]
-    [[ "$output" == *"expected in the output: ::error::no-such-vendor could not be read"* ]]
+    [[ "$output" == *"expected in the output: no-such-vendor could not be read"* ]]
 }
 
 @test "unreadable: the real vendor not updated fails the step" {
@@ -1115,7 +1111,7 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
 @test "refused-header: the fallback not said fails the step" {
     run_step STUB_FALLBACK_UNSAID=1
     [ "$status" -ne 0 ]
-    [[ "$output" == *"expected in the output: ::notice::http://127.0.0.1:4242/vendor-suite.git: the token's Authorization header was refused"* ]]
+    [[ "$output" == *"expected in the output: http://127.0.0.1:4242/vendor-suite.git: the token's Authorization header was refused"* ]]
 }
 
 @test "refused-header: the placeholder printed fails the step" {
@@ -1132,21 +1128,21 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
 
 # ── the manifest lists what is there (gcd-2354.2) ───────────────────────
 
-@test "manifest-drop: the deleted workflows dropped, not installed again, the check on the install branch" {
+@test "manifest-drop: the deleted workflows dropped, not installed, the check on the install branch" {
     run_step CICD_WRITE_TOKEN="$SENTINEL"
     [ "$status" -eq 0 ]
     [[ "$output" == *"check-install: anonymous run, case manifest-drop, passed"* ]]
     [[ "$output" == *"check-install: token (CICD_WRITE_TOKEN) run, case manifest-drop, passed"* ]]
     [[ "$output" == *"git-vendored: dropped from .vendored/manifests/git-vendored.files (not there): .github/workflows/install-vendored.yml, .github/workflows/check-vendor.yml"* ]]
-    [[ "$output" == *"check-install: deleted workflows dropped from git-vendored's manifest, not installed again"* ]]
+    [[ "$output" == *"check-install: deleted workflows dropped from git-vendored's manifest, not installed"* ]]
     logged "check branch=chore/install-git-vendored head=chore/install-git-vendored"
     no_scratch_left
 }
 
-@test "manifest-drop: no workflows from the bootstrap fails the step" {
-    run_step STUB_NO_WORKFLOWS=1
+@test "manifest-drop: a workflow from the bootstrap fails the step" {
+    run_step STUB_WORKFLOWS=1
     [ "$status" -ne 0 ]
-    [[ "$output" == *"the bootstrap installed no .github/workflows/install-vendored.yml"* ]]
+    [[ "$output" == *"the bootstrap installed .github/workflows/install-vendored.yml"* ]]
 }
 
 @test "manifest-drop: a manifest still listing them fails the step" {
@@ -1155,10 +1151,10 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     [[ "$output" == *".github/workflows/install-vendored.yml is still listed in .vendored/manifests/git-vendored.files"* ]]
 }
 
-@test "manifest-drop: a workflow installed again fails the step" {
+@test "manifest-drop: a workflow installed fails the step" {
     run_step STUB_REINSTALLS=1
     [ "$status" -ne 0 ]
-    [[ "$output" == *".github/workflows/check-vendor.yml was installed again"* ]]
+    [[ "$output" == *".github/workflows/check-vendor.yml was installed"* ]]
 }
 
 @test "manifest-drop: the drop not said fails the step" {
@@ -1451,7 +1447,7 @@ current_fails() {
     current_fails STUB_NO_DOWN_LINE=1
     [[ "$output" == *"expected in the output: git-vendored: installed 7.8.9, latest of"* ]]
     current_fails STUB_POINTS_AT=1
-    [[ "$output" == *"not expected in the output: ::warning::git-vendored: tag "* ]]
+    [[ "$output" == *"not expected in the output: git-vendored: tag "* ]]
 }
 
 @test "current: neither is asked for once the candidate is released" {

@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.12.0] - 2026-12-24
+
+### Upgrading
+- A repository that has `.github/workflows/install-vendored.yml` or `check-vendor.yml` keeps the files; nothing updates them any more. Delete them and use the shipped job `update-vendored` and a `check-vendored` job (README, `docs/protection.md`). The update takes them out of git-vendored's manifest and out of its registry's `protected`, which one line says.
+- A script that looks for `::error::`, `::warning::` or `::notice::` in the output of `.vendored/install`, `check` or `remove` outside GitHub Actions finds `error: `, `warning: ` or `notice: ` on stderr instead.
+
+### Removed
+- The two hand-written workflows `install-vendored.yml` and `check-vendor.yml`, and all of `install.sh` that installed and upgraded them. A first install writes nothing outside `.vendored/` (gcd-bdaf)
+
+### Changed
+- What `.vendored/install` knows of GitHub is in one marked section, a host adapter registered in `HOSTS`; `check` and `remove` use the same one, and a test fails when GitHub is named outside it (gcd-bdaf)
+- `.vendored/remove` imports the installer beside it, as `check` does, instead of holding copies of its functions. Neither leaves a `__pycache__` in `.vendored/` (gcd-bdaf)
+- An error, a warning or a notice is printed in GitHub's annotation form in a run of GitHub Actions only, and plainly on stderr anywhere else (gcd-bdaf)
+- `.vendored/check` points to the job `update-vendored` and to `.vendored/install`, no longer to the removed workflow (gcd-bdaf)
+
 ## [0.11.0] - 2026-12-24
 
 ### Upgrading
