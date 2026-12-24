@@ -1,0 +1,86 @@
+# Where GitHub is assumed
+
+git-cicd decides, runs and reports the same way anywhere. Two things around it differ from place to place, and each is
+behind one adapter, a marked section of the file `git-cicd`:
+
+- the **runner** runs the jobs. Today: GitHub Actions;
+- the **host** is where the repository lives. Today: GitHub.
+
+Everything else is the core. It names neither and calls an adapter only through the functions below; a test fails when
+GitHub is named outside the two sections. One exception remains: `docs publish` writes the file `.nojekyll`.
+
+## What each adapter owns
+
+| Runner adapter | Host adapter |
+|---|---|
+| the generated files: where they are, their language, their templates | the API: starting a run, reading settings |
+| the limits its syntax puts on a config | the commit status: its states, and 140 characters of text |
+| which jobs share a machine | the user name a token goes with in git over https |
+| a step's outputs, the run's summary page, log groups | the form of a repository's address |
+| the name of its own token, kept out of reports | the permissions a token needs ([per fact](host-facts.md)) |
+
+## What a new one provides
+
+A mapping from these names to plain functions, registered in the table `RUNNERS` or `HOSTS`. An adapter is given all it
+needs as arguments and reads nothing else of git-cicd.
+
+**A runner:**
+
+| Function | What it does |
+|---|---|
+| `check_field` | checks a config field whose words are the runner's, and gives its default |
+| `check_jobs` | the errors of jobs that cannot be written into its files |
+| `job_groups` | the jobs that do not run on the machine that decides, by the machine they share |
+| `files` | the files to generate: path, text and a note |
+| `stale_files` | the files in the checkout that the config no longer calls for |
+| `manual_file` | the file a job's manual run starts from |
+| `row_in` | the row name written in one of its files |
+| `hand_over` | hands the decision to the jobs on other machines |
+| `summary` | adds the report to the run's page |
+| `log_group` | the lines that open and close a group in the log |
+| `words` | the names that help, messages and reports show |
+
+Its generated files run the tool's commands: `decide`, `run-jobs`, `run-job`, `verify` and `report`. They also pass a
+manual run's form (`CICD_MANUAL_FORM`) and who started it (`CICD_ACTOR`, `CICD_ACTOR_ROLE`), and post the status that
+`report --verdict-out` wrote.
+
+**A host:**
+
+| Function | What it does |
+|---|---|
+| `start` | starts a job's manual run |
+| `read_fact` | reads one [fact](workspace.md) of a repository, or says why it is unknown |
+| `status` | a verdict as a commit status: state and description |
+| `credentials` | a token as the `user:password` git sends |
+
+The host is chosen by the repository's address. `start` and `workspace check` refuse an address no adapter knows. A
+status and git's credentials take GitHub's form there. One runner is registered, and it is the one in use.
+
+## Config words that are the runner's
+
+| Field | What GitHub Actions decides about it |
+|---|---|
+| [`permissions`](secrets-and-permissions.md) | the scopes, the levels, and each trigger's default |
+| [`runner`](workflows.md#the-runner) | the machine labels, and the default `ubuntu-latest` |
+| [`manual_role`](start.md#who-may-start-one) | the roles |
+| [`runner_jobs`](workflows.md#runner-jobs) | how jobs are spread over runner jobs |
+| [`branches`](workflows.md#branch-filters) | the patterns its branch filter cannot take |
+| [`inputs`](inputs.md) | at most 25, and no `${{` in what its form shows |
+
+## What the generated workflows depend on
+
+These are in the workflow templates, not in the tool:
+
+| Dependency | Used for |
+|---|---|
+| `gh` | posting the status, the queue of merge and manual runs, the role of who started a run |
+| `jq` | reading the decision, in the `cron` workflow |
+| `actions/checkout` | the checkout |
+| `actions/upload-artifact`, `actions/download-artifact` | carrying results to the runner job that reports |
+| GitHub's contexts, `GITHUB_TOKEN`, `RUNNER_TEMP` | the facts of the event, the token, temporary files |
+
+## Outside the tool
+
+- `install.sh` downloads git-cicd from GitHub, unless git-vendored hands it the files.
+- The [shipped job](include.md#the-jobs-git-cicd-ships) `publish-docs` pushes with git only. Serving the branch as a
+  site is [the host's setting](site.md).

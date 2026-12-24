@@ -17,7 +17,7 @@ Subcommands:
   generate   write the generated workflows (one per trigger) from the config
   verify     check that the generated workflows match the config
   report     one line per job with times, and one verdict
-  check      decide, run and report locally, without GitHub
+  check      decide, run and report locally, without the host
   start      start a job's manual run in this repository or another
   workspace  check (or list) the repositories a workspace manages: what
              their tools require of the host and the owner's policy
@@ -49,25 +49,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 CONFIG_PATH = ".vendored/configs/git-cicd.json"
-# One generated workflow per trigger: (workflow name, file). The names and the
-# files are fixed for good, so no adopter has to rename a file again. Only the
-# triggers in GENERATED_TRIGGERS are written; adding one adds its template under
-# templates/workflows/ and its word here, and changes no other file.
-WORKFLOWS = {
-    "open": ("Open", ".github/workflows/git-cicd-open.yml"),
-    "merge": ("Merge", ".github/workflows/git-cicd-merge.yml"),
-    "cron": ("Cron", ".github/workflows/git-cicd-cron.yml"),
-}
-# The manual trigger has one workflow per job that allows manual runs,
-# rendered from the one template templates/workflows/manual.yml for that job:
-# `git-cicd-manual-<job>.yml` (<job> the config key, a validated word, so the
-# file matches the `git-cicd-*.yml` pattern the vendor check allows), named by
-# the job's row name. The job a run is for is written into its file; no form
-# value selects it.
-MANUAL_WORKFLOW_PREFIX = ".github/workflows/git-cicd-manual-"
-MANUAL_WORKFLOW_SUFFIX = ".yml"
-GENERATED_TRIGGERS = ("open", "merge", "cron", "manual")
-TEMPLATE_DIR = os.path.join("templates", "workflows")
 FONT_DIR = os.path.join("templates", "fonts")
 
 # The commit status a reader waits on, named `<name> / <owner>:<job>` like
@@ -81,13 +62,6 @@ TRIGGERS = ("open", "merge", "cron")
 # once (its matrix). It bounds nothing on the other triggers.
 DEFAULT_MAX_PARALLEL = 3
 
-# `runner_jobs`: how the generated workflows spread the config's jobs over
-# runner jobs. single: the jobs that hold nothing in the runner job that
-# decides, the others in groups (runner_groups); per-job: each job in a runner
-# job of its own, on every trigger.
-RUNNER_JOBS = ("single", "per-job")
-DEFAULT_RUNNER_JOBS = "single"
-
 TOP_LEVEL_FIELDS = ("_vendor", "jobs", "needs_nothing", "max_parallel",
                     "runner_jobs", "repository", "manual_role", "include", "runner", "docs")
 # `docs`: what `docs build` renders (the site's title, the front page's intro
@@ -98,12 +72,7 @@ DOCS_FIELDS = ("title", "intro", "flow", "contracts", "out", "steps",
                "branch")
 DOCS_FLOW_FIELDS = ("label", "text")
 DEFAULT_DOCS_OUT = "_site"
-DEFAULT_DOCS_BRANCH = "gh-pages"
-# `runner`: the label (or labels) the runner adapter, the generated
-# workflows, writes as runs-on of every runner job. A plain label only, so
-# no expression or YAML can reach a workflow from the config.
-DEFAULT_RUNNER = "ubuntu-latest"
-RUNNER_LABEL_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+DEFAULT_DOCS_BRANCH = "gh-pages"  # a config default, fixed for good
 # An include line (`include`: an array of these): a file in the repository
 # and the jobs taken from it, each with the most it may ask for (its limit).
 INCLUDE_FIELDS = ("path", "jobs")
@@ -114,21 +83,15 @@ INCLUDE_LIMIT_FIELDS = ("secrets", "permissions", "on", "cron", "branches",
 # come from, and the rows of the jobs taken from it show it in place of the
 # repository: `<name> / <source>:<job>`.
 INCLUDED_FILE_FIELDS = ("source", "jobs")
-# Who may start a manual run (`manual_role`): the lowest role, in rank
-# order, of the person who started it. The tool decides; the Manual
-# workflow (the platform's adapter) only supplies the fact, the role of the
-# person who started the run, in MANUAL_ROLE_ENV and their name in
-# MANUAL_ACTOR_ENV. A role that is empty or not one of ACTOR_ROLES is
-# below every required role (fail closed).
-MANUAL_ROLES = ("write", "admin")
-DEFAULT_MANUAL_ROLE = "admin"
-ACTOR_ROLES = ("read", "write", "admin")
+# Who started a manual run: the runner's files supply the facts, the role of
+# that person in MANUAL_ROLE_ENV and their name in MANUAL_ACTOR_ENV; the tool
+# decides (role_refusal).
 MANUAL_ROLE_ENV = "CICD_ACTOR_ROLE"
 MANUAL_ACTOR_ENV = "CICD_ACTOR"
 # A name shown as given in a refusal; anything else is shown quoted.
 ACTOR_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*(\[bot\])?$")
-# The repository name a config may set (`repository`): GitHub's own
-# characters for a repository name.
+# The repository name a config may set (`repository`), and an included file's
+# `source`: characters that are safe in a row and that hosts allow in a name.
 REPOSITORY_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 JOB_FIELDS = ("name", "on", "branches", "paths", "setup", "steps", "cron", "manual",
               "blocking", "inputs", "secrets", "secrets_optional_locally",
@@ -138,19 +101,6 @@ JOB_FIELDS = ("name", "on", "branches", "paths", "setup", "steps", "cron", "manu
 # and in a local check. CICD_WRITE_TOKEN pushes branches, opens pull requests
 # and writes workflow files; CICD_READ_TOKEN reads private repositories.
 DECLARABLE_SECRETS = ("CICD_WRITE_TOKEN", "CICD_READ_TOKEN")
-# The permissions of the workflow's own token (GITHUB_TOKEN) a job may
-# declare, in GitHub's syntax (scope -> level), and the levels. A job's
-# effective permissions on a trigger are the trigger's default merged with
-# its declaration, the higher level winning. No write is allowed on a job
-# with open in on: open runs a pull request's own code.
-PERMISSION_SCOPES = ("contents", "pull-requests", "issues", "packages")
-PERMISSION_LEVELS = ("read", "write")
-TRIGGER_PERMISSIONS = {
-    "open": {"contents": "read"},
-    "merge": {"contents": "write", "pull-requests": "write"},
-    "cron": {"contents": "write", "pull-requests": "write"},
-    "manual": {"contents": "write", "pull-requests": "write"},
-}
 INPUT_FIELDS = ("description", "required", "default", "choices")
 
 JOB_NAME_RE = re.compile(r"^[A-Za-z0-9_-]+$")
@@ -163,17 +113,6 @@ INPUT_ENV_PREFIX = "CICD_INPUT_"
 # per input the job declares. Read by the tool, never passed on.
 MANUAL_FORM_ENV = "CICD_MANUAL_FORM"
 GLOB_CHARS = ("*", "?", "[")
-# The most inputs a workflow_dispatch workflow may have, so the most inputs
-# a job that allows manual runs may declare (each job's manual workflow has
-# a form of its own, with no field but the job's inputs).
-# Source: GitHub changelog 2025-12-04, "Actions workflow_dispatch workflows
-# now support 25 inputs"
-# (https://github.blog/changelog/2025-12-04-actions-workflow-dispatch-workflows-now-support-25-inputs/),
-# re-checked 2026-11-28.
-MANUAL_FORM_LIMIT = 25
-# GitHub evaluates `${{ ... }}` in every workflow string and YAML has no
-# escape for it, so it is refused in what the form writes from the config.
-EXPRESSION_MARK = "${{"
 
 
 class ConfigError(Exception):
@@ -194,6 +133,79 @@ def default_title(name):
     A `name` the repository wrote is never passed through this."""
     words = [w for w in re.split(r"[-_]+", name) if w]
     return " ".join(w[:1].upper() + w[1:] for w in words) or name
+
+
+# ── Adapters: the runner and the host ───────────────────────────────────────
+#
+# The runner runs the jobs; the host is where the repository lives. All that
+# is particular to one of them is in its adapter, one marked section below
+# ("runner adapter: ...", "host adapter: ..."). The rest of this file, the
+# core, names neither and calls only these functions. An adapter is a mapping
+# from their names to plain functions; it reads nothing of the core but what
+# it is given. docs/platforms.md says what a new one provides.
+#
+# The runner's (RUNNERS: the runner's name -> its adapter; one is registered,
+# and it is the one in use):
+#
+#   check_field   given a config field whose words are the runner's (branches,
+#                 manual_role, permissions, runner, runner_jobs), the object
+#                 that holds it, the words an error starts with and the job's
+#                 triggers, returns (errors, the field's value or default)
+#   check_jobs    given the config's jobs, returns the errors of what cannot
+#                 be written into the runner's files
+#   job_groups    given the config and a trigger, returns the jobs that do not
+#                 run on the machine that decides: [(id, [jobs sharing one])]
+#   files         given the config, the tool's path, the repository's name and
+#                 a function from a list of jobs to their row's name, returns
+#                 the runner's files, [(path, text, note or None)]; raises
+#                 ValueError with the reason for a name it cannot write
+#   stale_files   given the config and the checkout, returns the runner's files
+#                 there that the config does not call for: [(path, why)]
+#   manual_file   given a job, returns the path of the file its manual run
+#                 starts from
+#   row_in        given the text of one of the runner's files, returns the row
+#                 name written in it, or None
+#   hand_over     given the config, the decision and the needed jobs that do
+#                 not run on the machine that decides, hands them to the
+#                 runner, when it asks
+#   summary       given a report as Markdown, adds it to the run's page, when
+#                 there is one
+#   log_group     given a row's name, returns the line that opens its group in
+#                 the log; given None, the line that closes it
+#   words         returns what the core's help, messages and reports need to
+#                 name: files, variables, secret variables, roles
+#
+# The host's (HOSTS: the host's name in a repository's address -> its adapter):
+#
+#   start         given the repository's path on the host, a job, the job's
+#                 manual_file, a branch, the inputs and a token (its variable's
+#                 name, its value), starts a manual run; returns (the address
+#                 to watch or None, None), or (None, why it did not start)
+#   read_fact     given a repository's address, a fact of the workspace
+#                 vocabulary, its scope, a token (name, value) and a function
+#                 (pattern, name) -> bool, returns (the fact's value, None), or
+#                 (None, why it is unknown)
+#   status        given whether the verdict passed, its line and the failed
+#                 jobs, returns (state, description) as the host takes them
+#   credentials   given a token's value, returns the user:password git sends
+
+RUNNERS = {}
+HOSTS = {}
+
+
+def runner_adapter():
+    """The adapter of the runner in use: the one that is registered."""
+    return next(iter(RUNNERS.values()))
+
+
+def host_adapter(url):
+    """The adapter of the host in a repository's address. An address without
+    a host, or with one that has no adapter, gets the first one registered:
+    a verdict and a token have a form everywhere, and what needs the host
+    itself (start_run, adapter_for) refuses such an address instead."""
+    location = remote_location(url)
+    first = next(iter(HOSTS.values()))
+    return HOSTS.get(location[0], first) if location else first
 
 
 # ── Patterns ────────────────────────────────────────────────────────────────
@@ -516,17 +528,8 @@ def _validate_job(root, name, job, missing_cron_hint=""):
     elif any(b == "" for b in branches):
         errors.append(f"{prefix}: branches contains an empty pattern")
     else:
-        # the patterns of a job on open or merge are written into that
-        # workflow's trigger (trigger_branches)
-        for b in branches:
-            if EXPRESSION_MARK in b or not all(ch.isprintable() for ch in b):
-                for trigger in FILTERED_TRIGGERS:
-                    if trigger in on:
-                        errors.append(
-                            f"{prefix}: branches pattern {b!r} contains "
-                            f"{EXPRESSION_MARK} or a control character, "
-                            "which cannot be written into the "
-                            f"{WORKFLOWS[trigger][0]} workflow's trigger")
+        errors.extend(runner_adapter()["check_field"](
+            "branches", job, prefix, on)[0])
 
     # cron
     has_cron = "cron" in on
@@ -622,11 +625,9 @@ def _validate_job(root, name, job, missing_cron_hint=""):
                           "in secrets_optional_locally")
 
     # permissions
-    permissions = {}
-    if "permissions" in job:
-        permission_errors, permissions = _validate_permissions(
-            prefix, job["permissions"], "open" in on)
-        errors.extend(permission_errors)
+    permission_errors, permissions = runner_adapter()["check_field"](
+        "permissions", job, prefix, on)
+    errors.extend(permission_errors)
 
     # flags
     for flag in ("manual", "blocking"):
@@ -659,115 +660,11 @@ def _validate_job(root, name, job, missing_cron_hint=""):
     return errors, normalized
 
 
-def _validate_permissions(prefix, value, on_open):
-    """Return (errors, normalized permissions) for a job's `permissions`:
-    scope -> level, in PERMISSION_SCOPES order."""
-    allowed = ", ".join(PERMISSION_SCOPES)
-    if not isinstance(value, dict):
-        return [f"{prefix}: permissions must be an object (scope -> read or "
-                f"write; scopes: {allowed})"], {}
-    errors = []
-    for scope, level in value.items():
-        where = f"{prefix}: permission {scope}"
-        if scope not in PERMISSION_SCOPES:
-            errors.append(f"{prefix}: unknown permission {scope!r} in "
-                          f"permissions (allowed: {allowed})")
-        elif not isinstance(level, str):
-            errors.append(f"{where}: the level must be a string (read or "
-                          "write)")
-        elif level not in PERMISSION_LEVELS:
-            errors.append(f"{where}: level {level!r} is not allowed (read "
-                          "or write)")
-        elif level == "write" and on_open:
-            errors.append(f"{where}: write is not allowed on a job with "
-                          "open in on (open runs a pull request's own code; "
-                          "a job that must write on open declares the "
-                          "CICD_WRITE_TOKEN secret)")
-    if errors:
-        return errors, {}
-    return [], {s: value[s] for s in PERMISSION_SCOPES if s in value}
-
-
-def effective_permissions(job, trigger):
-    """The trigger's default permissions merged with the job's declaration,
-    the higher level winning, in PERMISSION_SCOPES order."""
-    merged = dict(TRIGGER_PERMISSIONS[trigger])
-    for scope, level in (job.get("permissions") or {}).items():
-        if merged.get(scope) != "write":
-            merged[scope] = level
-    return {s: merged[s] for s in PERMISSION_SCOPES if s in merged}
-
-
-def runs_on(job, trigger):
-    """True when the job can run on the trigger (manual: allows manual
-    runs)."""
-    return job["manual"] if trigger == "manual" else trigger in job["on"]
-
-
-def holds_nothing(job, trigger):
-    """True when a job declares no secret and no permission beyond its
-    trigger's default: it runs in the runner job that decides and reports,
-    one after another with the other jobs that hold nothing."""
-    return not job.get("secrets") and \
-        effective_permissions(job, trigger) == TRIGGER_PERMISSIONS[trigger]
-
-
-def per_job(config):
-    """True when the config gives each job a runner job of its own."""
-    return config.get("runner_jobs") == "per-job"
-
-
-def own_runner_jobs(config, trigger):
-    """The jobs that can run on the trigger and do not run in the runner job
-    that decides, in config order. With `runner_jobs` single: those that
-    declare a secret or a permission beyond the trigger's default, each in a
-    runner job of its own or in one it shares with the jobs that declare
-    exactly the same (runner_groups), so the code of a job that holds nothing
-    never shares a machine with a token. With per-job: every one."""
-    return [name for name, job in config["jobs"].items()
-            if runs_on(job, trigger)
-            and (per_job(config) or not holds_nothing(job, trigger))]
-
-
-def held_set(job, trigger):
-    """What a job holds on the trigger: its declared secrets (as a set) and
-    its effective permissions. Jobs that hold the same share a runner job."""
-    return (tuple(sorted(set(job.get("secrets") or []))),
-            tuple(effective_permissions(job, trigger).items()))
-
-
-def runner_groups(config, trigger):
-    """[(runner job id, [jobs])] for the jobs of own_runner_jobs: the jobs
-    that hold exactly the same (held_set) in one group, in config order,
-    the groups in the order of their first job. A group runs in one runner
-    job (runner_job_id), its jobs one after another; jobs that hold anything
-    different never share one, and the jobs that hold nothing are never in
-    a group (they run in decide). On manual every job has a workflow of its
-    own, so each such job is a group of one, and with `runner_jobs` per-job
-    each job is, on every trigger."""
-    groups = {}
-    for name in own_runner_jobs(config, trigger):
-        if trigger == "manual" or per_job(config):
-            groups[name] = [name]
-            continue
-        groups.setdefault(held_set(config["jobs"][name], trigger),
-                          []).append(name)
-    return [(runner_job_id(members), members) for members in groups.values()]
-
-
-def runner_job_id(members):
-    """The runner job id of a group: `run-` and its jobs' validated names
-    joined by `-` (`run-<job>` for a group of one), so a reader finds a job's
-    runner job by its name; validate refuses a config where two runner jobs
-    would get the same id."""
-    return "run-" + "-".join(members)
-
-
 def group_of(config, trigger, name):
-    """The members of the group the job runs in on the trigger, or None for
-    a job that runs in the runner job that decides (or does not run on the
-    trigger)."""
-    for _, members in runner_groups(config, trigger):
+    """The jobs that share the runner job the job runs in on the trigger, or
+    None for a job that runs in the runner job that decides (or does not run
+    on the trigger)."""
+    for _, members in runner_adapter()["job_groups"](config, trigger):
         if name in members:
             return members
     return None
@@ -812,11 +709,9 @@ def _validate_limit(prefix, value):
                       "distinct secret names "
                       f"({', '.join(DECLARABLE_SECRETS)})")
         secrets = []
-    permissions = {}
-    if "permissions" in value:
-        permission_errors, permissions = _validate_permissions(
-            f"{prefix}: the limit", value["permissions"], False)
-        errors.extend(permission_errors)
+    permission_errors, permissions = runner_adapter()["check_field"](
+        "permissions", value, f"{prefix}: the limit", ())
+    errors.extend(permission_errors)
     on = value.get("on")
     if "on" in value and (not _is_str_list(on)
                           or any(t not in TRIGGERS for t in on)
@@ -1061,13 +956,9 @@ def validate_config(data, root, path=None):
         errors.append("config: max_parallel must be a positive integer")
         max_parallel = DEFAULT_MAX_PARALLEL
 
-    runner_jobs = data.get("runner_jobs", DEFAULT_RUNNER_JOBS)
-    if runner_jobs not in RUNNER_JOBS:
-        errors.append("config: runner_jobs must be single (the jobs that "
-                      "declare no secret and no permission run in the runner "
-                      "job that decides) or per-job (a runner job for each "
-                      f"job); default {DEFAULT_RUNNER_JOBS}")
-        runner_jobs = DEFAULT_RUNNER_JOBS
+    check_field = runner_adapter()["check_field"]
+    field_errors, runner_jobs = check_field("runner_jobs", data, "config", ())
+    errors.extend(field_errors)
 
     repository = data.get("repository")
     if "repository" in data and not (
@@ -1078,22 +969,10 @@ def validate_config(data, root, path=None):
                       "as rows show it in <name> / <repo>:<job>")
         repository = None
 
-    runner = data.get("runner", DEFAULT_RUNNER)
-    labels = runner if isinstance(runner, list) else [runner]
-    if not labels or not all(isinstance(lb, str) and RUNNER_LABEL_RE.match(lb)
-                             for lb in labels):
-        errors.append("config: runner must be a runner label (letters, "
-                      "digits, ., _ and -; for example ubuntu-latest) or a "
-                      "non-empty array of them; it is written as runs-on of "
-                      "every generated job")
-        runner = DEFAULT_RUNNER
-
-    manual_role = data.get("manual_role", DEFAULT_MANUAL_ROLE)
-    if manual_role not in MANUAL_ROLES:
-        errors.append("config: manual_role must be one of "
-                      f"{', '.join(MANUAL_ROLES)} (the lowest role of whoever "
-                      f"starts a manual run; default {DEFAULT_MANUAL_ROLE})")
-        manual_role = DEFAULT_MANUAL_ROLE
+    field_errors, runner = check_field("runner", data, "config", ())
+    errors.extend(field_errors)
+    field_errors, manual_role = check_field("manual_role", data, "config", ())
+    errors.extend(field_errors)
 
     includes = []
     if "include" in data:
@@ -1110,10 +989,8 @@ def validate_config(data, root, path=None):
         docs_errors, docs = _validate_docs(root, data["docs"])
         errors.extend(docs_errors)
 
-    errors.extend(_validate_manual_form(jobs))
-    spread = {"jobs": jobs, "runner_jobs": runner_jobs}
-    errors.extend(_validate_own_rows(spread))
-    errors.extend(_validate_runner_ids(spread))
+    errors.extend(runner_adapter()["check_jobs"](
+        {"jobs": jobs, "runner_jobs": runner_jobs}))
 
     if errors:
         raise ConfigError(errors)
@@ -1125,7 +1002,7 @@ def validate_config(data, root, path=None):
         "runner_jobs": runner_jobs,
         "repository": repository,
         "manual_role": manual_role,
-        "runner": list(runner) if isinstance(runner, list) else runner,
+        "runner": runner,
         "docs": docs,
     }
 
@@ -1233,83 +1110,6 @@ def _validate_docs(root, docs):
                 "flow": [dict(step) for step in docs.get("flow", [])],
                 "contracts": list(contracts), "out": out,
                 "steps": norm_steps, "branch": branch}
-
-
-def _form_default(decl):
-    """The value a declaration gives the script when the form leaves it
-    alone: an absent default and "" are the same."""
-    return decl["default"] or ""
-
-
-def _validate_manual_form(jobs):
-    """Each job that allows manual runs has a manual workflow of its own,
-    named by the job's row and with a form of the job's own inputs: none of
-    it may hold ${{, and the form must fit the platform's limit. Two jobs may
-    declare inputs of one name with different descriptions, defaults or
-    choices: each form has its own."""
-    errors = []
-    manual = {n: j for n, j in jobs.items() if j["manual"]}
-    for name, job in manual.items():
-        if EXPRESSION_MARK in job["title"]:
-            errors.append(f"job {name}: the name contains {EXPRESSION_MARK}, "
-                          "which GitHub would evaluate in the name of the "
-                          "job's manual workflow; remove "
-                          f"{EXPRESSION_MARK}, or set \"manual\": false on "
-                          "the job")
-        inputs = job.get("inputs") or {}
-        for key, decl in inputs.items():
-            texts = [("description", decl["description"]),
-                     ("default", decl["default"] or "")]
-            texts += [("choice", c) for c in decl["choices"] or []]
-            for what in dict.fromkeys(w for w, t in texts
-                                      if EXPRESSION_MARK in t):
-                errors.append(f"job {name}: input {key}: the {what} "
-                              f"contains {EXPRESSION_MARK}, which GitHub "
-                              "would evaluate in the form of the job's "
-                              f"manual workflow; remove {EXPRESSION_MARK}, "
-                              "or set \"manual\": false on the job")
-        if len(inputs) > MANUAL_FORM_LIMIT:
-            errors.append(f"job {name}: its manual workflow's form would have "
-                          f"{len(inputs)} fields (one per input); GitHub "
-                          f"allows at most {MANUAL_FORM_LIMIT} inputs in a "
-                          "manually started workflow: declare at most "
-                          f"{MANUAL_FORM_LIMIT} inputs, or set \"manual\": "
-                          "false on the job")
-    return errors
-
-
-def _validate_own_rows(config):
-    """A job outside the runner job that decides (own_runner_jobs) has its
-    row name written into the workflow: it must not hold ${{, which GitHub
-    would evaluate there."""
-    errors = []
-    why = ("runner_jobs is per-job" if per_job(config)
-           else "it declares secrets or permissions")
-    for name, job in config["jobs"].items():
-        own = any(name in own_runner_jobs(config, t) for t in ALL_TRIGGERS)
-        # a manual job's name is refused already (_validate_manual_form)
-        if own and EXPRESSION_MARK in job["title"] and not job["manual"]:
-            errors.append(f"job {name}: the name contains {EXPRESSION_MARK}, "
-                          "which GitHub would evaluate in the row name of "
-                          f"the job's own runner job ({why}); remove "
-                          f"{EXPRESSION_MARK}")
-    return errors
-
-
-def _validate_runner_ids(config):
-    """Two runner jobs of one workflow must not get the same id
-    (runner_job_id joins job names with `-`, which a job name may hold)."""
-    errors = []
-    for trigger in ALL_TRIGGERS:
-        seen = {}
-        for rid, members in runner_groups(config, trigger):
-            if rid in seen:
-                errors.append(
-                    f"jobs {', '.join(seen[rid] + members)}: their runner "
-                    f"jobs on {trigger} would both have the id {rid}; rename "
-                    "one of the jobs")
-            seen.setdefault(rid, members)
-    return errors
 
 
 def load_config(root, path=None):
@@ -1435,15 +1235,17 @@ def role_refusal(config, role, actor):
     job's manual workflow read for them, `role`) may not start it, or None. The
     config's `manual_role` is the lowest role allowed; an empty or unknown
     role is refused (fail closed)."""
-    required = config.get("manual_role", DEFAULT_MANUAL_ROLE)
+    _, required = runner_adapter()["check_field"]("manual_role", config,
+                                                  "config", ())
+    roles = runner_adapter()["words"]()["roles"]
     who = _actor_label(actor)
     hint = (f'a manual run needs role {required} ("manual_role": '
             f'"{required}")')
     if not role:
         return f"the role of {who} could not be read; {hint}"
-    if role not in ACTOR_ROLES:
+    if role not in roles:
         return f"{who} has the unknown role {role!r}; {hint}"
-    if ACTOR_ROLES.index(role) < ACTOR_ROLES.index(required):
+    if roles.index(role) < roles.index(required):
         return f"{who} has role {role}; {hint}"
     return None
 
@@ -1672,53 +1474,15 @@ def format_decision(decision):
 
 
 def needed_own_jobs(config, decision):
-    """The needed jobs of the decision that have a runner job of their own
-    (own_runner_jobs), in config order."""
-    own = own_runner_jobs(config, decision["trigger"])
+    """The needed jobs of the decision that do not run in the runner job
+    that decides (the runner's job_groups), in config order."""
+    own = [n for n in config["jobs"]
+           if group_of(config, decision["trigger"], n)]
     if decision["trigger"] == "cron":
         scheduled = {r["job"] for r in decision.get("runs", [])}
         return [n for n in own if n in scheduled]
     needed = set(needed_jobs(decision))
     return [n for n in own if n in needed]
-
-
-def write_github_output(decision, config):
-    """Append the outputs the generated workflow reads to $GITHUB_OUTPUT,
-    when it is set:
-
-      own            the needed jobs outside the runner job that decides
-                     (needed_own_jobs)
-      own_any        whether there is one: then the last job reports,
-                     otherwise decide does
-
-    and on cron:
-
-      own_branches   job -> the branches it runs on
-      group_branches runner job id of a group of several -> the branches any
-                     of its needed jobs runs on, in decision order
-      heads          branch -> commit
-      max_parallel   the bound on each matrix"""
-    path = os.environ.get("GITHUB_OUTPUT")
-    if not path:
-        return
-    own = needed_own_jobs(config, decision)
-    with open(path, "a", encoding="utf-8") as f:
-        f.write(f"own={json.dumps(own)}\n")
-        f.write(f"own_any={'true' if own else 'false'}\n")
-        if decision["trigger"] == "cron":
-            branches = {n: [r["branch"] for r in decision["runs"]
-                            if r["job"] == n] for n in own}
-            heads = {b: sha for b, sha in decision["heads"].items() if sha}
-            groups = {}
-            for rid, members in runner_groups(config, "cron"):
-                if len(members) > 1 and any(m in own for m in members):
-                    groups[rid] = list(dict.fromkeys(
-                        r["branch"] for r in decision["runs"]
-                        if r["job"] in members))
-            f.write(f"own_branches={json.dumps(branches)}\n")
-            f.write(f"group_branches={json.dumps(groups)}\n")
-            f.write(f"heads={json.dumps(heads)}\n")
-            f.write(f"max_parallel={decision['max_parallel']}\n")
 
 
 def write_changed_files(path, files):
@@ -1780,9 +1544,9 @@ def script_env(job_name, facts, changed_files_path, inputs=None,
     `secrets` is removed, on every trigger (open, merge, cron, manual) and so
     in a local check, and so is a declared one that is empty: a script sees
     a documented secret if and only if its job declares it and it is set,
-    never as an empty string it could mistake for a value. GITHUB_TOKEN
-    reaches scripts unchanged through the inherited environment. git-cicd
-    itself never prints a secret's value.
+    never as an empty string it could mistake for a value. The runner's own
+    token reaches scripts unchanged through the inherited environment.
+    git-cicd itself never prints a secret's value.
     """
     dropped = {MANUAL_FORM_ENV}
     dropped |= {n for n in DECLARABLE_SECRETS
@@ -1870,9 +1634,9 @@ class _Excerpt:
 
 
 def redact(text, env):
-    """Text with the value of every documented secret and of GITHUB_TOKEN
-    that env holds replaced by ***, so no value reaches a report."""
-    for name in DECLARABLE_SECRETS + ("GITHUB_TOKEN",):
+    """Text with the value of every documented secret and of the runner's
+    own that env holds replaced by ***, so no value reaches a report."""
+    for name in DECLARABLE_SECRETS + runner_adapter()["words"]()["secrets"]:
         value = env.get(name)
         if value:
             text = text.replace(value, "***")
@@ -1997,13 +1761,13 @@ def run_job(config, root, name, facts, setup=False, files=None):
 
 def shared_runs(config, decision):
     """[(key, job, facts)] for every needed run of a job that has no runner
-    job of its own or of a group (own_runner_jobs), in decision order: what
+    job of its own or of a group (group_of), in decision order: what
     `run-jobs` runs one after another in the runner job that decides (nothing
     with `runner_jobs` per-job). The key names the result (the job; on cron
     the run's key)."""
     trigger = decision.get("trigger")
-    own = set(own_runner_jobs(config, trigger)) if trigger in \
-        TRIGGER_PERMISSIONS else set()
+    own = {n for n in config["jobs"] if group_of(config, trigger, n)} \
+        if trigger in ALL_TRIGGERS else set()
     if trigger == "cron":
         return [(r["key"], r["job"],
                  {"trigger": "cron", "target": r["branch"],
@@ -2062,10 +1826,10 @@ def log_group(config, root, name):
     """The line that opens a job's collapsible group in the log: the job's
     row, `<name> / <repo>:<job>` (the name itself when the config has no
     such job). Printed only when the caller asks (--log-groups, which the
-    generated workflows pass): the tool never looks at the platform."""
+    generated workflows pass): the tool never looks where it runs."""
     if name in config["jobs"]:
         name = job_row(config, repo_name(root, config), name)
-    return f"::group::{name}"
+    return runner_adapter()["log_group"](name)
 
 
 def close_log_group(result):
@@ -2075,7 +1839,7 @@ def close_log_group(result):
     could not start (no result) closes its group all the same."""
     if result is not None:
         print(result_line(result), flush=True)
-    print("::endgroup::", flush=True)
+    print(runner_adapter()["log_group"](None), flush=True)
 
 
 def run_jobs(config, root, decision, results_dir, setup=False,
@@ -2135,119 +1899,25 @@ def tool_path(root):
     return rel
 
 
-def template_text(trigger):
-    path = os.path.join(os.path.dirname(os.path.realpath(
-        os.path.abspath(__file__))), TEMPLATE_DIR, f"{trigger}.yml")
+def generated_files(config, tool, repo=None):
+    """The runner's files for the config, [(path, text, note or None)].
+    `tool` is the path the tool is installed at, `repo` the repository's
+    name in rows (default: the config's `repository`, else `repository`)."""
+    repo = repo or config.get("repository") or "repository"
     try:
-        with open(path, encoding="utf-8") as f:
-            return f.read()
+        return runner_adapter()["files"](
+            config, tool, repo, lambda jobs: group_row(config, repo, jobs))
     except OSError as e:
-        raise UsageError(f"cannot read the workflow template {path}: "
+        raise UsageError(f"cannot read the workflow template {e.filename}: "
                          f"{e.strerror}")
+    except ValueError as e:
+        raise UsageError(str(e))
 
 
-def schedule_block(config):
-    crons = sorted({j["cron"] for j in config["jobs"].values()
-                    if "cron" in j["on"] and j["cron"]})
-    if not crons:
-        return ""
-    lines = ["  schedule:"]
-    lines += [f"    - cron: {json.dumps(c)}" for c in crons]
-    return "\n".join(lines) + "\n"
-
-
-# The characters a GitHub branch filter reads specially and the config's
-# patterns take literally (`?` is one character in the config, "zero or one
-# of the preceding character" on GitHub); a pattern holding one cannot be
-# passed through. GitHub's filter pattern syntax:
-# https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#filter-pattern-cheat-sheet
-FILTER_SPECIAL = ("?", "+", "[", "]", "!", "\\")
-ANY_BRANCH = "**"
-
-
-def filter_pattern_ok(pattern):
-    """True when a config branches pattern means the same as a GitHub branch
-    filter pattern, so the Open or Merge workflow's trigger can name it as
-    it is. Both read `*` as any characters but `/` and `**` as any
-    characters; the config's `**/` at the start of a segment may also match
-    no directory at all, which GitHub's cannot, and `***` is left to
-    neither. Everything else must be literal to both."""
-    if any(ch in pattern for ch in FILTER_SPECIAL) or "***" in pattern:
-        return False
-    return not re.search(r"(?:^|/)\*\*/", pattern)
-
-
-# The workflows whose event carries a branch filter from the jobs' branches:
-# trigger -> what its workflow does when the filter falls back to any branch
-# (branches_note).
-FILTERED_TRIGGERS = {
-    "open": "starts on a pull request into any branch (no branches filter)",
-    "merge": f"starts on a push to any branch ('{ANY_BRANCH}')",
-}
-
-
-def trigger_branches(config, trigger):
-    """The branch filter of the trigger's workflow (open: the pull request's
-    target, merge: the pushed branch): the union, in config order and
-    without duplicates, of the branches of every job whose on includes the
-    trigger (config["jobs"], with the include lines applied). Return
-    (patterns, refused): when a pattern cannot be passed through
-    (filter_pattern_ok), patterns is [ANY_BRANCH] and refused is
-    (job, pattern) for the first such one, else refused is None. The filter
-    falls back wider, never narrower."""
-    patterns = []
-    for name, job in config["jobs"].items():
-        if trigger not in job["on"]:
-            continue
-        for b in job["branches"]:
-            if not filter_pattern_ok(b):
-                return [ANY_BRANCH], (name, b)
-            if b not in patterns:
-                patterns.append(b)
-    return patterns, None
-
-
-def _yaml_single(text):
-    return "'" + text.replace("'", "''") + "'"
-
-
-def branches_flow(patterns):
-    """Branch patterns as a YAML flow sequence of single-quoted strings, from
-    validated patterns (no `${{`, no control character)."""
-    return "[" + ", ".join(_yaml_single(p) for p in patterns) + "]"
-
-
-def branches_block(config):
-    """The Merge trigger's push branches (trigger_branches; `['**']` when it
-    falls back)."""
-    return branches_flow(trigger_branches(config, "merge")[0])
-
-
-def open_branches_block(config):
-    """The Open trigger's pull_request `branches:` line (the target
-    branches), or nothing when the union is any branch: it holds `**`, or a
-    pattern falls back (trigger_branches). Then the event is unfiltered."""
-    patterns, _ = trigger_branches(config, "open")
-    if ANY_BRANCH in patterns:
-        return ""
-    return f"    branches: {branches_flow(patterns)}\n"
-
-
-def branches_note(config, trigger="merge"):
-    """generate's one line when the trigger's workflow (open or merge) falls
-    back to any branch, else None."""
-    _, refused = trigger_branches(config, trigger)
-    if refused is None:
-        return None
-    name, pattern = refused
-    return (f"note: the {WORKFLOWS[trigger][0]} workflow "
-            f"{FILTERED_TRIGGERS[trigger]}: pattern {pattern!r} of job "
-            f"{name} means something else in a GitHub branch filter; the "
-            "tool still decides each job against the branch")
-
-
-def manual_job_names(config):
-    return [n for n, j in config["jobs"].items() if j["manual"]]
+def render_workflows(config, tool, repo=None):
+    """{path: text} of the runner's files (generated_files), in order."""
+    return {rel: text for rel, text, _ in generated_files(config, tool,
+                                                          repo)}
 
 
 def job_owner(config, repo, name):
@@ -2266,335 +1936,22 @@ def job_row(config, repo, name):
                     job_owner(config, repo, name), name)
 
 
-def form_block(config, name):
-    """The form of the manual workflow of job `name`, the `inputs:` of its
-    `workflow_dispatch`: one field per input the job declares, in the order
-    declared, each with its description, default, `required` and, for
-    choices, a dropdown; nothing at all when the job declares no input
-    (GitHub refuses an empty `inputs:`). There is no `job` field: the job is
-    the workflow's. The tool still enforces `required` (an empty value is
-    missing). Names are validated identifiers, written bare; every
-    description, default and option is written with json.dumps (a JSON
-    string is a YAML double-quoted scalar), so it cannot leave its place."""
-    inputs = config["jobs"][name].get("inputs") or {}
-    if not inputs:
-        return ""
-    lines = ["    inputs:"]
-    for key, decl in inputs.items():
-        lines += [f"      {key}:",
-                  f"        description: {json.dumps(decl['description'])}",
-                  f"        required: {'true' if decl['required'] else 'false'}"]
-        if _form_default(decl):
-            lines.append(f"        default: {json.dumps(_form_default(decl))}")
-        if decl["choices"] is not None:
-            lines += ["        type: choice", "        options:"]
-            lines += [f"          - {json.dumps(c)}" for c in decl["choices"]]
-        else:
-            lines.append("        type: string")
-    return "\n".join(lines) + "\n"
-
-
-# A template's text for one value of `runner_jobs`: lines between __SINGLE__
-# and __PER_JOB__ (or __END__, when per-job has nothing there) are written
-# with single, those between __PER_JOB__ and __END__ with per-job.
-MODE_RE = re.compile(r"^__SINGLE__\n(.*?)(?:^__PER_JOB__\n(.*?))?^__END__\n",
-                     re.S | re.M)
-
-
-def mode_text(config, template):
-    """The template with the text of the config's `runner_jobs`."""
-    if per_job(config):
-        return MODE_RE.sub(lambda m: m.group(2) or "", template)
-    return MODE_RE.sub(lambda m: m.group(1), template)
-
-
-# The template's `run` job is the prototype of each group's runner job
-# (runner_groups) and `verdict` the report job that goes with them: both are
-# written only when a job on the trigger runs outside the runner job that
-# decides (own_runner_jobs). The `run` job's steps from RUN_STEP on are one job's
-# steps; a group of several repeats them for each of its jobs.
-RUN_JOB_RE = re.compile(r"\n  run:\n.*?(?=\n  verdict:\n)", re.S)
-REPORT_JOB_RE = re.compile(r"\n  verdict:\n.*\Z", re.S)
-OWN_NEEDS = "__OWN_NEEDS__"
-RUN_STEP = "      - name: Run __JOB__ (its own log group)\n"
-UPLOAD_STEP = "      - name: Upload its result\n        if: always()\n"
-
-
-# YAML words a plain scalar would not read as the string
-YAML_WORDS = {"true", "false", "yes", "no", "on", "off", "y", "n", "null",
-              "~"}
-
-
-def _runner_label(label):
-    """A validated label as YAML: bare when YAML reads it as that string,
-    else single-quoted (a label like 1.0 or on)."""
-    if re.fullmatch(r"[A-Za-z][A-Za-z0-9._-]*", label) and \
-            label.lower() not in YAML_WORDS:
-        return label
-    return _yaml_single(label)
-
-
-def runner_text(config):
-    """`runs-on` of every generated runner job: the config's `runner`, a
-    label or a flow list of labels; absent, ubuntu-latest."""
-    runner = config.get("runner") or DEFAULT_RUNNER
-    if isinstance(runner, list):
-        return "[" + ", ".join(_runner_label(lb) for lb in runner) + "]"
-    return _runner_label(runner)
-
-
-def _own_condition(name):
-    """The expression that is true when decide's `own` output names the
-    job (its name is a validated word, written literally)."""
-    return f"contains(needs.decide.outputs.own, '\"{name}\"')"
-
-
-def _member_steps(steps, trigger, name, grouped):
-    """One job's steps in its runner job: the template's, with the job's
-    name. In a group of several each job's steps run only when the job is
-    needed (on cron: on the matrix entry's branch), after a job before it
-    failed too, and write and upload a result file of the job's own."""
-    text = steps
-    if grouped:
-        needed = (f"contains(fromJSON(needs.decide.outputs.own_branches)"
-                  f"['{name}'], matrix.branch)" if trigger == "cron"
-                  else _own_condition(name))
-        text = text.replace(RUN_STEP, (
-            f"      - name: Run {name} (its own log group)\n"
-            f"        if: ${{{{ !cancelled() && {needed} }}}}\n"), 1)
-        text = text.replace(UPLOAD_STEP, (
-            f"      - name: Upload the result of {name}\n"
-            f"        if: ${{{{ always() && {needed} }}}}\n"), 1)
-        text = text.replace("git-cicd/result.json",
-                            f"git-cicd/result-{name}.json")
-    return text.replace("__JOB__", name)
-
-
-def own_jobs_block(config, template, trigger, repo):
-    """The runner job of each group (runner_groups): the template's `run` job
-    with the group's id, its row name (group_row, as a JSON string, which is a
-    YAML double-quoted scalar), its permissions (effective_permissions) and,
-    for each of its jobs, the job's steps (_member_steps) with one env line
-    per declared secret. Nothing when the template has no `run` job."""
-    m = RUN_JOB_RE.search(template)
-    if m is None:
-        return ""
-    proto = m.group(0)
-    cut = proto.index("\n" + RUN_STEP) + 1
-    head, steps = proto[:cut], proto[cut:]
-    blocks = []
-    for rid, members in runner_groups(config, trigger):
-        first = config["jobs"][members[0]]
-        key = rid[len("run-"):]
-        text = head.replace("\n  run:\n", f"\n  {rid}:\n", 1)
-        text = text.replace("__ROW__", json.dumps(group_row(config, repo,
-                                                            members)))
-        text = text.replace("__PERMISSIONS__\n", "".join(
-            f"      {s}: {lv}\n"
-            for s, lv in effective_permissions(first, trigger).items()))
-        if len(members) > 1:
-            text = text.replace(f"    if: {_own_condition('__JOB__')}\n",
-                                "    if: " + " || ".join(
-                                    _own_condition(n) for n in members)
-                                + "\n")
-            text = text.replace(
-                "fromJSON(needs.decide.outputs.own_branches)['__JOB__']",
-                f"fromJSON(needs.decide.outputs.group_branches)['{rid}']")
-        text = text.replace("__JOB__", key)
-        parts = []
-        for name in members:
-            part = _member_steps(steps, trigger, name, len(members) > 1)
-            parts.append(part.replace("__SECRETS__\n", "".join(
-                f"          {n}: ${{{{ secrets.{n} }}}}\n"
-                for n in config["jobs"][name].get("secrets") or [])))
-        blocks.append(text + "\n".join(parts))
-    return "".join(blocks)
-
-
-def render_workflow(config, tool, template, trigger, repo=None, job=None):
-    """One workflow file from its template, deterministic byte for byte. A
-    template is fixed text but for these parts, each written from the
-    validated config:
-
-      __SINGLE__, __PER_JOB__  the text of one value of runner_jobs (mode_text)
-      __SCHEDULE__             cron: the schedule (schedule_block)
-      __BRANCHES__             merge: the pushed branches (branches_block)
-      __OPEN_BRANCHES__        open: the target branches (open_branches_block)
-      __FORM__                 manual: the job's form (form_block)
-      __FILE__, __KEY__, __NAME__  manual: the file's path, the job's key and
-                               its row name as a JSON string
-      __RUNNER__               runs-on (runner_text)
-      __TOOL__                 `tool`, the path the tool is installed at
-      the `run` job            one runner job per group (own_jobs_block)
-      the report job           with __OWN_NEEDS__, the runner jobs it waits
-                               for; left out when there is none
-
-    `repo` is the repository's name in rows (default: the config's
-    `repository`, else `repository`). `job` is the job of a manual workflow,
-    which is rendered from the config narrowed to it (manual_config)."""
-    template = mode_text(config, template)
-    repo = repo or config.get("repository") or "repository"
-    if job is not None:
-        name = json.dumps(job_row(config, repo, job))
-        config = manual_config(config, job)
-        template = (template.replace("__FILE__", manual_workflow_path(job))
-                    .replace("__KEY__", job).replace("__NAME__", name))
-    own = runner_groups(config, trigger)
-    text = template
-    m = RUN_JOB_RE.search(text)
-    if m is not None:
-        text = (text[:m.start()] + own_jobs_block(config, template, trigger,
-                                                  repo) + text[m.end():])
-    if own:
-        text = text.replace(OWN_NEEDS, "".join(f", {rid}"
-                                               for rid, _ in own))
-    else:
-        text = REPORT_JOB_RE.sub("", text)
-    text = text.replace("__RUNNER__", runner_text(config))
-    text = text.replace("__SCHEDULE__\n", schedule_block(config))
-    if "__BRANCHES__" in template:
-        text = text.replace("__BRANCHES__", branches_block(config))
-    if "__OPEN_BRANCHES__\n" in template:
-        text = text.replace("__OPEN_BRANCHES__\n",
-                            open_branches_block(config))
-    if "__FORM__\n" in template:
-        text = text.replace("__FORM__\n", form_block(config, job) if job
-                            else "")
-    return text.replace("__TOOL__", tool)
-
-
-def manual_workflow_path(name):
-    """The manual workflow of a job that allows manual runs."""
-    return MANUAL_WORKFLOW_PREFIX + name + MANUAL_WORKFLOW_SUFFIX
-
-
-def manual_path_job(rel):
-    """The job a path names as `git-cicd-manual-<job>.yml` (the middle a
-    valid job name, so no `/`), else None."""
-    if not (rel.startswith(MANUAL_WORKFLOW_PREFIX)
-            and rel.endswith(MANUAL_WORKFLOW_SUFFIX)):
-        return None
-    name = rel[len(MANUAL_WORKFLOW_PREFIX):-len(MANUAL_WORKFLOW_SUFFIX)]
-    return name if JOB_NAME_RE.match(name) else None
-
-
-def manual_config(config, name):
-    """The config one job's manual workflow is rendered from: the config
-    with that job only, so the form, the runner jobs and the report job are
-    the job's own."""
-    return dict(config, jobs={name: config["jobs"][name]})
-
-
-# Why a trigger's workflow is not generated, for generate and verify.
-NOT_GENERATED = {
-    "open": "no job has open in on",
-    "merge": "no job has merge in on",
-    "cron": "no job has cron in on",
-}
-
-
-def rendered_triggers(config):
-    """The triggers whose workflow the config generates: open, merge and cron
-    when a job has them in on, manual when a job allows manual runs. A
-    workflow with nothing to run must not exist: it would start runs that
-    never need anything, and GitHub refuses one with no event."""
-    used = {t for j in config["jobs"].values() for t in j["on"]}
-    if manual_job_names(config):
-        used.add("manual")
-    return [t for t in GENERATED_TRIGGERS if t in used]
-
-
-def stale_triggers(config):
-    """The triggers of one workflow file (WORKFLOWS) that no job uses.
-    Generate removes their files; verify fails while one is there. The
-    manual workflows are one per job (stale_paths)."""
-    return [t for t in WORKFLOWS if t not in rendered_triggers(config)]
-
-
-def generated_files(config):
-    """[(trigger, job, path)] of every workflow the config generates, in
-    trigger order, the manual workflows one per job that allows manual runs
-    in config order (job None for the other triggers)."""
-    files = []
-    for trigger in rendered_triggers(config):
-        if trigger == "manual":
-            files += [("manual", n, manual_workflow_path(n))
-                      for n in manual_job_names(config)]
-        else:
-            files.append((trigger, None, WORKFLOWS[trigger][1]))
-    return files
-
-
-def render_workflows(config, tool, repo=None):
-    """{path: text} for every workflow the config generates
-    (generated_files), in that order."""
-    if repo is not None and (EXPRESSION_MARK in repo or not all(
-            ch.isprintable() for ch in repo)):
-        raise UsageError(f"the repository's name {repo!r} cannot be written "
-                         "into a workflow (it holds a control character or "
-                         f"{EXPRESSION_MARK}); set \"repository\" in the "
-                         "config to the repository's name")
-    out = {}
-    for trigger, job, rel in generated_files(config):
-        out[rel] = render_workflow(config, tool, template_text(trigger),
-                                   trigger, repo, job)
-    return out
-
-
-def generated_paths(config):
-    """The paths of every workflow the config generates."""
-    return [rel for _, _, rel in generated_files(config)]
-
-
-# What generate writes, for the help text (which reads no config).
-GENERATED_PATTERN = (".github/workflows/git-cicd-<trigger>.yml (open, merge, "
-                     "cron) and git-cicd-manual-<job>.yml for each job that "
-                     "allows manual runs")
-
-
-def stale_paths(config, root):
-    """[(path, why)] of every git-cicd workflow in the checkout that the
-    config does not generate: the file of a trigger no job uses
-    (stale_triggers) and every `git-cicd-manual-*.yml` that no job allowing
-    manual runs accounts for. generate removes each one; verify fails while
-    one is there."""
-    out = []
-    for trigger in stale_triggers(config):
-        rel = WORKFLOWS[trigger][1]
-        if os.path.lexists(os.path.join(root, rel)):
-            out.append((rel, NOT_GENERATED[trigger]))
-    expected = set(generated_paths(config))
-    directory = os.path.dirname(MANUAL_WORKFLOW_PREFIX)
-    try:
-        entries = sorted(os.listdir(os.path.join(root, directory)))
-    except OSError:
-        entries = []
-    prefix = os.path.basename(MANUAL_WORKFLOW_PREFIX)
-    for entry in entries:
-        rel = f"{directory}/{entry}"
-        if entry.startswith(prefix) and entry.endswith(
-                MANUAL_WORKFLOW_SUFFIX) and rel not in expected:
-            name = manual_path_job(rel)
-            why = (f"no job {name} allows manual runs" if name else
-                   "no job allows manual runs from it")
-            out.append((rel, why))
-    return out
-
-
 def generate_command(tool):
     return f"{tool} generate"
 
 
 def verify_workflow(config, root, tool=None):
     """Regenerate every workflow in memory and compare each whole file;
-    every git-cicd workflow the config does not generate (stale_paths) must
-    be gone.
+    every git-cicd workflow the config does not generate (the runner's
+    stale_files) must be gone.
 
     Return (ok, message); message holds a unified diff per file that differs
     and the command to run when anything does not match."""
     tool = tool or tool_path(root)
     repo, source = repo_identity(root, config)
     rendered = render_workflows(config, tool, repo=repo)
+    manual = {runner_adapter()["manual_file"](n): n
+              for n, j in config["jobs"].items() if j["manual"]}
     problems = []
     for rel, expected in rendered.items():
         try:
@@ -2608,7 +1965,7 @@ def verify_workflow(config, root, tool=None):
         if actual is None:
             problems.append(f"{rel} is missing\n")
             continue
-        other = _committed_repo(config, actual, repo, manual_path_job(rel))
+        other = _committed_repo(config, actual, repo, manual.get(rel))
         if other is not None and render_workflows(
                 config, tool, repo=other).get(rel) == actual:
             problems.append(
@@ -2626,7 +1983,7 @@ def verify_workflow(config, root, tool=None):
                 tofile=f"{rel} (generated from the config)")))
     commit = ", ".join(rendered)
     removals = []
-    for rel, why in stale_paths(config, root):
+    for rel, why in runner_adapter()["stale_files"](config, root):
         problems.append(f"{rel} is still there, but it is not generated "
                         f"({why}; generate removes it)\n")
         removals.append(rel)
@@ -2715,14 +2072,8 @@ def _committed_repo(config, text, repo, job=None):
         return None
     title = config["jobs"][job].get("title") or default_title(job)
     prefix, suffix = f"{title} / ", f":{job}"
-    m = re.search(r"^name: (\".*\")$", text, re.M)
-    if not m:
-        return None
-    try:
-        value = json.loads(m.group(1))
-    except ValueError:
-        return None
-    if isinstance(value, str) and value.startswith(prefix) and \
+    value = runner_adapter()["row_in"](text)
+    if value is not None and value.startswith(prefix) and \
             value.endswith(suffix):
         other = value[len(prefix):-len(suffix)]
         if other and other != repo:
@@ -2815,16 +2166,14 @@ def short_head(root, head):
 def _runner_of(config, repo, trigger, name):
     """Where a job runs: `decide` for a job in the runner job that decides
     (never with `runner_jobs` per-job), `own` for a job with a runner job of
-    its own, else the row of its group's runner
-    job (group_row); None when the trigger is not known or the job does not
-    run on it."""
-    if trigger not in TRIGGER_PERMISSIONS:
+    its own, else the row of its group's runner job (group_row); None when
+    the trigger is not known. It is read only of a job that ran."""
+    if trigger not in ALL_TRIGGERS:
         return None
-    job = config["jobs"][name]
-    if not per_job(config) and holds_nothing(job, trigger):
-        return "decide"
     members = group_of(config, trigger, name)
-    if members is None or len(members) == 1:
+    if members is None:
+        return "decide"
+    if len(members) == 1:
         return "own"
     return group_row(config, repo, members)
 
@@ -3084,13 +2433,6 @@ def _workflow_text(root, workflow_ok):
     return f"workflows do not match config: run {generate_command(tool)}"
 
 
-def _write_summary(text):
-    summary = os.environ.get("GITHUB_STEP_SUMMARY")
-    if summary:
-        with open(summary, "a", encoding="utf-8") as f:
-            f.write(text)
-
-
 def branch_decision(decision, branch):
     """The part of a cron decision for one branch, shaped like the decision
     of the other triggers: a job is needed on the branch when it has a run
@@ -3116,6 +2458,7 @@ def report_cron(config, root, decision, result_list, workflow_ok, out):
     verdicts being (sha, passed, verdict line, failed jobs) per branch
     head."""
     workflow_text = _workflow_text(root, workflow_ok)
+    add_summary = runner_adapter()["summary"]
     repo = repo_name(root, config)
     heads = decision.get("heads") or {}
     verdicts = []
@@ -3139,15 +2482,15 @@ def report_cron(config, root, decision, result_list, workflow_ok, out):
         header = header_text(repo, short_head(root, sha) if sha else
                              "no commit", branch)
         out.write(format_report(rows, verdict, workflow_text, header=header))
-        _write_summary(format_markdown(rows, verdict, workflow_text,
-                                       header=header))
+        add_summary(format_markdown(rows, verdict, workflow_text,
+                                    header=header))
     if not heads:
         rows = job_rows(config, decision, {}, root=root, repo=repo)
         passed, verdict = verdict_line(rows, decision, workflow_ok)
         header = f"git-cicd report: {repo}, schedule {decision.get('cron')}"
         out.write(format_report(rows, verdict, workflow_text, header=header))
-        _write_summary(format_markdown(rows, verdict, workflow_text,
-                                       header=header))
+        add_summary(format_markdown(rows, verdict, workflow_text,
+                                    header=header))
         out.flush()
         return passed, verdict, verdicts
     n = len(heads)
@@ -3171,7 +2514,7 @@ def failed_jobs(rows):
 
 def report(config, root, decision, results, workflow=None, setup_note=False,
            out=None, rows_out=None, local=False, named_out=None):
-    """Print the report, append it to GITHUB_STEP_SUMMARY when set, and
+    """Print the report, add it to the run's page when there is one, and
     return (passed, verdict line). rows_out, a list, receives the rows.
     local (git-cicd check) words a verdict that ran nothing plainly;
     named_out is verdict_line's."""
@@ -3192,8 +2535,8 @@ def report(config, root, decision, results, workflow=None, setup_note=False,
     out.write(format_report(rows, verdict, workflow_text, setup_note,
                             header, notes))
     out.flush()
-    _write_summary(format_markdown(rows, verdict, workflow_text, setup_note,
-                                   header, notes))
+    runner_adapter()["summary"](format_markdown(
+        rows, verdict, workflow_text, setup_note, header, notes))
     return passed, verdict
 
 
@@ -3386,14 +2729,24 @@ def nothing_run_reason(decision):
 # repositories to start runs in is the caller's list, never the tool's.
 #
 # This part is the runner's neutral side: the repository URL, the branch,
-# the inputs and the token. How a runner is asked (its host, its API and
-# how inputs are sent) is in the platform adapter section below, which
-# start_run reaches through its registry of start functions, by host.
+# the inputs and the token. How a run is asked for (the API, and how inputs
+# are sent) is the host adapter's `start`.
 
 # The one secret start uses (a git-cicd job's script holds it only when the
 # job declares it). Whether CICD_READ_TOKEN is set is looked at only to word
 # a failure; it is never used.
 START_TOKEN_ENV = "CICD_WRITE_TOKEN"
+
+
+def platform_token(name):
+    """The value of the token in the environment variable `name`
+    (CICD_WRITE_TOKEN for start and docs publish, CICD_READ_TOKEN for reading
+    the host), or "" when it is not set. git-cicd's own Python code reads the
+    tokens it uses here, and gives an adapter the one it is to use; git's
+    askpass script (ASKPASS) reads its own."""
+    return os.environ.get(name, "")
+
+
 # A remote URL: scheme://[user@]host[:port]/path, or scp-like
 # [user@]host:path (git's own two forms of a hosted URL).
 _URL_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://(?:[^@/]*@)?([^/:]+)"
@@ -3448,17 +2801,19 @@ _REFUSED_RE = re.compile(r"not found|Authentication failed|could not read "
                          r"(?:Username|Password)|returned error: 40[13]")
 
 
-def _basic(token):
-    """The token as HTTP basic credentials, the form git hosts take."""
-    return base64.b64encode(f"x-access-token:{token}".encode()).decode()
+def _basic(url, token):
+    """The token as HTTP basic credentials, in the form the host of `url`
+    takes (its adapter's `credentials`)."""
+    return base64.b64encode(
+        host_adapter(url)["credentials"](token).encode()).decode()
 
 
 def token_git_env(url, token):
     """The environment that offers `token`, and nothing else, to `url` for
     one git command: an http.<url>.extraHeader through GIT_CONFIG_COUNT,
     never argv, a URL or a config file. An empty value first drops every
-    inherited header (actions/checkout leaves one, which reads only the
-    repository the job runs in); GIT_CONFIG_PARAMETERS is read after these,
+    inherited header (a runner's checkout may leave one, which reads only
+    the repository the job runs in); GIT_CONFIG_PARAMETERS is read after these,
     so it is dropped. Credential helpers and askpass are off, so a refused
     token never makes git forget a credential a helper holds."""
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="",
@@ -3467,7 +2822,7 @@ def token_git_env(url, token):
     header = f"http.{url}.extraHeader"
     return git_config_env(env, [
         ("credential.helper", ""), (header, ""),
-        (header, f"Authorization: Basic {_basic(token)}")])
+        (header, f"Authorization: Basic {_basic(url, token)}")])
 
 
 def git_config_env(env, entries):
@@ -3525,7 +2880,7 @@ def default_branch(root, url, this_repo, token, read_token_set=False,
                f"{START_TOKEN_ENV})" if read_token_set else "")
             + hint)
     reason = failed.replace(url, shown_url(url)).replace(
-        _basic(token), "***").splitlines()
+        _basic(url, token), "***").splitlines()
     raise StartError(what + (f" ({reason[-1]})" if reason else "")
                      + hint)
 
@@ -3550,12 +2905,12 @@ def start_run(root, job, repo=None, branch=None, inputs=None):
                          "the URL of a hosted repository "
                          "(https://<host>/<path> or <host>:<path>)")
     host, path = location
-    adapter = START_ADAPTERS.get(host)
+    adapter = HOSTS.get(host)
     if adapter is None:
         raise StartError(
             f"git-cicd has no runner adapter for {host}, so it cannot start "
             f"a run in {shown_url(repo)} (it can for: "
-            f"{', '.join(sorted(START_ADAPTERS))})")
+            f"{', '.join(sorted(HOSTS))})")
     token = platform_token(START_TOKEN_ENV)
     if not token:
         raise StartError(f"no token: {START_TOKEN_ENV} is not set (a git-cicd "
@@ -3565,7 +2920,11 @@ def start_run(root, job, repo=None, branch=None, inputs=None):
         if not branch:
             branch = default_branch(root, repo, this_repo, token,
                                     bool(platform_token(READ_TOKEN_ENV)))
-        watch = adapter(path, job, branch, inputs or {}, token)
+        watch, why = adapter["start"](
+            path, job, runner_adapter()["manual_file"](job), branch,
+            inputs or {}, (START_TOKEN_ENV, token))
+        if why is not None:
+            raise StartError(why)
     except StartError as e:
         raise StartError(str(e).replace(token, "***")) from None
     line = f"started {job} in {where} on {branch}"
@@ -3580,9 +2939,8 @@ def start_run(root, job, repo=None, branch=None, inputs=None):
 # shipped at the tool's root);
 # an owner says what they have chosen for their repositories
 # (git-cicd.workspace.json, at the workspace repository's root). The check
-# reads the host through one reader per platform (the section "platform
-# adapter: GitHub" below, reading host facts) and reports each difference,
-# and each fact it could not read as unknown. It only reads.
+# reads the host through its adapter (`read_fact`) and reports each
+# difference, and each fact it could not read as unknown. It only reads.
 
 # Exit codes of workspace check (the table is in docs/workspace.md and in --help).
 EXIT_OK = 0        # everything met
@@ -3661,7 +3019,6 @@ FACTS = {f.name: f for f in (
     Fact("ci.schedules_enabled", REPOSITORY, BOOLEAN,
          "scheduled CI runs are enabled"),
 )}
-
 
 
 class FormatError(Exception):
@@ -4002,15 +3359,12 @@ def load_policy(path):
                   source=source, path=path)
 
 
-# ── Host facts: the adapter interface ───────────────────────────────────────
+# ── Host facts ──────────────────────────────────────────────────────────────
 #
-# An adapter reads one platform's host. It is a mapping fact -> function: one
-# function per fact of the vocabulary, each called as fn(repository, scope)
-# (scope: the pattern, the secret's name, or None) and returning the fact's
-# value in the vocabulary's neutral form, or Unknown(reason). An adapter
-# fetches a fact and hands it over; it decides nothing. ADAPTERS maps a host
-# name (as found in a repository's URL) to its adapter, which is in the
-# platform adapter section below.
+# A fact is read by the `read_fact` of the adapter of the host a repository's
+# URL names, which returns its value in the vocabulary's neutral form or why
+# it is unknown. An adapter fetches a fact and hands it over; it decides
+# nothing.
 
 READ_TOKEN_ENV = "CICD_READ_TOKEN"
 
@@ -4020,8 +3374,6 @@ class Unknown:
     """A fact that could not be read, and why."""
     reason: str
 
-
-ADAPTERS = {}
 
 SCP_RE = re.compile(r"^(?:[^@/]+@)?([^:/]+):(?!//)")
 
@@ -4047,7 +3399,7 @@ def adapter_for(url):
     host = url_host(url)
     if host is None:
         return Unknown(f"no host adapter for {url}")
-    adapter = ADAPTERS.get(host)
+    adapter = HOSTS.get(host)
     if adapter is None:
         return Unknown(f"no host adapter for {host}")
     return adapter
@@ -4065,11 +3417,11 @@ def read_fact(adapter, repository, fact, scope):
     """Ask `adapter` for one fact; never raises."""
     if isinstance(adapter, Unknown):
         return adapter
-    reader = adapter.get(fact)
-    if reader is None:
-        return Unknown(f"the host adapter cannot read {fact}")
     try:
-        return reader(repository, scope)
+        value, why = adapter["read_fact"](
+            repository.url, fact, scope,
+            (READ_TOKEN_ENV, platform_token(READ_TOKEN_ENV)), glob_match)
+        return value if why is None else Unknown(scrub(why))
     except Exception as exc:  # an adapter's failure is an unknown, not a crash
         return Unknown(scrub(f"the host adapter failed: {exc}"))
 
@@ -4547,80 +3899,861 @@ def _workspace_fail(args, message):
     return EXIT_USAGE
 
 
+# ═══ BEGIN runner adapter: GitHub Actions ═════════════════════════════════
+#
+# What runs the jobs: the workflow files and their language, the limits their
+# syntax puts on a config, which jobs share a runner job, and how a step hands
+# back outputs, a summary and log groups. It reads nothing of the core but
+# the arguments of its functions (the interface is listed above RUNNERS); the
+# standard library and the templates beside the tool are all it uses besides.
 
-# ═══ BEGIN platform adapter: GitHub ═══════════════════════════════════════
+# One generated workflow per trigger: (workflow name, file). The names and the
+# files are fixed for good, so no adopter has to rename a file again. Only the
+# triggers in GENERATED_TRIGGERS are written; adding one adds its template under
+# templates/workflows/ and its word here, and changes no other file.
+WORKFLOWS = {
+    "open": ("Open", ".github/workflows/git-cicd-open.yml"),
+    "merge": ("Merge", ".github/workflows/git-cicd-merge.yml"),
+    "cron": ("Cron", ".github/workflows/git-cicd-cron.yml"),
+}
+
+# The manual trigger has one workflow per job that allows manual runs,
+# rendered from the one template templates/workflows/manual.yml for that job:
+# `git-cicd-manual-<job>.yml` (<job> the config key, a validated word, so the
+# file matches the `git-cicd-*.yml` pattern the vendor check allows), named by
+# the job's row name. The job a run is for is written into its file; no form
+# value selects it.
+MANUAL_WORKFLOW_PREFIX = ".github/workflows/git-cicd-manual-"
+MANUAL_WORKFLOW_SUFFIX = ".yml"
+GENERATED_TRIGGERS = ("open", "merge", "cron", "manual")
+TEMPLATE_DIR = os.path.join("templates", "workflows")
+
+# `runner_jobs`: how the generated workflows spread the config's jobs over
+# runner jobs. single: the jobs that hold nothing in the runner job that
+# decides, the others in groups (runner_groups); per-job: each job in a runner
+# job of its own, on every trigger.
+RUNNER_JOBS = ("single", "per-job")
+DEFAULT_RUNNER_JOBS = "single"
+
+# `runner`: the label (or labels) the generated workflows write as runs-on of
+# every runner job. A plain label only, so no expression or YAML can reach
+# a workflow from the config.
+DEFAULT_RUNNER = "ubuntu-latest"
+RUNNER_LABEL_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+
+# Who may start a manual run (`manual_role`): the lowest role, in rank
+# order, of the person who started it. The Manual workflow supplies that
+# person's role and name; the core decides. A role that is empty or not one
+# of ACTOR_ROLES is below every required role (fail closed).
+MANUAL_ROLES = ("write", "admin")
+DEFAULT_MANUAL_ROLE = "admin"
+ACTOR_ROLES = ("read", "write", "admin")
+
+# The permissions of the workflow's own token (GITHUB_TOKEN) a job may
+# declare, in GitHub's syntax (scope -> level), and the levels. A job's
+# effective permissions on a trigger are the trigger's default merged with
+# its declaration, the higher level winning. No write is allowed on a job
+# with open in on: open runs a pull request's own code.
+PERMISSION_SCOPES = ("contents", "pull-requests", "issues", "packages")
+PERMISSION_LEVELS = ("read", "write")
+TRIGGER_PERMISSIONS = {
+    "open": {"contents": "read"},
+    "merge": {"contents": "write", "pull-requests": "write"},
+    "cron": {"contents": "write", "pull-requests": "write"},
+    "manual": {"contents": "write", "pull-requests": "write"},
+}
+
+# The most inputs a workflow_dispatch workflow may have, so the most inputs
+# a job that allows manual runs may declare (each job's manual workflow has
+# a form of its own, with no field but the job's inputs).
+# Source: GitHub changelog 2025-12-04, "Actions workflow_dispatch workflows
+# now support 25 inputs"
+# (https://github.blog/changelog/2025-12-04-actions-workflow-dispatch-workflows-now-support-25-inputs/),
+# re-checked 2026-11-28.
+MANUAL_FORM_LIMIT = 25
+
+# GitHub evaluates `${{ ... }}` in every workflow string and YAML has no
+# escape for it, so it is refused in what the form writes from the config.
+EXPRESSION_MARK = "${{"
+
+
+def _validate_permissions(prefix, value, on_open):
+    """Return (errors, normalized permissions) for a job's `permissions`:
+    scope -> level, in PERMISSION_SCOPES order."""
+    allowed = ", ".join(PERMISSION_SCOPES)
+    if not isinstance(value, dict):
+        return [f"{prefix}: permissions must be an object (scope -> read or "
+                f"write; scopes: {allowed})"], {}
+    errors = []
+    for scope, level in value.items():
+        where = f"{prefix}: permission {scope}"
+        if scope not in PERMISSION_SCOPES:
+            errors.append(f"{prefix}: unknown permission {scope!r} in "
+                          f"permissions (allowed: {allowed})")
+        elif not isinstance(level, str):
+            errors.append(f"{where}: the level must be a string (read or "
+                          "write)")
+        elif level not in PERMISSION_LEVELS:
+            errors.append(f"{where}: level {level!r} is not allowed (read "
+                          "or write)")
+        elif level == "write" and on_open:
+            errors.append(f"{where}: write is not allowed on a job with "
+                          "open in on (open runs a pull request's own code; "
+                          "a job that must write on open declares the "
+                          "CICD_WRITE_TOKEN secret)")
+    if errors:
+        return errors, {}
+    return [], {s: value[s] for s in PERMISSION_SCOPES if s in value}
+
+
+def _validate_branches(prefix, branches, on):
+    """The errors of a job's `branches`: the patterns of a job on open or
+    merge are written into that workflow's trigger (trigger_branches)."""
+    return [f"{prefix}: branches pattern {b!r} contains {EXPRESSION_MARK} or "
+            "a control character, which cannot be written into the "
+            f"{WORKFLOWS[trigger][0]} workflow's trigger"
+            for b in branches
+            if EXPRESSION_MARK in b or not all(ch.isprintable() for ch in b)
+            for trigger in FILTERED_TRIGGERS if trigger in on]
+
+
+def _validate_runner(prefix, runner):
+    """(errors, the label or labels) for the config's `runner`."""
+    labels = runner if isinstance(runner, list) else [runner]
+    if labels and all(isinstance(lb, str) and RUNNER_LABEL_RE.match(lb)
+                      for lb in labels):
+        return [], list(runner) if isinstance(runner, list) else runner
+    return [f"{prefix}: runner must be a runner label (letters, "
+            "digits, ., _ and -; for example ubuntu-latest) or a "
+            "non-empty array of them; it is written as runs-on of "
+            "every generated job"], DEFAULT_RUNNER
+
+
+def github_check_field(field, given, prefix, triggers):
+    """The interface's check_field: (errors, value) of given[field]."""
+    if field == "branches":
+        return _validate_branches(prefix, given[field], triggers), given[field]
+    if field == "permissions":
+        return _validate_permissions(prefix, given.get(field, {}),
+                                     "open" in triggers)
+    if field == "runner":
+        return _validate_runner(prefix, given.get(field, DEFAULT_RUNNER))
+    if field == "runner_jobs":
+        value = given.get(field, DEFAULT_RUNNER_JOBS)
+        if value in RUNNER_JOBS:
+            return [], value
+        return [f"{prefix}: runner_jobs must be single (the jobs that "
+                "declare no secret and no permission run in the runner "
+                "job that decides) or per-job (a runner job for each "
+                f"job); default {DEFAULT_RUNNER_JOBS}"], DEFAULT_RUNNER_JOBS
+    value = given.get(field, DEFAULT_MANUAL_ROLE)
+    if value in MANUAL_ROLES:
+        return [], value
+    return [f"{prefix}: manual_role must be one of "
+            f"{', '.join(MANUAL_ROLES)} (the lowest role of whoever "
+            f"starts a manual run; default {DEFAULT_MANUAL_ROLE})"], \
+        DEFAULT_MANUAL_ROLE
+
+
+def effective_permissions(job, trigger):
+    """The trigger's default permissions merged with the job's declaration,
+    the higher level winning, in PERMISSION_SCOPES order."""
+    merged = dict(TRIGGER_PERMISSIONS[trigger])
+    for scope, level in (job.get("permissions") or {}).items():
+        if merged.get(scope) != "write":
+            merged[scope] = level
+    return {s: merged[s] for s in PERMISSION_SCOPES if s in merged}
+
+
+def runs_on(job, trigger):
+    """True when the job can run on the trigger (manual: allows manual
+    runs)."""
+    return job["manual"] if trigger == "manual" else trigger in job["on"]
+
+
+def holds_nothing(job, trigger):
+    """True when a job declares no secret and no permission beyond its
+    trigger's default: it runs in the runner job that decides and reports,
+    one after another with the other jobs that hold nothing."""
+    return not job.get("secrets") and \
+        effective_permissions(job, trigger) == TRIGGER_PERMISSIONS[trigger]
+
+
+def per_job(config):
+    """True when the config gives each job a runner job of its own."""
+    return config.get("runner_jobs") == "per-job"
+
+
+def own_runner_jobs(config, trigger):
+    """The jobs that can run on the trigger and do not run in the runner job
+    that decides, in config order. With `runner_jobs` single: those that
+    declare a secret or a permission beyond the trigger's default, each in a
+    runner job of its own or in one it shares with the jobs that declare
+    exactly the same (runner_groups), so the code of a job that holds nothing
+    never shares a machine with a token. With per-job: every one."""
+    return [name for name, job in config["jobs"].items()
+            if runs_on(job, trigger)
+            and (per_job(config) or not holds_nothing(job, trigger))]
+
+
+def held_set(job, trigger):
+    """What a job holds on the trigger: its declared secrets (as a set) and
+    its effective permissions. Jobs that hold the same share a runner job."""
+    return (tuple(sorted(set(job.get("secrets") or []))),
+            tuple(effective_permissions(job, trigger).items()))
+
+
+def runner_groups(config, trigger):
+    """[(runner job id, [jobs])] for the jobs of own_runner_jobs: the jobs
+    that hold exactly the same (held_set) in one group, in config order,
+    the groups in the order of their first job. A group runs in one runner
+    job (runner_job_id), its jobs one after another; jobs that hold anything
+    different never share one, and the jobs that hold nothing are never in
+    a group (they run in decide). On manual every job has a workflow of its
+    own, so each such job is a group of one, and with `runner_jobs` per-job
+    each job is, on every trigger."""
+    groups = {}
+    for name in own_runner_jobs(config, trigger):
+        if trigger == "manual" or per_job(config):
+            groups[name] = [name]
+            continue
+        groups.setdefault(held_set(config["jobs"][name], trigger),
+                          []).append(name)
+    return [(runner_job_id(members), members) for members in groups.values()]
+
+
+def runner_job_id(members):
+    """The runner job id of a group: `run-` and its jobs' validated names
+    joined by `-` (`run-<job>` for a group of one), so a reader finds a job's
+    runner job by its name; validate refuses a config where two runner jobs
+    would get the same id."""
+    return "run-" + "-".join(members)
+
+
+def _validate_manual_form(jobs):
+    """Each job that allows manual runs has a manual workflow of its own,
+    named by the job's row and with a form of the job's own inputs: none of
+    it may hold ${{, and the form must fit the platform's limit. Two jobs may
+    declare inputs of one name with different descriptions, defaults or
+    choices: each form has its own."""
+    errors = []
+    manual = {n: j for n, j in jobs.items() if j["manual"]}
+    for name, job in manual.items():
+        if EXPRESSION_MARK in job["title"]:
+            errors.append(f"job {name}: the name contains {EXPRESSION_MARK}, "
+                          "which GitHub would evaluate in the name of the "
+                          "job's manual workflow; remove "
+                          f"{EXPRESSION_MARK}, or set \"manual\": false on "
+                          "the job")
+        inputs = job.get("inputs") or {}
+        for key, decl in inputs.items():
+            texts = [("description", decl["description"]),
+                     ("default", decl["default"] or "")]
+            texts += [("choice", c) for c in decl["choices"] or []]
+            for what in dict.fromkeys(w for w, t in texts
+                                      if EXPRESSION_MARK in t):
+                errors.append(f"job {name}: input {key}: the {what} "
+                              f"contains {EXPRESSION_MARK}, which GitHub "
+                              "would evaluate in the form of the job's "
+                              f"manual workflow; remove {EXPRESSION_MARK}, "
+                              "or set \"manual\": false on the job")
+        if len(inputs) > MANUAL_FORM_LIMIT:
+            errors.append(f"job {name}: its manual workflow's form would have "
+                          f"{len(inputs)} fields (one per input); GitHub "
+                          f"allows at most {MANUAL_FORM_LIMIT} inputs in a "
+                          "manually started workflow: declare at most "
+                          f"{MANUAL_FORM_LIMIT} inputs, or set \"manual\": "
+                          "false on the job")
+    return errors
+
+
+def _validate_own_rows(config):
+    """A job outside the runner job that decides (own_runner_jobs) has its
+    row name written into the workflow: it must not hold ${{, which GitHub
+    would evaluate there."""
+    errors = []
+    why = ("runner_jobs is per-job" if per_job(config)
+           else "it declares secrets or permissions")
+    for name, job in config["jobs"].items():
+        own = any(name in own_runner_jobs(config, t) for t in GENERATED_TRIGGERS)
+        # a manual job's name is refused already (_validate_manual_form)
+        if own and EXPRESSION_MARK in job["title"] and not job["manual"]:
+            errors.append(f"job {name}: the name contains {EXPRESSION_MARK}, "
+                          "which GitHub would evaluate in the row name of "
+                          f"the job's own runner job ({why}); remove "
+                          f"{EXPRESSION_MARK}")
+    return errors
+
+
+def _validate_runner_ids(config):
+    """Two runner jobs of one workflow must not get the same id
+    (runner_job_id joins job names with `-`, which a job name may hold)."""
+    errors = []
+    for trigger in GENERATED_TRIGGERS:
+        seen = {}
+        for rid, members in runner_groups(config, trigger):
+            if rid in seen:
+                errors.append(
+                    f"jobs {', '.join(seen[rid] + members)}: their runner "
+                    f"jobs on {trigger} would both have the id {rid}; rename "
+                    "one of the jobs")
+            seen.setdefault(rid, members)
+    return errors
+
+
+def github_check_jobs(config):
+    """The interface's check_jobs."""
+    return (_validate_manual_form(config["jobs"]) + _validate_own_rows(config)
+            + _validate_runner_ids(config))
+
+
+def template_text(trigger):
+    path = os.path.join(os.path.dirname(os.path.realpath(
+        os.path.abspath(__file__))), TEMPLATE_DIR, f"{trigger}.yml")
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+def schedule_block(config):
+    crons = sorted({j["cron"] for j in config["jobs"].values()
+                    if "cron" in j["on"] and j["cron"]})
+    if not crons:
+        return ""
+    lines = ["  schedule:"]
+    lines += [f"    - cron: {json.dumps(c)}" for c in crons]
+    return "\n".join(lines) + "\n"
+
+
+# The characters a GitHub branch filter reads specially and the config's
+# patterns take literally (`?` is one character in the config, "zero or one
+# of the preceding character" on GitHub); a pattern holding one cannot be
+# passed through. GitHub's filter pattern syntax:
+# https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#filter-pattern-cheat-sheet
+FILTER_SPECIAL = ("?", "+", "[", "]", "!", "\\")
+ANY_BRANCH = "**"
+
+
+def filter_pattern_ok(pattern):
+    """True when a config branches pattern means the same as a GitHub branch
+    filter pattern, so the Open or Merge workflow's trigger can name it as
+    it is. Both read `*` as any characters but `/` and `**` as any
+    characters; the config's `**/` at the start of a segment may also match
+    no directory at all, which GitHub's cannot, and `***` is left to
+    neither. Everything else must be literal to both."""
+    if any(ch in pattern for ch in FILTER_SPECIAL) or "***" in pattern:
+        return False
+    return not re.search(r"(?:^|/)\*\*/", pattern)
+
+
+# The workflows whose event carries a branch filter from the jobs' branches:
+# trigger -> what its workflow does when the filter falls back to any branch
+# (branches_note).
+FILTERED_TRIGGERS = {
+    "open": "starts on a pull request into any branch (no branches filter)",
+    "merge": f"starts on a push to any branch ('{ANY_BRANCH}')",
+}
+
+
+def trigger_branches(config, trigger):
+    """The branch filter of the trigger's workflow (open: the pull request's
+    target, merge: the pushed branch): the union, in config order and
+    without duplicates, of the branches of every job whose on includes the
+    trigger (config["jobs"], with the include lines applied). Return
+    (patterns, refused): when a pattern cannot be passed through
+    (filter_pattern_ok), patterns is [ANY_BRANCH] and refused is
+    (job, pattern) for the first such one, else refused is None. The filter
+    falls back wider, never narrower."""
+    patterns = []
+    for name, job in config["jobs"].items():
+        if trigger not in job["on"]:
+            continue
+        for b in job["branches"]:
+            if not filter_pattern_ok(b):
+                return [ANY_BRANCH], (name, b)
+            if b not in patterns:
+                patterns.append(b)
+    return patterns, None
+
+
+def _yaml_single(text):
+    return "'" + text.replace("'", "''") + "'"
+
+
+def branches_flow(patterns):
+    """Branch patterns as a YAML flow sequence of single-quoted strings, from
+    validated patterns (no `${{`, no control character)."""
+    return "[" + ", ".join(_yaml_single(p) for p in patterns) + "]"
+
+
+def branches_block(config):
+    """The Merge trigger's push branches (trigger_branches; `['**']` when it
+    falls back)."""
+    return branches_flow(trigger_branches(config, "merge")[0])
+
+
+def open_branches_block(config):
+    """The Open trigger's pull_request `branches:` line (the target
+    branches), or nothing when the union is any branch: it holds `**`, or a
+    pattern falls back (trigger_branches). Then the event is unfiltered."""
+    patterns, _ = trigger_branches(config, "open")
+    if ANY_BRANCH in patterns:
+        return ""
+    return f"    branches: {branches_flow(patterns)}\n"
+
+
+def branches_note(config, trigger="merge"):
+    """generate's one line when the trigger's workflow (open or merge) falls
+    back to any branch, else None."""
+    _, refused = trigger_branches(config, trigger)
+    if refused is None:
+        return None
+    name, pattern = refused
+    return (f"note: the {WORKFLOWS[trigger][0]} workflow "
+            f"{FILTERED_TRIGGERS[trigger]}: pattern {pattern!r} of job "
+            f"{name} means something else in a GitHub branch filter; the "
+            "tool still decides each job against the branch")
+
+
+def manual_job_names(config):
+    return [n for n, j in config["jobs"].items() if j["manual"]]
+
+
+def _form_default(decl):
+    """The value a declaration gives the script when the form leaves it
+    alone: an absent default and "" are the same."""
+    return decl["default"] or ""
+
+
+def form_block(config, name):
+    """The form of the manual workflow of job `name`, the `inputs:` of its
+    `workflow_dispatch`: one field per input the job declares, in the order
+    declared, each with its description, default, `required` and, for
+    choices, a dropdown; nothing at all when the job declares no input
+    (GitHub refuses an empty `inputs:`). There is no `job` field: the job is
+    the workflow's. The tool still enforces `required` (an empty value is
+    missing). Names are validated identifiers, written bare; every
+    description, default and option is written with json.dumps (a JSON
+    string is a YAML double-quoted scalar), so it cannot leave its place."""
+    inputs = config["jobs"][name].get("inputs") or {}
+    if not inputs:
+        return ""
+    lines = ["    inputs:"]
+    for key, decl in inputs.items():
+        lines += [f"      {key}:",
+                  f"        description: {json.dumps(decl['description'])}",
+                  f"        required: {'true' if decl['required'] else 'false'}"]
+        if _form_default(decl):
+            lines.append(f"        default: {json.dumps(_form_default(decl))}")
+        if decl["choices"] is not None:
+            lines += ["        type: choice", "        options:"]
+            lines += [f"          - {json.dumps(c)}" for c in decl["choices"]]
+        else:
+            lines.append("        type: string")
+    return "\n".join(lines) + "\n"
+
+
+# A template's text for one value of `runner_jobs`: lines between __SINGLE__
+# and __PER_JOB__ (or __END__, when per-job has nothing there) are written
+# with single, those between __PER_JOB__ and __END__ with per-job.
+MODE_RE = re.compile(r"^__SINGLE__\n(.*?)(?:^__PER_JOB__\n(.*?))?^__END__\n",
+                     re.S | re.M)
+
+
+def mode_text(config, template):
+    """The template with the text of the config's `runner_jobs`."""
+    if per_job(config):
+        return MODE_RE.sub(lambda m: m.group(2) or "", template)
+    return MODE_RE.sub(lambda m: m.group(1), template)
+
+
+# The template's `run` job is the prototype of each group's runner job
+# (runner_groups) and `verdict` the report job that goes with them: both are
+# written only when a job on the trigger runs outside the runner job that
+# decides (own_runner_jobs). The `run` job's steps from RUN_STEP on are one job's
+# steps; a group of several repeats them for each of its jobs.
+RUN_JOB_RE = re.compile(r"\n  run:\n.*?(?=\n  verdict:\n)", re.S)
+REPORT_JOB_RE = re.compile(r"\n  verdict:\n.*\Z", re.S)
+OWN_NEEDS = "__OWN_NEEDS__"
+RUN_STEP = "      - name: Run __JOB__ (its own log group)\n"
+UPLOAD_STEP = "      - name: Upload its result\n        if: always()\n"
+
+# YAML words a plain scalar would not read as the string
+YAML_WORDS = {"true", "false", "yes", "no", "on", "off", "y", "n", "null",
+              "~"}
+
+
+def _runner_label(label):
+    """A validated label as YAML: bare when YAML reads it as that string,
+    else single-quoted (a label like 1.0 or on)."""
+    if re.fullmatch(r"[A-Za-z][A-Za-z0-9._-]*", label) and \
+            label.lower() not in YAML_WORDS:
+        return label
+    return _yaml_single(label)
+
+
+def runner_text(config):
+    """`runs-on` of every generated runner job: the config's `runner`, a
+    label or a flow list of labels; absent, ubuntu-latest."""
+    runner = config.get("runner") or DEFAULT_RUNNER
+    if isinstance(runner, list):
+        return "[" + ", ".join(_runner_label(lb) for lb in runner) + "]"
+    return _runner_label(runner)
+
+
+def _own_condition(name):
+    """The expression that is true when decide's `own` output names the
+    job (its name is a validated word, written literally)."""
+    return f"contains(needs.decide.outputs.own, '\"{name}\"')"
+
+
+def _member_steps(steps, trigger, name, grouped):
+    """One job's steps in its runner job: the template's, with the job's
+    name. In a group of several each job's steps run only when the job is
+    needed (on cron: on the matrix entry's branch), after a job before it
+    failed too, and write and upload a result file of the job's own."""
+    text = steps
+    if grouped:
+        needed = (f"contains(fromJSON(needs.decide.outputs.own_branches)"
+                  f"['{name}'], matrix.branch)" if trigger == "cron"
+                  else _own_condition(name))
+        text = text.replace(RUN_STEP, (
+            f"      - name: Run {name} (its own log group)\n"
+            f"        if: ${{{{ !cancelled() && {needed} }}}}\n"), 1)
+        text = text.replace(UPLOAD_STEP, (
+            f"      - name: Upload the result of {name}\n"
+            f"        if: ${{{{ always() && {needed} }}}}\n"), 1)
+        text = text.replace("git-cicd/result.json",
+                            f"git-cicd/result-{name}.json")
+    return text.replace("__JOB__", name)
+
+
+def own_jobs_block(config, template, trigger, row):
+    """The runner job of each group (runner_groups): the template's `run` job
+    with the group's id, its row name (row(jobs), as a JSON string, which is a
+    YAML double-quoted scalar), its permissions (effective_permissions) and,
+    for each of its jobs, the job's steps (_member_steps) with one env line
+    per declared secret. Nothing when the template has no `run` job."""
+    m = RUN_JOB_RE.search(template)
+    if m is None:
+        return ""
+    proto = m.group(0)
+    cut = proto.index("\n" + RUN_STEP) + 1
+    head, steps = proto[:cut], proto[cut:]
+    blocks = []
+    for rid, members in runner_groups(config, trigger):
+        first = config["jobs"][members[0]]
+        key = rid[len("run-"):]
+        text = head.replace("\n  run:\n", f"\n  {rid}:\n", 1)
+        text = text.replace("__ROW__", json.dumps(row(members)))
+        text = text.replace("__PERMISSIONS__\n", "".join(
+            f"      {s}: {lv}\n"
+            for s, lv in effective_permissions(first, trigger).items()))
+        if len(members) > 1:
+            text = text.replace(f"    if: {_own_condition('__JOB__')}\n",
+                                "    if: " + " || ".join(
+                                    _own_condition(n) for n in members)
+                                + "\n")
+            text = text.replace(
+                "fromJSON(needs.decide.outputs.own_branches)['__JOB__']",
+                f"fromJSON(needs.decide.outputs.group_branches)['{rid}']")
+        text = text.replace("__JOB__", key)
+        parts = []
+        for name in members:
+            part = _member_steps(steps, trigger, name, len(members) > 1)
+            parts.append(part.replace("__SECRETS__\n", "".join(
+                f"          {n}: ${{{{ secrets.{n} }}}}\n"
+                for n in config["jobs"][name].get("secrets") or [])))
+        blocks.append(text + "\n".join(parts))
+    return "".join(blocks)
+
+
+def render_workflow(config, tool, template, trigger, row, job=None):
+    """One workflow file from its template, deterministic byte for byte. A
+    template is fixed text but for these parts, each written from the
+    validated config:
+
+      __SINGLE__, __PER_JOB__  the text of one value of runner_jobs (mode_text)
+      __SCHEDULE__             cron: the schedule (schedule_block)
+      __BRANCHES__             merge: the pushed branches (branches_block)
+      __OPEN_BRANCHES__        open: the target branches (open_branches_block)
+      __FORM__                 manual: the job's form (form_block)
+      __FILE__, __KEY__, __NAME__  manual: the file's path, the job's key and
+                               its row name as a JSON string
+      __RUNNER__               runs-on (runner_text)
+      __TOOL__                 `tool`, the path the tool is installed at
+      the `run` job            one runner job per group (own_jobs_block)
+      the report job           with __OWN_NEEDS__, the runner jobs it waits
+                               for; left out when there is none
+
+    `row` gives the row name of a list of jobs. `job` is the job of a manual workflow,
+    which is rendered from the config narrowed to it (manual_config)."""
+    template = mode_text(config, template)
+    if job is not None:
+        name = json.dumps(row([job]))
+        config = manual_config(config, job)
+        template = (template.replace("__FILE__", manual_workflow_path(job))
+                    .replace("__KEY__", job).replace("__NAME__", name))
+    own = runner_groups(config, trigger)
+    text = template
+    m = RUN_JOB_RE.search(text)
+    if m is not None:
+        text = (text[:m.start()] + own_jobs_block(config, template, trigger,
+                                                  row) + text[m.end():])
+    if own:
+        text = text.replace(OWN_NEEDS, "".join(f", {rid}"
+                                               for rid, _ in own))
+    else:
+        text = REPORT_JOB_RE.sub("", text)
+    text = text.replace("__RUNNER__", runner_text(config))
+    text = text.replace("__SCHEDULE__\n", schedule_block(config))
+    if "__BRANCHES__" in template:
+        text = text.replace("__BRANCHES__", branches_block(config))
+    if "__OPEN_BRANCHES__\n" in template:
+        text = text.replace("__OPEN_BRANCHES__\n",
+                            open_branches_block(config))
+    if "__FORM__\n" in template:
+        text = text.replace("__FORM__\n", form_block(config, job) if job
+                            else "")
+    return text.replace("__TOOL__", tool)
+
+
+def manual_workflow_path(name):
+    """The manual workflow of a job that allows manual runs."""
+    return MANUAL_WORKFLOW_PREFIX + name + MANUAL_WORKFLOW_SUFFIX
+
+
+def manual_path_job(rel):
+    """The job a path names as `git-cicd-manual-<job>.yml` (the middle a
+    valid job name, so no `/`), else None."""
+    if not (rel.startswith(MANUAL_WORKFLOW_PREFIX)
+            and rel.endswith(MANUAL_WORKFLOW_SUFFIX)):
+        return None
+    name = rel[len(MANUAL_WORKFLOW_PREFIX):-len(MANUAL_WORKFLOW_SUFFIX)]
+    return name if re.match(r"^[A-Za-z0-9_-]+$", name) else None
+
+
+def manual_config(config, name):
+    """The config one job's manual workflow is rendered from: the config
+    with that job only, so the form, the runner jobs and the report job are
+    the job's own."""
+    return dict(config, jobs={name: config["jobs"][name]})
+
+
+# Why a trigger's workflow is not generated, for generate and verify.
+NOT_GENERATED = {
+    "open": "no job has open in on",
+    "merge": "no job has merge in on",
+    "cron": "no job has cron in on",
+}
+
+
+def rendered_triggers(config):
+    """The triggers whose workflow the config generates: open, merge and cron
+    when a job has them in on, manual when a job allows manual runs. A
+    workflow with nothing to run must not exist: it would start runs that
+    never need anything, and GitHub refuses one with no event."""
+    used = {t for j in config["jobs"].values() for t in j["on"]}
+    if manual_job_names(config):
+        used.add("manual")
+    return [t for t in GENERATED_TRIGGERS if t in used]
+
+
+def stale_triggers(config):
+    """The triggers of one workflow file (WORKFLOWS) that no job uses.
+    Generate removes their files; verify fails while one is there. The
+    manual workflows are one per job (stale_paths)."""
+    return [t for t in WORKFLOWS if t not in rendered_triggers(config)]
+
+
+def workflow_files(config):
+    """[(trigger, job, path)] of every workflow the config generates, in
+    trigger order, the manual workflows one per job that allows manual runs
+    in config order (job None for the other triggers)."""
+    files = []
+    for trigger in rendered_triggers(config):
+        if trigger == "manual":
+            files += [("manual", n, manual_workflow_path(n))
+                      for n in manual_job_names(config)]
+        else:
+            files.append((trigger, None, WORKFLOWS[trigger][1]))
+    return files
+
+
+def github_files(config, tool, repo, row):
+    """The interface's files: every workflow the config generates
+    (workflow_files), in that order, each with its branches_note."""
+    if EXPRESSION_MARK in repo or not all(ch.isprintable() for ch in repo):
+        raise ValueError(f"the repository's name {repo!r} cannot be written "
+                         "into a workflow (it holds a control character or "
+                         f"{EXPRESSION_MARK}); set \"repository\" in the "
+                         "config to the repository's name")
+    return [(rel, render_workflow(config, tool, template_text(trigger),
+                                  trigger, row, job),
+             branches_note(config, trigger) if trigger in FILTERED_TRIGGERS
+             else None)
+            for trigger, job, rel in workflow_files(config)]
+
+
+def generated_paths(config):
+    """The paths of every workflow the config generates."""
+    return [rel for _, _, rel in workflow_files(config)]
+
+
+# What generate writes, for the help text (which reads no config).
+GENERATED_PATTERN = (".github/workflows/git-cicd-<trigger>.yml (open, merge, "
+                     "cron) and git-cicd-manual-<job>.yml for each job that "
+                     "allows manual runs")
+
+
+def stale_paths(config, root):
+    """[(path, why)] of every git-cicd workflow in the checkout that the
+    config does not generate: the file of a trigger no job uses
+    (stale_triggers) and every `git-cicd-manual-*.yml` that no job allowing
+    manual runs accounts for. generate removes each one; verify fails while
+    one is there."""
+    out = []
+    for trigger in stale_triggers(config):
+        rel = WORKFLOWS[trigger][1]
+        if os.path.lexists(os.path.join(root, rel)):
+            out.append((rel, NOT_GENERATED[trigger]))
+    expected = set(generated_paths(config))
+    directory = os.path.dirname(MANUAL_WORKFLOW_PREFIX)
+    try:
+        entries = sorted(os.listdir(os.path.join(root, directory)))
+    except OSError:
+        entries = []
+    prefix = os.path.basename(MANUAL_WORKFLOW_PREFIX)
+    for entry in entries:
+        rel = f"{directory}/{entry}"
+        if entry.startswith(prefix) and entry.endswith(
+                MANUAL_WORKFLOW_SUFFIX) and rel not in expected:
+            name = manual_path_job(rel)
+            why = (f"no job {name} allows manual runs" if name else
+                   "no job allows manual runs from it")
+            out.append((rel, why))
+    return out
+
+
+def workflow_row(text):
+    """The interface's row_in: a workflow's `name:`, when it is written as
+    the generator writes a row name (a JSON string)."""
+    m = re.search(r"^name: (\".*\")$", text, re.M)
+    try:
+        value = json.loads(m.group(1)) if m else None
+    except ValueError:
+        return None
+    return value if isinstance(value, str) else None
+
+
+def write_github_output(config, decision, own):
+    """Append the outputs the generated workflow reads to $GITHUB_OUTPUT,
+    when it is set:
+
+      own            the needed jobs outside the runner job that decides
+      own_any        whether there is one: then the last job reports,
+                     otherwise decide does
+
+    and on cron:
+
+      own_branches   job -> the branches it runs on
+      group_branches runner job id of a group of several -> the branches any
+                     of its needed jobs runs on, in decision order
+      heads          branch -> commit
+      max_parallel   the bound on each matrix"""
+    path = os.environ.get("GITHUB_OUTPUT")
+    if not path:
+        return
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(f"own={json.dumps(own)}\n")
+        f.write(f"own_any={'true' if own else 'false'}\n")
+        if decision["trigger"] == "cron":
+            branches = {n: [r["branch"] for r in decision["runs"]
+                            if r["job"] == n] for n in own}
+            heads = {b: sha for b, sha in decision["heads"].items() if sha}
+            groups = {}
+            for rid, members in runner_groups(config, "cron"):
+                if len(members) > 1 and any(m in own for m in members):
+                    groups[rid] = list(dict.fromkeys(
+                        r["branch"] for r in decision["runs"]
+                        if r["job"] in members))
+            f.write(f"own_branches={json.dumps(branches)}\n")
+            f.write(f"group_branches={json.dumps(groups)}\n")
+            f.write(f"heads={json.dumps(heads)}\n")
+            f.write(f"max_parallel={decision['max_parallel']}\n")
+
+
+def write_github_summary(text):
+    """Append the text to $GITHUB_STEP_SUMMARY, when it is set."""
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as f:
+            f.write(text)
+
+
+def github_log_group(title):
+    """The workflow command that opens a log group, or closes it (None)."""
+    return "::endgroup::" if title is None else f"::group::{title}"
+
+
+def github_words():
+    """The interface's words: what help, messages and reports name."""
+    return {
+        "platform": "GitHub",
+        "files": (".github/workflows/git-cicd-*.yml",
+                  "the generated workflows, one per trigger and "
+                  "git-cicd-manual-<job>.yml per job with manual runs"),
+        "generated": GENERATED_PATTERN,
+        "templates": "templates/workflows/*.yml",
+        "outputs": "$GITHUB_OUTPUT",
+        "summary": "$GITHUB_STEP_SUMMARY",
+        "schedule": "github.event.schedule",
+        "log_group": "::group:: ... ::endgroup::",
+        "secrets": ("GITHUB_TOKEN",),
+        "roles": ACTOR_ROLES,
+    }
+
+
+RUNNERS["github-actions"] = {
+    "check_field": github_check_field,
+    "check_jobs": github_check_jobs,
+    "job_groups": runner_groups,
+    "files": github_files,
+    "stale_files": stale_paths,
+    "manual_file": manual_workflow_path,
+    "row_in": workflow_row,
+    "hand_over": write_github_output,
+    "summary": write_github_summary,
+    "log_group": github_log_group,
+    "words": github_words,
+}
+
+# ═══ END runner adapter: GitHub Actions ═══════════════════════════════════
+
+
+# ═══ BEGIN host adapter: GitHub ═══════════════════════════════════════════
 #
-# Every request git-cicd makes to the platform's API is made here: its host
-# name and the API's address, paths, headers and names for the facts read
-# occur nowhere else. The rest of git-cicd reaches this section only through
-# named functions and registries: START_ADAPTERS (start a manual run, used by
-# `start`), ADAPTERS (read host facts, used by `workspace check`),
-# platform_token (the value of a token) and PlatformError (a request that
-# failed).
+# Where the repository lives: the API (starting a run, reading settings), the
+# commit status, and the form a token takes in git over https. It reads
+# nothing of the core but the arguments of its functions (the interface is
+# listed above RUNNERS).
 #
-# GitHub is assumed outside this section too:
-#
-#   the config's words: DECLARABLE_SECRETS, PERMISSION_SCOPES,
-#     PERMISSION_LEVELS, TRIGGER_PERMISSIONS, ACTOR_ROLES, DEFAULT_RUNNER,
-#     RUNNER_LABEL_RE, REPOSITORY_RE, MANUAL_FORM_LIMIT, EXPRESSION_MARK,
-#     DEFAULT_DOCS_BRANCH
-#   validation: _validate_job (${{ in branches), _validate_permissions,
-#     _validate_manual_form, _validate_own_rows, _validate_runner_ids
-#   which jobs share a runner job: effective_permissions, holds_nothing,
-#     held_set, own_runner_jobs, runner_groups, runner_job_id
-#   the workflow files, their syntax and events (with templates/workflows/):
-#     WORKFLOWS, MANUAL_WORKFLOW_PREFIX, GENERATED_PATTERN, FILTER_SPECIAL,
-#     FILTERED_TRIGGERS, RUN_JOB_RE, REPORT_JOB_RE, RUN_STEP, UPLOAD_STEP,
-#     schedule_block, filter_pattern_ok, trigger_branches, branches_flow,
-#     branches_block, open_branches_block, branches_note, form_block, runner_text,
-#     _own_condition, _member_steps, own_jobs_block, render_workflow,
-#     render_workflows, manual_workflow_path, manual_path_job,
-#     rendered_triggers, stale_triggers, generated_files, stale_paths,
-#     verify_workflow, _committed_repo
-#   inside a run: write_github_output (GITHUB_OUTPUT), _write_summary
-#     (GITHUB_STEP_SUMMARY), log_group and close_log_group (::group::),
-#     script_env and redact (GITHUB_TOKEN)
-#   the commit status: status_description (its length limit), write_verdict
-#     and write_cron_verdicts (its states)
-#   git over https: _basic (the user name x-access-token)
-#   the site: cmd_docs_publish (.nojekyll)
-#   the help: build_parser, HELP_WORKFLOWS, HELP_FILES
-#
-# Tokens are read outside it too: absent_secrets, script_env and redact read
-# the environment's declared secrets, to pass them to a job's scripts and to
-# keep their values out of a report; ASKPASS, the script Fetched gives git,
-# reads CICD_READ_TOKEN from the environment git-cicd passes on. token_git_env
-# hands git a token that platform_token read.
-#
-# Inside it there is one client: every request goes through http_send (the
-# one boundary tests replace; the suite refuses every connection), every
-# token is read by platform_token, and every failed request is reported as
-# one PlatformError carrying the HTTP status (None: the host could not be
-# reached) and the host's message, from which start makes its StartError
-# text and the reader its unknown reason.
-#
-# Starting a manual run is the one act of the runner adapter that git-cicd
-# performs itself (every other act is a run the adapter receives: the
-# generated workflows). Providing another runner takes one function with
-# this signature, added to START_ADAPTERS under its host:
-#
-#   start(path, job, branch, inputs, token) -> the URL to watch, or None
-#
-# raising StartError with the reason in plain words when the run could not
-# be started. Reading host facts is one function per fact of the workspace
-# vocabulary, registered in ADAPTERS under the host (see "Reading host
-# facts" below).
+# There is one client: every request goes through http_send (the one boundary
+# tests replace; the suite refuses every connection), and every failed
+# request is reported as one PlatformError carrying the HTTP status (None:
+# the host could not be reached) and the host's message, from which
+# github_start_run makes its reason and the reader its own. It reads no token
+# itself: each comes as (the variable's name, its value), the name for
+# messages.
 
 GITHUB_HOST = "github.com"
 GITHUB_API = "https://api.github.com"
 
 
-class PlatformError(StartError):
+class PlatformError(Exception):
     """A request to the platform failed: `status` is the HTTP status it
     answered (None when the host could not be reached) and `message` the
-    host's message (or why it could not be reached). Start reports it as a
-    StartError; the reader turns it into an unknown reason. `reason` is the
-    message too, as for a network error."""
+    host's message (or why it could not be reached). It does not leave the
+    adapter. `reason` is the message too, as for a network error."""
 
     def __init__(self, host, status, message):
         self.host = host
@@ -4633,14 +4766,6 @@ class PlatformError(StartError):
             text = f"{host} answered HTTP {status}" + (
                 f" ({host} said: {message})" if message else "")
         super().__init__(text)
-
-
-def platform_token(name):
-    """The value of the token in the environment variable `name`
-    (CICD_WRITE_TOKEN for start and docs publish, CICD_READ_TOKEN for reading
-    the host), or "" when it is not set. git-cicd's own Python code reads the
-    tokens it uses here; git's askpass script (ASKPASS) reads its own."""
-    return os.environ.get(name, "")
 
 
 def http_send(method, url, headers, body, timeout=60):
@@ -4692,23 +4817,26 @@ GITHUB_PERMISSION = ('the repository permission "Actions: Read and write" '
                      "token)")
 
 
-def github_start_run(path, job, branch, inputs, token):
-    """Dispatch the job's manual workflow (git-cicd-manual-<job>.yml) on
+def github_start_run(path, job, file, branch, inputs, token):
+    """The interface's start: dispatch the job's manual workflow `file` on
     `branch` with `inputs` as its form."""
     if path.count("/") != 1:
-        raise StartError(f"{GITHUB_HOST}/{path} is not a repository URL "
-                         f"(expected {GITHUB_HOST}/<owner>/<repo>)")
-    workflow = os.path.basename(manual_workflow_path(job))
-    url = GITHUB_API + GITHUB_DISPATCH_PATH.format(path=path,
-                                                   workflow=workflow)
+        return None, (f"{GITHUB_HOST}/{path} is not a repository URL "
+                      f"(expected {GITHUB_HOST}/<owner>/<repo>)")
+    token_name, value = token
+    url = GITHUB_API + GITHUB_DISPATCH_PATH.format(
+        path=path, workflow=os.path.basename(file))
     body = json.dumps({"ref": branch, "inputs": inputs,
                        "return_run_details": True}).encode()
     headers = {"Accept": "application/vnd.github+json",
-               "Authorization": f"Bearer {token}",
+               "Authorization": f"Bearer {value}",
                "Content-Type": "application/json",
                "User-Agent": "git-cicd",
                "X-GitHub-Api-Version": "2022-11-28"}
-    status, text = http_send("POST", url, headers, body)
+    try:
+        status, text = http_send("POST", url, headers, body)
+    except PlatformError as e:
+        return None, str(e)
     where = f"{GITHUB_HOST}/{path}"
     if status in (200, 201, 204):
         try:
@@ -4716,41 +4844,37 @@ def github_start_run(path, job, branch, inputs, token):
         except ValueError:
             data = {}
         watch = data.get("html_url") if isinstance(data, dict) else None
-        return watch if isinstance(watch, str) and watch else None
-    failure = github_failure(status, text)
-    message = failure.message
+        return (watch if isinstance(watch, str) and watch else None), None
+    message = github_failure(status, text).message
     said = f" ({GITHUB_HOST} said: {message})" if message else ""
-    if failure.status == 401:
-        raise StartError(f"{GITHUB_HOST} did not accept the token in "
-                         f"{START_TOKEN_ENV} (wrong or expired){said}")
-    if failure.status == 403:
-        raise StartError(f"the token may not start runs in {where}: it needs "
-                         f"{GITHUB_PERMISSION} on {where}{said}")
-    if failure.status == 404:
-        raise StartError(
+    if status == 401:
+        return None, (f"{GITHUB_HOST} did not accept the token in "
+                      f"{token_name} (wrong or expired){said}")
+    if status == 403:
+        return None, (f"the token may not start runs in {where}: it needs "
+                      f"{GITHUB_PERMISSION} on {where}{said}")
+    if status == 404:
+        return None, (
             f"{where} has no manual workflow for the job {job} "
-            f"(.github/workflows/{workflow}): the job may not allow manual "
+            f"({file}): the job may not allow manual "
             "runs (it says \"manual\": false, or there is no such job); a "
             "token that cannot see a private repository gets the same "
             f"answer{said}")
-    if failure.status == 422:
-        raise StartError(f"{GITHUB_HOST} refused to start {job} in {where} "
-                         f"on {branch}: {message or 'no reason given'} (an "
-                         "input the workflow does not take, a value it "
-                         "refuses, or a branch it does not have)")
-    raise StartError(f"{GITHUB_HOST} answered HTTP {status} when asked to "
-                     f"start {job} in {where}{said}")
-
-
-START_ADAPTERS = {GITHUB_HOST: github_start_run}
+    if status == 422:
+        return None, (f"{GITHUB_HOST} refused to start {job} in {where} "
+                      f"on {branch}: {message or 'no reason given'} (an "
+                      "input the workflow does not take, a value it "
+                      "refuses, or a branch it does not have)")
+    return None, (f"{GITHUB_HOST} answered HTTP {status} when asked to "
+                  f"start {job} in {where}{said}")
 
 
 # ── Reading host facts (workspace check) ───────────────────────────────────
 #
 # Each function reads one fact for a repository on github.com through the
-# REST API (GET requests, through http_send), authenticated with
-# CICD_READ_TOKEN when it is set, and returns the fact in the vocabulary's
-# neutral form or Unknown(reason). It decides nothing: the comparison is the
+# REST API (GET requests, through http_send), authenticated with the token
+# github_read_fact is given when it has a value, and returns the fact in the
+# vocabulary's neutral form or raises _GitHubUnknown(reason). It decides nothing: the comparison is the
 # check's. The merge settings, which the REST answer leaves out for a token
 # that may only read, are then asked of the GraphQL API: one fixed query, a
 # POST that changes nothing.
@@ -4812,39 +4936,43 @@ def github_query(headers, variables):
                      timeout=GITHUB_TIMEOUT)
 
 
-def _github_headers():
-    """The reader's headers, with CICD_READ_TOKEN when it is set."""
+def _github_headers(token):
+    """The reader's headers, with the token's value when it has one."""
     headers = {"Accept": "application/vnd.github+json",
                "X-GitHub-Api-Version": "2022-11-28",
                "User-Agent": "git-cicd"}
-    token = platform_token(READ_TOKEN_ENV)
     if token:
         headers["Authorization"] = f"Bearer {token}"
     return headers
 
 
-def _said(text):
-    """The host's own words for a reason: one line, cut short, no token."""
-    return " ".join(scrub(str(text)).split())[:200]
-
-
 class _GitHubUnknown(Exception):
-    """Raised inside the adapter; its functions return it as Unknown."""
+    """A fact could not be read, and why; github_read_fact returns it."""
 
 
 class GitHub:
-    """Reads for one repository on github.com, each URL fetched once."""
+    """Reads for one repository on github.com, each URL fetched once.
+    `matches` says whether a glob (first) takes in a name (second)."""
 
-    def __init__(self, repository):
-        self.repository = repository
+    def __init__(self, url, token, matches):
+        self.token_name, self.token = token
+        self.matches = matches
         self.cache = {}
-        path = github_repository_path(repository.url)
+        path = github_repository_path(url)
         if path is None:
             raise _GitHubUnknown(
-                f"{repository.url} does not name an owner and a repository")
+                f"{url} does not name an owner and a repository")
         self.path = path
         self.base = f"{GITHUB_API}/repos/{path}"
         self.asked = None       # what GraphQL answered, once asked
+
+    def said(self, text):
+        """The host's own words for a reason: one line, cut short, without
+        the token (replaced before the cut, which could leave a part)."""
+        text = str(text)
+        if self.token:
+            text = text.replace(self.token, "***")
+        return " ".join(text.split())[:200]
 
     def get(self, path, what, fact, ok_404=False):
         """GET one API path (relative to the repository); the parsed JSON.
@@ -4857,19 +4985,20 @@ class GitHub:
         url = path if path.startswith("https://") else self.base + path
         if url not in self.cache:
             try:
-                status, body = github_transport(url, _github_headers())
+                status, body = github_transport(
+                    url, _github_headers(self.token))
             except (PlatformError, OSError, ValueError) as exc:
                 reason = getattr(exc, "reason", exc)
-                raise _GitHubUnknown(scrub(
+                raise _GitHubUnknown(
                     f"the host could not be reached reading {what}: "
-                    f"{reason}")) from None
+                    f"{reason}") from None
             self.cache[url] = (status, body)
         status, body = self.cache[url]
         failure = None if status == 200 else github_failure(status, body)
         if status == 404 and ok_404:
             return GitHubNotFound(failure.message)
         if failure and fact is None:
-            raise _GitHubUnknown(_said(failure))
+            raise _GitHubUnknown(self.said(failure))
         if status in (401, 403, 404):
             raise _GitHubUnknown(
                 f"the token may not read {what} (HTTP {status}): it needs "
@@ -4915,18 +5044,18 @@ class GitHub:
         return self.asked
 
     def _ask_merge_settings(self):
-        if not platform_token(READ_TOKEN_ENV):
+        if not self.token:
             return {}, (f"was not asked (it takes a token, and "
-                        f"{READ_TOKEN_ENV} is not set)")
+                        f"{self.token_name} is not set)")
         owner, name = map(urllib.parse.unquote, self.path.split("/"))
         try:
-            status, body = github_query(_github_headers(),
+            status, body = github_query(_github_headers(self.token),
                                         {"owner": owner, "name": name})
         except (PlatformError, OSError, ValueError) as exc:
             return {}, ("could not be reached: "
-                        + _said(getattr(exc, "reason", exc)))
+                        + self.said(getattr(exc, "reason", exc)))
         if status != 200:
-            return {}, f"failed: {_said(github_failure(status, body))}"
+            return {}, f"failed: {self.said(github_failure(status, body))}"
         try:
             answer = json.loads(body)
         except ValueError:
@@ -4940,7 +5069,7 @@ class GitHub:
             said = "; ".join(
                 str(e.get("message", e)) if isinstance(e, dict) else str(e)
                 for e in (errors if isinstance(errors, list) else [errors]))
-            words = f"answered an error: {_said(said)}"
+            words = f"answered an error: {self.said(said)}"
         else:
             words = "answered without it"
         return found if isinstance(found, dict) else {}, words
@@ -4969,29 +5098,28 @@ def github_repository_path(url):
 _GITHUB_CLIENTS = {}
 
 
-def _github(repository):
-    client = _GITHUB_CLIENTS.get(repository.url)
-    if client is None:
-        client = _GITHUB_CLIENTS[repository.url] = GitHub(repository)
-    return client
+GITHUB_FACTS = {}
 
 
 def _github_fact(fact):
-    """Register the decorated function as the adapter's reader of `fact`;
-    a _GitHubUnknown it raises becomes Unknown."""
+    """Register the decorated function as the reader of `fact`."""
     def register(fn):
-        def read(repository, scope):
-            try:
-                return fn(_github(repository), scope, fact)
-            except _GitHubUnknown as exc:
-                return Unknown(str(exc))
-        read.__name__ = fn.__name__
-        GITHUB_ADAPTER[fact] = read
-        return read
+        GITHUB_FACTS[fact] = fn
+        return fn
     return register
 
 
-GITHUB_ADAPTER = {}
+def github_read_fact(url, fact, scope, token, matches):
+    """The interface's read_fact: ask the fact's reader, with one client per
+    repository, and return the _GitHubUnknown it raises as the reason."""
+    if fact not in GITHUB_FACTS:
+        return None, f"the host adapter cannot read {fact}"
+    try:
+        if url not in _GITHUB_CLIENTS:
+            _GITHUB_CLIENTS[url] = GitHub(url, token, matches)
+        return GITHUB_FACTS[fact](_GITHUB_CLIENTS[url], scope, fact), None
+    except _GitHubUnknown as exc:
+        return None, str(exc)
 
 
 def _settings(client, *keys):
@@ -5038,7 +5166,7 @@ def github_visibility(client, scope, fact):
 def github_merge_methods(client, scope, fact):
     allowed = _settings(client, "allow_merge_commit", "allow_squash_merge",
                         "allow_rebase_merge")
-    return sorted(m for m, on in zip(MERGE_METHODS, allowed) if on)
+    return sorted(m for m, on in zip(("merge", "squash", "rebase"), allowed) if on)
 
 
 @_github_fact("merge.delete_source_branch")
@@ -5056,7 +5184,7 @@ def github_auto_merge(client, scope, fact):
 GITHUB_GLOB_CHARS = re.compile(r"[*?\[]")
 
 
-def _ref_hit(entries, pattern, prefix, default_branch):
+def _ref_hit(client, entries, pattern, prefix, default):
     """Whether a ruleset's ref condition entries name `pattern`: an entry
     identical to it, ~ALL, the default branch, or (for a pattern with no
     wildcard, a plain name) an entry whose glob matches it."""
@@ -5064,12 +5192,12 @@ def _ref_hit(entries, pattern, prefix, default_branch):
         if entry == "~ALL":
             return True
         if entry == "~DEFAULT_BRANCH":
-            entry = prefix + (default_branch or "")
+            entry = prefix + (default or "")
         if not isinstance(entry, str) or not entry.startswith(prefix):
             continue
         name = entry[len(prefix):]
         if name == pattern or (not GITHUB_GLOB_CHARS.search(pattern)
-                               and glob_match(name, pattern)):
+                               and client.matches(name, pattern)):
             return True
     return False
 
@@ -5094,12 +5222,12 @@ def _rulesets(client, target, pattern, fact):
             continue
         condition = (ruleset.get("conditions") or {}).get("ref_name")
         if condition is None:
-            applies = True
+            named = True
         else:
-            applies = _ref_hit(condition.get("include"), pattern, prefix,
-                               default) and not _ref_hit(
-                condition.get("exclude"), pattern, prefix, default)
-        if applies:
+            named = _ref_hit(client, condition.get("include"), pattern,
+                             prefix, default) and not _ref_hit(
+                client, condition.get("exclude"), pattern, prefix, default)
+        if named:
             found.append(ruleset)
     return found
 
@@ -5128,7 +5256,7 @@ def _branch_rules(client, pattern, fact):
                             "the repository's protected branches", fact)
     for branch in branches:
         name = branch.get("name", "")
-        if name != pattern and not glob_match(pattern, name):
+        if name != pattern and not client.matches(pattern, name):
             continue
         quoted = urllib.parse.quote(name, safe="")
         protection = client.get(f"/branches/{quoted}/protection",
@@ -5305,9 +5433,56 @@ def github_schedules_enabled(client, scope, fact):
                    for w in workflows)
 
 
-ADAPTERS[GITHUB_HOST] = GITHUB_ADAPTER
+# ── The commit status and git over https ────────────────────────────────────
 
-# ═══ END platform adapter: GitHub ═════════════════════════════════════════
+
+STATUS_DESCRIPTION_MAX = 140  # GitHub's limit on a commit status description
+
+
+def status_description(verdict, failed=()):
+    """The verdict line as a commit status description: one line, at most
+    STATUS_DESCRIPTION_MAX characters. When jobs failed, their names come
+    first (`FAILED - failed: test, lint; <the rest of the verdict>`), as
+    many as fit and `+N more` for the rest, so a reader of the status finds
+    each failed job's row by `<repo>:<job>`; the rest of the verdict is
+    shortened first."""
+    text = " ".join(str(verdict).split())
+    if failed:
+        word, _, rest = text.partition(" - ")
+        shown = list(failed)
+        while True:
+            more = len(failed) - len(shown)
+            names = ", ".join(shown) + (f" +{more} more" if more else "")
+            head = f"{word} - failed: {names}"
+            if len(head) <= STATUS_DESCRIPTION_MAX or len(shown) <= 1:
+                break
+            shown.pop()
+        text = head + (f"; {rest}" if rest else "")
+    if len(text) > STATUS_DESCRIPTION_MAX:
+        text = text[:STATUS_DESCRIPTION_MAX - 3].rstrip() + "..."
+    return text
+
+
+def github_status(passed, verdict, failed):
+    """The interface's status: a commit status's state and description."""
+    return ("success" if passed else "failure",
+            status_description(verdict, failed))
+
+
+def github_credentials(token):
+    """The interface's credentials: any token is the password of the user
+    x-access-token."""
+    return f"x-access-token:{token}"
+
+
+HOSTS[GITHUB_HOST] = {
+    "start": github_start_run,
+    "read_fact": github_read_fact,
+    "status": github_status,
+    "credentials": github_credentials,
+}
+
+# ═══ END host adapter: GitHub ═════════════════════════════════════════════
 
 
 # ── Commands ────────────────────────────────────────────────────────────────
@@ -5343,7 +5518,8 @@ def cmd_decide(args, root):
                       args.base, args.head, job=args.job, cron=args.cron)
     if args.changed_files_out:
         write_changed_files(args.changed_files_out, decision["changed_files"])
-    write_github_output(decision, config)
+    runner_adapter()["hand_over"](config, decision,
+                                  needed_own_jobs(config, decision))
     if args.json:
         print(json.dumps(decision, indent=2))
     else:
@@ -5403,18 +5579,16 @@ def cmd_run_jobs(args, root):
 
 def cmd_generate(args, root):
     config = load_config(root, args.config)
-    for rel, text in render_workflows(config, tool_path(root),
-                                      repo=repo_name(root, config)).items():
+    for rel, text, note in generated_files(config, tool_path(root),
+                                           repo_name(root, config)):
         path = os.path.join(root, rel)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8", newline="") as f:
             f.write(text)
         print(f"wrote {rel}")
-        for trigger in FILTERED_TRIGGERS:
-            if rel == WORKFLOWS[trigger][1] and branches_note(config,
-                                                              trigger):
-                print(branches_note(config, trigger))
-    for rel, why in stale_paths(config, root):
+        if note:
+            print(note)
+    for rel, why in runner_adapter()["stale_files"](config, root):
         os.remove(os.path.join(root, rel))
         print(f"removed {rel} ({why}; commit the removal)")
     return 0
@@ -5427,48 +5601,26 @@ def cmd_verify(args, root):
     return 0 if ok else 1
 
 
-STATUS_DESCRIPTION_MAX = 140  # GitHub's limit on a commit status description
+def verdict_status(root):
+    """The `status` function of the adapter of the host origin names."""
+    return host_adapter(_git_out(root, "config", "--get",
+                                 "remote.origin.url"))["status"]
 
 
-def status_description(verdict, failed=()):
-    """The verdict line as a commit status description: one line, at most
-    STATUS_DESCRIPTION_MAX characters. When jobs failed, their names come
-    first (`FAILED - failed: test, lint; <the rest of the verdict>`), as
-    many as fit and `+N more` for the rest, so a reader of the status finds
-    each failed job's row by `<repo>:<job>`; the rest of the verdict is
-    shortened first."""
-    text = " ".join(str(verdict).split())
-    if failed:
-        word, _, rest = text.partition(" - ")
-        shown = list(failed)
-        while True:
-            more = len(failed) - len(shown)
-            names = ", ".join(shown) + (f" +{more} more" if more else "")
-            head = f"{word} - failed: {names}"
-            if len(head) <= STATUS_DESCRIPTION_MAX or len(shown) <= 1:
-                break
-            shown.pop()
-        text = head + (f"; {rest}" if rest else "")
-    if len(text) > STATUS_DESCRIPTION_MAX:
-        text = text[:STATUS_DESCRIPTION_MAX - 3].rstrip() + "..."
-    return text
-
-
-def write_verdict(path, passed, verdict, failed=()):
-    """Write the commit status state (success or failure) and description,
-    one per line, for the workflow step that sets the
-    `Verdict / git-cicd:verdict` status."""
+def write_verdict(root, path, passed, verdict, failed=()):
+    """Write the commit status state and description, one per line, for the
+    workflow step that sets the `Verdict / git-cicd:verdict` status."""
     if not path:
         return
     parent = os.path.dirname(path)
     if parent:
         os.makedirs(parent, exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
-        f.write(("success" if passed else "failure") + "\n"
-                + status_description(verdict, failed) + "\n")
+        f.write("\n".join(verdict_status(root)(passed, verdict, failed))
+                + "\n")
 
 
-def write_cron_verdicts(path, verdicts):
+def write_cron_verdicts(root, path, verdicts):
     """Write one line per branch head for the cron workflow's status step:
     `<sha> TAB <state> TAB <description>`. Branches at the same commit share
     one status, failed when any of them failed."""
@@ -5483,10 +5635,11 @@ def write_cron_verdicts(path, verdicts):
     parent = os.path.dirname(path)
     if parent:
         os.makedirs(parent, exist_ok=True)
+    status = verdict_status(root)
     with open(path, "w", encoding="utf-8") as f:
         for sha, (passed, verdict, failed) in by_sha.items():
-            f.write(f"{sha}\t{'success' if passed else 'failure'}\t"
-                    f"{status_description(verdict, failed)}\n")
+            f.write("\t".join((sha, *status(passed, verdict, failed)))
+                    + "\n")
 
 
 def cmd_report(args, root):
@@ -5496,26 +5649,26 @@ def cmd_report(args, root):
         reason = "FAILED - the config is invalid: " + "; ".join(e.errors)
         if args.trigger == "cron":
             decision = load_decisions(args.decisions) or {}
-            write_cron_verdicts(args.verdict_out, [
+            write_cron_verdicts(root, args.verdict_out, [
                 (sha, False, reason) for sha in
                 (decision.get("heads") or {}).values() if sha])
         else:
-            write_verdict(args.verdict_out, False, reason)
+            write_verdict(root, args.verdict_out, False, reason)
         raise
     decision = load_decisions(args.decisions)
     if args.trigger == "cron" and decision is not None:
         passed, _, verdicts = report_cron(
             config, root, decision, load_result_list(args.results),
             verify_workflow(config, root)[0], sys.stdout)
-        write_cron_verdicts(args.verdict_out, verdicts)
+        write_cron_verdicts(root, args.verdict_out, verdicts)
         return 0 if passed else 1
     rows = []
     passed, verdict = report(config, root, decision,
                              load_results(args.results), rows_out=rows)
     if args.trigger == "cron":
-        write_cron_verdicts(args.verdict_out, [])
+        write_cron_verdicts(root, args.verdict_out, [])
     else:
-        write_verdict(args.verdict_out, passed, verdict, failed_jobs(rows))
+        write_verdict(root, args.verdict_out, passed, verdict, failed_jobs(rows))
     return 0 if passed else 1
 
 
@@ -7079,7 +7232,7 @@ def cmd_docs_publish(args, root):
     def said(error):
         """The error without a token or a URL's credentials."""
         text = re.sub(r"(://)[^@/\s]*@", r"\1", str(error))
-        for secret in filter(None, (token, token and _basic(token))):
+        for secret in filter(None, (token, token and _basic(url, token))):
             text = text.replace(secret, "***")
         return text
 
@@ -7119,8 +7272,10 @@ def cmd_docs_publish(args, root):
     return 0
 
 
+# ── Command line ────────────────────────────────────────────────────────────
+
 # Every command's --help ends in man-style FILES and EXIT STATUS sections
-# (HELP_FILES and HELP_EXIT below, by command), printed as written; the
+# (help_files and HELP_EXIT below, by command), printed as written; the
 # description and options are wrapped by argparse as usual.
 MAN_SECTIONS = ("FILES\n", "EXIT STATUS\n")
 
@@ -7157,9 +7312,6 @@ HELP_CONFIG = (CONFIG_PATH, "the config, read and validated as a whole "
                "(--config names another)")
 HELP_INCLUDES = ("<include path>", "each file an include line of the config "
                  "names, read from the working tree")
-HELP_WORKFLOWS = (".github/workflows/git-cicd-*.yml",
-                  "the generated workflows, one per trigger and "
-                  "git-cicd-manual-<job>.yml per job with manual runs")
 HELP_STEPS = ("<setup and step files>", "the files a job runs (its setup "
               "only with --setup), each without a shell, from the "
               "repository's root")
@@ -7187,50 +7339,56 @@ HELP_DOCS_BRANCH = ("<branch> of origin", "docs publish: replaced by the "
                     f"{DEFAULT_DOCS_BRANCH}); the checkout is left as it is")
 HELP_USAGE = (2, "the config is invalid (one error per line) or the "
               "command line is wrong")
-HELP_FILES = {
-    "git-cicd": [HELP_CONFIG, HELP_INCLUDES, HELP_WORKFLOWS,
-                 (WORKSPACE_FILE, "the workspace file of workspace check "
-                  "and workspace list")],
-    "validate": [HELP_CONFIG, HELP_INCLUDES],
-    "decide": [HELP_CONFIG, HELP_INCLUDES,
-               ("--changed-files-out PATH", "written: the changed files, "
-                "one per line"),
-               ("$GITHUB_OUTPUT", "appended to when set: the decision as "
-                "step outputs")],
-    "run-job": [HELP_CONFIG, HELP_INCLUDES, HELP_STEPS, HELP_VERSIONS,
-                ("--result PATH", "written: the job's result as JSON")],
-    "run-jobs": [HELP_CONFIG, HELP_INCLUDES, HELP_STEPS, HELP_VERSIONS,
-                 ("--decisions FILE", "the JSON decide --json wrote"),
-                 ("--results DIR", "written: "
-                  "DIR/git-cicd-result-<key>/result.json per job")],
-    "generate": [HELP_CONFIG, HELP_INCLUDES,
-                 ("templates/workflows/*.yml", "the workflow templates "
-                  "beside the tool"),
-                 (".github/workflows/git-cicd-*.yml", "written; a git-cicd "
-                  "workflow the config does not generate is removed")],
-    "verify": [HELP_CONFIG, HELP_INCLUDES,
-               ("templates/workflows/*.yml", "the workflow templates "
-                "beside the tool"),
-               (".github/workflows/git-cicd-*.yml", "compared with what "
-                "the config generates")],
-    "report": [HELP_CONFIG, HELP_INCLUDES, HELP_WORKFLOWS, HELP_VERSIONS,
-               ("--decisions FILE", "the JSON decide --json wrote"),
-               ("--results DIR", "the result files run-job and run-jobs "
-                "wrote (any nesting)"),
-               ("--verdict-out PATH", "written: the commit status state "
-                "and description"),
-               ("$GITHUB_STEP_SUMMARY", "appended to when set: the "
-                "report")],
-    "check": [HELP_CONFIG, HELP_INCLUDES, HELP_WORKFLOWS, HELP_STEPS,
-              HELP_VERSIONS],
-    "docs": [*HELP_DOCS, HELP_DOCS_OUT, HELP_DOCS_BRANCH],
-    "docs build": [*HELP_DOCS, HELP_DOCS_OUT],
-    "docs publish": [*HELP_DOCS, HELP_DOCS_BRANCH],
-    "start": [("(none)", "reads no file of the repository: the target and "
-               "its default branch are asked of git (another "
-               "repository's with the token); the token is "
-               f"${START_TOKEN_ENV}")],
-}
+def help_files():
+    """The FILES of each command's --help."""
+    words = runner_adapter()["words"]()
+    workflows = words["files"]
+    return {
+        "git-cicd": [HELP_CONFIG, HELP_INCLUDES, workflows,
+                     (WORKSPACE_FILE, "the workspace file of workspace check "
+                      "and workspace list")],
+        "validate": [HELP_CONFIG, HELP_INCLUDES],
+        "decide": [HELP_CONFIG, HELP_INCLUDES,
+                   ("--changed-files-out PATH", "written: the changed files, "
+                    "one per line"),
+                   (words["outputs"], "appended to when set: the decision as "
+                    "step outputs")],
+        "run-job": [HELP_CONFIG, HELP_INCLUDES, HELP_STEPS, HELP_VERSIONS,
+                    ("--result PATH", "written: the job's result as JSON")],
+        "run-jobs": [HELP_CONFIG, HELP_INCLUDES, HELP_STEPS, HELP_VERSIONS,
+                     ("--decisions FILE", "the JSON decide --json wrote"),
+                     ("--results DIR", "written: "
+                      "DIR/git-cicd-result-<key>/result.json per job")],
+        "generate": [HELP_CONFIG, HELP_INCLUDES,
+                     (words["templates"], "the workflow templates "
+                      "beside the tool"),
+                     (words["files"][0], "written; a git-cicd "
+                      "workflow the config does not generate is removed")],
+        "verify": [HELP_CONFIG, HELP_INCLUDES,
+                   (words["templates"], "the workflow templates "
+                    "beside the tool"),
+                   (words["files"][0], "compared with what "
+                    "the config generates")],
+        "report": [HELP_CONFIG, HELP_INCLUDES, workflows, HELP_VERSIONS,
+                   ("--decisions FILE", "the JSON decide --json wrote"),
+                   ("--results DIR", "the result files run-job and run-jobs "
+                    "wrote (any nesting)"),
+                   ("--verdict-out PATH", "written: the commit status state "
+                    "and description"),
+                   (words["summary"], "appended to when set: the "
+                    "report")],
+        "check": [HELP_CONFIG, HELP_INCLUDES, workflows, HELP_STEPS,
+                  HELP_VERSIONS],
+        "docs": [*HELP_DOCS, HELP_DOCS_OUT, HELP_DOCS_BRANCH],
+        "docs build": [*HELP_DOCS, HELP_DOCS_OUT],
+        "docs publish": [*HELP_DOCS, HELP_DOCS_BRANCH],
+        "start": [("(none)", "reads no file of the repository: the target and "
+                   "its default branch are asked of git (another "
+                   "repository's with the token); the token is "
+                   f"${START_TOKEN_ENV}")],
+    }
+
+
 HELP_EXIT = {
     "git-cicd": [(0, "the command did what it was asked"),
                  (1, "what it checked failed: a blocking job, the "
@@ -7284,10 +7442,11 @@ HELP_EXIT = {
 
 def help_epilog(command):
     """The FILES and EXIT STATUS sections of a command's --help."""
-    return man_sections(HELP_FILES[command], HELP_EXIT[command])
+    return man_sections(help_files()[command], HELP_EXIT[command])
 
 
 def build_parser():
+    words = runner_adapter()["words"]()
     parser = argparse.ArgumentParser(
         prog="git-cicd",
         description="Decide which jobs a change needs, run them, report.",
@@ -7311,7 +7470,7 @@ def build_parser():
     add_change_args(p, required=False)
     p.add_argument("--cron", metavar="EXPR",
                    help="with --trigger cron (and only then): the schedule "
-                        "that fired (github.event.schedule)")
+                        f"that fired ({words['schedule']})")
     p.add_argument("--job", metavar="NAME",
                    help="with --trigger manual (and only then): the job the "
                         "manual run is for")
@@ -7332,7 +7491,7 @@ def build_parser():
                    help="write the job's result JSON to PATH")
     p.add_argument("--log-groups", action="store_true",
                    help="put the job's output in a collapsible log group "
-                        "named by its row (::group:: ... ::endgroup::), "
+                        f"named by its row ({words['log_group']}), "
                         "closed by the job's result line, which is printed "
                         "again after the group")
 
@@ -7350,15 +7509,15 @@ def build_parser():
                    help="run each job's setup script first")
     p.add_argument("--log-groups", action="store_true",
                    help="put each job's output in a collapsible log group "
-                        "named by its row (::group:: ... ::endgroup::), "
+                        f"named by its row ({words['log_group']}), "
                         "closed by the job's result line, which is printed "
                         "again after the group")
 
     add("generate", cmd_generate,
-        f"write {GENERATED_PATTERN} from the config, and remove every "
+        f"write {words['generated']} from the config, and remove every "
         "git-cicd workflow it does not generate")
     add("verify", cmd_verify,
-        f"check that {GENERATED_PATTERN} match what the config generates "
+        f"check that {words['generated']} match what the config generates "
         "and no other git-cicd workflow is there")
 
     p = add("report", cmd_report, "one line per job with times, and one "
@@ -7374,7 +7533,7 @@ def build_parser():
                         "and description, one per line, to PATH")
 
     p = add("check", cmd_check, "decide, run the needed jobs one after "
-            "another and report, locally (no GitHub needed)")
+            f"another and report, locally (no {words['platform']} needed)")
     p.add_argument("--target", help="target branch (default: "
                    f"${TARGET_ENV} when it is set and not empty, else the "
                    "upstream's branch, else origin/HEAD, else main)")
