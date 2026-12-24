@@ -53,9 +53,10 @@ def installed_files(package, ref):
             "git-vendored/templates/update-vendored-workspace":
                 "update-vendored-workspace"},
         "git-semver": {"git-semver/git-semver": "git-semver",
-                       "git-semver/release": "release",
                        "git-semver/templates/jobs.json": "jobs.json"},
     }[package]
+    if package == "git-semver" and ref is not None:  # a command since 0.9.0
+        source["git-semver/release"] = "release"
     if package == "git-cicd":
         if ref is None:  # shipped since 0.14.0
             source["git-cicd/templates/setup-docs.sh"] = "setup-docs.sh"

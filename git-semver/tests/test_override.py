@@ -1,25 +1,19 @@
 """No tag or release while a dependency override is active.
 
-With VENDORED_OVERRIDES set to a non-empty value, every path that creates or
-pushes a version tag or creates a release refuses: `git-semver tag`, a
-tagging `bump` and `bump-all`, and `release` with and without a subcommand.
+With VENDORED_OVERRIDES set to a non-empty value `git-semver release`, the one
+command that tags, refuses; every other command works as usual.
 Real temporary repositories with a local bare `origin` (the `world` fixture
 of test_default_branch.py): no token, no network. The suite clears the
 variables once (tests/conftest.py); each test here sets it itself.
 """
 
-import json
 import os
-import subprocess
-import sys
-from pathlib import Path
 
 import pytest
 
 import git_semver as gs
 from tests.test_default_branch import (  # noqa: F401  (world is a fixture)
-    CONFIG, RELEASE, clean_env, commit, g, remote_tags, semver, tags, world,
-    write,
+    g, remote_tags, run_release, semver, tags, world,
 )
 
 VAR = "VENDORED_OVERRIDES"
@@ -42,33 +36,6 @@ def assert_nothing_happened(world, main_before):
     assert g(world.origin, "rev-parse", "main") == main_before
 
 
-def release(cwd, *args, **env):
-    fake_bin = Path(cwd).parent / "bin"
-    fake_bin.mkdir(exist_ok=True)
-    gh = fake_bin / "gh"
-    # No release page exists: `gh release view` fails as gh does for one.
-    gh.write_text("#!/bin/sh\necho \"gh $*\" >> \"$GH_LOG\"\n"
-                  "if [ \"$1 $2\" = \"release view\" ]; then\n"
-                  "  echo 'release not found' >&2; exit 1\nfi\n")
-    gh.chmod(0o755)
-    log = Path(cwd).parent / "gh.log"
-    env = clean_env(PATH=f"{fake_bin}:{os.environ['PATH']}", GH_LOG=str(log),
-                    GITHUB_REPOSITORY="owner/repo", **env)
-    result = subprocess.run([sys.executable, RELEASE, *args], cwd=cwd,
-                            env=env, capture_output=True, text=True,
-                            check=False)
-    result.gh = log.read_text() if log.exists() else ""
-    return result
-
-
-def pr_mode(world):
-    write(world.repo, CONFIG, json.dumps({
-        "version_file": "VERSION", "files": ["src/**"],
-        "bump_on": "pull_request"}))
-    commit(world.repo, "pr mode")
-    g(world.repo, "push", "-q", "origin", "main")
-
-
 class TestSuiteGuard:
     def test_variable_cleared_for_the_suite(self):
         assert VAR not in os.environ
@@ -82,47 +49,14 @@ class TestRefusal:
         assert VAR in str(exc.value) and "secret-ref" not in str(exc.value)
 
     def test_unset_and_empty_pass(self, monkeypatch):
-        assert gs.override_refusal() is None
+        gs.require_no_override()
         monkeypatch.setenv(VAR, "")
-        assert gs.override_refusal() is None
         gs.require_no_override()
 
 
 class TestGitSemver:
-    def test_tag_push_refused(self, world):
-        main = g(world.origin, "rev-parse", "main")
-        result = semver(world.repo, "tag", "--push", **{VAR: VALUE})
-        assert_refused(result)
-        assert_nothing_happened(world, main)
-
-    def test_tag_without_push_refused(self, world):
-        main = g(world.origin, "rev-parse", "main")
-        assert_refused(semver(world.repo, "tag", **{VAR: VALUE}))
-        assert_nothing_happened(world, main)
-
-    def test_tag_with_empty_value_tags(self, world):
-        result = semver(world.repo, "tag", "--push", **{VAR: ""})
-        assert result.returncode == 0, result.stderr
-        assert remote_tags(world.origin) == ["v1.0.0"]
-
-    def test_tagging_bump_refused_before_writing(self, world):
-        main = g(world.origin, "rev-parse", "main")
-        head = g(world.repo, "rev-parse", "HEAD")
-        assert_refused(semver(world.repo, "bump", **{VAR: VALUE}))
-        assert g(world.repo, "rev-parse", "HEAD") == head
-        assert (world.repo / "VERSION").read_text() == "1.0.0\n"
-        assert_nothing_happened(world, main)
-
-    def test_tagging_bump_all_refused_before_writing(self, world):
-        main = g(world.origin, "rev-parse", "main")
-        result = semver(world.repo, "bump-all", "--since", world.older,
-                        **{VAR: VALUE})
-        assert_refused(result)
-        assert (world.repo / "VERSION").read_text() == "1.0.0\n"
-        assert_nothing_happened(world, main)
-
-    def test_no_push_bump_unaffected(self, world):
-        result = semver(world.repo, "bump", "--no-push", **{VAR: VALUE})
+    def test_bump_unaffected(self, world):
+        result = semver(world.repo, "bump", **{VAR: VALUE})
         assert result.returncode == 0, result.stderr
         assert (world.repo / "VERSION").read_text() == "1.0.1\n"
         assert tags(world.repo) == []
@@ -136,46 +70,18 @@ class TestGitSemver:
 
 
 class TestRelease:
-    def test_no_subcommand_pull_request_mode_refused(self, world):
-        pr_mode(world)
+    @pytest.mark.parametrize("trigger", ["merge", "manual"])
+    def test_refused(self, world, trigger):
         main = g(world.origin, "rev-parse", "main")
-        for trigger in ("merge", "manual"):
-            result = release(world.repo, CICD_TRIGGER=trigger,
-                             CICD_HEAD=main, **{VAR: VALUE})
-            assert_refused(result)
-            assert result.gh == ""
+        result = run_release(world.repo, CICD_TRIGGER=trigger,
+                             CICD_BASE=world.older, CICD_HEAD=main,
+                             **{VAR: VALUE})
+        assert_refused(result)
+        assert result.pages.calls() == []
         assert_nothing_happened(world, main)
 
-    def test_no_subcommand_merge_mode_refused(self, world):
-        main = g(world.origin, "rev-parse", "main")
-        write(world.repo, "src/app.py", "x\n")
-        landed = commit(world.repo, "feat: x")
-        g(world.repo, "push", "-q", "origin", "main")
-        result = release(world.repo, CICD_TRIGGER="merge", CICD_BASE=main,
-                         CICD_HEAD=landed, **{VAR: VALUE})
-        assert_refused(result)
-        assert g(world.repo, "rev-parse", "HEAD") == landed
-        assert result.gh == ""
-        assert_nothing_happened(world, landed)
-
-    @pytest.mark.parametrize("subcommand", ["bump", "publish"])
-    def test_subcommand_refused(self, world, subcommand):
-        main = g(world.origin, "rev-parse", "main")
-        commit(world.repo, "chore: bump version to v1.0.0")
-        head = g(world.repo, "rev-parse", "HEAD")
-        g(world.repo, "push", "-q", "origin", "main")
-        result = release(world.repo, subcommand, GITHUB_EVENT_NAME="push",
-                         GITHUB_EVENT_BEFORE=main, **{VAR: VALUE})
-        assert_refused(result)
-        assert g(world.repo, "rev-parse", "HEAD") == head
-        assert result.gh == ""
-        assert_nothing_happened(world, head)
-
-    def test_empty_value_release(self, world):
-        pr_mode(world)
-        main = g(world.origin, "rev-parse", "main")
-        result = release(world.repo, CICD_TRIGGER="manual", CICD_HEAD=main,
-                         **{VAR: ""})
+    def test_empty_value_releases(self, world):
+        result = run_release(world.repo, CICD_TRIGGER="manual", **{VAR: ""})
         assert result.returncode == 0, result.stderr
         assert remote_tags(world.origin) == ["v1.0.0"]
-        assert "gh release create v1.0.0" in result.gh
+        assert result.pages.there() == ["v1.0.0"]

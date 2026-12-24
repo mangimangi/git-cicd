@@ -1,8 +1,7 @@
 """A version exists only for a commit on the default branch; build names.
 
 Real temporary repositories with a local bare `origin`: no token, no
-network. Covers the refusal of every tagging path (git-semver tag, bump,
-bump-all, releasable, release in both modes), the default branch's
+network. Covers the refusal of release and releasable, the default branch's
 resolution (config, origin/HEAD, the remote's HEAD), a shallow clone and a
 detached HEAD as the release job checks them out, and `build-name`.
 """
@@ -17,11 +16,10 @@ from types import SimpleNamespace
 import pytest
 
 import git_semver as gs
-import semver_script as bar
+from tests.hosted import Pages, on_the_host
 
 ROOT = Path(__file__).parent.parent
 GIT_SEMVER = str(ROOT / "git-semver")
-RELEASE = str(ROOT / "release")
 CONFIG = ".vendored/configs/git-semver.json"
 IDENTITY = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
 
@@ -91,6 +89,7 @@ def world(tmp_path, monkeypatch):
     g(seed, "push", "-q", str(origin), "main")
     repo = tmp_path / "repo"
     g(tmp_path, "clone", "-q", str(origin), str(repo))
+    on_the_host(repo, origin)
     monkeypatch.chdir(repo)
     return SimpleNamespace(repo=repo, origin=origin, older=older, tip=tip,
                            tmp=tmp_path)
@@ -140,7 +139,6 @@ class TestDefaultBranch:
 
     def test_reserved_key_is_not_a_subdirectory(self):
         assert "default_branch" in gs.RESERVED_KEYS
-        assert "default_branch" in bar.SEMVER_RESERVED_KEYS
 
 
 class TestDefaultBranchTip:
@@ -208,108 +206,7 @@ class TestReachable:
         assert "not a commit: nope" in str(exc.value)
 
 
-# ── git-semver tag / bump / bump-all / releasable ─────────────────────────
-
-class TestTag:
-    def test_branch_refused_nothing_tagged(self, world):
-        on_branch(world)
-        result = semver(world.repo, "tag", "--push")
-        assert result.returncode == 1
-        assert "not on the default branch main" in result.stderr
-        assert tags(world.repo) == [] and remote_tags(world.origin) == []
-
-    def test_detached_head_off_main_refused(self, world):
-        sha = on_branch(world)
-        g(world.repo, "checkout", "-q", "--detach", sha)
-        result = semver(world.repo, "tag")
-        assert result.returncode == 1
-        assert tags(world.repo) == []
-
-    def test_main_tip_tags_and_pushes(self, world):
-        result = semver(world.repo, "tag", "--push")
-        assert result.returncode == 0, result.stderr
-        assert remote_tags(world.origin) == ["v1.0.0"]
-
-    def test_older_commit_of_main_tags(self, world):
-        g(world.repo, "checkout", "-q", "--detach", world.older)
-        result = semver(world.repo, "tag")
-        assert result.returncode == 0, result.stderr
-        assert g(world.repo, "rev-parse", "v1.0.0^{commit}") == world.older
-
-    def test_nothing_to_tag_needs_no_check(self, world):
-        g(world.repo, "tag", "-a", "v1.0.0", "-m", "v1.0.0")
-        on_branch(world)
-        write(world.repo, "VERSION", "1.0.0\n")
-        commit(world.repo)
-        result = semver(world.repo, "tag")
-        assert result.returncode == 0
-        assert "No tags created" in result.stdout
-
-    def test_configured_default_branch(self, world):
-        on_branch(world, "release")
-        g(world.repo, "push", "-q", "origin", "release")
-        write(world.repo, CONFIG, json.dumps({"default_branch": "release"}))
-        commit(world.repo, "release config")
-        g(world.repo, "push", "-q", "origin", "release")
-        result = semver(world.repo, "tag")
-        assert result.returncode == 0, result.stderr
-        assert tags(world.repo) == ["v1.1.0"]
-
-
-class TestBump:
-    def test_branch_refused_before_writing(self, world):
-        on_branch(world)
-        head = g(world.repo, "rev-parse", "HEAD")
-        result = semver(world.repo, "bump", "minor")
-        assert result.returncode == 1
-        assert "not on the default branch main" in result.stderr
-        assert g(world.repo, "rev-parse", "HEAD") == head
-        assert (world.repo / "VERSION").read_text() == "1.1.0\n"
-        assert tags(world.repo) == []
-
-    def test_other_branch_at_main_tip_refused(self, world):
-        g(world.repo, "checkout", "-q", "-b", "feature")
-        result = semver(world.repo, "bump")
-        assert result.returncode == 1
-        assert "would be made on branch feature" in result.stderr
-        assert tags(world.repo) == []
-
-    def test_detached_head_refused(self, world):
-        g(world.repo, "checkout", "-q", "--detach", world.tip)
-        result = semver(world.repo, "bump")
-        assert result.returncode == 1
-        assert "would be made on a detached HEAD" in result.stderr
-
-    def test_no_push_on_branch_still_commits(self, world):
-        on_branch(world)
-        result = semver(world.repo, "bump", "--no-push")
-        assert result.returncode == 0, result.stderr
-        assert (world.repo / "VERSION").read_text() == "1.1.1\n"
-        assert tags(world.repo) == []
-
-    def test_main_tags_and_pushes(self, world):
-        result = semver(world.repo, "bump")
-        assert result.returncode == 0, result.stderr
-        assert remote_tags(world.origin) == ["v1.0.1"]
-        assert g(world.origin, "rev-parse", "main") == \
-            g(world.repo, "rev-parse", "HEAD")
-
-
-class TestBumpAll:
-    def test_branch_refused_before_writing(self, world):
-        on_branch(world)
-        write(world.repo, "src/app.py", "x\n")
-        commit(world.repo)
-        result = semver(world.repo, "bump-all", "--since", world.tip)
-        assert result.returncode == 1
-        assert "not on the default branch main" in result.stderr
-        assert (world.repo / "VERSION").read_text() == "1.1.0\n"
-
-    def test_main_tags_and_pushes(self, world):
-        result = semver(world.repo, "bump-all", "--since", world.older)
-        assert result.returncode == 0, result.stderr
-        assert remote_tags(world.origin) == ["v1.0.1"]
-
+# ── releasable ─────────────────────────────────────────────────────────────
 
 class TestReleasable:
     def test_on_main(self, world):
@@ -377,43 +274,25 @@ class TestBuildName:
 
 # ── release ───────────────────────────────────────────────────────────────
 
-def pr_mode(world):
-    write(world.repo, CONFIG, json.dumps({
-        "version_file": "VERSION", "files": ["src/**"],
-        "bump_on": "pull_request"}))
-
-
-def run_release(cwd, **env):
-    fake_bin = Path(cwd).parent / "bin"
-    fake_bin.mkdir(exist_ok=True)
-    gh = fake_bin / "gh"
-    # No release page exists: `gh release view` fails as gh does for one.
-    gh.write_text("#!/bin/sh\necho \"gh $*\" >> \"$GH_LOG\"\n"
-                  "if [ \"$1 $2\" = \"release view\" ]; then\n"
-                  "  echo 'release not found' >&2; exit 1\nfi\n")
-    gh.chmod(0o755)
-    log = Path(cwd).parent / "gh.log"
-    env = clean_env(PATH=f"{fake_bin}:{os.environ['PATH']}", GH_LOG=str(log),
-                    GITHUB_REPOSITORY="owner/repo", **env)
-    result = subprocess.run([sys.executable, RELEASE], cwd=cwd, env=env,
-                            capture_output=True, text=True, check=False)
-    result.gh = log.read_text() if log.exists() else ""
+def run_release(cwd, *args, **env):
+    """`git-semver release` with the host's stand-in; `.pages` is it."""
+    pages = Pages(Path(cwd).parent)
+    result = semver(cwd, *args, "release", **{**pages.env, **env})
+    result.pages = pages
     return result
 
 
-class TestReleasePullRequestMode:
+class TestRelease:
     def test_branch_refused_nothing_tagged_or_released(self, world):
-        pr_mode(world)
         sha = on_branch(world)
         result = run_release(world.repo, CICD_TRIGGER="manual")
         assert result.returncode == 1
         assert f"refusing to tag or release {sha[:12]}" in result.stderr
         assert tags(world.repo) == [] and remote_tags(world.origin) == []
-        assert result.gh == ""
+        assert result.pages.calls() == []
 
     def test_release_job_checkout_tags(self, world):
         """As the Merge workflow checks out: detached at the landed commit."""
-        pr_mode(world)
         write(world.repo, "VERSION", "1.1.0\n")
         base = g(world.repo, "rev-parse", "HEAD")
         landed = commit(world.repo, "feat: land")
@@ -421,6 +300,7 @@ class TestReleasePullRequestMode:
         ci = world.tmp / "ci"
         g(world.tmp, "init", "-q", str(ci))
         g(ci, "remote", "add", "origin", f"file://{world.origin}")
+        on_the_host(ci, f"file://{world.origin}")
         g(ci, "fetch", "-q", "--tags", "origin",
           "+refs/heads/*:refs/remotes/origin/*")
         g(ci, "checkout", "-q", "--detach", landed)
@@ -428,18 +308,48 @@ class TestReleasePullRequestMode:
                              CICD_HEAD=landed)
         assert result.returncode == 0, result.stderr
         assert remote_tags(world.origin) == ["v1.1.0"]
-        assert "gh release create v1.1.0" in result.gh
+        assert result.pages.there() == ["v1.1.0"]
 
     def test_shallow_detached_checkout_tags(self, world):
-        pr_mode(world)
         write(world.repo, "VERSION", "1.1.0\n")
         landed = commit(world.repo, "feat: land")
         g(world.repo, "push", "-q", "origin", "main")
         ci = world.tmp / "ci"
         g(world.tmp, "init", "-q", str(ci))
         g(ci, "remote", "add", "origin", f"file://{world.origin}")
+        on_the_host(ci, f"file://{world.origin}")
         g(ci, "fetch", "-q", "--depth=1", "origin", landed)
         g(ci, "checkout", "-q", "--detach", landed)
         result = run_release(ci, CICD_TRIGGER="merge", CICD_HEAD=landed)
         assert result.returncode == 0, result.stderr
         assert remote_tags(world.origin) == ["v1.1.0"]
+
+    def test_older_commit_of_main_tags(self, world):
+        result = run_release(world.repo, CICD_TRIGGER="manual",
+                             CICD_HEAD=world.older)
+        assert result.returncode == 0, result.stderr
+        assert g(world.origin, "rev-parse", "v1.0.0^{commit}") == world.older
+
+    def test_nothing_to_tag_needs_no_check(self, world):
+        g(world.repo, "tag", "-a", "v1.1.0", "-m", "v1.1.0")
+        on_branch(world)
+        result = run_release(world.repo, CICD_TRIGGER="manual")
+        assert result.returncode == 0, result.stderr
+        assert "Nothing to release" in result.stdout
+
+    def test_configured_default_branch(self, world):
+        on_branch(world, "stable")
+        write(world.repo, CONFIG, json.dumps({"default_branch": "stable"}))
+        commit(world.repo, "the config")
+        g(world.repo, "push", "-q", "origin", "stable")
+        result = run_release(world.repo, CICD_TRIGGER="manual")
+        assert result.returncode == 0, result.stderr
+        assert remote_tags(world.origin) == ["v1.1.0"]
+
+    def test_a_config_named_with_config(self, world):
+        cfg = world.tmp / "cfg.json"
+        cfg.write_text(json.dumps({"default_branch": "nope"}))
+        result = run_release(world.repo, "--config", str(cfg),
+                             CICD_TRIGGER="manual")
+        assert result.returncode == 1
+        assert "nope is not on origin" in result.stderr

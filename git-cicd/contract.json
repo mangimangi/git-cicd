@@ -49,7 +49,7 @@
     {"name": "GITHUB_STEP_SUMMARY", "access": "r", "description": "file for the job summary"},
     {"name": "GITHUB_TOKEN", "access": "r", "description": "the run's own token: status, queue and role; kept out of output"},
     {"name": "GITHUB_SERVER_URL", "access": "r", "description": "the host a run is on"},
-    {"name": "GITHUB_REPOSITORY", "owner": "git-semver", "access": "r"},
+    {"name": "GITHUB_REPOSITORY", "access": "r", "description": "owner/repo of the run"},
     {"name": "GITHUB_RUN_ID", "access": "r", "description": "the run, for its link and its place in the queue"},
     {"name": "GITHUB_JOB", "access": "r", "description": "the runner job that posts the verdict"}
   ],

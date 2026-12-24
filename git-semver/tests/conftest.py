@@ -34,7 +34,6 @@ def _import_extensionless(name, filename):
 
 
 _import_extensionless("git_semver", "git-semver")
-_import_extensionless("semver_script", "release")
 
 
 # ── Dependency overrides ────────────────────────────────────────────────────
@@ -43,6 +42,10 @@ _import_extensionless("semver_script", "release")
 # in (cleared once, for every test and every subprocess a test starts); a
 # test of the refusal sets it itself.
 os.environ.pop("VENDORED_OVERRIDES", None)
+
+# Nor does one take itself for a run of the host's CI, where a problem is an
+# annotation on stdout; test_adapters.py tests that form.
+os.environ.pop("GITHUB_ACTIONS", None)
 
 
 # ── Token guard ─────────────────────────────────────────────────────────────
@@ -122,6 +125,4 @@ def mock_git(monkeypatch):
     # it (tests/test_default_branch.py tests the refusal with real repos).
     monkeypatch.setattr(git_semver, "require_on_default_branch",
                         lambda config, rev="HEAD": "main")
-    monkeypatch.setattr(git_semver, "require_bump_tags_default_branch",
-                        lambda config: "main")
     return calls, mock

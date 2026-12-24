@@ -21,7 +21,6 @@
         "git-vendored/git-host.requires.json",
         "git-vendored/templates/**",
         "git-semver/git-semver",
-        "git-semver/release",
         "git-semver/README.md",
         "git-semver/CHANGELOG.md",
         "git-semver/VERSION",

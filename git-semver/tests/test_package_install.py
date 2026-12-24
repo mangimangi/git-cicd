@@ -16,7 +16,7 @@ The world is built here, with no network (rule 13):
 `.vendored/install mangimangi/git-cicd:git-semver` installs what
 mangimangi/git-semver's installer installed at 0.5.1 (read from the history
 brought across under git-semver/), less .github/workflows/version-bump.yml,
-which 0.6.0 removed; then an update goes from 0.6.0 to 0.6.1, and a second
+which 0.6.0 removed, and the script release, which 0.9.0 made a command; then an update goes from 0.6.0 to 0.6.1, and a second
 update changes nothing.
 """
 
@@ -34,7 +34,10 @@ ROOT = Path(__file__).resolve().parent.parent      # git-semver/
 REPO_ROOT = ROOT.parent                             # the repository
 ADDRESS = "mangimangi/git-cicd:git-semver"
 GITHUB = "https://github.com/mangimangi/git-cicd.git"  # git-vendored's URL for it
-REMOVED_IN_0_6_0 = {".github/workflows/version-bump.yml"}
+REMOVED_SINCE = {
+    ".github/workflows/version-bump.yml",  # 0.6.0
+    ".vendored/pkg/git-semver/release",    # 0.9.0: a command of git-semver
+}
 # What this checkout's installer adds since (its package is tagged 0.6.0 and
 # 0.6.1 in the world below): the git-cicd jobs it ships.
 ADDED_SINCE = {".vendored/pkg/git-semver/jobs.json"}
@@ -120,23 +123,22 @@ def manifest(path):
                .read_text().splitlines())
 
 
-def released_0_5_1(tmp_path):
-    """mangimangi/git-semver's package at its release 0.5.1, from the
-    history brought across under git-semver/ (the first commit whose
-    git-semver/VERSION reads 0.5.1)."""
+def released(version, tmp_path):
+    """The package at its release `version`, from the history under
+    git-semver/ (the first commit whose git-semver/VERSION reads it)."""
     log = _git(REPO_ROOT, "log", "--full-history", "--reverse",
                "--format=%H", "HEAD", "--", f"{PACKAGE}/VERSION")
     for sha in log.split():
         shown = subprocess.run(
             ["git", "-C", str(REPO_ROOT), "show", f"{sha}:{PACKAGE}/VERSION"],
             capture_output=True, text=True)
-        if shown.returncode == 0 and shown.stdout.strip() == "0.5.1":
+        if shown.returncode == 0 and shown.stdout.strip() == version:
             break
     else:
-        pytest.fail("git-semver's release 0.5.1 is not in this repository's "
+        pytest.fail(f"git-semver's release {version} is not in this repository's "
                     "history (a shallow checkout? CI checks out with "
                     "fetch-depth: 0)")
-    old = tmp_path / "gs-0.5.1"
+    old = tmp_path / f"gs-{version}"
     old.mkdir()
     archive = subprocess.run(
         ["git", "-C", str(REPO_ROOT), "archive", sha, PACKAGE],
@@ -150,7 +152,7 @@ def test_installs_what_0_5_1_installed_less_the_removals_then_updates(
         world, tmp_path):
     # What mangimangi/git-semver's installer installs at 0.5.1, on a first
     # install (its manifest).
-    old = released_0_5_1(tmp_path)
+    old = released("0.5.1", tmp_path)
     by_0_5_1 = tmp_path / "by-0.5.1"
     by_0_5_1.mkdir()
     _git(by_0_5_1, "init", "-q", "-b", "main")
@@ -171,7 +173,7 @@ def test_installs_what_0_5_1_installed_less_the_removals_then_updates(
     result = run(world, sys.executable, ".vendored/install", ADDRESS,
                  "--version", "0.6.0")
     assert "Installing git-semver v0.6.0\n" in result.stdout
-    assert manifest(world) == expected - REMOVED_IN_0_6_0 | ADDED_SINCE
+    assert manifest(world) == expected - REMOVED_SINCE | ADDED_SINCE
     for rel in manifest(world):
         assert (world / rel).is_file(), rel
     assert not (world / ".github/workflows/version-bump.yml").exists()
@@ -184,10 +186,7 @@ def test_installs_what_0_5_1_installed_less_the_removals_then_updates(
     assert registry["protected"] == [".vendored/pkg/git-semver/**"]
     config = json.loads(
         (world / ".vendored/configs/git-semver.json").read_text())
-    assert config["bump_on"] == "pull_request"
     assert "_vendor" not in config
-    assert (world / ".vendored/pkg/git-semver/release").read_bytes() == \
-        (ROOT / "release").read_bytes()
     assert (world / ".vendored/pkg/git-semver/jobs.json").read_bytes() == \
         (ROOT / "templates" / "jobs.json").read_bytes()
     commit(world, "git-semver 0.6.0")
@@ -195,9 +194,39 @@ def test_installs_what_0_5_1_installed_less_the_removals_then_updates(
     # An update takes the package's newest release, 0.6.1.
     update = run(world, sys.executable, ".vendored/install", PACKAGE)
     assert versions.read_text().strip() == "0.6.1", update.stdout
-    assert manifest(world) == expected - REMOVED_IN_0_6_0 | ADDED_SINCE
+    assert manifest(world) == expected - REMOVED_SINCE | ADDED_SINCE
     commit(world, "git-semver 0.6.1")
 
     # A second run changes nothing.
     run(world, sys.executable, ".vendored/install", PACKAGE)
     assert _git(world, "status", "--porcelain") == ""
+
+
+def test_an_update_removes_the_installed_release_script(world, tmp_path):
+    """From 0.8.0, the last with the script `release`, to this checkout: the
+    file goes, and the installed job runs the command instead."""
+    suite = tmp_path / "git-cicd"
+    newest = _git(suite, "rev-parse", "HEAD")
+    old = released("0.8.0", tmp_path)
+    shutil.rmtree(suite / PACKAGE)
+    shutil.copytree(old, suite / PACKAGE)
+    _git(suite, "add", "-A")
+    _git(suite, "commit", "-qm", "git-semver 0.8.0")
+    _git(suite, "tag", f"{PACKAGE}/v0.8.0")
+    _git(suite, "rm", "-rq", PACKAGE)
+    _git(suite, "checkout", newest, "--", PACKAGE)
+    _git(suite, "commit", "-qm", "git-semver 0.9.0")
+    _git(suite, "tag", f"{PACKAGE}/v0.9.0")
+
+    script = world / ".vendored/pkg/git-semver/release"
+    jobs = world / ".vendored/pkg/git-semver/jobs.json"
+    run(world, sys.executable, ".vendored/install", ADDRESS,
+        "--version", "0.8.0")
+    assert script.is_file()
+    commit(world, "git-semver 0.8.0")
+    run(world, sys.executable, ".vendored/install", PACKAGE)
+    assert not script.exists()
+    assert str(script.relative_to(world)) not in manifest(world)
+    (step,) = json.loads(jobs.read_text())["jobs"]["release"]["steps"]
+    assert step == [".vendored/pkg/git-semver/git-semver", "release"]
+    assert os.access(world / step[0], os.X_OK)

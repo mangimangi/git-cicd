@@ -2,6 +2,41 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.9.0] - 2026-12-24
+
+### Upgrading
+Update as usual (`.vendored/install git-semver`, or the job `update-vendored`). It deletes `.vendored/pkg/git-semver/release` and the shipped job runs the command instead; `git-cicd generate` has nothing to do for it. What is gone, and what to use:
+
+| Gone | Use |
+|---|---|
+| `git-semver bump --no-push`, and `--no-commit` | `git-semver bump`, which now only edits files; then commit them yourself |
+| `git-semver bump` that commits, tags and pushes | `git-semver bump` in a pull request; `git-semver release` tags after the merge |
+| `git-semver bump-all --since <commit>` | `git-semver bump --subdir <component>` for each, or `git-semver check-bump --base <commit> --fix`, which raises every component that needs it by a patch |
+| `git-semver tag`, `tag --push` | `CICD_TRIGGER=manual git-semver release`, or start the job `release` by hand |
+| the script `.vendored/pkg/git-semver/release` | `.vendored/pkg/git-semver/git-semver release`; in a job of your own: `"steps": [[".vendored/pkg/git-semver/git-semver", "release"]]` |
+| `GITHUB_EVENT_NAME`, `GITHUB_EVENT_BEFORE`, `GITHUB_SHA` | `CICD_TRIGGER` (`merge` or `manual`), `CICD_BASE`, `CICD_HEAD`, which git-cicd sets |
+| `GITHUB_REPOSITORY` | nothing: the repository is read from the address of `origin` |
+| `INPUT_BUMP_TYPE`, `INPUT_SUBDIRECTORY`, `INPUT_CHANGELOG_DESCRIPTION` | nothing: `release` takes no inputs |
+| the config key `bump_on` | nothing: delete it. One that is left is ignored, whatever its value |
+| the reserved config key `install` | nothing: delete an `install` object that is left, or it is read as a component named `install` |
+
+A script that looks for `Error: ` in the output finds `error: ` on stderr, or in a run of GitHub Actions an annotation on stdout.
+
+### Removed
+- `bump` no longer commits, tags or pushes, and its options `--no-push` and `--no-commit` are gone with that; `bump-all` and `tag` are removed. `release` is the only code that creates or pushes a tag (gcd-feb1)
+- The script `release`; it is the command `git-semver release`, and the config, the components and the tags are read in one place (gcd-feb1)
+- What GitHub Actions says of a run (`GITHUB_EVENT_NAME`, `GITHUB_EVENT_BEFORE`, `GITHUB_SHA`, `GITHUB_REPOSITORY`, `INPUT_*`) is no longer read in place of git-cicd's variables (gcd-feb1)
+- The config key `bump_on`, which had one accepted value, the reserved key `install`, and the messages about what 0.6.0 removed (gcd-feb1)
+
+### Added
+- The config key `release_page` (default `true`): `false` makes `release` tag without a release page (gcd-feb1)
+
+### Changed
+- What the tool knows of GitHub is in one marked section, a host adapter registered in `HOSTS`, and a test fails when GitHub is named outside it. The key under which `check-bump` hands its token to git follows the address of `origin` (gcd-feb1)
+- `release` makes the release page after every tag is pushed, as an act of its own. One that fails still fails the run, says that the tag stays, and is made by the next run at the commit. Where `origin` is on a host without release pages known to git-semver, `release` tags and says so (gcd-feb1)
+- The commit of `check-bump` and the tags of `release` are made in the same name where git has none configured, the host's own (`github-actions[bot]`); `check-bump` used a name of git-semver's. `release` no longer writes the name into the repository's git config, and leaves one that is configured (gcd-feb1)
+- An error or a warning is an annotation in a run of GitHub Actions, and a plain line on stderr anywhere else (gcd-feb1)
+
 ## [0.8.0] - 2026-12-24
 
 ### Upgrading

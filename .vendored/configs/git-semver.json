@@ -46,7 +46,6 @@
     "version_file": "git-semver/VERSION",
     "files": [
       "git-semver/git-semver",
-      "git-semver/release",
       "git-semver/install.sh",
       "git-semver/git-host.requires.json",
       "git-semver/templates/**",

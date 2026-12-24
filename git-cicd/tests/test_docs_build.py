@@ -1216,7 +1216,7 @@ def test_subcommand_descriptions():
 # The programs the three contracts name, by package.
 PROGRAMS = {
     "git-cicd": {"git-cicd": "git-cicd"},
-    "git-semver": {"git-semver": "git-semver", "release": "release"},
+    "git-semver": {"git-semver": "git-semver"},
     "git-vendored": {
         **{name: f"templates/{name}" for name in (
             "install", "check", "remove", "audit",
@@ -1264,7 +1264,7 @@ def test_the_rows_are_what_the_programs_print(repo, tmp_path):
         counts[package] = int(re.search(
             r'<a href="#commands">Commands <span>(\d+)<', page).group(1))
         assert counts[package] == len(set(headings) - parents), package
-    assert counts == {"git-cicd": 18, "git-semver": 13, "git-vendored": 6}
+    assert counts == {"git-cicd": 18, "git-semver": 11, "git-vendored": 6}
 
 
 def colours(css):

@@ -7,10 +7,10 @@ the tag keeps; mangimangi/git-cicd is installed only by package.
 
 Each test works in a scratch copy of this repository's working tree, run
 with the installed git-semver (.vendored/pkg/git-semver/git-semver, copied
-with the tree). `git-semver tag` asks that HEAD be on the remote's default
-branch, so a local bare repository is the origin, with main pushed to it.
+with the tree). Its release asks that HEAD be on the remote's default branch, so a local bare repository is the origin, with main pushed to it.
 No network, no push to anything else, no token."""
 
+import json
 import os
 import subprocess
 import sys
@@ -58,6 +58,26 @@ def semver(repo, *args):
                           capture_output=True, text=True, env=env)
 
 
+def release(repo, bin_dir):
+    """The release job's step, as the installed git-semver ships it, started
+    by hand. git-semver before 0.9.0 asks gh for a page here too: a stand-in
+    says that there is one."""
+    bin_dir.mkdir(exist_ok=True)
+    (bin_dir / "gh").write_text("#!/bin/sh\nexit 0\n")
+    (bin_dir / "gh").chmod(0o755)
+    jobs = json.loads((repo.path / ".vendored/pkg/git-semver/jobs.json")
+                      .read_text())["jobs"]
+    (step,) = jobs["release"]["steps"]
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith(("GITHUB_", "CICD_", "VENDORED_"))
+           and k != "GH_TOKEN"}
+    env.update(CICD_TRIGGER="manual",
+               PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    return subprocess.run([step] if isinstance(step, str) else step,
+                          cwd=repo.path, capture_output=True, text=True,
+                          env=env)
+
+
 def tags(repo):
     return set(repo.git("tag", "-l").split())
 
@@ -79,7 +99,7 @@ def test_versions_are_read_per_component(scratch):
         assert package.stdout.strip() == read(scratch.path / f"{name}/VERSION")
 
 
-def test_tag_creates_the_package_tags(scratch):
+def test_release_creates_the_package_tags(scratch, tmp_path):
     """On the merge into main the release tags each component whose version
     is untagged: exactly git-cicd/v<git-cicd/VERSION>,
     git-vendored/v<git-vendored/VERSION> and git-semver/v<git-semver/VERSION>
@@ -91,13 +111,13 @@ def test_tag_creates_the_package_tags(scratch):
     for tag in expected & tags(scratch):  # made by a release already
         scratch.git("tag", "-d", tag)
     before = tags(scratch)
-    result = semver(scratch, "tag")
+    result = release(scratch, tmp_path / "bin")
     assert result.returncode == 0, result.stdout + result.stderr
     assert tags(scratch) - before == expected
     assert tags(scratch) >= before
-    again = semver(scratch, "tag")
+    again = release(scratch, tmp_path / "bin")
     assert again.returncode == 0, again.stdout + again.stderr
-    assert "No tags created" in again.stdout
+    assert "Nothing to release" in again.stdout
     assert tags(scratch) - before == expected
 
 

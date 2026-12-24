@@ -1,7 +1,7 @@
 """A config that is not valid JSON is one named error, never a traceback.
 
 Every command of git-semver that reads .vendored/configs/git-semver.json,
-and release, run as a subprocess the way CI runs them against a config with
+release among them, run as a subprocess the way CI runs them against a config with
 a typo: each exits non-zero with one line naming the file and the parse
 error (gcd-86ca.3).
 """
@@ -15,7 +15,6 @@ import pytest
 
 ROOT = Path(__file__).parent.parent
 GIT_SEMVER = str(ROOT / "git-semver")
-RELEASE = str(ROOT / "release")
 CONFIG = ".vendored/configs/git-semver.json"
 PARSE_ERROR = "Expecting value: line 2 column 1 (char 12)"
 
@@ -47,9 +46,7 @@ def _run(cwd, *cmd, **env):
     ["version"],
     ["check"],
     ["check-bump", "--base", "HEAD"],
-    ["bump", "patch", "--no-push"],
-    ["bump-all", "--since", "HEAD", "--no-push"],
-    ["tag"],
+    ["bump", "patch"],
     ["releasable"],
 ])
 def test_git_semver_names_the_file_and_the_error(repo, command):
@@ -57,20 +54,20 @@ def test_git_semver_names_the_file_and_the_error(repo, command):
     assert result.returncode == 1
     assert "Traceback" not in result.stderr
     assert result.stderr == (
-        f"Error: {CONFIG}: invalid JSON: {PARSE_ERROR}\n")
+        f"error: {CONFIG}: invalid JSON: {PARSE_ERROR}\n")
 
 
 def test_git_semver_names_a_config_given_with_config(repo):
     (repo / "other.json").write_text('{"files": [\n')
     result = _run(repo, GIT_SEMVER, "--config", "other.json", "version")
     assert result.returncode == 1
-    assert result.stderr == f"Error: other.json: invalid JSON: {PARSE_ERROR}\n"
+    assert result.stderr == f"error: other.json: invalid JSON: {PARSE_ERROR}\n"
 
 
 @pytest.mark.parametrize("trigger", ["merge", "manual"])
 def test_release_names_the_file_and_the_error(repo, trigger):
-    result = _run(repo, RELEASE, CICD_TRIGGER=trigger)
+    result = _run(repo, GIT_SEMVER, "release", CICD_TRIGGER=trigger)
     assert result.returncode == 1
     assert "Traceback" not in result.stderr
     assert result.stderr == (
-        f"Error: {CONFIG} is not valid JSON: {PARSE_ERROR}\n")
+        f"error: {CONFIG}: invalid JSON: {PARSE_ERROR}\n")

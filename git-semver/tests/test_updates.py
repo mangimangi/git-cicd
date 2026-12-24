@@ -45,7 +45,8 @@ class TestApplyUpdates:
     def test_missing_file_skipped(self, tmp_repo, capsys):
         git_semver.apply_updates({"nonexistent.txt": "file"}, "0.2.0")
         captured = capsys.readouterr()
-        assert "not found, skipping" in captured.out
+        assert "warning: " in captured.err
+        assert "not found, skipping" in captured.err
 
     def test_multiple_files(self, tmp_repo):
         (tmp_repo / "VERSION").write_text("0.1.0\n")

@@ -8,12 +8,12 @@ dynamic = ["version"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
-# Line coverage of the two shipped Python scripts, by name. `patch =
+# Line coverage of the shipped Python script, by name. `patch =
 # ["subprocess"]` (coverage 7.10+) also measures a script a test starts as a
 # subprocess; each process writes its own data file, which ci/test.sh combines.
-# ci/test.sh fails when the total or either file is below fail_under.
+# ci/test.sh fails when it is below fail_under.
 [tool.coverage.run]
-include = ["git-semver", "release"]
+include = ["git-semver"]
 patch = ["subprocess"]
 parallel = true
 
