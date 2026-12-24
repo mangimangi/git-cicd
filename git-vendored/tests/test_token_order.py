@@ -1,7 +1,7 @@
 """One order for the public read token in every git-vendored reader
 (gcd-56ee.9): GITHUB_TOKEN, then GH_TOKEN, as the installer's
 get_auth_token reads a public vendor. The Python readers are checked here:
-the installer (get_auth_token), the handover (_hv_token) and
+the installer (get_auth_token, which the handover reads with too) and
 check-vendor-contract (get_auth_token, which tries the private order first,
 then the public one). The shell readers (vendor-helpers.sh, install.sh) are
 checked by their bats tests. Every token value is a fake one the test sets.
@@ -31,7 +31,6 @@ contract = _load("vendored_contract_token_order", "check-vendor-contract")
 
 READERS = {
     "install get_auth_token": lambda: install.get_auth_token(),
-    "handover _hv_token": lambda: install._hv_token(False),
     "check-vendor-contract": lambda: contract.get_auth_token(),
 }
 

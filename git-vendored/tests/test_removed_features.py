@@ -206,7 +206,7 @@ def test_what_is_left_of_each_feature_is_ignored(repo, vendor_repo,
 class TestUnknownOptions:
     def _main(self, monkeypatch, *args):
         monkeypatch.setattr(sys, "argv", ["install", *args])
-        monkeypatch.setattr(inst, "run", lambda args, parser: None)
+        monkeypatch.setattr(inst, "run", lambda args: None)
         inst.main()
 
     def test_ignored_with_a_warning_when_handed_over_to(self, monkeypatch,

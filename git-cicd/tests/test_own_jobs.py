@@ -413,19 +413,12 @@ def test_each_manual_job_has_its_own_workflow_and_form():
                for f in form_fields(texts["remove-vendored"]).values())
 
 
-def test_semver_bumps_in_the_pull_request():
-    config = json.loads((REPO_ROOT / ".vendored/configs/git-semver.json")
-                        .read_text())
-    assert config["bump_on"] == "pull_request"
-
-
 def test_semver_files_list_every_template():
     """The package git-cicd is git-semver's component `git-cicd` (its own
     version file, changelog and tags git-cicd/vX.Y.Z); its files are what
     the package ships, every template among them. The root has no
     component: no version file, files or changelog of its own (gcd-478d.3:
-    mangimangi/git-cicd is installed only by package), only the top-level
-    bump_on, which git-semver reads for the whole config."""
+    mangimangi/git-cicd is installed only by package)."""
     config = json.loads((REPO_ROOT / ".vendored/configs/git-semver.json")
                         .read_text())
     component = config["git-cicd"]
@@ -440,8 +433,7 @@ def test_semver_files_list_every_template():
         assert f"git-cicd/{rel}" in files
     for key in ("version_file", "files", "changelog"):
         assert key not in config, key
-    assert [k for k in config if k != "bump_on"] == [
-        "git-cicd", "git-vendored", "git-semver"]
+    assert list(config) == ["git-cicd", "git-vendored", "git-semver"]
     assert not (REPO_ROOT / "VERSION").exists()
     assert not (REPO_ROOT / "install.sh").exists()
 

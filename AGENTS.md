@@ -60,7 +60,6 @@ ci/test.sh <suite>                                   # one suite: git-cicd, git-
 
 - A pull request that changes a package's files, as `.vendored/configs/git-semver.json` lists them, raises its version:
   `.vendored/pkg/git-semver/git-semver bump patch --subdir <package>`, then commit. `check-version` fails without it.
-  While the installed git-semver is older than 0.9.0, add `--no-commit`: there a plain `bump` also tags and pushes.
 - The merge tags `<package>/vX.Y.Z`.
 - It reaches `.vendored/` by the job `update-vendored`, never by the pull request that changes the package.
 

@@ -179,7 +179,7 @@ class TestReproduction:
         base, root, seen, _ = proxy
         repo = _served(vendor_repo, root)
         url = f"{base}/tool.git"
-        tags = inst.list_tags(url, PLACEHOLDER)
+        tags, _ = inst.ls_remote(url, PLACEHOLDER)
         assert tags == {"v1.0.0": repo.rev("v1.0.0"),
                         "v1.1.0": repo.rev("v1.1.0")}
         err = capsys.readouterr().err
@@ -253,7 +253,7 @@ class TestBothFail:
         _served(vendor_repo, root)
         url = f"{base}/tool.git"
         with pytest.raises(inst.VendorUnreadable):
-            inst.list_tags(url, PLACEHOLDER)
+            inst.resolve_version("tool", url, "latest", PLACEHOLDER)
         captured = capsys.readouterr()
         lines = captured.out.splitlines()
         assert captured.err == f"error: Cannot access repo: {url}\n"
@@ -295,7 +295,8 @@ class TestNoToken:
             calls.append(cmd)
             return real(cmd, *args, **kwargs)
         monkeypatch.setattr(inst.subprocess, "run", spy)
-        assert inst.ls_remote_tags(repo.url, PLACEHOLDER) == {"v1.0.0": commit}
+        assert inst.ls_remote(repo.url, PLACEHOLDER) == (
+            {"v1.0.0": commit}, None)
         assert len(calls) == 1
         assert repo.url not in inst._HEADER_REFUSED
 

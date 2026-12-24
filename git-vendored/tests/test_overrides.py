@@ -372,7 +372,7 @@ class TestInstall:
         repo, _ = make_tool(vendor_repo)
         monkeypatch.setenv(ENV, "tool=gone")
         with pytest.raises(SystemExit) as exc:
-            inst.vendor_override("tool", repo.url, "")
+            inst.resolve_version("tool", repo.url, "latest", "")
         assert exc.value.code == 1
         out = printed(capsys)
         assert f"error: {ENV}: tool=gone: " in out
