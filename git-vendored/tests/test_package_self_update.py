@@ -165,8 +165,7 @@ def test_bootstrap_installs_what_0_4_1_installs_and_registers_the_package(
          env=_env(VENDOR_CHECKOUT=str(old)))
 
     path, result = _bootstrap(suite, tmp_path)
-    assert "Installing git-vendored v0.5.0 from mangimangi/git-cicd" in \
-        result.stdout
+    assert "Installing git-vendored v0.5.0\n" in result.stdout
     manifest = ".vendored/manifests/git-vendored.files"
     # what 0.4.1 installs, and the step of update-vendored-workspace, shipped
     # since 0.7.0 (gcd-f993.1), without feedback, gone in 0.10.0 (gcd-1342)

@@ -9,56 +9,24 @@ import pytest
 ROOT = Path(__file__).parent.parent
 INSTALL_SH = ROOT / "install.sh"
 
-# Template content that install.sh would fetch from the repo
+# What install.sh copies
 TEMPLATE_CONFIG = (ROOT / "templates" / "config.json").read_text()
 TEMPLATE_SCHEMA = (ROOT / "templates" / "config.schema").read_text()
 TEMPLATE_JOBS = (ROOT / "templates" / "jobs.json").read_text()
 CORE_SCRIPT = (ROOT / "git-semver").read_text()
-RELEASE_SCRIPT = (ROOT / "release").read_text()
 HOST_REQUIRES = (ROOT / "git-host.requires.json").read_text()
 
 
-def _stub_install_sh(tmp_path: Path) -> Path:
-    """Create a modified install.sh that fetches from local files instead of GitHub.
-
-    Replaces the fetch_file function with one that copies from a local
-    'repo' directory, avoiding any network calls.
-    """
-    repo_dir = tmp_path / "repo"
-    repo_dir.mkdir()
-
-    # Populate the local repo mirror with template files
-    (repo_dir / "git-semver").write_text(CORE_SCRIPT)
-    (repo_dir / "release").write_text(RELEASE_SCRIPT)
-    (repo_dir / "git-host.requires.json").write_text(HOST_REQUIRES)
-    templates = repo_dir / "templates"
-    templates.mkdir()
-    (templates / "config.json").write_text(TEMPLATE_CONFIG)
-    (templates / "config.schema").write_text(TEMPLATE_SCHEMA)
-    (templates / "jobs.json").write_text(TEMPLATE_JOBS)
-
-    # Read original install.sh and replace fetch_file with local copy
-    original = INSTALL_SH.read_text()
-    stub_fetch = f'''fetch_file() {{
-    local repo_path="$1"
-    local dest="$2"
-    cp "{repo_dir}/$repo_path" "$dest"
-}}'''
-    # Replace the fetch_file function (from 'fetch_file()' to the closing '}')
-    import re
-    modified = re.sub(
-        r'^fetch_file\(\) \{.*?^\}',
-        stub_fetch,
-        original,
-        flags=re.MULTILINE | re.DOTALL,
-    )
-    stub_script = tmp_path / "install.sh"
-    stub_script.write_text(modified)
-    stub_script.chmod(0o755)
-    return stub_script
+@pytest.fixture(autouse=True)
+def _as_git_vendored_runs_it(monkeypatch):
+    """install.sh is given this checkout of the repository, and nothing else
+    of git-vendored's."""
+    for key in [k for k in os.environ if k.startswith("VENDOR_")]:
+        monkeypatch.delenv(key)
+    monkeypatch.setenv("VENDOR_CHECKOUT", str(ROOT.parent))
 
 
-def _run_install(tmp_path: Path, install_script: Path, version: str = "1.2.3",
+def _run_install(tmp_path: Path, version: str = "1.2.3",
                  env: dict | None = None) -> subprocess.CompletedProcess:
     """Run the install script in a temporary project directory."""
     project = tmp_path / "project"
@@ -69,7 +37,7 @@ def _run_install(tmp_path: Path, install_script: Path, version: str = "1.2.3",
     if env:
         run_env.update(env)
     return subprocess.run(
-        ["bash", str(install_script), version],
+        ["bash", str(INSTALL_SH), version],
         cwd=project,
         capture_output=True,
         text=True,
@@ -81,8 +49,7 @@ class TestInstallFreshProject:
     """Tests for installing into a project with no prior git-semver."""
 
     def test_creates_install_directory_and_files(self, tmp_path):
-        script = _stub_install_sh(tmp_path)
-        result = _run_install(tmp_path, script)
+        result = _run_install(tmp_path)
         project = tmp_path / "project"
 
         assert result.returncode == 0, f"stderr: {result.stderr}"
@@ -93,8 +60,7 @@ class TestInstallFreshProject:
         assert not (project / ".vendored/pkg/git-semver" / ".version").exists()
 
     def test_core_script_is_executable(self, tmp_path):
-        script = _stub_install_sh(tmp_path)
-        _run_install(tmp_path, script)
+        _run_install(tmp_path)
         project = tmp_path / "project"
 
         mode = (project / ".vendored/pkg/git-semver" / "git-semver").stat().st_mode
@@ -104,8 +70,7 @@ class TestInstallFreshProject:
         assert mode & 0o111, "release should be executable"
 
     def test_installs_config_schema(self, tmp_path):
-        script = _stub_install_sh(tmp_path)
-        result = _run_install(tmp_path, script)
+        result = _run_install(tmp_path)
         project = tmp_path / "project"
 
         assert result.returncode == 0, f"stderr: {result.stderr}"
@@ -118,11 +83,9 @@ class TestInstallFreshProject:
         assert "changelog" in schema["fields"]
 
     def test_output_reports_success(self, tmp_path):
-        script = _stub_install_sh(tmp_path)
-        result = _run_install(tmp_path, script, version="1.0.0")
+        result = _run_install(tmp_path, version="1.0.0")
 
         assert "Installing git-semver v1.0.0" in result.stdout
-        assert "Installed git-semver v1.0.0" in result.stdout
         assert "Done! git-semver v1.0.0 installed." in result.stdout
 
 
@@ -130,7 +93,6 @@ class TestInstallExistingProject:
     """Tests for re-installing / upgrading when files already exist."""
 
     def test_preserves_existing_config(self, tmp_path):
-        script = _stub_install_sh(tmp_path)
         project = tmp_path / "project"
         project.mkdir()
 
@@ -140,7 +102,7 @@ class TestInstallExistingProject:
         (configs_dir / "git-semver.json").write_text('{"files": ["src/**"]}\n')
 
         result = subprocess.run(
-            ["bash", str(script), "1.2.3"],
+            ["bash", str(INSTALL_SH), "1.2.3"],
             cwd=project,
             capture_output=True,
             text=True,
@@ -151,7 +113,6 @@ class TestInstallExistingProject:
         assert (configs_dir / "git-semver.json").read_text() == '{"files": ["src/**"]}\n'
 
     def test_always_updates_core_script(self, tmp_path):
-        script = _stub_install_sh(tmp_path)
         project = tmp_path / "project"
         project.mkdir()
 
@@ -161,7 +122,7 @@ class TestInstallExistingProject:
         (semver_dir / "git-semver").write_text("old script")
 
         result = subprocess.run(
-            ["bash", str(script), "2.0.0"],
+            ["bash", str(INSTALL_SH), "2.0.0"],
             cwd=project,
             capture_output=True,
             text=True,
@@ -177,12 +138,11 @@ class TestInstallUsage:
     """Tests for argument handling."""
 
     def test_fails_without_version_arg(self, tmp_path):
-        script = _stub_install_sh(tmp_path)
         project = tmp_path / "project"
         project.mkdir()
 
         result = subprocess.run(
-            ["bash", str(script)],
+            ["bash", str(INSTALL_SH)],
             cwd=project,
             capture_output=True,
             text=True,
@@ -197,43 +157,25 @@ class TestV2EnvVars:
     """Tests for v2 contract environment variable support."""
 
     def test_vendor_ref_used_for_version(self, tmp_path):
-        script = _stub_install_sh(tmp_path)
-        result = _run_install(tmp_path, script, version="ignored",
+        result = _run_install(tmp_path, version="ignored",
                               env={"VENDOR_REF": "3.0.0"})
 
         assert result.returncode == 0, f"stderr: {result.stderr}"
         assert "Installing git-semver v3.0.0" in result.stdout
 
     def test_vendor_ref_fallback_to_positional(self, tmp_path):
-        script = _stub_install_sh(tmp_path)
-        result = _run_install(tmp_path, script, version="1.5.0")
+        result = _run_install(tmp_path, version="1.5.0")
 
         assert result.returncode == 0, f"stderr: {result.stderr}"
         assert "Installing git-semver v1.5.0" in result.stdout
 
-    def test_vendor_repo_used_for_repo(self, tmp_path):
-        script = _stub_install_sh(tmp_path)
-        result = _run_install(tmp_path, script,
-                              env={"VENDOR_REPO": "myorg/my-semver"})
-
-        assert result.returncode == 0, f"stderr: {result.stderr}"
-        assert "from myorg/my-semver" in result.stdout
-
-    def test_vendor_repo_fallback_to_default(self, tmp_path):
-        script = _stub_install_sh(tmp_path)
-        result = _run_install(tmp_path, script)
-
-        assert result.returncode == 0, f"stderr: {result.stderr}"
-        assert "from mangimangi/git-cicd" in result.stdout
-
     def test_vendor_install_dir_for_code_files(self, tmp_path):
-        script = _stub_install_sh(tmp_path)
         project = tmp_path / "project"
         project.mkdir(exist_ok=True)
 
         custom_dir = ".vendored/pkg/git-semver"
         result = subprocess.run(
-            ["bash", str(script), "1.2.3"],
+            ["bash", str(INSTALL_SH), "1.2.3"],
             cwd=project,
             capture_output=True,
             text=True,
@@ -249,7 +191,6 @@ class TestV2EnvVars:
 
     def test_vendor_install_dir_required(self, tmp_path):
         """VENDOR_INSTALL_DIR is required by v2 contract."""
-        script = _stub_install_sh(tmp_path)
         project = tmp_path / "project"
         project.mkdir(exist_ok=True)
 
@@ -258,7 +199,7 @@ class TestV2EnvVars:
         env.pop("VENDOR_INSTALL_DIR", None)
 
         result = subprocess.run(
-            ["bash", str(script), "1.2.3"],
+            ["bash", str(INSTALL_SH), "1.2.3"],
             cwd=project,
             capture_output=True,
             text=True,
@@ -273,13 +214,12 @@ class TestV2Manifest:
     """Tests for VENDOR_MANIFEST emission."""
 
     def test_manifest_written_when_env_var_set(self, tmp_path):
-        script = _stub_install_sh(tmp_path)
         project = tmp_path / "project"
         project.mkdir(exist_ok=True)
         manifest_path = tmp_path / "manifest.txt"
 
         result = subprocess.run(
-            ["bash", str(script), "1.2.3"],
+            ["bash", str(INSTALL_SH), "1.2.3"],
             cwd=project,
             capture_output=True,
             text=True,
@@ -300,8 +240,7 @@ class TestV2Manifest:
         assert not [line for line in lines if line.startswith(".github/")]
 
     def test_manifest_not_written_when_env_var_unset(self, tmp_path):
-        script = _stub_install_sh(tmp_path)
-        result = _run_install(tmp_path, script)
+        result = _run_install(tmp_path)
 
         assert result.returncode == 0, f"stderr: {result.stderr}"
         # No manifest file should exist anywhere
@@ -309,13 +248,12 @@ class TestV2Manifest:
         assert not list(project.glob("*manifest*"))
 
     def test_manifest_excludes_config(self, tmp_path):
-        script = _stub_install_sh(tmp_path)
         project = tmp_path / "project"
         project.mkdir(exist_ok=True)
         manifest_path = tmp_path / "manifest.txt"
 
         result = subprocess.run(
-            ["bash", str(script), "1.2.3"],
+            ["bash", str(INSTALL_SH), "1.2.3"],
             cwd=project,
             capture_output=True,
             text=True,
@@ -328,14 +266,13 @@ class TestV2Manifest:
         assert "config.json" not in content
 
     def test_manifest_with_custom_install_dir(self, tmp_path):
-        script = _stub_install_sh(tmp_path)
         project = tmp_path / "project"
         project.mkdir(exist_ok=True)
         manifest_path = tmp_path / "manifest.txt"
 
         custom_dir = ".vendored/pkg/git-semver"
         result = subprocess.run(
-            ["bash", str(script), "1.2.3"],
+            ["bash", str(INSTALL_SH), "1.2.3"],
             cwd=project,
             capture_output=True,
             text=True,
@@ -356,7 +293,6 @@ class TestV2NoSelfRegistration:
 
     def test_no_vendored_config_modification(self, tmp_path):
         """install.sh should not modify .vendored/config.json (vendor registry)."""
-        script = _stub_install_sh(tmp_path)
         project = tmp_path / "project"
         project.mkdir(exist_ok=True)
 
@@ -367,7 +303,7 @@ class TestV2NoSelfRegistration:
         (vendored_dir / "config.json").write_text(original_content)
 
         result = subprocess.run(
-            ["bash", str(script), "1.2.3"],
+            ["bash", str(INSTALL_SH), "1.2.3"],
             cwd=project,
             capture_output=True,
             text=True,
@@ -434,7 +370,6 @@ class TestDefaultConfig:
         assert protected == [".vendored/pkg/git-semver/**"]
 
     def test_fresh_install_writes_nothing_under_github(self, tmp_path):
-        script = _stub_install_sh(tmp_path)
-        result = _run_install(tmp_path, script)
+        result = _run_install(tmp_path)
         assert result.returncode == 0, result.stderr
         assert not (tmp_path / "project" / ".github").exists()

@@ -88,6 +88,11 @@ A runner's machine needs Python 3.11 or later and git. The rest is in the workfl
 
 ## Outside the tool
 
-- `install.sh` downloads git-cicd from GitHub, unless git-vendored hands it the files.
+- `gh`, GitHub's command line, is still needed for two things in the three packages:
+  - git-vendored's `.vendored/install --pr` and `.vendored/remove --pr` open and update their pull request with it, and
+    so do the jobs `update-vendored` and `remove-vendored` that run them;
+  - git-semver's `release` makes the release page of a tag with it.
+- Installing a package takes git and a checkout: its `install.sh` copies its files from the checkout git-vendored hands
+  it.
 - The [shipped job](include.md#the-jobs-git-cicd-ships) `publish-docs` pushes with git only. Serving the branch as a
   site is [the host's setting](site.md).

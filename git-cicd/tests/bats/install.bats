@@ -1,7 +1,6 @@
 #!/usr/bin/env bats
 # git-cicd/install.sh: what it writes where, on a first install and on an upgrade.
-# fetch_file is replaced by a copy from this checkout (a local mirror), as
-# tests/test_install.py's stub_install_sh does; nothing is downloaded.
+# It is run from this checkout, as git-vendored runs it.
 
 load helper
 
@@ -9,21 +8,8 @@ INSTALL_DIR=.vendored/pkg/git-cicd
 
 setup() {
     common_setup
-    python3 - "$ROOT/install.sh" "$BATS_TEST_TMPDIR/install.sh" "$ROOT" <<'PY'
-import re, sys
-source, dest, mirror = sys.argv[1:]
-text = open(source).read()
-stub = ('fetch_file() {\n    local repo_path="$1"\n    local dest="$2"\n'
-        f'    echo "fetch $TAG $repo_path" >> "$LOG"\n'
-        f'    cp "{mirror}/$repo_path" "$dest"\n}}')
-modified = re.sub(r"^fetch_file\(\) \{.*?^\}", lambda m: stub, text,
-                  flags=re.MULTILINE | re.DOTALL)
-assert modified != text
-open(dest, "w").write(modified)
-PY
-    INSTALL="$BATS_TEST_TMPDIR/install.sh"
-    # the version an install says: git-cicd's at the commit (its VERSION)
-    VERSION="$(cat "$ROOT/VERSION")"
+    INSTALL="$ROOT/install.sh"
+    export VENDOR_CHECKOUT="$REPO_ROOT"
     MANIFEST="$BATS_TEST_TMPDIR/manifest"
     export VENDOR_INSTALL_DIR="$INSTALL_DIR" VENDOR_MANIFEST="$MANIFEST"
 }
@@ -35,9 +21,9 @@ install() {
 @test "a first install writes the tool, templates, config, schema and workflows" {
     install v1.2.3
     [ "$status" -eq 0 ]
-    [[ "$output" == "Installing git-cicd v$VERSION from mangimangi/git-cicd"* ]]
+    [[ "$output" == "Installing git-cicd v1.2.3"* ]]
     [[ "$output" == *"Created .vendored/configs/git-cicd.json (declare your jobs, then run $INSTALL_DIR/git-cicd generate)"* ]]
-    [[ "$output" == *"Done! git-cicd v$VERSION installed." ]]
+    [[ "$output" == *"Done! git-cicd v1.2.3 installed." ]]
     [ -x "$INSTALL_DIR/git-cicd" ]
     cmp "$ROOT/git-cicd" "$INSTALL_DIR/git-cicd"
     cmp "$ROOT/git-host.requires.json" "$INSTALL_DIR/git-host.requires.json"
@@ -80,12 +66,10 @@ install() {
     ! grep -q '^\.github/workflows/' "$MANIFEST"
 }
 
-@test "VENDOR_REF names the tag over the argument" {
+@test "VENDOR_REF names the version over the argument" {
     VENDOR_REF=v2.0.0 install 1.0.0
     [ "$status" -eq 0 ]
-    grep -qx "fetch git-cicd/v2.0.0 git-cicd" "$LOG"
-    ! grep -q "fetch git-cicd/v1.0.0" "$LOG"
-    [[ "$output" == "Installing git-cicd v$VERSION from mangimangi/git-cicd"* ]]
+    [[ "$output" == "Installing git-cicd v2.0.0"$'\n'* ]]
 }
 
 @test "an upgrade replaces the code, keeps the config and regenerates" {

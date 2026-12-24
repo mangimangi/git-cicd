@@ -1,89 +1,44 @@
 #!/bin/bash
-# vendor-helpers.sh — Shell helper library for vendor install.sh scripts.
+# vendor-helpers.sh - Shell helper library for vendor install.sh scripts.
 #
-# Provides fetch_file and fetch_dir functions that handle download, auth,
-# and manifest emission so vendor install scripts don't duplicate this logic.
+# fetch_file and fetch_dir copy files from the vendor's checkout and list
+# them in the manifest. They need the checkout and nothing else: no network,
+# no token. Without one they fail, in one line.
 #
-# Two modes:
-#   checkout mode - VENDOR_CHECKOUT is set to a directory (the framework
-#                   fetched the vendor with git at VENDOR_REF): files are
-#                   copied from it. No gh, no curl, no token.
-#   fallback mode - VENDOR_CHECKOUT unset or empty (an installer run by hand,
-#                   or an older framework): gh api, then curl on
-#                   raw.githubusercontent.com, as before.
-# Either way a file gets its content only: its mode is the umask default,
-# and executable only through `fetch_file ... +x`.
+# Usage in a vendor's install.sh:
+#   source "$VENDOR_LIB"
+#   fetch_file src/tool.py "$VENDOR_INSTALL_DIR/tool.py" +x
+#   fetch_dir  src/templates "$VENDOR_INSTALL_DIR/templates"
 #
-# Usage in vendor install.sh:
-#   source "$VENDOR_LIB" 2>/dev/null || {
-#       fetch_file() { curl -fsSL ...; }  # inline fallback
-#   }
+# What a vendor's script may rely on:
+#   - the two functions, their arguments and what they write, as described at
+#     each below; a name that starts with _vendor_ is internal;
+#   - a file gets its content only: its mode is the umask default, and
+#     executable only through `fetch_file ... +x`;
+#   - a failure returns nonzero with one line on stderr, so it ends a script
+#     that runs under `set -e` (sourcing this file sets `set -euo pipefail`).
 #
-# Environment (set by the framework before sourcing):
-#   VENDOR_CHECKOUT  - Absolute path of the vendor checkout at VENDOR_REF
-#                      (optional; selects checkout mode)
-#   VENDOR_REPO      - The vendor's repo as configured (owner/repo in
-#                      fallback mode)
-#   VENDOR_REF       - Git ref to fetch files at (a package's full tag,
-#                      <name>/vX.Y.Z, for a package vendor)
+# Environment (git-vendored sets it before it runs install.sh):
+#   VENDOR_CHECKOUT  - The vendor's repository checked out at the version (its
+#                      root, also for a package). Required
 #   VENDOR_PACKAGE   - The package's name for a package vendor (unset for a
 #                      repository's root vendor): fetch_file and fetch_dir
 #                      then read a relative repo path under <name>/, so a
 #                      package's install.sh is written as a root one is
-#   VENDOR_MANIFEST  - Path to write the file manifest to
-#   VENDOR_INSTALL_DIR - Target directory for vendor files (optional)
-#   CICD_READ_TOKEN  - Token that reads private repos (optional; first choice)
-#   CICD_WRITE_TOKEN - Token that may also write (optional; second choice)
-#   GITHUB_TOKEN     - Auth token (optional; used when none of the above is set)
-#   GH_TOKEN         - Auth token (optional; last choice)
-#   This is the installer's token order (git-vendored's docs/tokens.md).
+#   VENDOR_MANIFEST  - Path of the file manifest to append to (optional)
 set -euo pipefail
 
 # ── Internal helpers ─────────────────────────────────────────────────────
 
-_vendor_token() {
-    # The token the fallback mode reads with, in the installer's order: a
-    # private vendor's (CICD_READ_TOKEN, then CICD_WRITE_TOKEN), then a
-    # public one's (GITHUB_TOKEN, then GH_TOKEN). gh is handed this token as
-    # GH_TOKEN, so it does not pick its own (it prefers GH_TOKEN).
-    echo "${CICD_READ_TOKEN:-${CICD_WRITE_TOKEN:-${GITHUB_TOKEN:-${GH_TOKEN:-}}}}"
-}
-
-_vendor_auth_header() {
-    local token
-    token="$(_vendor_token)"
-    if [ -n "$token" ]; then
-        echo "Authorization: token $token"
-    fi
-}
-
 _vendor_path() {
     # A repo path as the vendor's installer names it, resolved in the
-    # repository: under <name>/ for a package vendor (VENDOR_PACKAGE).
-    if [ -n "${VENDOR_PACKAGE:-}" ]; then
-        printf '%s/%s\n' "$VENDOR_PACKAGE" "$1"
-    else
-        printf '%s\n' "$1"
-    fi
-}
-
-_vendor_checkout_mode() {
-    # True when the framework gave a vendor checkout to copy from.
-    [ -n "${VENDOR_CHECKOUT:-}" ] && [ -d "$VENDOR_CHECKOUT" ]
-}
-
-_vendor_copy() {
-    # Copy a single file from the vendor checkout: content only, so the
-    # mode is what a download gives, not the checkout's.
-    # Args: <repo_path> <dest_path>
-    local src="$VENDOR_CHECKOUT/$1"
-    local dest="$2"
-    if [ -L "$src" ] || [ ! -f "$src" ]; then
-        echo "Error: $1 not found in the vendor checkout" >&2
+    # checkout: under <name>/ for a package vendor (VENDOR_PACKAGE). Fails
+    # without a checkout.
+    if [ ! -d "${VENDOR_CHECKOUT:-}" ]; then
+        echo "Error: VENDOR_CHECKOUT is '${VENDOR_CHECKOUT:-}', not a directory: a vendor's install.sh copies from a checkout of its repository. Run it with: .vendored/install <vendor>" >&2
         return 1
     fi
-    mkdir -p "$(dirname "$dest")"
-    cat "$src" > "$dest"
+    printf '%s\n' "${VENDOR_PACKAGE:+$VENDOR_PACKAGE/}$1"
 }
 
 _vendor_list_dir() {
@@ -107,95 +62,75 @@ _vendor_is_empty_dir() {
     [ "${#entries[@]}" -eq 0 ]
 }
 
-_vendor_download() {
-    # Download a single file from the vendor repo.
-    # Args: <repo_path> <dest_path>, repo_path already resolved
-    # (_vendor_path): the ref, a package's full tag, is passed as given.
-    local repo_path="$1"
-    local dest="$2"
-
-    if _vendor_checkout_mode; then
-        _vendor_copy "$repo_path" "$dest"
-        return
+_vendor_fetch_file() {
+    # fetch_file for a resolved repo path. Failures return explicitly: set -e
+    # does not apply when the caller tests the result.
+    local src="$VENDOR_CHECKOUT/$1"
+    local local_path="$2"
+    if [ -L "$src" ] || [ ! -f "$src" ]; then
+        echo "Error: $1 not found in the vendor checkout" >&2
+        return 1
     fi
-
-    # Fallback mode (no checkout given): GitHub API, then raw.githubusercontent.com
-    local repo="${VENDOR_REPO:?VENDOR_REPO not set}"
-    local ref="${VENDOR_REF:?VENDOR_REF not set}"
-    local auth_header
-    auth_header="$(_vendor_auth_header)"
-
-    mkdir -p "$(dirname "$dest")"
-
-    # Try gh API first (handles private repos well), fall back to curl.
-    # gh can fail due to bad creds, rate limits, or missing config — curl
-    # is the reliable fallback.
-    if [ -n "$auth_header" ] && command -v gh &>/dev/null; then
-        local gh_content
-        if gh_content=$(GH_TOKEN="$(_vendor_token)" gh api "repos/$repo/contents/$repo_path?ref=$ref" --jq '.content' 2>/dev/null); then
-            echo "$gh_content" | base64 -d > "$dest"
-            return 0
-        fi
+    mkdir -p "$(dirname "$local_path")" || return
+    cat "$src" > "$local_path" || return
+    if [ "${3:-}" = "+x" ]; then
+        chmod +x "$local_path" || return
     fi
-
-    if [ -n "$auth_header" ]; then
-        curl -fsSL -H "$auth_header" \
-            "https://raw.githubusercontent.com/$repo/$ref/$repo_path" \
-            -o "$dest"
-    else
-        curl -fsSL \
-            "https://raw.githubusercontent.com/$repo/$ref/$repo_path" \
-            -o "$dest"
+    if [ -n "${VENDOR_MANIFEST:-}" ]; then
+        echo "$local_path" >> "$VENDOR_MANIFEST"
     fi
 }
 
-_vendor_manifest_append() {
-    # Append a path to the manifest file.
-    local path="$1"
-    local manifest="${VENDOR_MANIFEST:-}"
-    if [ -n "$manifest" ]; then
-        echo "$path" >> "$manifest"
+_vendor_fetch_dir() {
+    # fetch_dir for a resolved repo path.
+    local repo_path="${1%/}"
+    local local_path="$2"
+    local src="$VENDOR_CHECKOUT/$repo_path"
+    local entry name
+    if [ -L "$src" ] || [ ! -d "$src" ]; then
+        echo "Error: directory $repo_path not found in the vendor checkout" >&2
+        return 1
     fi
+    mkdir -p "$local_path" || return
+    while IFS= read -r -d '' entry; do
+        name="${entry##*/}"
+        [ "$name" = ".git" ] && continue
+        [ -L "$entry" ] && continue
+        if [ -d "$entry" ]; then
+            # A submodule is a gitlink: initialized it holds .git,
+            # uninitialized it is empty (git tracks no empty directory).
+            [ -e "$entry/.git" ] && continue
+            _vendor_is_empty_dir "$entry" && continue
+            _vendor_fetch_dir "$repo_path/$name" "$local_path/$name" || return
+        elif [ -f "$entry" ]; then
+            _vendor_fetch_file "$repo_path/$name" "$local_path/$name" || return
+        fi
+    done < <(_vendor_list_dir "$src")
 }
 
 # ── Public API ───────────────────────────────────────────────────────────
 
 fetch_file() {
-    # Download a single file from the vendor repo.
+    # Copy a single file from the vendor's checkout.
     #
     # Usage: fetch_file <repo_path> <local_path> [+x]
     #
     # Args:
     #   repo_path  - Path within the vendor repo (e.g., "prl.py")
     #   local_path - Destination path relative to repo root (e.g., "$VENDOR_INSTALL_DIR/prl.py")
-    #   +x         - Optional: make the file executable after download
+    #   +x         - Optional: make the file executable
     #
     # Side effects:
     #   - Creates parent directories as needed
     #   - Appends local_path to $VENDOR_MANIFEST
     local repo_path
-    repo_path="$(_vendor_path "$1")"
+    repo_path="$(_vendor_path "$1")" || return
     _vendor_fetch_file "$repo_path" "$2" "${3:-}"
 }
 
-_vendor_fetch_file() {
-    # fetch_file for a resolved repo path.
-    local repo_path="$1"
-    local local_path="$2"
-    local make_exec="${3:-}"
-
-    # Explicit: set -e does not apply when the caller tests the result.
-    _vendor_download "$repo_path" "$local_path" || return
-
-    if [ "$make_exec" = "+x" ]; then
-        chmod +x "$local_path"
-    fi
-
-    _vendor_manifest_append "$local_path"
-}
-
 fetch_dir() {
-    # Download a directory tree from the vendor repo.
+    # Copy a directory tree from the vendor's checkout: regular files and
+    # directories; .git, symlinks and submodules are skipped.
     #
     # Usage: fetch_dir <repo_path> <local_path>
     #
@@ -205,67 +140,8 @@ fetch_dir() {
     #
     # Side effects:
     #   - Creates the local directory tree
-    #   - Appends each downloaded file to $VENDOR_MANIFEST
-    #
-    # Checkout mode walks $VENDOR_CHECKOUT/<repo_path>: regular files are
-    # fetched, directories recursed into; .git, symlinks and submodules are
-    # skipped (the API mode handles only files and directories).
-    # Fallback mode requires the gh CLI (GitHub API lists the directory).
+    #   - Appends each file's destination to $VENDOR_MANIFEST
     local repo_path
-    repo_path="$(_vendor_path "$1")"
+    repo_path="$(_vendor_path "$1")" || return
     _vendor_fetch_dir "$repo_path" "$2"
-}
-
-_vendor_fetch_dir() {
-    # fetch_dir for a resolved repo path; recursion stays resolved (the
-    # API mode's entries carry full repo paths).
-    local repo_path="$1"
-    local local_path="$2"
-
-    if _vendor_checkout_mode; then
-        local src="$VENDOR_CHECKOUT/$repo_path"
-        if [ -L "$src" ] || [ ! -d "$src" ]; then
-            echo "Error: failed to list directory $repo_path from ${VENDOR_REPO:-the vendor checkout}" >&2
-            return 1
-        fi
-        mkdir -p "$local_path"
-        local entry name
-        while IFS= read -r -d '' entry; do
-            name="${entry##*/}"
-            [ "$name" = ".git" ] && continue
-            [ -L "$entry" ] && continue
-            if [ -d "$entry" ]; then
-                # A submodule is a gitlink: initialized it holds .git,
-                # uninitialized it is empty (git tracks no empty directory).
-                [ -e "$entry/.git" ] && continue
-                _vendor_is_empty_dir "$entry" && continue
-                _vendor_fetch_dir "${repo_path%/}/$name" "$local_path/$name" || return 1
-            elif [ -f "$entry" ]; then
-                _vendor_fetch_file "${repo_path%/}/$name" "$local_path/$name" || return 1
-            fi
-        done < <(_vendor_list_dir "$src")
-        return 0
-    fi
-
-    local repo="${VENDOR_REPO:?VENDOR_REPO not set}"
-    local ref="${VENDOR_REF:?VENDOR_REF not set}"
-
-    mkdir -p "$local_path"
-
-    # Use gh API to list directory contents
-    local entries
-    entries=$(GH_TOKEN="$(_vendor_token)" gh api "repos/$repo/contents/$repo_path?ref=$ref" \
-        --jq '.[] | "\(.type)\t\(.path)\t\(.name)"' 2>/dev/null) || {
-        echo "Error: failed to list directory $repo_path from $repo" >&2
-        return 1
-    }
-
-    while IFS=$'\t' read -r type path name; do
-        [ -z "$type" ] && continue
-        if [ "$type" = "file" ]; then
-            _vendor_fetch_file "$path" "$local_path/$name"
-        elif [ "$type" = "dir" ]; then
-            _vendor_fetch_dir "$path" "$local_path/$name"
-        fi
-    done <<< "$entries"
 }

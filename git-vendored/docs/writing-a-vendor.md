@@ -49,7 +49,7 @@ When it fails, the vendor's config and registry are put back as they were.
 | `VENDOR_LIB` | the helper library |
 | `VENDOR_REPO` | the repository's address, as registered |
 | `VENDOR_PACKAGE` | the package's name; unset without one |
-| `GH_TOKEN` | the token the vendor was read with, for an installer that downloads by itself |
+| `GH_TOKEN` | the token the vendor was read with |
 
 The version is also the first argument.
 
@@ -64,8 +64,8 @@ They copy from the checkout, create directories and add each file to the manifes
 `<name>/`. A file gets the default mode, whatever its mode in the vendor's repository; `+x` makes it executable.
 `fetch_dir` skips symlinks and submodules. A path that is not there is an error.
 
-Without `VENDOR_CHECKOUT`, when the installer is run by hand, they download from GitHub: with a token through `gh`, else
-with `curl`. `fetch_dir` then needs `gh`.
+They need the checkout and nothing else, neither the network nor a token. Without `VENDOR_CHECKOUT` they fail in one
+line, so an installer run by hand is given one: a clone of the vendor at the version.
 
 ## The registry
 

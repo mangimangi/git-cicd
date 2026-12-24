@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.11.0] - 2026-12-24
+
+### Upgrading
+- Nothing to do for a repository that installs through git-vendored. The bootstrap in the README is unchanged.
+- A vendor's `install.sh` that calls `fetch_file` or `fetch_dir` works as before under `.vendored/install`, which always hands it a checkout. Run by hand it needs `VENDOR_CHECKOUT`, a clone of the vendor at the version.
+
+### Removed
+- `install.sh` downloads nothing: the fallbacks to `gh api` and `curl`, their tokens, and every host address are gone. Without `VENDOR_CHECKOUT` it stops in one line that says how it is run. `VENDOR_REPO` (or the second argument) only names the repository a first install registers (gcd-e329)
+- The helper library's downloads: `fetch_file` and `fetch_dir` copy from the checkout, or fail in one line (gcd-e329)
+- `install.sh` no longer asks the remote for a tag's commit: `.commit` is the checkout's HEAD, else a commit id given as the version, else it is not recorded, which one line says (gcd-e329)
+
+### Changed
+- `install.sh` fails when the checkout lacks a workflow template it is to install, as for every other file; before, it left the workflow out silently (gcd-e329)
+- `install.sh` refuses a retired repository by its name on any host, no longer on GitHub only (gcd-e329)
+
 ## [0.10.1] - 2026-12-24
 
 ### Changed
