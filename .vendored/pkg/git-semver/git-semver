@@ -24,7 +24,7 @@ Subcommands:
                                      no commit it cannot push; --fix commits
                                      anyway)
 
-Config: .vendored/configs/git-semver.json (see README for schema)
+Config: .vendored/configs/git-semver.json (see docs/config.md)
 """
 
 import argparse
@@ -484,7 +484,7 @@ def bump_component(config, subdir=None, bump_type="patch", description=None):
 # ── Labels ──────────────────────────────────────────────────────────────────
 #
 # release-labels.json, at the repository root, says what the publisher
-# knows about released versions (README "Labels (release-labels.json)").
+# knows about released versions (docs/labels.md).
 # Reading is strict about structure and tolerant about content: an unknown
 # label name, label field or top-level key is kept and written back as read.
 

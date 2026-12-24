@@ -6,16 +6,15 @@ protected vendor files. Skips checking when the PR branch matches a vendor's
 install_branch prefix, or is the installer's multi-vendor branch
 (chore/install-vendors). A vendor's install_branch and allowed are read
 from its registry at the base ref when it is registered there (from the
-head's when it is new on the branch), and its .registry, .deps and
-.post-installed manifests are protected, so a branch cannot widen its own
-exemptions.
+head's when it is new on the branch), and its .registry is protected, so a
+branch cannot widen its own exemptions.
 
 Outside the vendor's install (and removal) branch, a change to its .registry
 is a violation only when a vendor-owned field differs from the base's
 (VENDOR_OWNED_FIELDS, read from the installer beside this script; a field in
 neither set counts as vendor-owned), or when the head's is not valid JSON or
 is deleted. Changing only the repository's own fields (REPO_OWNED_FIELDS:
-private, automerge, dependency_mode) is allowed. The message names the file
+private, automerge) is allowed. The message names the file
 and the fields.
 
 The vendor set is read from the base ref too. A vendor registered at the
@@ -152,8 +151,8 @@ def _read_registry(vendor_name, ref=None):
 # ── Registry fields: which a branch may change ────────────────────────────
 #
 # A vendor's .registry holds the vendor's fields (its identity, files and
-# exemptions) beside the repository's own choices (private, automerge,
-# dependency_mode). The installer defines the two sets; the check reads that
+# exemptions) beside the repository's own choices (private,
+# automerge). The installer defines the two sets; the check reads that
 # one definition from the installer shipped beside it, never a copy.
 
 INSTALLER_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -463,9 +462,6 @@ def get_protected_files(vendor_name, vendor_config, ref=None):
         # The registry holds the vendor's own exemptions (allowed,
         # install_branch): a branch must not widen them
         protected.append(os.path.join(MANIFESTS_DIR, f"{vendor_name}.registry"))
-        protected.append(os.path.join(MANIFESTS_DIR, f"{vendor_name}.deps"))
-        protected.append(
-            os.path.join(MANIFESTS_DIR, f"{vendor_name}.post-installed"))
         schema_path = os.path.join(MANIFESTS_DIR, f"{vendor_name}.schema")
         if _read_text(schema_path, ref) is not None:
             protected.append(schema_path)
