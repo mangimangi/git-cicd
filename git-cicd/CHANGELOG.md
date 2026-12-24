@@ -2,6 +2,17 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.19.0] - 2026-12-24
+
+### Upgrading
+- Nothing to do for a repository that installs through git-vendored. `install.sh` run by hand needs `VENDOR_CHECKOUT`, a checkout of `mangimangi/git-cicd` at the version.
+
+### Removed
+- `install.sh` downloads nothing: the fallbacks to `gh api` and `curl`, the tokens and `VENDOR_REPO` they read, and every host address are gone. Without `VENDOR_CHECKOUT` it stops in one line that says how it is run (gcd-e329)
+
+### Changed
+- `install.sh` says the version it was given, no longer the one in the checkout's `VERSION`; for an override that is the commit. A `VENDOR_PACKAGE` naming another package is refused (gcd-e329)
+
 ## [0.18.0] - 2026-12-24
 
 ### Upgrading

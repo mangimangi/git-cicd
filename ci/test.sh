@@ -36,7 +36,8 @@
 #                 (test_package_install installs through them, test_cicd_jobs);
 #                 .vendored/pkg/git-cicd/ and .github/workflows/
 #                 (test_cicd_jobs runs the installed verify)
-#   ci            all three packages (test_install_together; the site)
+#   ci            all three packages (test_install_together,
+#                 test_install_shape; the site)
 #
 # Every suite's conftest.py also loads ci/pytest-plugins/installed_tools.py:
 # the marker `installed_tools` of the tests that read what a release installs

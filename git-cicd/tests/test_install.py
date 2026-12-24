@@ -2,7 +2,6 @@
 
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -15,13 +14,6 @@ from tests.conftest import Repo, copy_working_tree, git_cicd, vendor_check
 ROOT = Path(__file__).parent.parent
 REPO_ROOT = ROOT.parent  # the repository: .vendored/ is there
 INSTALL_SH = ROOT / "install.sh"
-SHIPPED = ["git-cicd", "git-host.requires.json", "templates/jobs.json",
-           "templates/setup-docs.sh",
-           "templates/workflows/open.yml",
-           "templates/workflows/merge.yml", "templates/workflows/cron.yml",
-           "templates/workflows/manual.yml",
-           "templates/config.json",
-           "templates/config.schema", "VERSION"]
 FONTS = ["templates/fonts/" + name for name in (
     "bricolage-grotesque-latin-opsz-normal.woff2",
     "ibm-plex-sans-latin-400-normal.woff2",
@@ -34,11 +26,6 @@ FONTS = ["templates/fonts/" + name for name in (
     "OFL-ibm-plex-mono.txt",
     "SOURCES.md",
 )]
-SHIPPED += FONTS
-# files shipped since 0.7.0 (an older ref's mirror has none of them)
-ADDED_AFTER_0_6_1 = ["templates/jobs.json", "templates/setup-docs.sh", *FONTS]
-# the version an install says: git-cicd's at the commit installed
-VERSION = (ROOT / "VERSION").read_text().strip()
 INSTALL_DIR = ".vendored/pkg/git-cicd"
 # what an install lists in its manifest, in install.sh's order
 MANIFEST_FILES = [f"{INSTALL_DIR}/git-cicd",
@@ -65,45 +52,6 @@ CRON = ".github/workflows/git-cicd-cron.yml"
 WORKFLOWS_ALLOWED = ".github/workflows/git-cicd-*.yml"
 
 
-def _shipped(rel, ref=None):
-    """A shipped file of this checkout, or of the commit `ref`."""
-    if ref is None:
-        return (ROOT / rel).read_bytes()
-    return subprocess.run(["git", "show", f"{ref}:{rel}"], cwd=ROOT,
-                          capture_output=True, check=True).stdout
-
-
-def _mirror(tmp_path, ref=None):
-    """A local copy of the files install.sh fetches (of `ref` when given)."""
-    repo_dir = tmp_path / ("mirror" if ref is None else f"mirror-{ref}")
-    for rel in SHIPPED:
-        if ref is not None and rel in ADDED_AFTER_0_6_1:
-            continue   # not shipped then: that install.sh does not fetch it
-        dest = repo_dir / rel
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes(_shipped(rel, ref))
-    return repo_dir
-
-
-def stub_install_sh(tmp_path, ref=None):
-    """install.sh with fetch_file replaced by a copy from the local mirror
-    (install.sh and the mirror of the commit `ref` when given)."""
-    mirror = _mirror(tmp_path, ref)
-    source = _shipped("install.sh", ref).decode()
-    stub_fetch = f'''fetch_file() {{
-    local repo_path="$1"
-    local dest="$2"
-    cp "{mirror}/$repo_path" "$dest"
-}}'''
-    modified = re.sub(r"^fetch_file\(\) \{.*?^\}", stub_fetch,
-                      source, flags=re.MULTILINE | re.DOTALL)
-    assert modified != source
-    script = tmp_path / ("install.sh" if ref is None else f"install-{ref}.sh")
-    script.write_text(modified)
-    script.chmod(0o755)
-    return script
-
-
 @pytest.fixture
 def project(tmp_path):
     p = tmp_path / "project"
@@ -125,22 +73,24 @@ def open_job_config(project, **extra):
     (project / CONFIG).write_text(json.dumps({"jobs": jobs}))
 
 
-def run_install(project, script, version="1.2.3", env=None, unset=()):
+def run_install(project, version="1.2.3", env=None, unset=()):
+    """install.sh from this checkout, as git-vendored runs it."""
     run_env = os.environ.copy()
     for key in list(run_env):
         if key.startswith(("GITHUB_", "CICD_", "VENDOR_")) or key == "GH_TOKEN":
             del run_env[key]
     run_env["VENDOR_INSTALL_DIR"] = INSTALL_DIR
+    run_env["VENDOR_CHECKOUT"] = str(REPO_ROOT)
     if env:
         run_env.update(env)
     for key in unset:
         run_env.pop(key, None)
-    return subprocess.run(["bash", str(script), version], cwd=project,
+    return subprocess.run(["bash", str(INSTALL_SH), version], cwd=project,
                           capture_output=True, text=True, env=run_env)
 
 
 def test_code_lands_under_install_dir(tmp_path, project):
-    result = run_install(project, stub_install_sh(tmp_path))
+    result = run_install(project)
     assert result.returncode == 0, result.stdout + result.stderr
     tool = project / INSTALL_DIR / "git-cicd"
     assert tool.read_bytes() == (ROOT / "git-cicd").read_bytes()
@@ -156,19 +106,18 @@ def test_code_lands_under_install_dir(tmp_path, project):
     # manual run
     assert not (project / MERGE).exists()
     assert manual_workflows(project) == []
-    assert f"Installing git-cicd v{VERSION} from mangimangi/git-cicd" in \
-        result.stdout
+    assert "Installing git-cicd v1.2.3\n" in result.stdout
 
 
 def test_v_prefix_and_vendor_ref(tmp_path, project):
-    result = run_install(project, stub_install_sh(tmp_path), version="x",
+    result = run_install(project, version="x",
                          env={"VENDOR_REF": "v2.0.0"})
     assert result.returncode == 0
-    assert f"git-cicd v{VERSION}" in result.stdout
+    assert "git-cicd v2.0.0" in result.stdout
 
 
 def test_config_created_when_missing_and_valid(tmp_path, project):
-    result = run_install(project, stub_install_sh(tmp_path))
+    result = run_install(project)
     assert result.returncode == 0
     config = json.loads((project / CONFIG).read_text())
     assert config["jobs"] == {}
@@ -185,8 +134,7 @@ def test_config_created_when_missing_and_valid(tmp_path, project):
 
 
 def test_config_preserved_on_reinstall(tmp_path, project):
-    script = stub_install_sh(tmp_path)
-    assert run_install(project, script).returncode == 0
+    assert run_install(project).returncode == 0
     ci = project / "ci" / "test.sh"
     ci.parent.mkdir()
     ci.write_text("#!/bin/sh\n")
@@ -197,7 +145,7 @@ def test_config_preserved_on_reinstall(tmp_path, project):
                                    "cron": "0 4 * * *",
                                    "steps": ["ci/test.sh"]}}}
     (project / CONFIG).write_text(json.dumps(custom))
-    result = run_install(project, script, version="1.2.4")
+    result = run_install(project, version="1.2.4")
     assert result.returncode == 0, result.stderr
     # every key of the repository's is kept; the registry block the version
     # ships (_vendor) is set (git-vendored strips it again afterwards)
@@ -215,17 +163,16 @@ TEMPLATE_VENDOR = json.loads((ROOT / "templates" / "config.json")
 def test_version_forms(tmp_path, project, given, how):
     """The package's tag (VENDOR_REF of a package vendor), a root tag
     (VENDOR_REF of a root install) and a bare version all install; the
-    version said is git-cicd/VERSION's, not the string given."""
+    version said is X.Y.Z in every form."""
     if how == "VENDOR_REF":
-        result = run_install(project, stub_install_sh(tmp_path), version="x",
+        result = run_install(project, version="x",
                              env={"VENDOR_REF": given})
     else:
-        result = run_install(project, stub_install_sh(tmp_path),
+        result = run_install(project,
                              version=given)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert f"Installing git-cicd v{VERSION} from mangimangi/git-cicd" in \
-        result.stdout
-    assert f"Done! git-cicd v{VERSION} installed." in result.stdout
+    assert "Installing git-cicd v1.2.3\n" in result.stdout
+    assert "Done! git-cicd v1.2.3 installed." in result.stdout
 
 
 def test_template_registry_names_the_package():
@@ -261,7 +208,7 @@ def test_registry_written_into_an_existing_config(tmp_path, project,
                   **{k: v for k, v in own.items() if k != "repository"}}
     (project / ".vendored/configs").mkdir(parents=True)
     (project / CONFIG).write_text(json.dumps(before))
-    result = run_install(project, stub_install_sh(tmp_path))
+    result = run_install(project)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Created" not in result.stdout
     after = json.loads((project / CONFIG).read_text())
@@ -275,7 +222,7 @@ def test_registry_written_into_an_existing_config(tmp_path, project,
 
 
 def test_schema_installed(tmp_path, project):
-    run_install(project, stub_install_sh(tmp_path))
+    run_install(project)
     schema = json.loads(
         (project / ".vendored/manifests/git-cicd.schema").read_text())
     fields = schema["fields"]
@@ -295,9 +242,8 @@ def test_schema_installed(tmp_path, project):
 
 
 def test_workflow_generated_and_regenerated(tmp_path, project):
-    script = stub_install_sh(tmp_path)
     open_job_config(project)
-    assert run_install(project, script).returncode == 0
+    assert run_install(project).returncode == 0
     workflow = project / WORKFLOW
     text = workflow.read_text()
     assert f"python3 {INSTALL_DIR}/git-cicd decide" in text
@@ -307,7 +253,7 @@ def test_workflow_generated_and_regenerated(tmp_path, project):
     open_job_config(project, n={
         "on": ["cron"], "branches": ["main"], "cron": "0 4 * * *",
         "steps": ["ci/t.sh"]})
-    assert run_install(project, script).returncode == 0
+    assert run_install(project).returncode == 0
     assert workflow.read_text() == text
     verify = subprocess.run(["python3", f"{INSTALL_DIR}/git-cicd", "verify"],
                             cwd=project, capture_output=True, text=True)
@@ -318,7 +264,7 @@ def test_manifest_lists_installed_files(tmp_path, project):
     """The manifest holds what git-cicd owns; the generated workflows are the
     repository's to commit, so they are on disk but not in it."""
     manifest = tmp_path / "manifest.txt"
-    result = run_install(project, stub_install_sh(tmp_path),
+    result = run_install(project,
                          env={"VENDOR_MANIFEST": str(manifest)})
     assert result.returncode == 0
     files = manifest.read_text().splitlines()
@@ -339,8 +285,7 @@ def test_manifest_lists_installed_files(tmp_path, project):
 def test_the_installed_tool_builds_a_site_with_its_fonts(tmp_path, project):
     """`docs build` run from .vendored/pkg/git-cicd/ reads the fonts
     install.sh put beside it."""
-    result = run_install(project, INSTALL_SH, env={
-        "VENDOR_CHECKOUT": str(REPO_ROOT)})
+    result = run_install(project)
     assert result.returncode == 0, result.stdout + result.stderr
     (project / "tool").mkdir()
     (project / "tool" / "contract.json").write_text(json.dumps(
@@ -371,8 +316,8 @@ def test_host_requirements_copied_from_the_vendor_checkout(tmp_path, project):
         stub.write_text(f"#!/bin/sh\necho '{tool} called' >&2\nexit 99\n")
         stub.chmod(0o755)
     manifest = tmp_path / "manifest.txt"
-    result = run_install(project, INSTALL_SH, env={
-        "VENDOR_CHECKOUT": str(REPO_ROOT), "VENDOR_MANIFEST": str(manifest),
+    result = run_install(project, env={
+        "VENDOR_MANIFEST": str(manifest),
         "GH_TOKEN": "unused", "PATH": f"{stubs}:{os.environ['PATH']}"})
     assert result.returncode == 0, result.stdout + result.stderr
     assert "called" not in result.stderr
@@ -404,9 +349,9 @@ def test_vendor_checkout_without_a_file_fails(tmp_path, project):
     one that looks complete."""
     checkout = tmp_path / "checkout"
     (checkout / "git-cicd").mkdir(parents=True)
-    for rel in ("git-cicd", "VERSION"):
-        (checkout / "git-cicd" / rel).write_bytes((ROOT / rel).read_bytes())
-    result = run_install(project, INSTALL_SH,
+    (checkout / "git-cicd" / "git-cicd").write_bytes(
+        (ROOT / "git-cicd").read_bytes())
+    result = run_install(project,
                          env={"VENDOR_CHECKOUT": str(checkout)})
     assert result.returncode != 0
     assert ("git-cicd/git-host.requires.json not found in the vendor "
@@ -429,7 +374,7 @@ def test_upgrade_drops_workflows_from_an_older_manifest(tmp_path, project):
     manifest = tmp_path / "manifest.txt"
     manifest.write_text("\n".join([f"{INSTALL_DIR}/git-cicd", WORKFLOW,
                                    MERGE, MANUAL]) + "\n")
-    result = run_install(project, stub_install_sh(tmp_path),
+    result = run_install(project,
                          env={"VENDOR_MANIFEST": str(manifest)})
     assert result.returncode == 0, result.stdout + result.stderr
     files = manifest.read_text().splitlines()
@@ -491,13 +436,13 @@ def test_allowed_covers_every_per_trigger_workflow(tmp_path):
 
 
 def test_no_manifest_without_env(tmp_path, project):
-    result = run_install(project, stub_install_sh(tmp_path))
+    result = run_install(project)
     assert result.returncode == 0
     assert not list(tmp_path.glob("*.manifest"))
 
 
 def test_install_dir_required(tmp_path, project):
-    result = run_install(project, stub_install_sh(tmp_path),
+    result = run_install(project,
                          unset=("VENDOR_INSTALL_DIR",))
     assert result.returncode != 0
     assert "VENDOR_INSTALL_DIR is required" in result.stderr
@@ -505,11 +450,10 @@ def test_install_dir_required(tmp_path, project):
 
 
 def test_version_required(tmp_path, project):
-    script = stub_install_sh(tmp_path)
     run_env = {k: v for k, v in os.environ.items()
                if not k.startswith("VENDOR_")}
     run_env["VENDOR_INSTALL_DIR"] = INSTALL_DIR
-    result = subprocess.run(["bash", str(script)], cwd=project,
+    result = subprocess.run(["bash", str(INSTALL_SH)], cwd=project,
                             capture_output=True, text=True, env=run_env)
     assert result.returncode != 0
     assert "Usage: install.sh <version>" in result.stderr
@@ -519,61 +463,9 @@ def test_invalid_config_fails_install(tmp_path, project):
     (project / ".vendored/configs").mkdir(parents=True)
     (project / CONFIG).write_text(json.dumps({"jobs": {"x": {
         "steps": ["ci/missing.sh"]}}}))
-    result = run_install(project, stub_install_sh(tmp_path))
+    result = run_install(project)
     assert result.returncode != 0
     assert "job x: missing required field branches" in result.stderr
-
-
-def test_real_fetch_file_with_curl(tmp_path, project):
-    """The unmodified install.sh, with curl on PATH served from the mirror."""
-    mirror = _mirror(tmp_path)
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    curl = bin_dir / "curl"
-    curl.write_text(f"""#!/bin/bash
-# curl -fsSL <url> -o <dest>
-url="$2"; dest="$4"
-prefix="https://raw.githubusercontent.com/owner/fork/refs/tags/git-cicd/v9.9.9/git-cicd/"
-case "$url" in "$prefix"*) ;; *) echo "unexpected $url" >&2; exit 22;; esac
-cp "{mirror}/${{url#$prefix}}" "$dest"
-""")
-    curl.chmod(0o755)
-    open_job_config(project)
-    result = run_install(project, INSTALL_SH, version="v9.9.9",
-                         env={"PATH": f"{bin_dir}:{os.environ['PATH']}",
-                              "VENDOR_REPO": "owner/fork"})
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert (project / INSTALL_DIR / "git-cicd").is_file()
-    assert (project / WORKFLOW).is_file()
-
-
-def test_real_fetch_file_with_gh(tmp_path, project):
-    """With GH_TOKEN set, install.sh downloads through gh api."""
-    mirror = _mirror(tmp_path)
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    log = tmp_path / "gh.log"
-    gh = bin_dir / "gh"
-    gh.write_text(f"""#!/bin/bash
-# gh api repos/<repo>/contents/<path>?ref=<ref> --jq .content
-echo "$2" >> "{log}"
-path="${{2#repos/mangimangi/git-cicd/contents/git-cicd/}}"
-path="${{path%%\\?ref=*}}"
-base64 -w0 "{mirror}/$path"
-""")
-    gh.chmod(0o755)
-    result = run_install(project, INSTALL_SH, version="git-cicd/v1.2.3",
-                         env={"PATH": f"{bin_dir}:{os.environ['PATH']}",
-                              "GH_TOKEN": "t"})
-    assert result.returncode == 0, result.stdout + result.stderr
-    # the package's files (git-cicd/<path>) at the tag given, git-cicd/vX.Y.Z
-    calls = log.read_text().splitlines()
-    assert "repos/mangimangi/git-cicd/contents/git-cicd/git-cicd" \
-        "?ref=git-cicd/v1.2.3" in calls
-    assert all(c.startswith("repos/mangimangi/git-cicd/contents/git-cicd/")
-               and c.endswith("?ref=git-cicd/v1.2.3") for c in calls), calls
-    assert (project / INSTALL_DIR / "git-cicd").read_bytes() == \
-        (ROOT / "git-cicd").read_bytes()
 
 
 # ── The package, through the installed git-vendored ───────────────────────
@@ -672,7 +564,7 @@ def test_add_installs_the_package(tmp_path, vendor_world):
     url, env = vendor_world
     package = consumer(tmp_path / "package", env)
     result = vendored_install(package, env, f"{url}:git-cicd")
-    assert f"Installing git-cicd v{VERSION}" in result.stdout
+    assert "Installing git-cicd v0.6.0\n" in result.stdout
     assert installed(package, "version") == "0.6.0"
     assert installed(package, "registry") == TEMPLATE_VENDOR
     assert_verifies(package, env)

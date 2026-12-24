@@ -5,33 +5,22 @@
 # Usage:
 #   install.sh <version>
 #
-# The version is given as git-cicd/vX.Y.Z (the package's tag), vX.Y.Z or
-# X.Y.Z, or as a 40-character commit id (an override of git-vendored
-# installs one); anything else, another package's tag among it, is refused
-# naming what was given. It is checked, never glued onto: the tag a download
-# reads is git-cicd/vX.Y.Z (or the commit).
+# git-vendored runs it, from the root of the project, for
+# `.vendored/install mangimangi/git-cicd:git-cicd`. It needs the checkout
+# git-vendored hands it and nothing else: no network, no token.
 #
-# Run by git-vendored for the vendor address mangimangi/git-cicd:git-cicd,
-# as `bash <checkout>/git-cicd/install.sh <version>`.
+# The version is git-cicd/vX.Y.Z (the package's tag), vX.Y.Z, X.Y.Z or a
+# 40-character commit id (an override installs one). Anything else, another
+# package's tag among it, is refused naming what was given.
 #
-# Environment:
-#   VENDOR_REF         - Version to install (falls back to positional $1)
-#   VENDOR_REPO        - Source repo (falls back to mangimangi/git-cicd)
-#   VENDOR_INSTALL_DIR - Where to install code files (required;
-#                        .vendored/pkg/git-cicd under git-vendored)
-#   VENDOR_MANIFEST    - Path to write installed file manifest (optional)
-#   VENDOR_CHECKOUT    - A checkout of the repository at the version (the
-#                        repository's root; optional, set by git-vendored):
-#                        files are copied from its git-cicd/, and nothing is
-#                        downloaded
-#   GITHUB_TOKEN, GH_TOKEN - Without VENDOR_CHECKOUT: the first set is the
-#                        token for gh api downloads (the order git-vendored
-#                        reads a public vendor with; handed to gh as
-#                        GH_TOKEN). With neither, files come by curl (public
-#                        repos only).
-#
-# The version in messages is git-cicd's at the commit installed (its
-# git-cicd/VERSION), never the string given.
+# Environment (git-vendored sets it):
+#   VENDOR_CHECKOUT    - The repository checked out at the version (its root,
+#                        required): every file is copied from its git-cicd/
+#   VENDOR_REF         - The version (falls back to $1)
+#   VENDOR_PACKAGE     - The package, which must be git-cicd when set
+#   VENDOR_INSTALL_DIR - Where the code goes (required;
+#                        .vendored/pkg/git-cicd)
+#   VENDOR_MANIFEST    - Where to write the list of installed files (optional)
 #
 # Behavior:
 #   - Always updates: git-cicd (the tool), git-host.requires.json (what
@@ -65,26 +54,67 @@
 set -euo pipefail
 
 PACKAGE=git-cicd
+USAGE="Usage: install.sh <version>"
+RUN_WITH=".vendored/install mangimangi/git-cicd:$PACKAGE"
+
+# ── The same in every install.sh of mangimangi/git-cicd ──────────────────
+
 SEMVER='[0-9]+\.[0-9]+\.[0-9]+'
-NAME='[a-uw-z0-9][a-z0-9._-]*'  # not v...: a v glued onto a tag (vgit-cicd/v0.6.0) is no tag
-GIVEN="${VENDOR_REF:-${1:?Usage: install.sh <version>}}"
-# TAG: the tag (or commit) of the repository to install from, checked, never
-# glued onto the string given.
-if [[ "$GIVEN" =~ ^v?($SEMVER)$ ]]; then
-    TAG="$PACKAGE/v${BASH_REMATCH[1]}"
+NAME='[a-uw-z0-9][a-z0-9._-]*'  # not v...: a v glued onto a tag (vname/v0.6.0) is no tag
+GIVEN="${VENDOR_REF:-${1:?$USAGE}}"
+# VERSION: X.Y.Z, or the commit id given
+if [[ "$GIVEN" =~ ^(v|$PACKAGE/v)?($SEMVER)$ ]]; then
+    VERSION="${BASH_REMATCH[2]}"
 elif [[ "$GIVEN" =~ ^[0-9a-f]{40}$ ]]; then
-    TAG="$GIVEN"  # a commit (git-vendored's override installs one)
+    VERSION="$GIVEN"
 elif [[ "$GIVEN" =~ ^($NAME)/v$SEMVER$ ]]; then
-    if [ "${BASH_REMATCH[1]}" != "$PACKAGE" ]; then
-        echo "Error: install.sh was given '$GIVEN', a tag of the package ${BASH_REMATCH[1]}, not of $PACKAGE" >&2
-        exit 1
-    fi
-    TAG="$GIVEN"
+    echo "Error: install.sh was given '$GIVEN', a tag of the package ${BASH_REMATCH[1]}, not of $PACKAGE" >&2
+    exit 1
 else
     echo "Error: install.sh was given '$GIVEN', which is neither a version (X.Y.Z or vX.Y.Z) nor a tag of $PACKAGE ($PACKAGE/vX.Y.Z) nor a commit id" >&2
     exit 1
 fi
-REPO="${VENDOR_REPO:-mangimangi/git-cicd}"
+if [ "${VENDOR_PACKAGE:-$PACKAGE}" != "$PACKAGE" ]; then
+    echo "Error: install.sh is $PACKAGE's installer, but VENDOR_PACKAGE is '$VENDOR_PACKAGE'" >&2
+    exit 1
+fi
+if [ ! -d "${VENDOR_CHECKOUT:-}" ]; then
+    echo "Error: VENDOR_CHECKOUT is '${VENDOR_CHECKOUT:-}', not a directory: install.sh copies from a checkout of its repository. Run it with: $RUN_WITH" >&2
+    exit 1
+fi
+
+INSTALLED_FILES=()  # the manifest
+
+# copy_file <path in the package> <destination>: copy a file from the
+# checkout. Its content only: the mode is the default one.
+copy_file() {
+    local src="$VENDOR_CHECKOUT/$PACKAGE/$1"
+    if [ -L "$src" ] || [ ! -f "$src" ]; then
+        echo "Error: $PACKAGE/$1 not found in the vendor checkout" >&2
+        return 1
+    fi
+    mkdir -p "$(dirname "$2")"
+    cat "$src" > "$2"
+}
+
+# fetch_file <path in the package> <destination> [+x]: copy a file, make it
+# executable with +x, and list it in the manifest.
+fetch_file() {
+    copy_file "$1" "$2"
+    if [ "${3:-}" = "+x" ]; then
+        chmod +x "$2"
+    fi
+    INSTALLED_FILES+=("$2")
+}
+
+write_manifest() {
+    if [ -n "${VENDOR_MANIFEST:-}" ]; then
+        printf '%s\n' "${INSTALLED_FILES[@]}" > "$VENDOR_MANIFEST"
+    fi
+}
+
+# ── What this one installs ───────────────────────────────────────────────
+
 INSTALL_DIR="${VENDOR_INSTALL_DIR:?VENDOR_INSTALL_DIR is required}"
 
 CONFIG=".vendored/configs/git-cicd.json"
@@ -106,81 +136,32 @@ FONTS=(
     SOURCES.md
 )
 
-# File helper - a path of the package (relative to git-cicd/ of the
-# repository): copied from VENDOR_CHECKOUT when git-vendored gave one, else
-# downloaded at $TAG: gh api when GITHUB_TOKEN or GH_TOKEN is set (in that
-# order), curl otherwise
-fetch_file() {
-    local repo_path="$PACKAGE/$1"
-    local dest="$2"
-    local ref="$TAG"
+echo "Installing $PACKAGE v$VERSION"
 
-    if [ -n "${VENDOR_CHECKOUT:-}" ] && [ -d "$VENDOR_CHECKOUT" ]; then
-        if [ ! -f "$VENDOR_CHECKOUT/$repo_path" ]; then
-            echo "Error: $repo_path not found in the vendor checkout" >&2
-            return 1
-        fi
-        cat "$VENDOR_CHECKOUT/$repo_path" > "$dest"
-    elif [ -n "${GITHUB_TOKEN:-${GH_TOKEN:-}}" ] && command -v gh &>/dev/null; then
-        GH_TOKEN="${GITHUB_TOKEN:-${GH_TOKEN:-}}" gh api "repos/$REPO/contents/$repo_path?ref=$ref" --jq '.content' | base64 -d > "$dest"
-    else
-        local base="https://raw.githubusercontent.com/$REPO"
-        if [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then
-            curl -fsSL "$base/$ref/$repo_path" -o "$dest"
-        else
-            curl -fsSL "$base/refs/tags/$ref/$repo_path" -o "$dest"
-        fi
-    fi
-}
-
-WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
-
-# The version installed: git-cicd's at that commit, not the string given
-fetch_file "VERSION" "$WORK/VERSION"
-VERSION="$(tr -d '[:space:]' < "$WORK/VERSION")"
-if ! [[ "$VERSION" =~ ^$SEMVER$ ]]; then
-    echo "Error: git-cicd/VERSION at $TAG is not a version: '$VERSION'" >&2
-    exit 1
-fi
-
-echo "Installing git-cicd v$VERSION from $REPO"
-
-INSTALLED_FILES=()
-
-mkdir -p "$INSTALL_DIR/templates/workflows" "$INSTALL_DIR/templates/fonts" .vendored/configs .vendored/manifests .github/workflows
+mkdir -p .vendored/configs .vendored/manifests .github/workflows
 
 # Code - always updated
-echo "Downloading git-cicd..."
-fetch_file "git-cicd" "$INSTALL_DIR/git-cicd"
-chmod +x "$INSTALL_DIR/git-cicd"
-INSTALLED_FILES+=("$INSTALL_DIR/git-cicd")
+fetch_file "git-cicd" "$INSTALL_DIR/git-cicd" +x
 
 # What git-cicd requires of its host, next to the tool (`git-cicd workspace
 # check` reads it from each repository a workspace names; the installed
 # git-cicd never reads its own)
 fetch_file "git-host.requires.json" "$INSTALL_DIR/git-host.requires.json"
-INSTALLED_FILES+=("$INSTALL_DIR/git-host.requires.json")
 
 # The jobs git-cicd ships (check-host, publish-docs), which a repository takes
 # with an include line of its config; a repository that includes nothing never
 # runs them. setup-docs.sh is the setup of publish-docs
 fetch_file "templates/jobs.json" "$INSTALL_DIR/jobs.json"
-INSTALLED_FILES+=("$INSTALL_DIR/jobs.json")
-fetch_file "templates/setup-docs.sh" "$INSTALL_DIR/setup-docs.sh"
-chmod +x "$INSTALL_DIR/setup-docs.sh"
-INSTALLED_FILES+=("$INSTALL_DIR/setup-docs.sh")
+fetch_file "templates/setup-docs.sh" "$INSTALL_DIR/setup-docs.sh" +x
 
 for trigger in "${TRIGGERS[@]}"; do
     fetch_file "templates/workflows/$trigger.yml" \
         "$INSTALL_DIR/templates/workflows/$trigger.yml"
-    INSTALLED_FILES+=("$INSTALL_DIR/templates/workflows/$trigger.yml")
 done
 
 # Fonts, read by `git-cicd docs build` beside the tool
 for font in "${FONTS[@]}"; do
     fetch_file "templates/fonts/$font" "$INSTALL_DIR/templates/fonts/$font"
-    INSTALLED_FILES+=("$INSTALL_DIR/templates/fonts/$font")
 done
 
 # Config - only created if missing (user-owned; not listed in the manifest).
@@ -189,12 +170,10 @@ done
 # as shipped only when the config changed during the install, and restores
 # the repository's own file afterwards.
 if [ ! -f "$CONFIG" ]; then
-    fetch_file "templates/config.json" "$CONFIG"
+    copy_file "templates/config.json" "$CONFIG"
     echo "Created $CONFIG (declare your jobs, then run $INSTALL_DIR/git-cicd generate)"
 else
-    TEMPLATE="$WORK/config.json"
-    fetch_file "templates/config.json" "$TEMPLATE"
-    python3 - "$CONFIG" "$TEMPLATE" <<'PY'
+    python3 - "$CONFIG" "$VENDOR_CHECKOUT/$PACKAGE/templates/config.json" <<'PY'
 import json, sys
 config_path, template_path = sys.argv[1:]
 with open(config_path) as f:
@@ -213,7 +192,6 @@ fi
 
 # Config schema for vendor audit validation
 fetch_file "templates/config.schema" ".vendored/manifests/git-cicd.schema"
-INSTALLED_FILES+=(".vendored/manifests/git-cicd.schema")
 
 # Workflows - regenerated on every install from the config (generate also
 # removes every git-cicd workflow the config does not generate, such as the
@@ -221,10 +199,7 @@ INSTALLED_FILES+=(".vendored/manifests/git-cicd.schema")
 # repository's to commit, not git-cicd's, so they stay out of the manifest.
 python3 "$INSTALL_DIR/git-cicd" generate
 
-# Write manifest when requested by the framework
-if [ -n "${VENDOR_MANIFEST:-}" ]; then
-    printf '%s\n' "${INSTALLED_FILES[@]}" > "$VENDOR_MANIFEST"
-fi
+write_manifest
 
 echo ""
-echo "Done! git-cicd v$VERSION installed."
+echo "Done! $PACKAGE v$VERSION installed."

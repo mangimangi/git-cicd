@@ -12,7 +12,7 @@
 
 ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
 
-SYSTEM_TOOLS=(bash sed head mkdir rm ln cat chmod mktemp mv cp base64 dirname
+SYSTEM_TOOLS=(bash sed head mkdir rm ln cat chmod mktemp mv cp dirname
               basename tr grep env sort ls touch readlink)
 
 # Tokens no test may read from the runner. guard.bats fails without the

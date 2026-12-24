@@ -2,6 +2,14 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.8.0] - 2026-12-24
+
+### Upgrading
+- Nothing to do for a repository that installs through git-vendored. `install.sh` run by hand needs `VENDOR_CHECKOUT`, a checkout of `mangimangi/git-cicd` at the version.
+
+### Removed
+- `install.sh` downloads nothing: the fallbacks to `gh api` and `curl`, the tokens and `VENDOR_REPO` they read, and every host address are gone. Without `VENDOR_CHECKOUT` it stops in one line that says how it is run (gcd-e329)
+
 ## [0.7.8] - 2026-12-24
 
 ### Changed

@@ -1,17 +1,13 @@
 #!/usr/bin/env bats
-# Tests for the real install.sh (repo root), with curl and gh stubbed.
+# Tests for the real install.sh, run from a checkout of the package.
 
 load stubs
 
-RAW="https://raw.githubusercontent.com"
 HOST_REQUIRES=".vendored/pkg/git-vendored/git-host.requires.json"
 # The git-cicd jobs git-vendored ships, with their step scripts (gv-2792;
 # update-vendored-workspace, gcd-f993.1).
 SHIPPED_SCRIPTS=(update-vendored.sh remove-vendored.sh update-vendored-workspace)
 SHIPPED_FILES=(update-vendored.sh remove-vendored.sh update-vendored-workspace jobs.json)
-DEFAULT_REPO="mangimangi/git-cicd"
-# The package's tag and its directory in the repository (gcd-ab12.3).
-PKG="git-vendored"
 REQUIRED=(install check remove audit lib/vendor-helpers.sh)
 UNSORTED_MANIFEST=".vendored/install
 .vendored/check
@@ -43,6 +39,20 @@ setup() {
     PROJ="$BATS_TEST_TMPDIR/proj"
     mkdir -p "$PROJ"
     cd "$PROJ"
+    make_gv_checkout
+    export VENDOR_CHECKOUT="$REPO_CO"
+}
+
+# A checkout of the repository holding git-vendored ($REPO_CO), its package
+# this one's own templates ($CO, its git-vendored/), which is what
+# `git clone --branch git-vendored/v<X.Y.Z>` of mangimangi/git-cicd gives.
+make_gv_checkout() {
+    REPO_CO="$BATS_TEST_TMPDIR/gv-checkout"
+    CO="$REPO_CO/git-vendored"
+    mkdir -p "$CO"
+    cp -R "$REPO_ROOT/templates" "$CO/templates"
+    cp "$REPO_ROOT/install.sh" "$CO/install.sh"
+    cp "$REPO_ROOT/git-host.requires.json" "$CO/git-host.requires.json"
 }
 
 run_install() {
@@ -56,7 +66,7 @@ run_install() {
     [ "$status" -ne 0 ]
     [[ "$output" == *"Usage: install.sh <version> [<repo>]"* ]]
     [ ! -e .vendored ]
-    [ "$(stub_calls curl)" -eq 0 ]
+    assert_no_network
 }
 
 @test "empty VENDOR_REF and no \$1: usage error" {
@@ -69,17 +79,15 @@ run_install() {
 @test "\$1 gives the version; ref is the package tag git-vendored/v<version>" {
     run_install 1.2.3
     [ "$status" -eq 0 ]
-    [[ "$output" == *"Installing git-vendored v1.2.3 from $DEFAULT_REPO"* ]]
-    assert_logged "curl [-fsSL] [$RAW/$DEFAULT_REPO/refs/tags/$PKG/v1.2.3/$PKG/templates/install] [-o] [.vendored/install]"
+    [[ "$output" == *"Installing git-vendored v1.2.3"* ]]
     [ "$(cat .vendored/manifests/git-vendored.version)" = "1.2.3" ]
 }
 
 @test "\$1 with v prefix is stripped" {
     run_install v1.2.3
     [ "$status" -eq 0 ]
-    [[ "$output" == *"Installing git-vendored v1.2.3 from"* ]]
+    [[ "$output" == *"Installing git-vendored v1.2.3"* ]]
     [[ "$output" != *"vv1.2.3"* ]]
-    assert_logged "curl [-fsSL] [$RAW/$DEFAULT_REPO/refs/tags/$PKG/v1.2.3/$PKG/templates/install] [-o] [.vendored/install]"
     [ "$(cat .vendored/manifests/git-vendored.version)" = "1.2.3" ]
 }
 
@@ -87,9 +95,7 @@ run_install() {
     export VENDOR_REF=v2.0.0
     run_install 1.2.3
     [ "$status" -eq 0 ]
-    [[ "$output" == *"Installing git-vendored v2.0.0 from"* ]]
-    assert_logged "curl [-fsSL] [$RAW/$DEFAULT_REPO/refs/tags/$PKG/v2.0.0/$PKG/templates/install] [-o] [.vendored/install]"
-    refute_logged_match "v1.2.3"
+    [[ "$output" == *"Installing git-vendored v2.0.0"* ]]
     [ "$(cat .vendored/manifests/git-vendored.version)" = "2.0.0" ]
     [[ "$output" == *"Done! git-vendored v2.0.0 installed."* ]]
 }
@@ -98,7 +104,6 @@ run_install() {
     export VENDOR_REF=3.1.0
     run_install
     [ "$status" -eq 0 ]
-    assert_logged "curl [-fsSL] [$RAW/$DEFAULT_REPO/refs/tags/$PKG/v3.1.0/$PKG/templates/check] [-o] [.vendored/check]"
     [ "$(cat .vendored/manifests/git-vendored.version)" = "3.1.0" ]
 }
 
@@ -109,132 +114,37 @@ run_install() {
     [[ "$output" == *"Installing git-vendored v1.0.0"* ]]
 }
 
-# ── repo ────────────────────────────────────────────────────────────────
+# ── repo: the name a first install registers, never read from ────────────
 
-@test "default repo is mangimangi/git-cicd, the repository holding the package" {
+@test "the repository registered: VENDOR_REPO, else \$2, else mangimangi/git-cicd" {
+    names() { grep -qF "\"repo\": \"$1\"" .vendored/manifests/git-vendored.registry; }
     run_install 1.0.0
     [ "$status" -eq 0 ]
-    [[ "$output" == *"from mangimangi/git-cicd"* ]]
-    assert_logged "curl [-fsSL] [$RAW/mangimangi/git-cicd/refs/tags/$PKG/v1.0.0/$PKG/templates/remove] [-o] [.vendored/remove]"
-}
-
-@test "\$2 sets the repo" {
-    run_install 1.0.0 alt/fork
+    names mangimangi/git-cicd
+    rm -rf .vendored .github
+    VENDOR_REPO="" run_install 1.0.0 alt/fork
     [ "$status" -eq 0 ]
-    [[ "$output" == *"Installing git-vendored v1.0.0 from alt/fork"* ]]
-    assert_logged "curl [-fsSL] [$RAW/alt/fork/refs/tags/$PKG/v1.0.0/$PKG/templates/install] [-o] [.vendored/install]"
-    refute_logged_match "mangimangi"
-}
-
-@test "VENDOR_REPO overrides \$2" {
-    export VENDOR_REPO=env/repo
-    run_install 1.0.0 alt/fork
+    names alt/fork
+    rm -rf .vendored .github
+    VENDOR_REPO=env/repo run_install 1.0.0 alt/fork
     [ "$status" -eq 0 ]
-    [[ "$output" == *"from env/repo"* ]]
-    assert_logged "curl [-fsSL] [$RAW/env/repo/refs/tags/$PKG/v1.0.0/$PKG/templates/install] [-o] [.vendored/install]"
-    refute_logged_match "alt/fork"
+    names env/repo
+    assert_no_network
 }
 
-@test "VENDOR_REPO overrides the default" {
-    export VENDOR_REPO=env/repo
-    run_install 1.0.0
-    [ "$status" -eq 0 ]
-    assert_logged "curl [-fsSL] [$RAW/env/repo/refs/tags/$PKG/v1.0.0/$PKG/templates/audit] [-o] [.vendored/audit]"
-}
+# ── no checkout ─────────────────────────────────────────────────────────
 
-@test "empty VENDOR_REPO falls back to \$2" {
-    export VENDOR_REPO=""
-    run_install 1.0.0 alt/fork
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"from alt/fork"* ]]
-}
-
-# ── download path selection ─────────────────────────────────────────────
-
-@test "curl path (no GH_TOKEN, gh on PATH): every file fetched with curl from raw URLs, gh unused" {
-    run_install 1.2.3 o/r
-    [ "$status" -eq 0 ]
-    [ "$(stub_calls gh)" -eq 0 ]
-    for f in "${REQUIRED[@]}"; do
-        assert_logged "curl [-fsSL] [$RAW/o/r/refs/tags/$PKG/v1.2.3/$PKG/templates/$f] [-o] [.vendored/$f]"
-        [ "$(cat ".vendored/$f")" = "curl:$RAW/o/r/refs/tags/$PKG/v1.2.3/$PKG/templates/$f" ]
-    done
-    assert_logged "curl [-fsSL] [$RAW/o/r/refs/tags/$PKG/v1.2.3/$PKG/git-host.requires.json] [-o] [$HOST_REQUIRES]"
-    for w in install-vendored.yml check-vendor.yml; do
-        assert_logged "curl [-fsSL] [$RAW/o/r/refs/tags/$PKG/v1.2.3/$PKG/templates/github/workflows/$w] [-o] [.github/workflows/$w]"
-    done
-    [ "$(stub_calls curl)" -eq 12 ]
-}
-
-@test "empty GH_TOKEN takes the curl path" {
-    export GH_TOKEN=""
-    run_install 1.2.3 o/r
-    [ "$status" -eq 0 ]
-    [ "$(stub_calls gh)" -eq 0 ]
-    [ "$(stub_calls curl)" -eq 12 ]
-}
-
-@test "GH_TOKEN set but gh not on PATH takes the curl path" {
+@test "without VENDOR_CHECKOUT, or with one that is no directory: refused in one line, nothing written" {
     export GH_TOKEN=tok
-    use_no_gh
-    run_install 1.2.3 o/r
-    [ "$status" -eq 0 ]
-    [ "$(stub_calls curl)" -eq 12 ]
-    [ "$(stub_calls gh)" -eq 0 ]
-    [ "$(cat .vendored/install)" = "curl:$RAW/o/r/refs/tags/$PKG/v1.2.3/$PKG/templates/install" ]
-    # curl in install.sh never sends an auth header
-    refute_logged_match "[-H]"
-}
-
-@test "token order: GITHUB_TOKEN, then GH_TOKEN, is the token gh is handed (the installer's order)" {
-    export GITHUB_TOKEN=gt GH_TOKEN=tok
-    run_install 1.2.3 o/r
-    [ "$status" -eq 0 ]
-    [ "$(stub_calls curl)" -eq 0 ]
-    [ "$(sort -u "$STUB_LOG.gh-token")" = "gt" ]
-    rm -f "$STUB_LOG.gh-token"
-    unset GITHUB_TOKEN
-    run_install 1.2.3 o/r
-    [ "$status" -eq 0 ]
-    [ "$(sort -u "$STUB_LOG.gh-token")" = "tok" ]
-}
-
-@test "GITHUB_TOKEN alone takes the gh path" {
-    export GITHUB_TOKEN=gt
-    run_install 1.2.3 o/r
-    [ "$status" -eq 0 ]
-    [ "$(stub_calls curl)" -eq 0 ]
-    [ "$(stub_calls gh)" -gt 0 ]
-}
-
-@test "gh path (GH_TOKEN set, gh on PATH): gh api contents with ref, base64-decoded, curl unused" {
-    export GH_TOKEN=tok
-    run_install 1.2.3 o/r
-    [ "$status" -eq 0 ]
-    [ "$(stub_calls curl)" -eq 0 ]
-    for f in "${REQUIRED[@]}"; do
-        assert_logged "gh [api] [repos/o/r/contents/$PKG/templates/$f?ref=$PKG/v1.2.3] [--jq] [.content]"
-        [ "$(cat ".vendored/$f")" = "gh:$PKG/templates/$f@$PKG/v1.2.3" ]
+    for checkout in unset "" "$BATS_TEST_TMPDIR/nowhere"; do
+        export VENDOR_CHECKOUT="$checkout"
+        [ "$checkout" != unset ] || { unset VENDOR_CHECKOUT; checkout=""; }
+        run_install 1.2.3
+        [ "$status" -eq 1 ]
+        [ "$output" = "Error: VENDOR_CHECKOUT is '$checkout', not a directory: install.sh copies from a checkout of its repository. Run it with: VENDOR_CHECKOUT=<clone of mangimangi/git-cicd> bash <clone>/git-vendored/install.sh <version> (git-vendored's README, \"Install\")" ]
+        [ -z "$(ls -A)" ]
+        assert_no_network
     done
-    assert_logged "gh [api] [repos/o/r/contents/$PKG/git-host.requires.json?ref=$PKG/v1.2.3] [--jq] [.content]"
-    [ "$(cat "$HOST_REQUIRES")" = "gh:$PKG/git-host.requires.json@$PKG/v1.2.3" ]
-    for w in install-vendored.yml check-vendor.yml; do
-        assert_logged "gh [api] [repos/o/r/contents/$PKG/templates/github/workflows/$w?ref=$PKG/v1.2.3] [--jq] [.content]"
-        [ "$(cat ".github/workflows/$w")" = "gh:$PKG/templates/github/workflows/$w@$PKG/v1.2.3" ]
-    done
-    [ "$(stub_calls gh)" -eq 12 ]
-}
-
-@test "gh path decodes multi-line base64 content byte for byte" {
-    export GH_TOKEN=tok
-    mkdir -p "$GH_CONTENT/templates"
-    for i in $(seq 1 40); do echo "line $i of a long file that wraps base64 output"; done \
-        > "$GH_CONTENT/templates/install"
-    mkdir -p "$GH_CONTENT/$PKG"
-    mv "$GH_CONTENT/templates" "$GH_CONTENT/$PKG/templates"
-    run_install 1.2.3 o/r
-    [ "$status" -eq 0 ]
-    cmp "$GH_CONTENT/$PKG/templates/install" .vendored/install
 }
 
 # ── files written ───────────────────────────────────────────────────────
@@ -247,13 +157,12 @@ run_install() {
     done
 }
 
-@test "each required file is downloaded, made executable, and announced" {
+@test "each required file is installed, executable" {
     run_install 1.0.0
     [ "$status" -eq 0 ]
     for f in "${REQUIRED[@]}"; do
         [ -f ".vendored/$f" ]
         is_executable ".vendored/$f"
-        [[ "$output" == *"Downloading .vendored/$f..."* ]]
     done
 }
 
@@ -270,7 +179,7 @@ run_install() {
 
 # ── workflows ───────────────────────────────────────────────────────────
 
-@test "workflows are installed when the fetch succeeds" {
+@test "workflows are installed" {
     run_install 1.0.0
     [ "$status" -eq 0 ]
     [[ "$output" == *"Installed .github/workflows/install-vendored.yml"* ]]
@@ -281,7 +190,7 @@ run_install() {
     grep -qx .github/workflows/check-vendor.yml .vendored/manifests/git-vendored.files
 }
 
-@test "existing workflows are skipped, preserved, not fetched, and still in the manifest" {
+@test "existing workflows are skipped, preserved, and still in the manifest" {
     mkdir -p .github/workflows
     echo mine1 > .github/workflows/install-vendored.yml
     echo mine2 > .github/workflows/check-vendor.yml
@@ -292,7 +201,6 @@ run_install() {
     [[ "$output" != *"Installed .github/workflows/"* ]]
     [ "$(cat .github/workflows/install-vendored.yml)" = mine1 ]
     [ "$(cat .github/workflows/check-vendor.yml)" = mine2 ]
-    refute_logged_match "templates/github/workflows"
     [ "$(cat .vendored/manifests/git-vendored.files)" = "$SORTED_MANIFEST" ]
 }
 
@@ -325,47 +233,6 @@ YML
     [ "$(cat .vendored/manifests/git-vendored.files)" = "$SORTED_MANIFEST" ]
 }
 
-@test "curl path: failed workflow fetch is silent, not fatal, and omitted from the manifest" {
-    export CURL_FAIL="*/check-vendor.yml"
-    export VENDOR_MANIFEST="$BATS_TEST_TMPDIR/out.files"
-    run_install 1.0.0
-    [ "$status" -eq 0 ]
-    [[ "$output" != *"check-vendor.yml"* ]]
-    [[ "$output" != *"curl: (22)"* ]]
-    [[ "$output" == *"Installed .github/workflows/install-vendored.yml"* ]]
-    [ ! -e .github/workflows/check-vendor.yml ]
-    ! grep -q check-vendor.yml .vendored/manifests/git-vendored.files
-    ! grep -q check-vendor.yml "$VENDOR_MANIFEST"
-    grep -qx .github/workflows/install-vendored.yml "$VENDOR_MANIFEST"
-    [[ "$output" == *"Done! git-vendored v1.0.0 installed."* ]]
-}
-
-@test "gh path: failed workflow fetch is silent, omitted from the manifest, and leaves no empty file" {
-    export GH_TOKEN=tok
-    export GH_FAIL="*workflows/*"
-    run_install 1.0.0
-    [ "$status" -eq 0 ]
-    [[ "$output" != *"Bad credentials"* ]]
-    [[ "$output" != *"Installed .github/workflows/"* ]]
-    [ ! -e .github/workflows/install-vendored.yml ]
-    [ ! -e .github/workflows/check-vendor.yml ]
-    ! grep -q workflows .vendored/manifests/git-vendored.files
-    [[ "$output" == *"Done!"* ]]
-}
-
-@test "gh path: a workflow whose bootstrap fetch failed is not added by the next install (an upgrade)" {
-    export GH_TOKEN=tok
-    export GH_FAIL="*check-vendor.yml*"
-    run_install 1.0.0
-    [ "$status" -eq 0 ]
-    unset GH_FAIL
-    run_install 1.0.1
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"Not installing .github/workflows/check-vendor.yml: this is an upgrade"* ]]
-    [ ! -e .github/workflows/check-vendor.yml ]
-    ! grep -q check-vendor.yml .vendored/manifests/git-vendored.files
-}
-
 # ── bootstrap, upgrade, git-cicd ────────────────────────────────────────
 
 @test "bootstrap (no earlier install): both workflows installed and listed" {
@@ -377,18 +244,16 @@ YML
     [[ "$output" != *"Not installing"* ]]
 }
 
-@test "upgrade without the workflows: neither is fetched, written or listed" {
+@test "upgrade without the workflows: neither is written or listed" {
     run_install 1.0.0
     [ "$status" -eq 0 ]
     rm .github/workflows/install-vendored.yml .github/workflows/check-vendor.yml
-    : > "$STUB_LOG"
     export VENDOR_MANIFEST="$BATS_TEST_TMPDIR/out.files"
     run_install 1.1.0
     [ "$status" -eq 0 ]
     [[ "$output" == *"Not installing .github/workflows/install-vendored.yml: this is an upgrade (.vendored/manifests/git-vendored.version exists) and the repository has no such workflow"* ]]
     [[ "$output" == *"Not installing .github/workflows/check-vendor.yml: this is an upgrade"* ]]
     [[ "$output" != *"Installed .github/workflows/"* ]]
-    refute_logged_match "templates/github/workflows"
     [ ! -e .github/workflows/install-vendored.yml ]
     [ ! -e .github/workflows/check-vendor.yml ]
     ! grep -q workflows .vendored/manifests/git-vendored.files
@@ -414,13 +279,11 @@ YML
     for marker in .vendored/manifests/git-vendored.version \
             .vendored/manifests/git-vendored.files .vendored/install; do
         rm -rf .vendored .github
-        : > "$STUB_LOG"
         mkdir -p "$(dirname "$marker")"
         echo old > "$marker"
         run_install 1.0.0
         [ "$status" -eq 0 ]
         [[ "$output" == *"this is an upgrade ($marker exists)"* ]]
-        refute_logged_match "templates/github/workflows"
         [ ! -e .github/workflows/check-vendor.yml ]
         [ ! -e .github/workflows/install-vendored.yml ]
     done
@@ -449,7 +312,6 @@ JSON
     [ "$status" -eq 0 ]
     [[ "$output" == *"Not installing .github/workflows/install-vendored.yml: git-cicd job 'update-vendored' in .vendored/configs/git-cicd.json already runs .vendored/install"* ]]
     [[ "$output" == *"Not installing .github/workflows/check-vendor.yml: git-cicd job 'check-vendored' in .vendored/configs/git-cicd.json already runs .vendored/check"* ]]
-    refute_logged_match "templates/github/workflows"
     [ ! -e .github/workflows/install-vendored.yml ]
     [ ! -e .github/workflows/check-vendor.yml ]
     ! grep -q workflows .vendored/manifests/git-vendored.files
@@ -495,43 +357,6 @@ JSON
     [ -f .github/workflows/check-vendor.yml ]
 }
 
-# ── required download failures ──────────────────────────────────────────
-
-@test "curl path: a required file download failure exits nonzero and stops" {
-    export CURL_FAIL="*templates/check"
-    run_install 1.0.0
-    [ "$status" -ne 0 ]
-    [[ "$output" == *"Downloading .vendored/check..."* ]]
-    [[ "$output" != *"Downloading .vendored/remove..."* ]]
-    [[ "$output" != *"Done!"* ]]
-    [ -f .vendored/install ]
-    [ ! -e .vendored/remove ]
-    [ ! -e .vendored/manifests/git-vendored.files ]
-    [ ! -e .vendored/manifests/git-vendored.version ]
-}
-
-@test "gh path: a required file download failure exits nonzero (pipefail)" {
-    export GH_TOKEN=tok
-    export GH_FAIL="*templates/lib/vendor-helpers.sh*"
-    run_install 1.0.0
-    [ "$status" -ne 0 ]
-    [[ "$output" == *"Bad credentials"* ]]
-    [[ "$output" != *"Done!"* ]]
-    [ ! -e .vendored/manifests/git-vendored.files ]
-    refute_logged_match "templates/config.json"
-}
-
-@test "each required file's download failure is fatal" {
-    for f in "${REQUIRED[@]}"; do
-        rm -rf .vendored .github
-        : > "$STUB_LOG"
-        export CURL_FAIL="*/templates/$f"
-        run_install 1.0.0
-        [ "$status" -ne 0 ]
-        [[ "$output" != *"Done!"* ]]
-    done
-}
-
 # ── manifests ───────────────────────────────────────────────────────────
 
 @test "VENDOR_MANIFEST set: written in install order (unsorted)" {
@@ -558,13 +383,13 @@ JSON
     [ "$(ls -A .vendored/manifests)" = "git-vendored.files
 git-vendored.registry
 git-vendored.version" ]
-    [ "$(ls -A "$BATS_TEST_TMPDIR" | sort | tr '\n' ' ')" = "cache gh-content gh-listings home proj stub.log stubs " ]
+    [ "$(ls -A "$BATS_TEST_TMPDIR" | sort | tr '\n' ' ')" = "cache gv-checkout home proj stub.log stubs " ]
 
     rm -rf .vendored .github
     export VENDOR_MANIFEST=""
     run_install 1.0.0
     [ "$status" -eq 0 ]
-    [ "$(ls -A "$BATS_TEST_TMPDIR" | sort | tr '\n' ' ')" = "cache gh-content gh-listings home proj stub.log stubs " ]
+    [ "$(ls -A "$BATS_TEST_TMPDIR" | sort | tr '\n' ' ')" = "cache gv-checkout home proj stub.log stubs " ]
 }
 
 @test ".vendored/manifests/git-vendored.files is sorted; .version holds the bare version" {
@@ -589,7 +414,7 @@ git-vendored.version" ]
     [ "$status" -eq 0 ]
     [ "${lines[${#lines[@]}-1]}" = "Done! git-vendored v1.0.0 installed." ]
     [[ "$output" == *$'\n\nDone! git-vendored v1.0.0 installed.' ]]
-    [ "${lines[0]}" = "Installing git-vendored v1.0.0 from $DEFAULT_REPO" ]
+    [ "${lines[0]}" = "Installing git-vendored v1.0.0" ]
 }
 
 @test "stubs_setup removes token variables the outer environment holds" {
@@ -603,27 +428,13 @@ git-vendored.version" ]
     [ -z "${GITHUB_TOKEN+set}" ]
 }
 
-# ── checkout mode (VENDOR_CHECKOUT): bootstrap with git ─────────────────
-
-# A checkout of the repository holding git-vendored ($REPO_CO), its package
-# this one's own templates ($CO, its git-vendored/), which is what
-# `git clone --branch git-vendored/v<X.Y.Z>` of mangimangi/git-cicd gives.
-make_gv_checkout() {
-    REPO_CO="$BATS_TEST_TMPDIR/gv-checkout"
-    CO="$REPO_CO/git-vendored"
-    mkdir -p "$CO"
-    cp -R "$REPO_ROOT/templates" "$CO/templates"
-    cp "$REPO_ROOT/install.sh" "$CO/install.sh"
-    cp "$REPO_ROOT/git-host.requires.json" "$CO/git-host.requires.json"
-}
+# ── the checkout ────────────────────────────────────────────────────────
 
 @test "checkout: every file is copied from VENDOR_CHECKOUT, no gh or curl even with GH_TOKEN" {
-    make_gv_checkout
-    export GH_TOKEN=tok VENDOR_CHECKOUT="$REPO_CO"
-    run_install 1.2.3 o/r
+    export GH_TOKEN=tok GITHUB_TOKEN=gt
+    run_install 1.2.3
     [ "$status" -eq 0 ]
-    [ "$(stub_calls gh)" -eq 0 ]
-    [ "$(stub_calls curl)" -eq 0 ]
+    assert_no_network
     for f in "${REQUIRED[@]}"; do
         cmp "$CO/templates/$f" ".vendored/$f"
         is_executable ".vendored/$f"
@@ -635,67 +446,35 @@ make_gv_checkout() {
     done
 }
 
-@test "checkout: works with gh absent from PATH (git bootstrap)" {
-    make_gv_checkout
-    use_no_gh
-    run env PATH="$RUN_PATH" VENDOR_CHECKOUT="$REPO_CO" bash "$CO/install.sh" 1.2.3
+@test "checkout: installs with neither gh nor curl (nor git, nor python3) on PATH" {
+    use_system_tools
+    run_install 1.2.3
     [ "$status" -eq 0 ]
-    [ "$(stub_calls curl)" -eq 0 ]
+    [ "$(cat .vendored/manifests/git-vendored.files)" = "$SORTED_MANIFEST" ]
     cmp "$CO/templates/install" .vendored/install
 }
 
-@test "checkout: a file missing from the checkout fails the install" {
-    make_gv_checkout
-    rm "$CO/templates/check"
-    export VENDOR_CHECKOUT="$REPO_CO"
-    run_install 1.2.3 o/r
-    [ "$status" -ne 0 ]
-    [[ "$output" == *"templates/check not found in the git-vendored checkout"* ]]
-    [ "$(stub_calls curl)" -eq 0 ]
-}
-
-@test "checkout: git-host.requires.json missing from the checkout fails the install" {
-    make_gv_checkout
-    rm "$CO/git-host.requires.json"
-    export VENDOR_CHECKOUT="$REPO_CO"
-    run_install 1.2.3 o/r
-    [ "$status" -ne 0 ]
-    [[ "$output" == *"git-host.requires.json not found in the git-vendored checkout"* ]]
-    [ ! -e .vendored/manifests/git-vendored.files ]
+@test "checkout: any file missing from it fails the install, named, with no manifest" {
+    for f in git-host.requires.json templates/jobs.json \
+            "${REQUIRED[@]/#/templates/}" "${SHIPPED_SCRIPTS[@]/#/templates/}" \
+            templates/github/workflows/check-vendor.yml; do
+        rm -rf .vendored .github
+        mv "$CO/$f" "$BATS_TEST_TMPDIR/aside"
+        run_install 1.2.3
+        [ "$status" -ne 0 ]
+        [[ "$output" == *"Error: git-vendored/$f not found in the vendor checkout" ]]
+        [ ! -e .vendored/manifests/git-vendored.files ]
+        [ ! -e .vendored/manifests/git-vendored.version ]
+        mv "$BATS_TEST_TMPDIR/aside" "$CO/$f"
+    done
 }
 
 @test "git-host.requires.json: installed under .vendored/pkg/git-vendored/, directory created, listed in the manifest" {
     run_install 1.0.0
     [ "$status" -eq 0 ]
-    [[ "$output" == *"Downloading $HOST_REQUIRES..."* ]]
     [ -f "$HOST_REQUIRES" ]
     grep -qx "$HOST_REQUIRES" .vendored/manifests/git-vendored.files
     [ ! -e .vendored/git-host.requires.json ]
-}
-
-@test "git-host.requires.json download failure is fatal" {
-    export CURL_FAIL="*/git-host.requires.json"
-    run_install 1.0.0
-    [ "$status" -ne 0 ]
-    [[ "$output" != *"Done!"* ]]
-}
-
-@test "checkout: a workflow missing from the checkout is skipped, not fatal" {
-    make_gv_checkout
-    rm "$CO/templates/github/workflows/check-vendor.yml"
-    export VENDOR_CHECKOUT="$REPO_CO" VENDOR_MANIFEST="$BATS_TEST_TMPDIR/m.files"
-    run_install 1.2.3 o/r
-    [ "$status" -eq 0 ]
-    [ ! -e .github/workflows/check-vendor.yml ]
-    [ -f .github/workflows/install-vendored.yml ]
-    ! grep -q check-vendor.yml "$VENDOR_MANIFEST"
-}
-
-@test "checkout: empty VENDOR_CHECKOUT takes the download path" {
-    export VENDOR_CHECKOUT=""
-    run_install 1.2.3 o/r
-    [ "$status" -eq 0 ]
-    [ "$(stub_calls curl)" -eq 12 ]
 }
 
 # ── the git-cicd jobs git-vendored ships (gv-2792) ─────────────────────
@@ -715,12 +494,10 @@ expect_shipped() {
 }
 
 @test "shipped jobs: a fresh install installs jobs.json and its step scripts, listed in the manifest" {
-    make_gv_checkout
-    export VENDOR_CHECKOUT="$REPO_CO" VENDOR_MANIFEST="$BATS_TEST_TMPDIR/m.files"
-    run_install 1.2.3 o/r
+    export VENDOR_MANIFEST="$BATS_TEST_TMPDIR/m.files"
+    run_install 1.2.3
     [ "$status" -eq 0 ]
     for f in "${SHIPPED_FILES[@]}"; do
-        [[ "$output" == *"Downloading .vendored/pkg/git-vendored/$f..."* ]]
         grep -qx ".vendored/pkg/git-vendored/$f" "$VENDOR_MANIFEST"
     done
     expect_shipped "$CO"
@@ -743,8 +520,6 @@ expect_shipped() {
     done
     old_files="$(grep -v '^.github/' .vendored/manifests/git-vendored.files)"
 
-    make_gv_checkout
-    export VENDOR_CHECKOUT="$REPO_CO"
     run_install 0.3.2
     [ "$status" -eq 0 ]
     [ "$(cat .vendored/manifests/git-vendored.version)" = "0.3.2" ]
@@ -756,51 +531,24 @@ expect_shipped() {
 }
 
 @test "shipped jobs: an upgrade replaces changed copies and makes the scripts executable again" {
-    make_gv_checkout
     mkdir -p .vendored/pkg/git-vendored
     for f in "${SHIPPED_FILES[@]}"; do
         echo old > ".vendored/pkg/git-vendored/$f"
         chmod 644 ".vendored/pkg/git-vendored/$f"
     done
-    export VENDOR_CHECKOUT="$REPO_CO"
     run_install 1.2.3
     [ "$status" -eq 0 ]
     expect_shipped "$CO"
 }
 
-@test "shipped jobs: each file's download failure is fatal" {
-    for f in "${SHIPPED_FILES[@]}"; do
-        rm -rf .vendored .github
-        export CURL_FAIL="*/templates/$f"
-        run_install 1.0.0
-        [ "$status" -ne 0 ]
-        [[ "$output" != *"Done!"* ]]
-    done
-}
-
-@test "shipped jobs: a file missing from the checkout fails the install" {
-    for f in "${SHIPPED_FILES[@]}"; do
-        make_gv_checkout
-        rm "$CO/templates/$f"
-        rm -rf .vendored .github
-        export VENDOR_CHECKOUT="$REPO_CO"
-        run_install 1.2.3
-        [ "$status" -ne 0 ]
-        [[ "$output" == *"templates/$f not found in the git-vendored checkout"* ]]
-        rm -rf "$CO"
-    done
-}
-
 # ── the package's installer (gcd-ab12.3) ────────────────────────────────
 
-@test "package: git-vendored/vX.Y.Z, vX.Y.Z and X.Y.Z are accepted; the tag read is the package's" {
+@test "package: git-vendored/vX.Y.Z, vX.Y.Z and X.Y.Z are accepted; the version recorded is X.Y.Z" {
     for given in git-vendored/v0.5.0 v0.5.0 0.5.0; do
         rm -rf .vendored .github
-        : > "$STUB_LOG"
         run_install "$given"
         [ "$status" -eq 0 ]
-        [[ "$output" == *"Installing git-vendored v0.5.0 from $DEFAULT_REPO"* ]]
-        assert_logged "curl [-fsSL] [$RAW/$DEFAULT_REPO/refs/tags/git-vendored/v0.5.0/git-vendored/templates/install] [-o] [.vendored/install]"
+        [[ "$output" == *"Installing git-vendored v0.5.0"* ]]
         [ "$(cat .vendored/manifests/git-vendored.version)" = "0.5.0" ]
     done
 }
@@ -809,29 +557,26 @@ expect_shipped() {
     export VENDOR_REF=git-vendored/v0.5.1
     run_install 0.5.1
     [ "$status" -eq 0 ]
-    assert_logged "curl [-fsSL] [$RAW/$DEFAULT_REPO/refs/tags/git-vendored/v0.5.1/git-vendored/templates/check] [-o] [.vendored/check]"
     [ "$(cat .vendored/manifests/git-vendored.version)" = "0.5.1" ]
 }
 
 @test "package: a v glued onto the tag, another package's tag and garbage are refused, naming what was given" {
     for given in vgit-vendored/v0.5.0 git-cicd/v0.6.1 main 1.2 v1.2.3-rc1 "0.5.0; rm -rf ." git-vendored/0.5.0; do
         rm -rf .vendored .github
-        : > "$STUB_LOG"
         run_install "$given"
         [ "$status" -ne 0 ]
         [[ "$output" == *"Error: install.sh was given '$given'"* ]]
         [ ! -e .vendored ]
-        [ "$(stub_calls curl)" -eq 0 ]
+        assert_no_network
     done
     run_install git-cicd/v0.6.1
     [[ "$output" == *"a tag of the package git-cicd, not of git-vendored"* ]]
 }
 
-@test "package: a commit id (an override) is read at that commit and recorded as given" {
+@test "package: a commit id (an override) is accepted and recorded as given" {
     sha=0123456789abcdef0123456789abcdef01234567
-    run_install "$sha" o/r
+    run_install "$sha"
     [ "$status" -eq 0 ]
-    assert_logged "curl [-fsSL] [$RAW/o/r/$sha/git-vendored/templates/install] [-o] [.vendored/install]"
     [ "$(cat .vendored/manifests/git-vendored.version)" = "$sha" ]
 }
 
@@ -843,18 +588,7 @@ expect_shipped() {
     [ ! -e .vendored ]
 }
 
-@test "package: VENDOR_PACKAGE=git-vendored reads the checkout's git-vendored/" {
-    make_gv_checkout
-    mkdir -p "$BATS_TEST_TMPDIR/suite"
-    mv "$CO" "$BATS_TEST_TMPDIR/suite/git-vendored"
-    export VENDOR_CHECKOUT="$BATS_TEST_TMPDIR/suite" VENDOR_PACKAGE=git-vendored
-    run_install 0.5.0
-    [ "$status" -eq 0 ]
-    cmp "$BATS_TEST_TMPDIR/suite/git-vendored/templates/install" .vendored/install
-}
-
 @test "package: a checkout holding the package is read from its git-vendored/, not its root" {
-    make_gv_checkout
     SUITE="$BATS_TEST_TMPDIR/suite"
     mkdir -p "$SUITE"
     mv "$CO" "$SUITE/git-vendored"
@@ -866,19 +600,7 @@ expect_shipped() {
     run env PATH="$RUN_PATH" bash "$SUITE/git-vendored/install.sh" 0.5.0
     [ "$status" -eq 0 ]
     cmp "$SUITE/git-vendored/templates/install" .vendored/install
-    [ "$(stub_calls curl)" -eq 0 ]
-}
-
-@test "package: a checkout missing a file of the package fails" {
-    make_gv_checkout
-    SUITE="$BATS_TEST_TMPDIR/suite"
-    mkdir -p "$SUITE"
-    mv "$CO" "$SUITE/git-vendored"
-    rm "$SUITE/git-vendored/templates/check"
-    export VENDOR_CHECKOUT="$SUITE"
-    run_install 0.5.0
-    [ "$status" -ne 0 ]
-    [[ "$output" == *"git-vendored/templates/check not found in the git-vendored checkout"* ]]
+    assert_no_network
 }
 
 registry_of() { cat .vendored/manifests/git-vendored.registry; }
@@ -988,19 +710,19 @@ state() { find . -type f | sort | while read -r f; do echo "== $f"; cat "$f"; do
 expect_refused() {
     local before
     before="$(state)"
-    : > "$STUB_LOG"
     run_install 0.5.0
     [ "$status" -eq 1 ]
     [ "$output" = "Error: git-vendored is registered to $1. Nothing was changed. Remove the registration and bootstrap from mangimangi/git-cicd ($README_REFUSED)" ]
     [ "$(state)" = "$before" ]
-    [ ! -s "$STUB_LOG" ]
+    assert_no_network
 }
 
 @test "refused: git-vendored registered to a retired repository, in every spelling, with or without a package" {
     mkdir -p .vendored/manifests
     for repo in mangimangi/git-vendored https://github.com/mangimangi/git-vendored.git \
             https://github.com/Mangimangi/git-vendored/ git@github.com:mangimangi/git-vendored.git \
-            ssh://git@github.com:22/mangimangi/git-vendored https://x:y@github.com/mangimangi/git-vendored; do
+            ssh://git@github.com:22/mangimangi/git-vendored https://x:y@github.com/mangimangi/git-vendored \
+            https://git.example.org/mangimangi/git-vendored; do
         printf '{"repo": "%s", "automerge": true}\n' "$repo" > .vendored/manifests/git-vendored.registry
         expect_refused "the retired repository mangimangi/git-vendored"
     done
@@ -1034,7 +756,7 @@ expect_refused() {
         [ "$status" -eq 1 ]
         [ "$output" = "Error: install.sh was given the retired repository mangimangi/git-vendored to install from. Nothing was changed. Bootstrap from mangimangi/git-cicd ($README_REFUSED)" ]
         [ ! -e .vendored ]
-        [ ! -s "$STUB_LOG" ]
+        assert_no_network
     done
 }
 
@@ -1059,7 +781,7 @@ expect_refused() {
         [ "$status" -eq 1 ]
         [ "$output" = "Error: .vendored/config.json lists vendors, a registry no longer read. Nothing was changed. Remove them from it and bootstrap from mangimangi/git-cicd ($README_REFUSED)" ]
         [ "$(state)" = "$before" ]
-        [ ! -s "$STUB_LOG" ]
+        assert_no_network
     done
 }
 
@@ -1084,7 +806,6 @@ OLD_COMMIT="0123456789abcdef0123456789abcdef01234567"
 # ($SUITE, laid out as mangimangi/git-cicd: its files under git-vendored/),
 # committed; $HEAD_COMMIT is its HEAD.
 make_git_checkout() {
-    make_gv_checkout
     SUITE="$BATS_TEST_TMPDIR/suite"
     mkdir -p "$SUITE"
     mv "$CO" "$SUITE/git-vendored"
@@ -1105,12 +826,12 @@ old_commit_left() {
     VENDOR_CHECKOUT="$SUITE" run_install 0.5.0
     [ "$status" -eq 0 ]
     [ "$(cat "$COMMIT_FILE")" = "$HEAD_COMMIT" ]
-    [ "$(stub_calls git)" -eq 0 ]  # no ls-remote
+    assert_no_network
     [[ "$output" != *"Not recording the commit"* ]]
     ! grep -q commit .vendored/manifests/git-vendored.files || false
 }
 
-@test "commit: a VENDOR_CHECKOUT that is not a git work tree of its own falls to the tag's commit" {
+@test "commit: a VENDOR_CHECKOUT that is not a git work tree of its own records no commit of another repository" {
     make_git_checkout
     # a plain copy, and a directory inside another repository
     PLAIN="$BATS_TEST_TMPDIR/plain"
@@ -1118,34 +839,25 @@ old_commit_left() {
     rm -rf "$PLAIN/.git"
     INNER="$SUITE/inner"
     cp -R "$PLAIN" "$INNER"
-    printf '%s\trefs/tags/git-vendored/v0.5.0\n' "$OLD_COMMIT" > "$BATS_TEST_TMPDIR/ls-remote"
     for checkout in "$PLAIN" "$INNER"; do
         rm -rf .vendored .github
         old_commit_left
-        GIT_LS_REMOTE="$BATS_TEST_TMPDIR/ls-remote" VENDOR_CHECKOUT="$checkout" run_install 0.5.0
+        VENDOR_CHECKOUT="$checkout" run_install 0.5.0
         [ "$status" -eq 0 ]
-        [ "$(cat "$COMMIT_FILE")" = "$OLD_COMMIT" ]
-        [ "$(cat "$COMMIT_FILE")" != "$HEAD_COMMIT" ]
+        [ ! -e "$COMMIT_FILE" ]
+        [ "$(grep -c "Not recording the commit of git-vendored v0.5.0" <<<"$output")" -eq 1 ]
+        assert_no_network
     done
 }
 
-@test "commit: with nothing readable, an old .commit is removed and one line says so" {
+@test "commit: without git on PATH, an old .commit is removed and one line says so" {
     make_git_checkout
-    PLAIN="$BATS_TEST_TMPDIR/plain"
-    cp -R "$SUITE" "$PLAIN"
-    rm -rf "$PLAIN/.git"
-    for how in plain-checkout download no-git; do
-        rm -rf .vendored .github
-        old_commit_left
-        case "$how" in
-            plain-checkout) VENDOR_CHECKOUT="$PLAIN" run_install 0.5.0 ;;
-            download) run_install 0.5.0 ;;  # ls-remote fails (stub: no network)
-            no-git) use_system_tools; run_install 0.5.0 ;;
-        esac
-        [ "$status" -eq 0 ]
-        [ ! -e "$COMMIT_FILE" ]
-        [ "$(grep -c "Not recording the commit of git-vendored/v0.5.0" <<<"$output")" -eq 1 ]
-    done
+    old_commit_left
+    use_system_tools
+    VENDOR_CHECKOUT="$SUITE" run_install 0.5.0
+    [ "$status" -eq 0 ]
+    [ ! -e "$COMMIT_FILE" ]
+    [ "$(grep -c "Not recording the commit of git-vendored v0.5.0" <<<"$output")" -eq 1 ]
 }
 
 @test "commit: a commit id given as the version is the commit recorded" {
@@ -1154,24 +866,5 @@ old_commit_left() {
     run_install "$commit"
     [ "$status" -eq 0 ]
     [ "$(cat "$COMMIT_FILE")" = "$commit" ]
-    [ "$(stub_calls git)" -eq 0 ]
-}
-
-@test "commit: on the download path, the tag's commit by git ls-remote, the peeled line preferred" {
-    tag_sha="1111111111111111111111111111111111111111"
-    peeled="2222222222222222222222222222222222222222"
-    printf '%s\trefs/tags/git-vendored/v0.5.0\n%s\trefs/tags/git-vendored/v0.5.0^{}\n' "$tag_sha" "$peeled" \
-        > "$BATS_TEST_TMPDIR/ls-remote"
-    GIT_LS_REMOTE="$BATS_TEST_TMPDIR/ls-remote" run_install 0.5.0
-    [ "$status" -eq 0 ]
-    [ "$(cat "$COMMIT_FILE")" = "$peeled" ]
-    assert_logged "git [ls-remote] [https://github.com/mangimangi/git-cicd] [refs/tags/git-vendored/v0.5.0] [refs/tags/git-vendored/v0.5.0^{}]"
-
-    # a lightweight tag: only its own line
-    rm -rf .vendored .github
-    printf '%s\trefs/tags/git-vendored/v0.5.0\n' "$tag_sha" > "$BATS_TEST_TMPDIR/ls-remote"
-    GIT_LS_REMOTE="$BATS_TEST_TMPDIR/ls-remote" run_install 0.5.0 file:///tmp/tools
-    [ "$status" -eq 0 ]
-    [ "$(cat "$COMMIT_FILE")" = "$tag_sha" ]
-    assert_logged "git [ls-remote] [file:///tmp/tools] [refs/tags/git-vendored/v0.5.0] [refs/tags/git-vendored/v0.5.0^{}]"
+    assert_no_network
 }
