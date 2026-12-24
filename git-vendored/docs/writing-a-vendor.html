@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-vendored/docs/writing-a-vendor.md - git- tools</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="../../git-cicd/index.html">git-cicd</a>
+<a href="../index.html" aria-current="page">git-vendored</a>
+<a href="../../git-semver/index.html">git-semver</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-vendored</a> / docs/writing-a-vendor.md</p>
+<h1 id="writing-a-vendor">Writing a vendor</h1>
+<p>A vendor is a git repository, on any host, that has an installer and version tags. Nothing else is needed.</p>
+<ul>
+<li><strong>The installer</strong> is <code>install.sh</code> at its root.</li>
+<li><strong>Its versions</strong> are the tags <code>vX.Y.Z</code> (or <code>X.Y.Z</code>). The newest is the highest number; other tags are ignored.</li>
+</ul>
+<p>A repository can hold several vendors as <strong>packages</strong>. The package <code>&lt;name&gt;</code>, addressed <code>owner/repo:&lt;name&gt;</code>, has its
+installer at <code>&lt;name&gt;/install.sh</code> and its own versions, the tags <code>&lt;name&gt;/vX.Y.Z</code>.</p>
+<p><code>git-vendored/check-vendor-contract &lt;repo&gt;[:&lt;package&gt;]</code>, in the repository of git-vendored, checks one without
+installing it.</p>
+<h2 id="an-installer">An installer</h2>
+<pre><code class="language-bash">#!/bin/bash
+set -euo pipefail
+source &quot;$VENDOR_LIB&quot;
+
+fetch_file src/my-tool.py &quot;$VENDOR_INSTALL_DIR/my-tool.py&quot; +x
+fetch_dir  src/templates  &quot;$VENDOR_INSTALL_DIR/templates&quot;
+
+if [ ! -f .vendored/configs/my-tool.json ]; then
+    mkdir -p .vendored/configs
+    cat &quot;$VENDOR_CHECKOUT/config.json&quot; &gt; .vendored/configs/my-tool.json
+fi
+</code></pre>
+<p>It runs from the root of the repository it installs into.</p>
+<ul>
+<li><strong>It lists every file it installs</strong> in <code>$VENDOR_MANIFEST</code>, one path per line. The helpers do it. The list is what is
+  protected, updated and removed, so a file left out is none of these.</li>
+<li><strong>It installs under <code>$VENDOR_INSTALL_DIR</code></strong>, except a file that must be elsewhere, such as a GitHub workflow. List
+  that one too.</li>
+<li><strong>It never overwrites a config</strong> and does not list it: the config belongs to the repository.</li>
+<li><strong>It does not write</strong> the version, commit or list under <code>.vendored/manifests/</code>; git-vendored does.</li>
+</ul>
+<p>When it fails, the vendor's config and registry are put back as they were.</p>
+<h2 id="the-environment">The environment</h2>
+<table>
+<thead>
+<tr>
+<td>Variable</td>
+<td>Value</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>VENDOR_CHECKOUT</code></td>
+<td>the vendor's repository, checked out at the version; the root, also for a package</td>
+</tr>
+<tr>
+<td><code>VENDOR_REF</code></td>
+<td>the version's tag, <code>&lt;name&gt;/vX.Y.Z</code> for a package</td>
+</tr>
+<tr>
+<td><code>VENDOR_INSTALL_DIR</code></td>
+<td><code>.vendored/pkg/&lt;vendor&gt;</code></td>
+</tr>
+<tr>
+<td><code>VENDOR_MANIFEST</code></td>
+<td>where to write the list of files</td>
+</tr>
+<tr>
+<td><code>VENDOR_LIB</code></td>
+<td>the helper library</td>
+</tr>
+<tr>
+<td><code>VENDOR_REPO</code></td>
+<td>the repository's address, as registered</td>
+</tr>
+<tr>
+<td><code>VENDOR_PACKAGE</code></td>
+<td>the package's name; unset without one</td>
+</tr>
+<tr>
+<td><code>GH_TOKEN</code></td>
+<td>the token the vendor was read with, for an installer that downloads by itself</td>
+</tr>
+</tbody>
+</table>
+<p>The version is also the first argument.</p>
+<h2 id="the-helper-library">The helper library</h2>
+<pre><code class="language-text">fetch_file &lt;path in the vendor&gt; &lt;destination&gt; [+x]
+fetch_dir  &lt;path in the vendor&gt; &lt;destination&gt;
+</code></pre>
+<p>They copy from the checkout, create directories and add each file to the manifest. A package's paths are read under
+<code>&lt;name&gt;/</code>. A file gets the default mode, whatever its mode in the vendor's repository; <code>+x</code> makes it executable.
+<code>fetch_dir</code> skips symlinks and submodules. A path that is not there is an error.</p>
+<p>Without <code>VENDOR_CHECKOUT</code>, when the installer is run by hand, they download from GitHub: with a token through <code>gh</code>, else
+with <code>curl</code>. <code>fetch_dir</code> then needs <code>gh</code>.</p>
+<h2 id="the-registry">The registry</h2>
+<p>The vendor says how it is updated and protected with a <code>_vendor</code> block in the config it writes:</p>
+<pre><code class="language-json">{
+  &quot;_vendor&quot;: {
+    &quot;repo&quot;: &quot;owner/suite&quot;,
+    &quot;package&quot;: &quot;my-tool&quot;,
+    &quot;install_branch&quot;: &quot;chore/install-my-tool&quot;,
+    &quot;protected&quot;: [&quot;.vendored/pkg/my-tool/**&quot;],
+    &quot;allowed&quot;: [&quot;.vendored/configs/my-tool.json&quot;, &quot;.github/workflows/my-tool-*.yml&quot;]
+  }
+}
+</code></pre>
+<p>git-vendored moves it into <a href="registry.html">the registry</a> and takes it out of the config. Leave <code>private</code> and <code>automerge</code>
+out: they are the repository's, and dropped. A vendor that ships no block keeps the registry it has.</p>
+<h2 id="the-configs-schema">The config's schema</h2>
+<p>A <code>templates/config.schema</code> in the vendor (a package's own first) is installed for
+<a href="layout.html#checking-the-configs"><code>.vendored/audit</code></a>. It describes the top level of the config:</p>
+<pre><code class="language-json">{
+  &quot;vendor&quot;: &quot;my-tool&quot;,
+  &quot;fields&quot;: {
+    &quot;prefix&quot;: {&quot;required&quot;: true, &quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;What an id starts with&quot;}
+  }
+}
+</code></pre>
+<p><code>type</code> is <code>string</code>, <code>number</code>, <code>boolean</code>, <code>array</code> or <code>object</code>.</p>
+<p>A tool reads its settings from <code>.vendored/configs/&lt;vendor&gt;.json</code>, and keeps its data outside <code>.vendored/</code>.</p>
+</article>
+</main>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-vendored 0.10.1</span></footer>
+</div>
+</body>
+</html>

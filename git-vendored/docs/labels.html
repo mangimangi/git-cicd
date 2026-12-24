@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-vendored/docs/labels.md - git- tools</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="../../git-cicd/index.html">git-cicd</a>
+<a href="../index.html" aria-current="page">git-vendored</a>
+<a href="../../git-semver/index.html">git-semver</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-vendored</a> / docs/labels.md</p>
+<h1 id="labels">Labels</h1>
+<p>A publisher can rule out a version it released, without touching its tag. The labels are in <code>release-labels.json</code>, at
+the root of the publisher's default branch:</p>
+<pre><code class="language-json">{&quot;format&quot;: 1, &quot;versions&quot;: {&quot;v1.2.0&quot;: [{&quot;name&quot;: &quot;defect&quot;, &quot;reason&quot;: &quot;crashes on start&quot;,
+  &quot;date&quot;: &quot;2026-11-28&quot;, &quot;commit&quot;: &quot;&lt;sha&gt;&quot;, &quot;fixed_in&quot;: &quot;1.3.0&quot;}]}}
+</code></pre>
+<p>A key is a version's full tag, <code>&lt;package&gt;/vX.Y.Z</code> for a package. <code>git-semver label</code> writes the file; its format is
+<a href="../../git-semver/docs/labels.html#the-file">git-semver's</a>. git-vendored reads it through git on every install. The labels
+<code>defect</code> and <code>eol</code> (past its end of life) rule a version out; other names do nothing.</p>
+<table>
+<thead>
+<tr>
+<td>You ask for</td>
+<td>A ruled-out version</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>the newest version</td>
+<td>is passed over, and named with its label. When none is left the install fails</td>
+</tr>
+<tr>
+<td>a version, with <code>--version</code></td>
+<td>is refused, with the label's reason, and nothing changes</td>
+</tr>
+<tr>
+<td>the same with <code>--allow-labelled</code></td>
+<td>is installed, with a warning</td>
+</tr>
+</tbody>
+</table>
+<p>The jobs git-vendored ships never pass <code>--allow-labelled</code>.</p>
+<p>A file that cannot be read, or is not of format 1, stops the install of that vendor: going on could install the very
+version it rules out. A vendor without the file has no labels.</p>
+</article>
+</main>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-vendored 0.10.1</span></footer>
+</div>
+</body>
+</html>

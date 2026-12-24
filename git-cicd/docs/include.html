@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-cicd/docs/include.md - git- tools</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="../index.html" aria-current="page">git-cicd</a>
+<a href="../../git-vendored/index.html">git-vendored</a>
+<a href="../../git-semver/index.html">git-semver</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-cicd</a> / docs/include.md</p>
+<h1 id="taking-jobs-from-a-file">Taking jobs from a file</h1>
+<p>A check several repositories run is written once, as jobs in a file, and taken by each with an <em>include line</em> in its
+own config:</p>
+<pre><code class="language-json">&quot;include&quot;: [{
+  &quot;path&quot;: &quot;.vendored/pkg/git-semver/jobs.json&quot;,
+  &quot;jobs&quot;: {&quot;check-version&quot;: {&quot;secrets&quot;: [&quot;CICD_WRITE_TOKEN&quot;]}, &quot;release&quot;: {}}
+}]
+</code></pre>
+<ul>
+<li><code>path</code> is a file of the repository, without <code>..</code>. git-cicd reads it from the working tree; how it got there
+  (vendored, committed by hand, a submodule) does not matter.</li>
+<li><code>jobs</code> names the jobs to take, each with its <strong>limit</strong>: the most the job may ask for, and optionally when it runs.
+  <code>{}</code> allows no secret and no added permission.</li>
+</ul>
+<p>A job the line does not name does not exist for the repository. A taken job is then a job like any other: every check
+of <a href="config.html#a-job">a job</a> applies to it. Taken jobs follow the config's own, in the order of the lines.</p>
+<h2 id="the-file">The file</h2>
+<pre><code class="language-json">{
+  &quot;source&quot;: &quot;git-semver&quot;,
+  &quot;jobs&quot;: {
+    &quot;check-version&quot;: {
+      &quot;name&quot;: &quot;Check Version&quot;,
+      &quot;on&quot;: [&quot;open&quot;], &quot;branches&quot;: [&quot;main&quot;],
+      &quot;steps&quot;: [[&quot;.vendored/pkg/git-semver/git-semver&quot;, &quot;check-bump&quot;]],
+      &quot;secrets&quot;: [&quot;CICD_WRITE_TOKEN&quot;],
+      &quot;manual&quot;: false
+    }
+  }
+}
+</code></pre>
+<p>Each job is written exactly as in a config. <code>source</code> is optional and says where the jobs come from: their rows then
+read <code>&lt;name&gt; / &lt;source&gt;:&lt;job&gt;</code> in every repository, as <code>Check Version / git-semver:check-version</code>. Without it they show
+the repository's name. <code>--job</code>, artifacts and results use the job's name either way.</p>
+<h2 id="the-limit">The limit</h2>
+<table>
+<thead>
+<tr>
+<td>Field</td>
+<td>Default</td>
+<td>Meaning</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>secrets</code></td>
+<td>none</td>
+<td>the secrets the job may declare</td>
+</tr>
+<tr>
+<td><code>permissions</code></td>
+<td>none</td>
+<td>the permissions it may declare, each at most at this level</td>
+</tr>
+<tr>
+<td><code>on</code></td>
+<td>the file's</td>
+<td>the job's triggers, in place of the file's; <code>[]</code> leaves it by hand only</td>
+</tr>
+<tr>
+<td><code>cron</code></td>
+<td>the file's</td>
+<td>its schedule; only when the resulting <code>on</code> has <code>cron</code></td>
+</tr>
+<tr>
+<td><code>branches</code></td>
+<td>the file's</td>
+<td>its branches, for all its triggers</td>
+</tr>
+<tr>
+<td><code>paths</code></td>
+<td>the file's</td>
+<td>the files that affect it</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>An update cannot widen anything.</strong> A job that asks for more than its limit makes the config invalid, with the
+  secret or permission named; widening the limit is an edit to the repository's own config.</li>
+<li><strong>A limit cannot change</strong> a job's <code>steps</code>, <code>setup</code>, <code>inputs</code> or <code>name</code>. A repository that needs other steps declares
+  its own job, with the shipped script as a step.</li>
+<li><code>"on": []</code> is refused on a job with <code>"manual": false</code>, which could then never run.</li>
+<li>Leaving <code>cron</code> out of <code>on</code> drops the file's schedule with it.</li>
+</ul>
+<p>Two limits, as examples. A job that ships without a schedule, run weekly and still by hand:</p>
+<pre><code class="language-json">&quot;update-vendored&quot;: {&quot;secrets&quot;: [&quot;CICD_WRITE_TOKEN&quot;, &quot;CICD_READ_TOKEN&quot;], &quot;on&quot;: [&quot;cron&quot;], &quot;cron&quot;: &quot;17 6 * * 1&quot;}
+</code></pre>
+<p>A job that should run only when a schema changes, which the shipped file cannot know:</p>
+<pre><code class="language-json">&quot;check-schemas&quot;: {&quot;paths&quot;: [&quot;schemas/**&quot;, &quot;tools/*.schema&quot;]}
+</code></pre>
+<h2 id="when-the-file-changes">When the file changes</h2>
+<p>A change to an included file makes the jobs taken from it needed, and no other
+(<a href="when-a-job-runs.html#scripts-and-included-files">When a job runs</a>). An update can change what the workflows carry, such as a
+job's triggers or inputs; then <a href="config.html#regenerate">regenerate</a> in the same pull request. git-vendored does it for
+the vendors it updates.</p>
+<h2 id="errors">Errors</h2>
+<p>Each error is one line naming the config, the included file and the job, with exit status 2. A line is refused when:</p>
+<ul>
+<li>the file is missing, is not JSON, or is not <code>{"source": ..., "jobs": {...}}</code>;</li>
+<li>a named job is not in it, or has the name of another job of the config;</li>
+<li>the job asks for more than its limit;</li>
+<li>the job, with the limit's fields in place, fails a check any job must pass.</li>
+</ul>
+<h2 id="the-jobs-git-cicd-ships">The jobs git-cicd ships</h2>
+<p><code>.vendored/pkg/git-cicd/jobs.json</code> holds two jobs. A repository that takes neither never sees them.</p>
+<table>
+<thead>
+<tr>
+<td>Job</td>
+<td>When</td>
+<td>Secret</td>
+<td>What it runs</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>check-host</code></td>
+<td>weekly, Mondays 06:00 UTC, on <code>main</code>; by hand</td>
+<td><code>CICD_READ_TOKEN</code></td>
+<td><a href="workspace.html"><code>git-cicd workspace check</code></a></td>
+</tr>
+<tr>
+<td><code>publish-docs</code></td>
+<td>when a change lands on <code>main</code>; by hand</td>
+<td><code>CICD_WRITE_TOKEN</code></td>
+<td><a href="site.html#publishing-it"><code>git-cicd docs publish</code></a></td>
+</tr>
+</tbody>
+</table>
+<p>A workspace takes <code>check-host</code> with:</p>
+<pre><code class="language-json">&quot;include&quot;: [{&quot;path&quot;: &quot;.vendored/pkg/git-cicd/jobs.json&quot;,
+             &quot;jobs&quot;: {&quot;check-host&quot;: {&quot;secrets&quot;: [&quot;CICD_READ_TOKEN&quot;]}}}]
+</code></pre>
+<p><code>{"secrets": ["CICD_READ_TOKEN"], "on": []}</code> keeps it without its schedule, for a workspace that pays for runner
+minutes. The line for <code>publish-docs</code> is under <a href="site.html#publishing-it">Publishing it</a>.</p>
+</article>
+</main>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-cicd 0.17.1</span></footer>
+</div>
+</body>
+</html>

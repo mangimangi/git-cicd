@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-semver/docs/labels.md - git- tools</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="../../git-cicd/index.html">git-cicd</a>
+<a href="../../git-vendored/index.html">git-vendored</a>
+<a href="../index.html" aria-current="page">git-semver</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-semver</a> / docs/labels.md</p>
+<h1 id="labels">Labels</h1>
+<p>A label says something about a version that is already released. git-semver makes one, <code>defect</code>: the version should not
+be used. The version's tag stays where it is; the label is beside it, in the file <code>release-labels.json</code> at the root of
+the repository.</p>
+<p>What counts is the file on the default branch. An installer reads it there before it installs a version;
+<a href="../../git-vendored/docs/labels.html">git-vendored</a> passes over a labelled version and refuses one asked for by number.</p>
+<h2 id="labelling-a-version">Labelling a version</h2>
+<pre><code class="language-bash">git switch -c label-v0.1.2
+git-semver label 0.1.2 defect --reason &quot;init fails on a fresh checkout&quot; --fixed-in 0.1.3
+git add release-labels.json &amp;&amp; git commit -m &quot;label v0.1.2 defect&quot;
+git push -u origin label-v0.1.2        # then open the pull request
+</code></pre>
+<ul>
+<li>The version must be released: its tag must exist. <code>--subdir &lt;component&gt;</code> labels a component's.</li>
+<li><code>--reason</code> is required, one line. <code>--fixed-in</code> names a higher released version of the same component.</li>
+<li>Labelling again updates the reason, and keeps the date and commit.</li>
+<li><code>git-semver unlabel 0.1.2 defect</code> withdraws it.</li>
+<li><code>git-semver labels</code> lists the labels, all or those of a version; <code>--json</code> prints them as JSON.</li>
+</ul>
+<p>These commands change or read only the file in the working tree. They need no config, token or network. The file is not
+one of your <code>files</code>, so labelling asks for no new version.</p>
+<h2 id="the-file">The file</h2>
+<pre><code class="language-json">{
+  &quot;format&quot;: 1,
+  &quot;versions&quot;: {
+    &quot;v0.1.2&quot;: [
+      {
+        &quot;name&quot;: &quot;defect&quot;,
+        &quot;reason&quot;: &quot;init fails on a fresh checkout&quot;,
+        &quot;date&quot;: &quot;2026-11-28&quot;,
+        &quot;commit&quot;: &quot;455ee13c1f0e5d8b7a2f3e9c6d4b1a0f8e7d6c5b&quot;,
+        &quot;fixed_in&quot;: &quot;0.1.3&quot;
+      }
+    ],
+    &quot;backend/v2.3.0&quot;: [
+      {
+        &quot;name&quot;: &quot;defect&quot;,
+        &quot;reason&quot;: &quot;migrations drop the sessions table&quot;,
+        &quot;date&quot;: &quot;2026-11-28&quot;,
+        &quot;commit&quot;: &quot;0123456789abcdef0123456789abcdef01234567&quot;
+      }
+    ]
+  }
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<td>Field</td>
+<td>Type</td>
+<td>Meaning</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>format</code></td>
+<td><code>1</code>, required</td>
+<td>the format of the file; a reader refuses a higher one</td>
+</tr>
+<tr>
+<td><code>versions</code></td>
+<td>object, required</td>
+<td>the labels of each version, by its full tag: <code>vX.Y.Z</code>, or <code>&lt;component&gt;/vX.Y.Z</code></td>
+</tr>
+<tr>
+<td><code>name</code></td>
+<td>string, required</td>
+<td>the label. A reader ignores one it does not know</td>
+</tr>
+<tr>
+<td><code>date</code></td>
+<td><code>YYYY-MM-DD</code>, required</td>
+<td>the UTC date it was made</td>
+</tr>
+<tr>
+<td><code>commit</code></td>
+<td>40 hex digits, required</td>
+<td>the commit the tag pointed at then</td>
+</tr>
+<tr>
+<td><code>reason</code></td>
+<td>string</td>
+<td>why, in one line</td>
+</tr>
+<tr>
+<td><code>fixed_in</code></td>
+<td><code>X.Y.Z</code></td>
+<td>the version of the same component that fixes it</td>
+</tr>
+</tbody>
+</table>
+<p><span>templates/labels.schema</span> is the same as a JSON Schema.</p>
+<ul>
+<li>A file that breaks these rules is refused, with what is wrong and where. No file means no labels.</li>
+<li>A label, a field or a top-level key git-semver does not know is kept and written back.</li>
+<li>It is written in one fixed form, sorted by component, then version, then name, so a change shows only the lines it
+  touched.</li>
+</ul>
+</article>
+</main>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-semver 0.7.8</span></footer>
+</div>
+</body>
+</html>

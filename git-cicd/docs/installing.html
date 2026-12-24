@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-cicd/docs/installing.md - git- tools</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="../index.html" aria-current="page">git-cicd</a>
+<a href="../../git-vendored/index.html">git-vendored</a>
+<a href="../../git-semver/index.html">git-semver</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-cicd</a> / docs/installing.md</p>
+<h1 id="installing">Installing</h1>
+<p>git-cicd is the package <code>git-cicd</code> of <code>mangimangi/git-cicd</code>, released as the tags <code>git-cicd/vX.Y.Z</code>.
+<a href="../../git-vendored/README.html">git-vendored</a> installs and updates it.</p>
+<h2 id="the-first-install">The first install</h2>
+<p>From the root of a repository that has git-vendored:</p>
+<pre><code class="language-bash">git switch -c chore/install-git-cicd
+.vendored/install mangimangi/git-cicd:git-cicd
+</code></pre>
+<p>Keep the branch name: <code>.vendored/check</code> lets a vendor's files change only on its own install branch
+(<a href="../../git-vendored/docs/protection.html">Protection</a>). Declare your jobs, run <code>generate</code>, commit, and open the pull
+request. A fresh config has no jobs, so it is valid and needs nothing.</p>
+<h2 id="updates">Updates</h2>
+<p>Take git-vendored's job <code>update-vendored</code> (<a href="../../git-vendored/docs/jobs.html">its page</a>) and start it:
+<code>git-cicd start update-vendored</code>, or its workflow in the <em>Actions</em> tab. It opens a pull request with the new release
+and the regenerated workflows. Merge it like any other.</p>
+<p>A pull request pushed with a token that may not write workflow files leaves them out and says so. Then run <code>generate</code>
+on its branch and commit the result.</p>
+<p>Do not update by hand on an ordinary branch: the vendor check rejects the changed files.</p>
+<h2 id="what-lands-where">What lands where</h2>
+<table>
+<thead>
+<tr>
+<td>Path</td>
+<td>What</td>
+<td>On an update</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>.vendored/pkg/git-cicd/git-cicd</code></td>
+<td>the tool</td>
+<td>replaced</td>
+</tr>
+<tr>
+<td><code>.vendored/pkg/git-cicd/templates/</code></td>
+<td>the workflow templates, and the fonts of <code>docs build</code> with their licences</td>
+<td>replaced</td>
+</tr>
+<tr>
+<td><code>.vendored/pkg/git-cicd/jobs.json</code>, <code>setup-docs.sh</code></td>
+<td><a href="include.html#the-jobs-git-cicd-ships">the jobs it ships</a>; used only when taken</td>
+<td>replaced</td>
+</tr>
+<tr>
+<td><code>.vendored/pkg/git-cicd/git-host.requires.json</code></td>
+<td>what it requires of the host</td>
+<td>replaced</td>
+</tr>
+<tr>
+<td><code>.vendored/manifests/git-cicd.schema</code></td>
+<td>the config's schema, for <code>.vendored/audit</code></td>
+<td>replaced</td>
+</tr>
+<tr>
+<td><code>.vendored/configs/git-cicd.json</code></td>
+<td>your config</td>
+<td>kept</td>
+</tr>
+<tr>
+<td><code>.github/workflows/git-cicd-*.yml</code></td>
+<td>the generated workflows</td>
+<td>regenerated</td>
+</tr>
+</tbody>
+</table>
+<p>The last two are the repository's to edit or regenerate, on any branch. The others are protected: git-vendored's check
+fails a pull request that changes them.</p>
+<h2 id="what-the-host-must-provide">What the host must provide</h2>
+<ul>
+<li><strong><code>main</code> requires the status <code>Verdict / git-cicd:verdict</code>.</strong> Without it a failed verdict holds nothing back.</li>
+<li><strong>Scheduled runs are enabled</strong>, when a job has <code>cron</code> in <code>on</code>. Without them such a job silently never runs.</li>
+</ul>
+<p><code>git-host.requires.json</code> states the same for <a href="workspace.html"><code>git-cicd workspace check</code></a>, which compares hosts with it.</p>
+</article>
+</main>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-cicd 0.17.1</span></footer>
+</div>
+</body>
+</html>

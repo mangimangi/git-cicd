@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-cicd/docs/start.md - git- tools</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="../index.html" aria-current="page">git-cicd</a>
+<a href="../../git-vendored/index.html">git-vendored</a>
+<a href="../../git-semver/index.html">git-semver</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-cicd</a> / docs/start.md</p>
+<h1 id="starting-a-job">Starting a job</h1>
+<p>A job without <code>"manual": false</code> can be started by hand, at any time, on a branch its <code>branches</code> match. What changed
+does not matter.</p>
+<h2 id="from-the-hosts-page">From the host's page</h2>
+<p>In the <em>Actions</em> tab pick the workflow named for the job, for example <strong>Release / web:release</strong>, choose <em>Run workflow</em>,
+pick the branch and fill in the job's <a href="inputs.html">inputs</a>.</p>
+<h2 id="from-a-script">From a script</h2>
+<pre><code class="language-text">git-cicd start &lt;job&gt; [--repo &lt;url&gt;] [--branch &lt;name&gt;] [--input &lt;name&gt;=&lt;value&gt; ...]
+</code></pre>
+<ul>
+<li><code>&lt;job&gt;</code> is the job's name in the config of the repository it runs in.</li>
+<li><code>--repo</code> is a URL git can fetch; without it, this repository's <code>origin</code>.</li>
+<li><code>--branch</code> is the branch to run on; without it, the repository's default branch.</li>
+<li><code>--input</code> may repeat.</li>
+</ul>
+<p>It prints what it started, with the run's link when the host gives one, and exits 0:</p>
+<pre><code class="language-text">started update-vendored in github.com/acme/web on main: https://github.com/acme/web/actions/runs/123
+</code></pre>
+<p>It exits 1 with the reason when the run could not be started, and 2 for a malformed <code>--input</code>. It starts one run and
+checks nothing about the target: the target's own run decides, as for a run a person starts.</p>
+<p><strong>The token</strong> is <code>CICD_WRITE_TOKEN</code>, and nothing else is read. On GitHub it needs Actions: read and write on the target
+repository (a classic token: <code>repo</code>). To find the default branch of another private repository without <code>--branch</code>, it
+also needs Contents: read there. A job's script holds the token only when the job declares it. The target needs nothing
+new. No token is printed.</p>
+<p>GitHub (<code>github.com</code>) is the one host <code>start</code> knows; for any other it says <code>git-cicd has no runner adapter for &lt;host&gt;</code>.</p>
+<h2 id="who-may-start-one">Who may start one</h2>
+<p><code>manual_role</code> in the config of the repository the job runs in: <code>admin</code> (the default) or <code>write</code>, the role a person
+needs there. The run reads the role of who started it, and is refused when it is lower or cannot be read. A run
+started with a token is started by the token's owner.</p>
+<p>GitHub already lets only people with write access start a workflow. The default closes what is left: someone who can
+write but not administer, starting a job that holds the write token.</p>
+<p><strong>What it does not protect.</strong> A manual run uses the workflow file of the branch it is started on. Someone who can write
+can push a branch whose workflow drops the check. The rule binds where the file cannot change without review.</p>
+<h2 id="example-one-job-in-many-repositories">Example: one job in many repositories</h2>
+<p>A workspace declares a job that is only started by hand:</p>
+<pre><code class="language-json">&quot;roll-out&quot;: {
+  &quot;on&quot;: [],
+  &quot;branches&quot;: [&quot;main&quot;],
+  &quot;steps&quot;: [&quot;ci/roll-out.sh&quot;],
+  &quot;inputs&quot;: {&quot;vendor&quot;: {&quot;description&quot;: &quot;the vendor to update&quot;, &quot;required&quot;: true}},
+  &quot;secrets&quot;: [&quot;CICD_WRITE_TOKEN&quot;]
+}
+</code></pre>
+<p>Its step goes over the repositories, goes on past one that fails, and fails at the end:</p>
+<pre><code class="language-bash">#!/bin/bash
+set -uo pipefail
+
+failed=0
+for url in https://github.com/acme/web https://github.com/acme/api; do
+    .vendored/pkg/git-cicd/git-cicd start update-vendored --repo &quot;$url&quot; \
+        --input &quot;vendor=$CICD_INPUT_VENDOR&quot; || failed=1
+done
+exit &quot;$failed&quot;
+</code></pre>
+<p>git-vendored ships such a job for its updates, <code>update-vendored-workspace</code>
+(<a href="../../git-vendored/docs/jobs.html#update-vendored-workspace">its page</a>).</p>
+</article>
+</main>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-cicd 0.17.1</span></footer>
+</div>
+</body>
+</html>

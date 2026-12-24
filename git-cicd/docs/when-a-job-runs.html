@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-cicd/docs/when-a-job-runs.md - git- tools</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="../index.html" aria-current="page">git-cicd</a>
+<a href="../../git-vendored/index.html">git-vendored</a>
+<a href="../../git-semver/index.html">git-semver</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-cicd</a> / docs/when-a-job-runs.md</p>
+<h1 id="when-a-job-runs">When a job runs</h1>
+<p>Every decision has a reason, and the report shows it. "Not needed" only happens on purpose: when git-cicd cannot tell
+what changed, every job is needed.</p>
+<h2 id="the-triggers">The triggers</h2>
+<table>
+<thead>
+<tr>
+<td>Trigger</td>
+<td>What happens</td>
+<td>Which jobs are needed</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>open</code></td>
+<td>a pull request is opened or updated</td>
+<td>those whose <code>branches</code> match its target and which the change affects</td>
+</tr>
+<tr>
+<td><code>merge</code></td>
+<td>a change lands on a branch (a push)</td>
+<td>those whose <code>branches</code> match that branch and which the change affects</td>
+</tr>
+<tr>
+<td><code>cron</code></td>
+<td>a schedule fires</td>
+<td>those with that schedule, once on each of their branches; what changed does not matter</td>
+</tr>
+<tr>
+<td>by hand</td>
+<td>someone starts one job</td>
+<td>that job, if its <code>branches</code> match the branch and the person <a href="start.html#who-may-start-one">may start it</a></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>On <code>cron</code> a branch that does not exist fails the run, naming the branch.</li>
+<li>A manual run that is refused fails its verdict with the reason. It is never silent.</li>
+<li>A push that deletes a branch runs nothing. For one that creates a branch there is nothing to compare with, so every
+  <code>merge</code> job of the branch is needed.</li>
+</ul>
+<h2 id="what-affects-a-job">What affects a job</h2>
+<p>The changed files are <code>git diff --name-only --no-renames BASE...HEAD</code>: what the branch changed since it left its base.
+Both paths of a rename count. Rules are tried in this order, and the first that holds is the reason given:</p>
+<ol>
+<li><strong>The config changed</strong>: every job.</li>
+<li><a id="scripts-and-included-files"></a><strong>A script or included file changed</strong>: the jobs that name the setup or step
+   file, or that are <a href="include.html">taken from the file</a>.</li>
+<li><strong>A changed file is in no job's <code>paths</code></strong> and not in <code>needs_nothing</code>: every job, because nothing says the file does
+   not matter.</li>
+<li><strong>A changed file matches the job's <code>paths</code>.</strong> A job without <code>paths</code> is affected by any change outside
+   <code>needs_nothing</code>.</li>
+</ol>
+<p>A change that cannot be computed, or is empty, affects every job. The trigger and <code>branches</code> always bind.</p>
+<p>A file in <code>needs_nothing</code> never makes a job needed, unless rule 1 or 2 holds for it.</p>
+<h2 id="example-a-pull-request-that-updates-a-tool">Example: a pull request that updates a tool</h2>
+<p>An update of a vendored tool changes files under <code>.vendored/</code>, among them its <code>jobs.json</code>, and perhaps the generated
+workflows. With this config:</p>
+<pre><code class="language-json">{
+  &quot;include&quot;: [
+    {&quot;path&quot;: &quot;.vendored/pkg/git-semver/jobs.json&quot;,
+     &quot;jobs&quot;: {&quot;check-version&quot;: {&quot;secrets&quot;: [&quot;CICD_WRITE_TOKEN&quot;]}, &quot;release&quot;: {}}}
+  ],
+  &quot;jobs&quot;: {
+    &quot;check-vendored&quot;: {&quot;on&quot;: [&quot;open&quot;], &quot;branches&quot;: [&quot;**&quot;],
+                       &quot;paths&quot;: [&quot;.vendored/**&quot;, &quot;.github/workflows/git-cicd-*.yml&quot;],
+                       &quot;steps&quot;: [&quot;.vendored/check&quot;]},
+    &quot;test&quot;: {&quot;on&quot;: [&quot;open&quot;], &quot;branches&quot;: [&quot;**&quot;], &quot;paths&quot;: [&quot;src/**&quot;, &quot;tests/**&quot;],
+             &quot;steps&quot;: [&quot;ci/test.sh&quot;]}
+  },
+  &quot;needs_nothing&quot;: [&quot;*.md&quot;, &quot;docs/**&quot;]
+}
+</code></pre>
+<p>a pull request into <code>main</code> that updates git-semver decides:</p>
+<table>
+<thead>
+<tr>
+<td>Job</td>
+<td>Needed</td>
+<td>Why</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>check-vendored</code></td>
+<td>yes</td>
+<td>its <code>paths</code> match the files under <code>.vendored/</code></td>
+</tr>
+<tr>
+<td><code>check-version</code></td>
+<td>yes</td>
+<td>its script changed</td>
+</tr>
+<tr>
+<td><code>release</code></td>
+<td>no</td>
+<td>it is a <code>merge</code> job</td>
+</tr>
+<tr>
+<td><code>test</code></td>
+<td>no</td>
+<td>no changed file matches its <code>paths</code></td>
+</tr>
+</tbody>
+</table>
+<p>It stays this quiet because some job's <code>paths</code> cover <code>.vendored/**</code> and the generated workflows, and every other job
+has <code>paths</code>. Without the first, rule 3 runs every job.</p>
+</article>
+</main>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-cicd 0.17.1</span></footer>
+</div>
+</body>
+</html>

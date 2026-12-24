@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-cicd/docs/workspace.md - git- tools</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="../index.html" aria-current="page">git-cicd</a>
+<a href="../../git-vendored/index.html">git-vendored</a>
+<a href="../../git-semver/index.html">git-semver</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-cicd</a> / docs/workspace.md</p>
+<h1 id="a-workspace">A workspace</h1>
+<p>A workspace is a repository an owner keeps for the repositories they manage. Its file <code>git-cicd.workspace.json</code>, at its
+root, names them, and optionally the owner's own policy for them.</p>
+<p>Where a repository is hosted holds settings git does not: which statuses must pass before a merge, whether a tag may
+move, which secrets CI has. Tools rely on them. A tool states what it needs in a file <code>git-host.requires.json</code>;
+<code>git-cicd workspace check</code> gathers those files from each repository, adds the policy, reads the facts from the host and
+reports what is met and what differs. It only reads: changing a setting is left to the owner.</p>
+<p>The smallest file names the repositories, which is all <code>workspace list</code> needs:</p>
+<pre><code class="language-json">{
+  &quot;format&quot;: 1,
+  &quot;repositories&quot;: {
+    &quot;git-semver&quot;: {&quot;url&quot;: &quot;https://example.org/someone/git-semver&quot;}
+  }
+}
+</code></pre>
+<p><strong>Keep a workspace private</strong>, and the output of the check with it: the report names missing secrets and who may bypass
+a branch's rules.</p>
+<h2 id="running-the-check">Running the check</h2>
+<p>Take the job <code>check-host</code> that git-cicd ships (<a href="include.html#the-jobs-git-cicd-ships">its include line</a>); it runs weekly
+and by hand. Give the workspace the secret <code>CICD_READ_TOKEN</code>, a token that can read the repositories and
+<a href="host-facts.html#token-permissions">what each fact needs</a>. By hand, from the workspace's checkout:</p>
+<pre><code class="language-bash">CICD_READ_TOKEN=... .vendored/pkg/git-cicd/git-cicd workspace check
+</code></pre>
+<h2 id="the-formats">The formats</h2>
+<p>Two files, both JSON with <code>"format": 1</code>:</p>
+<ul>
+<li><code>git-host.requires.json</code>: what one tool needs of the place a repository using it is hosted. The tool ships it.</li>
+<li><code>git-cicd.workspace.json</code>: which repositories the workspace covers, where in each the installed tools' requirement
+  files are, and the owner's policy.</li>
+</ul>
+<p>Both hold <strong>statements</strong>. A statement names a fact in neutral words, what it must be, and <code>why</code> in one sentence. An
+invalid file is an error (exit status 2) that names the file, the statement and the problem; an unknown key is one too.
+The schemas are <code>templates/requires.schema</code> and <code>templates/workspace.schema</code> of the package.</p>
+<h3 id="git-hostrequiresjson">git-host.requires.json</h3>
+<pre><code class="language-json">{
+  &quot;format&quot;: 1,
+  &quot;tool&quot;: &quot;git-semver&quot;,
+  &quot;requires&quot;: [
+    {&quot;fact&quot;: &quot;tag.protected&quot;, &quot;pattern&quot;: &quot;v*&quot;, &quot;move&quot;: false, &quot;delete&quot;: false,
+     &quot;why&quot;: &quot;a released version's tag must never point at another commit&quot;},
+    {&quot;fact&quot;: &quot;branch.up_to_date_before_merge&quot;, &quot;pattern&quot;: &quot;main&quot;, &quot;is&quot;: true,
+     &quot;why&quot;: &quot;two pull requests can otherwise bump to the same version&quot;}
+  ]
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<td>Key</td>
+<td>Value</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>format</code></td>
+<td><code>1</code></td>
+</tr>
+<tr>
+<td><code>tool</code></td>
+<td>the tool's name, a non-empty string</td>
+</tr>
+<tr>
+<td><code>requires</code></td>
+<td>a list of statements</td>
+</tr>
+</tbody>
+</table>
+<h3 id="git-cicdworkspacejson">git-cicd.workspace.json</h3>
+<p>With something for <code>workspace check</code> to check:</p>
+<pre><code class="language-json">{
+  &quot;format&quot;: 1,
+  &quot;repositories&quot;: {
+    &quot;git-semver&quot;: {&quot;url&quot;: &quot;https://example.org/someone/git-semver&quot;}
+  },
+  &quot;requirements&quot;: [&quot;.vendored/pkg/*/git-host.requires.json&quot;],
+  &quot;policy&quot;: [
+    {&quot;fact&quot;: &quot;merge.methods&quot;, &quot;is&quot;: [&quot;squash&quot;], &quot;why&quot;: &quot;one commit per pull request on main&quot;},
+    {&quot;fact&quot;: &quot;branch.required_approvals&quot;, &quot;pattern&quot;: &quot;main&quot;, &quot;is&quot;: 0,
+     &quot;repositories&quot;: [&quot;git-semver&quot;], &quot;why&quot;: &quot;the owner merges; there is no second reviewer&quot;}
+  ]
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<td>Key</td>
+<td>Value</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>format</code></td>
+<td><code>1</code></td>
+</tr>
+<tr>
+<td><code>repositories</code></td>
+<td>an object: name → <code>{"url": "..."}</code>; the URL is any URL git can fetch, a local path and a <code>file://</code> URL included</td>
+</tr>
+<tr>
+<td><code>requirements</code></td>
+<td>a list of path globs relative to a repository's root, where its installed tools' requirement files are found; <code>*</code> matches within one path segment. Optional: absent means <code>[]</code></td>
+</tr>
+<tr>
+<td><code>policy</code></td>
+<td>a list of statements, the owner's own. Optional: absent means <code>[]</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="statements">Statements</h3>
+<table>
+<thead>
+<tr>
+<td>Key</td>
+<td>Value</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>fact</code></td>
+<td>a fact of the vocabulary below</td>
+</tr>
+<tr>
+<td><code>why</code></td>
+<td>required: one sentence, a non-empty string</td>
+</tr>
+<tr>
+<td><code>pattern</code></td>
+<td>branch and tag facts only, and required for them: a glob on the branch or tag name</td>
+</tr>
+<tr>
+<td><code>name</code></td>
+<td><code>secret.present</code> only, required: the secret's name</td>
+</tr>
+<tr>
+<td><code>is</code></td>
+<td>what the fact must be, in the fact's value form (every fact but <code>tag.protected</code>)</td>
+</tr>
+<tr>
+<td><code>exactly</code></td>
+<td><code>branch.required_statuses</code> only: <code>true</code> means no statuses other than those listed (default <code>false</code>)</td>
+</tr>
+<tr>
+<td><code>create</code>, <code>move</code>, <code>delete</code></td>
+<td><code>tag.protected</code> only, at least one: <code>true</code> or <code>false</code>, whether that is allowed; a key left out is not constrained</td>
+</tr>
+<tr>
+<td><code>repositories</code></td>
+<td>policy statements only: a list of names from the top-level <code>repositories</code>; the statement applies only to them (without it, to every covered repository)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="the-vocabulary-of-format-1">The vocabulary of format 1</h3>
+<table>
+<thead>
+<tr>
+<td>Fact</td>
+<td>Scope</td>
+<td>Value</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>repository.visibility</code></td>
+<td>repository</td>
+<td><code>"public"</code> or <code>"private"</code></td>
+</tr>
+<tr>
+<td><code>merge.methods</code></td>
+<td>repository</td>
+<td>the set allowed, a list of <code>"merge"</code>, <code>"squash"</code>, <code>"rebase"</code>, each at most once</td>
+</tr>
+<tr>
+<td><code>merge.delete_source_branch</code></td>
+<td>repository</td>
+<td><code>true</code> or <code>false</code></td>
+</tr>
+<tr>
+<td><code>merge.auto_merge_allowed</code></td>
+<td>repository</td>
+<td><code>true</code> or <code>false</code></td>
+</tr>
+<tr>
+<td><code>branch.change_request_required</code></td>
+<td>a branch pattern</td>
+<td><code>true</code> or <code>false</code> (changes arrive only by a reviewed request, not a direct push)</td>
+</tr>
+<tr>
+<td><code>branch.required_statuses</code></td>
+<td>a branch pattern</td>
+<td>a list of status names; <code>"exactly": true</code> means no others</td>
+</tr>
+<tr>
+<td><code>branch.up_to_date_before_merge</code></td>
+<td>a branch pattern</td>
+<td><code>true</code> or <code>false</code></td>
+</tr>
+<tr>
+<td><code>branch.required_approvals</code></td>
+<td>a branch pattern</td>
+<td>a non-negative whole number</td>
+</tr>
+<tr>
+<td><code>branch.force_push</code></td>
+<td>a branch pattern</td>
+<td><code>true</code> or <code>false</code> (allowed)</td>
+</tr>
+<tr>
+<td><code>branch.deletion</code></td>
+<td>a branch pattern</td>
+<td><code>true</code> or <code>false</code> (allowed)</td>
+</tr>
+<tr>
+<td><code>branch.bypass</code></td>
+<td>a branch pattern</td>
+<td>a list of who may bypass the rules, each <code>&lt;kind&gt;:&lt;name&gt;</code> with kind <code>user</code>, <code>team</code>, <code>role</code> or <code>app</code> (e.g. <code>"role:admin"</code>), compared as a set; <code>[]</code> means nobody</td>
+</tr>
+<tr>
+<td><code>tag.protected</code></td>
+<td>a tag pattern</td>
+<td><code>create</code>, <code>move</code>, <code>delete</code>: each <code>true</code> or <code>false</code> (allowed)</td>
+</tr>
+<tr>
+<td><code>secret.present</code></td>
+<td>repository, and a <code>name</code></td>
+<td><code>true</code> or <code>false</code>. A secret's value is never read, stored or printed</td>
+</tr>
+<tr>
+<td><code>ci.may_open_change_requests</code></td>
+<td>repository</td>
+<td><code>true</code> or <code>false</code> (the CI runner's own token may open change requests)</td>
+</tr>
+<tr>
+<td><code>ci.schedules_enabled</code></td>
+<td>repository</td>
+<td><code>true</code> or <code>false</code></td>
+</tr>
+</tbody>
+</table>
+<p>A repository-scoped fact must not carry <code>pattern</code>. An unknown fact makes a
+file invalid.</p>
+<p>Within one <code>format</code>, facts are only added: a fact never changes its meaning or value and is never removed.</p>
+<h2 id="git-cicd-workspace-check">git-cicd workspace check</h2>
+<pre><code class="language-text">git-cicd workspace check [--file PATH] [--json]
+</code></pre>
+<p><code>--file</code> names another workspace file; the default is the one at the checkout's root. For each repository the check:</p>
+<ol>
+<li><strong>Gathers</strong> the requirement files on its default branch, with a shallow fetch into a temporary directory. A file is
+   read when one of the workspace's <code>requirements</code> globs matches it.</li>
+<li><strong>Joins</strong> their statements with the policy's statements for that repository.</li>
+<li><strong>Reads</strong> each stated fact from the host, once per fact and scope. A host git-cicd has no reader for makes every
+   fact unknown.</li>
+<li><strong>Reports</strong> each statement:</li>
+</ol>
+<table>
+<thead>
+<tr>
+<td>Outcome</td>
+<td>Meaning</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>met</code></td>
+<td>the host's fact is what the statement says</td>
+</tr>
+<tr>
+<td><code>differs</code></td>
+<td>it is not; the report gives what was expected, what was found, who stated it and why</td>
+</tr>
+<tr>
+<td><code>unknown</code></td>
+<td>the fact could not be read, and why</td>
+</tr>
+<tr>
+<td><code>conflict</code></td>
+<td>statements that cannot all hold; each is named, and the host is not asked</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Two statements are about the same thing when they name the same fact with the same <code>pattern</code> text and <code>name</code>.
+  Identical ones are compared once, with every source listed.</li>
+<li>Lists are compared as sets. <code>branch.required_statuses</code> is met when every listed status is required; with
+  <code>"exactly": true</code>, no other may be. For <code>tag.protected</code>, each stated key must equal what was found.</li>
+<li>Two different values conflict. Two status lists do not, unless one is exact and lacks a status the other asks for.</li>
+<li>An invalid requirements file is an error for its repository; the rest is still checked. A repository that cannot be
+  fetched has its statements unknown, with git's reason.</li>
+<li>With no requirement files named and no policy there is nothing to check: it says so and exits 0.</li>
+</ul>
+<h3 id="exit-codes">Exit codes</h3>
+<table>
+<thead>
+<tr>
+<td>Code</td>
+<td>Meaning</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>everything met, or nothing to check</td>
+</tr>
+<tr>
+<td>1</td>
+<td>a difference or a conflict, whatever else is unknown</td>
+</tr>
+<tr>
+<td>2</td>
+<td>a file or the command line is wrong</td>
+</tr>
+<tr>
+<td>3</td>
+<td>facts were unknown and nothing else was found</td>
+</tr>
+</tbody>
+</table>
+<h3 id="the-json-report">The JSON report</h3>
+<p>With <code>--json</code> it prints one object. Within one format, keys are only added.</p>
+<pre><code class="language-text">{&quot;format&quot;: 1,
+ &quot;repositories&quot;: [
+   {&quot;name&quot;: &quot;...&quot;, &quot;url&quot;: &quot;...&quot;,
+    &quot;results&quot;: [
+      {&quot;fact&quot;: &quot;...&quot;, &quot;scope&quot;: &quot;&lt;pattern, secret name or null&gt;&quot;,
+       &quot;outcome&quot;: &quot;met | differs | unknown | conflict&quot;,
+       &quot;expected&quot;: ..., &quot;found&quot;: ...,
+       &quot;sources&quot;: [{&quot;source&quot;: &quot;...&quot;, &quot;why&quot;: &quot;...&quot;}],
+       &quot;reason&quot;: &quot;&lt;why unknown, or null&gt;&quot;}],
+    &quot;notes&quot;: [&quot;...&quot;], &quot;errors&quot;: [&quot;...&quot;]}],
+ &quot;exit&quot;: 0}
+</code></pre>
+<ul>
+<li><code>found</code> is <code>null</code> when unknown or in conflict. In a conflict, <code>expected</code> lists each value and each source has its own
+  <code>expected</code>.</li>
+<li>A top-level <code>notes</code> is there when <code>requirements</code> or <code>policy</code> is empty.</li>
+<li>When the workspace file or the command line is wrong: <code>{"format": 1, "repositories": [], "error": "...", "exit": 2}</code>.</li>
+</ul>
+<h3 id="the-token">The token</h3>
+<p><code>CICD_READ_TOKEN</code>, when set, reads private repositories and the host. It is given to git through its environment, never
+on a command line or in a file, and replaced by <code>***</code> in anything printed. For <code>secret.present</code> only a secret's name is
+read, never its value.</p>
+<h2 id="git-cicd-workspace-list">git-cicd workspace list</h2>
+<pre><code class="language-text">git-cicd workspace list [--file PATH] [--json]
+</code></pre>
+<p>Prints each repository's name and URL on a line, or with <code>--json</code> the file's <code>repositories</code> object. It reads only the
+file. It exits 0, or 2 when the file or the command line is wrong.</p>
+</article>
+</main>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-cicd 0.17.1</span></footer>
+</div>
+</body>
+</html>

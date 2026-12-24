@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-cicd/docs/workflows.md - git- tools</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="../index.html" aria-current="page">git-cicd</a>
+<a href="../../git-vendored/index.html">git-vendored</a>
+<a href="../../git-semver/index.html">git-semver</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-cicd</a> / docs/workflows.md</p>
+<h1 id="the-generated-workflows">The generated workflows</h1>
+<p><code>git-cicd generate</code> writes one GitHub Actions workflow per trigger the config uses, and one per job that can be started
+by hand. They are the repository's files: commit them, never edit them.</p>
+<table>
+<thead>
+<tr>
+<td>Trigger</td>
+<td>Workflow</td>
+<td>File under <code>.github/workflows/</code></td>
+<td>Written when</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>open</code></td>
+<td><code>Open</code></td>
+<td><code>git-cicd-open.yml</code></td>
+<td>a job has <code>open</code> in <code>on</code></td>
+</tr>
+<tr>
+<td><code>merge</code></td>
+<td><code>Merge</code></td>
+<td><code>git-cicd-merge.yml</code></td>
+<td>a job has <code>merge</code> in <code>on</code></td>
+</tr>
+<tr>
+<td><code>cron</code></td>
+<td><code>Cron</code></td>
+<td><code>git-cicd-cron.yml</code></td>
+<td>a job has <code>cron</code> in <code>on</code></td>
+</tr>
+<tr>
+<td>by hand</td>
+<td>the job's row, as <code>Release / web:release</code></td>
+<td><code>git-cicd-manual-&lt;job&gt;.yml</code></td>
+<td>one for each job without <code>"manual": false</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>generate</code> removes a <code>git-cicd-*.yml</code> file above that the config does not call for, and names every file it writes or
+removes. <code>git-cicd verify</code> compares each whole file with what the config gives and fails, naming the command to run,
+when one is missing, differs or is left over. Every run does this, so a stale workflow fails the verdict.</p>
+<h2 id="what-varies-with-the-config">What varies with the config</h2>
+<p>Which jobs a change needs is decided when a workflow runs, so most of the config never reaches the files. What does:</p>
+<ul>
+<li>the schedules, and the branches the Open and Merge workflows start for;</li>
+<li>the runner jobs: which jobs have one, their rows, secrets and permissions;</li>
+<li>the name and form of each manual workflow;</li>
+<li><code>runner</code>, <code>runner_jobs</code> and <code>max_parallel</code>, and the path git-cicd is installed at.</li>
+</ul>
+<h2 id="runner-jobs">Runner jobs</h2>
+<p>A <em>runner job</em> is one job of a workflow run: one machine. <code>Checks / git-cicd:run</code> is always the first. It sets the
+status to pending and decides which jobs are needed. How the needed jobs are then spread is the config's <code>runner_jobs</code>.</p>
+<p>A job <em>declares something</em> when it has <code>secrets</code>, or <code>permissions</code> above its trigger's default.</p>
+<table>
+<thead>
+<tr>
+<td></td>
+<td><code>single</code> (default)</td>
+<td><code>per-job</code></td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Jobs that declare nothing</td>
+<td>run one after another in <code>Checks / git-cicd:run</code></td>
+<td>one runner job each</td>
+</tr>
+<tr>
+<td>Jobs that declare something</td>
+<td>one runner job for all that declare exactly the same</td>
+<td>one runner job each</td>
+</tr>
+<tr>
+<td>What jobs share</td>
+<td>the machine and checkout of their runner job, in the config's order</td>
+<td>nothing</td>
+</tr>
+<tr>
+<td>Time</td>
+<td>the sum of the jobs that share a machine</td>
+<td>the longest job</td>
+</tr>
+<tr>
+<td>Cost</td>
+<td>few runner jobs (<a href="what-a-run-costs.html">What a run costs</a>)</td>
+<td>one per needed job, and two more</td>
+</tr>
+</tbody>
+</table>
+<p>In both, a job that fails does not stop the others, a job that is not needed is skipped, and <code>Report / git-cicd:report</code>
+collects the results when jobs ran outside the first runner job. In a run without such jobs, the first one reports.</p>
+<p><strong>No job shares a machine with one that declares less.</strong> Jobs share a runner job only when their secrets, as a set, and
+their resulting permissions are identical. Its row names them all: <code>Check Version + Check Install /
+web:check-version+check-install</code>.</p>
+<p><strong>With <code>per-job</code>, a job finds nothing an earlier one left behind.</strong> Give it a <code>setup</code> that makes what it needs. In
+<code>single</code> a job may see what an earlier one built or installed, but do not rely on it: locally, or after a change of
+<code>paths</code>, that job may not have run.</p>
+<p>A local <code>git-cicd check</code> runs the needed jobs one after another, whatever <code>runner_jobs</code> says.</p>
+<h2 id="branch-filters">Branch filters</h2>
+<p>The Open and Merge workflows start only for the branches their jobs name: the union of the <code>branches</code> of every job with
+that trigger. A pull request into another branch starts nothing at all (<a href="report.html#the-status-to-wait-on">no run and no
+status</a>).</p>
+<p>GitHub reads some patterns differently. One that holds <code>?</code>, <code>+</code>, <code>[</code>, <code>]</code>, <code>!</code>, <code>\</code>, <code>***</code> or a <code>**/</code> segment cannot
+be passed on, so the workflow then starts for every branch, and <code>generate</code> says which pattern is the cause. git-cicd
+still decides each job against the branch, so such a run may find nothing to do; it never misses a job.</p>
+<h2 id="what-each-workflow-does">What each workflow does</h2>
+<table>
+<thead>
+<tr>
+<td></td>
+<td><code>Open</code></td>
+<td><code>Merge</code></td>
+<td>by hand</td>
+<td><code>Cron</code></td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Event</td>
+<td><code>pull_request</code></td>
+<td><code>push</code>, no tags</td>
+<td><code>workflow_dispatch</code></td>
+<td><code>schedule</code></td>
+</tr>
+<tr>
+<td>Token of the scripts</td>
+<td>read-only</td>
+<td>may write contents and pull requests</td>
+<td>as <code>Merge</code></td>
+<td>as <code>Merge</code></td>
+</tr>
+<tr>
+<td>Checkout</td>
+<td>the commit</td>
+<td>full history and tags</td>
+<td>full history and tags</td>
+<td>full history and tags</td>
+</tr>
+<tr>
+<td>Overlap</td>
+<td>a newer push cancels the older run</td>
+<td>one at a time per branch, never cancelled</td>
+<td>in <code>Merge</code>'s queue</td>
+<td>no queue</td>
+</tr>
+</tbody>
+</table>
+<p>A job's <code>permissions</code> come on top of its trigger's default. The runner jobs that post the status may also write
+statuses.</p>
+<p><strong>The queue.</strong> A Merge or manual run waits, in its first runner job, until no earlier Merge or manual run on the same
+branch is queued or running. A GitHub concurrency group would cancel a waiting run when a newer one joins, and a
+release must not be skipped.</p>
+<p><strong>Schedules.</strong></p>
+<ul>
+<li>GitHub runs them only from the default branch's copy of the file, so a new schedule does nothing until it is merged.</li>
+<li>GitHub switches a schedule off after a long time without activity. Switch it on again in the Actions tab;
+  <a href="workspace.html"><code>workspace check</code></a> reports it.</li>
+<li>Each job runs on the head of each of its <code>branches</code>, with that commit's config. <code>max_parallel</code> is how many branches
+  of one runner job run at once.</li>
+</ul>
+<p>The workflows use GitHub's own checkout and artifact actions only. They install no language: a job's setup does.</p>
+<h2 id="the-runner">The runner</h2>
+<p><code>runner</code> is the machine label written as <code>runs-on</code> of every runner job. A list means a machine that has all of them:</p>
+<pre><code class="language-json">&quot;runner&quot;: [&quot;self-hosted&quot;, &quot;linux&quot;, &quot;x64&quot;]
+</code></pre>
+<p>A label is letters, digits, <code>.</code>, <code>_</code> and <code>-</code>. There is one setting for all jobs.</p>
+</article>
+</main>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-cicd 0.17.1</span></footer>
+</div>
+</body>
+</html>

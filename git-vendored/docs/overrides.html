@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-vendored/docs/overrides.md - git- tools</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="../../git-cicd/index.html">git-cicd</a>
+<a href="../index.html" aria-current="page">git-vendored</a>
+<a href="../../git-semver/index.html">git-semver</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-vendored</a> / docs/overrides.md</p>
+<h1 id="overrides">Overrides</h1>
+<p>To test a change across tools before either is released, install one at an unreleased commit with <code>VENDORED_OVERRIDES</code>:</p>
+<pre><code class="language-bash">VENDORED_OVERRIDES='git-vendored=&lt;sha&gt;' python3 .vendored/install git-vendored
+</code></pre>
+<p>The value is a comma-separated list of <code>&lt;vendor or address&gt;=&lt;ref&gt;</code>, or the path of a JSON file
+<code>{"&lt;vendor or address&gt;": "&lt;ref&gt;"}</code>. A ref is a branch, a tag or a full 40-character commit id.</p>
+<ul>
+<li>A vendor's name, or an address with its package, covers that vendor. A repository's address covers every vendor
+  installed from it.</li>
+<li>Each ref is looked up before anything changes. One that does not exist, or a malformed value, stops the run.</li>
+<li><a href="labels.html">Labels</a> are not consulted. A warning names each vendor installed this way, its ref and commit.</li>
+<li>The ref and the commit are recorded as the installed version, so a branch that moved is installed again.</li>
+<li><strong><code>--pr</code> is refused while it is set</strong>, and <a href="../../git-semver/docs/releasing.html#no-release-under-an-override">git-semver</a>
+  refuses to release: an unreleased commit is for a test.</li>
+</ul>
+<p>The vendor's <code>install.sh</code> must install from the checkout it is given
+(<a href="writing-a-vendor.html#the-environment"><code>VENDOR_CHECKOUT</code></a>). For a package at a branch it receives the commit as its
+version.</p>
+</article>
+</main>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-vendored 0.10.1</span></footer>
+</div>
+</body>
+</html>

@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-semver/docs/config.md - git- tools</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="../../git-cicd/index.html">git-cicd</a>
+<a href="../../git-vendored/index.html">git-vendored</a>
+<a href="../index.html" aria-current="page">git-semver</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-semver</a> / docs/config.md</p>
+<h1 id="the-config">The config</h1>
+<p><code>.vendored/configs/git-semver.json</code> is yours: the installer writes it only when it is missing.</p>
+<pre><code class="language-json">{
+  &quot;version_file&quot;: &quot;VERSION&quot;,
+  &quot;bump_on&quot;: &quot;pull_request&quot;,
+  &quot;files&quot;: [&quot;src/**/*.py&quot;, &quot;lib/*.js&quot;],
+  &quot;updates&quot;: {&quot;src/version.py&quot;: [&quot;VERSION = &quot;]},
+  &quot;changelog&quot;: {&quot;file&quot;: &quot;CHANGELOG.md&quot;, &quot;ignore_prefixes&quot;: [&quot;chore:&quot;, &quot;docs:&quot;]}
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<td>Key</td>
+<td>Default</td>
+<td>Meaning</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>bump_on</code></td>
+<td>required</td>
+<td><code>"pull_request"</code>, the only value: the pull request raises the version. <code>release</code> and <code>check-bump</code> refuse a config without it</td>
+</tr>
+<tr>
+<td><code>version_file</code></td>
+<td><code>VERSION</code></td>
+<td>the file that holds the version</td>
+</tr>
+<tr>
+<td><code>files</code></td>
+<td>none</td>
+<td>patterns (<code>*</code>, <code>**</code>, <code>?</code>) of the files whose change needs a higher version</td>
+</tr>
+<tr>
+<td><code>updates</code></td>
+<td>none</td>
+<td>other files to write the version into, below</td>
+</tr>
+<tr>
+<td><code>changelog</code></td>
+<td>enabled</td>
+<td>the changelog, below</td>
+</tr>
+<tr>
+<td><code>push_bump</code></td>
+<td><code>true</code></td>
+<td>whether <code>check-bump</code> may <a href="bumping.html#the-bump-it-pushes-itself">push a missing patch bump</a></td>
+</tr>
+<tr>
+<td><code>default_branch</code></td>
+<td>the remote's</td>
+<td>the branch <a href="releasing.html#only-the-default-branch">whose commits may be released</a></td>
+</tr>
+</tbody>
+</table>
+<p>The installed schema is <code>.vendored/manifests/git-semver.schema</code>; <code>.vendored/audit</code> checks the config against it.</p>
+<h2 id="other-files-that-hold-the-version">Other files that hold the version</h2>
+<p><code>updates</code> maps a file to how the version is written into it:</p>
+<table>
+<thead>
+<tr>
+<td>Value</td>
+<td>What happens</td>
+<td>Example</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>"file"</code></td>
+<td>the whole file becomes the version</td>
+<td><code>"docs/version.txt": "file"</code></td>
+</tr>
+<tr>
+<td>a list of patterns</td>
+<td>the version after each pattern is replaced</td>
+<td><code>"src/version.py": ["VERSION = "]</code></td>
+</tr>
+</tbody>
+</table>
+<p>A pattern is plain text, followed in the file by the version. After a pattern that holds a <code>=</code> the version may be in
+quotes, which are kept; after any other it is bare, so the pattern ends with the quote, as <code>"\"version\": \""</code> does for a
+<code>package.json</code>. The version file itself needs no entry.</p>
+<h2 id="the-changelog">The changelog</h2>
+<table>
+<thead>
+<tr>
+<td>Key</td>
+<td>Default</td>
+<td>Meaning</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>enabled</code></td>
+<td><code>true</code></td>
+<td>whether a bump writes an entry</td>
+</tr>
+<tr>
+<td><code>file</code></td>
+<td><code>CHANGELOG.md</code></td>
+<td>the file; when it does not exist, no entry is written</td>
+</tr>
+<tr>
+<td><code>ignore_prefixes</code></td>
+<td><code>[]</code></td>
+<td>commit messages that start with one of these are left out</td>
+</tr>
+</tbody>
+</table>
+<p>An entry is headed <code>## [X.Y.Z] - &lt;date&gt;</code> and lists the commit messages since the last tag, or the text given with
+<code>--description</code>. <code>true</code> or <code>false</code> in place of the object only turns the changelog on or off.</p>
+<h2 id="several-components">Several components</h2>
+<p>Any other top-level key whose value is an object is a component with a version of its own. It takes <code>version_file</code>,
+<code>files</code>, <code>updates</code> and <code>changelog</code>, and its tags are <code>&lt;component&gt;/vX.Y.Z</code>:</p>
+<pre><code class="language-json">{
+  &quot;bump_on&quot;: &quot;pull_request&quot;,
+  &quot;changelog&quot;: {&quot;ignore_prefixes&quot;: [&quot;chore:&quot;]},
+  &quot;frontend&quot;: {
+    &quot;version_file&quot;: &quot;frontend/VERSION&quot;,
+    &quot;files&quot;: [&quot;frontend/src/**&quot;, &quot;frontend/package.json&quot;],
+    &quot;updates&quot;: {&quot;frontend/package.json&quot;: [&quot;\&quot;version\&quot;: \&quot;&quot;]}
+  },
+  &quot;backend&quot;: {
+    &quot;version_file&quot;: &quot;backend/VERSION&quot;,
+    &quot;files&quot;: [&quot;backend/**/*.py&quot;]
+  }
+}
+</code></pre>
+<ul>
+<li>The top level may have <code>files</code> too, tagged <code>vX.Y.Z</code>, or none, as here.</li>
+<li>A component without <code>changelog</code> takes <code>enabled</code> and <code>ignore_prefixes</code> from the top level. Its file is
+  <code>&lt;component&gt;/CHANGELOG.md</code>.</li>
+<li><code>check-bump</code> checks every component. <code>--subdir &lt;component&gt;</code> makes a command work on one.</li>
+<li><code>install</code> and keys that start with <code>_</code> are never components.</li>
+</ul>
+</article>
+</main>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-semver 0.7.8</span></footer>
+</div>
+</body>
+</html>

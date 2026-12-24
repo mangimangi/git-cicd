@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-semver/docs/jobs.md - git- tools</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="../../git-cicd/index.html">git-cicd</a>
+<a href="../../git-vendored/index.html">git-vendored</a>
+<a href="../index.html" aria-current="page">git-semver</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-semver</a> / docs/jobs.md</p>
+<h1 id="the-jobs-it-ships">The jobs it ships</h1>
+<p><code>.vendored/pkg/git-semver/jobs.json</code> holds two <a href="../../git-cicd/README.html">git-cicd</a> jobs:</p>
+<table>
+<thead>
+<tr>
+<td>Job</td>
+<td>When</td>
+<td>Secret</td>
+<td>What it runs</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>check-version</code></td>
+<td>a pull request into <code>main</code>; not by hand</td>
+<td><code>CICD_WRITE_TOKEN</code></td>
+<td><a href="bumping.html#git-semver-check-bump"><code>git-semver check-bump</code></a></td>
+</tr>
+<tr>
+<td><code>release</code></td>
+<td>a change lands on <code>main</code>; by hand</td>
+<td>none</td>
+<td><a href="releasing.html"><code>release</code></a></td>
+</tr>
+</tbody>
+</table>
+<p>Take them with an include line in <code>.vendored/configs/git-cicd.json</code>:</p>
+<pre><code class="language-json">&quot;include&quot;: [{
+  &quot;path&quot;: &quot;.vendored/pkg/git-semver/jobs.json&quot;,
+  &quot;jobs&quot;: {&quot;check-version&quot;: {&quot;secrets&quot;: [&quot;CICD_WRITE_TOKEN&quot;]}, &quot;release&quot;: {}}
+}]
+</code></pre>
+<p>and <a href="../../git-cicd/docs/config.html#regenerate">regenerate the workflows</a>.</p>
+<ul>
+<li><strong><code>CICD_WRITE_TOKEN</code> need not be set.</strong> Without it <code>check-version</code> only checks.</li>
+<li><strong>For another branch than <code>main</code></strong> give both <code>"branches"</code> in the line
+  (<a href="../../git-cicd/docs/include.html#the-limit">The limit</a>).</li>
+<li><code>release</code> needs no added permission: on a merge the workflow's own token may already write tags and releases.</li>
+<li>Their rows are <code>Check Version / git-semver:check-version</code> and <code>Release / git-semver:release</code> in every repository.</li>
+</ul>
+</article>
+</main>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-semver 0.7.8</span></footer>
+</div>
+</body>
+</html>

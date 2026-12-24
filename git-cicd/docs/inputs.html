@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-cicd/docs/inputs.md - git- tools</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="../index.html" aria-current="page">git-cicd</a>
+<a href="../../git-vendored/index.html">git-vendored</a>
+<a href="../../git-semver/index.html">git-semver</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-cicd</a> / docs/inputs.md</p>
+<h1 id="inputs">Inputs</h1>
+<p>A job may declare the inputs a manual run of it takes:</p>
+<pre><code class="language-json">&quot;release&quot;: {
+  &quot;on&quot;: [&quot;merge&quot;], &quot;branches&quot;: [&quot;main&quot;], &quot;steps&quot;: [&quot;ci/release.sh&quot;],
+  &quot;inputs&quot;: {
+    &quot;channel&quot;: {&quot;description&quot;: &quot;Where to publish&quot;, &quot;choices&quot;: [&quot;beta&quot;, &quot;stable&quot;], &quot;default&quot;: &quot;beta&quot;},
+    &quot;note&quot;: {&quot;description&quot;: &quot;A line for the release page&quot;},
+    &quot;ticket&quot;: {&quot;required&quot;: true}
+  }
+}
+</code></pre>
+<p>An input's name is lowercase letters, digits and <code>_</code>, starting with a letter. Its fields, all optional:</p>
+<table>
+<thead>
+<tr>
+<td>Field</td>
+<td>Type</td>
+<td>Meaning</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>description</code></td>
+<td>one line of text</td>
+<td>what the input is for</td>
+</tr>
+<tr>
+<td><code>required</code></td>
+<td>boolean</td>
+<td>a manual run must give a value; not together with <code>default</code></td>
+</tr>
+<tr>
+<td><code>default</code></td>
+<td>string</td>
+<td>the value when none is given</td>
+</tr>
+<tr>
+<td><code>choices</code></td>
+<td>distinct strings</td>
+<td>the allowed values; <code>default</code> must be one of them</td>
+</tr>
+</tbody>
+</table>
+<h2 id="what-the-script-sees">What the script sees</h2>
+<p>Every declared input reaches the setup and every step as <code>CICD_INPUT_&lt;NAME&gt;</code>, the name in capitals (<code>channel</code> is
+<code>CICD_INPUT_CHANNEL</code>). It is always set: to the run's value, else the default, else the empty string. On <code>open</code>,
+<code>merge</code>, <code>cron</code> and in a local <code>check</code> it is the default, or empty. No other <code>CICD_INPUT_</code> variable is set.</p>
+<p>Every value is a string; a yes or no is a choice of <code>"true"</code> and <code>"false"</code>. A value reaches the script exactly as
+typed, quotes, <code>$</code> and newlines included, and never becomes part of a command line.</p>
+<h2 id="giving-values">Giving values</h2>
+<p>The job's own workflow has a form with one field per input (<a href="start.html">Starting a job</a>). For a local
+<code>decide --trigger manual</code> or <code>run-job --trigger manual</code>, the variable <code>CICD_MANUAL_FORM</code> holds the values, a JSON
+object of strings; it is the variable the form's values arrive in, too.</p>
+<p>The run is refused, with the reason in the report, when a required input is missing or empty, or a value is not one of
+the <code>choices</code>. A field the job does not declare is ignored, and the report names it when it has a value.</p>
+<h2 id="limits-of-the-form">Limits of the form</h2>
+<p>These hold for a job that allows manual runs, and <code>validate</code> checks them:</p>
+<ul>
+<li>At most 25 inputs, which is what GitHub allows in a form.</li>
+<li>No <code>${{</code> in the job's name or in an input's description, default or choices: GitHub would evaluate it.</li>
+</ul>
+</article>
+</main>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-cicd 0.17.1</span></footer>
+</div>
+</body>
+</html>

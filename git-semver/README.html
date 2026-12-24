@@ -20,928 +20,101 @@
 <article class="doc">
 <p class="crumb"><a href="../index.html">git- tools</a> / <a href="index.html">git-semver</a> / README.md</p>
 <h1 id="git-semver">git-semver</h1>
-<p>Config-driven semantic versioning for git repos. Declare which files matter: a pull request that changes them raises the version, and the merge tags it. Zero dependencies beyond Python 3.11 or later and git.</p>
-<h2 id="features">Features</h2>
+<p>git-semver keeps a repository's version. You name the files that make up a release: a pull request that changes one of
+them must raise the version, and the merge tags it. No commit convention is needed, and nothing is ever pushed to the
+branch you release from.</p>
 <ul>
-<li><strong>File-driven, not commit-driven</strong> — declare which file changes constitute a release, no commit conventions required</li>
-<li><strong>Single script</strong> — one Python file, zero dependencies</li>
-<li><strong>Config-driven</strong> — <code>.vendored/configs/git-semver.json</code> controls everything</li>
-<li><strong>Monorepo support</strong> — subdirectory configs for independent versioning of multiple artifacts</li>
-<li><strong>Bumped in the pull request</strong> — <code>git-semver check-bump</code> fails a pull request that changes configured files without raising the version, and can push the missing patch bump itself; minor and major are the author's choice</li>
-<li><strong>Tagged on merge</strong> — <code>release</code> tags the merged commit and creates its GitHub Release; nothing is pushed to the branch</li>
-<li><strong>Changelog generation</strong> — from commit messages, with configurable noise filters</li>
-<li><strong>No PAT required</strong> — core versioning uses <code>GITHUB_TOKEN</code></li>
-<li><strong>CI-agnostic core</strong> — the script works anywhere git and Python are available</li>
+<li><strong>In a pull request</strong>, <code>git-semver check-bump</code> fails when a named file changed and the version did not go up. It can
+  push the missing patch bump itself; a minor or major one is the author's decision.</li>
+<li><strong>On the merge</strong>, <code>release</code> tags the landed commit and creates its GitHub release.</li>
+<li><strong>Several components</strong> of one repository can each have a version, a changelog and tags of their own.</li>
 </ul>
-<h2 id="installation">Installation</h2>
-<p>git-semver is the package <code>git-semver</code> of <span><code>mangimangi/git-cicd</code></span>, in its directory <code>git-semver/</code>, released as the tags <code>git-semver/vX.Y.Z</code> of that repository. It is installed and updated by <span>git-vendored</span> (0.4.0 or later) from the vendor address <code>mangimangi/git-cicd:git-semver</code>:</p>
-<pre><code class="language-bash">.vendored/install mangimangi/git-cicd:git-semver   # add it (the newest git-semver/vX.Y.Z)
-.vendored/install git-semver                        # update it later (or: .vendored/install all)
+<p>It is two Python scripts that need Python 3.11 or later and git.</p>
+<h2 id="install">Install</h2>
+<p>git-semver is installed and updated by <a href="../git-vendored/README.html">git-vendored</a>, from the address
+<code>mangimangi/git-cicd:git-semver</code>. In a repository that has git-vendored
+(<a href="../git-vendored/README.html#install">its README</a> has the lines), from the root:</p>
+<pre><code class="language-bash">git switch -c chore/install-git-semver
+.vendored/install mangimangi/git-cicd:git-semver
 </code></pre>
-<p>git-vendored runs the package's installer, <code>git-semver/install.sh</code>, from a checkout of the repository at the tag. The installer takes the version as <code>X.Y.Z</code>, <code>vX.Y.Z</code> or <code>git-semver/vX.Y.Z</code> (or a 40-character commit id) and refuses anything else, another package's tag among it, naming what it was given; <code>install.sh</code>'s header lists its environment. The registry it ships (in <span><code>templates/config.json</code></span>) names <code>mangimangi/git-cicd</code> and the package <code>git-semver</code>, so updates come from that package's tags.</p>
-<p>The way in is git-vendored's bootstrap from <code>mangimangi/git-cicd</code>, then the first command above. git-vendored (from 0.8.0 on) refuses a git-semver registered to any earlier source, in one line naming the remedy (<a href="../git-vendored/README.html#an-install-that-is-refused">git-vendored's README</a>, "An install that is refused").</p>
-<h3 id="what-gets-installed">What gets installed</h3>
-<pre><code>your-project/
-└── .vendored/
-    ├── pkg/git-semver/
-    │   ├── git-semver              # Core versioning script (don't edit)
-    │   ├── release                 # Tags and releases the merged commit (don't edit)
-    │   ├── git-host.requires.json  # What git-semver requires of its host
-    │   └── jobs.json               # The git-cicd jobs git-semver ships (check-version, release)
-    ├── configs/git-semver.json     # Your config (edit this! created only when missing)
-    └── manifests/git-semver.schema # The config's schema, read by git-vendored's audit
-</code></pre>
-<p>Nothing is installed under <code>.github/</code>: the version is checked in pull requests and released on merge by jobs of <span>git-cicd</span> (see <a href="#the-jobs-git-semver-ships">The jobs git-semver ships</a>). What the installed files are is the installer's manifest, <code>.vendored/manifests/git-semver.files</code>.</p>
-<h2 id="quick-start">Quick Start</h2>
-<pre><code class="language-bash"># 1. Install git-semver: .vendored/install mangimangi/git-cicd:git-semver
-#    (creates .vendored/pkg/git-semver/ and, when missing,
-#    .vendored/configs/git-semver.json from the default config)
-
-# 2. Configure .vendored/configs/git-semver.json
-cat &gt; .vendored/configs/git-semver.json &lt;&lt; 'EOF'
-{
-  &quot;version_file&quot;: &quot;VERSION&quot;,
+<p>This adds <code>git-semver</code> and <code>release</code> under <code>.vendored/pkg/git-semver/</code> and, when there is none, the config
+<code>.vendored/configs/git-semver.json</code>.</p>
+<h2 id="the-smallest-config">The smallest config</h2>
+<p>In <code>.vendored/configs/git-semver.json</code>:</p>
+<pre><code class="language-json">{
   &quot;bump_on&quot;: &quot;pull_request&quot;,
-  &quot;files&quot;: [
-    &quot;src/**/*.py&quot;,
-    &quot;lib/*.js&quot;
-  ],
-  &quot;updates&quot;: {
-    &quot;src/version.py&quot;: [&quot;VERSION = &quot;]
-  },
-  &quot;changelog&quot;: {&quot;enabled&quot;: true}
+  &quot;files&quot;: [&quot;src/**&quot;]
 }
-EOF
-
-# 3. Create a VERSION file
-echo &quot;0.1.0&quot; &gt; VERSION
-
-# 4. Take the check-version and release jobs git-semver ships into git-cicd
-#    (see &quot;The jobs git-semver ships&quot;); a pull request then raises the version with
-#    `git-semver bump patch --no-push` and its merge is tagged
 </code></pre>
-<h2 id="commands">Commands</h2>
-<pre><code>git-semver version [--subdir &lt;name&gt;]                 # Print current version
-git-semver check [--since &lt;commit&gt;] [--subdir &lt;name&gt;] # Check if a bump is needed (exit 0=yes, 1=no)
-git-semver bump [patch|minor|major] [opts]            # Bump version, commit, tag, push
-git-semver bump-all --since &lt;commit&gt; [opts]           # Check all components, bump all triggered
-git-semver tag [--push] [--subdir &lt;name&gt;]             # Create version tags from VERSION files
-git-semver released [&lt;ref&gt;]                           # Print the version tags released at a commit
-git-semver releasable [&lt;ref&gt;]                         # Exit 0 when a commit is on the default branch (may be tagged)
-git-semver build-name [&lt;ref&gt;] [--semver]              # Print the name of a build of an unreleased commit
-git-semver label &lt;version&gt; defect --reason &quot;...&quot;      # Label a released version in release-labels.json
-git-semver unlabel &lt;version&gt; &lt;name&gt;                   # Withdraw a label
-git-semver labels [&lt;version&gt;] [--json]                # List labels
-git-semver check-bump [--base &lt;rev&gt;] [--head &lt;rev&gt;] [--fix|--no-fix]  # Fail when configured files changed but the version was not raised; in fixing mode push the patch bump
-</code></pre>
-<p>All commands accept <code>--config &lt;path&gt;</code> to specify a non-default config file.</p>
-<h3 id="git-semver-version"><code>git-semver version</code></h3>
-<p>Reads <code>version_file</code> from <code>.vendored/configs/git-semver.json</code> and prints the current version. Use <code>--subdir &lt;name&gt;</code> to read a subdirectory's version instead.</p>
-<h3 id="git-semver-check-since-commit"><code>git-semver check [--since &lt;commit&gt;]</code></h3>
-<p>Diffs changed files since the given commit (or <code>HEAD~1</code> if omitted) against the <code>files</code> patterns in config. Exit 0 = bump needed, exit 1 = no bump needed. Outputs matched files and patterns to stdout. Use <code>--subdir &lt;name&gt;</code> to check a specific subdirectory.</p>
-<h3 id="git-semver-bump-patchminormajor"><code>git-semver bump [patch|minor|major]</code></h3>
-<p>The complete version release operation:</p>
-<ol>
-<li>Reads current version from <code>version_file</code></li>
-<li>Computes new version (default: <code>patch</code>)</li>
-<li>Writes new version to <code>version_file</code></li>
-<li>Applies <code>updates</code> — pattern-based find-and-replace across configured files</li>
-<li>Updates changelog (if enabled) — collects commits since last tag, filters noise prefixes, prepends dated entry</li>
-<li>Commits as <code>chore: bump version to vX.Y.Z</code> (or <code>chore: bump version to &lt;subdir&gt;/vX.Y.Z</code>)</li>
-<li>Creates annotated tag <code>vX.Y.Z</code> (or <code>&lt;subdir&gt;/vX.Y.Z</code>); no <code>latest</code> tag is created or moved</li>
-<li>Pushes the commit, then the new tag by name (<code>git push origin &lt;tag&gt;</code>, never forced)</li>
-</ol>
-<table>
-<thead>
-<tr>
-<td>Flag</td>
-<td>Behavior</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>(default)</td>
-<td>update files, commit, tag, push</td>
-</tr>
-<tr>
-<td><code>--no-push</code></td>
-<td>update files, commit (no tag, no push)</td>
-</tr>
-<tr>
-<td><code>--no-commit</code></td>
-<td>update files only</td>
-</tr>
-<tr>
-<td><code>--subdir &lt;name&gt;</code></td>
-<td>Bump a specific subdirectory instead of root</td>
-</tr>
-<tr>
-<td><code>--description "..."</code></td>
-<td>Override auto-collected changelog with a curated description</td>
-</tr>
-</tbody>
-</table>
-<p>A bump that tags (no <code>--no-push</code>, no <code>--no-commit</code>) refuses, before it writes anything, unless <code>HEAD</code> is on the <a href="#only-the-default-branch-is-released">default branch</a> and the checked-out branch is the default branch (the bump commit is made and pushed there). On any other branch, bump with <code>--no-push</code> and let the version be tagged once it lands.</p>
-<h3 id="git-semver-bump-all-since-commit"><code>git-semver bump-all --since &lt;commit&gt;</code></h3>
-<p>Checks all configured components (root + subdirectories) for changed files and bumps all triggered ones in a single commit with individual tags.</p>
-<table>
-<thead>
-<tr>
-<td>Flag</td>
-<td>Behavior</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>--since &lt;commit&gt;</code></td>
-<td>Required — commit ref to diff against</td>
-</tr>
-<tr>
-<td><code>--no-push</code></td>
-<td>Commit only (no tag, no push)</td>
-</tr>
-<tr>
-<td><code>--no-commit</code></td>
-<td>Update files only</td>
-</tr>
-</tbody>
-</table>
-<p>Like <code>bump</code>, a <code>bump-all</code> that tags refuses off the <a href="#only-the-default-branch-is-released">default branch</a> before it writes anything.</p>
-<h3 id="git-semver-tag-push"><code>git-semver tag [--push]</code></h3>
-<p>Creates version tags from VERSION files without modifying any files. Reads the current version from each component's <code>version_file</code> and creates annotated tags.</p>
-<ul>
-<li>Root: <code>vX.Y.Z</code></li>
-<li>Subdirectories: <code>&lt;subdir&gt;/vX.Y.Z</code></li>
-<li>Never creates or moves a <code>latest</code> tag</li>
-</ul>
-<table>
-<thead>
-<tr>
-<td>Flag</td>
-<td>Behavior</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>(default)</td>
-<td>Create tags locally only</td>
-</tr>
-<tr>
-<td><code>--push</code></td>
-<td>Create tags and push each created tag by name (<code>git push origin &lt;tag&gt;</code>), never forced</td>
-</tr>
-<tr>
-<td><code>--subdir &lt;name&gt;</code></td>
-<td>Tag a specific subdirectory instead of all components</td>
-</tr>
-<tr>
-<td><code>--config &lt;path&gt;</code></td>
-<td>Specify a non-default config file</td>
-</tr>
-</tbody>
-</table>
-<p>Idempotent: if a version tag already exists (at any commit), it is skipped. In a monorepo this is the expected state for untouched components — only the bumped component has a new version that needs tagging.</p>
-<p>When it has a tag to create, <code>tag</code> refuses (exit 1, nothing tagged or pushed) unless <code>HEAD</code> is on the <a href="#only-the-default-branch-is-released">default branch</a>.</p>
-<h3 id="git-semver-released-ref"><code>git-semver released [&lt;ref&gt;]</code></h3>
-<p>Prints the version tags pointing at a commit (default <code>HEAD</code>), one per line, sorted, as full tag names: <code>vX.Y.Z</code> for the root, <code>&lt;subdir&gt;/vX.Y.Z</code> for a subdirectory. Never prints <code>latest</code> or any other non-version tag. When no version was released at the commit it prints nothing and exits 0; a ref that is not a commit is an error (exit 1).</p>
-<p>Read-only and local: it reads only the repository's tags, so it needs no config file, no token and no network. A repository's own step after git-semver's release uses it to tell whether this run released a version, and which (see <a href="#publishing-after-a-release">Publishing after a release</a>).</p>
-<pre><code class="language-bash">git-semver released              # e.g. v1.4.0
-git-semver released &quot;$CICD_HEAD&quot; # ask about a specific commit
-</code></pre>
-<h3 id="git-semver-releasable-ref"><code>git-semver releasable [&lt;ref&gt;]</code></h3>
-<p>Exits 0 and prints <code>&lt;12 hex&gt; is on the default branch &lt;branch&gt;</code> when a commit (default <code>HEAD</code>) is on the <a href="#only-the-default-branch-is-released">default branch</a>, the only commits a version may tag; otherwise prints the refusal on one line and exits 1. It is the check <code>tag</code>, a tagging <code>bump</code> and <code>release</code> make, for a script that tags or releases by other means. It reads the config when there is one.</p>
-<h3 id="git-semver-build-name-ref-semver"><code>git-semver build-name [&lt;ref&gt;] [--semver]</code></h3>
-<p>Prints the name of a build made from a commit (default <code>HEAD</code>) that is not released, on one line and nothing else:</p>
-<table>
-<thead>
-<tr>
-<td>Form</td>
-<td>Example</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>(default)</td>
-<td><code>dev-3f9a1c2b7e4d</code> — <code>dev-</code> and the first 12 characters of the commit hash</td>
-</tr>
-<tr>
-<td><code>--semver</code></td>
-<td><code>0.0.0-dev.3f9a1c2b7e4d</code> — a semver pre-release of <code>0.0.0</code>, below every release, for a format that insists on a version</td>
-</tr>
-</tbody>
-</table>
-<p>The name comes from the commit alone: no user, no branch, nothing from <code>VERSION</code>, no environment variable. It is never created as a git tag. For a released commit (a version tag points at it) it says so on stderr and exits 1, so a build step cannot give a released commit a dev name by mistake; <code>git-semver released</code> prints that commit's version. See <a href="#builds-before-the-merge">Builds before the merge</a>.</p>
-<h3 id="git-semver-label-version-defect-reason-fixed-in-version"><code>git-semver label &lt;version&gt; defect --reason "..." [--fixed-in &lt;version&gt;]</code></h3>
-<p>Labels a released version <code>defect</code> in <a href="#labels-release-labelsjson"><code>release-labels.json</code></a> at the root of the working tree. <code>&lt;version&gt;</code> is <code>X.Y.Z</code> or <code>vX.Y.Z</code>; the label goes on its tag (<code>vX.Y.Z</code>, or <code>&lt;subdir&gt;/vX.Y.Z</code> with <code>--subdir</code>).</p>
-<ul>
-<li>The version must be released: its tag must exist (<code>git rev-parse --verify refs/tags/&lt;tag&gt;^{commit}</code>), or it fails naming the tag. The label records the commit the tag points at as <code>commit</code>, and today's UTC date as <code>date</code>.</li>
-<li><code>defect</code> is the only label git-semver makes; any other name is refused. Labels of other names already in the file are kept and can be removed with <code>unlabel</code>.</li>
-<li><code>--reason</code> is required: one line, not empty.</li>
-<li><code>--fixed-in</code> names the version that fixes it. It must be a tagged version of the same component and strictly higher than the labelled one; otherwise it fails saying why.</li>
-<li>Labelling a version that already has the label updates its <code>reason</code> (and <code>fixed_in</code>, when given; omitting <code>--fixed-in</code> keeps the old one) without adding a second one. The original <code>date</code> and <code>commit</code> are kept: they say when the label was made and what the tag pointed at then. Unknown fields on the label are kept.</li>
-</ul>
-<table>
-<thead>
-<tr>
-<td>Flag</td>
-<td>Behavior</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>--reason "..."</code></td>
-<td>Why, in one line. Required</td>
-</tr>
-<tr>
-<td><code>--fixed-in &lt;version&gt;</code></td>
-<td>The tagged, higher version that fixes it</td>
-</tr>
-<tr>
-<td><code>--subdir &lt;name&gt;</code></td>
-<td>Label a subdirectory component's version (<code>&lt;subdir&gt;/vX.Y.Z</code>)</td>
-</tr>
-</tbody>
-</table>
-<p>It prints what it did (<code>Labelled v0.1.2 defect ...</code> or <code>Updated defect on v0.1.2 ...</code>) and reminds you to commit the file. <code>label</code>, <code>unlabel</code> and <code>labels</code> change or read only <code>release-labels.json</code> in the working tree: they never commit, tag or push, read no config file, and need no token and no network. The change reaches the default branch as any other change does (see <a href="#labelling-a-release">Labelling a release</a>).</p>
-<h3 id="git-semver-unlabel-version-name"><code>git-semver unlabel &lt;version&gt; &lt;name&gt;</code></h3>
-<p>Removes the label <code>&lt;name&gt;</code> from a version. Any name can be removed, including one git-semver does not make, and the version's tag need not exist. A version left with no labels is dropped from the file, and a file left with nothing in it is deleted, so <code>label</code> followed by <code>unlabel</code> leaves the working tree as it was. When the version has no such label it says so (<code>No defect label on v0.1.2</code>) and exits 0. <code>--subdir &lt;name&gt;</code> removes it from <code>&lt;subdir&gt;/vX.Y.Z</code>.</p>
-<h3 id="git-semver-labels-version-json"><code>git-semver labels [&lt;version&gt;] [--json]</code></h3>
-<p>Lists the labels, one line per label in the file's order, unknown names included:</p>
-<pre><code>v0.1.2  defect  2026-11-28  455ee13  fixed in 0.1.3  — medici init fails on a fresh checkout
-</code></pre>
-<p>With <code>&lt;version&gt;</code> it lists that version's labels only; with <code>--subdir &lt;name&gt;</code> and no version, that component's. <code>--json</code> prints the (filtered) content as JSON in the canonical form git-semver writes. It prints nothing (exit 0) when there are none; a malformed file is an error with the reader's message.</p>
-<table>
-<thead>
-<tr>
-<td>Flag</td>
-<td>Behavior</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>&lt;version&gt;</code></td>
-<td>Only this version (<code>X.Y.Z</code> or <code>vX.Y.Z</code>)</td>
-</tr>
-<tr>
-<td><code>--subdir &lt;name&gt;</code></td>
-<td>A subdirectory component's versions</td>
-</tr>
-<tr>
-<td><code>--json</code></td>
-<td>Print JSON instead of lines</td>
-</tr>
-</tbody>
-</table>
-<h3 id="labelling-a-release">Labelling a release</h3>
-<p>For a repository whose default branch is protected, a label reaches it through a pull request like any other change:</p>
-<pre><code class="language-bash">git switch -c label-v0.1.2
-git-semver label 0.1.2 defect --reason &quot;medici init fails on a fresh checkout&quot; --fixed-in 0.1.3
-git add release-labels.json
-git commit -m &quot;label v0.1.2 defect&quot;
-git push -u origin label-v0.1.2
-gh pr create --fill     # or open the pull request in the browser; merge it when it passes
-</code></pre>
-<p><code>release-labels.json</code> is not one of the configured <code>files</code>, so labelling does not ask for a version bump (<code>check-bump</code> does not fire on it). Withdraw a label the same way with <code>git-semver unlabel 0.1.2 defect</code>.</p>
-<h3 id="labels-release-labelsjson">Labels (<code>release-labels.json</code>)</h3>
-<p>A <strong>label</strong> is something the publisher says about a version it already released. The first label is <code>defect</code>: the version should not be used (it cannot run, it broke its adopters), usually with the version that fixes it. A version tag is never moved or deleted to say this; the label sits beside it in a file.</p>
-<p>The file is <code>release-labels.json</code> at the root of the repository, and what counts is the copy on the default branch: whoever keeps that branch vouches for it. An installer reads it through git before it installs a version, and nothing calls a platform: git-vendored, for one, has <code>latest</code> skip a version a <code>defect</code> label rules out, and refuses a labelled version named explicitly unless it is allowed. Only <code>release-labels.json</code> is read and written (from 0.7.2 on, a file under its old name is not). This section is the contract such a reader relies on; <span><code>templates/labels.schema</code></span> is the same format as a JSON Schema.</p>
+<p>The version is in the file <code>VERSION</code>. The two scripts run as jobs of <a href="../git-cicd/README.html">git-cicd</a> that git-semver
+ships. Take them in <code>.vendored/configs/git-cicd.json</code>, beside the jobs you have:</p>
 <pre><code class="language-json">{
-  &quot;format&quot;: 1,
-  &quot;versions&quot;: {
-    &quot;v0.1.2&quot;: [
-      {
-        &quot;name&quot;: &quot;defect&quot;,
-        &quot;reason&quot;: &quot;medici init fails on a fresh checkout&quot;,
-        &quot;date&quot;: &quot;2026-11-28&quot;,
-        &quot;commit&quot;: &quot;455ee13c1f0e5d8b7a2f3e9c6d4b1a0f8e7d6c5b&quot;,
-        &quot;fixed_in&quot;: &quot;0.1.3&quot;
-      }
-    ],
-    &quot;backend/v2.3.0&quot;: [
-      {
-        &quot;name&quot;: &quot;defect&quot;,
-        &quot;reason&quot;: &quot;migrations drop the sessions table&quot;,
-        &quot;date&quot;: &quot;2026-11-28&quot;,
-        &quot;commit&quot;: &quot;0123456789abcdef0123456789abcdef01234567&quot;
-      }
-    ]
-  }
+  &quot;include&quot;: [{
+    &quot;path&quot;: &quot;.vendored/pkg/git-semver/jobs.json&quot;,
+    &quot;jobs&quot;: {&quot;check-version&quot;: {&quot;secrets&quot;: [&quot;CICD_WRITE_TOKEN&quot;]}, &quot;release&quot;: {}}
+  }],
+  &quot;jobs&quot;: {}
 }
 </code></pre>
-<table>
-<thead>
-<tr>
-<td>Field</td>
-<td>Type</td>
-<td>Meaning</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>format</code></td>
-<td>integer, required</td>
-<td>Format version of the file. This is format <code>1</code>; a reader refuses a higher format it does not know</td>
-</tr>
-<tr>
-<td><code>versions</code></td>
-<td>object, required</td>
-<td>Labels per released version, keyed by the full version tag name as <code>git tag</code> shows it: <code>vX.Y.Z</code> for the root, <code>&lt;subdir&gt;/vX.Y.Z</code> for a <a href="#subdirectory-configs-monorepo-support">subdirectory component</a>. Each value is a list of labels</td>
-</tr>
-<tr>
-<td><code>name</code></td>
-<td>string, required</td>
-<td>The label. git-semver makes <code>defect</code>; a reader ignores a name it does not know (for example a later <code>eol</code>)</td>
-</tr>
-<tr>
-<td><code>reason</code></td>
-<td>string</td>
-<td>Why, in one line (no newline). <code>git-semver label</code> requires it for <code>defect</code></td>
-</tr>
-<tr>
-<td><code>date</code></td>
-<td>string, required</td>
-<td>UTC date the label was made, <code>YYYY-MM-DD</code></td>
-</tr>
-<tr>
-<td><code>commit</code></td>
-<td>string, required</td>
-<td>The 40-hex commit the version's tag pointed at when the label was made. A pin is a version and a sha: a reader can tell a label applies to the commit it holds</td>
-</tr>
-<tr>
-<td><code>fixed_in</code></td>
-<td>string</td>
-<td>The version (<code>X.Y.Z</code>, same component) that fixes it, when there is one</td>
-</tr>
-</tbody>
-</table>
-<p><strong>Strict about structure, tolerant about content.</strong> git-semver refuses a file, with a message naming what is wrong and where (for example <code>versions['v0.1.2'][0]: 'commit' must be a 40-hex commit sha</code>), when it is not valid JSON, the top level is not an object, <code>format</code> is missing, not an integer or not <code>1</code>, <code>versions</code> is missing or not an object, a key is not a version tag, a value is not a list, or a label is not an object or has a missing or ill-typed <code>name</code>, <code>commit</code> or <code>date</code>, a <code>reason</code> that is not a one-line string, or a <code>fixed_in</code> that is not an <code>X.Y.Z</code> version. It keeps, ignores and writes back unchanged a label name it does not know, an extra field on a label and an extra top-level key. A missing file means no labels.</p>
-<p><strong>Stable under version control.</strong> git-semver writes the file as JSON indented by two spaces, with a trailing newline and non-ASCII characters as they are. Top-level keys are <code>format</code>, <code>versions</code>, then unknown keys in the order read; versions are sorted by component (root first, then subdirectories by name), then by version precedence (<code>v0.9.0</code> before <code>v0.10.0</code>); labels in a version are sorted by name, with fields in the order <code>name</code>, <code>reason</code>, <code>date</code>, <code>commit</code>, <code>fixed_in</code>, then unknown fields in the order read. Reading and writing a file already in this form leaves it byte for byte the same, so a change shows as only the lines it touched.</p>
-<p><strong><code>latest</code> is computed, not a tag.</strong> A reader's latest version is the newest version no label rules out. git-semver does not keep a <code>latest</code> tag.</p>
-<h3 id="git-semver-check-bump-base-rev-head-rev-fix-no-fix"><code>git-semver check-bump [--base &lt;rev&gt;] [--head &lt;rev&gt;] [--fix|--no-fix]</code></h3>
-<p>Fails a pull request that changes configured files without raising the version. For the root and for each subdirectory component, when a file changed on <code>&lt;head&gt;</code> since it left <code>&lt;base&gt;</code> (<code>git diff &lt;base&gt;...&lt;head&gt;</code>, as git-cicd computes a pull request's changed files) matches the component's <code>files</code>, the version in its <code>version_file</code> at <code>&lt;head&gt;</code> must be a valid <code>X.Y.Z</code> strictly higher than the one at <code>&lt;base&gt;</code> (the target branch). Any increase passes: patch, minor or major.</p>
-<ul>
-<li>No configured file and no version file changed: passes and says so (<code>root: no configured file changed</code>).</li>
-<li>Version unchanged, lower, missing or malformed: fails (exit 1), naming the component, the version at the base and the version found, and prints the command that fixes it: <code>git-semver bump patch --no-push</code> (root) or <code>git-semver bump patch --no-push --subdir &lt;name&gt;</code> (minor or major are accepted too). <code>--no-push</code> commits the bump on the branch without tagging or pushing; the tag is made on merge.</li>
-<li>Version file changed alone: passes when the version went up, fails when it went down or is malformed.</li>
-<li>A version file missing at the base counts as no base version: any valid version at the head passes.</li>
-<li>A component with no <code>files</code> configured is skipped with a message.</li>
-</ul>
-<table>
-<thead>
-<tr>
-<td>Flag</td>
-<td>Behavior</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>--base &lt;rev&gt;</code></td>
-<td>Commit to compare with; default <code>$CICD_BASE</code>. Required from one or the other</td>
-</tr>
-<tr>
-<td><code>--head &lt;rev&gt;</code></td>
-<td>Commit under test; default <code>$CICD_HEAD</code>, else <code>HEAD</code></td>
-</tr>
-<tr>
-<td><code>--fix</code> / <code>--no-fix</code></td>
-<td>Force fixing mode on or off (see below); default the <a href="#keys"><code>push_bump</code></a> key, on unless set to <code>false</code></td>
-</tr>
-<tr>
-<td><code>--source-branch &lt;name&gt;</code></td>
-<td>Pull request branch the fix is pushed to; default <code>$CICD_SOURCE_BRANCH</code></td>
-</tr>
-<tr>
-<td><code>--target-branch &lt;name&gt;</code></td>
-<td>Branch the pull request goes into; default <code>$CICD_TARGET_BRANCH</code></td>
-</tr>
-<tr>
-<td><code>--config &lt;path&gt;</code></td>
-<td>Specify a non-default config file</td>
-</tr>
-</tbody>
-</table>
-<p>The check itself is local: it needs no token and no network. With fixing mode off (<code>"push_bump": false</code> or <code>--no-fix</code>) it writes nothing (no file edits, commits or tags).</p>
-<p>The config must set <code>"bump_on": "pull_request"</code>. A config with any other value, or without the key, is refused before anything is compared: one error naming the config file, saying that bump-on-merge was removed in 0.6.0 and what to do (set <code>"bump_on": "pull_request"</code> and raise the version in the pull request), exit 1.</p>
-<p><strong>Fixing mode</strong> (on by default). When the only failures are components whose version is <em>unchanged</em> from the base's, the check first decides whether a fix could be pushed (the cases in the table below, except a failing <code>git push</code>). <strong>By default it never leaves a commit it is not going to push</strong>: when the fix cannot be pushed (a local run with no <code>CICD_WRITE_TOKEN</code>, for one), nothing in the working tree, the index or the history changes; it prints <code>Not making the bump: it could not be pushed: &lt;reason&gt;</code>, a hint to pass <code>--fix</code>, and the <code>fix:</code> command, and exits 1. To make the commit in a local checkout anyway, pass <code>--fix</code> explicitly: the commit is made and the run says <code>Not pushing the bump: &lt;reason&gt;</code> and <code>Commit &lt;sha&gt; was made here and not pushed</code>. When the fix can be pushed (or with <code>--fix</code>), the check raises each of them by a <strong>patch</strong> the way <code>git-semver bump</code> does (version file, <code>updates</code>, changelog entry) and makes one commit on top of the commit under test, <code>chore: bump version (root 0.1.1 -&gt; 0.1.2, backend 0.3.0 -&gt; 0.3.1)</code>, holding only the files the bump wrote (other changes in the worktree stay out). The commit under test must be the checked-out <code>HEAD</code>; otherwise it is an error naming both. When git has no committer identity (a CI runner), the commit is made as <code>git-semver &lt;git-semver@users.noreply.github.com&gt;</code>.</p>
-<ul>
-<li>A component already raised by any amount (patch, minor or major) is left alone: a minor or major bump stays a person's decision. With nothing to fix no commit is made.</li>
-<li>A version that went down, is malformed or is missing is an error, never fixed; when any component is in that state no commit is made at all.</li>
-</ul>
-<p>It then pushes the commit, never forced, to the pull request's source branch on <code>origin</code> (<code>git push origin HEAD:refs/heads/&lt;source&gt;</code>) with the token in <code>CICD_WRITE_TOKEN</code>. It cannot push, with the reason below, when (by default every case but the last is known before anything is written, so no commit is made; with <code>--fix</code> the commit is made and the run prints <code>Not pushing the bump: &lt;reason&gt;</code> plus the <code>fix:</code> command to run by hand):</p>
-<table>
-<thead>
-<tr>
-<td>Case</td>
-<td>Reason printed</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>CICD_WRITE_TOKEN</code> is unset or empty (no secret, a fork, the job did not declare it)</td>
-<td><code>no CICD_WRITE_TOKEN: declare it on the version check job</code></td>
-</tr>
-<tr>
-<td>No source branch (neither <code>--source-branch</code> nor <code>CICD_SOURCE_BRANCH</code>)</td>
-<td><code>source branch unknown</code></td>
-</tr>
-<tr>
-<td>The source branch is the target branch</td>
-<td><code>source branch &lt;b&gt; is the target branch</code></td>
-</tr>
-<tr>
-<td>The source branch is a release branch (the target, <code>main</code> or <code>master</code>)</td>
-<td><code>source branch &lt;b&gt; is a release branch</code></td>
-</tr>
-<tr>
-<td>The source branch is not on <code>origin</code> (<code>git ls-remote</code>; a fork's branch is never in this repository)</td>
-<td><code>branch &lt;b&gt; is not on origin</code></td>
-</tr>
-<tr>
-<td>The branch on <code>origin</code> is no longer the commit under test</td>
-<td><code>branch &lt;b&gt; moved on from &lt;head&gt; (now &lt;sha&gt;)</code></td>
-</tr>
-<tr>
-<td><code>git push</code> itself fails</td>
-<td><code>git push failed: &lt;git's message&gt;</code></td>
-</tr>
-</tbody>
-</table>
-<p>Whether it pushed or not, the run exits 1: the commit under test lacked the bump, so it never records a pass. When it pushed it says <code>The pushed commit &lt;sha&gt; starts its own run; wait for that one</code> — that run checks the bumped commit and passes.</p>
-<p>The token is given to git for that one <code>ls-remote</code> and push only, through the environment (<code>GIT_CONFIG_COUNT</code>/<code>GIT_CONFIG_KEY_n</code>/<code>GIT_CONFIG_VALUE_n</code> setting <code>http.https://github.com/.extraheader</code>: first an empty value, which drops the header <code>actions/checkout</code> stored with <code>GITHUB_TOKEN</code>, then <code>AUTHORIZATION: basic &lt;base64 of x-access-token:token&gt;</code>). It is never on a command line, never written to <code>.git/config</code>, and git's messages are printed with the token and its base64 form replaced by <code>***</code>.</p>
-<p><code>CICD_WRITE_TOKEN</code> must be able to push to this repository: a fine-grained personal access token or a GitHub App token with <strong>Contents: read and write</strong> on it. <code>GITHUB_TOKEN</code> does not do: a push made with it starts no workflow, so the bumped commit would never be checked. To turn pushing off, set <code>"push_bump": false</code> (check only, as before) or pass <code>--no-fix</code>.</p>
-<p>It is meant as the step of a git-cicd <code>open</code> job, which sets <code>CICD_BASE</code> (the target branch tip), <code>CICD_HEAD</code> (the pull request head), <code>CICD_SOURCE_BRANCH</code> and <code>CICD_TARGET_BRANCH</code>. git-cicd gives a job a secret only when the job declares it, so the job declares <code>CICD_WRITE_TOKEN</code> under <code>secrets</code> (as git-cicd's README defines it); without the declaration the check fails naming the command, as before. The <code>check-version</code> job git-semver ships does exactly this (see <a href="#the-jobs-git-semver-ships">The jobs git-semver ships</a>).</p>
-<p>A local run on a branch that lacks the bump (including <code>git-cicd check</code>) makes the fix commit in your checkout too; it is pushed only when <code>CICD_WRITE_TOKEN</code> is exported. Pass <code>--no-fix</code> to only check.</p>
-<h3 id="local-usage">Local usage</h3>
-<pre><code class="language-bash"># Bump patch locally (useful for testing or non-CI workflows)
-./git-semver bump patch
-
-# Check if files changed since a specific commit
-./git-semver check --since abc123
-
-# Bump without pushing (review before push)
-./git-semver bump minor --no-push
-
-# Bump a specific subdirectory
-./git-semver bump patch --subdir frontend
-
-# Check all components and bump triggered ones
-./git-semver bump-all --since HEAD~5 --no-push
-
-# Create and push version tags (after bump --no-push)
-./git-semver tag --push
+<h2 id="the-first-run">The first run</h2>
+<pre><code class="language-bash">echo &quot;0.1.0&quot; &gt; VERSION
+.vendored/pkg/git-cicd/git-cicd generate                       # the workflows of the two jobs
+git add -A &amp;&amp; git commit -m &quot;version 0.1.0&quot;                    # its merge into main releases v0.1.0
 </code></pre>
-<h2 id="configuration">Configuration</h2>
-<h3 id="vendoredconfigsgit-semverjson"><code>.vendored/configs/git-semver.json</code></h3>
-<pre><code class="language-json">{
-  &quot;version_file&quot;: &quot;VERSION&quot;,
-  &quot;bump_on&quot;: &quot;pull_request&quot;,
-  &quot;files&quot;: [
-    &quot;src/**/*.py&quot;,
-    &quot;lib/*.js&quot;,
-    &quot;templates/**/*&quot;
-  ],
-  &quot;updates&quot;: {
-    &quot;src/version.py&quot;: [&quot;VERSION = &quot;]
-  },
-  &quot;changelog&quot;: {
-    &quot;file&quot;: &quot;CHANGELOG.md&quot;,
-    &quot;ignore_prefixes&quot;: [&quot;chore:&quot;, &quot;docs:&quot;]
-  }
-}
+<p>From then on, on a branch that changes a file under <code>src/</code>:</p>
+<pre><code class="language-bash">.vendored/pkg/git-semver/git-semver bump patch --no-push       # raises VERSION, writes CHANGELOG.md, commits
 </code></pre>
-<p>The keys and what each accepts are in the config's schema, <span><code>templates/config.schema</code></span> (installed as <code>.vendored/manifests/git-semver.schema</code>); the default config a first install writes is <span><code>templates/config.json</code></span>.</p>
-<h3 id="keys">Keys</h3>
-<p><strong><code>version_file</code></strong> (default: <code>"VERSION"</code>)</p>
-<p>Path to the file holding the current version string. Read before a bump, written with the new version after. Does not need to appear in <code>files</code> or <code>updates</code> — it is managed implicitly.</p>
-<p><strong><code>files</code></strong> (required for root, or per subdirectory)</p>
-<p>Glob patterns for files whose changes need a version bump in the pull request (checked by <a href="#git-semver-check-bump---base-rev---head-rev---fix--no-fix"><code>check-bump</code></a>). Supports <code>*</code>, <code>**</code>, and <code>?</code> patterns. The bump <code>check-bump</code> can make itself is a patch; a minor or major bump is the author's, with <code>git-semver bump minor --no-push</code> (or <code>major</code>).</p>
-<p><strong><code>updates</code></strong> (required for root, or per subdirectory)</p>
-<p>Map of files to update with the new version string when a bump occurs. Two action types:</p>
+<p><code>check-version</code> passes, and the merge into <code>main</code> tags <code>v0.1.1</code>. A changelog entry is written only when <code>CHANGELOG.md</code>
+exists.</p>
+<h2 id="reference">Reference</h2>
 <table>
 <thead>
 <tr>
-<td>Action</td>
-<td>Format</td>
-<td>Example</td>
+<td>Page</td>
+<td>What it says</td>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><code>"file"</code></td>
-<td>Write entire file as version + newline</td>
-<td><code>"VERSION": "file"</code></td>
+<td><a href="docs/config.html">The config</a></td>
+<td>every key, and several components in one repository</td>
 </tr>
 <tr>
-<td><code>["pattern", ...]</code></td>
-<td>Regex find-and-replace</td>
-<td><code>"src/lib.py": ["VERSION = "]</code></td>
+<td><a href="docs/bumping.html">Raising the version</a></td>
+<td><code>bump</code>, <code>check-bump</code> and the bump it pushes itself</td>
+</tr>
+<tr>
+<td><a href="docs/releasing.html">Releasing</a></td>
+<td>what <code>release</code> does, which commits may be released, what the host must provide</td>
+</tr>
+<tr>
+<td><a href="docs/jobs.html">The jobs it ships</a></td>
+<td><code>check-version</code> and <code>release</code>, taken into git-cicd</td>
+</tr>
+<tr>
+<td><a href="docs/publishing.html">Publishing</a></td>
+<td>your own step after a release, and builds before it</td>
+</tr>
+<tr>
+<td><a href="docs/labels.html">Labels</a></td>
+<td>saying that a released version should not be used</td>
+</tr>
+<tr>
+<td><a href="docs/comparison.html">Comparison</a></td>
+<td>beside semantic-release and release-please</td>
+</tr>
+<tr>
+<td><a href="docs/cli.html">Commands</a></td>
+<td>the <code>--help</code> of every command</td>
 </tr>
 </tbody>
 </table>
-<p>Pattern matching for updates:
-- Pattern containing <code>=</code>: matches <code>pattern + quoted_version</code>, replaces with <code>pattern + "new_version"</code> (preserves quote style)
-- Pattern without <code>=</code>: matches <code>pattern + version</code>, replaces with <code>pattern + new_version</code></p>
-<p><strong><code>default_branch</code></strong> (default: the remote's <code>HEAD</code>)</p>
-<p>The branch whose commits may be tagged and released (see <a href="#only-the-default-branch-is-released">Only the default branch is released</a>), as a branch name such as <code>"main"</code>. When absent, it is <code>origin/HEAD</code> (the local <code>refs/remotes/origin/HEAD</code>, else what <code>git ls-remote --symref origin HEAD</code> says). A repository that releases from a branch other than the remote's default states that branch here.</p>
-<p><strong><code>push_bump</code></strong> (default: <code>true</code>)</p>
-<p><code>git-semver check-bump</code> raises a missing version by a patch and pushes it to the pull request branch with <code>CICD_WRITE_TOKEN</code> (see <a href="#git-semver-check-bump---base-rev---head-rev---fix--no-fix"><code>check-bump</code></a>). <code>false</code> = check only, as before. <code>--fix</code>/<code>--no-fix</code> override it for one run.</p>
-<p><strong><code>bump_on</code></strong> (required: <code>"pull_request"</code>)</p>
-<p>The version is bumped in the pull request: <code>git-semver check-bump</code> fails a pull request that changes configured files without raising the version (and, unless <code>push_bump</code> is <code>false</code>, pushes the missing patch bump to its branch), and <code>release</code> only tags the landed commit and publishes it (see <a href="#bumping-in-the-pull-request">Bumping in the pull request</a>). <code>"pull_request"</code> is the only value accepted: bump-on-merge (<code>"merge"</code>, also what an absent key meant) was removed in 0.6.0, and <code>release</code> and <code>check-bump</code> refuse a config without <code>"bump_on": "pull_request"</code>, naming the file and what to do. Commands that do not read the key (<code>version</code>, <code>bump</code>, <code>tag</code>, <code>released</code>, <code>releasable</code>, <code>build-name</code>, the label commands) are unaffected.</p>
-<p><strong><code>changelog</code></strong> (default: enabled)</p>
-<p>Object with optional keys:</p>
-<table>
-<thead>
-<tr>
-<td>Key</td>
-<td>Type</td>
-<td>Default</td>
-<td>Description</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>enabled</code></td>
-<td>boolean</td>
-<td><code>true</code></td>
-<td>Enable/disable changelog generation</td>
-</tr>
-<tr>
-<td><code>file</code></td>
-<td>string</td>
-<td><code>"CHANGELOG.md"</code></td>
-<td>Path to the changelog file</td>
-</tr>
-<tr>
-<td><code>ignore_prefixes</code></td>
-<td>array</td>
-<td><code>[]</code></td>
-<td>Commit message prefixes to filter out</td>
-</tr>
-</tbody>
-</table>
-<p>Example: <code>{"enabled": true, "file": "CHANGES.md", "ignore_prefixes": ["chore:", "docs:"]}</code></p>
-<blockquote>
-<p><strong>Deprecated shorthand</strong>: boolean <code>true</code>/<code>false</code> values are still accepted for backward compatibility but the object format is preferred.</p>
-</blockquote>
-<p>When enabled, collects commit messages since the last tag, filters out noise prefixes, and prepends a dated entry under <code>## [version] - date</code>.</p>
-<p>An <code>install</code> object left in a config by an older git-semver is ignored (it is never read as a subdirectory component).</p>
-<h3 id="subdirectory-configs-monorepo-support">Subdirectory configs (monorepo support)</h3>
-<p>Any top-level key in the config that is <strong>not a reserved key</strong> and whose value is a <strong>dict</strong> is treated as a subdirectory configuration. This enables independent versioning of multiple artifacts in the same repo.</p>
-<p>Reserved keys: <code>version_file</code>, <code>files</code>, <code>updates</code>, <code>changelog</code>, <code>install</code> (plus any key starting with <code>_</code>).</p>
-<p>Each subdirectory config supports: <code>version_file</code>, <code>files</code>, <code>updates</code>, <code>changelog</code>. Tags for subdirectories use the format <code>&lt;subdir&gt;/vX.Y.Z</code>.</p>
-<p>A repo can have root versioning, subdirectory versioning, or both. If only subdirectories are configured, root-level <code>files</code> and <code>updates</code> are optional.</p>
-<p><strong>Changelog inheritance</strong>: if a subdirectory doesn't specify its own <code>changelog</code> key, it inherits the root's enabled/disabled state and <code>ignore_prefixes</code>. The changelog file defaults to <code>&lt;subdir&gt;/CHANGELOG.md</code> regardless of root's file path.</p>
-<h4 id="example-monorepo-with-frontend-and-backend">Example: monorepo with frontend and backend</h4>
-<pre><code class="language-json">{
-  &quot;version_file&quot;: &quot;VERSION&quot;,
-  &quot;files&quot;: [&quot;core/**/*.py&quot;],
-  &quot;updates&quot;: { &quot;VERSION&quot;: &quot;file&quot; },
-  &quot;changelog&quot;: {
-    &quot;ignore_prefixes&quot;: [&quot;chore:&quot;, &quot;docs:&quot;]
-  },
-  &quot;frontend&quot;: {
-    &quot;version_file&quot;: &quot;frontend/VERSION&quot;,
-    &quot;files&quot;: [&quot;frontend/src/**/*.js&quot;, &quot;frontend/package.json&quot;],
-    &quot;updates&quot;: {
-      &quot;frontend/VERSION&quot;: &quot;file&quot;,
-      &quot;frontend/package.json&quot;: [&quot;\&quot;version\&quot;: &quot;]
-    }
-  },
-  &quot;backend&quot;: {
-    &quot;version_file&quot;: &quot;backend/VERSION&quot;,
-    &quot;files&quot;: [&quot;backend/**/*.py&quot;],
-    &quot;updates&quot;: {
-      &quot;backend/VERSION&quot;: &quot;file&quot;,
-      &quot;backend/setup.py&quot;: [&quot;version=&quot;]
-    }
-  }
-}
-</code></pre>
-<p>This config produces:
-- Root changes to <code>core/**/*.py</code> → tag <code>v1.2.3</code>
-- Frontend changes → tag <code>frontend/v1.0.1</code>
-- Backend changes → tag <code>backend/v2.3.0</code></p>
-<p>Each component is versioned and tagged independently. <code>check-bump</code> checks every component of a pull request, and a bump of one component is made with <code>git-semver bump &lt;patch|minor|major&gt; --no-push --subdir &lt;name&gt;</code>; on merge, <code>release</code> tags each component whose version has no tag yet.</p>
-<h2 id="releasing">Releasing</h2>
-<h3 id="release"><code>release</code></h3>
-<p><code>release</code> takes no subcommand. It works out the case from the run and does it:</p>
-<table>
-<thead>
-<tr>
-<td>Run</td>
-<td>What <code>release</code> does</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>merge (a change landed on a branch)</td>
-<td>tags the landed commit with each version it raised and creates their GitHub Releases (see <a href="#bumping-in-the-pull-request">Bumping in the pull request</a>)</td>
-</tr>
-<tr>
-<td>manual (started by hand)</td>
-<td>the same, for the current commit</td>
-</tr>
-<tr>
-<td>any other trigger (<code>open</code>, <code>cron</code>, another GitHub event, or none)</td>
-<td>refused with a reason, non-zero exit</td>
-</tr>
-</tbody>
-</table>
-<p>Before it does anything on a merge or a manual run it reads <code>"bump_on"</code> from <code>.vendored/configs/git-semver.json</code> and refuses (exit 1, with what to do) unless it is <code>"pull_request"</code>. A subcommand (<code>release bump</code>, <code>release publish</code>, removed in 0.6.0, or any other) is refused too.</p>
-<p>It reads the run from git-cicd's variables when they are set and from the GitHub Actions variables otherwise; whenever both are set (a git-cicd job on Actions), git-cicd's win:</p>
-<table>
-<thead>
-<tr>
-<td>git-cicd</td>
-<td>GitHub Actions</td>
-<td>Meaning</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>CICD_TRIGGER</code> (<code>merge</code>, <code>manual</code>)</td>
-<td><code>GITHUB_EVENT_NAME</code> (<code>push</code>, <code>workflow_dispatch</code>)</td>
-<td>Which case</td>
-</tr>
-<tr>
-<td><code>CICD_BASE</code></td>
-<td><code>GITHUB_EVENT_BEFORE</code></td>
-<td>Commit before the merge (whether the merge changed a version file)</td>
-</tr>
-<tr>
-<td><code>CICD_HEAD</code></td>
-<td><code>GITHUB_SHA</code> (else <code>HEAD</code>)</td>
-<td>Landed commit, the one tagged</td>
-</tr>
-<tr>
-<td><code>CICD_INPUT_BUMP_TYPE</code>, <code>CICD_INPUT_SUBDIRECTORY</code>, <code>CICD_INPUT_CHANGELOG_DESCRIPTION</code></td>
-<td><code>INPUT_BUMP_TYPE</code>, <code>INPUT_SUBDIRECTORY</code>, <code>INPUT_CHANGELOG_DESCRIPTION</code></td>
-<td>Manual-run inputs: refused when given</td>
-</tr>
-</tbody>
-</table>
-<p><code>gh</code> reads its token from <code>GH_TOKEN</code> or <code>GITHUB_TOKEN</code> (git-cicd's merge and manual workflows pass <code>GITHUB_TOKEN</code>).</p>
-<h3 id="what-the-host-must-provide">What the host must provide</h3>
-<p>Two settings of the place the repository is hosted, which git itself cannot hold:</p>
-<ul>
-<li><strong>Version tags cannot be moved or deleted</strong> (<code>v*</code>, and <code>*/v*</code> for <a href="#subdirectory-configs-monorepo-support">subdirectory components</a>); creating them stays allowed, since the release creates them. git-semver reads tags as the record of what was released and never moves or deletes one (see <a href="#no-latest-tag">No <code>latest</code> tag</a>).</li>
-<li><strong><code>main</code> must be up to date before a merge</strong> ("require branches to be up to date before merging"), so two pull requests cannot both raise the version to the same number (the second one's release would fail).</li>
-</ul>
-<p>The same requirements are stated, for checking, in <span><code>git-host.requires.json</code></span> (format 1 of the requirement files <code>git-cicd workspace check</code> reads; see "A workspace" in <a href="../git-cicd/README.html#a-workspace">git-cicd's README</a>), which <code>install.sh</code> installs next to the tool as <code>.vendored/pkg/git-semver/git-host.requires.json</code>; <code>git-cicd workspace check</code>, run from an owner's workspace (git-cicd's shipped job <code>check-host</code>), reads it and compares the host with it. git-semver does not run the check or read the file itself. <code>CICD_WRITE_TOKEN</code> is not among them: without it <code>check-bump</code> only checks (see <a href="#authentication">Authentication</a>).</p>
-<h3 id="no-latest-tag">No <code>latest</code> tag</h3>
-<p>No git-semver path creates, moves or pushes a <code>latest</code> tag, and tags are never force-pushed: <code>bump</code>, <code>bump-all</code>, <code>tag --push</code> and <code>release</code> push each version tag they create by name (<code>git push origin &lt;tag&gt;</code>), so a tag held elsewhere is never overwritten. A moved tag made <code>git fetch --tags</code> fail in every clone that held the old one ("would clobber existing tag"); a version tag, once pushed, never moves.</p>
-<p>A <code>latest</code> tag an older git-semver left in a repository is left alone and ignored wherever tags are read as versions (it is never released, never used as a bump baseline and never printed by <code>git-semver released</code>). Deleting it is the owner's choice: <code>git push origin :refs/tags/latest</code> and <code>git tag -d latest</code> in each clone. Anything that read from the <code>latest</code> ref pins a version tag (<code>vX.Y.Z</code>) or reads the default branch instead; a reader that wants the newest usable version computes it as the newest version no <a href="#labels-release-labelsjson">label</a> rules out.</p>
-<h3 id="only-the-default-branch-is-released">Only the default branch is released</h3>
-<p>A version exists only for a commit on the default branch. Every path that creates a version tag (<code>vX.Y.Z</code> or <code>&lt;subdir&gt;/vX.Y.Z</code>) or a release — <code>git-semver tag</code>, <code>bump</code> and <code>bump-all</code> when they tag, and <code>release</code> in every mode — first checks that the commit it would tag is reachable from the default branch's tip as the remote has it (<code>git merge-base --is-ancestor</code>). When it is not, the command says so in one line naming the commit and the branch, exits non-zero, and nothing is tagged, pushed or released. There is no flag that turns this off.</p>
-<ul>
-<li><strong>The default branch</strong> is the config's <a href="#keys"><code>default_branch</code></a> when stated, else <code>origin/HEAD</code>: the local <code>refs/remotes/origin/HEAD</code> (set by <code>git clone</code>), else the remote's own <code>HEAD</code> (<code>git ls-remote --symref origin HEAD</code>, which is how a CI checkout without <code>origin/HEAD</code> learns it). When neither answers, the command refuses and says to set <code>default_branch</code>; it does not guess. No platform API is called.</li>
-<li><strong>The tip</strong> is asked of the remote (<code>git ls-remote origin refs/heads/&lt;branch&gt;</code>); when the remote cannot be reached, the remote-tracking ref from the last fetch answers. A clone that lacks the tip fetches it, and a shallow clone that cannot answer is deepened (<code>git fetch --unshallow</code>).</li>
-<li>The tip itself and any older commit of the branch can be tagged. A release job's checkout (detached <code>HEAD</code> at the merged commit, shallow or not) is on the branch, so it releases as before.</li>
-<li>Raising <code>VERSION</code> on a branch is expected (<code>check-bump</code> and the bump it pushes to a pull request branch are unchanged); tagging it is not. <code>released</code> still prints nothing for a commit with no tag.</li>
-</ul>
-<p><strong>No release while a dependency override is active.</strong> When <code>VENDORED_OVERRIDES</code> (the variable under which an installer, git-vendored, installs a tool at an unreleased ref for one run, for a test) is set to a non-empty value, the same paths — <code>git-semver tag</code>, <code>bump</code> and <code>bump-all</code> when they tag, and <code>release</code> in every mode — refuse before anything else: one line saying an override is active and naming the variable that is set, to be run again without it; exit non-zero; nothing tagged, pushed or released. git-semver only checks that the variable is non-empty: it calls no installer and does not parse the value or print it. Unset or empty, nothing changes (from 0.7.2 on its old name is not read), and commands that only read or change files (<code>version</code>, <code>check</code>, <code>check-bump</code>, a <code>--no-push</code> bump, <code>released</code>, <code>releasable</code>, <code>build-name</code>, the label commands) ignore it.</p>
-<h3 id="builds-before-the-merge">Builds before the merge</h3>
-<p>A branch carries the next release's version before anything is released, but that number is the release's, not the branch's: a build made before the merge is named by <a href="#git-semver-build-name-ref---semver"><code>git-semver build-name</code></a> (<code>dev-&lt;12 hex&gt;</code>, or <code>0.0.0-dev.&lt;12 hex&gt;</code> with <code>--semver</code>) and is short-lived, unlike the default branch's versions. Nothing derives a build's name from <code>VERSION</code>. A publish step that runs on any commit asks <code>released</code> first and falls back to the build name:</p>
-<pre><code class="language-bash">#!/bin/bash
-# ci/publish-image.sh
-set -euo pipefail
-semver=.vendored/pkg/git-semver/git-semver
-names=$(&quot;$semver&quot; released)                 # vX.Y.Z on a released commit
-[ -n &quot;$names&quot; ] || names=$(&quot;$semver&quot; build-name)   # dev-&lt;12 hex&gt; otherwise
-for name in $names; do
-    echo &quot;publishing $name&quot;
-    # build and push the image as $name; a dev-* image is short-lived:
-    # expire it, never promote it
-done
-</code></pre>
-<h3 id="bumping-in-the-pull-request">Bumping in the pull request</h3>
-<p>With <code>"bump_on": "pull_request"</code> in <code>.vendored/configs/git-semver.json</code> (the only value accepted), the bump (version file, changelog, <code>updates</code>) is part of the pull request, checked by a <a href="#git-semver-check-bump---base-rev---head-rev---fix--no-fix"><code>git-semver check-bump</code></a> job (which, with <code>CICD_WRITE_TOKEN</code> declared, pushes a missing patch bump to the pull request's branch itself, so the author need not remember it), and <code>release</code>, on a merge, does not bump, commit or push to the branch. For the root and each subdirectory it reads the version at the landed commit (<code>CICD_HEAD</code>, else <code>GITHUB_SHA</code>, else <code>HEAD</code>) and:</p>
-<table>
-<thead>
-<tr>
-<td>The version's tag (<code>vX.Y.Z</code> or <code>&lt;subdir&gt;/vX.Y.Z</code>)</td>
-<td>What <code>release</code> does</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>does not exist</td>
-<td>creates it, annotated, at the landed commit</td>
-</tr>
-<tr>
-<td>exists at the landed commit, with a GitHub release page</td>
-<td>nothing for that component</td>
-</tr>
-<tr>
-<td>exists at the landed commit, with no release page (an earlier run pushed the tag and stopped before creating its page)</td>
-<td>creates the page (<code>gh release create</code>), says <code>tagged, no release page: creating it</code>; nothing is tagged or pushed</td>
-</tr>
-<tr>
-<td>exists at an ancestor of the landed commit</td>
-<td>nothing for that component</td>
-</tr>
-<tr>
-<td>exists at another commit, and this merge did not change the version file</td>
-<td>nothing to release for that component</td>
-</tr>
-<tr>
-<td>exists at another commit, and this merge changed the version file to that version</td>
-<td>fails (exit 1), naming the tag, the commit that holds it and the fix: bump to a higher version in a new pull request</td>
-</tr>
-</tbody>
-</table>
-<p>Every component is checked before any tag is made, so a failure creates nothing. The new tags are then pushed one by one by name (<code>git push origin &lt;tag&gt;</code>, never <code>--force</code>, so a tag held elsewhere is never overwritten), Then each version tag of the landed commit, the new ones and those already there, gets one release page if it has none: <code>release</code> asks <code>gh release view &lt;tag&gt; --repo &lt;repo&gt;</code> and runs <code>gh release create &lt;tag&gt; --generate-notes</code> for each tag gh reports <code>release not found</code> for; any other failure of <code>gh release view</code> fails the run (exit 1), naming the tag. When every version is already tagged and released it says so and exits 0, so a second run at the same commit does nothing, while a run after one that pushed a tag and failed before its page creates the page. Only tags of the landed commit are looked at: a tag of an older commit with no page is left for the owner (<code>gh release create &lt;tag&gt; --title &lt;tag&gt; --generate-notes</code>). Whether the merge changed the version file is read from <code>CICD_BASE</code> (else <code>GITHUB_EVENT_BEFORE</code>); without one, or with the all-zero SHA, the file counts as changed, so a version already tagged elsewhere fails loudly rather than passing.</p>
-<ul>
-<li>The <code>latest</code> tag is not created or moved, here or on any other path (see <a href="#no-latest-tag">No <code>latest</code> tag</a>).</li>
-<li>The landed commit's subject is not consulted.</li>
-<li>A manual run releases the current commit the same way. The bump inputs do not apply: a non-empty <code>bump_type</code>, <code>subdirectory</code> or <code>changelog_description</code> is refused with the reason and the command to use instead (<code>git-semver bump &lt;type&gt; --no-push</code> on a branch). Declare no inputs on such a job.</li>
-<li>Two pull requests can each bump to the same version without a git conflict; the second to merge fails here. Turn on "require branches to be up to date before merging" on the release branch so the second has to re-run <code>check-bump</code> against the first.</li>
-</ul>
-<h3 id="releasing-with-git-cicd">Releasing with git-cicd</h3>
-<p>A repository runs git-semver through <span>git-cicd</span> jobs: a <code>check-version</code> job on pull requests (it runs <a href="#git-semver-check-bump---base-rev---head-rev---fix--no-fix"><code>check-bump</code></a>) and a <code>release</code> job on merge. git-semver ships both; a repository takes them as below and does not write them itself.</p>
-<h4 id="the-jobs-git-semver-ships">The jobs git-semver ships</h4>
-<p><code>templates/jobs.json</code>, installed as <code>.vendored/pkg/git-semver/jobs.json</code> (and listed in git-semver's manifest), holds two git-cicd jobs:</p>
-<ul>
-<li><code>check-version</code> (Check Version): on <code>open</code>, pull requests into <code>main</code>; runs <code>.vendored/pkg/git-semver/git-semver check-bump</code>; declares <code>CICD_WRITE_TOKEN</code> (so <code>check-bump</code> can push a missing bump); no manual run.</li>
-<li><code>release</code> (Release): on <code>merge</code> into <code>main</code>, and by hand; runs <code>.vendored/pkg/git-semver/release</code>; declares no secret.</li>
-</ul>
-<p>A repository takes them with one include line in <code>.vendored/configs/git-cicd.json</code>:</p>
-<pre><code class="language-json">&quot;include&quot;: [
-  {&quot;path&quot;: &quot;.vendored/pkg/git-semver/jobs.json&quot;,
-   &quot;jobs&quot;: {&quot;check-version&quot;: {&quot;secrets&quot;: [&quot;CICD_WRITE_TOKEN&quot;]}, &quot;release&quot;: {}}}
-]
-</code></pre>
-<p>then runs <code>.vendored/pkg/git-cicd/git-cicd generate</code> and commits the generated workflows. The limit gives <code>check-version</code> the write token and <code>release</code> nothing; git-cicd refuses a later release of the file that asks for more.</p>
-<p>The file names its source, <code>"source": "git-semver"</code>, so the rows of its jobs show as <code>&lt;name&gt; / git-semver:&lt;job&gt;</code> in every repository that takes them (git-cicd 0.9.0 and later): <code>Check Version / git-semver:check-version</code> and <code>Release / git-semver:release</code>, in the check runs, the manual workflow's name, the report and the job summary. Anything that matches a check run by name (a required check on the host) uses those names.</p>
-<p>git-cicd's include line limits a taken job's secrets and permissions, and can drop some of its triggers (git-cicd's README, "Inheriting a job from a file (include)": the line has exactly <code>path</code> and <code>jobs</code>, and each job's limit holds <code>secrets</code>, <code>permissions</code> and <code>on</code>; <code>"on": []</code> is refused for <code>check-version</code>, which allows no manual run). A repository cannot change a taken job's <code>branches</code> or <code>paths</code>: one that needs other branches writes the job in its own config, under a name of its own, instead. Both shipped jobs run only on <code>main</code>, which is what a private repository wants.</p>
-<ul>
-<li><strong>On merge</strong> to <code>main</code>, <code>release</code> tags the merged commit with each version it raised and releases it. Every merge into <code>main</code> reaches <code>release</code> (it has no <code>paths</code>); a merge that raised no version releases nothing.</li>
-<li><strong>By hand</strong>, the Actions tab's <strong>Manual</strong> workflow runs the job (pick <code>release</code> in its <code>job</code> dropdown) and releases the current commit the same way. Declare no inputs: a minor or major bump is made in a pull request.</li>
-<li>git-cicd's merge and manual workflows already give the job <code>contents: write</code>, fetch all history and tags, pass <code>GITHUB_TOKEN</code> (which <code>gh</code> reads) and run one after another.</li>
-</ul>
-<h3 id="publishing-after-a-release">Publishing after a release</h3>
-<p>git-semver's publish is a tag plus a GitHub Release. Publishing anything else (a package to PyPI, a container image) is the repository's own later step in the same git-cicd job, after <code>release</code>:</p>
-<pre><code class="language-json">&quot;release&quot;: {
-  &quot;name&quot;: &quot;Release&quot;,
-  &quot;on&quot;: [&quot;merge&quot;],
-  &quot;branches&quot;: [&quot;main&quot;],
-  &quot;paths&quot;: [&quot;**&quot;],
-  &quot;steps&quot;: [&quot;.vendored/pkg/git-semver/release&quot;, &quot;ci/publish-image.sh&quot;]
-}
-</code></pre>
-<p>The later step asks <code>git-semver released</code> whether this run released a version and stops when none was:</p>
-<pre><code class="language-bash">#!/bin/bash
-# ci/publish-image.sh
-set -euo pipefail
-tags=$(.vendored/pkg/git-semver/git-semver released)
-[ -z &quot;$tags&quot; ] &amp;&amp; exit 0
-for tag in $tags; do
-    echo &quot;publishing $tag&quot;
-    # build and push the image for $tag
-done
-</code></pre>
-<p>The run for a merge that raised a version tags and releases it, so its later step sees the new version.</p>
-<h3 id="authentication">Authentication</h3>
-<table>
-<thead>
-<tr>
-<td>Workflow</td>
-<td>Auth</td>
-<td>Notes</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>git-cicd release job (<code>release</code>)</td>
-<td><code>GITHUB_TOKEN</code></td>
-<td>No PAT required</td>
-</tr>
-<tr>
-<td>git-vendored's <code>update-vendored</code> job (<code>.vendored/install</code>)</td>
-<td><code>GITHUB_TOKEN</code> / <code>CICD_WRITE_TOKEN</code></td>
-<td>See git-vendored's README; a public <code>mangimangi/git-cicd</code> needs no token to read</td>
-</tr>
-<tr>
-<td>git-cicd version check job (<code>git-semver check-bump</code>)</td>
-<td><code>CICD_WRITE_TOKEN</code></td>
-<td>Optional; lets the check push the missing patch bump to the pull request branch. Needs Contents: read and write on the repository (fine-grained PAT or App token; a <code>GITHUB_TOKEN</code> push starts no workflow). Declare it with <code>"secrets": ["CICD_WRITE_TOKEN"]</code> on the job. Without it the check only fails and names the command</td>
-</tr>
-</tbody>
-</table>
-<h2 id="working-on-git-semver">Working on git-semver</h2>
-<p>git-semver's source, tests and changelog are the directory <code>git-semver/</code> of <span><code>mangimangi/git-cicd</code></span>, whose root <code>README.md</code> lists the packages and how they are tested, and whose <code>AGENTS.md</code> says what a session working on a package needs. The package's own checks are <code>ci/setup.sh</code> and <code>ci/test.sh</code> (pytest under coverage, at least 99% of <code>git-semver</code> and <code>release</code> in total and per file, then the bats tests in <code>tests/bats/</code>), which that repository's <code>test-git-semver</code> job runs (<code>ci/test.sh git-semver</code> from its root). Its version is <code>VERSION</code> (the component <code>git-semver</code> of that repository's <code>.vendored/configs/git-semver.json</code>), raised in the pull request that changes the package.</p>
-<h2 id="file-classification">File Classification</h2>
-<table>
-<thead>
-<tr>
-<td>File</td>
-<td>Type</td>
-<td>Can Edit?</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>.vendored/pkg/git-semver/git-semver</code></td>
-<td>Implementation</td>
-<td>No — updated by <code>.vendored/install</code></td>
-</tr>
-<tr>
-<td><code>.vendored/pkg/git-semver/release</code></td>
-<td>Implementation</td>
-<td>No — updated by <code>.vendored/install</code></td>
-</tr>
-<tr>
-<td><code>.vendored/configs/git-semver.json</code></td>
-<td>Config</td>
-<td>Yes — your versioning settings</td>
-</tr>
-<tr>
-<td><code>.vendored/manifests/git-semver.schema</code></td>
-<td>Schema</td>
-<td>No — installed by git-semver, used by <code>audit</code></td>
-</tr>
-<tr>
-<td><code>.vendored/install</code></td>
-<td>Implementation</td>
-<td>No — updated by <code>.vendored/install</code></td>
-</tr>
-<tr>
-<td><code>.vendored/check</code></td>
-<td>Implementation</td>
-<td>No — updated by <code>.vendored/install</code></td>
-</tr>
-<tr>
-<td><code>.vendored/config.json</code></td>
-<td>Config</td>
-<td>Yes — vendor registry</td>
-</tr>
-<tr>
-<td><code>.vendored/manifests/*</code></td>
-<td>Meta</td>
-<td>Auto-managed</td>
-</tr>
-<tr>
-<td><code>.github/workflows/check-vendor.yml</code></td>
-<td>Workflow</td>
-<td>No — installed by git-vendored</td>
-</tr>
-</tbody>
-</table>
-<h2 id="how-it-differs">How it Differs</h2>
-<table>
-<thead>
-<tr>
-<td></td>
-<td>git-semver</td>
-<td>semantic-release</td>
-<td>release-please</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Dependencies</td>
-<td>Python + git</td>
-<td>Node.js ecosystem</td>
-<td>GitHub-only service</td>
-</tr>
-<tr>
-<td>Config model</td>
-<td>File patterns trigger bump</td>
-<td>Commit conventions trigger bump</td>
-<td>Commit conventions trigger bump</td>
-</tr>
-<tr>
-<td>Commit format</td>
-<td>Any (doesn't parse commits)</td>
-<td>Conventional Commits required</td>
-<td>Conventional Commits required</td>
-</tr>
-<tr>
-<td>Changelog</td>
-<td>Optional, from commit messages</td>
-<td>Plugin-based</td>
-<td>Automatic</td>
-</tr>
-<tr>
-<td>Bump level</td>
-<td>Chosen in the pull request (check-bump's own fix is a patch)</td>
-<td>Derived from commit type</td>
-<td>Derived from commit type</td>
-</tr>
-<tr>
-<td>CI platform</td>
-<td>GitHub Actions (v1), extensible</td>
-<td>Multiple</td>
-<td>GitHub only</td>
-</tr>
-</tbody>
-</table>
-<p>The key difference: <strong>file-driven, not commit-driven.</strong> You don't adopt a commit convention — you declare which file changes constitute a release. A patch can be made for you; minor/major releases are semantic decisions that should be deliberate.</p>
-<h2 id="license">License</h2>
-<p>MIT</p>
+<p>The same pages are on the documentation site, on the branch <span><code>docs</code></span>.
+Releases are in <span>CHANGELOG.md</span>. <span>AGENTS.md</span> says how to work on git-semver itself. The
+licence is <span>MIT</span>.</p>
 </article>
 </main>
-<footer><span>Built by git-cicd docs build from contract.json</span><span>git-semver 0.7.6</span></footer>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-semver 0.7.8</span></footer>
 </div>
 </body>
 </html>

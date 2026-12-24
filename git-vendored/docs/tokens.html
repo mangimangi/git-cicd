@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-vendored/docs/tokens.md - git- tools</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="../../git-cicd/index.html">git-cicd</a>
+<a href="../index.html" aria-current="page">git-vendored</a>
+<a href="../../git-semver/index.html">git-semver</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-vendored</a> / docs/tokens.md</p>
+<h1 id="tokens">Tokens</h1>
+<table>
+<thead>
+<tr>
+<td>Token</td>
+<td>What it does</td>
+<td>Fine-grained permissions</td>
+<td>Classic</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>CICD_WRITE_TOKEN</code></td>
+<td>pushes install and removal branches and opens their pull requests, so their checks run</td>
+<td>Contents, Pull requests and Workflows: read and write, on the repository</td>
+<td><code>repo</code>, <code>workflow</code></td>
+</tr>
+<tr>
+<td><code>CICD_READ_TOKEN</code></td>
+<td>reads private vendors</td>
+<td>Contents: read, on each private vendor's repository</td>
+<td><code>repo</code></td>
+</tr>
+<tr>
+<td><code>GITHUB_TOKEN</code></td>
+<td>the workflow's own token: reads public vendors</td>
+<td>none to add</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>A git-cicd job receives the first two only when it declares them; <a href="jobs.html">the shipped jobs</a> do.</p>
+<h2 id="which-token-reads-a-vendor">Which token reads a vendor</h2>
+<ul>
+<li>A <strong>private</strong> vendor (<code>"private": true</code>): <code>CICD_READ_TOKEN</code>, else <code>CICD_WRITE_TOKEN</code>.</li>
+<li>A <strong>public</strong> one: <code>GITHUB_TOKEN</code>, else <code>GH_TOKEN</code>, else none.</li>
+</ul>
+<p>Everything that reads a vendor keeps this order. <code>check-vendor-contract</code> and the <a href="writing-a-vendor.html#the-helper-library">helper
+library</a>, which cannot know whether a repository is private, try the private
+order and then the public one. When the host refuses the token, the read is tried once with git's own credentials.</p>
+<h2 id="why-the-write-token">Why the write token</h2>
+<p>GitHub starts no workflow for a pull request opened with a workflow's own token, so an update opened that way gets no
+checks and cannot merge where a status is required. That token may not push workflow files either.</p>
+<p>No token is printed, and none is written to a git config file. For a read it reaches git through the environment, never
+on a command line.</p>
+<h2 id="what-the-host-must-provide">What the host must provide</h2>
+<p><code>git-host.requires.json</code>, installed beside the jobs, states it for
+<a href="../../git-cicd/docs/workspace.html"><code>git-cicd workspace check</code></a>: the secret <code>CICD_WRITE_TOKEN</code> is present, and scheduled
+runs are enabled, for the jobs that run on a schedule.</p>
+</article>
+</main>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-vendored 0.10.1</span></footer>
+</div>
+</body>
+</html>

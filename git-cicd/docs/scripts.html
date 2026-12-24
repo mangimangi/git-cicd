@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-cicd/docs/scripts.md - git- tools</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="../index.html" aria-current="page">git-cicd</a>
+<a href="../../git-vendored/index.html">git-vendored</a>
+<a href="../../git-semver/index.html">git-semver</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-cicd</a> / docs/scripts.md</p>
+<h1 id="what-a-script-is-given">What a script is given</h1>
+<p>A setup or step script runs in the repository at the commit under test, with the repository's root as its working
+directory. Exit 0 passes; anything else fails the job and stops its remaining steps.</p>
+<p>Setup runs first, on the same machine. What it installs on disk is all that reaches the steps; nothing else is passed
+on. A failing setup is reported as <em>could not run</em>, apart from a failed step.</p>
+<h2 id="the-environment">The environment</h2>
+<p>The inherited environment, and:</p>
+<table>
+<thead>
+<tr>
+<td>Variable</td>
+<td>On <code>open</code></td>
+<td>On <code>merge</code></td>
+<td>On <code>cron</code></td>
+<td>By hand</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>CICD_TRIGGER</code></td>
+<td><code>open</code></td>
+<td><code>merge</code></td>
+<td><code>cron</code></td>
+<td><code>manual</code></td>
+</tr>
+<tr>
+<td><code>CICD_TARGET_BRANCH</code></td>
+<td>the pull request's target</td>
+<td>the branch landed on</td>
+<td>the branch the job runs on</td>
+<td>the branch started on</td>
+</tr>
+<tr>
+<td><code>CICD_SOURCE_BRANCH</code></td>
+<td>the pull request's branch</td>
+<td>as the target</td>
+<td>as the target</td>
+<td>as the target</td>
+</tr>
+<tr>
+<td><code>CICD_BASE</code></td>
+<td>the target's commit</td>
+<td>the commit before the push, all zeros for a new branch</td>
+<td>the branch's head</td>
+<td>the run's commit</td>
+</tr>
+<tr>
+<td><code>CICD_HEAD</code></td>
+<td>the pull request's head</td>
+<td>the landed commit</td>
+<td>the branch's head</td>
+<td>the run's commit</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<td>Variable</td>
+<td>Value</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>CICD_JOB</code></td>
+<td>the job's name in the config</td>
+</tr>
+<tr>
+<td><code>CICD_CHANGED_FILES</code></td>
+<td>the path of a file listing the changed files, one per line; empty on <code>cron</code>, by hand, and when they cannot be computed</td>
+</tr>
+<tr>
+<td><code>CICD_INPUT_&lt;NAME&gt;</code></td>
+<td>one per <a href="inputs.html">declared input</a></td>
+</tr>
+<tr>
+<td><code>CICD_READ_TOKEN</code>, <code>CICD_WRITE_TOKEN</code></td>
+<td>only when the job <a href="secrets-and-permissions.html">declares it</a> and it is set</td>
+</tr>
+<tr>
+<td><code>GITHUB_TOKEN</code></td>
+<td>the workflow's own token, passed through</td>
+</tr>
+</tbody>
+</table>
+<p>A local <code>check</code> gives a script the same environment.</p>
+<h2 id="no-accidental-injection">No accidental injection</h2>
+<ul>
+<li>A step is a file and fixed arguments, run directly. Nothing is assembled into a command line.</li>
+<li>Branch names, commits, changed files and input values reach a script only as environment variables or a file.</li>
+<li>The generated workflows follow the same rule: such a value is an <code>env:</code> entry, never <code>${{ }}</code> inside <code>run:</code>.</li>
+<li>What a form shows from the config (names, descriptions, choices) is written as JSON strings under
+  <code>workflow_dispatch</code>, and <code>${{</code> in it is refused.</li>
+</ul>
+</article>
+</main>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-cicd 0.17.1</span></footer>
+</div>
+</body>
+</html>

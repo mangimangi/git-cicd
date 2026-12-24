@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-vendored/docs/updating.md - git- tools</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="../../git-cicd/index.html">git-cicd</a>
+<a href="../index.html" aria-current="page">git-vendored</a>
+<a href="../../git-semver/index.html">git-semver</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-vendored</a> / docs/updating.md</p>
+<h1 id="updating">Updating</h1>
+<pre><code class="language-bash">python3 .vendored/install all                       # every vendor, to its newest version
+python3 .vendored/install my-tool                   # one
+python3 .vendored/install my-tool --version 2.0.0   # one, to a version
+</code></pre>
+<p>With <code>--pr</code> the result is committed on a branch and proposed as a pull request. In CI, run it as the job
+<a href="jobs.html"><code>update-vendored</code></a>, which does this.</p>
+<h2 id="what-an-update-does">What an update does</h2>
+<ul>
+<li><strong>git-vendored first.</strong> When the run covers git-vendored and it has another version to go to, that version is fetched
+  and does the rest of the run with its own code. A defect in the installed version so never blocks its repair. When it
+  cannot be fetched, the run fails; it does not go on with the installed code.</li>
+<li><strong>Never down.</strong> The newest version is not installed when it is lower than the installed one; a warning says so. A
+  version named with <code>--version</code> is installed as asked.</li>
+<li><strong>Files no longer shipped are deleted</strong>, if they are under <code>.vendored/</code> and no other vendor lists them. Configs are
+  kept.</li>
+<li><strong>git-cicd's workflows are regenerated</strong> with the git-cicd installed now, when a vendor changed. If that fails, for
+  example because a job asks for a secret its include line does not allow, the vendors stay updated, the pull request
+  says what to do, and the run fails.</li>
+<li><strong>Other vendors go on</strong> when one is refused or cannot be read. The run then fails at the end, naming each.</li>
+</ul>
+<h2 id="the-pull-request">The pull request</h2>
+<ul>
+<li>It comes from the vendor's install branch, <code>chore/install-&lt;vendor&gt;</code> as a rule, or from <code>chore/install-vendors</code> when
+  several changed. It goes into the branch the run started from.</li>
+<li>One that is open already gets the new commit, title and description.</li>
+<li>Its checks run only when it is opened with <code>CICD_WRITE_TOKEN</code>, so in CI <code>--pr</code> stops before changing anything when
+  that is not set. <code>--allow-workflow-token</code> opens it anyway, without checks.</li>
+<li>Workflow files the token may not push are left out, and the description says how to add them.</li>
+<li>When the branch was pushed and the pull request cannot be opened, the run names the branch and fails.</li>
+</ul>
+<p><a id="auto-merge"></a><strong>Auto-merge</strong> (squash, once the checks pass) is requested when every vendor the pull request
+changes has <code>"automerge": true</code> in <a href="registry.html">its registry</a>. One that has not is enough to leave it to a person. The
+description says which. Where the host does not allow auto-merge, the pull request stays open.</p>
+<h2 id="values-from-the-environment">Values from the environment</h2>
+<p>A job can pass its inputs without building a command line. Arguments win over these:</p>
+<table>
+<thead>
+<tr>
+<td>Variable</td>
+<td>Stands for</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>VENDORED_VENDOR</code></td>
+<td>the vendor, address or <code>all</code></td>
+</tr>
+<tr>
+<td><code>VENDORED_VERSION</code></td>
+<td><code>--version</code>; empty means the newest</td>
+</tr>
+<tr>
+<td><code>VENDORED_PRIVATE</code></td>
+<td><code>--private</code>, for <code>true</code>, <code>1</code> or <code>yes</code></td>
+</tr>
+</tbody>
+</table>
+</article>
+</main>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-vendored 0.10.1</span></footer>
+</div>
+</body>
+</html>

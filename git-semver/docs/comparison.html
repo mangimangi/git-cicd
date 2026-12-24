@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-semver/docs/comparison.md - git- tools</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="../../git-cicd/index.html">git-cicd</a>
+<a href="../../git-vendored/index.html">git-vendored</a>
+<a href="../index.html" aria-current="page">git-semver</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-semver</a> / docs/comparison.md</p>
+<h1 id="comparison">Comparison</h1>
+<table>
+<thead>
+<tr>
+<td></td>
+<td>git-semver</td>
+<td>semantic-release</td>
+<td>release-please</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Needs</td>
+<td>Python and git</td>
+<td>Node.js</td>
+<td>GitHub, as a service or an action</td>
+</tr>
+<tr>
+<td>What makes a release</td>
+<td>a change to a file you named</td>
+<td>a commit message</td>
+<td>a commit message</td>
+</tr>
+<tr>
+<td>Commit messages</td>
+<td>any</td>
+<td>Conventional Commits</td>
+<td>Conventional Commits</td>
+</tr>
+<tr>
+<td>Patch, minor or major</td>
+<td>chosen in the pull request</td>
+<td>from the commit's type</td>
+<td>from the commit's type</td>
+</tr>
+<tr>
+<td>Changelog</td>
+<td>optional, from commit messages or your text</td>
+<td>by a plugin</td>
+<td>yes</td>
+</tr>
+<tr>
+<td>Hosts</td>
+<td>tags anywhere git runs; release pages on GitHub</td>
+<td>several</td>
+<td>GitHub</td>
+</tr>
+</tbody>
+</table>
+<p>The difference is what decides. With git-semver it is the files that changed, so you adopt no commit convention, and
+how much a release means is a person's decision, made and reviewed in the pull request.</p>
+</article>
+</main>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-semver 0.7.8</span></footer>
+</div>
+</body>
+</html>

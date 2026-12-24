@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-vendored/docs/registry.md - git- tools</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="../../git-cicd/index.html">git-cicd</a>
+<a href="../index.html" aria-current="page">git-vendored</a>
+<a href="../../git-semver/index.html">git-semver</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-vendored</a> / docs/registry.md</p>
+<h1 id="the-registry">The registry</h1>
+<p>Where a vendor comes from is recorded in one place, <code>.vendored/manifests/&lt;vendor&gt;.registry</code>:</p>
+<pre><code class="language-json">{
+  &quot;repo&quot;: &quot;owner/suite&quot;,
+  &quot;package&quot;: &quot;my-tool&quot;,
+  &quot;install_branch&quot;: &quot;chore/install-my-tool&quot;,
+  &quot;protected&quot;: [&quot;.vendored/pkg/my-tool/**&quot;],
+  &quot;allowed&quot;: [&quot;.vendored/configs/my-tool.json&quot;],
+  &quot;automerge&quot;: true
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<td>Field</td>
+<td>Whose</td>
+<td>Meaning</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>repo</code></td>
+<td>the vendor's</td>
+<td>its repository: a git URL, or <code>owner/name</code> on github.com</td>
+</tr>
+<tr>
+<td><code>package</code></td>
+<td>the vendor's</td>
+<td>its package, when it is one</td>
+</tr>
+<tr>
+<td><code>install_branch</code></td>
+<td>the vendor's</td>
+<td>the start of the names of branches its files may change on</td>
+</tr>
+<tr>
+<td><code>allowed</code></td>
+<td>the vendor's</td>
+<td><a href="protection.html#path-patterns">patterns</a> of its files the repository may edit</td>
+</tr>
+<tr>
+<td><code>protected</code></td>
+<td>the vendor's</td>
+<td>patterns of its files; <a href="protection.html">the check</a> uses them only when the vendor has no manifest</td>
+</tr>
+<tr>
+<td><code>private</code></td>
+<td>the repository's</td>
+<td><code>true</code>: read with the private tokens (<a href="tokens.html">Tokens</a>)</td>
+</tr>
+<tr>
+<td><code>automerge</code></td>
+<td>the repository's</td>
+<td><code>true</code>: its updates may <a href="updating.html#auto-merge">merge by themselves</a></td>
+</tr>
+</tbody>
+</table>
+<p><strong>To change <code>private</code> or <code>automerge</code></strong>, edit the file in an ordinary pull request. An update keeps both. The other
+fields are replaced on every update by what the installed version ships, and the check refuses an edit.</p>
+<p><code>.vendored/configs/&lt;vendor&gt;.json</code> is something else: the vendor's own settings, which are yours. An update keeps your
+values.</p>
+<p>A vendor hands its registry over as a <code>_vendor</code> block in that config. The install moves the block to the <code>.registry</code>
+file, so you never see it (<a href="writing-a-vendor.html#the-registry">Writing a vendor</a>).</p>
+</article>
+</main>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-vendored 0.10.1</span></footer>
+</div>
+</body>
+</html>

@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-cicd/docs/site.md - git- tools</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="../index.html" aria-current="page">git-cicd</a>
+<a href="../../git-vendored/index.html">git-vendored</a>
+<a href="../../git-semver/index.html">git-semver</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-cicd</a> / docs/site.md</p>
+<h1 id="the-documentation-site">The documentation site</h1>
+<p><code>git-cicd docs build</code> writes a static site from data packages already have. Each package states what it reads, writes
+and offers in a <code>contract.json</code> at its root: its config files with their schemas, its jobs file, its commands' <code>--help</code>,
+the files and variables it uses, what it requires of the host, and its documents. The format is
+<span>templates/contract.schema</span>.</p>
+<p>A file or variable several packages use is defined by the one that owns it; the others name it with <code>owner</code>.</p>
+<h2 id="the-docs-section">The docs section</h2>
+<p>The config's <code>docs</code> says what to render:</p>
+<pre><code class="language-json">{
+  &quot;docs&quot;: {
+    &quot;title&quot;: &quot;my tools&quot;,
+    &quot;intro&quot;: &quot;Two programs that live in a repository under `.vendored/`.&quot;,
+    &quot;flow&quot;: [
+      {&quot;label&quot;: &quot;Change&quot;, &quot;text&quot;: &quot;A pull request opens.&quot;},
+      {&quot;label&quot;: &quot;Verdict&quot;, &quot;text&quot;: &quot;One status says whether it may merge.&quot;}
+    ],
+    &quot;contracts&quot;: [&quot;tool-a/contract.json&quot;, &quot;tool-b/contract.json&quot;],
+    &quot;steps&quot;: [[&quot;ci/docs-pages.sh&quot;, &quot;--all&quot;]],
+    &quot;out&quot;: &quot;_site&quot;,
+    &quot;branch&quot;: &quot;gh-pages&quot;
+  }
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<td>Field</td>
+<td>Default</td>
+<td>Meaning</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>title</code></td>
+<td>required</td>
+<td>the site's title</td>
+</tr>
+<tr>
+<td><code>contracts</code></td>
+<td>required</td>
+<td>the packages' contracts, one page each</td>
+</tr>
+<tr>
+<td><code>intro</code></td>
+<td>none</td>
+<td>a paragraph on the front page, one line of Markdown</td>
+</tr>
+<tr>
+<td><code>flow</code></td>
+<td>none</td>
+<td>a strip of steps on the front page, each a <code>label</code> and a <code>text</code></td>
+</tr>
+<tr>
+<td><code>steps</code></td>
+<td>none</td>
+<td>scripts that add pages, below</td>
+</tr>
+<tr>
+<td><code>out</code></td>
+<td><code>_site</code></td>
+<td>the output directory</td>
+</tr>
+<tr>
+<td><code>branch</code></td>
+<td><code>gh-pages</code></td>
+<td>the branch <code>docs publish</code> pushes to</td>
+</tr>
+</tbody>
+</table>
+<p>A contract that is not valid, or names a file that is not there, fails the build with one line per problem.</p>
+<h2 id="what-it-writes">What it writes</h2>
+<ul>
+<li><strong>A front page</strong>: the title, <code>intro</code>, <code>flow</code>, and each package with its summary and its version, read from the
+  <code>VERSION</code> beside its contract.</li>
+<li><strong>A page per package</strong>: its config keys, jobs, commands, files, variables, host requirements and documents.</li>
+<li><strong>A page per document</strong> the contract's <code>docs</code> names, and one for the files and variables packages share.</li>
+<li><strong>A page per file a step wrote.</strong></li>
+</ul>
+<p>It is plain HTML with one stylesheet and its own fonts, without scripts, and opens from disk. A page fetches nothing
+from another host, so a link to one, or to a file that is not a page of the site, is shown as its text. The same inputs
+give the same bytes.</p>
+<p><code>out</code> is emptied on each build. A directory that is not empty and holds no earlier site is refused.</p>
+<h2 id="looking-at-it-locally">Looking at it locally</h2>
+<pre><code class="language-bash">python3 -m pip install markdown
+.vendored/pkg/git-cicd/git-cicd docs build
+</code></pre>
+<p>Then open <code>_site/index.html</code>. <code>--out DIR</code> writes elsewhere, and <code>--config PATH</code> reads another config. The Python
+package <span>markdown</span> is the one dependency any git-cicd command has; without it
+<code>docs build</code> and <code>docs publish</code> say so and exit 2.</p>
+<h2 id="pages-of-your-own">Pages of your own</h2>
+<p>Each of <code>steps</code> is run before rendering, like a job's step, with a temporary directory as its last argument. It writes
+Markdown files <code>&lt;slug&gt;.md</code> there, each starting with:</p>
+<pre><code class="language-text">---
+name: &lt;page name&gt;
+description: &lt;a few words&gt;
+---
+</code></pre>
+<p>A step that fails, or a page without these lines, fails the build.</p>
+<h2 id="publishing-it">Publishing it</h2>
+<p><code>git-cicd docs publish</code> builds the site and pushes it to <code>branch</code> on <code>origin</code>, as one commit on that branch's history.
+It pushes nothing when the branch already holds this site, and it never forces. Your checkout and <code>out</code> stay as they
+are.</p>
+<p>It needs <code>CICD_WRITE_TOKEN</code>, which must be able to write the repository's contents. It refuses to publish to the
+default branch or to the branch it runs on.</p>
+<p>In CI, take the shipped job <code>publish-docs</code>:</p>
+<pre><code class="language-json">&quot;include&quot;: [{
+  &quot;path&quot;: &quot;.vendored/pkg/git-cicd/jobs.json&quot;,
+  &quot;jobs&quot;: {&quot;publish-docs&quot;: {
+    &quot;secrets&quot;: [&quot;CICD_WRITE_TOKEN&quot;],
+    &quot;paths&quot;: [
+      &quot;.vendored/configs/git-cicd.json&quot;,
+      &quot;tool-a/contract.json&quot;, &quot;tool-a/VERSION&quot;, &quot;tool-a/README.md&quot;,
+      &quot;tool-a/docs/**&quot;, &quot;tool-a/templates/**&quot;, &quot;tool-a/git-host.requires.json&quot;,
+      &quot;ci/docs-pages.sh&quot;
+    ]
+  }}
+}]
+</code></pre>
+<ol>
+<li><strong><code>paths</code></strong> is what the site is built from: the config, each contract with the files it names and the <code>VERSION</code>
+   beside it, and what the steps read. Without it any change needs the job, which does no harm.</li>
+<li>Where the default branch is not <code>main</code>, name it in the line's <code>branches</code>.</li>
+<li>After the first publish, set the host to serve the branch. On GitHub: <em>Settings</em>, <em>Pages</em>, <em>Deploy from a branch</em>.</li>
+</ol>
+<p><strong>On GitHub's free plans a site published from a private repository is public.</strong> Publish only what anyone may read.</p>
+<h2 id="the-fonts">The fonts</h2>
+<p>The site carries Bricolage Grotesque, IBM Plex Sans and IBM Plex Mono, each with its licence (SIL Open Font License
+1.1). <span>SOURCES.md</span> says where each file is from.</p>
+</article>
+</main>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-cicd 0.17.1</span></footer>
+</div>
+</body>
+</html>

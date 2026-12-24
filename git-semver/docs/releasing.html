@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-semver/docs/releasing.md - git- tools</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="../../git-cicd/index.html">git-cicd</a>
+<a href="../../git-vendored/index.html">git-vendored</a>
+<a href="../index.html" aria-current="page">git-semver</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-semver</a> / docs/releasing.md</p>
+<h1 id="releasing">Releasing</h1>
+<p>A release is a version tag on a commit of the default branch, with a GitHub release page. <code>release</code>, the step of the
+shipped job <a href="jobs.html"><code>release</code></a>, makes both when a change lands. It never bumps, commits or pushes to the branch.</p>
+<h2 id="what-release-does">What release does</h2>
+<p>For each component it reads the version at the landed commit and looks for its tag:</p>
+<table>
+<thead>
+<tr>
+<td>The version's tag</td>
+<td>What happens</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>does not exist</td>
+<td>it is created at the landed commit, pushed, and given a release page</td>
+</tr>
+<tr>
+<td>is at the landed commit, without a page</td>
+<td>the page is created</td>
+</tr>
+<tr>
+<td>is at the landed commit, with a page, or at an earlier commit of the branch</td>
+<td>nothing</td>
+</tr>
+<tr>
+<td>is at another commit, and this merge set the version</td>
+<td>the run fails and nothing is tagged: raise the version again in a new pull request</td>
+</tr>
+<tr>
+<td>is at another commit, and this merge did not touch the version</td>
+<td>nothing</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Every component is checked before the first tag is made. A second run at the same commit changes nothing.</li>
+<li>A merge that raised no version releases nothing.</li>
+<li>Started by hand it does the same for the current commit, for a release whose run did not finish. It takes no inputs.</li>
+<li>It runs on <code>merge</code> and by hand only, needs <code>gh</code>, and uses the workflow's own token, <code>GITHUB_TOKEN</code>.</li>
+</ul>
+<p>It reads which commit landed from <a href="../../git-cicd/docs/scripts.html#the-environment">git-cicd's variables</a>, or from GitHub
+Actions' own outside git-cicd.</p>
+<p><code>git-semver tag --push</code> tags the current versions by hand, without release pages.</p>
+<h2 id="tags">Tags</h2>
+<ul>
+<li>A tag is <code>vX.Y.Z</code>, or <code>&lt;component&gt;/vX.Y.Z</code>. It is annotated, pushed by name, and never moved, deleted or forced.</li>
+<li><strong>There is no <code>latest</code> tag.</strong> Moving one breaks <code>git fetch --tags</code> in every clone that holds the old one. The newest
+  version is the highest tag that no <a href="labels.html">label</a> rules out. A <code>latest</code> tag is ignored wherever tags are read.</li>
+</ul>
+<h2 id="only-the-default-branch">Only the default branch</h2>
+<p>Every command that creates a version tag first checks that the commit is on the default branch, as the remote has it.
+Otherwise it stops: nothing is tagged, pushed or released. No option turns this off.</p>
+<p>The branch is the config's <code>default_branch</code>, else the remote's own. When neither can be read, the command stops and
+asks for the key. A shallow clone fetches what it needs to answer.</p>
+<p><code>git-semver releasable [&lt;ref&gt;]</code> makes the same check for a script that releases by other means: exit 0 when the commit
+may be tagged.</p>
+<h2 id="no-release-under-an-override">No release under an override</h2>
+<p>While <code>VENDORED_OVERRIDES</code> has a value, nothing is tagged or released. It means that some tool is installed at an
+unreleased commit for a test (<a href="../../git-vendored/docs/overrides.html">git-vendored's overrides</a>). Commands that only
+read or change files work as usual.</p>
+<h2 id="what-the-host-must-provide">What the host must provide</h2>
+<ul>
+<li><strong>Version tags cannot be moved or deleted</strong> (<code>v*</code> and <code>*/v*</code>); creating them must stay possible. git-semver reads
+  tags as the record of what was released.</li>
+<li><strong>Branches must be up to date before they merge into <code>main</code></strong>, so two pull requests cannot raise the version to the
+  same number.</li>
+</ul>
+<p><code>git-host.requires.json</code>, installed beside the tool, states both for
+<a href="../../git-cicd/docs/workspace.html"><code>git-cicd workspace check</code></a>.</p>
+</article>
+</main>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-semver 0.7.8</span></footer>
+</div>
+</body>
+</html>

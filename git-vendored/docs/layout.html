@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-vendored/docs/layout.md - git- tools</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="../../git-cicd/index.html">git-cicd</a>
+<a href="../index.html" aria-current="page">git-vendored</a>
+<a href="../../git-semver/index.html">git-semver</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-vendored</a> / docs/layout.md</p>
+<h1 id="what-is-installed">What is installed</h1>
+<pre><code class="language-text">.vendored/
+  install, check, remove, audit     the commands
+  lib/vendor-helpers.sh             helpers for the vendors' installers
+  configs/&lt;vendor&gt;.json             the vendor's settings: yours to edit
+  pkg/&lt;vendor&gt;/                     the vendor's files
+  manifests/&lt;vendor&gt;.files          the files it installed, one path per line
+  manifests/&lt;vendor&gt;.version        the installed version
+  manifests/&lt;vendor&gt;.commit         the commit of that version
+  manifests/&lt;vendor&gt;.registry       where it comes from
+  manifests/&lt;vendor&gt;.schema         its config's schema, when it ships one
+</code></pre>
+<p>git-vendored's own files under <code>pkg/git-vendored/</code> are <a href="jobs.html">the jobs it ships</a> with their scripts, and
+<code>git-host.requires.json</code>, what it <a href="tokens.html#what-the-host-must-provide">requires of the host</a>. Everything but
+<code>configs/</code> is <a href="protection.html">protected</a>.</p>
+<p>Data a tool keeps, such as an issue tracker's records, is not under <code>.vendored/</code>; it stays where the tool puts it.</p>
+<h2 id="the-two-workflows">The two workflows</h2>
+<p>The first install adds two GitHub workflows, for a repository that does not use git-cicd:</p>
+<table>
+<thead>
+<tr>
+<td>Workflow</td>
+<td>What it does</td>
+<td>The git-cicd job instead</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>install-vendored.yml</code></td>
+<td>runs <code>.vendored/install all --pr</code> on Mondays at 09:00 UTC, and by hand</td>
+<td><a href="jobs.html"><code>update-vendored</code></a></td>
+</tr>
+<tr>
+<td><code>check-vendor.yml</code></td>
+<td>runs <code>.vendored/check</code> on every pull request</td>
+<td><a href="protection.html"><code>check-vendored</code></a></td>
+</tr>
+</tbody>
+</table>
+<p>It leaves out one whose job git-cicd's config already runs. Later installs never add them, so delete the ones you
+replaced.</p>
+<h2 id="checking-the-configs">Checking the configs</h2>
+<pre><code class="language-bash">python3 .vendored/audit
+</code></pre>
+<p>compares every config with its vendor's schema. A missing required field or a wrong type is an error (exit 1); an
+unknown field, or one that belongs to another vendor, is a warning.</p>
+</article>
+</main>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-vendored 0.10.1</span></footer>
+</div>
+</body>
+</html>

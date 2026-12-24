@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-cicd/docs/check-locally.md - git- tools</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="../index.html" aria-current="page">git-cicd</a>
+<a href="../../git-vendored/index.html">git-vendored</a>
+<a href="../../git-semver/index.html">git-semver</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-cicd</a> / docs/check-locally.md</p>
+<h1 id="checking-locally">Checking locally</h1>
+<p>The jobs CI runs on a pull request run on your machine with one command, without network or a GitHub environment:</p>
+<pre><code class="language-bash">.vendored/pkg/git-cicd/git-cicd check --setup     # the first time
+.vendored/pkg/git-cicd/git-cicd check             # afterwards
+</code></pre>
+<p><code>check</code> decides which jobs of the <code>open</code> trigger the change needs, runs them one after another, and prints the
+<a href="report.html">report</a> and verdict CI would give. Commit first: the change is what the branch's commits hold.</p>
+<h2 id="what-it-compares">What it compares</h2>
+<table>
+<thead>
+<tr>
+<td>Option</td>
+<td>Default</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--target</code></td>
+<td><code>CICD_TARGET_BRANCH</code> when set, else the upstream's branch (unless it is the branch's own copy), else the remote's default branch, else <code>main</code></td>
+</tr>
+<tr>
+<td><code>--source</code></td>
+<td>the current branch</td>
+</tr>
+<tr>
+<td><code>--base</code></td>
+<td><code>origin/&lt;target&gt;</code>, else <code>&lt;target&gt;</code></td>
+</tr>
+<tr>
+<td><code>--head</code></td>
+<td><code>HEAD</code></td>
+</tr>
+</tbody>
+</table>
+<p>The first line it prints is the target and where it came from. <strong>Name the target when the pull request does not go
+into the default branch</strong> (<code>--target plan/x</code>), or jobs meant for the default branch run.</p>
+<h2 id="options">Options</h2>
+<table>
+<thead>
+<tr>
+<td>Option</td>
+<td>What it does</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--setup</code></td>
+<td>runs each job's setup first; off by default, because setup installs things for real</td>
+</tr>
+<tr>
+<td><code>--job NAME</code></td>
+<td>considers only this job; may repeat. It still runs only when the change needs it</td>
+</tr>
+<tr>
+<td><code>--any-target</code></td>
+<td>does not apply the jobs' <code>branches</code>; everything else is decided as usual</td>
+</tr>
+<tr>
+<td><code>--force</code></td>
+<td>runs the <code>open</code> jobs (or those named with <code>--job</code>) whatever their <code>branches</code> and <code>paths</code> say</td>
+</tr>
+</tbody>
+</table>
+<p><code>--any-target</code> and <code>--force</code> say in the report that the verdict is not the host's. When no job runs, the last line says
+why and which option would run them.</p>
+<p><strong>A pull request into a branch no job names</strong> gets no verdict from the host. This checks it as if it went into a branch
+the jobs name:</p>
+<pre><code class="language-bash">.vendored/pkg/git-cicd/git-cicd check --target plan/x --any-target --setup
+</code></pre>
+<h2 id="a-secret-that-is-not-set">A secret that is not set</h2>
+<p>A needed job that declares a secret which is not set here is <strong>not run</strong>, whatever the options. Its row and a line of
+the report name the secret, and the verdict does not fail for it, so a <code>PASSED</code> with such a line says nothing about
+that job: the host runs it. Set the secret in the environment to run it here.</p>
+<p>A job named with <code>--job</code> that is not run for this reason does fail the verdict: it was asked for, and nothing was
+checked.</p>
+<p>A job that can do its work here without the secret says so in its config:</p>
+<pre><code class="language-json">&quot;contract&quot;: {
+  &quot;on&quot;: [&quot;open&quot;], &quot;branches&quot;: [&quot;main&quot;], &quot;steps&quot;: [&quot;ci/contract.sh&quot;],
+  &quot;secrets&quot;: [&quot;CICD_READ_TOKEN&quot;],
+  &quot;secrets_optional_locally&quot;: [&quot;CICD_READ_TOKEN&quot;]
+}
+</code></pre>
+<p><code>check</code> then runs it without the variable and says so. It must not lack any other secret it declares. The host ignores
+the field.</p>
+<h2 id="exit-status">Exit status</h2>
+<table>
+<thead>
+<tr>
+<td>Code</td>
+<td>Meaning</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>the verdict is <code>PASSED</code></td>
+</tr>
+<tr>
+<td>1</td>
+<td>the verdict is <code>FAILED</code></td>
+</tr>
+<tr>
+<td>2</td>
+<td>the config or the command line is wrong</td>
+</tr>
+</tbody>
+</table>
+</article>
+</main>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-cicd 0.17.1</span></footer>
+</div>
+</body>
+</html>

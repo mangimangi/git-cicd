@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-cicd/docs/report.md - git- tools</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="../index.html" aria-current="page">git-cicd</a>
+<a href="../../git-vendored/index.html">git-vendored</a>
+<a href="../../git-semver/index.html">git-semver</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-cicd</a> / docs/report.md</p>
+<h1 id="the-report-and-the-verdict">The report and the verdict</h1>
+<h2 id="the-status-to-wait-on">The status to wait on</h2>
+<p><strong><code>Verdict / git-cicd:verdict</code> is a commit status on the change's head commit.</strong> Require it in branch protection, and
+wait on it from a script (<code>GET /repos/{owner}/{repo}/commits/{ref}/status</code>). No name in it changes with a version, and
+no job's own check is a thing to require: a job that is not needed, or that shares a machine, may have none.</p>
+<ul>
+<li>The first step of a run sets it to <strong>pending</strong>; the last sets it to <strong>success</strong> or <strong>failure</strong>, with the verdict line
+  as its description, failed jobs first.</li>
+<li>It is never green for a run that was cancelled, replaced or died. It stays pending, or fails.</li>
+<li>Before the host has created the run there is no status yet: treat an absent one like a pending one.</li>
+<li><strong>A pull request into a branch no <code>open</code> job names gets no run and no status.</strong> A tool that waits must first know
+  whether a job names the target; <code>git-cicd decide</code> answers that offline.</li>
+</ul>
+<p>On <code>merge</code>, <code>cron</code> and manual runs the status is on the commit the run is for; on <code>cron</code>, on the head of each branch.
+One exception: when that commit is the head of an open pull request, the pull request's own run owns the status, and
+the other run's verdict is the check of the runner job that reported.</p>
+<h2 id="rows">Rows</h2>
+<p>Every job has a row, <code>&lt;name&gt; / &lt;owner&gt;:&lt;job&gt;</code>, for example <code>Unit Tests / web:unit-tests</code>. <code>&lt;owner&gt;</code> is the
+repository's name, or the <code>source</code> of the <a href="include.html#the-file">file the job is taken from</a>. git-cicd has three rows of
+its own:</p>
+<table>
+<thead>
+<tr>
+<td>Row</td>
+<td>What it is</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Checks / git-cicd:run</code></td>
+<td>the first runner job: it decides, and runs the jobs that can share it</td>
+</tr>
+<tr>
+<td><code>Report / git-cicd:report</code></td>
+<td>the last runner job, when others ran: it collects the results and gives the verdict</td>
+</tr>
+<tr>
+<td><code>Verdict / git-cicd:verdict</code></td>
+<td>the commit status</td>
+</tr>
+</tbody>
+</table>
+<p>GitHub puts the workflow's name in front of a check: <code>Open / Checks / git-cicd:run</code>. Which jobs are a check of their
+own, and which are rows of the report only, depends on <a href="workflows.html#runner-jobs">how they are spread over runner jobs</a>.</p>
+<p>The repository's name is the config's <code>repository</code>, else the last part of <code>origin</code>'s URL, else the directory's name.
+Set <code>repository</code> where a checkout's <code>origin</code> ends in another name.</p>
+<h2 id="the-report">The report</h2>
+<p>It is in the job summary of the runner job that reported (open the run, then the job, then <em>Summary</em>), and <code>git-cicd
+check</code> prints the same table locally. In it:</p>
+<ul>
+<li><strong>One line per job</strong>, in the config's order: passed, failed (which step, its exit code), could not run, or not
+  needed, with the reason. A non-blocking job is marked.</li>
+<li><strong>One line per setup and step that ran</strong>, with its time: <code>Unit Tests / web@1.4.0:unit-tests:test.sh  passed  2.5s</code>.
+  The version is the last release of whoever owns the file: a vendor's recorded version, else the repository's version
+  file. It is left out when there is none.</li>
+<li><strong>For a failed job</strong>, the lines of its output that carry the failure (as pytest and bats print them) and the last 20.
+  Secrets are replaced by <code>***</code>.</li>
+<li><strong>Whether the generated workflows match the config.</strong></li>
+<li><strong>The verdict.</strong></li>
+</ul>
+<p>The log of a runner job has one collapsible group per job, named by its row.</p>
+<h2 id="the-verdict">The verdict</h2>
+<table>
+<thead>
+<tr>
+<td>Verdict</td>
+<td>When</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>FAILED</code></td>
+<td>a blocking job failed or could not run, or the workflows do not match the config</td>
+</tr>
+<tr>
+<td><code>PASSED</code></td>
+<td>otherwise, for example <code>PASSED - 2 of 3 jobs needed, 2 passed</code></td>
+</tr>
+</tbody>
+</table>
+<p>A change that needs nothing passes and says why: <code>PASSED - 0 of 3 jobs needed: only needs_nothing files changed</code>. On
+<code>cron</code> there is a section and a verdict for each branch, then the run's.</p>
+</article>
+</main>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-cicd 0.17.1</span></footer>
+</div>
+</body>
+</html>

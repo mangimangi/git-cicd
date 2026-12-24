@@ -21,24 +21,24 @@
 <p class="crumb"><a href="../index.html">git- tools</a> / package</p>
 <h1>git-vendored</h1>
 <p class="sum">Installs, updates, removes and protects the vendored tools under .vendored/.</p>
-<div class="facts"><span class="pill solid" title="version">v0.8.0</span><span class="pill" title="contract">git-vendored/contract.json</span><span class="pill quiet" title="count">1 config file</span><span class="pill quiet" title="count">3 jobs</span><span class="pill quiet" title="count">7 commands</span></div>
+<div class="facts"><span class="pill solid" title="version">v0.10.1</span><span class="pill" title="contract">git-vendored/contract.json</span><span class="pill quiet" title="count">1 config file</span><span class="pill quiet" title="count">3 jobs</span><span class="pill quiet" title="count">6 commands</span></div>
 </div>
 <div class="cols">
 <aside class="toc" aria-label="On this page">
 <ol>
 <li><a href="#config-json">config.json <span>0</span></a></li>
 <li><a href="#jobs">Jobs <span>3</span></a></li>
-<li><a href="#commands">Commands <span>7</span></a></li>
-<li><a href="#files">Files <span>13</span></a></li>
-<li><a href="#environment">Environment <span>17</span></a></li>
+<li><a href="#commands">Commands <span>6</span></a></li>
+<li><a href="#files">Files <span>12</span></a></li>
+<li><a href="#environment">Environment <span>16</span></a></li>
 <li><a href="#host-requirements">Host requirements <span>2</span></a></li>
-<li><a href="#documents">Documents <span>4</span></a></li>
+<li><a href="#documents">Documents <span>14</span></a></li>
 </ol>
 </aside>
 <div>
 <section class="file" id="config-json">
 <header><h2>config.json</h2><span class="path">.vendored/config.json</span></header>
-<p>the vendors a repository has</p>
+<p>the vendor list of older installs</p>
 </section>
 <section class="file" id="jobs">
 <header><h2>Jobs</h2><span class="path">git-vendored/templates/jobs.json</span></header>
@@ -70,7 +70,6 @@
 <header><h2>Commands</h2><span class="path">git-vendored/docs/cli.md</span></header>
 <h3><code>install</code></h3>
 <pre class="term">usage: install [-h] [--version VERSION] [--force] [--pr] [--name NAME]
-               [--deps {error,warn,install,skip}] [--post-install-only]
                [--list] [--private] [--allow-workflow-token]
                [--allow-labelled]
                [target]
@@ -90,12 +89,8 @@ options:
   --force               Force reinstall even if already at target version
   --pr                  Create a PR with the changes (for CI use)
   --name NAME           Override the vendor key name (new vendor only)
-  --deps {error,warn,install,skip}
-                        Dependency handling mode (default: from config or
-                        &#x27;error&#x27;)
-  --post-install-only   Skip install, only run post-install steps (used by
-                        self-bootstrap)
-  --list                List installed vendors in dependency order
+  --list                List installed vendors in the order `all` installs
+                        them: git-vendored first, then the others by name
   --private             Treat vendor as private (read it with CICD_READ_TOKEN,
                         else CICD_WRITE_TOKEN)
   --allow-workflow-token
@@ -108,12 +103,12 @@ options:
 
 FILES
   .vendored/config.json
-      the vendor list of older installs, read and kept current
+      the vendor list of older installs: refused when it lists vendors
   .vendored/configs/&lt;vendor&gt;.json
-      a vendor&#x27;s config and its _vendor block; written on a first install
-  .vendored/manifests/&lt;vendor&gt;.{version,commit,files,registry,schema,deps}
+      the repository&#x27;s config of a vendor; written on a first install
+  .vendored/manifests/&lt;vendor&gt;.{version,commit,files,registry,schema}
       what is installed, from where and which files: read and rewritten
-  .vendored/pkg/&lt;vendor&gt;/, .vendored/install, check, remove, audit, feedback
+  .vendored/pkg/&lt;vendor&gt;/, .vendored/install, check, remove, audit
       the vendor&#x27;s files, as its install.sh writes them
   .github/workflows/
       regenerated with git-cicd generate when .vendored/configs/git-cicd.json
@@ -203,35 +198,13 @@ FILES
 EXIT STATUS
   0  no errors (warnings are OK)
   1  errors: a required field missing or a type mismatch</pre>
-<h3><code>feedback</code></h3>
-<pre class="term">usage: feedback [-h] [VENDOR]
-
-Show where to get support and report bugs for the installed vendors, or for
-one. Run from the repository&#x27;s root.
-
-options:
-  -h, --help  show this help message and exit
-
-FILES
-  .vendored/config.json
-      the vendor list of older installs
-  .vendored/configs/&lt;vendor&gt;.json
-      a vendor&#x27;s _vendor block (its support fields)
-  .vendored/manifests/&lt;vendor&gt;.registry
-      a vendor&#x27;s registry (its repository and support fields)
-  .vendored/manifests/&lt;vendor&gt;.version
-      which vendors are installed
-
-EXIT STATUS
-  0  the support information was shown (or no vendor is installed)
-  1  an unknown vendor was named</pre>
 <h3><code>update-vendored-workspace</code></h3>
 <pre class="term">Start update-vendored in every repository of a workspace that needs it.
 
 .vendored/pkg/git-vendored/update-vendored-workspace - shipped by
 git-vendored: the step of the `update-vendored-workspace` job in
 .vendored/pkg/git-vendored/jobs.json (a git-cicd job a workspace takes with
-an include line; see git-vendored&#x27;s README, &quot;The jobs git-vendored ships&quot;).
+an include line; see git-vendored&#x27;s docs/jobs.md).
 Run it from the workspace&#x27;s root. It takes no arguments.
 
 The repositories are the workspace&#x27;s own list, as git-cicd gives it:
@@ -313,15 +286,16 @@ EXIT STATUS
 <ul class="tree">
 <li><div class="entry"><code>.vendored/</code></div>
 <ul class="tree">
-<li><div class="entry"><code>config.json</code><span class="tags"><span class="pill" title="access">rw</span></span></div>
+<li><div class="entry"><code>config.json</code><span class="tags"><span class="pill" title="access">rw</span><span class="pill quiet" title="optional">optional</span></span></div>
 <p class="comment"># JSON, {vendors}</p>
-<p>the vendor list</p>
+<p>the vendor list of older installs</p>
+<details><summary>More</summary><p>install refuses one that lists vendors</p></details>
 </li>
 <li><div class="entry"><code>configs/</code></div>
 <ul class="tree">
 <li><div class="entry"><code>&lt;vendor&gt;.json</code><span class="tags"><span class="pill" title="access">rw</span></span></div>
 <p class="comment"># JSON, the vendor&#x27;s config</p>
-<p>a vendor&#x27;s config and _vendor block</p>
+<p>the repository&#x27;s config of a vendor</p>
 </li>
 <li><div class="entry"><code>git-cicd.json</code><span class="tags"><span class="pill" title="access">r</span></span></div>
 <p>defined by <a href="../git-cicd/index.html">git-cicd</a></p>
@@ -349,10 +323,6 @@ EXIT STATUS
 <li><div class="entry"><code>&lt;vendor&gt;.schema</code><span class="tags"><span class="pill" title="access">rw</span><span class="pill quiet" title="optional">optional</span></span></div>
 <p class="comment"># JSON, fields format</p>
 <p>the vendor&#x27;s config schema</p>
-</li>
-<li><div class="entry"><code>&lt;vendor&gt;.deps</code><span class="tags"><span class="pill" title="access">rw</span><span class="pill quiet" title="optional">optional</span></span></div>
-<p class="comment"># JSON</p>
-<p>a vendor&#x27;s resolved dependencies</p>
 </li>
 </ul>
 </li>
@@ -407,7 +377,7 @@ EXIT STATUS
 <div><p>defined by <a href="../git-cicd/index.html">git-cicd</a></p>
 </div></li>
 <li class="key"><div><code class="name">VENDORED_OVERRIDES</code><div class="tags"><span class="pill" title="access">r</span></div></div>
-<div><p>dependency overrides</p>
+<div><p>vendors installed at an unreleased ref, for one run</p>
 <details><summary>More</summary><p>blocks releases</p></details>
 </div></li>
 <li class="key"><div><code class="name">VENDORED_VENDOR</code><div class="tags"><span class="pill" title="access">r</span></div></div>
@@ -418,9 +388,6 @@ EXIT STATUS
 </div></li>
 <li class="key"><div><code class="name">VENDORED_PRIVATE</code><div class="tags"><span class="pill" title="access">r</span></div></div>
 <div><p>the vendor repository is private</p>
-</div></li>
-<li class="key"><div><code class="name">GIT_VENDORED_NO_REGENERATE</code><div class="tags"><span class="pill" title="access">r</span></div></div>
-<div><p>skip regenerating workflows</p>
 </div></li>
 <li class="key"><div><code class="name">GIT_VENDORED_HANDOVER</code><div class="tags"><span class="pill" title="access">rw</span></div></div>
 <div><p>set by install for its own handover</p>
@@ -450,7 +417,8 @@ EXIT STATUS
 <details><summary>More</summary><p>in the documented setup the update job runs the install with --pr in CI, which without this token fails before changing anything, because a change request opened with the CI runner&#x27;s own token starts no checks</p></details>
 </div></li>
 <li class="key"><div><code class="name">ci.schedules_enabled</code></div>
-<div><p>in the documented setup vendor updates are found by the update job&#x27;s weekly scheduled run, so with scheduled runs off no update change request is ever opened</p>
+<div><p>an update that starts by itself starts on a schedule, whether in the repository or in the workspace that manages it, so with scheduled runs off no such...</p>
+<details><summary>More</summary><p>an update that starts by itself starts on a schedule, whether in the repository or in the workspace that manages it, so with scheduled runs off no such update is ever opened</p></details>
 </div></li>
 </ul>
 </section>
@@ -458,16 +426,26 @@ EXIT STATUS
 <header><h2>Documents</h2><span class="path">git-vendored/contract.json</span></header>
 <ul class="links">
 <li><a href="README.html">README.md</a></li>
-<li><a href="docs/README.html">docs/README.md</a></li>
-<li><a href="docs/adoption.html">docs/adoption.md</a></li>
-<li><a href="docs/vendor-install-dir-guide.html">docs/vendor-install-dir-guide.md</a></li>
+<li><a href="docs/adding.html">docs/adding.md</a></li>
+<li><a href="docs/updating.html">docs/updating.md</a></li>
+<li><a href="docs/removing.html">docs/removing.md</a></li>
+<li><a href="docs/jobs.html">docs/jobs.md</a></li>
+<li><a href="docs/tokens.html">docs/tokens.md</a></li>
+<li><a href="docs/labels.html">docs/labels.md</a></li>
+<li><a href="docs/overrides.html">docs/overrides.md</a></li>
+<li><a href="docs/protection.html">docs/protection.md</a></li>
+<li><a href="docs/registry.html">docs/registry.md</a></li>
+<li><a href="docs/layout.html">docs/layout.md</a></li>
+<li><a href="docs/writing-a-vendor.html">docs/writing-a-vendor.md</a></li>
+<li><a href="docs/refused-install.html">docs/refused-install.md</a></li>
+<li><a href="docs/cli.html">docs/cli.md</a></li>
 </ul>
 </section>
 <p class="also"><a href="../shared.html">Shared files and variables</a></p>
 </div>
 </div>
 </main>
-<footer><span>Built by git-cicd docs build from contract.json</span><span>git-vendored 0.8.0</span></footer>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-vendored 0.10.1</span></footer>
 </div>
 </body>
 </html>

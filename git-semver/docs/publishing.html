@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-semver/docs/publishing.md - git- tools</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="../../git-cicd/index.html">git-cicd</a>
+<a href="../../git-vendored/index.html">git-vendored</a>
+<a href="../index.html" aria-current="page">git-semver</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-semver</a> / docs/publishing.md</p>
+<h1 id="publishing">Publishing</h1>
+<p>git-semver's release is a tag and a GitHub release page. Anything else, such as a package or a container image, is a
+script of your own.</p>
+<h2 id="after-a-release">After a release</h2>
+<p>Run it as a step after <code>release</code> in the same job. The job is then your own, in place of the shipped one:</p>
+<pre><code class="language-json">&quot;release&quot;: {
+  &quot;on&quot;: [&quot;merge&quot;],
+  &quot;branches&quot;: [&quot;main&quot;],
+  &quot;steps&quot;: [&quot;.vendored/pkg/git-semver/release&quot;, &quot;ci/publish-image.sh&quot;]
+}
+</code></pre>
+<p>The script asks which versions were released at this commit, and stops when none was:</p>
+<pre><code class="language-bash">#!/bin/bash
+set -euo pipefail
+for tag in $(.vendored/pkg/git-semver/git-semver released); do
+    echo &quot;publishing $tag&quot;      # build and push the image for $tag
+done
+</code></pre>
+<p><code>git-semver released [&lt;ref&gt;]</code> prints the version tags at a commit, one per line, and nothing when there is none. It
+reads local tags only: no config, no token, no network.</p>
+<p>A workflow started by a tag would not run: GitHub starts none for a tag pushed with a workflow's own token.</p>
+<h2 id="before-the-merge">Before the merge</h2>
+<p>A branch carries the next version before it is released, but that number belongs to the release. Name a build of an
+unreleased commit with <code>git-semver build-name</code>:</p>
+<table>
+<thead>
+<tr>
+<td>Form</td>
+<td>Example</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>the default</td>
+<td><code>dev-3f9a1c2b7e4d</code></td>
+</tr>
+<tr>
+<td><code>--semver</code></td>
+<td><code>0.0.0-dev.3f9a1c2b7e4d</code>, below every release, for a format that insists on a version</td>
+</tr>
+</tbody>
+</table>
+<p>The name comes from the commit alone. On a released commit it exits 1, so a release cannot get a build's name by
+mistake. Give such builds a short life. A script for both cases:</p>
+<pre><code class="language-bash">semver=.vendored/pkg/git-semver/git-semver
+names=$(&quot;$semver&quot; released)
+[ -n &quot;$names&quot; ] || names=$(&quot;$semver&quot; build-name)
+</code></pre>
+</article>
+</main>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-semver 0.7.8</span></footer>
+</div>
+</body>
+</html>

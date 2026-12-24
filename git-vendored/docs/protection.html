@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-vendored/docs/protection.md - git- tools</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="../../git-cicd/index.html">git-cicd</a>
+<a href="../index.html" aria-current="page">git-vendored</a>
+<a href="../../git-semver/index.html">git-semver</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-vendored</a> / docs/protection.md</p>
+<h1 id="protection">Protection</h1>
+<p><code>.vendored/check</code> fails a change to an installed file, so an edit is made where the tool is developed and arrives as a
+release. Run it on every pull request, as this git-cicd job:</p>
+<pre><code class="language-json">&quot;check-vendored&quot;: {
+  &quot;on&quot;: [&quot;open&quot;], &quot;branches&quot;: [&quot;**&quot;],
+  &quot;paths&quot;: [&quot;.vendored/**&quot;, &quot;.github/workflows/**&quot;],
+  &quot;steps&quot;: [&quot;.vendored/check&quot;]
+}
+</code></pre>
+<p>or with the workflow <code>check-vendor.yml</code> the first install adds. Name in <code>paths</code> whatever else your vendors install
+outside <code>.vendored/</code>.</p>
+<h2 id="what-it-refuses">What it refuses</h2>
+<ul>
+<li>A change to a file a vendor's manifest lists, or to the vendor's own files under <code>.vendored/manifests/</code>.</li>
+<li>In a vendor's <code>.registry</code>, a change to any field but <code>private</code> and <code>automerge</code>, which are
+  <a href="registry.html">the repository's</a>.</li>
+</ul>
+<h2 id="what-it-allows">What it allows</h2>
+<ul>
+<li>Files that match the vendor's <code>allowed</code> patterns, its config among them.</li>
+<li>Any change of a vendor on a branch whose name starts with its <code>install_branch</code> (<code>chore/install-&lt;vendor&gt;</code> as a rule),
+  and of every vendor on <code>chore/install-vendors</code>.</li>
+<li>A complete removal, below.</li>
+</ul>
+<p><code>allowed</code> and <code>install_branch</code> are read from the registry at the pull request's base, so a branch cannot widen what it
+is checked against.</p>
+<h2 id="removals">Removals</h2>
+<p>A vendor that is registered at the base and not on the branch is being removed. That passes only on
+<code>chore/remove-&lt;vendor&gt;</code>, and only when every file it installed, its manifests and its config are gone. A file another
+vendor lists stays.</p>
+<h2 id="path-patterns">Path patterns</h2>
+<p><code>protected</code> and <code>allowed</code> match a whole path from the repository's root. <code>*</code> is any characters but <code>/</code>, <code>?</code> one of
+them, <code>**</code> any number of directories: <code>dir/**</code> is everything under <code>dir</code>, and <code>docs/**/*.md</code> matches <code>docs/a.md</code> too.</p>
+<h2 id="what-it-compares">What it compares</h2>
+<table>
+<thead>
+<tr>
+<td>Option</td>
+<td>What is checked</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>none</td>
+<td>the commits since <code>origin/$GITHUB_BASE_REF</code>, else <code>origin/main</code></td>
+</tr>
+<tr>
+<td><code>--base &lt;ref&gt;</code></td>
+<td>the commits since <code>&lt;ref&gt;</code></td>
+</tr>
+<tr>
+<td><code>--staged</code></td>
+<td>the index</td>
+</tr>
+</tbody>
+</table>
+<p>Uncommitted changes are not checked without <code>--staged</code>; a note counts them. The branch's name comes from
+<code>CICD_SOURCE_BRANCH</code>, else <code>GITHUB_HEAD_REF</code>, else git.</p>
+</article>
+</main>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-vendored 0.10.1</span></footer>
+</div>
+</body>
+</html>

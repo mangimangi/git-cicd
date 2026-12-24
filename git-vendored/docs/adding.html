@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-vendored/docs/adding.md - git- tools</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="../../git-cicd/index.html">git-cicd</a>
+<a href="../index.html" aria-current="page">git-vendored</a>
+<a href="../../git-semver/index.html">git-semver</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-vendored</a> / docs/adding.md</p>
+<h1 id="adding-a-vendor">Adding a vendor</h1>
+<pre><code class="language-bash">python3 .vendored/install owner/tool                             # a repository on github.com
+python3 .vendored/install https://git.example.com/team/tool.git  # any URL git can fetch
+python3 .vendored/install owner/suite:tool                       # the package `tool` of a repository
+</code></pre>
+<p>Do it on a branch named <code>chore/install-&lt;vendor&gt;</code>, or <code>chore/install-vendors</code> for several: the vendor check accepts a
+vendor's files only there (<a href="protection.html">Protection</a>). Or start the job <a href="jobs.html"><code>update-vendored</code></a> with the address
+as its <code>vendor</code>.</p>
+<p>The install:</p>
+<ol>
+<li>finds the newest version among the repository's tags that no <a href="labels.html">label</a> rules out, or takes <code>--version</code>;</li>
+<li>fetches the repository once at that tag, into a temporary directory;</li>
+<li>runs its <code>install.sh</code>, which copies the vendor's files and lists them;</li>
+<li>records the list, the version, the commit and <a href="registry.html">the registry</a> under <code>.vendored/manifests/</code>;</li>
+<li>runs <code>git-cicd generate</code> when the repository has git-cicd, since the vendor may ship jobs.</li>
+</ol>
+<h2 id="addresses">Addresses</h2>
+<ul>
+<li><code>owner/repo</code> means that repository on github.com. Anything else is a URL git can fetch: <code>https://</code>, <code>ssh://</code>,
+  <code>git@host:path</code> or <code>file://</code>.</li>
+<li><strong>A package</strong> is named by <code>:&lt;package&gt;</code> after the address. It is what follows a colon after the last <code>/</code>, so
+  <code>git@github.com:owner/repo</code> is a repository and <code>git@github.com:owner/repo:tool</code> its package <code>tool</code>.</li>
+<li>A repository that has only packages installs nothing without one: the error lists them.</li>
+</ul>
+<h2 id="names">Names</h2>
+<p>A vendor's name is the last part of its URL without <code>.git</code>, or its package's name. <code>--name</code> gives another. The name is
+what the other commands take, and names its files under <code>.vendored/</code>.</p>
+<p>Adding an address that is registered already updates that vendor. A name that is taken by another address is refused,
+naming both.</p>
+<h2 id="a-private-repository">A private repository</h2>
+<p>Add it with <code>--private</code>, which records <code>"private": true</code>. It is then read with <code>CICD_READ_TOKEN</code>
+(<a href="tokens.html">Tokens</a>).</p>
+<h2 id="a-tag-that-moved">A tag that moved</h2>
+<p>Installing a version that is installed already changes nothing. When its tag points at another commit than the one
+recorded, the install warns, naming both; <code>--force</code> installs the new commit.</p>
+</article>
+</main>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-vendored 0.10.1</span></footer>
+</div>
+</body>
+</html>

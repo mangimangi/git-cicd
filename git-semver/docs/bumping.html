@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-semver/docs/bumping.md - git- tools</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="../../git-cicd/index.html">git-cicd</a>
+<a href="../../git-vendored/index.html">git-vendored</a>
+<a href="../index.html" aria-current="page">git-semver</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-semver</a> / docs/bumping.md</p>
+<h1 id="raising-the-version">Raising the version</h1>
+<p>The version is raised in the pull request that changes the release's files, and tagged after the merge.</p>
+<h2 id="git-semver-bump">git-semver bump</h2>
+<pre><code class="language-bash">git-semver bump patch --no-push                       # or minor, or major
+git-semver bump minor --no-push --subdir backend      # one component
+git-semver bump patch --no-push --description &quot;Reads a config without files&quot;
+</code></pre>
+<p>It writes the new version to the version file and to the files in <a href="config.html#other-files-that-hold-the-version"><code>updates</code></a>,
+adds a changelog entry, and commits. <code>git-semver</code> stands for <code>.vendored/pkg/git-semver/git-semver</code> here.</p>
+<table>
+<thead>
+<tr>
+<td>Option</td>
+<td>What is done</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--no-push</code></td>
+<td>files and commit; what a pull request needs</td>
+</tr>
+<tr>
+<td><code>--no-commit</code></td>
+<td>files only</td>
+</tr>
+<tr>
+<td>neither</td>
+<td>files, commit, tag, and a push of both. Refused off the <a href="releasing.html#only-the-default-branch">default branch</a></td>
+</tr>
+</tbody>
+</table>
+<p><code>git-semver bump-all --since &lt;commit&gt;</code> raises every component whose files changed since that commit, in one commit.
+<code>git-semver check --since &lt;commit&gt;</code> only says whether a bump is needed: exit 0 when it is, 1 when not.</p>
+<h2 id="git-semver-check-bump">git-semver check-bump</h2>
+<p>The check of a pull request, the step of the shipped job <a href="jobs.html"><code>check-version</code></a>. For every component it compares
+the files changed since the branch left its target with the component's <code>files</code>:</p>
+<table>
+<thead>
+<tr>
+<td>What changed</td>
+<td>Result</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>none of its files</td>
+<td>passes</td>
+</tr>
+<tr>
+<td>one of its files, and the version is higher than the target's</td>
+<td>passes, whether patch, minor or major</td>
+</tr>
+<tr>
+<td>one of its files, and the version is the same, lower, missing or malformed</td>
+<td>fails, and prints the command that fixes it</td>
+</tr>
+<tr>
+<td>only the version</td>
+<td>passes when it is higher</td>
+</tr>
+</tbody>
+</table>
+<p>A component without <code>files</code> is skipped. <code>--base</code> and <code>--head</code> name the commits to compare; they default to
+<a href="../../git-cicd/docs/scripts.html#the-environment">what git-cicd gives a script</a>. The comparison needs no token or network.</p>
+<h2 id="the-bump-it-pushes-itself">The bump it pushes itself</h2>
+<p>When the only thing wrong is a version that did not change, <code>check-bump</code> raises it by a patch, commits on top of the
+commit under test and pushes to the pull request's branch, never forced. The run still fails, since the commit it
+checked lacked the bump; the pushed commit starts its own run, which passes.</p>
+<p>It needs <code>CICD_WRITE_TOKEN</code>, with Contents: read and write on the repository. The workflow's own token would not do:
+a push made with it starts no run. The token reaches git through the environment only, and is never printed.</p>
+<p>A minor or major bump that is already there is left alone. A version that is lower, missing or malformed is never
+fixed. By default nothing is written when the bump could not be pushed; the reason is printed:</p>
+<ul>
+<li><code>CICD_WRITE_TOKEN</code> is not set, as in a local run or a fork's pull request;</li>
+<li>the source branch is unknown, not on <code>origin</code>, or has moved on;</li>
+<li>the source branch is the target, <code>main</code> or <code>master</code>.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<td>To</td>
+<td>Use</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>only check</td>
+<td><code>--no-fix</code>, or <code>"push_bump": false</code> in the config</td>
+</tr>
+<tr>
+<td>make the commit even where it cannot be pushed</td>
+<td><code>--fix</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="two-pull-requests-one-version">Two pull requests, one version</h2>
+<p>Two pull requests can raise to the same version without a conflict in git. The second release then fails. Require
+branches to be up to date before merging (<a href="releasing.html#what-the-host-must-provide">What the host must provide</a>), and
+the second one is checked again against the first.</p>
+</article>
+</main>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-semver 0.7.8</span></footer>
+</div>
+</body>
+</html>

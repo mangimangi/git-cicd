@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-vendored/docs/removing.md - git- tools</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="../../git-cicd/index.html">git-cicd</a>
+<a href="../index.html" aria-current="page">git-vendored</a>
+<a href="../../git-semver/index.html">git-semver</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-vendored</a> / docs/removing.md</p>
+<h1 id="removing-a-vendor">Removing a vendor</h1>
+<p>Start the job <a href="jobs.html"><code>remove-vendored</code></a> with the vendor's name, or, from a clean checkout of the branch it goes into:</p>
+<pre><code class="language-bash">CICD_WRITE_TOKEN=&lt;token&gt; python3 .vendored/remove my-tool --pr
+</code></pre>
+<p>Either commits the removal on <code>chore/remove-my-tool</code>, pushes it, opens the pull request and prints its URL. A person
+merges it: auto-merge is never requested.</p>
+<p>It deletes the files the vendor's manifest lists, its files under <code>.vendored/manifests/</code> and its config. A file another
+vendor lists stays. With git-cicd installed the workflows are regenerated too; if that fails, because the config still
+takes the vendor's jobs, the pull request says so and the command fails.</p>
+<p><code>--pr</code> refuses, with nothing changed, when:</p>
+<ul>
+<li>the vendor is not installed, or has no manifest (install it again first);</li>
+<li>the working tree is not clean, or no branch is checked out;</li>
+<li><code>chore/remove-&lt;vendor&gt;</code> exists, here or on <code>origin</code>;</li>
+<li>there is no write token, or an <a href="overrides.html">override</a> is set.</li>
+</ul>
+<p>Without <code>--pr</code> only the working tree changes. Commit that on <code>chore/remove-&lt;vendor&gt;</code> yourself: the
+<a href="protection.html#removals">vendor check</a> accepts a removal only there, and only a complete one.</p>
+</article>
+</main>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-vendored 0.10.1</span></footer>
+</div>
+</body>
+</html>
