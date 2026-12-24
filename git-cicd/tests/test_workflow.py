@@ -423,7 +423,8 @@ def test_this_repository_is_migrated():
                               manual_path("check-upgrade"),
                               manual_path("update-vendored"),
                               manual_path("remove-vendored"),
-                              manual_path("release")]
+                              manual_path("release"),
+                              manual_path("publish-docs")]
     assert not (REPO_ROOT / CRON).exists()
     for path, text in rendered.items():
         assert (REPO_ROOT / path).read_text() == text, path

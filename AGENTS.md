@@ -14,7 +14,7 @@ How to develop the packages `git-cicd/`, `git-vendored/`, `git-semver/` and `git
 | `git-docs/git-docs` | the tool: the site's build and publish, and one host adapter |
 | `git-docs/templates/` | the schemas (of `contract.json` too), the shipped job with its setup, and the site's fonts |
 | `ci/`, `<package>/ci/` | the job scripts, the upgrade check and its tests, the pytest plugin every suite loads |
-| `.vendored/` | the installed releases; in `configs/`, this repository's jobs (`git-cicd.json`) and versions (`git-semver.json`) |
+| `.vendored/` | the installed releases; in `configs/`, this repository's jobs (`git-cicd.json`), versions (`git-semver.json`) and site (`git-docs.json`) |
 | `.pearls/` | issues (`prl list`, `prl show <id>`), records and planning |
 
 ## Checking a change
@@ -58,8 +58,7 @@ ci/test.sh <suite>                                   # one suite: git-cicd, git-
 - Each job has a machine of its own here (`"runner_jobs": "per-job"`), so its `setup` installs all it needs.
 - After a change to `.vendored/configs/git-cicd.json` run `.vendored/pkg/git-cicd/git-cicd generate` and commit what it
   writes and removes.
-- A document added to a `contract.json` must match the `paths` of `publish-docs`, once this repository takes that job from
-  git-docs: it publishes the site on a merge.
+- A document added to a `contract.json` must match the `paths` of `publish-docs`, which publishes the site on a merge.
 
 ## Releasing
 
