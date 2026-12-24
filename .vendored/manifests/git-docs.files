@@ -1,0 +1,14 @@
+.vendored/manifests/git-docs.schema
+.vendored/pkg/git-docs/git-docs
+.vendored/pkg/git-docs/jobs.json
+.vendored/pkg/git-docs/setup-docs.sh
+.vendored/pkg/git-docs/templates/fonts/OFL-bricolage-grotesque.txt
+.vendored/pkg/git-docs/templates/fonts/OFL-ibm-plex-mono.txt
+.vendored/pkg/git-docs/templates/fonts/OFL-ibm-plex-sans.txt
+.vendored/pkg/git-docs/templates/fonts/SOURCES.md
+.vendored/pkg/git-docs/templates/fonts/bricolage-grotesque-latin-opsz-normal.woff2
+.vendored/pkg/git-docs/templates/fonts/ibm-plex-mono-latin-400-normal.woff2
+.vendored/pkg/git-docs/templates/fonts/ibm-plex-mono-latin-500-normal.woff2
+.vendored/pkg/git-docs/templates/fonts/ibm-plex-mono-latin-600-normal.woff2
+.vendored/pkg/git-docs/templates/fonts/ibm-plex-sans-latin-400-normal.woff2
+.vendored/pkg/git-docs/templates/fonts/ibm-plex-sans-latin-600-normal.woff2
