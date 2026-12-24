@@ -71,7 +71,8 @@ when one is missing, differs or is left over. Every run does this, so a stale wo
 </ul>
 <h2 id="runner-jobs">Runner jobs</h2>
 <p>A <em>runner job</em> is one job of a workflow run: one machine. <code>Checks / git-cicd:run</code> is always the first. It sets the
-status to pending and decides which jobs are needed. How the needed jobs are then spread is the config's <code>runner_jobs</code>.</p>
+status to pending as soon as it has checked out git-cicd, and decides which jobs are needed. How the needed jobs are
+then spread is the config's <code>runner_jobs</code>.</p>
 <p>A job <em>declares something</em> when it has <code>secrets</code>, or <code>permissions</code> above its trigger's default.</p>
 <table>
 <thead>
@@ -171,7 +172,13 @@ still decides each job against the branch, so such a run may find nothing to do;
 statuses.</p>
 <p><strong>The queue.</strong> A Merge or manual run waits, in its first runner job, until no earlier Merge or manual run on the same
 branch is queued or running. A GitHub concurrency group would cancel a waiting run when a newer one joins, and a
-release must not be skipped.</p>
+release must not be skipped. It checks out twice: first the tool, to mark the commit and wait, then the full history,
+which so holds what the runs before it pushed.</p>
+<p><strong>A replaced Open run.</strong> A newer push cancels the older run's jobs. A run that finds the pull request's head has moved
+on fails before it starts a job, since that job would cancel the newer run's.</p>
+<p><strong>When a step cannot reach the host.</strong> A status that cannot be set, or a queue that cannot be read, fails the step and
+the run. When the checkout itself fails there is no tool to post a verdict: the run is red, and the status stays absent
+or pending, which is never a pass.</p>
 <p><strong>Schedules.</strong></p>
 <ul>
 <li>GitHub runs them only from the default branch's copy of the file, so a new schedule does nothing until it is merged.</li>
@@ -188,7 +195,7 @@ release must not be skipped.</p>
 <p>A label is letters, digits, <code>.</code>, <code>_</code> and <code>-</code>. There is one setting for all jobs.</p>
 </article>
 </main>
-<footer><span>Built by git-cicd docs build from contract.json</span><span>git-cicd 0.17.2</span></footer>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-cicd 0.18.0</span></footer>
 </div>
 </body>
 </html>

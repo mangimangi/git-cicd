@@ -47,10 +47,10 @@ GitHub is named outside the two sections. One exception remains: <code>docs publ
 </tr>
 <tr>
 <td>which jobs share a machine</td>
-<td>the user name a token goes with in git over https</td>
+<td>what a run asks: open pull requests of a commit, a person's role; the user name a token goes with in git over https</td>
 </tr>
 <tr>
-<td>a step's outputs, the run's summary page, log groups</td>
+<td>a step's outputs, the run's summary page, log groups, which run this is and which runs are before it</td>
 <td>the form of a repository's address</td>
 </tr>
 <tr>
@@ -115,11 +115,24 @@ needs as arguments and reads nothing else of git-cicd.</p>
 <td><code>words</code></td>
 <td>the names that help, messages and reports show</td>
 </tr>
+<tr>
+<td><code>this_run</code></td>
+<td>the run a step is part of: repository, id, link, runner job</td>
+</tr>
+<tr>
+<td><code>earlier_runs</code></td>
+<td>the unfinished runs before it in the branch's queue</td>
+</tr>
+<tr>
+<td><code>output</code></td>
+<td>hands one value to the later steps</td>
+</tr>
 </tbody>
 </table>
-<p>Its generated files run the tool's commands: <code>decide</code>, <code>run-jobs</code>, <code>run-job</code>, <code>verify</code> and <code>report</code>. They also pass a
-manual run's form (<code>CICD_MANUAL_FORM</code>) and who started it (<code>CICD_ACTOR</code>, <code>CICD_ACTOR_ROLE</code>), and post the status that
-<code>report --verdict-out</code> wrote.</p>
+<p>Its generated files run the tool's commands: <code>decide</code>, <code>run-jobs</code>, <code>run-job</code>, <code>verify</code> and <code>report</code>, and three that ask
+the host with the run's own token: <code>post-status</code> (the verdict's status), <code>wait-turn</code> (the queue) and <code>read-role</code> (who
+started a manual run). They also pass a manual run's form (<code>CICD_MANUAL_FORM</code>) and who started it (<code>CICD_ACTOR</code>,
+<code>CICD_ACTOR_ROLE</code>).</p>
 <p><strong>A host:</strong></p>
 <table>
 <thead>
@@ -145,10 +158,27 @@ manual run's form (<code>CICD_MANUAL_FORM</code>) and who started it (<code>CICD
 <td><code>credentials</code></td>
 <td>a token as the <code>user:password</code> git sends</td>
 </tr>
+<tr>
+<td><code>read</code></td>
+<td>one answer of its API about a repository, for the runner's <code>earlier_runs</code></td>
+</tr>
+<tr>
+<td><code>set_status</code></td>
+<td>sets a commit status</td>
+</tr>
+<tr>
+<td><code>open_request</code></td>
+<td>whether an open pull request has a commit as its head</td>
+</tr>
+<tr>
+<td><code>role</code></td>
+<td>a person's role in a repository</td>
+</tr>
 </tbody>
 </table>
-<p>The host is chosen by the repository's address. <code>start</code> and <code>workspace check</code> refuse an address no adapter knows. A
-status and git's credentials take GitHub's form there. One runner is registered, and it is the one in use.</p>
+<p>The host is chosen by the repository's address. <code>start</code>, <code>workspace check</code> and the three commands above refuse an
+address no adapter knows. A status's text and git's credentials take GitHub's form there. One runner is registered, and
+it is the one in use.</p>
 <h2 id="config-words-that-are-the-runners">Config words that are the runner's</h2>
 <table>
 <thead>
@@ -185,7 +215,7 @@ status and git's credentials take GitHub's form there. One runner is registered,
 </tbody>
 </table>
 <h2 id="what-the-generated-workflows-depend-on">What the generated workflows depend on</h2>
-<p>These are in the workflow templates, not in the tool:</p>
+<p>A runner's machine needs Python 3.11 or later and git. The rest is in the workflow templates, not in the tool:</p>
 <table>
 <thead>
 <tr>
@@ -194,14 +224,6 @@ status and git's credentials take GitHub's form there. One runner is registered,
 </tr>
 </thead>
 <tbody>
-<tr>
-<td><code>gh</code></td>
-<td>posting the status, the queue of merge and manual runs, the role of who started a run</td>
-</tr>
-<tr>
-<td><code>jq</code></td>
-<td>reading the decision, in the <code>cron</code> workflow</td>
-</tr>
 <tr>
 <td><code>actions/checkout</code></td>
 <td>the checkout</td>
@@ -224,7 +246,7 @@ status and git's credentials take GitHub's form there. One runner is registered,
 </ul>
 </article>
 </main>
-<footer><span>Built by git-cicd docs build from contract.json</span><span>git-cicd 0.17.2</span></footer>
+<footer><span>Built by git-cicd docs build from contract.json</span><span>git-cicd 0.18.0</span></footer>
 </div>
 </body>
 </html>
