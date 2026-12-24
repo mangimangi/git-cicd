@@ -79,4 +79,4 @@ Run on the implementation, in the implementing session, without a token:
   git-vendored's commands in `test_docs_build.py` (7, now 6), corrected; those tests pass.
 - `python3 ci/check-upgrade --local`: both baselines passed. `ci/check-installed-tools.sh`: passed.
 - `git-vendored/ci/check-install.sh` on the pushed commit: the case `regenerate` failed on the new order, corrected
-  as above; run again on the pushed correction.
+  as above; run again on the pushed correction, it passed, every case (the anonymous run only).
