@@ -2,6 +2,23 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.17.0] - 2026-12-24
+
+### Upgrading
+- `max_parallel` with `"runner_jobs": "per-job"` no longer bounds an `open` or `merge` run: every needed job starts on the decision. A repository that sets both runs `generate` and commits what it writes.
+- A manual run is named by the job's config key: `decide --trigger manual --job` and `run-job --trigger manual` refuse the row name `<name> / <repo>:<job>` as an unknown job. The generated workflows pass the key.
+- `generate` no longer removes, and `verify` no longer fails on, `.github/workflows/git-cicd.yml` (git-cicd 0.0.2 and earlier) and `.github/workflows/git-cicd-manual.yml` (0.4.2 and earlier). A repository that still has one deletes it by hand.
+- `report` reads the result files of this version's `run-job` only: every step has its `file`.
+
+### Removed
+- Lanes: `max_parallel` means how many branches of one runner job of a `cron` run go at once, and nothing else. The workflows of a config that does not set it, and of every `single` config, are byte-identical to 0.16.0's (gcd-530f)
+- What was read under an old name or layout: the two single workflow files, a manual job's row name, the `job` field of the old Manual form (now noted like any field the job does not declare), and a step result without `file` (gcd-530f)
+- Functions and parameters that only tests used (gcd-530f)
+
+### Fixed
+- `start`'s message for a repository without the job's manual workflow no longer guesses at a git-cicd of 0.4.2 or earlier (gcd-530f)
+- The header of the platform adapter section says what is true of it and lists where else GitHub is assumed; the tool's docstring lists every command (gcd-530f)
+
 ## [0.16.0] - 2026-12-24
 
 ### Upgrading

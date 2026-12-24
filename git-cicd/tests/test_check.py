@@ -326,7 +326,8 @@ def test_target_from_origin_head(project, tmp_path):
     project.git("checkout", "-q", "feature")
     project.git("remote", "set-head", "origin", "main")
     project.git("push", "-q", "-u", "origin", "feature")  # own upstream
-    assert git_cicd.default_target(str(project.path), "feature") == "main"
+    assert git_cicd.guess_target(str(project.path), "feature")[0] == \
+        "main"
     assert git_cicd.default_base(str(project.path), "main") == "origin/main"
     result = check(project)
     assert result.returncode == 0
@@ -336,7 +337,8 @@ def test_target_from_origin_head(project, tmp_path):
 def test_target_from_upstream(project):
     project.git("checkout", "-q", "-b", "plan/x", "main")
     project.git("checkout", "-q", "-b", "unit", "--track", "plan/x")
-    assert git_cicd.default_target(str(project.path), "unit") == "plan/x"
+    assert git_cicd.guess_target(str(project.path), "unit")[0] == \
+        "plan/x"
     assert git_cicd.default_base(str(project.path), "plan/x") == "plan/x"
 
 

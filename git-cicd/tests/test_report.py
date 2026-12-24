@@ -46,7 +46,7 @@ def passed_result(name, steps=("ci/test.sh", "ci/cov.sh"), setup=True):
         "setup": {"script": "ci/setup.sh", "seconds": 1.25, "exit_code": 0,
                   "error": None} if setup else None,
         "setup_skipped": False,
-        "steps": [{"step": s, "seconds": 2.5, "exit_code": 0, "error": None}
+        "steps": [{"step": s, "file": s, "seconds": 2.5, "exit_code": 0, "error": None}
                   for s in steps],
         "seconds": 6.25,
     }
@@ -440,8 +440,8 @@ def owned_result():
                 {"step": ".vendored/pkg/tool/check.sh",
                  "file": ".vendored/pkg/tool/check.sh", "seconds": 3.0,
                  "exit_code": 0, "error": None},
-                # an older result without "file": the label's first word
-                {"step": ".vendored/pkg/bare/lint.sh --x", "seconds": 4.0,
+                {"step": ".vendored/pkg/bare/lint.sh --x",
+                 "file": ".vendored/pkg/bare/lint.sh", "seconds": 4.0,
                  "exit_code": 2, "error": None},
             ],
             "seconds": 10.0}
@@ -761,17 +761,6 @@ def test_blank_or_unprintable_version_is_no_version(owned, monkeypatch,
     text = owned_report(owned, monkeypatch)
     assert "Unit Tests / medici:unit:test.sh  passed" in text
     assert "@" not in text
-
-
-def test_old_result_step_label_that_does_not_split_names_itself(
-        owned, monkeypatch):
-    config = git_cicd.load_config(str(owned.path))
-    result = owned_result()
-    result["steps"] = [{"step": "ci/test.sh 'unbalanced", "seconds": 2.0,
-                        "exit_code": 0, "error": None}]
-    as_medici(owned)
-    text = run_report(config, owned, owned_decision(), {"unit": result})[2]
-    assert "Unit Tests / medici:unit:test.sh 'unbalanced  passed" in text
 
 
 def test_job_rows_without_a_root_name_the_repository_without_a_version(owned):

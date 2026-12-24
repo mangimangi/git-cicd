@@ -52,7 +52,7 @@ Top level:
 |---|---|---|---|
 | `jobs` | object | required | job name → job. Names: letters, digits, `-`, `_` (they become runner and artifact names) |
 | `needs_nothing` | array of patterns | `[]` | files that need no job: documents, tracker records |
-| `max_parallel` | positive integer | `3` on cron, else no bound | on cron, with either `runner_jobs`, how many branches of one runner job (a job's own, or a group's) run at once; the default 3 applies to cron only. On `open` and `merge` with `runner_jobs` `per-job`, and only when set, how many jobs of a run go at once ([lanes](#a-runner-job-for-each-job)); changing it there means running `generate` and committing. With `single` it does nothing on `open` and `merge` |
+| `max_parallel` | positive integer | `3` | how many branches of one runner job (a job's own, or a group's) of a `cron` run go at once, with either `runner_jobs`. It bounds nothing on the other triggers |
 | `runner_jobs` | `single` or `per-job` | `single` | how the generated workflows spread the jobs over runner jobs: `single` runs the jobs that hold nothing one after another in the runner job that decides, and the others in groups ([One runner job where it can be](#one-runner-job-where-it-can-be)); `per-job` gives every job a runner job of its own ([A runner job for each job](#a-runner-job-for-each-job)). Changing it means running `generate` and committing |
 | `repository` | string (letters, digits, `.`, `-`, `_`) | none | the repository's name as rows show it (`<repo>` in `<name> / <repo>:<job>`); without it, the last path segment of the `origin` remote's URL, else the checkout's directory name (see [Rows](#rows)) |
 | `manual_role` | `"admin"` or `"write"` | `"admin"` | who may start a manual run: only an admin of the repository, or anyone who can write to it; see [Who can start a manual run](#who-can-start-a-manual-run) |
@@ -274,8 +274,7 @@ included.
 - a run passes the job **only the fields it declares**. A field it does not
   declare (a script may still send one) is ignored, not an error; when its
   value is not empty the report says so, for example
-  `ignored input vendor (job release does not declare it)`. The `job` field
-  of the old single Manual workflow is ignored without a note;
+  `ignored input vendor (job release does not declare it)`;
 - the tool enforces `required` too, and an empty value counts as missing;
 - no input name is reserved: a job may declare an input named `job`;
 - GitHub allows at most 25 inputs in a manually started workflow
@@ -853,8 +852,7 @@ After the jobs: whether the generated workflows match the config, then one
 verdict:
 
 - **FAILED** when a blocking job failed or could not run, or the generated
-  workflows do not match the config (including while the old single
-  `.github/workflows/git-cicd.yml` is still there);
+  workflows do not match the config;
 - **PASSED** otherwise, e.g. `PASSED - 2 of 3 jobs needed, 2 passed`. A change
   that needs nothing is green with the explanation:
   `PASSED - 0 of 3 jobs needed: only needs_nothing files changed`.
@@ -1071,8 +1069,7 @@ With `"runner_jobs": "per-job"` in the config, on every trigger:
   of the config.
 - Every job the trigger can need has a runner job of its own, id `run-<job>`,
   named by its row, with its own secrets and permissions only. It starts when
-  the decision is made (unless `max_parallel` holds it back, below) and is
-  skipped when the job is not needed. Jobs that
+  the decision is made and is skipped when the job is not needed. Jobs that
   declare the same secrets are not grouped.
 - `Report / git-cicd:report` collects the results and posts the one verdict,
   each job its own row, as in `single`. A run that needs no job is still the
@@ -1083,30 +1080,12 @@ Setup, results and artifacts are the same in both. What differs:
 | | `single` | `per-job` |
 |---|---|---|
 | **The checks list** of a pull request | `Checks / git-cicd:run`; a row for each job or group that declares something, skipped when not needed; `Report / git-cicd:report` when the config has such a job. The other jobs are rows of the report only | `Checks / git-cicd:run`; a row for every `open` job, skipped when it is not needed; `Report / git-cicd:report` |
-| **Time** | the jobs that hold nothing run one after another, and the others wait for them | as long as the longest job (without `max_parallel`), with deciding and the report around it |
+| **Time** | the jobs that hold nothing run one after another, and the others wait for them | as long as the longest job, with deciding and the report around it |
 | **Cost** (runner jobs are billed per started minute in private repositories, [what a run costs](docs/what-a-run-costs.md)) | one runner job when every needed job holds nothing | the decision, the report and one for each needed job, each rounded up to a whole minute: a manual run of a job that holds nothing is three runner jobs where `single` has one |
 | **What jobs share** | the jobs of one runner job share its machine and checkout, in config order | nothing: no machine, no checkout, no order |
 
-**`max_parallel` bounds how many run at once.** Without it in the config every
-job of an `open` or `merge` run starts on the decision. With `max_parallel` N
-at most N of the config's jobs run at once, those with secrets included.
-`generate` deals the trigger's jobs, in config order, into N **lanes** (with N
-of 2: the first, third and fifth job in one, the second and fourth in the
-other), and a job waits for every earlier job of its lane:
-
-- an earlier job that failed or was not needed does not stop it; one that was
-  cancelled does (a newer push superseded the run);
-- a job that is not needed is skipped at once and holds nothing up;
-- the lanes are fixed when the workflow is generated, whichever jobs a change
-  needs and however long they take: a lane with long jobs can still be running
-  while another is done, so put two long jobs next to each other in the config
-  to have them in different lanes;
-- changing `max_parallel` in `per-job` changes the workflows: run `generate`
-  and commit them.
-
-On `cron` the field keeps its one meaning in both modes, how many branches of
-one runner job run at once (3 without it), and it does not bound how many jobs
-do. A manual workflow has one job.
+Nothing bounds how many of the jobs run at once: `max_parallel` is about
+`cron` only, how many branches of one runner job run at once.
 
 So **in `per-job` a job that relied on what an earlier one left behind breaks**
 (a built file, an installed tool): give it a `setup` that makes what it needs.
@@ -1306,8 +1285,7 @@ The manual workflows, one per job that allows manual runs
   reach the tool only as the one `env:` entry
   `CICD_MANUAL_FORM: ${{ toJSON(inputs) }}`, never `${{ }}` inside `run:`;
   the env lines are fixed text. `decide --trigger manual --job NAME` decides
-  (`NAME` is the bare config key the workflow passes, or the row name the old
-  dropdown passed, still taken for scripts that send it; anything else is an
+  (`NAME` is the config key the workflow passes; anything else is an
   unknown job, refused with the reason): the job is needed
   (`manual run`) when the person who started the run holds the config's
   `manual_role` (see [Who can start a manual run](#who-can-start-a-manual-run)),
@@ -1320,8 +1298,8 @@ The manual workflows, one per job that allows manual runs
   (`ignored`) and listed in the report when not empty.
 - **No manual job, no file.** `generate` writes a manual workflow for each
   job that allows manual runs and removes every `git-cicd-manual-*.yml` no
-  job accounts for (a job that now says `"manual": false`, or is gone) and
-  the single `git-cicd-manual.yml` of earlier versions, printing each file it
+  job accounts for (a job that now says `"manual": false`, or is gone),
+  printing each file it
   writes and removes (commit them); `verify` fails while one is missing,
   stale or left over, naming each file and `run: <tool> generate and commit
   ...`. With no job that allows manual runs there is no manual workflow: a
@@ -1483,18 +1461,6 @@ and fails naming the command to run when one is missing or differs, or when
 the old single file is still there; that catches a stale file and any hand
 edit.
 
-### Migrating from the single `git-cicd.yml`
-
-git-cicd up to 0.0.2 generated one file, `.github/workflows/git-cicd.yml`, for
-every trigger. In a repository that still has it, `generate` writes
-`.github/workflows/git-cicd-open.yml` and **removes the old file**; commit
-the new file and the deletion together. Until then `verify` fails (and so does
-the verdict), naming the command to run. Every install runs `generate`, so the
-install pull request of an upgrade does this for you when it may carry workflow
-files; otherwise run `generate` and commit from any branch. Then point
-branch protection and anything else that waited on `git-cicd verdict` at
-`Verdict / git-cicd:verdict`.
-
 ### Upgrading to 0.2.0: a job declares its secrets and permissions
 
 0.2.0 passes nothing undeclared: a job on `merge`, `cron` or a manual run that
@@ -1535,9 +1501,7 @@ The single `Manual` workflow (`git-cicd-manual.yml`, a `job` dropdown over
 every manual job's fields) is replaced by one workflow per job that allows
 manual runs, `git-cicd-manual-<job>.yml`, named `<name> / <repo>:<job>`, whose
 form is only that job's inputs. Nothing in the config changes. `generate`
-writes the new files and removes `git-cicd-manual.yml`; the install pull
-request of this version carries both (or, when it arrives without the
-workflows, run `generate` and commit what it writes). Then:
+writes the new files; delete `git-cicd-manual.yml` by hand. Then:
 
 - A person starts a job by picking the workflow named for it in the Actions
   tab, instead of **Manual** and the dropdown.
@@ -1545,7 +1509,6 @@ workflows, run `generate` and commit what it writes). Then:
   `job` value no longer exist. Start the job's own file instead and drop
   the `job` field, for example
   `gh workflow run git-cicd-manual-release.yml --ref main -f bump_type=minor`.
-  `decide --job` still takes the row name the dropdown passed.
 - Two jobs may now declare an input of one name differently, `job` is no
   longer a reserved input name, and the 25-input limit is per job.
 - A run of the old `git-cicd-manual.yml` still queued across the upgrade
@@ -2383,10 +2346,7 @@ is the way to install or upgrade it.
    regenerates the workflows
    (`.github/workflows/git-cicd-open.yml` when a job has `open` in `on`,
    `git-cicd-merge.yml` when a job has `merge` in `on`, `git-cicd-cron.yml` when a job has `cron` in `on`,
-   and `git-cicd-manual-<job>.yml` for each job that allows manual runs; on
-   the first upgrade from the single file, also the deletion of
-   `.github/workflows/git-cicd.yml`, and on the upgrade from 0.4.2 the deletion
-   of the single `git-cicd-manual.yml`), but the pull request may arrive without
+   and `git-cicd-manual-<job>.yml` for each job that allows manual runs), but the pull request may arrive without
    them: one pushed with a token that may not write workflow files leaves
    them out. Review and merge it like any other.
 3. Then, if the workflows are missing or stale (`git-cicd verify` fails),
@@ -2634,7 +2594,7 @@ Exit codes:
 | `decide --trigger open\|merge\|manual --target B --source B --base SHA --head SHA [--job NAME] [--json] [--changed-files-out PATH]`, or `decide --trigger cron --cron EXPR [--json]` | one decision per declared job, with the reason; `--job` names the job of a manual run (required with `--trigger manual`, refused with any other); `--cron` is the schedule that fired (required with `--trigger cron`, refused with any other); in Actions also writes `own` (the needed jobs that declare a secret or a permission, each of which runs in a runner job of its own or of its group; with `runner_jobs` `per-job`, every needed job) and `own_any` to `GITHUB_OUTPUT`, and on cron `own_branches` (job → branches), `group_branches` (runner job id of a group of several → the branches any of its needed jobs runs on), `heads` (branch → commit) and `max_parallel` |
 | `run-jobs --decisions FILE --results DIR [--setup]` | run every needed job that holds nothing (no secret, no permission beyond the trigger's default; none with `runner_jobs` `per-job`, where each has a runner job of its own), one after another, each with its own result in `DIR/git-cicd-result-<key>/result.json`; a failing job does not stop the next; exits 0 whatever the results (the report gives the verdict) |
 | `run-job JOB --trigger open\|merge\|cron\|manual --target … --head SHA [--setup] [--result PATH]` | setup when asked, then the steps; result JSON with the times |
-| `generate` / `verify` | write / check the generated workflows (`.github/workflows/git-cicd-open.yml` when a job has `open` in `on`, `.github/workflows/git-cicd-merge.yml` when a job has `merge` in `on`, `.github/workflows/git-cicd-cron.yml` when a job has `cron` in `on`, and `.github/workflows/git-cicd-manual-<job>.yml` for each job that allows manual runs); `generate` removes, and `verify` fails on, every git-cicd workflow the config does not generate: a `git-cicd-manual-*.yml` no job accounts for, the old single `git-cicd-manual.yml` and the old `.github/workflows/git-cicd.yml` |
+| `generate` / `verify` | write / check the generated workflows (`.github/workflows/git-cicd-open.yml` when a job has `open` in `on`, `.github/workflows/git-cicd-merge.yml` when a job has `merge` in `on`, `.github/workflows/git-cicd-cron.yml` when a job has `cron` in `on`, and `.github/workflows/git-cicd-manual-<job>.yml` for each job that allows manual runs); `generate` removes, and `verify` fails on, every git-cicd workflow the config does not generate: the file of a trigger no job uses, and a `git-cicd-manual-*.yml` no job accounts for |
 | `report --decisions FILE --results DIR [--trigger open\|merge\|cron\|manual] [--verdict-out PATH]` | the report and verdict from `decide --json` and `run-job --result` files; `--verdict-out` writes the status state (`success`/`failure`) and description, one per line (on cron one line per branch head: `<sha> TAB <state> TAB <description>`) |
 | `check [--target B] [--job NAME …] [--any-target] [--force] [--setup] […]` | the local command above; `--job` (repeatable) considers exactly the named jobs, `--any-target` does not apply their `branches`, `--force` runs them whatever their `branches` and `paths` say |
 | `start JOB [--repo URL] [--branch NAME] [--input NAME=VALUE …]` | start one manual run of JOB in this repository (its `origin`) or the one at URL, on NAME (default: its default branch), with `CICD_WRITE_TOKEN`; decides nothing about the target ([Starting a job from a script or another repository](#starting-a-job-from-a-script-or-another-repository)) |
@@ -2698,8 +2658,7 @@ no secrets and
 no permissions, so `release` runs with `merge`'s default token and no secret.
 
 **A runner job per job.** The config sets `"runner_jobs": "per-job"`
-([A runner job for each job](#a-runner-job-for-each-job)) and no
-`max_parallel`: the needed jobs of a pull request all start on the decision,
+([A runner job for each job](#a-runner-job-for-each-job)): the needed jobs of a pull request all start on the decision,
 each on a machine and a checkout of its own, so a pull request takes as long
 as its longest job, with deciding and the report around it.
 
