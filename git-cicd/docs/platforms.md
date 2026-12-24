@@ -15,8 +15,8 @@ GitHub is named outside the two sections. One exception remains: `docs publish` 
 |---|---|
 | the generated files: where they are, their language, their templates | the API: starting a run, reading settings |
 | the limits its syntax puts on a config | the commit status: its states, and 140 characters of text |
-| which jobs share a machine | the user name a token goes with in git over https |
-| a step's outputs, the run's summary page, log groups | the form of a repository's address |
+| which jobs share a machine | what a run asks: open pull requests of a commit, a person's role; the user name a token goes with in git over https |
+| a step's outputs, the run's summary page, log groups, which run this is and which runs are before it | the form of a repository's address |
 | the name of its own token, kept out of reports | the permissions a token needs ([per fact](host-facts.md)) |
 
 ## What a new one provides
@@ -39,10 +39,14 @@ needs as arguments and reads nothing else of git-cicd.
 | `summary` | adds the report to the run's page |
 | `log_group` | the lines that open and close a group in the log |
 | `words` | the names that help, messages and reports show |
+| `this_run` | the run a step is part of: repository, id, link, runner job |
+| `earlier_runs` | the unfinished runs before it in the branch's queue |
+| `output` | hands one value to the later steps |
 
-Its generated files run the tool's commands: `decide`, `run-jobs`, `run-job`, `verify` and `report`. They also pass a
-manual run's form (`CICD_MANUAL_FORM`) and who started it (`CICD_ACTOR`, `CICD_ACTOR_ROLE`), and post the status that
-`report --verdict-out` wrote.
+Its generated files run the tool's commands: `decide`, `run-jobs`, `run-job`, `verify` and `report`, and three that ask
+the host with the run's own token: `post-status` (the verdict's status), `wait-turn` (the queue) and `read-role` (who
+started a manual run). They also pass a manual run's form (`CICD_MANUAL_FORM`) and who started it (`CICD_ACTOR`,
+`CICD_ACTOR_ROLE`).
 
 **A host:**
 
@@ -52,9 +56,14 @@ manual run's form (`CICD_MANUAL_FORM`) and who started it (`CICD_ACTOR`, `CICD_A
 | `read_fact` | reads one [fact](workspace.md) of a repository, or says why it is unknown |
 | `status` | a verdict as a commit status: state and description |
 | `credentials` | a token as the `user:password` git sends |
+| `read` | one answer of its API about a repository, for the runner's `earlier_runs` |
+| `set_status` | sets a commit status |
+| `open_request` | whether an open pull request has a commit as its head |
+| `role` | a person's role in a repository |
 
-The host is chosen by the repository's address. `start` and `workspace check` refuse an address no adapter knows. A
-status and git's credentials take GitHub's form there. One runner is registered, and it is the one in use.
+The host is chosen by the repository's address. `start`, `workspace check` and the three commands above refuse an
+address no adapter knows. A status's text and git's credentials take GitHub's form there. One runner is registered, and
+it is the one in use.
 
 ## Config words that are the runner's
 
@@ -69,12 +78,10 @@ status and git's credentials take GitHub's form there. One runner is registered,
 
 ## What the generated workflows depend on
 
-These are in the workflow templates, not in the tool:
+A runner's machine needs Python 3.11 or later and git. The rest is in the workflow templates, not in the tool:
 
 | Dependency | Used for |
 |---|---|
-| `gh` | posting the status, the queue of merge and manual runs, the role of who started a run |
-| `jq` | reading the decision, in the `cron` workflow |
 | `actions/checkout` | the checkout |
 | `actions/upload-artifact`, `actions/download-artifact` | carrying results to the runner job that reports |
 | GitHub's contexts, `GITHUB_TOKEN`, `RUNNER_TEMP` | the facts of the event, the token, temporary files |

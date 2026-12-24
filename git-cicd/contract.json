@@ -47,7 +47,11 @@
     {"name": "CICD_MANUAL_FORM", "access": "r", "description": "a manual run's form values"},
     {"name": "GITHUB_OUTPUT", "access": "r", "description": "file for a step's outputs"},
     {"name": "GITHUB_STEP_SUMMARY", "access": "r", "description": "file for the job summary"},
-    {"name": "GITHUB_TOKEN", "access": "r", "description": "the workflow's token, kept out of output"}
+    {"name": "GITHUB_TOKEN", "access": "r", "description": "the run's own token: status, queue and role; kept out of output"},
+    {"name": "GITHUB_SERVER_URL", "access": "r", "description": "the host a run is on"},
+    {"name": "GITHUB_REPOSITORY", "owner": "git-semver", "access": "r"},
+    {"name": "GITHUB_RUN_ID", "access": "r", "description": "the run, for its link and its place in the queue"},
+    {"name": "GITHUB_JOB", "access": "r", "description": "the runner job that posts the verdict"}
   ],
   "requires": "git-host.requires.json",
   "docs": [
