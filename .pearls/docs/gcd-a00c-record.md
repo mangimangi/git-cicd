@@ -109,3 +109,11 @@ were the removed clean-ups and migration.
 Tests added: `tests/test_pull_request_base.py` (the pull request goes into the branch the run started from; a
 refused one names it; a detached HEAD is refused), and in `tests/test_check_vendor_contract.py`
 `test_package_whose_installer_needs_a_git_repository`.
+
+Run on the pushed commit 3272626, in the implementing session, without a token:
+
+- `git-vendored/ci/check-install.sh`: passed, every case (the anonymous run only).
+- `check-upgrade`: `ci/check-upgrade` passed on both baselines, `ci/check-installed-tools.sh` passed (56 tests).
+- `git-vendored/check-vendor-contract mangimangi/git-cicd:git-cicd`: 8 of 8 checks passed.
+- `ci/test.sh` for each suite: `git-vendored`, `git-semver` and `ci` passed; `git-cicd` had two failures in
+  `test_install.py`, tests of the removed root tag and `workflow.yml` clean-up, corrected before that commit; run again, it passes.
