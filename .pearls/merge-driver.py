@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 
 # ── Array field identity keys ────────────────────────────────────────────────
 
-ARRAY_FIELDS = ("estimates", "deps", "references", "criteria", "expected_files")
+ARRAY_FIELDS = ("estimates", "deps", "criteria", "expected_files")
 
 
 def estimate_key(e: dict[str, Any]) -> tuple[str, str]:
@@ -42,17 +42,6 @@ def estimate_key(e: dict[str, Any]) -> tuple[str, str]:
 def dep_key(d: dict[str, Any]) -> tuple[str, str]:
     """Identity key for a dependency: (id, type)."""
     return (d["id"], d["type"])
-
-
-def ref_subsumes(a: dict[str, Any], b: dict[str, Any]) -> bool:
-    """True if reference `a` subsumes `b`.
-
-    A subsumes B when every field in B exists in A with the same value,
-    and A has at least one additional field.
-    """
-    if len(a) <= len(b):
-        return False
-    return all(a.get(k) == v for k, v in b.items())
 
 
 # ── I/O ──────────────────────────────────────────────────────────────────────
@@ -178,67 +167,6 @@ def merge_deps(base: list[Any], ours: list[Any], theirs: list[Any]) -> list[Any]
     return merged
 
 
-def apply_specificity(refs: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Remove references that are subsumed by more-specific ones."""
-    result = []
-    for i, ref in enumerate(refs):
-        subsumed = False
-        for j, other in enumerate(refs):
-            if i != j and ref_subsumes(other, ref):
-                subsumed = True
-                break
-        if not subsumed:
-            result.append(ref)
-    return result
-
-
-def merge_references(base: list[Any], ours: list[Any], theirs: list[Any]) -> list[Any] | None:
-    """Merge reference arrays with specificity subsumption."""
-    def ref_to_tuple(r: dict[str, Any]) -> tuple[tuple[str, Any], ...]:
-        # Convert lists to tuples for hashability
-        return tuple(
-            (k, tuple(v) if isinstance(v, list) else v)
-            for k, v in sorted(r.items())
-        )
-
-    def tuple_to_dict(t: tuple[tuple[str, Any], ...]) -> dict[str, Any]:
-        return {k: list(v) if isinstance(v, tuple) else v for k, v in t}
-
-    base_tuples = {ref_to_tuple(r) for r in base}
-    ours_tuples = {ref_to_tuple(r) for r in ours}
-    theirs_tuples = {ref_to_tuple(r) for r in theirs}
-
-    # Three-way set diff
-    ours_added = ours_tuples - base_tuples
-    ours_removed = base_tuples - ours_tuples
-    theirs_added = theirs_tuples - base_tuples
-    theirs_removed = base_tuples - theirs_tuples
-
-    # Conflict: one side adds, other removes same exact ref
-    if (ours_added & theirs_removed) or (theirs_added & ours_removed):
-        return None
-
-    # Build union result
-    result_tuples = (base_tuples - ours_removed - theirs_removed) | ours_added | theirs_added
-
-    # Convert to dicts and apply specificity subsumption
-    all_refs = apply_specificity([tuple_to_dict(t) for t in result_tuples])
-    surviving = {ref_to_tuple(r) for r in all_refs}
-
-    # Stable ordering: base survivors, then ours additions, then theirs additions
-    merged = []
-    seen = set()
-
-    for source in (base, ours, theirs):
-        for r in source:
-            t = ref_to_tuple(r)
-            if t in surviving and t not in seen:
-                merged.append(r)
-                seen.add(t)
-
-    return merged
-
-
 def merge_keyed(
     base: list[Any], ours: list[Any], theirs: list[Any], key: str,
 ) -> list[Any] | None:
@@ -350,8 +278,6 @@ def merge_issue(base: Issue, ours: Issue, theirs: Issue) -> Issue | None:
                 result = merge_estimates(b, o, t)
             elif key == "deps":
                 result = merge_deps(b, o, t)
-            elif key == "references":
-                result = merge_references(b, o, t)
             elif key == "criteria":
                 result = merge_criteria(b, o, t)
             elif key == "expected_files":

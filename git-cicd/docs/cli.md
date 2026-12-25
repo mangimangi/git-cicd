@@ -11,7 +11,8 @@ Decide which jobs a change needs, run them, report.
 
 positional arguments:
   COMMAND
-    validate   load and validate the config
+    validate   load and validate the config, and refuse one where a tracked
+               file matches both needs_nothing and a job's paths
     decide     decide which jobs a change needs
     run-job    run one job: setup when asked, then its steps, without a shell;
                exits 0 when it passed or is non-blocking (the report gives the
@@ -73,7 +74,8 @@ EXIT STATUS
 ```text
 usage: git-cicd validate [-h] [--config CONFIG]
 
-load and validate the config
+load and validate the config, and refuse one where a tracked file matches both
+needs_nothing and a job's paths
 
 options:
   -h, --help       show this help message and exit
@@ -86,6 +88,8 @@ FILES
   <include path>
       each file an include line of the config names, read from the working
       tree
+  <tracked files>
+      their names, as git ls-files lists them
 
 EXIT STATUS
   0  the config is valid
@@ -444,6 +448,7 @@ EXIT STATUS
 usage: git-cicd check [-h] [--config CONFIG] [--target TARGET]
                       [--source SOURCE] [--base BASE] [--head HEAD]
                       [--job NAME] [--any-target] [--force] [--setup]
+                      [--result PATH]
 
 decide, run the needed jobs one after another and report, locally (no GitHub
 needed)
@@ -480,6 +485,8 @@ options:
                    report says so): it is reported as not run locally, which
                    fails the verdict only for a job named with --job
   --setup          run setup scripts (they install things for real)
+  --result PATH    write the check's result JSON to PATH: the verdict, what
+                   was compared, the notes, and each job's outcome
 
 FILES
   .vendored/configs/git-cicd.json
@@ -497,6 +504,8 @@ FILES
       read for the version a row shows: the repository's version file
       (version_file of .vendored/configs/git-semver.json, default VERSION)
       or .vendored/manifests/<vendor>.version for a vendor's step
+  --result PATH
+      written: the check's result as JSON, when there is a verdict
 
 EXIT STATUS
   0  the verdict passed
