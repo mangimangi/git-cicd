@@ -66,21 +66,27 @@ again. After a commit that passed, name it as the base:</p>
 has the <code>paths</code> <code>api/**</code>, <code>test-web</code> has <code>web/**</code>, <code>docs/**</code> is in <code>needs_nothing</code>, and the branch has changed both
 <code>api/</code> and <code>web/</code>, and passed.</p>
 <p>The next commit changes only a file under <code>docs/</code>. With the commit before it as the base, no job runs:</p>
-<pre><code class="language-text">  1 changed files
+<pre><code class="language-text">  1 changed file
+  --base: this verdict covers only the changes from 9bd27aa, so it is not the runner's for target main
   test-api: not needed (only needs_nothing files changed)
   test-web: not needed (only needs_nothing files changed)
 ...
+  --base: this verdict covers only the changes from 9bd27aa, so it is not the runner's for target main
+workflows match config
 PASSED - nothing was run: only needs_nothing files changed (run with --force to run them anyway)
 </code></pre>
 <p>The one after it changes only a file under <code>web/</code>. With the commit before it as the base, one job runs:</p>
-<pre><code class="language-text">  1 changed files
+<pre><code class="language-text">  1 changed file
+  --base: this verdict covers only the changes from 01e4af2, so it is not the runner's for target main
   test-api: not needed (no changed file matches paths)
-  test-web: needed (1 changed file match paths)
+  test-web: needed (1 changed file matches paths)
 ...
+  --base: this verdict covers only the changes from 01e4af2, so it is not the runner's for target main
+workflows match config
 PASSED - 1 of 2 jobs needed, 1 passed
 </code></pre>
-<p><strong>The verdict covers only that increment.</strong> The base must be a commit whose own check ran and passed for the same target;
-a failure from before it is not seen. Which commits passed is the caller's to record.</p>
+<p><strong>The base must be a commit whose own check ran and passed for the same target</strong>; a failure from before it is not seen.
+Which commits passed is the caller's to record.</p>
 <p>git-cicd keeps no record of results. Which jobs it finds needed depends only on the tree, the base and the target, never
 on what ran on this machine before. That is what makes it, with the pull request's own base, the answer the runner gives.</p>
 <p>These jobs still run one after another here. To run a pull request's jobs side by side in CI, see
@@ -112,7 +118,8 @@ on what ran on this machine before. That is what makes it, with the pull request
 </tr>
 </tbody>
 </table>
-<p><code>--any-target</code> and <code>--force</code> say in the report that the verdict is not the runner's. When no job runs, the last line says
+<p><code>--any-target</code>, <code>--force</code>, and a <code>--base</code> or <code>--head</code> other than the default say in the
+<a href="report.html#the-report">report</a> that the verdict is not the runner's. When no job runs, the last line says
 why and which option would run them.</p>
 <p><strong>A pull request into a branch no job names</strong> gets no verdict from the runner. This checks it as if it went into a branch
 the jobs name:</p>
@@ -158,7 +165,7 @@ ignores the field.</p>
 </table>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.21.2</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.21.3</span></footer>
 </div>
 </body>
 </html>

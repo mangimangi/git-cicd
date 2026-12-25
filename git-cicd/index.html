@@ -22,7 +22,7 @@
 <p class="crumb"><a href="../index.html">git- tools</a> / package</p>
 <h1>git-cicd</h1>
 <p class="sum">Decides which of a repository&#x27;s jobs a change needs, runs them and reports one verdict.</p>
-<div class="facts"><span class="pill solid" title="version">v0.21.2</span><span class="pill" title="contract">git-cicd/contract.json</span><span class="pill quiet" title="count">3 config files</span><span class="pill quiet" title="count">1 job</span><span class="pill quiet" title="count">15 commands</span></div>
+<div class="facts"><span class="pill solid" title="version">v0.21.3</span><span class="pill" title="contract">git-cicd/contract.json</span><span class="pill quiet" title="count">3 config files</span><span class="pill quiet" title="count">1 job</span><span class="pill quiet" title="count">15 commands</span></div>
 </div>
 <div class="cols">
 <aside class="toc" aria-label="On this page">
@@ -536,8 +536,10 @@ options:
                    origin/HEAD, else main)
   --source SOURCE  source branch (default: the current branch)
   --base BASE      base revision (default: origin/&lt;target&gt; if it exists, else
-                   &lt;target&gt;)
-  --head HEAD      head revision (default: HEAD)
+                   &lt;target&gt;). With another commit the verdict covers only the
+                   changes from it; the report says so
+  --head HEAD      head revision (default: HEAD); the report names another
+                   commit as it does for --base
   --job NAME       consider only this job; give it more than once for several
                    (each is still bound by its branches and paths, unless
                    --any-target or --force says otherwise). A job named here
@@ -895,7 +897,7 @@ EXIT STATUS
 </div>
 </div>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.21.2</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.21.3</span></footer>
 </div>
 </body>
 </html>
