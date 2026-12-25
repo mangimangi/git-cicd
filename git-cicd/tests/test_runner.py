@@ -6,7 +6,8 @@ import re
 
 import pytest
 
-from tests.conftest import REPO_ROOT, ROOT, git_cicd
+from tests.conftest import (REPO_ROOT, ROOT, WORKFLOW_TEMPLATES, git_cicd,
+                            github_actions)
 from tests.test_workflow import TOOL
 
 PATHS = [".github/workflows/git-cicd-open.yml",
@@ -115,7 +116,7 @@ def schema_accepts(field, value):
 def test_the_schema_accepts_what_validate_accepts(tool_repo, value):
     schema = json.loads((ROOT / "templates" / "config.schema").read_text())
     field = schema["fields"]["runner"]
-    assert field["default"] == git_cicd.DEFAULT_RUNNER
+    assert field["default"] == github_actions.DEFAULT_RUNNER
     tool_repo.config(config(runner=value))
     valid = tool_repo.run("validate").returncode == 0
     assert schema_accepts(field, value) is valid, value
@@ -134,7 +135,7 @@ def test_verify_fails_with_the_command_when_the_runner_changes(tool_repo):
 
 
 def test_every_template_job_runs_on_the_runner():
-    for template in sorted((ROOT / "templates" / "workflows").glob("*.yml")):
+    for template in sorted(WORKFLOW_TEMPLATES.glob("*.yml")):
         text = template.read_text()
         jobs = re.findall(r"(?m)^  [a-z-]+:\n", text.split("\njobs:\n", 1)[1])
         assert runs_on(text) == ["__RUNNER__"] * len(jobs), template
@@ -145,6 +146,6 @@ def test_every_template_job_runs_on_the_runner():
 def test_this_repository_runs_on_the_default():
     config = git_cicd.load_config(str(REPO_ROOT))
     assert config["runner"] == "ubuntu-latest"
-    for path in git_cicd.generated_paths(config):
+    for path in github_actions.generated_paths(config):
         text = (REPO_ROOT / path).read_text()
         assert set(runs_on(text)) == {"ubuntu-latest"}, path

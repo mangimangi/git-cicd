@@ -9,18 +9,19 @@ dynamic = ["version"]
 testpaths = ["tests"]
 
 [tool.coverage.run]
-# Measure the tool wherever it runs: in the pytest process, and in every
+# Measure the tool and its adapters wherever it runs: in the pytest process, and in every
 # `python3 git-cicd ...` a test starts as a subprocess (coverage >= 7.10).
 # Tests run the package's script (git-cicd/git-cicd) and copies of it
 # installed into temporary repositories (tests/conftest.py
 # Repo.install_tool); the absolute pattern matches both whatever the
 # subprocess's working directory is.
-include = ["*/git-cicd"]
+include = ["*/git-cicd", "*/runners/github-actions.py",
+           "*/hosts/github.com.py"]
 patch = ["subprocess"]
 parallel = true
 
 [tool.coverage.paths]
-# Report every copy of the script as the package's git-cicd: one row. ci/test.sh
+# Report every copy of a file as the package's: one row each. ci/test.sh
 # runs pytest from the package directory (git-cicd/), so "./" is the package's
 # script. Aliases map directories: the package first, then the install directories the tests copy the
 # script into: Repo.install_tool's default (install.sh's too) and the
@@ -30,7 +31,8 @@ git-cicd = ["./", "*/.vendored/pkg/git-cicd/", "*/tools/cicd/",
             "*/tools/my cicd/"]
 
 [tool.coverage.report]
-# The job test-git-cicd fails below 99% line coverage of git-cicd (pytest-cov reads
+# The job test-git-cicd fails below 99% line coverage of git-cicd and its
+# adapters (pytest-cov reads
 # this; so does a local `coverage report`). A line is excluded with
 # `# pragma: no cover` only when no test can reach it, with a comment saying
 # why.

@@ -59,7 +59,8 @@
       "paths": [
         "git-vendored/**",
         "git-cicd/git-cicd",
-        "git-cicd/templates/workflows/**",
+        "git-cicd/runners/**",
+        "git-cicd/hosts/**",
         "ci/*.sh",
         "ci/pytest-plugins/**",
         "ci/check-upgrade",
@@ -85,7 +86,8 @@
       "paths": [
         "git-semver/**",
         "git-cicd/git-cicd",
-        "git-cicd/templates/workflows/**",
+        "git-cicd/runners/**",
+        "git-cicd/hosts/**",
         "git-vendored/VERSION",
         "git-vendored/git-host.requires.json",
         "git-vendored/install.sh",
@@ -119,6 +121,8 @@
         "git-cicd/contract.json",
         "git-cicd/docs/**",
         "git-cicd/git-host.requires.json",
+        "git-cicd/runners/**",
+        "git-cicd/hosts/**",
         "git-cicd/templates/**",
         "git-vendored/check-vendor-contract",
         "git-vendored/README.md",

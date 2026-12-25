@@ -18,6 +18,7 @@ setup() {
     cp "$ROOT/install.sh" "$ROOT/git-cicd" \
         "$ROOT/git-host.requires.json" "$MIRROR/git-cicd/"
     cp -r "$ROOT/templates/." "$MIRROR/git-cicd/templates/"
+    cp -r "$ROOT/runners" "$ROOT/hosts" "$MIRROR/git-cicd/"
     only_tools bash cat chmod dirname env git mkdir python3
     [ -z "$(PATH="$ONLY_PATH" command -v gh curl)" ]
     export VENDOR_INSTALL_DIR="$INSTALL_DIR"
@@ -47,9 +48,11 @@ assert_installed() {
     cmp "$MIRROR/git-cicd/templates/jobs.json" "$INSTALL_DIR/jobs.json"
     local trigger
     for trigger in open merge cron manual; do
-        cmp "$MIRROR/git-cicd/templates/workflows/$trigger.yml" \
-            "$INSTALL_DIR/templates/workflows/$trigger.yml"
+        cmp "$MIRROR/git-cicd/runners/github-actions/$trigger.yml" \
+            "$INSTALL_DIR/runners/github-actions/$trigger.yml"
     done
+    cmp "$MIRROR/git-cicd/runners/github-actions.py" "$INSTALL_DIR/runners/github-actions.py"
+    cmp "$MIRROR/git-cicd/hosts/github.com.py" "$INSTALL_DIR/hosts/github.com.py"
     cmp "$MIRROR/git-cicd/templates/config.json" .vendored/configs/git-cicd.json
     cmp "$MIRROR/git-cicd/templates/config.schema" .vendored/manifests/git-cicd.schema
     [ ! -e .github/workflows/git-cicd-open.yml ]  # the new config: no job on open
@@ -57,10 +60,12 @@ assert_installed() {
         "$INSTALL_DIR/git-cicd" \
         "$INSTALL_DIR/git-host.requires.json" \
         "$INSTALL_DIR/jobs.json" \
-        "$INSTALL_DIR/templates/workflows/open.yml" \
-        "$INSTALL_DIR/templates/workflows/merge.yml" \
-        "$INSTALL_DIR/templates/workflows/cron.yml" \
-        "$INSTALL_DIR/templates/workflows/manual.yml" \
+        "$INSTALL_DIR/runners/github-actions.py" \
+        "$INSTALL_DIR/runners/github-actions/cron.yml" \
+        "$INSTALL_DIR/runners/github-actions/manual.yml" \
+        "$INSTALL_DIR/runners/github-actions/merge.yml" \
+        "$INSTALL_DIR/runners/github-actions/open.yml" \
+        "$INSTALL_DIR/hosts/github.com.py" \
         .vendored/manifests/git-cicd.schema)" ]
     [[ "$output" == "Installing git-cicd v$1"$'\n'* ]]
     [[ "$output" == *"Done! git-cicd v$1 installed." ]]

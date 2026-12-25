@@ -8,7 +8,7 @@ import subprocess
 
 import pytest
 
-from tests.conftest import git_cicd
+from tests.conftest import git_cicd, github_actions
 from tests.test_permissions import job_block, permissions_of
 from tests.test_workflow import TOOL
 
@@ -222,7 +222,7 @@ def test_each_manual_workflow_runs_its_one_job_alone(tool_repo):
     assert '    name: "Check Install / repo:ri"\n' in texts["ri"]
     assert shape(texts["plain"]) == {}
     config = git_cicd.load_config(str(tool_repo.path))
-    assert git_cicd.runner_groups(config, "manual") == [
+    assert github_actions.runner_groups(config, "manual") == [
         ("run-vc", ["vc"]), ("run-ri", ["ri"])]
     assert git_cicd._runner_of(config, "r", "manual", "ri") == "own"
 
@@ -245,8 +245,8 @@ def test_runner_groups_and_rows(tool_repo):
         "c": job()}})
     config = git_cicd.load_config(str(tool_repo.path))
     # the secrets are a set: their order does not split a group
-    assert git_cicd.runner_groups(config, "merge") == [("run-a-b",
-                                                        ["a", "b"])]
+    assert github_actions.runner_groups(config, "merge") == [("run-a-b",
+                                                              ["a", "b"])]
     assert git_cicd.group_of(config, "merge", "b") == ["a", "b"]
     assert git_cicd.group_of(config, "merge", "c") is None
     assert git_cicd.group_row(config, "r", ["a", "b"]) == "Alpha + B / r:a+b"

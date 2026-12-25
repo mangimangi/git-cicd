@@ -26,7 +26,7 @@
 #                 (test_documents); all of .vendored/ (test_own_jobs archives
 #                 it, test_install installs with it); .github/workflows/ (the
 #                 committed workflows are what generate writes)
-#   git-vendored  git-cicd/git-cicd and git-cicd/templates/workflows/
+#   git-vendored  git-cicd/git-cicd, git-cicd/runners/ and git-cicd/hosts/
 #                 (test_shipped_jobs runs the shipped jobs through them);
 #                 .vendored/install (test_owner_tools_automerge);
 #                 ci/check-vendored.sh (its bats)
@@ -38,8 +38,8 @@
 #   git-docs      of the other packages: contract.json and what it names
 #                 (README.md, docs/, templates/, git-host.requires.json),
 #                 VERSION and the programs whose --help the site shows
-#                 (test_contracts, test_build); git-cicd/git-cicd, its workflow
-#                 templates and git-vendored's helper library (test_install)
+#                 (test_contracts, test_build); git-cicd/git-cicd, its
+#                 adapters and git-vendored's helper library (test_install)
 #   ci            all four packages (test_install_together,
 #                 test_install_shape, test_shipped_jobs, test_own_site);
 #                 .vendored/pkg/git-docs/ (test_own_site runs it)

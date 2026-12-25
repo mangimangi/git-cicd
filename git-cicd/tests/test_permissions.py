@@ -6,7 +6,7 @@ import re
 
 import pytest
 
-from tests.conftest import git_cicd
+from tests.conftest import git_cicd, github_actions
 from tests.test_workflow import TOOL, bare
 
 MERGE = ".github/workflows/git-cicd-merge.yml"
@@ -115,14 +115,14 @@ def test_effective_permissions_higher_level_wins(tool_repo):
     config = load(tool_repo, {"r": job(permissions={
         "contents": "read", "packages": "write"})})
     r = config["jobs"]["r"]
-    assert git_cicd.effective_permissions(r, "merge") == {
+    assert github_actions.effective_permissions(r, "merge") == {
         "contents": "write", "pull-requests": "write", "packages": "write"}
 
 
 def test_declaration_adding_nothing_holds_nothing(tool_repo):
     config = load(tool_repo, {"r": job(permissions={"contents": "read"})})
-    assert git_cicd.own_runner_jobs(config, "merge") == []
-    assert git_cicd.holds_nothing(config["jobs"]["r"], "merge")
+    assert github_actions.own_runner_jobs(config, "merge") == []
+    assert github_actions.holds_nothing(config["jobs"]["r"], "merge")
 
 
 def test_each_job_with_a_permission_or_a_secret_has_its_own(tool_repo):
@@ -133,7 +133,7 @@ def test_each_job_with_a_permission_or_a_secret_has_its_own(tool_repo):
         "c": job(permissions={"issues": "write"}),
         "s": job(secrets=["CICD_WRITE_TOKEN"]),
     })
-    assert git_cicd.own_runner_jobs(config, "merge") == ["a", "b", "c", "s"]
+    assert github_actions.own_runner_jobs(config, "merge") == ["a", "b", "c", "s"]
 
 
 def test_own_runner_jobs_only_hold_jobs_of_the_trigger(tool_repo):
@@ -141,10 +141,10 @@ def test_own_runner_jobs_only_hold_jobs_of_the_trigger(tool_repo):
         "m": job(permissions={"packages": "write"}, manual=False),
         "o": job(on=["open"], permissions={"packages": "read"}),
     })
-    assert git_cicd.own_runner_jobs(config, "merge") == ["m"]
-    assert git_cicd.own_runner_jobs(config, "manual") == ["o"]
-    assert git_cicd.own_runner_jobs(config, "open") == ["o"]
-    assert git_cicd.own_runner_jobs(config, "cron") == []
+    assert github_actions.own_runner_jobs(config, "merge") == ["m"]
+    assert github_actions.own_runner_jobs(config, "manual") == ["o"]
+    assert github_actions.own_runner_jobs(config, "open") == ["o"]
+    assert github_actions.own_runner_jobs(config, "cron") == []
 
 
 # ── generate ────────────────────────────────────────────────────────────────
@@ -226,10 +226,10 @@ def test_jobs_of_their_own_render_in_config_order(tool_repo):
 
 def test_a_template_without_a_run_job_gets_no_job_of_its_own(tool_repo):
     config = load(tool_repo, SIBLINGS)
-    assert git_cicd.render_workflow(config, TOOL, "x\n", "merge",
-                                    "+".join) == "x\n"
-    assert git_cicd.own_jobs_block(config, "x\n", "merge",
-                                   "+".join) == ""
+    assert github_actions.render_workflow(config, TOOL, "x\n", "merge",
+                                          "+".join) == "x\n"
+    assert github_actions.own_jobs_block(config, "x\n", "merge",
+                                         "+".join) == ""
 
 
 # ── decide ──────────────────────────────────────────────────────────────────
@@ -330,4 +330,4 @@ def test_an_included_jobs_permissions_give_it_its_own_runner(tool_repo):
         {"path": "shared/jobs.json",
          "jobs": {"inc": {"permissions": {"packages": "write"}}}}]})
     config = git_cicd.load_config(str(tool_repo.path))
-    assert git_cicd.own_runner_jobs(config, "merge") == ["own", "inc"]
+    assert github_actions.own_runner_jobs(config, "merge") == ["own", "inc"]
