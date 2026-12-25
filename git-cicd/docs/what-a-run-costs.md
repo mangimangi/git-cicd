@@ -13,6 +13,16 @@ one machine: see [Runner jobs](workflows.md#runner-jobs) for how `runner_jobs` s
 
 The two beside the jobs' own are the one that decides and the one that reports.
 
+## When a pull request is slow
+
+[`runner_jobs`](workflows.md#runner-jobs) trades time for machines:
+
+- `single`, the default, runs the needed jobs one after another on one machine (jobs that declare a secret or a
+  permission have [their own](workflows.md#runner-jobs)). The machine's start and the checkout are paid once, and the
+  pull request waits for the sum of the jobs.
+- `"runner_jobs": "per-job"` runs them side by side, each on a machine of its own. The pull request waits for its longest
+  job, and each job pays its own start, checkout and setup.
+
 ## What was measured
 
 On git-cicd's own runs, by adding up the billed minutes of every runner job:
@@ -30,6 +40,5 @@ On git-cicd's own runs, by adding up the billed minutes of every runner job:
 ## Which to choose
 
 - `single`, the default, where minutes are billed, or the jobs are short.
-- `per-job` where they are not billed (a public repository) and the time to a verdict matters: a run then takes as long
-  as its longest job.
+- `per-job` where they are not billed (a public repository) and the time to a verdict matters.
 - Give each job `paths`: a job that is not needed costs nothing in either.

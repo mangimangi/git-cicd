@@ -67,9 +67,9 @@ Push the branch and open the pull request: its run posts the verdict on the comm
 | [What a script is given](docs/scripts.md) | environment, exit codes, and no injection |
 | [The report and the verdict](docs/report.md) | the rows, the report, the status to wait on |
 | [The generated workflows](docs/workflows.md) | the files, their events, tokens and queues, and runner jobs |
-| [What a run costs](docs/what-a-run-costs.md) | billed runner minutes, in short |
+| [What a run costs](docs/what-a-run-costs.md) | billed minutes, and what to set when a pull request is slow: jobs one after another or side by side |
 | [Starting a job](docs/start.md) | by hand, from a script, in another repository, and who may |
-| [Checking locally](docs/check-locally.md) | `git-cicd check` and its options |
+| [Checking locally](docs/check-locally.md) | `git-cicd check`, its options, and checking only what changed since a commit that passed |
 | [A workspace](docs/workspace.md) | checking the hosts of many repositories |
 | [Reading GitHub's settings](docs/host-facts.md) | how each host fact is read, and the token it needs |
 | [Where GitHub is assumed](docs/platforms.md) | the runner and the host, and what another one would provide |
