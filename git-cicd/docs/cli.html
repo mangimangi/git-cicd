@@ -442,8 +442,9 @@ options:
                    origin/HEAD, else main)
   --source SOURCE  source branch (default: the current branch)
   --base BASE      base revision (default: origin/&lt;target&gt; if it exists, else
-                   &lt;target&gt;). With another commit the verdict covers only the
-                   changes from it; the report says so
+                   &lt;target&gt;). With another commit, an ancestor of the head,
+                   the verdict covers only the changes from it; the report
+                   says so, and what was compared when it is no ancestor
   --head HEAD      head revision (default: HEAD); the report names another
                    commit as it does for --base
   --job NAME       consider only this job; give it more than once for several
@@ -622,7 +623,7 @@ EXIT STATUS
 </code></pre>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.21.3</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.21.4</span></footer>
 </div>
 </body>
 </html>

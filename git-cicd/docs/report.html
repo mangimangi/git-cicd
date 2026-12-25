@@ -83,6 +83,10 @@ check</code> prints the same table locally. In it:</p>
   --base: this verdict covers only the changes from 01e4af2, so it is not the runner's for target main
   --any-target: branches were not applied, so this verdict is not the runner's for target main
   --force: branches and paths were not applied, so this verdict is not the one the runner would compute</code></p>
+<p>The line of <code>--base</code> is another one when the base is not an ancestor of the head, or is not a commit here:</p>
+<p><code>text
+  --base: fe791af is not an ancestor of the head, so this verdict covers the changes from their common ancestor 59c238b and is not the runner's for target main
+  --base: base '9bd27aa' is not a commit in this repository, so every job for target main was needed and this verdict is not the runner's</code></p>
 <p>A <code>--head</code> other than <code>HEAD</code> shares the line of <code>--base</code>. The defaults of both leave none.
 - <strong>Whether the generated workflows match the config.</strong>
 - <strong>The verdict.</strong></p>
@@ -110,7 +114,7 @@ check</code> prints the same table locally. In it:</p>
 <code>cron</code> there is a section and a verdict for each branch, then the run's.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.21.3</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.21.4</span></footer>
 </div>
 </body>
 </html>
