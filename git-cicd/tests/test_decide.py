@@ -288,6 +288,28 @@ def test_bad_base_forces_all(repo):
         assert jobs[name]["reason"].startswith("cannot compute the diff: base")
 
 
+@pytest.mark.parametrize("trigger, job", [("open", "test"),
+                                          ("merge", "release")])
+def test_an_unknown_diff_is_not_counted_as_no_files(repo, trigger, job):
+    """The reason is said once; the JSON has it too, and each job's own."""
+    setup_repo(repo)
+    args = ["decide", "--trigger", trigger, "--target", "main", "--source",
+            "feature", "--base", "1" * 40, "--head", "HEAD"]
+    result = repo.run(*args)
+    assert result.returncode == 0, result.stdout + result.stderr
+    why = f"base '{'1' * 40}' is not a commit in this repository"
+    lines = result.stdout.splitlines()
+    assert f"  changed files not known: {why}" in lines
+    assert f"  {job}: needed (cannot compute the diff)" in lines
+    assert result.stdout.count(why) == 1
+    assert "0 changed files" not in result.stdout
+    data = json.loads(repo.run(*args, "--json").stdout)
+    assert data["diff_error"] == why
+    assert data["changed_files"] == []
+    assert {j["name"]: j["reason"] for j in data["jobs"]}[job] == \
+        f"cannot compute the diff: {why}"
+
+
 def test_bad_head_forces_all(repo):
     base = setup_repo(repo)
     _, jobs = decide(repo, base, head="nope")

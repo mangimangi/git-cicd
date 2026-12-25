@@ -2,6 +2,12 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.21.4] - 2026-12-25
+
+### Fixed
+- `check --base` with a commit that is not an ancestor of the head names the common ancestor the comparison starts from; with a base or head that cannot be compared it says why and that every job was needed. Both said that the verdict covers only the changes from that commit (gcd-892c)
+- `decide` and `check` say `changed files not known: <why>` when the diff cannot be computed, where they printed `0 changed files`; the reason is said there once, and a job it forces says `cannot compute the diff`. `decide --json` gives it as `diff_error`, a field only such a decision has; the jobs' reasons there are the same (gcd-892c)
+
 ## [0.21.3] - 2026-12-25
 
 ### Fixed

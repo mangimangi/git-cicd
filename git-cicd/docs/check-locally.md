@@ -62,6 +62,20 @@ workflows match config
 PASSED - 1 of 2 jobs needed, 1 passed
 ```
 
+**The base must be an ancestor of the head**: otherwise, as after a rebase, the comparison starts at their common
+ancestor, so more may run than you meant and a change only the base had is not seen, and with a base that is not a commit
+here every job for the target is needed. The note says which:
+
+```text
+  2 changed files
+  --base: fe791af is not an ancestor of the head, so this verdict covers the changes from their common ancestor 59c238b and is not the runner's for target main
+```
+
+```text
+  changed files not known: base '9bd27aa' is not a commit in this repository
+  --base: base '9bd27aa' is not a commit in this repository, so every job for target main was needed and this verdict is not the runner's
+```
+
 **The base must be a commit whose own check ran and passed for the same target**; a failure from before it is not seen.
 Which commits passed is the caller's to record.
 
