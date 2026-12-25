@@ -54,7 +54,13 @@
 </code></pre>
 <p>and <a href="../../git-cicd/docs/config.html#regenerate">regenerate the workflows</a>.</p>
 <ul>
-<li><strong><code>CICD_WRITE_TOKEN</code> need not be set.</strong> Without it <code>check-version</code> only checks, also in a local <code>git-cicd check</code>.</li>
+<li><strong>The runner answers <code>check-version</code>, for the pull request.</strong> The job has
+  <a href="../../git-cicd/docs/check-locally.html#a-job-that-is-the-runners"><code>"local": false</code></a>, so a local <code>git-cicd check</code> never
+  runs it, and says so. It would answer wrongly in two cases: on a branch that goes into another one below <code>main</code>, whose
+  version is raised later, and with <code>--base &lt;commit that passed&gt;</code> after the raise, where the version is no higher than
+  that commit's.</li>
+<li><strong>To ask by hand</strong>, name the target's commit: <code>git-semver check-bump --base origin/main --no-fix</code>.</li>
+<li><code>CICD_WRITE_TOKEN</code> need not be set on the runner: without it the job only checks.</li>
 <li><strong>For another branch than <code>main</code></strong> give both <code>"branches"</code> in the line
   (<a href="../../git-cicd/docs/include.html#the-limit">The limit</a>).</li>
 <li><code>release</code> needs no added permission: on a merge the workflow's own token may already write tags and releases.</li>
@@ -62,7 +68,7 @@
 </ul>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-semver 0.10.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-semver 0.11.0</span></footer>
 </div>
 </body>
 </html>

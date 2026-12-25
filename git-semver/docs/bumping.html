@@ -33,8 +33,9 @@ and adds a changelog entry. It edits files and nothing else: commit them in the 
 here.</p>
 <p><code>git-semver check --since &lt;commit&gt;</code> only says whether a bump is needed: exit 0 when it is, 1 when not.</p>
 <h2 id="git-semver-check-bump">git-semver check-bump</h2>
-<p>The check of a pull request, the step of the shipped job <a href="jobs.html"><code>check-version</code></a>. For every component it compares
-the files changed since the branch left its target with the component's <code>files</code>:</p>
+<p>The check of a pull request, the step of the shipped job <a href="jobs.html"><code>check-version</code></a>, which only the runner runs. By
+hand: <code>git-semver check-bump --base origin/main --no-fix</code>. For every component it compares the files changed since the
+branch left its target with the component's <code>files</code>:</p>
 <table>
 <thead>
 <tr>
@@ -100,7 +101,7 @@ branches to be up to date before merging (<a href="releasing.html#what-the-host-
 the second one is checked again against the first.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-semver 0.10.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-semver 0.11.0</span></footer>
 </div>
 </body>
 </html>

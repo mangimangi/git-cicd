@@ -45,7 +45,8 @@ of <a href="config.html#a-job">a job</a> applies to it. Taken jobs follow the co
       &quot;on&quot;: [&quot;open&quot;], &quot;branches&quot;: [&quot;main&quot;],
       &quot;steps&quot;: [[&quot;.vendored/pkg/git-semver/git-semver&quot;, &quot;check-bump&quot;]],
       &quot;secrets&quot;: [&quot;CICD_WRITE_TOKEN&quot;],
-      &quot;manual&quot;: false
+      &quot;manual&quot;: false,
+      &quot;local&quot;: false
     }
   }
 }
@@ -98,7 +99,7 @@ the repository's name. <code>--job</code>, artifacts and results use the job's n
 <ul>
 <li><strong>An update cannot widen anything.</strong> A job that asks for more than its limit makes the config invalid, with the
   secret or permission named; widening the limit is an edit to the repository's own config.</li>
-<li><strong>A limit cannot change</strong> a job's <code>steps</code>, <code>setup</code>, <code>inputs</code> or <code>name</code>. A repository that needs other steps declares
+<li><strong>A limit cannot change</strong> a job's <code>steps</code>, <code>setup</code>, <code>inputs</code>, <code>name</code> or <code>local</code>. A repository that needs other steps declares
   its own job, with the shipped script as a step.</li>
 <li><code>"on": []</code> is refused on a job with <code>"manual": false</code>, which could then never run.</li>
 <li>Leaving <code>cron</code> out of <code>on</code> drops the file's schedule with it.</li>
@@ -152,7 +153,7 @@ minutes.</p>
 <a href="../../git-semver/docs/jobs.html">versions and releases</a>, <a href="../../git-docs/docs/publishing.html#in-ci">the documentation site</a>.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.22.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.23.0</span></footer>
 </div>
 </body>
 </html>

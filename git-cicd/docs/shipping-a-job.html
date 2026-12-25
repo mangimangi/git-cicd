@@ -37,6 +37,10 @@ one, each with its reason.</p>
   changelog says so.</li>
 <li><strong>A secret the job can do without locally is in <code>secrets_optional_locally</code>.</strong> Otherwise
   <a href="check-locally.html#a-secret-that-is-not-set">a local check</a> does not run the job where the secret is not set.</li>
+<li><strong>A job whose question is about the pull request itself has <code>"local": false</code></strong>, such as whether the version was raised
+  against the branch that releases. A local check has no pull request and may compare with another base or target, so it
+  leaves such a job <a href="check-locally.html#a-job-that-is-the-runners">to the runner</a>. Say in your documents how to ask by
+  hand. An include line cannot set the field, and git-cicd before 0.23.0 refuses it.</li>
 </ul>
 <h2 id="defaults-not-policy">Defaults, not policy</h2>
 <ul>
@@ -44,7 +48,7 @@ one, each with its reason.</p>
   include line overrides each. Say in your documents which <code>paths</code> to give.</li>
 <li><strong>Ship no schedule</strong>, unless the job is for a <a href="workspace.html">workspace</a>. A schedule costs every consumer runner time it
   did not choose; a workspace is one repository, set up to do such work.</li>
-<li><strong>Put nothing of one consumer in <code>steps</code>, <code>setup</code>, <code>inputs</code> or <code>name</code>.</strong> An include line cannot change these.</li>
+<li><strong>Put nothing of one consumer in <code>steps</code>, <code>setup</code>, <code>inputs</code>, <code>name</code> or <code>local</code>.</strong> An include line cannot change these.</li>
 </ul>
 <h2 id="what-a-step-may-use">What a step may use</h2>
 <ul>
@@ -75,7 +79,7 @@ one, each with its reason.</p>
 </ol>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.22.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.23.0</span></footer>
 </div>
 </body>
 </html>

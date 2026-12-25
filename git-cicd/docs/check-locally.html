@@ -144,7 +144,8 @@ the report name the secret, and the verdict does not fail for it, so a <code>PAS
 that job: the runner runs it. Set the secret in the environment to run it here.</p>
 <p>A job named with <code>--job</code> that is not run for this reason does fail the verdict: it was asked for, and nothing was
 checked.</p>
-<p>A job that can do its work here without the secret says so in its config:</p>
+<p>A job that can do its work here without the secret says so in its config. This one clones a private repository: the
+runner needs the token for that, and your machine has its own access to git:</p>
 <pre><code class="language-json">&quot;contract&quot;: {
   &quot;on&quot;: [&quot;open&quot;], &quot;branches&quot;: [&quot;main&quot;], &quot;steps&quot;: [&quot;ci/contract.sh&quot;],
   &quot;secrets&quot;: [&quot;CICD_READ_TOKEN&quot;],
@@ -153,6 +154,47 @@ checked.</p>
 </code></pre>
 <p><code>check</code> then runs it without the variable and says so. It must not lack any other secret it declares. The runner
 ignores the field.</p>
+<h2 id="a-job-that-is-the-runners">A job that is the runner's</h2>
+<p>Some jobs ask about the pull request itself, not about the files: was the version raised against the branch that
+releases? A local check has no pull request, so such a job says that it is the runner's:</p>
+<pre><code class="language-json">&quot;check-version&quot;: {
+  &quot;on&quot;: [&quot;open&quot;], &quot;branches&quot;: [&quot;main&quot;],
+  &quot;steps&quot;: [[&quot;.vendored/pkg/git-semver/git-semver&quot;, &quot;check-bump&quot;]],
+  &quot;secrets&quot;: [&quot;CICD_WRITE_TOKEN&quot;],
+  &quot;local&quot;: false
+}
+</code></pre>
+<p><code>check</code> <strong>never runs it</strong>, whatever the options and the secrets that are set. When the change needs it, its row and a
+line of the report say so, and the verdict does not fail for it:</p>
+<pre><code class="language-text">git-cicd report: scratch at d434875 (the change under test; a version below is its owner's last release)
+  Test / scratch:test                       passed  0.0s
+    Test / scratch@0.1.0:test:test.sh  passed  0.0s
+  Check Version / git-semver:check-version  not run locally (the job is the runner's)
+  Release / git-semver:release              not needed (not an open job)
+  --any-target: branches were not applied, so this verdict is not the runner's for target plan/x
+  not run locally, the job is the runner's: check-version
+workflows match config
+PASSED - 2 of 3 jobs needed, 1 passed, 1 not run locally
+</code></pre>
+<p>Named with <code>--job</code> it does fail the verdict, like a job whose secret is not set. The runner ignores the field.</p>
+<table>
+<thead>
+<tr>
+<td>Field</td>
+<td>For a job that</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>secrets_optional_locally</code></td>
+<td>can do its work here without a secret</td>
+</tr>
+<tr>
+<td><code>"local": false</code></td>
+<td>has no work to do here, with or without its secrets</td>
+</tr>
+</tbody>
+</table>
 <h2 id="the-result-for-a-program">The result for a program</h2>
 <p><code>--result PATH</code> writes what the check found as JSON, whenever it reaches a verdict: passed, failed or nothing run. What
 it prints and its exit status stay the same. A <code>PASSED</code> that is less than a full pass can be told from the file. This one
@@ -230,7 +272,7 @@ is from <code>check --base &lt;commit&gt; --result result.json</code>, where one
 </tr>
 <tr>
 <td><code>notes</code></td>
-<td>the notes of the report, as printed: a <code>--base</code> or <code>--head</code> other than the default, <code>--any-target</code>, <code>--force</code>, a secret not set. Empty for a check like the runner's</td>
+<td>the notes of the report, as printed: a <code>--base</code> or <code>--head</code> other than the default, <code>--any-target</code>, <code>--force</code>, a job not run locally, a job run without a secret. Empty for a check like the runner's</td>
 </tr>
 <tr>
 <td><code>jobs</code></td>
@@ -302,7 +344,7 @@ their wording may change.</p>
 </table>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.22.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.23.0</span></footer>
 </div>
 </body>
 </html>

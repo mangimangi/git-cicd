@@ -208,6 +208,12 @@ file never stops a run: the job whose <code>paths</code> match it <a href="when-
 <td>declared secrets a local check can do without (<a href="check-locally.html#a-secret-that-is-not-set">Checking locally</a>)</td>
 </tr>
 <tr>
+<td><code>local</code></td>
+<td>boolean</td>
+<td><code>true</code></td>
+<td><code>false</code>: the job is the runner's, and a local check never runs it (<a href="check-locally.html#a-job-that-is-the-runners">Checking locally</a>)</td>
+</tr>
+<tr>
 <td><code>permissions</code></td>
 <td>object</td>
 <td><code>{}</code></td>
@@ -254,7 +260,7 @@ file never stops a run: the job whose <code>paths</code> match it <a href="when-
 <p>Everything else is literal.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.22.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.23.0</span></footer>
 </div>
 </body>
 </html>
