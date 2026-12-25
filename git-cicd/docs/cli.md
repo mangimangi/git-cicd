@@ -457,8 +457,9 @@ options:
                    origin/HEAD, else main)
   --source SOURCE  source branch (default: the current branch)
   --base BASE      base revision (default: origin/<target> if it exists, else
-                   <target>). With another commit the verdict covers only the
-                   changes from it; the report says so
+                   <target>). With another commit, an ancestor of the head,
+                   the verdict covers only the changes from it; the report
+                   says so, and what was compared when it is no ancestor
   --head HEAD      head revision (default: HEAD); the report names another
                    commit as it does for --base
   --job NAME       consider only this job; give it more than once for several

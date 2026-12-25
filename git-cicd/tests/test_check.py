@@ -543,6 +543,100 @@ def test_the_notes_compose_in_a_fixed_order(project, increment, flags,
     assert notes_of(result.stdout) == [notes[f] for f in flags]
 
 
+def test_a_base_that_is_not_an_ancestor_names_where_the_comparison_starts(
+        project):
+    """The commit that passed was dropped from the branch: what is compared
+    starts where the two parted, and what only that commit had is not seen."""
+    parted = project.git("rev-parse", "HEAD")
+    project.git("checkout", "-q", "-b", "dropped")
+    project.write("docs/y.txt", "y\n")
+    dropped = project.commit("passed, then dropped")
+    project.git("checkout", "-q", "feature")
+    project.write("docs/z.txt", "z\n")
+    head = project.commit("instead of it")
+    short = [project.git("rev-parse", "--short", c)
+             for c in (dropped, parted, head)]
+    result = check(project, "--base", dropped)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert notes_of(result.stdout) == [
+        f"--base: {short[0]} is not an ancestor of the head, so this verdict "
+        f"covers the changes from their common ancestor {short[1]} and is "
+        "not the runner's for target main"]
+    assert "  1 changed file\n" in result.stdout
+    project.commit("later")
+    result = check(project, "--base", dropped, "--head", head)
+    assert notes_of(result.stdout) == [
+        f"--base and --head: {short[0]} is not an ancestor of the head, so "
+        f"this verdict covers the changes from their common ancestor "
+        f"{short[1]} to {short[2]} and is not the runner's for target main"]
+
+
+def move_main_on(project):
+    """main gets a commit the branch does not have; returns where they
+    parted."""
+    parted = project.git("rev-parse", "main")
+    project.git("checkout", "-q", "main")
+    project.write("docs/main.txt", "x\n")
+    project.commit("main moved on")
+    project.git("checkout", "-q", "feature")
+    return parted
+
+
+def test_no_note_at_a_default_base_that_is_not_an_ancestor(project):
+    move_main_on(project)
+    for base in ([], ["--base", "main"],
+                 ["--base", project.git("rev-parse", "main")]):
+        result = check(project, *base)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert notes_of(result.stdout) == []
+
+
+def test_another_head_names_where_the_comparison_starts(project, increment):
+    parted = move_main_on(project)
+    short = [project.git("rev-parse", "--short", c)
+             for c in (parted, increment)]
+    result = check(project, "--head", increment)
+    assert notes_of(result.stdout) == [
+        f"--head: this verdict covers only the changes from {short[0]} to "
+        f"{short[1]}, so it is not the runner's for target main"]
+
+
+def no_diff_note(flag, why):
+    return (f"{flag}: {why}, so every job for target main was needed and "
+            "this verdict is not the runner's")
+
+
+@pytest.mark.parametrize("flag, revision, why", [
+    ("--base", "nope", "base 'nope' is not a commit in this repository"),
+    ("--base", "1" * 40,
+     f"base '{'1' * 40}' is not a commit in this repository"),
+    ("--head", "nope", "head 'nope' is not a commit in this repository")])
+def test_a_revision_that_is_not_a_commit_is_noted(project, flag, revision,
+                                                  why):
+    result = check(project, flag, revision)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert notes_of(result.stdout) == [no_diff_note(flag, why)]
+    decision = result.stdout.split("==> ", 1)[0].splitlines()
+    assert f"  changed files not known: {why}" in decision
+    for name in ("first", "second", "docs"):
+        assert f"  {name}: needed (cannot compute the diff)" in decision
+    assert "0 changed files" not in result.stdout
+    assert "PASSED - 3 of 4 jobs needed, 3 passed" in result.stdout
+
+
+def test_a_base_without_a_common_ancestor_is_noted(project):
+    """A commit, but nothing to compare from: git's own reason is given."""
+    project.git("checkout", "-q", "--orphan", "unrelated")
+    base = project.commit("unrelated")
+    project.git("checkout", "-q", "feature")
+    head = project.git("rev-parse", "HEAD")
+    result = check(project, "--base", base)
+    assert result.returncode == 0, result.stdout + result.stderr
+    why = f"git diff failed: fatal: {base}...{head}: no merge base"
+    assert notes_of(result.stdout) == [no_diff_note("--base", why)]
+    assert f"  changed files not known: {why}\n" in result.stdout
+
+
 def test_another_head_is_noted(project, increment):
     short = [project.git("rev-parse", "--short", c)
              for c in ("main", increment)]
