@@ -16,7 +16,8 @@ one, each with its reason.
   adds a secret or a permission breaks every consumer until each widens its line: it is a breaking change, and its
   changelog says so.
 - **A secret the job can do without locally is in `secrets_optional_locally`.** Otherwise
-  [a local check](check-locally.md#a-secret-that-is-not-set) does not run the job where the secret is not set.
+  [a local check](check-locally.md#a-secret-that-is-not-set) does not run the job where the secret is not set. Leave it
+  out when the job's question is about the pull request itself: a local check may compare with another base or target.
 
 ## Defaults, not policy
 
