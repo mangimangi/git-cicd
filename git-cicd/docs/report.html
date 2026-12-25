@@ -29,7 +29,7 @@ no job's own check is a thing to require: a job that is not needed, or that shar
 <li>A run sets it to <strong>pending</strong> once it has checked out, and its last step to <strong>success</strong> or <strong>failure</strong>, with the
   verdict line as its description, failed jobs first.</li>
 <li>It is never green for a run that was cancelled, replaced or died. It stays pending, or fails.</li>
-<li>Before the host has created the run there is no status yet: treat an absent one like a pending one.</li>
+<li>Before the runner has created the run there is no status yet: treat an absent one like a pending one.</li>
 <li><strong>A pull request into a branch no <code>open</code> job names gets no run and no status.</strong> A tool that waits must first know
   whether a job names the target; <code>git-cicd decide</code> answers that offline.</li>
 </ul>
@@ -104,7 +104,7 @@ check</code> prints the same table locally. In it:</p>
 <code>cron</code> there is a section and a verdict for each branch, then the run's.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.21.1</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.21.2</span></footer>
 </div>
 </body>
 </html>

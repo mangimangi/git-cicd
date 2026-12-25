@@ -56,6 +56,35 @@
 </table>
 <p>The first line it prints is the target and where it came from. <strong>Name the target when the pull request does not go
 into the default branch</strong> (<code>--target plan/x</code>), or jobs meant for the default branch run.</p>
+<h2 id="checking-only-what-changed-since-a-commit-that-passed">Checking only what changed since a commit that passed</h2>
+<p>By default every check compares with the target, so once a branch changed one job's files, each later check runs that job
+again. After a commit that passed, name it as the base:</p>
+<pre><code class="language-bash">.vendored/pkg/git-cicd/git-cicd check --base &lt;commit that passed&gt;
+</code></pre>
+<p>Each job is then decided from the diff from that commit to the head, by the same rules as ever
+(<a href="when-a-job-runs.html#what-affects-a-job">What affects a job</a>): its <code>paths</code>, and <code>needs_nothing</code>. For example, <code>test-api</code>
+has the <code>paths</code> <code>api/**</code>, <code>test-web</code> has <code>web/**</code>, <code>docs/**</code> is in <code>needs_nothing</code>, and the branch has changed both
+<code>api/</code> and <code>web/</code>, and passed.</p>
+<p>The next commit changes only a file under <code>docs/</code>. With the commit before it as the base, no job runs:</p>
+<pre><code class="language-text">  1 changed files
+  test-api: not needed (only needs_nothing files changed)
+  test-web: not needed (only needs_nothing files changed)
+...
+PASSED - nothing was run: only needs_nothing files changed (run with --force to run them anyway)
+</code></pre>
+<p>The one after it changes only a file under <code>web/</code>. With the commit before it as the base, one job runs:</p>
+<pre><code class="language-text">  1 changed files
+  test-api: not needed (no changed file matches paths)
+  test-web: needed (1 changed file match paths)
+...
+PASSED - 1 of 2 jobs needed, 1 passed
+</code></pre>
+<p><strong>The verdict covers only that increment.</strong> The base must be a commit whose own check ran and passed for the same target;
+a failure from before it is not seen. Which commits passed is the caller's to record.</p>
+<p>git-cicd keeps no record of results. Which jobs it finds needed depends only on the tree, the base and the target, never
+on what ran on this machine before. That is what makes it, with the pull request's own base, the answer the runner gives.</p>
+<p>These jobs still run one after another here. To run a pull request's jobs side by side in CI, see
+<a href="what-a-run-costs.html#when-a-pull-request-is-slow">When a pull request is slow</a>.</p>
 <h2 id="options">Options</h2>
 <table>
 <thead>
@@ -83,16 +112,16 @@ into the default branch</strong> (<code>--target plan/x</code>), or jobs meant f
 </tr>
 </tbody>
 </table>
-<p><code>--any-target</code> and <code>--force</code> say in the report that the verdict is not the host's. When no job runs, the last line says
+<p><code>--any-target</code> and <code>--force</code> say in the report that the verdict is not the runner's. When no job runs, the last line says
 why and which option would run them.</p>
-<p><strong>A pull request into a branch no job names</strong> gets no verdict from the host. This checks it as if it went into a branch
+<p><strong>A pull request into a branch no job names</strong> gets no verdict from the runner. This checks it as if it went into a branch
 the jobs name:</p>
 <pre><code class="language-bash">.vendored/pkg/git-cicd/git-cicd check --target plan/x --any-target --setup
 </code></pre>
 <h2 id="a-secret-that-is-not-set">A secret that is not set</h2>
 <p>A needed job that declares a secret which is not set here is <strong>not run</strong>, whatever the options. Its row and a line of
 the report name the secret, and the verdict does not fail for it, so a <code>PASSED</code> with such a line says nothing about
-that job: the host runs it. Set the secret in the environment to run it here.</p>
+that job: the runner runs it. Set the secret in the environment to run it here.</p>
 <p>A job named with <code>--job</code> that is not run for this reason does fail the verdict: it was asked for, and nothing was
 checked.</p>
 <p>A job that can do its work here without the secret says so in its config:</p>
@@ -102,8 +131,8 @@ checked.</p>
   &quot;secrets_optional_locally&quot;: [&quot;CICD_READ_TOKEN&quot;]
 }
 </code></pre>
-<p><code>check</code> then runs it without the variable and says so. It must not lack any other secret it declares. The host ignores
-the field.</p>
+<p><code>check</code> then runs it without the variable and says so. It must not lack any other secret it declares. The runner
+ignores the field.</p>
 <h2 id="exit-status">Exit status</h2>
 <table>
 <thead>
@@ -129,7 +158,7 @@ the field.</p>
 </table>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.21.1</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.21.2</span></footer>
 </div>
 </body>
 </html>
