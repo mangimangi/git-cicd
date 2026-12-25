@@ -253,8 +253,8 @@ def load_adapter(kind, name):
         return _ADAPTER_MODULES[kind, name].ADAPTER
     installed = installed_adapters(kind)
     if name not in installed:
-        raise UsageError(f"no {kind} adapter {name!r} is installed "
-                         f"(installed: {', '.join(installed) or 'none'})")
+        raise UsageError(f"no {kind} adapter {name!r} is installed in "
+                         f"{adapter_directory(kind)} (installed: {', '.join(installed) or 'none'})")
     path = os.path.join(adapter_directory(kind), f"{name}.py")
     module = types.ModuleType(name)
     module.__file__ = path
@@ -298,6 +298,16 @@ def host_named(host):
     """The adapter of a host by its name in an address, or None."""
     return load_adapter("host", host) if host in installed_adapters("host") \
         else None
+
+
+def no_host_adapter(host):
+    """What a refusal says of a host without an adapter: the file that would
+    be it, and the adapters that are installed."""
+    names = installed_adapters("host")
+    path = os.path.join(adapter_directory("host"), f"{host}.py")
+    return (f"no host adapter for {host}: {path} does not exist ("
+            + (f"installed: {', '.join(names)}" if names else
+               "no host adapter is installed") + ")")
 
 
 def host_adapter(url):
@@ -2645,12 +2655,12 @@ def check(config, root, target=None, source=None, base=None, head=None,
     notes = decision["ignored"] = []
     if any_target:
         notes.append("--any-target: branches were not applied, so this "
-                     "verdict is not the host's for target "
+                     "verdict is not the runner's for target "
                      f"{target}")
     if force:
         notes.append(
             "--force: branches and paths were not applied, so this verdict "
-            "is not the one the host would compute")
+            "is not the one the runner would compute")
     left_out, without = {}, {}
     for name in needed_jobs(decision):
         declared = config["jobs"][name]
@@ -2901,10 +2911,8 @@ def start_run(root, job, repo=None, branch=None, inputs=None):
     host, path = location
     adapter = host_named(host)
     if adapter is None:
-        raise StartError(
-            f"git-cicd has no runner adapter for {host}, so it cannot start "
-            f"a run in {shown_url(repo)} (it can for: "
-            f"{', '.join(installed_adapters('host'))})")
+        raise StartError(f"{no_host_adapter(host)}, so git-cicd cannot start "
+                         f"a run in {shown_url(repo)}")
     token = platform_token(START_TOKEN_ENV)
     if not token:
         raise StartError(f"no token: {START_TOKEN_ENV} is not set (a git-cicd "
@@ -2923,7 +2931,7 @@ def start_run(root, job, repo=None, branch=None, inputs=None):
         raise StartError(str(e).replace(token, "***")) from None
     line = f"started {job} in {where} on {branch}"
     return line + (f": {watch}" if watch else
-                   " (the runner gave no link to the run)")
+                   " (the host gave no link to the run)")
 
 
 # ── Workspace: the repositories an owner manages ───────────────────────────
@@ -3392,10 +3400,11 @@ def adapter_for(url):
     none."""
     host = url_host(url)
     if host is None:
-        return Unknown(f"no host adapter for {url}")
+        return Unknown(f"{shown_url(url)} names no host, so no host adapter "
+                       "can read its facts")
     adapter = host_named(host)
     if adapter is None:
-        return Unknown(f"no host adapter for {host}")
+        return Unknown(no_host_adapter(host))
     return adapter
 
 
@@ -4098,9 +4107,12 @@ def current_run():
     if run is None:
         raise RunError(f"this is not a run ({words['run']} say which)")
     location = remote_location(run["repository"])
-    adapter = host_named(location[0]) if location else None
+    if location is None:
+        raise RunError(f"the run's repository {run['repository']} names no "
+                       "host (expected https://<host>/<path>)")
+    adapter = host_named(location[0])
     if adapter is None:
-        raise RunError(f"no host adapter for {run['repository']}")
+        raise RunError(no_host_adapter(location[0]))
     name = words["token"]
     token = (name, platform_token(name))
     if not token[1]:
@@ -4281,8 +4293,14 @@ HELP_VERSIONS = ("<version files>", "read for the version a row shows: "
                  "the repository's version file (version_file of "
                  ".vendored/configs/git-semver.json, default VERSION) or "
                  ".vendored/manifests/<vendor>.version for a vendor's step")
-HELP_USAGE = (2, "the config is invalid (one error per line) or the "
-              "command line is wrong")
+# An adapter that cannot be used is refused with 2 (load_adapter,
+# runner_adapter). A host that has none is the command's own 1, or a fact
+# unknown (3); report alone needs some host's, whatever the address.
+NO_RUNNER = "the runner adapter is missing, broken or not the only one"
+HELP_USAGE = (2, "the config is invalid (one error per line), the command "
+              f"line is wrong, or {NO_RUNNER}")
+HELP_ASKS_USAGE = (2, f"the command line is wrong, {NO_RUNNER}, or the host "
+                   "adapter is broken")
 def help_files():
     """The FILES of each command's --help."""
     words = runner_adapter()["words"]()
@@ -4340,7 +4358,9 @@ HELP_EXIT = {
                  (1, "what it checked failed: a blocking job, the "
                   "verdict, verify, a start, what a run asked of the host, or "
                   "a workspace difference"),
-                 HELP_USAGE,
+                 (2, "the config is invalid (one error per line), the command "
+                  "line is wrong, or an adapter the command cannot do without "
+                  "is missing or broken"),
                  (3, "workspace check: facts were unknown and nothing "
                   "else was found")],
     "validate": [(0, "the config is valid"), HELP_USAGE],
@@ -4349,30 +4369,32 @@ HELP_EXIT = {
                 (1, "a blocking job failed or could not run"), HELP_USAGE],
     "run-jobs": [(0, "the jobs ran, whatever their results (the report "
                   "gives the verdict)"),
-                 (2, "the decisions cannot be read, the config is invalid "
-                  "or the command line is wrong")],
+                 (2, "the decisions cannot be read, the config is invalid, "
+                  f"the command line is wrong, or {NO_RUNNER}")],
     "generate": [(0, "the workflows were written"), HELP_USAGE],
     "verify": [(0, "the workflows match the config"),
                (1, "a workflow differs, is missing or is not generated by "
                 "the config"), HELP_USAGE],
     "report": [(0, "the verdict passed"), (1, "the verdict failed"),
                (2, "the config is invalid (a failed verdict is written "
-                "first) or the command line is wrong")],
+                f"first), the command line is wrong, {NO_RUNNER}, or, with "
+                "--verdict-out, no host adapter is installed or the one "
+                "used is broken")],
     "post-status": [(0, "the status was set, or an open pull request owns "
                      "it"),
                     (1, "a status could not be set (the reason is printed)"),
-                    (2, "the command line is wrong")],
+                    HELP_ASKS_USAGE],
     "wait-turn": [(0, "no earlier run is unfinished"),
                   (1, "the runs could not be read (the reason is printed)"),
-                  (2, "the command line is wrong")],
+                  HELP_ASKS_USAGE],
     "read-role": [(0, "the role was read (empty: one git-cicd does not know)"),
                   (1, "it could not be read (the reason is printed)"),
-                  (2, "the command line is wrong")],
+                  HELP_ASKS_USAGE],
     "check": [(0, "the verdict passed"), (1, "the verdict failed"),
               HELP_USAGE],
     "start": [(0, "the run was started"),
               (1, "it could not be started (the reason is printed)"),
-              (2, "the command line is wrong")],
+              HELP_ASKS_USAGE],
 }
 
 
@@ -4524,7 +4546,7 @@ def build_parser():
                         "the verdict")
     p.add_argument("--any-target", action="store_true",
                    help="do not apply the jobs' branches, and decide the "
-                        "rest as the host does (trigger, paths, "
+                        "rest as the runner does (trigger, paths, "
                         "needs_nothing, what forces a job); the report says "
                         "so. With --job: only those jobs, decided so. With "
                         "--force: --force decides, it sets paths aside too")
@@ -4573,26 +4595,31 @@ FILES
       repository's default branch through git where "requirements" says
 """
 
-WORKSPACE_CHECK_EXIT = """\
+WORKSPACE_CHECK_EXIT = f"""\
 EXIT STATUS
   0  everything met, or nothing to check
   1  a difference or a conflict (also with some facts unknown)
-  2  a file or the command line is wrong
+  2  a file or the command line is wrong, or
+     {NO_RUNNER},
+     or a host adapter is broken
   3  facts were unknown and nothing else was found
 """
 
-WORKSPACE_LIST_EXIT = """\
+WORKSPACE_LIST_EXIT = f"""\
 EXIT STATUS
   0  the repositories were listed
-  2  a file or the command line is wrong
+  2  a file or the command line is wrong, or
+     {NO_RUNNER}
 """
 
-WORKSPACE_EXIT = """\
+WORKSPACE_EXIT = f"""\
 EXIT STATUS
   0  everything met or nothing to check (check), or the repositories were
      listed (list)
   1  check: a difference or a conflict (also with some facts unknown)
-  2  a file or the command line is wrong
+  2  a file or the command line is wrong, or
+     {NO_RUNNER},
+     or (check) a host adapter is broken
   3  check: facts were unknown and nothing else was found
 """
 

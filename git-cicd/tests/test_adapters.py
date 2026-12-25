@@ -130,8 +130,8 @@ def test_a_name_without_a_file(name, monkeypatch, capfd):
                         lambda: git_cicd.load_adapter("runner", name))
     assert git_cicd.main(["validate"]) == 2
     assert capfd.readouterr() == ("", (
-        f"git-cicd: no runner adapter {name!r} is installed "
-        "(installed: github-actions)\n"))
+        f"git-cicd: no runner adapter {name!r} is installed in "
+        f"{ROOT / 'runners'} (installed: github-actions)\n"))
 
 
 def test_no_adapter_is_installed(installed):
@@ -155,6 +155,110 @@ def test_no_host_is_installed(tmp_path, monkeypatch):
     assert git_cicd.host_named("github.com") is None
     with pytest.raises(git_cicd.UsageError, match="no host adapter is ins"):
         git_cicd.host_adapter("https://github.com/o/r")
+
+
+NOT_THERE = "no host adapter for github.com: {} does not exist (no host " \
+    "adapter is installed)"
+RUN = {"GITHUB_SERVER_URL": "https://github.com", "GITHUB_REPOSITORY": "o/r",
+       "GITHUB_RUN_ID": "7", "GITHUB_JOB": "run", "GITHUB_TOKEN": "hidden-value",
+       "CICD_ACTOR": "sam"}
+
+
+@pytest.fixture
+def no_host(installed):
+    """The scratch install without its host adapter's file; `missing` is
+    what a refusal says of it."""
+    path = installed.hosts / "github.com.py"
+    path.unlink()
+    installed.missing = NOT_THERE.format(path)
+    return installed
+
+
+def refused(result, code):
+    """The one line on stderr of a command that ends with `code`."""
+    assert (result.returncode, result.stdout) == (code, ""), result.stderr
+    line, = result.stderr.splitlines()
+    assert "None" not in line and ": )" not in line
+    return line
+
+
+def test_start_without_the_hosts_adapter(no_host):
+    start = ["start", "test", "--repo", "https://u:pw@github.com/o/r"]
+    said = " so git-cicd cannot start a run in https://github.com/o/r"
+    assert refused(no_host.run(*start), 1) == \
+        f"git-cicd start: {no_host.missing},{said}"
+    # with another host's file there, that one is named
+    shutil.copy2(STAND_INS / "hosts" / "forge.example.py", no_host.hosts)
+    assert refused(no_host.run(*start), 1) == (
+        "git-cicd start: no host adapter for github.com: "
+        f"{no_host.hosts / 'github.com.py'} does not exist (installed: "
+        f"forge.example),{said}")
+
+
+@pytest.mark.parametrize("command", [
+    ["post-status", "--trigger=merge", "--head=abc", "--pending"],
+    ["wait-turn", "--branch=main"], ["read-role"]], ids=lambda c: c[0])
+def test_a_step_without_the_hosts_adapter(no_host, command):
+    assert refused(no_host.run(*command, env=RUN), 1) == \
+        f"git-cicd {command[0]}: {no_host.missing}"
+    assert refused(no_host.run(*command, env=dict(
+        RUN, GITHUB_SERVER_URL="nowhere")), 1) == (
+        f"git-cicd {command[0]}: the run's repository nowhere/o/r names no "
+        "host (expected https://<host>/<path>)")
+
+
+@pytest.mark.parametrize("address", ["hosted", "local"])
+def test_workspace_check_without_the_hosts_adapter(no_host, address,
+                                                   tmp_path_factory):
+    """Its facts are unknown, exit 3. The repository is a local one; git
+    rewrites the hosted address to it."""
+    source = tmp_path_factory.mktemp("source")
+    env = {"GIT_CONFIG_COUNT": "1",
+           "GIT_CONFIG_KEY_0": f"url.{no_host.path}.insteadOf",
+           "GIT_CONFIG_VALUE_0": "https://github.com/o/r"}
+    no_host.commit("content")
+    url = "https://github.com/o/r" if address == "hosted" else \
+        f"file://{no_host.path}"
+    file = source / "workspace.json"
+    file.write_text(json.dumps({
+        "format": 1, "repositories": {"r": {"url": url}}, "policy": [
+            {"fact": "ci.schedules_enabled", "is": True, "why": "w"}]}))
+    result = no_host.run("workspace", "check", "--json", "--file", str(file),
+                         env=env)
+    assert result.returncode == 3, result.stdout + result.stderr
+    found, = json.loads(result.stdout)["repositories"][0]["results"]
+    assert found["reason"] == (
+        no_host.missing if address == "hosted" else
+        f"{url} names no host, so no host adapter can read its facts")
+
+
+def report_args(repo):
+    """A report's arguments; it needs a host adapter for its verdict file."""
+    base = repo.commit("base")
+    out = repo.path / ".git" / "out"
+    out.mkdir()
+    (out / "d.json").write_text(repo.run(
+        "decide", "--trigger=open", "--target=main", "--source=main",
+        f"--base={base}", f"--head={base}", "--json").stdout)
+    return ["report", f"--decisions={out / 'd.json'}", f"--results={out}",
+            f"--verdict-out={out / 'verdict'}"]
+
+
+def test_report_without_any_host_adapter(no_host):
+    result = no_host.run(*report_args(no_host))
+    assert result.returncode == 2
+    assert result.stderr == ("git-cicd: no host adapter is installed in "
+                             f"{no_host.hosts}\n")
+
+
+def test_a_broken_host_adapter_is_a_usage_failure(installed):
+    """Exit 2 where a missing one is 1, as docs/cli.md says."""
+    path = installed.hosts / "github.com.py"
+    path.write_text("ADAPTER = None\n")
+    said = f"git-cicd: the host adapter {path} has no mapping ADAPTER"
+    for command in (["start", "test", "--repo", "https://github.com/o/r"],
+                    ["wait-turn", "--branch=main"]):
+        assert refusal(installed.run(*command, env=RUN)) == said
 
 
 BROKEN = [

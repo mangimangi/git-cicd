@@ -118,7 +118,7 @@ def test_single_job_force_ignores_paths(project):
 
 
 FORCE_NOTE = ("--force: branches and paths were not applied, so this "
-              "verdict is not the one the host would compute")
+              "verdict is not the one the runner would compute")
 
 
 def test_without_force_branches_and_paths_bind(project):
@@ -350,7 +350,7 @@ def test_works_without_github_env(project):
 
 
 ANY_TARGET_NOTE = ("--any-target: branches were not applied, so this verdict "
-                   "is not the host's for target plan/x")
+                   "is not the runner's for target plan/x")
 PLAN = ["--target", "plan/x", "--base", "main"]
 
 

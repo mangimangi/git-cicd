@@ -28,11 +28,13 @@ checkout (`git-cicd/`) alike. An adapter's name is its file's name without `.py`
 - **The runner** is the one that is installed. Nothing in a repository chooses between two, so a second one is refused.
 - **The host** is the one named in the repository's address: `https://github.com/o/r` needs `hosts/github.com.py`.
   `start`, `workspace check` and the commands `post-status`, `wait-turn` and `read-role` refuse an address no adapter
-  knows. A status's text and git's credentials take the form of the first host installed, by name, there.
+  knows, and name the file that would be its adapter. A status's text and git's credentials take the form of the first host installed, by name, there.
 
 The interface is written once, in the table `INTERFACE` of the file `git-cicd`: for each kind, every function with what it
 is given and returns. A file that lacks one, or has one the table does not name, is refused when it is loaded: one line
-that names it, and exit code 2. So is a name without a file, with the adapters that are installed.
+that names it, and exit code 2. A runner that is missing, or not the only one, ends every command so. A host without an
+adapter is no error of the tool: `start` and the three commands end with 1, and `workspace check` reports the facts as
+unknown (3). Only `report --verdict-out` takes any host's, and ends with 2 when none is installed.
 
 ## Adding a runner or a host
 

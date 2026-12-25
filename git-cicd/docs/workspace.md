@@ -166,7 +166,7 @@ git-cicd workspace check [--file PATH] [--json]
 |---|---|
 | 0 | everything met, or nothing to check |
 | 1 | a difference or a conflict, whatever else is unknown |
-| 2 | a file or the command line is wrong |
+| 2 | a file or the command line is wrong, or [an adapter cannot be used](platforms.md#how-one-is-found) |
 | 3 | facts were unknown and nothing else was found |
 
 ### The JSON report

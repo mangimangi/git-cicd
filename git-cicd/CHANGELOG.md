@@ -2,6 +2,13 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.21.1] - 2026-12-25
+
+### Fixed
+- Without a host adapter for an address, `start`, `workspace check`, `post-status`, `wait-turn` and `read-role` say that it is the host's adapter that is missing, which file it would be, and which are installed; `start` called it a runner adapter and could end in an empty list. An address that names no host is said to be that (gcd-b0a4)
+- Messages that said "runner" for the host or the reverse: `start` without a link to the run, and the notes of `check --any-target` and `check --force` (gcd-b0a4)
+- `--help` says when a missing or broken adapter ends a command with exit code 2. The codes are the same (gcd-b0a4)
+
 ## [0.21.0] - 2026-12-24
 
 ### Changed

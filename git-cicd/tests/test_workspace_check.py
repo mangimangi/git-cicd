@@ -655,7 +655,8 @@ class TestHosts:
                                        **{"is": True})])
         code, data = run_json(capsys)
         assert code == 3
-        assert results(data)[0]["reason"] == f"no host adapter for {HOST}"
+        assert results(data)[0]["reason"] == \
+            git_cicd.no_host_adapter(HOST)
 
     def test_no_adapter_for_a_url_without_a_host(self, capsys, workspace,
                                                  make_source):
@@ -665,7 +666,7 @@ class TestHosts:
         code, data = run_json(capsys)
         assert code == 3
         assert results(data)[0]["reason"] == \
-            f"no host adapter for {src.url}"
+            f"{src.url} names no host, so no host adapter can read its facts"
 
 
 # ── The policy's statements, files and exit codes ──────────────────────────
