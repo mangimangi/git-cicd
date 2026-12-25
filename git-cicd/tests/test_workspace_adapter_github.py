@@ -104,7 +104,7 @@ class TestShape:
         assert git_cicd.adapter_for("git@github.com:owner/repo-a.git") is \
             adapter
         assert git_cicd.adapter_for("https://git.example/o/r") == \
-            git_cicd.Unknown("no host adapter for git.example")
+            git_cicd.Unknown(git_cicd.no_host_adapter("git.example"))
 
     @pytest.mark.parametrize("url,path", [
         ("https://github.com/owner/repo-a", "owner/repo-a"),
@@ -781,4 +781,4 @@ class TestCheckEndToEnd:
         assert git_cicd.main(["workspace", "check", "--json"]) == 3
         data = json.loads(capsys.readouterr().out)
         assert data["repositories"][0]["results"][0]["reason"] == \
-            "no host adapter for git.example"
+            git_cicd.no_host_adapter("git.example")

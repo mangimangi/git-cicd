@@ -69,4 +69,4 @@ the field.
 |---|---|
 | 0 | the verdict is `PASSED` |
 | 1 | the verdict is `FAILED` |
-| 2 | the config or the command line is wrong |
+| 2 | the config or the command line is wrong, or [the runner's adapter cannot be used](platforms.md#how-one-is-found) |

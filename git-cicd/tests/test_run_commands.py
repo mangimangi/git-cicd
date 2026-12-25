@@ -370,8 +370,9 @@ def test_a_role_is_read_of_someone_and_handed_on_when_asked(
     ("GITHUB_REPOSITORY", "", "this is not a run (GITHUB_SERVER_URL, "),
     ("GITHUB_RUN_ID", "x", "this is not a run"),
     ("GITHUB_SERVER_URL", "https://forge.example",
-     "no host adapter for https://forge.example/acme/web"),
-    ("GITHUB_SERVER_URL", "nowhere", "no host adapter for nowhere/acme/web")])
+     "no host adapter for forge.example: "),
+    ("GITHUB_SERVER_URL", "nowhere",
+     "the run's repository nowhere/acme/web names no host (")])
 def test_outside_a_run_it_knows_nothing_is_asked(host, cicd, monkeypatch,
                                                  name, value, said):
     monkeypatch.setenv(name, value)

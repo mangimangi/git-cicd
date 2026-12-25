@@ -83,5 +83,6 @@ class TestWorkspaceProcess:
         data = json.loads(result.stdout)
         [r] = data["repositories"][0]["results"]
         assert r["outcome"] == "unknown"
-        assert r["reason"] == f"no host adapter for {src.url}"
+        assert r["reason"] == (f"{src.url} names no host, so no host "
+                               "adapter can read its facts")
         assert "tok_SECRET_x" not in result.stdout + result.stderr
