@@ -125,6 +125,10 @@ on what ran on this machine before. That is what makes it, with the pull request
 <td><code>--force</code></td>
 <td>runs the <code>open</code> jobs (or those named with <code>--job</code>) whatever their <code>branches</code> and <code>paths</code> say</td>
 </tr>
+<tr>
+<td><code>--result PATH</code></td>
+<td>also writes the result to <code>PATH</code> as JSON (<a href="#the-result-for-a-program">below</a>)</td>
+</tr>
 </tbody>
 </table>
 <p><code>--any-target</code>, <code>--force</code>, and a <code>--base</code> or <code>--head</code> other than the default say in the
@@ -149,6 +153,130 @@ checked.</p>
 </code></pre>
 <p><code>check</code> then runs it without the variable and says so. It must not lack any other secret it declares. The runner
 ignores the field.</p>
+<h2 id="the-result-for-a-program">The result for a program</h2>
+<p><code>--result PATH</code> writes what the check found as JSON, whenever it reaches a verdict: passed, failed or nothing run. What
+it prints and its exit status stay the same. A <code>PASSED</code> that is less than a full pass can be told from the file. This one
+is from <code>check --base &lt;commit&gt; --result result.json</code>, where one job lacked its secret:</p>
+<pre><code class="language-json">{
+  &quot;verdict&quot;: &quot;passed&quot;,
+  &quot;line&quot;: &quot;PASSED - 2 of 4 jobs needed, 1 passed, 1 not run locally&quot;,
+  &quot;target&quot;: &quot;main&quot;,
+  &quot;base&quot;: &quot;b851f2b37a28c688600e9fef72884499d24d504e&quot;,
+  &quot;head&quot;: &quot;75511b559d81b0d32a9b305b87eb9f7e06253505&quot;,
+  &quot;notes&quot;: [
+    &quot;--base: this verdict covers only the changes from b851f2b, so it is not the runner's for target main&quot;,
+    &quot;not run locally, a declared secret is not set: contract (CICD_READ_TOKEN)&quot;
+  ],
+  &quot;jobs&quot;: [
+    {
+      &quot;name&quot;: &quot;check-docs&quot;,
+      &quot;needed&quot;: false,
+      &quot;reason&quot;: &quot;no changed file matches paths&quot;,
+      &quot;outcome&quot;: &quot;not needed&quot;,
+      &quot;blocking&quot;: true,
+      &quot;seconds&quot;: null
+    },
+    {
+      &quot;name&quot;: &quot;test-api&quot;,
+      &quot;needed&quot;: true,
+      &quot;reason&quot;: &quot;1 changed file matches paths&quot;,
+      &quot;outcome&quot;: &quot;passed&quot;,
+      &quot;blocking&quot;: true,
+      &quot;seconds&quot;: 0.001
+    },
+    {
+      &quot;name&quot;: &quot;contract&quot;,
+      &quot;needed&quot;: true,
+      &quot;reason&quot;: &quot;1 changed file matches paths&quot;,
+      &quot;outcome&quot;: &quot;not run locally&quot;,
+      &quot;blocking&quot;: true,
+      &quot;seconds&quot;: null,
+      &quot;not_run_reason&quot;: &quot;declared secret CICD_READ_TOKEN is not set&quot;
+    },
+    {
+      &quot;name&quot;: &quot;test-web&quot;,
+      &quot;needed&quot;: false,
+      &quot;reason&quot;: &quot;no changed file matches paths&quot;,
+      &quot;outcome&quot;: &quot;not needed&quot;,
+      &quot;blocking&quot;: false,
+      &quot;seconds&quot;: null
+    }
+  ]
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<td>Field</td>
+<td>What it holds</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>verdict</code></td>
+<td><code>passed</code> or <code>failed</code></td>
+</tr>
+<tr>
+<td><code>line</code></td>
+<td>the verdict's line, the last one the check prints</td>
+</tr>
+<tr>
+<td><code>target</code></td>
+<td>the target branch</td>
+</tr>
+<tr>
+<td><code>base</code>, <code>head</code></td>
+<td>the commits compared, in full; <code>null</code> when what was given is not a commit</td>
+</tr>
+<tr>
+<td><code>notes</code></td>
+<td>the notes of the report, as printed: a <code>--base</code> or <code>--head</code> other than the default, <code>--any-target</code>, <code>--force</code>, a secret not set. Empty for a check like the runner's</td>
+</tr>
+<tr>
+<td><code>jobs</code></td>
+<td>every declared job, in the config's order</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<td>Field of a job</td>
+<td>What it holds</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>name</code></td>
+<td>its name in the config</td>
+</tr>
+<tr>
+<td><code>needed</code>, <code>reason</code></td>
+<td>the decision, and why</td>
+</tr>
+<tr>
+<td><code>outcome</code></td>
+<td><code>passed</code>, <code>failed</code> (also a job that could not run, as when its setup failed), <code>not needed</code> or <code>not run locally</code></td>
+</tr>
+<tr>
+<td><code>not_run_reason</code></td>
+<td>why it was not run; only with <code>not run locally</code></td>
+</tr>
+<tr>
+<td><code>blocking</code></td>
+<td><code>false</code>: its failure does not fail the verdict</td>
+</tr>
+<tr>
+<td><code>seconds</code></td>
+<td>how long it took; <code>null</code> when it did not run</td>
+</tr>
+</tbody>
+</table>
+<p><strong>A caller may rely on every field above</strong> and on the words of <code>verdict</code> and <code>outcome</code>. Fields may be added; none is
+renamed or removed without a major version. The texts (<code>line</code>, <code>notes</code>, <code>reason</code>, <code>not_run_reason</code>) are for people, and
+their wording may change.</p>
+<p>An exit status of 2 means there is no verdict: nothing is written, and a file from an earlier check is left as it was.
+<code>PATH</code>'s directory must exist.</p>
 <h2 id="exit-status">Exit status</h2>
 <table>
 <thead>
@@ -168,13 +296,13 @@ ignores the field.</p>
 </tr>
 <tr>
 <td>2</td>
-<td>the config or the command line is wrong, or <a href="platforms.html#how-one-is-found">the runner's adapter cannot be used</a></td>
+<td>the config or the command line is wrong, the <code>--result</code> file cannot be written, or <a href="platforms.html#how-one-is-found">the runner's adapter cannot be used</a></td>
 </tr>
 </tbody>
 </table>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.21.4</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.22.0</span></footer>
 </div>
 </body>
 </html>

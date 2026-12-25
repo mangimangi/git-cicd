@@ -36,7 +36,7 @@
 }
 </code></pre>
 <p><code>git-cicd validate</code> prints every error on a line of its own, naming the job and the reason, and exits 2. Every other
-command refuses an invalid config the same way.</p>
+command refuses an invalid config the same way, but for <a href="#files-that-need-no-job">one rule about files</a>.</p>
 <p><a id="regenerate"></a><strong>After changing the config, run <code>.vendored/pkg/git-cicd/git-cicd generate</code> and commit what it
 writes and removes under <code>.github/workflows/</code>, in the same pull request.</strong> Not every change alters a workflow
 (<a href="workflows.html#what-varies-with-the-config">what does</a>), but running it is always right: the verdict fails while the
@@ -68,7 +68,7 @@ workflows do not match the config, and CI cannot write them itself.</p>
 <td><code>needs_nothing</code></td>
 <td>patterns</td>
 <td><code>[]</code></td>
-<td>files that need no job: documents, tracker records</td>
+<td>files that need no job: documents, tracker records. No job's <code>paths</code> may match them (<a href="#files-that-need-no-job">below</a>)</td>
 </tr>
 <tr>
 <td><code>runner_jobs</code></td>
@@ -109,6 +109,21 @@ workflows do not match the config, and CI cannot write them itself.</p>
 </tbody>
 </table>
 <p>Any other key is refused, <code>_comment</code> keys too.</p>
+<h3 id="files-that-need-no-job">Files that need no job</h3>
+<p>A pattern of <code>needs_nothing</code> must not match a file that a job's <code>paths</code> match. <code>git-cicd validate</code> refuses a config where
+a tracked file (<code>git ls-files</code>) matches both, with one error for each such job, also one
+<a href="include.html">taken from a file</a>, with the <code>paths</code> it has here:</p>
+<pre><code class="language-text">job docs: 2 tracked files match both needs_nothing (&quot;docs/**&quot;) and the job's paths (&quot;docs/*.md&quot;): docs/config.md, docs/start.md; narrow one of the two
+</code></pre>
+<ul>
+<li><strong>To fix it, narrow one of the two patterns</strong>: <code>needs_nothing</code> when the job does read the file, the job's <code>paths</code> when
+  it does not.</li>
+<li><strong><code>paths: ["**"]</code> beside any <code>needs_nothing</code></strong> is the plain case. Drop <code>paths</code>: a job without it is affected by any
+  change outside <code>needs_nothing</code>, which decides the same for that job. The other jobs may run more often: a file that only
+  <code>**</code> covered is then <a href="when-a-job-runs.html#what-affects-a-job">in no job's <code>paths</code></a>.</li>
+</ul>
+<p>Only <code>validate</code> lists files, once the rest of the config is valid. No other command refuses a config for this, so adding a
+file never stops a run: the job whose <code>paths</code> match it <a href="when-a-job-runs.html#what-affects-a-job">is needed</a>.</p>
 <h2 id="a-job">A job</h2>
 <table>
 <thead>
@@ -239,7 +254,7 @@ workflows do not match the config, and CI cannot write them itself.</p>
 <p>Everything else is literal.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.21.4</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.22.0</span></footer>
 </div>
 </body>
 </html>

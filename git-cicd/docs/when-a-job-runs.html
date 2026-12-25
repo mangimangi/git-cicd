@@ -70,11 +70,17 @@ Both paths of a rename count. Rules are tried in this order, and the first that 
    file, or that are <a href="include.html">taken from the file</a>.</li>
 <li><strong>A changed file is in no job's <code>paths</code></strong> and not in <code>needs_nothing</code>: every job, because nothing says the file does
    not matter.</li>
-<li><strong>A changed file matches the job's <code>paths</code>.</strong> A job without <code>paths</code> is affected by any change outside
+<li><strong>A changed file matches the job's <code>paths</code></strong>, also when <code>needs_nothing</code> matches the file too. A job without <code>paths</code> is affected by any change outside
    <code>needs_nothing</code>.</li>
 </ol>
 <p>A change that cannot be computed, or is empty, affects every job. The trigger and <code>branches</code> always bind.</p>
-<p>A file in <code>needs_nothing</code> never makes a job needed, unless rule 1 or 2 holds for it.</p>
+<p>A file in <code>needs_nothing</code> makes a job needed only by rule 1 or 2, or when the job's own <code>paths</code> match it. The config then
+contradicts itself: one list says the job reads the file, the other that no job does. The job runs, no other job does for
+that file, and the reason says so:</p>
+<pre><code class="language-text">  docs: needed (1 changed file matches paths and also needs_nothing: the job's paths win)
+</code></pre>
+<p><a href="config.html#files-that-need-no-job"><code>validate</code> refuses such a config</a>; a run does not. For a job without <code>paths</code>,
+<code>needs_nothing</code> is the only statement: git-cicd cannot know what a script opens.</p>
 <h2 id="example-a-pull-request-that-updates-a-tool">Example: a pull request that updates a tool</h2>
 <p>An update of a vendored tool changes files under <code>.vendored/</code>, among them its <code>jobs.json</code>, and perhaps the generated
 workflows. With this config:</p>
@@ -129,7 +135,7 @@ workflows. With this config:</p>
 has <code>paths</code>. Without the first, rule 3 runs every job.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.21.4</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.22.0</span></footer>
 </div>
 </body>
 </html>
