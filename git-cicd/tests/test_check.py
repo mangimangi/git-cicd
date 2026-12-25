@@ -1,6 +1,7 @@
 """Tests for git-cicd check: decide, run and report locally."""
 
 import json
+import re
 
 import pytest
 
@@ -1057,3 +1058,141 @@ def test_the_printed_line_names_the_guessed_source(project, tmp_path,
     project.git("checkout", "-q", "feature")
     assert git_cicd.check_target(root, "feature") == (
         "main", "the remote default branch (origin/HEAD)")
+
+
+# --result: the check's result as JSON, for a program (gcd-e266).
+
+def result_of(project, tmp_path, *args, **env):
+    """(the completed check, the JSON it wrote)."""
+    path = tmp_path / "result.json"
+    path.unlink(missing_ok=True)
+    result = check(project, "--result", str(path), *args, **env)
+    assert path.is_file(), result.stdout + result.stderr
+    return result, json.loads(path.read_text())
+
+
+def outcomes(data):
+    return {j["name"]: j["outcome"] for j in data["jobs"]}
+
+
+def test_result_of_a_pass(project, tmp_path):
+    result, data = result_of(project, tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    ran = data["jobs"][:2]
+    assert all(isinstance(j.pop("seconds"), float) for j in ran)
+    needed = {"needed": True, "reason": "1 changed file matches paths",
+              "outcome": "passed", "blocking": True}
+    left = {"needed": False, "outcome": "not needed", "blocking": True,
+            "seconds": None}
+    assert data == {
+        "verdict": "passed",
+        "line": "PASSED - 2 of 4 jobs needed, 2 passed",
+        "target": "main",
+        "base": project.git("rev-parse", "main"),
+        "head": project.git("rev-parse", "HEAD"),
+        "notes": [],
+        "jobs": [
+            {"name": "first", **needed},
+            {"name": "second", **needed},
+            {"name": "docs", "reason": "no changed file matches paths",
+             **left},
+            {"name": "release", "reason": "not an open job", **left}]}
+    assert result.stdout.splitlines()[-1] == data["line"]
+
+
+def test_result_changes_nothing_else(project, tmp_path):
+    def text(result):
+        return re.sub(r"\d+\.\d+s", "TIME", result.stdout)
+
+    before = check(project)
+    after, _ = result_of(project, tmp_path)
+    assert text(after) == text(before)
+    assert (after.returncode, after.stderr) == (before.returncode,
+                                                before.stderr)
+
+
+@pytest.mark.parametrize("blocking", [True, False])
+def test_result_of_a_failure(project, tmp_path, blocking):
+    """A job whose setup fails could not run: a failure to a program too."""
+    path = project.path / ".vendored/configs/git-cicd.json"
+    config = json.loads(path.read_text())
+    config["jobs"]["first"].update(setup="ci/fail.sh", blocking=blocking)
+    config["jobs"]["second"].update(steps=["ci/fail.sh"], blocking=blocking)
+    project.config(config)
+    project.run("generate")
+    project.commit("failing jobs")
+    result, data = result_of(project, tmp_path, "--setup")
+    assert result.returncode == (1 if blocking else 0), result.stdout
+    assert data["verdict"] == ("failed" if blocking else "passed")
+    assert data["line"] == result.stdout.splitlines()[-1]
+    assert "1 failed, 1 could not run" in data["line"]
+    assert outcomes(data) == {"first": "failed", "second": "failed",
+                              "docs": "passed", "release": "not needed"}
+    assert [j["blocking"] for j in data["jobs"]] == [blocking, blocking,
+                                                     True, True]
+
+
+def test_result_of_a_job_not_run_locally(project, tmp_path):
+    """It is told from a full pass; so is a job run without a secret."""
+    declare(project, second=["CICD_READ_TOKEN"])
+    result, data = result_of(project, tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert data["verdict"] == "passed"
+    assert data["notes"] == ["not run locally, a declared secret is not set: "
+                             "second (CICD_READ_TOKEN)"]
+    second = data["jobs"][1]
+    assert second["needed"] is True
+    assert second["outcome"] == "not run locally"
+    assert second["not_run_reason"] == \
+        "declared secret CICD_READ_TOKEN is not set"
+    assert second["seconds"] is None
+    assert not any("not_run_reason" in j for j in data["jobs"]
+                   if j["name"] != "second")
+    result, data = result_of(project, tmp_path, "--job", "second")
+    assert result.returncode == 1
+    assert data["verdict"] == "failed"
+    assert outcomes(data)["second"] == "not run locally"
+
+
+def test_result_holds_the_note_of_a_base(project, increment, tmp_path):
+    result, data = result_of(project, tmp_path, "--base", increment)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert data["base"] == project.git("rev-parse", increment)
+    assert data["notes"] == notes_of(result.stdout)
+    assert data["notes"][0].startswith(
+        "--base: this verdict covers only the changes from ")
+
+
+def test_result_of_a_base_that_is_not_a_commit(project, tmp_path):
+    """base is a commit or null; the note says what was given."""
+    _, data = result_of(project, tmp_path, "--base", "nowhere")
+    assert data["base"] is None
+    assert data["head"] == project.git("rev-parse", "HEAD")
+    assert "base 'nowhere' is not a commit" in data["notes"][0]
+
+
+def test_result_when_nothing_was_run(project, tmp_path):
+    project.git("checkout", "-q", "-b", "notes", "main")
+    project.write("notes.md", "x\n")
+    project.commit("only needs_nothing")
+    result, data = result_of(project, tmp_path)
+    assert result.returncode == 0
+    assert logged(project) == []
+    assert data["verdict"] == "passed"
+    assert data["line"].startswith("PASSED - nothing was run: only ")
+    assert set(outcomes(data).values()) == {"not needed"}
+
+
+def test_no_result_without_a_verdict(project, tmp_path):
+    path = tmp_path / "result.json"
+    result = check(project, "--result", str(path), "--job", "nothing")
+    assert result.returncode == 2
+    assert not path.exists()
+
+
+def test_a_result_that_cannot_be_written_is_an_error(project, tmp_path):
+    path = tmp_path / "missing" / "result.json"
+    result = check(project, "--result", str(path))
+    assert result.returncode == 2
+    assert result.stderr == (f"git-cicd: cannot write the result to {path}: "
+                             "No such file or directory\n")

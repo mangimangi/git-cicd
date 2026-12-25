@@ -2,6 +2,18 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.22.0] - 2026-12-25
+
+### Upgrading
+- `validate` refuses a config where a tracked file matches both `needs_nothing` and a job's `paths`. Run it after the update; for each job it names, narrow one of the two patterns. For `"paths": ["**"]` beside any `needs_nothing`, drop `paths` ([how](docs/config.md#files-that-need-no-job)). No other command refuses such a config
+
+### Changed
+- A changed file that matches `needs_nothing` and a job's `paths` makes that job needed, on `open` and `merge`, and the reason names both lists. The file was left out before the `paths` were looked at, so the job was silently not run. A job without `paths` decides as before (gcd-e266)
+
+### Added
+- `validate` refuses a config where a tracked file matches `needs_nothing` and a job's `paths`, included jobs too: one error per job, with the patterns and the files (gcd-e266)
+- `check --result PATH` writes the result as JSON: the verdict and its line, target, base and head, the notes, and each job's outcome, so that a program can tell a full pass from one where a job was not run locally or `--base` narrowed the comparison ([the file](docs/check-locally.md#the-result-for-a-program)) (gcd-e266)
+
 ## [0.21.4] - 2026-12-25
 
 ### Fixed

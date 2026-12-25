@@ -1187,6 +1187,44 @@ def changed_files(root, base, head):
     return [f for f in out.split("\0") if f], None
 
 
+def tracked_files(root):
+    """The files git tracks in the tree (its index), each once; none where
+    root is not in a git repository. A git that cannot list them is an
+    error, never an empty list."""
+    if git("rev-parse", "--git-dir", cwd=root).returncode != 0:
+        return []
+    result = subprocess.run(["git", "ls-files", "-z"], cwd=root,
+                            capture_output=True)
+    if result.returncode != 0:
+        why = result.stderr.decode("utf-8", "replace").split("\n")[0]
+        raise ConfigError([f"config: cannot list the tracked files: {why}"])
+    out = result.stdout.decode("utf-8", "surrogateescape")
+    return list(dict.fromkeys(f for f in out.split("\0") if f))
+
+
+def contradictions(config, files):
+    """One error per job whose paths match a file needs_nothing matches too:
+    one list says the job reads it, the other that no job does. It names the
+    patterns of each list that match such a file, and the files."""
+    nothing = [f for f in files if match_any(config["needs_nothing"], f)]
+    errors = []
+    for name, job in config["jobs"].items():
+        both = [f for f in nothing if match_any(job["paths"] or [], f)]
+        if not both:
+            continue
+        ours, theirs = (
+            ", ".join(json.dumps(p, ensure_ascii=False) for p in patterns
+                      if any(match(p, f) for f in both))
+            for patterns in (config["needs_nothing"], job["paths"]))
+        included = job.get("included_from")
+        errors.append(
+            f"job {name}{f' (taken from {included})' if included else ''}: "
+            + counted(len(both), "tracked file matches", "tracked files match")
+            + f" both needs_nothing ({ours}) and the job's paths ({theirs}): "
+            + _name_files(both, 3) + "; narrow one of the two")
+    return errors
+
+
 def _norm(path):
     return os.path.normpath(path).replace(os.sep, "/")
 
@@ -1391,8 +1429,10 @@ def decide(config, root, trigger, target, source, base, head, files=None,
     forces every job: no changed files, a diff that cannot be computed, or a
     changed file in no job's paths and not in needs_nothing. A job nothing
     forces is decided by needs_nothing and its paths, over all the changed
-    files, those that force another job included. When the diff cannot be
-    computed the record says why in diff_error, which it otherwise lacks."""
+    files, those that force another job included. A file in both lists makes
+    the job whose paths match it needed, and no other: its paths win. When the
+    diff cannot be computed the record says why in diff_error, which it
+    otherwise lacks."""
     check_trigger(trigger)
     if trigger == "manual":
         return decide_manual(config, target, source, base, head, job)
@@ -1424,6 +1464,7 @@ def decide(config, root, trigger, target, source, base, head, files=None,
     decisions = []
     for name, job in config["jobs"].items():
         forced = forced_reason(job, files or [], config_paths) or force
+        hits = [f for f in files or [] if match_any(job["paths"] or [], f)]
         if trigger not in job["on"]:
             needed, reason = False, (
                 f"not {'an' if trigger == 'open' else 'a'} {trigger} job")
@@ -1431,6 +1472,15 @@ def decide(config, root, trigger, target, source, base, head, files=None,
             needed, reason = False, f"target {target} does not match branches"
         elif forced:
             needed, reason = True, forced
+        elif hits:
+            needed = True
+            reason = counted(len(hits), "changed file matches paths",
+                             "changed files match paths")
+            both = sum(match_any(needs_nothing, f) for f in hits)
+            if both:
+                reason += (" and" if both == len(hits)
+                           else f", {both} of them") + (
+                    " also needs_nothing: the job's paths win")
         elif not relevant:
             needed, reason = False, "only needs_nothing files changed"
         elif job["paths"] is None:
@@ -1438,13 +1488,7 @@ def decide(config, root, trigger, target, source, base, head, files=None,
             reason = (counted(len(relevant), "changed file", "changed files")
                       + " outside needs_nothing (the job has no paths)")
         else:
-            hits = [f for f in relevant if match_any(job["paths"], f)]
-            if hits:
-                needed = True
-                reason = counted(len(hits), "changed file matches paths",
-                                 "changed files match paths")
-            else:
-                needed, reason = False, "no changed file matches paths"
+            needed, reason = False, "no changed file matches paths"
         decisions.append({"name": name, "title": job["title"],
                           "needed": needed, "reason": reason,
                           "blocking": job["blocking"]})
@@ -2668,9 +2712,11 @@ def increment_note(root, target, base, head, diff_error):
 
 
 def check(config, root, target=None, source=None, base=None, head=None,
-          job=None, force=False, setup=False, any_target=False):
+          job=None, force=False, setup=False, any_target=False,
+          result_path=None):
     """Decide, run the needed jobs one after another, report. Return the
-    exit code (0 passed, 1 failed).
+    exit code (0 passed, 1 failed). result_path names a file the result is
+    written to as JSON (check_result).
 
     job is None (every job) or a list of job names (exactly those are
     considered). With force, every considered job of the open trigger runs
@@ -2691,8 +2737,10 @@ def check(config, root, target=None, source=None, base=None, head=None,
           f"or set {TARGET_ENV} to name another)", flush=True)
     base = base or default_base(root, target)
     head = head or "HEAD"
-    base_sha = resolve_commit(root, base) or base
-    head_sha = resolve_commit(root, head) or head
+    base_commit = resolve_commit(root, base)
+    head_commit = resolve_commit(root, head)
+    base_sha = base_commit or base
+    head_sha = head_commit or head
 
     files, diff_error = changed_files(root, base_sha, head_sha)
     decision = decide(config, root, "open", target, source, base_sha,
@@ -2746,11 +2794,43 @@ def check(config, root, target=None, source=None, base=None, head=None,
         if name in without:
             results[name]["optional_locally"] = True
     print("", flush=True)
-    passed, _ = report(config, root, decision, results,
-                       setup_note=not setup, local=True,
-                       named_out={n: names for n, names in left_out.items()
-                                  if n in selected})
+    rows = []
+    passed, verdict = report(config, root, decision, results,
+                             setup_note=not setup, rows_out=rows, local=True,
+                             named_out={n: names
+                                        for n, names in left_out.items()
+                                        if n in selected})
+    if result_path:
+        result = check_result(passed, verdict, target, base_commit,
+                              head_commit, decision, rows)
+        try:
+            with open(result_path, "w", encoding="utf-8") as f:
+                json.dump(result, f, indent=2)
+                f.write("\n")
+        except OSError as e:
+            raise UsageError(f"cannot write the result to {result_path}: "
+                             f"{e.strerror}")
     return 0 if passed else 1
+
+
+def check_result(passed, verdict, target, base, head, decision, rows):
+    """The result of a local check for a program (check --result), from the
+    decision and the report's rows. Callers rely on these fields: one may be
+    added; to rename or remove one takes a major version. base and head are
+    None when what was given is not a commit."""
+    jobs = []
+    for d, row in zip(decision["jobs"], rows):
+        state = row["state"]
+        job = {"name": d["name"], "needed": d["needed"],
+               "reason": d["reason"],
+               "outcome": "failed" if state == "could not run" else state,
+               "blocking": row["blocking"], "seconds": row["seconds"]}
+        if state == NOT_RUN_LOCALLY:
+            job["not_run_reason"] = row["detail"]
+        jobs.append(job)
+    return {"verdict": "passed" if passed else "failed", "line": verdict,
+            "target": target, "base": base, "head": head,
+            "notes": decision["ignored"], "jobs": jobs}
 
 
 def nothing_run_reason(decision):
@@ -3962,7 +4042,13 @@ def _workspace_fail(args, message):
 # ── Commands ────────────────────────────────────────────────────────────────
 
 def cmd_validate(args, root):
+    """Load the config and hold it against the tracked files. Only here: a
+    run is never refused because a file was added (decide has a rule for a
+    file in both lists)."""
     config = load_config(root, args.config)
+    errors = contradictions(config, tracked_files(root))
+    if errors:
+        raise ConfigError(errors)
     print("config ok: " + counted(len(config["jobs"]), "job", "jobs"))
     return 0
 
@@ -4289,7 +4375,7 @@ def cmd_check(args, root):
     return check(config, root, target=args.target, source=args.source,
                  base=args.base, head=args.head, job=args.job,
                  force=args.force, setup=args.setup,
-                 any_target=args.any_target)
+                 any_target=args.any_target, result_path=args.result)
 
 
 def add_change_args(p, required=True):
@@ -4365,7 +4451,9 @@ def help_files():
         "git-cicd": [HELP_CONFIG, HELP_INCLUDES, workflows,
                      (WORKSPACE_FILE, "the workspace file of workspace check "
                       "and workspace list")],
-        "validate": [HELP_CONFIG, HELP_INCLUDES],
+        "validate": [HELP_CONFIG, HELP_INCLUDES,
+                     ("<tracked files>", "their names, as git ls-files lists "
+                      "them")],
         "decide": [HELP_CONFIG, HELP_INCLUDES,
                    ("--changed-files-out PATH", "written: the changed files, "
                     "one per line"),
@@ -4401,7 +4489,9 @@ def help_files():
         "read-role": [(words["outputs"], "appended to when set: the role, as "
                        "the step output role")],
         "check": [HELP_CONFIG, HELP_INCLUDES, workflows, HELP_STEPS,
-                  HELP_VERSIONS],
+                  HELP_VERSIONS,
+                  ("--result PATH", "written: the check's result as JSON, "
+                   "when there is a verdict")],
         "start": [("(none)", "reads no file of the repository: the target and "
                    "its default branch are asked of git (another "
                    "repository's with the token); the token is "
@@ -4478,7 +4568,9 @@ def build_parser():
         p.set_defaults(func=func)
         return p
 
-    add("validate", cmd_validate, "load and validate the config")
+    add("validate", cmd_validate, "load and validate the config, and refuse "
+        "one where a tracked file matches both needs_nothing and a job's "
+        "paths")
 
     p = add("decide", cmd_decide, "decide which jobs a change needs")
     add_change_args(p, required=False)
@@ -4621,6 +4713,9 @@ def build_parser():
                         "verdict only for a job named with --job")
     p.add_argument("--setup", action="store_true",
                    help="run setup scripts (they install things for real)")
+    p.add_argument("--result", metavar="PATH",
+                   help="write the check's result JSON to PATH: the verdict, "
+                        "what was compared, the notes, and each job's outcome")
 
     p = sub.add_parser(
         "start", help="start a job's manual run in this repository or "

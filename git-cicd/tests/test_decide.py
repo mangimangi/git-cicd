@@ -263,19 +263,59 @@ def test_only_needs_nothing_files(repo):
         assert jobs[name]["reason"] == "only needs_nothing files changed"
 
 
-def test_needs_nothing_file_does_not_make_job_needed(repo):
-    base = setup_repo(repo, jobs={
-        "docs": {"on": ["open"], "branches": ["**"], "paths": ["docs/**"],
-                 "steps": ["ci/test.sh"]},
-        "test": {"on": ["open"], "branches": ["**"], "paths": ["src/**"],
-                 "steps": ["ci/lint.sh"]},
+PATHS_WIN = " also needs_nothing: the job's paths win"
+
+
+def both_lists(repo):
+    """docs/** is in needs_nothing and in the paths of the job docs."""
+    return setup_repo(repo, jobs={
+        "docs": {"on": ["open", "merge"], "branches": ["**"],
+                 "paths": ["docs/**", "site/**"], "steps": ["ci/test.sh"]},
+        "test": {"on": ["open", "merge"], "branches": ["**"],
+                 "paths": ["src/**"], "steps": ["ci/lint.sh"]},
+        "all": {"on": ["open", "merge"], "branches": ["**"],
+                "steps": ["ci/bump.sh"]},
     })
+
+
+@pytest.mark.parametrize("trigger", ["open", "merge"])
+def test_a_file_in_both_lists_makes_the_job_with_the_paths_needed(
+        repo, trigger):
+    """The job's paths win, for that job only."""
+    base = both_lists(repo)
     repo.write("docs/guide.md", "new\n")
-    repo.write("src/app.py", "x = 3\n")
-    repo.commit("both")
+    repo.commit("docs")
+    _, jobs = decide(repo, base, trigger=trigger)
+    assert jobs["docs"]["needed"] is True
+    assert jobs["docs"]["reason"] == \
+        "1 changed file matches paths and" + PATHS_WIN
+    for name in ("test", "all"):
+        assert jobs[name]["needed"] is False
+        assert jobs[name]["reason"] == "only needs_nothing files changed"
+
+
+def test_files_in_both_lists_are_counted_beside_the_others(repo):
+    base = both_lists(repo)
+    repo.write("docs/guide.md", "new\n")
+    repo.write("site/a.css", "a\n")
+    repo.write("site/b.css", "b\n")
+    repo.commit("docs and site")
     _, jobs = decide(repo, base)
-    assert jobs["docs"]["needed"] is False
-    assert jobs["test"]["needed"] is True
+    assert jobs["docs"]["reason"] == \
+        "3 changed files match paths, 1 of them" + PATHS_WIN
+    assert jobs["test"]["reason"] == "no changed file matches paths"
+    assert jobs["all"]["reason"] == \
+        "2 changed files outside needs_nothing (the job has no paths)"
+
+
+def test_a_file_in_both_lists_does_not_touch_the_uncovered_rule(repo):
+    base = both_lists(repo)
+    repo.write("docs/guide.md", "new\n")
+    repo.write("Makefile", "all:\n")
+    repo.commit("docs and an uncovered file")
+    _, jobs = decide(repo, base)
+    assert {j["reason"] for j in jobs.values()} == {
+        "Makefile is in no job's paths and not in needs_nothing"}
 
 
 def test_bad_base_forces_all(repo):

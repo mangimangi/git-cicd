@@ -1,6 +1,8 @@
 """Tests for loading and validating .vendored/configs/git-cicd.json."""
 
+import argparse
 import json
+import shutil
 
 import pytest
 
@@ -1063,3 +1065,119 @@ def test_docs_is_an_unknown_field(scripts):
     """The site's settings are git-docs's own file since 0.20.0."""
     refused(scripts, {"jobs": {"test": job()}, "docs": {"title": "t"}},
             "config: unknown field docs")
+
+
+# A tracked file in both needs_nothing and a job's paths: validate alone
+# refuses the config (gcd-e266).
+
+BOTH = {"jobs": {
+    "docs": job(paths=["docs/*.md", "site/**"]),
+    "all": job(paths=["**"]),
+    "test": job(paths=["src/**"]),
+    "any": job(),
+}, "needs_nothing": ["docs/**", "LICENSE", "*.txt"]}
+
+
+def track(repo, *files):
+    for name in files:
+        repo.write(name, "x\n")
+    repo.git("add", "-A")
+
+
+def test_validate_refuses_a_tracked_file_in_both_lists(scripts):
+    """One error per job: the patterns that meet, and a few of the files."""
+    track(scripts, "docs/a.md", "docs/b.md", "docs/c.md", "docs/d.md",
+          "docs/x.css", "LICENSE", "src/app.py")
+    result = refused(scripts, BOTH)
+    assert result.stderr.splitlines() == [
+        'job docs: 4 tracked files match both needs_nothing ("docs/**") and '
+        'the job\'s paths ("docs/*.md"): docs/a.md, docs/b.md, docs/c.md '
+        "(and 1 more); narrow one of the two",
+        'job all: 6 tracked files match both needs_nothing ("docs/**", '
+        '"LICENSE") and the job\'s paths ("**"): LICENSE, docs/a.md, '
+        "docs/b.md (and 3 more); narrow one of the two"]
+    assert result.stdout == ""
+
+
+def test_validate_counts_tracked_files_only(scripts):
+    config = {"jobs": {"docs": job(paths=["docs/*.md"])},
+              "needs_nothing": ["docs/**"]}
+    scripts.config(config)
+    track(scripts, "docs/x.css")
+    scripts.write("docs/a.md", "not tracked\n")
+    result = scripts.run("validate")
+    assert result.returncode == 0, result.stderr
+    scripts.git("add", "-A")
+    refused(scripts, config, "job docs: 1 tracked file matches both ")
+
+
+def test_a_file_left_unmerged_is_counted_once(scripts):
+    """git ls-files prints such a file once per side."""
+    track(scripts, "docs/a.md")
+    scripts.commit("base")
+    for branch in ("one", "two"):
+        scripts.git("checkout", "-q", "-b", branch, "main")
+        scripts.write("docs/a.md", branch + "\n")
+        scripts.commit(branch)
+    with pytest.raises(AssertionError):
+        scripts.git("merge", "one")
+    assert len(scripts.git("ls-files", "docs").splitlines()) == 3
+    refused(scripts, BOTH, "job docs: 1 tracked file matches both ")
+
+
+@pytest.mark.parametrize("own, taken", [("docs/**", "src/**"),
+                                        ("src/**", "docs/**")])
+def test_an_included_job_counts_with_the_paths_it_has_here(
+        scripts, own, taken):
+    """The include line's paths replace the shipped ones."""
+    shared_file(scripts, {"upgrade-check": job(paths=[own])})
+    config = including(None, line(**{"upgrade-check": {"paths": [taken]}}))
+    config["needs_nothing"] = ["docs/**"]
+    track(scripts, "docs/a.md", "src/app.py")
+    if taken == "docs/**":
+        refused(scripts, config,
+                f"job upgrade-check (taken from {SHARED}): 1 tracked file "
+                'matches both needs_nothing ("docs/**") and the job\'s paths '
+                '("docs/**"): docs/a.md; narrow one of the two')
+    else:
+        scripts.config(config)
+        result = scripts.run("validate")
+        assert result.returncode == 0, result.stderr
+
+
+def test_outside_a_git_repository_no_file_is_tracked(
+        scripts, tmp_path, monkeypatch, capsys):
+    """The command line itself needs a repository, so validate's own function
+    is called on a copy of the tree without one."""
+    track(scripts, "docs/a.md")
+    scripts.config(BOTH)
+    tree = tmp_path / "export"
+    shutil.copytree(scripts.path, tree, ignore=shutil.ignore_patterns(".git"))
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    args = argparse.Namespace(config=None)
+    assert git_cicd.cmd_validate(args, str(tree)) == 0
+    assert capsys.readouterr().out == "config ok: 4 jobs\n"
+    with pytest.raises(git_cicd.ConfigError):
+        git_cicd.cmd_validate(args, str(scripts.path))
+
+
+def test_validate_says_when_the_tracked_files_cannot_be_listed(scripts):
+    scripts.config(BOTH)
+    scripts.write(".git/index", "not an index")
+    result = scripts.run("validate")
+    assert result.returncode == 2
+    assert result.stderr.startswith(
+        "config: cannot list the tracked files: ")
+
+
+def test_loading_the_config_for_a_run_lists_no_files(scripts, monkeypatch):
+    track(scripts, "docs/a.md")
+    scripts.config(BOTH)
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("loading the config lists no files")
+
+    monkeypatch.setattr(git_cicd.subprocess, "run", forbidden)
+    monkeypatch.setattr(git_cicd.subprocess, "Popen", forbidden)
+    config = git_cicd.load_config(str(scripts.path))
+    assert list(config["jobs"]) == ["docs", "all", "test", "any"]

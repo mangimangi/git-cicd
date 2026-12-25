@@ -27,12 +27,21 @@ Both paths of a rename count. Rules are tried in this order, and the first that 
    file, or that are [taken from the file](include.md).
 3. **A changed file is in no job's `paths`** and not in `needs_nothing`: every job, because nothing says the file does
    not matter.
-4. **A changed file matches the job's `paths`.** A job without `paths` is affected by any change outside
+4. **A changed file matches the job's `paths`**, also when `needs_nothing` matches the file too. A job without `paths` is affected by any change outside
    `needs_nothing`.
 
 A change that cannot be computed, or is empty, affects every job. The trigger and `branches` always bind.
 
-A file in `needs_nothing` never makes a job needed, unless rule 1 or 2 holds for it.
+A file in `needs_nothing` makes a job needed only by rule 1 or 2, or when the job's own `paths` match it. The config then
+contradicts itself: one list says the job reads the file, the other that no job does. The job runs, no other job does for
+that file, and the reason says so:
+
+```text
+  docs: needed (1 changed file matches paths and also needs_nothing: the job's paths win)
+```
+
+[`validate` refuses such a config](config.md#files-that-need-no-job); a run does not. For a job without `paths`,
+`needs_nothing` is the only statement: git-cicd cannot know what a script opens.
 
 ## Example: a pull request that updates a tool
 
