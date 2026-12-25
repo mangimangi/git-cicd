@@ -22,13 +22,14 @@
 <p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-cicd</a> / docs/platforms.md</p>
 <h1 id="where-github-is-assumed">Where GitHub is assumed</h1>
 <p>git-cicd decides, runs and reports the same way anywhere. Two things around it differ from place to place, and each is
-behind one adapter, a marked section of the file <code>git-cicd</code>:</p>
+behind one adapter, a file beside the tool:</p>
 <ul>
-<li>the <strong>runner</strong> runs the jobs. Today: GitHub Actions;</li>
-<li>the <strong>host</strong> is where the repository lives. Today: GitHub.</li>
+<li>the <strong>runner</strong> runs the jobs. Today: GitHub Actions, <code>runners/github-actions.py</code>, with its workflow templates in
+  <code>runners/github-actions/</code>;</li>
+<li>the <strong>host</strong> is where the repository lives. Today: GitHub, <code>hosts/github.com.py</code>.</li>
 </ul>
-<p>Everything else is the core. It names neither and calls an adapter only through the functions below; a test fails when
-GitHub is named outside the two sections.</p>
+<p>Everything else is the core, the file <code>git-cicd</code>. It names neither and calls an adapter only through the functions of its
+interface; a test fails when GitHub is named anywhere in it.</p>
 <h2 id="what-each-adapter-owns">What each adapter owns</h2>
 <table>
 <thead>
@@ -60,126 +61,32 @@ GitHub is named outside the two sections.</p>
 </tr>
 </tbody>
 </table>
-<h2 id="what-a-new-one-provides">What a new one provides</h2>
-<p>A mapping from these names to plain functions, registered in the table <code>RUNNERS</code> or <code>HOSTS</code>. An adapter is given all it
-needs as arguments and reads nothing else of git-cicd.</p>
-<p><strong>A runner:</strong></p>
-<table>
-<thead>
-<tr>
-<td>Function</td>
-<td>What it does</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>check_field</code></td>
-<td>checks a config field whose words are the runner's, and gives its default</td>
-</tr>
-<tr>
-<td><code>check_jobs</code></td>
-<td>the errors of jobs that cannot be written into its files</td>
-</tr>
-<tr>
-<td><code>job_groups</code></td>
-<td>the jobs that do not run on the machine that decides, by the machine they share</td>
-</tr>
-<tr>
-<td><code>files</code></td>
-<td>the files to generate: path, text and a note</td>
-</tr>
-<tr>
-<td><code>stale_files</code></td>
-<td>the files in the checkout that the config no longer calls for</td>
-</tr>
-<tr>
-<td><code>manual_file</code></td>
-<td>the file a job's manual run starts from</td>
-</tr>
-<tr>
-<td><code>row_in</code></td>
-<td>the row name written in one of its files</td>
-</tr>
-<tr>
-<td><code>hand_over</code></td>
-<td>hands the decision to the jobs on other machines</td>
-</tr>
-<tr>
-<td><code>summary</code></td>
-<td>adds the report to the run's page</td>
-</tr>
-<tr>
-<td><code>log_group</code></td>
-<td>the lines that open and close a group in the log</td>
-</tr>
-<tr>
-<td><code>words</code></td>
-<td>the names that help, messages and reports show</td>
-</tr>
-<tr>
-<td><code>this_run</code></td>
-<td>the run a step is part of: repository, id, link, runner job</td>
-</tr>
-<tr>
-<td><code>earlier_runs</code></td>
-<td>the unfinished runs before it in the branch's queue</td>
-</tr>
-<tr>
-<td><code>output</code></td>
-<td>hands one value to the later steps</td>
-</tr>
-</tbody>
-</table>
-<p>Its generated files run the tool's commands: <code>decide</code>, <code>run-jobs</code>, <code>run-job</code>, <code>verify</code> and <code>report</code>, and three that ask
-the host with the run's own token: <code>post-status</code> (the verdict's status), <code>wait-turn</code> (the queue) and <code>read-role</code> (who
-started a manual run). They also pass a manual run's form (<code>CICD_MANUAL_FORM</code>) and who started it (<code>CICD_ACTOR</code>,
+<h2 id="how-one-is-found">How one is found</h2>
+<p>The tool looks in <code>runners/</code> and <code>hosts/</code> beside itself, in an install (<code>.vendored/pkg/git-cicd/</code>) and in a source
+checkout (<code>git-cicd/</code>) alike. An adapter's name is its file's name without <code>.py</code>.</p>
+<ul>
+<li><strong>The runner</strong> is the one that is installed. Nothing in a repository chooses between two, so a second one is refused.</li>
+<li><strong>The host</strong> is the one named in the repository's address: <code>https://github.com/o/r</code> needs <code>hosts/github.com.py</code>.
+  <code>start</code>, <code>workspace check</code> and the commands <code>post-status</code>, <code>wait-turn</code> and <code>read-role</code> refuse an address no adapter
+  knows. A status's text and git's credentials take the form of the first host installed, by name, there.</li>
+</ul>
+<p>The interface is written once, in the table <code>INTERFACE</code> of the file <code>git-cicd</code>: for each kind, every function with what it
+is given and returns. A file that lacks one, or has one the table does not name, is refused when it is loaded: one line
+that names it, and exit code 2. So is a name without a file, with the adapters that are installed.</p>
+<h2 id="adding-a-runner-or-a-host">Adding a runner or a host</h2>
+<ol>
+<li>Write the file: <code>runners/&lt;name&gt;.py</code>, or <code>hosts/&lt;host&gt;.py</code> with the host's name as it is in an address. It defines
+   <code>ADAPTER</code>, a mapping from the names in <code>INTERFACE</code> to functions. It uses the standard library and what its functions are
+   given, and imports nothing of git-cicd.</li>
+<li>Put it beside the tool: a host next to the others, a runner in place of the one there.</li>
+</ol>
+<p><code>git-cicd</code> itself is not edited. <span><code>tests/stand_ins/</code></span> holds a small one of each, and
+<code>tests/test_adapters.py</code> does these two steps in a scratch install and carries a run through them. <code>install.sh</code>
+copies every adapter the package has.</p>
+<p>A runner's generated files run the tool's commands: <code>decide</code>, <code>run-jobs</code>, <code>run-job</code>, <code>verify</code> and <code>report</code>, and three
+that ask the host with the run's own token: <code>post-status</code> (the verdict's status), <code>wait-turn</code> (the queue) and <code>read-role</code>
+(who started a manual run). They also pass a manual run's form (<code>CICD_MANUAL_FORM</code>) and who started it (<code>CICD_ACTOR</code>,
 <code>CICD_ACTOR_ROLE</code>).</p>
-<p><strong>A host:</strong></p>
-<table>
-<thead>
-<tr>
-<td>Function</td>
-<td>What it does</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>start</code></td>
-<td>starts a job's manual run</td>
-</tr>
-<tr>
-<td><code>read_fact</code></td>
-<td>reads one <a href="workspace.html">fact</a> of a repository, or says why it is unknown</td>
-</tr>
-<tr>
-<td><code>status</code></td>
-<td>a verdict as a commit status: state and description</td>
-</tr>
-<tr>
-<td><code>credentials</code></td>
-<td>a token as the <code>user:password</code> git sends</td>
-</tr>
-<tr>
-<td><code>read</code></td>
-<td>one answer of its API about a repository, for the runner's <code>earlier_runs</code></td>
-</tr>
-<tr>
-<td><code>set_status</code></td>
-<td>sets a commit status</td>
-</tr>
-<tr>
-<td><code>open_request</code></td>
-<td>whether an open pull request has a commit as its head</td>
-</tr>
-<tr>
-<td><code>role</code></td>
-<td>a person's role in a repository</td>
-</tr>
-</tbody>
-</table>
-<p>The host is chosen by the repository's address. <code>start</code>, <code>workspace check</code> and the three commands above refuse an
-address no adapter knows. A status's text and git's credentials take GitHub's form there. One runner is registered, and
-it is the one in use.</p>
 <h2 id="config-words-that-are-the-runners">Config words that are the runner's</h2>
 <table>
 <thead>
@@ -216,7 +123,7 @@ it is the one in use.</p>
 </tbody>
 </table>
 <h2 id="what-the-generated-workflows-depend-on">What the generated workflows depend on</h2>
-<p>A runner's machine needs Python 3.11 or later and git. The rest is in the workflow templates, not in the tool:</p>
+<p>A runner's machine needs Python 3.11 or later and git. The rest is in the workflow templates:</p>
 <table>
 <thead>
 <tr>
@@ -240,9 +147,12 @@ it is the one in use.</p>
 </tbody>
 </table>
 <h2 id="outside-the-tool">Outside the tool</h2>
+<p>The other three packages keep their small host section in their one file, because each must install alone and a second
+file would cost more than it gives: git-vendored in <code>.vendored/install</code>, git-semver in <code>git-semver</code>, git-docs in
+<code>git-docs</code>.</p>
 <ul>
-<li>git-vendored, which git-cicd is installed by and so cannot be called from it, has a host adapter of its own, in the
-  same form: a marked section of <code>.vendored/install</code>, registered in a table <code>HOSTS</code>, with its functions listed above
+<li>git-vendored, which git-cicd is installed by and so cannot be called from it, has a host adapter of its own:
+  a marked section of <code>.vendored/install</code>, registered in a table <code>HOSTS</code>, with its functions listed above
   it. It holds what <code>owner/repo</code> stands for, the form of a token, the change request and its auto-merge, the author of
   the commits, the variables of a run, and the form an error takes in its log. <code>.vendored/check</code> and <code>.vendored/remove</code>
   use the same section, and a test fails when GitHub is named outside it.</li>
@@ -261,7 +171,7 @@ it is the one in use.</p>
 </ul>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.20.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.21.0</span></footer>
 </div>
 </body>
 </html>
