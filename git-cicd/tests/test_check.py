@@ -473,6 +473,97 @@ ALL_SECRETS = {"GITHUB_TOKEN": "t", "CICD_WRITE_TOKEN": "w",
                "CICD_READ_TOKEN": "r"}
 
 
+# ── the note for an increment ───────────────────────────────────────────────
+
+def notes_of(output):
+    """The lines of the report between its rows and the workflows' line that
+    begin with a flag."""
+    report = output.split("git-cicd report:", 1)[1]
+    return [line.strip() for line in report.splitlines()
+            if line.startswith("  --")]
+
+
+def base_note(project, base, target="main"):
+    short = project.git("rev-parse", "--short", base)
+    return (f"--base: this verdict covers only the changes from {short}, so "
+            f"it is not the runner's for target {target}")
+
+
+@pytest.fixture
+def increment(project):
+    """A second commit on the branch; returns the first, which passed."""
+    passed = project.git("rev-parse", "HEAD")
+    project.write("docs/x.txt", "x\n")
+    project.commit("docs")
+    return passed
+
+
+def test_base_is_noted_in_decision_report_and_summary(project, increment,
+                                                      tmp_path):
+    summary = tmp_path / "summary.md"
+    result = check(project, "--base", increment,
+                   GITHUB_STEP_SUMMARY=str(summary))
+    note = base_note(project, increment)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert notes_of(result.stdout) == [note]
+    decision = result.stdout.split("git-cicd report:", 1)[0]
+    assert decision.splitlines().count(f"  {note}") == 1
+    assert summary.read_text().splitlines().count(f"- {note}") == 1
+
+
+@pytest.mark.parametrize("args", [
+    [], ["--base", "main"], ["--base", "main", "--head", "HEAD"],
+    ["--head", "feature"]])
+def test_no_note_at_the_default_base_and_head(project, args):
+    result = check(project, *args)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert notes_of(result.stdout) == []
+
+
+def test_no_note_when_the_commit_given_is_the_default_base(project):
+    result = check(project, "--base", project.git("rev-parse", "main"))
+    assert notes_of(result.stdout) == []
+
+
+@pytest.mark.parametrize("flags", [
+    ["--base"], ["--any-target"], ["--force"],
+    ["--base", "--any-target"], ["--base", "--force"],
+    ["--any-target", "--force"], ["--base", "--any-target", "--force"]])
+@pytest.mark.parametrize("backwards", [False, True])
+def test_the_notes_compose_in_a_fixed_order(project, increment, flags,
+                                            backwards):
+    project.git("branch", "plan/x", "main")
+    notes = {"--base": base_note(project, increment, "plan/x"),
+             "--any-target": ANY_TARGET_NOTE, "--force": FORCE_NOTE}
+    args = [["--base", increment] if f == "--base" else [f] for f in flags]
+    if backwards:
+        args.reverse()
+    result = check(project, "--target", "plan/x",
+                   *[word for arg in args for word in arg])
+    assert notes_of(result.stdout) == [notes[f] for f in flags]
+
+
+def test_another_head_is_noted(project, increment):
+    short = [project.git("rev-parse", "--short", c)
+             for c in ("main", increment)]
+    result = check(project, "--head", increment)
+    assert notes_of(result.stdout) == [
+        f"--head: this verdict covers only the changes from {short[0]} to "
+        f"{short[1]}, so it is not the runner's for target main"]
+
+
+def test_another_base_and_head_share_one_note(project, increment):
+    project.write("docs/x.txt", "y\n")
+    project.commit("more docs")
+    short = [project.git("rev-parse", "--short", c)
+             for c in (increment, "HEAD~1")]
+    result = check(project, "--base", increment, "--head", "HEAD~1")
+    assert notes_of(result.stdout) == [
+        f"--base and --head: this verdict covers only the changes from "
+        f"{short[0]} to {short[1]}, so it is not the runner's for target "
+        "main"]
+
+
 def test_token_passthrough(project):
     """check removes every documented secret a job does not declare from the
     caller's environment; GITHUB_TOKEN reaches the script."""

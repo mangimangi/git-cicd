@@ -39,25 +39,31 @@ has the `paths` `api/**`, `test-web` has `web/**`, `docs/**` is in `needs_nothin
 The next commit changes only a file under `docs/`. With the commit before it as the base, no job runs:
 
 ```text
-  1 changed files
+  1 changed file
+  --base: this verdict covers only the changes from 9bd27aa, so it is not the runner's for target main
   test-api: not needed (only needs_nothing files changed)
   test-web: not needed (only needs_nothing files changed)
 ...
+  --base: this verdict covers only the changes from 9bd27aa, so it is not the runner's for target main
+workflows match config
 PASSED - nothing was run: only needs_nothing files changed (run with --force to run them anyway)
 ```
 
 The one after it changes only a file under `web/`. With the commit before it as the base, one job runs:
 
 ```text
-  1 changed files
+  1 changed file
+  --base: this verdict covers only the changes from 01e4af2, so it is not the runner's for target main
   test-api: not needed (no changed file matches paths)
-  test-web: needed (1 changed file match paths)
+  test-web: needed (1 changed file matches paths)
 ...
+  --base: this verdict covers only the changes from 01e4af2, so it is not the runner's for target main
+workflows match config
 PASSED - 1 of 2 jobs needed, 1 passed
 ```
 
-**The verdict covers only that increment.** The base must be a commit whose own check ran and passed for the same target;
-a failure from before it is not seen. Which commits passed is the caller's to record.
+**The base must be a commit whose own check ran and passed for the same target**; a failure from before it is not seen.
+Which commits passed is the caller's to record.
 
 git-cicd keeps no record of results. Which jobs it finds needed depends only on the tree, the base and the target, never
 on what ran on this machine before. That is what makes it, with the pull request's own base, the answer the runner gives.
@@ -74,7 +80,8 @@ These jobs still run one after another here. To run a pull request's jobs side b
 | `--any-target` | does not apply the jobs' `branches`; everything else is decided as usual |
 | `--force` | runs the `open` jobs (or those named with `--job`) whatever their `branches` and `paths` say |
 
-`--any-target` and `--force` say in the report that the verdict is not the runner's. When no job runs, the last line says
+`--any-target`, `--force`, and a `--base` or `--head` other than the default say in the
+[report](report.md#the-report) that the verdict is not the runner's. When no job runs, the last line says
 why and which option would run them.
 
 **A pull request into a branch no job names** gets no verdict from the runner. This checks it as if it went into a branch

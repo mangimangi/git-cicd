@@ -457,8 +457,10 @@ options:
                    origin/HEAD, else main)
   --source SOURCE  source branch (default: the current branch)
   --base BASE      base revision (default: origin/<target> if it exists, else
-                   <target>)
-  --head HEAD      head revision (default: HEAD)
+                   <target>). With another commit the verdict covers only the
+                   changes from it; the report says so
+  --head HEAD      head revision (default: HEAD); the report names another
+                   commit as it does for --base
   --job NAME       consider only this job; give it more than once for several
                    (each is still bound by its branches and paths, unless
                    --any-target or --force says otherwise). A job named here
