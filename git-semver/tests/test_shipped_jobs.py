@@ -103,8 +103,10 @@ def test_the_file_holds_check_version_and_release():
     # both run only on main, what a private repository wants
     for job in data["jobs"].values():
         assert job["branches"] == ["main"]
-        # without its secret a local check leaves the job to the runner
         assert "secrets_optional_locally" not in job
+    # the version question is the pull request's: no local check runs the job
+    assert data["jobs"]["check-version"]["local"] is False
+    assert "local" not in data["jobs"]["release"]
 
 
 def test_included_it_validates(scratch):
@@ -165,29 +167,26 @@ def test_included_generates_the_same_workflows_as_hand_written(tmp_path):
     assert verify.returncode == 0, verify.stdout + verify.stderr
 
 
+@pytest.mark.parametrize("named", [[], ["--job", "check-version"]])
 @pytest.mark.parametrize("token", [None, "a-token"])
-def test_a_local_check_runs_check_version_only_with_the_token(scratch, token):
-    """`git-cicd check` leaves check-version to the runner where
-    CICD_WRITE_TOKEN is not set: it names the job and the secret, and the
-    verdict passes. The step fails here, so a run of it would show."""
+def test_a_local_check_never_runs_check_version(scratch, token, named):
+    """`git-cicd check` leaves check-version to the runner, with and without
+    CICD_WRITE_TOKEN, and passes unless the job was asked for by name. The
+    step fails here, so a run of it would show."""
     scratch.stub.write_text("#!/bin/sh\nexit 1\n")
     scratch.config({"jobs": {}, "include": [INCLUDE]})
     scratch.workflows()
     _git(scratch.path, "add", "-A")
-    _git(scratch.path, "commit", "-q", "-m", "base")
+    _git(scratch.path, "commit", "-q", "-m", "jobs")
     _git(scratch.path, "checkout", "-q", "-b", "topic")
     _git(scratch.path, "commit", "-q", "--allow-empty", "-m", "change")
     result = scratch.run("check", "--target", "main", "--base", "main",
+                         "--force", *named,
                          **({"CICD_WRITE_TOKEN": token} if token else {}))
-    not_run = ("not run locally, a declared secret is not set: "
-               "check-version (CICD_WRITE_TOKEN)")
+    assert result.returncode == (1 if named else 0), \
+        result.stdout + result.stderr
+    assert ("not run locally, the job is the runner's: check-version"
+            in result.stdout)
     last = result.stdout.splitlines()[-1]
-    if token:
-        assert result.returncode == 1, result.stdout + result.stderr
-        assert not_run not in result.stdout
-        assert last == "FAILED - 1 of 2 jobs needed, 1 failed"
-    else:
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert not_run in result.stdout
-        assert last.startswith("PASSED")
-        assert "1 not run locally" in last
+    assert last.startswith("FAILED - " if named else "PASSED - ")
+    assert "1 of 2 jobs needed, 1 not run locally" in last

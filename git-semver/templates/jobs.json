@@ -18,7 +18,8 @@
       "secrets": [
         "CICD_WRITE_TOKEN"
       ],
-      "manual": false
+      "manual": false,
+      "local": false
     },
     "release": {
       "name": "Release",

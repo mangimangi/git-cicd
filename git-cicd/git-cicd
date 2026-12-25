@@ -83,7 +83,7 @@ ACTOR_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*(\[bot\])?$")
 REPOSITORY_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 JOB_FIELDS = ("name", "on", "branches", "paths", "setup", "steps", "cron", "manual",
               "blocking", "inputs", "secrets", "secrets_optional_locally",
-              "permissions")
+              "permissions", "local")
 # The secrets a job may declare. A script's environment holds one of them if
 # and only if its job declares it and it is set non-empty, on every trigger
 # and in a local check. CICD_WRITE_TOKEN pushes branches, opens pull requests
@@ -747,8 +747,8 @@ def _validate_job(root, name, job, missing_cron_hint=""):
         "permissions", job, prefix, on)
     errors.extend(permission_errors)
 
-    # flags
-    for flag in ("manual", "blocking"):
+    # flags (local is read by a local check only)
+    for flag in ("manual", "blocking", "local"):
         if flag in job and not isinstance(job[flag], bool):
             errors.append(f"{prefix}: {flag} must be a boolean")
 
@@ -767,6 +767,7 @@ def _validate_job(root, name, job, missing_cron_hint=""):
         "secrets": list(dict.fromkeys(secrets)),
         "secrets_optional_locally": list(dict.fromkeys(optional)),
         "permissions": permissions,
+        "local": job.get("local", True) is not False,
         # where the job comes from, shown in its rows in place of the
         # repository: the `source` of the included file it is taken from,
         # None for the repository's own jobs and a file without one
@@ -1571,25 +1572,42 @@ def absent_secrets(declared):
     return [n for n in declared if not os.environ.get(n)]
 
 
-# The state of a needed job a local check leaves out: a secret it declares,
-# and cannot do without there (secrets_optional_locally), is not set. It is
-# neither a pass nor a failure, but the verdict fails when the job was named
-# with --job.
+# The state of a needed job a local check leaves out: the job is the runner's
+# ("local": false), or a secret it declares, and cannot do without there
+# (secrets_optional_locally), is not set. It is neither a pass nor a failure,
+# but the verdict fails when the job was named with --job.
 NOT_RUN_LOCALLY = "not run locally"
+RUNNERS_JOB = "the job is the runner's"
+
+
+def left_out_locally(job):
+    """Why a local check does not run the needed job: [] when the job is the
+    runner's, whatever its secrets; the names of the unset secrets it cannot
+    do without there; None when it runs."""
+    if not job["local"]:
+        return []
+    return [n for n in absent_secrets(job["secrets"])
+            if n not in job["secrets_optional_locally"]] or None
 
 
 def left_out_result(name, facts, absent):
-    """The result of a needed job a local check does not run because the
-    declared secrets `absent` (names only) are not set."""
+    """The result of a needed job a local check does not run, for the reason
+    `absent` (left_out_locally)."""
     return dict(not_run_result(name, facts, None), state=NOT_RUN_LOCALLY,
                 absent_secrets=absent)
 
 
-def left_out_note(left_out):
-    """The summary line of a local check's jobs left out for a missing
-    secret: left_out is {job name: [secret names]}."""
-    return (f"{NOT_RUN_LOCALLY}, a declared secret is not set: "
-            + names_by_job(left_out))
+def left_out_reasons(left_out):
+    """One text per reason with the jobs a local check left out for it:
+    left_out is {job name: its reason (left_out_locally)}."""
+    runners = [name for name, absent in left_out.items() if not absent]
+    unset = {name: absent for name, absent in left_out.items() if absent}
+    reasons = []
+    if runners:
+        reasons.append(f"{RUNNERS_JOB}: {', '.join(runners)}")
+    if unset:
+        reasons.append("a declared secret is not set: " + names_by_job(unset))
+    return reasons
 
 
 def ran_without_note(without):
@@ -2307,7 +2325,8 @@ def job_rows(config, decision, results, root=None, repo=None):
                 elif state == NOT_RUN_LOCALLY:
                     # the names are the row's own detail, not notes under it
                     row.update(state=NOT_RUN_LOCALLY, seconds=None, notes=[],
-                               detail="; ".join(secret_notes(absent)))
+                               detail="; ".join(secret_notes(absent))
+                               or RUNNERS_JOB)
                 elif state == "could not run":
                     row.update(state="could not run", detail=(
                         "setup failed" if setup or not r.get("error")
@@ -2333,9 +2352,9 @@ def job_rows(config, decision, results, root=None, repo=None):
 
 
 def verdict_line(rows, decision, workflow_ok, local=False, named_out=None):
-    """(passed, the verdict's line). named_out, {job name: [secret names]},
-    holds the jobs a local check was asked for by name (--job) and did not
-    run for a missing secret: any fails the verdict, blocking or not."""
+    """(passed, the verdict's line). named_out, {job name: its reason
+    (left_out_locally)}, holds the jobs a local check was asked for by name
+    (--job) and did not run: any fails the verdict, blocking or not."""
     of_all = "of " + counted(len(rows), "job needed", "jobs needed")
     needed = [r for r in rows if r["state"] != "not needed"]
     counts = {}
@@ -2381,9 +2400,8 @@ def verdict_line(rows, decision, workflow_ok, local=False, named_out=None):
         text += ", ".join(parts)
         if nonblocking_bad:
             text += f" ({nonblocking_bad} non-blocking)"
-    if named_out:
-        text += ("; named with --job and not run, a declared secret is not "
-                 "set: " + names_by_job(named_out))
+    for reason in left_out_reasons(named_out or {}):
+        text += f"; named with --job and not run, {reason}"
     if not workflow_ok:
         text += "; the workflows do not match the config"
     return passed, text
@@ -2723,9 +2741,10 @@ def check(config, root, target=None, source=None, base=None, head=None,
     whatever its branches and its paths say; with any_target only the
     branches are not applied. The decision and the report say either on a
     line of its own, after the one for a base or head that is not the default
-    (increment_note). A needed job with a declared secret that is not set runs
-    without it when the job says it can (secrets_optional_locally), else it
-    is not run: that fails the verdict only when job names it."""
+    (increment_note). A needed job that is the runner's ("local": false) is
+    not run. One with a declared secret that is not set runs without it when
+    the job says it can (secrets_optional_locally), else it is not run
+    either. A job not run fails the verdict only when job names it."""
     selected = list(dict.fromkeys(job or []))
     for name in selected:
         if name not in config["jobs"]:
@@ -2770,14 +2789,13 @@ def check(config, root, target=None, source=None, base=None, head=None,
     for name in needed_jobs(decision):
         declared = config["jobs"][name]
         absent = absent_secrets(declared["secrets"])
-        missing = [n for n in absent
-                   if n not in declared["secrets_optional_locally"]]
-        if missing:
-            left_out[name] = missing
+        reason = left_out_locally(declared)
+        if reason is not None:
+            left_out[name] = reason
         elif absent:
             without[name] = absent
-    if left_out:
-        notes.append(left_out_note(left_out))
+    notes += [f"{NOT_RUN_LOCALLY}, {reason}"
+              for reason in left_out_reasons(left_out)]
     if without:
         notes.append(ran_without_note(without))
     print(format_decision(decision), flush=True)
@@ -2797,8 +2815,8 @@ def check(config, root, target=None, source=None, base=None, head=None,
     rows = []
     passed, verdict = report(config, root, decision, results,
                              setup_note=not setup, rows_out=rows, local=True,
-                             named_out={n: names
-                                        for n, names in left_out.items()
+                             named_out={n: reason
+                                        for n, reason in left_out.items()
                                         if n in selected})
     if result_path:
         result = check_result(passed, verdict, target, base_commit,
@@ -4694,8 +4712,9 @@ def build_parser():
                         "several (each is still bound by its branches and "
                         "paths, unless --any-target or --force says "
                         "otherwise). A job named here that is needed and "
-                        "not run because a declared secret is not set fails "
-                        "the verdict")
+                        "not run, because it is the runner's (\"local\": "
+                        "false) or a declared secret is not set, fails the "
+                        "verdict")
     p.add_argument("--any-target", action="store_true",
                    help="do not apply the jobs' branches, and decide the "
                         "rest as the runner does (trigger, paths, "
@@ -4705,7 +4724,8 @@ def build_parser():
     p.add_argument("--force", action="store_true",
                    help="run the jobs (with --job: those jobs) whatever "
                         "their branches and paths say; the report says "
-                        "they were not applied. No flag runs a job with a "
+                        "they were not applied. No flag runs a job that is "
+                        "the runner's (\"local\": false), nor one with a "
                         "declared secret that is not set, unless the job "
                         "lists the secret in secrets_optional_locally (it "
                         "then runs without it, and the report says so): it "

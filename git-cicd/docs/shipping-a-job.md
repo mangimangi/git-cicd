@@ -16,8 +16,11 @@ one, each with its reason.
   adds a secret or a permission breaks every consumer until each widens its line: it is a breaking change, and its
   changelog says so.
 - **A secret the job can do without locally is in `secrets_optional_locally`.** Otherwise
-  [a local check](check-locally.md#a-secret-that-is-not-set) does not run the job where the secret is not set. Leave it
-  out when the job's question is about the pull request itself: a local check may compare with another base or target.
+  [a local check](check-locally.md#a-secret-that-is-not-set) does not run the job where the secret is not set.
+- **A job whose question is about the pull request itself has `"local": false`**, such as whether the version was raised
+  against the branch that releases. A local check has no pull request and may compare with another base or target, so it
+  leaves such a job [to the runner](check-locally.md#a-job-that-is-the-runners). Say in your documents how to ask by
+  hand. An include line cannot set the field, and git-cicd before 0.23.0 refuses it.
 
 ## Defaults, not policy
 
@@ -25,7 +28,7 @@ one, each with its reason.
   include line overrides each. Say in your documents which `paths` to give.
 - **Ship no schedule**, unless the job is for a [workspace](workspace.md). A schedule costs every consumer runner time it
   did not choose; a workspace is one repository, set up to do such work.
-- **Put nothing of one consumer in `steps`, `setup`, `inputs` or `name`.** An include line cannot change these.
+- **Put nothing of one consumer in `steps`, `setup`, `inputs`, `name` or `local`.** An include line cannot change these.
 
 ## What a step may use
 

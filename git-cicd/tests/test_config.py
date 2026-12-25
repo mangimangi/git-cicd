@@ -652,6 +652,19 @@ def test_secrets_optional_locally_refused(scripts, value, error):
         secrets=["CICD_READ_TOKEN"], secrets_optional_locally=value)}}, error)
 
 
+def test_local(scripts):
+    scripts.config({"jobs": {"t": job(local=False), "u": job(local=True),
+                             "v": job()}})
+    jobs = git_cicd.load_config(str(scripts.path))["jobs"]
+    assert [jobs[n]["local"] for n in "tuv"] == [False, True, True]
+
+
+@pytest.mark.parametrize("value", ["false", 0, None, []])
+def test_local_refused(scripts, value):
+    refused(scripts, {"jobs": {"t": job(local=value)}},
+            "job t: local must be a boolean")
+
+
 def test_secrets_default_empty(scripts):
     scripts.config({"jobs": {"t": job()}})
     config = git_cicd.load_config(str(scripts.path))

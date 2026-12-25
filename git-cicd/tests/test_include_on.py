@@ -492,9 +492,23 @@ def test_an_undeclared_secret_optional_locally_is_refused_in_a_file(shared):
             "secrets") in "\n".join(errors)
 
 
+def test_local_comes_with_the_file(shared):
+    share(shared, local=False)
+    jobs = jobs_of(shared, taking(weekly={"secrets": ["CICD_READ_TOKEN"]}))
+    assert jobs["weekly"]["local"] is False
+
+
+@pytest.mark.parametrize("value", [True, False])
+def test_an_include_line_cannot_set_local(shared, value):
+    errors = refused(shared, taking(
+        weekly={"secrets": ["CICD_READ_TOKEN"], "local": value}))
+    assert "unknown field local in the limit" in "\n".join(errors)
+
+
+@pytest.mark.parametrize("fields", [OPTIONAL, {"local": False}])
 @pytest.mark.parametrize("runner_jobs", ["single", "per-job"])
-def test_optional_locally_leaves_every_workflow_byte_identical(
-        shared, runner_jobs):
+def test_a_field_of_the_local_check_leaves_every_workflow_byte_identical(
+        shared, runner_jobs, fields):
     """An included and an own job, on every trigger, with and without."""
     def generated(fields):
         share(shared, on=["open", "merge", "cron"], **fields)
@@ -510,4 +524,4 @@ def test_optional_locally_leaves_every_workflow_byte_identical(
                 (shared.path / ".github/workflows").iterdir()}
     without = generated({})
     assert len(without) == 5  # open, merge, cron and two manual ones
-    assert generated(OPTIONAL) == without
+    assert generated(fields) == without

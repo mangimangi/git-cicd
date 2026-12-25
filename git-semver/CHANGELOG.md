@@ -2,6 +2,14 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.11.0] - 2026-12-25
+
+### Upgrading
+- The shipped `check-version` uses the job field `local`, which git-cicd before 0.23.0 refuses. Update git-cicd with it.
+
+### Changed
+- A local `git-cicd check` never runs `check-version`, also where `CICD_WRITE_TOKEN` is set: the job has `"local": false`. With the token it ran, failed work that was right (a change into a branch below `main`, a fix after a raise checked with `--base`) and could push a version commit. The runner answers as before. To ask by hand: `git-semver check-bump --base origin/main --no-fix`. A check that names the job (`--job check-version`) fails, with the token too (gcd-1247)
+
 ## [0.10.1] - 2026-12-25
 
 ### Fixed
