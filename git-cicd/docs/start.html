@@ -44,7 +44,8 @@ checks nothing about the target: the target's own run decides, as for a run a pe
 repository (a classic token: <code>repo</code>). To find the default branch of another private repository without <code>--branch</code>, it
 also needs Contents: read there. A job's script holds the token only when the job declares it. The target needs nothing
 new. No token is printed.</p>
-<p>GitHub (<code>github.com</code>) is the one host <code>start</code> knows; for any other it says <code>git-cicd has no runner adapter for &lt;host&gt;</code>.</p>
+<p>GitHub (<code>github.com</code>) is the one host <code>start</code> knows; for any other it says <code>no host adapter for &lt;host&gt;</code>, with
+the file that would be one (<a href="platforms.html#adding-a-runner-or-a-host">how a host is added</a>).</p>
 <h2 id="who-may-start-one">Who may start one</h2>
 <p><code>manual_role</code> in the config of the repository the job runs in: <code>admin</code> (the default) or <code>write</code>, the role a person
 needs there. The run reads the role of who started it, and is refused when it is lower or cannot be read. A run
@@ -78,7 +79,7 @@ exit &quot;$failed&quot;
 (<a href="../../git-vendored/docs/jobs.html#update-vendored-workspace">its page</a>).</p>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.21.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.21.1</span></footer>
 </div>
 </body>
 </html>
