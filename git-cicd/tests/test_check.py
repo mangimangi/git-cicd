@@ -856,6 +856,103 @@ def test_an_unnamed_job_not_run_for_a_secret_does_not_fail(project):
         "PASSED - 3 of 4 jobs needed, 2 passed, 1 not run locally")
 
 
+def declare_runners(project, *names, **fields):
+    """Commit that the named jobs are the runner's."""
+    config = json.loads((project.path / git_cicd.CONFIG_PATH).read_text())
+    for name in names:
+        config["jobs"][name].update(local=False, **fields)
+    project.config(config)
+    assert project.run("generate").returncode == 0
+    project.commit("the runner's")
+
+
+@pytest.mark.parametrize("env", [{}, ALL_SECRETS])
+@pytest.mark.parametrize("fields", [
+    {}, {"secrets": ["CICD_READ_TOKEN"]},
+    {"secrets": ["CICD_READ_TOKEN"],
+     "secrets_optional_locally": ["CICD_READ_TOKEN"]}])
+@pytest.mark.parametrize("flags", [
+    [], ["--force"], ["--any-target", "--target", "plan/x", "--base",
+                      "main"]])
+def test_a_job_of_the_runner_is_never_run_locally(
+        project, tmp_path, flags, fields, env):
+    """gcd-1247: whatever the options and the secrets; the reason is that
+    the job is the runner's, never a secret, and the verdict passes."""
+    declare_runners(project, "second", **fields)
+    summary = tmp_path / "summary.md"
+    result = check(project, "--setup", *flags,
+                   GITHUB_STEP_SUMMARY=str(summary), **env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "first a.sh" in logged(project)
+    assert not [x for x in logged(project) if x.startswith("second")]
+    report = report_lines(result)
+    row = next(x for x in report if x.startswith("  Second / "))
+    assert row.endswith("  not run locally (the job is the runner's)")
+    note = "  not run locally, the job is the runner's: second"
+    assert result.stdout.splitlines().count(note) == 2  # decision and report
+    assert "secret" not in result.stdout
+    assert report[-1].startswith("PASSED - ")
+    assert report[-1].endswith(" passed, 1 not run locally")
+    assert "| not run locally |  |  | the job is the runner's |" in \
+        summary.read_text()
+
+
+@pytest.mark.parametrize("blocking", [True, False])
+@pytest.mark.parametrize("flags", [[], ["--force"]])
+def test_a_named_job_of_the_runner_fails_the_verdict(project, flags,
+                                                     blocking):
+    declare_runners(project, "second", blocking=blocking)
+    result = check(project, "--job", "first", "--job", "second", *flags)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert logged(project) == ["first a.sh", "first b.sh"]
+    assert result.stdout.splitlines()[-1] == (
+        "FAILED - 2 of 4 jobs needed, 1 passed, 1 not run locally; named "
+        "with --job and not run, the job is the runner's: second")
+
+
+def test_both_reasons_are_told_apart(project):
+    """A line for each reason, in the report and in the verdict."""
+    declare(project, first=["CICD_READ_TOKEN"])
+    declare_runners(project, "second", "docs")
+    names = ["--job", "first", "--job", "second", "--job", "docs"]
+    result = check(project, *names)
+    assert result.returncode == 1
+    assert logged(project) == []
+    report = report_lines(result)
+    assert "  not run locally, the job is the runner's: second, docs" \
+        in report
+    assert ("  not run locally, a declared secret is not set: first "
+            "(CICD_READ_TOKEN)") in report
+    assert report[-1] == (
+        "FAILED - nothing was run: 3 of 4 jobs needed, 3 not run locally; "
+        "named with --job and not run, the job is the runner's: second, "
+        "docs; named with --job and not run, a declared secret is not set: "
+        "first (CICD_READ_TOKEN)")
+
+
+def test_a_job_of_the_runner_that_is_not_needed_is_not_reported(project):
+    project.git("checkout", "-q", "main")
+    declare_runners(project, "docs")
+    project.git("checkout", "-q", "-b", "other")
+    project.write("src/app.py", "z\n")
+    project.commit("src")
+    result = check(project, "--job", "docs")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "docs: not needed (no changed file matches paths)" in result.stdout
+    assert "not run locally" not in result.stdout
+
+
+def test_the_runner_runs_its_job(project):
+    """run-job, which the workflows call, ignores the field."""
+    declare_runners(project, "second")
+    result = project.run("run-job", "second", "--trigger", "open",
+                         "--target", "main", "--source", "feature",
+                         "--base", "main", "--head", "HEAD",
+                         env={"LOG": str(project.log)})
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert logged(project) == ["second b.sh"]
+
+
 def test_a_named_job_the_change_does_not_need_does_not_fail(project):
     declare(project, docs=["CICD_READ_TOKEN"])
     project.git("checkout", "-q", "-b", "other")
@@ -868,8 +965,9 @@ def test_a_named_job_the_change_does_not_need_does_not_fail(project):
 
 def test_check_help_states_both_rules(project):
     text = " ".join(project.run("check", "--help").stdout.split())
-    assert ("A job named here that is needed and not run because a declared "
-            "secret is not set fails the verdict") in text
+    assert ("A job named here that is needed and not run, because it is the "
+            "runner's (\"local\": false) or a declared secret is not set, "
+            "fails the verdict") in text
     assert "lists the secret in secrets_optional_locally" in text
 
 
@@ -1152,6 +1250,20 @@ def test_result_of_a_job_not_run_locally(project, tmp_path):
     assert result.returncode == 1
     assert data["verdict"] == "failed"
     assert outcomes(data)["second"] == "not run locally"
+
+
+def test_result_of_a_job_of_the_runner(project, tmp_path):
+    declare_runners(project, "second")
+    result, data = result_of(project, tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert data["verdict"] == "passed"
+    assert data["notes"] == ["not run locally, the job is the runner's: "
+                             "second"]
+    second = data["jobs"][1]
+    assert second["needed"] is True
+    assert second["outcome"] == "not run locally"
+    assert second["not_run_reason"] == "the job is the runner's"
+    assert second["seconds"] is None
 
 
 def test_result_holds_the_note_of_a_base(project, increment, tmp_path):

@@ -48,12 +48,15 @@ def test_it_asks_for_no_permission_and_only_for_known_secrets(package, name,
                                            "CICD_READ_TOKEN"}
 
 
-def test_the_one_job_of_a_local_check_runs_without_its_secret():
-    """A local check runs the jobs on `open`."""
+def test_the_one_job_on_open_is_the_runners():
+    """A local check considers the jobs on `open`. check-version asks about
+    the pull request, so only the runner runs it."""
     local = {name: job for _, name, job in EACH if "open" in job["on"]}
     assert list(local) == ["check-version"]
     job = local["check-version"]
-    assert job["secrets_optional_locally"] == job["secrets"]
+    assert job["secrets"] == ["CICD_WRITE_TOKEN"]
+    assert "secrets_optional_locally" not in job
+    assert job["local"] is False
 
 
 @each_job

@@ -61,6 +61,7 @@ class Scratch:
         stub.parent.mkdir(parents=True, exist_ok=True)
         stub.write_text("#!/bin/sh\nexit 0\n")
         stub.chmod(0o755)
+        self.stub = stub
         (path / INSTALLED).write_text(JOBS.read_text())
 
     def config(self, data):
@@ -68,9 +69,10 @@ class Scratch:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(json.dumps(data, indent=2) + "\n")
 
-    def run(self, *args):
+    def run(self, *args, **variables):
         env = {k: v for k, v in os.environ.items()
                if not k.startswith(("GITHUB_", "CICD_"))}
+        env.update(variables)
         return subprocess.run([sys.executable, str(self.tool), *args],
                               cwd=self.path, capture_output=True, text=True,
                               env=env)
@@ -101,6 +103,10 @@ def test_the_file_holds_check_version_and_release():
     # both run only on main, what a private repository wants
     for job in data["jobs"].values():
         assert job["branches"] == ["main"]
+        assert "secrets_optional_locally" not in job
+    # the version question is the pull request's: no local check runs the job
+    assert data["jobs"]["check-version"]["local"] is False
+    assert "local" not in data["jobs"]["release"]
 
 
 def test_included_it_validates(scratch):
@@ -161,17 +167,26 @@ def test_included_generates_the_same_workflows_as_hand_written(tmp_path):
     assert verify.returncode == 0, verify.stdout + verify.stderr
 
 
-def test_a_local_check_runs_check_version_without_the_token(scratch):
-    """`git-cicd check` runs the job where CICD_WRITE_TOKEN is not set: it
-    then only checks, and says that it ran without the secret."""
+@pytest.mark.parametrize("named", [[], ["--job", "check-version"]])
+@pytest.mark.parametrize("token", [None, "a-token"])
+def test_a_local_check_never_runs_check_version(scratch, token, named):
+    """`git-cicd check` leaves check-version to the runner, with and without
+    CICD_WRITE_TOKEN, and passes unless the job was asked for by name. The
+    step fails here, so a run of it would show."""
+    scratch.stub.write_text("#!/bin/sh\nexit 1\n")
     scratch.config({"jobs": {}, "include": [INCLUDE]})
     scratch.workflows()
     _git(scratch.path, "add", "-A")
-    _git(scratch.path, "commit", "-q", "-m", "base")
+    _git(scratch.path, "commit", "-q", "-m", "jobs")
     _git(scratch.path, "checkout", "-q", "-b", "topic")
     _git(scratch.path, "commit", "-q", "--allow-empty", "-m", "change")
     result = scratch.run("check", "--target", "main", "--base", "main",
-                         "--job", "check-version")
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert "PASSED - 1 of 2 jobs needed, 1 passed" in result.stdout
-    assert "CICD_WRITE_TOKEN" in result.stdout
+                         "--force", *named,
+                         **({"CICD_WRITE_TOKEN": token} if token else {}))
+    assert result.returncode == (1 if named else 0), \
+        result.stdout + result.stderr
+    assert ("not run locally, the job is the runner's: check-version"
+            in result.stdout)
+    last = result.stdout.splitlines()[-1]
+    assert last.startswith("FAILED - " if named else "PASSED - ")
+    assert "1 of 2 jobs needed, 1 not run locally" in last

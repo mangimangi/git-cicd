@@ -19,8 +19,9 @@ here.
 
 ## git-semver check-bump
 
-The check of a pull request, the step of the shipped job [`check-version`](jobs.md). For every component it compares
-the files changed since the branch left its target with the component's `files`:
+The check of a pull request, the step of the shipped job [`check-version`](jobs.md), which only the runner runs. By
+hand: `git-semver check-bump --base origin/main --no-fix`. For every component it compares the files changed since the
+branch left its target with the component's `files`:
 
 | What changed | Result |
 |---|---|

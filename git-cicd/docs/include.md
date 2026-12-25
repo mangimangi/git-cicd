@@ -29,7 +29,8 @@ of [a job](config.md#a-job) applies to it. Taken jobs follow the config's own, i
       "on": ["open"], "branches": ["main"],
       "steps": [[".vendored/pkg/git-semver/git-semver", "check-bump"]],
       "secrets": ["CICD_WRITE_TOKEN"],
-      "manual": false
+      "manual": false,
+      "local": false
     }
   }
 }
@@ -52,7 +53,7 @@ the repository's name. `--job`, artifacts and results use the job's name either 
 
 - **An update cannot widen anything.** A job that asks for more than its limit makes the config invalid, with the
   secret or permission named; widening the limit is an edit to the repository's own config.
-- **A limit cannot change** a job's `steps`, `setup`, `inputs` or `name`. A repository that needs other steps declares
+- **A limit cannot change** a job's `steps`, `setup`, `inputs`, `name` or `local`. A repository that needs other steps declares
   its own job, with the shipped script as a step.
 - `"on": []` is refused on a job with `"manual": false`, which could then never run.
 - Leaving `cron` out of `on` drops the file's schedule with it.

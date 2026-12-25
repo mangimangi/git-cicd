@@ -115,7 +115,8 @@ that job: the runner runs it. Set the secret in the environment to run it here.
 A job named with `--job` that is not run for this reason does fail the verdict: it was asked for, and nothing was
 checked.
 
-A job that can do its work here without the secret says so in its config:
+A job that can do its work here without the secret says so in its config. This one clones a private repository: the
+runner needs the token for that, and your machine has its own access to git:
 
 ```json
 "contract": {
@@ -127,6 +128,42 @@ A job that can do its work here without the secret says so in its config:
 
 `check` then runs it without the variable and says so. It must not lack any other secret it declares. The runner
 ignores the field.
+
+## A job that is the runner's
+
+Some jobs ask about the pull request itself, not about the files: was the version raised against the branch that
+releases? A local check has no pull request, so such a job says that it is the runner's:
+
+```json
+"check-version": {
+  "on": ["open"], "branches": ["main"],
+  "steps": [[".vendored/pkg/git-semver/git-semver", "check-bump"]],
+  "secrets": ["CICD_WRITE_TOKEN"],
+  "local": false
+}
+```
+
+`check` **never runs it**, whatever the options and the secrets that are set. When the change needs it, its row and a
+line of the report say so, and the verdict does not fail for it:
+
+```text
+git-cicd report: scratch at d434875 (the change under test; a version below is its owner's last release)
+  Test / scratch:test                       passed  0.0s
+    Test / scratch@0.1.0:test:test.sh  passed  0.0s
+  Check Version / git-semver:check-version  not run locally (the job is the runner's)
+  Release / git-semver:release              not needed (not an open job)
+  --any-target: branches were not applied, so this verdict is not the runner's for target plan/x
+  not run locally, the job is the runner's: check-version
+workflows match config
+PASSED - 2 of 3 jobs needed, 1 passed, 1 not run locally
+```
+
+Named with `--job` it does fail the verdict, like a job whose secret is not set. The runner ignores the field.
+
+| Field | For a job that |
+|---|---|
+| `secrets_optional_locally` | can do its work here without a secret |
+| `"local": false` | has no work to do here, with or without its secrets |
 
 ## The result for a program
 
@@ -189,7 +226,7 @@ is from `check --base <commit> --result result.json`, where one job lacked its s
 | `line` | the verdict's line, the last one the check prints |
 | `target` | the target branch |
 | `base`, `head` | the commits compared, in full; `null` when what was given is not a commit |
-| `notes` | the notes of the report, as printed: a `--base` or `--head` other than the default, `--any-target`, `--force`, a secret not set. Empty for a check like the runner's |
+| `notes` | the notes of the report, as printed: a `--base` or `--head` other than the default, `--any-target`, `--force`, a job not run locally, a job run without a secret. Empty for a check like the runner's |
 | `jobs` | every declared job, in the config's order |
 
 | Field of a job | What it holds |

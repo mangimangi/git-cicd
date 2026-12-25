@@ -76,6 +76,7 @@ file never stops a run: the job whose `paths` match it [is needed](when-a-job-ru
 | `inputs` | object | `{}` | what a manual run takes ([Inputs](inputs.md)) |
 | `secrets` | array | `[]` | the secrets the scripts receive ([Secrets and permissions](secrets-and-permissions.md)) |
 | `secrets_optional_locally` | array | `[]` | declared secrets a local check can do without ([Checking locally](check-locally.md#a-secret-that-is-not-set)) |
+| `local` | boolean | `true` | `false`: the job is the runner's, and a local check never runs it ([Checking locally](check-locally.md#a-job-that-is-the-runners)) |
 | `permissions` | object | `{}` | more permissions for the workflow's own token ([Permissions](secrets-and-permissions.md#permissions)) |
 
 - **Steps** run in order on one machine and stop at the first failure. Jobs have no order between them: if order

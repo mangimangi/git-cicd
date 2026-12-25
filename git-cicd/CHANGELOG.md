@@ -2,6 +2,14 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.23.0] - 2026-12-25
+
+### Upgrading
+- A config or a shipped jobs file that uses `local` needs this release installed: 0.22.0 refuses the field. git-semver 0.11.0 ships such a job; update both together.
+
+### Added
+- The job field `local` (default `true`). A job with `"local": false` is the runner's: `git-cicd check` never runs it, whatever the options and the secrets that are set. When needed it is reported as `not run locally (the job is the runner's)`, also in `check --result`, and fails the verdict only when `--job` names it. The generated workflows do not change, and an include line cannot set it ([which jobs it is for](docs/check-locally.md#a-job-that-is-the-runners)) (gcd-1247)
+
 ## [0.22.0] - 2026-12-25
 
 ### Upgrading
