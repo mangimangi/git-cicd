@@ -93,6 +93,7 @@ These jobs still run one after another here. To run a pull request's jobs side b
 | `--job NAME` | considers only this job; may repeat. It still runs only when the change needs it |
 | `--any-target` | does not apply the jobs' `branches`; everything else is decided as usual |
 | `--force` | runs the `open` jobs (or those named with `--job`) whatever their `branches` and `paths` say |
+| `--result PATH` | also writes the result to `PATH` as JSON ([below](#the-result-for-a-program)) |
 
 `--any-target`, `--force`, and a `--base` or `--head` other than the default say in the
 [report](report.md#the-report) that the verdict is not the runner's. When no job runs, the last line says
@@ -127,10 +128,90 @@ A job that can do its work here without the secret says so in its config:
 `check` then runs it without the variable and says so. It must not lack any other secret it declares. The runner
 ignores the field.
 
+## The result for a program
+
+`--result PATH` writes what the check found as JSON, whenever it reaches a verdict: passed, failed or nothing run. What
+it prints and its exit status stay the same. A `PASSED` that is less than a full pass can be told from the file. This one
+is from `check --base <commit> --result result.json`, where one job lacked its secret:
+
+```json
+{
+  "verdict": "passed",
+  "line": "PASSED - 2 of 4 jobs needed, 1 passed, 1 not run locally",
+  "target": "main",
+  "base": "b851f2b37a28c688600e9fef72884499d24d504e",
+  "head": "75511b559d81b0d32a9b305b87eb9f7e06253505",
+  "notes": [
+    "--base: this verdict covers only the changes from b851f2b, so it is not the runner's for target main",
+    "not run locally, a declared secret is not set: contract (CICD_READ_TOKEN)"
+  ],
+  "jobs": [
+    {
+      "name": "check-docs",
+      "needed": false,
+      "reason": "no changed file matches paths",
+      "outcome": "not needed",
+      "blocking": true,
+      "seconds": null
+    },
+    {
+      "name": "test-api",
+      "needed": true,
+      "reason": "1 changed file matches paths",
+      "outcome": "passed",
+      "blocking": true,
+      "seconds": 0.001
+    },
+    {
+      "name": "contract",
+      "needed": true,
+      "reason": "1 changed file matches paths",
+      "outcome": "not run locally",
+      "blocking": true,
+      "seconds": null,
+      "not_run_reason": "declared secret CICD_READ_TOKEN is not set"
+    },
+    {
+      "name": "test-web",
+      "needed": false,
+      "reason": "no changed file matches paths",
+      "outcome": "not needed",
+      "blocking": false,
+      "seconds": null
+    }
+  ]
+}
+```
+
+| Field | What it holds |
+|---|---|
+| `verdict` | `passed` or `failed` |
+| `line` | the verdict's line, the last one the check prints |
+| `target` | the target branch |
+| `base`, `head` | the commits compared, in full; `null` when what was given is not a commit |
+| `notes` | the notes of the report, as printed: a `--base` or `--head` other than the default, `--any-target`, `--force`, a secret not set. Empty for a check like the runner's |
+| `jobs` | every declared job, in the config's order |
+
+| Field of a job | What it holds |
+|---|---|
+| `name` | its name in the config |
+| `needed`, `reason` | the decision, and why |
+| `outcome` | `passed`, `failed` (also a job that could not run, as when its setup failed), `not needed` or `not run locally` |
+| `not_run_reason` | why it was not run; only with `not run locally` |
+| `blocking` | `false`: its failure does not fail the verdict |
+| `seconds` | how long it took; `null` when it did not run |
+
+**A caller may rely on every field above** and on the words of `verdict` and `outcome`. Fields may be added; none is
+renamed or removed without a major version. The texts (`line`, `notes`, `reason`, `not_run_reason`) are for people, and
+their wording may change.
+
+An exit status of 2 means there is no verdict: nothing is written, and a file from an earlier check is left as it was.
+`PATH`'s directory must exist.
+
 ## Exit status
 
 | Code | Meaning |
 |---|---|
 | 0 | the verdict is `PASSED` |
 | 1 | the verdict is `FAILED` |
-| 2 | the config or the command line is wrong, or [the runner's adapter cannot be used](platforms.md#how-one-is-found) |
+| 2 | the config or the command line is wrong, the `--result` file cannot be written, or [the runner's adapter cannot be used](platforms.md#how-one-is-found) |

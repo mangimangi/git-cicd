@@ -59,7 +59,7 @@
     "needs_nothing": {
       "type": "array",
       "required": false,
-      "description": "Path patterns (*, **, ?) of files that need no job, such as documents and tracker records (default: empty)"
+      "description": "Path patterns (*, **, ?) of files that need no job, such as documents and tracker records (default: empty). No tracked file may match one of them and a job's paths: git-cicd validate refuses it, and a run needs the job whose paths match"
     },
     "max_parallel": {
       "type": "integer",
