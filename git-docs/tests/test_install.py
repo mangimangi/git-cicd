@@ -118,13 +118,14 @@ def taking(**limit):
 @pytest.fixture
 def cicd(project):
     """The project with git-docs installed, and git-cicd's tool with its
-    workflow templates beside it."""
+    adapters beside it."""
     project.install()
-    for source, rel in [("git-cicd/git-cicd", "git-cicd"), *(
-            (f"git-cicd/templates/workflows/{t}.yml",
-             f"templates/workflows/{t}.yml")
-            for t in ("open", "merge", "cron", "manual"))]:
-        project.write(f"{CICD_DIR}/{rel}", (REPO_ROOT / source).read_text())
+    for rel in ("git-cicd", "runners/github-actions.py",
+                *(f"runners/github-actions/{t}.yml"
+                  for t in ("open", "merge", "cron", "manual")),
+                "hosts/github.com.py"):
+        project.write(f"{CICD_DIR}/{rel}",
+                      (REPO_ROOT / "git-cicd" / rel).read_text())
 
     def run(*args):
         return subprocess.run(

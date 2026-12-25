@@ -2,6 +2,11 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.21.0] - 2026-12-24
+
+### Changed
+- The runner and the host are files of their own beside the tool: `runners/github-actions.py`, with its workflow templates in `runners/github-actions/`, and `hosts/github.com.py`. The tool loads them by name and checks each against its interface, so another platform is another file ([how](docs/platforms.md)). Nothing changes for a repository: the commands, their exit codes and the generated workflows are the same (gcd-c12d)
+
 ## [0.20.0] - 2026-12-24
 
 ### Upgrading

@@ -15,7 +15,7 @@ import subprocess
 import pytest
 
 import git_cicd
-from tests.conftest import source_git
+from tests.conftest import github_host, register_host, source_git
 
 HOST = "host.example"
 REQ_PATH = ".vendored/pkg/tool-a/git-host.requires.json"
@@ -58,7 +58,7 @@ class FakeHost:
 def host(monkeypatch):
     """Register a fake adapter for HOST; returns a setter for its table."""
     fake = FakeHost({})
-    monkeypatch.setitem(git_cicd.HOSTS, HOST, fake.adapter())
+    register_host(monkeypatch, HOST, fake.adapter())
     return fake
 
 
@@ -266,9 +266,8 @@ class TestOutcomes:
 
     def test_an_adapter_without_the_fact_is_unknown(
             self, capsys, workspace, repo, monkeypatch):
-        monkeypatch.setitem(git_cicd.HOSTS, HOST,
-                            git_cicd.HOSTS["github.com"])
-        monkeypatch.setattr(git_cicd, "GITHUB_FACTS", {})
+        register_host(monkeypatch, HOST, github_host.ADAPTER)
+        monkeypatch.setattr(github_host, "GITHUB_FACTS", {})
         url = repo("repo-a", {})
         workspace({"repo-a": url}, [st("ci.schedules_enabled",
                                        **{"is": True})])
@@ -650,7 +649,7 @@ class TestHosts:
 
     def test_no_adapter_for_an_unregistered_host(self, capsys, workspace,
                                                  repo, monkeypatch):
-        monkeypatch.setitem(git_cicd.HOSTS, "other.example", {})
+        register_host(monkeypatch, "other.example", {})
         url = repo("repo-a", {})
         workspace({"repo-a": url}, [st("ci.schedules_enabled",
                                        **{"is": True})])

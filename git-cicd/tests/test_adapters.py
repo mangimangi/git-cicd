@@ -1,46 +1,36 @@
 """What runs the jobs and where the repository lives are each behind one
-adapter: a marked section of git-cicd, registered in RUNNERS or HOSTS, that
-the core calls through the functions listed above the registries.
+adapter: a file beside git-cicd, runners/<name>.py or hosts/<name>.py, that the
+core loads by name and calls through the functions INTERFACE lists.
 
-The core names neither (a scan), the sections read nothing
-of the core, and a stand-in of each carries a whole run. Inside the host's
-section there is one client: one function that sends a request (http_send, the
-only urlopen) and one failure type (PlatformError); one core function reads a
-token (platform_token).
+The core names no platform (a scan of the whole file), an adapter uses nothing
+of the core, and a stand-in of each (tests/stand_ins/), copied into a scratch
+install, carries a whole run. Inside the host's file there is one client: one
+function that sends a request (http_send, the only urlopen) and one failure
+type (PlatformError); one core function reads a token (platform_token).
 """
 
 import ast
 import json
-import os
 import re
+import shutil
+import sys
 
 import pytest
 
 import git_cicd
-from tests.conftest import ROOT
+from tests.conftest import (ROOT, _import_extensionless, github_host,
+                            register_host)
 
-SOURCE = (ROOT / "git-cicd").read_text()
-SECTIONS = {"runner": "runner adapter: GitHub Actions",
-            "host": "host adapter: GitHub"}
-
-
-def section(kind):
-    begin = SOURCE.index(f"# ═══ BEGIN {SECTIONS[kind]} ═")
-    end = SOURCE.index(f"# ═══ END {SECTIONS[kind]} ═")
-    assert begin < end
-    return SOURCE[begin:SOURCE.index("\n", end) + 1]
+CORE = (ROOT / "git-cicd").read_text()
+RUNNER = (ROOT / "runners" / "github-actions.py").read_text()
+HOST = (ROOT / "hosts" / "github.com.py").read_text()
+STAND_INS = ROOT / "tests" / "stand_ins"
 
 
-RUNNER, HOST = section("runner"), section("host")
-CORE = SOURCE.replace(RUNNER, "").replace(HOST, "")
-
-
-def test_two_sections():
-    assert re.findall(r"(?m)^# ═══ BEGIN (.*?) ═", SOURCE) == \
-        re.findall(r"(?m)^# ═══ END (.*?) ═", SOURCE) == \
-        list(SECTIONS.values())
-    assert list(git_cicd.RUNNERS) == ["github-actions"]
-    assert list(git_cicd.HOSTS) == ["github.com"]
+def test_one_file_each():
+    assert git_cicd.installed_adapters("runner") == ["github-actions"]
+    assert git_cicd.installed_adapters("host") == ["github.com"]
+    assert "═══" not in CORE    # no marked section is left
 
 
 # ── The line: the core names neither ────────────────────────────────────────
@@ -79,53 +69,133 @@ def test_the_scan_finds_each_word(line):
 
 # ── The interface ───────────────────────────────────────────────────────────
 
-def test_the_comment_lists_the_functions_of_each_adapter():
-    block = CORE[CORE.index("# ── Adapters: "):CORE.index("\nRUNNERS = {}")]
-    runner, host = block.split("# The host's (HOSTS")
-    listed = r"(?m)^#   ([a-z_]+)  +(?:given|returns)\b"
-    adapter, = git_cicd.RUNNERS.values()
-    assert re.findall(listed, runner) == list(adapter)
-    adapter, = git_cicd.HOSTS.values()
-    assert re.findall(listed, host) == list(adapter)
-    for registry in (git_cicd.RUNNERS, git_cicd.HOSTS):
-        for adapter in registry.values():
-            assert all(callable(f) for f in adapter.values())
-            for name in adapter:   # and none that nothing calls
-                assert re.search(rf'\["{name}"\]', CORE), name
+@pytest.mark.parametrize("kind", list(git_cicd.INTERFACE))
+def test_the_interface_says_what_each_function_takes_and_returns(kind):
+    for name, text in git_cicd.INTERFACE[kind].items():
+        assert text.startswith("given "), name
+        # and there is none that nothing calls
+        assert re.search(rf'\["{name}"\]', CORE), name
 
 
-def test_a_section_reads_nothing_of_the_core():
-    """Of the file's own names a section uses its own, and its registry; the
-    core uses none of a section's."""
-    lines = SOURCE.splitlines()
-    spans = {kind: (lines.index(next(x for x in lines if x.startswith(
-        f"# ═══ BEGIN {name}"))) + 1, lines.index(next(
-            x for x in lines if x.startswith(f"# ═══ END {name}"))) + 1)
-             for kind, name in SECTIONS.items()}
-
-    def place(node):
-        return next((k for k, (a, b) in spans.items()
-                     if a < node.lineno < b), "core")
-
-    body = ast.parse(SOURCE).body
-    home = {}
-    for node in body:
-        names = [node.name] if isinstance(
-            node, (ast.FunctionDef, ast.ClassDef)) else [
-            t.id for t in getattr(node, "targets", [])
-            if isinstance(t, ast.Name)]
-        for name in names:
-            # a name defined twice would replace the other section's
-            assert name not in home, name
-            home[name] = place(node)
-    crossed = {(place(node), use.id) for node in body
-               for use in ast.walk(node)
-               if isinstance(use, ast.Name) and use.id in home
-               and home[use.id] != place(node)}
-    assert crossed == {("runner", "RUNNERS"), ("host", "HOSTS")}
+@pytest.mark.parametrize("path", [
+    *sorted((ROOT / "runners").glob("*.py")),
+    *sorted((ROOT / "hosts").glob("*.py")),
+    *sorted(STAND_INS.glob("*/*.py"))], ids=lambda path: path.name)
+def test_an_adapter_file_uses_nothing_of_the_tool(path):
+    """It imports the standard library only; and since it is run on its own,
+    a name of the core in it would be undefined."""
+    imported = set()
+    for node in ast.walk(ast.parse(path.read_text())):
+        if isinstance(node, ast.Import):
+            imported |= {alias.name.split(".")[0] for alias in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            assert node.level == 0
+            imported.add(node.module.split(".")[0])
+    assert imported <= set(sys.stdlib_module_names)
+    assert not imported & {"importlib", "runpy"}
 
 
-# ── The host's section: one client ──────────────────────────────────────────
+def test_the_core_reaches_an_adapter_through_the_loader_only():
+    loader = CORE[CORE.index("def load_adapter("):
+                  CORE.index("def runner_adapter(")]
+    assert len(re.findall(r"\bexec\(", CORE)) == \
+        len(re.findall(r"\bexec\(", loader)) == 1
+    assert "importlib" not in CORE and "__import__" not in CORE
+
+
+# ── The loader ──────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def installed(repo):
+    """git-cicd installed in a scratch repository, to change its adapters."""
+    repo.install_tool()
+    repo.runners = repo.tool.parent / "runners"
+    repo.hosts = repo.tool.parent / "hosts"
+    repo.config({"jobs": {}})
+    return repo
+
+
+def refusal(result):
+    """The one line a refused command prints."""
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert result.stdout == ""
+    line, = result.stderr.splitlines()
+    return line
+
+
+@pytest.mark.parametrize("name", ["gitlab-ci", "../git-cicd", ""])
+def test_a_name_without_a_file(name, monkeypatch, capfd):
+    """Refused with what is installed, by the loader and by a command."""
+    monkeypatch.setattr(git_cicd, "runner_adapter",
+                        lambda: git_cicd.load_adapter("runner", name))
+    assert git_cicd.main(["validate"]) == 2
+    assert capfd.readouterr() == ("", (
+        f"git-cicd: no runner adapter {name!r} is installed "
+        "(installed: github-actions)\n"))
+
+
+def test_no_adapter_is_installed(installed):
+    (installed.runners / "github-actions.py").unlink()
+    assert refusal(installed.run("validate")) == (
+        "git-cicd: one runner adapter must be installed in "
+        f"{installed.runners} (installed: none)")
+    shutil.rmtree(installed.runners)
+    assert "(installed: none)" in refusal(installed.run("--help"))
+
+
+def test_two_runners_are_refused(installed):
+    shutil.copy2(STAND_INS / "runners" / "stand-in.py", installed.runners)
+    assert refusal(installed.run("validate")).endswith(
+        "(installed: github-actions, stand-in)")
+
+
+def test_no_host_is_installed(tmp_path, monkeypatch):
+    monkeypatch.setattr(git_cicd, "adapter_directory",
+                        lambda kind: str(tmp_path / kind))
+    assert git_cicd.host_named("github.com") is None
+    with pytest.raises(git_cicd.UsageError, match="no host adapter is ins"):
+        git_cicd.host_adapter("https://github.com/o/r")
+
+
+BROKEN = [
+    ('del ADAPTER["log_group"]', "lacks log_group"),
+    ('ADAPTER["colour"] = print',
+     "has colour, which the interface does not name"),
+    ('ADAPTER["words"] = {}', "has words, which is not a function"),
+    ('del ADAPTER["files"]; ADAPTER["file"] = files',
+     "lacks files; has file, which the interface does not name"),
+    ("del ADAPTER", "has no mapping ADAPTER"),
+    ("def (", "cannot be loaded: SyntaxError: "),
+    ("repo_root()",
+     "cannot be loaded: NameError: name 'repo_root' is not defined"),
+]
+
+
+@pytest.mark.parametrize("line,why", BROKEN, ids=[why for _, why in BROKEN])
+def test_a_file_that_breaks_the_interface_is_refused(installed, line, why):
+    (installed.runners / "github-actions.py").unlink()
+    path = installed.runners / "stand-in.py"
+    path.write_text((STAND_INS / "runners" / "stand-in.py").read_text()
+                    + line + "\n")
+    assert refusal(installed.run("validate")).startswith(
+        f"git-cicd: the runner adapter {path} {why}")
+
+
+def test_loading_leaves_nothing_in_the_repository(installed):
+    """No bytecode beside the adapters, which are committed files."""
+    before = sorted(installed.path.rglob("*"))
+    assert installed.run("validate").returncode == 0
+    assert sorted(installed.path.rglob("*")) == before
+
+
+def test_the_runner_stays_the_one_that_was_loaded(monkeypatch):
+    """A job may replace the installed files while the tool runs it."""
+    adapter = git_cicd.runner_adapter()
+    monkeypatch.setattr(git_cicd, "installed_adapters", lambda kind: [])
+    assert git_cicd.runner_adapter() is adapter
+
+
+# ── The host's file: one client ─────────────────────────────────────────────
 
 # The host's API and its words: none of them elsewhere.
 API = [r"api\.github\.com", r"/repos/",
@@ -138,7 +208,7 @@ API = [r"api\.github\.com", r"/repos/",
 
 
 @pytest.mark.parametrize("pattern", API)
-def test_the_api_occurs_only_in_the_hosts_section(pattern):
+def test_the_api_occurs_only_in_the_hosts_file(pattern):
     assert re.search(pattern, HOST), pattern
     assert not re.search(pattern, CORE + RUNNER), pattern
 
@@ -148,7 +218,7 @@ def test_one_function_reads_a_token():
     read = re.compile(
         r"(?:environ|env)\s*(?:\.get\(|\[)\s*(?:\"CICD_(?:WRITE|READ)_TOKEN\"|"
         r"START_TOKEN_ENV|READ_TOKEN_ENV)")
-    assert not read.search(SOURCE)
+    assert not read.search(CORE + RUNNER + HOST)
     assert "environ" not in HOST
     assert len(re.findall(r"(?m)^def platform_token\(", CORE)) == 1
 
@@ -174,25 +244,25 @@ def test_the_reader_only_reads():
     asks = HOST[:HOST.index("# ── Reading host facts")]
     assert re.findall(r'http_send\(\s*"(\w+)"', asks) == \
         ["POST", "GET", "POST"]
-    assert git_cicd.GITHUB_MERGE_QUERY.startswith("query(")
+    assert github_host.GITHUB_MERGE_QUERY.startswith("query(")
     assert "mutation" not in reader
     for verb in ("PUT", "PATCH", "DELETE"):
         assert f'"{verb}"' not in reader
 
 
 def test_the_failure_type():
-    unreachable = git_cicd.PlatformError("h.example", None, "refused")
+    unreachable = github_host.PlatformError("h.example", None, "refused")
     assert str(unreachable) == "could not reach h.example: refused"
     assert unreachable.reason == "refused"
-    answered = git_cicd.github_failure(403, '{"message": "Forbidden"}')
+    answered = github_host.github_failure(403, '{"message": "Forbidden"}')
     assert (answered.status, answered.message) == (403, "Forbidden")
     assert str(answered) == "github.com answered HTTP 403 (github.com said: " \
         "Forbidden)"
-    assert str(git_cicd.github_failure(500, b"")) == \
+    assert str(github_host.github_failure(500, b"")) == \
         "github.com answered HTTP 500"
-    assert git_cicd.github_failure(502, b"<html>bad</html>").message == \
+    assert github_host.github_failure(502, b"<html>bad</html>").message == \
         "<html>bad</html>"
-    assert git_cicd.github_failure(400, "[1]").message == ""
+    assert github_host.github_failure(400, "[1]").message == ""
 
 
 def test_platform_token_reads_the_name_given(monkeypatch):
@@ -203,11 +273,11 @@ def test_platform_token_reads_the_name_given(monkeypatch):
 
 
 def test_the_host_is_the_one_in_the_address(monkeypatch):
-    first, other = git_cicd.HOSTS["github.com"], {"status": None}
-    monkeypatch.setitem(git_cicd.HOSTS, "forge.example", other)
+    first, other = github_host.ADAPTER, {"status": None}
+    register_host(monkeypatch, "forge.example", other)
     assert git_cicd.host_adapter("https://forge.example/o/r.git") is other
     assert git_cicd.host_adapter("git@forge.example:o/r.git") is other
-    # no host, or one nobody registered: the first
+    # no host, or one without an adapter: the first
     for url in ("https://github.com/o/r", "https://else.example/o/r",
                 "/srv/r.git", ""):
         assert git_cicd.host_adapter(url) is first
@@ -215,72 +285,39 @@ def test_the_host_is_the_one_in_the_address(monkeypatch):
 
 # ── A stand-in of each carries a run ────────────────────────────────────────
 
-FIELDS = {"branches": None, "permissions": {}, "runner": "any",
-          "runner_jobs": "single", "manual_role": "admin"}
+class StandIn:
+    """What a new platform takes (docs/platforms.md, "Adding a runner or a
+    host"): git-cicd installed as it is, the runner's file in place of the one
+    there, and the host's file beside the others."""
 
+    def __init__(self, repo, tmp_path):
+        self.repo = repo
+        self.logged = tmp_path / "log"
+        repo.own_templates = False
+        repo.install_tool("tools/cicd")
+        beside = repo.tool.parent
+        shutil.rmtree(beside / "runners")
+        for kind in ("runners", "hosts"):
+            shutil.copytree(STAND_INS / kind, beside / kind,
+                            dirs_exist_ok=True)
+        assert repo.tool.read_bytes() == (ROOT / "git-cicd").read_bytes()
 
-def stand_in_runner(log):
-    """A runner with one file per trigger, naming its jobs."""
-    def files(config, tool, repo, row):
-        return [("ci/pipeline", "\n".join(
-            [tool, *(row([n]) for n in config["jobs"])]) + "\n",
-            "note: one pipeline")]
-    return {
-        "check_field": lambda field, given, prefix, triggers: (
-            [], given.get(field, FIELDS[field])),
-        "check_jobs": lambda config: [],
-        "job_groups": lambda config, trigger: [("m1", ["alone"])],
-        "files": files,
-        "stale_files": lambda config, root: [
-            (p, "old") for p in ["ci/pipeline.old"]
-            if os.path.exists(os.path.join(root, p))],
-        "manual_file": lambda job: f"ci/manual/{job}",
-        "row_in": lambda text: None,
-        "hand_over": lambda config, decision, own: log.append(("own", own)),
-        "summary": lambda text: log.append(("summary", text)),
-        "log_group": lambda title: f"[{title or 'end'}]",
-        "words": lambda: {"secrets": ("STAND_IN_TOKEN",), "roles": ("admin",),
-                          "platform": "Stand-in", "files": ("ci/pipeline",
-                                                            "the pipeline"),
-                          "generated": "ci/pipeline", "templates": "(none)",
-                          "outputs": "(none)", "summary": "(none)",
-                          "schedule": "(none)", "log_group": "[...]",
-                          "token": "STAND_IN_TOKEN", "run": "(the test)"},
-        "this_run": lambda: {
-            "repository": "https://forge.example/team/thing", "id": 7,
-            "link": "https://forge.example/runs/7", "job": "the machine"},
-        "earlier_runs": lambda run, branch, read: read(f"queue/{branch}"),
-        "output": lambda name, value: log.append((name, value)),
-    }
+    def cicd(self, *args, code=0, **env):
+        result = self.repo.run(*args, env={
+            "STAND_IN_LOG": str(self.logged),
+            "STAND_IN_TOKEN": "hidden-value", **env})
+        assert result.returncode == code, result.stdout + result.stderr
+        return result.stdout
 
-
-def stand_in_host(log):
-    def start(path, job, file, branch, inputs, token):
-        log.append(("start", path, job, file, branch, inputs))
-        return "https://forge.example/runs/1", None
-    return {
-        "start": start,
-        "read_fact": lambda url, fact, scope, token, matches: (True, None),
-        "status": lambda passed, verdict, failed: (
-            "grey" if passed is None else "green" if passed else "red",
-            f"{verdict} {list(failed)}"),
-        "credentials": lambda token: f"me:{token}",
-        "read": lambda path, what, token: ([], None),
-        "set_status": lambda *args: log.append(args),
-        "open_request": lambda path, commit, token: (False, None),
-        "role": lambda path, person, token: ("admin", None),
-    }
+    @property
+    def log(self):
+        return [json.loads(line)
+                for line in self.logged.read_text().splitlines()]
 
 
 @pytest.fixture
-def stand_in(repo, monkeypatch):
-    """A repository on forge.example, with stand-ins in place of both
-    registries: nothing of the two GitHub sections is registered."""
-    log = []
-    monkeypatch.setattr(git_cicd, "RUNNERS", {"x": stand_in_runner(log)})
-    monkeypatch.setattr(git_cicd, "HOSTS",
-                        {"forge.example": stand_in_host(log)})
-    monkeypatch.setattr(git_cicd, "tool_path", lambda root: "tools/git-cicd")
+def stand_in(repo, tmp_path_factory):
+    """A repository on forge.example, whose git-cicd has the two stand-ins."""
     repo.git("remote", "add", "origin", "https://forge.example/team/thing.git")
     repo.script("ci/ok.sh", "echo ran $CICD_JOB $STAND_IN_TOKEN\n")
     repo.script("ci/bad.sh", "echo ERROR $STAND_IN_TOKEN\nexit 3\n")
@@ -288,119 +325,117 @@ def stand_in(repo, monkeypatch):
     repo.config({"jobs": {"test": dict(step, steps=["ci/ok.sh"]),
                           "alone": dict(step, steps=["ci/ok.sh"])}})
     repo.write("ci/pipeline.old", "x\n")
-    repo.log = log
-    return repo
+    return StandIn(repo, tmp_path_factory.mktemp("stand-in"))
 
 
-def test_a_stand_in_carries_a_run(stand_in, tmp_path, capfd, monkeypatch):
-    assert not [k for k in os.environ if k.startswith("GITHUB_")]
-    monkeypatch.setenv("STAND_IN_TOKEN", "hidden-value")
-
-    def cicd(*args, code=0):
-        assert git_cicd.main(list(args)) == code
-        return capfd.readouterr().out
-
+def test_a_stand_in_carries_a_run(stand_in, tmp_path_factory):
+    cicd, repo = stand_in.cicd, stand_in.repo
+    out = tmp_path_factory.mktemp("run")
     assert cicd("validate") == "config ok: 2 jobs\n"
     assert cicd("generate") == (
         "wrote ci/pipeline\nnote: one pipeline\n"
         "removed ci/pipeline.old (old; commit the removal)\n")
-    assert (stand_in.path / "ci/pipeline").read_text() == (
-        "tools/git-cicd\nTest / thing:test\nAlone / thing:alone\n")
-    assert not (stand_in.path / ".github").exists()
+    assert (repo.path / "ci/pipeline").read_text() == (
+        "tools/cicd/git-cicd\nTest / thing:test\nAlone / thing:alone\n")
+    assert not (repo.path / ".github").exists()
     assert cicd("verify") == "workflows match config\n"
-    base = stand_in.commit("base")
-    stand_in.git("switch", "-qc", "topic")
-    stand_in.write("a.txt", "a\n")
-    head = stand_in.commit("change")
+    base = repo.commit("base")
+    repo.git("switch", "-qc", "topic")
+    repo.write("a.txt", "a\n")
+    head = repo.commit("change")
 
+    # decide
     change = ["--trigger=open", "--target=main", "--source=topic",
               f"--base={base}", f"--head={head}"]
-    decisions = tmp_path / "decisions.json"
+    decisions = out / "decisions.json"
     decisions.write_text(cicd("decide", *change, "--json"))
     assert [j["needed"] for j in json.loads(decisions.read_text())["jobs"]] \
         == [True, True]
-    assert stand_in.log == [("own", ["alone"])]
+    assert stand_in.log == [["own", ["alone"]]]
 
-    results = tmp_path / "results"
+    # run
+    results = out / "results"
     results.mkdir()
-    out = cicd("run-jobs", f"--decisions={decisions}", f"--results={results}",
-               "--log-groups")
-    assert "[Test / thing:test]\n" in out and "[end]\n" in out
-    assert "ran alone" not in out   # it has a machine of its own
-    out = cicd("run-job", "alone", *change, "--log-groups",
-               f"--result={results}/alone.json")
-    assert out.startswith("[Alone / thing:alone]\n") and "ran alone" in out
+    said = cicd("run-jobs", f"--decisions={decisions}",
+                f"--results={results}", "--log-groups")
+    assert "[Test / thing:test]\n" in said and "[end]\n" in said
+    assert "ran alone" not in said   # it has a machine of its own
+    said = cicd("run-job", "alone", *change, "--log-groups",
+                f"--result={results}/alone.json")
+    assert said.startswith("[Alone / thing:alone]\n") and "ran alone" in said
 
-    verdict = tmp_path / "verdict"
-    report = ["report", f"--decisions={decisions}", f"--results={results}",
-              f"--verdict-out={verdict}"]
-    assert "PASSED - 2 of 2 jobs needed, 2 passed" in cicd(*report)
+    # report
+    verdict = out / "verdict"
+    assert "PASSED - 2 of 2 jobs needed, 2 passed" in cicd(
+        "report", f"--decisions={decisions}", f"--results={results}",
+        f"--verdict-out={verdict}")
     assert verdict.read_text().startswith("green\nPASSED - 2 of 2 jobs")
     assert stand_in.log[-1][0] == "summary"
     assert "Verdict / git-cicd:verdict: PASSED" in stand_in.log[-1][1]
 
+    # status
+    cicd("post-status", "--trigger=merge", f"--head={head}",
+         f"--verdict={verdict}")
+    path, commit, name, state, description, link, token = stand_in.log[-1]
+    assert (path, commit, name, state) == (
+        "team/thing", head, "Verdict / git-cicd:verdict", "green")
+    assert description.startswith("PASSED - 2 of 2 jobs")
+    assert (link, token) == ("https://forge.example/runs/7",
+                             ["STAND_IN_TOKEN", "hidden-value"])
+
     assert "PASSED" in cicd("check", "--target=main", f"--base={base}")
 
 
-def test_a_stand_ins_failure_and_its_secret(stand_in, tmp_path, capfd,
-                                            monkeypatch):
+def test_a_stand_ins_failure_and_its_secret(stand_in, tmp_path_factory):
     """A failed job: the host's state, and the runner's own secret kept out
     of the result."""
-    monkeypatch.setenv("STAND_IN_TOKEN", "hidden-value")
-    stand_in.config({"jobs": {"test": {
+    cicd, repo = stand_in.cicd, stand_in.repo
+    out = tmp_path_factory.mktemp("run")
+    repo.config({"jobs": {"test": {
         "on": ["open"], "branches": ["main"], "steps": ["ci/bad.sh"]}}})
-    assert git_cicd.main(["generate"]) == 0
-    base = stand_in.commit("base")
+    cicd("generate")
+    base = repo.commit("base")
     change = ["--trigger=open", "--target=main", "--source=main",
               f"--base={base}", f"--head={base}"]
-    result = tmp_path / "r" / "test.json"
+    result = out / "results" / "test.json"
     result.parent.mkdir()
-    assert git_cicd.main(["run-job", "test", *change,
-                          f"--result={result}"]) == 1
+    cicd("run-job", "test", *change, f"--result={result}", code=1)
     assert "ERROR ***" in result.read_text()
     assert "hidden-value" not in result.read_text()
-    capfd.readouterr()
-    assert git_cicd.main(["decide", *change, "--json"]) == 0
-    decisions = tmp_path / "d.json"
-    data = json.loads(capfd.readouterr().out)
+    data = json.loads(cicd("decide", *change, "--json"))
     data["jobs"][0]["needed"] = True
+    decisions = out / "d.json"
     decisions.write_text(json.dumps(data))
-    verdict = tmp_path / "verdict"
-    assert git_cicd.main(["report", f"--decisions={decisions}",
-                          f"--results={result.parent}",
-                          f"--verdict-out={verdict}"]) == 1
+    verdict = out / "verdict"
+    cicd("report", f"--decisions={decisions}", f"--results={result.parent}",
+         f"--verdict-out={verdict}", code=1)
     assert verdict.read_text().startswith("red\nFAILED")
     assert verdict.read_text().endswith("['test']\n")
 
 
-def test_a_stand_in_is_asked_what_a_run_asks(stand_in, capfd, monkeypatch):
-    monkeypatch.setenv("STAND_IN_TOKEN", "t")
-    monkeypatch.setenv("CICD_ACTOR", "sam")
-    assert git_cicd.main(["post-status", "--trigger=merge", "--head=abc",
-                          "--pending"]) == 0
-    assert git_cicd.main(["wait-turn", "--branch=main"]) == 0
-    assert git_cicd.main(["read-role"]) == 0
+def test_a_stand_in_is_asked_what_a_run_asks(stand_in):
+    stand_in.cicd("post-status", "--trigger=merge", "--head=abc", "--pending")
+    stand_in.cicd("wait-turn", "--branch=main")
+    stand_in.cicd("read-role", CICD_ACTOR="sam")
     assert stand_in.log == [
-        ("team/thing", "abc", "Verdict / git-cicd:verdict", "grey",
+        ["team/thing", "abc", "Verdict / git-cicd:verdict", "grey",
          "waiting for the verdict []", "https://forge.example/runs/7",
-         ("STAND_IN_TOKEN", "t")),
-        ("role", "admin")]
+         ["STAND_IN_TOKEN", "hidden-value"]],
+        ["role", "admin"]]
 
 
-def test_a_stand_in_starts_a_run_and_reads_a_fact(stand_in, capfd,
-                                                  monkeypatch):
-    monkeypatch.setenv("CICD_WRITE_TOKEN", "t")
-    assert git_cicd.main(["start", "test", "--branch=main",
-                          "--input=a=b"]) == 0
-    assert capfd.readouterr().out == (
+def test_a_stand_in_starts_a_run_and_reads_a_fact(stand_in):
+    assert stand_in.cicd("start", "test", "--branch=main", "--input=a=b",
+                         CICD_WRITE_TOKEN="t") == (
         "started test in forge.example/team/thing on main: "
         "https://forge.example/runs/1\n")
-    assert stand_in.log == [("start", "team/thing", "test", "ci/manual/test",
-                             "main", {"a": "b"})]
-    repository = git_cicd.Repository("thing", "https://forge.example/t/thing")
-    adapter = git_cicd.adapter_for(repository.url)
-    assert git_cicd.read_fact(adapter, repository, "ci.schedules_enabled",
-                              None) is True
-    assert git_cicd._basic(repository.url, "t") == "bWU6dA=="
+    assert stand_in.log == [["start", "team/thing", "test", "ci/manual/test",
+                             "main", {"a": "b"}]]
     assert "(no Stand-in needed)" in " ".join(
-        git_cicd.build_parser().format_help().split())
+        stand_in.cicd("--help").split())
+    # the same install as a module, for what no command shows alone
+    tool = _import_extensionless("git_cicd_stand_in", stand_in.repo.tool)
+    repository = tool.Repository("thing", "https://forge.example/t/thing")
+    assert tool.read_fact(tool.adapter_for(repository.url), repository,
+                          "ci.schedules_enabled", None) is True
+    assert tool._basic(repository.url, "t") == "bWU6dA=="

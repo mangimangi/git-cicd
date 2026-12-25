@@ -2,7 +2,7 @@
 read-role, through the two adapters.
 
 No test reaches the network: the requests are answered at their one boundary
-(git_cicd.http_send), and tests/conftest.py refuses every connection.
+(github_host.http_send), and tests/conftest.py refuses every connection.
 """
 
 import json
@@ -14,7 +14,8 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 import yaml
 
-from tests.conftest import GH_OR_JQ, ROOT, git_cicd
+from tests.conftest import (GH_OR_JQ, ROOT, WORKFLOW_TEMPLATES, git_cicd,
+                            github_host)
 
 TOKEN = "ghs_secret-token-value"
 API = "https://api.github.com/repos/acme/web/"
@@ -68,7 +69,7 @@ class Host:
 def host(monkeypatch, tmp_path):
     """A step of a run of acme/web, in a directory that is no repository."""
     host = Host()
-    monkeypatch.setattr(git_cicd, "http_send", host.send)
+    monkeypatch.setattr(github_host, "http_send", host.send)
     monkeypatch.setattr(git_cicd.time, "sleep", lambda s: host.asked.append(s))
     monkeypatch.chdir(tmp_path)
     for name, value in {
@@ -107,7 +108,7 @@ FAILURES = [
     ((403, '{"message": "Forbidden"}'),
      "github.com answered HTTP 403 (github.com said: Forbidden)"),
     ((500, "<html>\n<b>no</b>"), "github.com answered HTTP 500"),
-    (git_cicd.PlatformError("api.github.com", None, "timed out"),
+    (github_host.PlatformError("api.github.com", None, "timed out"),
      "could not reach api.github.com: timed out")]
 
 
@@ -398,7 +399,7 @@ CONTEXTS = {"github.token": TOKEN, "github.sha": SHA,
 def test_no_template_runs_gh_or_jq():
     """Both texts of each template, comments included; tests/conftest.py says
     the same of every workflow the suite generates."""
-    templates = sorted((ROOT / "templates" / "workflows").glob("*"))
+    templates = sorted(WORKFLOW_TEMPLATES.glob("*"))
     assert len(templates) == 4
     for path in templates:
         assert not GH_OR_JQ.search(path.read_text()), path

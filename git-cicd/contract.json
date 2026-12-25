@@ -27,6 +27,10 @@
      "format": "JSON, workspace.schema", "description": "read by workspace check and list"},
     {"path": ".vendored/pkg/<vendor>/git-host.requires.json", "access": "r", "optional": true,
      "format": "JSON, requires.schema", "description": "host requirements, read through git"},
+    {"path": ".vendored/pkg/git-cicd/runners/<runner>.py", "access": "r",
+     "format": "Python, ADAPTER", "description": "the runner's adapter, beside the tool"},
+    {"path": ".vendored/pkg/git-cicd/hosts/<host>.py", "access": "r",
+     "format": "Python, ADAPTER", "description": "a host's adapter, beside the tool"},
     {"path": ".vendored/configs/git-semver.json", "owner": "git-semver", "access": "r"},
     {"path": "VERSION", "owner": "git-semver", "access": "r"},
     {"path": ".vendored/manifests/<vendor>.version", "owner": "git-vendored", "access": "r"}

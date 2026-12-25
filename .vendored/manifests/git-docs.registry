@@ -7,5 +7,6 @@
   ],
   "allowed": [
     ".vendored/configs/git-docs.json"
-  ]
+  ],
+  "automerge": true
 }

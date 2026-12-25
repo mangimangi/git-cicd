@@ -18,10 +18,12 @@ INSTALL_DIR = ".vendored/pkg/git-cicd"
 MANIFEST_FILES = [f"{INSTALL_DIR}/git-cicd",
                   f"{INSTALL_DIR}/git-host.requires.json",
                   f"{INSTALL_DIR}/jobs.json",
-                  f"{INSTALL_DIR}/templates/workflows/open.yml",
-                  f"{INSTALL_DIR}/templates/workflows/merge.yml",
-                  f"{INSTALL_DIR}/templates/workflows/cron.yml",
-                  f"{INSTALL_DIR}/templates/workflows/manual.yml",
+                  f"{INSTALL_DIR}/runners/github-actions.py",
+                  f"{INSTALL_DIR}/runners/github-actions/cron.yml",
+                  f"{INSTALL_DIR}/runners/github-actions/manual.yml",
+                  f"{INSTALL_DIR}/runners/github-actions/merge.yml",
+                  f"{INSTALL_DIR}/runners/github-actions/open.yml",
+                  f"{INSTALL_DIR}/hosts/github.com.py",
                   ".vendored/manifests/git-cicd.schema"]
 CONFIG = ".vendored/configs/git-cicd.json"
 WORKFLOW = ".github/workflows/git-cicd-open.yml"
@@ -80,13 +82,11 @@ def test_code_lands_under_install_dir(tmp_path, project):
     tool = project / INSTALL_DIR / "git-cicd"
     assert tool.read_bytes() == (ROOT / "git-cicd").read_bytes()
     assert tool.stat().st_mode & 0o111
-    assert (project / INSTALL_DIR / "templates" / "workflows" / "open.yml") \
-        .read_bytes() == (ROOT / "templates" / "workflows" / "open.yml") \
-        .read_bytes()
-    for trigger in ("open", "merge", "cron", "manual"):
-        assert (project / INSTALL_DIR / "templates" / "workflows"
-                / f"{trigger}.yml").read_bytes() == \
-            (ROOT / "templates" / "workflows" / f"{trigger}.yml").read_bytes()
+    for rel in ("runners/github-actions.py", "hosts/github.com.py",
+                *(f"runners/github-actions/{trigger}.yml"
+                  for trigger in ("open", "merge", "cron", "manual"))):
+        assert (project / INSTALL_DIR / rel).read_bytes() == \
+            (ROOT / rel).read_bytes()
     # the starter config declares no job: none is on merge, none allows a
     # manual run
     assert not (project / MERGE).exists()
@@ -289,9 +289,19 @@ def test_host_requirements_copied_from_the_vendor_checkout(tmp_path, project):
     assert ((project / INSTALL_DIR / "jobs.json").read_bytes()
             == (ROOT / "templates" / "jobs.json").read_bytes())
     assert f"{INSTALL_DIR}/jobs.json" in files
-    for rel in ("git-cicd", "templates/workflows/open.yml"):
+    for rel in ("git-cicd", "runners/github-actions/open.yml"):
         assert ((project / INSTALL_DIR / rel).read_bytes()
                 == (ROOT / rel).read_bytes())
+
+
+def test_vendor_checkout_without_a_host_adapter_fails(tmp_path, project):
+    checkout = tmp_path / "checkout"
+    shutil.copytree(ROOT, checkout / "git-cicd",
+                    ignore=shutil.ignore_patterns("tests", "hosts"))
+    result = run_install(project, env={"VENDOR_CHECKOUT": str(checkout)})
+    assert result.returncode != 0
+    assert "git-cicd/hosts/*.py not found in the vendor checkout" in \
+        result.stderr
 
 
 def test_vendor_checkout_without_a_file_fails(tmp_path, project):

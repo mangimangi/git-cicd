@@ -2,7 +2,7 @@
 repository or another, through the runner adapter.
 
 No test reaches the network: the request is replaced at its one boundary
-(git_cicd.http_send) and tests/conftest.py refuses every IP connection.
+(github_host.http_send) and tests/conftest.py refuses every IP connection.
 Default branches are read with `git ls-remote` from local bare repositories
 that the hosted URLs are rewritten to (`url.<path>.insteadOf`)."""
 
@@ -19,7 +19,8 @@ import urllib.request
 
 import pytest
 
-from tests.conftest import ConnectionRefusedByTests, git, git_cicd
+from tests.conftest import (ConnectionRefusedByTests, git, git_cicd,
+                            github_host, register_host)
 
 TOKEN = "ghp_secret-token-value"
 THIS = "https://github.com/acme/this.git"
@@ -73,7 +74,7 @@ def sent(monkeypatch):
             "workflow_run_id": 7, "html_url":
             "https://github.com/acme/x/actions/runs/7"})
 
-    monkeypatch.setattr(git_cicd, "http_send", fake)
+    monkeypatch.setattr(github_host, "http_send", fake)
     calls.answers = answers
     return calls
 
@@ -387,8 +388,7 @@ def private(this, sent, token, monkeypatch, tmp_path):
     of the machine's and uses no proxy."""
     host = PrivateHost()
     monkeypatch.setattr(git_cicd, "TOKEN_SCHEMES", ("http://127.0.0.1:",))
-    monkeypatch.setitem(git_cicd.HOSTS, "127.0.0.1",
-                        git_cicd.HOSTS["github.com"])
+    register_host(monkeypatch, "127.0.0.1", github_host.ADAPTER)
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     for name in ("GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GIT_ASKPASS",
@@ -547,8 +547,8 @@ def test_http_send_makes_one_request(monkeypatch):
         return FakeResponse(b'{"ok": 1}')
 
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
-    assert git_cicd.http_send("POST", "https://h.example/p",
-                              {"Authorization": "Bearer t"}, b"{}") == (
+    assert github_host.http_send("POST", "https://h.example/p",
+                                 {"Authorization": "Bearer t"}, b"{}") == (
         200, '{"ok": 1}')
     assert seen == [("POST", "https://h.example/p", b"{}", "Bearer t", 60)]
 
@@ -559,7 +559,7 @@ def test_http_send_returns_an_error_answer(monkeypatch):
                                      io.BytesIO(b'{"message": "Not Found"}'))
 
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
-    assert git_cicd.http_send("POST", "https://h.example/p", {}, b"") == (
+    assert github_host.http_send("POST", "https://h.example/p", {}, b"") == (
         404, '{"message": "Not Found"}')
 
 
@@ -568,17 +568,17 @@ def test_http_send_unreachable(monkeypatch):
         raise urllib.error.URLError("Name or service not known")
 
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
-    with pytest.raises(git_cicd.PlatformError,
+    with pytest.raises(github_host.PlatformError,
                        match=r"could not reach h\.example: Name or service"):
-        git_cicd.http_send("POST", "https://h.example/p", {}, b"")
+        github_host.http_send("POST", "https://h.example/p", {}, b"")
 
 
 def test_an_unreachable_api_is_said_in_plain_words(this, token, capsys,
                                                    monkeypatch):
     def send(method, url, headers, body):
-        raise git_cicd.PlatformError("api.github.com", None, "refused")
+        raise github_host.PlatformError("api.github.com", None, "refused")
 
-    monkeypatch.setattr(git_cicd, "http_send", send)
+    monkeypatch.setattr(github_host, "http_send", send)
     code, out, err = start(capsys, "release")
     assert (code, out) == (1, "")
     assert err == ("git-cicd start: could not reach api.github.com: "

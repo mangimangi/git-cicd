@@ -29,9 +29,11 @@ install() {
     cmp "$ROOT/git-host.requires.json" "$INSTALL_DIR/git-host.requires.json"
     cmp "$ROOT/templates/jobs.json" "$INSTALL_DIR/jobs.json"
     for trigger in open merge cron manual; do
-        cmp "$ROOT/templates/workflows/$trigger.yml" \
-            "$INSTALL_DIR/templates/workflows/$trigger.yml"
+        cmp "$ROOT/runners/github-actions/$trigger.yml" \
+            "$INSTALL_DIR/runners/github-actions/$trigger.yml"
     done
+    cmp "$ROOT/runners/github-actions.py" "$INSTALL_DIR/runners/github-actions.py"
+    cmp "$ROOT/hosts/github.com.py" "$INSTALL_DIR/hosts/github.com.py"
     cmp "$ROOT/templates/config.json" .vendored/configs/git-cicd.json
     cmp "$ROOT/templates/config.schema" .vendored/manifests/git-cicd.schema
     [ ! -e .github/workflows/git-cicd-open.yml ]   # no job has open
@@ -43,10 +45,12 @@ install() {
         "$INSTALL_DIR/git-cicd" \
         "$INSTALL_DIR/git-host.requires.json" \
         "$INSTALL_DIR/jobs.json" \
-        "$INSTALL_DIR/templates/workflows/open.yml" \
-        "$INSTALL_DIR/templates/workflows/merge.yml" \
-        "$INSTALL_DIR/templates/workflows/cron.yml" \
-        "$INSTALL_DIR/templates/workflows/manual.yml" \
+        "$INSTALL_DIR/runners/github-actions.py" \
+        "$INSTALL_DIR/runners/github-actions/cron.yml" \
+        "$INSTALL_DIR/runners/github-actions/manual.yml" \
+        "$INSTALL_DIR/runners/github-actions/merge.yml" \
+        "$INSTALL_DIR/runners/github-actions/open.yml" \
+        "$INSTALL_DIR/hosts/github.com.py" \
         .vendored/manifests/git-cicd.schema)" ]
     # the generated workflows are the repository's to commit, never protected
     ! grep -q '^\.github/workflows/' "$MANIFEST"

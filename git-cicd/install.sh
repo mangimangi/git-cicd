@@ -23,11 +23,12 @@
 #   VENDOR_MANIFEST    - Where to write the list of installed files (optional)
 #
 # Behavior:
-#   - Always updates: git-cicd (the tool), git-host.requires.json (what
+#   - Always updates: git-cicd (the tool), its adapters
+#     (runners/<name>.py with its workflow templates runners/<name>/, and
+#     hosts/<host>.py), git-host.requires.json (what
 #     git-cicd requires of its host, read by `git-cicd workspace check` in a
 #     workspace that names the repository), jobs.json
-#     (the job git-cicd ships for a repository to include: check-host) and
-#     the workflow templates (templates/workflows/<trigger>.yml), under
+#     (the job git-cicd ships for a repository to include: check-host), under
 #     VENDOR_INSTALL_DIR, and the config schema
 #   - Preserves .vendored/configs/git-cicd.json (created from the template
 #     only if missing; a new config lists .github/workflows/git-cicd-*.yml
@@ -46,7 +47,7 @@
 #     pull request carries the new set. The generated workflows match
 #     .github/workflows/git-cicd-*.yml and are the repository's to commit
 #     (allowed, never protected), so they are not in the manifest: it lists
-#     only what git-cicd owns, the tool, its templates and the schema
+#     only what git-cicd owns, the tool, its adapters and the schema
 #
 set -euo pipefail
 
@@ -115,9 +116,6 @@ write_manifest() {
 INSTALL_DIR="${VENDOR_INSTALL_DIR:?VENDOR_INSTALL_DIR is required}"
 
 CONFIG=".vendored/configs/git-cicd.json"
-# The templates, one per trigger (see WORKFLOWS in git-cicd); manual.yml is
-# rendered once per job that allows manual runs.
-TRIGGERS=(open merge cron manual)
 
 echo "Installing $PACKAGE v$VERSION"
 
@@ -135,9 +133,13 @@ fetch_file "git-host.requires.json" "$INSTALL_DIR/git-host.requires.json"
 # line of its config; a repository that includes nothing never runs it
 fetch_file "templates/jobs.json" "$INSTALL_DIR/jobs.json"
 
-for trigger in "${TRIGGERS[@]}"; do
-    fetch_file "templates/workflows/$trigger.yml" \
-        "$INSTALL_DIR/templates/workflows/$trigger.yml"
+# The adapters, which the tool finds beside itself by their file names: every
+# one the package has, each runner with the directory of its templates. A
+# pattern that matches nothing stays as it is written, and is refused as a
+# missing file.
+for src in "$VENDOR_CHECKOUT/$PACKAGE"/{runners/*.py,runners/*/*,hosts/*.py}; do
+    rel="${src#"$VENDOR_CHECKOUT/$PACKAGE/"}"
+    fetch_file "$rel" "$INSTALL_DIR/$rel"
 done
 
 # Config - only created if missing (user-owned; not listed in the manifest).
