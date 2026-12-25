@@ -415,7 +415,7 @@ def test_limit_paths_replace_the_jobs(shared):
     match is in no other job's paths and is covered all the same."""
     needed, jobs = decide_paths(shared, {"paths": ["site/**"]}, ["site/a"])
     assert needed == {"own": False, "sited": True, "strict": True}
-    assert jobs["strict"]["reason"] == "1 changed file match paths"
+    assert jobs["strict"]["reason"] == "1 changed file matches paths"
     assert jobs["own"]["reason"] == "no changed file matches paths"
 
 

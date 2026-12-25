@@ -47,6 +47,15 @@ check` prints the same table locally. In it:
   file. It is left out when there is none.
 - **For a failed job**, the lines of its output that carry the failure (as pytest and bats print them) and the last 20.
   Secrets are replaced by `***`.
+- **From `git-cicd check`, why the verdict is not the runner's**: a line for each option that makes it so, in this order.
+
+  ```text
+  --base: this verdict covers only the changes from 01e4af2, so it is not the runner's for target main
+  --any-target: branches were not applied, so this verdict is not the runner's for target main
+  --force: branches and paths were not applied, so this verdict is not the one the runner would compute
+  ```
+
+  A `--head` other than `HEAD` shares the line of `--base`. The defaults of both leave none.
 - **Whether the generated workflows match the config.**
 - **The verdict.**
 

@@ -132,7 +132,7 @@ def test_a_workspace_takes_only_the_workspace_job(tmp_path):
         "update-vendored-workspace": LIMIT["update-vendored-workspace"]}}]
     result = _validate(_scratch(tmp_path, _jobs(), include))
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "config ok: 1 jobs"
+    assert result.stdout.strip() == "config ok: 1 job"
 
 
 def test_the_workspace_job():

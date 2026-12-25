@@ -64,8 +64,8 @@ def line_for(text, name):
 
 
 def test_all_passed(config, repo):
-    dec = decision(test=(True, "1 changed file match paths"),
-                   lint=(True, "1 changed file match paths"),
+    dec = decision(test=(True, "1 changed file matches paths"),
+                   lint=(True, "1 changed file matches paths"),
                    docs=(True, "x"))
     results = {"test": passed_result("test"),
                "lint": passed_result("lint", ("ci/lint.sh",), setup=False),
@@ -240,7 +240,7 @@ def test_report_command(config, repo, tmp_path):
     (artifacts / "git-cicd-decisions").mkdir(parents=True)
     (artifacts / "git-cicd-result-test").mkdir(parents=True)
     (artifacts / "git-cicd-decisions" / "decisions.json").write_text(
-        json.dumps(decision(test=(True, "1 changed file match paths"))))
+        json.dumps(decision(test=(True, "1 changed file matches paths"))))
     (artifacts / "git-cicd-result-test" / "result.json").write_text(
         json.dumps(passed_result("test")))
     summary = tmp_path / "summary.md"
@@ -277,7 +277,7 @@ def test_report_command_missing_decisions(config, repo, tmp_path):
 def test_report_command_merge(config, repo, tmp_path):
     repo.install_tool()
     assert repo.run("generate").returncode == 0
-    dec = decision(test=(True, "1 changed file match paths"))
+    dec = decision(test=(True, "1 changed file matches paths"))
     dec["trigger"] = "merge"
     (tmp_path / "d.json").write_text(json.dumps(dec))
     (tmp_path / "r").mkdir()
@@ -365,7 +365,7 @@ def test_verdict_out_failed_job(config, repo, tmp_path):
     repo.install_tool()
     assert repo.run("generate").returncode == 0
     (tmp_path / "d.json").write_text(json.dumps(
-        decision(test=(True, "1 changed file match paths"))))
+        decision(test=(True, "1 changed file matches paths"))))
     res = passed_result("test")
     res.update(state="failed", failed_step="ci/cov.sh", exit_code=1)
     (tmp_path / "r").mkdir()
@@ -524,7 +524,7 @@ def test_verdict_description_has_no_step_lines(owned, monkeypatch):
     config = git_cicd.load_config(str(owned.path))
     _, verdict, _ = run_report(config, owned, owned_decision(),
                                {"unit": owned_result()})
-    assert verdict == "PASSED - 1 of 1 jobs needed, 1 passed"
+    assert verdict == "PASSED - 1 of 1 job needed, 1 passed"
     assert "@" not in github_host.status_description(verdict)
 
 
@@ -686,6 +686,14 @@ def test_cron_all_passed(cron_config, repo, tmp_path):
     assert [l[1] for l in lines] == ["success", "success"]
     assert result.stdout.splitlines()[-1] == \
         "PASSED - schedule 0 3 * * * on 2 branches"
+
+
+def test_cron_on_one_branch_counts_one_branch(cron_config, repo, tmp_path):
+    result, _ = run_cron_report(repo, tmp_path,
+                                cron_decision({"main": MAIN_SHA}),
+                                [cron_result("main", MAIN_SHA)])
+    assert result.stdout.splitlines()[-1] == \
+        "PASSED - schedule 0 3 * * * on 1 branch"
 
 
 def test_cron_missing_result_fails_its_branch(cron_config, repo, tmp_path):
@@ -1162,3 +1170,39 @@ def test_a_failure_far_above_the_last_lines_is_in_both_reports(
     assert ("```text\nFAILED tests/x.py::t - AssertionError\n...\n"
             "ok 10 passes\n") in section
     assert "ok 29 passes\n```" in section
+
+
+# ── counts agree with their nouns ───────────────────────────────────────────
+
+@pytest.mark.parametrize("files, listed, matched, outside", [
+    (["src/a"], "1 changed file", "1 changed file matches paths",
+     "1 changed file outside needs_nothing (the job has no paths)"),
+    (["src/a", "src/b"], "2 changed files", "2 changed files match paths",
+     "2 changed files outside needs_nothing (the job has no paths)")])
+def test_counts_of_changed_files(repo, files, listed, matched, outside):
+    job = {"on": ["open"], "branches": ["main"], "steps": ["ci/a.sh"]}
+    repo.script("ci/a.sh", "true\n")
+    repo.config({"jobs": {"paths": dict(job, paths=["src/**"]),
+                          "none": job}})
+    config = git_cicd.load_config(str(repo.path))
+    dec = git_cicd.decide(config, str(repo.path), "open", "main", "feature",
+                          "b", "h", files=files)
+    assert [j["reason"] for j in dec["jobs"]] == [matched, outside]
+    assert f"  {listed}" in git_cicd.format_decision(dec).splitlines()
+
+
+@pytest.mark.parametrize("total, words", [(1, "1 job"), (2, "2 jobs")])
+def test_counts_of_jobs(repo, total, words):
+    repo.script("ci/a.sh", "true\n")
+    repo.config({"jobs": {
+        f"j{n}": {"on": ["open"], "branches": ["main"], "steps": ["ci/a.sh"]}
+        for n in range(total)}})
+    assert repo.run("validate").stdout == f"config ok: {words}\n"
+
+    def verdict(state):
+        rows = [{"name": f"j{n}", "state": state, "detail": "why",
+                 "blocking": True} for n in range(total)]
+        return git_cicd.verdict_line(rows, {"jobs": []}, True)[1]
+    assert verdict("not needed") == f"PASSED - 0 of {words} needed: why"
+    assert verdict("passed") == \
+        f"PASSED - {total} of {words} needed, {total} passed"
