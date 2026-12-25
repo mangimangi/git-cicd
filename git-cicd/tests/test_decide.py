@@ -55,7 +55,7 @@ def test_paths_match_needed(repo):
     data, jobs = decide(repo, base)
     assert data["changed_files"] == ["src/app.py"]
     assert jobs["test"]["needed"] is True
-    assert jobs["test"]["reason"] == "1 changed file match paths"
+    assert jobs["test"]["reason"] == "1 changed file matches paths"
     assert jobs["lint"]["needed"] is True
 
 
@@ -154,8 +154,8 @@ def test_script_forces_only_the_jobs_that_name_it(scripted, changed, forced):
             "its script changed: ci/lint.sh, ci/test.sh")
     # the ordinary rules, over the forcing file too
     assert jobs["scripts"]["reason"] == (
-        f"{len(changed)} changed file{'s' if len(changed) > 1 else ''} "
-        "match paths")
+        "1 changed file matches paths" if len(changed) == 1 else
+        f"{len(changed)} changed files match paths")
     # branches still bind
     _, jobs = decide(scripted, base, target="plan/x")
     assert jobs["lint"]["needed"] is False
@@ -432,7 +432,7 @@ def test_merge_paths_and_open_jobs(repo):
     assert jobs["release"]["reason"] == ("1 changed file outside needs_nothing "
                                          "(the job has no paths)")
     assert jobs["docs"]["needed"] is True
-    assert jobs["docs"]["reason"] == "1 changed file match paths"
+    assert jobs["docs"]["reason"] == "1 changed file matches paths"
 
 
 def test_merge_no_path_match(repo):
@@ -581,7 +581,7 @@ def test_changed_files_out_and_human_output(repo, tmp_path):
                       "--changed-files-out", str(out))
     assert result.returncode == 0
     assert out.read_text() == "README.md\nsrc/app.py\n"
-    assert "test: needed (1 changed file match paths)" in result.stdout
+    assert "test: needed (1 changed file matches paths)" in result.stdout
     assert "release: not needed (not an open job)" in result.stdout
     assert "2 changed files" in result.stdout
 
@@ -1225,7 +1225,7 @@ def test_included_open_job_needed_on_matching_paths(repo):
     repo.commit("change src")
     data, jobs = decide(repo, base)
     assert jobs["shared"]["needed"] is True
-    assert jobs["shared"]["reason"] == "1 changed file match paths"
+    assert jobs["shared"]["reason"] == "1 changed file matches paths"
     assert jobs["test"]["needed"] is False
     assert "unnamed" not in jobs
     assert [j["name"] for j in data["jobs"]] == ["test", "shared"]

@@ -153,7 +153,7 @@ def test_each_final_state(host, cicd, tmp_path, monkeypatch, trigger, job):
 def test_what_report_writes_is_what_is_posted(repo, host, cicd, tmp_path):
     file = tmp_path / "verdict.txt"
     git_cicd.write_verdict(str(repo.path), str(file), False,
-                           "FAILED - 1 of 1 jobs needed", ["web:test"])
+                           "FAILED - 1 of 1 job needed", ["web:test"])
     assert cicd("post-status", "--trigger=merge", f"--head={SHA}",
                 f"--verdict={file}")[0] == 0
     git_cicd.write_cron_verdicts(str(repo.path), str(file), [
@@ -161,7 +161,7 @@ def test_what_report_writes_is_what_is_posted(repo, host, cicd, tmp_path):
     assert cicd("post-status", "--trigger=cron", "--decisions=unread",
                 f"--verdict={file}")[0] == 0
     assert host.statuses() == [
-        (SHA, "failure", "FAILED - failed: web:test; 1 of 1 jobs needed"),
+        (SHA, "failure", "FAILED - failed: web:test; 1 of 1 job needed"),
         (SHA, "success", "PASSED - one"), (OTHER, "failure", "FAILED - two")]
 
 

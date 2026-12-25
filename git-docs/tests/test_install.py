@@ -140,7 +140,7 @@ def cicd(project):
 def test_the_include_line_is_all_it_takes(cicd):
     cicd.take(taking())
     result = cicd.cicd("validate")
-    assert (result.returncode, result.stdout) == (0, "config ok: 1 jobs\n"), \
+    assert (result.returncode, result.stdout) == (0, "config ok: 1 job\n"), \
         result.stderr
     assert cicd.cicd("generate").returncode == 0
     workflows = cicd.path / ".github/workflows"

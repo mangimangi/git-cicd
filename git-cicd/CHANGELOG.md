@@ -2,6 +2,12 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.21.3] - 2026-12-25
+
+### Fixed
+- `check` with a `--base` or `--head` other than the default says in the decision, the report and the job summary that the verdict covers only the changes from that commit and is not the runner's, as it does for `--any-target` and `--force` (gcd-7943)
+- Counts agree with their words: `1 changed file`, `1 changed file matches paths`, `1 of 1 job needed`, `config ok: 1 job`. A script that compares one of these lines whole at a count of one has to be adjusted (gcd-7943)
+
 ## [0.21.2] - 2026-12-25
 
 ### Changed

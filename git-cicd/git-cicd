@@ -1205,6 +1205,12 @@ def config_relpath(config, root):
     return _norm(rel)
 
 
+def counted(n, one, many):
+    """`n` with the words that agree with it: `one` at 1, else `many`. Every
+    number a message puts beside a noun is written with it."""
+    return f"{n} {one if n == 1 else many}"
+
+
 def _name_files(files, limit=5):
     shown = ", ".join(files[:limit])
     if len(files) > limit:
@@ -1424,16 +1430,15 @@ def decide(config, root, trigger, target, source, base, head, files=None,
         elif not relevant:
             needed, reason = False, "only needs_nothing files changed"
         elif job["paths"] is None:
-            n = len(relevant)
             needed = True
-            reason = (f"{n} changed file{'' if n == 1 else 's'} outside "
-                      "needs_nothing (the job has no paths)")
+            reason = (counted(len(relevant), "changed file", "changed files")
+                      + " outside needs_nothing (the job has no paths)")
         else:
             hits = [f for f in relevant if match_any(job["paths"], f)]
             if hits:
-                n = len(hits)
                 needed = True
-                reason = f"{n} changed file{'' if n == 1 else 's'} match paths"
+                reason = counted(len(hits), "changed file matches paths",
+                                 "changed files match paths")
             else:
                 needed, reason = False, "no changed file matches paths"
         decisions.append({"name": name, "title": job["title"],
@@ -1469,7 +1474,8 @@ def format_decision(decision):
         lines = [f"git-cicd decide: trigger {decision['trigger']}, target "
                  f"{decision['target']}, source {decision['source']}",
                  f"  base {decision['base']}, head {decision['head']}",
-                 f"  {len(decision['changed_files'])} changed files"]
+                 "  " + counted(len(decision["changed_files"]),
+                                "changed file", "changed files")]
     if decision.get("refused"):
         lines.append(f"  refused: {decision['refused']}")
     for note in decision.get("ignored") or []:
@@ -2271,7 +2277,7 @@ def verdict_line(rows, decision, workflow_ok, local=False, named_out=None):
     """(passed, the verdict's line). named_out, {job name: [secret names]},
     holds the jobs a local check was asked for by name (--job) and did not
     run for a missing secret: any fails the verdict, blocking or not."""
-    total = len(rows)
+    of_all = "of " + counted(len(rows), "job needed", "jobs needed")
     needed = [r for r in rows if r["state"] != "not needed"]
     counts = {}
     nonblocking_bad = 0
@@ -2300,13 +2306,13 @@ def verdict_line(rows, decision, workflow_ok, local=False, named_out=None):
             if r["detail"] not in reasons:
                 reasons.append(r["detail"])
         why = "; ".join(reasons) if reasons else "no jobs are declared"
-        text = f"{word} - 0 of {total} jobs needed: {why}"
+        text = f"{word} - 0 {of_all}: {why}"
         if local:
             text = (f"{word} - nothing was run: "
                     + (nothing_run_reason(decision) if rows
                        else "no jobs are declared"))
     else:
-        parts = [f"{len(needed)} of {total} jobs needed"]
+        parts = [f"{len(needed)} {of_all}"]
         for state in ("passed", "failed", "could not run", NOT_RUN_LOCALLY):
             if counts.get(state):
                 parts.append(f"{counts[state]} {state}")
@@ -2500,10 +2506,9 @@ def report_cron(config, root, decision, result_list, workflow_ok, out):
                                     header=header))
         out.flush()
         return passed, verdict, verdicts
-    n = len(heads)
     word = "FAILED" if failed or not workflow_ok else "PASSED"
-    verdict = (f"{word} - schedule {decision.get('cron')} on {n} "
-               f"branch{'' if n == 1 else 'es'}")
+    verdict = (f"{word} - schedule {decision.get('cron')} on "
+               + counted(len(heads), "branch", "branches"))
     if failed:
         verdict += f", failed on {', '.join(failed)}"
     out.write(verdict + "\n")
@@ -2614,6 +2619,27 @@ def default_base(root, target):
     return target
 
 
+def increment_note(root, target, base, head):
+    """The note of a local check whose --base or --head names another commit
+    than the default one, so that it did not compare the target with the
+    working head; None when both are the defaults, given or not."""
+    def commit(revision):
+        return resolve_commit(root, revision) or revision
+
+    flags = []
+    if commit(base) != commit(default_base(root, target)):
+        flags.append("--base")
+    if commit(head) != commit("HEAD"):
+        flags.append("--head")
+    if not flags:
+        return None
+    changes = f"the changes from {short_head(root, base)}"
+    if "--head" in flags:
+        changes += f" to {short_head(root, head)}"
+    return (f"{' and '.join(flags)}: this verdict covers only {changes}, so "
+            f"it is not the runner's for target {target}")
+
+
 def check(config, root, target=None, source=None, base=None, head=None,
           job=None, force=False, setup=False, any_target=False):
     """Decide, run the needed jobs one after another, report. Return the
@@ -2623,7 +2649,8 @@ def check(config, root, target=None, source=None, base=None, head=None,
     considered). With force, every considered job of the open trigger runs
     whatever its branches and its paths say; with any_target only the
     branches are not applied. The decision and the report say either on a
-    line of its own. A needed job with a declared secret that is not set runs
+    line of its own, after the one for a base or head that is not the default
+    (increment_note). A needed job with a declared secret that is not set runs
     without it when the job says it can (secrets_optional_locally), else it
     is not run: that fails the verdict only when job names it."""
     selected = list(dict.fromkeys(job or []))
@@ -2653,6 +2680,9 @@ def check(config, root, target=None, source=None, base=None, head=None,
             d.update(needed=True, reason="forced with --force (branches "
                                          "and paths not applied)")
     notes = decision["ignored"] = []
+    increment = increment_note(root, target, base, head)
+    if increment:
+        notes.append(increment)
     if any_target:
         notes.append("--any-target: branches were not applied, so this "
                      "verdict is not the runner's for target "
@@ -3906,8 +3936,7 @@ def _workspace_fail(args, message):
 
 def cmd_validate(args, root):
     config = load_config(root, args.config)
-    n = len(config["jobs"])
-    print(f"config ok: {n} jobs")
+    print("config ok: " + counted(len(config["jobs"]), "job", "jobs"))
     return 0
 
 
@@ -4535,8 +4564,11 @@ def build_parser():
     p.add_argument("--source", help="source branch (default: the current "
                    "branch)")
     p.add_argument("--base", help="base revision (default: origin/<target> "
-                   "if it exists, else <target>)")
-    p.add_argument("--head", help="head revision (default: HEAD)")
+                   "if it exists, else <target>). With another commit the "
+                   "verdict covers only the changes from it; the report says "
+                   "so")
+    p.add_argument("--head", help="head revision (default: HEAD); the report "
+                   "names another commit as it does for --base")
     p.add_argument("--job", metavar="NAME", action="append",
                    help="consider only this job; give it more than once for "
                         "several (each is still bound by its branches and "
