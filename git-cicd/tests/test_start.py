@@ -1,5 +1,5 @@
 """Tests for `git-cicd start`: starting one manual run of a job, in this
-repository or another, through the runner adapter.
+repository or another, through the host adapter.
 
 No test reaches the network: the request is replaced at its one boundary
 (github_host.http_send) and tests/conftest.py refuses every IP connection.
@@ -166,12 +166,12 @@ def test_another_repository_by_any_url_form(tmp_path, monkeypatch, sent,
     assert "abc" not in out
 
 
-def test_no_run_link_when_the_runner_gives_none(this, sent, token, capsys):
+def test_no_run_link_when_the_host_gives_none(this, sent, token, capsys):
     sent.answers.append((204, ""))
     code, out, _ = start(capsys, "release", "--branch", "main")
     assert code == 0
     assert out == ("started release in github.com/acme/this on main "
-                   "(the runner gave no link to the run)\n")
+                   "(the host gave no link to the run)\n")
 
 
 def test_an_answer_that_is_no_json_still_started(this, sent, token, capsys):
@@ -246,10 +246,12 @@ def test_unknown_host(this, sent, token, capsys):
     code, out, err = start(capsys, "release", "--repo",
                            "https://user:pw@gitlab.example.org/a/b.git")
     assert (code, out) == (1, "")
-    assert err == ("git-cicd start: git-cicd has no runner adapter for "
-                   "gitlab.example.org, so it cannot start a run in "
-                   "https://gitlab.example.org/a/b.git (it can for: "
-                   "github.com)\n")
+    path = os.path.join(git_cicd.adapter_directory("host"),
+                        "gitlab.example.org.py")
+    assert err == ("git-cicd start: no host adapter for gitlab.example.org: "
+                   f"{path} does not exist (installed: github.com), so "
+                   "git-cicd cannot start a run in "
+                   "https://gitlab.example.org/a/b.git\n")
     assert sent == []
 
 
@@ -522,7 +524,7 @@ def test_subprocess_no_token_and_unknown_host(this):
     result = this.run("start", "release", "--repo", "git@example.org:a/b",
                       env={"CICD_WRITE_TOKEN": TOKEN})
     assert result.returncode == 1
-    assert "no runner adapter for example.org" in result.stderr
+    assert "no host adapter for example.org: " in result.stderr
     assert TOKEN not in result.stdout + result.stderr
 
 

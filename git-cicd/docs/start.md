@@ -33,7 +33,8 @@ repository (a classic token: `repo`). To find the default branch of another priv
 also needs Contents: read there. A job's script holds the token only when the job declares it. The target needs nothing
 new. No token is printed.
 
-GitHub (`github.com`) is the one host `start` knows; for any other it says `git-cicd has no runner adapter for <host>`.
+GitHub (`github.com`) is the one host `start` knows; for any other it says `no host adapter for <host>`, with
+the file that would be one ([how a host is added](platforms.md#adding-a-runner-or-a-host)).
 
 ## Who may start one
 

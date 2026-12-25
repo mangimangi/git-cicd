@@ -10,7 +10,8 @@ world here for git-cicd: the covered repositories as local git repositories
 their URLs are rewritten to, and the stand-in host as the GitHub reader's
 transport serving the answers of world.json. Only the tool's name
 (git-host -> git-cicd) and the workspace file's name (git-host.json ->
-git-cicd.workspace.json) are replaced in the recording before comparing.
+git-cicd.workspace.json) are replaced in the recording before comparing, and
+the reason for a host without an adapter, which here names its file.
 
 Also `workspace list`: it round-trips the file's repositories.
 """
@@ -43,7 +44,9 @@ def recorded(key):
     text = (FIXTURES / f"git-host-0.1.2.{key}.out").read_text()
     for old, new in world.NAMES.values():
         text = text.replace(old, new)
-    return text
+    host = "git.example.org"
+    return text.replace(f"no host adapter for {host}",
+                        git_cicd.no_host_adapter(host))
 
 
 @pytest.fixture(scope="module")

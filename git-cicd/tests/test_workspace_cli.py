@@ -32,7 +32,7 @@ class TestHelp:
         assert out.startswith(f"usage: git-cicd workspace {command}")
         assert "\nFILES\n  git-cicd.workspace.json\n" in out
         assert "\nEXIT STATUS\n  0  " in out
-        assert "  2  a file or the command line is wrong\n" in out
+        assert "  2  a file or the command line is wrong, or\n" in out
 
     def test_the_tools_help_lists_workspace(self, capsys):
         assert main(["--help"]) == 0
