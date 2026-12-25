@@ -115,7 +115,8 @@ that job: the runner runs it. Set the secret in the environment to run it here.
 A job named with `--job` that is not run for this reason does fail the verdict: it was asked for, and nothing was
 checked.
 
-A job that can do its work here without the secret says so in its config:
+A job that can do its work here without the secret says so in its config. This one clones a private repository: the
+runner needs the token for that, and your machine has its own access to git:
 
 ```json
 "contract": {
