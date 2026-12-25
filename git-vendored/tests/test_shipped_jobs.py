@@ -218,8 +218,8 @@ def _generated(tmp_path, include=INCLUDE):
     installer puts it (generate writes the copy's own path)."""
     repo = _scratch(tmp_path, _jobs(), include)
     tool = repo / ".vendored" / "pkg" / "git-cicd"
-    shutil.copytree(GIT_CICD.parent / "templates" / "workflows",
-                    tool / "templates" / "workflows")
+    for adapters in ("runners", "hosts"):
+        shutil.copytree(GIT_CICD.parent / adapters, tool / adapters)
     shutil.copy2(GIT_CICD, tool / "git-cicd")
     (repo / ".vendored" / "configs" / "git-cicd.json").write_text(json.dumps(
         {"repository": "medici", "jobs": {}, "include": include}))

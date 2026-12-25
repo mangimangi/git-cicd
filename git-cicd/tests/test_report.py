@@ -6,7 +6,7 @@ import os
 
 import pytest
 
-from tests.conftest import git_cicd
+from tests.conftest import git_cicd, github_host
 
 MATCH = (True, "workflows match config")
 MISMATCH = (False, "diff")
@@ -404,9 +404,9 @@ def test_verdict_out_invalid_config(repo, tmp_path):
 
 
 def test_status_description_is_one_short_line():
-    assert git_cicd.status_description("PASSED - a\nb") == "PASSED - a b"
-    long = git_cicd.status_description("FAILED - " + "x" * 300)
-    assert len(long) == git_cicd.STATUS_DESCRIPTION_MAX
+    assert github_host.status_description("PASSED - a\nb") == "PASSED - a b"
+    long = github_host.status_description("FAILED - " + "x" * 300)
+    assert len(long) == github_host.STATUS_DESCRIPTION_MAX
     assert long.endswith("...")
 
 
@@ -525,7 +525,7 @@ def test_verdict_description_has_no_step_lines(owned, monkeypatch):
     _, verdict, _ = run_report(config, owned, owned_decision(),
                                {"unit": owned_result()})
     assert verdict == "PASSED - 1 of 1 jobs needed, 1 passed"
-    assert "@" not in git_cicd.status_description(verdict)
+    assert "@" not in github_host.status_description(verdict)
 
 
 def test_repo_name_sources(repo, monkeypatch):
@@ -1002,7 +1002,7 @@ def test_summary_and_description_all_passed(config, repo, monkeypatch,
         assert (f"| `{name}` | passed{'' if 'lint' not in name else ' (non-blocking)'} "
                 f"| 6.2s | Checks / git-cicd:run |") in md
     assert "###" not in md
-    assert git_cicd.status_description(
+    assert github_host.status_description(
         verdict, git_cicd.failed_jobs(rows)) == \
         "PASSED - 3 of 3 jobs needed, 3 passed"
 
@@ -1031,7 +1031,7 @@ def test_summary_and_description_one_failed_among_several(
     assert "    the lines of its output that carry the failure, and its last " \
         "lines:\n    | collected 3 items\n" \
         "    | E   assert 1 == 2\n" in text
-    assert git_cicd.status_description(
+    assert github_host.status_description(
         verdict, git_cicd.failed_jobs(rows)) == \
         "FAILED - failed: test; 3 of 3 jobs needed, 2 passed, 1 failed"
 
@@ -1044,7 +1044,7 @@ def test_summary_and_description_nothing_needed(config, repo, monkeypatch,
     assert "| `Test / repo:test` | not needed |  |  | no changed file " \
         "matches paths |" in md
     assert git_cicd.failed_jobs(rows) == []
-    assert git_cicd.status_description(verdict, []) == verdict
+    assert github_host.status_description(verdict, []) == verdict
 
 
 def test_summary_and_description_mix_of_shared_and_own_runner_jobs(
@@ -1076,29 +1076,29 @@ def test_summary_and_description_mix_of_shared_and_own_runner_jobs(
             "job |") in md
     assert "| `Pkg / repo:pkg` | passed | 6.2s | its own runner job |" in md
     assert "### `Contract / repo:contract` failed" in md
-    assert git_cicd.status_description(
+    assert github_host.status_description(
         verdict, git_cicd.failed_jobs(rows)).startswith(
         "FAILED - failed: contract; 3 of 3 jobs needed")
 
 
 def test_description_names_the_failed_jobs_within_its_limit():
-    limit = git_cicd.STATUS_DESCRIPTION_MAX
+    limit = github_host.STATUS_DESCRIPTION_MAX
     verdict = "FAILED - 40 of 40 jobs needed, 0 passed, 40 failed"
     failed = [f"a-rather-long-job-name-{i}" for i in range(40)]
-    text = git_cicd.status_description(verdict, failed)
+    text = github_host.status_description(verdict, failed)
     assert len(text) <= limit
     assert text.startswith("FAILED - failed: a-rather-long-job-name-0, "
                            "a-rather-long-job-name-1, ")
     shown = text.split("failed: ", 1)[1].split(" +", 1)[0].split(", ")
     assert text.split(" +", 1)[1].startswith(f"{40 - len(shown)} more")
     # a few short names leave room for the verdict
-    assert git_cicd.status_description(verdict, ["a", "b"]) == \
+    assert github_host.status_description(verdict, ["a", "b"]) == \
         f"FAILED - failed: a, b; {verdict[9:]}"
     # one name too long for the limit is cut, never dropped
-    text = git_cicd.status_description(verdict, ["x" * 300])
+    text = github_host.status_description(verdict, ["x" * 300])
     assert len(text) == limit and text.startswith("FAILED - failed: xxx")
     # a verdict without a dash
-    assert git_cicd.status_description("FAILED", ["a"]) == \
+    assert github_host.status_description("FAILED", ["a"]) == \
         "FAILED - failed: a"
 
 

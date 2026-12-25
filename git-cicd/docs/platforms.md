@@ -1,13 +1,14 @@
 # Where GitHub is assumed
 
 git-cicd decides, runs and reports the same way anywhere. Two things around it differ from place to place, and each is
-behind one adapter, a marked section of the file `git-cicd`:
+behind one adapter, a file beside the tool:
 
-- the **runner** runs the jobs. Today: GitHub Actions;
-- the **host** is where the repository lives. Today: GitHub.
+- the **runner** runs the jobs. Today: GitHub Actions, `runners/github-actions.py`, with its workflow templates in
+  `runners/github-actions/`;
+- the **host** is where the repository lives. Today: GitHub, `hosts/github.com.py`.
 
-Everything else is the core. It names neither and calls an adapter only through the functions below; a test fails when
-GitHub is named outside the two sections.
+Everything else is the core, the file `git-cicd`. It names neither and calls an adapter only through the functions of its
+interface; a test fails when GitHub is named anywhere in it.
 
 ## What each adapter owns
 
@@ -19,51 +20,35 @@ GitHub is named outside the two sections.
 | a step's outputs, the run's summary page, log groups, which run this is and which runs are before it | the form of a repository's address |
 | the name of its own token, kept out of reports | the permissions a token needs ([per fact](host-facts.md)) |
 
-## What a new one provides
+## How one is found
 
-A mapping from these names to plain functions, registered in the table `RUNNERS` or `HOSTS`. An adapter is given all it
-needs as arguments and reads nothing else of git-cicd.
+The tool looks in `runners/` and `hosts/` beside itself, in an install (`.vendored/pkg/git-cicd/`) and in a source
+checkout (`git-cicd/`) alike. An adapter's name is its file's name without `.py`.
 
-**A runner:**
+- **The runner** is the one that is installed. Nothing in a repository chooses between two, so a second one is refused.
+- **The host** is the one named in the repository's address: `https://github.com/o/r` needs `hosts/github.com.py`.
+  `start`, `workspace check` and the commands `post-status`, `wait-turn` and `read-role` refuse an address no adapter
+  knows. A status's text and git's credentials take the form of the first host installed, by name, there.
 
-| Function | What it does |
-|---|---|
-| `check_field` | checks a config field whose words are the runner's, and gives its default |
-| `check_jobs` | the errors of jobs that cannot be written into its files |
-| `job_groups` | the jobs that do not run on the machine that decides, by the machine they share |
-| `files` | the files to generate: path, text and a note |
-| `stale_files` | the files in the checkout that the config no longer calls for |
-| `manual_file` | the file a job's manual run starts from |
-| `row_in` | the row name written in one of its files |
-| `hand_over` | hands the decision to the jobs on other machines |
-| `summary` | adds the report to the run's page |
-| `log_group` | the lines that open and close a group in the log |
-| `words` | the names that help, messages and reports show |
-| `this_run` | the run a step is part of: repository, id, link, runner job |
-| `earlier_runs` | the unfinished runs before it in the branch's queue |
-| `output` | hands one value to the later steps |
+The interface is written once, in the table `INTERFACE` of the file `git-cicd`: for each kind, every function with what it
+is given and returns. A file that lacks one, or has one the table does not name, is refused when it is loaded: one line
+that names it, and exit code 2. So is a name without a file, with the adapters that are installed.
 
-Its generated files run the tool's commands: `decide`, `run-jobs`, `run-job`, `verify` and `report`, and three that ask
-the host with the run's own token: `post-status` (the verdict's status), `wait-turn` (the queue) and `read-role` (who
-started a manual run). They also pass a manual run's form (`CICD_MANUAL_FORM`) and who started it (`CICD_ACTOR`,
+## Adding a runner or a host
+
+1. Write the file: `runners/<name>.py`, or `hosts/<host>.py` with the host's name as it is in an address. It defines
+   `ADAPTER`, a mapping from the names in `INTERFACE` to functions. It uses the standard library and what its functions are
+   given, and imports nothing of git-cicd.
+2. Put it beside the tool: a host next to the others, a runner in place of the one there.
+
+`git-cicd` itself is not edited. [`tests/stand_ins/`](../tests/stand_ins) holds a small one of each, and
+`tests/test_adapters.py` does these two steps in a scratch install and carries a run through them. `install.sh`
+copies every adapter the package has.
+
+A runner's generated files run the tool's commands: `decide`, `run-jobs`, `run-job`, `verify` and `report`, and three
+that ask the host with the run's own token: `post-status` (the verdict's status), `wait-turn` (the queue) and `read-role`
+(who started a manual run). They also pass a manual run's form (`CICD_MANUAL_FORM`) and who started it (`CICD_ACTOR`,
 `CICD_ACTOR_ROLE`).
-
-**A host:**
-
-| Function | What it does |
-|---|---|
-| `start` | starts a job's manual run |
-| `read_fact` | reads one [fact](workspace.md) of a repository, or says why it is unknown |
-| `status` | a verdict as a commit status: state and description |
-| `credentials` | a token as the `user:password` git sends |
-| `read` | one answer of its API about a repository, for the runner's `earlier_runs` |
-| `set_status` | sets a commit status |
-| `open_request` | whether an open pull request has a commit as its head |
-| `role` | a person's role in a repository |
-
-The host is chosen by the repository's address. `start`, `workspace check` and the three commands above refuse an
-address no adapter knows. A status's text and git's credentials take GitHub's form there. One runner is registered, and
-it is the one in use.
 
 ## Config words that are the runner's
 
@@ -78,7 +63,7 @@ it is the one in use.
 
 ## What the generated workflows depend on
 
-A runner's machine needs Python 3.11 or later and git. The rest is in the workflow templates, not in the tool:
+A runner's machine needs Python 3.11 or later and git. The rest is in the workflow templates:
 
 | Dependency | Used for |
 |---|---|
@@ -88,8 +73,12 @@ A runner's machine needs Python 3.11 or later and git. The rest is in the workfl
 
 ## Outside the tool
 
-- git-vendored, which git-cicd is installed by and so cannot be called from it, has a host adapter of its own, in the
-  same form: a marked section of `.vendored/install`, registered in a table `HOSTS`, with its functions listed above
+The other three packages keep their small host section in their one file, because each must install alone and a second
+file would cost more than it gives: git-vendored in `.vendored/install`, git-semver in `git-semver`, git-docs in
+`git-docs`.
+
+- git-vendored, which git-cicd is installed by and so cannot be called from it, has a host adapter of its own:
+  a marked section of `.vendored/install`, registered in a table `HOSTS`, with its functions listed above
   it. It holds what `owner/repo` stands for, the form of a token, the change request and its auto-merge, the author of
   the commits, the variables of a run, and the form an error takes in its log. `.vendored/check` and `.vendored/remove`
   use the same section, and a test fails when GitHub is named outside it.

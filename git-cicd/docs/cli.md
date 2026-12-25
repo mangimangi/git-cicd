@@ -256,7 +256,7 @@ FILES
   <include path>
       each file an include line of the config names, read from the working
       tree
-  templates/workflows/*.yml
+  runners/github-actions/*.yml
       the workflow templates beside the tool
   .github/workflows/git-cicd-*.yml
       written; a git-cicd workflow the config does not generate is removed
@@ -286,7 +286,7 @@ FILES
   <include path>
       each file an include line of the config names, read from the working
       tree
-  templates/workflows/*.yml
+  runners/github-actions/*.yml
       the workflow templates beside the tool
   .github/workflows/git-cicd-*.yml
       compared with what the config generates

@@ -33,7 +33,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tests.conftest import REPO_ROOT, git_cicd
+from tests.conftest import REPO_ROOT, git_cicd, github_actions
 
 RECORDED = "0.13.2"
 ADAPTERS_FROM = "0.17.1"
@@ -262,8 +262,8 @@ def test_the_schema_describes_the_setting():
     schema = json.loads((Path(git_cicd.__file__).parent / "templates" /
                          "config.schema").read_text())["fields"]
     field = schema["runner_jobs"]
-    assert field["enum"] == list(git_cicd.RUNNER_JOBS)
-    assert field["default"] == git_cicd.DEFAULT_RUNNER_JOBS
+    assert field["enum"] == list(github_actions.RUNNER_JOBS)
+    assert field["default"] == github_actions.DEFAULT_RUNNER_JOBS
     assert field["required"] is False
 
 
@@ -341,7 +341,7 @@ def test_each_job_has_its_own_runner_job(scratch):
             declared = MIXED["jobs"][name]
             assert body["name"] == f"{ROWS[name]} / repo:{name}"
             assert body["permissions"] == {
-                **git_cicd.TRIGGER_PERMISSIONS[trigger],
+                **github_actions.TRIGGER_PERMISSIONS[trigger],
                 **declared.get("permissions", {})}
             assert [s["name"] for s in body["steps"]] == [
                 "Check out the commit", f"Run {name} (its own log group)",

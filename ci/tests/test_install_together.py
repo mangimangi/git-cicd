@@ -61,9 +61,18 @@ def installed_files(package, ref):
     if package == "git-semver" and ref is not None:  # a command since 0.9.0
         source["git-semver/release"] = "release"
     if package == "git-cicd":
+        # the adapters are files of their own since 0.21.0
+        split = ref is None or subprocess.run(
+            ["git", "cat-file", "-e", f"{ref}:git-cicd/runners"],
+            cwd=REPO_ROOT, capture_output=True, env=GIT_ENV).returncode == 0
+        templates = "runners/github-actions" if split else \
+            "templates/workflows"
         for name in WORKFLOWS + ["manual"]:
-            source[f"git-cicd/templates/workflows/{name}.yml"] = \
-                f"templates/workflows/{name}.yml"
+            source[f"git-cicd/{templates}/{name}.yml"] = \
+                f"{templates}/{name}.yml"
+        if split:
+            for name in ("runners/github-actions.py", "hosts/github.com.py"):
+                source[f"git-cicd/{name}"] = name
     files = {}
     for path, dest in source.items():
         if ref is None:
@@ -77,7 +86,7 @@ def installed_files(package, ref):
                 f"tags: git fetch --tags): {shown.stderr.decode()}")
             data = shown.stdout
         files[f".vendored/pkg/{package}/{dest}"] = (
-            data, not dest.endswith((".json", ".yml")))
+            data, not dest.endswith((".json", ".yml", ".py")))
     return files
 
 

@@ -108,7 +108,7 @@ def _env(**values):
                 os.environ[k] = v
 
 
-def build(module, tmp, argv_prefix, token_env, file_name):
+def build(module, tmp, argv_prefix, token_env, file_name, reader=None):
     """Run the check of `module` in a world made under `tmp`; returns
     {"text": ..., "json": ..., "error": ..., "error.json": ...}, each
     "<exit code>\\n<stdout>" (and stderr for the error case)."""
@@ -122,9 +122,10 @@ def build(module, tmp, argv_prefix, token_env, file_name):
     bad.mkdir()
     (bad / file_name).write_text(json.dumps(
         dict(WORLD["workspace"], extra=True)))
-    module.github_transport = _transport
-    module.github_query = _query
-    module._GITHUB_CLIENTS.clear()
+    reader = reader or module   # where the host is read: git-host was one file
+    reader.github_transport = _transport
+    reader.github_query = _query
+    reader._GITHUB_CLIENTS.clear()
     out = {}
     cwd = os.getcwd()
     try:
@@ -134,7 +135,7 @@ def build(module, tmp, argv_prefix, token_env, file_name):
                                       ("error", bad, []),
                                       ("error.json", bad, ["--json"])):
                 os.chdir(place)
-                module._GITHUB_CLIENTS.clear()
+                reader._GITHUB_CLIENTS.clear()
                 stdout, stderr = io.StringIO(), io.StringIO()
                 with contextlib.redirect_stdout(stdout), \
                         contextlib.redirect_stderr(stderr):

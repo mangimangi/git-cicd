@@ -40,6 +40,28 @@ def _import_extensionless(name, filename):
 
 git_cicd = _import_extensionless("git_cicd", "git-cicd")
 
+
+def adapter_module(kind, name):
+    """The file of an adapter as a module: the one git_cicd loaded and
+    calls, so a test can read and replace what is in it."""
+    git_cicd.load_adapter(kind, name)
+    return git_cicd._ADAPTER_MODULES[kind, name]
+
+
+github_actions = adapter_module("runner", "github-actions")
+github_host = adapter_module("host", "github.com")
+
+# The workflow templates of the GitHub Actions runner.
+WORKFLOW_TEMPLATES = ROOT / "runners" / "github-actions"
+
+
+def register_host(monkeypatch, name, adapter):
+    """Make `adapter` the one of the host `name`, as if its file were
+    installed, for a test that needs a host of its own making."""
+    real = git_cicd.host_named
+    monkeypatch.setattr(git_cicd, "host_named", lambda host: adapter
+                        if host == name else real(host))
+
 # where git-vendored installs git-cicd in this repository
 INSTALLED_SCRIPT = REPO_ROOT / ".vendored" / "pkg" / "git-cicd" / "git-cicd"
 
@@ -123,11 +145,12 @@ class Repo:
         return git(self.path, *args)
 
     def install_tool(self, rel=".vendored/pkg/git-cicd"):
-        """Copy the script and its templates into the repository, as the
+        """Copy the script and its adapters into the repository, as the
         installer does. Return the tool path relative to the root."""
         dest = self.path / rel
-        shutil.copytree(ROOT / "templates" / "workflows",
-                        dest / "templates" / "workflows", dirs_exist_ok=True)
+        for adapters in ("runners", "hosts"):
+            shutil.copytree(ROOT / adapters, dest / adapters,
+                            dirs_exist_ok=True)
         shutil.copy2(SCRIPT, dest / "git-cicd")
         self.tool = dest / "git-cicd"
         return f"{rel}/git-cicd"
@@ -203,7 +226,7 @@ class ConnectionRefusedByTests(AssertionError):
 def no_network(monkeypatch):
     """No test reaches the network: every IP connection made in the pytest
     process fails the test (git-cicd start's request is replaced at its one
-    boundary, git_cicd.http_send). Local sockets (AF_UNIX) still work."""
+    boundary, github_host.http_send). Local sockets (AF_UNIX) still work."""
     import socket
     real_connect = socket.socket.connect
     real_connect_ex = socket.socket.connect_ex

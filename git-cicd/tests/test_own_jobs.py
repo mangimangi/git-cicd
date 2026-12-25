@@ -17,7 +17,8 @@ import shutil
 
 import pytest
 
-from tests.conftest import (REPO_ROOT, Repo, copy_committed_vendored, git_cicd,
+from tests.conftest import (REPO_ROOT, Repo, copy_committed_vendored,
+                            git_cicd, github_actions,
                             own_tool, own_tool_path, vendor_check)
 
 # The include lines read the installed jobs files.
@@ -379,8 +380,8 @@ def test_semver_files_list_every_template():
     assert component["changelog"] == {"enabled": True,
                                       "file": "git-cicd/CHANGELOG.md"}
     files = component["files"]
-    for trigger in git_cicd.GENERATED_TRIGGERS:
-        assert f"git-cicd/templates/workflows/{trigger}.yml" in files
+    for adapters in ("runners", "hosts"):
+        assert f"git-cicd/{adapters}/**" in files
     for rel in ("git-cicd", "install.sh", "templates/config.json",
                 "templates/config.schema"):
         assert f"git-cicd/{rel}" in files
@@ -439,7 +440,8 @@ INSTALLED_FILES = [
       for name in ("git-cicd", "git-semver", "git-vendored")
       for kind in ("commit", "files", "schema", "version")),
     ".vendored/pkg/git-cicd/git-cicd", GIT_CICD_JOBS,
-    ".vendored/pkg/git-cicd/templates/workflows/open.yml",
+    ".vendored/pkg/git-cicd/runners/github-actions/open.yml",
+    ".vendored/pkg/git-cicd/hosts/github.com.py",
     ".vendored/pkg/git-semver/git-semver", GIT_SEMVER_JOBS,
     ".vendored/pkg/git-vendored/update-vendored.sh", GIT_VENDORED_JOBS,
     ".github/workflows/git-cicd-open.yml",
@@ -473,10 +475,12 @@ def test_an_install_pull_request_needs_only_cheap_jobs(files):
     ("git-vendored/ci/check-install.sh", [VENDORED, CI]),
     ("git-vendored/ci/test.sh", [VENDORED, CI]),
     ("git-semver/tests/test_labels.py", [SEMVER, CI]),
-    # the tool and its workflow templates: the other packages' suites run
+    # the tool, its adapters and its workflow templates: the other packages' suites run
     # them on the jobs they ship (their test_shipped_jobs.py)
     ("git-cicd/git-cicd", list(TEST_JOBS)),
-    ("git-cicd/templates/workflows/open.yml", list(TEST_JOBS)),
+    ("git-cicd/runners/github-actions.py", list(TEST_JOBS)),
+    ("git-cicd/runners/github-actions/open.yml", list(TEST_JOBS)),
+    ("git-cicd/hosts/github.com.py", list(TEST_JOBS)),
     # git-semver's test_package_install.py installs through this checkout's
     # git-vendored
     ("git-vendored/install.sh", [VENDORED, SEMVER, CI]),
@@ -811,8 +815,8 @@ def test_generated_workflows_give_update_vendored_the_write_token(
     whose step reads the secrets it declares, and release one with no secret; decide's `own` (from
     this repository's config) names the jobs that run."""
     from tests.test_workflow import job_blocks, secret_lines
-    path = (git_cicd.manual_workflow_path(job) if trigger == "manual"
-            else git_cicd.WORKFLOWS[trigger][1])
+    path = (github_actions.manual_workflow_path(job) if trigger == "manual"
+            else github_actions.WORKFLOWS[trigger][1])
     text = (REPO_ROOT / path).read_text()
     jobs = job_blocks(text)
     used = [line for line in text.splitlines() if "secrets." in line]
@@ -865,7 +869,7 @@ def test_every_open_job_has_a_runner_job_of_its_own():
     from tests.test_workflow import job_blocks, secret_lines
     config = git_cicd.load_config(str(REPO_ROOT))
     assert config["runner_jobs"] == "per-job"
-    text = (REPO_ROOT / git_cicd.WORKFLOWS["open"][1]).read_text()
+    text = (REPO_ROOT / github_actions.WORKFLOWS["open"][1]).read_text()
     jobs = job_blocks(text)
     runs = {f"run-{name}" for name, job in config["jobs"].items()
             if "open" in job["on"]}
@@ -882,7 +886,7 @@ def test_remove_vendored_workflow_gives_it_only_the_write_token():
     """The committed manual workflow of remove-vendored gives its runner job
     CICD_WRITE_TOKEN and no other secret."""
     from tests.test_workflow import job_blocks, secret_lines
-    text = (REPO_ROOT / git_cicd.manual_workflow_path("remove-vendored")
+    text = (REPO_ROOT / github_actions.manual_workflow_path("remove-vendored")
             ).read_text()
     jobs = job_blocks(text)
     used = [line for line in text.splitlines() if "secrets." in line]

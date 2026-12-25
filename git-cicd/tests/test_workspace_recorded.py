@@ -22,7 +22,7 @@ import json
 import pytest
 
 import git_cicd
-from tests.conftest import ROOT, source_git
+from tests.conftest import ROOT, github_host, source_git
 
 FIXTURES = ROOT / "tests" / "fixtures" / "workspace"
 
@@ -49,17 +49,17 @@ def recorded(key):
 @pytest.fixture(scope="module")
 def outputs(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("recorded")
-    real_transport = git_cicd.github_transport
-    real_query = git_cicd.github_query
+    real_transport = github_host.github_transport
+    real_query = github_host.github_query
     try:
         return world.build(
             git_cicd, tmp,
             ["workspace", "check", "--file", world.NAMES["file"][1]],
-            "CICD_READ_TOKEN", world.NAMES["file"][1])
+            "CICD_READ_TOKEN", world.NAMES["file"][1], github_host)
     finally:
-        git_cicd.github_transport = real_transport
-        git_cicd.github_query = real_query
-        git_cicd._GITHUB_CLIENTS.clear()
+        github_host.github_transport = real_transport
+        github_host.github_query = real_query
+        github_host._GITHUB_CLIENTS.clear()
 
 
 @pytest.mark.parametrize("key", ["text", "json", "error", "error.json"])

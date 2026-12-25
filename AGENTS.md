@@ -7,8 +7,9 @@ How to develop the packages `git-cicd/`, `git-vendored/`, `git-semver/` and `git
 | Path | What |
 |---|---|
 | `<package>/` | `README.md`, `docs/`, `CHANGELOG.md`, `VERSION`, `contract.json`, `install.sh`, `tests/`, and where it has them `git-host.requires.json` and `tests/bats/` |
-| `git-cicd/git-cicd` | the tool: the core, and one adapter each for the runner and the host (`git-cicd/docs/platforms.md`) |
-| `git-cicd/templates/` | the workflow templates, schemas and shipped job |
+| `git-cicd/git-cicd` | the tool: the core, which names no platform |
+| `git-cicd/runners/`, `git-cicd/hosts/` | its adapters: a file for each runner, with its workflow templates, and for each host (`git-cicd/docs/platforms.md`) |
+| `git-cicd/templates/` | the schemas and shipped job |
 | `git-vendored/templates/` | what its installer ships: the commands, the jobs and their scripts |
 | `git-semver/git-semver` | the tool: the core, and one host adapter |
 | `git-docs/git-docs` | the tool: the site's build and publish, and one host adapter |
@@ -39,8 +40,8 @@ ci/test.sh <suite>                                   # one suite: git-cicd, git-
 
 ## Writing tests
 
-- **Coverage is at least 99%** of lines, in total, for `git-cicd/git-cicd`, `git-docs/git-docs` and
-  `ci/check-upgrade`, and also per file
+- **Coverage is at least 99%** of lines, in total, for `git-cicd/git-cicd` with its adapters,
+  `git-docs/git-docs` and `ci/check-upgrade`, and also per file
   for git-vendored's and git-semver's scripts. A change adds its tests in the same pull request. A line is excluded
   only when no test can reach it, with the reason beside it.
 - **Tests run in parallel** and share nothing: no fixed temporary path, no listing of the shared one. A test that must
