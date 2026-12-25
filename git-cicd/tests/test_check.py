@@ -312,6 +312,51 @@ def test_explicit_base_and_head(project):
     assert logged(project) == ["first a.sh", "first b.sh", "second b.sh"]
 
 
+def test_base_checks_only_what_changed_since_that_commit(project):
+    """docs/check-locally.md, "Checking only what changed since a commit that
+    passed": the branch has a real change, then a commit that needs nothing,
+    then one in the paths of one job."""
+    passed = project.git("rev-parse", "HEAD")
+    project.write("notes.md", "x\n")
+    project.commit("only needs_nothing")
+    result = check(project, "--base", passed)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert logged(project) == []
+    assert result.stdout.splitlines()[-1] == (
+        "PASSED - nothing was run: only needs_nothing files changed (run "
+        "with --force to run them anyway)")
+
+    # No record is kept: without --base the same jobs run, each time.
+    for _ in range(2):
+        assert check(project).returncode == 0
+        assert logged(project) == ["first a.sh", "first b.sh", "second b.sh"]
+        project.log.unlink()
+
+    passed = project.git("rev-parse", "HEAD")
+    project.write("docs/x.txt", "x\n")
+    project.commit("one job's paths")
+    result = check(project, "--base", passed)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert logged(project) == ["docs a.sh"]
+    assert result.stdout.splitlines()[-1] == \
+        "PASSED - 1 of 4 jobs needed, 1 passed"
+
+
+def test_base_does_not_see_a_failure_from_before_it(project):
+    project.git("checkout", "-q", "main")
+    project.script("ci/b.sh", LOG + "test ! -e src/broken\n")
+    project.commit("b.sh fails on src/broken")
+    project.git("checkout", "-q", "-b", "broken")
+    project.write("src/broken", "x\n")
+    project.commit("breaks first and second")
+    assert check(project).returncode == 1
+    failed = project.git("rev-parse", "HEAD")
+    project.write("notes.md", "x\n")
+    project.commit("only needs_nothing")
+    assert check(project, "--base", failed).returncode == 0
+    assert check(project).returncode == 1
+
+
 def test_target_from_origin_head(project, tmp_path):
     # the remote's last path component names the repository (repo_name):
     # the one the workflows were generated for

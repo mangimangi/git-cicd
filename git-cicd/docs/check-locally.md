@@ -22,6 +22,49 @@ The jobs CI runs on a pull request run on your machine with one command, without
 The first line it prints is the target and where it came from. **Name the target when the pull request does not go
 into the default branch** (`--target plan/x`), or jobs meant for the default branch run.
 
+## Checking only what changed since a commit that passed
+
+By default every check compares with the target, so once a branch changed one job's files, each later check runs that job
+again. After a commit that passed, name it as the base:
+
+```bash
+.vendored/pkg/git-cicd/git-cicd check --base <commit that passed>
+```
+
+Each job is then decided from the diff from that commit to the head, by the same rules as ever
+([What affects a job](when-a-job-runs.md#what-affects-a-job)): its `paths`, and `needs_nothing`. For example, `test-api`
+has the `paths` `api/**`, `test-web` has `web/**`, `docs/**` is in `needs_nothing`, and the branch has changed both
+`api/` and `web/`, and passed.
+
+The next commit changes only a file under `docs/`. With the commit before it as the base, no job runs:
+
+```text
+  1 changed files
+  test-api: not needed (only needs_nothing files changed)
+  test-web: not needed (only needs_nothing files changed)
+...
+PASSED - nothing was run: only needs_nothing files changed (run with --force to run them anyway)
+```
+
+The one after it changes only a file under `web/`. With the commit before it as the base, one job runs:
+
+```text
+  1 changed files
+  test-api: not needed (no changed file matches paths)
+  test-web: needed (1 changed file match paths)
+...
+PASSED - 1 of 2 jobs needed, 1 passed
+```
+
+**The verdict covers only that increment.** The base must be a commit whose own check ran and passed for the same target;
+a failure from before it is not seen. Which commits passed is the caller's to record.
+
+git-cicd keeps no record of results. Which jobs it finds needed depends only on the tree, the base and the target, never
+on what ran on this machine before. That is what makes it, with the pull request's own base, the answer the runner gives.
+
+These jobs still run one after another here. To run a pull request's jobs side by side in CI, see
+[When a pull request is slow](what-a-run-costs.md#when-a-pull-request-is-slow).
+
 ## Options
 
 | Option | What it does |
@@ -31,10 +74,10 @@ into the default branch** (`--target plan/x`), or jobs meant for the default bra
 | `--any-target` | does not apply the jobs' `branches`; everything else is decided as usual |
 | `--force` | runs the `open` jobs (or those named with `--job`) whatever their `branches` and `paths` say |
 
-`--any-target` and `--force` say in the report that the verdict is not the host's. When no job runs, the last line says
+`--any-target` and `--force` say in the report that the verdict is not the runner's. When no job runs, the last line says
 why and which option would run them.
 
-**A pull request into a branch no job names** gets no verdict from the host. This checks it as if it went into a branch
+**A pull request into a branch no job names** gets no verdict from the runner. This checks it as if it went into a branch
 the jobs name:
 
 ```bash
@@ -45,7 +88,7 @@ the jobs name:
 
 A needed job that declares a secret which is not set here is **not run**, whatever the options. Its row and a line of
 the report name the secret, and the verdict does not fail for it, so a `PASSED` with such a line says nothing about
-that job: the host runs it. Set the secret in the environment to run it here.
+that job: the runner runs it. Set the secret in the environment to run it here.
 
 A job named with `--job` that is not run for this reason does fail the verdict: it was asked for, and nothing was
 checked.
@@ -60,8 +103,8 @@ A job that can do its work here without the secret says so in its config:
 }
 ```
 
-`check` then runs it without the variable and says so. It must not lack any other secret it declares. The host ignores
-the field.
+`check` then runs it without the variable and says so. It must not lack any other secret it declares. The runner
+ignores the field.
 
 ## Exit status
 

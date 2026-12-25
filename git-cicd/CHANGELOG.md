@@ -2,6 +2,11 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.21.2] - 2026-12-25
+
+### Changed
+- Documents only: [Checking locally](docs/check-locally.md) says how `check --base` checks only what changed since a commit that passed, [What a run costs](docs/what-a-run-costs.md) what to set when a pull request is slow, and a few sentences that said "host" for the runner are corrected (gcd-9fc6)
+
 ## [0.21.1] - 2026-12-25
 
 ### Fixed
