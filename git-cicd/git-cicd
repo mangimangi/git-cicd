@@ -1375,6 +1375,9 @@ def forced_reason(job, files, config_paths):
     return None
 
 
+NO_DIFF = "cannot compute the diff"  # the reason of a job it forces
+
+
 def decide(config, root, trigger, target, source, base, head, files=None,
            diff_error=None, job=None, cron=None, any_target=False):
     """Decide every declared job for the trigger, one decision each, with a
@@ -1388,7 +1391,8 @@ def decide(config, root, trigger, target, source, base, head, files=None,
     forces every job: no changed files, a diff that cannot be computed, or a
     changed file in no job's paths and not in needs_nothing. A job nothing
     forces is decided by needs_nothing and its paths, over all the changed
-    files, those that force another job included."""
+    files, those that force another job included. When the diff cannot be
+    computed the record says why in diff_error, which it otherwise lacks."""
     check_trigger(trigger)
     if trigger == "manual":
         return decide_manual(config, target, source, base, head, job)
@@ -1413,7 +1417,7 @@ def decide(config, root, trigger, target, source, base, head, files=None,
                 force = (f"{_name_files(uncovered)} {verb} in no job's "
                          "paths and not in needs_nothing")
     else:
-        force = f"cannot compute the diff: {diff_error}"
+        force = f"{NO_DIFF}: {diff_error}"
 
     relevant = [f for f in (files or []) if not match_any(needs_nothing, f)]
     config_paths = {config_relpath(config, root), CONFIG_PATH}
@@ -1445,7 +1449,7 @@ def decide(config, root, trigger, target, source, base, head, files=None,
                           "needed": needed, "reason": reason,
                           "blocking": job["blocking"]})
 
-    return {
+    decision = {
         "trigger": trigger,
         "target": target,
         "source": source,
@@ -1455,6 +1459,9 @@ def decide(config, root, trigger, target, source, base, head, files=None,
         "jobs": decisions,
         "max_parallel": config["max_parallel"],
     }
+    if files is None:
+        decision["diff_error"] = diff_error
+    return decision
 
 
 def needed_jobs(decision):
@@ -1462,6 +1469,9 @@ def needed_jobs(decision):
 
 
 def format_decision(decision):
+    """The decision in lines. Why a diff cannot be computed is said once, in
+    place of the number of files, and not again at each job it forces."""
+    diff_error = decision.get("diff_error")
     if decision["trigger"] == "cron":
         lines = [f"git-cicd decide: trigger cron, schedule {decision['cron']}"]
         for branch, sha in decision["heads"].items():
@@ -1474,15 +1484,20 @@ def format_decision(decision):
         lines = [f"git-cicd decide: trigger {decision['trigger']}, target "
                  f"{decision['target']}, source {decision['source']}",
                  f"  base {decision['base']}, head {decision['head']}",
-                 "  " + counted(len(decision["changed_files"]),
-                                "changed file", "changed files")]
+                 "  " + (f"changed files not known: {diff_error}"
+                         if diff_error else
+                         counted(len(decision["changed_files"]),
+                                 "changed file", "changed files"))]
     if decision.get("refused"):
         lines.append(f"  refused: {decision['refused']}")
     for note in decision.get("ignored") or []:
         lines.append(f"  {note}")
     for j in decision["jobs"]:
         state = "needed" if j["needed"] else "not needed"
-        lines.append(f"  {j['name']}: {state} ({j['reason']})")
+        reason = j["reason"]
+        if diff_error and reason == f"{NO_DIFF}: {diff_error}":
+            reason = NO_DIFF
+        lines.append(f"  {j['name']}: {state} ({reason})")
     return "\n".join(lines)
 
 
@@ -2619,10 +2634,13 @@ def default_base(root, target):
     return target
 
 
-def increment_note(root, target, base, head):
+def increment_note(root, target, base, head, diff_error):
     """The note of a local check whose --base or --head names another commit
     than the default one, so that it did not compare the target with the
-    working head; None when both are the defaults, given or not."""
+    working head; None when both are the defaults, given or not. It names the
+    commit the comparison started from (changed_files: the merge base), which
+    is the base only when that is an ancestor of the head, or says why there
+    was no comparison (diff_error)."""
     def commit(revision):
         return resolve_commit(root, revision) or revision
 
@@ -2633,11 +2651,20 @@ def increment_note(root, target, base, head):
         flags.append("--head")
     if not flags:
         return None
-    changes = f"the changes from {short_head(root, base)}"
-    if "--head" in flags:
-        changes += f" to {short_head(root, head)}"
-    return (f"{' and '.join(flags)}: this verdict covers only {changes}, so "
-            f"it is not the runner's for target {target}")
+    given = " and ".join(flags)
+    if diff_error:
+        return (f"{given}: {diff_error}, so every job for target {target} "
+                "was needed and this verdict is not the runner's")
+    to = f" to {short_head(root, head)}" if "--head" in flags else ""
+    start = _git_out(root, "merge-base", commit(base), commit(head))
+    if "--base" in flags and start != commit(base):
+        return (f"{given}: {short_head(root, base)} is not an ancestor of the "
+                "head, so this verdict covers the changes from their common "
+                f"ancestor {short_head(root, start)}{to} and is not the "
+                f"runner's for target {target}")
+    return (f"{given}: this verdict covers only the changes from "
+            f"{short_head(root, start)}{to}, so it is not the runner's for "
+            f"target {target}")
 
 
 def check(config, root, target=None, source=None, base=None, head=None,
@@ -2680,7 +2707,7 @@ def check(config, root, target=None, source=None, base=None, head=None,
             d.update(needed=True, reason="forced with --force (branches "
                                          "and paths not applied)")
     notes = decision["ignored"] = []
-    increment = increment_note(root, target, base, head)
+    increment = increment_note(root, target, base, head, diff_error)
     if increment:
         notes.append(increment)
     if any_target:
@@ -4564,9 +4591,10 @@ def build_parser():
     p.add_argument("--source", help="source branch (default: the current "
                    "branch)")
     p.add_argument("--base", help="base revision (default: origin/<target> "
-                   "if it exists, else <target>). With another commit the "
-                   "verdict covers only the changes from it; the report says "
-                   "so")
+                   "if it exists, else <target>). With another commit, an "
+                   "ancestor of the head, the verdict covers only the changes "
+                   "from it; the report says so, and what was compared when "
+                   "it is no ancestor")
     p.add_argument("--head", help="head revision (default: HEAD); the report "
                    "names another commit as it does for --base")
     p.add_argument("--job", metavar="NAME", action="append",

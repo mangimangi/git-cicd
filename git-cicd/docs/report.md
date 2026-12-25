@@ -55,6 +55,13 @@ check` prints the same table locally. In it:
   --force: branches and paths were not applied, so this verdict is not the one the runner would compute
   ```
 
+  The line of `--base` is another one when the base is not an ancestor of the head, or is not a commit here:
+
+  ```text
+  --base: fe791af is not an ancestor of the head, so this verdict covers the changes from their common ancestor 59c238b and is not the runner's for target main
+  --base: base '9bd27aa' is not a commit in this repository, so every job for target main was needed and this verdict is not the runner's
+  ```
+
   A `--head` other than `HEAD` shares the line of `--base`. The defaults of both leave none.
 - **Whether the generated workflows match the config.**
 - **The verdict.**

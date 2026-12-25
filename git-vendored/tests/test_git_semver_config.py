@@ -80,7 +80,6 @@ def test_user_facing_file_is_covered(filepath):
         # Repo-internal config / metadata
         "LICENSE",
         "git-vendored/VERSION",
-        "medici.yaml",
         "pearls.yaml",
         "madreperla.yaml",
         # The repository's agent context, no longer the package's (the
