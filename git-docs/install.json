@@ -6,6 +6,10 @@
       "executable": true
     },
     {
+      "from": "../shared/common.py",
+      "to": ".vendored/pkg/git-docs/common.py"
+    },
+    {
       "from": "templates/fonts",
       "to": ".vendored/pkg/git-docs/templates/fonts"
     },

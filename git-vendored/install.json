@@ -21,6 +21,10 @@
       "executable": true
     },
     {
+      "from": "../shared/common.py",
+      "to": ".vendored/pkg/git-vendored/common.py"
+    },
+    {
       "from": "templates/install.schema",
       "to": ".vendored/pkg/git-vendored/install.schema"
     },

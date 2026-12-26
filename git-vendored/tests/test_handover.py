@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import copy_git_vendored, install_json, REPO_ROOT, labels_file, printed, released_commit
+from conftest import copy_git_vendored, install_common, install_json, REPO_ROOT, labels_file, printed, released_commit
 
 ROOT = Path(__file__).resolve().parent.parent
 INSTALL = ROOT / "templates" / "install"
@@ -512,6 +512,7 @@ def consumer(vendor_repo, tmp_path, monkeypatch):
     (path / ".vendored" / "configs" / "git-vendored.json").write_text("{}\n")
     (manifests / "git-vendored.version").write_text("0.0.1\n")
     (path / ".vendored" / "install").write_text(broken_candidate())
+    install_common(path)
     return path, gv
 
 

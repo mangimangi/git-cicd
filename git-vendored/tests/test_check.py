@@ -10,7 +10,7 @@ from unittest.mock import patch, MagicMock
 
 import pytest
 
-from conftest import printed  # noqa: E402
+from conftest import install_common, printed  # noqa: E402
 
 # ── Import check script as module ──────────────────────────────────────────
 
@@ -1443,6 +1443,7 @@ def check_repo(registered_tool):
     _git(registered_tool, "checkout", "-q", "main")
     shutil.copy(CHECK_SCRIPT, registered_tool / ".vendored/check")
     shutil.copy(INSTALL_SCRIPT, registered_tool / ".vendored/install")
+    install_common(registered_tool)
     _git(registered_tool, "add", "-A")
     _git(registered_tool, "commit", "-q", "-m", "install the check")
     _git(registered_tool, "checkout", "-q", "-B", "feature")

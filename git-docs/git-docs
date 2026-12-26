@@ -18,7 +18,6 @@ Subcommands:
 
 import argparse
 import base64
-import functools
 import html
 import json
 import os
@@ -29,7 +28,55 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import textwrap
+import types
+
+
+# ── Shared helpers ──────────────────────────────────────────────────────────
+#
+# What this tool does as others of its repository do is in shared/common.py
+# there, and the names below are all it takes from it. An install puts its copy
+# beside this file. The loader is the same lines in each tool: a test beside
+# shared/common.py compares them.
+
+def load_common(copy, source):
+    """The shared helpers as a module, read once from their text, so that no
+    bytecode is written and `sys.path` stays as it is. Both paths are from
+    this file's directory: `copy` is what an install puts there, `source` the
+    file in the repository's source, which is not looked for from an install.
+    Without them nothing works: one line says so, and the exit code is 2, the
+    one no tool answers a question with (1 is a finding, or a "no")."""
+    here = os.path.dirname(os.path.realpath(__file__))
+    path = os.path.join(here, copy)
+    if not os.path.exists(path) and ".vendored" not in here.split(os.sep):
+        path = os.path.normpath(os.path.join(here, source))
+    module = types.ModuleType("common")
+    module.__file__ = path
+    try:
+        with open(path, encoding="utf-8") as f:
+            exec(compile(f.read(), path, "exec"), module.__dict__)
+    except (OSError, SyntaxError) as e:
+        print(f"error: {os.path.basename(__file__)} cannot read its shared "
+              f"helpers: {e}", file=sys.stderr)
+        sys.exit(2)
+    return module
+
+
+common = load_common("common.py", "../shared/common.py")
+ConfigError = common.ConfigError
+UsageError = common.UsageError
+git = common.git
+repo_root = common.repo_root
+_norm = common.norm
+_is_str_list = common.is_str_list
+_check_relpath = common.check_relpath
+_git_out = common.git_out
+remote_location = common.remote_location
+shown_url = common.shown_url
+git_config_env = common.git_config_env
+_is_count = common.is_count
+HelpFormatter = common.HelpFormatter
+command_helps = common.command_helps
+help_epilog = common.help_epilog
 
 CONFIG_PATH = ".vendored/configs/git-docs.json"
 FONT_DIR = os.path.join("templates", "fonts")
@@ -48,18 +95,6 @@ DEFAULT_DOCS_BRANCH = "gh-pages"  # a config default, fixed for good
 # first.
 START_TOKEN_ENV = "CICD_WRITE_TOKEN"
 TARGET_ENV = "CICD_TARGET_BRANCH"
-
-
-class ConfigError(Exception):
-    """The config breaks the interface. Carries every error found."""
-
-    def __init__(self, errors):
-        self.errors = list(errors)
-        super().__init__("\n".join(self.errors))
-
-
-class UsageError(Exception):
-    """A request the tool refuses (exit 2)."""
 
 
 # ── Adapters: the host ──────────────────────────────────────────────────────
@@ -115,44 +150,7 @@ HOSTS[GITHUB_HOST] = {
 # ═══ END host adapter: GitHub ═════════════════════════════════════════════
 
 
-# ── Repository ──────────────────────────────────────────────────────────────
-
-def git(*args, cwd=None, check=False):
-    """Run git with a list argv (never through a shell)."""
-    return subprocess.run(["git", *args], cwd=cwd, capture_output=True,
-                          text=True, check=check)
-
-
-def repo_root():
-    result = git("rev-parse", "--show-toplevel")
-    if result.returncode != 0:
-        raise UsageError("not inside a git repository: "
-                         + result.stderr.strip())
-    return result.stdout.strip()
-
-
-def _norm(path):
-    return os.path.normpath(path).replace(os.sep, "/")
-
-
 # ── Config ──────────────────────────────────────────────────────────────────
-
-def _is_str_list(value):
-    return isinstance(value, list) and all(isinstance(v, str) for v in value)
-
-
-def _check_relpath(path, where):
-    """Errors for a path that must stay in the repository: non-empty,
-    relative, without `..` segments."""
-    if path == "":
-        return [f"{where}: empty path"]
-    if os.path.isabs(path):
-        return [f"{where}: {path} is an absolute path; use a path relative "
-                "to the repository root"]
-    if ".." in path.replace("\\", "/").split("/"):
-        return [f"{where}: {path} contains a '..' segment"]
-    return []
-
 
 def _check_file(root, path, where):
     """Errors for a file the site is made from: a repository path, relative,
@@ -360,39 +358,6 @@ def load_config(root, path=None):
 
 # ── git and the token ───────────────────────────────────────────────────────
 
-def _git_out(root, *args):
-    result = git(*args, cwd=root)
-    return result.stdout.strip() if result.returncode == 0 else ""
-
-
-# A remote URL: scheme://[user@]host[:port]/path, or scp-like
-# [user@]host:path (git's own two forms of a hosted URL).
-_URL_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://(?:[^@/]*@)?([^/:]+)"
-                     r"(?::\d*)?/(.*)$")
-_SCP_RE = re.compile(r"^(?:[^@/:]+@)?([^/:]+):(?!/)(.*)$")
-
-
-def remote_location(url):
-    """(host, path) of a hosted repository's URL, the host lower-cased and
-    the path without `.git` and surrounding slashes; None when the URL names
-    no host (a local path or file:// URL)."""
-    if url.startswith("file:"):
-        return None
-    m = _URL_RE.match(url) or _SCP_RE.match(url)
-    if not m:
-        return None
-    path = m.group(2).strip("/")
-    if path.endswith(".git"):
-        path = path[:-len(".git")]
-    return m.group(1).lower(), path.strip("/")
-
-
-def shown_url(url):
-    """The URL as messages show it: without the credentials a scheme URL
-    may carry (`https://user:secret@host/...`)."""
-    return re.sub(r"^([A-Za-z][A-Za-z0-9+.-]*://)[^@/]*@", r"\1", url)
-
-
 # A URL the token is offered to: never one that would carry it in the clear.
 TOKEN_SCHEMES = ("https://",)
 
@@ -419,21 +384,6 @@ def token_git_env(url, token):
     return git_config_env(env, [
         ("credential.helper", ""), (header, ""),
         (header, f"Authorization: Basic {_basic(url, token)}")])
-
-
-def git_config_env(env, entries):
-    """`env` with the (key, value) `entries` added to the git config it
-    holds (GIT_CONFIG_COUNT)."""
-    env = dict(env)
-    try:
-        n = int(env.get("GIT_CONFIG_COUNT", "0"))
-    except ValueError:
-        n = 0
-    for i, (key, value) in enumerate(entries, n):
-        env[f"GIT_CONFIG_KEY_{i}"] = key
-        env[f"GIT_CONFIG_VALUE_{i}"] = value
-    env["GIT_CONFIG_COUNT"] = str(n + len(entries))
-    return env
 
 
 # ── Build ───────────────────────────────────────────────────────────────────
@@ -470,11 +420,6 @@ def _read_json(path, where):
 # title of the whole name the schema itself: the page has the file's name.
 SCHEMA_TYPES = ("string", "integer", "number", "boolean", "array", "object",
                 "null")
-
-
-def _is_count(value):
-    return isinstance(value, int) and not isinstance(value, bool) \
-        and value >= 0
 
 
 def _is_number(value):
@@ -1837,37 +1782,6 @@ def cmd_publish(args, root):
 # Every command's --help ends in man-style FILES and EXIT STATUS sections
 # (HELP_FILES and HELP_EXIT below, by command), printed as written; the
 # description and options are wrapped by argparse as usual.
-MAN_SECTIONS = ("FILES\n", "EXIT STATUS\n")
-
-
-class HelpFormatter(argparse.HelpFormatter):
-    """argparse's formatter; an epilog of FILES and EXIT STATUS sections is
-    printed as written, so its layout does not depend on the terminal."""
-
-    def _fill_text(self, text, width, indent):
-        if text.startswith(MAN_SECTIONS):
-            return "".join(indent + line
-                           for line in text.splitlines(keepends=True))
-        return super()._fill_text(text, width, indent)
-
-
-def man_sections(files, exits):
-    """FILES (path, what it is and how it is used) and EXIT STATUS (code,
-    meaning) as the end of a --help, wrapped at a fixed width."""
-    lines = ["FILES"]
-    for path, text in files:
-        lines.append(f"  {path}")
-        lines += textwrap.wrap(text, 76, initial_indent=" " * 6,
-                               subsequent_indent=" " * 6,
-                               break_on_hyphens=False)
-    lines += ["", "EXIT STATUS"]
-    for code, text in exits:
-        lines += textwrap.wrap(text, 76, initial_indent=f"  {code}  ",
-                               subsequent_indent=" " * 5,
-                               break_on_hyphens=False)
-    return "\n".join(lines) + "\n"
-
-
 HELP_READ = [
     (CONFIG_PATH, "the config, read and validated as a whole "
      "(--config names another)"),
@@ -1921,30 +1835,7 @@ HELP_EXIT = {
 }
 
 
-def help_epilog(command):
-    """The FILES and EXIT STATUS sections of a command's --help."""
-    return man_sections(HELP_FILES[command], HELP_EXIT[command])
-
-
 # ── The tool's own reference ────────────────────────────────────────────────
-
-HELP_WIDTH = 78     # what argparse takes on a terminal of 80 columns
-
-
-def command_helps(parser):
-    """[(command, its --help)] of a parser and its subcommands, in the order
-    they are declared, laid out for one width and without colours whatever the
-    terminal is."""
-    parser.formatter_class = functools.partial(HelpFormatter,
-                                               width=HELP_WIDTH)
-    parser.color = False
-    found = [(parser.prog, parser.format_help())]
-    for action in parser._actions:
-        if isinstance(action, argparse._SubParsersAction):
-            for child in action.choices.values():
-                found += command_helps(child)
-    return found
-
 
 def cmd_docs(args, root):
     """Write the tool's reference: Markdown under the two lines of front matter
@@ -1968,7 +1859,8 @@ def build_parser():
     parser = argparse.ArgumentParser(
         prog="git-docs", description="The documentation site of a "
         "repository's packages: their schemas, the reference their commands "
-        "write and their documents.", epilog=help_epilog("git-docs"),
+        "write and their documents.",
+        epilog=help_epilog("git-docs", HELP_FILES, HELP_EXIT),
         formatter_class=HelpFormatter)
     commands = parser.add_subparsers(dest="command", metavar="COMMAND")
     commands.required = True
@@ -1978,7 +1870,8 @@ def build_parser():
         "the commands wrote and their documents: static HTML and one CSS file, relative links only, "
         "nothing fetched from another host; the same inputs give the same "
         "bytes. Needs the Python package markdown.",
-        epilog=help_epilog("build"), formatter_class=HelpFormatter)
+        epilog=help_epilog("build", HELP_FILES, HELP_EXIT),
+        formatter_class=HelpFormatter)
     p.set_defaults(func=cmd_build)
     p.add_argument("--out", metavar="DIR", default=None,
                    help="the output directory (default: the config's out, "
@@ -1991,7 +1884,8 @@ def build_parser():
         "already holds the site nothing is pushed. Pushes with the token in "
         f"${START_TOKEN_ENV}, offered to an https:// origin only. Needs the "
         "Python package markdown.",
-        epilog=help_epilog("publish"), formatter_class=HelpFormatter)
+        epilog=help_epilog("publish", HELP_FILES, HELP_EXIT),
+        formatter_class=HelpFormatter)
     q.set_defaults(func=cmd_publish)
     for each in (p, q):
         each.add_argument("--config", default=None,
@@ -2002,7 +1896,8 @@ def build_parser():
         description="Write a document of git-docs's commands. It is Markdown, "
         "in the form the commands of a site's packages write. The same input "
         "gives the same bytes.",
-        epilog=help_epilog("docs"), formatter_class=HelpFormatter)
+        epilog=help_epilog("docs", HELP_FILES, HELP_EXIT),
+        formatter_class=HelpFormatter)
     r.set_defaults(func=cmd_docs, outside_repo=True)
     r.add_argument("directory", metavar="DIRECTORY")
     return parser

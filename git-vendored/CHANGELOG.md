@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.17.0] - 2026-12-26
+
+### Added
+- An install brings one file more, `.vendored/pkg/git-vendored/common.py`: helpers that `install` and `update-vendored-workspace` read, and `remove` through `install`, which the tools of this repository had each written out. Nothing a repository calls or configures changes. A program without the file ends in one line and exit code 2; install the package again (gcd-b789)
+
 ## [0.16.0] - 2026-12-26
 
 ### Upgrading

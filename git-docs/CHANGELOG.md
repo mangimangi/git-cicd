@@ -2,6 +2,11 @@
 
 Releases of git-docs. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.6.0] - 2026-12-26
+
+### Added
+- An install brings one file more, `.vendored/pkg/git-docs/common.py`: helpers that the tool reads, which the tools of this repository had each written out. Nothing a repository calls or configures changes. A program without the file ends in one line and exit code 2; install the package again (gcd-b789)
+
 ## [0.5.0] - 2026-12-26
 
 ### Upgrading

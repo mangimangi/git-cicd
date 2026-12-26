@@ -75,8 +75,7 @@ A runner's machine needs Python 3.11 or later and git. The rest is in the workfl
 
 ## Outside the tool
 
-The other three packages keep their small host section in their one file, because each must install alone and a second
-file would cost more than it gives: git-vendored in `.vendored/install`, git-semver in `git-semver`, git-docs in
+The other three packages keep their small host section in their program, because each must install alone: git-vendored in `.vendored/install`, git-semver in `git-semver`, git-docs in
 `git-docs`.
 
 - git-vendored, which git-cicd is installed by and so cannot be called from it, has a host adapter of its own:

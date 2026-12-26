@@ -221,6 +221,7 @@ def _generated(tmp_path, include=INCLUDE):
     for adapters in ("runners", "hosts"):
         shutil.copytree(GIT_CICD.parent / adapters, tool / adapters)
     shutil.copy2(GIT_CICD, tool / "git-cicd")
+    shutil.copy2(REPO_ROOT / "shared" / "common.py", tool)
     (repo / ".vendored" / "configs" / "git-cicd.json").write_text(json.dumps(
         {"repository": "medici", "jobs": {}, "include": include}))
     env = with_coverage_env({**os.environ, **GIT_ISOLATION_ENV})
