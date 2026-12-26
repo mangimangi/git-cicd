@@ -61,12 +61,13 @@ a tracked file (<code>git ls-files</code>) matches both, with one error for each
   <code>**</code> covered is then <a href="when-a-job-runs.html">in no job's <code>paths</code></a>.</li>
 </ul>
 <p>Only <code>validate</code> lists files, once the rest of the config is valid. No other command refuses a config for this, so adding a
-file never stops a run: the job whose <code>paths</code> match it <a href="when-a-job-runs.html">is needed</a>.</p>
+file never stops a run: the job whose <code>paths</code> match it <a href="when-a-job-runs.html">is needed</a>. It also says when a job's setup
+script is not tracked, which a run would not have: <code>git add</code> what an install or you wrote, then validate.</p>
 <h2 id="the-order-of-jobs">The order of jobs</h2>
 <p>Jobs have no order between them: if order matters, it is steps in one job.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-cicd 0.31.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-cicd 0.32.0</span></footer>
 </div>
 </body>
 </html>

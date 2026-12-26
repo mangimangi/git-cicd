@@ -120,7 +120,6 @@ EXIT STATUS
                        --trigger {open,merge,cron,manual} [--target TARGET]
                        [--source SOURCE] [--base BASE] [--head HEAD]
                        [--cron EXPR] [--job NAME] [--json]
-                       [--changed-files-out PATH]
 
 decide which jobs a change needs
 
@@ -138,8 +137,6 @@ options:
   --job NAME            with --trigger manual (and only then): the job the
                         manual run is for
   --json                print the decisions as JSON
-  --changed-files-out PATH
-                        write the changed files, one per line, to PATH
 
 FILES
   .vendored/configs/git-cicd.json
@@ -147,8 +144,6 @@ FILES
   &lt;include path&gt;
       each file an include line of the config names, read from the working
       tree
-  --changed-files-out PATH
-      written: the changed files, one per line
   $GITHUB_OUTPUT
       appended to when set: the decision as step outputs
 
@@ -719,7 +714,7 @@ EXIT STATUS
 </code></pre>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-cicd 0.31.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-cicd 0.32.0</span></footer>
 </div>
 </body>
 </html>

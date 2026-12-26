@@ -22,7 +22,7 @@
 <p class="crumb"><a href="../index.html">git- tools</a> / package</p>
 <h1>git-cicd</h1>
 <p class="sum">Decides which of a repository&#x27;s jobs a change needs, runs them and reports one verdict.</p>
-<div class="facts"><span class="pill solid" title="version">v0.31.0</span><span class="pill quiet" title="count">3 schemas</span><span class="pill quiet" title="count">7 references</span><span class="pill quiet" title="count">17 guides</span></div>
+<div class="facts"><span class="pill solid" title="version">v0.32.0</span><span class="pill quiet" title="count">3 schemas</span><span class="pill quiet" title="count">7 references</span><span class="pill quiet" title="count">17 guides</span></div>
 </div>
 <div class="cols">
 <aside class="toc" aria-label="On this page">
@@ -66,6 +66,7 @@
 <tr id="git-cicd-json.include"><td><code class="name">include</code></td><td>array of <a href="#git-cicd-json.include_line">include line</a></td><td><code>[]</code></td><td><p>Jobs taken from files in the repository. They follow the config&#x27;s own, in the order of the lines.</p>
 </td></tr>
 <tr id="git-cicd-json.needs_nothing"><td><code class="name">needs_nothing</code></td><td>array of <a href="#git-cicd-json.pattern">pattern</a></td><td><code>[]</code></td><td><p>The files that need no job, such as documents. validate refuses a tracked file that a job&#x27;s paths match too.</p>
+<p>Each item: at least 1 character.</p>
 </td></tr>
 <tr id="git-cicd-json.runner_jobs"><td><code class="name">runner_jobs</code></td><td>string</td><td><code>single</code></td><td><p>How the jobs are spread over runner jobs, each a machine of its own. Changing it means running generate.</p>
 <ul class="values">
@@ -104,13 +105,14 @@
 <tbody>
 <tr id="git-cicd-json.job.name"><td><code class="name">name</code></td><td><a href="#git-cicd-json.shown_text">shown text</a></td><td></td><td><p>The display name, shown exactly as written. Without it, the job&#x27;s name in title case: unit-tests shows as Unit Tests.</p>
 </td></tr>
-<tr id="git-cicd-json.job.on"><td><code class="name">on</code></td><td>array of <a href="#git-cicd-json.trigger">trigger</a></td><td><code>[]</code></td><td><p>What starts the job. None means by hand only.</p>
+<tr id="git-cicd-json.job.on"><td><code class="name">on</code></td><td>array of <a href="#git-cicd-json.trigger">trigger</a></td><td><code>[]</code></td><td><p>What starts the job. None means by hand only, so a job without any is refused when manual is false: nothing could start it, a local check included.</p>
 <p>No two the same.</p>
 </td></tr>
 <tr id="git-cicd-json.job.branches"><td><code class="name">branches</code></td><td>array of <a href="#git-cicd-json.pattern">pattern</a></td><td>required</td><td><p>The target branches the job runs for. With cron in on, literal names only; with open or merge, no ${{ and no control character.</p>
 <p>At least 1 item; each item: at least 1 character.</p>
 </td></tr>
 <tr id="git-cicd-json.job.paths"><td><code class="name">paths</code></td><td>array of <a href="#git-cicd-json.pattern">pattern</a></td><td></td><td><p>The files that affect the job. Without it, any change outside needs_nothing does.</p>
+<p>Each item: at least 1 character.</p>
 </td></tr>
 <tr id="git-cicd-json.job.setup"><td><code class="name">setup</code></td><td><a href="#git-cicd-json.script">script</a></td><td></td><td><p>The setup script, run before the steps.</p>
 </td></tr>
@@ -1135,7 +1137,7 @@
 </div>
 </div>
 </main>
-<footer><span>Built by git-docs build</span><span>git-cicd 0.31.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-cicd 0.32.0</span></footer>
 </div>
 </body>
 </html>
