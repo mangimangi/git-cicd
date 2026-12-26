@@ -1,7 +1,8 @@
 """The real packages, installed as a repository installs them: a first install
 into an empty repository by the README's lines, an update from the release
-before install.json (git-vendored 0.15.0, whose own installer starts it), and
-an update of this repository with its four packages.
+before install.json (git-vendored 0.15.0, whose own installer starts it), one
+from the release before shared/common.py (0.16.0), and an update of this
+repository with its four packages.
 
 The packages' source is a clone of this checkout, with every tag, and the
 working tree's packages tagged 99.0.0 on top; git reaches it wherever
@@ -25,6 +26,10 @@ PACKAGES = ("git-vendored", "git-cicd", "git-docs", "git-semver")
 NEW = "99.0.0"
 BEFORE = "0.15.0"  # the last git-vendored installed by a script
 BESIDE = {"git-cicd": "0.28.0", "git-docs": "0.4.0", "git-semver": "0.14.0"}
+# the last releases without a copy of shared/common.py
+UNSHARED = {"git-vendored": "0.16.0", "git-cicd": "0.29.0",
+            "git-docs": "0.5.0", "git-semver": "0.15.0"}
+COMMON = (REPO_ROOT / "shared/common.py").read_bytes()
 CICD = ".vendored/pkg/git-cicd/git-cicd"
 INSTALL = (sys.executable, ".vendored/install")
 BRANCH = "chore/install-vendors"
@@ -54,6 +59,18 @@ class Repository:
             path = self.path / f".vendored/manifests/{package}.{kind}"
             if path.is_file():
                 found[package] = path.read_text().strip()
+        return found
+
+    def shares(self):
+        """The packages that have a copy of shared/common.py, each this
+        source's and recorded as the package's file."""
+        found = []
+        for package, files in self.installed("files").items():
+            path = f".vendored/pkg/{package}/common.py"
+            assert (path in files.splitlines()) == (self.path / path).exists()
+            if path in files.splitlines():
+                assert (self.path / path).read_bytes() == COMMON
+                found.append(package)
         return found
 
     def holds(self, base):
@@ -93,6 +110,8 @@ def env(tmp_path_factory):
         shutil.copytree(REPO_ROOT / package, source.path / package,
                         ignore=shutil.ignore_patterns("__pycache__",
                                                       ".coverage*"))
+    (source.path / "shared").mkdir(exist_ok=True)
+    shutil.copy(REPO_ROOT / "shared/common.py", source.path / "shared")
     source.commit("the packages of the working tree")
     for package in PACKAGES:
         source.ok("git", "tag", f"{package}/v{NEW}")
@@ -123,6 +142,7 @@ def test_a_first_install_into_an_empty_repository_as_the_readme_says(repo):
     out = repo.ok("bash", "-euc", line, TMPDIR=str(repo.path.parent))
     assert "Added vendor: git-vendored" in out
     assert repo.installed() == {"git-vendored": NEW}
+    assert repo.shares() == ["git-vendored"]
     assert (repo.path / ".vendored/install").read_bytes() == \
         (REPO_ROOT / "git-vendored/templates/install").read_bytes()
 
@@ -132,6 +152,7 @@ def test_a_first_install_into_an_empty_repository_as_the_readme_says(repo):
     (repo.path / ".vendored/configs/git-cicd.json").write_text(config)
     repo.ok(CICD, "generate")
     repo.commit("install git-vendored and git-cicd")
+    assert repo.shares() == ["git-vendored", "git-cicd"]
     assert "workflows match config" in repo.ok(CICD, "verify")
     repo.ok(*INSTALL, "all")
     assert repo.ok("git", "status", "--porcelain") == ""
@@ -192,6 +213,48 @@ def test_git_vendored_alone_can_be_updated_first(before):
     before.holds(base)
 
 
+@pytest.fixture
+def unshared(repo):
+    """The four packages at the releases before shared/common.py, the first
+    installed as its README says and the others by it."""
+    clone = repo.path.parent / "clone"
+    version = UNSHARED["git-vendored"]
+    repo.ok("git", "clone", "--quiet", "--depth", "1", "--branch",
+            f"git-vendored/v{version}",
+            "https://github.com/mangimangi/git-cicd.git", str(clone))
+    for package, version in UNSHARED.items():
+        installer = INSTALL if package != "git-vendored" else (
+            sys.executable, str(clone / "git-vendored/templates/install"))
+        repo.ok(*installer, f"mangimangi/git-cicd:{package}", "--version",
+                version)
+    repo.commit("before shared/common.py")
+    assert (repo.installed(), repo.shares()) == (UNSHARED, [])
+    return repo
+
+
+def test_an_update_from_the_release_before_the_shared_file(unshared):
+    base = unshared.ok("git", "rev-parse", "HEAD").strip()
+    out = unshared.ok(*INSTALL, "all")
+    assert f"git-vendored {UNSHARED['git-vendored']} -> {NEW}: handing" in out
+    assert unshared.installed() == dict.fromkeys(PACKAGES, NEW)
+    assert unshared.shares() == list(PACKAGES)
+    unshared.holds(base)
+
+
+@pytest.mark.parametrize("package,command", [
+    ("git-semver", (".vendored/pkg/git-semver/git-semver", "--help")),
+    ("git-docs", (".vendored/pkg/git-docs/git-docs", "--help")),
+    ("git-cicd", (CICD, "verify"))])
+def test_the_released_installer_brings_one_package_its_copy(
+        unshared, package, command):
+    """git-vendored 0.16.0 itself installs the package, whose tool runs with
+    its copy beside three packages that have none."""
+    unshared.ok(*INSTALL, package)
+    assert unshared.installed() == {**UNSHARED, package: NEW}
+    assert unshared.shares() == [package]
+    unshared.ok(*command)
+
+
 @pytest.mark.installed_tools
 def test_an_update_of_this_repository(tmp_path, env):
     """This repository as it is, whichever release it has installed, with one
@@ -209,5 +272,6 @@ def test_an_update_of_this_repository(tmp_path, env):
     out = repo.ok(*INSTALL, "all")
     assert "wrote .github/workflows/git-cicd-open.yml" in out
     assert repo.installed() == dict.fromkeys(PACKAGES, NEW)
+    assert repo.shares() == list(PACKAGES)
     assert "jobs" in expected and workflow.read_text() != "stale\n"
     repo.holds(base)

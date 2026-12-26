@@ -6,6 +6,7 @@
       "git-cicd/runners/**",
       "git-cicd/hosts/**",
       "git-cicd/install.json",
+      "shared/common.py",
       "git-cicd/git-host.requires.json",
       "git-cicd/templates/jobs.json",
       "git-cicd/templates/config.json",
@@ -22,6 +23,7 @@
     "version_file": "git-vendored/VERSION",
     "files": [
       "git-vendored/install.json",
+      "shared/common.py",
       "git-vendored/git-host.requires.json",
       "git-vendored/check-vendor-contract",
       "git-vendored/templates/**",
@@ -38,6 +40,7 @@
     "files": [
       "git-semver/git-semver",
       "git-semver/install.json",
+      "shared/common.py",
       "git-semver/git-host.requires.json",
       "git-semver/templates/**",
       "git-semver/docs/**",
@@ -53,6 +56,7 @@
     "files": [
       "git-docs/git-docs",
       "git-docs/install.json",
+      "shared/common.py",
       "git-docs/templates/**",
       "git-docs/docs/**",
       "git-docs/README.md"

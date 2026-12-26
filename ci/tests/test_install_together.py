@@ -73,6 +73,8 @@ def installed_files(package, ref):
         if split:
             for name in ("runners/github-actions.py", "hosts/github.com.py"):
                 source[f"git-cicd/{name}"] = name
+    if ref is None:  # the helpers the tools load, since 0.30.0 and its like
+        source["shared/common.py"] = "common.py"
     files = {}
     for path, dest in source.items():
         if ref is None:

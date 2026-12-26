@@ -142,7 +142,7 @@ def test_this_repository_declares_its_own_jobs():
     real = jobs["check-install"]
     assert real["title"] == "Check Install"
     assert real["on"] == ["open"] and real["branches"] == ["**"]
-    assert real["paths"] == ["git-vendored/**", "ci/**"]
+    assert real["paths"] == ["git-vendored/**", "shared/common.py", "ci/**"]
     assert real["manual"] is False
     assert real["secrets"] == ["CICD_WRITE_TOKEN"]
     assert real["steps"] == [["git-vendored/ci/check-install.sh"]]
@@ -231,7 +231,8 @@ def test_check_upgrade_is_an_own_job_with_no_secret():
     assert upgrade["title"] == "Check Upgrade"
     assert upgrade["on"] == ["open"] and upgrade["branches"] == ["**"]
     assert upgrade["paths"] == ["git-cicd/**", "git-vendored/**",
-                                "git-semver/**", "git-docs/**", "ci/**"]
+                                "git-semver/**", "git-docs/**",
+                                "shared/common.py", "ci/**"]
     assert upgrade["setup"] == "ci/setup-check-upgrade.sh"
     # then the tests that use the installed tools, with the commit under
     # test installed in a scratch copy
@@ -475,6 +476,9 @@ def test_an_install_pull_request_needs_only_cheap_jobs(files):
     ("git-vendored/ci/check-install.sh", [VENDORED, CI]),
     ("git-vendored/ci/test.sh", [VENDORED, CI]),
     ("git-semver/tests/test_labels.py", [SEMVER, CI]),
+    # what the tools of all four load, and its own tests
+    ("shared/common.py", list(TEST_JOBS)),
+    ("shared/tests/test_common.py", [CI]),
     # the tool, its adapters and its workflow templates: the other packages' suites run
     # them on the jobs they ship (their test_shipped_jobs.py)
     ("git-cicd/git-cicd", list(TEST_JOBS)),
@@ -635,7 +639,8 @@ def semver(own):
     repo.write(".vendored/configs/git-semver.json",
                (REPO_ROOT / ".vendored/configs/git-semver.json").read_text())
     tool = repo.path / ".vendored/pkg/git-semver/git-semver"
-    shutil.copy2(REPO_ROOT / ".vendored/pkg/git-semver/git-semver", tool)
+    shutil.copytree(REPO_ROOT / ".vendored/pkg/git-semver", tool.parent,
+                    dirs_exist_ok=True)
     repo.write("VERSION", "1.0.0\n")
     repo.write("git-cicd/VERSION", "1.0.0\n")
     repo.write("git-cicd/git-cicd", "old\n")

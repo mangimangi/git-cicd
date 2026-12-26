@@ -98,7 +98,10 @@ def test_an_adapter_file_uses_nothing_of_the_tool(path):
 def test_the_core_reaches_an_adapter_through_the_loader_only():
     loader = CORE[CORE.index("def load_adapter("):
                   CORE.index("def runner_adapter(")]
-    assert len(re.findall(r"\bexec\(", CORE)) == \
+    # load_common, the other one, runs shared/common.py and no adapter
+    core = CORE.replace(CORE[CORE.index("def load_common("):
+                             CORE.index("common = load_common(")], "")
+    assert len(re.findall(r"\bexec\(", core)) == \
         len(re.findall(r"\bexec\(", loader)) == 1
     assert "importlib" not in CORE and "__import__" not in CORE
 

@@ -32,8 +32,44 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import types
 import urllib.parse
 from pathlib import Path
+
+
+# ── Shared helpers ──────────────────────────────────────────────────────────
+#
+# What this tool does as others of its repository do is in shared/common.py
+# there, and the names below are all it takes from it. This check is run from
+# the source only. The loader is the same lines in each tool: a test beside
+# shared/common.py compares them.
+
+def load_common(copy, source):
+    """The shared helpers as a module, read once from their text, so that no
+    bytecode is written and `sys.path` stays as it is. Both paths are from
+    this file's directory: `copy` is what an install puts there, `source` the
+    file in the repository's source, which is not looked for from an install.
+    Without them nothing works: one line says so, and the exit code is 2, the
+    one no tool answers a question with (1 is a finding, or a "no")."""
+    here = os.path.dirname(os.path.realpath(__file__))
+    path = os.path.join(here, copy)
+    if not os.path.exists(path) and ".vendored" not in here.split(os.sep):
+        path = os.path.normpath(os.path.join(here, source))
+    module = types.ModuleType("common")
+    module.__file__ = path
+    try:
+        with open(path, encoding="utf-8") as f:
+            exec(compile(f.read(), path, "exec"), module.__dict__)
+    except (OSError, SyntaxError) as e:
+        print(f"error: {os.path.basename(__file__)} cannot read its shared "
+              f"helpers: {e}", file=sys.stderr)
+        sys.exit(2)
+    return module
+
+
+common = load_common("common.py", "../shared/common.py")
+UsageError = common.UsageError
+format_tag = common.format_tag
 
 PROG = "check-upgrade"
 TOOLS = ("git-vendored", "git-semver", "git-cicd", "git-docs")
@@ -223,10 +259,6 @@ Exit codes: 0 every baseline passed; 1 a baseline failed or could not be
 checked (every baseline still runs); 2 a usage or baselines-file error, or
 a caller that is not a checkout of the packages' source.
 """
-
-
-class UsageError(Exception):
-    """A wrong command line, baselines file or caller (exit 2)."""
 
 
 class StepFailed(Exception):
@@ -1263,12 +1295,6 @@ def semver_components(config):
         components.append((key, path if isinstance(path, str) and path
                            else "VERSION"))
     return components
-
-
-def format_tag(version, subdir=None):
-    """git-semver's tag of a version: vX.Y.Z at the root, <subdir>/vX.Y.Z
-    for a subdirectory."""
-    return f"{subdir}/v{version}" if subdir else f"v{version}"
 
 
 class Release:

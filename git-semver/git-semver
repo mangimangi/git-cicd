@@ -35,16 +35,52 @@ Config: .vendored/configs/git-semver.json (see docs/config.md)
 
 import argparse
 import base64
-import functools
 import json
 import os
 import re
 import subprocess
 import sys
-import textwrap
+import types
 from datetime import datetime, timezone
 from fnmatch import fnmatch
 from pathlib import Path
+
+
+# ── Shared helpers ──────────────────────────────────────────────────────────
+#
+# What this tool does as others of its repository do is in shared/common.py
+# there, and the names below are all it takes from it. An install puts its copy
+# beside this file. The loader is the same lines in each tool: a test beside
+# shared/common.py compares them.
+
+def load_common(copy, source):
+    """The shared helpers as a module, read once from their text, so that no
+    bytecode is written and `sys.path` stays as it is. Both paths are from
+    this file's directory: `copy` is what an install puts there, `source` the
+    file in the repository's source, which is not looked for from an install.
+    Without them nothing works: one line says so, and the exit code is 2, the
+    one no tool answers a question with (1 is a finding, or a "no")."""
+    here = os.path.dirname(os.path.realpath(__file__))
+    path = os.path.join(here, copy)
+    if not os.path.exists(path) and ".vendored" not in here.split(os.sep):
+        path = os.path.normpath(os.path.join(here, source))
+    module = types.ModuleType("common")
+    module.__file__ = path
+    try:
+        with open(path, encoding="utf-8") as f:
+            exec(compile(f.read(), path, "exec"), module.__dict__)
+    except (OSError, SyntaxError) as e:
+        print(f"error: {os.path.basename(__file__)} cannot read its shared "
+              f"helpers: {e}", file=sys.stderr)
+        sys.exit(2)
+    return module
+
+
+common = load_common("common.py", "../shared/common.py")
+format_tag = common.format_tag
+HelpFormatter = common.HelpFormatter
+command_helps = common.command_helps
+help_epilog = common.help_epilog
 
 CONFIG_PATH = ".vendored/configs/git-semver.json"
 DEFAULT_VERSION_FILE = "VERSION"
@@ -588,13 +624,6 @@ def update_changelog(changelog_file, new_version, description=None,
 
 
 # ── Tag helpers ─────────────────────────────────────────────────────────────
-
-def format_tag(version, subdir=None):
-    """Format a version tag string."""
-    if subdir:
-        return f"{subdir}/v{version}"
-    return f"v{version}"
-
 
 def get_latest_tag_version(subdir=None):
     """Find the highest version from existing git tags.
@@ -1745,37 +1774,6 @@ def cmd_labels(args):
 
 # Every command's --help ends in man-style FILES and EXIT STATUS sections
 # (HELP_FILES and HELP_EXIT, by command), printed as written.
-MAN_SECTIONS = ("FILES\n", "EXIT STATUS\n")
-
-
-class HelpFormatter(argparse.HelpFormatter):
-    """argparse's formatter; an epilog of FILES and EXIT STATUS sections is
-    printed as written, so its layout does not depend on the terminal."""
-
-    def _fill_text(self, text, width, indent):
-        if text.startswith(MAN_SECTIONS):
-            return "".join(indent + line
-                           for line in text.splitlines(keepends=True))
-        return super()._fill_text(text, width, indent)
-
-
-def man_sections(files, exits):
-    """FILES (path, what it is and how it is used) and EXIT STATUS (code,
-    meaning) as the end of a --help, wrapped at a fixed width."""
-    lines = ["FILES"]
-    for path, text in files:
-        lines.append(f"  {path}")
-        lines += textwrap.wrap(text, 76, initial_indent=" " * 6,
-                               subsequent_indent=" " * 6,
-                               break_on_hyphens=False)
-    lines += ["", "EXIT STATUS"]
-    for code, text in exits:
-        lines += textwrap.wrap(text, 76, initial_indent=f"  {code}  ",
-                               subsequent_indent=" " * 5,
-                               break_on_hyphens=False)
-    return "\n".join(lines) + "\n"
-
-
 HELP_CONFIG = (CONFIG_PATH, "the config: the root component and one per "
                "subdirectory (--config names another)")
 HELP_VERSION = ("<version_file>", "a component's version, X.Y.Z (default "
@@ -1850,30 +1848,7 @@ HELP_EXIT = {
 }
 
 
-def help_epilog(command):
-    """The FILES and EXIT STATUS sections of a command's --help."""
-    return man_sections(HELP_FILES[command], HELP_EXIT[command])
-
-
 # ── The tool's own reference ────────────────────────────────────────────────
-
-HELP_WIDTH = 78     # what argparse takes on a terminal of 80 columns
-
-
-def command_helps(parser):
-    """[(command, its --help)] of a parser and its subcommands, in the order
-    they are declared, laid out for one width and without colours whatever the
-    terminal is."""
-    parser.formatter_class = functools.partial(HelpFormatter,
-                                               width=HELP_WIDTH)
-    parser.color = False
-    found = [(parser.prog, parser.format_help())]
-    for action in parser._actions:
-        if isinstance(action, argparse._SubParsersAction):
-            for child in action.choices.values():
-                found += command_helps(child)
-    return found
-
 
 def cmd_docs(args):
     """Write the tool's reference: Markdown under two lines of front matter,
@@ -1896,7 +1871,8 @@ def build_parser():
     """Build the argument parser."""
     parser = argparse.ArgumentParser(
         description="Config-driven semantic versioning for git repos",
-        prog="git-semver", epilog=help_epilog("git-semver"),
+        prog="git-semver",
+        epilog=help_epilog("git-semver", HELP_FILES, HELP_EXIT),
         formatter_class=HelpFormatter,
     )
     parser.add_argument(
@@ -1909,8 +1885,9 @@ def build_parser():
         """A subcommand whose --help says what it does and ends in its
         FILES and EXIT STATUS."""
         kwargs.setdefault("description", kwargs.get("help"))
-        return subparsers.add_parser(name, epilog=help_epilog(name),
-                                     formatter_class=HelpFormatter, **kwargs)
+        return subparsers.add_parser(
+            name, epilog=help_epilog(name, HELP_FILES, HELP_EXIT),
+            formatter_class=HelpFormatter, **kwargs)
 
     # version
     version_parser = add("version", help="Print current version")

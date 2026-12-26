@@ -171,14 +171,14 @@ def pushed(origin, branch, path):
 def gh_double(monkeypatch, module):
     """Replace `gh`; returns the recorded calls."""
     recorded = []
-    real = module.subprocess.run
+    real = subprocess.run
 
     def run(cmd, *args, **kwargs):
         if cmd[0] == "gh":
             recorded.append(cmd)
             return MagicMock(returncode=0, stderr="", stdout=PR_URL + "\n")
         return real(cmd, *args, **kwargs)
-    monkeypatch.setattr(module.subprocess, "run", run)
+    monkeypatch.setattr(subprocess, "run", run)
     return recorded
 
 

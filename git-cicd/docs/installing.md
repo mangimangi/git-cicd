@@ -32,6 +32,7 @@ Do not update by hand on an ordinary branch: the vendor check rejects the change
 | Path | What | On an update |
 |---|---|---|
 | `.vendored/pkg/git-cicd/git-cicd` | the tool | replaced |
+| `.vendored/pkg/git-cicd/common.py` | helpers it has in common with the other tools of its repository: its own copy | replaced |
 | `.vendored/pkg/git-cicd/runners/`, `hosts/` | [the adapters](platforms.md), with the workflow templates | replaced |
 | `.vendored/pkg/git-cicd/jobs.json` | [the job it ships](include.md#the-job-git-cicd-ships); used only when taken | replaced |
 | `.vendored/pkg/git-cicd/git-host.requires.json` | what it requires of the host | replaced |

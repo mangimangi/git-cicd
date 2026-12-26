@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import install_json
+from conftest import install_common, install_json
 
 ROOT = Path(__file__).parent.parent
 AUDIT = ROOT / "templates" / "audit"
@@ -68,6 +68,7 @@ def installed(tmp_path):
     for name in ("install", "check", "remove", "audit"):
         shutil.copy2(COMMANDS[name], root / name)
     shutil.copy2(COMMANDS["update-vendored-workspace"], package)
+    install_common(tmp_path)
     return root
 
 

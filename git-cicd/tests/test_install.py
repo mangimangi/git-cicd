@@ -30,6 +30,7 @@ MANIFEST_FILES = {
     f"{INSTALL_DIR}/git-cicd": "git-cicd",
     f"{INSTALL_DIR}/git-host.requires.json": "git-host.requires.json",
     f"{INSTALL_DIR}/jobs.json": "templates/jobs.json",
+    f"{INSTALL_DIR}/common.py": "../shared/common.py",
     **{f"{INSTALL_DIR}/{rel}": rel for rel in (
         "runners/github-actions.py", "hosts/github.com.py",
         *(f"runners/github-actions/{trigger}.yml"
@@ -60,6 +61,8 @@ def env(tmp_path_factory):
     git(vendor, env, "init", "-q", "-b", "main")
     shutil.copytree(ROOT, vendor / "git-cicd", ignore=shutil.ignore_patterns(
         "tests", "__pycache__", ".coverage*"))
+    (vendor / "shared").mkdir()
+    shutil.copy(REPO_ROOT / "shared/common.py", vendor / "shared")
     commit(vendor, env, "the change under test")
     git(vendor, env, "tag", "git-cicd/v0.6.0")
     git(vendor, env, "tag", "git-cicd/v0.6.1")
@@ -192,6 +195,8 @@ def test_allowed_covers_every_per_trigger_workflow(tmp_path):
     for command in ("check", "install"):   # check reads install beside it
         shutil.copy2(REPO_ROOT / ".vendored" / command,
                      path / ".vendored" / command)
+    shutil.copytree(REPO_ROOT / ".vendored/pkg/git-vendored",
+                    path / ".vendored/pkg/git-vendored")   # and what they load
     workflows = ALLOWED_WORKFLOWS + OTHER_WORKFLOWS
     repo.write(CONFIG, "{}\n")
     repo.write(f"{MANIFEST}.registry", json.dumps({

@@ -266,8 +266,19 @@ GIT_VENDORED_FILES = ("install.json", "git-host.requires.json", "VERSION",
                       "templates")
 
 
+def install_common(repository):
+    """Put the shared helpers where git-vendored's install puts them, for a
+    test that copies single commands into a repository."""
+    package = repository / ".vendored/pkg/git-vendored"
+    package.mkdir(parents=True, exist_ok=True)
+    shutil.copy(REPO_ROOT / "shared/common.py", package)
+
+
 def copy_git_vendored(dest):
-    """This checkout's git-vendored, as a repository holds it, at `dest`."""
+    """This checkout's git-vendored, as a repository holds it, at `dest`,
+    with the shared helpers beside it."""
+    (dest.parent / "shared").mkdir(parents=True, exist_ok=True)
+    shutil.copy(REPO_ROOT / "shared/common.py", dest.parent / "shared")
     shutil.rmtree(dest, ignore_errors=True)
     dest.mkdir(parents=True)
     for name in GIT_VENDORED_FILES:

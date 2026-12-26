@@ -22,7 +22,8 @@ git switch -c chore/install-git-semver
 .vendored/install mangimangi/git-cicd:git-semver
 ```
 
-This adds `git-semver` and its jobs file under `.vendored/pkg/git-semver/` and, when there is none, the config
+This adds `git-semver`, the helpers it loads (`common.py`) and its jobs file under `.vendored/pkg/git-semver/` and, when
+there is none, the config
 `.vendored/configs/git-semver.json`.
 
 ## The smallest config

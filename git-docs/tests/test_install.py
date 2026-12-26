@@ -26,6 +26,8 @@ def project(repo, tmp_path):
     source = tmp_path / "source"
     shutil.copytree(ROOT, source / "git-docs", ignore=shutil.ignore_patterns(
         "tests", "__pycache__", ".coverage*"))
+    (source / "shared").mkdir()
+    shutil.copy(REPO_ROOT / "shared/common.py", source / "shared")
     git(source, "init", "-q", "-b", "main")
     git(source, "add", "-A")
     git(source, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q",
@@ -57,6 +59,7 @@ def test_what_is_installed(project):
     files = project.install()
     assert sorted(files) == sorted([
         f"{INSTALL_DIR}/git-docs", f"{INSTALL_DIR}/jobs.json",
+        f"{INSTALL_DIR}/common.py",
         f"{INSTALL_DIR}/setup-docs.sh", ".vendored/manifests/git-docs.schema",
         *(f"{INSTALL_DIR}/templates/fonts/{name}" for name in FONTS)])
     for rel, source in (("git-docs", "git-docs"),
@@ -137,6 +140,8 @@ def cicd(project):
                 "hosts/github.com.py"):
         project.write(f"{CICD_DIR}/{rel}",
                       (REPO_ROOT / "git-cicd" / rel).read_text())
+    project.write(f"{CICD_DIR}/common.py",
+                  (REPO_ROOT / "shared/common.py").read_text())
 
     def run(*args):
         return subprocess.run(

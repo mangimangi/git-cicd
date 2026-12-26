@@ -24,6 +24,8 @@ from pathlib import Path
 
 import pytest
 
+from conftest import install_common
+
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "templates" / "update-vendored-workspace"
 PROG = "update-vendored-workspace"
@@ -76,6 +78,7 @@ class World:
         (self.ws / ".vendored").mkdir()
         shutil.copy(ROOT / "templates" / "install",
                     self.ws / ".vendored" / "install")
+        install_common(self.ws)
         self.wsgit("init", "-q")
         self.source("tool-a", "0.1.0", "0.2.0", "0.10.0")
         self.source("tool-b", "1.0.0")

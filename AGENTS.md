@@ -14,6 +14,7 @@ How to develop the packages `git-cicd/`, `git-vendored/`, `git-semver/` and `git
 | `git-semver/git-semver` | the tool: the core, and one host adapter |
 | `git-docs/git-docs` | the tool: the site's build and publish, and one host adapter |
 | `git-docs/templates/` | the config's schema, the shipped job with its setup, and the site's fonts |
+| `shared/` | `common.py`, the helpers several of the tools have in common, and its tests |
 | `ci/`, `<package>/ci/` | the job scripts, the upgrade check and its tests, the pytest plugin every suite loads |
 | `.vendored/` | the installed releases; in `configs/`, this repository's jobs (`git-cicd.json`), versions (`git-semver.json`) and site (`git-docs.json`) |
 | `.pearls/` | issues (`prl list`, `prl show <id>`), records and planning |
@@ -36,6 +37,13 @@ Read them where they are defined, not in a page. A page under `docs/` says why a
 None of these is committed. `.vendored/configs/git-docs.json` puts them on the site, package by package: a new schema,
 command or document is named there.
 
+## What the tools share
+
+A helper two programs need the same of is in `shared/common.py`, once; a test fails when a second program defines it.
+Every package's `install.json` copies the file, so a change to it raises the version of all four. A tool names what it
+takes from it at its top, below `load_common`, whose lines are the same in every tool. What names a host or a platform is
+not put there.
+
 ## Checking a change
 
 From the root, with the source under change:
@@ -43,7 +51,7 @@ From the root, with the source under change:
 ```bash
 git-cicd/git-cicd check --setup --target <branch>    # once: installs what the suites need, then runs the needed jobs
 git-cicd/git-cicd check --target <branch>            # afterwards
-ci/test.sh <suite>                                   # one suite: git-cicd, git-vendored, git-semver, git-docs or ci
+ci/test.sh <suite>                                   # one suite: git-cicd, git-vendored, git-semver, git-docs or ci (with shared/)
 ```
 
 - For a target other than `main`, add `--force` and a `--job` for each suite the change needs, and `check-vendored`.
@@ -59,7 +67,7 @@ ci/test.sh <suite>                                   # one suite: git-cicd, git-
 ## Writing tests
 
 - **Coverage is at least 99%** of lines, in total, for `git-cicd/git-cicd` with its adapters,
-  `git-docs/git-docs` and `ci/check-upgrade`, and also per file
+  `git-docs/git-docs`, `ci/check-upgrade` and `shared/common.py`, and also per file
   for git-vendored's and git-semver's scripts. A change adds its tests in the same pull request. A line is excluded
   only when no test can reach it, with the reason beside it.
 - **Tests run in parallel** and share nothing: no fixed temporary path, no listing of the shared one. A test that must

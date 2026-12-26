@@ -6,6 +6,10 @@
       "executable": true
     },
     {
+      "from": "../shared/common.py",
+      "to": ".vendored/pkg/git-semver/common.py"
+    },
+    {
       "from": "templates/jobs.json",
       "to": ".vendored/pkg/git-semver/jobs.json"
     },
