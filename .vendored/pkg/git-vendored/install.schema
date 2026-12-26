@@ -76,12 +76,6 @@
           "minLength": 1,
           "default": "chore/install-{vendor}"
         },
-        "protected": {
-          "description": "Patterns of the vendor's files.",
-          "type": "array",
-          "items": {"$ref": "#/$defs/pattern"},
-          "default": [".vendored/pkg/{vendor}/**"]
-        },
         "allowed": {
           "description": "Patterns of the files the repository may edit, its config among them.",
           "type": "array",

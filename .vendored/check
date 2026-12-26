@@ -331,29 +331,18 @@ def read_manifest(vendor_name, ref=None):
     return [line.strip() for line in text.split("\n") if line.strip()]
 
 
-def get_protected_files(vendor_name, vendor_config, ref=None):
-    """Get protected file patterns for a vendor, from disk or at ref.
-
-    If a manifest exists, use exact file paths from the manifest plus the
-    manifest file itself. Falls back to config 'protected' patterns for v1
-    vendors without manifests.
-    """
-    manifest_files = read_manifest(vendor_name, ref)
-    if manifest_files is not None:
-        # Manifest-driven: exact paths from manifest + the manifest files themselves
-        protected = list(manifest_files)
-        protected.append(os.path.join(MANIFESTS_DIR, f"{vendor_name}.files"))
-        protected.append(os.path.join(MANIFESTS_DIR, f"{vendor_name}.version"))
-        protected.append(os.path.join(MANIFESTS_DIR, f"{vendor_name}.commit"))
-        # The registry holds the vendor's own exemptions (allowed,
-        # install_branch): a branch must not widen them
-        protected.append(os.path.join(MANIFESTS_DIR, f"{vendor_name}.registry"))
-        schema_path = os.path.join(MANIFESTS_DIR, f"{vendor_name}.schema")
-        if _read_text(schema_path, ref) is not None:
-            protected.append(schema_path)
-        return protected
-    # v1 fallback: glob patterns from config
-    return vendor_config.get("protected", [])
+def get_protected_files(vendor_name, ref=None):
+    """The files of a vendor that are protected, from disk or at ref: those
+    its manifest lists, and its own under .vendored/manifests/."""
+    # The registry holds the vendor's own exemptions (allowed,
+    # install_branch): a branch must not widen them
+    protected = (read_manifest(vendor_name, ref) or []) + [
+        os.path.join(MANIFESTS_DIR, f"{vendor_name}.{kind}")
+        for kind in ("files", "version", "commit", "registry")]
+    schema_path = os.path.join(MANIFESTS_DIR, f"{vendor_name}.schema")
+    if _read_text(schema_path, ref) is not None:
+        protected.append(schema_path)
+    return protected
 
 
 def tracked_files(ref):
@@ -382,7 +371,7 @@ def check_removed_vendor(vendor_name, vendor_config, changed_files, branch,
     violations. Returns list of violations; a file the removal left is
     named with "(not removed)".
     """
-    protected = get_protected_files(vendor_name, vendor_config, base_ref)
+    protected = get_protected_files(vendor_name, base_ref)
     allowed = vendor_config.get("allowed", [])
     config_path = os.path.join(CONFIGS_DIR, f"{vendor_name}.json")
 
@@ -452,10 +441,10 @@ def check_vendor(vendor_name, vendor_config, changed_files, branch,
     if branch.startswith(MULTI_VENDOR_INSTALL_BRANCH):
         return []
 
-    protected = get_protected_files(vendor_name, vendor_config)
+    protected = get_protected_files(vendor_name)
     if base_ref is not None and read_manifest(vendor_name, base_ref) is not None:
         protected = protected + get_protected_files(
-            vendor_name, vendor_config, base_ref)
+            vendor_name, base_ref)
     allowed = rules.get("allowed", [])
     violations = []
 

@@ -1129,7 +1129,7 @@ def generate_documents(root, package):
 
 # The fonts of the site, shipped beside the tool (FONT_DIR, whose SOURCES.md
 # says where each comes from) and written to fonts/ of the site with their
-# licences: (file, family, weights).
+# licenses: (file, family, weights).
 DOCS_FONTS = (
     ("bricolage-grotesque-latin-opsz-normal.woff2", "Bricolage Grotesque",
      "200 800"),
@@ -1139,17 +1139,17 @@ DOCS_FONTS = (
     ("ibm-plex-mono-latin-500-normal.woff2", "IBM Plex Mono", "500"),
     ("ibm-plex-mono-latin-600-normal.woff2", "IBM Plex Mono", "600"),
 )
-DOCS_FONT_LICENCES = ("OFL-bricolage-grotesque.txt", "OFL-ibm-plex-sans.txt",
+DOCS_FONT_LICENSES = ("OFL-bricolage-grotesque.txt", "OFL-ibm-plex-sans.txt",
                       "OFL-ibm-plex-mono.txt")
 
 
 def read_docs_fonts():
-    """{path in the site: bytes} of the fonts and their licences, read
+    """{path in the site: bytes} of the fonts and their licenses, read
     beside the tool; raise UsageError naming the first that is missing."""
     here = os.path.join(os.path.dirname(os.path.realpath(
         os.path.abspath(__file__))), FONT_DIR)
     fonts = {}
-    for name in [f[0] for f in DOCS_FONTS] + list(DOCS_FONT_LICENCES):
+    for name in [f[0] for f in DOCS_FONTS] + list(DOCS_FONT_LICENSES):
         path = os.path.join(here, name)
         try:
             with open(path, "rb") as f:
@@ -1743,7 +1743,7 @@ HELP_READ = [
     ("<commands>", "each package's, run in order from the repository's root, "
      "with a temporary directory of its own as the last argument, into which "
      "it writes <slug>.md documents"),
-    ("templates/fonts/", "the fonts and their licences "
+    ("templates/fonts/", "the fonts and their licenses "
      "beside the tool, copied to fonts/ of the site")]
 HELP_OUT = ("<out>", "build: emptied and rewritten (default: the config's "
             f"out, {DEFAULT_DOCS_OUT}); a non-empty "
