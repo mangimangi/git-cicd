@@ -1,7 +1,10 @@
 """The check's helpers, called directly."""
 
+import base64
 import json
 import subprocess
+import sys
+import urllib.parse
 
 import pytest
 
@@ -193,6 +196,24 @@ def test_the_printer_redacts_every_token_value():
     printer = uc.Printer(uc.secrets_of(env), Stream())
     printer.line("abcdef abc zzz")
     assert "".join(out) == "*** *** zzz\n"
+
+    # a report shows the whole output of what failed: every form git and a
+    # tool could print it in
+    token = "made/up+token=0123456789"
+    basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+    percent = urllib.parse.quote(token, safe="")
+    for name in uc.TOKEN_NAMES:
+        out.clear()
+        uc.report_failure(
+            uc.Printer(uc.secrets_of({name: token}), Stream()), "b",
+            uc.StepFailed("step", "git", token, ["git", basic, percent],
+                          f"Bearer {token}\nBasic {basic}\n"
+                          f"https://u:{token}@h/r https://u:{percent}@h/r\n"
+                          f"https://other@h/r {percent.lower()}"))
+        text = "".join(out)
+        assert "Basic ***" in text and "https://h/r" in text
+        for left in (token, basic, percent, "0123456789", "other@"):
+            assert left.lower() not in text.lower()
 
 
 def test_the_scratch_environment(tmp_path):
@@ -401,3 +422,20 @@ def test_semver_components_and_tags_as_git_semver_names_them():
                              ("other", "VERSION")]
     assert uc.format_tag("1.2.3") == "v1.2.3"
     assert uc.format_tag("1.2.3", "pkg") == "pkg/v1.2.3"
+
+
+def test_an_argument_that_is_not_known(monkeypatch):
+    """argparse's own line, which goes through no Printer."""
+    token = "made/up+token=0123456789"
+    monkeypatch.setenv("CICD_READ_TOKEN", token)
+    result = subprocess.run(
+        [sys.executable, uc.__file__, token,
+         urllib.parse.quote(token, safe=""),
+         f"Authorization: Bearer {token}",
+         base64.b64encode(f"x-access-token:{token}".encode()).decode(),
+         f"https://me:{token}@host.example/r", "https://alone@host.example/r"],
+        capture_output=True, text=True)
+    assert result.returncode == 2
+    assert result.stderr.endswith(
+        "unrecognized arguments: *** *** Authorization: Bearer *** *** "
+        "https://host.example/r https://host.example/r\n")

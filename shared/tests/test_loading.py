@@ -47,8 +47,8 @@ def test_the_loader_is_the_same_in_every_program_that_has_one():
 
 # The host pieces that two programs have the same: they stay in the programs
 # until the hosts have a shared place of their own.
-HOST = {"_basic", "token_git_env", "github_annotation", "github_credentials",
-        "github_identity", "github_in_run"}
+HOST = {"github_annotation", "github_credentials", "github_identity",
+        "github_in_run", "github_tokens"}
 
 
 def test_no_helper_is_written_twice():

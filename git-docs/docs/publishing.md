@@ -85,6 +85,7 @@ GitHub is named outside it.
 | Function | What it gives | On GitHub |
 |---|---|---|
 | `credentials` | the `user:password` git sends for a token | any token is the password of `x-access-token` |
+| `tokens` | the tokens the host's CI and command line keep in the environment, to keep them out of what is printed | `GITHUB_TOKEN`, `GH_TOKEN` |
 | `branch_files` | empty files the branch holds beside the site, for the host to serve it as it is | `.nojekyll` |
 
-A repository on a host without an adapter gets GitHub's form of both.
+A repository on a host without an adapter gets GitHub's form of each.

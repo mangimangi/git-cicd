@@ -2,6 +2,28 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.30.1] - 2026-12-26
+
+### Fixed
+Places that could have printed a token, with the form it could have had:
+- A token is hidden in one way in every place below: its value, its basic and bearer header, each of these percent-encoded as in an address, and the credentials of any address in the text. A value shorter than three characters is not hidden, since it is in nearly every line (gcd-b400)
+- `run-job`, `run-jobs` and `check`: what a setup or a step prints went to the log with a secret in it, in any form. It is written there as the report shows it, and the report and `--result` hide the header and the percent-encoded form too, where they hid the value only (gcd-b400)
+- `run-jobs`: why a job could not be started, in the log and in its result, git's message for the checkout of a cron run's branch included, hid nothing (gcd-b400)
+- `report --verdict-out` and `post-status`: the errors of a config that is not valid went into the verdict's commit status with nothing hidden, in any form, or the first part of one where the status is cut at 140 characters; `post-status` printed them too (gcd-b400)
+- `start`, with a token that has a line break at its end, as a secret is easily stored: it ended in a Python traceback that held the token's value. It says in one line that the token is no header, without it. `post-status`, `wait-turn`, `read-role` and `workspace check` used the same request (gcd-b400)
+- An answer of the host that is not JSON is cut at 200 characters: `start` and the commands of a run could show the first part of a token's value. It is hidden before the cut (gcd-b400)
+- `start`: a refusal names the address it was given, or origin's, when it names no host or one without an adapter. It could hold a token in any form: one with a `/` in the address's credentials, one before the `@` of `<user>@<host>:<path>`, or one in the path (gcd-b400)
+- `start`: git's reason why the default branch cannot be read and the host's message could hold the basic header or the percent-encoded form, the address its credentials, and the line that says what was started the value (gcd-b400)
+- `workspace check` hid the value of `CICD_READ_TOKEN` only: its header, its percent-encoded form, another token and the credentials of an address could be in a reason, in the report, with `--json` or without, and in an error; a note hid nothing (gcd-b400)
+- `workspace list` could print a token in an address. With `--json`, which other programs read the addresses from, only a token this process holds is hidden (gcd-b400)
+- `post-status`, `wait-turn` and `read-role`: an error hid values only (gcd-b400)
+- An error in the config or on the command line, git's reason why this is no repository, and git's message when it cannot diff, list the tracked files or check out a branch of a cron run, hid nothing (gcd-b400)
+- An argument the command does not take was repeated by Python's argument parser with nothing hidden, such as an address with a token in it; so was the text of an error that ended in a Python traceback. All a command prints now goes through the hiding (gcd-b400)
+- `report` and `check`: the summary on the run's page hid a token in a job's output only; a config's errors, a job's detail and a note could hold one in any form (gcd-b400)
+
+### Added
+- A host's or runner's adapter is given the function `hide(text)`, for a text it cuts short ([Platforms](docs/platforms.md#adding-a-runner-or-a-host)) (gcd-b400)
+
 ## [0.30.0] - 2026-12-26
 
 ### Added
