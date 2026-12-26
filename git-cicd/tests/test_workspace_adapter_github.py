@@ -149,6 +149,39 @@ class TestRepositoryFacts:
         assert read("repository.visibility") == git_cicd.Unknown(
             "the repository's visibility is not in the host's answer")
 
+    def test_license(self, api):
+        assert read("repository.license") == "MIT"
+        # from the repository's own metadata, and nothing else
+        assert [u for u, _ in api.requests] == [BASE]
+        assert github_host.GITHUB_NEEDS["repository.license"] == \
+            github_host.GITHUB_NEEDS["repository.visibility"]
+
+    @pytest.mark.parametrize("answer,value", [
+        ({"key": "apache-2.0", "name": "Apache License 2.0",
+          "spdx_id": "Apache-2.0"}, "Apache-2.0"),
+        (None, "none"),
+        ({"key": "other", "name": "Other", "spdx_id": "NOASSERTION"},
+         "other"),
+        ({"key": "own", "name": "Own", "spdx_id": None}, "other"),
+    ])
+    def test_license_forms(self, api, answer, value):
+        api.routes[""] = {"license": answer}
+        assert read("repository.license") == value
+
+    @pytest.mark.parametrize("answer", [
+        {}, {"license": "MIT"}, {"license": {"key": "mit"}}])
+    def test_license_missing(self, api, answer):
+        api.routes[""] = answer
+        assert read("repository.license") == git_cicd.Unknown(
+            "the repository's license is not in the host's answer")
+
+    @pytest.mark.parametrize("identifier", ["", 1])
+    def test_license_identifier_that_is_no_name(self, api, identifier):
+        api.routes[""] = {"license": {"spdx_id": identifier}}
+        assert read("repository.license") == git_cicd.Unknown(
+            "the license's SPDX identifier in the host's answer is not a "
+            "name")
+
     def test_merge_settings(self, api):
         assert read("merge.methods") == ["squash"]
         assert read("merge.delete_source_branch") is True
@@ -428,6 +461,7 @@ class TestTagFacts:
 # For each fact, the settings path whose refusal makes it unknown, and a scope.
 SETTINGS = {
     "repository.visibility": ("", None),
+    "repository.license": ("", None),
     "merge.methods": ("", None),
     "merge.delete_source_branch": ("", None),
     "merge.auto_merge_allowed": ("", None),

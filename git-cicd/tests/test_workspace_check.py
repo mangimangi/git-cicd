@@ -277,6 +277,56 @@ class TestOutcomes:
             "the host adapter cannot read ci.schedules_enabled"
 
 
+# ── A license, from the host's answer to the report ─────────────────────────
+
+class TestLicense:
+    """A policy of MIT, through the reader of github.com with a stand-in
+    transport: what the host answers, and the report's lines."""
+
+    @pytest.fixture
+    def check(self, capsys, workspace, make_source, git_urls, monkeypatch):
+        def run_check(answer):
+            src = make_source("repo-a")
+            src.write("README", "x").commit()
+            url = git_urls("https://github.com/owner/repo-a", src)
+            workspace({"repo-a": url, "repo-b": url}, [
+                st("repository.license", **{"is": "MIT"},
+                   repositories=["repo-a"], why="public code is MIT")])
+            monkeypatch.setattr(github_host, "_GITHUB_CLIENTS", {})
+            monkeypatch.setattr(
+                github_host, "github_transport",
+                lambda url, headers: (200, json.dumps(answer).encode()))
+            code, out, _ = run(capsys)
+            assert out.count("repository.license") == 1  # repo-a's only
+            return code, out
+        return run_check
+
+    def test_met(self, check):
+        code, out = check({"license": {"key": "mit", "spdx_id": "MIT"}})
+        assert code == 0
+        assert '  met       repository.license: "MIT"\n' in out
+
+    @pytest.mark.parametrize("answer,found", [
+        (None, "none"),
+        ({"key": "other", "spdx_id": "NOASSERTION"}, "other"),
+        ({"key": "apache-2.0", "spdx_id": "Apache-2.0"}, "Apache-2.0"),
+    ])
+    def test_not_met(self, check, answer, found):
+        code, out = check({"license": answer})
+        assert code == 1
+        assert ("  differs   repository.license\n"
+                '      expected: "MIT"\n'
+                f'      found:    "{found}"\n'
+                "      source:   git-cicd.workspace.json\n"
+                "      why:      public code is MIT\n") in out
+
+    def test_unknown_when_it_cannot_be_read(self, check):
+        code, out = check({})
+        assert code == 3
+        assert ("  unknown   repository.license: the repository's license is "
+                "not in the host's answer\n") in out
+
+
 # ── Comparison rules ────────────────────────────────────────────────────────
 
 def S(fact, expected, scope=None, exactly=False, source="src"):
@@ -291,6 +341,8 @@ class TestMet:
         ("ci.schedules_enabled", False, 0, False),
         ("repository.visibility", "private", "private", True),
         ("repository.visibility", "private", "public", False),
+        ("repository.license", "MIT", "MIT", True),
+        ("repository.license", "MIT", "none", False),
         ("branch.required_approvals", 0, 0, True),
         ("branch.required_approvals", 0, 1, False),
         ("branch.required_approvals", 1, True, False),
@@ -324,6 +376,8 @@ class TestConflicts:
     @pytest.mark.parametrize("statements,conflict", [
         ([S("ci.schedules_enabled", True), S("ci.schedules_enabled", False)],
          True),
+        ([S("repository.license", "MIT"),
+          S("repository.license", "Apache-2.0")], True),
         ([S("branch.required_approvals", 0), S("branch.required_approvals", 1)],
          True),
         ([S("tag.protected", {"move": False}),

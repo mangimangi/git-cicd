@@ -30,6 +30,7 @@
           "description": "The fact the statement is about.",
           "enum": [
             "repository.visibility",
+            "repository.license",
             "merge.methods",
             "merge.delete_source_branch",
             "merge.auto_merge_allowed",
@@ -49,6 +50,7 @@
       },
       "oneOf": [
         {"$ref": "#/$defs/repository.visibility"},
+        {"$ref": "#/$defs/repository.license"},
         {"$ref": "#/$defs/merge.methods"},
         {"$ref": "#/$defs/merge.delete_source_branch"},
         {"$ref": "#/$defs/merge.auto_merge_allowed"},
@@ -73,6 +75,23 @@
         "fact": {"const": "repository.visibility"},
         "why": {"$ref": "#/$defs/why"},
         "is": {"description": "What it must be.", "enum": ["public", "private"]}
+      },
+      "required": ["fact", "why", "is"],
+      "additionalProperties": false
+    },
+    "repository.license": {
+      "title": "repository.license",
+      "description": "The license the host finds in the repository.",
+      "type": "object",
+      "properties": {
+        "fact": {"const": "repository.license"},
+        "why": {"$ref": "#/$defs/why"},
+        "is": {
+          "description": "What it must be: the license's SPDX identifier, spelled as the host reports it. A repository without a license has the value none, one whose license the host cannot name the value other.",
+          "type": "string",
+          "minLength": 1,
+          "examples": ["MIT", "Apache-2.0", "none", "other"]
+        }
       },
       "required": ["fact", "why", "is"],
       "additionalProperties": false
