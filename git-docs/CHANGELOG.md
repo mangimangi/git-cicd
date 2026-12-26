@@ -2,10 +2,34 @@
 
 Releases of git-docs. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.4.0] - 2026-12-26
+
+### Upgrading
+- **The config has another shape**, and one of the old shape is refused. In `.vendored/configs/git-docs.json` replace `contracts` and `steps` by `packages`, with an entry for each package ([a worked config](docs/site.md#a-worked-config)):
+  - `name` and `summary` are those of its `contract.json`;
+  - `version_file` is the `VERSION` that was found beside the contract;
+  - `schemas` are the contract's `config` schemas, and `documents` its `docs`, now as paths from the repository's root;
+  - `commands` are the `steps` about this package, each an array: `"ci/pages.sh"` becomes `["ci/pages.sh"]`. A program without a slash is looked up on the path, so a script at the root is `./name`.
+- **`contract.json` is no longer read.** Its `jobs` and `requires` become commands of git-cicd 0.27.0: `["…/git-cicd", "jobs-doc", "<jobs file>"]` and `["…/git-cicd", "requires-doc", "<requirements file>"]`. For `commands`, name a command of the tool that writes its own `--help`. Its `files` and `env` have no replacement: say them in the tool's help or a document. Then delete the file, unless something of yours reads it.
+- `git-docs pages` is now `git-docs docs`; so it is in the other three tools (git-cicd 0.27.0, git-semver 0.14.0, git-vendored 0.15.0). The old names are refused.
+- What a command writes is at `<package>/<slug>.html`, no longer at `pages/<slug>.html`, and `shared.html` is gone. Links from elsewhere to those pages change.
+- In the `paths` of `publish-docs`, drop the contracts.
+
+### Added
+- A command can be a program on the path, so a tool installed another way than by git-vendored can write a part of the site ([how to add one](docs/site.md#adding-another-tools-renderer)) (gcd-bfb5)
+- How to deliver the site somewhere else than a branch ([Delivering it elsewhere](docs/publishing.md#delivering-it-elsewhere)) (gcd-bfb5)
+
+### Changed
+- The site is composed package by package: a package's schemas, what its commands write and its documents are together, under its page (gcd-bfb5)
+- Each command has a directory of its own. Two documents that would be one page fail the build, as does a command that writes nothing (gcd-bfb5)
+
+### Removed
+- `contract.json` with its schema, and git-docs's own reading of jobs files, host requirements files and help files (gcd-bfb5)
+
 ## [0.3.0] - 2026-12-26
 
 ### Added
-- `git-docs pages <directory>` writes a page of its commands as Markdown, from the `--help` of each, in the form its own `steps` take. [How a tool writes its own reference](docs/site.md#pages-of-your-own) is described there. `build` and `publish` have not changed (gcd-d162)
+- `git-docs pages <directory>` writes a page of its commands as Markdown, from the `--help` of each, in the form its own `steps` take. [How a tool writes its own reference](docs/site.md#what-a-command-does) is described there. `build` and `publish` have not changed (gcd-d162)
 
 ### Removed
 - `docs/cli.md`. A contract's `commands` works as before; the four packages here no longer use it (gcd-d162)

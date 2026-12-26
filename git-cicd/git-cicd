@@ -24,9 +24,9 @@ Subcommands:
   start      start a job's manual run in this repository or another
   workspace  check (or list) the repositories a workspace manages: what
              their tools require of the host and the owner's policy
-  pages, jobs-page
-             write reference pages as Markdown: what this tool does, and
-             the jobs of a jobs file
+  docs, jobs-doc, requires-doc
+             write reference documents as Markdown: what this tool does, the
+             jobs of a jobs file, and what a tool requires of its host
 """
 
 import argparse
@@ -71,7 +71,7 @@ TOP_LEVEL_FIELDS = ("_vendor", "jobs", "needs_nothing", "max_parallel",
 # and the jobs taken from it, each with the most it may ask for (its limit).
 INCLUDE_FIELDS = ("path", "jobs")
 INCLUDE_LIMIT_FIELDS = ("secrets", "permissions", "on", "cron", "branches",
-                        "paths")
+                        "paths", "setup")
 # The top-level keys of an included file: {"source": name, "jobs": {...}};
 # `source` (optional, the characters of `repository`) names where its jobs
 # come from, and the rows of the jobs taken from it show it in place of the
@@ -592,6 +592,16 @@ def manual_input_values(job):
     return values, ignored, None
 
 
+def _validate_setup(root, setup, where):
+    """Errors of a setup script: one executable file of the repository."""
+    if not isinstance(setup, str):
+        return [f"{where} must be one repository path (a string)"]
+    if any(ch.isspace() for ch in setup):
+        return [f"{where} {setup!r} contains whitespace; setup is one file, "
+                "never a shell command line"]
+    return _check_file(root, setup, where)
+
+
 def _validate_job(root, name, job, missing_cron_hint=""):
     """Return (errors, normalized job). `missing_cron_hint` ends the error
     of a job whose on contains cron with no cron expression (an included
@@ -689,15 +699,7 @@ def _validate_job(root, name, job, missing_cron_hint=""):
     # setup
     setup = job.get("setup")
     if "setup" in job:
-        if not isinstance(setup, str):
-            errors.append(f"{prefix}: setup must be one repository path "
-                          "(a string)")
-            setup = None
-        elif any(ch.isspace() for ch in setup):
-            errors.append(f"{prefix}: setup {setup!r} contains whitespace; "
-                          "setup is one file, never a shell command line")
-        else:
-            errors.extend(_check_file(root, setup, f"{prefix}: setup"))
+        errors.extend(_validate_setup(root, setup, f"{prefix}: setup"))
 
     # steps
     steps = job.get("steps")
@@ -769,6 +771,8 @@ def _validate_job(root, name, job, missing_cron_hint=""):
         "branches": list(branches),
         "paths": list(paths) if paths is not None else None,
         "setup": setup,
+        # the setup script an include line adds to a taken job
+        "added_setup": None,
         "steps": norm_steps,
         "cron": cron if has_cron else None,
         "manual": job.get("manual", True) is not False,
@@ -815,13 +819,14 @@ def group_row(config, repo, members):
                     owner, "+".join(members))
 
 
-def _validate_limit(prefix, value):
+def _validate_limit(root, prefix, value):
     """Return (errors, limit) for the limit an include line gives a job: the
     most it may ask for and when it runs, {"secrets": [...], "permissions":
     {scope: level}, "on": [...] or None, "cron": str or None, "branches":
-    [...] or None, "paths": [...] or None} (secrets and permissions default
-    to none; on, cron, branches and paths, which replace the job's own, to
-    None: the file's)."""
+    [...] or None, "paths": [...] or None, "setup": str or None} (secrets and
+    permissions default to none; on, cron, branches and paths, which replace
+    the job's own, to None: the file's). setup is a script of the including
+    repository, which the job gets beside its own."""
     if not isinstance(value, dict):
         return [f"{prefix}: the limit must be an object "
                 f"({', '.join(INCLUDE_LIMIT_FIELDS)})"], None
@@ -866,12 +871,16 @@ def _validate_limit(prefix, value):
         errors.append(f"{prefix}: the limit's paths must be a non-empty "
                       "array of patterns")
         paths = None
+    if "setup" in value:
+        errors.extend(_validate_setup(root, value["setup"],
+                                      f"{prefix}: the limit's setup"))
     return errors, {"secrets": list(secrets), "permissions": permissions,
                     "on": list(on) if on is not None else None,
                     "cron": cron,
                     "branches": list(branches) if branches is not None
                     else None,
-                    "paths": list(paths) if paths is not None else None}
+                    "paths": list(paths) if paths is not None else None,
+                    "setup": value.get("setup")}
 
 
 def _overlay_limit(job, limit):
@@ -1003,7 +1012,8 @@ def _validate_includes(value, root, config_where, own_names):
                 errors.append(f"{job_where}: invalid job name (letters, "
                               "digits, - and _ only)")
                 continue
-            limit_errors, limit = _validate_limit(job_where, limit_value)
+            limit_errors, limit = _validate_limit(root, job_where,
+                                                  limit_value)
             errors.extend(limit_errors)
             if name in own_names:
                 errors.append(f"{job_where}: the config declares a job "
@@ -1044,6 +1054,7 @@ def _validate_includes(value, root, config_where, own_names):
                               "it could never run; keep one of its triggers")
             normalized["source"] = source
             normalized["included_from"] = _norm(path)
+            normalized["added_setup"] = limit["setup"]
             jobs[name] = normalized
     return errors, jobs, paths
 
@@ -1240,12 +1251,24 @@ def _norm(path):
     return os.path.normpath(path).replace(os.sep, "/")
 
 
+def untracked_setups(config, files):
+    """One error per setup script an include line adds that is not among the
+    tracked `files`: a run would not have it."""
+    return [f"job {name}: the setup {job['added_setup']} its include line "
+            "adds is not tracked by git (git add it)"
+            for name, job in config["jobs"].items() if job["added_setup"]
+            and _norm(job["added_setup"]) not in files]
+
+
+# The setup scripts of a job, in the order they run: its own, then the one the
+# include line it is taken with adds.
+SETUPS = ("setup", "added_setup")
+
+
 def job_scripts(job):
     """The files one job names: its setup and step files."""
-    files = {_norm(step[0]) for step in job["steps"]}
-    if job["setup"]:
-        files.add(_norm(job["setup"]))
-    return files
+    return {_norm(path) for path in (*(step[0] for step in job["steps"]),
+                                     *(job[key] for key in SETUPS)) if path}
 
 
 def config_relpath(config, root):
@@ -1393,7 +1416,7 @@ NO_DIFF = "cannot compute the diff"  # the reason of a job it forces
 #
 # Each rule is a function of the run and one job. It returns (needed, reason)
 # when it decides the job, else None, and the next rule of RULES is asked. Its
-# docstring is its description on the page `git-cicd pages` writes.
+# docstring is its description in the document `git-cicd docs` writes.
 
 @dataclass
 class Run:
@@ -1445,8 +1468,8 @@ def rule_config_changed(run, job):
 
 
 def rule_script_changed(run, job):
-    """**Needed** when its `setup` or the file of one of its `steps`
-    changed."""
+    """**Needed** when its `setup`, the `setup` its `include` line adds or the
+    file of one of its `steps` changed."""
     touched = run.changed(job_scripts(job))
     if touched:
         return True, "its script changed: " + _name_files(touched)
@@ -1694,7 +1717,7 @@ def absent_secrets(declared):
 
 
 # What can become of a job in a report: each outcome and what it means, in the
-# order a verdict counts them. `git-cicd pages` prints the table.
+# order a verdict counts them. `git-cicd docs` prints the table.
 PASSED = "passed"
 FAILED = "failed"
 COULD_NOT_RUN = "could not run"
@@ -1726,7 +1749,7 @@ class Note:
 
 
 # Every note a report can carry, in the order they are printed: those of the
-# report, then those of one job's row. `git-cicd pages` prints the table.
+# report, then those of one job's row. `git-cicd docs` prints the table.
 NOTES = {
     "not_compared": Note(
         "{option}: {why}, so every job for target {target} was needed and "
@@ -2002,25 +2025,28 @@ def run_job(config, root, name, facts, setup=False, files=None):
     result = {"job": name, "target": facts["target"], "head": facts["head"],
               "state": PASSED, "failed_step": None,
               "exit_code": 0, "error": None, "setup": None,
-              "setup_skipped": bool(job["setup"]) and not setup,
+              "added_setup": None,
+              "setup_skipped": any(job[key] for key in SETUPS) and not setup,
               "absent_secrets": absent,
               "steps": [], "seconds": 0.0}
     start = time.monotonic()
     try:
-        if setup and job["setup"]:
+        for key in SETUPS if setup else ():
+            script = job[key]
+            if not script:
+                continue
             code, error, seconds, tail = _run_script(
-                [os.path.join(root, job["setup"])], root, env,
-                f"job {name}: setup {job['setup']}")
-            result["setup"] = {"script": job["setup"], "seconds": seconds,
-                               "exit_code": code, "error": error}
+                [os.path.join(root, script)], root, env,
+                f"job {name}: setup {script}")
+            result[key] = {"script": script, "seconds": seconds,
+                           "exit_code": code, "error": error}
             if code != 0:
-                result["setup"]["output"] = tail
-            if code != 0:
+                result[key]["output"] = tail
                 result.update(state=COULD_NOT_RUN, exit_code=code,
                               error=error)
                 if absent:
                     print(f"==> git-cicd: job {name}: " + failed_with_unset(
-                        f"setup {job['setup']}", absent), flush=True)
+                        f"setup {script}", absent), flush=True)
                 return result
         total = len(job["steps"])
         for i, step in enumerate(job["steps"], 1):
@@ -2073,6 +2099,7 @@ def not_run_result(name, facts, error):
     return {"job": name, "target": facts["target"], "head": facts["head"],
             "state": COULD_NOT_RUN, "failed_step": None,
             "exit_code": None, "error": error, "setup": None,
+            "added_setup": None,
             "setup_skipped": False, "absent_secrets": [], "steps": [],
             "seconds": 0.0}
 
@@ -2499,8 +2526,8 @@ def job_rows(config, decision, results, root=None, repo=None):
                 absent = ([n for n in absent if n in DECLARABLE_SECRETS]
                           if isinstance(absent, list) else [])
                 row["notes"] = secret_notes(absent)
-                setup = r.get("setup")
-                if setup:
+                setups = [r[key] for key in SETUPS if r.get(key)]
+                for setup in setups:
                     path = setup["script"]
                     owner, version = step_owner(root, path, repo)
                     row["children"].append(
@@ -2516,7 +2543,7 @@ def job_rows(config, decision, results, root=None, repo=None):
                          step.get("seconds"),
                          _child_result(step.get("exit_code"),
                                        step.get("error"))))
-                for part in [setup or {}] + list(r.get("steps") or []):
+                for part in setups + list(r.get("steps") or []):
                     if isinstance(part.get("output"), list):
                         row["output"] = [str(x) for x in part["output"]]
                 state = r.get("state")
@@ -2529,7 +2556,7 @@ def job_rows(config, decision, results, root=None, repo=None):
                                or RUNNERS_JOB)
                 elif state == COULD_NOT_RUN:
                     row.update(state=COULD_NOT_RUN, detail=(
-                        "setup failed" if setup or not r.get("error")
+                        "setup failed" if setups or not r.get("error")
                         else str(r.get("error"))))
                 else:
                     row.update(state=FAILED, detail=(
@@ -3027,7 +3054,7 @@ def check(config, root, target=None, source=None, base=None, head=None,
 
 # The fields of the result `check --result` writes, and of each of its jobs.
 # Callers rely on them: one may be added; to rename or remove one takes a major
-# version. `git-cicd pages` prints both.
+# version. `git-cicd docs` prints both.
 RESULT_FIELDS = {
     "verdict": "`passed` or `failed`",
     "line": "the verdict's line, the last one the check prints",
@@ -4295,7 +4322,8 @@ def cmd_validate(args, root):
     run is never refused because a file was added (decide has a rule for a
     file in both lists)."""
     config = load_config(root, args.config)
-    errors = contradictions(config, tracked_files(root))
+    files = tracked_files(root)
+    errors = contradictions(config, files) + untracked_setups(config, files)
     if errors:
         raise ConfigError(errors)
     print("config ok: " + counted(len(config["jobs"]), "job", "jobs"))
@@ -4627,12 +4655,14 @@ def cmd_check(args, root):
                  any_target=args.any_target, result_path=args.result)
 
 
-# ── Reference pages ─────────────────────────────────────────────────────────
+# ── Reference documents ─────────────────────────────────────────────────────
 #
-# `git-cicd pages` writes what this file and its adapters say of themselves:
+# `git-cicd docs` writes what this file and its adapters say of themselves:
 # the --help of every command, RULES, OUTCOMES, NOTES, the result's fields and
-# each host's facts. `git-cicd jobs-page` writes the jobs of one jobs file. A
-# page is Markdown under the two lines of front matter git-docs' `steps` take.
+# each host's facts. `git-cicd jobs-doc` writes the jobs of one jobs file, and
+# `git-cicd requires-doc` the statements of one requirements file: the formats
+# are git-cicd's, so their renderers are too. A document is Markdown under two
+# lines of front matter, its name and description, for a site to take.
 
 HELP_WIDTH = 78     # what argparse takes on a terminal of 80 columns
 
@@ -4652,19 +4682,23 @@ def command_helps(parser):
     return found
 
 
-def write_pages(directory, pages):
-    """Write each page, (slug, name, description, body), as
+def write_documents(directory, documents):
+    """Write each document, (slug, name, description, body), as
     <directory>/<slug>.md."""
     try:
         os.makedirs(directory, exist_ok=True)
-        for slug, name, description, body in pages:
+        for slug, name, description, body in documents:
             with open(os.path.join(directory, f"{slug}.md"), "w",
                       encoding="utf-8") as f:
                 f.write(f"---\nname: {name}\ndescription: {description}\n"
                         f"---\n# {name}\n\n{body.strip()}\n")
     except OSError as e:
-        raise UsageError(f"cannot write the pages to {directory}: "
-                         f"{e.strerror}") from None
+        raise UsageError(f"cannot write to {directory}: {e.strerror}") from None
+
+
+def document_slug(name):
+    """A name as the part of a document's file name."""
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
 
 
 def md_table(header, rows):
@@ -4750,8 +4784,7 @@ def facts_page(host):
     rows = [(f"`{fact.name}`", fact.meaning,
              *read.get(fact.name, ("not read: always unknown", "")))
             for fact in FACTS.values()]
-    slug = re.sub(r"[^a-z0-9]+", "-", host.lower()).strip("-")
-    return (f"git-cicd-facts-{slug}", f"The facts read from {host}",
+    return (f"git-cicd-facts-{document_slug(host)}", f"The facts read from {host}",
             "What git-cicd workspace check reads of each fact, and the "
             "permission its token needs.",
             f"{about}\n\n" + md_table(
@@ -4759,8 +4792,8 @@ def facts_page(host):
                  "Permission the token needs"), rows))
 
 
-def cmd_pages(args, root):
-    write_pages(args.directory, [
+def cmd_docs(args, root):
+    write_documents(args.directory, [
         commands_page(), rules_page(), report_page(),
         *(facts_page(host) for host in installed_adapters("host"))])
     return 0
@@ -4818,7 +4851,7 @@ def _job_section(name, job):
             + md_table(("What", "Value"), rows) + "\n")
 
 
-def cmd_jobs_page(args, root):
+def cmd_jobs_doc(args, root):
     """Reads the jobs file and nothing else, so it does not check that the
     files a job names are there; validate does, where the job is taken."""
     errors, jobs, source = _read_included("", args.file, args.file)
@@ -4835,10 +4868,42 @@ def cmd_jobs_page(args, root):
                              "(templates/config.schema says what one "
                              "is)") from None
     whose = source or _norm(args.file)
-    slug = re.sub(r"[^a-z0-9]+", "-", whose.lower()).strip("-")
-    write_pages(args.directory, [(
+    slug = document_slug(whose)
+    write_documents(args.directory, [(
         f"{slug}-jobs", f"The jobs of {whose}",
         "Each job's triggers, branches, paths, secrets and steps.", body)])
+    return 0
+
+
+def _required_value(statement):
+    """What a statement asks of its fact, as Markdown."""
+    expected = statement.expected
+    if isinstance(expected, dict):  # what may be done to a tag
+        return ", ".join(f"{action}: {_md_code(_value(allowed))}"
+                         for action, allowed in expected.items())
+    if isinstance(expected, list):
+        return (", ".join(map(_md_code, expected)) or "none") + (
+            " and no other" if statement.exactly else "")
+    return _md_code(expected if isinstance(expected, str)
+                    else _value(expected))
+
+
+def cmd_requires_doc(args, root):
+    """Reads the requirements file and nothing else: no host is asked."""
+    try:
+        requirements = load_requirements(args.file)
+    except (FormatError, UnicodeDecodeError) as e:
+        raise UsageError(str(e)) from None
+    tool = requirements.tool
+    body = "".join(
+        f"## {s.fact}" + (f" {_md_code(s.scope)}" if s.scope else "")
+        + f"\n\n{md_text(s.why)}\n\n" + md_table(("What", "Value"), [
+            ("It says", FACTS[s.fact].meaning),
+            ("Required", _required_value(s))]) + "\n"
+        for s in requirements.statements) or "Nothing.\n"
+    write_documents(args.directory, [(
+        f"{document_slug(tool)}-requires", f"What {tool} requires of the host",
+        "Each setting of the host it relies on, and why.", body)])
     return 0
 
 
@@ -4907,8 +4972,9 @@ HELP_USAGE = (2, "the config is invalid (one error per line), the command "
               f"line is wrong, or {NO_RUNNER}")
 HELP_ASKS_USAGE = (2, f"the command line is wrong, {NO_RUNNER}, or the host "
                    "adapter is broken")
-HELP_DIRECTORY = ("DIRECTORY", "written: <slug>.md for each page, made when "
-                  "it is not there; a page of the same name is replaced")
+HELP_DIRECTORY = ("DIRECTORY", "written: <slug>.md for each document, made "
+                  "when it is not there; a document of the same name is "
+                  "replaced")
 
 
 def help_files():
@@ -4964,10 +5030,13 @@ def help_files():
                    "its default branch are asked of git (another "
                    "repository's with the token); the token is "
                    f"${START_TOKEN_ENV}")],
-        "pages": [HELP_DIRECTORY],
-        "jobs-page": [("FILE", "the jobs file, {source, jobs}, as an include "
-                       "line names one; nothing else is read"),
-                      HELP_DIRECTORY],
+        "docs": [HELP_DIRECTORY],
+        "jobs-doc": [("FILE", "the jobs file, {source, jobs}, as an include "
+                      "line names one; nothing else is read"),
+                     HELP_DIRECTORY],
+        "requires-doc": [("FILE", f"the requirements file, as a tool ships it "
+                          f"({REQUIREMENTS_FILE}); nothing else is read"),
+                         HELP_DIRECTORY],
     }
 
 
@@ -5013,12 +5082,15 @@ HELP_EXIT = {
     "start": [(0, "the run was started"),
               (1, "it could not be started (the reason is printed)"),
               HELP_ASKS_USAGE],
-    "pages": [(0, "the pages were written"),
-              (2, "they cannot be written, the command line is wrong, or an "
-               "adapter is missing or broken")],
-    "jobs-page": [(0, "the page was written"),
-                  (2, "it cannot be written, the file is no jobs file, the "
-                   f"command line is wrong, or {NO_RUNNER}")],
+    "docs": [(0, "the documents were written"),
+             (2, "they cannot be written, the command line is wrong, or an "
+              "adapter is missing or broken")],
+    "jobs-doc": [(0, "the document was written"),
+                 (2, "it cannot be written, the file is no jobs file, the "
+                  f"command line is wrong, or {NO_RUNNER}")],
+    "requires-doc": [(0, "the document was written"),
+                     (2, "it cannot be written, the file is no requirements "
+                      f"file, the command line is wrong, or {NO_RUNNER}")],
 }
 
 
@@ -5215,27 +5287,34 @@ def build_parser():
 
     add_workspace_parser(sub)
 
-    def add_pages(name, func, help_text, description):
+    def add_docs(name, func, help_text, description):
         p = sub.add_parser(name, help=help_text, description=description
-                           + " The pages are Markdown, in the form the steps "
-                           "of git-docs take. The same input gives the same "
+                           + " What it writes is Markdown, each file with a "
+                           "name and a description at its start, in the form "
+                           "git-docs takes. The same input gives the same "
                            "bytes.", epilog=help_epilog(name),
                            formatter_class=HelpFormatter)
         p.set_defaults(func=func, outside_repo=True)
         return p
 
-    p = add_pages("pages", cmd_pages, "write git-cicd's reference pages",
-                  "Write what git-cicd does: its commands, the rules that "
-                  "decide a job, the outcomes and notes of a report, and how "
-                  "each fact of a host is read.")
+    p = add_docs("docs", cmd_docs, "write git-cicd's reference",
+                 "Write what git-cicd does: its commands, the rules that "
+                 "decide a job, the outcomes and notes of a report, and how "
+                 "each fact of a host is read.")
     p.add_argument("directory", metavar="DIRECTORY")
-    p = add_pages("jobs-page", cmd_jobs_page,
-                  "write a page of the jobs in a jobs file",
-                  "Write one page of the jobs a jobs file declares, those "
-                  "and no other. It is named by the file's source, else by "
-                  "its path.")
-    p.add_argument("file", metavar="FILE")
-    p.add_argument("directory", metavar="DIRECTORY")
+    for name, func, help_text, description in (
+            ("jobs-doc", cmd_jobs_doc,
+             "write a document of the jobs in a jobs file",
+             "Write one document of the jobs a jobs file declares, those and "
+             "no other. It is named by the file's source, else by its path."),
+            ("requires-doc", cmd_requires_doc,
+             "write a document of what a tool requires of its host",
+             "Write one document of the statements in a requirements file: "
+             "each fact, what it must be and why. It is named by the file's "
+             "tool.")):
+        p = add_docs(name, func, help_text, description)
+        p.add_argument("file", metavar="FILE")
+        p.add_argument("directory", metavar="DIRECTORY")
     return parser
 
 

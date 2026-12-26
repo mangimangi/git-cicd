@@ -1,5 +1,5 @@
-"""`git-docs pages`: the page of the tool's commands, from the --help they print,
-in the form the steps of git-docs take."""
+"""`git-semver docs`: the document of the tool's commands, from the --help they print,
+in the form git-docs takes."""
 
 import os
 import re
@@ -8,8 +8,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
-TOOL = ROOT / "git-docs"
-EXIT_ERROR = 2
+TOOL = ROOT / "git-semver"
+EXIT_ERROR = 1
 
 
 def run(*args, cwd, **env):
@@ -21,10 +21,10 @@ def run(*args, cwd, **env):
 
 def written(tmp_path, **env):
     """The one page, written outside any repository."""
-    result = run("pages", "out", cwd=tmp_path, **env)
+    result = run("docs", "out", cwd=tmp_path, **env)
     assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
     page, = (tmp_path / "out").iterdir()
-    assert page.name == "git-docs-commands.md"
+    assert page.name == "git-semver-commands.md"
     return page.read_text()
 
 
@@ -36,7 +36,7 @@ def test_the_page_holds_every_commands_help(tmp_path):
     names = re.findall(r"'?([\w-]+)'?", run(
         "nope", cwd=tmp_path).stderr.split("(choose from ")[1])
     assert [name for name, _ in shown] == [
-        "git-docs", *(f"git-docs {name}" for name in names)]
+        "git-semver", *(f"git-semver {name}" for name in names)]
     for name, text in shown:
         printed = run(*name.split()[1:], "--help", cwd=tmp_path).stdout
         assert printed.rstrip() == text, name
@@ -54,9 +54,9 @@ def test_the_page_is_the_same_every_time_and_on_every_terminal(tmp_path):
 
 def test_a_directory_that_cannot_be_written_is_an_error(tmp_path):
     (tmp_path / "file").write_text("")
-    result = run("pages", "file", cwd=tmp_path)
+    result = run("docs", "file", cwd=tmp_path)
     assert result.returncode == EXIT_ERROR
-    assert "cannot write file/git-docs-commands.md" in result.stderr
+    assert "cannot write file/git-semver-commands.md" in result.stderr
 
 
 def test_the_page_is_not_committed():

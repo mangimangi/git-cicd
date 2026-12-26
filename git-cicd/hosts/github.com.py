@@ -221,7 +221,7 @@ GITHUB_MAX_PAGES = 20       # a listing longer than this is cut short
 GITHUB_TIMEOUT = 30
 
 # What a token needs to read each fact. The reader's docstring says what is
-# read; `git-cicd pages` prints both (github_facts).
+# read; `git-cicd docs` prints both (github_facts).
 GITHUB_NEEDS = {
     "repository.visibility": "Metadata: read",
     "repository.license": "Metadata: read",

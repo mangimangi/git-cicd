@@ -27,5 +27,5 @@ fetch_file templates/config.schema .vendored/manifests/git-docs.schema
 if [ ! -f "$CONFIG" ]; then
     mkdir -p .vendored/configs
     cat "$VENDOR_CHECKOUT/git-docs/templates/config.json" > "$CONFIG"
-    echo "Created $CONFIG (name your packages' contracts in it)"
+    echo "Created $CONFIG (say in it what to show of each package)"
 fi

@@ -102,9 +102,8 @@ def test_a_stand_in_carries_a_publish(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("CICD_WRITE_TOKEN", "hidden")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
     repo = Repo(tmp_path / "repo")
-    repo.write("tool/contract.json",
-               '{"format": 1, "name": "tool", "summary": "Does a thing."}')
-    repo.config({"title": "t", "contracts": ["tool/contract.json"]})
+    repo.config({"title": "t", "packages": [
+        {"name": "tool", "summary": "Does a thing."}]})
     repo.commit()
     remote = tmp_path / "remote.git"
     subprocess.run(["git", "init", "-q", "--bare", "-b", "main", remote],

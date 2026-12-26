@@ -19,7 +19,7 @@
 #                 git-vendored and git-semver with the scripts they name (the
 #                 config is loaded and validated), and ci/setup.sh, ci/test.sh
 #   git-cicd      of the other packages: README.md, CHANGELOG.md, docs/, VERSION,
-#                 contract.json and what the documents link to (test_documents,
+#                 and what the documents link to (test_documents,
 #                 test_package_versions); git-vendored/templates/jobs.json
 #                 (test_include_on); ci/*.sh (its bats) and ci/check-upgrade
 #                 (is executable); the root's README.md and AGENTS.md
@@ -35,10 +35,9 @@
 #                 (test_package_install installs through them, test_cicd_jobs);
 #                 .vendored/pkg/git-cicd/ and .github/workflows/
 #                 (test_cicd_jobs runs the installed verify)
-#   git-docs      of the other packages: contract.json and what it names
-#                 (README.md, docs/, templates/, git-host.requires.json),
-#                 VERSION and the programs whose pages the site shows
-#                 (test_contracts, test_build); git-cicd/git-cicd, its
+#   git-docs      of the other packages: what .vendored/configs/git-docs.json
+#                 names (README.md, docs/, templates/, git-host.requires.json,
+#                 VERSION, the programs that write their reference: test_build); git-cicd/git-cicd, its
 #                 adapters and git-vendored's helper library (test_install)
 #   ci            all four packages (test_install_together,
 #                 test_install_shape, test_shipped_jobs, test_own_site);
@@ -98,8 +97,8 @@
 # git-cicd/pyproject.toml's floor (the virtualenv `ci/setup.sh ci` creates,
 # else git-cicd's). The documentation site of the four packages is built by
 # git-docs's own suite with the source, and here with the installed release and
-# this repository's config (ci/tests/test_own_site.py): a contract.json or a
-# page that does not build fails them.
+# this repository's config (ci/tests/test_own_site.py): a file the
+# config names that does not build fails them.
 #
 # The suite never reads a real token: git-cicd/tests/conftest.py (an autouse
 # fixture) and git-cicd/tests/bats/helper.bash remove CICD_WRITE_TOKEN,
