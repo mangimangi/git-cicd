@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from conftest import install_json
+
 ROOT = Path(__file__).parent.parent
 AUDIT = ROOT / "templates" / "audit"
 COMMANDS = {**{name: ROOT / "templates" / name for name in (
@@ -99,12 +101,69 @@ def test_a_command_that_is_broken_is_an_error(installed, tmp_path, capsys):
     (["docs"], "usage: audit docs DIRECTORY"),
     (["docs", "--help"], "usage: audit docs DIRECTORY"),
     (["docs", "a", "b"], "usage: audit docs DIRECTORY"),
+    (["install-doc", "file"], "audit install-doc FILE"),
     (["docs", "file"], "cannot write file/git-vendored-commands.md"),
 ])
 def test_what_cannot_be_done_is_refused(tmp_path, args, said):
     (tmp_path / "file").write_text("")
     result = run(AUDIT, *args, cwd=tmp_path)
     assert result.returncode == 2 and said in result.stderr
+
+
+# ── install-doc: what one install.json installs ───────────────────────────
+
+def install_doc(tmp_path, shipped, vendor="tool"):
+    """The document of an install.json, by the command, with nothing else
+    beside the file."""
+    path = tmp_path / vendor / "install.json"
+    path.parent.mkdir()
+    path.write_text(shipped)
+    result = run(AUDIT, "install-doc", str(path), "out/docs", cwd=tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
+    written, = (tmp_path / "out/docs").iterdir()
+    assert written.name == f"{vendor}-install.md"
+    return written.read_text()
+
+
+def test_install_doc_says_all_the_file_says(tmp_path):
+    text = install_doc(tmp_path, install_json(
+        ("src/a|b", ".vendored/pkg/tool/a"), ("run", ".vendored/x", True),
+        config={"template": "c.json", "schema": "c.schema"},
+        registry={"install_branch": "chore/get-tool", "protected": ["p/**"],
+                  "allowed": ["one", "two`"]},
+        generates={"paths": ["one"], "command": [".vendored/x", "make it"]}))
+    assert text.startswith("---\nname: What tool installs\ndescription: ")
+    for row in ("| `src/a\\|b` | `.vendored/pkg/tool/a` | no |",
+                "| `run` | `.vendored/x` | yes |",
+                "| Made when there is none | `.vendored/configs/tool.json` |",
+                "| From | `c.json` |", "| Its schema | `c.schema` |",
+                "| Install branch | `chore/get-tool` |",
+                "| Protected | `p/**` |",
+                "| The repository may edit | `one`, `` two` `` |",
+                "| Paths | `one` |", "| Command | `.vendored/x 'make it'` |"):
+        assert row in text.splitlines(), row
+
+
+def test_install_doc_of_the_least_file(tmp_path):
+    text = install_doc(tmp_path, install_json(registry={"protected": []}))
+    for row in ("| From | nothing: it is `{}` |", "| Its schema | none |",
+                "| Install branch | the default of the format |",
+                "| Protected | none |"):
+        assert row in text.splitlines(), row
+    assert text.endswith("## Generated files\n\nNone.\n")
+
+
+@pytest.mark.parametrize("shipped,said", [
+    (None, "cannot read tool/install.json"), ("{", "cannot read tool/install"),
+    ("[]", "tool/install.json is no install.json"),
+    ('{"files": [{}]}', "tool/install.json is no install.json")])
+def test_install_doc_of_another_file_is_refused(tmp_path, shipped, said):
+    if shipped is not None:
+        (tmp_path / "tool").mkdir()
+        (tmp_path / "tool/install.json").write_text(shipped)
+    result = run(AUDIT, "install-doc", "tool/install.json", "out", cwd=tmp_path)
+    assert result.returncode == 2 and said in result.stderr
+    assert not (tmp_path / "out").exists()
 
 
 def test_the_page_is_not_committed():

@@ -171,6 +171,33 @@ def test_an_update_keeps_what_is_the_repositorys(vendor_repo, adopter,
         capsys.readouterr().out
 
 
+def test_a_file_becomes_a_directory_and_back(vendor_repo, adopter,
+                                            monkeypatch):
+    repo = vendor_repo("tool")
+    program = f"{PKG}/gen"
+    fields = dict(registry={"allowed": ["out"]}, generates={
+        "paths": ["out"], "command": [program]})
+    for version, to in (("1.0.0", "x"), ("1.1.0", "x/y"), ("1.2.0", "x")):
+        release(repo, version, install_json(
+            ("gen", program, True), ("tool.sh", f"{PKG}/{to}"), **fields),
+            gen=f"#!/bin/bash\ncat {PKG}/{to} > out\n")
+        main(monkeypatch, *([repo.url] if version == "1.0.0" else ["tool"]))
+        assert Path(f"{PKG}/{to}").read_text() == f"echo {version}\n"
+        assert Path("out").read_text() == f"echo {version}\n"
+
+
+def test_a_version_recorded_without_its_files_is_left_alone(
+        vendor_repo, adopter, monkeypatch, capsys):
+    repo = vendor_repo("tool")
+    release(repo, "1.0.0", install_json())
+    main(monkeypatch, repo.url)
+    Path(f"{MANIFESTS}/tool.files").unlink()
+    out = everything(adopter)
+    main(monkeypatch, "tool")
+    assert "already at v1.0.0, skipping" in capsys.readouterr().out
+    assert everything(adopter) == out
+
+
 def test_another_name_is_the_vendors_in_every_path(vendor_repo, adopter,
                                                    monkeypatch):
     repo = vendor_repo("tool")

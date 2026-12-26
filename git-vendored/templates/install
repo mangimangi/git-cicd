@@ -2283,6 +2283,12 @@ def _put(path, entry):
     os.chmod(path, mode)
 
 
+def deletions_first(changes):
+    """The changes in the order they are made, so that a file can become a
+    directory of the same name."""
+    return sorted(changes.items(), key=lambda change: change[1] is not None)
+
+
 def copy_repository(copy, changes, env):
     """Copy the repository to `copy`, with `changes` made: every file git
     does not ignore, and a git directory of its own that knows the tracked
@@ -2299,7 +2305,7 @@ def copy_repository(copy, changes, env):
             target = os.path.join(copy, path)
             os.makedirs(os.path.dirname(target), exist_ok=True)
             shutil.copy2(path, target, follow_symlinks=False)
-    for path, entry in changes.items():
+    for path, entry in deletions_first(changes):
         _put(os.path.join(copy, path), entry)
 
     def ask(*args):
@@ -2392,7 +2398,7 @@ def write_files(changes):
     root = os.path.realpath(".")
     made = []
     try:
-        for path, entry in changes.items():
+        for path, entry in deletions_first(changes):
             before = _entry(path)
             if _same(before, entry):
                 continue
@@ -2498,9 +2504,8 @@ def install_from(checkout, vendor_name, registry, resolved, token):
 def drop_missing_from_manifest(vendor_name):
     """Rewrite a vendor's manifest without the listed files that are gone.
 
-    For an install that leaves the manifest as it was (the vendor already
-    at the version, or an installer that wrote none): a file the repository
-    deleted, such as a workflow, is taken out, so the manifest lists only
+    For an install that leaves the manifest as it was, the vendor already
+    being at the version: a file the repository deleted, such as a workflow, is taken out, so the manifest lists only
     files that are there, as after an install that writes it. Nothing is
     reinstalled. One line names the files dropped; with none missing nothing
     is written or printed.
