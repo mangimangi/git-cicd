@@ -1211,9 +1211,10 @@ def test_a_source_with_a_newline_at_its_end_is_refused(scripts):
         {"path": "f.json", "jobs": {"a": {}}}]}, "source must be a name")
 
 
-def test_an_actor_with_a_newline_is_no_actor():
-    assert git_cicd.ACTOR_NAME_RE.fullmatch("octo[bot]")
-    assert not git_cicd.ACTOR_NAME_RE.fullmatch("octo\n")
+def test_an_actor_with_a_newline_is_shown_as_data():
+    """A name is printed as it is, anything else quoted, on one line."""
+    assert git_cicd._actor_label("octo[bot]") == "octo[bot]"
+    assert git_cicd._actor_label("octo\n") == "'octo\\n'"
 
 
 @pytest.mark.parametrize("config,where", [
