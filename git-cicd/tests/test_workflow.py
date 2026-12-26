@@ -467,6 +467,16 @@ def test_verify_missing_file(tool_repo):
     assert f"run: {TOOL} generate" in result.stdout
 
 
+def test_a_committed_workflow_that_is_not_utf_8_does_not_match(tool_repo):
+    tool_repo.config(base_config())
+    assert tool_repo.run("generate").returncode == 0
+    with open(tool_repo.path / WORKFLOW, "ab") as f:
+        f.write(b"# caf\xe9\n")
+    result = tool_repo.run("verify")
+    assert (result.returncode, result.stderr) == (1, "")
+    assert "-# caf\ufffd\n" in result.stdout
+
+
 def test_verify_function(tool_repo):
     generate(tool_repo, base_config())
     config = git_cicd.load_config(str(tool_repo.path))
@@ -704,6 +714,7 @@ def test_a_cron_or_manual_job_branch_is_not_written_so_not_refused(
     tool_repo.config({"jobs": {"t": {"on": [], "manual": True,
                                      "branches": ["a${{b"],
                                      "steps": ["ci/test.sh"]}}})
+    tool_repo.git("add", "-A")
     assert tool_repo.run("validate").returncode == 0
 
 

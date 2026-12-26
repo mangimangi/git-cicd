@@ -5,6 +5,7 @@ Local git only: no token, no network.
 
 import base64
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -92,6 +93,41 @@ class TestCheckBumpRoot:
         assert "base main has 1.2.3" in out
         assert "`git-semver bump patch`" in out
         assert "--subdir" not in out
+
+    @pytest.mark.parametrize("name", [
+        "caf\u00e9.py", 'a "b" c.py', "two\nlines.py"])
+    def test_a_file_whose_name_git_quotes_asks_for_the_bump(
+            self, repo, capsys, name):
+        write(repo, f"src/{name}", "b\n")
+        commit(repo)
+        rc, out = run_check(capsys, base="main")
+        assert rc == 1
+        assert "root: FAIL" in out and f"src/{name}" in out
+
+    def test_a_name_that_is_not_utf_8_is_printed_escaped(self, repo):
+        write(repo, os.fsdecode(b"src/x\xff.py"), "b\n")
+        commit(repo)
+        result = subprocess.run(
+            [sys.executable, GIT_SEMVER, "check-bump", "--base", "main"],
+            cwd=repo, capture_output=True,
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        assert result.returncode == 1 and b"Traceback" not in result.stderr
+        assert rb"src/x\udcff.py" in result.stdout
+
+    def test_a_version_that_is_not_utf_8_is_malformed(self, repo, capsys):
+        write(repo, "src/app.py", "b\n")
+        (repo / "VERSION").write_bytes(b"1.2.4\xff\n")
+        commit(repo)
+        rc, out = run_check(capsys, base="main")
+        assert rc == 1
+        assert "not a valid X.Y.Z version" in out
+
+    def test_commits_without_a_merge_base_are_an_error(self, repo):
+        g(repo, "checkout", "-q", "--orphan", "other")
+        commit(repo)
+        with pytest.raises(git_semver.SemverError,
+                           match="git diff failed: fatal: .*no merge base"):
+            git_semver.get_changed_files_between("main", "HEAD")
 
     def test_lower_version_fails(self, repo, capsys):
         write(repo, "src/app.py", "b\n")

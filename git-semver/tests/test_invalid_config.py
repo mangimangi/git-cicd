@@ -71,3 +71,32 @@ def test_release_names_the_file_and_the_error(repo, trigger):
     assert "Traceback" not in result.stderr
     assert result.stderr == (
         f"error: config: {CONFIG} is not valid JSON: {PARSE_ERROR}\n")
+
+
+NOT_TEXT = b'{"version_file": "caf\xe9"}\n'
+
+
+@pytest.mark.parametrize("command", [
+    ["version"], ["bump", "patch"], ["check-bump", "--base", "HEAD"]])
+def test_a_config_that_is_not_utf_8_is_named(repo, command):
+    (repo / CONFIG).write_bytes(NOT_TEXT)
+    result = _run(repo, GIT_SEMVER, *command)
+    assert (result.returncode, result.stderr) == (
+        1, f"error: config: {CONFIG} is not UTF-8 text\n")
+
+
+@pytest.mark.parametrize("file,command", [
+    ("VERSION", ["version"]), ("CHANGELOG.md", ["bump", "patch"]),
+    ("setup.cfg", ["bump", "patch"]), ("release-labels.json", ["labels"])])
+def test_a_file_that_is_not_utf_8_is_named(repo, file, command):
+    (repo / CONFIG).write_text(
+        '{"changelog": {}, "updates": {"setup.cfg": ["version = "]}}\n')
+    for name, text in (("VERSION", "1.2.3\n"), ("CHANGELOG.md", "# C\n"),
+                       ("setup.cfg", "version = 1.2.3\n")):
+        (repo / name).write_text(text)
+    (repo / file).write_bytes(NOT_TEXT)
+    result = _run(repo, GIT_SEMVER, *command)
+    assert result.returncode == 1
+    assert result.stderr.startswith("error: ")
+    assert result.stderr.endswith(f"{file} is not UTF-8 text\n")
+    assert len(result.stderr.splitlines()) == 1

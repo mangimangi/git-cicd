@@ -369,7 +369,7 @@ def test_a_tool_that_requires_nothing(repo, tmp_path):
 
 
 @pytest.mark.parametrize("data,said", [
-    (b"{", "not valid JSON"), (b"\xff", "codec can't decode"),
+    (b"{", "not valid JSON"), (b"\xff", "is not UTF-8 text"),
     (b'{"jobs": {}}', 'unknown key "jobs" at the top level'),
     (b'{"format": 1, "tool": "t", "requires": [{"fact": "x"}]}',
      'requires[0]: unknown fact "x"'), (None, "cannot be read")])

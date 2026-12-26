@@ -833,18 +833,11 @@ class Baseline:
             raise StepFailed(self.step, "git-vendored",
                              f"{source} could not be read", clone, output,
                              unchecked=True)
-        # As the README of that release says. Up to 0.15.0 it is a script;
-        # this goes when no baseline starts there any more.
-        script, env = checkout / package / "install.sh", None
+        # As the README of that release says.
         command = self.python(str(checkout / package / "templates/install")) \
             + [self.target("git-vendored"), "--version",
                format_version(version)]
-        if script.is_file():
-            command = ["bash", str(script), format_version(version)]
-            env = {"VENDOR_CHECKOUT": str(checkout),
-                   "VENDOR_PACKAGE": package, "VENDOR_REF": tag}
-        self.run("git-vendored", command, what="the bootstrap failed",
-                 env=env)
+        self.run("git-vendored", command, what="the bootstrap failed")
         shutil.rmtree(checkout, ignore_errors=True)
 
         for tool in self.has[1:]:
@@ -857,10 +850,7 @@ class Baseline:
 
     def write_configs(self):
         """A git-cicd config with a job of each trigger kind and the jobs
-        the packages ship, and a git-semver config of real keys only: the
-        `_comment` keys that git-semver before 0.12.0 put in a new config are
-        deleted, as its changelog tells a repository to, since 0.12.0 refuses
-        them."""
+        the packages ship, and a git-semver config."""
         script = self.repo / JOB_SCRIPT
         script.parent.mkdir(parents=True, exist_ok=True)
         script.write_text(f"#!/bin/sh\n# a job of {PROG}'s scratch git-cicd "
@@ -875,19 +865,15 @@ class Baseline:
         self.extend_config("git-cicd", jobs=GIT_CICD_JOBS, include=include)
         self.run("git-cicd", self.python(self.tool_path("git-cicd"))
                  + ["generate"], what="git-cicd generate failed")
-        self.say("write a git-semver config, without the comments of its "
-                 "template")
+        self.say("write a git-semver config")
         self.extend_config("git-semver", version_file="VERSION",
                            files=["src/**"])
         (self.repo / "VERSION").write_text("0.1.0\n")
 
     def extend_config(self, tool, **fields):
-        """Set fields in the config the tool's install left, if any, and
-        delete its comments."""
+        """Set fields in the config the tool's install left, if any."""
         path = self.repo / ".vendored/configs" / f"{tool}.json"
         config = json_object(path.read_text() if path.is_file() else None)
-        config = {key: value for key, value in config.items()
-                  if not key.startswith("_comment")}
         config.update(fields)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(config, indent=2) + "\n")

@@ -354,6 +354,15 @@ def test_invalid_json(repo):
     assert "is not valid JSON" in result.stderr
 
 
+def test_a_config_that_is_not_utf_8(repo):
+    path = repo.path / ".vendored/configs/git-cicd.json"
+    repo.write(".vendored/configs/git-cicd.json", "")
+    path.write_bytes(b'{"jobs": {"caf\xe9": {}}}')
+    result = repo.run("validate")
+    assert (result.returncode, result.stderr) == (
+        2, f"config: {path} is not UTF-8 text\n")
+
+
 def test_outside_git_repository(tmp_path):
     import subprocess
     import sys
@@ -1154,7 +1163,7 @@ def test_an_included_job_counts_with_the_paths_it_has_here(
 
 
 def test_outside_a_git_repository_no_file_is_tracked(
-        scripts, tmp_path, monkeypatch, capsys):
+        scripts, tmp_path, monkeypatch):
     """The command line itself needs a repository, so validate's own function
     is called on a copy of the tree without one."""
     track(scripts, "docs/a.md")
@@ -1163,8 +1172,11 @@ def test_outside_a_git_repository_no_file_is_tracked(
     shutil.copytree(scripts.path, tree, ignore=shutil.ignore_patterns(".git"))
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
     args = argparse.Namespace(config=None)
-    assert git_cicd.cmd_validate(args, str(tree)) == 0
-    assert capsys.readouterr().out == "config ok: 4 jobs\n"
+    with pytest.raises(git_cicd.ConfigError) as error:
+        git_cicd.cmd_validate(args, str(tree))
+    assert error.value.errors == [  # and no list matches a tracked file
+        f"job {name}: its step ci/test.sh is not tracked by git (git add it)"
+        for name in BOTH["jobs"]]
     with pytest.raises(git_cicd.ConfigError):
         git_cicd.cmd_validate(args, str(scripts.path))
 
@@ -1274,3 +1286,20 @@ def test_a_jobs_own_setup_must_be_tracked(scripts):
     assert refused(scripts, config).stderr == (
         "job test: its setup ./ci/setup.sh is not tracked by git (git add "
         "it)\n")
+
+
+def test_a_jobs_steps_must_be_tracked(scripts):
+    """Each file once, whatever its arguments; the setup is asked with
+    them."""
+    scripts.write("run", "#!/bin/sh\n")
+    (scripts.path / "run").chmod(0o755)
+    config = {"jobs": {"test": job(setup="ci/setup.sh", steps=[
+        "./ci/test.sh", ["./ci/test.sh", "--fast"], ["run", "ci/none.sh"]])}}
+    scripts.config(config)
+    scripts.commit()
+    assert scripts.run("validate").returncode == 0
+    scripts.git("rm", "-q", "--cached", "ci/setup.sh", "ci/test.sh", "run")
+    assert refused(scripts, config).stderr == "".join(
+        f"job test: {script} is not tracked by git (git add it)\n"
+        for script in ("its setup ci/setup.sh", "its step ./ci/test.sh",
+                       "its step run"))

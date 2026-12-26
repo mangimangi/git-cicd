@@ -1,6 +1,6 @@
 #!/bin/bash
 # What the stand-in git-vendored runs to install the stand-in git-vendored: installs .vendored/install and
-# .vendored/check from VENDOR_CHECKOUT (the documented bootstrap), ships its
+# .vendored/check from VENDOR_CHECKOUT, ships its
 # jobs, and registers git-vendored when nothing does yet.
 set -euo pipefail
 VERSION="${VENDOR_REF:-${1:?Usage: stand-in.sh <version>}}"
@@ -47,11 +47,5 @@ if not registry.is_file():
         "repo": knobs["source"], "package": knobs["package"],
         "install_branch": "chore/install-git-vendored"}) + "\n")
 PY
-if [ -n "${VENDOR_MANIFEST:-}" ]; then
-    printf '%s\n' "${FILES[@]}" > "$VENDOR_MANIFEST"
-else
-    printf '%s\n' "${FILES[@]}" > .vendored/manifests/git-vendored.files
-    echo "$VERSION" > .vendored/manifests/git-vendored.version
-    git -C "$VENDOR_CHECKOUT" rev-parse HEAD > .vendored/manifests/git-vendored.commit
-fi
+printf '%s\n' "${FILES[@]}" > "${VENDOR_MANIFEST:?VENDOR_MANIFEST is required}"
 echo "Done! git-vendored v$VERSION installed."

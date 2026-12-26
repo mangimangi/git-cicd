@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.1] - 2026-12-26
+
+### Fixed
+- `.vendored/check` did not see a change to a protected file whose name git quotes, such as one with a letter outside ASCII, a quote or a tab. **It refuses a branch, or with `--staged` a commit, that it passed until now**, where that was wrong. Its note on files it does not check counts them, and a vendor of such a name is found (gcd-a30a)
+- `--pr` of `.vendored/install` and `.vendored/remove`, and the job `update-vendored-workspace`, read such names as they are too: a workflow file in the pull request's text, a vendor's name (gcd-a30a)
+- A file under `.vendored/manifests/` that is not UTF-8 ended `.vendored/check` and `.vendored/install` in a Python traceback (gcd-a30a)
+
 ## [0.20.0] - 2026-12-26
 
 ### Added

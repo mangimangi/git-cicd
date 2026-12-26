@@ -575,6 +575,20 @@ def test_what_a_command_must_write(site_repo, tmp_path, body, expected):
     assert code == 1 and expected in said
 
 
+def test_a_document_that_is_not_utf_8_is_named(site_repo, tmp_path):
+    """One a command writes, and a hand-written one."""
+    (site_repo.path / "notes.md").write_bytes(
+        b"---\nname: N\ndescription: d\n---\ncaf\xe9\n")
+    code, said = one_command(site_repo, tmp_path, 'cp notes.md "$1/"\n')
+    assert (code, said) == (
+        1, "git-docs build: package tool-b: command 1 (ci/one.sh): notes.md: "
+        "it is not UTF-8 text\n")
+    docs_config(site_repo, tool_b(documents=["notes.md"]))
+    result = build(site_repo, tmp_path / "site")
+    assert (result.returncode, result.stderr) == (
+        2, "notes.md: it is not UTF-8 text\n")
+
+
 def test_two_documents_of_one_page_are_refused(site_repo, tmp_path):
     """Neither replaces the other unseen: two commands' files, a command's
     and a hand-written one, the package's own page."""

@@ -647,3 +647,13 @@ def test_the_script_is_executable_python_with_no_old_names():
     for old in ("git-host.json", "roll-out"):
         assert old not in text
     assert "jobs.json" in text
+
+
+def test_a_vendor_whose_name_git_quotes_is_looked_at(world):
+    world.source("caf\u00e9", "1.0.0", "1.1.0")
+    world.repo("one", {"caf\u00e9": "1.0.0"})
+    world.listed("one")
+    world.workspace()
+    result = world.run()
+    assert "one: behind: caf\u00e9 1.0.0 < 1.1.0; starting" in result.stdout
+    assert world.starts() == [world.start_line("one")]

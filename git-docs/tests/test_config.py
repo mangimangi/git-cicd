@@ -187,6 +187,11 @@ def test_a_config_that_cannot_be_read(repo, tmp_path):
         "No such file or directory\n")
     repo.write(".vendored/configs/git-docs.json", "{")
     assert "is not valid JSON" in repo.run("build").stderr
+    config = repo.path / ".vendored/configs/git-docs.json"
+    config.write_bytes(b'{"title": "caf\xe9"}')
+    result = repo.run("build")
+    assert (result.returncode, result.stderr) == (
+        2, f"config: {config} is not UTF-8 text\n")
     other = tmp_path / "other.json"
     other.write_text("[]")
     result = repo.run("publish", "--config", str(other))

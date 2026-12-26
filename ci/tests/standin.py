@@ -101,11 +101,9 @@ class Tool:
 class World:
     """The stand-in source with the four packages released at their
     default versions (or the versions and knobs given), and a baselines
-    file naming them. The git-vendored versions in `scripted` have an
-    install.sh to be bootstrapped with, as the real ones up to 0.15.0."""
+    file naming them."""
 
-    def __init__(self, root, knobs=None, versions=None, baselines=None,
-                 scripted=()):
+    def __init__(self, root, knobs=None, versions=None, baselines=None):
         self.root = root
         self.path = root / "sources" / "git-cicd"
         self.url = str(self.path)
@@ -124,13 +122,6 @@ class World:
         for name in TOOLS:
             tool = Tool(self.path, name)
             for version in versions[name]:
-                script = self.path / "git-vendored" / "install.sh"
-                if name == "git-vendored" and version in scripted:
-                    script.parent.mkdir()
-                    script.write_text('bash "$(dirname "$0")/stand-in.sh" '
-                                      '"$@"\n')
-                elif script.exists():
-                    script.unlink()
                 tool.release(version, knobs.get((name, version)))
             self.tools[name] = tool
         self.baselines = root / "baselines.json"
