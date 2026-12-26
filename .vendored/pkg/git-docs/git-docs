@@ -537,45 +537,409 @@ def _read_json(path, where):
         return None, [f"{where}: not valid JSON: {e}"]
 
 
-def _schema_key(key, spec, kind, required):
-    """One entry of schema_keys; `default` only when the schema gives one."""
-    entry = {"key": key,
-             "type": "|".join(kind) if isinstance(kind, list) else str(kind),
-             "required": required,
-             "description": str(spec.get("description", ""))}
-    if "default" in spec:
-        entry["default"] = spec["default"]
-    return entry
+# A config's schema is a JSON Schema, and the site shows all of it. These are
+# the words it knows, each with what its value must be; any other is an error of
+# the build, so nothing a schema says is left out unseen. $schema, $id and the
+# title of the whole name the schema itself: the page has the file's name.
+SCHEMA_TYPES = ("string", "integer", "number", "boolean", "array", "object",
+                "null")
 
 
-def schema_keys(schema, where):
-    """(keys, errors): each top-level key a config schema declares, as
-    {key, type, required, description} and its default when it has one, from
-    either form the packages use: git-vendored's fields format ({"fields":
-    {key: {type, required, default, description}}}) or JSON Schema
-    ("$schema", "properties", "required")."""
-    if isinstance(schema, dict) and isinstance(schema.get("fields"), dict):
-        keys = []
-        for key, spec in schema["fields"].items():
-            spec = spec if isinstance(spec, dict) else {}
-            keys.append(_schema_key(key, spec, spec.get("type", ""),
-                                    spec.get("required") is True))
-        return keys, []
-    if (isinstance(schema, dict) and "$schema" in schema
-            and isinstance(schema.get("properties", {}), dict)):
-        required = schema.get("required", [])
-        keys = []
-        for key, spec in schema.get("properties", {}).items():
-            spec = spec if isinstance(spec, dict) else {}
-            kind = spec.get("type", "")
+def _is_count(value):
+    return isinstance(value, int) and not isinstance(value, bool) \
+        and value >= 0
+
+
+def _is_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _is_types(value):
+    return value in SCHEMA_TYPES if isinstance(value, str) else (
+        _is_str_list(value) and value != []
+        and all(t in SCHEMA_TYPES for t in value))
+
+
+SCHEMA_WORDS = {
+    **dict.fromkeys(("title", "description", "$ref", "pattern"),
+                    lambda v: isinstance(v, str)),
+    **dict.fromkeys(("default", "const"), lambda v: True),
+    **dict.fromkeys(("examples", "enum", "oneOf", "anyOf"),
+                    lambda v: isinstance(v, list) and v != []),
+    **dict.fromkeys(("minLength", "maxLength", "minItems", "maxItems",
+                     "minProperties", "maxProperties"), _is_count),
+    **dict.fromkeys(("minimum", "maximum"), _is_number),
+    "type": _is_types,
+    "required": _is_str_list,
+    "uniqueItems": lambda v: isinstance(v, bool),
+    "properties": lambda v: isinstance(v, dict),
+    # what these hold is a schema, checked as one
+    **dict.fromkeys(("items", "propertyNames", "additionalProperties"),
+                    lambda v: True),
+}
+SCHEMA_ROOT_WORDS = {"$schema": lambda v: isinstance(v, str),
+                     "$id": lambda v: isinstance(v, str),
+                     "$defs": lambda v: isinstance(v, dict)}
+# What a limit says, for a count of one and for more.
+SCHEMA_LIMITS = {
+    "minLength": ("at least", "character", "characters"),
+    "maxLength": ("at most", "character", "characters"),
+    "minItems": ("at least", "item", "items"),
+    "maxItems": ("at most", "item", "items"),
+    "minProperties": ("at least", "entry", "entries"),
+    "maxProperties": ("at most", "entry", "entries"),
+}
+DEFS = "/$defs/"
+
+
+def _is_requirement(branches):
+    """Whether the branches of an anyOf or oneOf only name required keys."""
+    return all(isinstance(b, dict) and set(b) == {"required"}
+               and _is_str_list(b["required"]) for b in branches)
+
+
+def _branches(node):
+    """[(word, i, branch)]: the forms a schema's value may take."""
+    return [(word, i, branch) for word in ("oneOf", "anyOf")
+            if word in node and not _is_requirement(node[word])
+            for i, branch in enumerate(node[word])]
+
+
+def _is_object(node):
+    """Whether a schema has a section of its own: an object with keys of its
+    own, or one that takes one of several forms."""
+    return "properties" in node or (node.get("type") == "object"
+                                    and _branches(node) != [])
+
+
+def check_schema(schema, where):
+    """The errors of a schema the site cannot show whole: a word it does not
+    know, a value of the wrong shape, a $ref to no definition, a required key
+    no property describes."""
+    if not (isinstance(schema, dict) and "$schema" in schema):
+        return [f"{where}: not a JSON Schema (it has no \"$schema\")"]
+    errors = []
+    defs = schema.get("$defs")
+    defs = defs if isinstance(defs, dict) else {}
+
+    def check(node, at, titled=False):
+        said = f"{where}: {at or 'the top level'}"
+        if not isinstance(node, dict):
+            errors.append(f"{said}: a schema must be an object")
+            return
+        words = SCHEMA_WORDS if at else {**SCHEMA_WORDS, **SCHEMA_ROOT_WORDS}
+        for word, value in node.items():
+            if word not in words:
+                errors.append(f"{said}: git-docs does not know {word}, so "
+                              "the site would not show it")
+            elif not words[word](value):
+                errors.append(f"{said}: {word} is not valid: {_json(value)}")
+            elif word in ("$defs", "properties"):
+                for key, spec in value.items():
+                    check(spec, f"{at}/{word}/{key}", word == "$defs")
+            elif word in ("oneOf", "anyOf"):
+                for i, spec in enumerate(value):
+                    if _is_requirement(value):
+                        named(spec["required"], node, said)
+                    else:
+                        check(spec, f"{at}/{word}/{i}")
+            elif word in ("items", "propertyNames") or (
+                    word == "additionalProperties"
+                    and not isinstance(value, bool)):
+                check(value, f"{at}/{word}")
+            elif word == "$ref" and value not in ["#" + DEFS + d
+                                                  for d in defs]:
+                errors.append(f"{said}: $ref {value} is no definition of the "
+                              "schema (#/$defs/<name>)")
+            elif word == "required":
+                named(value, node, said)
+            elif word == "title" and at and not titled:
+                errors.append(f"{said}: a title is shown only for a "
+                              "definition")
+
+    def named(keys, node, said):
+        errors.extend(f"{said}: required names {key}, which properties does "
+                      "not describe" for key in keys
+                      if key not in (node.get("properties") or {}))
+
+    check(schema, "")
+    return errors
+
+
+def _json(value):
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _json_type(value):
+    """The JSON type of a value a schema lists."""
+    if value is None or isinstance(value, bool):
+        return "null" if value is None else "boolean"
+    return {str: "string", int: "integer", float: "number", list: "array",
+            dict: "object"}[type(value)]
+
+
+def _value(value):
+    """A value as the site shows it: a string as it is, anything else (and an
+    empty string) as JSON."""
+    return "<code>" + _e(value if isinstance(value, str) and value
+                         else _json(value)) + "</code>"
+
+
+def _limits(node):
+    """What a schema says of a value beyond its type, as HTML phrases; what
+    it says of each item, name or value it holds among them."""
+    said = []
+    if "pattern" in node:
+        said.append(f"matches <code>{_e(node['pattern'])}</code>")
+    for word, (bound, thing, things) in SCHEMA_LIMITS.items():
+        if word in node:
+            n = node[word]
+            said.append(f"{bound} {n} {thing if n == 1 else things}")
+    if "minimum" in node:
+        said.append(f"at least {_json(node['minimum'])}")
+    if "maximum" in node:
+        said.append(f"at most {_json(node['maximum'])}")
+    if node.get("uniqueItems"):
+        said.append("no two the same")
+    for word, each in (("items", "each item"), ("propertyNames", "each name"),
+                       ("additionalProperties", "each value")):
+        inner = node.get(word)
+        if isinstance(inner, dict) and not _is_object(inner) and not (
+                word == "additionalProperties" and "properties" in node):
+            said += [f"{each}: {text}" for text in
+                     ([_e(inner["description"].rstrip("."))]
+                      if "description" in inner else [])
+                     + _limits(inner) + _shown(inner)]
+    return said
+
+
+def _shown(node):
+    """A schema's default and examples, as phrases."""
+    said = [f"default {_value(node['default'])}"] if "default" in node else []
+    if "examples" in node:
+        said.append("for example "
+                    + ", ".join(map(_value, node["examples"])))
+    return said
+
+
+def _sentence(phrases):
+    """Phrases of HTML that start with a letter, as one sentence."""
+    text = "; ".join(phrases)
+    return text[:1].upper() + text[1:] + ("." if text else "")
+
+
+class SchemaReference:
+    """A checked schema as sections: one for the file, one for each object in
+    it and one for each definition, linked where they are used. `ids` maps the
+    JSON pointer of each section and field to its id on the page, which starts
+    with `prefix`."""
+
+    def __init__(self, schema, prefix):
+        self.schema = schema
+        self.ids = {"": prefix}
+        self.sections = []  # (pointer, title, node)
+        self.count = 0      # the fields, of every object
+        waiting = [("", "", schema)]
+        while waiting:
+            pointer, title, node = waiting.pop(0)
+            if pointer in [s[0] for s in self.sections]:
+                continue
+            self.sections.append((pointer, title, node))
+            self._name(pointer, "", pointer.removeprefix(DEFS)
+                       if pointer.startswith(DEFS) else title)
+            for key in node.get("properties", {}):
+                self.count += 1
+                self._name(f"{pointer}/properties/{key}", pointer, key)
+            waiting += self._inside(pointer, title, node)
+        # the file, the objects, then the values their fields hold
+        self.sections.sort(key=lambda s: (s[0] != "", not _is_object(s[2])))
+
+    def _name(self, pointer, parent, word):
+        """Give a pointer an id no other has: `.` is in no section's id of
+        the page."""
+        if pointer in self.ids:
+            return
+        base = f"{self.ids[parent]}." + re.sub(r"[^A-Za-z0-9._-]+", "-", word)
+        name, n = base, 1
+        while name in self.ids.values():
+            n += 1
+            name = f"{base}-{n}"
+        self.ids[pointer] = name
+
+    def _definition(self, node):
+        """(pointer, name, definition) of a schema's $ref."""
+        name = node["$ref"].removeprefix("#" + DEFS)
+        spec = self.schema["$defs"][name]
+        return DEFS + name, name if spec.get("title") == name \
+            else name.replace("_", " "), spec
+
+    def _inside(self, pointer, title, node):
+        """The sections a schema refers to or holds, not those in them."""
+        found = []
+        if "$ref" in node:
+            target, name, spec = self._definition(node)
+            found.append((target, spec.get("title", name), spec))
+        inner = [(f"{pointer}/properties/{key}",
+                  f"{title}: {key}" if title else key, spec)
+                 for key, spec in node.get("properties", {}).items()]
+        inner += [(f"{pointer}/{word}", title, node[word]) for word in (
+            "propertyNames", "items", "additionalProperties")
+            if isinstance(node.get(word), dict)]
+        inner += [(f"{pointer}/{word}/{i}", title, spec)
+                  for word, i, spec in _branches(node)]
+        for item in inner:
+            found += [item] if _is_object(item[2]) else self._inside(*item)
+        return found
+
+    def _link(self, pointer, text):
+        return f"<a href=\"#{self.ids[pointer]}\">{_e(text)}</a>"
+
+    def _type(self, pointer, node):
+        """A schema's type as HTML, each section it names linked."""
+        if "$ref" in node:
+            return self._link(*self._definition(node)[:2])
+        kinds = node.get("type") or (
+            "array" if "items" in node else "object"
+            if _is_object(node) or "additionalProperties" in node else [])
+        kinds = [kinds] if isinstance(kinds, str) else kinds
+        if _is_object(node):
+            return self._link(pointer, " or ".join(kinds))
+        if "const" in node:
+            return f"<code>{_e(_json(node['const']))}</code>"
+        if "enum" in node:
+            kinds = map(_json_type, node["enum"])
+        elif not kinds:
+            forms = _branches(node)
+            only_values = all("const" in spec for _, _, spec in forms)
+            kinds = [_json_type(spec["const"]) if only_values
+                     else self._type(f"{pointer}/{word}/{i}", spec)
+                     for word, i, spec in forms] or ["any value"]
+        out = []
+        for kind in dict.fromkeys(kinds):
+            held = node.get("additionalProperties")
+            if kind == "array" and "items" in node:
+                kind += " of " + self._type(f"{pointer}/items", node["items"])
+            elif kind == "object" and isinstance(held, dict):
+                names = node.get("propertyNames", {})
+                kind += (": " + (self._type("", names) if "$ref" in names
+                                 else "name") + " → " + self._type(
+                                     f"{pointer}/additionalProperties", held))
+            out.append(kind)
+        return " or ".join(out)
+
+    def _choices(self, pointer, node):
+        """The values and forms a schema allows, and those of what it holds:
+        (HTML, what it means as HTML) each."""
+        found = [(_value(value), "") for value in node.get("enum", [])]
+        for word, i, spec in _branches(node):
+            at = f"{pointer}/{word}/{i}"
+            text = _e(spec.get("description", self._definition(spec)[2].get(
+                "description", "") if "$ref" in spec else ""))
+            more = _sentence(_limits(spec) + _shown(spec))
+            text = " ".join(filter(None, [text, more]))
             if "const" in spec:
-                kind = json.dumps(spec["const"])
-            elif "enum" in spec and not kind:
-                kind = "|".join(json.dumps(v) for v in spec["enum"])
-            keys.append(_schema_key(key, spec, kind, key in required))
-        return keys, []
-    return [], [f"{where}: neither a fields-format schema (\"fields\") nor "
-                "a JSON Schema (\"$schema\")"]
+                found.append((_value(spec["const"]), text))
+            elif text:
+                found.append((self._type(at, spec), text))
+            if not _is_object(spec):
+                found += self._choices(at, spec)
+        for word in ("items", "additionalProperties"):
+            spec = node.get(word)
+            if isinstance(spec, dict) and not _is_object(spec) and not (
+                    word == "additionalProperties" and "properties" in node):
+                found += self._choices(f"{pointer}/{word}", spec)
+        return found
+
+    def _meaning(self, pointer, node):
+        """What a schema means: its description (else its definition's), its
+        limits, its examples and the values it allows."""
+        text = node.get("description", self._definition(node)[2].get(
+            "description", "") if "$ref" in node else "")
+        lines = [_e(text), _sentence(_limits(node)), _sentence(
+            _shown({"examples": node["examples"]})
+            if "examples" in node else [])]
+        out = "".join(f"<p>{line}</p>\n" for line in lines if line)
+        choices = "".join(
+            f"<li>{head}{': ' + said if said else ''}</li>\n"
+            for head, said in self._choices(pointer, node))
+        return out + (f"<ul class=\"values\">\n{choices}</ul>\n"
+                      if choices else "")
+
+    def _default(self, node):
+        """The default a schema states, else its definition's."""
+        for spec in [node] + ([self._definition(node)[2]]
+                              if "$ref" in node else []):
+            if "default" in spec:
+                return _value(spec["default"])
+        return ""
+
+    def _table(self, pointer, node):
+        """An object's fields, a row each."""
+        rows = [(key, f"{pointer}/properties/{key}", spec)
+                for key, spec in node.get("properties", {}).items()]
+        if "properties" in node and isinstance(
+                node.get("additionalProperties"), dict):
+            rows.append(("<any other key>", f"{pointer}/additionalProperties",
+                         node["additionalProperties"]))
+        sections = [s[0] for s in self.sections]
+        body = ""
+        for key, at, spec in rows:
+            # an object's own section has the id
+            anchor = f" id=\"{self.ids[at]}\"" \
+                if at in self.ids and at not in sections else ""
+            default = "required" if key in node.get("required", []) \
+                else self._default(spec)
+            meaning = self._meaning(at, spec) if at not in sections \
+                else f"<p>{_e(spec.get('description', ''))}</p>\n"
+            body += (f"<tr{anchor}><td><code class=\"name\">{_e(key)}</code>"
+                     f"</td><td>{self._type(at, spec)}</td><td>{default}</td>"
+                     f"<td>{meaning}</td></tr>\n")
+        return ("<table class=\"fields\">\n<thead><tr><td>Field</td>"
+                "<td>Type</td><td>Default</td><td>Meaning</td></tr></thead>\n"
+                f"<tbody>\n{body}</tbody>\n</table>\n") if body else ""
+
+    @staticmethod
+    def _notes(node):
+        """What an object says of its keys together."""
+        notes = [f"{how} of these is required: "
+                 + ", ".join(" and ".join(b["required"]) for b in node[word])
+                 + "." for word, how in (("anyOf", "At least one"),
+                                         ("oneOf", "Exactly one"))
+                 if word in node and _is_requirement(node[word])]
+        others = node.get("additionalProperties", True)
+        if others is False:
+            notes.append("Any other key is refused.")
+        elif others is True and _is_object(node) and not _branches(node):
+            notes.append("Other keys are allowed.")
+        return "".join(f"<p>{_e(note)}</p>\n" for note in notes)
+
+    def html(self):
+        """The whole reference: the links to its sections, then each."""
+        links = "".join(f"<li>{self._link(pointer, title)}</li>\n"
+                        for pointer, title, _ in self.sections if pointer)
+        out = f"<ul class=\"parts\">\n{links}</ul>\n" if links else ""
+        for pointer, title, node in self.sections:
+            if pointer:
+                out += f"<h3 id=\"{self.ids[pointer]}\">{_e(title)}</h3>\n"
+            out += self._meaning(pointer, node)
+            if not _is_object(node):
+                out += f"<p>Type: {self._type(pointer, node)}.</p>\n"
+            if "default" in node:
+                out += f"<p>Default: {_value(node['default'])}.</p>\n"
+            out += self._notes(node) + self._table(pointer, node)
+        return out
+
+
+def read_schema(schema, where, prefix):
+    """(SchemaReference or None, errors) of a parsed schema."""
+    errors = check_schema(schema, where)
+    if errors:
+        return None, errors
+    reference = SchemaReference(schema, prefix)
+    return reference, [
+        f"{where}: {DEFS}{name}: nothing refers to it, so the site would not "
+        "show it" for name in schema.get("$defs", {})
+        if DEFS + name not in reference.ids]
 
 
 def read_jobs_file(path, where):
@@ -668,6 +1032,11 @@ class DocsSite:
         # the step page's file name under STEP_SOURCE) -> its output path,
         # so a link from one rendered document to another reaches its page.
         self.md_pages = {}
+        # The source of each schema a page shows -> (the page, the id of each
+        # JSON pointer in it), so a document's link to a schema, or to a part
+        # of it (config.schema#/$defs/job), reaches the reference.
+        self.schemas = {}
+        self.errors = []  # a line per link to a part no schema has
 
     def link(self, here, target):
         """`target` (an output path) as a link from the page `here`."""
@@ -705,7 +1074,7 @@ class DocsSite:
     def render_markdown(self, text, here, source):
         """HTML of Markdown `text` for the page `here`, whose source is
         `source`: a link to another rendered source becomes a link to its
-        page; any other link (a file of the repository, another host) and
+        page, one to a schema a link to its reference; any other link (a file of the repository, another host) and
         any image become their text, so every link of the site resolves on
         disk and the page fetches nothing. A table's header cells are
         written as plain cells (no column labels)."""
@@ -748,6 +1117,13 @@ class DocsSite:
             # A step page links only to another step page: its relative
             # paths are not the repository's.
             step = posixpath.join(STEP_SOURCE, "")
+            if src in self.schemas and not source.startswith(step):
+                page, ids = self.schemas[src]
+                if frag not in ids:
+                    self.errors.append(f"{source}: the link {href} names "
+                                       "nothing in the schema")
+                el.set("href", f"{self.link(here, page)}#{ids.get(frag)}")
+                return
             if page is not None and (src.startswith(step)
                                      == source.startswith(step)):
                 el.set("href", self.link(here, page)
@@ -845,26 +1221,6 @@ def _rows(items):
     return f"<ul class=\"keys\">\n{''.join(items)}</ul>\n" if items else ""
 
 
-def _default_text(value):
-    """A schema's default as its pill shows it: a string as it is, anything
-    else (and an empty string) as JSON."""
-    if isinstance(value, str) and value:
-        return f"default {value}"
-    return f"default {json.dumps(value, ensure_ascii=False)}"
-
-
-def render_config_keys(keys):
-    items = []
-    for k in keys:
-        pills = [("type", k["type"])] if k["type"] else []
-        if k["required"]:
-            pills.append(("required", "required"))
-        if "default" in k:
-            pills.append(("default", _default_text(k["default"])))
-        items.append(_row(k["key"], pills, _desc(k["description"])))
-    return _rows(items)
-
-
 # The icon of a pill that says when a job runs, on what and with which secret:
 # an inline SVG drawn in the text's colour (currentColor), so the page
 # fetches nothing and has no colour of its own.
@@ -880,9 +1236,8 @@ PILL_ICONS = {
 }
 # The form of a kind of pill that is not the plain outlined one: inverted
 # (solid) or in the secondary tone (quiet).
-PILL_FORMS = {"required": "solid", "version": "solid", "default": "quiet",
-              "secret": "quiet", "optional": "quiet", "scope": "quiet",
-              "count": "quiet"}
+PILL_FORMS = {"version": "solid", "secret": "quiet", "optional": "quiet",
+              "scope": "quiet", "count": "quiet"}
 
 
 def render_pills(pills):
@@ -1131,18 +1486,23 @@ def contract_page(site, item, package, shared):
     base = posixpath.dirname(where)
     sections = []  # (title, path it comes from, count, HTML)
     errors = []
-    for i, entry in enumerate(c.get("config", []), 1):
-        keys = []
+    config = c.get("config", [])
+    prefixes = section_ids([posixpath.basename(e["path"]) for e in config])
+    for i, (entry, prefix) in enumerate(zip(config, prefixes), 1):
+        body, count = _desc(entry.get("description", "")), 0
         if "schema" in entry:
             schema_where = f"{where}: config {i} schema {entry['schema']}"
             data, read_errors = _read_json(
                 os.path.join(package_dir, entry["schema"]), schema_where)
-            keys, key_errors = (([], read_errors) if read_errors
-                                else schema_keys(data, schema_where))
-            errors += key_errors
+            reference, schema_errors = (None, read_errors) if read_errors \
+                else read_schema(data, schema_where, prefix)
+            errors += schema_errors
+            if reference:
+                body, count = body + reference.html(), reference.count
+                site.schemas[posixpath.normpath(posixpath.join(
+                    base, entry["schema"]))] = (here, reference.ids)
         sections.append((posixpath.basename(entry["path"]), entry["path"],
-                         len(keys), _desc(entry.get("description", ""))
-                         + render_config_keys(keys)))
+                         count, body))
     if "jobs" in c:
         jobs = package["jobs"]
         sections.append(("Jobs", posixpath.join(base, c["jobs"]), len(jobs),
@@ -1456,6 +1816,8 @@ def build_docs(docs, root, out, markdown):
             [_home_crumb(site, page), _e(fields["name"])],
             fields["description"], site.render_markdown(
                 body, page, posixpath.join(STEP_SOURCE, f"{slug}.md"))))
+    if site.errors:
+        raise ConfigError(site.errors)
 
     others = [("shared.html", "Shared files and variables",
                "What several packages read and write, and which of them "
@@ -1624,6 +1986,14 @@ pre { overflow-x: auto; overflow-wrap: normal; }
 .file h3 { font-size: 16px; margin: 24px 0 0; }
 .path { font: 400 12.5px/1.3 var(--mono); color: var(--soft); }
 .file > p { color: var(--soft); margin: 10px 0 0; }
+
+/* a schema: its parts, and the fields of each */
+.parts { list-style: none; margin: 14px 0 0; padding: 0; display: flex;
+  flex-wrap: wrap; gap: 4px 16px; font: 500 13px/1.5 var(--mono); }
+.file h3, .fields tr { scroll-margin-top: 64px; }
+.fields p { margin: 0 0 4px; max-width: 62ch; }
+.fields td:last-child { min-width: 18em; }
+.values { margin: 4px 0; padding-left: 18px; max-width: 66ch; }
 
 /* rows: a name and its pills, what it means */
 .keys, .links, .users, .tree { list-style: none; margin: 0; padding: 0; }

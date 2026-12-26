@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Vendor config validation audit.
 
-Validates consumer config files against installed vendor schemas.
+Validates the top level of consumer config files against installed vendor
+schemas, each a JSON Schema.
 Separate from check: check = file protection (binary pass/fail, every PR).
 audit = config validation (advisory warnings, on-demand).
 
@@ -13,11 +14,15 @@ Checks performed:
     1. Required fields -- every required field in schema is present in config
     2. Unknown fields -- config has fields not in any installed vendor schema
     3. Cross-vendor misplacement -- field exists in wrong vendor's config
-    4. Type checking -- basic type validation (string, array, object, number, boolean)
+    4. Type checking -- the field's `type`, its own or that of the definition
+       its $ref names; a field without one (anyOf, oneOf) is not type-checked
+    5. The schema itself -- one that is no JSON Schema is an error, since its
+       config was not checked
 
 Exit codes:
     0 - No errors (warnings are OK)
-    1 - Errors found (missing required fields or type mismatches)
+    1 - Errors found (missing required fields, type mismatches or a schema
+        that cannot be read)
 """
 
 import json
@@ -34,10 +39,20 @@ FRAMEWORK_FIELDS = {"_vendor"}
 TYPE_MAP = {
     "string": str,
     "number": (int, float),
+    "integer": int,
     "boolean": bool,
+    "null": type(None),
     "array": list,
     "object": dict,
 }
+
+
+NOT_JSON_SCHEMA = (
+    "[FAIL] {path} is not a JSON Schema (it has no \"$schema\"), so this config "
+    "was not checked. The format with \"fields\" is no longer read. Fix: update "
+    "{vendor} (.vendored/install {vendor}); if its newest version still ships "
+    "that format, its publisher has to write templates/config.schema as a JSON "
+    "Schema (git-vendored's docs/writing-a-vendor.md, \"The config's schema\")")
 
 
 def load_schemas():
@@ -81,11 +96,31 @@ def get_user_fields(config):
     return {k: v for k, v in config.items() if k not in FRAMEWORK_FIELDS}
 
 
+def is_json_schema(schema):
+    """True for the one format read: an object that says it is a JSON Schema."""
+    return isinstance(schema, dict) and "$schema" in schema
+
+
+def get_fields(schema):
+    """The top-level fields a schema describes: {name: field's schema}."""
+    return schema.get("properties", {})
+
+
+def field_types(field, schema):
+    """The JSON types a field may have, as a list: its `type`, else that of the
+    definition its $ref names. Empty when neither states one."""
+    if "type" not in field and field.get("$ref", "").startswith("#/$defs/"):
+        name = field["$ref"][len("#/$defs/"):]
+        field = schema.get("$defs", {}).get(name, {})
+    types = field.get("type", [])
+    return [types] if isinstance(types, str) else types
+
+
 def build_field_index(schemas):
     """Build a reverse index: field_name -> set of vendor names that define it."""
     index = {}
     for vendor_name, schema in schemas.items():
-        for field_name in schema.get("fields", {}):
+        for field_name in get_fields(schema):
             if field_name not in index:
                 index[field_name] = set()
             index[field_name].add(vendor_name)
@@ -101,7 +136,7 @@ def check_type(value, expected_type):
     if python_type is None:
         return True  # unknown type in schema, skip validation
     # In JSON, booleans are not numbers even though Python bool is subclass of int
-    if expected_type == "number" and isinstance(value, bool):
+    if expected_type in ("number", "integer") and isinstance(value, bool):
         return False
     return isinstance(value, python_type)
 
@@ -113,24 +148,28 @@ def audit_config(vendor_name, config, schema, field_index):
     or 'warning'.
     """
     user_fields = get_user_fields(config)
-    fields_spec = schema.get("fields", {})
+    fields_spec = get_fields(schema)
+    required_fields = schema.get("required", [])
+    # What the schema says of any key it does not name, when it takes one
+    # (git-semver's components).
+    other_spec = schema.get("additionalProperties")
 
     results = []
 
     # Check 1 & 4: Required/optional fields + type validation
     for field_name, field_def in fields_spec.items():
-        if field_def.get("required") and field_name not in user_fields:
+        required = field_name in required_fields
+        if required and field_name not in user_fields:
             results.append(("error", f"[FAIL] {field_name}: required field missing"))
         elif field_name in user_fields:
-            expected_type = field_def.get("type")
-            if expected_type and not check_type(user_fields[field_name], expected_type):
+            types = field_types(field_def, schema)
+            if types and not any(check_type(user_fields[field_name], t) for t in types):
                 actual = type(user_fields[field_name]).__name__
                 results.append(
-                    ("error", f"[FAIL] {field_name}: expected {expected_type}, got {actual}")
+                    ("error", f"[FAIL] {field_name}: expected {' or '.join(types)}, got {actual}")
                 )
             else:
-                desc = field_def.get("description", "valid field")
-                if field_def.get("required"):
+                if required:
                     results.append(("pass", f"[PASS] {field_name}: required field present"))
                 else:
                     results.append(("pass", f"[PASS] {field_name}: valid optional field"))
@@ -142,6 +181,11 @@ def audit_config(vendor_name, config, schema, field_index):
     for field_name in user_fields:
         if field_name in fields_spec:
             continue  # already handled above
+        if isinstance(other_spec, dict) and any(
+                check_type(user_fields[field_name], t)
+                for t in field_types(other_spec, schema)):
+            results.append(("pass", f"[PASS] {field_name}: a key the schema allows"))
+            continue
         # Check if this field belongs to another vendor's schema
         owners = field_index.get(field_name, set())
         other_owners = owners - {vendor_name}
@@ -172,13 +216,14 @@ options:
 
 FILES
   .vendored/manifests/<vendor>.schema
-      each installed vendor's config schema (fields format)
+      each installed vendor's config schema, a JSON Schema
   .vendored/configs/<vendor>.json
       each vendor's config, checked against its schema
 
 EXIT STATUS
   0  no errors (warnings are OK)
-  1  errors: a required field missing or a type mismatch
+  1  errors: a required field missing, a type mismatch, or a schema that is
+     not a JSON Schema
 """
 
 
@@ -193,7 +238,8 @@ def main():
         sys.exit(0)
 
     configs = load_configs()
-    field_index = build_field_index(schemas)
+    field_index = build_field_index(
+        {name: s for name, s in schemas.items() if is_json_schema(s)})
 
     total_errors = 0
     total_warnings = 0
@@ -201,7 +247,11 @@ def main():
 
     for vendor_name, schema in sorted(schemas.items()):
         config = configs.get(vendor_name, {})
-        results = audit_config(vendor_name, config, schema, field_index)
+        if is_json_schema(schema):
+            results = audit_config(vendor_name, config, schema, field_index)
+        else:
+            results = [("error", NOT_JSON_SCHEMA.format(
+                path=f"{MANIFESTS_DIR}/{vendor_name}.schema", vendor=vendor_name))]
 
         if results:
             config_file = f"{vendor_name}.json"
