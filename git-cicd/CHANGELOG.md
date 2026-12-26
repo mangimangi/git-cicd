@@ -2,6 +2,11 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.28.0] - 2026-12-26
+
+### Added
+- The host facts `site.served` and `site.source_branch`, for a workspace's `policy` and a tool's `git-host.requires.json`: whether the host serves a site from the repository, and the branch it is served from (`none` when no site is served, `other` when it is not served from a branch). On GitHub they take `Pages: read`, which a token for `workspace check` needs only when a statement names them. Without it they are unknown, never "not served" (gcd-64dc)
+
 ## [0.27.0] - 2026-12-26
 
 ### Upgrading

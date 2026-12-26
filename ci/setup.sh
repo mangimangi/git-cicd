@@ -154,7 +154,7 @@ case "$SUITE" in
         install_bats ;;
     ci) virtualenv "$CACHE/ci-venv-$FLOOR" "${TEST_PACKAGES[@]}" ;;
 esac
-# ci/tests/test_own_site.py builds the site with the installed git-docs, in
+# ci/tests/test_own_site.py builds the site with the source git-docs, in
 # each virtualenv that runs the tests of ci/.
 case "$SUITE" in
     ""|git-cicd) "$CACHE/venv-$FLOOR/bin/python" -m pip install --quiet markdown ;;

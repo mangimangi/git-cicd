@@ -327,6 +327,84 @@ class TestLicense:
                 "not in the host's answer\n") in out
 
 
+# ── A site, from the host's answers to the report ───────────────────────────
+
+class TestSite:
+    """A site from the branch docs, and none from a private repository,
+    through the reader of github.com with a stand-in transport."""
+
+    BUILT = {"status": "built", "build_type": "legacy",
+             "source": {"branch": "docs", "path": "/"}, "public": True}
+    NOT_FOUND = (404, {"message": "Not Found"})
+
+    @pytest.fixture
+    def check(self, capsys, workspace, make_source, git_urls, monkeypatch):
+        def run_check(fact, expected, site, has_pages):
+            src = make_source("repo-a")
+            src.write("README", "x").commit()
+            url = git_urls("https://github.com/owner/repo-a", src)
+            workspace({"repo-a": url},
+                      [st(fact, **{"is": expected}, why="as decided")])
+            answers = {"/pages": site,
+                       "/repo-a": (200, {"has_pages": has_pages})}
+
+            def transport(url, headers):
+                status, body = answers[url[url.rindex("/"):]]
+                return status, json.dumps(body).encode()
+
+            monkeypatch.setattr(github_host, "_GITHUB_CLIENTS", {})
+            monkeypatch.setattr(github_host, "github_transport", transport)
+            code, out, _ = run(capsys)
+            return code, out
+        return run_check
+
+    @pytest.mark.parametrize("fact,expected,site,has_pages", [
+        ("site.served", True, (200, BUILT), True),
+        ("site.served", False, NOT_FOUND, False),
+        ("site.source_branch", "docs", (200, BUILT), True),
+        ("site.source_branch", "none", NOT_FOUND, False),
+        ("site.source_branch", "other",
+         (200, {**BUILT, "build_type": "workflow"}), True),
+    ])
+    def test_met(self, check, fact, expected, site, has_pages):
+        code, out = check(fact, expected, site, has_pages)
+        assert code == 0
+        assert f"  met       {fact}: {json.dumps(expected)}\n" in out
+
+    @pytest.mark.parametrize("fact,expected,site,has_pages,found", [
+        ("site.served", False, (200, BUILT), True, True),
+        ("site.served", True, NOT_FOUND, False, False),
+        ("site.source_branch", "main", (200, BUILT), True, "docs"),
+        ("site.source_branch", "docs", NOT_FOUND, False, "none"),
+        ("site.source_branch", "docs",
+         (200, {**BUILT, "build_type": "workflow"}), True, "other"),
+    ])
+    def test_not_met(self, check, fact, expected, site, has_pages, found):
+        code, out = check(fact, expected, site, has_pages)
+        assert code == 1
+        assert (f"  differs   {fact}\n"
+                f"      expected: {json.dumps(expected)}\n"
+                f"      found:    {json.dumps(found)}\n"
+                "      source:   git-cicd.workspace.json\n"
+                "      why:      as decided\n") in out
+
+    @pytest.mark.parametrize("fact,expected", [
+        ("site.served", False), ("site.source_branch", "none")])
+    @pytest.mark.parametrize("site,has_pages,reason", [
+        (NOT_FOUND, True, "(HTTP 404): it needs Pages: read; the "
+         "repository's own answer says there is a site"),
+        ((403, {"message": "Resource not accessible by personal access "
+                           "token"}), False,
+         "(HTTP 403): it needs Pages: read"),
+    ])
+    def test_a_refusal_is_never_not_served(self, check, fact, expected, site,
+                                           has_pages, reason):
+        code, out = check(fact, expected, site, has_pages)
+        assert code == 3
+        assert (f"  unknown   {fact}: the token may not read the site served "
+                f"from the repository {reason}\n") in out
+
+
 # ── Comparison rules ────────────────────────────────────────────────────────
 
 def S(fact, expected, scope=None, exactly=False, source="src"):
@@ -343,6 +421,8 @@ class TestMet:
         ("repository.visibility", "private", "public", False),
         ("repository.license", "MIT", "MIT", True),
         ("repository.license", "MIT", "none", False),
+        ("site.source_branch", "docs", "docs", True),
+        ("site.source_branch", "docs", "none", False),
         ("branch.required_approvals", 0, 0, True),
         ("branch.required_approvals", 0, 1, False),
         ("branch.required_approvals", 1, True, False),
@@ -378,6 +458,8 @@ class TestConflicts:
          True),
         ([S("repository.license", "MIT"),
           S("repository.license", "Apache-2.0")], True),
+        ([S("site.source_branch", "docs"),
+          S("site.source_branch", "main")], True),
         ([S("branch.required_approvals", 0), S("branch.required_approvals", 1)],
          True),
         ([S("tag.protected", {"move": False}),
