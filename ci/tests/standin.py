@@ -26,7 +26,8 @@ DEFAULT_KNOBS = {
 }
 # Versions each package is released at by default.
 DEFAULT_VERSIONS = {tool: ["0.1.0", "0.2.0"] for tool in TOOLS}
-# The repository starts without git-docs, as the shipped file's previous does.
+# The repository starts without git-docs, so each run also adds a package on
+# the way.
 LATEST = {**dict.fromkeys(TOOLS, "latest"), "git-docs": "none"}
 PREVIOUS = {**dict.fromkeys(TOOLS, "previous"), "git-docs": "none"}
 # Two baselines named as the shipped file's.
