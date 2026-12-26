@@ -539,7 +539,7 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     [ "$(count 'python3 [.vendored/install]')" -eq 36 ]
     ! logged "gh_token=$SENTINEL"
     [ "$(count 'gh_token=<unset> others=')" -eq 112 ]
-    [ "$(count 'commit -q -m')" -eq 61 ]
+    [ "$(count 'commit -q -m')" -eq 62 ]
     # the candidate is bootstrapped in sixteen cases, all but regenerate and
     # previous (upgrade and unreadable start from it)
     [ "$(count 'bootstrap [7.8.9]')" -eq 16 ]
@@ -882,7 +882,8 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     logged "git checkout -q -f main"
     logged "git branch -q -D chore/remove-git-semver"
     logged "git init -q --bare $WORK/.check-install."
-    logged "git remote add origin $WORK/.check-install."
+    logged "git remote add origin https://github.com/check-install/scratch.git"
+    logged "git config url.$WORK/.check-install."
     logged "python3 [.vendored/remove] [git-semver] [--pr]"
     logged "rev-parse refs/heads/chore/remove-git-semver~1"
     logged "git fetch -q origin chore/remove-git-semver"

@@ -90,7 +90,7 @@ PUSH_REMOTE = "origin"
 # The config's own top-level keys; any other that holds an object is a component
 RESERVED_KEYS = frozenset({
     "version_file", "files", "updates", "changelog", "push_bump",
-    "default_branch", "release_page",
+    "default_branch", "release_page", "host",
 })
 # The keys of a component, and of a changelog.
 COMPONENT_KEYS = frozenset({"version_file", "files", "updates", "changelog"})
@@ -102,50 +102,39 @@ class SemverError(Exception):
     pass
 
 
-# ── Adapters: the host ──────────────────────────────────────────────────────
+# ── Adapters: the host and the runner ───────────────────────────────────────
 #
-# The host is where the repository lives and what its release pages are on;
-# its CI is what runs the shipped jobs. All that is particular to one is in
-# its adapter, a marked section below ("host adapter: ..."). The rest of this
-# file (the core) names none and calls only these functions. An adapter is a
-# mapping from their names to plain functions; it reads nothing of the core
-# but what it is given. An `address` is that of the repository's remote.
-#
-# The host's (HOSTS: the host's name in an address -> its adapter):
-#
-#   credentials   given a token's value, returns the user:password git sends
-#   tokens        returns (the token of the run itself, the token a shell
-#                 holds for the host's command line), "" for one not set
-#   header_key    given an address, returns the git config key of the http
-#                 header that carries a token to its host: the key the host's
-#                 CI leaves its own token under
-#   identity      returns the (name, email) the host's CI commits and tags with
-#   has_page      given an address and a tag, returns (whether the tag has a
-#                 release page, None), or (None, why it cannot tell)
-#   make_page     given an address and a tag, makes the tag's release page;
-#                 returns None, or why not. A host without release pages
-#                 leaves out has_page and make_page
-#   in_run        returns whether this process is part of a run of the host's
-#                 CI
-#   annotation    given a level (error, warning, notice) and a text, returns
-#                 the line that shows it on the run's page
+# The host is where the repository lives and what its release pages are on; the
+# runner is what runs the shipped jobs. All that is particular to one is in its
+# adapter, a file of hosts/ or runners/ beside common.py. This file names none,
+# and calls only the functions below; what each is given and returns is in its
+# docstring there. An `address` is that of the repository's remote.
 
-HOSTS = {}
+HOST_NEEDS = {
+    "credentials": "the form of the token a bump is pushed with",
+    "tokens": "the host's own tokens, kept out of what is printed",
+    "header_key": "the header a push's token replaces",
+    "identity": "who commits and tags when git has nobody configured",
+    "has_page": "whether a tag has its release page",
+    "make_page": "a tag's release page",
+}
+RUNNER_NEEDS = {
+    "in_run": "whether this process is part of a run",
+    "annotation": "a problem's line on the run's page",
+}
+HOSTS = common.Adapters("host", HOST_NEEDS, lambda text: hide(text))
+RUNNERS = common.Adapters("runner", RUNNER_NEEDS, lambda text: hide(text))
 
 
-def host_name(address):
-    """The host's name in a repository's address, "" for one without (a
-    path)."""
-    match = re.match(r"(?:[a-z+]+://)?(?:[^/@]*@)?([^/:]+)", address, re.I)
-    return match.group(1).lower() if match else ""
-
-
-def host_adapter(address=""):
-    """The adapter of the host in an address. One without a host, or with one
-    that has no adapter, gets the first registered: a token and a committer
-    have a form everywhere. What needs the host itself, the release page,
-    looks in HOSTS instead."""
-    return HOSTS.get(host_name(address)) or next(iter(HOSTS.values()))
+def host_adapter(address, config):
+    """The adapter of the host in the remote's address, None for one that names
+    no host (a path, no remote). SemverError for a host without an adapter; the
+    config may say what the host is an instance of ("host")."""
+    try:
+        return HOSTS.serving(address, config.get("host"))
+    except common.UsageError as e:
+        raise SemverError(f"{e}; \"host\" in {CONFIG_PATH} names the adapter "
+                          "of the platform it is an instance of") from None
 
 
 # The tokens a job may hold. git-semver pushes with the first.
@@ -155,129 +144,28 @@ TOKEN_ENVS = ("CICD_WRITE_TOKEN", "CICD_READ_TOKEN")
 def hide(text):
     """`text` without any token of this process, for what is printed or
     raised of git's or a host's output, an address or a config."""
-    tokens = [os.environ.get(name) for name in TOKEN_ENVS]
-    for host in HOSTS.values():
+    tokens, hosts = [os.environ.get(name) for name in TOKEN_ENVS], \
+        HOSTS.usable()
+    for host in hosts:
         tokens += host["tokens"]()
     return redact(text, token_forms(
-        tokens, [host["credentials"] for host in HOSTS.values()]))
+        tokens, [host["credentials"] for host in hosts]))
 
 
 def say(level, text):
     """Print an error, a warning or a notice (`level`), without a token: the
     one way to.
 
-    In a run of a host's CI on stdout, in the form its page shows; anywhere
+    In a run on stdout, in the form its page shows; anywhere
     else plainly on stderr, after what stdout holds already.
     """
     text = hide(text)
-    for host in HOSTS.values():
-        if host["in_run"]():
-            print(host["annotation"](level, text))
+    for runner in RUNNERS.usable():     # main refused one that is not fit
+        if runner["in_run"]():
+            print(runner["annotation"](level, text))
             return
     sys.stdout.flush()
     print(f"{level}: {text}", file=sys.stderr, flush=True)
-
-
-# ═══ BEGIN host adapter: GitHub ═════════════════════════════════════════════
-#
-# github.com and GitHub Actions. A release page is a GitHub release, made with
-# GitHub's command line, gh: only here. What it relies on:
-#
-#   GITHUB_ACTIONS           set in every run
-#   GH_TOKEN, GITHUB_TOKEN   the token gh uses; it reads either itself
-#
-# actions/checkout leaves the workflow's token in the checkout's git config,
-# under http.https://<host>/.extraheader; a push made with it starts no
-# workflow.
-
-GITHUB_HOST = "github.com"
-GITHUB_ADDRESS_RE = re.compile(
-    r"^(?:[a-z]+://(?:[^/@]*@)?github\.com(?::[0-9]+)?/"
-    r"|(?:[^/@:]*@)?github\.com:)", re.I)
-# gh's message when a release does not exist; it exits 1 for that as for any
-# other failure, so the message tells them apart.
-GITHUB_NO_RELEASE = "release not found"
-
-
-def github_credentials(token):
-    """The interface's credentials: any token is the password of the user
-    x-access-token."""
-    return f"x-access-token:{token}"
-
-
-def github_tokens():
-    """The interface's tokens."""
-    return os.environ.get("GITHUB_TOKEN", ""), os.environ.get("GH_TOKEN", "")
-
-
-def github_header_key(address):
-    """The interface's header_key. An address that is not https sends no
-    header; it gets github.com's."""
-    match = re.match(r"https://(?:[^/@]*@)?([^/]+)", address, re.I)
-    server = match.group(1).lower() if match else GITHUB_HOST
-    return f"http.https://{server}/.extraheader"
-
-
-def github_identity():
-    """The interface's identity."""
-    return ("github-actions[bot]",
-            "github-actions[bot]@users.noreply.github.com")
-
-
-def github_release(action, address, tag, *options):
-    """Run `gh release <action> <tag>`: None, or why it failed."""
-    repository = GITHUB_ADDRESS_RE.sub("", address, count=1)
-    repository = repository.rstrip("/").removesuffix(".git")
-    command = ["gh", "release", action, tag, "--repo", repository]
-    try:
-        result = subprocess.run([*command, *options], capture_output=True,
-                                text=True)
-    except OSError as e:
-        return f"gh could not be run: {e}"
-    if result.returncode == 0:
-        return None
-    return (f"`{' '.join(command)}` failed (exit {result.returncode}): "
-            f"{result.stderr.strip()}")
-
-
-def github_has_page(address, tag):
-    """The interface's has_page."""
-    why = github_release("view", address, tag)
-    if why is None:
-        return True, None
-    if GITHUB_NO_RELEASE in why.lower():
-        return False, None
-    return None, why
-
-
-def github_make_page(address, tag):
-    """The interface's make_page: with the notes GitHub generates."""
-    return github_release("create", address, tag, "--title", tag,
-                          "--generate-notes")
-
-
-def github_in_run():
-    """The interface's in_run."""
-    return bool(os.environ.get("GITHUB_ACTIONS"))
-
-
-def github_annotation(level, text):
-    """The interface's annotation: a workflow command."""
-    return f"::{level}::{text}"
-
-
-HOSTS[GITHUB_HOST] = {
-    "credentials": github_credentials,
-    "tokens": github_tokens,
-    "header_key": github_header_key,
-    "identity": github_identity,
-    "has_page": github_has_page,
-    "make_page": github_make_page,
-    "in_run": github_in_run,
-    "annotation": github_annotation,
-}
-
-# ═══ END host adapter: GitHub ═══════════════════════════════════════════════
 
 
 # ── Config ──────────────────────────────────────────────────────────────────
@@ -304,6 +192,8 @@ def load_config(config_path=None):
             f"{'them' if len(unknown) > 1 else 'it'}. A config holds the keys "
             "of git-semver's config.schema only, and an object under any "
             "other name, not one that starts with _, is a component")
+    if "host" in raw and raw["host"] not in HOSTS.names():
+        raise SemverError(f"{path}: {HOSTS.no_such(raw['host'])}")
     return raw
 
 
@@ -1027,12 +917,18 @@ def bump_written_paths(config, subdir=None):
     return paths
 
 
-def identity_args():
+# Who commits and tags in a repository without a host, as git-docs publishes.
+OWN_IDENTITY = ("git-semver", "git-semver@invalid")
+
+
+def identity_args(config):
     """`-c` options naming who commits and tags when git has nobody
-    configured (CI): the host's own identity."""
+    configured (CI): the host's own identity, or git-semver itself where the
+    remote's address names no host."""
     if git("config", "user.email", check=False).stdout.strip():
         return []
-    name, email = host_adapter(remote_address())["identity"]()
+    host = host_adapter(remote_address(), config)
+    name, email = host["identity"]() if host else OWN_IDENTITY
     return ["-c", f"user.name={name}", "-c", f"user.email={email}"]
 
 
@@ -1052,6 +948,7 @@ def fix_missing_bumps(config, base, head, fixable):
             "--no-fix)"
         )
 
+    identity = identity_args(config)    # refused before a file is written
     raised = []
     paths = []
     for subdir in fixable:
@@ -1067,7 +964,7 @@ def fix_missing_bumps(config, base, head, fixable):
     summary = ", ".join(f"{label} {old} -> {new}" for label, old, new in raised)
     message = f"chore: bump version ({summary})"
     git("add", "--", *paths)
-    git(*identity_args(), "commit", "-m", message)
+    git(*identity, "commit", "-m", message)
     sha = git("rev-parse", "HEAD").stdout.strip()
     print(f"Committed {sha}: {message}")
     return raised, sha
@@ -1113,16 +1010,13 @@ def default_branch(config):
     stated = stated_default_branch(config)
     if stated:
         return stated
-    local = git("symbolic-ref", "--quiet", f"{REMOTE_HEAD_REF}HEAD", check=False)
-    ref = local.stdout.strip()
-    if local.returncode == 0 and ref.startswith(REMOTE_HEAD_REF):
-        return ref[len(REMOTE_HEAD_REF):]
+    local = common.origin_head()
+    if local:
+        return local
     remote = git("ls-remote", "--symref", PUSH_REMOTE, "HEAD", check=False)
-    if remote.returncode == 0:
-        for line in remote.stdout.splitlines():
-            target, _, name = line.partition("\t")
-            if name == "HEAD" and target.startswith("ref: refs/heads/"):
-                return target[len("ref: refs/heads/"):]
+    found = common.listed_head(remote.stdout)
+    if found:
+        return found
     raise SemverError(
         f"cannot tell the default branch: {PUSH_REMOTE}/HEAD is not set and "
         f"{PUSH_REMOTE} does not say; set \"{DEFAULT_BRANCH_KEY}\" in "
@@ -1217,12 +1111,15 @@ def require_no_override():
             f"({OVERRIDES_VAR} is set); run again without {OVERRIDES_VAR}")
 
 
-def push_env(token):
+def push_env(token, config):
     """The environment that gives git `token` for the remote's host and
     nothing else, in the place of the header a CI checkout persisted there
-    (with the run's own token, whose pushes start no run)."""
+    (with the run's own token, whose pushes start no run). None for a remote
+    without a host: git pushes there as it is, and no token is sent."""
     address = remote_address()
-    host = host_adapter(address)
+    host = host_adapter(address, config)
+    if host is None:
+        return None
     return common.token_git_env(host["header_key"](address),
                                 host["credentials"](token))
 
@@ -1257,14 +1154,14 @@ def push_refusal(token, source, target, head_sha, env):
     return None
 
 
-def push_target(args):
+def push_target(args, config):
     """(token, source, target, env) for pushing the fix commit."""
     token = os.environ.get("CICD_WRITE_TOKEN", "")
     source = (getattr(args, "source_branch", None)
               or os.environ.get("CICD_SOURCE_BRANCH", ""))
     target = (getattr(args, "target_branch", None)
               or os.environ.get("CICD_TARGET_BRANCH", ""))
-    env = push_env(token) if token else None
+    env = push_env(token, config) if token else None
     return token, source, target, env
 
 
@@ -1275,14 +1172,14 @@ def print_fix_commands(labels):
         print(f"  fix: run `{command}` on the branch, commit and push")
 
 
-def push_fix(raised, sha, args, reason):
+def push_fix(raised, sha, args, reason, config):
     """Push the fix commit to the pull request's source branch, if allowed.
 
     `reason` is push_refusal's answer, decided before the commit was made
     (None: push). Prints what happened; the token never appears in the
     output. Returns True when pushed.
     """
-    _, source, _, env = push_target(args)
+    _, source, _, env = push_target(args, config)
     if reason is None:
         result = git("push", PUSH_REMOTE, f"HEAD:refs/heads/{source}",
                      check=False, env=env)
@@ -1363,7 +1260,7 @@ def cmd_check_bump(args):
         return 1
 
     head_sha = git("rev-parse", f"{head}^{{commit}}").stdout.strip()
-    token, source, target, env = push_target(args)
+    token, source, target, env = push_target(args, config)
     reason = push_refusal(token, source, target, head_sha, env)
     if reason is not None and getattr(args, "fix", None) is not True:
         print(f"Not making the bump: it could not be pushed: {reason}")
@@ -1376,7 +1273,7 @@ def cmd_check_bump(args):
         print(f"Raised {label}: {old} -> {new}")
     print(f"Made commit {sha} with the missing bump; the commit under test "
           "still lacked it")
-    push_fix(raised, sha, args, reason)
+    push_fix(raised, sha, args, reason, config)
     return 1
 
 
@@ -1460,16 +1357,16 @@ def wants_release_page(config):
     return value
 
 
-def make_release_pages(new, at_landed):
+def make_release_pages(new, at_landed, config):
     """Make the page of each tag that has none; returns the tags given one.
 
     Raises SemverError at the first that fails: every tag is pushed by then
     and stays, and the next run at the commit makes the pages still missing.
     """
     address = remote_address()
-    host = HOSTS.get(host_name(address), {})
-    if "make_page" not in host:
-        print(f"No release page: git-semver knows none on {PUSH_REMOTE}'s host")
+    host = host_adapter(address, config)
+    if host is None:
+        print(f"No release page: {PUSH_REMOTE} names no host")
         return []
     made = []
     for label, tag in [(None, tag) for tag in new] + at_landed:
@@ -1499,7 +1396,8 @@ def cmd_release(args):
     The commit is CICD_HEAD (else HEAD) and the one before the merge
     CICD_BASE; CICD_TRIGGER must be merge or manual. Everything is checked
     before the first tag: no override is active, no version is tagged at an
-    unrelated commit, and the commit is on the default branch. Never bumps,
+    unrelated commit, the commit is on the default branch, and the host of the
+    remote has an adapter when a release page is wanted. Never bumps,
     commits, pushes to a branch, or moves or forces a tag.
     """
     require_no_override()
@@ -1533,8 +1431,10 @@ def cmd_release(args):
         print("Nothing to release: every version is already tagged")
         return 0
     require_on_default_branch(config, landed)
+    if with_page:   # a host nobody can ask for a page is found out first
+        host_adapter(remote_address(), config)
 
-    identity = identity_args() if new else []
+    identity = identity_args(config) if new else []
     for tag in new:
         git(*identity, "tag", "-a", tag, "-m", tag, landed)
     # By name, never forced: `git push --tags` would also push any other
@@ -1542,7 +1442,7 @@ def cmd_release(args):
     for tag in new:
         git("push", PUSH_REMOTE, tag)
         print(f"Tagged {tag} at {landed[:12]} and pushed it")
-    pages = make_release_pages(new, at_landed) if with_page else []
+    pages = make_release_pages(new, at_landed, config) if with_page else []
     released = new + [tag for tag in pages if tag not in new]
     if released:
         print(f"Released {', '.join(released)} at {landed[:12]}")
@@ -1789,7 +1689,8 @@ HELP_GIT_ONLY = ("(none)", "reads no file: the answer comes from git (the "
                  "commit and its tags)")
 HELP_ERROR = (1, "an error, said on stderr as error: ... (in a CI run, as "
               "an annotation)")
-HELP_USAGE = (2, "the command line is wrong")
+HELP_USAGE = (2, "the command line is wrong, or a file git-semver is "
+              "installed with is missing or broken")
 HELP_FILES = {
     "git-semver": [HELP_CONFIG, HELP_VERSION_RW, HELP_CHANGELOG,
                    HELP_UPDATES, HELP_LABELS],
@@ -1827,7 +1728,8 @@ HELP_EXIT = {
                 (1, "refused, with nothing tagged: a trigger other than merge "
                  "or manual, a manual input, an override active, a commit not "
                  "on the default branch, a version already tagged at another "
-                 "commit; or a tag, push or release page failed (a pushed tag "
+                 "commit, a release page wanted of a host that has no "
+                 "adapter; or a tag, push or release page failed (a pushed tag "
                  "stays)"), HELP_USAGE],
     "released": [(0, "the version tags at the commit were printed (none "
                   "is no error)"), HELP_ERROR, HELP_USAGE],
@@ -2043,6 +1945,11 @@ def main():
         "docs": cmd_docs,
     }
 
+    try:
+        RUNNERS.every()
+    except common.UsageError as e:
+        print(f"error: {hide(str(e))}", file=sys.stderr)
+        sys.exit(2)
     try:
         result = commands[args.command](args)
         if isinstance(result, int):

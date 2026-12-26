@@ -142,7 +142,9 @@ def test_this_repository_declares_its_own_jobs():
     real = jobs["check-install"]
     assert real["title"] == "Check Install"
     assert real["on"] == ["open"] and real["branches"] == ["**"]
-    assert real["paths"] == ["git-vendored/**", "shared/common.py", "ci/**"]
+    assert real["paths"] == [
+        "git-vendored/**", "shared/common.py", "shared/hosts/**",
+        "shared/runners/**", "ci/**"]
     assert real["manual"] is False
     assert real["secrets"] == ["CICD_WRITE_TOKEN"]
     assert real["steps"] == [["git-vendored/ci/check-install.sh"]]
@@ -232,7 +234,8 @@ def test_check_upgrade_is_an_own_job_with_no_secret():
     assert upgrade["on"] == ["open"] and upgrade["branches"] == ["**"]
     assert upgrade["paths"] == ["git-cicd/**", "git-vendored/**",
                                 "git-semver/**", "git-docs/**",
-                                "shared/common.py", "ci/**"]
+                                "shared/common.py", "shared/hosts/**",
+                                "shared/runners/**", "ci/**"]
     assert upgrade["setup"] == "ci/setup-check-upgrade.sh"
     # then the tests that use the installed tools, with the commit under
     # test installed in a scratch copy
@@ -381,8 +384,8 @@ def test_semver_files_list_every_template():
     assert component["changelog"] == {"enabled": True,
                                       "file": "git-cicd/CHANGELOG.md"}
     files = component["files"]
-    for adapters in ("runners", "hosts"):
-        assert f"git-cicd/{adapters}/**" in files
+    for adapters in ("git-cicd/runners", "git-cicd/facts", "shared/hosts"):
+        assert f"{adapters}/**" in files
     for rel in ("git-cicd", "install.json", "templates/config.json",
                 "templates/config.schema"):
         assert f"git-cicd/{rel}" in files
@@ -443,6 +446,7 @@ INSTALLED_FILES = [
     ".vendored/pkg/git-cicd/git-cicd", GIT_CICD_JOBS,
     ".vendored/pkg/git-cicd/runners/github-actions/open.yml",
     ".vendored/pkg/git-cicd/hosts/github.com.py",
+    ".vendored/pkg/git-cicd/facts/github.com.py",
     ".vendored/pkg/git-semver/git-semver", GIT_SEMVER_JOBS,
     ".vendored/pkg/git-vendored/update-vendored.sh", GIT_VENDORED_JOBS,
     ".github/workflows/git-cicd-open.yml",
@@ -478,13 +482,16 @@ def test_an_install_pull_request_needs_only_cheap_jobs(files):
     ("git-semver/tests/test_labels.py", [SEMVER, CI]),
     # what the tools of all four load, and its own tests
     ("shared/common.py", list(TEST_JOBS)),
+    ("shared/hosts/github.com.py", list(TEST_JOBS)),
+    ("shared/runners/github-actions.py", list(TEST_JOBS)),
+    ("shared/tests/stand_ins/hosts/forge.example.py", list(TEST_JOBS)),
     ("shared/tests/test_common.py", [CI]),
     # the tool, its adapters and its workflow templates: the other packages' suites run
     # them on the jobs they ship (their test_shipped_jobs.py)
     ("git-cicd/git-cicd", list(TEST_JOBS)),
     ("git-cicd/runners/github-actions.py", list(TEST_JOBS)),
     ("git-cicd/runners/github-actions/open.yml", list(TEST_JOBS)),
-    ("git-cicd/hosts/github.com.py", list(TEST_JOBS)),
+    ("git-cicd/facts/github.com.py", list(TEST_JOBS)),
     # what each package installs, shown on the site
     ("git-cicd/install.json", [CICD, DOCS, CI]),
     ("git-vendored/install.json", [VENDORED, DOCS, CI]),

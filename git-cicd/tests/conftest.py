@@ -18,12 +18,12 @@ import pytest
 ROOT = Path(__file__).parent.parent
 REPO_ROOT = ROOT.parent
 SCRIPT = ROOT / "git-cicd"
-COMMON = REPO_ROOT / "shared" / "common.py"   # what the script loads
 
 # The marker installed_tools and its guard: a test that reads the tools
 # installed under this repository's .vendored/ unmarked fails.
 sys.path.insert(0, str(REPO_ROOT / "ci" / "pytest-plugins"))
 import installed_tools  # noqa: E402, F401 - first, to see what is read below
+import adapter_cases  # noqa: E402
 pytest_plugins = ["installed_tools"]
 
 
@@ -42,15 +42,38 @@ def _import_extensionless(name, filename):
 git_cicd = _import_extensionless("git_cicd", "git-cicd")
 
 
-def adapter_module(kind, name):
+def adapter_module(kind, name, **given):
     """The file of an adapter as a module: the one git_cicd loaded and
     calls, so a test can read and replace what is in it."""
-    git_cicd.load_adapter(kind, name)
-    return git_cicd._ADAPTER_MODULES[kind, name]
+    git_cicd.ADAPTERS[kind].load(name, **given)
+    return git_cicd.ADAPTERS[kind].modules[name, name]
 
 
 github_actions = adapter_module("runner", "github-actions")
 github_host = adapter_module("host", "github.com")
+github_facts = adapter_module("facts", "github.com",
+                              access=github_host.ADAPTER)
+
+
+
+def answering(transport):
+    """A stand-in for github_facts.github_transport made of `transport`, a
+    function of the whole address and the headers that raises what cannot be
+    reached."""
+    def get(path, token):
+        headers = github_host._github_headers(token)
+        try:
+            return transport(github_host.GITHUB_API + path, headers)
+        except OSError as e:
+            return None, git_cicd.hide(str(getattr(e, "reason", e)))
+    return get
+
+
+def answering_query(query):
+    """The same for github_facts.github_query."""
+    return lambda token, variables: answering(
+        lambda url, headers: query(headers, variables))("", token)
+
 
 # The workflow templates of the GitHub Actions runner.
 WORKFLOW_TEMPLATES = ROOT / "runners" / "github-actions"
@@ -59,9 +82,20 @@ WORKFLOW_TEMPLATES = ROOT / "runners" / "github-actions"
 def register_host(monkeypatch, name, adapter):
     """Make `adapter` the one of the host `name`, as if its file were
     installed, for a test that needs a host of its own making."""
-    real = git_cicd.host_named
-    monkeypatch.setattr(git_cicd, "host_named", lambda host: adapter
-                        if host == name else real(host))
+    hosts = git_cicd.ADAPTERS["host"]
+    real = hosts.find
+    monkeypatch.setattr(hosts, "find", lambda host, stated=None: adapter
+                        if host == name else real(host, stated))
+
+
+def register_facts(monkeypatch, name, facts):
+    """Make `facts` the facts file of the host `name`, as if it and the host's
+    adapter were installed."""
+    real = git_cicd.facts_file
+    monkeypatch.setattr(git_cicd, "facts_file", lambda address, root=None: (
+        facts if (git_cicd.remote_location(address) or [""])[0] == name
+        else real(address, root)))
+
 
 # where git-vendored installs git-cicd in this repository
 INSTALLED_SCRIPT = REPO_ROOT / ".vendored" / "pkg" / "git-cicd" / "git-cicd"
@@ -149,11 +183,11 @@ class Repo:
         """Copy the script, what it loads and its adapters into the
         repository, as the installer does. Return the tool path relative to the root."""
         dest = self.path / rel
-        for adapters in ("runners", "hosts"):
+        for adapters in ("runners", "facts"):
             shutil.copytree(ROOT / adapters, dest / adapters,
                             dirs_exist_ok=True)
         shutil.copy2(SCRIPT, dest / "git-cicd")
-        shutil.copy2(COMMON, dest / "common.py")
+        adapter_cases.copy_shared(dest, "hosts")
         self.tool = dest / "git-cicd"
         return f"{rel}/git-cicd"
 

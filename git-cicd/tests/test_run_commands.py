@@ -152,6 +152,7 @@ def test_each_final_state(host, cicd, tmp_path, monkeypatch, trigger, job):
 
 def test_what_report_writes_is_what_is_posted(repo, host, cicd, tmp_path):
     file = tmp_path / "verdict.txt"
+    repo.git("remote", "add", "origin", "https://github.com/acme/web")
     git_cicd.write_verdict(str(repo.path), str(file), False,
                            "FAILED - 1 of 1 job needed", ["web:test"])
     assert cicd("post-status", "--trigger=merge", f"--head={SHA}",

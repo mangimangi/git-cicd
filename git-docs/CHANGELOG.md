@@ -2,6 +2,19 @@
 
 Releases of git-docs. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.7.0] - 2026-12-26
+
+### Changed
+- What is particular to a host is in a file of its own beside the tool, `hosts/github.com.py`, which the four packages share (gcd-7d65)
+- No host stands in for another: `publish` in a repository whose host has no adapter took GitHub's form of a token. It is refused, with the file that is missing (exit code 2) (gcd-7d65)
+- Where `origin` is a path, the branch does not get the file `.nojekyll`: nobody serves pages from there (gcd-7d65)
+
+### Added
+- `host` in the config: what the repository's own host is an instance of, by the name of an adapter, for a repository on an instance of its own of a known platform ([config.schema](templates/config.schema#/properties/host)) (gcd-7d65)
+
+### Fixed
+- `publish` did not know the default branch that the checkout knows when a branch or tag is named `origin/<branch>` (gcd-7d65)
+
 ## [0.6.1] - 2026-12-26
 
 ### Fixed

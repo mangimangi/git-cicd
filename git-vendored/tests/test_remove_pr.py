@@ -547,7 +547,7 @@ class TestSharedHelpers:
     def test_auth_env_with_a_malformed_count(self):
         env = rem.install._auth_env({"GIT_CONFIG_COUNT": "x",
                                      "GIT_CONFIG_PARAMETERS": "'a.b=c'"},
-                                    "", rem.install._auth_header("t"))
+                                    "", rem.install._auth_header("t", ""))
         assert env["GIT_CONFIG_COUNT"] == "2"
         assert env["GIT_CONFIG_KEY_0"] == "http.extraHeader"
         assert env["GIT_CONFIG_VALUE_0"] == ""

@@ -8,13 +8,13 @@ How to develop the packages `git-cicd/`, `git-vendored/`, `git-semver/` and `git
 |---|---|
 | `<package>/` | `README.md`, `docs/`, `CHANGELOG.md`, `VERSION`, `install.json`, `tests/`, and where it has them `git-host.requires.json` and `tests/bats/` |
 | `git-cicd/git-cicd` | the tool: the core, which names no platform |
-| `git-cicd/runners/`, `git-cicd/hosts/` | its adapters: a file for each runner, with its workflow templates, and for each host (`git-cicd/docs/platforms.md`) |
+| `git-cicd/runners/`, `git-cicd/facts/` | its own adapters: a file for each runner, with its workflow templates, and for each host how its settings are read (`git-cicd/docs/platforms.md`) |
 | `git-cicd/templates/` | the schemas and shipped job |
 | `git-vendored/templates/` | what it ships: the commands, the schema of `install.json`, the jobs and their scripts |
-| `git-semver/git-semver` | the tool: the core, and one host adapter |
-| `git-docs/git-docs` | the tool: the site's build and publish, and one host adapter |
+| `git-semver/git-semver` | the tool |
+| `git-docs/git-docs` | the tool: the site's build and publish |
 | `git-docs/templates/` | the config's schema, the shipped job with its setup, and the site's fonts |
-| `shared/` | `common.py`, the helpers several of the tools have in common, and its tests |
+| `shared/` | what several of the tools have in common, and its tests: `common.py`, the helpers and the loader of adapters; `hosts/`, a file for each host; `runners/`, what a tool needs to know of a run |
 | `ci/`, `<package>/ci/` | the job scripts, the upgrade check and its tests, the pytest plugin every suite loads |
 | `.vendored/` | the installed releases; in `configs/`, this repository's jobs (`git-cicd.json`), versions (`git-semver.json`) and site (`git-docs.json`) |
 | `.pearls/` | issues (`prl list`, `prl show <id>`), records and planning |
@@ -42,7 +42,8 @@ command or document is named there.
 A helper two programs need the same of is in `shared/common.py`, once; a test fails when a second program defines it.
 Every package's `install.json` copies the file, so a change to it raises the version of all four. A tool names what it
 takes from it at its top, below `load_common`, whose lines are the same in every tool. What names a host or a platform is
-not put there.
+not put there, nor in any program: it is in the host's file under `shared/hosts/`, or the runner's, and each program
+declares the functions it needs of it. A test in each package fails when a program names one.
 
 ## Checking a change
 
@@ -66,8 +67,8 @@ ci/test.sh <suite>                                   # one suite: git-cicd, git-
 
 ## Writing tests
 
-- **Coverage is at least 99%** of lines, in total, for `git-cicd/git-cicd` with its adapters,
-  `git-docs/git-docs`, `ci/check-upgrade` and `shared/common.py`, and also per file
+- **Coverage is at least 99%** of lines, in total, for `git-cicd/git-cicd` with its own adapters,
+  `git-docs/git-docs`, `ci/check-upgrade` and `shared/` (`common.py` with the shared adapters), and also per file
   for git-vendored's and git-semver's scripts. A change adds its tests in the same pull request. A line is excluded
   only when no test can reach it, with the reason beside it.
 - **Tests run in parallel** and share nothing: no fixed temporary path, no listing of the shared one. A test that must

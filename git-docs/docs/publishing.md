@@ -78,9 +78,10 @@ runner of your own can. Otherwise run the same script from a workflow you write 
 
 ## What is particular to a host
 
-Publishing is git: a commit pushed to a branch. Two things around it differ from host to host. They are in one marked
-section of the file `git-docs`, the host adapter, registered in the table `HOSTS` by the host's name; a test fails when
-GitHub is named outside it.
+Publishing is git: a commit pushed to a branch. Two things around it differ from host to host. They are in a file by the
+host's name, `hosts/github.com.py` beside the tool, which
+[the four packages share](../../git-cicd/docs/platforms.md#adding-a-runner-or-a-host); a test fails when GitHub is named
+in the tool.
 
 | Function | What it gives | On GitHub |
 |---|---|---|
@@ -88,4 +89,6 @@ GitHub is named outside it.
 | `tokens` | the tokens the host's CI and command line keep in the environment, to keep them out of what is printed | `GITHUB_TOKEN`, `GH_TOKEN` |
 | `branch_files` | empty files the branch holds beside the site, for the host to serve it as it is | `.nojekyll` |
 
-A repository on a host without an adapter gets GitHub's form of each.
+`publish` in a repository on a host without such a file is refused, with the name of the file that is missing. When the
+host is an instance of a known platform, say so in [`host`](../templates/config.schema#/properties/host). An `origin` that
+is a path has no host: the site is pushed there as it is, without a token.

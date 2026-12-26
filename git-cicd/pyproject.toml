@@ -15,8 +15,9 @@ testpaths = ["tests"]
 # installed into temporary repositories (tests/conftest.py
 # Repo.install_tool); the absolute pattern matches both whatever the
 # subprocess's working directory is.
-include = ["*/git-cicd", "*/runners/github-actions.py",
-           "*/hosts/github.com.py"]
+# The host's adapter is shared/'s, and measured by its tests there.
+include = ["*/git-cicd", "*/git-cicd/runners/github-actions.py",
+           "*/cicd/runners/github-actions.py", "*/facts/github.com.py"]
 patch = ["subprocess"]
 parallel = true
 

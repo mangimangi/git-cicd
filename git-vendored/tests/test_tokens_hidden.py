@@ -254,9 +254,8 @@ def proposing(monkeypatch, commands):
 
     def answer(name):
         return lambda *args: (asked.append(args), answers[name])[1]
-    host = {**inst.HOSTS["github.com"], **{
-        name: answer(name) for name in answers if name != "asked"}}
-    monkeypatch.setitem(inst.HOSTS, "github.com", host)
+    for name in ("open_request", "update_request", "merge_request"):
+        monkeypatch.setitem(inst.HOSTS.load("github.com"), name, answer(name))
     monkeypatch.setattr(inst, "get_pr_metadata", lambda *args: {
         "branch": "b", "title": "t", "body": "", "automerge": True})
     monkeypatch.setattr(inst, "staged_workflow_files", lambda: [])

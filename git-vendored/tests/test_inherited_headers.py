@@ -169,8 +169,8 @@ class TestPush:
                    [f"basic {_basic(SENTINEL)}".lower()] for h in seen)
         assert SENTINEL not in result.stderr
 
-    def test_push_url_falls_back_to_github(self, checkout):
-        assert inst._push_url() == "https://github.com/"
+    def test_without_an_origin_there_is_no_address(self, checkout):
+        assert inst._push_url() == "" == inst.origin_address()
 
     def test_push_url_is_origins(self, checkout):
         subprocess.run(["git", "remote", "add", "origin",

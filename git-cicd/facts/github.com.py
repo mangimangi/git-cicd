@@ -1,227 +1,31 @@
-"""The host adapter for github.com: where the repository lives.
+"""The host facts of github.com: how each setting that `git-cicd workspace
+check` compares is read there.
 
-The API (starting a run, reading settings), the commit status, and the form a
-token takes in git over https. git-cicd loads this file by its name, the host
-in a repository's address, and calls it through ADAPTER, at the end; what each
-function is given and returns is written in git-cicd (INTERFACE). It uses the
-standard library, and of git-cicd one function, which the loader gives it:
-hide(text, *tokens) returns a text without any token, for one that is cut.
+git-cicd alone has this file. It is beside its host adapter, hosts/github.com.py,
+and not in it: the other tools take that file and read no setting. It has no
+client of its own: every request goes through the host adapter's `request`,
+which the loader gives it with the rest of what it uses:
 
-There is one client: every request goes through http_send (the one boundary
-tests replace; the suite refuses every connection), and every failed
-request is reported as one PlatformError carrying the HTTP status (None:
-the host could not be reached) and the host's message, from which
-github_start_run makes its reason and the reader its own. It reads no token
-itself: each comes as (the variable's name, its value), the name for
-messages.
+  access             the functions of the host adapter for the same host
+  hide(text, *tokens) a text without any token, for one that is cut
+
+Each reader reads one fact for a repository through the REST API (GET
+requests), authenticated with the token github_read_fact is given when it has a
+value, and returns the fact in the vocabulary's neutral form or raises
+_GitHubUnknown(reason). It decides nothing: the comparison is the check's. The
+merge settings, which the REST answer leaves out for a token that may only
+read, are then asked of the GraphQL API: one fixed query, a POST that changes
+nothing.
 """
 
 import inspect
 import json
-import os
 import re
-import urllib.error
 import urllib.parse
-import urllib.request
 from dataclasses import dataclass
-
-GITHUB_HOST = "github.com"
-GITHUB_API = "https://api.github.com"
-
-
-class PlatformError(Exception):
-    """A request to the platform failed: `status` is the HTTP status it
-    answered (None when the host could not be reached) and `message` the
-    host's message (or why it could not be reached). It does not leave the
-    adapter. `reason` is the message too, as for a network error."""
-
-    def __init__(self, host, status, message):
-        self.host = host
-        self.status = status
-        self.message = message
-        self.reason = message
-        if status is None:
-            text = f"could not reach {host}: {message}"
-        else:
-            text = f"{host} answered HTTP {status}" + (
-                f" ({host} said: {message})" if message else "")
-        super().__init__(text)
-
-
-def http_send(method, url, headers, body, timeout=60):
-    """The one boundary through which git-cicd makes a request to the
-    platform (standard library only): (status, response text); an error
-    answer is returned like any other. Raises PlatformError (status None)
-    when the host cannot be reached. Tests replace it (start's) or
-    github_transport and github_query (the reader's), and the suite refuses
-    every connection."""
-    req = urllib.request.Request(url, data=body, headers=headers,
-                                 method=method)
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return resp.status, resp.read().decode("utf-8", "replace")
-    except urllib.error.HTTPError as e:
-        return e.code, e.read().decode("utf-8", "replace")
-    except (urllib.error.URLError, OSError, ValueError) as e:
-        # ValueError: a token that is no header, which the message quotes
-        reason = hide(str(getattr(e, "reason", e)))
-        host = urllib.parse.urlsplit(url).hostname
-        raise PlatformError(host, None, reason) from None
-
-
-def _github_message(text):
-    """The "message" of the host's answer: its JSON's "message", or the
-    start of a text that is not JSON (without a token before the cut, which
-    could leave a part)."""
-    if isinstance(text, bytes):
-        text = text.decode("utf-8", "replace")
-    try:
-        data = json.loads(text)
-    except ValueError:
-        return hide(text).strip()[:200]
-    return str(data.get("message", "")) if isinstance(data, dict) else ""
-
-
-def github_failure(status, text):
-    """The answer `status`, `text` (not a success) as a PlatformError."""
-    return PlatformError(GITHUB_HOST, status, _github_message(text))
-
-
-# ── Starting a manual run ───────────────────────────────────────────────────
-
-# POST, with the job's manual workflow file by name: the workflow_dispatch
-# event. `return_run_details` asks for the run's id and link in the answer
-# (200); without them GitHub answers 204.
-GITHUB_DISPATCH_PATH = "/repos/{path}/actions/workflows/{workflow}/dispatches"
-# The token's permission, in GitHub's words.
-GITHUB_PERMISSION = ('the repository permission "Actions: Read and write" '
-                     "(a fine-grained token) or the repo scope (a classic "
-                     "token)")
-
-
-def github_start_run(path, job, file, branch, inputs, token):
-    """The interface's start: dispatch the job's manual workflow `file` on
-    `branch` with `inputs` as its form."""
-    if path.count("/") != 1:
-        return None, (f"{GITHUB_HOST}/{path} is not a repository URL "
-                      f"(expected {GITHUB_HOST}/<owner>/<repo>)")
-    token_name, value = token
-    url = GITHUB_API + GITHUB_DISPATCH_PATH.format(
-        path=path, workflow=os.path.basename(file))
-    body = json.dumps({"ref": branch, "inputs": inputs,
-                       "return_run_details": True}).encode()
-    headers = {"Accept": "application/vnd.github+json",
-               "Authorization": f"Bearer {value}",
-               "Content-Type": "application/json",
-               "User-Agent": "git-cicd",
-               "X-GitHub-Api-Version": "2022-11-28"}
-    try:
-        status, text = http_send("POST", url, headers, body)
-    except PlatformError as e:
-        return None, str(e)
-    where = f"{GITHUB_HOST}/{path}"
-    if status in (200, 201, 204):
-        try:
-            data = json.loads(text) if text.strip() else {}
-        except ValueError:
-            data = {}
-        watch = data.get("html_url") if isinstance(data, dict) else None
-        return (watch if isinstance(watch, str) and watch else None), None
-    message = github_failure(status, text).message
-    said = f" ({GITHUB_HOST} said: {message})" if message else ""
-    if status == 401:
-        return None, (f"{GITHUB_HOST} did not accept the token in "
-                      f"{token_name} (wrong or expired){said}")
-    if status == 403:
-        return None, (f"the token may not start runs in {where}: it needs "
-                      f"{GITHUB_PERMISSION} on {where}{said}")
-    if status == 404:
-        return None, (
-            f"{where} has no manual workflow for the job {job} "
-            f"({file}): the job may not allow manual "
-            "runs (it says \"manual\": false, or there is no such job); a "
-            "token that cannot see a private repository gets the same "
-            f"answer{said}")
-    if status == 422:
-        return None, (f"{GITHUB_HOST} refused to start {job} in {where} "
-                      f"on {branch}: {message or 'no reason given'} (an "
-                      "input the workflow does not take, a value it "
-                      "refuses, or a branch it does not have)")
-    return None, (f"{GITHUB_HOST} answered HTTP {status} when asked to "
-                  f"start {job} in {where}{said}")
-
-
-# ── What a run asks: the status, open pull requests, a role ─────────────────
-
-def github_read(path, what, token):
-    """The interface's read: GET /repos/<path>/<what>."""
-    try:
-        status, text = http_send(
-            "GET", f"{GITHUB_API}/repos/{path}/{what}",
-            _github_headers(token[1]), None, timeout=GITHUB_TIMEOUT)
-    except PlatformError as e:
-        return None, str(e)
-    if status != 200:
-        return None, str(github_failure(status, text))
-    try:
-        return json.loads(text), None
-    except ValueError:
-        return None, f"{GITHUB_HOST}'s answer is not JSON"
-
-
-def github_set_status(path, commit, name, state, description, link, token):
-    """The interface's set_status: a commit status, `name` its context."""
-    body = json.dumps({"state": state, "context": name,
-                       "description": description,
-                       "target_url": link}).encode()
-    try:
-        status, text = http_send(
-            "POST", f"{GITHUB_API}/repos/{path}/statuses/{commit}",
-            dict(_github_headers(token[1]),
-                 **{"Content-Type": "application/json"}), body,
-            timeout=GITHUB_TIMEOUT)
-    except PlatformError as e:
-        return str(e)
-    return None if status == 201 else str(github_failure(status, text))
-
-
-def github_open_request(path, commit, token):
-    """The interface's open_request. The listing also names closed pull
-    requests, and open ones that only contain the commit."""
-    pulls, reason = github_read(path, f"commits/{commit}/pulls", token)
-    if reason:
-        return None, reason
-    if not isinstance(pulls, list):
-        return None, f"{GITHUB_HOST}'s answer is not a list"
-    return any(p["state"] == "open" and p["head"]["sha"] == commit
-               for p in pulls), None
-
-
-def github_role(path, person, token):
-    """The interface's role: the person's repository permission."""
-    who = urllib.parse.quote(person, safe="")
-    answer, reason = github_read(path, f"collaborators/{who}/permission",
-                                 token)
-    if reason:
-        return None, reason
-    role = answer.get("permission") if isinstance(answer, dict) else None
-    return (role, None) if isinstance(role, str) else (
-        None, f"{GITHUB_HOST}'s answer names no permission")
-
-
-# ── Reading host facts (workspace check) ───────────────────────────────────
-#
-# Each function reads one fact for a repository on github.com through the
-# REST API (GET requests, through http_send), authenticated with the token
-# github_read_fact is given when it has a value, and returns the fact in the
-# vocabulary's neutral form or raises _GitHubUnknown(reason). It decides nothing: the comparison is the
-# check's. The merge settings, which the REST answer leaves out for a token
-# that may only read, are then asked of the GraphQL API: one fixed query, a
-# POST that changes nothing.
 
 GITHUB_PAGE = 100           # items per page
 GITHUB_MAX_PAGES = 20       # a listing longer than this is cut short
-GITHUB_TIMEOUT = 30
 
 # What a token needs to read each fact. The reader's docstring says what is
 # read; `git-cicd docs` prints both (github_facts).
@@ -263,30 +67,18 @@ GITHUB_MERGE_QUERY = (
 GITHUB_ROLES = {2: "maintain", 4: "write", 5: "admin"}
 
 
-def github_transport(url, headers):
-    """GET `url`; return (status, body). The reader's requests, all but the
-    merge settings' query, go through here to http_send (tests replace
-    this)."""
-    return http_send("GET", url, headers, None, timeout=GITHUB_TIMEOUT)
+def github_transport(path, token):
+    """GET an API path; return (status, body), or (None, why the host could not
+    be reached). The reader's requests, all but the merge settings' query, go
+    through here (tests replace this)."""
+    return access["request"]("GET", path, token)
 
 
-def github_query(headers, variables):
+def github_query(token, variables):
     """Ask GraphQL for the merge settings (GITHUB_MERGE_QUERY, a read);
-    return (status, body). Tests replace this."""
-    body = json.dumps({"query": GITHUB_MERGE_QUERY,
-                       "variables": variables}).encode()
-    return http_send("POST", f"{GITHUB_API}/graphql", headers, body,
-                     timeout=GITHUB_TIMEOUT)
-
-
-def _github_headers(token):
-    """The reader's headers, with the token's value when it has one."""
-    headers = {"Accept": "application/vnd.github+json",
-               "X-GitHub-Api-Version": "2022-11-28",
-               "User-Agent": "git-cicd"}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    return headers
+    return as github_transport does. Tests replace this."""
+    return access["request"]("POST", "/graphql", token, {
+        "query": GITHUB_MERGE_QUERY, "variables": variables})
 
 
 class _GitHubUnknown(Exception):
@@ -301,12 +93,12 @@ class GitHub:
         self.token_name, self.token = token
         self.matches = matches
         self.cache = {}
-        path = github_repository_path(url)
+        path = access["repository_path"](url)
         if path is None:
             raise _GitHubUnknown(
                 f"{url} does not name an owner and a repository")
-        self.path = path
-        self.base = f"{GITHUB_API}/repos/{path}"
+        self.owner, self.name = path.split("/")
+        self.base = f"/repos/{urllib.parse.quote(path)}"
         self.asked = None       # what GraphQL answered, once asked
 
     def said(self, text):
@@ -322,23 +114,18 @@ class GitHub:
         other failure is unknown too, with a reason. `fact` None: the reason
         is what the host answered, naming no permission.
         """
-        url = path if path.startswith("https://") else self.base + path
-        if url not in self.cache:
-            try:
-                status, body = github_transport(
-                    url, _github_headers(self.token))
-            except (PlatformError, OSError, ValueError) as exc:
-                reason = getattr(exc, "reason", exc)
-                raise _GitHubUnknown(
-                    f"the host could not be reached reading {what}: "
-                    f"{reason}") from None
-            self.cache[url] = (status, body)
-        status, body = self.cache[url]
-        failure = None if status == 200 else github_failure(status, body)
-        if status == 404 and ok_404:
-            return GitHubNotFound(failure.message)
-        if failure and fact is None:
-            raise _GitHubUnknown(self.said(failure))
+        if path not in self.cache:
+            self.cache[path] = github_transport(self.base + path, self.token)
+        status, body = self.cache[path]
+        if status is None:
+            raise _GitHubUnknown(f"the host could not be reached reading "
+                                 f"{what}: {body}")
+        if status != 200:
+            message, whole = access["refusal"](status, body)
+            if status == 404 and ok_404:
+                return GitHubNotFound(message)
+            if fact is None:
+                raise _GitHubUnknown(self.said(whole))
         if status in (401, 403, 404):
             raise _GitHubUnknown(
                 f"the token may not read {what} (HTTP {status}): it needs "
@@ -387,15 +174,13 @@ class GitHub:
         if not self.token:
             return {}, (f"was not asked (it takes a token, and "
                         f"{self.token_name} is not set)")
-        owner, name = map(urllib.parse.unquote, self.path.split("/"))
-        try:
-            status, body = github_query(_github_headers(self.token),
-                                        {"owner": owner, "name": name})
-        except (PlatformError, OSError, ValueError) as exc:
-            return {}, ("could not be reached: "
-                        + self.said(getattr(exc, "reason", exc)))
+        status, body = github_query(self.token, {"owner": self.owner,
+                                                 "name": self.name})
+        if status is None:
+            return {}, f"could not be reached: {self.said(body)}"
         if status != 200:
-            return {}, f"failed: {self.said(github_failure(status, body))}"
+            _, whole = access["refusal"](status, body)
+            return {}, f"failed: {self.said(whole)}"
         try:
             answer = json.loads(body)
         except ValueError:
@@ -420,24 +205,7 @@ class GitHubNotFound:
     message: str
 
 
-def github_repository_path(url):
-    """owner/name from a github.com URL, or None."""
-    if "://" in url:
-        path = urllib.parse.urlsplit(url).path
-    else:
-        path = url.split(":", 1)[1] if ":" in url else ""
-    path = path.strip("/")
-    if path.endswith(".git"):
-        path = path[:-4]
-    parts = path.split("/")
-    if len(parts) != 2 or not all(parts):
-        return None
-    return "/".join(urllib.parse.quote(p, safe="") for p in parts)
-
-
 _GITHUB_CLIENTS = {}
-
-
 GITHUB_FACTS = {}
 
 
@@ -450,8 +218,10 @@ def _github_fact(fact):
 
 
 def github_read_fact(url, fact, scope, token, matches):
-    """The interface's read_fact: ask the fact's reader, with one client per
-    repository, and return the _GitHubUnknown it raises as the reason."""
+    """read_fact: given a repository's address, a fact of the workspace
+    vocabulary, its scope, a token (name, value) and a function (pattern,
+    name) -> bool, asks the fact's reader, with one client per repository;
+    returns (the fact's value, None), or (None, why it is unknown)."""
     if fact not in GITHUB_FACTS:
         return None, f"the host adapter cannot read {fact}"
     try:
@@ -897,62 +667,15 @@ a plain name, and do not exclude it. The strictest rule is reported."""
 
 
 def github_facts():
-    """The interface's facts: each reader's docstring and GITHUB_NEEDS."""
+    """facts: given nothing, returns how read_fact reads the host: (what holds
+    for every fact, {fact: (what is read, the permission it needs)}), from
+    each reader's docstring and GITHUB_NEEDS."""
     return GITHUB_FACTS_ABOUT, {
         fact: (" ".join(inspect.getdoc(reader).split()), GITHUB_NEEDS[fact])
         for fact, reader in GITHUB_FACTS.items()}
 
 
-# ── The commit status and git over https ────────────────────────────────────
-
-
-STATUS_DESCRIPTION_MAX = 140  # GitHub's limit on a commit status description
-
-
-def status_description(verdict, failed=()):
-    """The verdict line as a commit status description: one line, at most
-    STATUS_DESCRIPTION_MAX characters. When jobs failed, their names come
-    first (`FAILED - failed: test, lint; <the rest of the verdict>`), as
-    many as fit and `+N more` for the rest, so a reader of the status finds
-    each failed job's row by `<repo>:<job>`; the rest of the verdict is
-    shortened first."""
-    text = " ".join(str(verdict).split())
-    if failed:
-        word, _, rest = text.partition(" - ")
-        shown = list(failed)
-        while True:
-            more = len(failed) - len(shown)
-            names = ", ".join(shown) + (f" +{more} more" if more else "")
-            head = f"{word} - failed: {names}"
-            if len(head) <= STATUS_DESCRIPTION_MAX or len(shown) <= 1:
-                break
-            shown.pop()
-        text = head + (f"; {rest}" if rest else "")
-    if len(text) > STATUS_DESCRIPTION_MAX:
-        text = text[:STATUS_DESCRIPTION_MAX - 3].rstrip() + "..."
-    return text
-
-
-def github_status(passed, verdict, failed):
-    """The interface's status: a commit status's state and description."""
-    state = {None: "pending", True: "success"}.get(passed, "failure")
-    return state, status_description(verdict, failed)
-
-
-def github_credentials(token):
-    """The interface's credentials: any token is the password of the user
-    x-access-token."""
-    return f"x-access-token:{token}"
-
-
 ADAPTER = {
-    "start": github_start_run,
     "read_fact": github_read_fact,
     "facts": github_facts,
-    "status": github_status,
-    "credentials": github_credentials,
-    "read": github_read,
-    "set_status": github_set_status,
-    "open_request": github_open_request,
-    "role": github_role,
 }

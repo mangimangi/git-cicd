@@ -12,7 +12,7 @@ import urllib.request
 
 import pytest
 
-from tests.conftest import git_cicd, github_host, register_host
+from tests.conftest import git_cicd, github_facts, github_host
 
 # Made up; its / + and = are what an address percent-encodes.
 TOKEN = "made/up+token=0123456789"
@@ -76,12 +76,17 @@ def test_every_secret_a_run_holds_is_hidden(variable, monkeypatch):
     clean(git_cicd.hide("\n".join(FORMS.values())))
 
 
+def test_the_token_of_the_hosts_command_line_is_hidden(monkeypatch):
+    """git-cicd did not know its name until 0.30.1; the other tools did."""
+    monkeypatch.setenv("GH_TOKEN", "a-made-up-shell-token")
+    assert git_cicd.hide("said a-made-up-shell-token") == "said ***"
+
+
 def test_an_adapter_that_cannot_be_loaded_leaves_the_others(monkeypatch):
-    real = git_cicd.installed_adapters
-    monkeypatch.setattr(git_cicd, "installed_adapters",
-                        lambda kind: [*real(kind), "broken"])
-    monkeypatch.setattr(git_cicd, "_ADAPTER_MODULES",
-                        dict(git_cicd._ADAPTER_MODULES))
+    for kind in ("runner", "host"):
+        adapters = git_cicd.ADAPTERS[kind]
+        names = [*adapters.names(), "broken"]
+        monkeypatch.setattr(adapters, "names", lambda names=names: names)
     clean(git_cicd.hide(SAID))
 
 
@@ -156,7 +161,7 @@ def test_the_default_branch_cannot_be_read(repo, monkeypatch, form, this_repo):
     with pytest.raises(git_cicd.StartError) as e:
         git_cicd.default_branch(
             str(repo.path), f"https://me:{TOKEN}@github.com/o/r", this_repo,
-            TOKEN)
+            TOKEN, github_host.ADAPTER["credentials"])
     assert not [left for left in LEFT if left in str(e.value).lower()]
     assert "fatal: " in str(e.value)
 
@@ -177,6 +182,7 @@ def test_the_verdict_on_a_config_that_is_wrong(repo, monkeypatch, capsys,
                                                trigger, form):
     """The commit status holds the config's errors, cut at 140 characters; it
     is written to a file by one command, and posted and printed by another."""
+    repo.git("remote", "add", "origin", "https://github.com/o/r")
     head = repo.commit("init")
     decisions, verdict = repo.path / "decisions", repo.path / "verdict"
     decisions.write_text(json.dumps(
@@ -184,10 +190,10 @@ def test_the_verdict_on_a_config_that_is_wrong(repo, monkeypatch, capsys,
     given = ["--decisions", str(decisions)] if trigger == "cron" else \
         ["--head", head]
     posted = []
-    monkeypatch.setattr(git_cicd, "current_run", lambda: (
+    monkeypatch.setattr(git_cicd, "current_run", lambda root: (
         {"job": "report", "link": "l"},
-        {**git_cicd.host_named("github.com"),
-         "open_request": lambda *args: (False, None),
+        {**github_host.ADAPTER,
+         "has_request": lambda *args: (False, None),
          "set_status": lambda *args: posted.append(args[4])},
         "o/r", ("GITHUB_TOKEN", "t")))
     for before in range(0, 130, 13):
@@ -207,7 +213,7 @@ def test_the_verdict_on_a_config_that_is_wrong(repo, monkeypatch, capsys,
 
 def test_a_status_is_posted_without_it(monkeypatch, capsys):
     posted = []
-    monkeypatch.setattr(git_cicd, "current_run", lambda: (
+    monkeypatch.setattr(git_cicd, "current_run", lambda root: (
         {"job": "report", "link": "l"},
         {"status": None, "set_status": lambda *args: posted.append(args[4])},
         "o/r", ("GITHUB_TOKEN", TOKEN)))
@@ -244,7 +250,7 @@ def test_an_address_start_refuses(repo, capsys, repo_url):
         said = "".join(capsys.readouterr())
         assert "names no host" in said or "cannot start a run in" in said
         assert not [left for left in LEFT if left in said.lower()], said
-    assert not [left for left in LEFT if left in git_cicd.adapter_for(
+    assert not [left for left in LEFT if left in git_cicd.facts_file(
         f"{TOKEN}/r").reason.lower()]
 
 
@@ -275,7 +281,7 @@ def test_no_part_of_a_token_is_left_by_a_cut(monkeypatch, capsys):
         500, "x" * 190 + TOKEN))
     code, said = start(capsys)
     assert code == 1 and TOKEN[:5] not in clean(said)
-    client = github_host.GitHub("https://github.com/o/r", ("NAME", TOKEN),
+    client = github_facts.GitHub("https://github.com/o/r", ("NAME", TOKEN),
                                 None)
     assert TOKEN[:5] not in client.said("x" * 195 + TOKEN)
     clean(client.said(FORMS["basic"]))
@@ -298,7 +304,7 @@ def test_a_token_that_is_no_header(monkeypatch, capsys):
 def test_an_error_of_a_run(monkeypatch, capsys):
     host = {"role": lambda *args: (None, SAID)}
     monkeypatch.setenv("CICD_ACTOR", "sam")
-    monkeypatch.setattr(git_cicd, "current_run", lambda: (
+    monkeypatch.setattr(git_cicd, "current_run", lambda root: (
         {}, host, "o/r", ("GITHUB_TOKEN", TOKEN)))
     assert git_cicd.main(["read-role"]) == 1
     clean(capsys.readouterr().err)
@@ -344,14 +350,13 @@ def test_a_fact_that_cannot_be_read(monkeypatch):
     for read in (fails, lambda *args: (None, SAID)):
         clean(git_cicd.read_fact({"read_fact": read}, repository,
                                  "site.served", None).reason)
-    register_host(monkeypatch, "forge.example", None)
-    assert READ not in git_cicd.adapter_for(URL).reason
+    assert READ not in git_cicd.facts_file(URL).reason
 
 
 def test_a_note_and_a_workspace_file_that_is_wrong(workspace, monkeypatch,
                                                    capsys, tmp_path):
     monkeypatch.setattr(git_cicd, "policy_notes", lambda policy: [SAID])
-    monkeypatch.setattr(git_cicd, "check_repository", lambda policy, repo:
+    monkeypatch.setattr(git_cicd, "check_repository", lambda policy, repo, root:
                         git_cicd.RepositoryReport(repo, [], [SAID], [SAID]))
     git_cicd.main(["workspace", "check", *workspace])
     clean(capsys.readouterr().out)

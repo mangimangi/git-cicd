@@ -36,12 +36,12 @@ def test_a_full_config(repo):
                    commands=[["ci/reference.sh", "--x"], ["sh"]],
                    documents=["tool/README.md"])
     repo.config(docs(out="build/site", intro="Tools under `.vendored/`.",
-                     flow=flow, branch="site/v1.x",
+                     flow=flow, branch="site/v1.x", host="github.com",
                      packages=[full]))
     assert git_docs.load_config(str(repo.path)) == {
         "title": "My tools", "intro": "Tools under `.vendored/`.",
         "flow": flow, "packages": [full], "out": "build/site",
-        "branch": "site/v1.x"}
+        "branch": "site/v1.x", "host": "github.com"}
 
 
 def test_the_defaults(repo):
@@ -50,7 +50,7 @@ def test_the_defaults(repo):
         "title": "My tools", "intro": None, "flow": [],
         "packages": [package(version_file=None, schemas=[], commands=[],
                              documents=[])],
-        "out": "_site", "branch": "gh-pages"}
+        "out": "_site", "branch": "gh-pages", "host": None}
 
 
 STEP = {"label": "Change", "text": "It opens."}
@@ -96,9 +96,9 @@ def test_branch_refused(repo, branch):
 
 @pytest.mark.parametrize("config,expected", [
     ([], "config: the top level must be an object (title, intro, flow, "
-     "packages, out, branch)"),
+     "packages, out, branch, host)"),
     (docs(extra=1), "config: unknown field extra (allowed: title, "
-     "intro, flow, packages, out, branch)"),
+     "intro, flow, packages, out, branch, host)"),
     (without("title"), "config: missing required field title"),
     (docs(title=""), "config: title must be a non-empty line of text"),
     (docs(title="a\nb"), "config: title must be a non-empty line"),

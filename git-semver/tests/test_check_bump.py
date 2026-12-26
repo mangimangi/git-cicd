@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 import git_semver
+from tests.hosted import on_the_host
 
 ROOT = Path(__file__).parent.parent
 GIT_SEMVER = str(ROOT / "git-semver")
@@ -496,7 +497,7 @@ class TestCheckBumpFix:
         commit(pr_repo)
         run_check(capsys, base="main", fix=True)
         assert g(pr_repo, "log", "-1", "--format=%ae") == \
-            git_semver.HOSTS["github.com"]["identity"]()[1]
+            "git-semver@invalid"  # its origin is a path
 
 
 FAKE_TOKEN = "ghp_FAKEfake0123456789abcdefABCDEF012345"
@@ -506,10 +507,12 @@ FAKE_BASIC = base64.b64encode(
 
 @pytest.fixture
 def origin_pr(pr_repo, tmp_path_factory, monkeypatch):
-    """pr_repo with an unbumped change on `pr`, pushed to a bare `origin`."""
+    """pr_repo with an unbumped change on `pr`, pushed to `origin`, a bare
+    repository that has the host's address."""
     bare = tmp_path_factory.mktemp("origin") / "origin.git"
     g(pr_repo, "init", "-q", "--bare", str(bare))
     g(pr_repo, "remote", "add", "origin", str(bare))
+    on_the_host(pr_repo, bare)
     write(pr_repo, "src/app.py", "b\n")
     commit(pr_repo, "feat: change app")
     g(pr_repo, "push", "-q", "origin", "main", "pr")

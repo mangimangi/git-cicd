@@ -20,6 +20,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import adapter_cases
 import pytest
 
 from conftest import GIT_ISOLATION_ENV, REPO_ROOT, with_coverage_env
@@ -218,10 +219,10 @@ def _generated(tmp_path, include=INCLUDE):
     installer puts it (generate writes the copy's own path)."""
     repo = _scratch(tmp_path, _jobs(), include)
     tool = repo / ".vendored" / "pkg" / "git-cicd"
-    for adapters in ("runners", "hosts"):
+    for adapters in ("runners", "facts"):
         shutil.copytree(GIT_CICD.parent / adapters, tool / adapters)
     shutil.copy2(GIT_CICD, tool / "git-cicd")
-    shutil.copy2(REPO_ROOT / "shared" / "common.py", tool)
+    adapter_cases.copy_shared(tool, "hosts")
     (repo / ".vendored" / "configs" / "git-cicd.json").write_text(json.dumps(
         {"repository": "medici", "jobs": {}, "include": include}))
     env = with_coverage_env({**os.environ, **GIT_ISOLATION_ENV})
