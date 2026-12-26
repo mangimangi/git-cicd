@@ -30,7 +30,6 @@ Subcommands:
 """
 
 import argparse
-import base64
 import collections
 import difflib
 import fnmatch
@@ -92,7 +91,9 @@ _check_relpath = common.check_relpath
 _git_out = common.git_out
 remote_location = common.remote_location
 shown_url = common.shown_url
-git_config_env = common.git_config_env
+token_git_env = common.token_git_env
+token_forms = common.token_forms
+redact = common.redact
 _is_count = common.is_count
 compile_pattern = common.compile_pattern
 HelpFormatter = common.HelpFormatter
@@ -293,7 +294,9 @@ def installed_adapters(kind):
 def load_adapter(kind, name):
     """The adapter `name` of a kind (runner, host): the ADAPTER of its file,
     which must provide the functions of INTERFACE and no other. The file is
-    run once, from its text, so no bytecode is written into the repository."""
+    run once, from its text, so no bytecode is written into the repository.
+    It is given one function, `hide`, for a text it cuts short: a token has
+    to be out of it before the cut, which could leave a part of one."""
     if (kind, name) in _ADAPTER_MODULES:
         return _ADAPTER_MODULES[kind, name].ADAPTER
     installed = installed_adapters(kind)
@@ -303,6 +306,7 @@ def load_adapter(kind, name):
     path = os.path.join(adapter_directory(kind), f"{name}.py")
     module = types.ModuleType(name)
     module.__file__ = path
+    module.hide = hide
     try:
         with open(path, encoding="utf-8") as f:
             exec(compile(f.read(), path, "exec"), module.__dict__)
@@ -369,6 +373,47 @@ def host_adapter(url):
                              f"{adapter_directory('host')}")
         adapter = load_adapter("host", names[0])
     return adapter
+
+
+# ── Tokens in a text ────────────────────────────────────────────────────────
+#
+# What this tool prints or raises goes through `hide` where it holds what
+# another program or a host said, or an address: shared/common.py's `redact`,
+# with the tokens and the forms this tool hands out.
+
+# The user name git is given with a token it asks for (ASKPASS).
+ASKPASS_USER = "git-cicd"
+
+
+def usable_adapters(kind):
+    """The adapters of a kind that are loaded or can be. One that cannot be
+    has sent no token, and a text is hidden without it."""
+    found = []
+    loaded = {name for of, name in _ADAPTER_MODULES if of == kind}
+    for name in sorted(loaded.union(installed_adapters(kind))):
+        try:
+            found.append(load_adapter(kind, name))
+        except UsageError:
+            pass
+    return found
+
+
+def hidden_forms(env=None, *tokens):
+    """The forms (token_forms) of every documented secret and of the runner's
+    own that this process or `env` holds, and of `tokens`."""
+    names = [*DECLARABLE_SECRETS]
+    for runner in usable_adapters("runner"):
+        names += runner["words"]()["secrets"]
+    values = [held.get(name) for held in (os.environ, env or {})
+              for name in names]
+    return token_forms([*values, *tokens], [
+        lambda token: f"{ASKPASS_USER}:{token}",
+        *(host["credentials"] for host in usable_adapters("host"))])
+
+
+def hide(text, *tokens):
+    """`text` without any token this process holds, nor any of `tokens`."""
+    return redact(text, hidden_forms(None, *tokens))
 
 
 # ── Patterns ────────────────────────────────────────────────────────────────
@@ -1162,7 +1207,7 @@ def changed_files(root, base, head):
          f"{base_sha}...{head_sha}"],
         cwd=root, capture_output=True)
     if result.returncode != 0:
-        err = result.stderr.decode("utf-8", "replace").strip()
+        err = hide(result.stderr.decode("utf-8", "replace")).strip()
         return None, "git diff failed: " + (err.splitlines()[0] if err
                                               else f"exit {result.returncode}")
     out = result.stdout.decode("utf-8", "surrogateescape")
@@ -1178,7 +1223,7 @@ def tracked_files(root):
     result = subprocess.run(["git", "ls-files", "-z"], cwd=root,
                             capture_output=True)
     if result.returncode != 0:
-        why = result.stderr.decode("utf-8", "replace").split("\n")[0]
+        why = hide(result.stderr.decode("utf-8", "replace")).split("\n")[0]
         raise ConfigError([f"config: cannot list the tracked files: {why}"])
     out = result.stdout.decode("utf-8", "surrogateescape")
     return list(dict.fromkeys(f for f in out.split("\0") if f))
@@ -1902,25 +1947,17 @@ class _Excerpt:
         return out + [line for _, line in self.tail]
 
 
-def redact(text, env):
-    """Text with the value of every documented secret and of the runner's
-    own that env holds replaced by ***, so no value reaches a report."""
-    for name in DECLARABLE_SECRETS + runner_adapter()["words"]()["secrets"]:
-        value = env.get(name)
-        if value:
-            text = text.replace(value, "***")
-    return text
-
-
 def _run_script(argv, root, env, header):
     """Run one script directly (list argv, no shell), streaming its output
-    (stdout and stderr, in order) and keeping the excerpt the report shows
-    (_Excerpt). Return (exit_code or None, error or None, seconds, excerpt
+    (stdout and stderr, in order), without a token, and keeping the excerpt
+    the report shows (_Excerpt). Return (exit_code or None, error or None, seconds, excerpt
     lines)."""
     print(f"==> git-cicd: {header}", flush=True)
     sys.stderr.flush()
     start = time.monotonic()
     excerpt = _Excerpt()
+    # read before the script runs, which may replace the adapters
+    forms = hidden_forms(env)
     try:
         proc = subprocess.Popen(argv, cwd=root, env=env,
                                 stdout=subprocess.PIPE,
@@ -1931,6 +1968,9 @@ def _run_script(argv, root, env, header):
     else:
         out = getattr(sys.stdout, "buffer", None)
         for line in proc.stdout:
+            # surrogateescape: bytes that are no text are written as they are
+            line = redact(line.decode("utf-8", "surrogateescape"),
+                          forms).encode("utf-8", "surrogateescape")
             if out is not None:
                 out.write(line)
                 out.flush()
@@ -1940,7 +1980,7 @@ def _run_script(argv, root, env, header):
         proc.stdout.close()
         code, error = proc.wait(), None
     seconds = round(time.monotonic() - start, 3)
-    return code, error, seconds, [redact(t, env) for t in excerpt.lines()]
+    return code, error, seconds, excerpt.lines()
 
 
 def run_job(config, root, name, facts, setup=False, files=None):
@@ -2051,10 +2091,11 @@ def shared_runs(config, decision):
 
 
 def not_run_result(name, facts, error):
-    """The result of a job that could not be started at all."""
+    """The result of a job that could not be started at all; `error` may be
+    git's message."""
     return {"job": name, "target": facts["target"], "head": facts["head"],
             "state": COULD_NOT_RUN, "failed_step": None,
-            "exit_code": None, "error": error, "setup": None,
+            "exit_code": None, "error": hide(error), "setup": None,
             "added_setup": None,
             "setup_skipped": False, "absent_secrets": [], "steps": [],
             "seconds": 0.0}
@@ -2139,7 +2180,7 @@ def run_jobs(config, root, decision, results_dir, setup=False,
                                  files=files if isinstance(files, list)
                                  else None)
             except UsageError as e:
-                print(f"==> git-cicd: job {name}: {e}", flush=True)
+                print(hide(f"==> git-cicd: job {name}: {e}"), flush=True)
                 result = not_run_result(name, facts, str(e))
         with open(path, "w", encoding="utf-8") as f:
             json.dump(result, f, indent=2)
@@ -2660,7 +2701,8 @@ def format_markdown(rows, verdict, workflow_text, setup_note=False,
                     header="git-cicd report", notes=()):
     """The job summary: one row per job with its state, time, the runner job
     it ran in and the detail; then, for each job that failed, the lines of
-    its output that carry the failure and its last lines."""
+    its output that carry the failure and its last lines. It is written to the
+    run's page, not printed, so it is without a token here."""
     word = verdict.split(" ", 1)[0]
     lines = [f"## {VERDICT_STATUS}: {word}", "", f"**{_md(verdict)}**", "",
              _md(header), "",
@@ -2694,7 +2736,7 @@ def format_markdown(rows, verdict, workflow_text, setup_note=False,
                           "failure, and its last lines:", ""]
                 lines += _md_block(r["output"])
     lines += ["", f"Workflow: {_md(workflow_text)}", ""]
-    return "\n".join(lines)
+    return hide("\n".join(lines))
 
 
 def _workflow_text(root, workflow_ok):
@@ -3106,7 +3148,12 @@ def platform_token(name):
 
 
 class StartError(Exception):
-    """A run could not be started; the message says why in plain words."""
+    """A run could not be started; the message says why in plain words. It
+    may name an address or be the host's, so it is without a token however it
+    is made."""
+
+    def __init__(self, why):
+        super().__init__(hide(why))
 
 
 def parse_start_inputs(values):
@@ -3131,30 +3178,6 @@ _REFUSED_RE = re.compile(r"not found|Authentication failed|could not read "
                          r"(?:Username|Password)|returned error: 40[13]")
 
 
-def _basic(url, token):
-    """The token as HTTP basic credentials, in the form the host of `url`
-    takes (its adapter's `credentials`)."""
-    return base64.b64encode(
-        host_adapter(url)["credentials"](token).encode()).decode()
-
-
-def token_git_env(url, token):
-    """The environment that offers `token`, and nothing else, to `url` for
-    one git command: an http.<url>.extraHeader through GIT_CONFIG_COUNT,
-    never argv, a URL or a config file. An empty value first drops every
-    inherited header (a runner's checkout may leave one, which reads only
-    the repository the job runs in); GIT_CONFIG_PARAMETERS is read after these,
-    so it is dropped. Credential helpers and askpass are off, so a refused
-    token never makes git forget a credential a helper holds."""
-    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="",
-               LC_ALL="C")
-    env.pop("GIT_CONFIG_PARAMETERS", None)
-    header = f"http.{url}.extraHeader"
-    return git_config_env(env, [
-        ("credential.helper", ""), (header, ""),
-        (header, f"Authorization: Basic {_basic(url, token)}")])
-
-
 def default_branch(root, url, this_repo, token, read_token_set=False):
     """The target's default branch: for this repository its origin/HEAD
     when the checkout knows it, else what the remote's HEAD points at
@@ -3170,7 +3193,9 @@ def default_branch(root, url, this_repo, token, read_token_set=False):
     envs = [dict(os.environ, GIT_TERMINAL_PROMPT="0", LC_ALL="C")]
     offered = not this_repo and url.lower().startswith(TOKEN_SCHEMES)
     if offered:
-        envs.insert(0, token_git_env(url, token))
+        envs.insert(0, token_git_env(
+            f"http.{url}.extraHeader",
+            host_adapter(url)["credentials"](token)))
     failed = None
     for env in envs:
         result = subprocess.run(["git", "ls-remote", "--symref", url, "HEAD"],
@@ -3184,7 +3209,8 @@ def default_branch(root, url, this_repo, token, read_token_set=False):
             failed = result.stderr.strip()
         if not _REFUSED_RE.search(result.stderr):
             break
-    what = f"could not read the default branch of {shown_url(url)}"
+    what = hide("could not read the default branch of "
+                f"{shown_url(url)}", token)
     if offered and _REFUSED_RE.search(failed):
         raise StartError(
             f"{what}: the token in {START_TOKEN_ENV} cannot read this "
@@ -3192,8 +3218,7 @@ def default_branch(root, url, this_repo, token, read_token_set=False):
             + (f" ({READ_TOKEN_ENV} is set, but start uses only "
                f"{START_TOKEN_ENV})" if read_token_set else "")
             + "; pass --branch")
-    reason = failed.replace(url, shown_url(url)).replace(
-        _basic(url, token), "***").splitlines()
+    reason = hide(failed.replace(url, shown_url(url)), token).splitlines()
     raise StartError(what + (f" ({reason[-1]})" if reason else "")
                      + "; pass --branch")
 
@@ -3237,10 +3262,10 @@ def start_run(root, job, repo=None, branch=None, inputs=None):
         if why is not None:
             raise StartError(why)
     except StartError as e:
-        raise StartError(str(e).replace(token, "***")) from None
+        raise StartError(hide(str(e), token)) from None
     line = f"started {job} in {where} on {branch}"
-    return line + (f": {watch}" if watch else
-                   " (the host gave no link to the run)")
+    return hide(line + (f": {watch}" if watch else
+                        " (the host gave no link to the run)"), token)
 
 
 # ── Workspace: the repositories an owner manages ───────────────────────────
@@ -3731,20 +3756,12 @@ def adapter_for(url):
     none."""
     host = url_host(url)
     if host is None:
-        return Unknown(f"{shown_url(url)} names no host, so no host adapter "
-                       "can read its facts")
+        return Unknown(hide(f"{shown_url(url)} names no host, so no host "
+                            "adapter can read its facts"))
     adapter = host_named(host)
     if adapter is None:
         return Unknown(no_host_adapter(host))
     return adapter
-
-
-def scrub(text):
-    """`text` with the token's value (CICD_READ_TOKEN) replaced by ***."""
-    token = platform_token(READ_TOKEN_ENV)
-    if token:
-        text = text.replace(token, "***")
-    return text
 
 
 def read_fact(adapter, repository, fact, scope):
@@ -3755,23 +3772,23 @@ def read_fact(adapter, repository, fact, scope):
         value, why = adapter["read_fact"](
             repository.url, fact, scope,
             (READ_TOKEN_ENV, platform_token(READ_TOKEN_ENV)), glob_match)
-        return value if why is None else Unknown(scrub(why))
+        return value if why is None else Unknown(hide(why))
     except Exception as exc:  # an adapter's failure is an unknown, not a crash
-        return Unknown(scrub(f"the host adapter failed: {exc}"))
+        return Unknown(hide(f"the host adapter failed: {exc}"))
 
 
 # ── Gathering requirement files through git ────────────────────────────────
 
 class FetchError(Exception):
-    """A repository could not be read through git (message scrubbed)."""
+    """A repository could not be read through git; the message holds no token."""
 
 
-ASKPASS = """#!/bin/sh
+ASKPASS = f"""#!/bin/sh
 # Written by git-cicd workspace check for one fetch; removed with its
 # directory. The token is never in this file: it is read from git-cicd's
 # environment.
 case "$1" in
-    Username*) echo git-cicd ;;
+    Username*) echo {ASKPASS_USER} ;;
     *) printf '%s\\n' "$CICD_READ_TOKEN" ;;
 esac
 """
@@ -3839,8 +3856,8 @@ class Fetched:
                                 capture_output=True, check=False)
         if result.returncode != 0:
             message = git_message(result.stderr.decode(errors="replace"))
-            raise FetchError(scrub(message or
-                                   f"git exited {result.returncode}"))
+            raise FetchError(hide(message or
+                                  f"git exited {result.returncode}"))
         return result.stdout
 
     def paths(self):
@@ -4200,12 +4217,12 @@ def cmd_workspace_check(args, root):
                "repositories": [r.to_json() for r in reports]}
         if notes:
             out["notes"] = notes
-        print(scrub(json.dumps({**out, "exit": code}, indent=2)))
+        print(hide(json.dumps({**out, "exit": code}, indent=2)))
     else:
         for note in notes:
-            print(note)
+            print(hide(note))
         if not nothing:
-            sys.stdout.write(scrub(render_text(reports)))
+            sys.stdout.write(hide(render_text(reports)))
     return code
 
 
@@ -4214,19 +4231,22 @@ def cmd_workspace_list(args, root):
     if policy is None:
         return _workspace_fail(args, error)
     if args.json:
-        print(json.dumps({name: {"url": repo.url}
-                          for name, repo in policy.repositories.items()},
-                         indent=2))
+        # another program fetches these addresses: they stay as they are
+        print(redact(json.dumps({name: {"url": repo.url}
+                                 for name, repo in
+                                 policy.repositories.items()}, indent=2),
+                     hidden_forms(), addresses=False),
+              file=getattr(sys.stdout, "unhidden", sys.stdout))
     else:
         for name, repo in policy.repositories.items():
-            print(f"{name} {repo.url}")
+            print(hide(f"{name} {repo.url}"))
     return EXIT_OK
 
 
 def _workspace_fail(args, message):
     """A file or the command line is wrong: exit 2, with --json as an
     object too."""
-    message = scrub(message)
+    message = hide(message)
     print(f"git-cicd: {message}", file=sys.stderr)
     if args.json:
         print(json.dumps({"format": FORMAT, "repositories": [],
@@ -4364,14 +4384,17 @@ def verdict_status(root):
 
 def write_verdict(root, path, passed, verdict, failed=()):
     """Write the commit status state and description, one per line, for the
-    workflow step that sets the `Verdict / git-cicd:verdict` status."""
+    workflow step that sets the `Verdict / git-cicd:verdict` status. The host
+    adapter cuts the line, so a token is taken out of it first: it holds the
+    config's errors when the config is not valid."""
     if not path:
         return
     parent = os.path.dirname(path)
     if parent:
         os.makedirs(parent, exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
-        f.write("\n".join(verdict_status(root)(passed, verdict, failed))
+        f.write("\n".join(verdict_status(root)(
+            passed, hide(verdict), failed))
                 + "\n")
 
 
@@ -4393,7 +4416,7 @@ def write_cron_verdicts(root, path, verdicts):
     status = verdict_status(root)
     with open(path, "w", encoding="utf-8") as f:
         for sha, (passed, verdict, failed) in by_sha.items():
-            f.write("\t".join((sha, *status(passed, verdict, failed)))
+            f.write("\t".join((sha, *status(passed, hide(verdict), failed)))
                     + "\n")
 
 
@@ -4434,7 +4457,11 @@ QUEUE_POLL_SECONDS = 20
 
 
 class RunError(Exception):
-    """What a run asked of the host was not done; the message says why."""
+    """What a run asked of the host was not done; the message says why. It
+    may be the host's, so it is without a token however it is made."""
+
+    def __init__(self, why):
+        super().__init__(hide(why))
 
 
 def current_run():
@@ -4508,6 +4535,7 @@ def cmd_post_status(args, root):
                   + ("" if args.pending else
                      f"; this run's verdict is the {run['job']} check"))
             continue
+        description = hide(description)
         reason = reason or host["set_status"](
             path, sha, VERDICT_STATUS, state, description, run["link"], token)
         if reason:
@@ -5291,16 +5319,17 @@ def main(argv=None):
         return args.func(args, root)
     except ConfigError as e:
         for line in e.errors:
-            print(line, file=sys.stderr)
+            print(hide(line), file=sys.stderr)
         return 2
     except UsageError as e:
-        print(f"git-cicd: {e}", file=sys.stderr)
+        print(hide(f"git-cicd: {e}"), file=sys.stderr)
         return 2
     except RunError as e:
-        line = " ".join(redact(str(e), os.environ).split())
+        line = " ".join(hide(str(e)).split())
         print(f"git-cicd {args.command}: {line}", file=sys.stderr)
         return 1
 
 
 if __name__ == "__main__":
+    common.hide_output(hide)
     sys.exit(main())

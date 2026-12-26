@@ -34,7 +34,6 @@ Config: .vendored/configs/git-semver.json (see docs/config.md)
 """
 
 import argparse
-import base64
 import json
 import os
 import re
@@ -81,6 +80,8 @@ format_tag = common.format_tag
 HelpFormatter = common.HelpFormatter
 command_helps = common.command_helps
 help_epilog = common.help_epilog
+token_forms = common.token_forms
+redact = common.redact
 
 CONFIG_PATH = ".vendored/configs/git-semver.json"
 DEFAULT_VERSION_FILE = "VERSION"
@@ -113,6 +114,8 @@ class SemverError(Exception):
 # The host's (HOSTS: the host's name in an address -> its adapter):
 #
 #   credentials   given a token's value, returns the user:password git sends
+#   tokens        returns (the token of the run itself, the token a shell
+#                 holds for the host's command line), "" for one not set
 #   header_key    given an address, returns the git config key of the http
 #                 header that carries a token to its host: the key the host's
 #                 CI leaves its own token under
@@ -145,12 +148,28 @@ def host_adapter(address=""):
     return HOSTS.get(host_name(address)) or next(iter(HOSTS.values()))
 
 
+# The tokens a job may hold. git-semver pushes with the first.
+TOKEN_ENVS = ("CICD_WRITE_TOKEN", "CICD_READ_TOKEN")
+
+
+def hide(text):
+    """`text` without any token of this process, for what is printed or
+    raised of git's or a host's output, an address or a config."""
+    tokens = [os.environ.get(name) for name in TOKEN_ENVS]
+    for host in HOSTS.values():
+        tokens += host["tokens"]()
+    return redact(text, token_forms(
+        tokens, [host["credentials"] for host in HOSTS.values()]))
+
+
 def say(level, text):
-    """Print an error, a warning or a notice (`level`): the one way to.
+    """Print an error, a warning or a notice (`level`), without a token: the
+    one way to.
 
     In a run of a host's CI on stdout, in the form its page shows; anywhere
     else plainly on stderr, after what stdout holds already.
     """
+    text = hide(text)
     for host in HOSTS.values():
         if host["in_run"]():
             print(host["annotation"](level, text))
@@ -184,6 +203,11 @@ def github_credentials(token):
     """The interface's credentials: any token is the password of the user
     x-access-token."""
     return f"x-access-token:{token}"
+
+
+def github_tokens():
+    """The interface's tokens."""
+    return os.environ.get("GITHUB_TOKEN", ""), os.environ.get("GH_TOKEN", "")
 
 
 def github_header_key(address):
@@ -244,6 +268,7 @@ def github_annotation(level, text):
 
 HOSTS[GITHUB_HOST] = {
     "credentials": github_credentials,
+    "tokens": github_tokens,
     "header_key": github_header_key,
     "identity": github_identity,
     "has_page": github_has_page,
@@ -496,7 +521,7 @@ def git(*args, check=True, capture=True, env=None):
     )
     if check and result.returncode != 0:
         stderr = result.stderr.strip() if capture else ""
-        raise SemverError(f"git {' '.join(args)} failed: {stderr}")
+        raise SemverError(hide(f"git {' '.join(args)} failed: {stderr}"))
     return result
 
 
@@ -1192,40 +1217,14 @@ def require_no_override():
             f"({OVERRIDES_VAR} is set); run again without {OVERRIDES_VAR}")
 
 
-def basic_auth(token):
-    """`token` as the remote's host takes it in git's basic authorization."""
-    pair = host_adapter(remote_address())["credentials"](token)
-    return base64.b64encode(pair.encode()).decode()
-
-
-def token_git_env(token):
-    """An environment that gives git `token` for the remote's host and
-    nothing else.
-
-    The token travels as config in GIT_CONFIG_* variables, never on the
-    command line or in .git/config. The first, empty entry resets the header
-    a CI checkout persisted under the same key (with the run's own token,
-    whose pushes start no run), the second adds the token's.
-    """
+def push_env(token):
+    """The environment that gives git `token` for the remote's host and
+    nothing else, in the place of the header a CI checkout persisted there
+    (with the run's own token, whose pushes start no run)."""
     address = remote_address()
-    key = host_adapter(address)["header_key"](address)
-    env = dict(os.environ)
-    env.update({
-        "GIT_TERMINAL_PROMPT": "0",
-        "GIT_CONFIG_COUNT": "2",
-        "GIT_CONFIG_KEY_0": key,
-        "GIT_CONFIG_VALUE_0": "",
-        "GIT_CONFIG_KEY_1": key,
-        "GIT_CONFIG_VALUE_1": f"AUTHORIZATION: basic {basic_auth(token)}",
-    })
-    return env
-
-
-def redact(text, token):
-    """`text` with the token and its basic-auth form removed."""
-    for secret in (basic_auth(token), token):
-        text = text.replace(secret, "***")
-    return text
+    host = host_adapter(address)
+    return common.token_git_env(host["header_key"](address),
+                                host["credentials"](token))
 
 
 def is_release_branch(branch, target):
@@ -1248,7 +1247,7 @@ def push_refusal(token, source, target, head_sha, env):
                  check=False, env=env)
     if result.returncode != 0:
         return (f"cannot read {PUSH_REMOTE}: "
-                f"{redact(result.stderr.strip(), token)}")
+                f"{hide(result.stderr).strip()}")
     remote_sha = result.stdout.split("\t", 1)[0].strip()
     if not remote_sha:
         return (f"branch {source} is not on {PUSH_REMOTE} (a fork's branch "
@@ -1265,7 +1264,7 @@ def push_target(args):
               or os.environ.get("CICD_SOURCE_BRANCH", ""))
     target = (getattr(args, "target_branch", None)
               or os.environ.get("CICD_TARGET_BRANCH", ""))
-    env = token_git_env(token) if token else None
+    env = push_env(token) if token else None
     return token, source, target, env
 
 
@@ -1283,7 +1282,7 @@ def push_fix(raised, sha, args, reason):
     (None: push). Prints what happened; the token never appears in the
     output. Returns True when pushed.
     """
-    token, source, _, env = push_target(args)
+    _, source, _, env = push_target(args)
     if reason is None:
         result = git("push", PUSH_REMOTE, f"HEAD:refs/heads/{source}",
                      check=False, env=env)
@@ -1292,8 +1291,8 @@ def push_fix(raised, sha, args, reason):
             print(f"The pushed commit {sha} starts its own run; wait for "
                   "that one")
             return True
-        output = (result.stderr.strip() or result.stdout.strip())
-        reason = f"git push failed: {redact(output, token)}"
+        output = hide(result.stderr.strip() or result.stdout.strip())
+        reason = f"git push failed: {output}"
 
     print(f"Not pushing the bump: {reason}")
     print(f"Commit {sha} was made here and not pushed")
@@ -1477,7 +1476,7 @@ def make_release_pages(new, at_landed):
         has_page, why = host["has_page"](address, tag)
         if why is not None:
             raise SemverError(f"cannot tell whether {tag} has a release page "
-                              f"(the tag is pushed and stays): {why}")
+                              f"(the tag is pushed and stays): {hide(why)}")
         if has_page:
             print(f"{label}: {tag} is already released" if label
                   else f"{tag} already has a release page")
@@ -1488,7 +1487,7 @@ def make_release_pages(new, at_landed):
         if why is not None:
             raise SemverError(f"no release page for {tag} (the tag is pushed "
                               f"and stays; run release again at this commit "
-                              f"for the page): {why}")
+                              f"for the page): {hide(why)}")
         made.append(tag)
     return made
 
@@ -2054,4 +2053,5 @@ def main():
 
 
 if __name__ == "__main__":
+    common.hide_output(hide)
     main()
