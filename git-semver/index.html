@@ -22,7 +22,7 @@
 <p class="crumb"><a href="../index.html">git- tools</a> / package</p>
 <h1>git-semver</h1>
 <p class="sum">Tells a repository&#x27;s versions, raises them in a pull request and releases them on merge.</p>
-<div class="facts"><span class="pill solid" title="version">v0.17.1</span><span class="pill quiet" title="count">2 schemas</span><span class="pill quiet" title="count">4 references</span><span class="pill quiet" title="count">8 guides</span></div>
+<div class="facts"><span class="pill solid" title="version">v0.18.0</span><span class="pill quiet" title="count">2 schemas</span><span class="pill quiet" title="count">4 references</span><span class="pill quiet" title="count">8 guides</span></div>
 </div>
 <div class="cols">
 <aside class="toc" aria-label="On this page">
@@ -50,16 +50,13 @@
 <table class="fields">
 <thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
 <tbody>
-<tr id="git-semver-json.version_file"><td><code class="name">version_file</code></td><td><a href="#git-semver-json.version_file-2">version file</a></td><td><code>VERSION</code></td><td><p>The file that holds the version, and nothing else.</p>
+<tr id="git-semver-json.version_file"><td><code class="name">version_file</code></td><td><a href="#git-semver-json.version_file-2">version file</a></td><td><code>VERSION</code></td><td><p>The file that holds the version, and nothing else: X.Y.Z, three numbers without leading zeros.</p>
 </td></tr>
 <tr id="git-semver-json.files"><td><code class="name">files</code></td><td><a href="#git-semver-json.files-2">files</a></td><td><code>[]</code></td><td><p>The files whose change needs a higher version. Without any, check-bump skips the component.</p>
 </td></tr>
 <tr id="git-semver-json.updates"><td><code class="name">updates</code></td><td><a href="#git-semver-json.updates-2">updates</a></td><td><code>{}</code></td><td><p>Each file a bump writes the version into, by path, with how. The version file needs no entry.</p>
 </td></tr>
-<tr id="git-semver-json.changelog"><td><code class="name">changelog</code></td><td><a href="#git-semver-json.changelog-2">changelog</a> or boolean</td><td><code>true</code></td><td><p>The changelog a bump writes.</p>
-<ul class="values">
-<li>boolean: Deprecated: only turns the changelog on or off.</li>
-</ul>
+<tr id="git-semver-json.changelog"><td><code class="name">changelog</code></td><td><a href="#git-semver-json.changelog-2">changelog</a></td><td><code>{}</code></td><td><p>The changelog a bump writes.</p>
 </td></tr>
 <tr id="git-semver-json.push_bump"><td><code class="name">push_bump</code></td><td>boolean</td><td><code>true</code></td><td><p>Whether check-bump may raise a missing version by a patch and push it to the pull request&#x27;s branch.</p>
 </td></tr>
@@ -98,23 +95,20 @@
 <table class="fields">
 <thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
 <tbody>
-<tr id="git-semver-json.component.version_file"><td><code class="name">version_file</code></td><td><a href="#git-semver-json.version_file-2">version file</a></td><td><code>VERSION</code></td><td><p>The file that holds the version, and nothing else.</p>
+<tr id="git-semver-json.component.version_file"><td><code class="name">version_file</code></td><td><a href="#git-semver-json.version_file-2">version file</a></td><td>required</td><td><p>The file that holds the version, and nothing else: X.Y.Z, three numbers without leading zeros.</p>
+<p>For example <code>frontend/VERSION</code>.</p>
 </td></tr>
 <tr id="git-semver-json.component.files"><td><code class="name">files</code></td><td><a href="#git-semver-json.files-2">files</a></td><td><code>[]</code></td><td><p>The files whose change needs a higher version. Without any, check-bump skips the component.</p>
 </td></tr>
 <tr id="git-semver-json.component.updates"><td><code class="name">updates</code></td><td><a href="#git-semver-json.updates-2">updates</a></td><td><code>{}</code></td><td><p>Each file a bump writes the version into, by path, with how. The version file needs no entry.</p>
 </td></tr>
-<tr id="git-semver-json.component.changelog"><td><code class="name">changelog</code></td><td><a href="#git-semver-json.changelog-2">changelog</a> or boolean</td><td></td><td><p>Its changelog. Without it, enabled and ignore_prefixes are the top level&#x27;s. Its file is &lt;component&gt;/CHANGELOG.md unless it names another.</p>
-<ul class="values">
-<li>boolean: Deprecated: only turns the changelog on or off.</li>
-</ul>
+<tr id="git-semver-json.component.changelog"><td><code class="name">changelog</code></td><td><a href="#git-semver-json.changelog-2">changelog</a></td><td></td><td><p>Its changelog. Without it, enabled and ignore_prefixes are the top level&#x27;s. Its file is &lt;component&gt;/CHANGELOG.md unless it names another.</p>
 </td></tr>
 </tbody>
 </table>
 <h3 id="git-semver-json.version_file-2">The version file</h3>
-<p>The file that holds the version, and nothing else.</p>
+<p>The file that holds the version, and nothing else: X.Y.Z, three numbers without leading zeros.</p>
 <p>Type: string.</p>
-<p>Default: <code>VERSION</code>.</p>
 <h3 id="git-semver-json.files-2">The release&#x27;s files</h3>
 <p>The files whose change needs a higher version. Without any, check-bump skips the component.</p>
 <p>Type: array of <a href="#git-semver-json.pattern">pattern</a>.</p>
@@ -124,7 +118,7 @@
 <p>Type: object: name → <a href="#git-semver-json.update">update</a>.</p>
 <p>Default: <code>{}</code>.</p>
 <h3 id="git-semver-json.pattern">A pattern</h3>
-<p>Matches a whole path. * is any characters but /, ? is one character, [ab] is one of those in the brackets, and dir/** is everything under dir. What follows a ** is matched against the whole rest of the path and against the file&#x27;s name alone. So src/**/*.py is every Python file under src. Use at most one ** in a pattern.</p>
+<p>Matches a whole path. * is any characters but /, ? is one character but /, ** is any characters, and **/ is any directories or none. Everything else is literal. So *.py is Python at the root only, src/**/*.py is every Python file under src, and docs/** is everything under docs.</p>
 <p>For example <code>src/**/*.py</code>.</p>
 <p>Type: string.</p>
 <h3 id="git-semver-json.update">How a file is updated</h3>
@@ -148,7 +142,7 @@
 <tr id="release-labels-json.format"><td><code class="name">format</code></td><td><code>1</code></td><td>required</td><td><p>The format of the file. A reader refuses one it does not know.</p>
 </td></tr>
 <tr id="release-labels-json.versions"><td><code class="name">versions</code></td><td>object: name → array of <a href="#release-labels-json.label">label</a></td><td>required</td><td><p>The labels of each version, by its full tag: vX.Y.Z, or &lt;component&gt;/vX.Y.Z.</p>
-<p>Each name: matches <code>^(?:.+/)?v[0-9]+\.[0-9]+\.[0-9]+$</code>.</p>
+<p>Each name: matches <code>^(?:.+/)?v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$</code>.</p>
 </td></tr>
 </tbody>
 </table>
@@ -170,7 +164,7 @@
 <p>Matches <code>^[0-9a-f]{40}$</code>.</p>
 </td></tr>
 <tr id="release-labels-json.label.fixed_in"><td><code class="name">fixed_in</code></td><td>string</td><td></td><td><p>The version of the same component that fixes it.</p>
-<p>Matches <code>^[0-9]+\.[0-9]+\.[0-9]+$</code>.</p>
+<p>Matches <code>^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$</code>.</p>
 </td></tr>
 </tbody>
 </table>
@@ -200,7 +194,7 @@
 </div>
 </div>
 </main>
-<footer><span>Built by git-docs build</span><span>git-semver 0.17.1</span></footer>
+<footer><span>Built by git-docs build</span><span>git-semver 0.18.0</span></footer>
 </div>
 </body>
 </html>

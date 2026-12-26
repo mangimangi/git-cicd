@@ -31,7 +31,8 @@ git-semver bump patch --description &quot;Reads a config without files&quot;
 and adds a changelog entry. It edits files and nothing else: commit them in the pull request, and
 <a href="releasing.html"><code>release</code></a> tags the version after the merge. <code>git-semver</code> stands for <code>.vendored/pkg/git-semver/git-semver</code>
 here.</p>
-<p><code>git-semver check --since &lt;commit&gt;</code> only says whether a bump is needed: exit 0 when it is, 1 when not.</p>
+<p>A version is <code>X.Y.Z</code>, three numbers without leading zeros, as <span>Semantic Versioning</span>
+says: <code>01.2.3</code> is refused.</p>
 <h2 id="git-semver-check-bump">git-semver check-bump</h2>
 <p>The check of a pull request, the step of the shipped job <a href="jobs.html"><code>check-version</code></a>, which only the runner runs. By
 hand: <code>git-semver check-bump --base origin/main --no-fix</code>. For every component it compares the files changed since the
@@ -75,7 +76,10 @@ fixed. By default nothing is written when the bump could not be pushed; the reas
 <ul>
 <li><code>CICD_WRITE_TOKEN</code> is not set, as in a local run or a fork's pull request;</li>
 <li>the source branch is unknown, not on <code>origin</code>, or has moved on;</li>
-<li>the source branch is the target, <code>main</code> or <code>master</code>.</li>
+<li>the source branch is the target or the default branch;</li>
+<li>nobody says which branch is the default one: neither the config's
+  <a href="../index.html#git-semver-json.default_branch"><code>default_branch</code></a> nor <code>origin</code>. The source branch may then be
+  it, so nothing is pushed.</li>
 </ul>
 <p><code>"push_bump": false</code> in the config turns it off for every run; <code>git-semver check-bump --help</code> has the options for one.</p>
 <h2 id="two-pull-requests-one-version">Two pull requests, one version</h2>
@@ -84,7 +88,7 @@ branches to be up to date before merging (<a href="releasing.html#what-the-host-
 the second one is checked again against the first.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-semver 0.17.1</span></footer>
+<footer><span>Built by git-docs build</span><span>git-semver 0.18.0</span></footer>
 </div>
 </body>
 </html>

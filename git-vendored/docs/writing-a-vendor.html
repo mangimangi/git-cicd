@@ -43,7 +43,8 @@ field, also as a page of the <span>documentation site</span>.</p>
 <li><strong>A tool reads its settings</strong> from <code>.vendored/configs/&lt;vendor&gt;.json</code>, and keeps its data outside <code>.vendored/</code>.</li>
 </ul>
 <h2 id="2-tag-a-version">2. Tag a version</h2>
-<p>The versions are the tags <code>vX.Y.Z</code>. The newest is the highest number; other tags are ignored.</p>
+<p>The versions are the tags <code>vX.Y.Z</code>. The newest is the highest number. Other tags are ignored, also <code>v1.2</code>,
+<code>v1.2.3.4</code> and one with a leading zero, <code>v01.2.3</code>.</p>
 <p><code>git-vendored/check-vendor-contract &lt;repo&gt;</code>, in the repository of git-vendored, checks a tagged version without
 installing it.</p>
 <h2 id="several-vendors-in-one-repository">Several vendors in one repository</h2>
@@ -78,7 +79,7 @@ the repository is as it was.</p>
 job</a> has the rules.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-vendored 0.18.1</span></footer>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.19.0</span></footer>
 </div>
 </body>
 </html>

@@ -26,7 +26,6 @@
   &quot;repo&quot;: &quot;owner/suite&quot;,
   &quot;package&quot;: &quot;my-tool&quot;,
   &quot;install_branch&quot;: &quot;chore/install-my-tool&quot;,
-  &quot;protected&quot;: [&quot;.vendored/pkg/my-tool/**&quot;],
   &quot;allowed&quot;: [&quot;.vendored/configs/my-tool.json&quot;],
   &quot;automerge&quot;: true
 }
@@ -61,11 +60,6 @@
 <td><a href="protection.html#path-patterns">patterns</a> of its files the repository may edit</td>
 </tr>
 <tr>
-<td><code>protected</code></td>
-<td>the vendor's</td>
-<td>patterns of its files; <a href="protection.html">the check</a> uses them only when the vendor has no manifest</td>
-</tr>
-<tr>
 <td><code>private</code></td>
 <td>the repository's</td>
 <td><code>true</code>: read with the private tokens (<a href="tokens.html">Tokens</a>)</td>
@@ -78,14 +72,15 @@
 </tbody>
 </table>
 <p><strong>To change <code>private</code> or <code>automerge</code></strong>, edit the file in an ordinary pull request. An update keeps both. The other
-fields are replaced on every update by what the installed version ships, and the check refuses an edit.</p>
+fields are replaced on every update by what the installed version ships, and the check refuses an edit. What is
+protected is not among them: it is <a href="protection.html#what-it-refuses">the files the vendor's manifest lists</a>.</p>
 <p><code>.vendored/configs/&lt;vendor&gt;.json</code> is something else: the vendor's own settings, which are yours. An update keeps your
 values.</p>
 <p>The vendor's fields are the <code>registry</code> of its <code>install.json</code> (<a href="writing-a-vendor.html">Writing a vendor</a>), but for <code>repo</code> and
 <code>package</code>, which are what the vendor was installed from.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-vendored 0.18.1</span></footer>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.19.0</span></footer>
 </div>
 </body>
 </html>

@@ -51,7 +51,7 @@ is checked against.</p>
 <code>chore/remove-&lt;vendor&gt;</code>, and only when every file it installed, its manifests and its config are gone. A file another
 vendor lists stays.</p>
 <h2 id="path-patterns">Path patterns</h2>
-<p><code>protected</code> and <code>allowed</code> match a whole path from the repository's root. <code>*</code> is any characters but <code>/</code>, <code>?</code> one of
+<p><code>allowed</code> matches a whole path from the repository's root. <code>*</code> is any characters but <code>/</code>, <code>?</code> one of
 them, <code>**</code> any number of directories: <code>dir/**</code> is everything under <code>dir</code>, and <code>docs/**/*.md</code> matches <code>docs/a.md</code> too.</p>
 <h2 id="what-it-compares">What it compares</h2>
 <p>The commits since the branch the pull request goes into: <code>origin/$GITHUB_BASE_REF</code>, else <code>origin/main</code>, or what <code>--base</code>
@@ -60,7 +60,7 @@ names.</p>
 <code>CICD_SOURCE_BRANCH</code>, else <code>GITHUB_HEAD_REF</code>, else git.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-vendored 0.18.1</span></footer>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.19.0</span></footer>
 </div>
 </body>
 </html>

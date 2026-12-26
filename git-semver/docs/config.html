@@ -33,6 +33,9 @@
 meaning. The <span>documentation site</span> shows it as tables, on
 git-semver's page. The installed copy is <code>.vendored/manifests/git-semver.schema</code>; <code>.vendored/audit</code> checks the config
 against it. A key the schema does not have is refused.</p>
+<p>Every command works from any directory of the repository. It reads the config at the root, and the paths in the config
+start there. A relative path on the command line, as in <code>--config ../other.json</code>, starts in the directory the command is
+typed in.</p>
 <h2 id="other-files-that-hold-the-version">Other files that hold the version</h2>
 <p><code>updates</code> names each file and <a href="../index.html#git-semver-json.update">how it is updated</a>. Two examples, a file that
 is only the version and one that holds it:</p>
@@ -41,7 +44,8 @@ is only the version and one that holds it:</p>
 <p>The second text ends with a quote because the version in a <code>package.json</code> is in quotes and the text holds no <code>=</code>.</p>
 <h2 id="the-changelog">The changelog</h2>
 <p>An entry is headed <code>## [X.Y.Z] - &lt;date&gt;</code> and lists the commit messages since the last tag, or the text given with
-<code>--description</code>. <a href="../index.html#git-semver-json.changelog-2">Its settings</a> can leave messages out.</p>
+<code>--description</code>. <a href="../index.html#git-semver-json.changelog-2">Its settings</a> can leave messages out.
+<code>"changelog": {"enabled": false}</code> turns it off.</p>
 <h2 id="several-components">Several components</h2>
 <p>A <a href="../index.html#git-semver-json.component">component</a> is an object under a name of its own at the top level:</p>
 <pre><code class="language-json">{
@@ -63,7 +67,7 @@ is only the version and one that holds it:</p>
 </ul>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-semver 0.17.1</span></footer>
+<footer><span>Built by git-docs build</span><span>git-semver 0.18.0</span></footer>
 </div>
 </body>
 </html>
