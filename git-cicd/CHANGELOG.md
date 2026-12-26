@@ -2,6 +2,11 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.26.0] - 2026-12-26
+
+### Added
+- The host fact `repository.license`, for a workspace's `policy` and a tool's `git-host.requires.json`: the license's SPDX identifier as the host reports it (`MIT`), `none` for a repository without a license, `other` for a license the host cannot name. On GitHub it takes `Metadata: read`, as `repository.visibility` does (gcd-be16)
+
 ## [0.25.0] - 2026-12-26
 
 ### Upgrading
