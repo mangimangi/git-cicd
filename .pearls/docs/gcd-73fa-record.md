@@ -59,3 +59,16 @@ The same pairing elsewhere: none.
 | Every other unknown field refused, also beside it | `test_install_json.py`: `test_an_install_json_that_cannot_be_followed` |
 | The contract check passes | `test_check_vendor_contract.py`: `test_a_vendor_that_still_ships_registry_protected_passes` |
 | `install-doc` leaves it out | `test_docs.py`: `test_install_doc_leaves_out_what_is_ignored` |
+
+## Proofs
+
+On `501a857`; the commits after it change this record and the tracker only.
+
+| Proof | Result |
+|---|---|
+| `ci/test.sh`, each of the five suites | passes, each at its coverage gate; `install` in full |
+| `ci/check-upgrade --local`, `released` | passed |
+| `ci/check-upgrade --local`, `previous` | passed, from git-vendored 0.19.0, git-semver 0.18.0, git-cicd 0.33.0 |
+| `ci/check-installed-tools.sh` | passes |
+| `git-vendored/ci/check-install.sh`, anonymous, with `GIT_CONFIG_GLOBAL=/dev/null` for the reason gcd-a30a's record gives | passed |
+| This installer, by hand, with the real releases: git-cicd 0.33.0 and back to 0.32.0, git-semver 0.17.1, git-docs 0.7.1 | installed, no registry has the field |
