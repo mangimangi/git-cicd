@@ -137,7 +137,8 @@ REL
         if [ -n "${STUB_NEW_RELEASE:-}" ]; then
             # A release after 0.15.0: no script, the installer itself.
             mkdir "$dest/templates"
-            mv "$dest/install.sh" "$dest/templates/stub.sh"
+            cat "$dest/install.sh" > "$dest/templates/stub.sh"
+            rm "$dest/install.sh"
             : > "$dest/templates/install"
         fi
         ;;

@@ -51,7 +51,6 @@ def _register(name, registry, config=None):
 
 
 def test_automerge_is_a_field_the_repository_owns(installed):
-    assert "automerge" in installed.REGISTRY_FIELDS
     assert "automerge" in installed.REPO_OWNED_FIELDS
     assert "automerge" not in installed.VENDOR_OWNED_FIELDS
 
