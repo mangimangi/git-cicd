@@ -22,12 +22,12 @@
 <p class="crumb"><a href="../index.html">git- tools</a> / package</p>
 <h1>git-semver</h1>
 <p class="sum">Tells a repository&#x27;s versions, raises them in a pull request and releases them on merge.</p>
-<div class="facts"><span class="pill solid" title="version">v0.11.0</span><span class="pill" title="contract">git-semver/contract.json</span><span class="pill quiet" title="count">2 config files</span><span class="pill quiet" title="count">2 jobs</span><span class="pill quiet" title="count">11 commands</span></div>
+<div class="facts"><span class="pill solid" title="version">v0.12.0</span><span class="pill" title="contract">git-semver/contract.json</span><span class="pill quiet" title="count">2 config files</span><span class="pill quiet" title="count">2 jobs</span><span class="pill quiet" title="count">11 commands</span></div>
 </div>
 <div class="cols">
 <aside class="toc" aria-label="On this page">
 <ol>
-<li><a href="#git-semver-json">git-semver.json <span>7</span></a></li>
+<li><a href="#git-semver-json">git-semver.json <span>8</span></a></li>
 <li><a href="#release-labels-json">release-labels.json <span>2</span></a></li>
 <li><a href="#jobs">Jobs <span>2</span></a></li>
 <li><a href="#commands">Commands <span>11</span></a></li>
@@ -42,32 +42,28 @@
 <header><h2>git-semver.json</h2><span class="path">.vendored/configs/git-semver.json</span></header>
 <p>the components and their files</p>
 <ul class="keys">
-<li class="key"><div><code class="name">version_file</code><div class="tags"><span class="pill" title="type">string</span></div></div>
-<div><p>Path to file storing the current version string</p>
-<details><summary>More</summary><p>(default: VERSION)</p></details>
+<li class="key"><div><code class="name">version_file</code></div>
+<div></div></li>
+<li class="key"><div><code class="name">files</code></div>
+<div></div></li>
+<li class="key"><div><code class="name">updates</code></div>
+<div></div></li>
+<li class="key"><div><code class="name">changelog</code><div class="tags"><span class="pill quiet" title="default">default true</span></div></div>
+<div><p>The changelog a bump writes.</p>
 </div></li>
-<li class="key"><div><code class="name">files</code><div class="tags"><span class="pill" title="type">array</span></div></div>
-<div><p>Glob patterns for files whose changes need a version bump in the pull request</p>
-<details><summary>More</summary><p>(checked by git-semver check-bump)</p></details>
+<li class="key"><div><code class="name">push_bump</code><div class="tags"><span class="pill" title="type">boolean</span><span class="pill quiet" title="default">default true</span></div></div>
+<div><p>Whether check-bump may raise a missing version by a patch and push it to the pull request&#x27;s branch.</p>
 </div></li>
-<li class="key"><div><code class="name">updates</code><div class="tags"><span class="pill" title="type">object</span></div></div>
-<div><p>File path to update action mapping for version bumps</p>
-</div></li>
-<li class="key"><div><code class="name">changelog</code></div>
-<div><p>Changelog generation config: an object</p>
-<details><summary>More</summary><p>(enabled, file, ignore_prefixes) or a boolean (deprecated; true = enabled with defaults, false = disabled). No type is given because the format has no type for both</p></details>
-</div></li>
-<li class="key"><div><code class="name">release_page</code><div class="tags"><span class="pill" title="type">boolean</span></div></div>
-<div><p>release makes the host&#x27;s release page of each tag it pushes, where the host has them</p>
-<details><summary>More</summary><p>(default true); false = tags only</p></details>
+<li class="key"><div><code class="name">release_page</code><div class="tags"><span class="pill" title="type">boolean</span><span class="pill quiet" title="default">default true</span></div></div>
+<div><p>Whether release makes the host&#x27;s release page of each tag it pushes.</p>
 </div></li>
 <li class="key"><div><code class="name">default_branch</code><div class="tags"><span class="pill" title="type">string</span></div></div>
-<div><p>The branch whose commits may be tagged and released, as a branch name such as &quot;main&quot;</p>
-<details><summary>More</summary><p>(default: the remote&#x27;s HEAD, origin/HEAD); release refuses a commit not reachable from its tip</p></details>
+<div><p>The branch whose commits may be tagged and released, by its name alone.</p>
+<details><summary>More</summary><p>Without it, the remote&#x27;s own.</p></details>
 </div></li>
-<li class="key"><div><code class="name">push_bump</code><div class="tags"><span class="pill" title="type">boolean</span></div></div>
-<div><p>check-bump raises a missing version by a patch and pushes it to the pull request branch</p>
-<details><summary>More</summary><p>(default true); false = check only</p></details>
+<li class="key"><div><code class="name">_vendor</code></div>
+<div><p>git-vendored&#x27;s key.</p>
+<details><summary>More</summary><p>git-semver ignores it, whatever it holds.</p></details>
 </div></li>
 </ul>
 </section>
@@ -76,11 +72,11 @@
 <p>labels on released versions</p>
 <ul class="keys">
 <li class="key"><div><code class="name">format</code><div class="tags"><span class="pill" title="type">1</span><span class="pill solid" title="required">required</span></div></div>
-<div><p>Format version of this file.</p>
-<details><summary>More</summary><p>A reader refuses a format it does not support</p></details>
+<div><p>The format of the file.</p>
+<details><summary>More</summary><p>A reader refuses one it does not know.</p></details>
 </div></li>
 <li class="key"><div><code class="name">versions</code><div class="tags"><span class="pill" title="type">object</span><span class="pill solid" title="required">required</span></div></div>
-<div><p>Labels per released version, keyed by the full version tag name: vX.Y.Z for the root, &lt;subdir&gt;/vX.Y.Z for a subdirectory component</p>
+<div><p>The labels of each version, by its full tag: vX.Y.Z, or &lt;component&gt;/vX.Y.Z.</p>
 </div></li>
 </ul>
 </section>
@@ -534,7 +530,7 @@ EXIT STATUS
 </div>
 </div>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-semver 0.11.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-semver 0.12.0</span></footer>
 </div>
 </body>
 </html>

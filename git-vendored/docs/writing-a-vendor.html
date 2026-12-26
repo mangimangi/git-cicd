@@ -122,15 +122,23 @@ line, so an installer run by hand is given one: a clone of the vendor at the ver
 out: they are the repository's, and dropped. A vendor that ships no block keeps the registry it has.</p>
 <h2 id="the-configs-schema">The config's schema</h2>
 <p>A <code>templates/config.schema</code> in the vendor (a package's own first) is installed for
-<a href="layout.html#checking-the-configs"><code>.vendored/audit</code></a>. It describes the top level of the config:</p>
+<a href="layout.html#checking-the-configs"><code>.vendored/audit</code></a>. It is a <span>JSON Schema</span> and describes the
+config:</p>
 <pre><code class="language-json">{
-  &quot;vendor&quot;: &quot;my-tool&quot;,
-  &quot;fields&quot;: {
-    &quot;prefix&quot;: {&quot;required&quot;: true, &quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;What an id starts with&quot;}
+  &quot;$schema&quot;: &quot;https://json-schema.org/draft/2020-12/schema&quot;,
+  &quot;type&quot;: &quot;object&quot;,
+  &quot;required&quot;: [&quot;prefix&quot;],
+  &quot;additionalProperties&quot;: false,
+  &quot;properties&quot;: {
+    &quot;prefix&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;What an id starts with&quot;},
+    &quot;debug&quot;: {&quot;type&quot;: &quot;boolean&quot;, &quot;default&quot;: false}
   }
 }
 </code></pre>
-<p><code>type</code> is <code>string</code>, <code>number</code>, <code>boolean</code>, <code>array</code> or <code>object</code>.</p>
+<p><code>$schema</code> is required: a file without it is not installed, and a warning says so. That is also what happens to the format
+before git-vendored 0.13.0, <code>{"fields": {...}}</code>. To move one, put each field under <code>properties</code>, and the names of those
+with <code>"required": true</code> in the list <code>required</code>. <a href="../../git-docs/docs/site.html#a-schema-on-the-site">git-docs</a> shows the
+same file as the reference of your config.</p>
 <p>A tool reads its settings from <code>.vendored/configs/&lt;vendor&gt;.json</code>, and keeps its data outside <code>.vendored/</code>.</p>
 <h2 id="jobs-for-git-cicd">Jobs for git-cicd</h2>
 <p>A vendor can ship jobs a repository takes into <a href="../../git-cicd/README.html">git-cicd</a> with an include line. Install them as
@@ -138,7 +146,7 @@ out: they are the repository's, and dropped. A vendor that ships no block keeps 
 job</a> has the rules.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-vendored 0.12.2</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-vendored 0.13.0</span></footer>
 </div>
 </body>
 </html>

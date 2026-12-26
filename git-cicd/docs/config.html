@@ -41,75 +41,15 @@ command refuses an invalid config the same way, but for <a href="#files-that-nee
 writes and removes under <code>.github/workflows/</code>, in the same pull request.</strong> Not every change alters a workflow
 (<a href="workflows.html#what-varies-with-the-config">what does</a>), but running it is always right: the verdict fails while the
 workflows do not match the config, and CI cannot write them itself.</p>
-<h2 id="top-level">Top level</h2>
-<table>
-<thead>
-<tr>
-<td>Field</td>
-<td>Type</td>
-<td>Default</td>
-<td>Meaning</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>jobs</code></td>
-<td>object</td>
-<td>required</td>
-<td>job name → job. A name is letters, digits, <code>-</code> and <code>_</code></td>
-</tr>
-<tr>
-<td><code>include</code></td>
-<td>array</td>
-<td>none</td>
-<td>jobs taken from files in the repository (<a href="include.html">Taking jobs from a file</a>)</td>
-</tr>
-<tr>
-<td><code>needs_nothing</code></td>
-<td>patterns</td>
-<td><code>[]</code></td>
-<td>files that need no job: documents, tracker records. No job's <code>paths</code> may match them (<a href="#files-that-need-no-job">below</a>)</td>
-</tr>
-<tr>
-<td><code>runner_jobs</code></td>
-<td><code>single</code> or <code>per-job</code></td>
-<td><code>single</code></td>
-<td>how jobs are spread over machines (<a href="workflows.html#runner-jobs">Runner jobs</a>)</td>
-</tr>
-<tr>
-<td><code>max_parallel</code></td>
-<td>positive integer</td>
-<td><code>3</code></td>
-<td>on <code>cron</code> only: how many branches of one runner job run at once</td>
-</tr>
-<tr>
-<td><code>repository</code></td>
-<td>letters, digits, <code>.</code>, <code>-</code>, <code>_</code></td>
-<td>the last path segment of <code>origin</code>'s URL, else the directory's name</td>
-<td>the repository's name, as rows show it (<a href="report.html#rows">Rows</a>)</td>
-</tr>
-<tr>
-<td><code>manual_role</code></td>
-<td><code>admin</code> or <code>write</code></td>
-<td><code>admin</code></td>
-<td>who may start a manual run (<a href="start.html#who-may-start-one">Who may start one</a>)</td>
-</tr>
-<tr>
-<td><code>runner</code></td>
-<td>a label, or an array of labels</td>
-<td><code>ubuntu-latest</code></td>
-<td>the machine of every runner job (<a href="workflows.html#the-runner">The runner</a>)</td>
-</tr>
-<tr>
-<td><code>_vendor</code></td>
-<td>anything</td>
-<td></td>
-<td>git-vendored's key; ignored</td>
-</tr>
-</tbody>
-</table>
-<p>Any other key is refused, <code>_comment</code> keys too.</p>
-<h3 id="files-that-need-no-job">Files that need no job</h3>
+<h2 id="the-fields">The fields</h2>
+<p><strong>The reference is the schema, <span>config.schema</span></strong>: each field with its type, default,
+allowed values and meaning, a <span>job's</span> among them. The
+<span>documentation site</span> shows it as tables, on git-cicd's page;
+<code>.vendored/manifests/git-cicd.schema</code> is the installed copy.</p>
+<p>What a schema does not say is on these pages: <a href="when-a-job-runs.html">when a job runs</a>,
+<a href="include.html">taking jobs from a file</a>, <a href="inputs.html">inputs</a>, <a href="secrets-and-permissions.html">secrets and permissions</a>,
+<a href="workflows.html#runner-jobs">runner jobs</a>, <a href="start.html#who-may-start-one">who may start a job</a>.</p>
+<h2 id="files-that-need-no-job">Files that need no job</h2>
 <p>A pattern of <code>needs_nothing</code> must not match a file that a job's <code>paths</code> match. <code>git-cicd validate</code> refuses a config where
 a tracked file (<code>git ls-files</code>) matches both, with one error for each such job, also one
 <a href="include.html">taken from a file</a>, with the <code>paths</code> it has here:</p>
@@ -124,143 +64,11 @@ a tracked file (<code>git ls-files</code>) matches both, with one error for each
 </ul>
 <p>Only <code>validate</code> lists files, once the rest of the config is valid. No other command refuses a config for this, so adding a
 file never stops a run: the job whose <code>paths</code> match it <a href="when-a-job-runs.html#what-affects-a-job">is needed</a>.</p>
-<h2 id="a-job">A job</h2>
-<table>
-<thead>
-<tr>
-<td>Field</td>
-<td>Type</td>
-<td>Default</td>
-<td>Meaning</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>name</code></td>
-<td>one line of text</td>
-<td>the job's name in title case</td>
-<td>the display name, shown in rows and the report</td>
-</tr>
-<tr>
-<td><code>on</code></td>
-<td>array of <code>open</code>, <code>merge</code>, <code>cron</code></td>
-<td><code>[]</code></td>
-<td>the triggers (<a href="when-a-job-runs.html">When a job runs</a>); none means by hand only</td>
-</tr>
-<tr>
-<td><code>branches</code></td>
-<td>patterns</td>
-<td><strong>required</strong></td>
-<td>the target branches the job runs for. With <code>cron</code>, literal names only</td>
-</tr>
-<tr>
-<td><code>paths</code></td>
-<td>patterns</td>
-<td>none</td>
-<td>the files that affect the job; without it, any change does</td>
-</tr>
-<tr>
-<td><code>setup</code></td>
-<td>a repository path</td>
-<td>none</td>
-<td>the setup script, run before the steps</td>
-</tr>
-<tr>
-<td><code>steps</code></td>
-<td>array</td>
-<td><strong>required</strong></td>
-<td>each a file (<code>"ci/test.sh"</code>), or a file and fixed arguments (<code>["ci/test.sh", "--fast"]</code>)</td>
-</tr>
-<tr>
-<td><code>cron</code></td>
-<td>five-field cron expression</td>
-<td></td>
-<td>the schedule; required with <code>cron</code> in <code>on</code>, refused without</td>
-</tr>
-<tr>
-<td><code>manual</code></td>
-<td>boolean</td>
-<td><code>true</code></td>
-<td>the job can be started by hand and has a workflow for it</td>
-</tr>
-<tr>
-<td><code>blocking</code></td>
-<td>boolean</td>
-<td><code>true</code></td>
-<td><code>false</code>: a failure is reported and does not fail the verdict</td>
-</tr>
-<tr>
-<td><code>inputs</code></td>
-<td>object</td>
-<td><code>{}</code></td>
-<td>what a manual run takes (<a href="inputs.html">Inputs</a>)</td>
-</tr>
-<tr>
-<td><code>secrets</code></td>
-<td>array</td>
-<td><code>[]</code></td>
-<td>the secrets the scripts receive (<a href="secrets-and-permissions.html">Secrets and permissions</a>)</td>
-</tr>
-<tr>
-<td><code>secrets_optional_locally</code></td>
-<td>array</td>
-<td><code>[]</code></td>
-<td>declared secrets a local check can do without (<a href="check-locally.html#a-secret-that-is-not-set">Checking locally</a>)</td>
-</tr>
-<tr>
-<td><code>local</code></td>
-<td>boolean</td>
-<td><code>true</code></td>
-<td><code>false</code>: the job is the runner's, and a local check never runs it (<a href="check-locally.html#a-job-that-is-the-runners">Checking locally</a>)</td>
-</tr>
-<tr>
-<td><code>permissions</code></td>
-<td>object</td>
-<td><code>{}</code></td>
-<td>more permissions for the workflow's own token (<a href="secrets-and-permissions.html#permissions">Permissions</a>)</td>
-</tr>
-</tbody>
-</table>
-<ul>
-<li><strong>Steps</strong> run in order on one machine and stop at the first failure. Jobs have no order between them: if order
-  matters, it is steps in one job.</li>
-<li><strong>A setup or step file</strong> is a relative path, without <code>..</code>, to an executable file of the repository. It is run
-  directly, never through a shell, so a string with a space in it is refused: use the array form.</li>
-<li><strong>A display name</strong> is shown as written. Without one, <code>unit-tests</code> shows as <code>Unit Tests</code>. A newline or another
-  control character is refused.</li>
-</ul>
-<h2 id="patterns">Patterns</h2>
-<p><code>branches</code>, <code>paths</code> and <code>needs_nothing</code> use one matcher:</p>
-<table>
-<thead>
-<tr>
-<td>Pattern</td>
-<td>Matches</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>*</code></td>
-<td>any characters but <code>/</code>: <code>*.md</code> is Markdown at the root only</td>
-</tr>
-<tr>
-<td><code>?</code></td>
-<td>one character but <code>/</code></td>
-</tr>
-<tr>
-<td><code>**</code></td>
-<td>any characters: <code>dir/**</code> is everything under <code>dir</code></td>
-</tr>
-<tr>
-<td><code>**/</code></td>
-<td>any directories, or none: <code>**/*.md</code> matches <code>README.md</code> too</td>
-</tr>
-</tbody>
-</table>
-<p>Everything else is literal.</p>
+<h2 id="the-order-of-jobs">The order of jobs</h2>
+<p>Jobs have no order between them: if order matters, it is steps in one job.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.23.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.24.0</span></footer>
 </div>
 </body>
 </html>

@@ -73,13 +73,13 @@ when one is missing, differs or is left over. Every run does this, so a stale wo
 <h2 id="runner-jobs">Runner jobs</h2>
 <p>A <em>runner job</em> is one job of a workflow run: one machine. <code>Checks / git-cicd:run</code> is always the first. It sets the
 status to pending as soon as it has checked out git-cicd, and decides which jobs are needed. How the needed jobs are
-then spread is the config's <code>runner_jobs</code>.</p>
+then spread is the config's <span><code>runner_jobs</code></span>.</p>
 <p>A job <em>declares something</em> when it has <code>secrets</code>, or <code>permissions</code> above its trigger's default.</p>
 <table>
 <thead>
 <tr>
 <td></td>
-<td><code>single</code> (default)</td>
+<td><code>single</code></td>
 <td><code>per-job</code></td>
 </tr>
 </thead>
@@ -185,18 +185,17 @@ or pending, which is never a pass.</p>
 <li>GitHub runs them only from the default branch's copy of the file, so a new schedule does nothing until it is merged.</li>
 <li>GitHub switches a schedule off after a long time without activity. Switch it on again in the Actions tab;
   <a href="workspace.html"><code>workspace check</code></a> reports it.</li>
-<li>Each job runs on the head of each of its <code>branches</code>, with that commit's config. <code>max_parallel</code> is how many branches
-  of one runner job run at once.</li>
+<li>Each job runs on the head of each of its <code>branches</code>, with that commit's config.</li>
 </ul>
 <p>The workflows use GitHub's own checkout and artifact actions only. They install no language: a job's setup does.</p>
 <h2 id="the-runner">The runner</h2>
-<p><code>runner</code> is the machine label written as <code>runs-on</code> of every runner job. A list means a machine that has all of them:</p>
+<p>One setting names the machine of all runner jobs, <span><code>runner</code></span>. Your own
+machine, by its labels:</p>
 <pre><code class="language-json">&quot;runner&quot;: [&quot;self-hosted&quot;, &quot;linux&quot;, &quot;x64&quot;]
 </code></pre>
-<p>A label is letters, digits, <code>.</code>, <code>_</code> and <code>-</code>. There is one setting for all jobs.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.23.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.24.0</span></footer>
 </div>
 </body>
 </html>

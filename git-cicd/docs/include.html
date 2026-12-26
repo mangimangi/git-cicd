@@ -28,14 +28,10 @@ own config. This page is for who takes a job; <a href="shipping-a-job.html">Ship
   &quot;jobs&quot;: {&quot;check-version&quot;: {&quot;secrets&quot;: [&quot;CICD_WRITE_TOKEN&quot;]}, &quot;release&quot;: {}}
 }]
 </code></pre>
-<ul>
-<li><code>path</code> is a file of the repository, without <code>..</code>. git-cicd reads it from the working tree; how it got there
-  (vendored, committed by hand, a submodule) does not matter.</li>
-<li><code>jobs</code> names the jobs to take, each with its <strong>limit</strong>: the most the job may ask for, and optionally when it runs.
-  <code>{}</code> allows no secret and no added permission.</li>
-</ul>
-<p>A job the line does not name does not exist for the repository. A taken job is then a job like any other: every check
-of <a href="config.html#a-job">a job</a> applies to it. Taken jobs follow the config's own, in the order of the lines.</p>
+<p>The fields of <span>a line</span> and of
+<span>a limit</span> are in the schema. git-cicd reads the file from the working tree; how
+it got there (vendored, committed by hand, a submodule) does not matter. A taken job is then a job like any other: every
+check of <span>a job</span> applies to it.</p>
 <h2 id="the-file">The file</h2>
 <pre><code class="language-json">{
   &quot;source&quot;: &quot;git-semver&quot;,
@@ -55,54 +51,14 @@ of <a href="config.html#a-job">a job</a> applies to it. Taken jobs follow the co
 read <code>&lt;name&gt; / &lt;source&gt;:&lt;job&gt;</code> in every repository, as <code>Check Version / git-semver:check-version</code>. Without it they show
 the repository's name. <code>--job</code>, artifacts and results use the job's name either way.</p>
 <h2 id="the-limit">The limit</h2>
-<table>
-<thead>
-<tr>
-<td>Field</td>
-<td>Default</td>
-<td>Meaning</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>secrets</code></td>
-<td>none</td>
-<td>the secrets the job may declare</td>
-</tr>
-<tr>
-<td><code>permissions</code></td>
-<td>none</td>
-<td>the permissions it may declare, each at most at this level</td>
-</tr>
-<tr>
-<td><code>on</code></td>
-<td>the file's</td>
-<td>the job's triggers, in place of the file's; <code>[]</code> leaves it by hand only</td>
-</tr>
-<tr>
-<td><code>cron</code></td>
-<td>the file's</td>
-<td>its schedule; only when the resulting <code>on</code> has <code>cron</code></td>
-</tr>
-<tr>
-<td><code>branches</code></td>
-<td>the file's</td>
-<td>its branches, for all its triggers</td>
-</tr>
-<tr>
-<td><code>paths</code></td>
-<td>the file's</td>
-<td>the files that affect it</td>
-</tr>
-</tbody>
-</table>
+<p>Each job a line takes has a <span>limit</span>. <code>{}</code> allows no secret and no added
+permission, and leaves the job's triggers, schedule, branches and paths as the file has them.</p>
 <ul>
 <li><strong>An update cannot widen anything.</strong> A job that asks for more than its limit makes the config invalid, with the
   secret or permission named; widening the limit is an edit to the repository's own config.</li>
-<li><strong>A limit cannot change</strong> a job's <code>steps</code>, <code>setup</code>, <code>inputs</code>, <code>name</code> or <code>local</code>. A repository that needs other steps declares
-  its own job, with the shipped script as a step.</li>
+<li><strong>A limit cannot change</strong> a job's <code>steps</code>, <code>setup</code>, <code>inputs</code>, <code>name</code> or <code>local</code>. A repository that needs other steps
+  declares its own job, with the shipped script as a step.</li>
 <li><code>"on": []</code> is refused on a job with <code>"manual": false</code>, which could then never run.</li>
-<li>Leaving <code>cron</code> out of <code>on</code> drops the file's schedule with it.</li>
 </ul>
 <p>Two limits, as examples. A job that ships without a schedule, run weekly and still by hand:</p>
 <pre><code class="language-json">&quot;update-vendored&quot;: {&quot;secrets&quot;: [&quot;CICD_WRITE_TOKEN&quot;, &quot;CICD_READ_TOKEN&quot;], &quot;on&quot;: [&quot;cron&quot;], &quot;cron&quot;: &quot;17 6 * * 1&quot;}
@@ -153,7 +109,7 @@ minutes.</p>
 <a href="../../git-semver/docs/jobs.html">versions and releases</a>, <a href="../../git-docs/docs/publishing.html#in-ci">the documentation site</a>.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.23.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.24.0</span></footer>
 </div>
 </body>
 </html>

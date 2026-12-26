@@ -148,13 +148,14 @@ options:
 
 FILES
   .vendored/manifests/&lt;vendor&gt;.schema
-      each installed vendor's config schema (fields format)
+      each installed vendor's config schema, a JSON Schema
   .vendored/configs/&lt;vendor&gt;.json
       each vendor's config, checked against its schema
 
 EXIT STATUS
   0  no errors (warnings are OK)
-  1  errors: a required field missing or a type mismatch
+  1  errors: a required field missing, a type mismatch, or a schema that is
+     not a JSON Schema
 </code></pre>
 <h2 id="update-vendored-workspace">update-vendored-workspace</h2>
 <pre><code class="language-text">Start update-vendored in every repository of a workspace that needs it.
@@ -242,7 +243,7 @@ EXIT STATUS
 </code></pre>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-vendored 0.12.2</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-vendored 0.13.0</span></footer>
 </div>
 </body>
 </html>

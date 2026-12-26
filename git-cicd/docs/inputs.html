@@ -31,38 +31,7 @@
   }
 }
 </code></pre>
-<p>An input's name is lowercase letters, digits and <code>_</code>, starting with a letter. Its fields, all optional:</p>
-<table>
-<thead>
-<tr>
-<td>Field</td>
-<td>Type</td>
-<td>Meaning</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>description</code></td>
-<td>one line of text</td>
-<td>what the input is for</td>
-</tr>
-<tr>
-<td><code>required</code></td>
-<td>boolean</td>
-<td>a manual run must give a value; not together with <code>default</code></td>
-</tr>
-<tr>
-<td><code>default</code></td>
-<td>string</td>
-<td>the value when none is given</td>
-</tr>
-<tr>
-<td><code>choices</code></td>
-<td>distinct strings</td>
-<td>the allowed values; <code>default</code> must be one of them</td>
-</tr>
-</tbody>
-</table>
+<p>An input's fields, and what its name may be, are in <span>the schema</span>.</p>
 <h2 id="what-the-script-sees">What the script sees</h2>
 <p>Every declared input reaches the setup and every step as <code>CICD_INPUT_&lt;NAME&gt;</code>, the name in capitals (<code>channel</code> is
 <code>CICD_INPUT_CHANNEL</code>). It is always set: to the run's value, else the default, else the empty string. On <code>open</code>,
@@ -75,15 +44,9 @@ typed, quotes, <code>$</code> and newlines included, and never becomes part of a
 object of strings; it is the variable the form's values arrive in, too.</p>
 <p>The run is refused, with the reason in the report, when a required input is missing or empty, or a value is not one of
 the <code>choices</code>. A field the job does not declare is ignored, and the report names it when it has a value.</p>
-<h2 id="limits-of-the-form">Limits of the form</h2>
-<p>These hold for a job that allows manual runs, and <code>validate</code> checks them:</p>
-<ul>
-<li>At most 25 inputs, which is what GitHub allows in a form.</li>
-<li>No <code>${{</code> in the job's name or in an input's description, default or choices: GitHub would evaluate it.</li>
-</ul>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.23.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.24.0</span></footer>
 </div>
 </body>
 </html>

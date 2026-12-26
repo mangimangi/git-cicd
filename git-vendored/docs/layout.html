@@ -41,11 +41,14 @@ your own, calling the commands.</p>
 <h2 id="checking-the-configs">Checking the configs</h2>
 <pre><code class="language-bash">python3 .vendored/audit
 </code></pre>
-<p>compares every config with its vendor's schema. A missing required field or a wrong type is an error (exit 1); an
-unknown field, or one that belongs to another vendor, is a warning.</p>
+<p>compares the top level of every config with its vendor's schema. A missing required field or a wrong type is an error
+(exit 1); an unknown field, or one that belongs to another vendor, is a warning. A field whose type the schema leaves to
+<code>anyOf</code> or <code>oneOf</code> is not type-checked. What is inside a field is the vendor's own tool's to check.</p>
+<p>A schema that is no JSON Schema is an error too, since the config was not checked: update the vendor, or ask who
+publishes it (<a href="writing-a-vendor.html#the-configs-schema">the format</a>).</p>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-vendored 0.12.2</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-vendored 0.13.0</span></footer>
 </div>
 </body>
 </html>

@@ -22,12 +22,12 @@
 <p class="crumb"><a href="../index.html">git- tools</a> / package</p>
 <h1>git-cicd</h1>
 <p class="sum">Decides which of a repository&#x27;s jobs a change needs, runs them and reports one verdict.</p>
-<div class="facts"><span class="pill solid" title="version">v0.23.0</span><span class="pill" title="contract">git-cicd/contract.json</span><span class="pill quiet" title="count">3 config files</span><span class="pill quiet" title="count">1 job</span><span class="pill quiet" title="count">15 commands</span></div>
+<div class="facts"><span class="pill solid" title="version">v0.24.0</span><span class="pill" title="contract">git-cicd/contract.json</span><span class="pill quiet" title="count">3 config files</span><span class="pill quiet" title="count">1 job</span><span class="pill quiet" title="count">15 commands</span></div>
 </div>
 <div class="cols">
 <aside class="toc" aria-label="On this page">
 <ol>
-<li><a href="#git-cicd-json">git-cicd.json <span>8</span></a></li>
+<li><a href="#git-cicd-json">git-cicd.json <span>9</span></a></li>
 <li><a href="#git-cicd-workspace-json">git-cicd.workspace.json <span>4</span></a></li>
 <li><a href="#git-host-requires-json">git-host.requires.json <span>3</span></a></li>
 <li><a href="#jobs">Jobs <span>1</span></a></li>
@@ -44,36 +44,37 @@
 <p>the repository&#x27;s jobs and settings</p>
 <ul class="keys">
 <li class="key"><div><code class="name">jobs</code><div class="tags"><span class="pill" title="type">object</span><span class="pill solid" title="required">required</span></div></div>
-<div><p>Job name</p>
-<details><summary>More</summary><p>(letters, digits, - and _) -&gt; job. A job declares: name (optional display name, a non-empty single line of printable characters, shown exactly as written; write it in title case, e.g. Unit Tests; default: the job name in title case, - and _ as spaces, e.g. unit-tests shows as Unit Tests; rows show as &lt;name&gt; / &lt;repo&gt;:&lt;job&gt; (&lt;name&gt; / &lt;source&gt;:&lt;job&gt; for a job taken from an included file that names its source, see include), and so does the name of the job&#x27;s manual workflow when it allows manual runs), on (array of open, merge, cron; none means manual-only), branches (required, non-empty array of patterns; literal names for cron jobs; the branches of the merge jobs are the Merge workflow&#x27;s push branches, so they cannot contain ${{ or a control character, and changing them means running generate and committing), paths (array of patterns), setup (one executable repository file), steps (required, ordered, non-empty; each a file or [file, fixed args...], run without a shell), cron (five-field expression, required exactly when on contains cron), manual (boolean, default true), blocking (boolean, default true), inputs (object: input name, lowercase letters, digits and _ starting with a letter -&gt; declaration with description, required (boolean, default false), default (string, not with required) and choices (non-empty array of distinct strings); every value is a string, reaching scripts as CICD_INPUT_&lt;NAME upper-cased&gt;; each job that allows manual runs has a generated manual workflow of its own, .github/workflows/git-cicd-manual-&lt;job&gt;.yml, whose form holds only that job&#x27;s inputs, in the order declared, with their descriptions, defaults, required and, for choices, a dropdown (another job may declare an input of the same name differently: its form has its own), at most 25 inputs per job (GitHub&#x27;s limit on a manually started workflow); there is no job field and no input name is reserved; descriptions, defaults and choices of manual jobs cannot contain ${{; changing them means running generate and committing; a manual run gives the job the values of the fields it declares, ignores (and reports) any other non-empty field a script sends, and refuses a required input left empty or a value outside its choices)., secrets (array of distinct secret names from CICD_WRITE_TOKEN and CICD_READ_TOKEN; a script&#x27;s environment holds a documented secret if and only if its job declares it and it is set non-empty, on every trigger and in a local check; a declared secret that is not set reaches the script unset and the report names it)., secrets_optional_locally (array of distinct names from the job&#x27;s secrets: those it can do without in a local check, see below)., local (boolean, default true; false: the job is the runner&#x27;s and a local check never runs it, see below)., permissions (object, scope -&gt; level, in GitHub&#x27;s syntax, e.g. {&quot;packages&quot;: &quot;write&quot;}: the permissions of the workflow&#x27;s own token beyond the trigger&#x27;s default, scopes contents, pull-requests, issues, packages, levels read and write; no write on a job with open in on, since open runs a pull request&#x27;s own code; the job runs with its trigger&#x27;s default merged with the declaration, the higher level winning, and no other job gains anything from it; changing it means running generate and committing). Unknown fields are refused; enforced by git-cicd validate.</p></details>
+<div><p>The repository&#x27;s own jobs, by job name.</p>
 </div></li>
-<li class="key"><div><code class="name">needs_nothing</code><div class="tags"><span class="pill" title="type">array</span></div></div>
-<div><p>Path patterns</p>
-<details><summary>More</summary><p>(*, **, ?) of files that need no job, such as documents and tracker records (default: empty). No tracked file may match one of them and a job&#x27;s paths: git-cicd validate refuses it, and a run needs the job whose paths match</p></details>
+<li class="key"><div><code class="name">include</code><div class="tags"><span class="pill" title="type">array</span><span class="pill quiet" title="default">default []</span></div></div>
+<div><p>Jobs taken from files in the repository.</p>
+<details><summary>More</summary><p>They follow the config&#x27;s own, in the order of the lines.</p></details>
 </div></li>
-<li class="key"><div><code class="name">max_parallel</code><div class="tags"><span class="pill" title="type">integer</span></div></div>
-<div><p>How many branches of one runner job of a cron run</p>
-<details><summary>More</summary><p>(a job&#x27;s own, or a group&#x27;s) run at once, with either runner_jobs (positive integer; default 3). It bounds nothing on open, merge and manual runs.</p></details>
+<li class="key"><div><code class="name">needs_nothing</code><div class="tags"><span class="pill" title="type">array</span><span class="pill quiet" title="default">default []</span></div></div>
+<div><p>The files that need no job, such as documents.</p>
+<details><summary>More</summary><p>validate refuses a tracked file that a job&#x27;s paths match too.</p></details>
 </div></li>
-<li class="key"><div><code class="name">runner_jobs</code><div class="tags"><span class="pill" title="type">string</span><span class="pill quiet" title="default">default single</span></div></div>
-<div><p>How the generated workflows spread the jobs over runner jobs, on every trigger.</p>
-<details><summary>More</summary><p>single (default): the jobs that declare no secret and no permission beyond their trigger&#x27;s default run one after another in the runner job that decides, sharing its checkout, and the jobs that declare the same share another. per-job: the first runner job only decides, and every job the trigger can need has a runner job of its own (id run-&lt;job&gt;, named by the job&#x27;s row) that starts on the decision and is skipped when the job is not needed; the jobs share neither machine nor checkout and run in no order, so a job cannot rely on what another leaves behind, and each runner job is billed per started minute in a private repository. Any other value is refused. The verdict is one status in both. Changing it means running generate and committing.</p></details>
+<li class="key"><div><code class="name">runner_jobs</code><div class="tags"><span class="pill quiet" title="default">default single</span></div></div>
+<div><p>How the jobs are spread over runner jobs, each a machine of its own.</p>
+<details><summary>More</summary><p>Changing it means running generate.</p></details>
 </div></li>
-<li class="key"><div><code class="name">repository</code><div class="tags"><span class="pill" title="type">string</span></div></div>
-<div><p>The repository&#x27;s name as rows and the names of the generated manual workflows show it</p>
-<details><summary>More</summary><p>(&lt;repo&gt; in &lt;name&gt; / &lt;repo&gt;:&lt;job&gt;; letters, digits, ., - and _). Default: the last path segment of the origin remote&#x27;s URL without .git, else the checkout&#x27;s directory name; no environment variable is read. Changing it means running generate and committing.</p></details>
+<li class="key"><div><code class="name">max_parallel</code><div class="tags"><span class="pill" title="type">integer</span><span class="pill quiet" title="default">default 3</span></div></div>
+<div><p>On cron only: how many branches of one runner job run at once.</p>
 </div></li>
-<li class="key"><div><code class="name">manual_role</code><div class="tags"><span class="pill" title="type">string</span></div></div>
-<div><p>Who may start a manual run: admin</p>
-<details><summary>More</summary><p>(default; only someone with the admin role on the repository) or write (anyone who can write to it). decide refuses a manual run from someone below it, and one whose role could not be read; each generated manual workflow (one per job that allows manual runs) reads the role of whoever started the run. The check lives in the workflow file of the branch the run is started on, so a writer can remove it on a branch of their own.</p></details>
+<li class="key"><div><code class="name">repository</code></div>
+<div><p>The repository&#x27;s name, as rows show it.</p>
+<details><summary>More</summary><p>Without it, the last path segment of origin&#x27;s URL, else the directory&#x27;s name. It cannot be . or .. and changing it means running generate.</p></details>
 </div></li>
-<li class="key"><div><code class="name">include</code><div class="tags"><span class="pill" title="type">array</span></div></div>
-<div><p>Jobs taken from files in the repository</p>
-<details><summary>More</summary><p>(default: none). Each entry is an include line, an object with exactly path and jobs: path (required, non-empty; a file in the repository, relative to its root; absolute paths and .. segments are refused) and jobs (required, non-empty object: the name of each job taken from the file -&gt; its limit, the most that job may ask for and when it runs, an object with secrets (array of distinct names from CICD_WRITE_TOKEN and CICD_READ_TOKEN; default none), permissions (object, scope -&gt; read or write, as a job&#x27;s permissions; default none), on (array of distinct triggers from open, merge and cron, possibly empty; it replaces the job&#x27;s triggers, whether the file&#x27;s job declares them or not; absent, the job keeps the file&#x27;s; when it leaves out cron the file&#x27;s schedule goes with it, so with no job left with cron generate writes no cron workflow; [] keeps the job as a manual job only, e.g. &quot;update-vendored-workspace&quot;: {&quot;secrets&quot;: [&quot;CICD_READ_TOKEN&quot;, &quot;CICD_WRITE_TOKEN&quot;], &quot;on&quot;: []}, and is refused on a job with manual false, which could then never run), cron (a five-field cron expression replacing the file&#x27;s schedule; allowed only when the resulting on contains cron, and required then when the file&#x27;s job has no schedule; absent, the file&#x27;s stays; e.g. weekly plus by hand: &quot;update-vendored&quot;: {&quot;secrets&quot;: [&quot;CICD_WRITE_TOKEN&quot;, &quot;CICD_READ_TOKEN&quot;], &quot;on&quot;: [&quot;cron&quot;], &quot;cron&quot;: &quot;17 6 * * 1&quot;}), branches (non-empty array of patterns replacing the job&#x27;s branches for whatever triggers it ends up with; absent, the file&#x27;s stay) and paths (non-empty array of patterns replacing the job&#x27;s paths, whether the file&#x27;s job declares them or not; absent, the file&#x27;s stay; as any job&#x27;s, they say when the job is needed on open and merge and cover the files they match, and they widen nothing the job may ask for). Every check of a job of this config applies to the resulting job (no write on open, literal branch names for cron, no ${{ or control character in merge branches, no empty pattern); a limit cannot change steps, setup, inputs, name or local. The file is read from the repository&#x27;s working tree with a plain read (no network, no git, no other tool; git-cicd does not care how it got there) and has the shape {&quot;source&quot;: name (optional), &quot;jobs&quot;: {job name -&gt; job}}, each job written exactly as a job in this config, with no other top-level key. source (letters, digits, ., - and _, as repository) names where the file&#x27;s jobs come from: the rows of the jobs taken from it show as &lt;name&gt; / &lt;source&gt;:&lt;job&gt; (check runs, manual workflow names, the report, the job summary, check&#x27;s output, log groups) in place of &lt;name&gt; / &lt;repo&gt;:&lt;job&gt;; a group of jobs shows a source only when every job in it has that same source (a job without one counts as the repository), else the repository; job keys, --job, runner job ids, artifact names and result paths do not change. A file without source, and this config&#x27;s own jobs, keep &lt;repo&gt;. Only the named jobs are read and validated, as jobs of this config are; a job in the file that no include line names does not exist for the repository. The taken jobs follow the config&#x27;s own jobs, in include-line order and, within a line, in the order of its jobs keys. A taken job that declares a secret not in its limit, or a permission not in its limit or wider than it (write where the limit says read), is refused, so a change to the file cannot give a job a secret or permission, or start a new job, without an edit to this config. Each of these is an invalid config (exit 2) and its error names this config, the included file and the job: the file is missing or unreadable, not valid JSON, or not of that shape (including a source that is not such a name); a named job is absent from the file; a named job has the name of one of this config&#x27;s own jobs or of a job another include line takes; a job asks for more than its limit; a limit&#x27;s on is [] on a job with manual false; a limit&#x27;s cron is not a five-field expression or its branches or paths not a non-empty array of patterns; a job, with its limit&#x27;s on, cron, branches and paths in place of the file&#x27;s, fails any check of a job (such as a step or setup file that is not in the repository, write on open, a pattern in a cron job&#x27;s branches, a limit&#x27;s cron while the resulting on has no cron, or a resulting on with cron and no schedule in the limit or the file, which says to give cron in the include line&#x27;s limit); the path leaves the repository. A change to an included file makes needed the jobs taken from that file (where the trigger and their branches allow them) and no other job by itself: every other job is decided by its paths and needs_nothing, as for any changed file; a change to a taken job means running generate and committing.</p></details>
+<li class="key"><div><code class="name">manual_role</code><div class="tags"><span class="pill quiet" title="default">default admin</span></div></div>
+<div><p>The lowest role on the repository of a person who may start a manual run.</p>
 </div></li>
-<li class="key"><div><code class="name">runner</code><div class="tags"><span class="pill" title="type">string|array</span><span class="pill quiet" title="default">default ubuntu-latest</span></div></div>
-<div><p>A setting of the runner adapter</p>
-<details><summary>More</summary><p>(the generated workflows): the runner label written as runs-on of every generated runner job, or a non-empty array of labels (a self-hosted runner&#x27;s labels, e.g. [&quot;self-hosted&quot;, &quot;linux&quot;], or a smaller or larger hosted runner&#x27;s label). Each label is letters, digits, ., _ and -; anything else is refused by validate, so no expression or YAML reaches a workflow. Default: ubuntu-latest. Changing it means running generate and committing.</p></details>
+<li class="key"><div><code class="name">runner</code><div class="tags"><span class="pill quiet" title="default">default ubuntu-latest</span></div></div>
+<div><p>The machine of every runner job, written as runs-on.</p>
+<details><summary>More</summary><p>Changing it means running generate.</p></details>
+</div></li>
+<li class="key"><div><code class="name">_vendor</code></div>
+<div><p>git-vendored&#x27;s key.</p>
+<details><summary>More</summary><p>git-cicd ignores it, whatever it holds.</p></details>
 </div></li>
 </ul>
 </section>
@@ -82,16 +83,17 @@
 <p>the repositories a workspace manages</p>
 <ul class="keys">
 <li class="key"><div><code class="name">format</code><div class="tags"><span class="pill" title="type">1</span><span class="pill solid" title="required">required</span></div></div>
-<div></div></li>
+<div><p>The format of the file.</p>
+<details><summary>More</summary><p>Within one format facts are only added: none changes its meaning or is removed.</p></details>
+</div></li>
 <li class="key"><div><code class="name">repositories</code><div class="tags"><span class="pill" title="type">object</span><span class="pill solid" title="required">required</span></div></div>
-<div></div></li>
+<div><p>The repositories the workspace covers, by name.</p>
+</div></li>
 <li class="key"><div><code class="name">requirements</code><div class="tags"><span class="pill" title="type">array</span><span class="pill quiet" title="default">default []</span></div></div>
-<div><p>optional: where the installed tools&#x27; requirement files are found</p>
-<details><summary>More</summary><p>absent means an empty list</p></details>
+<div><p>Where in each repository the installed tools&#x27; requirement files are.</p>
 </div></li>
 <li class="key"><div><code class="name">policy</code><div class="tags"><span class="pill" title="type">array</span><span class="pill quiet" title="default">default []</span></div></div>
-<div><p>optional: the owner&#x27;s own statements</p>
-<details><summary>More</summary><p>absent means an empty list</p></details>
+<div><p>The owner&#x27;s own statements.</p>
 </div></li>
 </ul>
 </section>
@@ -100,11 +102,15 @@
 <p>what an installed tool requires of the host</p>
 <ul class="keys">
 <li class="key"><div><code class="name">format</code><div class="tags"><span class="pill" title="type">1</span><span class="pill solid" title="required">required</span></div></div>
-<div></div></li>
+<div><p>The format of the file.</p>
+<details><summary>More</summary><p>Within one format facts are only added: none changes its meaning or is removed.</p></details>
+</div></li>
 <li class="key"><div><code class="name">tool</code><div class="tags"><span class="pill" title="type">string</span><span class="pill solid" title="required">required</span></div></div>
-<div></div></li>
+<div><p>The tool&#x27;s name.</p>
+</div></li>
 <li class="key"><div><code class="name">requires</code><div class="tags"><span class="pill" title="type">array</span><span class="pill solid" title="required">required</span></div></div>
-<div></div></li>
+<div><p>What the tool requires.</p>
+</div></li>
 </ul>
 </section>
 <section class="file" id="jobs">
@@ -909,7 +915,7 @@ EXIT STATUS
 </div>
 </div>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.23.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.24.0</span></footer>
 </div>
 </body>
 </html>

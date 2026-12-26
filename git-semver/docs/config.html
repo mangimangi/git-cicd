@@ -29,111 +29,21 @@
   &quot;changelog&quot;: {&quot;file&quot;: &quot;CHANGELOG.md&quot;, &quot;ignore_prefixes&quot;: [&quot;chore:&quot;, &quot;docs:&quot;]}
 }
 </code></pre>
-<table>
-<thead>
-<tr>
-<td>Key</td>
-<td>Default</td>
-<td>Meaning</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>version_file</code></td>
-<td><code>VERSION</code></td>
-<td>the file that holds the version</td>
-</tr>
-<tr>
-<td><code>files</code></td>
-<td>none</td>
-<td>patterns (<code>*</code>, <code>**</code>, <code>?</code>) of the files whose change needs a higher version</td>
-</tr>
-<tr>
-<td><code>updates</code></td>
-<td>none</td>
-<td>other files to write the version into, below</td>
-</tr>
-<tr>
-<td><code>changelog</code></td>
-<td>enabled</td>
-<td>the changelog, below</td>
-</tr>
-<tr>
-<td><code>push_bump</code></td>
-<td><code>true</code></td>
-<td>whether <code>check-bump</code> may <a href="bumping.html#the-bump-it-pushes-itself">push a missing patch bump</a></td>
-</tr>
-<tr>
-<td><code>release_page</code></td>
-<td><code>true</code></td>
-<td>whether <code>release</code> makes a <a href="releasing.html#the-release-page">release page</a> of each tag</td>
-</tr>
-<tr>
-<td><code>default_branch</code></td>
-<td>the remote's</td>
-<td>the branch <a href="releasing.html#only-the-default-branch">whose commits may be released</a></td>
-</tr>
-</tbody>
-</table>
-<p>The installed schema is <code>.vendored/manifests/git-semver.schema</code>; <code>.vendored/audit</code> checks the config against it.</p>
+<p><strong>The reference is the schema, <span>config.schema</span></strong>: each key with its type, default and
+meaning. The <span>documentation site</span> shows it as tables, on
+git-semver's page. The installed copy is <code>.vendored/manifests/git-semver.schema</code>; <code>.vendored/audit</code> checks the config
+against it. A key the schema does not have is refused.</p>
 <h2 id="other-files-that-hold-the-version">Other files that hold the version</h2>
-<p><code>updates</code> maps a file to how the version is written into it:</p>
-<table>
-<thead>
-<tr>
-<td>Value</td>
-<td>What happens</td>
-<td>Example</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>"file"</code></td>
-<td>the whole file becomes the version</td>
-<td><code>"docs/version.txt": "file"</code></td>
-</tr>
-<tr>
-<td>a list of patterns</td>
-<td>the version after each pattern is replaced</td>
-<td><code>"src/version.py": ["VERSION = "]</code></td>
-</tr>
-</tbody>
-</table>
-<p>A pattern is plain text, followed in the file by the version. After a pattern that holds a <code>=</code> the version may be in
-quotes, which are kept; after any other it is bare, so the pattern ends with the quote, as <code>"\"version\": \""</code> does for a
-<code>package.json</code>. The version file itself needs no entry.</p>
+<p><code>updates</code> names each file and <span>how it is updated</span>. Two examples, a file that
+is only the version and one that holds it:</p>
+<pre><code class="language-json">&quot;updates&quot;: {&quot;docs/version.txt&quot;: &quot;file&quot;, &quot;package.json&quot;: [&quot;\&quot;version\&quot;: \&quot;&quot;]}
+</code></pre>
+<p>The second text ends with a quote because the version in a <code>package.json</code> is in quotes and the text holds no <code>=</code>.</p>
 <h2 id="the-changelog">The changelog</h2>
-<table>
-<thead>
-<tr>
-<td>Key</td>
-<td>Default</td>
-<td>Meaning</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>enabled</code></td>
-<td><code>true</code></td>
-<td>whether a bump writes an entry</td>
-</tr>
-<tr>
-<td><code>file</code></td>
-<td><code>CHANGELOG.md</code></td>
-<td>the file; when it does not exist, no entry is written</td>
-</tr>
-<tr>
-<td><code>ignore_prefixes</code></td>
-<td><code>[]</code></td>
-<td>commit messages that start with one of these are left out</td>
-</tr>
-</tbody>
-</table>
 <p>An entry is headed <code>## [X.Y.Z] - &lt;date&gt;</code> and lists the commit messages since the last tag, or the text given with
-<code>--description</code>. <code>true</code> or <code>false</code> in place of the object only turns the changelog on or off.</p>
+<code>--description</code>. <span>Its settings</span> can leave messages out.</p>
 <h2 id="several-components">Several components</h2>
-<p>Any other top-level key whose value is an object is a component with a version of its own. It takes <code>version_file</code>,
-<code>files</code>, <code>updates</code> and <code>changelog</code>, and its tags are <code>&lt;component&gt;/vX.Y.Z</code>:</p>
+<p>A <span>component</span> is an object under a name of its own at the top level:</p>
 <pre><code class="language-json">{
   &quot;changelog&quot;: {&quot;ignore_prefixes&quot;: [&quot;chore:&quot;]},
   &quot;frontend&quot;: {
@@ -149,14 +59,11 @@ quotes, which are kept; after any other it is bare, so the pattern ends with the
 </code></pre>
 <ul>
 <li>The top level may have <code>files</code> too, tagged <code>vX.Y.Z</code>, or none, as here.</li>
-<li>A component without <code>changelog</code> takes <code>enabled</code> and <code>ignore_prefixes</code> from the top level. Its file is
-  <code>&lt;component&gt;/CHANGELOG.md</code>.</li>
 <li><code>check-bump</code> checks every component. <code>--subdir &lt;component&gt;</code> makes a command work on one.</li>
-<li>The keys in the first table, and keys that start with <code>_</code>, are never components.</li>
 </ul>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-semver 0.11.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-semver 0.12.0</span></footer>
 </div>
 </body>
 </html>

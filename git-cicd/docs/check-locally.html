@@ -177,24 +177,6 @@ workflows match config
 PASSED - 2 of 3 jobs needed, 1 passed, 1 not run locally
 </code></pre>
 <p>Named with <code>--job</code> it does fail the verdict, like a job whose secret is not set. The runner ignores the field.</p>
-<table>
-<thead>
-<tr>
-<td>Field</td>
-<td>For a job that</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>secrets_optional_locally</code></td>
-<td>can do its work here without a secret</td>
-</tr>
-<tr>
-<td><code>"local": false</code></td>
-<td>has no work to do here, with or without its secrets</td>
-</tr>
-</tbody>
-</table>
 <h2 id="the-result-for-a-program">The result for a program</h2>
 <p><code>--result PATH</code> writes what the check found as JSON, whenever it reaches a verdict: passed, failed or nothing run. What
 it prints and its exit status stay the same. A <code>PASSED</code> that is less than a full pass can be told from the file. This one
@@ -344,7 +326,7 @@ their wording may change.</p>
 </table>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.23.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.24.0</span></footer>
 </div>
 </body>
 </html>

@@ -22,12 +22,12 @@
 <p class="crumb"><a href="../index.html">git- tools</a> / package</p>
 <h1>git-docs</h1>
 <p class="sum">Builds and publishes a documentation site from the packages&#x27; contracts; needs the Python package markdown.</p>
-<div class="facts"><span class="pill solid" title="version">v0.1.0</span><span class="pill" title="contract">git-docs/contract.json</span><span class="pill quiet" title="count">2 config files</span><span class="pill quiet" title="count">1 job</span><span class="pill quiet" title="count">2 commands</span></div>
+<div class="facts"><span class="pill solid" title="version">v0.2.0</span><span class="pill" title="contract">git-docs/contract.json</span><span class="pill quiet" title="count">2 config files</span><span class="pill quiet" title="count">1 job</span><span class="pill quiet" title="count">2 commands</span></div>
 </div>
 <div class="cols">
 <aside class="toc" aria-label="On this page">
 <ol>
-<li><a href="#git-docs-json">git-docs.json <span>7</span></a></li>
+<li><a href="#git-docs-json">git-docs.json <span>8</span></a></li>
 <li><a href="#contract-json">contract.json <span>10</span></a></li>
 <li><a href="#jobs">Jobs <span>1</span></a></li>
 <li><a href="#commands">Commands <span>2</span></a></li>
@@ -41,32 +41,35 @@
 <header><h2>git-docs.json</h2><span class="path">.vendored/configs/git-docs.json</span></header>
 <p>what the site shows and where it goes</p>
 <ul class="keys">
-<li class="key"><div><code class="name">title</code><div class="tags"><span class="pill" title="type">string</span><span class="pill solid" title="required">required</span></div></div>
-<div><p>The site&#x27;s title, one line</p>
+<li class="key"><div><code class="name">title</code><div class="tags"><span class="pill solid" title="required">required</span></div></div>
+<div><p>The site&#x27;s title.</p>
 </div></li>
-<li class="key"><div><code class="name">intro</code><div class="tags"><span class="pill" title="type">string</span></div></div>
-<div><p>The paragraph under the title on the front page, one line of Markdown</p>
-<details><summary>More</summary><p>(default: none)</p></details>
+<li class="key"><div><code class="name">intro</code></div>
+<div><p>The paragraph under the title on the front page, as Markdown.</p>
 </div></li>
 <li class="key"><div><code class="name">flow</code><div class="tags"><span class="pill" title="type">array</span></div></div>
-<div><p>The strip of steps on the front page</p>
-<details><summary>More</summary><p>(default: none). A non-empty array of objects with exactly label, a word or two, and text, a sentence, both one line of plain text; the last is drawn inverted</p></details>
+<div><p>The strip of steps on the front page.</p>
+<details><summary>More</summary><p>The last is drawn inverted.</p></details>
 </div></li>
 <li class="key"><div><code class="name">contracts</code><div class="tags"><span class="pill" title="type">array</span><span class="pill solid" title="required">required</span></div></div>
 <div><p>The packages&#x27; contract.json files, one page each, in this order.</p>
-<details><summary>More</summary><p>A non-empty array of distinct repository paths, in the format of templates/contract.schema; the VERSION file beside one, when there, is the version its package is shown with</p></details>
+<details><summary>More</summary><p>The VERSION file beside one is the version its package is shown with.</p></details>
 </div></li>
-<li class="key"><div><code class="name">out</code><div class="tags"><span class="pill" title="type">string</span><span class="pill quiet" title="default">default _site</span></div></div>
-<div><p>The output directory of build, a repository path other than the root</p>
-<details><summary>More</summary><p>--out names another. It is emptied and rewritten each build, and refused when it is not empty and holds no site git-docs wrote</p></details>
+<li class="key"><div><code class="name">steps</code><div class="tags"><span class="pill" title="type">array</span><span class="pill quiet" title="default">default []</span></div></div>
+<div><p>Scripts that add pages, run in order from the repository&#x27;s root before rendering.</p>
+<details><summary>More</summary><p>Each is given a directory as its last argument.</p></details>
 </div></li>
-<li class="key"><div><code class="name">steps</code><div class="tags"><span class="pill" title="type">array</span></div></div>
-<div><p>Scripts that add pages</p>
-<details><summary>More</summary><p>(default: none). Each is a file or [file, fixed args...], run without a shell from the repository&#x27;s root before rendering, with the build directory as its last argument; it writes Markdown pages &lt;slug&gt;.md, each starting with the front matter --- / name: &lt;page name&gt; / description: &lt;a few words&gt; / ---. A failing step fails the build</p></details>
+<li class="key"><div><code class="name">out</code><div class="tags"><span class="pill quiet" title="default">default _site</span></div></div>
+<div><p>The directory build writes to</p>
+<details><summary>More</summary><p>--out names another. It cannot be the root, and is emptied on each build.</p></details>
 </div></li>
 <li class="key"><div><code class="name">branch</code><div class="tags"><span class="pill" title="type">string</span><span class="pill quiet" title="default">default gh-pages</span></div></div>
-<div><p>The branch of origin publish pushes the site to.</p>
-<details><summary>More</summary><p>The repository&#x27;s default branch and the branch publish runs on are refused</p></details>
+<div><p>The branch of origin publish pushes the site to: a name git takes.</p>
+<details><summary>More</summary><p>publish refuses the default branch and the one it runs on.</p></details>
+</div></li>
+<li class="key"><div><code class="name">_vendor</code></div>
+<div><p>git-vendored&#x27;s key.</p>
+<details><summary>More</summary><p>git-docs ignores it, whatever it holds.</p></details>
 </div></li>
 </ul>
 </section>
@@ -75,36 +78,35 @@
 <p>what a package reads, writes and offers</p>
 <ul class="keys">
 <li class="key"><div><code class="name">format</code><div class="tags"><span class="pill" title="type">1</span><span class="pill solid" title="required">required</span></div></div>
-<div></div></li>
+<div><p>The format of the file.</p>
+</div></li>
 <li class="key"><div><code class="name">name</code><div class="tags"><span class="pill solid" title="required">required</span></div></div>
-<div><p>the package&#x27;s name</p>
+<div><p>The package&#x27;s name.</p>
 </div></li>
 <li class="key"><div><code class="name">summary</code><div class="tags"><span class="pill solid" title="required">required</span></div></div>
-<div><p>one line saying what the package does</p>
+<div><p>What the package does.</p>
 </div></li>
 <li class="key"><div><code class="name">config</code><div class="tags"><span class="pill" title="type">array</span></div></div>
-<div><p>each config file the package reads, as a path in an adopting repository, with the package-relative path of its schema</p>
-<details><summary>More</summary><p>(git-vendored&#x27;s fields format or JSON Schema)</p></details>
+<div><p>Each config file the package reads.</p>
 </div></li>
 <li class="key"><div><code class="name">jobs</code></div>
-<div><p>the package-relative path of its jobs file, in git-cicd&#x27;s job format</p>
+<div><p>Its jobs file, in git-cicd&#x27;s job format.</p>
 </div></li>
 <li class="key"><div><code class="name">commands</code><div class="tags"><span class="pill" title="type">array</span></div></div>
-<div><p>each command the package installs, with the package-relative path of the generated file holding its --help</p>
-<details><summary>More</summary><p>(docs/cli.md); the renderer reads the file and never runs a tool</p></details>
+<div><p>Each command the package installs.</p>
+<details><summary>More</summary><p>The site reads the file and never runs a tool.</p></details>
 </div></li>
 <li class="key"><div><code class="name">files</code><div class="tags"><span class="pill" title="type">array</span></div></div>
-<div><p>what the package reads and writes in a repository</p>
+<div><p>What the package reads and writes in a repository.</p>
 </div></li>
 <li class="key"><div><code class="name">env</code><div class="tags"><span class="pill" title="type">array</span></div></div>
-<div><p>the environment variables the package reads</p>
-<details><summary>More</summary><p>(r), or sets for the commands it runs (w)</p></details>
+<div><p>The environment variables the package reads, or sets for the commands it runs.</p>
 </div></li>
 <li class="key"><div><code class="name">requires</code></div>
-<div><p>the package-relative path of its git-host.requires.json</p>
+<div><p>Its git-host.requires.json, what it requires of the host.</p>
 </div></li>
 <li class="key"><div><code class="name">docs</code><div class="tags"><span class="pill" title="type">array</span></div></div>
-<div><p>package-relative paths of its documents: README.md and docs/*.md</p>
+<div><p>Its documents, a page each: README.md and those under docs/.</p>
 </div></li>
 </ul>
 </section>
@@ -302,7 +304,7 @@ EXIT STATUS
 </div>
 </div>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-docs 0.1.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-docs 0.2.0</span></footer>
 </div>
 </body>
 </html>

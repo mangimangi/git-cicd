@@ -24,34 +24,30 @@
 <p>Every decision has a reason, and the report shows it. "Not needed" only happens on purpose: when git-cicd cannot tell
 what changed, every job is needed.</p>
 <h2 id="the-triggers">The triggers</h2>
+<p>A job names its <span>triggers</span> in <code>on</code>; it can also be started by hand.</p>
 <table>
 <thead>
 <tr>
 <td>Trigger</td>
-<td>What happens</td>
 <td>Which jobs are needed</td>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><code>open</code></td>
-<td>a pull request is opened or updated</td>
-<td>those whose <code>branches</code> match its target and which the change affects</td>
+<td>those whose <code>branches</code> match the pull request's target and which the change affects</td>
 </tr>
 <tr>
 <td><code>merge</code></td>
-<td>a change lands on a branch (a push)</td>
-<td>those whose <code>branches</code> match that branch and which the change affects</td>
+<td>those whose <code>branches</code> match the branch and which the change affects</td>
 </tr>
 <tr>
 <td><code>cron</code></td>
-<td>a schedule fires</td>
-<td>those with that schedule, once on each of their branches; what changed does not matter</td>
+<td>those with the schedule that fired; what changed does not matter</td>
 </tr>
 <tr>
 <td>by hand</td>
-<td>someone starts one job</td>
-<td>that job, if its <code>branches</code> match the branch and the person <a href="start.html#who-may-start-one">may start it</a></td>
+<td>the one started, if its <code>branches</code> match the branch and the person <a href="start.html#who-may-start-one">may start it</a></td>
 </tr>
 </tbody>
 </table>
@@ -70,8 +66,8 @@ Both paths of a rename count. Rules are tried in this order, and the first that 
    file, or that are <a href="include.html">taken from the file</a>.</li>
 <li><strong>A changed file is in no job's <code>paths</code></strong> and not in <code>needs_nothing</code>: every job, because nothing says the file does
    not matter.</li>
-<li><strong>A changed file matches the job's <code>paths</code></strong>, also when <code>needs_nothing</code> matches the file too. A job without <code>paths</code> is affected by any change outside
-   <code>needs_nothing</code>.</li>
+<li><strong>A changed file matches the job's <code>paths</code></strong>, also when <code>needs_nothing</code> matches the file too, or the job has no
+   <code>paths</code> and the file is not in <code>needs_nothing</code>.</li>
 </ol>
 <p>A change that cannot be computed, or is empty, affects every job. The trigger and <code>branches</code> always bind.</p>
 <p>A file in <code>needs_nothing</code> makes a job needed only by rule 1 or 2, or when the job's own <code>paths</code> match it. The config then
@@ -135,7 +131,7 @@ workflows. With this config:</p>
 has <code>paths</code>. Without the first, rule 3 runs every job.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.23.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.24.0</span></footer>
 </div>
 </body>
 </html>

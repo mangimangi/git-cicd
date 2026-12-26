@@ -44,15 +44,15 @@ and by hand. Give the workspace the secret <code>CICD_READ_TOKEN</code>, a token
 <pre><code class="language-bash">CICD_READ_TOKEN=... .vendored/pkg/git-cicd/git-cicd workspace check
 </code></pre>
 <h2 id="the-formats">The formats</h2>
-<p>Two files, both JSON with <code>"format": 1</code>:</p>
+<p>Two files, each with a schema that is its reference: every key, and every fact with the value it takes. The
+<span>documentation site</span> shows both on git-cicd's page.</p>
 <ul>
-<li><code>git-host.requires.json</code>: what one tool needs of the place a repository using it is hosted. The tool ships it.</li>
-<li><code>git-cicd.workspace.json</code>: which repositories the workspace covers, where in each the installed tools' requirement
-  files are, and the owner's policy.</li>
+<li><code>git-host.requires.json</code>, which a tool ships: <span>requires.schema</span>.</li>
+<li><code>git-cicd.workspace.json</code>, which the owner writes: <span>workspace.schema</span>.</li>
 </ul>
-<p>Both hold <strong>statements</strong>. A statement names a fact in neutral words, what it must be, and <code>why</code> in one sentence. An
-invalid file is an error (exit status 2) that names the file, the statement and the problem; an unknown key is one too.
-The schemas are <code>templates/requires.schema</code> and <code>templates/workspace.schema</code> of the package.</p>
+<p>Both hold <strong>statements</strong> (<span>in a tool's file</span>,
+<span>in a workspace's</span>). A statement names a fact in neutral words, what it
+must be, and why. An invalid file is an error (exit status 2) that names the file, the statement and the problem.</p>
 <h3 id="git-hostrequiresjson">git-host.requires.json</h3>
 <pre><code class="language-json">{
   &quot;format&quot;: 1,
@@ -65,28 +65,6 @@ The schemas are <code>templates/requires.schema</code> and <code>templates/works
   ]
 }
 </code></pre>
-<table>
-<thead>
-<tr>
-<td>Key</td>
-<td>Value</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>format</code></td>
-<td><code>1</code></td>
-</tr>
-<tr>
-<td><code>tool</code></td>
-<td>the tool's name, a non-empty string</td>
-</tr>
-<tr>
-<td><code>requires</code></td>
-<td>a list of statements</td>
-</tr>
-</tbody>
-</table>
 <h3 id="git-cicdworkspacejson">git-cicd.workspace.json</h3>
 <p>With something for <code>workspace check</code> to check:</p>
 <pre><code class="language-json">{
@@ -102,165 +80,6 @@ The schemas are <code>templates/requires.schema</code> and <code>templates/works
   ]
 }
 </code></pre>
-<table>
-<thead>
-<tr>
-<td>Key</td>
-<td>Value</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>format</code></td>
-<td><code>1</code></td>
-</tr>
-<tr>
-<td><code>repositories</code></td>
-<td>an object: name → <code>{"url": "..."}</code>; the URL is any URL git can fetch, a local path and a <code>file://</code> URL included</td>
-</tr>
-<tr>
-<td><code>requirements</code></td>
-<td>a list of path globs relative to a repository's root, where its installed tools' requirement files are found; <code>*</code> matches within one path segment. Optional: absent means <code>[]</code></td>
-</tr>
-<tr>
-<td><code>policy</code></td>
-<td>a list of statements, the owner's own. Optional: absent means <code>[]</code></td>
-</tr>
-</tbody>
-</table>
-<h3 id="statements">Statements</h3>
-<table>
-<thead>
-<tr>
-<td>Key</td>
-<td>Value</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>fact</code></td>
-<td>a fact of the vocabulary below</td>
-</tr>
-<tr>
-<td><code>why</code></td>
-<td>required: one sentence, a non-empty string</td>
-</tr>
-<tr>
-<td><code>pattern</code></td>
-<td>branch and tag facts only, and required for them: a glob on the branch or tag name</td>
-</tr>
-<tr>
-<td><code>name</code></td>
-<td><code>secret.present</code> only, required: the secret's name</td>
-</tr>
-<tr>
-<td><code>is</code></td>
-<td>what the fact must be, in the fact's value form (every fact but <code>tag.protected</code>)</td>
-</tr>
-<tr>
-<td><code>exactly</code></td>
-<td><code>branch.required_statuses</code> only: <code>true</code> means no statuses other than those listed (default <code>false</code>)</td>
-</tr>
-<tr>
-<td><code>create</code>, <code>move</code>, <code>delete</code></td>
-<td><code>tag.protected</code> only, at least one: <code>true</code> or <code>false</code>, whether that is allowed; a key left out is not constrained</td>
-</tr>
-<tr>
-<td><code>repositories</code></td>
-<td>policy statements only: a list of names from the top-level <code>repositories</code>; the statement applies only to them (without it, to every covered repository)</td>
-</tr>
-</tbody>
-</table>
-<h3 id="the-vocabulary-of-format-1">The vocabulary of format 1</h3>
-<table>
-<thead>
-<tr>
-<td>Fact</td>
-<td>Scope</td>
-<td>Value</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>repository.visibility</code></td>
-<td>repository</td>
-<td><code>"public"</code> or <code>"private"</code></td>
-</tr>
-<tr>
-<td><code>merge.methods</code></td>
-<td>repository</td>
-<td>the set allowed, a list of <code>"merge"</code>, <code>"squash"</code>, <code>"rebase"</code>, each at most once</td>
-</tr>
-<tr>
-<td><code>merge.delete_source_branch</code></td>
-<td>repository</td>
-<td><code>true</code> or <code>false</code></td>
-</tr>
-<tr>
-<td><code>merge.auto_merge_allowed</code></td>
-<td>repository</td>
-<td><code>true</code> or <code>false</code></td>
-</tr>
-<tr>
-<td><code>branch.change_request_required</code></td>
-<td>a branch pattern</td>
-<td><code>true</code> or <code>false</code> (changes arrive only by a reviewed request, not a direct push)</td>
-</tr>
-<tr>
-<td><code>branch.required_statuses</code></td>
-<td>a branch pattern</td>
-<td>a list of status names; <code>"exactly": true</code> means no others</td>
-</tr>
-<tr>
-<td><code>branch.up_to_date_before_merge</code></td>
-<td>a branch pattern</td>
-<td><code>true</code> or <code>false</code></td>
-</tr>
-<tr>
-<td><code>branch.required_approvals</code></td>
-<td>a branch pattern</td>
-<td>a non-negative whole number</td>
-</tr>
-<tr>
-<td><code>branch.force_push</code></td>
-<td>a branch pattern</td>
-<td><code>true</code> or <code>false</code> (allowed)</td>
-</tr>
-<tr>
-<td><code>branch.deletion</code></td>
-<td>a branch pattern</td>
-<td><code>true</code> or <code>false</code> (allowed)</td>
-</tr>
-<tr>
-<td><code>branch.bypass</code></td>
-<td>a branch pattern</td>
-<td>a list of who may bypass the rules, each <code>&lt;kind&gt;:&lt;name&gt;</code> with kind <code>user</code>, <code>team</code>, <code>role</code> or <code>app</code> (e.g. <code>"role:admin"</code>), compared as a set; <code>[]</code> means nobody</td>
-</tr>
-<tr>
-<td><code>tag.protected</code></td>
-<td>a tag pattern</td>
-<td><code>create</code>, <code>move</code>, <code>delete</code>: each <code>true</code> or <code>false</code> (allowed)</td>
-</tr>
-<tr>
-<td><code>secret.present</code></td>
-<td>repository, and a <code>name</code></td>
-<td><code>true</code> or <code>false</code>. A secret's value is never read, stored or printed</td>
-</tr>
-<tr>
-<td><code>ci.may_open_change_requests</code></td>
-<td>repository</td>
-<td><code>true</code> or <code>false</code> (the CI runner's own token may open change requests)</td>
-</tr>
-<tr>
-<td><code>ci.schedules_enabled</code></td>
-<td>repository</td>
-<td><code>true</code> or <code>false</code></td>
-</tr>
-</tbody>
-</table>
-<p>A repository-scoped fact must not carry <code>pattern</code>. An unknown fact makes a
-file invalid.</p>
-<p>Within one <code>format</code>, facts are only added: a fact never changes its meaning or value and is never removed.</p>
 <h2 id="git-cicd-workspace-check">git-cicd workspace check</h2>
 <pre><code class="language-text">git-cicd workspace check [--file PATH] [--json]
 </code></pre>
@@ -302,8 +121,8 @@ file invalid.</p>
 <ul>
 <li>Two statements are about the same thing when they name the same fact with the same <code>pattern</code> text and <code>name</code>.
   Identical ones are compared once, with every source listed.</li>
-<li>Lists are compared as sets. <code>branch.required_statuses</code> is met when every listed status is required; with
-  <code>"exactly": true</code>, no other may be. For <code>tag.protected</code>, each stated key must equal what was found.</li>
+<li><code>branch.required_statuses</code> is met when every listed status is required, in any order; for <code>tag.protected</code>, each stated
+  key must equal what was found.</li>
 <li>Two different values conflict. Two status lists do not, unless one is exact and lacks a status the other asks for.</li>
 <li>An invalid requirements file is an error for its repository; the rest is still checked. A repository that cannot be
   fetched has its statements unknown, with git's reason.</li>
@@ -367,7 +186,7 @@ read, never its value.</p>
 file. It exits 0, or 2 when the file or the command line is wrong.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.23.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.24.0</span></footer>
 </div>
 </body>
 </html>

@@ -23,9 +23,8 @@
 <h1 id="the-site">The site</h1>
 <p><code>git-docs build</code> writes a static site from data packages already have. Each package states what it reads, writes and
 offers in a <code>contract.json</code> at its root: its config files with their schemas, its jobs file, its commands' <code>--help</code>, the
-files and variables it uses, what it requires of the host, and its documents. The format is
-<span>templates/contract.schema</span>.</p>
-<p>A file or variable several packages use is defined by the one that owns it; the others name it with <code>owner</code>.</p>
+files and variables it uses, what it requires of the host, and its documents. The reference of its fields is the schema,
+<span>contract.schema</span>.</p>
 <h2 id="the-config">The config</h2>
 <p><code>.vendored/configs/git-docs.json</code> says what to render:</p>
 <pre><code class="language-json">{
@@ -41,66 +40,37 @@ files and variables it uses, what it requires of the host, and its documents. Th
   &quot;branch&quot;: &quot;gh-pages&quot;
 }
 </code></pre>
-<table>
-<thead>
-<tr>
-<td>Field</td>
-<td>Default</td>
-<td>Meaning</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>title</code></td>
-<td>required</td>
-<td>the site's title</td>
-</tr>
-<tr>
-<td><code>contracts</code></td>
-<td>required</td>
-<td>the packages' contracts, one page each</td>
-</tr>
-<tr>
-<td><code>intro</code></td>
-<td>none</td>
-<td>a paragraph on the front page, one line of Markdown</td>
-</tr>
-<tr>
-<td><code>flow</code></td>
-<td>none</td>
-<td>a strip of steps on the front page, each a <code>label</code> and a <code>text</code></td>
-</tr>
-<tr>
-<td><code>steps</code></td>
-<td>none</td>
-<td>scripts that add pages, below</td>
-</tr>
-<tr>
-<td><code>out</code></td>
-<td><code>_site</code></td>
-<td>the output directory</td>
-</tr>
-<tr>
-<td><code>branch</code></td>
-<td><code>gh-pages</code></td>
-<td>the branch <a href="publishing.html"><code>publish</code></a> pushes to</td>
-</tr>
-</tbody>
-</table>
-<p>Any other key is refused. A contract that is not valid, or names a file that is not there, fails the build with one
-line per problem.</p>
+<p><strong>The reference is the schema, <span>config.schema</span></strong>: each field with its type, default and
+meaning. The <span>documentation site</span> shows both schemas as tables, on
+git-docs's page.</p>
+<p>A contract that is not valid, or names a file that is not there, fails the build with one line per problem.</p>
 <h2 id="what-it-writes">What it writes</h2>
 <ul>
 <li><strong>A front page</strong>: the title, <code>intro</code>, <code>flow</code>, and each package with its summary and its version, read from the
   <code>VERSION</code> beside its contract.</li>
-<li><strong>A page per package</strong>: its config keys, jobs, commands, files, variables, host requirements and documents.</li>
+<li><strong>A page per package</strong>: the <a href="#a-schema-on-the-site">schemas</a> of its config files, its jobs, commands, files, variables,
+  host requirements and documents.</li>
 <li><strong>A page per document</strong> the contract's <code>docs</code> names, and one for the files and variables packages share.</li>
 <li><strong>A page per file a step wrote.</strong></li>
 </ul>
 <p>It is plain HTML with one stylesheet and its own fonts, without scripts, and opens from disk. A page fetches nothing
 from another host, so a link to one, or to a file that is not a page of the site, is shown as its text. The same inputs
 give the same bytes.</p>
-<p><code>out</code> is emptied on each build. A directory that is not empty and holds no earlier site is refused.</p>
+<p><code>out</code> is refused when it is not empty and holds no earlier site.</p>
+<h2 id="a-schema-on-the-site">A schema on the site</h2>
+<p>The schema a contract names for a config file is a JSON Schema, and the package's page shows all of it: a table of fields
+for the file and for each object in it, and a section for each definition of <code>$defs</code>, linked where it is used. So one
+description, in the schema, serves the reader of the site and the tools that read the schema.</p>
+<ul>
+<li>A document's link to the schema becomes a link to that section of the page. <code>config.schema#/$defs/job</code> or
+  <code>config.schema#/properties/jobs</code>, a JSON pointer, reaches a definition or a field; one that names nothing fails the
+  build.</li>
+<li>Values that need a meaning each are a <code>oneOf</code> of <code>const</code> with a <code>description</code>.</li>
+<li><strong>A word git-docs does not know fails the build</strong>, naming it and where it is, as does a definition nothing refers to:
+  the site never leaves out a part of a schema unseen. It knows <code>type</code>, <code>properties</code>, <code>required</code>,
+  <code>additionalProperties</code>, <code>propertyNames</code>, <code>items</code>, <code>enum</code>, <code>const</code>, <code>oneOf</code>, <code>anyOf</code>, <code>$ref</code> into <code>$defs</code>, <code>default</code>,
+  <code>examples</code>, <code>title</code>, <code>description</code>, <code>pattern</code>, <code>uniqueItems</code> and the <code>min</code> and <code>max</code> words.</li>
+</ul>
 <h2 id="looking-at-it-locally">Looking at it locally</h2>
 <pre><code class="language-bash">python3 -m pip install markdown
 .vendored/pkg/git-docs/git-docs build
@@ -122,7 +92,7 @@ description: &lt;a few words&gt;
 1.1). <span>SOURCES.md</span> says where each file is from.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-docs 0.1.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-docs 0.2.0</span></footer>
 </div>
 </body>
 </html>

@@ -63,7 +63,7 @@ one machine: see <a href="workflows.html#runner-jobs">Runner jobs</a> for how <c
 <h2 id="when-a-pull-request-is-slow">When a pull request is slow</h2>
 <p><a href="workflows.html#runner-jobs"><code>runner_jobs</code></a> trades time for machines:</p>
 <ul>
-<li><code>single</code>, the default, runs the needed jobs one after another on one machine (jobs that declare a secret or a
+<li><code>single</code> runs the needed jobs one after another on one machine (jobs that declare a secret or a
   permission have <a href="workflows.html#runner-jobs">their own</a>). The machine's start and the checkout are paid once, and the
   pull request waits for the sum of the jobs.</li>
 <li><code>"runner_jobs": "per-job"</code> runs them side by side, each on a machine of its own. The pull request waits for its longest
@@ -84,13 +84,13 @@ one machine: see <a href="workflows.html#runner-jobs">Runner jobs</a> for how <c
 </ul>
 <h2 id="which-to-choose">Which to choose</h2>
 <ul>
-<li><code>single</code>, the default, where minutes are billed, or the jobs are short.</li>
+<li><code>single</code> where minutes are billed, or the jobs are short.</li>
 <li><code>per-job</code> where they are not billed (a public repository) and the time to a verdict matters.</li>
 <li>Give each job <code>paths</code>: a job that is not needed costs nothing in either.</li>
 </ul>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.23.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.24.0</span></footer>
 </div>
 </body>
 </html>

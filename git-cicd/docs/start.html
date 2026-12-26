@@ -47,8 +47,8 @@ new. No token is printed.</p>
 <p>GitHub (<code>github.com</code>) is the one host <code>start</code> knows; for any other it says <code>no host adapter for &lt;host&gt;</code>, with
 the file that would be one (<a href="platforms.html#adding-a-runner-or-a-host">how a host is added</a>).</p>
 <h2 id="who-may-start-one">Who may start one</h2>
-<p><code>manual_role</code> in the config of the repository the job runs in: <code>admin</code> (the default) or <code>write</code>, the role a person
-needs there. The run reads the role of who started it, and is refused when it is lower or cannot be read. A run
+<p><code>manual_role</code> in the <span>config</span> of the repository the job runs in says
+which role a person needs there. The run reads the role of who started it, and is refused when it is lower or cannot be read. A run
 started with a token is started by the token's owner.</p>
 <p>GitHub already lets only people with write access start a workflow. The default closes what is left: someone who can
 write but not administer, starting a job that holds the write token.</p>
@@ -79,7 +79,7 @@ exit &quot;$failed&quot;
 (<a href="../../git-vendored/docs/jobs.html#update-vendored-workspace">its page</a>).</p>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.23.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.24.0</span></footer>
 </div>
 </body>
 </html>
