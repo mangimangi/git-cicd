@@ -17,7 +17,7 @@ section with its comment block. Sharing them would make one package read the oth
 
 Of the 128 top-level names of `git-docs/git-docs`, 97 (1,163 lines) are the text they were in git-cicd: the contract's
 checks, the schema readers, every `render_*`, the pages, the stylesheet, `site_tree`, the token's git environment. Moved
-as files, unchanged: the six fonts and their licences. The tests moved too; what changed in them is the command, the
+as files, unchanged: the six fonts and their licenses. The tests moved too; what changed in them is the command, the
 config's place and the names below.
 
 ## What had to change, and why

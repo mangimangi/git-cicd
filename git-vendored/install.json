@@ -65,9 +65,6 @@
   },
   "registry": {
     "install_branch": "chore/install-git-vendored",
-    "protected": [
-      ".vendored/**"
-    ],
     "allowed": [
       ".vendored/configs/git-vendored.json"
     ]

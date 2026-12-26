@@ -813,8 +813,8 @@ case_unreadable() {
     check_installed "$INSTALL_VERSION"
     mkdir -p .vendored/configs .vendored/manifests
     echo '{}' > ".vendored/configs/$UNREADABLE_NAME.json"
-    printf '{"repo": "%s", "install_branch": "chore/install-%s", "protected": [".vendored/pkg/%s/**"]}\n' \
-        "$UNREADABLE_URL" "$UNREADABLE_NAME" "$UNREADABLE_NAME" \
+    printf '{"repo": "%s", "install_branch": "chore/install-%s"}\n' \
+        "$UNREADABLE_URL" "$UNREADABLE_NAME" \
         > ".vendored/manifests/$UNREADABLE_NAME.registry"
     commit "install $VENDOR_NAME $INSTALL_VERSION, register $UNREADABLE_NAME"
     sha="$CHECKOUT_HEAD"

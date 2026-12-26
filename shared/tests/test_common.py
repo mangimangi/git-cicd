@@ -183,3 +183,14 @@ def test_md_code_shows_what_it_is_given(text, code):
 def test_md_table_keeps_a_cell_in_its_place():
     assert common.md_table(("A", "B"), [("x|y", "one\ntwo\r\n three")]) == (
         "| A | B |\n| --- | --- |\n| x\\|y | one two three |\n")
+
+
+@pytest.mark.parametrize("text,version", [
+    ("1.2.3", (1, 2, 3)), ("0.0.0", (0, 0, 0)), ("100.20.3", (100, 20, 3)),
+    ("01.2.3", None), ("1.02.3", None), ("1.2.00", None),
+    ("1.2", None), ("1.2.3.4", None), ("1", None), ("1.2.x", None),
+    ("v1.2.3", None), ("1.2.3-rc1", None), ("1.2.3\n", None),
+    (" 1.2.3", None), ("1.\u00b2.0", None), ("1.\u0662.0", None),
+    ("", None), (None, None)])
+def test_parse_version(text, version):
+    assert common.parse_version(text) == version

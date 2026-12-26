@@ -383,7 +383,7 @@
     },
     "path_glob": {
       "title": "A path glob",
-      "description": "A path from a repository's root. * matches within one path segment.",
+      "description": "Matches a whole path from a repository's root, as a pattern of a job's paths does. * is any characters but /, ? is one character but /, ** is any characters, and **/ is any directories or none. Everything else is literal.",
       "type": "string",
       "minLength": 1,
       "examples": [".vendored/pkg/*/git-host.requires.json"]

@@ -53,7 +53,7 @@ def reads(config):
             git_semver.stated_default_branch(config)]
     for name, part in git_semver.get_components(config):
         written = {}
-        for path in ("VERSION", "other", "x", "a-name", "CHANGELOG.md",
+        for path in ("VERSION", "frontend/VERSION", "other", "x", "a-name", "CHANGELOG.md",
                      "CHANGES.md", "frontend/CHANGELOG.md"):
             git_semver.Path(path).parent.mkdir(exist_ok=True)
             git_semver.Path(path).write_text("0.1.0")
@@ -97,8 +97,10 @@ def test_a_key_the_schema_lacks_is_refused(place):
 
 
 def test_what_is_no_components_name_is_refused():
-    assert accepts({"frontend": {}})
-    assert not accepts({"_frontend": {}})
+    component = {"version_file": "frontend/VERSION"}
+    assert accepts({"frontend": component})
+    assert not accepts({"_frontend": component})
+    assert not accepts({"frontend": {}})
 
 
 DEFAULTS = [(p, key) for p in OBJECTS for key, spec in

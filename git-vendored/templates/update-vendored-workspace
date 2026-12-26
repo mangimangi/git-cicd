@@ -277,8 +277,8 @@ class Look:
         choice = inst.choose_version(tags, labels, "latest", prefix)
         if choice.problem:
             return []  # no release to update to
-        have = inst._parse_version(installed)
-        if have is not None and have >= inst._parse_version(choice.version):
+        have = inst.parse_version(installed)
+        if have is not None and have >= inst.parse_version(choice.version):
             return []
         return [f"behind: {vendor} {installed} < {choice.version}"]
 

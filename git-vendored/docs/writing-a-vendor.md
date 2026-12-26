@@ -28,7 +28,8 @@ field, also as a page of the [documentation site](https://github.com/mangimangi/
 
 ## 2. Tag a version
 
-The versions are the tags `vX.Y.Z`. The newest is the highest number; other tags are ignored.
+The versions are the tags `vX.Y.Z`. The newest is the highest number. Other tags are ignored, also `v1.2`,
+`v1.2.3.4` and one with a leading zero, `v01.2.3`.
 
 `git-vendored/check-vendor-contract <repo>`, in the repository of git-vendored, checks a tagged version without
 installing it.

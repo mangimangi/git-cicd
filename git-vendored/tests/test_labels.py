@@ -343,15 +343,6 @@ class TestNamed:
         assert porcelain(adopter) == before
         assert fetched == []
 
-    def test_env_version_is_a_named_version(self, vendor_repo, adopter,
-                                            monkeypatch, capsys):
-        repo, _ = self._tool(vendor_repo)
-        monkeypatch.setenv("VENDORED_VERSION", "1.1.0")
-        with pytest.raises(SystemExit) as exc:
-            _main(monkeypatch, repo.url)
-        assert exc.value.code == 1
-        assert "ruled out by a label" in printed(capsys)
-
     def test_update_refused_by_name(self, vendor_repo, adopter, monkeypatch):
         repo, _ = self._tool(vendor_repo)
         _main(monkeypatch, repo.url, "--version", "1.0.0")

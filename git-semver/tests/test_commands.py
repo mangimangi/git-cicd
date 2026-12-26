@@ -1,4 +1,4 @@
-"""Tests for CLI commands (version, check, bump, released)."""
+"""Tests for CLI commands (version, bump, released)."""
 
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -15,7 +15,6 @@ def make_args(**kwargs):
     defaults = {
         "config": None,
         "subdir": None,
-        "since": None,
         "bump_type": "patch",
         "description": None,
     }
@@ -50,82 +49,13 @@ class TestCmdVersion:
             git_semver.cmd_version(make_args(config=path, subdir="nope"))
 
 
-# ── cmd_check ───────────────────────────────────────────────────────────────
-
-class TestCmdCheck:
-    def test_matching_files_returns_0(self, make_config, mock_git, capsys):
-        path = make_config({"files": ["src/**/*.py"], "updates": {}})
-        calls, mock = mock_git
-        result = MagicMock()
-        result.stdout = "src/main.py\n"
-        mock.return_value = result
-
-        rc = git_semver.cmd_check(make_args(config=path, since="abc"))
-        assert rc == 0
-        assert "Matched" in capsys.readouterr().out
-
-    def test_no_matching_files_returns_1(self, make_config, mock_git, capsys):
-        path = make_config({"files": ["src/**/*.py"], "updates": {}})
-        calls, mock = mock_git
-        result = MagicMock()
-        result.stdout = "README.md\n"
-        mock.return_value = result
-
-        rc = git_semver.cmd_check(make_args(config=path, since="abc"))
-        assert rc == 1
-        assert "No matching files" in capsys.readouterr().out
-
-    def test_no_files_changed_returns_1(self, make_config, mock_git, capsys):
-        path = make_config({"files": ["src/**/*.py"], "updates": {}})
-        calls, mock = mock_git
-        result = MagicMock()
-        result.stdout = ""
-        mock.return_value = result
-
-        rc = git_semver.cmd_check(make_args(config=path, since="abc"))
-        assert rc == 1
-        assert "No files changed" in capsys.readouterr().out
-
-    def test_default_since(self, make_config, mock_git):
-        """Without --since, defaults to HEAD~1."""
-        path = make_config({"files": ["*.py"], "updates": {}})
-        calls, mock = mock_git
-        result = MagicMock()
-        result.stdout = ""
-        mock.return_value = result
-
-        git_semver.cmd_check(make_args(config=path))
-        # Should have called git diff with HEAD~1
-        assert calls[0][0] == ("diff", "--name-only", "HEAD~1", "HEAD")
-
-    def test_with_subdir(self, make_config, mock_git, capsys):
-        path = make_config({
-            "frontend": {
-                "files": ["frontend/**/*.js"],
-                "updates": {},
-            },
-        })
-        calls, mock = mock_git
-        result = MagicMock()
-        result.stdout = "frontend/app.js\n"
-        mock.return_value = result
-
-        rc = git_semver.cmd_check(make_args(config=path, subdir="frontend", since="abc"))
-        assert rc == 0
-
-    def test_empty_files_raises(self, make_config, mock_git):
-        path = make_config({"files": [], "updates": {}})
-        with pytest.raises(git_semver.SemverError, match="No 'files' patterns configured"):
-            git_semver.cmd_check(make_args(config=path, since="abc"))
-
-
 # ── cmd_bump ────────────────────────────────────────────────────────────────
 
 class TestCmdBump:
     def test_patch_edits_files_only(self, make_config, make_version_file, mock_git, capsys):
         path = make_config({
             "files": ["*.py"], "updates": {"VERSION": "file"},
-            "changelog": False,
+            "changelog": {"enabled": False},
         })
         make_version_file("1.0.0")
 
@@ -138,7 +68,7 @@ class TestCmdBump:
     def test_minor_bump(self, make_config, make_version_file, mock_git, capsys):
         path = make_config({
             "files": [], "updates": {},
-            "changelog": False,
+            "changelog": {"enabled": False},
         })
         make_version_file("1.2.3")
 
@@ -148,7 +78,7 @@ class TestCmdBump:
     def test_major_bump(self, make_config, make_version_file, mock_git, capsys):
         path = make_config({
             "files": [], "updates": {},
-            "changelog": False,
+            "changelog": {"enabled": False},
         })
         make_version_file("1.2.3")
 
@@ -162,7 +92,7 @@ class TestCmdBump:
                 "files": ["frontend/**/*.js"],
                 "updates": {"frontend/VERSION": "file"},
             },
-            "changelog": False,
+            "changelog": {"enabled": False},
         })
         make_version_file("2.0.0", path="frontend/VERSION")
 
@@ -192,7 +122,7 @@ class TestBumpComponent:
     def test_root_bump(self, make_config, make_version_file, mock_git, capsys):
         path = make_config({
             "files": [], "updates": {"VERSION": "file"},
-            "changelog": False,
+            "changelog": {"enabled": False},
         })
         make_version_file("1.0.0")
 
@@ -208,7 +138,7 @@ class TestBumpComponent:
                 "version_file": "frontend/VERSION",
                 "files": [], "updates": {},
             },
-            "changelog": False,
+            "changelog": {"enabled": False},
         })
         make_version_file("2.0.0", path="frontend/VERSION")
 
@@ -223,7 +153,7 @@ class TestBumpComponent:
         """When a tag exists ahead of VERSION (e.g. queued CI run), use tag as baseline."""
         path = make_config({
             "files": [], "updates": {"VERSION": "file"},
-            "changelog": False,
+            "changelog": {"enabled": False},
         })
         make_version_file("0.2.25")
 
@@ -254,7 +184,7 @@ class TestBumpComponent:
         """When the latest tag matches VERSION, no adjustment needed (normal state)."""
         path = make_config({
             "files": [], "updates": {"VERSION": "file"},
-            "changelog": False,
+            "changelog": {"enabled": False},
         })
         make_version_file("1.0.0")
 
@@ -400,27 +330,11 @@ class TestMain:
                 git_semver.main()
             assert exc_info.value.code == 1
 
-    def test_check_exit_code_propagated(self, make_config, mock_git):
-        path = make_config({"files": ["*.py"], "updates": {}})
-        calls, mock = mock_git
-        result = MagicMock()
-        result.stdout = ""
-        mock.return_value = result
-
-        with patch("sys.argv", ["git-semver", "--config", path, "check", "--since", "abc"]):
-            with pytest.raises(SystemExit) as exc_info:
-                git_semver.main()
-            assert exc_info.value.code == 1
-
     def test_build_parser(self):
         parser = git_semver.build_parser()
         # Verify subcommands exist
         args = parser.parse_args(["version"])
         assert args.command == "version"
-
-        args = parser.parse_args(["check", "--since", "abc"])
-        assert args.command == "check"
-        assert args.since == "abc"
 
         args = parser.parse_args(["bump", "minor"])
         assert args.command == "bump"
@@ -438,7 +352,7 @@ class TestMain:
     @pytest.mark.parametrize("argv", [
         ["bump", "--no-push"], ["bump", "--no-commit"], ["bump", "--push"],
         ["bump", "--tag"], ["bump-all", "--since", "HEAD"], ["tag"],
-        ["release", "bump"]])
+        ["release", "bump"], ["check"], ["check", "--since", "HEAD"]])
     def test_no_command_or_flag_commits_tags_or_pushes_a_bump(self, argv,
                                                               capsys):
         with pytest.raises(SystemExit) as exc_info:
@@ -449,9 +363,6 @@ class TestMain:
         parser = git_semver.build_parser()
         args = parser.parse_args(["version", "--subdir", "frontend"])
         assert args.subdir == "frontend"
-
-        args = parser.parse_args(["check", "--subdir", "backend", "--since", "abc"])
-        assert args.subdir == "backend"
 
         args = parser.parse_args(["bump", "--subdir", "api"])
         assert args.subdir == "api"

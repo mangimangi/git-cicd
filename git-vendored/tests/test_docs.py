@@ -130,7 +130,7 @@ def test_install_doc_says_all_the_file_says(tmp_path):
     text = install_doc(tmp_path, install_json(
         ("src/a|b", ".vendored/pkg/tool/a"), ("run", ".vendored/x", True),
         config={"template": "c.json", "schema": "c.schema"},
-        registry={"install_branch": "chore/get-tool", "protected": ["p/**"],
+        registry={"install_branch": "chore/get-tool",
                   "allowed": ["one", "two`"]},
         generates={"paths": ["one"], "command": [".vendored/x", "make it"]}))
     assert text.startswith("---\nname: What tool installs\ndescription: ")
@@ -139,17 +139,16 @@ def test_install_doc_says_all_the_file_says(tmp_path):
                 "| Made when there is none | `.vendored/configs/tool.json` |",
                 "| From | `c.json` |", "| Its schema | `c.schema` |",
                 "| Install branch | `chore/get-tool` |",
-                "| Protected | `p/**` |",
                 "| The repository may edit | `one`, `` two` `` |",
                 "| Paths | `one` |", "| Command | `.vendored/x 'make it'` |"):
         assert row in text.splitlines(), row
 
 
 def test_install_doc_of_the_least_file(tmp_path):
-    text = install_doc(tmp_path, install_json(registry={"protected": []}))
+    text = install_doc(tmp_path, install_json(registry={"allowed": []}))
     for row in ("| From | nothing: it is `{}` |", "| Its schema | none |",
                 "| Install branch | the default of the format |",
-                "| Protected | none |"):
+                "| The repository may edit | none |"):
         assert row in text.splitlines(), row
     assert text.endswith("## Generated files\n\nNone.\n")
 
@@ -176,7 +175,7 @@ def test_install_doc_of_values_that_would_break_the_page(tmp_path):
     """A bar, a line break and backticks are in the cell, not of the table."""
     text = install_doc(tmp_path, install_json(
         ("a|b\nc", ".vendored/pkg/tool/a"),
-        registry={"protected": ["one``two", "`"], "allowed": []}))
+        registry={"allowed": ["one``two", "`"]}))
     rows = text.splitlines()
     assert "| `a\\|b c` | `.vendored/pkg/tool/a` | no |" in rows
-    assert "| Protected | ```one``two```, `` ` `` |" in rows
+    assert "| The repository may edit | ```one``two```, `` ` `` |" in rows

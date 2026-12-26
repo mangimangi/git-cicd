@@ -16,6 +16,10 @@ meaning. The [documentation site](https://github.com/mangimangi/git-cicd/tree/do
 git-semver's page. The installed copy is `.vendored/manifests/git-semver.schema`; `.vendored/audit` checks the config
 against it. A key the schema does not have is refused.
 
+Every command works from any directory of the repository. It reads the config at the root, and the paths in the config
+start there. A relative path on the command line, as in `--config ../other.json`, starts in the directory the command is
+typed in.
+
 ## Other files that hold the version
 
 `updates` names each file and [how it is updated](../templates/config.schema#/$defs/update). Two examples, a file that
@@ -31,6 +35,7 @@ The second text ends with a quote because the version in a `package.json` is in 
 
 An entry is headed `## [X.Y.Z] - <date>` and lists the commit messages since the last tag, or the text given with
 `--description`. [Its settings](../templates/config.schema#/$defs/changelog) can leave messages out.
+`"changelog": {"enabled": false}` turns it off.
 
 ## Several components
 

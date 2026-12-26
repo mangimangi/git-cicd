@@ -2,6 +2,14 @@
 
 Releases of git-docs. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.7.2] - 2026-12-26
+
+### Changed
+- `common.py`, which the packages share, has its helper for a version. Nothing a repository calls or configures changes (gcd-3ae6)
+
+### Removed
+- `protected` in the package's `install.json` and so in its installed registry, with git-vendored 0.19.0. Nothing to do (gcd-3ae6)
+
 ## [0.7.1] - 2026-12-26
 
 ### Fixed

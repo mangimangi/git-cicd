@@ -16,7 +16,7 @@ sha256 below.
 | `ibm-plex-mono-latin-500-normal.woff2` | `@fontsource/ibm-plex-mono` | 5.3.2 | `files/ibm-plex-mono-latin-500-normal.woff2` | 14904 | `6e618344335cc436ffd25deba4f4cb5a60ca6c3a4832e67f236ca43922f74eea` |
 | `ibm-plex-mono-latin-600-normal.woff2` | `@fontsource/ibm-plex-mono` | 5.3.2 | `files/ibm-plex-mono-latin-600-normal.woff2` | 15588 | `cecb8f0bc58b996a828bc0a23e2814e4acec33f0f531adf565c0248e242061e1` |
 
-| Licence | From |
+| License | From |
 |---|---|
 | `OFL-bricolage-grotesque.txt` | `LICENSE` of `@fontsource-variable/bricolage-grotesque` 5.3.2 |
 | `OFL-ibm-plex-sans.txt` | `LICENSE` of `@fontsource/ibm-plex-sans` 5.3.1 |

@@ -458,7 +458,7 @@ class TestBareAddress:
             printed(capsys)
 
     def test_package_names(self):
-        tags = {"a/v1.0.0": "", "b/1.2": "", "c/latest": "", "v1.0.0": "",
+        tags = {"a/v1.0.0": "", "b/1.2.0": "", "d/v1.2": "", "c/latest": "", "v1.0.0": "",
                 "x/y/v1.0.0": "", "-bad/v1.0.0": ""}
         assert inst.package_names(tags) == ["a", "b"]
 

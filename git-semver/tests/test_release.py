@@ -299,7 +299,8 @@ def test_without_a_config_it_is_refused(world, release):
     world.told("manual", "", "")
     (world.repo / CONFIG).unlink()
     code, _, err = release()
-    assert (code, err) == (1, f"error: Config not found: {CONFIG}\n")
+    assert (code, err) == (1, f"error: config: cannot read {CONFIG}: "
+                           "No such file or directory\n")
 
 
 def test_a_key_the_tool_does_not_know_stops_a_release(world, release):

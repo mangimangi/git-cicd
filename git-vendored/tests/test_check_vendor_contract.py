@@ -50,10 +50,11 @@ class TestPickVersion:
         assert resolved == val.INSTALL.Resolved("1.0.0", "1.0.0", SHA_A)
 
     def test_non_version_tags_ignored(self):
-        tags = {"latest": SHA_B, "v2.0": SHA_A, "nightly-3": SHA_B,
-                "v9.x": SHA_B, "v": SHA_B}
+        tags = {"latest": SHA_B, "v2.0.0": SHA_A, "nightly-3": SHA_B,
+                "v9.x": SHA_B, "v": SHA_B,
+                "v3.0": SHA_B, "v3.0.0.1": SHA_B, "v03.0.0": SHA_B}
         resolved, _ = val.pick_version(tags, "latest")
-        assert resolved.tag == "v2.0"
+        assert resolved.tag == "v2.0.0"
 
     def test_component_series_separate(self):
         tags = {"v1.0.0": SHA_A, "sub/v9.9.9": SHA_B}

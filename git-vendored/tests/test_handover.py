@@ -175,12 +175,6 @@ class TestHandsOver:
         assert run_handover(["all", "--pr"]) == 3
         assert made and not os.path.exists(made[0])
 
-    def test_env_arguments(self, gv, adopter, monkeypatch):
-        monkeypatch.setenv("VENDORED_VENDOR", " all ")
-        monkeypatch.setenv("VENDORED_VERSION", "0.2.0")
-        assert run_handover(["--name", "x"]) == 0
-        assert log(adopter)["handover"] == "0.2.0"
-
     def test_not_installed_before(self, gv, adopter, capsys):
         os.remove(".vendored/manifests/git-vendored.version")
         assert run_handover(["all"]) == 0

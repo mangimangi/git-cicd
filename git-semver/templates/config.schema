@@ -10,16 +10,13 @@
     "examples": ["frontend"]
   },
   "properties": {
-    "version_file": {"$ref": "#/$defs/version_file"},
+    "version_file": {"$ref": "#/$defs/version_file", "default": "VERSION"},
     "files": {"$ref": "#/$defs/files"},
     "updates": {"$ref": "#/$defs/updates"},
     "changelog": {
+      "$ref": "#/$defs/changelog",
       "description": "The changelog a bump writes.",
-      "anyOf": [
-        {"$ref": "#/$defs/changelog"},
-        {"type": "boolean", "description": "Deprecated: only turns the changelog on or off."}
-      ],
-      "default": true
+      "default": {}
     },
     "push_bump": {
       "description": "Whether check-bump may raise a missing version by a patch and push it to the pull request's branch.",
@@ -50,25 +47,22 @@
       "title": "A component",
       "description": "A part of the repository with a version of its own, tagged <component>/vX.Y.Z. All its paths are from the repository's root.",
       "type": "object",
+      "required": ["version_file"],
       "additionalProperties": false,
       "properties": {
-        "version_file": {"$ref": "#/$defs/version_file"},
+        "version_file": {"$ref": "#/$defs/version_file", "examples": ["frontend/VERSION"]},
         "files": {"$ref": "#/$defs/files"},
         "updates": {"$ref": "#/$defs/updates"},
         "changelog": {
-          "description": "Its changelog. Without it, enabled and ignore_prefixes are the top level's. Its file is <component>/CHANGELOG.md unless it names another.",
-          "anyOf": [
-            {"$ref": "#/$defs/changelog"},
-            {"type": "boolean", "description": "Deprecated: only turns the changelog on or off."}
-          ]
+          "$ref": "#/$defs/changelog",
+          "description": "Its changelog. Without it, enabled and ignore_prefixes are the top level's. Its file is <component>/CHANGELOG.md unless it names another."
         }
       }
     },
     "version_file": {
       "title": "The version file",
-      "description": "The file that holds the version, and nothing else.",
-      "type": "string",
-      "default": "VERSION"
+      "description": "The file that holds the version, and nothing else: X.Y.Z, three numbers without leading zeros.",
+      "type": "string"
     },
     "files": {
       "title": "The release's files",
@@ -118,7 +112,7 @@
     },
     "pattern": {
       "title": "A pattern",
-      "description": "Matches a whole path. * is any characters but /, ? is one character, [ab] is one of those in the brackets, and dir/** is everything under dir. What follows a ** is matched against the whole rest of the path and against the file's name alone. So src/**/*.py is every Python file under src. Use at most one ** in a pattern.",
+      "description": "Matches a whole path. * is any characters but /, ? is one character but /, ** is any characters, and **/ is any directories or none. Everything else is literal. So *.py is Python at the root only, src/**/*.py is every Python file under src, and docs/** is everything under docs.",
       "type": "string",
       "examples": ["src/**/*.py"]
     }

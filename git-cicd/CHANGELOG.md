@@ -2,6 +2,19 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.33.0] - 2026-12-26
+
+### Changed
+- A workspace's `requirements` match as a job's `paths` do. A repository's workspace file may need an edit:
+  - `**` works: `tools/**/x.json` reads `tools/x.json` and `tools/a/b/x.json`; it stood for exactly one directory
+  - `[ab]` is no set: `tools/[ab]/x.json` reads the directory named `[ab]` only, not `tools/a/x.json`. Write a pattern for each, or `?`
+  - a `/` at the start or the end counts: `/tools/x.json` no longer reads `tools/x.json`. Delete it (gcd-3ae6)
+- `workspace check` reads the patterns of a host's rulesets and a statement's `pattern` in the same way: `refs/heads/**/x` takes in `a/b/x`. A ruleset for a set in brackets, such as `release/[0-9]*`, makes the facts of a branch or tag it could take in `unknown`, with the reason, unless another of the ruleset's patterns decides (gcd-3ae6)
+- `facts/<host>.py` is given the shared matcher as `matches`, whose patterns have no sets (gcd-3ae6)
+
+### Removed
+- `protected` in the package's `install.json` and so in its installed registry, with git-vendored 0.19.0. Nothing to do (gcd-3ae6)
+
 ## [0.32.0] - 2026-12-26
 
 ### Removed
@@ -304,7 +317,7 @@ Places that could have printed a token, with the form it could have had:
 - Nothing to do: existing configs need no change, an existing `docs` section builds as it is and its pages keep their paths. A config that adds `docs.intro` or `docs.flow` needs this release installed first: 0.12.1 refuses the fields (`config: docs: unknown field intro`).
 
 ### Added
-- The fonts of the documentation site ship with git-cicd: Bricolage Grotesque, IBM Plex Sans and IBM Plex Mono (Latin subset, six woff2 files, about 170 KB), with their licences (SIL OFL 1.1) and `SOURCES.md` (npm package, version and sha256 of each) in `templates/fonts/`, installed under `.vendored/pkg/git-cicd/templates/fonts/`. `docs build` writes them and the licences to `fonts/` of the site and refers to them by relative path; one missing beside the tool ends the build with one line and exit 2, before the output is emptied (gcd-8199.1)
+- The fonts of the documentation site ship with git-cicd: Bricolage Grotesque, IBM Plex Sans and IBM Plex Mono (Latin subset, six woff2 files, about 170 KB), with their licenses (SIL OFL 1.1) and `SOURCES.md` (npm package, version and sha256 of each) in `templates/fonts/`, installed under `.vendored/pkg/git-cicd/templates/fonts/`. `docs build` writes them and the licenses to `fonts/` of the site and refers to them by relative path; one missing beside the tool ends the build with one line and exit 2, before the output is emptied (gcd-8199.1)
 - `docs.intro` (one line of Markdown) and `docs.flow` (a strip of steps, each a `label` and a `text`, the last drawn inverted), both optional: the front page's own text (gcd-8199.4)
 - The front page shows each package as a large row with its version, read from the `VERSION` file beside its `contract.json` (none is shown without the file), and its numbers of config files, jobs and commands, counted from its contract; the package's page shows the same (gcd-8199.4)
 - A package's commands are a table: each subcommand with its description, taken from the program's own `--help` in `docs/cli.md`; a test compares the rows of the three packages with what the programs print (gcd-8199.3)

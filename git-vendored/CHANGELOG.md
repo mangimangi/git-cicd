@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.19.0] - 2026-12-26
+
+### Changed
+- A version is `X.Y.Z` without leading zeros, as Semantic Versioning says. A vendor's tag `v1.2`, `v1.2.3.4` or `v01.2.3` was one, and is skipped as any other text is: `latest` and `all` do not install it. A vendor with such tags only has no version; its publisher tags `v1.2.0` (gcd-3ae6)
+
+### Removed
+- `VENDORED_VENDOR`, `VENDORED_VERSION` and `VENDORED_PRIVATE`. While one has a value `.vendored/install` ends with exit code 2 and names it. Give the vendor, `--version` and `--private` as arguments. The shipped job always did (gcd-3ae6)
+- The registry field `protected`. `.vendored/check` protects the files a vendor's manifest lists, as it did, and read the field only of a vendor without a manifest, which no install leaves.
+  - In a repository there is nothing to do: the field in an installed `.vendored/manifests/<vendor>.registry` is not read, and the next install of the vendor writes the registry without it
+  - **A vendor deletes `registry.protected` from its `install.json`**: with the key it is refused, by name, and what is installed stays. An older version of a vendor that has it, such as git-semver 0.17.1, cannot be installed any more (gcd-3ae6)
+
 ## [0.18.1] - 2026-12-26
 
 ### Fixed

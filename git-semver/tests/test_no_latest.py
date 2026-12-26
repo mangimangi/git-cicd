@@ -75,7 +75,7 @@ def world(tmp_path):
     g(clone, "checkout", "-q", "-b", "main")
     on_the_host(clone, origin)
     write(clone, CONFIG, json.dumps({
-        "version_file": "VERSION", "files": ["src/**"], "changelog": False,
+        "version_file": "VERSION", "files": ["src/**"], "changelog": {"enabled": False},
     }))
     write(clone, "VERSION", "1.0.0\n")
     write(clone, "src/app.py", "a\n")

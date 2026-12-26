@@ -304,13 +304,10 @@ class Printer:
 
 # ── Baselines ───────────────────────────────────────────────────────────────
 
-VERSION_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
-
-
 def parse_version(text):
     """(X, Y, Z) of 'X.Y.Z' or 'vX.Y.Z', else None."""
-    match = VERSION_RE.match(text.strip()) if isinstance(text, str) else None
-    return tuple(int(part) for part in match.groups()) if match else None
+    return common.parse_version(text.strip().removeprefix("v")) \
+        if isinstance(text, str) else None
 
 
 def format_version(version):

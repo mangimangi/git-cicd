@@ -152,7 +152,7 @@ class TestParse:
                                      "https://github.com/o/tool.git")
 
     @pytest.mark.parametrize("ref, recorded", [
-        ("v1.2.3", "1.2.3"), ("v1.2", "1.2"), ("next", "next"),
+        ("v1.2.3", "1.2.3"), ("v1.2", "v1.2"), ("next", "next"),
         ("vnext", "vnext"), ("a" * 40, "a" * 40)])
     def test_recorded_version(self, ref, recorded):
         assert inst.override_version(ref) == recorded
