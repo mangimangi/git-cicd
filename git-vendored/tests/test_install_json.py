@@ -265,6 +265,38 @@ def test_a_vendor_of_another_repository_is_read_with_todays_token(
                    else False for content, _ in everything(adopter).values())
 
 
+# ── A release that still ships registry.protected (gcd-73fa) ──────────────
+
+@pytest.mark.parametrize("held", [[f"{PKG}/**", "own/**"], "no list", None])
+def test_registry_protected_is_ignored(vendor_repo, adopter, monkeypatch,
+                                       capsys, held):
+    repo = vendor_repo("tool")
+    release(repo, "1.0.0", install_json(registry={
+        "protected": held, "allowed": ["docs/*.md"]}))
+    main(monkeypatch, repo.url)
+    assert inst.read_manifest_version("tool") == "1.0.0"
+    assert inst.read_registry("tool") == {
+        "repo": repo.url, "install_branch": "chore/install-tool",
+        "allowed": ["docs/*.md"]}
+    out = printed(capsys)
+    assert "protected" not in out and "warning" not in out.lower()
+
+
+def test_back_to_a_release_that_ships_registry_protected(
+        vendor_repo, adopter, monkeypatch):
+    repo = vendor_repo("tool")
+    release(repo, "1.0.0", install_json(registry={"protected": ["own/**"]}))
+    release(repo, "1.1.0", install_json())
+    main(monkeypatch, repo.url)
+    assert inst.read_manifest_version("tool") == "1.1.0"
+    registry = inst.read_registry("tool")
+    main(monkeypatch, "tool", "--version", "1.0.0")
+    assert inst.read_manifest_version("tool") == "1.0.0"
+    assert (adopter / PKG / "tool.sh").read_text() == "echo 1.0.0\n"
+    assert inst.read_registry("tool") == registry
+    assert "protected" not in registry
+
+
 # ── What is refused ───────────────────────────────────────────────────────
 
 def test_without_install_json_one_plain_message(vendor_repo, adopter,
@@ -286,8 +318,13 @@ def test_without_install_json_one_plain_message(vendor_repo, adopter,
     ('{"files": []}', "install.json: files: it is empty"),
     (install_json(registry={"automerge": True}),
      "install.json: registry: unknown field automerge"),
-    (install_json(registry={"protected": [f"{PKG}/**"]}),
-     "install.json: registry: unknown field protected"),
+    # `protected` is ignored in the registry only, and hides nothing beside it
+    (install_json(protected=[f"{PKG}/**"]),
+     "install.json: unknown field protected"),
+    (install_json(registry={"protected": [f"{PKG}/**"], "automerge": True}),
+     "install.json: registry: unknown field automerge"),
+    (install_json(registry=["protected"]),
+     "install.json: registry: expected object"),
     (install_json(("tool.sh", "")), "install.json: files[0]: to: it is empty"),
     (install_json(("gone", f"{PKG}/x")), "from: gone: no such file"),
     (install_json(("empty", f"{PKG}/x")), "from: empty: no such file"),

@@ -2,6 +2,13 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.33.1] - 2026-12-26
+
+### Fixed
+- `validate` did not say that the file of a job's step is not tracked by git, only a setup. A run would not have it. After an install, `git add` before `validate` (gcd-a30a)
+- A config, or a file of `workspace` or `requires-doc`, that is not UTF-8 is an error that names the file, with exit code 2, and a committed workflow that is not does not match in `verify`. Each but `requires-doc` ended in a Python traceback (gcd-a30a)
+- The name of a changed file that is not UTF-8 could end a command in a Python traceback where it was printed. It is printed escaped (gcd-a30a)
+
 ## [0.33.0] - 2026-12-26
 
 ### Changed

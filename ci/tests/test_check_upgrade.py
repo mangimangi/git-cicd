@@ -103,16 +103,6 @@ def test_every_baseline_is_upgraded_to_the_releases(tmp_path, world,
     assert "check-upgrade: every baseline passed (2)" in out
 
 
-def test_a_release_with_a_script_is_bootstrapped_by_it(tmp_path, tmpdir_env):
-    """git-vendored up to 0.15.0: here the release before the newest."""
-    world = World(tmp_path, scripted=["0.1.0"])
-    result = check(world, clone_caller(tmp_path, world), tmpdir_env)
-    assert result.returncode == 0, result.stdout
-    assert "[previous] start: bootstrap git-vendored 0.1.0" in result.stdout
-    assert "git-vendored/install.sh" not in git(
-        world.path, "ls-tree", "-r", "--name-only", "git-vendored/v0.2.0")
-
-
 def test_a_checkout_of_the_source_is_upgraded_to_the_commit_under_test(
         tmp_path, world, tmpdir_env):
     sha = world["git-semver"].unreleased()

@@ -2,6 +2,12 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.18.2] - 2026-12-26
+
+### Fixed
+- `check-bump` did not see a changed file whose name git quotes, such as `docs/café.md` or one with a quote or a tab, though a pattern of `files` matches it. **It asks for a bump on a branch that it passed until now**, where that was wrong (gcd-a30a)
+- A config that is not UTF-8 ended in a Python traceback, and so did a version file, a changelog, a file of `updates` and `release-labels.json`. Each is an error that names the file, with exit code 1; in a commit that `check-bump` reads, such a version is no valid X.Y.Z (gcd-a30a)
+
 ## [0.18.1] - 2026-12-26
 
 ### Changed

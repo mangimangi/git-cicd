@@ -25,6 +25,7 @@ ERROR = ("config: runner must be a runner label (letters, digits, ., _ and "
 def tool_repo(repo):
     repo.script("ci/a.sh")
     repo.install_tool()
+    repo.git("add", "-A")   # validate asks git for a job's steps
     return repo
 
 

@@ -270,8 +270,10 @@ FAKE_WRITE_TOKEN="check-install-fake-write-token"
 FAKE_PR_URL="https://check-install.invalid/o/r/pull/1"
 SCRATCH_ADDRESS="https://github.com/check-install/scratch.git"
 # regenerate: the newest git-vendored release whose shipped jobs.json differs
-# from this commit's (0.7.2 names no `source`), and the git-cicd released
-# beside it. Both are tags of $SOURCE_URL. The workflow is generated from that
+# from this commit's (0.7.2 names no `source`; every one from 0.7.3 to 0.20.0
+# ships this commit's), and the git-cicd released beside it. Once a commit
+# changes jobs.json, a release from 0.16.0 on differs from it and is the one to
+# start from. Both are tags of $SOURCE_URL. The workflow is generated from that
 # jobs file. The update overrides both packages to the commit under test
 # (REGEN_OVERRIDES, below).
 REGEN_FROM="0.7.2"
@@ -530,7 +532,9 @@ expected_latest() {
 
 # bootstrap_release <version>: git-vendored <version> as released from this
 # repository (its tag git-vendored/v<version>), installed with its own
-# installer, up to 0.15.0 a script, which registers it as the package.
+# installer, which registers it as the package. Up to 0.15.0 that is a script:
+# only the regenerate case starts there, at $REGEN_FROM, and the script's
+# branch goes when that case can start at 0.16.0 or later.
 bootstrap_release() {
     local version="$1" release=".git/gv-release"
     git init -q .

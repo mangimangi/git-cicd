@@ -113,6 +113,7 @@ def test_the_file_holds_check_version_and_release():
 
 def test_included_it_validates(scratch):
     scratch.config({"jobs": {}, "include": [INCLUDE]})
+    _git(scratch.path, "add", "-A")
     result = scratch.run("validate")
     assert result.returncode == 0, result.stdout + result.stderr
     assert "config ok: 2 jobs" in result.stdout

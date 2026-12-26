@@ -152,6 +152,33 @@ def test_read_config(tmp_path):
         f"config: {path} is not valid JSON: Expecting property name")
     path.write_text('["\u00e9"]', encoding="utf-8")
     assert common.read_config(path) == ["\u00e9"]
+    path.write_bytes('["\u00e9"]'.encode("latin-1"))
+    with pytest.raises(common.ConfigError) as error:
+        common.read_config(path)
+    assert error.value.errors == [f"config: {path} is not UTF-8 text"]
+
+
+def test_git_names_are_the_files_names(tmp_path):
+    """Also of a name git quotes, and of one that is not UTF-8."""
+    assert common.git("init", "-q", cwd=tmp_path).returncode == 0
+    names = ["caf\u00e9.md", 'a "b" c', "two\nlines", " space ", "tab\t",
+             os.fsdecode(b"\xff")]
+    for name in names:
+        (tmp_path / name).write_text("")
+    assert common.git("add", "-A", cwd=tmp_path).returncode == 0
+    for args in (("ls-files",), ("diff", "--cached", "--name-only")):
+        found, why = common.git_names(*args, cwd=tmp_path)
+        assert (sorted(found), why) == (sorted(names), "")
+    assert common.git_names("diff", "--name-only", cwd=tmp_path) == ([], "")
+    found, why = common.git_names("ls-tree", "none", cwd=tmp_path)
+    assert found is None and why.startswith("fatal: Not a valid object name")
+
+
+def test_git_shows_a_file_that_is_not_utf_8(tmp_path):
+    common.git("init", "-q", cwd=tmp_path)
+    (tmp_path / "a").write_bytes(b"1.\xff\n")
+    common.git("add", "a", cwd=tmp_path)
+    assert common.git("show", ":a", cwd=tmp_path).stdout == "1.\ufffd\n"
 
 
 @pytest.mark.parametrize("text,said", [
