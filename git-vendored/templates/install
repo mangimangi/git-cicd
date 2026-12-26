@@ -3361,5 +3361,6 @@ def main():
 
 
 if __name__ == "__main__":
+    common.hide_output(hide)
     handover()
     main()

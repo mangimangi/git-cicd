@@ -391,3 +391,51 @@ def test_what_git_cicd_says_to_the_workspaces_update(monkeypatch, capsys,
     monkeypatch.setenv("CICD_INPUT_MODE", "everywhere")
     assert roll_out.main([]) == (2 if listed else 1)
     clean(*capsys.readouterr())
+
+
+def run_program(program, *args, cwd):
+    result = subprocess.run([sys.executable, str(ROOT / program), *args],
+                            cwd=cwd, capture_output=True, text=True)
+    said = result.stdout + result.stderr
+    for left in (TOKEN, BASIC, FORMS["percent"], "0123456789"):
+        assert left.lower() not in said.lower(), said
+    return result
+
+
+@pytest.mark.parametrize("form", FORMS)
+@pytest.mark.parametrize("program,known", [
+    ("templates/install", ["v"]), ("templates/remove", ["v"]),
+    ("templates/check", []), ("check-vendor-contract", ["o/r"])])
+def test_an_argument_of_a_program_that_is_not_known(tmp_path, program, known,
+                                                    form):
+    """argparse's own line, which three of them do not word."""
+    result = run_program(program, *known, FORMS[form], cwd=tmp_path)
+    assert result.returncode == 2
+    assert "unrecognized arguments: " in result.stderr
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_what_audit_is_given_and_reads(tmp_path, form):
+    result = run_program("templates/audit", "install-doc", FORMS[form], "out",
+                         cwd=tmp_path)
+    assert result.returncode == 2 and "cannot read" in result.stderr
+    # the name of a field no schema has
+    manifests, configs = (tmp_path / ".vendored" / d
+                          for d in ("manifests", "configs"))
+    manifests.mkdir(parents=True)
+    configs.mkdir()
+    (manifests / "v.schema").write_text(json.dumps({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object", "properties": {}}))
+    (configs / "v.json").write_text(json.dumps({FORMS[form]: 1}))
+    result = run_program("templates/audit", cwd=tmp_path)
+    assert result.returncode == 0 and "Summary: 1 warning" in result.stdout
+
+
+def test_audit_without_the_installer(tmp_path):
+    audit = tmp_path / "audit"
+    audit.write_text((ROOT / "templates/audit").read_text())
+    result = subprocess.run([sys.executable, str(audit)], cwd=tmp_path,
+                            capture_output=True, text=True)
+    assert result.returncode == 2
+    assert result.stderr.startswith("audit: cannot read the installer ")

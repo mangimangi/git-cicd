@@ -11,6 +11,8 @@ Places that could have printed a token, with the form it could have had:
 - Every command: the message of a git command that failed hid nothing, among them `release`'s push of a tag; it could hold a token in any form (gcd-b400)
 - `release`: the reason why a tag has no release page, which is what `gh` prints, hid nothing (gcd-b400)
 - Every error, warning and notice is printed without a token, in a run's log and elsewhere (gcd-b400)
+- An argument the command does not take was repeated by Python's argument parser with nothing hidden, such as an address with a token in it; so was the text of an error that ended in a Python traceback. All a command prints now goes through the hiding (gcd-b400)
+- `labels`, also with `--json`: the reason of a label hid nothing (gcd-b400)
 
 Another fix:
 - `check-bump` pushes with the git config the caller has in `GIT_CONFIG_COUNT`, such as an address written to another one; it replaced it. A `-c` of a git command around it no longer adds a header, and credential helpers are off, so a refused token does not make git forget a credential one holds. git-cicd and git-docs did so already (gcd-b400)

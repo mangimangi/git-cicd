@@ -17,6 +17,8 @@ Places that could have printed a token, with the form it could have had:
 - `.vendored/check`: git's message when it cannot list the changed or staged files hid nothing (gcd-b400)
 - `check-vendor-contract`: the address it checks and what it says of the vendor hid nothing but the token used (gcd-b400)
 - The job `update-vendored-workspace`: what git and git-cicd say could hold the percent-encoded form of a token or the credentials of an address (gcd-b400)
+- `.vendored/remove`, `.vendored/check` and `check-vendor-contract`: an argument the command does not take was repeated by Python's argument parser with nothing hidden, such as an address with a token in it; so was, in every program of the package, the text of an error that ended in a Python traceback. All a program prints now goes through the hiding (gcd-b400)
+- `.vendored/audit`: a path it cannot read or write, and the name of a config's field, hid nothing (gcd-b400)
 
 ## [0.17.0] - 2026-12-26
 

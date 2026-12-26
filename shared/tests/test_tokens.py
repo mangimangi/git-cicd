@@ -3,13 +3,16 @@ handed to git (shared/common.py)."""
 
 import ast
 import base64
+import io
 import os
+import subprocess
+import sys
 import urllib.parse
 
 import pytest
 
 from tests.conftest import common
-from tests.test_loading import PROGRAMS
+from tests.test_loading import COMMON, PROGRAMS
 
 # Made up; its / + and = are what an address percent-encodes.
 TOKEN = "made/up+token=0123456789"
@@ -166,3 +169,65 @@ def test_the_callers_git_config_stays(monkeypatch):
                         env=env).stdout.splitlines()
     assert values == ["Authorization: Basic the-callers", "",
                       f"Authorization: Basic {BASIC}"]
+
+
+# ── What a program prints ──────────────────────────────────────────────────
+
+def test_every_program_hides_what_it_prints_first():
+    """Before it reads an argument: no line of it, and none Python prints for
+    it, is left out."""
+    run = {path: node.body for path, (_, tree) in PROGRAMS.items()
+           for node in tree.body if isinstance(node, ast.If)
+           and ast.unparse(node.test) == "__name__ == '__main__'"}
+    assert {"git-cicd/git-cicd", "git-docs/git-docs", "git-semver/git-semver",
+            "git-vendored/templates/audit", "ci/check-upgrade"} <= set(run)
+    assert set(run) == {path for path in PROGRAMS if not path.endswith(".py")}
+    for path, (first, *_) in run.items():
+        call = first.value.func
+        assert getattr(call, "attr", None) == "hide_output" or \
+            call.id == "hide_output", path
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_nothing_a_process_prints_holds_a_token(form):
+    """Through print, a write, argparse and a traceback."""
+    script = (
+        "import argparse, runpy, sys\n"
+        "common = runpy.run_path(sys.argv[1])\n"
+        "forms = common['token_forms']([sys.argv[2]],"
+        " [lambda token: 'x-access-token:' + token])\n"
+        "common['hide_output'](lambda text: common['redact'](text, forms))\n"
+        "said = sys.argv[3]\n"
+        "print('printed', said)\n"
+        "sys.stdout.writelines(['written ', said, '\\n'])\n"
+        "sys.stdout.flush()\n"
+        "try: argparse.ArgumentParser().parse_args([said])\n"
+        "except SystemExit: pass\n"
+        "raise ValueError(said)\n")
+    result = subprocess.run(
+        [sys.executable, "-c", script, str(COMMON), TOKEN,
+         FORMS[form]], capture_output=True, text=True)
+    assert "printed " in result.stdout and "written " in result.stdout
+    assert "unrecognized arguments: " in result.stderr
+    assert "ValueError: " in result.stderr
+    for left in (TOKEN, BASIC, FORMS["percent"], "0123456789"):
+        assert left.lower() not in (result.stdout + result.stderr).lower()
+
+
+def test_a_hidden_stream_is_the_stream_otherwise():
+    stream = io.StringIO()
+    hidden = common.HiddenOutput(stream, lambda text: text.replace("t", "*"))
+    assert hidden.write("text") == 4
+    hidden.writelines(["a t", "b t"])
+    assert hidden.getvalue() == "*ex*a *b *"
+    assert hidden.unhidden is stream and not hidden.isatty()
+
+
+def test_from_then_on_both_streams_hide(monkeypatch):
+    out, err = io.StringIO(), io.StringIO()
+    monkeypatch.setattr(sys, "stdout", out)
+    monkeypatch.setattr(sys, "stderr", err)
+    common.hide_output(lambda text: common.redact(text, HIDE))
+    print(TOKEN)
+    print(TOKEN, file=sys.stderr)
+    assert out.getvalue() == err.getvalue() == "***\n"

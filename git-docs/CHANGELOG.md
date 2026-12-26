@@ -10,6 +10,7 @@ Places that could have printed a token, with the form it could have had:
 - `publish`: git's reason, a refusal and the line that says what was published could hold the percent-encoded form of the token, and any form of `CICD_READ_TOKEN`, `GITHUB_TOKEN` or `GH_TOKEN` (gcd-b400)
 - `build` and `publish`: an error line of the build, and an error in the config or on the command line, hid nothing (gcd-b400)
 - `build` and `publish`: what a package's command prints was printed as it is, in any form. It is printed when the command has ended, its output and then its errors (gcd-b400)
+- An argument the command does not take was repeated by Python's argument parser with nothing hidden, such as an address with a token in it; so was the text of an error that ended in a Python traceback. All a command prints now goes through the hiding (gcd-b400)
 
 ## [0.6.0] - 2026-12-26
 

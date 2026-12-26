@@ -5,6 +5,7 @@ address, in each form it could have there."""
 import base64
 import json
 import subprocess
+import sys
 import types
 import urllib.parse
 import urllib.request
@@ -368,3 +369,36 @@ def test_the_workspaces_list(workspace, capsys):
     # another program fetches it: of the address only the token goes
     assert json.loads(clean(capsys.readouterr().out)) == {
         "r": {"url": "https://me:***@forge.example/o/r"}}
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_an_argument_that_is_not_known(repo, form):
+    """argparse's own line, which git-cicd does not word."""
+    result = subprocess.run(
+        [sys.executable, git_cicd.__file__, "start", "job", FORMS[form]],
+        cwd=repo.path, capture_output=True, text=True)
+    assert result.returncode == 2
+    assert "unrecognized arguments: " in result.stderr
+    said = (result.stdout + result.stderr).lower()
+    assert not [left for left in LEFT if left in said], said
+
+
+def test_the_list_other_programs_read(workspace):
+    """Run as a program: an address keeps its credentials with --json, and a
+    token of this process is hidden there too."""
+    listed = {}
+    for flags in ((), ("--json",)):
+        listed[flags] = subprocess.run(
+            [sys.executable, git_cicd.__file__, "workspace", "list",
+             *workspace, *flags], capture_output=True, text=True, check=True)
+    assert listed[()].stdout == "r https://forge.example/o/r\n"
+    assert json.loads(listed[("--json",)].stdout) == {
+        "r": {"url": "https://me:***@forge.example/o/r"}}
+
+
+def test_the_runs_page():
+    row = {"name": "j", "display": "j", "state": git_cicd.FAILED,
+           "blocking": True, "seconds": 1, "detail": SAID, "children": [],
+           "setup_skipped": False, "output": SAID.split("\n")}
+    clean(git_cicd.format_markdown([row], f"FAILED - {SAID}", SAID,
+                                   header=SAID, notes=[SAID]))

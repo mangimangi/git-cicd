@@ -17,6 +17,7 @@ import functools
 import os
 import re
 import subprocess
+import sys
 import textwrap
 
 
@@ -238,6 +239,36 @@ def redact(text, forms, addresses=True):
         text = _ADDRESS_CREDENTIALS_RE.sub(
             lambda match: match[1] or match[2], text)
     return text
+
+
+class HiddenOutput:
+    """`stream`, with every text written to it through `hide` first.
+    `unhidden` is the stream itself, for a text another program reads and
+    that is hidden in another way."""
+
+    def __init__(self, stream, hide):
+        self.unhidden = stream
+        self._hide = hide
+
+    def write(self, text):
+        self.unhidden.write(self._hide(text))
+        return len(text)
+
+    def writelines(self, lines):
+        for line in lines:
+            self.write(line)
+
+    def __getattr__(self, name):
+        return getattr(self.unhidden, name)
+
+
+def hide_output(hide):
+    """From here on this process prints nothing without `hide`, a program's
+    function from a text to it without a token: also what Python prints
+    itself, which no caller can hide (argparse's line for an argument it does
+    not take, a traceback). A program does this first when it is run."""
+    sys.stdout = HiddenOutput(sys.stdout, hide)
+    sys.stderr = HiddenOutput(sys.stderr, hide)
 
 
 # ── --help ──────────────────────────────────────────────────────────────────

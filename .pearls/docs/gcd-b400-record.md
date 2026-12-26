@@ -23,6 +23,12 @@ host's or runner's own (`GITHUB_TOKEN`, `GH_TOKEN` as their adapters name them; 
 first two only). A program's `hide(text)` is `redact` with these; it takes nothing out itself. A test
 (`test_no_program_takes_a_token_out_of_a_text_itself`) fails when one does.
 
+**All a program prints goes through its `hide`.** `hide_output` in `shared/common.py` is the first call of every program
+when it is run: it puts `hide` before stdout and stderr. This is the guard for a place nobody listed, and the only way
+for the lines Python prints itself: argparse's, and a traceback. The places below hide on their own as well, for a text
+that is raised, cut, or written to a file or a host. A test (`test_every_program_hides_what_it_prints_first`) fails for
+a program without the call. What a child process writes to the terminal itself does not pass it (below).
+
 What the earlier ones covered, and nothing of it is lost:
 
 | Before | Hid | Missed |
@@ -68,6 +74,8 @@ nothing.
 | an error of `post-status`, `wait-turn`, `read-role` (`RunError`) | `redact` | headers, percent-encoded, addresses |
 | the verdict's commit status with a wrong config's errors: the file of `report --verdict-out`, and what `post-status` posts and prints | nothing, and cut | every form; the first part of one |
 | an error in the config or the command line, `not inside a git repository` with git's reason included | nothing | every form |
+| the summary on the run's page (`format_markdown`) | `redact`, for a job's output only | every form in a config's error, a detail, a note |
+| an argument that is not known (argparse); a traceback | nothing | every form |
 
 ### git-semver
 
@@ -77,6 +85,8 @@ nothing.
 | why a bump cannot be pushed (`push_refusal`), a push that failed (`push_fix`) | `redact` | percent-encoded, addresses, other tokens |
 | why there is no release page: what `gh` says | nothing | every form |
 | every error, warning and notice (`say`), an error that ends a command | nothing | every form |
+| the reason of a label: `labels`, as text and with `--json` | nothing | every form |
+| an argument that is not known (argparse); a traceback | nothing | every form |
 
 ### git-docs
 
@@ -86,6 +96,7 @@ nothing.
 | what was published | `said` | percent-encoded, other tokens |
 | the build's error lines, an error in the config or the command line | nothing | every form |
 | what a package's command prints (`run_command`) | nothing: it wrote to the terminal itself | every form |
+| an argument that is not known (argparse); a traceback | nothing | every form |
 
 ### git-vendored
 
@@ -108,22 +119,21 @@ nothing.
 | `check`: `git diff` that fails | nothing | every form |
 | `check-vendor-contract`: the address, a check's detail | `_scrub`, for git's message only | the address's credentials, every form in a vendor's file |
 | `update-vendored-workspace`: its lines, `workspace list`, `start` | `scrub` | percent-encoded, addresses |
+| `remove`, `check`, `check-vendor-contract`: an argument that is not known (argparse); in each program a traceback | nothing | every form |
+| `audit`: a path it cannot read or write, the name of a config's field, a program's error | nothing | every form |
 
 ### ci/check-upgrade
 
-Every line goes through `Printer.line`. Before: the values. Missed: headers, percent-encoded, addresses.
+Every line goes through `Printer.line`. Before: the values. Missed: headers, percent-encoded, addresses. argparse's line
+and a traceback hid nothing.
 
 ### Places that stay
 
 - **`workspace list --json`** is what other programs fetch the addresses from, "as the file writes them". Without an
   address's credentials such a program would read another way than the file says, so they stay; a token of this process
-  is hidden there too.
-- **`audit docs`** prints the error of a git-vendored program whose `--help` fails. `--help` reads no token and runs
-  nothing.
-- **`audit`** prints the names of a config's fields and their types, never a value.
-- **The line Python's argparse prints** for an option or a value it does not take repeats what was typed after the
-  command. `install` words that line itself, and hides in it.
-- **The loader's line** without `common.py` names a path. There is no `redact` without the file.
+  is hidden there too. It is the one text written past `hide_output`'s stream (`unhidden`).
+- **The loader's line** without `common.py` names a path. There is no `redact` without the file. The same for the
+  line of `remove`, `check` and `audit` without the installer beside them.
 - **A program that writes to the terminal itself**: the installer a handover runs, the git-cicd of a cron run's
   worktree. Each hides its own, from this version on.
 - **`git-vendored/ci/check-install.sh`** is a test of this repository. It prints what the installer printed.
@@ -170,7 +180,10 @@ read without the header that follows a refused one. It uses the shared `basic`.
 5. **`shown_url` is no redaction**: it takes the credentials off an address it can read. With a `/` in them it cannot, and
    what is before the `@` of `user@host:path` it leaves. Every message with it goes through `hide` too; git-cicd's
    `StartError` and `RunError` hide their text when they are made, so none can be raised with a token.
-6. **A command of git-docs's packages** wrote to the terminal itself. Its output is taken and printed when it has ended.
+6. **Lines a program does not word.** argparse repeats an argument it does not take: `git-cicd start job <address>`, the
+   address given without `--repo`, printed the address with its token. Hence `hide_output`. `audit` and `check` now read
+   the installer beside them at every start, for its `hide`.
+7. **A command of git-docs's packages** wrote to the terminal itself. Its output is taken and printed when it has ended.
 
 ## Tests that changed
 

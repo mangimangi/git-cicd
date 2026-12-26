@@ -4,7 +4,9 @@ in each form it could have there."""
 
 import argparse
 import base64
+import json
 import subprocess
+import sys
 import urllib.parse
 
 import pytest
@@ -116,3 +118,33 @@ def test_the_callers_git_config_reaches_the_push(monkeypatch):
         capture_output=True, text=True)
     assert asked.stdout == "file:///srv/o/r\n"
     assert BASIC in env["GIT_CONFIG_VALUE_3"]
+
+
+def run(cwd, *args):
+    result = subprocess.run([sys.executable, gs.__file__, *args], cwd=cwd,
+                            capture_output=True, text=True)
+    said = result.stdout + result.stderr
+    for left in (TOKEN, BASIC, FORMS["percent"], "0123456789"):
+        assert left.lower() not in said.lower(), said
+    return result
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_an_argument_that_is_not_known(tmp_path, form):
+    """argparse's own line, which git-semver does not word."""
+    result = run(tmp_path, "labels", "v1.0.0", FORMS[form])
+    assert result.returncode == 2
+    assert "unrecognized arguments: " in result.stderr
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_the_reason_of_a_label(tmp_path, form):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / gs.labels_path().name).write_text(json.dumps({
+        "format": 1, "versions": {"v1.0.0": [{
+            "name": "broken", "date": "2026-01-01", "commit": "a" * 40,
+            "reason": f"see {FORMS[form]}"}]}}))
+    for flags in ((), ("--json",)):
+        result = run(tmp_path, "labels", *flags)
+        assert result.returncode == 0, result.stderr
+        assert "see " in result.stdout

@@ -2701,7 +2701,8 @@ def format_markdown(rows, verdict, workflow_text, setup_note=False,
                     header="git-cicd report", notes=()):
     """The job summary: one row per job with its state, time, the runner job
     it ran in and the detail; then, for each job that failed, the lines of
-    its output that carry the failure and its last lines."""
+    its output that carry the failure and its last lines. It is written to the
+    run's page, not printed, so it is without a token here."""
     word = verdict.split(" ", 1)[0]
     lines = [f"## {VERDICT_STATUS}: {word}", "", f"**{_md(verdict)}**", "",
              _md(header), "",
@@ -2735,7 +2736,7 @@ def format_markdown(rows, verdict, workflow_text, setup_note=False,
                           "failure, and its last lines:", ""]
                 lines += _md_block(r["output"])
     lines += ["", f"Workflow: {_md(workflow_text)}", ""]
-    return "\n".join(lines)
+    return hide("\n".join(lines))
 
 
 def _workflow_text(root, workflow_ok):
@@ -4234,7 +4235,8 @@ def cmd_workspace_list(args, root):
         print(redact(json.dumps({name: {"url": repo.url}
                                  for name, repo in
                                  policy.repositories.items()}, indent=2),
-                     hidden_forms(), addresses=False))
+                     hidden_forms(), addresses=False),
+              file=getattr(sys.stdout, "unhidden", sys.stdout))
     else:
         for name, repo in policy.repositories.items():
             print(hide(f"{name} {repo.url}"))
@@ -5329,4 +5331,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    common.hide_output(hide)
     sys.exit(main())

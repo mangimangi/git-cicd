@@ -18,6 +18,8 @@ Places that could have printed a token, with the form it could have had:
 - `workspace list` could print a token in an address. With `--json`, which other programs read the addresses from, only a token this process holds is hidden (gcd-b400)
 - `post-status`, `wait-turn` and `read-role`: an error hid values only (gcd-b400)
 - An error in the config or on the command line, git's reason why this is no repository, and git's message when it cannot diff, list the tracked files or check out a branch of a cron run, hid nothing (gcd-b400)
+- An argument the command does not take was repeated by Python's argument parser with nothing hidden, such as an address with a token in it; so was the text of an error that ended in a Python traceback. All a command prints now goes through the hiding (gcd-b400)
+- `report` and `check`: the summary on the run's page hid a token in a job's output only; a config's errors, a job's detail and a note could hold one in any form (gcd-b400)
 
 ### Added
 - A host's or runner's adapter is given the function `hide(text)`, for a text it cuts short ([Platforms](docs/platforms.md#adding-a-runner-or-a-host)) (gcd-b400)

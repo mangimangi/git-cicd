@@ -3,6 +3,7 @@
 import base64
 import json
 import subprocess
+import sys
 import urllib.parse
 
 import pytest
@@ -421,3 +422,20 @@ def test_semver_components_and_tags_as_git_semver_names_them():
                              ("other", "VERSION")]
     assert uc.format_tag("1.2.3") == "v1.2.3"
     assert uc.format_tag("1.2.3", "pkg") == "pkg/v1.2.3"
+
+
+def test_an_argument_that_is_not_known(monkeypatch):
+    """argparse's own line, which goes through no Printer."""
+    token = "made/up+token=0123456789"
+    monkeypatch.setenv("CICD_READ_TOKEN", token)
+    result = subprocess.run(
+        [sys.executable, uc.__file__, token,
+         urllib.parse.quote(token, safe=""),
+         f"Authorization: Bearer {token}",
+         base64.b64encode(f"x-access-token:{token}".encode()).decode(),
+         f"https://me:{token}@host.example/r", "https://alone@host.example/r"],
+        capture_output=True, text=True)
+    assert result.returncode == 2
+    assert result.stderr.endswith(
+        "unrecognized arguments: *** *** Authorization: Bearer *** *** "
+        "https://host.example/r https://host.example/r\n")

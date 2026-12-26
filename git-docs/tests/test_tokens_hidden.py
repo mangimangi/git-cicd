@@ -4,6 +4,7 @@ the config, in each form it could have there."""
 
 import base64
 import subprocess
+import sys
 import urllib.parse
 
 import pytest
@@ -123,3 +124,15 @@ def test_what_a_packages_command_prints(repo, capsys):
         "it failed (exit 3)"
     out, err = capsys.readouterr()
     assert clean(out) == clean(err)
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_an_argument_that_is_not_known(tmp_path, form):
+    """argparse's own line, which git-docs does not word."""
+    result = subprocess.run(
+        [sys.executable, git_docs.__file__, "build", FORMS[form]],
+        cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode == 2
+    assert "unrecognized arguments: " in result.stderr
+    for left in (TOKEN, BASIC, FORMS["percent"], "0123456789"):
+        assert left.lower() not in result.stderr.lower()

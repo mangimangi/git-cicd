@@ -286,6 +286,11 @@ def secrets_of(environ):
         [lambda token: f"x-access-token:{token}"])
 
 
+def hide(text):
+    """`text` without a token of this process."""
+    return common.redact(text, secrets_of(os.environ))
+
+
 class Printer:
     """Prints lines without a token (`secrets`: secrets_of)."""
 
@@ -1595,4 +1600,5 @@ def result_line(name, failure):
 
 
 if __name__ == "__main__":
+    common.hide_output(hide)
     sys.exit(main())
