@@ -3343,6 +3343,7 @@ SECRET = "secret"           # "name": the secret's name
 # Value forms: what "is" (or, for tag.protected, create/move/delete) holds.
 BOOLEAN = "boolean"
 VISIBILITY = "visibility"   # public or private
+LICENSE = "license"         # an SPDX identifier, or one of NO_IDENTIFIER
 METHODS = "methods"         # a set of merge, squash, rebase
 STATUSES = "statuses"       # a list of status names (+ "exactly")
 COUNT = "count"             # a non-negative integer
@@ -3350,6 +3351,9 @@ WHO = "who"                 # a list of <kind>:<name>
 TAG_RULE = "tag-rule"       # create, move, delete: each a boolean
 
 VISIBILITIES = ("public", "private")
+# What a license is when it has no identifier: there is none, or the host
+# cannot name it. Neither is an SPDX identifier.
+NO_IDENTIFIER = ("none", "other")
 MERGE_METHODS = ("merge", "squash", "rebase")
 WHO_KINDS = ("user", "team", "role", "app")
 TAG_ACTIONS = ("create", "move", "delete")
@@ -3368,6 +3372,9 @@ class Fact:
 FACTS = {f.name: f for f in (
     Fact("repository.visibility", REPOSITORY, VISIBILITY,
          "public or private"),
+    Fact("repository.license", REPOSITORY, LICENSE,
+         "the license's SPDX identifier; none without a license, other for "
+         "one the host cannot name"),
     Fact("merge.methods", REPOSITORY, METHODS,
          "the set of merge methods allowed"),
     Fact("merge.delete_source_branch", REPOSITORY, BOOLEAN,
@@ -3496,6 +3503,11 @@ def _check_value(fact, key, value, fail):
         if value not in VISIBILITIES or not isinstance(value, str):
             fail(f'"{key}" must be one of {", ".join(VISIBILITIES)}, '
                  f"not {json.dumps(value)}")
+        return value
+    if form == LICENSE:
+        if not _is_text(value):
+            fail(f'"{key}" must be a license\'s SPDX identifier, or '
+                 f'{" or ".join(NO_IDENTIFIER)}, not {json.dumps(value)}')
         return value
     if form == COUNT:
         if not _is_count(value):
@@ -3936,7 +3948,7 @@ DIFFERS = "differs"
 UNKNOWN = "unknown"
 CONFLICT = "conflict"
 
-EQUALITY_FORMS = (BOOLEAN, VISIBILITY, COUNT, METHODS, WHO)
+EQUALITY_FORMS = (BOOLEAN, VISIBILITY, LICENSE, COUNT, METHODS, WHO)
 
 
 @dataclass
