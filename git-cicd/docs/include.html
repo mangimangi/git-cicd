@@ -58,13 +58,20 @@ permission, and leaves the job's triggers, schedule, branches and paths as the f
   secret or permission named; widening the limit is an edit to the repository's own config.</li>
 <li><strong>A limit cannot change</strong> a job's <code>steps</code>, <code>setup</code>, <code>inputs</code>, <code>name</code> or <code>local</code>. A repository that needs other steps
   declares its own job, with the shipped script as a step.</li>
+<li><strong><code>setup</code> in a limit adds a script of your repository</strong>, run after the job's own setup and before its steps, in the same
+  environment. It is for what the job needs only here, such as a tool its step calls. It widens nothing the limit
+  guards: the script is yours, not the file's, and the job's secrets and permissions stay as limited. No workflow
+  changes with it, so there is nothing to regenerate.</li>
 <li><code>"on": []</code> is refused on a job with <code>"manual": false</code>, which could then never run.</li>
 </ul>
-<p>Two limits, as examples. A job that ships without a schedule, run weekly and still by hand:</p>
+<p>Three limits, as examples. A job that ships without a schedule, run weekly and still by hand:</p>
 <pre><code class="language-json">&quot;update-vendored&quot;: {&quot;secrets&quot;: [&quot;CICD_WRITE_TOKEN&quot;, &quot;CICD_READ_TOKEN&quot;], &quot;on&quot;: [&quot;cron&quot;], &quot;cron&quot;: &quot;17 6 * * 1&quot;}
 </code></pre>
 <p>A job that should run only when a schema changes, which the shipped file cannot know:</p>
 <pre><code class="language-json">&quot;check-schemas&quot;: {&quot;paths&quot;: [&quot;schemas/**&quot;, &quot;tools/*.schema&quot;]}
+</code></pre>
+<p>A job that needs one more tool here (<a href="../../git-docs/docs/site.html#adding-another-tools-renderer">what this one is for</a>):</p>
+<pre><code class="language-json">&quot;publish-docs&quot;: {&quot;secrets&quot;: [&quot;CICD_WRITE_TOKEN&quot;], &quot;setup&quot;: &quot;ci/setup-docs-tools.sh&quot;}
 </code></pre>
 <h2 id="when-the-file-changes">When the file changes</h2>
 <p>A change to an included file makes the jobs taken from it needed, and no other
@@ -90,12 +97,12 @@ minutes.</p>
 <p>git-vendored, git-semver and git-docs ship jobs too: <a href="../../git-vendored/docs/jobs.html">updates and removals</a>,
 <a href="../../git-semver/docs/jobs.html">versions and releases</a>, <a href="../../git-docs/docs/publishing.html#in-ci">the documentation site</a>.</p>
 <h2 id="reading-a-jobs-file">Reading a jobs file</h2>
-<p><code>git-cicd jobs-page &lt;jobs file&gt; &lt;directory&gt;</code> writes a page of the jobs in a file: each with its triggers, branches, paths,
+<p><code>git-cicd jobs-doc &lt;jobs file&gt; &lt;directory&gt;</code> writes a document of the jobs in a file: each with its triggers, branches, paths,
 secrets, inputs and steps. The <span>documentation site</span> has one for each of the four
 packages.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.26.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-cicd 0.27.0</span></footer>
 </div>
 </body>
 </html>

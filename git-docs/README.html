@@ -21,12 +21,13 @@
 <article class="doc">
 <p class="crumb"><a href="../index.html">git- tools</a> / <a href="index.html">git-docs</a> / README.md</p>
 <h1 id="git-docs">git-docs</h1>
-<p>git-docs makes the documentation site of a repository that holds one or more packages. Each package says what it reads,
-writes and offers in a <code>contract.json</code>. git-docs turns those files, and the documents they name, into a static site.</p>
+<p>git-docs makes the documentation site of a repository that holds one or more packages. Its config says what to show of
+each: the JSON Schemas of its config files, the commands that write its reference, and its hand-written documents.
+git-docs renders them, runs the commands, and lays it all out as one static site.</p>
 <ul>
 <li><strong><code>git-docs build</code></strong> writes the site to a directory: plain HTML that opens from disk and loads nothing from another
-  host. The same inputs give the same bytes.</li>
-<li><strong><code>git-docs publish</code></strong> builds it and pushes it to a branch, which your host can serve as pages.</li>
+  host, so it can be served from anywhere. The same inputs give the same bytes.</li>
+<li><strong><code>git-docs publish</code></strong> builds it and pushes it to a branch, which your host can serve.</li>
 </ul>
 <p>It is one Python script that needs Python 3.11 or later, git, and the Python package
 <span>markdown</span>. It works without git-cicd.</p>
@@ -44,15 +45,11 @@ python3 -m pip install markdown
 <p>In <code>.vendored/configs/git-docs.json</code>:</p>
 <pre><code class="language-json">{
   &quot;title&quot;: &quot;my tools&quot;,
-  &quot;contracts&quot;: [&quot;my-tool/contract.json&quot;]
-}
-</code></pre>
-<p>And the least a contract says, in <code>my-tool/contract.json</code>:</p>
-<pre><code class="language-json">{
-  &quot;format&quot;: 1,
-  &quot;name&quot;: &quot;my-tool&quot;,
-  &quot;summary&quot;: &quot;Does one thing.&quot;,
-  &quot;docs&quot;: [&quot;README.md&quot;]
+  &quot;packages&quot;: [{
+    &quot;name&quot;: &quot;my-tool&quot;,
+    &quot;summary&quot;: &quot;Does one thing.&quot;,
+    &quot;documents&quot;: [&quot;my-tool/README.md&quot;]
+  }]
 }
 </code></pre>
 <h2 id="the-first-run">The first run</h2>
@@ -70,26 +67,25 @@ CICD_WRITE_TOKEN=&lt;token&gt; .vendored/pkg/git-docs/git-docs publish    # push
 </thead>
 <tbody>
 <tr>
-<td><a href="docs/site.html">The site</a></td>
-<td>the config, the contracts, what is written, pages of your own</td>
+<td><a href="docs/site.html">Composing a site</a></td>
+<td>a worked config, what a command does, adding another tool's renderer</td>
 </tr>
 <tr>
 <td><a href="docs/publishing.html">Publishing</a></td>
-<td>the branch, the token, the job for git-cicd, what is particular to a host</td>
+<td>to a branch, the job for git-cicd, delivering it elsewhere, what is particular to a host</td>
 </tr>
 <tr>
 <td>Commands</td>
-<td><code>--help</code> of each; <code>git-docs pages &lt;directory&gt;</code> writes them as a page, which the <span>documentation site</span> has</td>
+<td><code>--help</code> of each; <code>git-docs docs &lt;directory&gt;</code> writes them as a document, which the <span>documentation site</span> has</td>
 </tr>
 </tbody>
 </table>
-<p>The fields of the config and of a contract are in one place each, <a href="index.html#git-docs-json">config.schema</a> and
-<a href="index.html#contract-json">contract.schema</a>; the <span>documentation site</span>
-shows them as tables. Releases are in <span>CHANGELOG.md</span>. <span>AGENTS.md</span> says how to work on git-docs itself. The licence
+<p>The fields of the config are in one place, <a href="index.html#git-docs-json">config.schema</a>; the
+<span>documentation site</span> shows them as tables. Releases are in <span>CHANGELOG.md</span>. <span>AGENTS.md</span> says how to work on git-docs itself. The licence
 is <span>MIT</span>; the fonts in a site have <a href="docs/site.html#the-fonts">their own</a>.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-docs 0.3.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-docs 0.4.0</span></footer>
 </div>
 </body>
 </html>

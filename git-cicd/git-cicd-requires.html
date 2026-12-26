@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What git-cicd requires of the host - git- tools</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="index.html" aria-current="page">git-cicd</a>
+<a href="../git-vendored/index.html">git-vendored</a>
+<a href="../git-semver/index.html">git-semver</a>
+<a href="../git-docs/index.html">git-docs</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../index.html">git- tools</a> / <a href="index.html">git-cicd</a> / What git-cicd requires of the host</p>
+<p class="sum">Each setting of the host it relies on, and why.</p>
+<h1 id="what-git-cicd-requires-of-the-host">What git-cicd requires of the host</h1>
+<h2 id="branchrequired_statuses-main">branch.required_statuses <code>main</code></h2>
+<p>git-cicd reports a change's verdict only as this status, so unless main requires it a change with a failed or pending verdict can still land on main, the branch the documented setup merges into.</p>
+<table>
+<thead>
+<tr>
+<td>What</td>
+<td>Value</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>It says</td>
+<td>the statuses that must pass before a merge</td>
+</tr>
+<tr>
+<td>Required</td>
+<td><code>Verdict / git-cicd:verdict</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="cischedules_enabled">ci.schedules_enabled</h2>
+<p>git-cicd starts a job with cron in on only from the host's scheduled CI runs, so with schedules off such a job silently never runs.</p>
+<table>
+<thead>
+<tr>
+<td>What</td>
+<td>Value</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>It says</td>
+<td>scheduled CI runs are enabled</td>
+</tr>
+<tr>
+<td>Required</td>
+<td><code>true</code></td>
+</tr>
+</tbody>
+</table>
+</article>
+</main>
+<footer><span>Built by git-docs build</span><span>git-cicd 0.27.0</span></footer>
+</div>
+</body>
+</html>

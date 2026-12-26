@@ -23,7 +23,7 @@
 <h1 id="what-a-script-is-given">What a script is given</h1>
 <p>A setup or step script runs in the repository at the commit under test, with the repository's root as its working
 directory. Exit 0 passes; anything else fails the job and stops its remaining steps.</p>
-<p>Setup runs first, on the same machine. What it installs on disk is all that reaches the steps; nothing else is passed
+<p>Setup runs first, on the same machine: the job's own, then the one an <a href="include.html#the-limit">include line</a> adds. What it installs on disk is all that reaches the steps; nothing else is passed
 on. A failing setup is reported as <em>could not run</em>, apart from a failed step.</p>
 <h2 id="the-environment">The environment</h2>
 <p>The inherited environment, and:</p>
@@ -116,7 +116,7 @@ on. A failing setup is reported as <em>could not run</em>, apart from a failed s
 </ul>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.26.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-cicd 0.27.0</span></footer>
 </div>
 </body>
 </html>

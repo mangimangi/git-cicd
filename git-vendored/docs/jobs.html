@@ -25,7 +25,7 @@
 <a href="updating.html"><code>.vendored/install --pr</code></a>, <code>remove-vendored</code> runs <a href="removing.html"><code>.vendored/remove --pr</code></a>, and
 <a href="#update-vendored-workspace"><code>update-vendored-workspace</code></a> starts updates in many repositories. The file is what says when
 each runs, with which inputs and secrets; the <span>documentation site</span> shows it as a page,
-which <code>git-cicd jobs-page</code> writes.</p>
+which <code>git-cicd jobs-doc</code> writes.</p>
 <p>A repository takes the ones it wants with an include line in <code>.vendored/configs/git-cicd.json</code>:</p>
 <pre><code class="language-json">&quot;include&quot;: [{
   &quot;path&quot;: &quot;.vendored/pkg/git-vendored/jobs.json&quot;,
@@ -62,7 +62,7 @@ it by hand only, where runner minutes are paid for.</p>
 vendor asked for is not started when it looks.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-vendored 0.14.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.15.0</span></footer>
 </div>
 </body>
 </html>

@@ -21,30 +21,27 @@
 <div class="pkg-head">
 <p class="crumb"><a href="../index.html">git- tools</a> / package</p>
 <h1>git-docs</h1>
-<p class="sum">Builds and publishes a documentation site from the packages&#x27; contracts; needs the Python package markdown.</p>
-<div class="facts"><span class="pill solid" title="version">v0.3.0</span><span class="pill" title="contract">git-docs/contract.json</span><span class="pill quiet" title="count">2 config files</span><span class="pill quiet" title="count">1 job</span></div>
+<p class="sum">Composes and publishes a documentation site from schemas, commands and documents; needs the Python package markdown.</p>
+<div class="facts"><span class="pill solid" title="version">v0.4.0</span><span class="pill quiet" title="count">1 schema</span><span class="pill quiet" title="count">2 references</span><span class="pill quiet" title="count">3 guides</span></div>
 </div>
 <div class="cols">
 <aside class="toc" aria-label="On this page">
 <ol>
-<li><a href="#git-docs-json">git-docs.json <span>10</span></a></li>
-<li><a href="#contract-json">contract.json <span>29</span></a></li>
-<li><a href="#jobs">Jobs <span>1</span></a></li>
-<li><a href="#files">Files <span>4</span></a></li>
-<li><a href="#environment">Environment <span>2</span></a></li>
-<li><a href="#documents">Documents <span>3</span></a></li>
+<li><a href="#git-docs-json">git-docs.json <span>15</span></a></li>
+<li><a href="#reference">Reference <span>2</span></a></li>
+<li><a href="#guides">Guides <span>3</span></a></li>
 </ol>
 </aside>
 <div>
 <section class="file" id="git-docs-json">
-<header><h2>git-docs.json</h2><span class="path">.vendored/configs/git-docs.json</span></header>
-<p>what the site shows and where it goes</p>
+<header><h2>git-docs.json</h2><span class="path">git-docs/templates/config.schema</span></header>
 <ul class="parts">
 <li><a href="#git-docs-json.flow_step">A step of the strip</a></li>
+<li><a href="#git-docs-json.package">A package</a></li>
 <li><a href="#git-docs-json.line">A line of text</a></li>
 <li><a href="#git-docs-json.path">A path</a></li>
-<li><a href="#git-docs-json.step">A page script</a></li>
-<li><a href="#git-docs-json.script">A script</a></li>
+<li><a href="#git-docs-json.file">A file</a></li>
+<li><a href="#git-docs-json.command">A command</a></li>
 </ul>
 <p>What the site shows and where it goes.</p>
 <p>Any other key is refused.</p>
@@ -58,11 +55,8 @@
 <tr id="git-docs-json.flow"><td><code class="name">flow</code></td><td>array of <a href="#git-docs-json.flow_step">flow step</a></td><td></td><td><p>The strip of steps on the front page. The last is drawn inverted.</p>
 <p>At least 1 item.</p>
 </td></tr>
-<tr id="git-docs-json.contracts"><td><code class="name">contracts</code></td><td>array of <a href="#git-docs-json.path">path</a></td><td>required</td><td><p>The packages&#x27; contract.json files, one page each, in this order. The VERSION file beside one is the version its package is shown with.</p>
-<p>At least 1 item; no two the same.</p>
-<p>For example <code>[&quot;my-tool/contract.json&quot;]</code>.</p>
-</td></tr>
-<tr id="git-docs-json.steps"><td><code class="name">steps</code></td><td>array of <a href="#git-docs-json.step">step</a></td><td><code>[]</code></td><td><p>Scripts that add pages, run in order from the repository&#x27;s root before rendering. Each is given a directory as its last argument.</p>
+<tr id="git-docs-json.packages"><td><code class="name">packages</code></td><td>array of <a href="#git-docs-json.package">package</a></td><td>required</td><td><p>What the site shows, package by package, in this order. Nothing else is looked for.</p>
+<p>At least 1 item.</p>
 </td></tr>
 <tr id="git-docs-json.out"><td><code class="name">out</code></td><td><a href="#git-docs-json.path">path</a></td><td><code>_site</code></td><td><p>The directory build writes to; --out names another. It cannot be the root, and is emptied on each build.</p>
 </td></tr>
@@ -84,6 +78,31 @@
 </td></tr>
 </tbody>
 </table>
+<h3 id="git-docs-json.package">A package</h3>
+<p>One package: a page of its own, and under it a page for each of its documents.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-docs-json.package.name"><td><code class="name">name</code></td><td>string</td><td>required</td><td><p>Its name, which is also its directory on the site. No two packages have the same.</p>
+<p>Matches <code>^[A-Za-z0-9][A-Za-z0-9._-]*$</code>.</p>
+<p>For example <code>my-tool</code>.</p>
+</td></tr>
+<tr id="git-docs-json.package.summary"><td><code class="name">summary</code></td><td><a href="#git-docs-json.line">line</a></td><td>required</td><td><p>What it does.</p>
+</td></tr>
+<tr id="git-docs-json.package.version_file"><td><code class="name">version_file</code></td><td><a href="#git-docs-json.file">file</a></td><td></td><td><p>The file whose one line is the version it is shown with. Without it, none is shown.</p>
+</td></tr>
+<tr id="git-docs-json.package.schemas"><td><code class="name">schemas</code></td><td>array of <a href="#git-docs-json.file">file</a></td><td><code>[]</code></td><td><p>The JSON Schemas of its config files. Each is shown whole on the package&#x27;s page, under its title.</p>
+<p>No two the same.</p>
+<p>For example <code>[&quot;my-tool/config.schema&quot;]</code>.</p>
+</td></tr>
+<tr id="git-docs-json.package.commands"><td><code class="name">commands</code></td><td>array of <a href="#git-docs-json.command">command</a></td><td><code>[]</code></td><td><p>The commands that write its reference, run in order before rendering.</p>
+</td></tr>
+<tr id="git-docs-json.package.documents"><td><code class="name">documents</code></td><td>array of <a href="#git-docs-json.file">file</a></td><td><code>[]</code></td><td><p>Its hand-written documents, in Markdown, a page each.</p>
+<p>No two the same.</p>
+</td></tr>
+</tbody>
+</table>
 <h3 id="git-docs-json.line">A line of text</h3>
 <p>One line that is not blank.</p>
 <p>Matches <code>^[^\n\r]*[^\s][^\n\r]*$</code>.</p>
@@ -92,251 +111,38 @@
 <h3 id="git-docs-json.path">A path</h3>
 <p>A path from the repository&#x27;s root, without a .. segment.</p>
 <p>At least 1 character.</p>
-<p>For example <code>my-tool/contract.json</code>.</p>
+<p>For example <code>build/site</code>.</p>
 <p>Type: string.</p>
-<h3 id="git-docs-json.step">A page script</h3>
-<p>A script, alone or with fixed arguments. It is run directly, never through a shell.</p>
-<p>For example <code>[&quot;ci/docs-pages.sh&quot;, &quot;--all&quot;]</code>.</p>
-<ul class="values">
-<li><a href="#git-docs-json.script">script</a>: An executable file of the repository, as a path from its root without a .. segment.</li>
-<li>array of string: The file, then its arguments. At least 1 item.</li>
-</ul>
-<p>Type: <a href="#git-docs-json.script">script</a> or array of string.</p>
-<h3 id="git-docs-json.script">A script</h3>
-<p>An executable file of the repository, as a path from its root without a .. segment.</p>
-<p>Matches <code>^\S+$</code>.</p>
-<p>For example <code>ci/docs-pages.sh</code>.</p>
+<h3 id="git-docs-json.file">A file</h3>
+<p>A file of the repository, as a path from its root without a .. segment.</p>
+<p>At least 1 character.</p>
+<p>For example <code>my-tool/README.md</code>.</p>
 <p>Type: string.</p>
+<h3 id="git-docs-json.command">A command</h3>
+<p>A program and its fixed arguments, run from the repository&#x27;s root and never through a shell. It is given a directory of its own as the last argument, and writes Markdown files &lt;slug&gt;.md there. A program with a slash is an executable file of the repository; one without is looked up on the path.</p>
+<p>At least 1 item.</p>
+<p>For example <code>[&quot;ci/my-docs.sh&quot;, &quot;--all&quot;]</code>.</p>
+<p>Type: array of string.</p>
 </section>
-<section class="file" id="contract-json">
-<header><h2>contract.json</h2><span class="path">&lt;package&gt;/contract.json</span></header>
-<p>what a package reads, writes and offers</p>
-<ul class="parts">
-<li><a href="#contract-json.config_file">A config file</a></li>
-<li><a href="#contract-json.command">A command</a></li>
-<li><a href="#contract-json.file">A file</a></li>
-<li><a href="#contract-json.file_reference">A file another package defines</a></li>
-<li><a href="#contract-json.variable">A variable</a></li>
-<li><a href="#contract-json.variable_reference">A variable another package defines</a></li>
-<li><a href="#contract-json.package">A name</a></li>
-<li><a href="#contract-json.line">A line of text</a></li>
-<li><a href="#contract-json.package_path">A path in the package</a></li>
-<li><a href="#contract-json.repo_path">A path in a repository</a></li>
-<li><a href="#contract-json.access">Access</a></li>
-<li><a href="#contract-json.variable_name">A variable&#x27;s name</a></li>
-</ul>
-<p>What one package reads, writes and offers, at the package&#x27;s root. A file or variable several packages use is defined once, by the package that owns it; the others name it with owner and state only their own access. A description is for display alone, a few words.</p>
-<p>Any other key is refused.</p>
-<table class="fields">
-<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
-<tbody>
-<tr id="contract-json.format"><td><code class="name">format</code></td><td><code>1</code></td><td>required</td><td><p>The format of the file.</p>
-</td></tr>
-<tr id="contract-json.name"><td><code class="name">name</code></td><td><a href="#contract-json.package">package</a></td><td>required</td><td><p>The package&#x27;s name.</p>
-</td></tr>
-<tr id="contract-json.summary"><td><code class="name">summary</code></td><td><a href="#contract-json.line">line</a></td><td>required</td><td><p>What the package does.</p>
-</td></tr>
-<tr id="contract-json.config"><td><code class="name">config</code></td><td>array of <a href="#contract-json.config_file">config file</a></td><td></td><td><p>Each config file the package reads.</p>
-</td></tr>
-<tr id="contract-json.jobs"><td><code class="name">jobs</code></td><td><a href="#contract-json.package_path">package path</a></td><td></td><td><p>Its jobs file, in git-cicd&#x27;s job format.</p>
-</td></tr>
-<tr id="contract-json.commands"><td><code class="name">commands</code></td><td>array of <a href="#contract-json.command">command</a></td><td></td><td><p>Each command the package installs. The site reads the file and never runs a tool.</p>
-</td></tr>
-<tr id="contract-json.files"><td><code class="name">files</code></td><td>array of <a href="#contract-json.file">file</a> or <a href="#contract-json.file_reference">file reference</a></td><td></td><td><p>What the package reads and writes in a repository.</p>
-<ul class="values">
-<li><a href="#contract-json.file_reference">file reference</a>: The file is described where it is defined.</li>
-</ul>
-</td></tr>
-<tr id="contract-json.env"><td><code class="name">env</code></td><td>array of <a href="#contract-json.variable">variable</a> or <a href="#contract-json.variable_reference">variable reference</a></td><td></td><td><p>The environment variables the package reads, or sets for the commands it runs.</p>
-<ul class="values">
-<li><a href="#contract-json.variable_reference">variable reference</a>: The variable is described where it is defined.</li>
-</ul>
-</td></tr>
-<tr id="contract-json.requires"><td><code class="name">requires</code></td><td><a href="#contract-json.package_path">package path</a></td><td></td><td><p>Its git-host.requires.json, what it requires of the host.</p>
-</td></tr>
-<tr id="contract-json.docs"><td><code class="name">docs</code></td><td>array of <a href="#contract-json.package_path">package path</a></td><td></td><td><p>Its documents, a page each: README.md and those under docs/.</p>
-<p>No two the same.</p>
-</td></tr>
-</tbody>
-</table>
-<h3 id="contract-json.config_file">A config file</h3>
-<p>Any other key is refused.</p>
-<table class="fields">
-<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
-<tbody>
-<tr id="contract-json.config_file.path"><td><code class="name">path</code></td><td><a href="#contract-json.repo_path">repo path</a></td><td>required</td><td><p>The file, as a path in a repository that has the package.</p>
-</td></tr>
-<tr id="contract-json.config_file.schema"><td><code class="name">schema</code></td><td><a href="#contract-json.package_path">package path</a></td><td></td><td><p>Its schema, a JSON Schema. The site shows all of it.</p>
-</td></tr>
-<tr id="contract-json.config_file.description"><td><code class="name">description</code></td><td><a href="#contract-json.line">line</a></td><td></td><td><p>What it is for.</p>
-</td></tr>
-</tbody>
-</table>
-<h3 id="contract-json.command">A command</h3>
-<p>Any other key is refused.</p>
-<table class="fields">
-<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
-<tbody>
-<tr id="contract-json.command.name"><td><code class="name">name</code></td><td><a href="#contract-json.package">package</a></td><td>required</td><td><p>The command&#x27;s name.</p>
-</td></tr>
-<tr id="contract-json.command.help"><td><code class="name">help</code></td><td><a href="#contract-json.package_path">package path</a></td><td>required</td><td><p>The generated file that holds its --help, a heading and a block for each command.</p>
-</td></tr>
-</tbody>
-</table>
-<h3 id="contract-json.file">A file</h3>
-<p>Any other key is refused.</p>
-<table class="fields">
-<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
-<tbody>
-<tr id="contract-json.file.path"><td><code class="name">path</code></td><td><a href="#contract-json.repo_path">repo path</a></td><td>required</td><td><p>The file, or a directory with a / at its end.</p>
-</td></tr>
-<tr id="contract-json.file.access"><td><code class="name">access</code></td><td><a href="#contract-json.access">access</a></td><td>required</td><td><p>What the package does with it.</p>
-</td></tr>
-<tr id="contract-json.file.optional"><td><code class="name">optional</code></td><td>boolean</td><td><code>false</code></td><td><p>Whether it may be absent.</p>
-</td></tr>
-<tr id="contract-json.file.format"><td><code class="name">format</code></td><td><a href="#contract-json.line">line</a></td><td></td><td><p>What kind of file it is.</p>
-</td></tr>
-<tr id="contract-json.file.description"><td><code class="name">description</code></td><td><a href="#contract-json.line">line</a></td><td></td><td><p>What it is for.</p>
-</td></tr>
-</tbody>
-</table>
-<h3 id="contract-json.file_reference">A file another package defines</h3>
-<p>The file is described where it is defined.</p>
-<p>Any other key is refused.</p>
-<table class="fields">
-<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
-<tbody>
-<tr id="contract-json.file_reference.path"><td><code class="name">path</code></td><td><a href="#contract-json.repo_path">repo path</a></td><td>required</td><td><p>The path, exactly as the owner&#x27;s contract has it.</p>
-</td></tr>
-<tr id="contract-json.file_reference.owner"><td><code class="name">owner</code></td><td><a href="#contract-json.package">package</a></td><td>required</td><td><p>The package that defines it.</p>
-</td></tr>
-<tr id="contract-json.file_reference.access"><td><code class="name">access</code></td><td><a href="#contract-json.access">access</a></td><td>required</td><td><p>What this package does with it.</p>
-</td></tr>
-</tbody>
-</table>
-<h3 id="contract-json.variable">A variable</h3>
-<p>Any other key is refused.</p>
-<table class="fields">
-<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
-<tbody>
-<tr id="contract-json.variable.name"><td><code class="name">name</code></td><td><a href="#contract-json.variable_name">variable name</a></td><td>required</td><td><p>The variable.</p>
-</td></tr>
-<tr id="contract-json.variable.access"><td><code class="name">access</code></td><td><a href="#contract-json.access">access</a></td><td><code>r</code></td><td><p>What the package does with it.</p>
-</td></tr>
-<tr id="contract-json.variable.description"><td><code class="name">description</code></td><td><a href="#contract-json.line">line</a></td><td></td><td><p>What it is for.</p>
-</td></tr>
-</tbody>
-</table>
-<h3 id="contract-json.variable_reference">A variable another package defines</h3>
-<p>The variable is described where it is defined.</p>
-<p>Any other key is refused.</p>
-<table class="fields">
-<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
-<tbody>
-<tr id="contract-json.variable_reference.name"><td><code class="name">name</code></td><td><a href="#contract-json.variable_name">variable name</a></td><td>required</td><td><p>The variable, exactly as the owner&#x27;s contract has it.</p>
-</td></tr>
-<tr id="contract-json.variable_reference.owner"><td><code class="name">owner</code></td><td><a href="#contract-json.package">package</a></td><td>required</td><td><p>The package that defines it.</p>
-</td></tr>
-<tr id="contract-json.variable_reference.access"><td><code class="name">access</code></td><td><a href="#contract-json.access">access</a></td><td>required</td><td><p>What this package does with it.</p>
-</td></tr>
-</tbody>
-</table>
-<h3 id="contract-json.package">A name</h3>
-<p>The name of a package or a command.</p>
-<p>Matches <code>^[A-Za-z0-9][A-Za-z0-9._-]*$</code>.</p>
-<p>Type: string.</p>
-<h3 id="contract-json.line">A line of text</h3>
-<p>Matches <code>^[^\n\r]+$</code>; at least 1 character.</p>
-<p>Type: string.</p>
-<h3 id="contract-json.package_path">A path in the package</h3>
-<p>A path from the package&#x27;s root, without a . or .. segment.</p>
-<p>Matches <code>^(?!/)(?!.*(^|/)\.\.?(/|$))[^\n\r\\]+$</code>.</p>
-<p>Type: string.</p>
-<h3 id="contract-json.repo_path">A path in a repository</h3>
-<p>A path from the repository&#x27;s root, without a . or .. segment. &lt;word&gt; names a part that varies.</p>
-<p>Matches <code>^(?!/)(?!.*(^|/)\.\.?(/|$))[^\n\r\\]+$</code>.</p>
-<p>Type: string.</p>
-<h3 id="contract-json.access">Access</h3>
-<ul class="values">
-<li><code>r</code>: Reads it.</li>
-<li><code>w</code>: Writes it, or sets it for what it runs.</li>
-<li><code>rw</code>: Both.</li>
-</ul>
-<p>Type: string.</p>
-<h3 id="contract-json.variable_name">A variable&#x27;s name</h3>
-<p>&lt;NAME&gt; at its end names a part that varies.</p>
-<p>Matches <code>^[A-Z][A-Z0-9_]*(&lt;[A-Z]+&gt;)?$</code>.</p>
-<p>Type: string.</p>
-</section>
-<section class="file" id="jobs">
-<header><h2>Jobs</h2><span class="path">git-docs/templates/jobs.json</span></header>
-<div class="jobs">
-<article class="job">
-<header><b>publish-docs</b><span>Publish Docs</span></header>
-<div class="when"><span class="pill" title="trigger"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/></svg>merge</span><span class="pill" title="branch"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5v7M4.5 10c0-3 7-2 7-5.5"/><circle cx="4.5" cy="3" r="1.3"/><circle cx="4.5" cy="13" r="1.3"/><circle cx="11.5" cy="3" r="1.3"/></svg>main</span><span class="pill quiet" title="secret"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="5.5" cy="6.5" r="3.5"/><path d="M8 9l5.5 4.5M11 11.5l1.5-1.5"/></svg>CICD_WRITE_TOKEN</span></div>
-<ol>
-<li>.vendored/pkg/git-docs/git-docs publish</li>
-</ol>
-</article>
-</div>
-</section>
-<section class="file" id="files">
-<header><h2>Files</h2><span class="path">git-docs/contract.json</span></header>
-<ul class="tree">
-<li><div class="entry"><code>.vendored/</code></div>
-<ul class="tree">
-<li><div class="entry"><code>configs/</code></div>
-<ul class="tree">
-<li><div class="entry"><code>git-docs.json</code><span class="tags"><span class="pill" title="access">r</span></span></div>
-<p class="comment"># JSON, config.schema</p>
-<p>what the site shows and where it goes</p>
-</li>
-</ul>
-</li>
-</ul>
-</li>
-<li><div class="entry"><code>&lt;package&gt;/</code></div>
-<ul class="tree">
-<li><div class="entry"><code>contract.json</code><span class="tags"><span class="pill" title="access">r</span></span></div>
-<p class="comment"># JSON, contract.schema</p>
-<p>each contract the config names</p>
-</li>
-<li><div class="entry"><code>VERSION</code><span class="tags"><span class="pill" title="access">r</span><span class="pill quiet" title="optional">optional</span></span></div>
-<p class="comment"># one line</p>
-<p>the version a package is shown with</p>
-</li>
-</ul>
-</li>
-<li><div class="entry"><code>_site/</code><span class="tags"><span class="pill" title="access">w</span><span class="pill quiet" title="optional">optional</span></span></div>
-<p class="comment"># HTML</p>
-<p>written by build</p>
-</li>
+<section class="file" id="reference">
+<header><h2>Reference</h2></header>
+<ul class="links">
+<li><a href="git-docs-commands.html">git-docs commands</a><span>The --help of every command: options, files and exit status.</span></li>
+<li><a href="git-docs-jobs.html">The jobs of git-docs</a><span>Each job&#x27;s triggers, branches, paths, secrets and steps.</span></li>
 </ul>
 </section>
-<section class="file" id="environment">
-<header><h2>Environment</h2><span class="path">git-docs/contract.json</span></header>
-<ul class="keys">
-<li class="key"><div><code class="name">CICD_WRITE_TOKEN</code><div class="tags"><span class="pill" title="access">r</span></div></div>
-<div><p>defined by <a href="../git-cicd/index.html">git-cicd</a></p>
-</div></li>
-<li class="key"><div><code class="name">CICD_TARGET_BRANCH</code><div class="tags"><span class="pill" title="access">r</span></div></div>
-<div><p>defined by <a href="../git-cicd/index.html">git-cicd</a></p>
-</div></li>
-</ul>
-</section>
-<section class="file" id="documents">
-<header><h2>Documents</h2><span class="path">git-docs/contract.json</span></header>
+<section class="file" id="guides">
+<header><h2>Guides</h2></header>
 <ul class="links">
 <li><a href="README.html">README.md</a></li>
 <li><a href="docs/site.html">docs/site.md</a></li>
 <li><a href="docs/publishing.html">docs/publishing.md</a></li>
 </ul>
 </section>
-<p class="also"><a href="../shared.html">Shared files and variables</a></p>
 </div>
 </div>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-docs 0.3.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-docs 0.4.0</span></footer>
 </div>
 </body>
 </html>

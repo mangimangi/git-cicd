@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What git-semver requires of the host - git- tools</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="../git-cicd/index.html">git-cicd</a>
+<a href="../git-vendored/index.html">git-vendored</a>
+<a href="index.html" aria-current="page">git-semver</a>
+<a href="../git-docs/index.html">git-docs</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../index.html">git- tools</a> / <a href="index.html">git-semver</a> / What git-semver requires of the host</p>
+<p class="sum">Each setting of the host it relies on, and why.</p>
+<h1 id="what-git-semver-requires-of-the-host">What git-semver requires of the host</h1>
+<h2 id="tagprotected-v">tag.protected <code>v*</code></h2>
+<p>A released version's tag must never point at another commit, since git-semver reads tags as the record of what was released and never moves or deletes one itself.</p>
+<table>
+<thead>
+<tr>
+<td>What</td>
+<td>Value</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>It says</td>
+<td>whether creating, moving and deleting a matching tag is allowed</td>
+</tr>
+<tr>
+<td>Required</td>
+<td>move: <code>false</code>, delete: <code>false</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="tagprotected-v_1">tag.protected <code>*/v*</code></h2>
+<p>A subdirectory component's released version tag must never point at another commit, for the same reason as a root version tag.</p>
+<table>
+<thead>
+<tr>
+<td>What</td>
+<td>Value</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>It says</td>
+<td>whether creating, moving and deleting a matching tag is allowed</td>
+</tr>
+<tr>
+<td>Required</td>
+<td>move: <code>false</code>, delete: <code>false</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="branchup_to_date_before_merge-main">branch.up_to_date_before_merge <code>main</code></h2>
+<p>In the documented setup, where each change request into main raises the version before it merges (git-semver's bump_on setting), two change requests can otherwise raise it to the same number and the second one's release then fails.</p>
+<table>
+<thead>
+<tr>
+<td>What</td>
+<td>Value</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>It says</td>
+<td>the source must hold the branch's latest commit to merge</td>
+</tr>
+<tr>
+<td>Required</td>
+<td><code>true</code></td>
+</tr>
+</tbody>
+</table>
+</article>
+</main>
+<footer><span>Built by git-docs build</span><span>git-semver 0.14.0</span></footer>
+</div>
+</body>
+</html>

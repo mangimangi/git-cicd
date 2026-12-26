@@ -48,7 +48,8 @@ one, each with its reason.</p>
   include line overrides each. Say in your documents which <code>paths</code> to give.</li>
 <li><strong>Ship no schedule</strong>, unless the job is for a <a href="workspace.html">workspace</a>. A schedule costs every consumer runner time it
   did not choose; a workspace is one repository, set up to do such work.</li>
-<li><strong>Put nothing of one consumer in <code>steps</code>, <code>setup</code>, <code>inputs</code>, <code>name</code> or <code>local</code>.</strong> An include line cannot change these.</li>
+<li><strong>Put nothing of one consumer in <code>steps</code>, <code>setup</code>, <code>inputs</code>, <code>name</code> or <code>local</code>.</strong> An include line cannot change these;
+  it can add a setup script of the consumer's, run after yours.</li>
 </ul>
 <h2 id="what-a-step-may-use">What a step may use</h2>
 <ul>
@@ -79,7 +80,7 @@ one, each with its reason.</p>
 </ol>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.26.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-cicd 0.27.0</span></footer>
 </div>
 </body>
 </html>

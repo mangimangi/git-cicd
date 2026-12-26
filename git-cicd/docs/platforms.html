@@ -57,7 +57,7 @@ interface; a test fails when GitHub is named anywhere in it.</p>
 </tr>
 <tr>
 <td>the name of its own token, kept out of reports</td>
-<td>how each fact of a host is read, and the permission a token needs for it: the docstrings of its readers and one table, which <code>git-cicd pages</code> prints</td>
+<td>how each fact of a host is read, and the permission a token needs for it: the docstrings of its readers and one table, which <code>git-cicd docs</code> prints</td>
 </tr>
 </tbody>
 </table>
@@ -156,11 +156,12 @@ file would cost more than it gives: git-vendored in <code>.vendored/install</cod
 <li>git-vendored, which git-cicd is installed by and so cannot be called from it, has a host adapter of its own:
   a marked section of <code>.vendored/install</code>, registered in a table <code>HOSTS</code>, with its functions listed above
   it. It holds what <code>owner/repo</code> stands for, the form of a token, the change request and its auto-merge, the author of
-  the commits, the variables of a run, and the form an error takes in its log. <code>.vendored/check</code> and <code>.vendored/remove</code>
+  the commits, the variables of a run (<code>GITHUB_ACTIONS</code>, <code>GITHUB_HEAD_REF</code>, <code>GITHUB_BASE_REF</code>, <code>GITHUB_OUTPUT</code>), and the
+  form an error takes in its log. <code>.vendored/check</code> and <code>.vendored/remove</code>
   use the same section, and a test fails when GitHub is named outside it.</li>
 <li>git-semver has one too, in the same form, in the file <code>git-semver</code>: the form of a token and the git config key it goes
-  under, the name its commits and tags are made in, the release page of a tag, and the form an error takes in a run's
-  log. What a run is for it reads from git-cicd's <code>CICD_*</code> variables. A host without release pages leaves those two
+  under, the name its commits and tags are made in, the release page of a tag (made with <code>GH_TOKEN</code> or
+  <code>GITHUB_TOKEN</code>), and the form an error takes in a run's log, which <code>GITHUB_ACTIONS</code> tells it. What a run is for it reads from git-cicd's <code>CICD_*</code> variables. A host without release pages leaves those two
   functions out, and gets tags only.</li>
 <li><code>gh</code>, GitHub's command line, is still needed for two things in the four packages:</li>
 <li>git-vendored's <code>.vendored/install --pr</code> and <code>.vendored/remove --pr</code> open and update their pull request with it, in that section only, and
@@ -173,7 +174,7 @@ file would cost more than it gives: git-vendored in <code>.vendored/install</cod
 </ul>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.26.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-cicd 0.27.0</span></footer>
 </div>
 </body>
 </html>

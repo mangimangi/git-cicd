@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>The jobs of git-cicd - git- tools</title>
+<title>The jobs of git-docs - git- tools</title>
 <link rel="stylesheet" href="../style.css">
 </head>
 <body>
@@ -13,18 +13,18 @@
 <a href="../git-cicd/index.html">git-cicd</a>
 <a href="../git-vendored/index.html">git-vendored</a>
 <a href="../git-semver/index.html">git-semver</a>
-<a href="../git-docs/index.html">git-docs</a>
+<a href="index.html" aria-current="page">git-docs</a>
 </nav>
 </header>
 <div class="wrap">
 <main>
 <article class="doc">
-<p class="crumb"><a href="../index.html">git- tools</a> / The jobs of git-cicd</p>
+<p class="crumb"><a href="../index.html">git- tools</a> / <a href="index.html">git-docs</a> / The jobs of git-docs</p>
 <p class="sum">Each job&#x27;s triggers, branches, paths, secrets and steps.</p>
-<h1 id="the-jobs-of-git-cicd">The jobs of git-cicd</h1>
+<h1 id="the-jobs-of-git-docs">The jobs of git-docs</h1>
 <p>What each job asks for, as its file declares it. An include line of a repository's config takes a job and may narrow it.</p>
-<h2 id="check-host">check-host</h2>
-<p>Check Host</p>
+<h2 id="publish-docs">publish-docs</h2>
+<p>Publish Docs</p>
 <table>
 <thead>
 <tr>
@@ -35,7 +35,7 @@
 <tbody>
 <tr>
 <td>Triggers</td>
-<td>on the schedule <code>0 6 * * 1</code> (UTC)</td>
+<td><code>merge</code></td>
 </tr>
 <tr>
 <td>By hand</td>
@@ -55,21 +55,25 @@
 </tr>
 <tr>
 <td>Secrets</td>
-<td><code>CICD_READ_TOKEN</code></td>
+<td><code>CICD_WRITE_TOKEN</code></td>
 </tr>
 <tr>
 <td>Permissions</td>
 <td>the trigger's default</td>
 </tr>
 <tr>
+<td>Setup</td>
+<td><code>.vendored/pkg/git-docs/setup-docs.sh</code></td>
+</tr>
+<tr>
 <td>Step</td>
-<td><code>.vendored/pkg/git-cicd/git-cicd workspace check</code></td>
+<td><code>.vendored/pkg/git-docs/git-docs publish</code></td>
 </tr>
 </tbody>
 </table>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git- tools</span></footer>
+<footer><span>Built by git-docs build</span><span>git-docs 0.4.0</span></footer>
 </div>
 </body>
 </html>

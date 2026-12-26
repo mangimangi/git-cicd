@@ -31,7 +31,6 @@
     --wash: #161616;
     color-scheme: dark;
   }
-  .term { outline: 1px solid var(--hair); }
 }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
@@ -103,16 +102,6 @@ pre { overflow-x: auto; overflow-wrap: normal; }
   padding: 6px 8px; }
 .counts { grid-column: 2 / -1; font: 400 12px/1.5 var(--mono);
   opacity: .65; }
-.shared { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-  border-top: 3px solid var(--ink); }
-.shared a { padding: 20px 16px 22px 0; border-bottom: 1px solid var(--ink);
-  text-decoration: none; display: block; }
-.shared a:nth-child(even) { padding-left: 20px;
-  border-left: 1px solid var(--hair); }
-.shared a:hover b { text-decoration: underline; text-underline-offset: 4px; }
-.shared b { font: 600 19px/1.2 var(--display); display: block;
-  margin-bottom: 4px; }
-.shared span { color: var(--soft); font-size: 14.5px; }
 
 /* head of a page */
 .pkg-head { padding: clamp(32px, 6vw, 72px) 0 28px;
@@ -125,7 +114,7 @@ pre { overflow-x: auto; overflow-wrap: normal; }
   letter-spacing: -.05em; margin: 0 0 18px; }
 .sum { font-size: clamp(17px, 2vw, 21px); line-height: 1.45; max-width: 58ch;
   margin: 0 0 20px; }
-.facts, .tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.facts { display: flex; flex-wrap: wrap; gap: 6px; }
 .label { font: 500 12px/1 var(--mono); text-transform: uppercase;
   letter-spacing: .1em; color: var(--soft);
   margin: clamp(40px, 6vw, 72px) 0 12px; }
@@ -134,9 +123,6 @@ pre { overflow-x: auto; overflow-wrap: normal; }
   border: 1px solid var(--ink); padding: 5px 7px; }
 .pill.solid { background: var(--ink); color: var(--paper); }
 .pill.quiet { border-color: var(--hair); color: var(--soft); }
-.pill svg { width: 1em; height: 1em; flex: none; fill: none;
-  stroke: currentColor; stroke-width: 1.5; stroke-linecap: round;
-  stroke-linejoin: round; }
 
 /* the list of a page's sections, and the sections */
 .cols { display: grid; grid-template-columns: 200px minmax(0, 1fr);
@@ -166,69 +152,13 @@ pre { overflow-x: auto; overflow-wrap: normal; }
 .fields td:last-child { min-width: 18em; }
 .values { margin: 4px 0; padding-left: 18px; max-width: 66ch; }
 
-/* rows: a name and its pills, what it means */
-.keys, .links, .users, .tree { list-style: none; margin: 0; padding: 0; }
-.key { display: grid;
-  grid-template-columns: minmax(0, 210px) minmax(0, 1fr); gap: 4px 24px;
-  padding: 16px 0; border-bottom: 1px solid var(--hair); }
-.key:hover { background: linear-gradient(90deg, var(--wash),
-  transparent 70%); }
 .name { font: 600 14.5px/1.5 var(--mono); }
-.key .tags { margin-top: 6px; }
-.key p, .tree p { margin: 0; max-width: 62ch; }
-details { margin-top: 6px; font-size: 14.5px; color: var(--soft); }
-summary { cursor: pointer; font: 500 12px/1 var(--mono);
-  letter-spacing: .06em; text-transform: uppercase; color: var(--ink);
-  list-style: none; display: inline-block;
-  border-bottom: 1px solid var(--ink); padding-bottom: 2px; }
-summary::-webkit-details-marker { display: none; }
-summary::after { content: " +"; }
-details[open] summary::after { content: " \2212"; }
-.key details p, .tree details p, .file > details p { margin: 8px 0 0; }
-.key .comment, .tree .comment { font: 400 12.5px/1.5 var(--mono);
-  color: var(--soft); }
-.users { margin-top: 8px; }
-.users li { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+
+/* the documents of a package */
+.links { list-style: none; margin: 0; padding: 0; }
 .links li { padding: 12px 0; border-bottom: 1px solid var(--hair); }
 .links a { font-weight: 600; }
-.also { margin: 40px 0 0; }
-
-/* jobs */
-.jobs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px; margin-top: 18px; }
-.job { border: 1px solid var(--ink); display: flex; flex-direction: column; }
-.job header { display: flex; justify-content: space-between;
-  align-items: center; gap: 8px; background: var(--ink); color: var(--paper);
-  padding: 10px 12px; }
-.job header b { font: 600 15px/1.2 var(--mono); }
-.job header span { font: 500 11px/1.2 var(--mono); text-transform: uppercase;
-  letter-spacing: .1em; opacity: .8; }
-.when { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px;
-  border-bottom: 1px solid var(--hair); }
-.job ol { margin: 0; padding: 12px 12px 14px 34px;
-  font: 400 13px/1.5 var(--mono); }
-.job ol li::marker { color: var(--soft); }
-
-/* files */
-.tree .tree { padding-left: 18px; border-left: 1px solid var(--hair); }
-.file > .tree { margin-top: 10px; }
-.tree li { padding: 5px 0; }
-.entry { display: flex; justify-content: space-between; align-items: center;
-  gap: 16px; }
-.entry .tags { flex-wrap: nowrap; flex: none; }
-
-/* commands */
-.cmds { list-style: none; margin: 18px 0; padding: 0;
-  border-top: 1px solid var(--hair); }
-.cmds li { display: grid;
-  grid-template-columns: minmax(0, 210px) minmax(0, 1fr); gap: 2px 24px;
-  padding: 10px 0; border-bottom: 1px solid var(--hair); }
-.cmds code { font-weight: 600; }
-.cmds span { color: var(--soft); font-size: 15px; }
-.help summary { text-transform: none; letter-spacing: 0; }
-.help .term { margin: 8px 0 16px; }
-.term { margin: 20px 0 0; background: var(--ink); color: var(--paper);
-  padding: 18px 20px; font: 400 13px/1.6 var(--mono); }
+.links span { display: block; color: var(--soft); font-size: 15px; }
 
 /* a Markdown page */
 .doc { max-width: 76ch; padding-top: clamp(32px, 6vw, 72px); }
@@ -265,7 +195,6 @@ footer { margin-top: 96px; border-top: 1px solid var(--ink);
   .toc { position: static; padding-top: 24px; }
   .toc ol { display: flex; flex-wrap: wrap; gap: 6px; }
   .toc a { border: 1px solid var(--hair); padding: 7px 9px; }
-  .jobs { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 640px) {
   .flow { grid-auto-flow: row;
@@ -276,7 +205,4 @@ footer { margin-top: 96px; border-top: 1px solid var(--ink);
   .flow li:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .pkgs a { grid-template-columns: minmax(0, 1fr) auto; }
   .pkgs p, .counts { grid-column: 1 / -1; }
-  .shared { grid-template-columns: minmax(0, 1fr); }
-  .shared a:nth-child(even) { border-left: 0; padding-left: 0; }
-  .key, .cmds li { grid-template-columns: minmax(0, 1fr); }
 }

@@ -21,11 +21,16 @@
 <article class="doc">
 <p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-docs</a> / docs/publishing.md</p>
 <h1 id="publishing-the-site">Publishing the site</h1>
+<p><code>git-docs build</code> writes a directory of plain files that link to each other by relative paths. It can be served from
+anywhere: any web server, any path of one, or a disk. <strong><code>git-docs publish</code> is one way to deliver it</strong>, to a branch of
+<code>origin</code>. For any other, <a href="#delivering-it-elsewhere">deliver the directory yourself</a>.</p>
+<h2 id="to-a-branch">To a branch</h2>
 <p><code>git-docs publish</code> builds the site and pushes it to the config's <code>branch</code> on <code>origin</code>, as one commit on that branch's
 history. It pushes nothing when the branch already holds this site, and it never forces. Your checkout and <code>out</code> stay
 as they are.</p>
 <p>It needs <code>CICD_WRITE_TOKEN</code>, which must be able to write the repository's contents. The token is offered to an
-<code>https://</code> origin only. It refuses to publish to the default branch or to the branch it runs on.</p>
+<code>https://</code> origin only. It refuses to publish to the default branch or to the branch it runs on, which <code>CICD_TARGET_BRANCH</code>
+names in a job.</p>
 <p>After the first publish, set the host to serve the branch. On GitHub: <em>Settings</em>, <em>Pages</em>, <em>Deploy from a branch</em>.</p>
 <p><strong>On GitHub's free plans a site published from a private repository is public.</strong> Publish only what anyone may read.</p>
 <h2 id="in-ci">In CI</h2>
@@ -38,20 +43,40 @@ as they are.</p>
     &quot;secrets&quot;: [&quot;CICD_WRITE_TOKEN&quot;],
     &quot;paths&quot;: [
       &quot;.vendored/configs/git-docs.json&quot;, &quot;.vendored/pkg/git-docs/**&quot;,
-      &quot;tool-a/contract.json&quot;, &quot;tool-a/VERSION&quot;, &quot;tool-a/README.md&quot;,
-      &quot;tool-a/docs/**&quot;, &quot;tool-a/templates/**&quot;, &quot;tool-a/git-host.requires.json&quot;,
-      &quot;ci/docs-pages.sh&quot;
+      &quot;my-tool/VERSION&quot;, &quot;my-tool/README.md&quot;, &quot;my-tool/docs/**&quot;,
+      &quot;my-tool/config.schema&quot;, &quot;my-tool/jobs.json&quot;, &quot;my-tool/my-tool&quot;
     ]
   }}
 }]
 </code></pre>
 <p>and <a href="../../git-cicd/docs/config.html#regenerate">regenerate the workflows</a>.</p>
 <ol>
-<li><strong><code>paths</code></strong> is what the site is built from: the config, git-docs itself, each contract with the files it names and
-   the <code>VERSION</code> beside it, and what the steps read. Without it any change needs the job, which does no harm.</li>
+<li><strong><code>paths</code></strong> is what the site is built from: the config, git-docs itself, the files the config names, and what the
+   commands are and read. Without it any change needs the job, which does no harm.</li>
 <li>Where the default branch is not <code>main</code>, name it in the line's <code>branches</code>.</li>
+<li><strong><code>setup</code></strong> names a script of yours that installs what your commands need, when they need more than git-docs does
+   (<a href="site.html#adding-another-tools-renderer">an example from end to end</a>).</li>
 </ol>
 <p>Any other CI can run the same command, with <code>markdown</code> installed and the token in <code>CICD_WRITE_TOKEN</code>.</p>
+<h2 id="delivering-it-elsewhere">Delivering it elsewhere</h2>
+<p>git-docs uploads nothing itself: a server, a bucket and a hosting service each have their own tool and credential. A job
+of your own builds the site and hands the directory to that tool. In <code>.vendored/configs/git-cicd.json</code>:</p>
+<pre><code class="language-json">&quot;deliver-docs&quot;: {
+  &quot;on&quot;: [&quot;merge&quot;], &quot;branches&quot;: [&quot;main&quot;],
+  &quot;setup&quot;: &quot;.vendored/pkg/git-docs/setup-docs.sh&quot;,
+  &quot;steps&quot;: [&quot;ci/deliver-docs.sh&quot;]
+}
+</code></pre>
+<p>and in <code>ci/deliver-docs.sh</code>:</p>
+<pre><code class="language-bash">#!/bin/bash
+set -euo pipefail
+SITE=&quot;$(mktemp -d)&quot;
+.vendored/pkg/git-docs/git-docs build --out &quot;$SITE&quot;
+rsync -a --delete &quot;$SITE/&quot; docs@docs.example.com:/srv/docs/
+</code></pre>
+<p>The credential of the upload is between you and the machine: git-cicd hands a job <a href="../../git-cicd/docs/secrets-and-permissions.html">its two
+secrets</a> and no other, so the machine of the job has it already, as a
+runner of your own can. Otherwise run the same script from a workflow you write yourself.</p>
 <h2 id="what-is-particular-to-a-host">What is particular to a host</h2>
 <p>Publishing is git: a commit pushed to a branch. Two things around it differ from host to host. They are in one marked
 section of the file <code>git-docs</code>, the host adapter, registered in the table <code>HOSTS</code> by the host's name; a test fails when
@@ -80,7 +105,7 @@ GitHub is named outside it.</p>
 <p>A repository on a host without an adapter gets GitHub's form of both.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-docs 0.3.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-docs 0.4.0</span></footer>
 </div>
 </body>
 </html>

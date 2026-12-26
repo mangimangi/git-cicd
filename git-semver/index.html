@@ -22,24 +22,20 @@
 <p class="crumb"><a href="../index.html">git- tools</a> / package</p>
 <h1>git-semver</h1>
 <p class="sum">Tells a repository&#x27;s versions, raises them in a pull request and releases them on merge.</p>
-<div class="facts"><span class="pill solid" title="version">v0.13.0</span><span class="pill" title="contract">git-semver/contract.json</span><span class="pill quiet" title="count">2 config files</span><span class="pill quiet" title="count">2 jobs</span></div>
+<div class="facts"><span class="pill solid" title="version">v0.14.0</span><span class="pill quiet" title="count">2 schemas</span><span class="pill quiet" title="count">3 references</span><span class="pill quiet" title="count">8 guides</span></div>
 </div>
 <div class="cols">
 <aside class="toc" aria-label="On this page">
 <ol>
 <li><a href="#git-semver-json">git-semver.json <span>15</span></a></li>
 <li><a href="#release-labels-json">release-labels.json <span>7</span></a></li>
-<li><a href="#jobs">Jobs <span>2</span></a></li>
-<li><a href="#files">Files <span>5</span></a></li>
-<li><a href="#environment">Environment <span>11</span></a></li>
-<li><a href="#host-requirements">Host requirements <span>3</span></a></li>
-<li><a href="#documents">Documents <span>8</span></a></li>
+<li><a href="#reference">Reference <span>3</span></a></li>
+<li><a href="#guides">Guides <span>8</span></a></li>
 </ol>
 </aside>
 <div>
 <section class="file" id="git-semver-json">
-<header><h2>git-semver.json</h2><span class="path">.vendored/configs/git-semver.json</span></header>
-<p>the components and their files</p>
+<header><h2>git-semver.json</h2><span class="path">git-semver/templates/config.schema</span></header>
 <ul class="parts">
 <li><a href="#git-semver-json.changelog-2">The changelog</a></li>
 <li><a href="#git-semver-json.component">A component</a></li>
@@ -138,8 +134,7 @@
 <p>Type: <code>&quot;file&quot;</code> or array of string.</p>
 </section>
 <section class="file" id="release-labels-json">
-<header><h2>release-labels.json</h2><span class="path">release-labels.json</span></header>
-<p>labels on released versions</p>
+<header><h2>release-labels.json</h2><span class="path">git-semver/templates/labels.schema</span></header>
 <ul class="parts">
 <li><a href="#release-labels-json.label">A label</a></li>
 </ul>
@@ -178,114 +173,16 @@
 </tbody>
 </table>
 </section>
-<section class="file" id="jobs">
-<header><h2>Jobs</h2><span class="path">git-semver/templates/jobs.json</span></header>
-<div class="jobs">
-<article class="job">
-<header><b>check-version</b><span>Check Version</span></header>
-<div class="when"><span class="pill" title="trigger"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/></svg>open</span><span class="pill" title="branch"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5v7M4.5 10c0-3 7-2 7-5.5"/><circle cx="4.5" cy="3" r="1.3"/><circle cx="4.5" cy="13" r="1.3"/><circle cx="11.5" cy="3" r="1.3"/></svg>main</span><span class="pill quiet" title="secret"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="5.5" cy="6.5" r="3.5"/><path d="M8 9l5.5 4.5M11 11.5l1.5-1.5"/></svg>CICD_WRITE_TOKEN</span></div>
-<ol>
-<li>.vendored/pkg/git-semver/git-semver check-bump</li>
-</ol>
-</article>
-<article class="job">
-<header><b>release</b><span>Release</span></header>
-<div class="when"><span class="pill" title="trigger"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/></svg>merge</span><span class="pill" title="branch"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5v7M4.5 10c0-3 7-2 7-5.5"/><circle cx="4.5" cy="3" r="1.3"/><circle cx="4.5" cy="13" r="1.3"/><circle cx="11.5" cy="3" r="1.3"/></svg>main</span></div>
-<ol>
-<li>.vendored/pkg/git-semver/git-semver release</li>
-</ol>
-</article>
-</div>
-</section>
-<section class="file" id="files">
-<header><h2>Files</h2><span class="path">git-semver/contract.json</span></header>
-<ul class="tree">
-<li><div class="entry"><code>.vendored/</code></div>
-<ul class="tree">
-<li><div class="entry"><code>configs/</code></div>
-<ul class="tree">
-<li><div class="entry"><code>git-semver.json</code><span class="tags"><span class="pill" title="access">r</span></span></div>
-<p class="comment"># JSON, config.schema</p>
-<p>components and their files</p>
-</li>
-</ul>
-</li>
-</ul>
-</li>
-<li><div class="entry"><code>VERSION</code><span class="tags"><span class="pill" title="access">rw</span></span></div>
-<p class="comment"># one line, X.Y.Z</p>
-<p>a component&#x27;s version_file</p>
-</li>
-<li><div class="entry"><code>CHANGELOG.md</code><span class="tags"><span class="pill" title="access">rw</span><span class="pill quiet" title="optional">optional</span></span></div>
-<p class="comment"># Markdown</p>
-<p>a component&#x27;s changelog</p>
-</li>
-<li><div class="entry"><code>release-labels.json</code><span class="tags"><span class="pill" title="access">rw</span><span class="pill quiet" title="optional">optional</span></span></div>
-<p class="comment"># JSON, labels.schema</p>
-<p>written by label and unlabel</p>
-</li>
-<li><div class="entry"><code>&lt;updates path&gt;</code><span class="tags"><span class="pill" title="access">rw</span><span class="pill quiet" title="optional">optional</span></span></div>
-<p class="comment"># any text</p>
-<p>files updates rewrites on a bump</p>
-</li>
+<section class="file" id="reference">
+<header><h2>Reference</h2></header>
+<ul class="links">
+<li><a href="git-semver-commands.html">git-semver commands</a><span>The --help of every command: options, files and exit status.</span></li>
+<li><a href="git-semver-jobs.html">The jobs of git-semver</a><span>Each job&#x27;s triggers, branches, paths, secrets and steps.</span></li>
+<li><a href="git-semver-requires.html">What git-semver requires of the host</a><span>Each setting of the host it relies on, and why.</span></li>
 </ul>
 </section>
-<section class="file" id="environment">
-<header><h2>Environment</h2><span class="path">git-semver/contract.json</span></header>
-<ul class="keys">
-<li class="key"><div><code class="name">CICD_WRITE_TOKEN</code><div class="tags"><span class="pill" title="access">r</span></div></div>
-<div><p>defined by <a href="../git-cicd/index.html">git-cicd</a></p>
-</div></li>
-<li class="key"><div><code class="name">CICD_SOURCE_BRANCH</code><div class="tags"><span class="pill" title="access">r</span></div></div>
-<div><p>defined by <a href="../git-cicd/index.html">git-cicd</a></p>
-</div></li>
-<li class="key"><div><code class="name">CICD_TARGET_BRANCH</code><div class="tags"><span class="pill" title="access">r</span></div></div>
-<div><p>defined by <a href="../git-cicd/index.html">git-cicd</a></p>
-</div></li>
-<li class="key"><div><code class="name">CICD_BASE</code><div class="tags"><span class="pill" title="access">r</span></div></div>
-<div><p>defined by <a href="../git-cicd/index.html">git-cicd</a></p>
-</div></li>
-<li class="key"><div><code class="name">CICD_HEAD</code><div class="tags"><span class="pill" title="access">r</span></div></div>
-<div><p>defined by <a href="../git-cicd/index.html">git-cicd</a></p>
-</div></li>
-<li class="key"><div><code class="name">CICD_TRIGGER</code><div class="tags"><span class="pill" title="access">r</span></div></div>
-<div><p>defined by <a href="../git-cicd/index.html">git-cicd</a></p>
-</div></li>
-<li class="key"><div><code class="name">CICD_INPUT_&lt;NAME&gt;</code><div class="tags"><span class="pill" title="access">r</span></div></div>
-<div><p>defined by <a href="../git-cicd/index.html">git-cicd</a></p>
-</div></li>
-<li class="key"><div><code class="name">VENDORED_OVERRIDES</code><div class="tags"><span class="pill" title="access">r</span></div></div>
-<div><p>defined by <a href="../git-vendored/index.html">git-vendored</a></p>
-</div></li>
-<li class="key"><div><code class="name">GITHUB_TOKEN</code><div class="tags"><span class="pill" title="access">r</span></div></div>
-<div><p>defined by <a href="../git-cicd/index.html">git-cicd</a></p>
-</div></li>
-<li class="key"><div><code class="name">GH_TOKEN</code><div class="tags"><span class="pill" title="access">r</span></div></div>
-<div><p>defined by <a href="../git-vendored/index.html">git-vendored</a></p>
-</div></li>
-<li class="key"><div><code class="name">GITHUB_ACTIONS</code><div class="tags"><span class="pill" title="access">r</span></div></div>
-<div><p>defined by <a href="../git-vendored/index.html">git-vendored</a></p>
-</div></li>
-</ul>
-</section>
-<section class="file" id="host-requirements">
-<header><h2>Host requirements</h2><span class="path">git-semver/git-host.requires.json</span></header>
-<ul class="keys">
-<li class="key"><div><code class="name">tag.protected</code><div class="tags"><span class="pill quiet" title="scope">v*</span></div></div>
-<div><p>A released version&#x27;s tag must never point at another commit, since git-semver reads tags as the record of what was released and never moves or deletes one...</p>
-<details><summary>More</summary><p>A released version&#x27;s tag must never point at another commit, since git-semver reads tags as the record of what was released and never moves or deletes one itself.</p></details>
-</div></li>
-<li class="key"><div><code class="name">tag.protected</code><div class="tags"><span class="pill quiet" title="scope">*/v*</span></div></div>
-<div><p>A subdirectory component&#x27;s released version tag must never point at another commit, for the same reason as a root version tag.</p>
-</div></li>
-<li class="key"><div><code class="name">branch.up_to_date_before_merge</code><div class="tags"><span class="pill quiet" title="scope">main</span></div></div>
-<div><p>In the documented setup, where each change request into main raises the version before it merges</p>
-<details><summary>More</summary><p>(git-semver&#x27;s bump_on setting), two change requests can otherwise raise it to the same number and the second one&#x27;s release then fails.</p></details>
-</div></li>
-</ul>
-</section>
-<section class="file" id="documents">
-<header><h2>Documents</h2><span class="path">git-semver/contract.json</span></header>
+<section class="file" id="guides">
+<header><h2>Guides</h2></header>
 <ul class="links">
 <li><a href="README.html">README.md</a></li>
 <li><a href="docs/config.html">docs/config.md</a></li>
@@ -297,11 +194,10 @@
 <li><a href="docs/comparison.html">docs/comparison.md</a></li>
 </ul>
 </section>
-<p class="also"><a href="../shared.html">Shared files and variables</a></p>
 </div>
 </div>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-semver 0.13.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-semver 0.14.0</span></footer>
 </div>
 </body>
 </html>

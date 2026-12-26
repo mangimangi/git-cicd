@@ -24,7 +24,7 @@
 <p><code>.vendored/pkg/git-semver/jobs.json</code> holds two <a href="../../git-cicd/README.html">git-cicd</a> jobs: <code>check-version</code>, which runs
 <a href="bumping.html#git-semver-check-bump"><code>git-semver check-bump</code></a> on a pull request, and <code>release</code>, which runs
 <a href="releasing.html"><code>git-semver release</code></a> when a change lands. The file is what says when each runs and with what; the
-<span>documentation site</span> shows it as a page, which <code>git-cicd jobs-page</code> writes.</p>
+<span>documentation site</span> shows it as a page, which <code>git-cicd jobs-doc</code> writes.</p>
 <p>Take them with an include line in <code>.vendored/configs/git-cicd.json</code>:</p>
 <pre><code class="language-json">&quot;include&quot;: [{
   &quot;path&quot;: &quot;.vendored/pkg/git-semver/jobs.json&quot;,
@@ -47,7 +47,7 @@
 </ul>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-semver 0.13.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-semver 0.14.0</span></footer>
 </div>
 </body>
 </html>

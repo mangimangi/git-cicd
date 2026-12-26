@@ -44,7 +44,8 @@ and by hand. Give the workspace the secret <code>CICD_READ_TOKEN</code> (<a href
 </code></pre>
 <h2 id="the-formats">The formats</h2>
 <p>Two files, each with a schema that is its reference: every key, and every fact with the value it takes. The
-<span>documentation site</span> shows both on git-cicd's page.</p>
+<span>documentation site</span> shows both on git-cicd's page.
+<code>git-cicd requires-doc &lt;file&gt; &lt;directory&gt;</code> writes a tool's file as Markdown, for a site.</p>
 <ul>
 <li><code>git-host.requires.json</code>, which a tool ships: <a href="../index.html#git-host-requires-json">requires.schema</a>.</li>
 <li><code>git-cicd.workspace.json</code>, which the owner writes: <a href="../index.html#git-cicd-workspace-json">workspace.schema</a>.</li>
@@ -148,7 +149,7 @@ must be, and why. An invalid file is an error (exit status 2) that names the fil
 <h3 id="the-token">The token</h3>
 <p><code>CICD_READ_TOKEN</code>, when set, reads private repositories and the host. It is given to git through its environment, never
 on a command line or in a file, and replaced by <code>***</code> in anything printed.</p>
-<p>What it needs differs by fact. <code>git-cicd pages &lt;directory&gt;</code> writes, for each host git-cicd has a reader for, what is read
+<p>What it needs differs by fact. <code>git-cicd docs &lt;directory&gt;</code> writes, for each host git-cicd has a reader for, what is read
 of every fact and the permission that takes: <code>git-cicd-facts-github-com.md</code> for GitHub, also a page of the
 <span>documentation site</span>. A fact the token may not read is <em>unknown</em>, with the permission it
 lacks. It is never taken as met.</p>
@@ -156,7 +157,7 @@ lacks. It is never taken as met.</p>
 <p>It prints each repository's name and URL, for a script that goes over them. It reads only the file.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.26.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-cicd 0.27.0</span></footer>
 </div>
 </body>
 </html>

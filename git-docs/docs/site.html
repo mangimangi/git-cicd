@@ -20,46 +20,109 @@
 <main>
 <article class="doc">
 <p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-docs</a> / docs/site.md</p>
-<h1 id="the-site">The site</h1>
-<p><code>git-docs build</code> writes a static site from data packages already have. Each package states what it reads, writes and
-offers in a <code>contract.json</code> at its root: its config files with their schemas, its jobs file, its commands' <code>--help</code>, the
-files and variables it uses, what it requires of the host, and its documents. The reference of its fields is the schema,
-<a href="../index.html#contract-json">contract.schema</a>.</p>
-<h2 id="the-config">The config</h2>
-<p><code>.vendored/configs/git-docs.json</code> says what to render:</p>
+<h1 id="composing-a-site">Composing a site</h1>
+<p>git-docs is a composer. It renders two generic formats, JSON Schema and Markdown, runs the commands you name, and lays
+the result out as a static site. It knows no tool's format: <strong>whoever owns a format ships the command that writes it as
+Markdown</strong>. It looks for nothing: what is on the site is what <code>.vendored/configs/git-docs.json</code> says, package by package.</p>
+<p><strong>The reference of the config is the schema, <a href="../index.html#git-docs-json">config.schema</a></strong>: each field with its type,
+default and meaning. The <span>documentation site</span> shows it as tables, on
+git-docs's page.</p>
+<h2 id="a-worked-config">A worked config</h2>
+<p>A repository with one package, whose config has a schema and which ships jobs for git-cicd:</p>
 <pre><code class="language-json">{
   &quot;title&quot;: &quot;my tools&quot;,
-  &quot;intro&quot;: &quot;Two programs that live in a repository under `.vendored/`.&quot;,
-  &quot;flow&quot;: [
-    {&quot;label&quot;: &quot;Change&quot;, &quot;text&quot;: &quot;A pull request opens.&quot;},
-    {&quot;label&quot;: &quot;Verdict&quot;, &quot;text&quot;: &quot;One status says whether it may merge.&quot;}
-  ],
-  &quot;contracts&quot;: [&quot;tool-a/contract.json&quot;, &quot;tool-b/contract.json&quot;],
-  &quot;steps&quot;: [[&quot;ci/docs-pages.sh&quot;, &quot;--all&quot;]],
-  &quot;out&quot;: &quot;_site&quot;,
-  &quot;branch&quot;: &quot;gh-pages&quot;
+  &quot;intro&quot;: &quot;One program that lives in a repository under `.vendored/`.&quot;,
+  &quot;packages&quot;: [
+    {
+      &quot;name&quot;: &quot;my-tool&quot;,
+      &quot;summary&quot;: &quot;Counts the words of a change.&quot;,
+      &quot;version_file&quot;: &quot;my-tool/VERSION&quot;,
+      &quot;schemas&quot;: [&quot;my-tool/config.schema&quot;],
+      &quot;commands&quot;: [
+        [&quot;my-tool/my-tool&quot;, &quot;docs&quot;],
+        [&quot;.vendored/pkg/git-cicd/git-cicd&quot;, &quot;jobs-doc&quot;, &quot;my-tool/jobs.json&quot;]
+      ],
+      &quot;documents&quot;: [&quot;my-tool/README.md&quot;, &quot;my-tool/docs/counting.md&quot;]
+    }
+  ]
 }
 </code></pre>
-<p><strong>The reference is the schema, <a href="../index.html#git-docs-json">config.schema</a></strong>: each field with its type, default and
-meaning. The <span>documentation site</span> shows both schemas as tables, on
-git-docs's page.</p>
-<p>A contract that is not valid, or names a file that is not there, fails the build with one line per problem.</p>
-<h2 id="what-it-writes">What it writes</h2>
+<p><code>git-docs build</code> then writes a front page, and under <code>my-tool/</code>:</p>
 <ul>
-<li><strong>A front page</strong>: the title, <code>intro</code>, <code>flow</code>, and each package with its summary and its version, read from the
-  <code>VERSION</code> beside its contract.</li>
-<li><strong>A page per package</strong>: the <a href="#a-schema-on-the-site">schemas</a> of its config files, its jobs, commands, files, variables,
-  host requirements and documents.</li>
-<li><strong>A page per document</strong> the contract's <code>docs</code> names, and one for the files and variables packages share.</li>
-<li><strong>A page per file a step wrote.</strong></li>
+<li><strong>the package's page</strong>: its version, the <a href="#a-schema-on-the-site">whole of each schema</a>, and links to the rest;</li>
+<li><strong>a page per file a command wrote</strong>, <code>my-tool/&lt;slug&gt;.html</code>;</li>
+<li><strong>a page per document</strong>, at its path: <code>my-tool/docs/counting.md</code> is <code>my-tool/docs/counting.html</code>. One outside the
+  directory of the package's name keeps its whole path, under the package's.</li>
 </ul>
+<p>So everything about a package is together. A file that is not there, or two documents that would be one page, fail the
+build with one line per problem.</p>
 <p>It is plain HTML with one stylesheet and its own fonts, without scripts, and opens from disk. A page fetches nothing
 from another host, so a link to one, or to a file that is not a page of the site, is shown as its text. The same inputs
-give the same bytes.</p>
-<p><code>out</code> is refused when it is not empty and holds no earlier site.</p>
+give the same bytes. <code>out</code> is refused when it is not empty and holds no earlier site.</p>
+<h2 id="what-a-command-does">What a command does</h2>
+<p>It is run before rendering, from the repository's root and without a shell, with an empty directory of its own as its
+last argument. It writes Markdown files <code>&lt;slug&gt;.md</code> there, each starting with:</p>
+<pre><code class="language-text">---
+name: &lt;the document's name&gt;
+description: &lt;a few words&gt;
+---
+</code></pre>
+<p>That is the whole contract. A command that fails, writes nothing, or writes another kind of file fails the build.</p>
+<ul>
+<li><strong>A program with a slash is a file of the repository; one without is looked up on the path.</strong> So a tool counts however
+  it was installed: vendored, with a package manager, or your own script.</li>
+<li><strong>A tool can write its own reference</strong>, from its own source, so nothing about it is written twice. The four tools here
+  have a command <code>docs &lt;directory&gt;</code> that writes their commands (git-vendored's is <code>.vendored/audit docs</code>).</li>
+<li><strong>A renderer of a format takes the file and the directory</strong>, and reads that file and nothing else of the repository.
+  git-cicd ships two, for the formats it owns: <code>git-cicd jobs-doc &lt;jobs file&gt; &lt;directory&gt;</code> and
+  <code>git-cicd requires-doc &lt;git-host.requires.json&gt; &lt;directory&gt;</code>.</li>
+</ul>
+<h2 id="adding-another-tools-renderer">Adding another tool's renderer</h2>
+<p>Say your package has an API described in <code>api/openapi.json</code>, and a tool <code>openapi-doc</code> turns such a file into Markdown.</p>
+<ol>
+<li><strong>Name the command</strong> in <code>.vendored/configs/git-docs.json</code>, among the package's <code>commands</code>:</li>
+</ol>
+<p><code>json
+   ["openapi-doc", "api/openapi.json"]</code></p>
+<p>When the tool writes one file where you say, or no front matter, put a script of your own between:</p>
+<p><code>bash
+   #!/bin/bash
+   # ci/api-doc.sh &lt;directory&gt;
+   set -euo pipefail
+   { printf -- '---\nname: The API\ndescription: Every request it answers.\n---\n'
+     openapi-doc api/openapi.json; } &gt; "$1/api.md"</code></p>
+<p>and name <code>["ci/api-doc.sh"]</code>.</p>
+<ol>
+<li><strong>Install the tool in CI.</strong> The job <a href="publishing.html#in-ci"><code>publish-docs</code></a> installs what git-docs needs and knows
+   nothing of your renderer. Its include line, in <code>.vendored/configs/git-cicd.json</code>, adds a setup script of yours:</li>
+</ol>
+<p><code>json
+   "include": [{
+     "path": ".vendored/pkg/git-docs/jobs.json",
+     "jobs": {"publish-docs": {
+       "secrets": ["CICD_WRITE_TOKEN"],
+       "setup": "ci/setup-docs-tools.sh"
+     }}
+   }]</code></p>
+<p><code>bash
+   #!/bin/bash
+   # ci/setup-docs-tools.sh: what the commands of the site need
+   set -euo pipefail
+   python3 -m pip install --user --break-system-packages openapi-doc==1.4.0</code></p>
+<p>It runs after the job's own setup, on the same machine. <a href="../../git-cicd/docs/scripts.html">Only what is on disk reaches the
+   step</a>: the program must land in a directory that is on the machine's path already, as
+   <code>~/.local/bin</code> is on GitHub's, or be named by a file of the repository that finds it.</p>
+<ol>
+<li>
+<p><strong>When the line has <code>paths</code></strong>, add what the command reads, <code>api/openapi.json</code> here, so that a change to it publishes.</p>
+</li>
+<li>
+<p><strong>Look at it</strong>: run <code>ci/setup-docs-tools.sh</code> once, then <code>git-docs build</code>.</p>
+</li>
+</ol>
 <h2 id="a-schema-on-the-site">A schema on the site</h2>
-<p>The schema a contract names for a config file is a JSON Schema, and the package's page shows all of it: a table of fields
-for the file and for each object in it, and a section for each definition of <code>$defs</code>, linked where it is used. So one
+<p>Each of <code>schemas</code> is a JSON Schema, and the package's page shows all of it, under its <code>title</code>: a table of fields for the
+file and for each object in it, and a section for each definition of <code>$defs</code>, linked where it is used. So one
 description, in the schema, serves the reader of the site and the tools that read the schema.</p>
 <ul>
 <li>A document's link to the schema becomes a link to that section of the page. <code>config.schema#/$defs/job</code> or
@@ -78,29 +141,12 @@ description, in the schema, serves the reader of the site and the tools that rea
 <p>Then open <code>_site/index.html</code>. <code>--out DIR</code> writes elsewhere, and <code>--config PATH</code> reads another config. The Python
 package <span>markdown</span> is git-docs's one dependency; without it <code>build</code> and <code>publish</code>
 say so and exit 2.</p>
-<h2 id="pages-of-your-own">Pages of your own</h2>
-<p>Each of <code>steps</code> is run before rendering, from the repository's root, with a temporary directory as its last argument.
-It writes Markdown files <code>&lt;slug&gt;.md</code> there, each starting with:</p>
-<pre><code class="language-text">---
-name: &lt;page name&gt;
-description: &lt;a few words&gt;
----
-</code></pre>
-<p>A step that fails, or a page without these lines, fails the build.</p>
-<p><strong>A tool can write its own reference</strong>, from its own source, so nothing about it is written twice. The four tools here each
-have a command <code>pages &lt;directory&gt;</code> that writes their commands in this form, and <code>git-cicd jobs-page &lt;jobs file&gt;
-&lt;directory&gt;</code> writes the jobs of a file:</p>
-<pre><code class="language-json">&quot;steps&quot;: [
-  [&quot;.vendored/pkg/git-cicd/git-cicd&quot;, &quot;pages&quot;],
-  [&quot;.vendored/pkg/git-cicd/git-cicd&quot;, &quot;jobs-page&quot;, &quot;my-tool/jobs.json&quot;]
-]
-</code></pre>
 <h2 id="the-fonts">The fonts</h2>
 <p>The site carries Bricolage Grotesque, IBM Plex Sans and IBM Plex Mono, each with its licence (SIL Open Font License
 1.1). <span>SOURCES.md</span> says where each file is from.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-docs 0.3.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-docs 0.4.0</span></footer>
 </div>
 </body>
 </html>

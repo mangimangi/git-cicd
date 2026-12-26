@@ -13,26 +13,26 @@
 <a href="../git-cicd/index.html">git-cicd</a>
 <a href="../git-vendored/index.html">git-vendored</a>
 <a href="../git-semver/index.html">git-semver</a>
-<a href="../git-docs/index.html">git-docs</a>
+<a href="index.html" aria-current="page">git-docs</a>
 </nav>
 </header>
 <div class="wrap">
 <main>
 <article class="doc">
-<p class="crumb"><a href="../index.html">git- tools</a> / git-docs commands</p>
+<p class="crumb"><a href="../index.html">git- tools</a> / <a href="index.html">git-docs</a> / git-docs commands</p>
 <p class="sum">The --help of every command: options, files and exit status.</p>
 <h1 id="git-docs-commands">git-docs commands</h1>
 <h2 id="git-docs">git-docs</h2>
 <pre><code class="language-text">usage: git-docs [-h] COMMAND ...
 
-The documentation site of a repository's packages: their contracts and the
-pages build steps write.
+The documentation site of a repository's packages: their schemas, the
+reference their commands write and their documents.
 
 positional arguments:
   COMMAND
     build     write the site
     publish   build the site and push it to a branch of origin
-    pages     write git-docs's reference pages
+    docs      write git-docs's reference
 
 options:
   -h, --help  show this help message and exit
@@ -40,14 +40,13 @@ options:
 FILES
   .vendored/configs/git-docs.json
       the config, read and validated as a whole (--config names another)
-  &lt;contract.json&gt;
-      each contract the config names, and what it points at: config schemas,
-      jobs file, help files, git-host.requires.json, documents
-  VERSION
-      beside each contract, when there: the package's version, one line
-  &lt;steps&gt;
-      run in order before rendering, each with a temporary build directory
-      as its last argument, into which it writes &lt;slug&gt;.md pages
+  &lt;schemas&gt;, &lt;documents&gt;, &lt;version_file&gt;
+      the files each package of the config names: JSON Schemas, Markdown and
+      one line
+  &lt;commands&gt;
+      each package's, run in order from the repository's root, with a
+      temporary directory of its own as the last argument, into which it
+      writes &lt;slug&gt;.md documents
   templates/fonts/
       the fonts and their licences beside the tool, copied to fonts/ of the
       site
@@ -61,17 +60,17 @@ FILES
 
 EXIT STATUS
   0  the site was written, or published (or nothing had changed)
-  1  a step failed, or the site could not be published
-  2  the config or a contract is invalid, a branch is refused, markdown is
-     not installed, or the command line is wrong
+  1  a command failed, or the site could not be published
+  2  the config or a file it names is invalid, a branch is refused, markdown
+     is not installed, or the command line is wrong
 </code></pre>
 <h2 id="git-docs-build">git-docs build</h2>
 <pre><code class="language-text">usage: git-docs build [-h] [--out DIR] [--config CONFIG]
 
-Run the config's steps, then write the site of its contracts and the steps'
-pages: static HTML and one CSS file, relative links only, nothing fetched from
-another host; the same inputs give the same bytes. Needs the Python package
-markdown.
+Run the commands of the config's packages, then write the site of their
+schemas, what the commands wrote and their documents: static HTML and one CSS
+file, relative links only, nothing fetched from another host; the same inputs
+give the same bytes. Needs the Python package markdown.
 
 options:
   -h, --help       show this help message and exit
@@ -83,14 +82,13 @@ options:
 FILES
   .vendored/configs/git-docs.json
       the config, read and validated as a whole (--config names another)
-  &lt;contract.json&gt;
-      each contract the config names, and what it points at: config schemas,
-      jobs file, help files, git-host.requires.json, documents
-  VERSION
-      beside each contract, when there: the package's version, one line
-  &lt;steps&gt;
-      run in order before rendering, each with a temporary build directory
-      as its last argument, into which it writes &lt;slug&gt;.md pages
+  &lt;schemas&gt;, &lt;documents&gt;, &lt;version_file&gt;
+      the files each package of the config names: JSON Schemas, Markdown and
+      one line
+  &lt;commands&gt;
+      each package's, run in order from the repository's root, with a
+      temporary directory of its own as the last argument, into which it
+      writes &lt;slug&gt;.md documents
   templates/fonts/
       the fonts and their licences beside the tool, copied to fonts/ of the
       site
@@ -100,9 +98,10 @@ FILES
 
 EXIT STATUS
   0  the site was written
-  1  a step failed, or wrote a page that is not &lt;slug&gt;.md with front matter
-  2  the config or a contract is invalid (one error per line), markdown is
-     not installed, or the command line is wrong
+  1  a command failed, or wrote a file that is not &lt;slug&gt;.md with front
+     matter
+  2  the config or a file it names is invalid (one error per line), markdown
+     is not installed, or the command line is wrong
 </code></pre>
 <h2 id="git-docs-publish">git-docs publish</h2>
 <pre><code class="language-text">usage: git-docs publish [-h] [--config CONFIG]
@@ -121,14 +120,13 @@ options:
 FILES
   .vendored/configs/git-docs.json
       the config, read and validated as a whole (--config names another)
-  &lt;contract.json&gt;
-      each contract the config names, and what it points at: config schemas,
-      jobs file, help files, git-host.requires.json, documents
-  VERSION
-      beside each contract, when there: the package's version, one line
-  &lt;steps&gt;
-      run in order before rendering, each with a temporary build directory
-      as its last argument, into which it writes &lt;slug&gt;.md pages
+  &lt;schemas&gt;, &lt;documents&gt;, &lt;version_file&gt;
+      the files each package of the config names: JSON Schemas, Markdown and
+      one line
+  &lt;commands&gt;
+      each package's, run in order from the repository's root, with a
+      temporary directory of its own as the last argument, into which it
+      writes &lt;slug&gt;.md documents
   templates/fonts/
       the fonts and their licences beside the tool, copied to fonts/ of the
       site
@@ -139,18 +137,19 @@ FILES
 
 EXIT STATUS
   0  the site was published, or the branch already holds it
-  1  a step failed or wrote a page that is not &lt;slug&gt;.md with front matter,
-     CICD_WRITE_TOKEN is not set, or git could not read or push to origin
+  1  a command failed or wrote a file that is not &lt;slug&gt;.md with front
+     matter, CICD_WRITE_TOKEN is not set, or git could not read or push to
+     origin
   2  the branch is refused (the default branch, the branch this runs on, or
-     the default branch cannot be read), the config or a contract is invalid
-     (one error per line), markdown is not installed, or the command line is
-     wrong
+     the default branch cannot be read), the config or a file it names is
+     invalid (one error per line), markdown is not installed, or the command
+     line is wrong
 </code></pre>
-<h2 id="git-docs-pages">git-docs pages</h2>
-<pre><code class="language-text">usage: git-docs pages [-h] DIRECTORY
+<h2 id="git-docs-docs">git-docs docs</h2>
+<pre><code class="language-text">usage: git-docs docs [-h] DIRECTORY
 
-Write a page of git-docs's commands. The pages are Markdown, in the form the
-steps of git-docs take. The same input gives the same bytes.
+Write a document of git-docs's commands. It is Markdown, in the form the
+commands of a site's packages write. The same input gives the same bytes.
 
 positional arguments:
   DIRECTORY
@@ -160,16 +159,16 @@ options:
 
 FILES
   DIRECTORY
-      written: &lt;slug&gt;.md for each page, made when it is not there; a page of
-      the same name is replaced
+      written: &lt;slug&gt;.md for each document, made when it is not there; a
+      document of the same name is replaced
 
 EXIT STATUS
-  0  the pages were written
+  0  the documents were written
   2  they cannot be written, or the command line is wrong
 </code></pre>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git- tools</span></footer>
+<footer><span>Built by git-docs build</span><span>git-docs 0.4.0</span></footer>
 </div>
 </body>
 </html>

@@ -10,7 +10,7 @@
 <header class="bar">
 <a class="mark" href="../index.html">git<span class="dash">-</span> tools</a>
 <nav aria-label="Packages">
-<a href="../git-cicd/index.html">git-cicd</a>
+<a href="index.html" aria-current="page">git-cicd</a>
 <a href="../git-vendored/index.html">git-vendored</a>
 <a href="../git-semver/index.html">git-semver</a>
 <a href="../git-docs/index.html">git-docs</a>
@@ -19,7 +19,7 @@
 <div class="wrap">
 <main>
 <article class="doc">
-<p class="crumb"><a href="../index.html">git- tools</a> / The rules that decide a job</p>
+<p class="crumb"><a href="../index.html">git- tools</a> / <a href="index.html">git-cicd</a> / The rules that decide a job</p>
 <p class="sum">Which jobs a run needs, in the order git-cicd asks.</p>
 <h1 id="the-rules-that-decide-a-job">The rules that decide a job</h1>
 <p>On each trigger the rules below are asked in this order, for every job. The first that holds decides the job, and its reason is in the report.</p>
@@ -29,7 +29,7 @@
 <li><strong>Not needed</strong> when its <code>on</code> does not name the trigger.</li>
 <li><strong>Not needed</strong> when none of its <code>branches</code> matches the branch the change goes into. <code>check --any-target</code> leaves this rule out.</li>
 <li><strong>Needed</strong> when the config changed.</li>
-<li><strong>Needed</strong> when its <code>setup</code> or the file of one of its <code>steps</code> changed.</li>
+<li><strong>Needed</strong> when its <code>setup</code>, the <code>setup</code> its <code>include</code> line adds or the file of one of its <code>steps</code> changed.</li>
 <li><strong>Needed</strong> when an <code>include</code> line takes it from a file, and that file changed.</li>
 <li><strong>Needed</strong> when what changed is not known: the diff cannot be computed (a push that created the branch, a base that is not a commit here), or it is empty.</li>
 <li><strong>Needed</strong> when a changed file is in no job's <code>paths</code> and not in <code>needs_nothing</code>: nothing says that the file does not matter, so every job is needed.</li>
@@ -52,7 +52,7 @@
 </ol>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git- tools</span></footer>
+<footer><span>Built by git-docs build</span><span>git-cicd 0.27.0</span></footer>
 </div>
 </body>
 </html>
