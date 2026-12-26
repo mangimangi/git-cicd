@@ -37,11 +37,14 @@ REGISTRY = {
 
 
 def _env(**extra):
+    """No token, no CI, and no branch of the change this suite runs for:
+    `check` reads that one before the scratch repository's own."""
     env = {k: v for k, v in os.environ.items()
            if k not in ("GIT_VENDORED_HANDOVER", "VENDORED_OVERRIDES",
                         "GH_TOKEN", "GITHUB_TOKEN",
                         "CICD_READ_TOKEN", "CICD_WRITE_TOKEN", "VENDOR_PAT",
-                        "GITHUB_ACTIONS", "CI")}
+                        "GITHUB_ACTIONS", "CI", "CICD_SOURCE_BRANCH",
+                        "GITHUB_HEAD_REF", "GITHUB_BASE_REF")}
     env.update(GIT_ISOLATION_ENV)
     env.update(extra)
     return env

@@ -105,7 +105,7 @@ matcher already. No config under `.vendored/configs/` had to be edited.
 
 | What | Result |
 |---|---|
-| `ci/test.sh`, the five suites | pass, at their coverage gates |
+| `ci/test.sh`, the five suites | pass, at their coverage gates. In the pull request's first run `test_a_registry_that_still_holds_protected` failed: `check` in its scratch repository read the branch of the run (`CICD_SOURCE_BRANCH`, `GITHUB_HEAD_REF`). The test takes both away now; the five suites pass with both set, as a run sets them |
 | `ci/check-upgrade --local` | both baselines pass |
 | `ci/check-installed-tools.sh` | failed first: a test of git-vendored asked the installed git-semver for `matches_pattern`. It asks for what both versions have; passes |
 | `git-vendored/ci/check-install.sh`, anonymous, the pushed commit | passes without the session's global git config, whose credential helper answers the test's proxy (as gcd-7d65's record says); with it the case `refused-header` fails |
