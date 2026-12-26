@@ -53,12 +53,10 @@ def _patterns():
     [
         # Top-level shipped artifacts
         "git-vendored/install.json",
-        "git-vendored/check-vendor-contract",
         "git-vendored/git-host.requires.json",
         # Install-payload (installed into consumer .vendored/)
         "git-vendored/templates/install",
         "git-vendored/templates/check",
-        "git-vendored/templates/audit",
         "git-vendored/templates/remove",
         "git-vendored/templates/config.json",
         "git-vendored/templates/install.schema",

@@ -1,7 +1,7 @@
 """Where the repository lives and what runs the jobs are each behind one
 adapter: a file of hosts/ or runners/ beside common.py, which the installer
-loads and calls through the functions of HOST_NEEDS and RUNNER_NEEDS; remove,
-check and check-vendor-contract go through it, and update-vendored-workspace
+loads and calls through the functions of HOST_NEEDS and RUNNER_NEEDS; remove
+and check go through it, and update-vendored-workspace
 loads the hosts itself.
 
 No command names either (a scan with one allowlist), a file that lacks a
@@ -27,9 +27,8 @@ from conftest import (GIT_ISOLATION_ENV, copy_git_vendored, install_json,
 
 PACKAGE = Path(__file__).resolve().parent.parent
 TEMPLATES = PACKAGE / "templates"
-COMMANDS = ("install", "remove", "check", "audit", "update-vendored-workspace")
+COMMANDS = ("install", "remove", "check", "update-vendored-workspace")
 SCRIPTS = ("update-vendored.sh", "remove-vendored.sh")
-CONTRACT = "check-vendor-contract"
 
 
 def _load(name, path=None):
@@ -43,9 +42,8 @@ def _load(name, path=None):
 
 inst, rem, check = _load("install"), _load("remove"), _load("check")
 workspace = _load("update-vendored-workspace")
-SCANNED = {**{name: (TEMPLATES / name).read_text()
-              for name in (*COMMANDS, *SCRIPTS)},
-           CONTRACT: (PACKAGE / CONTRACT).read_text()}
+SCANNED = {name: (TEMPLATES / name).read_text()
+           for name in (*COMMANDS, *SCRIPTS)}
 
 
 # ── The line: no command names either ─────────────────────────────────────
@@ -330,7 +328,7 @@ def forge(vendor_repo, tmp_path, monkeypatch, hosts_as_they_are):
     """A repository on forge.example, whose installer knows the stand-ins only;
     git's config sends its address to a bare repository. And a vendor to
     install."""
-    modules = (inst, rem.install, check.installer())
+    modules = (inst, rem.install, check.install)
     adapter_cases.stand_in(monkeypatch, tmp_path, *(
         each for module in modules for each in (module.HOSTS, module.RUNNERS)))
     for module in modules:
@@ -459,9 +457,7 @@ def test_install_and_remove_refuse_to_propose(unknown, monkeypatch, capsys):
 
 
 def test_the_contract_check_names_the_file(unknown, capsys):
-    contract = _load("contract", PACKAGE / CONTRACT)
-    contract.INSTALL.common.stated_host = lambda *args: None
-    assert contract.validate(UNKNOWN) == 1
+    assert inst.check_vendor_contract(UNKNOWN) == 1
     assert f"[FAIL] Repo exists -- cannot access {UNKNOWN}: {unknown}" in \
         capsys.readouterr().out
 

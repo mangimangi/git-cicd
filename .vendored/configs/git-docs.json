@@ -31,7 +31,7 @@
       ],
       "commands": [
         ["git-cicd/git-cicd", "docs"],
-        ["git-vendored/templates/audit", "install-doc", "git-cicd/install.json"],
+        ["git-vendored/templates/install", "install-doc", "git-cicd/install.json"],
         ["git-cicd/git-cicd", "jobs-doc", "git-cicd/templates/jobs.json"],
         ["git-cicd/git-cicd", "requires-doc", "git-cicd/git-host.requires.json"]
       ],
@@ -64,8 +64,8 @@
         "git-vendored/templates/install.schema"
       ],
       "commands": [
-        ["git-vendored/templates/audit", "docs"],
-        ["git-vendored/templates/audit", "install-doc", "git-vendored/install.json"],
+        ["git-vendored/templates/install", "docs"],
+        ["git-vendored/templates/install", "install-doc", "git-vendored/install.json"],
         ["git-cicd/git-cicd", "jobs-doc", "git-vendored/templates/jobs.json"],
         ["git-cicd/git-cicd", "requires-doc", "git-vendored/git-host.requires.json"]
       ],
@@ -94,7 +94,7 @@
       ],
       "commands": [
         ["git-semver/git-semver", "docs"],
-        ["git-vendored/templates/audit", "install-doc", "git-semver/install.json"],
+        ["git-vendored/templates/install", "install-doc", "git-semver/install.json"],
         ["git-cicd/git-cicd", "jobs-doc", "git-semver/templates/jobs.json"],
         ["git-cicd/git-cicd", "requires-doc", "git-semver/git-host.requires.json"]
       ],
@@ -118,7 +118,7 @@
       ],
       "commands": [
         ["git-docs/git-docs", "docs"],
-        ["git-vendored/templates/audit", "install-doc", "git-docs/install.json"],
+        ["git-vendored/templates/install", "install-doc", "git-docs/install.json"],
         ["git-cicd/git-cicd", "jobs-doc", "git-docs/templates/jobs.json"]
       ],
       "documents": [

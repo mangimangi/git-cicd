@@ -1,4 +1,4 @@
-"""`audit docs`: the document of git-vendored's commands, from the --help each
+"""`install docs`: the document of git-vendored's commands, from the --help each
 prints, in the form git-docs takes."""
 
 import os
@@ -14,10 +14,15 @@ import pytest
 from conftest import install_common, install_json
 
 ROOT = Path(__file__).parent.parent
-AUDIT = ROOT / "templates" / "audit"
-COMMANDS = {**{name: ROOT / "templates" / name for name in (
-    "install", "check", "remove", "audit", "update-vendored-workspace")},
-    "check-vendor-contract": ROOT / "check-vendor-contract"}
+TEMPLATES = ROOT / "templates"
+INSTALL = TEMPLATES / "install"
+# the page's sections, in order: the program and its command
+COMMANDS = {
+    "install": ("install",), "install docs": ("install", "docs"),
+    "install install-doc": ("install", "install-doc"),
+    "install check-vendor-contract": ("install", "check-vendor-contract"),
+    "check": ("check",), "remove": ("remove",),
+    "update-vendored-workspace": ("update-vendored-workspace",)}
 
 
 def run(script, *args, cwd, **env):
@@ -27,8 +32,8 @@ def run(script, *args, cwd, **env):
                           capture_output=True, text=True, timeout=60)
 
 
-def written(tmp_path, audit=AUDIT, **env):
-    result = run(audit, "docs", "out", cwd=tmp_path, **env)
+def written(tmp_path, install=INSTALL, **env):
+    result = run(install, "docs", "out", cwd=tmp_path, **env)
     assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
     page, = (tmp_path / "out").iterdir()
     assert page.name == "git-vendored-commands.md"
@@ -45,12 +50,21 @@ def test_the_page_holds_every_commands_help(tmp_path):
     shown = sections(page)
     assert list(shown) == list(COMMANDS)
     for name, text in shown.items():
-        printed = run(COMMANDS[name], "--help", cwd=tmp_path).stdout
+        program, *command = COMMANDS[name]
+        printed = run(TEMPLATES / program, *command, "--help",
+                      cwd=tmp_path).stdout
         assert printed.rstrip() == text, name
         files, exits = text.find("\nFILES\n"), text.find("\nEXIT STATUS\n")
         assert 0 < files < exits, name
         tail = text[exits + 1:].splitlines()[1:]
         assert tail and all(line.startswith("  ") for line in tail if line)
+
+
+def test_the_page_has_every_program_that_is_installed():
+    programs = {path.name for path in TEMPLATES.iterdir()
+                if path.is_file() and path.read_bytes().startswith(
+                    b"#!/usr/bin/env python3\n")}
+    assert programs == {program for program, *_ in COMMANDS.values()}
 
 
 def test_the_page_is_the_same_every_time_and_on_every_terminal(tmp_path):
@@ -65,49 +79,48 @@ def installed(tmp_path):
     root = tmp_path / ".vendored"
     package = root / "pkg" / "git-vendored"
     package.mkdir(parents=True)
-    for name in ("install", "check", "remove", "audit"):
-        shutil.copy2(COMMANDS[name], root / name)
-    shutil.copy2(COMMANDS["update-vendored-workspace"], package)
+    for name in ("install", "check", "remove"):
+        shutil.copy2(TEMPLATES / name, root / name)
+    shutil.copy2(TEMPLATES / "update-vendored-workspace", package)
     install_common(tmp_path)
     return root
 
 
 def load(path):
-    """The audit at `path`, as a module: in this process, so that what an
+    """The installer at `path`, as a module: in this process, so that what an
     install does is measured too."""
-    module = types.ModuleType("audit_docs")
+    module = types.ModuleType("install_docs")
     module.__file__ = str(path)
-    exec(compile(AUDIT.read_text(), str(AUDIT), "exec"), module.__dict__)
+    exec(compile(INSTALL.read_text(), str(INSTALL), "exec"), module.__dict__)
     return module
 
 
 def test_an_install_writes_the_commands_it_has(installed, tmp_path):
-    page = written(tmp_path, installed / "audit")
-    shown = {k: v for k, v in COMMANDS.items() if k != "check-vendor-contract"}
-    assert list(sections(page)) == list(shown)
-    load(installed / "audit").write_docs(str(tmp_path / "here"))
+    page = written(tmp_path, installed / "install")
+    assert page == written(tmp_path)
+    load(installed / "install").write_docs(str(tmp_path / "here"))
     assert (tmp_path / "here/git-vendored-commands.md").read_text() == page
 
 
 def test_a_command_that_is_broken_is_an_error(installed, tmp_path, capsys):
     (installed / "check").write_text("raise SystemExit('no good')\n")
     with pytest.raises(SystemExit) as stopped:
-        load(installed / "audit").write_docs(str(tmp_path / "out"))
+        load(installed / "install").run_command(
+            ["docs", str(tmp_path / "out")])
     assert stopped.value.code == 2
     assert "check --help failed: no good" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("args,said", [
-    (["pages", "out"], "usage: audit docs DIRECTORY"),
-    (["docs"], "usage: audit docs DIRECTORY"),
-    (["docs", "--help"], "usage: audit docs DIRECTORY"),
-    (["docs", "a", "b"], "usage: audit docs DIRECTORY"),
-    (["install-doc", "file"], "audit install-doc FILE"),
+    (["docs"], "usage: install docs [-h] DIRECTORY"),
+    (["docs", "a", "b"], "usage: install docs [-h] DIRECTORY"),
+    (["install-doc", "file"], "usage: install install-doc [-h] FILE"),
+    (["check-vendor-contract"], "usage: install check-vendor-contract [-h]"),
     (["docs", "file"], "cannot write file/git-vendored-commands.md"),
 ])
 def test_what_cannot_be_done_is_refused(tmp_path, args, said):
     (tmp_path / "file").write_text("")
-    result = run(AUDIT, *args, cwd=tmp_path)
+    result = run(INSTALL, *args, cwd=tmp_path)
     assert result.returncode == 2 and said in result.stderr
 
 
@@ -119,7 +132,7 @@ def install_doc(tmp_path, shipped, vendor="tool"):
     path = tmp_path / vendor / "install.json"
     path.parent.mkdir()
     path.write_text(shipped)
-    result = run(AUDIT, "install-doc", str(path), "out/docs", cwd=tmp_path)
+    result = run(INSTALL, "install-doc", str(path), "out/docs", cwd=tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
     written, = (tmp_path / "out/docs").iterdir()
     assert written.name == f"{vendor}-install.md"
@@ -161,7 +174,7 @@ def test_install_doc_of_another_file_is_refused(tmp_path, shipped, said):
     if shipped is not None:
         (tmp_path / "tool").mkdir()
         (tmp_path / "tool/install.json").write_text(shipped)
-    result = run(AUDIT, "install-doc", "tool/install.json", "out", cwd=tmp_path)
+    result = run(INSTALL, "install-doc", "tool/install.json", "out", cwd=tmp_path)
     assert result.returncode == 2 and said in result.stderr
     assert not (tmp_path / "out").exists()
 

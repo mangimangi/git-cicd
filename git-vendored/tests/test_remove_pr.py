@@ -511,23 +511,7 @@ class TestSharedWithInstall:
         assert [n for n, f in ours.items() if _code(f) in copied] == []
 
     def test_the_installer_beside_it_is_the_one_used(self):
-        assert rem.INSTALLER_PATH == str(INSTALL)
         assert rem.install.push_branch.__code__.co_filename == str(INSTALL)
-
-    def test_without_the_installer_it_says_so(self, tmp_path):
-        alone = tmp_path / "remove"
-        alone.write_bytes(REMOVE.read_bytes())
-        result = subprocess.run([sys.executable, str(alone), "tool"],
-                                capture_output=True, text=True)
-        assert result.returncode == 1
-        assert result.stderr.startswith(
-            f"error: cannot read the installer {tmp_path / 'install'}: ")
-
-    def test_no_installer_in_process(self, tmp_path, capsys):
-        with pytest.raises(SystemExit) as exc:
-            rem.load_installer(str(tmp_path / "install"))
-        assert exc.value.code == 1
-        assert "cannot read the installer" in capsys.readouterr().err
 
     def test_reading_it_leaves_nothing_behind(self, tmp_path):
         """No __pycache__ beside the commands: it would be an uncommitted

@@ -51,7 +51,8 @@ one, each with its reason.
 
 ## Proving it
 
-1. `git-vendored/check-vendor-contract <repo>[:<package>]` checks `install.json` and what it names.
+1. `.vendored/install check-vendor-contract <repo>[:<package>]` checks `install.json` and what it names
+   ([Checking it](../../git-vendored/docs/writing-a-vendor.md#3-check-it)).
 2. A test installs the package into an empty repository and writes a config whose include line takes the job. There
    `git-cicd validate`, `generate` and `verify` pass. git-docs's
    [test_install.py](../../git-docs/tests/test_install.py) does this.

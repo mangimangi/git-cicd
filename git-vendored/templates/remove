@@ -36,34 +36,31 @@ Environment (--pr):
 """
 
 import argparse
-import importlib.machinery
-import importlib.util
 import os
 import sys
-
-
-INSTALLER_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                              "install")
+import types
 
 
 def load_installer(path):
-    """The installer beside this script, as a module: what both do (the host,
-    the token, the push, the regeneration, the manifests) is there only.
-    Exits 1, saying why, when it cannot be read."""
-    sys.dont_write_bytecode = True  # leave no __pycache__ in .vendored/
-    loader = importlib.machinery.SourceFileLoader("vendored_installer", path)
-    module = importlib.util.module_from_spec(
-        importlib.util.spec_from_loader(loader.name, loader))
+    """The installer as a module, read from its text, so that no bytecode is
+    written beside it: what the commands have in common is there only. The
+    function is the same lines in each that loads it (a test compares them).
+    Without the installer nothing works: one line says so, and the exit code
+    is 2, as where a command cannot read its shared helpers."""
+    module = types.ModuleType("vendored_installer")
+    module.__file__ = path
     try:
-        loader.exec_module(module)
+        with open(path, encoding="utf-8") as f:
+            exec(compile(f.read(), path, "exec"), module.__dict__)
     except (OSError, SyntaxError) as e:
-        print(f"error: cannot read the installer {path}: {e}",
-              file=sys.stderr)
-        sys.exit(1)
+        print(f"error: {os.path.basename(__file__)} cannot read the "
+              f"installer {path}: {e}", file=sys.stderr)
+        sys.exit(2)
     return module
 
 
-install = load_installer(INSTALLER_PATH)
+install = load_installer(os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "install"))
 git = install.common.git    # shared/common.py, as the installer loaded it
 
 CONFIGS_DIR = install.CONFIGS_DIR
@@ -111,6 +108,7 @@ def get_files_to_remove(vendor_name):
         os.path.join(MANIFESTS_DIR, f"{vendor_name}.files"),
         os.path.join(MANIFESTS_DIR, f"{vendor_name}.version"),
         os.path.join(MANIFESTS_DIR, f"{vendor_name}.commit"),
+        # a copy an install up to 0.19 made, until the vendor's next update
         os.path.join(MANIFESTS_DIR, f"{vendor_name}.schema"),
         os.path.join(MANIFESTS_DIR, f"{vendor_name}.registry"),
     ]
@@ -384,32 +382,30 @@ def propose_removal(vendor, start, branch, token, version, commit, count,
 
 
 # The end of --help: what remove reads and writes, and its exit codes.
-HELP_EPILOG = f"""\
-FILES
-  .vendored/configs/<vendor>.json
-      the vendor's config, removed
-  .vendored/manifests/<vendor>.*
-      the vendor's manifests, removed; <vendor>.files names the files to
-      delete (a file another vendor's manifest lists is kept)
-  {install.shown_workflows()}
-      regenerated with git-cicd generate when .vendored/configs/git-cicd.json
-      is there
-
-EXIT STATUS
-  0  removed, or aborted at the prompt
-  1  an unknown vendor, or a failed removal, regeneration, push or pull
-     request
-  2  the command line is wrong, --pr is asked for in a repository whose host
-     has no adapter, or a file git-vendored is installed with is missing or
-     broken
-"""
+HELP_FILES = {"remove": [
+    (".vendored/configs/<vendor>.json", "the vendor's config, removed"),
+    (".vendored/manifests/<vendor>.*",
+     "the vendor's manifests, removed; <vendor>.files names the files to "
+     "delete (a file another vendor's manifest lists is kept)"),
+    (install.shown_workflows(),
+     "regenerated with git-cicd generate when "
+     ".vendored/configs/git-cicd.json is there"),
+]}
+HELP_EXIT = {"remove": [
+    (0, "removed, or aborted at the prompt"),
+    (1, "an unknown vendor, or a failed removal, regeneration, push or pull "
+        "request"),
+    (2, "the command line is wrong, --pr is asked for in a repository whose "
+        "host has no adapter, or a file git-vendored is installed with is "
+        "missing or broken"),
+]}
 
 
 def main():
     parser = argparse.ArgumentParser(
         description="Remove a vendored tool",
-        epilog=HELP_EPILOG,
-        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=install.common.help_epilog("remove", HELP_FILES, HELP_EXIT),
+        formatter_class=install.common.HelpFormatter,
     )
     parser.add_argument("vendor", help="Vendor name to remove")
     parser.add_argument(

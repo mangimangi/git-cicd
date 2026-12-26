@@ -30,16 +30,9 @@ def run_script(relpath, args, cwd):
     "templates/install",
     "templates/check",
     "templates/remove",
-    "check-vendor-contract",
 ])
 def test_help_exits_zero(relpath, tmp_path):
     result = run_script(relpath, ["--help"], tmp_path)
     assert result.returncode == 0, result.stderr
     assert result.stdout.startswith("usage:")
 
-
-def test_audit_with_no_schemas(tmp_path):
-    (tmp_path / ".vendored").mkdir()
-    result = run_script("templates/audit", [], tmp_path)
-    assert result.returncode == 0, result.stderr
-    assert "No vendor schemas installed." in result.stdout

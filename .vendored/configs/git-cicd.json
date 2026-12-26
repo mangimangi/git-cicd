@@ -132,7 +132,6 @@
         "git-cicd/runners/**",
         "git-cicd/facts/**",
         "git-cicd/templates/**",
-        "git-vendored/check-vendor-contract",
         "git-vendored/README.md",
         "git-vendored/VERSION",
         "git-vendored/docs/**",
@@ -325,7 +324,6 @@
             "git-cicd/git-cicd",
             "git-cicd/runners/**",
             "git-cicd/facts/**",
-            "git-vendored/check-vendor-contract",
             "git-semver/git-semver",
             "git-docs/git-docs"
           ]

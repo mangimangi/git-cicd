@@ -60,7 +60,7 @@ def test_what_is_installed(project):
     assert sorted(files) == sorted([
         f"{INSTALL_DIR}/git-docs", f"{INSTALL_DIR}/jobs.json",
         f"{INSTALL_DIR}/common.py", f"{INSTALL_DIR}/hosts/github.com.py",
-        f"{INSTALL_DIR}/setup-docs.sh", ".vendored/manifests/git-docs.schema",
+        f"{INSTALL_DIR}/setup-docs.sh",
         *(f"{INSTALL_DIR}/templates/fonts/{name}" for name in FONTS)])
     for rel, source in (("git-docs", "git-docs"),
                         ("jobs.json", "templates/jobs.json"),

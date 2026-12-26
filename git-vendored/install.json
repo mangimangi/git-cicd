@@ -16,11 +16,6 @@
       "executable": true
     },
     {
-      "from": "templates/audit",
-      "to": ".vendored/audit",
-      "executable": true
-    },
-    {
       "from": "../shared/common.py",
       "to": ".vendored/pkg/git-vendored/common.py"
     },

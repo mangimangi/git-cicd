@@ -201,7 +201,7 @@ def test_the_scripts_are_executable(script):
 def test_no_git_vendored_command_reads_them():
     """The tools are not married: nothing in the commands git-vendored
     installs names the shipped jobs or their scripts."""
-    for name in ("install", "remove", "check", "audit"):
+    for name in ("install", "remove", "check"):
         text = (ROOT / "templates" / name).read_text()
         for shipped in ("jobs.json",) + SCRIPTS:
             assert shipped not in text, f"templates/{name} names {shipped}"

@@ -8,7 +8,7 @@ setup() {
     VENV="$XDG_CACHE_HOME/git-vendored-ci/venv-3.11"
     export STUB_SITE="$BATS_TEST_TMPDIR/site"
     export STUB_COVERAGE_JSON="$BATS_TEST_TMPDIR/coverage.json"
-    coverage_json "$STUB_COVERAGE_JSON" "templates/check=100:" "check-vendor-contract=99.5:12"
+    coverage_json "$STUB_COVERAGE_JSON" "templates/check=100:" "templates/remove=99.5:12"
     fake_python "$VENV/bin/python"
     stub "$BIN/bats" 0 "Bats 0.0-stub"
 }
@@ -103,7 +103,7 @@ run_test_sh() { run env PATH="$BIN" "$@" bash "$ROOT/ci/test.sh"; }
 }
 
 @test "in parallel, one file below the threshold still fails the step" {
-    coverage_json "$STUB_COVERAGE_JSON" "templates/check=98.5:7" "check-vendor-contract=100:"
+    coverage_json "$STUB_COVERAGE_JSON" "templates/check=98.5:7" "templates/remove=100:"
     run_test_sh
     [ "$status" -eq 1 ]
     grep -qx "python -m coverage run -m pytest tests/ -v -n auto" "$STUB_LOG"
@@ -124,27 +124,27 @@ run_test_sh() { run env PATH="$BIN" "$@" bash "$ROOT/ci/test.sh"; }
 }
 
 @test "one file below the threshold fails, naming it, its figure and missing line ranges" {
-    coverage_json "$STUB_COVERAGE_JSON" "templates/check=98.69:3,4,5,9,165" "check-vendor-contract=100:"
+    coverage_json "$STUB_COVERAGE_JSON" "templates/check=98.69:3,4,5,9,165" "templates/remove=100:"
     run_test_sh
     [ "$status" -eq 1 ]
     [[ "$output" == *"ci/test.sh: templates/check is at 98.69% line coverage, below 99%; missing lines: 3-5, 9, 165"* ]]
-    [[ "$output" != *"check-vendor-contract is at"* ]]
+    [[ "$output" != *"templates/remove is at"* ]]
     [[ "$output" == *"ci/test.sh: add tests for those lines in this pull request (the gate is described in AGENTS.md, git-vendored/tests/)"* ]]
     [[ "$output" == *"REPORT-OUTPUT"* ]]
 }
 
 @test "the per-file threshold is fail_under from pyproject.toml" {
     write_pyproject ">=3.11" 95
-    coverage_json "$STUB_COVERAGE_JSON" "templates/check=96:1" "check-vendor-contract=94:2"
+    coverage_json "$STUB_COVERAGE_JSON" "templates/check=96:1" "templates/remove=94:2"
     run_test_sh
     [ "$status" -eq 1 ]
-    [[ "$output" == *"check-vendor-contract is at 94.00% line coverage, below 95%"* ]]
+    [[ "$output" == *"templates/remove is at 94.00% line coverage, below 95%"* ]]
     [[ "$output" != *"templates/check is at"* ]]
 }
 
 @test "without fail_under the per-file threshold is 99" {
     write_pyproject ">=3.11"
-    coverage_json "$STUB_COVERAGE_JSON" "check-vendor-contract=98.9:2"
+    coverage_json "$STUB_COVERAGE_JSON" "templates/remove=98.9:2"
     run_test_sh
     [ "$status" -eq 1 ]
     [[ "$output" == *"below 99%"* ]]

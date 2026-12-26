@@ -57,50 +57,44 @@ Environment:
 Exit codes:
     0 - No violations (or all changes are allowed)
     1 - Protected files were modified
+    2 - The command line is wrong, or a file git-vendored is installed with
+        is missing or broken
 """
 
 import argparse
-import importlib.machinery
-import importlib.util
 import json
 import os
 import subprocess
 import sys
+import types
 
 
-INSTALLER_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                              "install")
-
-_INSTALLER = None
-
-
-def installer():
-    """The installer beside this script, as a module: the host's section, the
-    one way to say a problem, the names of places and branches and the
-    registry's fields are there only. Exits 1, saying why, when it cannot be
-    read."""
-    global _INSTALLER
-    if _INSTALLER is None:
-        sys.dont_write_bytecode = True  # leave no __pycache__ in .vendored/
-        loader = importlib.machinery.SourceFileLoader(
-            "vendored_installer", INSTALLER_PATH)
-        module = importlib.util.module_from_spec(
-            importlib.util.spec_from_loader(loader.name, loader))
-        try:
-            loader.exec_module(module)
-        except (OSError, SyntaxError) as e:
-            print("error: cannot read the registry fields from the "
-                  f"installer {INSTALLER_PATH}: {e}", file=sys.stderr)
-            sys.exit(1)
-        _INSTALLER = module
-    return _INSTALLER
+def load_installer(path):
+    """The installer as a module, read from its text, so that no bytecode is
+    written beside it: what the commands have in common is there only. The
+    function is the same lines in each that loads it (a test compares them).
+    Without the installer nothing works: one line says so, and the exit code
+    is 2, as where a command cannot read its shared helpers."""
+    module = types.ModuleType("vendored_installer")
+    module.__file__ = path
+    try:
+        with open(path, encoding="utf-8") as f:
+            exec(compile(f.read(), path, "exec"), module.__dict__)
+    except (OSError, SyntaxError) as e:
+        print(f"error: {os.path.basename(__file__)} cannot read the "
+              f"installer {path}: {e}", file=sys.stderr)
+        sys.exit(2)
+    return module
 
 
-CONFIGS_DIR = installer().CONFIGS_DIR
-MANIFESTS_DIR = installer().MANIFESTS_DIR
-MULTI_VENDOR_INSTALL_BRANCH = installer().MULTI_VENDOR_INSTALL_BRANCH
-REMOVE_BRANCH_PREFIX = installer().REMOVE_BRANCH_PREFIX
-matches_any = installer().common.matches_any
+install = load_installer(os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "install"))
+
+CONFIGS_DIR = install.CONFIGS_DIR
+MANIFESTS_DIR = install.MANIFESTS_DIR
+MULTI_VENDOR_INSTALL_BRANCH = install.MULTI_VENDOR_INSTALL_BRANCH
+REMOVE_BRANCH_PREFIX = install.REMOVE_BRANCH_PREFIX
+matches_any = install.common.matches_any
 
 
 def removal_branch(vendor_name):
@@ -205,8 +199,8 @@ def registry_change(vendor_name, base_ref, head_ref):
         base = None
     if not isinstance(base, dict):
         return f"{path} is not a valid JSON object at the base"
-    vendor_owned = installer().VENDOR_OWNED_FIELDS
-    repo_owned = installer().REPO_OWNED_FIELDS
+    vendor_owned = install.VENDOR_OWNED_FIELDS
+    repo_owned = install.REPO_OWNED_FIELDS
     changed = sorted(k for k in set(base) | set(head)
                      if k not in repo_owned
                      and base.get(k, _ABSENT) != head.get(k, _ABSENT))
@@ -258,7 +252,7 @@ def get_changed_files(base_ref):
     """
     code, content_diff, stderr = _diff_names(base_ref, "HEAD")
     if code != 0:
-        print(f"Failed to get changed files: {installer().hide(stderr).strip()}")
+        print(f"Failed to get changed files: {install.hide(stderr).strip()}")
         sys.exit(1)
     code, own_changes, _ = _diff_names(f"{base_ref}...HEAD")
     if code != 0:
@@ -275,7 +269,7 @@ def get_staged_files():
         capture_output=True, text=True
     )
     if result.returncode != 0:
-        why = installer().hide(result.stderr).strip()
+        why = install.hide(result.stderr).strip()
         print(f"Failed to get staged files: {why}")
         sys.exit(1)
     return [f for f in result.stdout.strip().split("\n") if f]
@@ -289,7 +283,7 @@ def get_branch_name():
     current git branch. An empty variable counts as unset.
     """
     branch = (os.environ.get("CICD_SOURCE_BRANCH", "")
-              or installer().change_branches()[0])
+              or install.change_branches()[0])
     if branch:
         return branch
     # Fallback to git
@@ -336,13 +330,9 @@ def get_protected_files(vendor_name, ref=None):
     its manifest lists, and its own under .vendored/manifests/."""
     # The registry holds the vendor's own exemptions (allowed,
     # install_branch): a branch must not widen them
-    protected = (read_manifest(vendor_name, ref) or []) + [
+    return (read_manifest(vendor_name, ref) or []) + [
         os.path.join(MANIFESTS_DIR, f"{vendor_name}.{kind}")
         for kind in ("files", "version", "commit", "registry")]
-    schema_path = os.path.join(MANIFESTS_DIR, f"{vendor_name}.schema")
-    if _read_text(schema_path, ref) is not None:
-        protected.append(schema_path)
-    return protected
 
 
 def tracked_files(ref):
@@ -354,7 +344,7 @@ def tracked_files(ref):
         cmd = ["git", "ls-files", "-z", "--full-name"]
     result = subprocess.run(cmd, capture_output=True)
     if result.returncode != 0:
-        why = installer().hide(result.stderr.decode("utf-8", "replace"))
+        why = install.hide(result.stderr.decode("utf-8", "replace"))
         print(f"Failed to list the tracked files: {why.strip()}")
         sys.exit(1)
     out = result.stdout.decode("utf-8", "surrogateescape")
@@ -464,28 +454,28 @@ def check_vendor(vendor_name, vendor_config, changed_files, branch,
 
 
 # The end of --help: what check reads, and its exit codes.
-HELP_EPILOG = """\
-FILES
-  .vendored/manifests/<vendor>.registry
-      a vendor's protected and allowed paths and install branch, read at
-      the base (at the head for a vendor new on the branch)
-  .vendored/manifests/<vendor>.files
-      the files a vendor installed, read at the base for a removal
-  <changed files>
-      the commits in <base>..HEAD, or the index with --staged
-
-EXIT STATUS
-  0  no protected file was changed (or there was nothing to check)
-  1  a protected file was changed, or a removal is incomplete
-  2  the command line is wrong
-"""
+HELP_FILES = {"check": [
+    (".vendored/manifests/<vendor>.registry",
+     "a vendor's protected and allowed paths and install branch, read at the "
+     "base (at the head for a vendor new on the branch)"),
+    (".vendored/manifests/<vendor>.files",
+     "the files a vendor installed, read at the base for a removal"),
+    ("<changed files>",
+     "the commits in <base>..HEAD, or the index with --staged"),
+]}
+HELP_EXIT = {"check": [
+    (0, "no protected file was changed (or there was nothing to check)"),
+    (1, "a protected file was changed, or a removal is incomplete"),
+    (2, "the command line is wrong, or a file git-vendored is installed with "
+        "is missing or broken"),
+]}
 
 
 def main():
     parser = argparse.ArgumentParser(
         description="Check for unauthorized vendor file modifications",
-        epilog=HELP_EPILOG,
-        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=install.common.help_epilog("check", HELP_FILES, HELP_EXIT),
+        formatter_class=install.common.HelpFormatter,
     )
     parser.add_argument(
         "--base", default=None,
@@ -505,7 +495,7 @@ def main():
         head_ref = "HEAD"
         base_ref = args.base
         if not base_ref:
-            target = installer().change_branches()[1]
+            target = install.change_branches()[1]
             base_ref = f"origin/{target or 'main'}"
 
     vendors = read_vendors()
@@ -555,7 +545,7 @@ def main():
             removal_violations.append(vendor_name)
 
     if all_violations:
-        installer().say("error", "Protected vendor files were modified!")
+        install.say("error", "Protected vendor files were modified!")
         print()
         for vendor_name, violations in all_violations.items():
             print(f"  {vendor_name}:")
@@ -565,7 +555,7 @@ def main():
         for note in registry_notes:
             print(note)
         if registry_notes:
-            repo_owned = sorted(installer().REPO_OWNED_FIELDS)
+            repo_owned = sorted(install.REPO_OWNED_FIELDS)
             print("Outside an install only the repository's own registry "
                   f"fields ({', '.join(repo_owned)}) may change.")
             print()
@@ -582,5 +572,5 @@ def main():
 
 
 if __name__ == "__main__":
-    installer().common.hide_output(installer().hide)
+    install.common.hide_output(install.hide)
     main()

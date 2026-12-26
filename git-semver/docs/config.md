@@ -13,8 +13,7 @@
 
 **The reference is the schema, [config.schema](../templates/config.schema)**: each key with its type, default and
 meaning. The [documentation site](https://github.com/mangimangi/git-cicd/tree/docs) shows it as tables, on
-git-semver's page. The installed copy is `.vendored/manifests/git-semver.schema`; `.vendored/audit` checks the config
-against it. A key the schema does not have is refused.
+git-semver's page. A key the schema does not have is refused.
 
 Every command works from any directory of the repository. It reads the config at the root, and the paths in the config
 start there. A relative path on the command line, as in `--config ../other.json`, starts in the directory the command is

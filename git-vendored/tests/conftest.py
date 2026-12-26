@@ -38,6 +38,7 @@ import os
 import shutil
 import subprocess
 import sys
+import types
 import weakref
 from pathlib import Path
 
@@ -77,6 +78,14 @@ def _exec_module(self, module):
 importlib.machinery.SourceFileLoader.exec_module = _exec_module
 
 
+def _loaded_scripts():
+    """Every loaded copy of a script, with the installer that `check` and
+    `remove` read from its text (their load_installer)."""
+    found = [*_LOADED_SCRIPTS, *sys.modules.values()]
+    return found + [module.install for module in found if isinstance(
+        getattr(module, "install", None), types.ModuleType)]
+
+
 @pytest.fixture(autouse=True)
 def _no_ambient_tokens(monkeypatch):
     """Each test starts with no token variable set."""
@@ -89,7 +98,7 @@ def _no_ambient_tokens(monkeypatch):
     # The URLs read without the token's header are remembered for one run
     # (gcd-2354.1): each test starts as a new process would, in every
     # loaded copy of the installer.
-    for module in list(_LOADED_SCRIPTS) + list(sys.modules.values()):
+    for module in _loaded_scripts():
         refused = getattr(module, "_HEADER_REFUSED", None)
         if isinstance(refused, set):
             refused.clear()
@@ -106,7 +115,7 @@ def _file_vendors_have_a_host(monkeypatch):
     stated that for its host. on_a_host does the same for one that is run as a
     process. A test of a host without an adapter, or of an address without a
     host, asks for the fixture `hosts_as_they_are`."""
-    for module in list(_LOADED_SCRIPTS) + list(sys.modules.values()):
+    for module in _loaded_scripts():
         common = getattr(module, "common", None)
         real = getattr(common, "stated_host", None)
         if callable(real) and getattr(module, "OWN_CONFIG", None):
@@ -121,7 +130,7 @@ def _file_vendors_have_a_host(monkeypatch):
 @pytest.fixture
 def hosts_as_they_are(monkeypatch):
     """A host is what the address and the config say, as outside the tests."""
-    for module in list(_LOADED_SCRIPTS):
+    for module in _loaded_scripts():
         common = getattr(module, "common", None)
         real = getattr(getattr(common, "stated_host", None), "real", None)
         if real:
@@ -224,8 +233,7 @@ def released_commit(version):
 class VendorRepo:
     """A local git repository used as a vendor, addressed by a file:// URL.
 
-    Nothing reaches the network: the installer, check-vendor-contract and the tests read
-    it with git the way they would read a vendor on any host.
+    Nothing reaches the network: the installer and the tests read it with git the way they would read a vendor on any host.
     """
 
     def __init__(self, path):

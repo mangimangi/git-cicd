@@ -103,7 +103,7 @@ def refused(monkeypatch, capsys, path, *args):
 
 # ── What is installed ─────────────────────────────────────────────────────
 
-def test_files_config_schema_and_registry(vendor_repo, adopter, monkeypatch):
+def test_files_config_and_registry(vendor_repo, adopter, monkeypatch):
     repo = vendor_repo("tool")
     schema = '{"$schema": "x",   "type": "object"}'
     release(repo, "1.0.0", install_json(
@@ -121,15 +121,15 @@ def test_files_config_schema_and_registry(vendor_repo, adopter, monkeypatch):
     repo.move_tag("v1.0.0")
     main(monkeypatch, repo.url)
 
-    files = [f"{MANIFESTS}/tool.schema", f"{PKG}/lib/a", f"{PKG}/lib/deep/b",
-             f"{PKG}/tool.sh", "docs/tool.md"]
+    files = [f"{PKG}/lib/a", f"{PKG}/lib/deep/b", f"{PKG}/tool.sh",
+             "docs/tool.md"]
     assert inst.read_manifest("tool") == files
     assert not (adopter / PKG / "lib/link").exists()
     assert os.access(f"{PKG}/tool.sh", os.X_OK)
     assert not os.access(f"{PKG}/lib/a", os.X_OK)
-    # byte for byte: neither is written anew
+    # byte for byte, and the schema is not copied
     assert Path(".vendored/configs/tool.json").read_text() == '{"mine":1}'
-    assert Path(files[0]).read_text() == schema
+    assert not Path(f"{MANIFESTS}/tool.schema").exists()
     assert inst.read_registry("tool") == {
         "repo": repo.url, "install_branch": "chore/get-tool",
         "allowed": ["docs/*.md"]}
@@ -153,6 +153,7 @@ def test_an_update_keeps_what_is_the_repositorys(vendor_repo, adopter,
     registry.write_text(json.dumps(dict(
         json.loads(registry.read_text()), automerge=False, private=True,
         dogfood=True, protected=["p/**"])))
+    Path(f"{MANIFESTS}/tool.schema").write_text("{}")
     monkeypatch.setenv("CICD_READ_TOKEN", "fake")
     release(repo, "1.1.0", install_json(config={"template": "config"}),
             config='{"new": 1}')
@@ -164,7 +165,8 @@ def test_an_update_keeps_what_is_the_repositorys(vendor_repo, adopter,
         "repo": repo.url, "install_branch": "chore/install-tool",
         "allowed": [".vendored/configs/tool.json"],
         "automerge": False, "private": True}
-    # what it no longer ships is gone, with the directory and the schema
+    # what it no longer ships is gone, with the directory and an old copy of
+    # the schema
     assert not (adopter / PKG / "dir").exists()
     assert not Path(f"{MANIFESTS}/tool.schema").exists()
     assert f"tool: removed (no longer shipped): {PKG}/dir/old\n" in \
@@ -625,3 +627,28 @@ def test_a_declared_default_is_the_installers(tmp_path, key):
     (tmp_path / "install.json").write_text(install_json())
     shipped, _ = inst.read_install_json(tmp_path, None, "tool")
     assert shipped["registry"][key] == inst._named(default, "tool")
+
+
+def test_a_vendor_that_is_current_is_left_as_an_install_would(
+        vendor_repo, adopter, monkeypatch, capsys):
+    """The copy of the schema that an install up to 0.19 made goes, also one
+    the manifest does not list (up to 0.8), and a listed file that is gone is
+    listed no longer."""
+    repo = vendor_repo("tool")
+    release(repo, "1.0.0", install_json())
+    main(monkeypatch, repo.url)
+    listed, schema = inst.read_manifest("tool"), f"{MANIFESTS}/tool.schema"
+    for more in ([schema, "gone.yml"], []):
+        Path(schema).write_text("{}")
+        inst.write_manifest("tool", [*listed, *more])
+        capsys.readouterr()
+        main(monkeypatch, "tool")
+        out = capsys.readouterr().out
+        assert f"tool: removed {schema} (no longer used)\n" in out
+        assert (f"tool: dropped from {MANIFESTS}/tool.files (not there): "
+                f"{schema}, gone.yml\n" in out) == bool(more)
+        assert not Path(schema).exists()
+        assert inst.read_manifest("tool") == listed
+    main(monkeypatch, "tool")
+    out = capsys.readouterr().out
+    assert "removed" not in out and "dropped" not in out

@@ -244,7 +244,7 @@ class TestCheckVendor:
     def test_the_names_check_shares_are_the_installers(self):
         for name in ("CONFIGS_DIR", "MANIFESTS_DIR", "REMOVE_BRANCH_PREFIX",
                      "MULTI_VENDOR_INSTALL_BRANCH"):
-            assert getattr(check, name) is getattr(check.installer(), name)
+            assert getattr(check, name) is getattr(check.install, name)
 
     def test_pearls_allowed_files(self, tmp_repo):
         vendor_config = SAMPLE_CONFIG["vendors"]["pearls"]
@@ -420,11 +420,12 @@ class TestGetProtectedFiles:
         result = check.get_protected_files("tool")
         assert ".vendored/manifests/tool.commit" in result
 
-    def test_protects_schema_file_when_present(self, tmp_repo):
-        """Schema file is protected when it exists alongside manifest."""
+    def test_protects_an_old_schema_copy_its_manifest_lists(self, tmp_repo):
+        """An install up to 0.19 made it, and lists it."""
         manifests_dir = tmp_repo / ".vendored" / "manifests"
         manifests_dir.mkdir(parents=True)
-        (manifests_dir / "tool.files").write_text(".tool/script.sh\n")
+        (manifests_dir / "tool.files").write_text(
+            ".tool/script.sh\n.vendored/manifests/tool.schema\n")
         (manifests_dir / "tool.schema").write_text('{"vendor": "tool"}\n')
 
         result = check.get_protected_files("tool")
@@ -562,8 +563,8 @@ class TestDoubleStarSuffixPatterns:
         assert not check.matches_any(["**/x.lock"], "a/bx.lock")
 
     def test_compiled_once_per_pattern(self):
-        assert check.installer().common.compile_pattern("q/**") is \
-            check.installer().common.compile_pattern("q/**")
+        assert check.install.common.compile_pattern("q/**") is \
+            check.install.common.compile_pattern("q/**")
 
 
 # ── Tests: get_changed_files ──────────────────────────────────────────────
@@ -1589,9 +1590,8 @@ class TestRepositoryOwnedRegistryFields:
         _commit_registry(check_repo, dict(TOOL_REGISTRY, automerge=True),
                          "drop the installer, set automerge")
         code, out = _run_check(check_repo)
-        assert code == 1
-        assert "error: cannot read the registry fields from the installer" \
-            in out
+        assert code == 2
+        assert "error: check cannot read the installer " in out
 
 
 class TestRegistryChangeInProcess:
@@ -1633,22 +1633,12 @@ class TestRegistryChangeInProcess:
         assert check.registry_change("tool", "main", "HEAD") == (
             f"{REGISTRY_PATH} is not a valid JSON object at the base")
 
-    def test_field_sets_are_the_installers(self, monkeypatch):
-        monkeypatch.setattr(check, "_INSTALLER", None)
-        vendor_owned = check.installer().VENDOR_OWNED_FIELDS
-        repo_owned = check.installer().REPO_OWNED_FIELDS
+    def test_field_sets_are_the_installers(self):
+        vendor_owned = check.install.VENDOR_OWNED_FIELDS
+        repo_owned = check.install.REPO_OWNED_FIELDS
         assert vendor_owned == {"repo", "package", "install_branch",
                                 "allowed"}
         assert repo_owned == {"private", "automerge"}
-
-    def test_missing_installer_exits_1(self, monkeypatch, tmp_path, capsys):
-        monkeypatch.setattr(check, "_INSTALLER", None)
-        monkeypatch.setattr(check, "INSTALLER_PATH",
-                            str(tmp_path / "no-installer"))
-        with pytest.raises(SystemExit) as exc_info:
-            check.installer()
-        assert exc_info.value.code == 1
-        assert "cannot read the registry fields" in capsys.readouterr().err
 
 
 class TestTrackedFiles:
