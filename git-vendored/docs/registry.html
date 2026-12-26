@@ -81,11 +81,11 @@
 fields are replaced on every update by what the installed version ships, and the check refuses an edit.</p>
 <p><code>.vendored/configs/&lt;vendor&gt;.json</code> is something else: the vendor's own settings, which are yours. An update keeps your
 values.</p>
-<p>A vendor hands its registry over as a <code>_vendor</code> block in that config. The install moves the block to the <code>.registry</code>
-file, so you never see it (<a href="writing-a-vendor.html#the-registry">Writing a vendor</a>).</p>
+<p>The vendor's fields are the <code>registry</code> of its <code>install.json</code> (<a href="writing-a-vendor.html">Writing a vendor</a>), but for <code>repo</code> and
+<code>package</code>, which are what the vendor was installed from.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-vendored 0.15.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.16.0</span></footer>
 </div>
 </body>
 </html>

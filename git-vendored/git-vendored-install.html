@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What git-vendored installs - git- tools</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="../git-cicd/index.html">git-cicd</a>
+<a href="index.html" aria-current="page">git-vendored</a>
+<a href="../git-semver/index.html">git-semver</a>
+<a href="../git-docs/index.html">git-docs</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../index.html">git- tools</a> / <a href="index.html">git-vendored</a> / What git-vendored installs</p>
+<p class="sum">Its files, config, registry and generated files.</p>
+<h1 id="what-git-vendored-installs">What git-vendored installs</h1>
+<p>What an install of it writes into a repository, as its <code>install.json</code> says.</p>
+<h2 id="files">Files</h2>
+<table>
+<thead>
+<tr>
+<td>From</td>
+<td>To</td>
+<td>Executable</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>templates/install</code></td>
+<td><code>.vendored/install</code></td>
+<td>yes</td>
+</tr>
+<tr>
+<td><code>templates/check</code></td>
+<td><code>.vendored/check</code></td>
+<td>yes</td>
+</tr>
+<tr>
+<td><code>templates/remove</code></td>
+<td><code>.vendored/remove</code></td>
+<td>yes</td>
+</tr>
+<tr>
+<td><code>templates/audit</code></td>
+<td><code>.vendored/audit</code></td>
+<td>yes</td>
+</tr>
+<tr>
+<td><code>templates/install.schema</code></td>
+<td><code>.vendored/pkg/git-vendored/install.schema</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td><code>templates/jobs.json</code></td>
+<td><code>.vendored/pkg/git-vendored/jobs.json</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td><code>templates/update-vendored.sh</code></td>
+<td><code>.vendored/pkg/git-vendored/update-vendored.sh</code></td>
+<td>yes</td>
+</tr>
+<tr>
+<td><code>templates/remove-vendored.sh</code></td>
+<td><code>.vendored/pkg/git-vendored/remove-vendored.sh</code></td>
+<td>yes</td>
+</tr>
+<tr>
+<td><code>templates/update-vendored-workspace</code></td>
+<td><code>.vendored/pkg/git-vendored/update-vendored-workspace</code></td>
+<td>yes</td>
+</tr>
+<tr>
+<td><code>git-host.requires.json</code></td>
+<td><code>.vendored/pkg/git-vendored/git-host.requires.json</code></td>
+<td>no</td>
+</tr>
+</tbody>
+</table>
+<h2 id="config">Config</h2>
+<table>
+<thead>
+<tr>
+<td>What</td>
+<td>Value</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Made when there is none</td>
+<td><code>.vendored/configs/git-vendored.json</code></td>
+</tr>
+<tr>
+<td>From</td>
+<td>nothing: it is <code>{}</code></td>
+</tr>
+<tr>
+<td>Its schema</td>
+<td>none</td>
+</tr>
+</tbody>
+</table>
+<h2 id="registry">Registry</h2>
+<table>
+<thead>
+<tr>
+<td>What</td>
+<td>Value</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Install branch</td>
+<td><code>chore/install-git-vendored</code></td>
+</tr>
+<tr>
+<td>Protected</td>
+<td><code>.vendored/**</code></td>
+</tr>
+<tr>
+<td>The repository may edit</td>
+<td><code>.vendored/configs/git-vendored.json</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="generated-files">Generated files</h2>
+<p>None.</p>
+</article>
+</main>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.16.0</span></footer>
+</div>
+</body>
+</html>

@@ -83,8 +83,8 @@ unknown (3). Only <code>report --verdict-out</code> takes any host's, and ends w
 <li>Put it beside the tool: a host next to the others, a runner in place of the one there.</li>
 </ol>
 <p><code>git-cicd</code> itself is not edited. <span><code>tests/stand_ins/</code></span> holds a small one of each, and
-<code>tests/test_adapters.py</code> does these two steps in a scratch install and carries a run through them. <code>install.sh</code>
-copies every adapter the package has.</p>
+<code>tests/test_adapters.py</code> does these two steps in a scratch install and carries a run through them. An
+install copies every adapter the package has.</p>
 <p>A runner's generated files run the tool's commands: <code>decide</code>, <code>run-jobs</code>, <code>run-job</code>, <code>verify</code> and <code>report</code>, and three
 that ask the host with the run's own token: <code>post-status</code> (the verdict's status), <code>wait-turn</code> (the queue) and <code>read-role</code>
 (who started a manual run). They also pass a manual run's form (<code>CICD_MANUAL_FORM</code>) and who started it (<code>CICD_ACTOR</code>,
@@ -167,14 +167,13 @@ file would cost more than it gives: git-vendored in <code>.vendored/install</cod
 <li>git-vendored's <code>.vendored/install --pr</code> and <code>.vendored/remove --pr</code> open and update their pull request with it, in that section only, and
     so do the jobs <code>update-vendored</code> and <code>remove-vendored</code> that run them;</li>
 <li><code>git-semver release</code> makes the release page of a tag with it, in that section only. The tag itself needs git alone.</li>
-<li>Installing a package takes git and a checkout: its <code>install.sh</code> copies its files from the checkout git-vendored hands
-  it.</li>
+<li>Installing a package takes git: git-vendored reads it at a tag and copies the files its <code>install.json</code> names.</li>
 <li>git-docs has the smallest one, in the same form, in the file <code>git-docs</code>: the form of a token, and the empty file GitHub
   wants on a branch it serves as pages (<a href="../../git-docs/docs/publishing.html#what-is-particular-to-a-host">its page</a>).</li>
 </ul>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-cicd 0.28.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-cicd 0.29.0</span></footer>
 </div>
 </body>
 </html>

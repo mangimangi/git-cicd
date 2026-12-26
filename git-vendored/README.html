@@ -24,17 +24,16 @@
 <p>git-vendored installs tools into a repository and keeps them there: a tool's files are copied into <code>.vendored/</code> and
 committed, so a checkout has everything it runs. Updates arrive as pull requests, and a check fails any other pull
 request that changes an installed file.</p>
-<p>A tool installed this way is a <em>vendor</em>: a git repository, or a package of one, with version tags and an <code>install.sh</code>.
+<p>A tool installed this way is a <em>vendor</em>: a git repository, or a package of one, with version tags and an
+<code>install.json</code> that says what is installed.
 git-vendored reads it with git, so any host works. It is itself a vendor, and updates itself like the others.</p>
 <h2 id="install">Install</h2>
-<p>It is the package <code>git-vendored</code> of <code>mangimangi/git-cicd</code>. From the root of your repository, on a branch, this installs
-the newest release:</p>
+<p>It is the package <code>git-vendored</code> of <code>mangimangi/git-cicd</code>, and its installer installs it like any vendor. From the root of
+your repository, on a branch, the last of these lines installs the newest release:</p>
 <pre><code class="language-bash">git switch -c chore/install-vendors
-url=https://github.com/mangimangi/git-cicd.git
-tag=&quot;$(git ls-remote --refs --tags --sort=-version:refname &quot;$url&quot; 'git-vendored/v*' | head -n 1 | sed 's|.*refs/tags/||')&quot;
 tmp=&quot;$(mktemp -d)&quot;
-git clone --quiet --depth 1 --branch &quot;$tag&quot; &quot;$url&quot; &quot;$tmp&quot;
-VENDOR_CHECKOUT=&quot;$tmp&quot; bash &quot;$tmp/git-vendored/install.sh&quot; &quot;$tag&quot;
+git clone --quiet --depth 1 https://github.com/mangimangi/git-cicd.git &quot;$tmp&quot;
+python3 &quot;$tmp/git-vendored/templates/install&quot; mangimangi/git-cicd:git-vendored
 </code></pre>
 <p>This is needed once; from then on git-vendored updates itself.</p>
 <h2 id="the-smallest-config">The smallest config</h2>
@@ -113,11 +112,7 @@ git push -u origin chore/install-vendors          # then open the pull request a
 </tr>
 <tr>
 <td><a href="docs/writing-a-vendor.html">Writing a vendor</a></td>
-<td>the contract of a vendor's repository</td>
-</tr>
-<tr>
-<td><a href="docs/refused-install.html">An install that is refused</a></td>
-<td>the messages, and the remedy</td>
+<td><code>install.json</code>, and a version tag</td>
 </tr>
 <tr>
 <td>Commands</td>
@@ -128,12 +123,9 @@ git push -u origin chore/install-vendors          # then open the pull request a
 <p>The same pages are on the documentation site, on the branch <span><code>docs</code></span>,
 which <a href="../git-docs/README.html">git-docs</a> makes.
 Releases are in <span>CHANGELOG.md</span>. <span>AGENTS.md</span> says how to work on git-vendored itself.</p>
-<h2 id="an-install-that-is-refused">An install that is refused</h2>
-<p>A run that stops with a message naming this section met an install it does not update. Nothing was changed.
-<a href="docs/refused-install.html">The remedy</a> is to remove the registration it names and install again as above.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-vendored 0.15.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.16.0</span></footer>
 </div>
 </body>
 </html>

@@ -32,10 +32,14 @@ as its <code>vendor</code>.</p>
 <ol>
 <li>finds the newest version among the repository's tags that no <a href="labels.html">label</a> rules out, or takes <code>--version</code>;</li>
 <li>fetches the repository once at that tag, into a temporary directory;</li>
-<li>runs its <code>install.sh</code>, which copies the vendor's files and lists them;</li>
-<li>records the list, the version, the commit and <a href="registry.html">the registry</a> under <code>.vendored/manifests/</code>;</li>
+<li>copies the files its <code>install.json</code> names, and makes its config when there is none;</li>
+<li>records the list of files, the version, the commit and <a href="registry.html">the registry</a> under <code>.vendored/manifests/</code>;</li>
 <li>runs <code>git-cicd generate</code> when the repository has git-cicd, since the vendor may ship jobs.</li>
 </ol>
+<p>An install changes all it has to or nothing: when a step fails, the repository is as it was. No program of the vendor is
+run, except the command of its <a href="writing-a-vendor.html#files-the-tool-generates">generated files</a>, if it has any.</p>
+<p>A vendor without an <code>install.json</code> is refused. Its publisher <a href="writing-a-vendor.html">writes one</a>; a run for <code>all</code> goes on
+with the other vendors, and an installed version stays as it is.</p>
 <h2 id="addresses">Addresses</h2>
 <ul>
 <li><code>owner/repo</code> means that repository on github.com. Anything else is a URL git can fetch: <code>https://</code>, <code>ssh://</code>,
@@ -57,7 +61,7 @@ naming both.</p>
 recorded, the install warns, naming both; <code>--force</code> installs the new commit.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-vendored 0.15.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.16.0</span></footer>
 </div>
 </body>
 </html>

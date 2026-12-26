@@ -23,7 +23,6 @@
 <h1 id="what-is-installed">What is installed</h1>
 <pre><code class="language-text">.vendored/
   install, check, remove, audit     the commands
-  lib/vendor-helpers.sh             helpers for the vendors' installers
   configs/&lt;vendor&gt;.json             the vendor's settings: yours to edit
   pkg/&lt;vendor&gt;/                     the vendor's files
   manifests/&lt;vendor&gt;.files          the files it installed, one path per line
@@ -32,8 +31,9 @@
   manifests/&lt;vendor&gt;.registry       where it comes from
   manifests/&lt;vendor&gt;.schema         its config's schema, when it ships one
 </code></pre>
-<p>git-vendored's own files under <code>pkg/git-vendored/</code> are <a href="jobs.html">the jobs it ships</a> with their scripts, and
-<code>git-host.requires.json</code>, what it <a href="tokens.html#what-the-host-must-provide">requires of the host</a>. Everything but
+<p>git-vendored's own files under <code>pkg/git-vendored/</code> are <a href="jobs.html">the jobs it ships</a> with their scripts,
+<code>install.schema</code>, the format of a vendor's <code>install.json</code>, and <code>git-host.requires.json</code>, what it <a href="tokens.html#what-the-host-must-provide">requires of the
+host</a>. Everything but
 <code>configs/</code> is <a href="protection.html">protected</a>.</p>
 <p>git-vendored installs nothing outside <code>.vendored/</code>. What runs an update or the check is <a href="jobs.html">a job</a> of git-cicd, or
 your own, calling the commands.</p>
@@ -48,7 +48,7 @@ your own, calling the commands.</p>
 publishes it (<a href="writing-a-vendor.html#the-configs-schema">the format</a>).</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-vendored 0.15.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.16.0</span></footer>
 </div>
 </body>
 </html>

@@ -21,132 +21,64 @@
 <article class="doc">
 <p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-vendored</a> / docs/writing-a-vendor.md</p>
 <h1 id="writing-a-vendor">Writing a vendor</h1>
-<p>A vendor is a git repository, on any host, that has an installer and version tags. Nothing else is needed.</p>
+<p>A vendor is a git repository, on any host, with two things: an <code>install.json</code> and version tags.</p>
+<h2 id="1-write-installjson">1. Write <code>install.json</code></h2>
+<p>At the root of the repository:</p>
+<pre><code class="language-json">{
+  &quot;files&quot;: [
+    {&quot;from&quot;: &quot;src/my-tool.py&quot;, &quot;to&quot;: &quot;.vendored/pkg/my-tool/my-tool&quot;, &quot;executable&quot;: true},
+    {&quot;from&quot;: &quot;src/templates&quot;, &quot;to&quot;: &quot;.vendored/pkg/my-tool/templates&quot;}
+  ],
+  &quot;config&quot;: {&quot;template&quot;: &quot;config.json&quot;, &quot;schema&quot;: &quot;config.schema&quot;}
+}
+</code></pre>
+<p>git-vendored copies the files, makes the config when the repository has none, and records what it installed. Nothing of
+the vendor is run, and it is handed no token. <a href="../index.html#install-json"><code>install.schema</code></a> is the reference of every
+field, also as a page of the <span>documentation site</span>.</p>
 <ul>
-<li><strong>The installer</strong> is <code>install.sh</code> at its root.</li>
-<li><strong>Its versions</strong> are the tags <code>vX.Y.Z</code> (or <code>X.Y.Z</code>). The newest is the highest number; other tags are ignored.</li>
+<li><strong>A file that must be elsewhere</strong>, such as a GitHub workflow, needs a pattern in <code>registry.allowed</code> that matches it.
+  The repository may then edit it (<a href="protection.html">Protection</a>).</li>
+<li><strong>Leave <code>registry</code> out</strong> when its defaults do: an install branch <code>chore/install-&lt;vendor&gt;</code>, and a repository that may
+  edit the config alone. <a href="registry.html">The registry</a> says what each field does.</li>
+<li><strong>A tool reads its settings</strong> from <code>.vendored/configs/&lt;vendor&gt;.json</code>, and keeps its data outside <code>.vendored/</code>.</li>
 </ul>
-<p>A repository can hold several vendors as <strong>packages</strong>. The package <code>&lt;name&gt;</code>, addressed <code>owner/repo:&lt;name&gt;</code>, has its
-installer at <code>&lt;name&gt;/install.sh</code> and its own versions, the tags <code>&lt;name&gt;/vX.Y.Z</code>.</p>
-<p><code>git-vendored/check-vendor-contract &lt;repo&gt;[:&lt;package&gt;]</code>, in the repository of git-vendored, checks one without
+<h2 id="2-tag-a-version">2. Tag a version</h2>
+<p>The versions are the tags <code>vX.Y.Z</code>. The newest is the highest number; other tags are ignored.</p>
+<p><code>git-vendored/check-vendor-contract &lt;repo&gt;</code>, in the repository of git-vendored, checks a tagged version without
 installing it.</p>
-<h2 id="an-installer">An installer</h2>
-<pre><code class="language-bash">#!/bin/bash
-set -euo pipefail
-source &quot;$VENDOR_LIB&quot;
-
-fetch_file src/my-tool.py &quot;$VENDOR_INSTALL_DIR/my-tool.py&quot; +x
-fetch_dir  src/templates  &quot;$VENDOR_INSTALL_DIR/templates&quot;
-
-if [ ! -f .vendored/configs/my-tool.json ]; then
-    mkdir -p .vendored/configs
-    cat &quot;$VENDOR_CHECKOUT/config.json&quot; &gt; .vendored/configs/my-tool.json
-fi
-</code></pre>
-<p>It runs from the root of the repository it installs into.</p>
-<ul>
-<li><strong>It lists every file it installs</strong> in <code>$VENDOR_MANIFEST</code>, one path per line. The helpers do it. The list is what is
-  protected, updated and removed, so a file left out is none of these.</li>
-<li><strong>It installs under <code>$VENDOR_INSTALL_DIR</code></strong>, except a file that must be elsewhere, such as a GitHub workflow. List
-  that one too.</li>
-<li><strong>It never overwrites a config</strong> and does not list it: the config belongs to the repository.</li>
-<li><strong>It does not write</strong> the version, commit or list under <code>.vendored/manifests/</code>; git-vendored does.</li>
-</ul>
-<p>When it fails, the vendor's config and registry are put back as they were.</p>
-<h2 id="the-environment">The environment</h2>
-<table>
-<thead>
-<tr>
-<td>Variable</td>
-<td>Value</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>VENDOR_CHECKOUT</code></td>
-<td>the vendor's repository, checked out at the version; the root, also for a package</td>
-</tr>
-<tr>
-<td><code>VENDOR_REF</code></td>
-<td>the version's tag, <code>&lt;name&gt;/vX.Y.Z</code> for a package</td>
-</tr>
-<tr>
-<td><code>VENDOR_INSTALL_DIR</code></td>
-<td><code>.vendored/pkg/&lt;vendor&gt;</code></td>
-</tr>
-<tr>
-<td><code>VENDOR_MANIFEST</code></td>
-<td>where to write the list of files</td>
-</tr>
-<tr>
-<td><code>VENDOR_LIB</code></td>
-<td>the helper library</td>
-</tr>
-<tr>
-<td><code>VENDOR_REPO</code></td>
-<td>the repository's address, as registered</td>
-</tr>
-<tr>
-<td><code>VENDOR_PACKAGE</code></td>
-<td>the package's name; unset without one</td>
-</tr>
-<tr>
-<td><code>GH_TOKEN</code></td>
-<td>the token the vendor was read with</td>
-</tr>
-</tbody>
-</table>
-<p>The version is also the first argument.</p>
-<h2 id="the-helper-library">The helper library</h2>
-<pre><code class="language-text">fetch_file &lt;path in the vendor&gt; &lt;destination&gt; [+x]
-fetch_dir  &lt;path in the vendor&gt; &lt;destination&gt;
-</code></pre>
-<p>They copy from the checkout, create directories and add each file to the manifest. A package's paths are read under
-<code>&lt;name&gt;/</code>. A file gets the default mode, whatever its mode in the vendor's repository; <code>+x</code> makes it executable.
-<code>fetch_dir</code> skips symlinks and submodules. A path that is not there is an error.</p>
-<p>They need the checkout and nothing else, neither the network nor a token. Without <code>VENDOR_CHECKOUT</code> they fail in one
-line, so an installer run by hand is given one: a clone of the vendor at the version.</p>
-<h2 id="the-registry">The registry</h2>
-<p>The vendor says how it is updated and protected with a <code>_vendor</code> block in the config it writes:</p>
-<pre><code class="language-json">{
-  &quot;_vendor&quot;: {
-    &quot;repo&quot;: &quot;owner/suite&quot;,
-    &quot;package&quot;: &quot;my-tool&quot;,
-    &quot;install_branch&quot;: &quot;chore/install-my-tool&quot;,
-    &quot;protected&quot;: [&quot;.vendored/pkg/my-tool/**&quot;],
-    &quot;allowed&quot;: [&quot;.vendored/configs/my-tool.json&quot;, &quot;.github/workflows/my-tool-*.yml&quot;]
-  }
-}
-</code></pre>
-<p>git-vendored moves it into <a href="registry.html">the registry</a> and takes it out of the config. Leave <code>private</code> and <code>automerge</code>
-out: they are the repository's, and dropped. A vendor that ships no block keeps the registry it has.</p>
+<h2 id="several-vendors-in-one-repository">Several vendors in one repository</h2>
+<p>Each is a <strong>package</strong>, addressed <code>owner/repo:&lt;name&gt;</code>. It has <code>&lt;name&gt;/install.json</code>, whose <code>from</code> paths start in
+<code>&lt;name&gt;/</code>, and its own versions, the tags <code>&lt;name&gt;/vX.Y.Z</code>. A <code>from</code> that starts with <code>../</code> takes a file the packages
+share.</p>
 <h2 id="the-configs-schema">The config's schema</h2>
-<p>A <code>templates/config.schema</code> in the vendor (a package's own first) is installed for
-<a href="layout.html#checking-the-configs"><code>.vendored/audit</code></a>. It is a <span>JSON Schema</span> and describes the
-config:</p>
-<pre><code class="language-json">{
-  &quot;$schema&quot;: &quot;https://json-schema.org/draft/2020-12/schema&quot;,
-  &quot;type&quot;: &quot;object&quot;,
-  &quot;required&quot;: [&quot;prefix&quot;],
-  &quot;additionalProperties&quot;: false,
-  &quot;properties&quot;: {
-    &quot;prefix&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;What an id starts with&quot;},
-    &quot;debug&quot;: {&quot;type&quot;: &quot;boolean&quot;, &quot;default&quot;: false}
-  }
+<p><code>config.schema</code> names a <span>JSON Schema</span>, with <code>$schema</code>, for
+<a href="layout.html#checking-the-configs"><code>.vendored/audit</code></a>. <a href="../../git-docs/docs/site.html#a-schema-on-the-site">git-docs</a> shows
+the same file as the reference of your config.</p>
+<h2 id="files-the-tool-generates">Files the tool generates</h2>
+<p>A tool that writes files from the repository's own, as git-cicd writes workflows from its config, names them and the
+command that writes them:</p>
+<pre><code class="language-json">&quot;registry&quot;: {&quot;allowed&quot;: [&quot;.vendored/configs/my-tool.json&quot;, &quot;.github/workflows/my-tool-*.yml&quot;]},
+&quot;generates&quot;: {
+  &quot;paths&quot;: [&quot;.github/workflows/my-tool-*.yml&quot;],
+  &quot;command&quot;: [&quot;.vendored/pkg/my-tool/my-tool&quot;, &quot;generate&quot;]
 }
 </code></pre>
-<p><code>$schema</code> is required: a file without it is not installed, and a warning says so. That is also what happens to the format
-before git-vendored 0.13.0, <code>{"fields": {...}}</code>. To move one, put each field under <code>properties</code>, and the names of those
-with <code>"required": true</code> in the list <code>required</code>. <a href="../../git-docs/docs/site.html#a-schema-on-the-site">git-docs</a> shows the
-same file as the reference of your config.</p>
-<p>A tool reads its settings from <code>.vendored/configs/&lt;vendor&gt;.json</code>, and keeps its data outside <code>.vendored/</code>.</p>
+<p>It is the one program of a vendor that an install runs:</p>
+<ul>
+<li>in a copy of the repository, after the vendor's files are copied: every file git does not ignore, git's list of the
+  tracked files and the address of <code>origin</code>, but no history;</li>
+<li>without a shell, and without the caller's environment but for the path, the home directory and the locale. A token is
+  not in it, under any name.</li>
+</ul>
+<p>The files it wrote are taken from the copy. When it fails, or changes a file outside <code>paths</code>, nothing is installed and
+the repository is as it was.</p>
 <h2 id="jobs-for-git-cicd">Jobs for git-cicd</h2>
 <p>A vendor can ship jobs a repository takes into <a href="../../git-cicd/README.html">git-cicd</a> with an include line. Install them as
-<code>$VENDOR_INSTALL_DIR/jobs.json</code>, with the scripts they run beside it. <a href="../../git-cicd/docs/shipping-a-job.html">Shipping a
+<code>.vendored/pkg/&lt;vendor&gt;/jobs.json</code>, with the scripts they run beside it. <a href="../../git-cicd/docs/shipping-a-job.html">Shipping a
 job</a> has the rules.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-vendored 0.15.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.16.0</span></footer>
 </div>
 </body>
 </html>

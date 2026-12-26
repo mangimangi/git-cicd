@@ -56,14 +56,17 @@ options:
                         applies to latest
 
 FILES
-  .vendored/config.json
-      the vendor list of older installs: refused when it lists vendors
   .vendored/configs/&lt;vendor&gt;.json
       the repository's config of a vendor; written on a first install
   .vendored/manifests/&lt;vendor&gt;.{version,commit,files,registry,schema}
       what is installed, from where and which files: read and rewritten
   .vendored/pkg/&lt;vendor&gt;/, .vendored/install, check, remove, audit
-      the vendor's files, as its install.sh writes them
+      the vendors' files
+  install.json
+      what the vendor installs, read from its repository at the version, with
+      the files it names; the only program of a vendor that is run is the
+      command of its `generates`, in a copy of the repository and without a
+      token
   .github/workflows/
       regenerated with git-cicd generate when .vendored/configs/git-cicd.json
       is there
@@ -89,8 +92,6 @@ options:
   --staged     Check staged files only
 
 FILES
-  .vendored/config.json
-      the vendor list, read at the head and at the base
   .vendored/manifests/&lt;vendor&gt;.registry
       a vendor's protected and allowed paths and install branch, read at
       the base (at the head for a vendor new on the branch)
@@ -119,8 +120,6 @@ options:
               pull request into the current branch (implies --force)
 
 FILES
-  .vendored/config.json
-      the vendor list; the vendor's entry is removed
   .vendored/configs/&lt;vendor&gt;.json
       the vendor's config, removed
   .vendored/manifests/&lt;vendor&gt;.*
@@ -139,14 +138,17 @@ EXIT STATUS
 <h2 id="audit">audit</h2>
 <pre><code class="language-text">usage: audit [-h]
        audit docs DIRECTORY
+       audit install-doc FILE DIRECTORY
 
 Check each installed vendor's config against the schema it installed:
 required fields, unknown fields, a field in the wrong vendor's config, and
 basic types. Advisory: warnings do not fail. Run from the repository's root.
 
-With docs, write a document of git-vendored's commands instead. It is Markdown,
-with a name and a description at its start, in the form git-docs takes. The same
-input gives the same bytes.
+With docs, write a document of git-vendored's commands instead; with
+install-doc, one of what FILE, a vendor's install.json, installs: its files,
+its config, its registry and what it generates. FILE is all it reads. A
+document is Markdown, with a name and a description at its start, in the form
+git-docs takes. The same input gives the same bytes.
 
 options:
   -h, --help  show this help message and exit
@@ -156,16 +158,18 @@ FILES
       each installed vendor's config schema, a JSON Schema
   .vendored/configs/&lt;vendor&gt;.json
       each vendor's config, checked against its schema
+  FILE
+      install-doc: read. The vendor is named by the directory that holds it
   DIRECTORY
-      docs: written, &lt;slug&gt;.md for each document, made when it is not there; a
-      document of the same name is replaced
+      docs, install-doc: written, &lt;slug&gt;.md for each document, made when it is
+      not there; a document of the same name is replaced
 
 EXIT STATUS
   0  no errors (warnings are OK), or the documents were written
   1  errors: a required field missing, a type mismatch, or a schema that is
      not a JSON Schema
-  2  an argument that is not one of the above, or docs: the documents cannot
-     be written
+  2  an argument that is not one of the above, a FILE that is no
+     install.json, or a document that cannot be written
 </code></pre>
 <h2 id="update-vendored-workspace">update-vendored-workspace</h2>
 <pre><code class="language-text">Start update-vendored in every repository of a workspace that needs it.
@@ -241,10 +245,9 @@ options:
 
 FILES
   (none in this repository)
-      the vendor's tags, and its install.sh (&lt;package&gt;/install.sh for a
-      package) at the version's tag, are read through git into a temporary
-      directory, removed afterwards; install.sh is run there as a dry run
-      and must write its manifest
+      the vendor's tags, and its install.json (&lt;package&gt;/install.json for a
+      package) with the files it names at the version's tag, are read through
+      git into a temporary directory, removed afterwards
 
 EXIT STATUS
   0  every check passed
@@ -253,7 +256,7 @@ EXIT STATUS
 </code></pre>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-vendored 0.15.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.16.0</span></footer>
 </div>
 </body>
 </html>

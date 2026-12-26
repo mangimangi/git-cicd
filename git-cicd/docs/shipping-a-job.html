@@ -65,22 +65,20 @@ one, each with its reason.</p>
 </ul>
 <h2 id="installing-it">Installing it</h2>
 <ul>
-<li><strong>The installer copies from the checkout with the helper library</strong> (<a href="../../git-vendored/docs/writing-a-vendor.html">Writing a
-  vendor</a>): <code>jobs.json</code>, each step file and <code>setup</code>. The library lists each
-  file in the manifest, and a file that is not listed is neither protected nor updated.</li>
-<li><strong>It ships the registry block</strong>, the <code>_vendor</code> key of the config it writes. The block names the package, its install
-  branch and what is protected, so the job's files change only by an update.</li>
+<li><strong><code>install.json</code> names each file</strong> (<a href="../../git-vendored/docs/writing-a-vendor.html">Writing a vendor</a>): <code>jobs.json</code>,
+  each step file and <code>setup</code>, the last two with <code>executable</code>. What it does not name is not installed.</li>
+<li><strong>The files are protected</strong>, being under <code>.vendored/pkg/&lt;tool&gt;/</code>: they change only by an update.</li>
 </ul>
 <h2 id="proving-it">Proving it</h2>
 <ol>
-<li><code>git-vendored/check-vendor-contract &lt;repo&gt;[:&lt;package&gt;]</code> checks the installer and what it lists.</li>
+<li><code>git-vendored/check-vendor-contract &lt;repo&gt;[:&lt;package&gt;]</code> checks <code>install.json</code> and what it names.</li>
 <li>A test installs the package into an empty repository and writes a config whose include line takes the job. There
    <code>git-cicd validate</code>, <code>generate</code> and <code>verify</code> pass. git-docs's
    <span>test_install.py</span> does this.</li>
 </ol>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-cicd 0.28.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-cicd 0.29.0</span></footer>
 </div>
 </body>
 </html>
