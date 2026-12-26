@@ -9,6 +9,14 @@ Usage:
     python3 .vendored/install <url|owner/repo|vendor|all> [--version <version>]
                               [--force] [--pr] [--name <name>]
                               [--allow-labelled]
+    python3 .vendored/install docs <directory>
+    python3 .vendored/install install-doc <install.json> <directory>
+    python3 .vendored/install check-vendor-contract <url|owner/repo>
+                              [--version <version>]
+
+    The last three install nothing: they write git-vendored's own documents,
+    and check a vendor as an install would read it (the section "Commands that
+    install nothing").
 
     A vendor is named by a URL git can fetch (https://, ssh://,
     git@host:path, file://) or the owner/repo shorthand (a repository
@@ -90,7 +98,8 @@ The file reads in the order a run goes: the constants and the host, the
 command line, what is installed, how a vendor's source is read and its
 version chosen, the handover, then what a vendor's install.json says, its
 generated files, one vendor's install, git-cicd's workflows, the output and
-the pull request, and last the run that calls them.
+the pull request, the commands that install nothing, and last the run that
+calls them.
 """
 
 import argparse
@@ -144,6 +153,8 @@ token_forms = common.token_forms
 redact = common.redact
 parse_version = common.parse_version
 UsageError = common.UsageError
+md_code = common.md_code
+md_table = common.md_table
 
 
 CONFIGS_DIR = ".vendored/configs"
@@ -311,44 +322,78 @@ ALLOW_WORKFLOW_TOKEN_FLAG = "--allow-workflow-token"
 ALLOW_LABELLED_FLAG = "--allow-labelled"
 
 
-def help_epilog():
-    """The end of --help: what install reads and writes, its exit codes."""
-    return f"""\
-FILES
-  .vendored/configs/<vendor>.json
-      the repository's config of a vendor; written on a first install
-  .vendored/manifests/<vendor>.{{version,commit,files,registry,schema}}
-      what is installed, from where and which files: read and rewritten
-  .vendored/pkg/<vendor>/, .vendored/install, check, remove, audit
-      the vendors' files
-  install.json
-      what the vendor installs, read from its repository at the version, with
-      the files it names; the only program of a vendor that is run is the
-      command of its `generates`, in a copy of the repository and without a
-      token
-  {shown_workflows()}
-      regenerated with git-cicd generate when .vendored/configs/git-cicd.json
-      is there
-  release-labels.json
-      the vendor's labels, read through git from its repository; a defect
-      or eol label rules a version out
+HELP_EXIT = {
+    "install": [
+        (0, "installed, already current, or listed"),
+        (1, "refused or failed: an unknown or unreadable vendor, a version a "
+            "label rules out, a failed install, push or pull request"),
+        (2, "the command line is wrong, --pr is asked for in a repository "
+            "whose host has no adapter, or a file git-vendored is installed "
+            "with is missing or broken")],
+    "docs": [
+        (0, "the document was written"),
+        (2, "the command line is wrong, a command's --help failed, or the "
+            "document cannot be written")],
+    "install-doc": [
+        (0, "the document was written"),
+        (2, "the command line is wrong, FILE is no install.json, or the "
+            "document cannot be written")],
+    "check-vendor-contract": [
+        (0, "every check passed"),
+        (1, "a check failed"),
+        (2, "the command line is wrong, or a file git-vendored is installed "
+            "with is missing or broken")],
+}
 
-EXIT STATUS
-  0  installed, already current, or listed
-  1  refused or failed: an unknown or unreadable vendor, a version a label
-     rules out, a failed install, push or pull request
-  2  the command line is wrong, --pr is asked for in a repository whose host
-     has no adapter, or a file git-vendored is installed with is missing or
-     broken
-"""
+
+def help_epilog(command="install"):
+    """The end of a command's --help: what it reads and writes, its exit
+    codes."""
+    written = ("DIRECTORY", "written: <slug>.md, the directory made when it "
+               "is not there; a document of the same name is replaced")
+    return common.help_epilog(command, {
+        "install": [
+            (".vendored/configs/<vendor>.json",
+             "the repository's config of a vendor; written on a first "
+             "install"),
+            (".vendored/manifests/<vendor>.{version,commit,files,registry}",
+             "what is installed, from where and which files: read and "
+             "rewritten"),
+            (".vendored/pkg/<vendor>/, .vendored/install, check, remove",
+             "the vendors' files"),
+            ("install.json",
+             "what the vendor installs, read from its repository at the "
+             "version, with the files it names; the only program of a vendor "
+             "that is run is the command of its `generates`, in a copy of the "
+             "repository and without a token"),
+            (shown_workflows(),
+             "regenerated with git-cicd generate when "
+             ".vendored/configs/git-cicd.json is there"),
+            ("release-labels.json",
+             "the vendor's labels, read through git from its repository; a "
+             "defect or eol label rules a version out")],
+        "docs": [written],
+        "install-doc": [
+            ("FILE", "read. The vendor is named by the directory that holds "
+                     "it"), written],
+        "check-vendor-contract": [
+            ("(none in this repository)",
+             "the vendor's tags, and its install.json "
+             "(<package>/install.json for a package) with the files it names "
+             "at the version's tag, are read through git into a temporary "
+             "directory, removed afterwards")],
+    }, HELP_EXIT)
 
 
 def argument_parser():
     """The parser of install's command line."""
     parser = argparse.ArgumentParser(
-        description="Install or update vendored tools",
+        description="Install or update vendored tools. Three more commands "
+                    "install nothing and have a --help of their own: `install "
+                    "docs` and `install install-doc` write documents, "
+                    "`install check-vendor-contract` checks a vendor.",
         epilog=help_epilog(),
-        formatter_class=argparse.RawDescriptionHelpFormatter,
+        formatter_class=common.HelpFormatter,
     )
     parser.add_argument(
         "target", nargs="?", default=None,
@@ -1878,7 +1923,7 @@ def _read_bytes(path):
 # makes all of it or none.
 
 INSTALL_JSON = "install.json"
-COMMANDS = ("install", "check", "remove", "audit")
+COMMANDS = ("install", "check", "remove")
 JSON_TYPES = {"object": dict, "array": list, "string": str, "boolean": bool}
 HOW_TO_WRITE = "git-vendored's docs/writing-a-vendor.md says how"
 
@@ -2336,8 +2381,8 @@ def no_longer_shipped(vendor_name, shipped):
 
 
 def install_from(checkout, vendor_name, registry, resolved, token):
-    """Install a fetched vendor: its files, config, schema, registry, what is
-    recorded of it and what it generates, all or nothing.
+    """Install a fetched vendor: its files, config, registry, what is recorded
+    of it and what it generates, all or nothing.
 
     `registry` names its repo and package and holds the repository-owned
     fields, which are kept; the others become those install.json gives.
@@ -2348,31 +2393,26 @@ def install_from(checkout, vendor_name, registry, resolved, token):
     shipped, files = read_vendor(checkout, repo, package, vendor_name, token)
     changes, mode = dict(files), file_mode(False)
 
-    def shipped_text(key):
-        path = shipped.get("config", {}).get(key)
-        return path and _read_bytes(vendor_source(checkout, package, path))
-
     config = f"{CONFIGS_DIR}/{vendor_name}.json"
     new_config = not os.path.lexists(config)
     if new_config:
-        changes[config] = (shipped_text("template") or b"{}\n", mode)
-    schema = shipped_text("schema")
-    changes[manifest_path(vendor_name, "schema")] = schema and (schema, mode)
+        template = shipped.get("config", {}).get("template")
+        changes[config] = (template and _read_bytes(vendor_source(
+            checkout, package, template)) or b"{}\n", mode)
+    changes[manifest_path(vendor_name, "schema")] = None    # until 0.19
     in_force = {key: registry[key] for key in ("repo", "package")
                 if registry.get(key)}
     in_force.update(shipped["registry"])
     in_force.update((key, registry[key]) for key in sorted(REPO_OWNED_FIELDS)
                     if key in registry)
-    listed = sorted([*files, *([manifest_path(vendor_name, "schema")]
-                               if schema else [])])
     for kind, text in (
             ("registry", json.dumps(in_force, indent=2)),
-            ("files", "\n".join(listed)),
+            ("files", "\n".join(sorted(files))),
             ("version", recorded_version(resolved)),
             ("commit", resolved.commit)):
         changes[manifest_path(vendor_name, kind)] = (f"{text}\n".encode(),
                                                      mode)
-    gone = no_longer_shipped(vendor_name, listed)
+    gone = no_longer_shipped(vendor_name, files)
     changes.update(dict.fromkeys(gone))
     try:
         if "generates" in shipped:
@@ -2393,15 +2433,20 @@ def install_from(checkout, vendor_name, registry, resolved, token):
     return in_force
 
 
-def drop_missing_from_manifest(vendor_name):
-    """Rewrite a vendor's manifest without the listed files that are gone.
+def tidy_manifest(vendor_name):
+    """Leave of a vendor that is not installed again what an install would.
 
-    For an install that leaves the manifest as it was, the vendor already
-    being at the version: a file the repository deleted, such as a workflow, is taken out, so the manifest lists only
-    files that are there, as after an install that writes it. Nothing is
-    reinstalled. One line names the files dropped; with none missing nothing
-    is written or printed.
+    For a vendor that is at its version already. The copy of its config's
+    schema, which an install up to 0.19 made and nothing reads, is deleted. A
+    listed file that is gone, such as a workflow the repository deleted, is
+    taken out of the manifest, so that it lists only files that are there.
+    Nothing is reinstalled. A line says what was done; when there is nothing
+    to do, nothing is written or printed.
     """
+    schema = manifest_path(vendor_name, "schema")
+    if os.path.lexists(schema):
+        os.remove(schema)
+        print(f"{vendor_name}: removed {schema} (no longer used)")
     files = read_manifest(vendor_name)
     if not files:
         return
@@ -2527,7 +2572,7 @@ def install_existing_vendor(vendor_name, vendor_config, requested_version,
             f"latest of {vendor_git_url(repo)} is {shown}; not installed: "
             "an update to latest never goes down a version (name it with "
             "--version to install it)")
-        drop_missing_from_manifest(vendor_name)
+        tidy_manifest(vendor_name)
         return _result(vendor_name, current_version, resolved, False)
 
     if resolved.override:
@@ -2546,7 +2591,7 @@ def install_existing_vendor(vendor_name, vendor_config, requested_version,
 
     if current and not force:
         print(f"{vendor_name}: already at {at}, skipping")
-        drop_missing_from_manifest(vendor_name)
+        tidy_manifest(vendor_name)
         return _result(vendor_name, current_version or "none", resolved,
                        False)
 
@@ -3077,6 +3122,259 @@ def create_pull_request(results, base, skipped=None, regen_failure=None):
     return pr_url
 
 
+# ── Commands that install nothing ─────────────────────────────────────────
+#
+# `install <command> ...`: the documents of git-vendored, and the check of a
+# vendor. They change nothing in the repository they are run in, and the two
+# that write documents read no token and no network.
+#
+# They stay out of the handover's way. One is meant only by the first argument,
+# where a run that is handed over has `all`, git-vendored's name or its address
+# (or an option); and with GIT_VENDORED_HANDOVER set none is looked for.
+
+def asked_command(argv):
+    """The command of this section `argv` asks for, or None for an install. A
+    vendor that is registered under such a name is still updated by it, alone
+    or with options; the command has an argument next."""
+    if os.environ.get(HANDOVER_ENV) or argv[:1] not in [
+            [name] for name in INSTALLS_NOTHING]:
+        return None
+    alone = len(argv) == 1 or argv[1].startswith("-")
+    return None if alone and os.path.isfile(
+        manifest_path(argv[0], "registry")) else argv[0]
+
+
+def run_command(argv):
+    """Do what a command of this section is asked for and exit; return when
+    `argv` asks for an install."""
+    command = asked_command(argv)
+    if command is None:
+        return
+    does, description, arguments = INSTALLS_NOTHING[command]
+    parser = argparse.ArgumentParser(
+        prog=f"install {command}", description=description,
+        epilog=help_epilog(command), formatter_class=common.HelpFormatter)
+    for name, options in arguments.items():
+        parser.add_argument(name, **options)
+    args = parser.parse_args(argv[1:])
+    try:
+        sys.exit(does(**vars(args)))
+    except UsageError as e:
+        stop(e)
+
+
+def write_page(directory, slug, name, description, body):
+    """Write one document; UsageError when it cannot be."""
+    try:
+        common.write_document(directory, slug, name, description, body)
+    except OSError as e:
+        path = os.path.join(directory, f"{slug}.md")
+        raise UsageError(f"cannot write {path}: {e.strerror}") from None
+
+
+def documented_commands():
+    """[(name, its command line)] of git-vendored's commands: this one with
+    those of this section, the others beside it, then every other Python
+    program of the package, which an install puts under pkg/git-vendored/."""
+    here = os.path.dirname(os.path.realpath(__file__))
+    found = {"install": ["install"], **{f"install {name}": ["install", name]
+                                        for name in INSTALLS_NOTHING},
+             **{name: [name] for name in COMMANDS[1:]}}
+    package = os.path.join("pkg", GIT_VENDORED)
+    if not os.path.isdir(os.path.join(here, package)):
+        package = ""
+    for name in sorted(os.listdir(os.path.join(here, package))):
+        path = os.path.join(package, name)
+        if name not in found and (_read_bytes(os.path.join(
+                here, path)) or b"").startswith(b"#!/usr/bin/env python3\n"):
+            found[name] = [path]
+    return [(name, [os.path.join(here, program), *command])
+            for name, (program, *command) in found.items()]
+
+
+def write_docs(directory):
+    """Write the reference of the commands. Each --help is laid out for 80
+    columns and without colours, whatever the terminal is."""
+    env = dict(os.environ, COLUMNS="80", NO_COLOR="1", PYTHON_COLORS="0")
+    text = ""
+    for name, command in documented_commands():
+        run = subprocess.run([sys.executable, *command, "--help"], env=env,
+                             capture_output=True, text=True)
+        if run.returncode != 0:
+            raise UsageError(f"{shlex.join(command)} --help failed: "
+                             f"{run.stderr.strip()}")
+        text += f"\n## {name}\n\n```text\n{run.stdout.rstrip()}\n```\n"
+    write_page(directory, "git-vendored-commands", "git-vendored commands",
+               "The --help of every command: options, files and exit status.",
+               text)
+
+
+def install_doc(shipped, vendor):
+    """What an install.json installs, as Markdown; a field left out is said
+    to be, and its default is the schema's to say."""
+    def codes(values):
+        return ", ".join(map(md_code, values)) or "none"
+
+    registry = shipped.get("registry", {})
+    config = shipped.get("config", {})
+    generates = shipped.get("generates")
+    default = "the default of the format"
+    body = ("\nWhat an install of it writes into a repository, as its "
+            "`install.json` says.\n\n## Files\n\n" + md_table(
+                ["From", "To", "Executable"],
+                [[md_code(f["from"]), md_code(f["to"]),
+                  "yes" if f.get("executable") else "no"]
+                 for f in shipped["files"]]))
+    body += "\n## Config\n\n" + md_table(["What", "Value"], [
+        ["Made when there is none", md_code(f".vendored/configs/{vendor}.json")],
+        ["From", md_code(config["template"]) if "template" in config
+         else "nothing: it is `{}`"],
+        ["Its schema", md_code(config["schema"]) if "schema" in config
+         else "none"]])
+    body += "\n## Registry\n\n" + md_table(["What", "Value"], [
+        ["Install branch", md_code(registry["install_branch"])
+         if "install_branch" in registry else default],
+        ["The repository may edit", codes(registry["allowed"])
+         if "allowed" in registry else default]])
+    body += "\n## Generated files\n\n"
+    if generates:
+        body += md_table(["What", "Value"], [
+            ["Paths", codes(generates["paths"])],
+            ["Command", md_code(shlex.join(generates["command"]))]])
+    else:
+        body += "None.\n"
+    return body
+
+
+def write_install_doc(file, directory):
+    """Write the document of one install.json, which is all that is read."""
+    vendor = os.path.basename(os.path.dirname(os.path.abspath(file)))
+    try:
+        with open(file, encoding="utf-8") as f:
+            body = install_doc(json.load(f), vendor)
+    except (OSError, ValueError) as e:
+        raise UsageError(f"cannot read {file}: {e}") from None
+    except (AttributeError, KeyError, TypeError):
+        raise UsageError(f"{file} is no install.json (install.schema says "
+                         "what one is)") from None
+    slug = re.sub(r"[^A-Za-z0-9]+", "-", vendor).strip("-") or "vendor"
+    write_page(directory, f"{slug}-install", f"What {vendor} installs",
+               "Its files, config, registry and generated files.", body)
+
+
+def check_vendor_contract(address, version="latest"):
+    """Check whether a vendor can be installed, by an install's own steps up to
+    the first that writes; the exit code. One line for each check, and labels
+    and overrides aside: what is checked is the vendor, not whether a version
+    of it is ruled out.
+    """
+    require_adapters()
+    try:
+        repo, package = parse_address(address)
+    except AddressError as e:
+        print(hide(f"\nInvalid vendor address: {e}"))
+        return 1
+    print(hide(f"\nValidating vendor contract: {address}\n"))
+    checks = []
+
+    def check(what, *problems, held=None):
+        """Print one check: failed when there are problems."""
+        checks.append(not problems)
+        print(hide(f"  [FAIL] {what} -- {'; '.join(problems)}" if problems
+                   else f"  [PASS] {what}" + (f" ({held})" if held else "")))
+        return not problems
+
+    check_steps(repo, package, version, check)
+    failed = checks.count(False)
+    print(f"\nResult: FAIL ({failed}/{len(checks)} checks failed)" if failed
+          else f"\nResult: PASS ({len(checks)}/{len(checks)} checks passed)")
+    return 1 if failed else 0
+
+
+def check_steps(repo, package, version, check):
+    """The checks of a vendor in the order of an install, up to one without
+    which the next cannot be made."""
+    # Whether the vendor is private is not known: as one, then as a public one.
+    token = read_token() or public_token(repo)
+    try:
+        tags, why = ls_remote(repo, token)
+    except UsageError as e:     # a token, for a host without an adapter
+        tags, why = None, str(e)
+    if tags is None:
+        why = " ".join(why.split())
+        check("Repo exists", f"cannot access {repo}" + (why and f": {why}"))
+        return
+    check("Repo exists")
+
+    requested = bare_version(version)
+    choice = choose_version(tags, {}, requested, package_prefix(package))
+    if choice.problem:
+        why = (f"no tag for {requested}" if choice.problem == "no-tag"
+               else "no version tags found")
+        check("Version resolvable", why + (
+            f" in the series {package}/vX.Y.Z" if package else ""))
+        return
+    check("Version resolvable", held=choice.version)
+
+    path = install_json_path(package)
+    with contextlib.ExitStack() as stack:
+        try:
+            checkout = stack.enter_context(
+                fetch_vendor(repo, choice.tag, token, choice.commit))
+        except SystemExit:      # it has said why
+            checkout = None
+        if not checkout or not os.path.isfile(os.path.join(checkout, path)):
+            check("install.json exists", f"no {path}")
+            return
+        check("install.json exists", held=path)
+        vendor = vendor_name_for(repo, package)
+        shipped, errors = read_install_json(checkout, package, vendor)
+        if not check("install.json matches its schema", *errors):
+            return
+        files, problems = vendor_files(checkout, package, vendor, shipped)
+        for about, what, held in (
+                ("from", "Every `from` exists",
+                 f"{len(shipped['files'])} entries"),
+                ("to", "Every `to` is permitted", f"{len(files)} files"),
+                ("config", "Its config is valid", None),
+                ("generates", "What it generates is within the limits",
+                 None)):
+            if held or about in shipped:
+                check(what, *(text for kind, text in problems
+                              if kind == about), held=held)
+
+
+_DIRECTORY = {"directory": {"metavar": "DIRECTORY",
+                            "help": "where the document is written"}}
+# name -> (what does it, its --help's first lines, its arguments)
+INSTALLS_NOTHING = {
+    "docs": (
+        write_docs,
+        "Write a document of git-vendored's commands, from the --help of each. "
+        "It is Markdown, with a name and a description at its start, in the "
+        "form git-docs takes. The same version gives the same bytes.",
+        _DIRECTORY),
+    "install-doc": (
+        write_install_doc,
+        "Write a document of what FILE, a vendor's install.json, installs: "
+        "its files, its config, its registry and what it generates. FILE is "
+        "all it reads. The document is Markdown, in the form git-docs takes; "
+        "the same input gives the same bytes.",
+        {"file": {"metavar": "FILE", "help": "a vendor's install.json"},
+         **_DIRECTORY}),
+    "check-vendor-contract": (
+        check_vendor_contract,
+        "Check whether a vendor can be installed: it has a version tag, and "
+        "an install.json that can be followed. The vendor is read as an "
+        "install reads it; nothing is written and nothing of it is run.",
+        {"address": {"help": "the vendor: a git URL, or owner/repo for "
+                             f"{SHORTHAND_HOST}; either with :package for a "
+                             "package"},
+         "--version": {"default": "latest",
+                       "help": "the version to check (default: latest)"}}),
+}
+
+
 # ── The run ───────────────────────────────────────────────────────────────
 #
 # What the command line asked for, from its first check to its exit code.
@@ -3259,6 +3557,7 @@ def main():
 
 if __name__ == "__main__":
     common.hide_output(hide)
+    run_command(sys.argv[1:])
     require_adapters()
     handover()
     main()

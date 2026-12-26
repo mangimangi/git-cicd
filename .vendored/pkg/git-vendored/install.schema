@@ -57,7 +57,7 @@
           "examples": ["templates/config.json"]
         },
         "schema": {
-          "description": "The JSON Schema of the config at the vendor, which `.vendored/audit` checks the config with.",
+          "description": "The JSON Schema of the config at the vendor. It is not copied into the repository. An install refuses a file that is no JSON Schema, and the document `.vendored/install install-doc` writes names it.",
           "type": "string",
           "minLength": 1,
           "examples": ["templates/config.schema"]

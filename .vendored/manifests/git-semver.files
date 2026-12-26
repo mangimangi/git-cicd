@@ -1,4 +1,3 @@
-.vendored/manifests/git-semver.schema
 .vendored/pkg/git-semver/common.py
 .vendored/pkg/git-semver/git-host.requires.json
 .vendored/pkg/git-semver/git-semver
