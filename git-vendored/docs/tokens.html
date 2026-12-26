@@ -57,7 +57,7 @@
 <li>A <strong>private</strong> vendor (<code>"private": true</code>): <code>CICD_READ_TOKEN</code>, else <code>CICD_WRITE_TOKEN</code>.</li>
 <li>A <strong>public</strong> one: <code>GITHUB_TOKEN</code>, else <code>GH_TOKEN</code>, else none.</li>
 </ul>
-<p>Everything that reads a vendor keeps this order. <code>check-vendor-contract</code>, which cannot know whether a repository is
+<p>Everything that reads a vendor keeps this order. <code>install check-vendor-contract</code>, which cannot know whether a repository is
 private, tries the private order and then the public one. No program of a vendor is given a token.
 When the host refuses the token, the read is tried once with git's own credentials.</p>
 <h2 id="why-the-write-token">Why the write token</h2>
@@ -85,7 +85,7 @@ form a token takes in git, the pull request with its auto-merge and the author o
 runs are enabled, for the jobs that run on a schedule.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-vendored 0.19.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.20.0</span></footer>
 </div>
 </body>
 </html>

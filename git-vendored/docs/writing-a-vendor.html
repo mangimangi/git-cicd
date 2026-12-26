@@ -45,16 +45,70 @@ field, also as a page of the <span>documentation site</span>.</p>
 <h2 id="2-tag-a-version">2. Tag a version</h2>
 <p>The versions are the tags <code>vX.Y.Z</code>. The newest is the highest number. Other tags are ignored, also <code>v1.2</code>,
 <code>v1.2.3.4</code> and one with a leading zero, <code>v01.2.3</code>.</p>
-<p><code>git-vendored/check-vendor-contract &lt;repo&gt;</code>, in the repository of git-vendored, checks a tagged version without
-installing it.</p>
+<h2 id="3-check-it">3. Check it</h2>
+<pre><code class="language-bash">.vendored/install check-vendor-contract owner/my-tool                    # the newest version
+.vendored/install check-vendor-contract owner/my-tool --version 1.2.0    # one version
+.vendored/install check-vendor-contract owner/suite:my-tool              # a package
+</code></pre>
+<p>It reads the vendor as an install does, any address an install takes, and stops before the first thing an install would
+write. No program of the vendor is run. Each line of its output is one check:</p>
+<table>
+<thead>
+<tr>
+<td>Check</td>
+<td>What it asks</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Repo exists</td>
+<td>git can read the repository</td>
+</tr>
+<tr>
+<td>Version resolvable</td>
+<td>it has a version tag, or one for the version named</td>
+</tr>
+<tr>
+<td><code>install.json</code> exists</td>
+<td>at that tag, at the root or in the package's directory</td>
+</tr>
+<tr>
+<td><code>install.json</code> matches its schema</td>
+<td><a href="../index.html#install-json"><code>install.schema</code></a> allows all of it</td>
+</tr>
+<tr>
+<td>Every <code>from</code> exists</td>
+<td>each is a file or a directory with files, not reached through a symlink</td>
+</tr>
+<tr>
+<td>Every <code>to</code> is permitted</td>
+<td>the vendor may write there, and no two entries write one file</td>
+</tr>
+<tr>
+<td>Its config is valid</td>
+<td><code>template</code> and <code>schema</code> are JSON objects, <code>schema</code> a JSON Schema</td>
+</tr>
+<tr>
+<td>What it generates is within the limits</td>
+<td><code>command</code> is an executable of <code>files</code>, <code>paths</code> are within <code>allowed</code></td>
+</tr>
+</tbody>
+</table>
+<p>The last two are asked of a vendor that has the field. The exit code is 0 when every check passed, 1 when one failed and
+2 for a wrong command line.</p>
+<p>It works from anywhere, also before you have a repository with git-vendored: from a clone of git-vendored's, run
+<code>git-vendored/templates/install check-vendor-contract &lt;address&gt;</code>. In a job, run it after the tag is pushed, with
+<code>CICD_READ_TOKEN</code> for a private vendor (<a href="tokens.html">Tokens</a>). It is not <code>.vendored/check</code>, which tells whether a branch
+of your repository changed an installed file (<a href="protection.html">Protection</a>).</p>
 <h2 id="several-vendors-in-one-repository">Several vendors in one repository</h2>
 <p>Each is a <strong>package</strong>, addressed <code>owner/repo:&lt;name&gt;</code>. It has <code>&lt;name&gt;/install.json</code>, whose <code>from</code> paths start in
 <code>&lt;name&gt;/</code>, and its own versions, the tags <code>&lt;name&gt;/vX.Y.Z</code>. A <code>from</code> that starts with <code>../</code> takes a file the packages
 share: each installs a copy of its own, from the version installed, and none reads another's.</p>
 <h2 id="the-configs-schema">The config's schema</h2>
-<p><code>config.schema</code> names a <span>JSON Schema</span>, with <code>$schema</code>, for
-<a href="layout.html#checking-the-configs"><code>.vendored/audit</code></a>. <a href="../../git-docs/docs/site.html#a-schema-on-the-site">git-docs</a> shows
-the same file as the reference of your config.</p>
+<p><code>config.schema</code> names a <span>JSON Schema</span>, with <code>$schema</code>. An install does not copy it, and checks
+no config with it: that is your tool's to do. It is refused when it is no JSON Schema, and named in the document
+<code>.vendored/install install-doc &lt;install.json&gt; &lt;directory&gt;</code> writes of what you install.
+<a href="../../git-docs/docs/site.html#a-schema-on-the-site">git-docs</a> shows the file as the reference of your config.</p>
 <h2 id="files-the-tool-generates">Files the tool generates</h2>
 <p>A tool that writes files from the repository's own, as git-cicd writes workflows from its config, names them and the
 command that writes them:</p>
@@ -79,7 +133,7 @@ the repository is as it was.</p>
 job</a> has the rules.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-vendored 0.19.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.20.0</span></footer>
 </div>
 </body>
 </html>

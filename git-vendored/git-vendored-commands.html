@@ -28,7 +28,9 @@
                [--allow-labelled]
                [target]
 
-Install or update vendored tools
+Install or update vendored tools. Three more commands install nothing and have
+a --help of their own: `install docs` and `install install-doc` write
+documents, `install check-vendor-contract` checks a vendor.
 
 positional arguments:
   target                git URL or owner/repo, either optionally :package (new
@@ -57,21 +59,21 @@ options:
 FILES
   .vendored/configs/&lt;vendor&gt;.json
       the repository's config of a vendor; written on a first install
-  .vendored/manifests/&lt;vendor&gt;.{version,commit,files,registry,schema}
+  .vendored/manifests/&lt;vendor&gt;.{version,commit,files,registry}
       what is installed, from where and which files: read and rewritten
-  .vendored/pkg/&lt;vendor&gt;/, .vendored/install, check, remove, audit
+  .vendored/pkg/&lt;vendor&gt;/, .vendored/install, check, remove
       the vendors' files
   install.json
-      what the vendor installs, read from its repository at the version, with
-      the files it names; the only program of a vendor that is run is the
-      command of its `generates`, in a copy of the repository and without a
-      token
+      what the vendor installs, read from its repository at the version,
+      with the files it names; the only program of a vendor that is run is
+      the command of its `generates`, in a copy of the repository and
+      without a token
   .github/workflows/
-      regenerated with git-cicd generate when .vendored/configs/git-cicd.json
-      is there
+      regenerated with git-cicd generate when
+      .vendored/configs/git-cicd.json is there
   release-labels.json
-      the vendor's labels, read through git from its repository; a defect
-      or eol label rules a version out
+      the vendor's labels, read through git from its repository; a defect or
+      eol label rules a version out
 
 EXIT STATUS
   0  installed, already current, or listed
@@ -80,6 +82,83 @@ EXIT STATUS
   2  the command line is wrong, --pr is asked for in a repository whose host
      has no adapter, or a file git-vendored is installed with is missing or
      broken
+</code></pre>
+<h2 id="install-docs">install docs</h2>
+<pre><code class="language-text">usage: install docs [-h] DIRECTORY
+
+Write a document of git-vendored's commands, from the --help of each. It is
+Markdown, with a name and a description at its start, in the form git-docs
+takes. The same version gives the same bytes.
+
+positional arguments:
+  DIRECTORY   where the document is written
+
+options:
+  -h, --help  show this help message and exit
+
+FILES
+  DIRECTORY
+      written: &lt;slug&gt;.md, the directory made when it is not there; a
+      document of the same name is replaced
+
+EXIT STATUS
+  0  the document was written
+  2  the command line is wrong, a command's --help failed, or the document
+     cannot be written
+</code></pre>
+<h2 id="install-install-doc">install install-doc</h2>
+<pre><code class="language-text">usage: install install-doc [-h] FILE DIRECTORY
+
+Write a document of what FILE, a vendor's install.json, installs: its files,
+its config, its registry and what it generates. FILE is all it reads. The
+document is Markdown, in the form git-docs takes; the same input gives the
+same bytes.
+
+positional arguments:
+  FILE        a vendor's install.json
+  DIRECTORY   where the document is written
+
+options:
+  -h, --help  show this help message and exit
+
+FILES
+  FILE
+      read. The vendor is named by the directory that holds it
+  DIRECTORY
+      written: &lt;slug&gt;.md, the directory made when it is not there; a
+      document of the same name is replaced
+
+EXIT STATUS
+  0  the document was written
+  2  the command line is wrong, FILE is no install.json, or the document
+     cannot be written
+</code></pre>
+<h2 id="install-check-vendor-contract">install check-vendor-contract</h2>
+<pre><code class="language-text">usage: install check-vendor-contract [-h] [--version VERSION] address
+
+Check whether a vendor can be installed: it has a version tag, and an
+install.json that can be followed. The vendor is read as an install reads it;
+nothing is written and nothing of it is run.
+
+positional arguments:
+  address            the vendor: a git URL, or owner/repo for github.com;
+                     either with :package for a package
+
+options:
+  -h, --help         show this help message and exit
+  --version VERSION  the version to check (default: latest)
+
+FILES
+  (none in this repository)
+      the vendor's tags, and its install.json (&lt;package&gt;/install.json for a
+      package) with the files it names at the version's tag, are read
+      through git into a temporary directory, removed afterwards
+
+EXIT STATUS
+  0  every check passed
+  1  a check failed
+  2  the command line is wrong, or a file git-vendored is installed with is
+     missing or broken
 </code></pre>
 <h2 id="check">check</h2>
 <pre><code class="language-text">usage: check [-h] [--base BASE] [--staged]
@@ -94,8 +173,8 @@ options:
 
 FILES
   .vendored/manifests/&lt;vendor&gt;.registry
-      a vendor's protected and allowed paths and install branch, read at
-      the base (at the head for a vendor new on the branch)
+      a vendor's protected and allowed paths and install branch, read at the
+      base (at the head for a vendor new on the branch)
   .vendored/manifests/&lt;vendor&gt;.files
       the files a vendor installed, read at the base for a removal
   &lt;changed files&gt;
@@ -104,7 +183,8 @@ FILES
 EXIT STATUS
   0  no protected file was changed (or there was nothing to check)
   1  a protected file was changed, or a removal is incomplete
-  2  the command line is wrong
+  2  the command line is wrong, or a file git-vendored is installed with is
+     missing or broken
 </code></pre>
 <h2 id="remove">remove</h2>
 <pre><code class="language-text">usage: remove [-h] [--force] [--pr] vendor
@@ -127,8 +207,8 @@ FILES
       the vendor's manifests, removed; &lt;vendor&gt;.files names the files to
       delete (a file another vendor's manifest lists is kept)
   .github/workflows/
-      regenerated with git-cicd generate when .vendored/configs/git-cicd.json
-      is there
+      regenerated with git-cicd generate when
+      .vendored/configs/git-cicd.json is there
 
 EXIT STATUS
   0  removed, or aborted at the prompt
@@ -137,42 +217,6 @@ EXIT STATUS
   2  the command line is wrong, --pr is asked for in a repository whose host
      has no adapter, or a file git-vendored is installed with is missing or
      broken
-</code></pre>
-<h2 id="audit">audit</h2>
-<pre><code class="language-text">usage: audit [-h]
-       audit docs DIRECTORY
-       audit install-doc FILE DIRECTORY
-
-Check each installed vendor's config against the schema it installed:
-required fields, unknown fields, a field in the wrong vendor's config, and
-basic types. Advisory: warnings do not fail. Run from the repository's root.
-
-With docs, write a document of git-vendored's commands instead; with
-install-doc, one of what FILE, a vendor's install.json, installs: its files,
-its config, its registry and what it generates. FILE is all it reads. A
-document is Markdown, with a name and a description at its start, in the form
-git-docs takes. The same input gives the same bytes.
-
-options:
-  -h, --help  show this help message and exit
-
-FILES
-  .vendored/manifests/&lt;vendor&gt;.schema
-      each installed vendor's config schema, a JSON Schema
-  .vendored/configs/&lt;vendor&gt;.json
-      each vendor's config, checked against its schema
-  FILE
-      install-doc: read. The vendor is named by the directory that holds it
-  DIRECTORY
-      docs, install-doc: written, &lt;slug&gt;.md for each document, made when it is
-      not there; a document of the same name is replaced
-
-EXIT STATUS
-  0  no errors (warnings are OK), or the documents were written
-  1  errors: a required field missing, a type mismatch, or a schema that is
-     not a JSON Schema
-  2  an argument that is not one of the above, a FILE that is no
-     install.json, or a document that cannot be written
 </code></pre>
 <h2 id="update-vendored-workspace">update-vendored-workspace</h2>
 <pre><code class="language-text">Start update-vendored in every repository of a workspace that needs it.
@@ -223,44 +267,19 @@ FILES
   .vendored/install
       the installed installer, loaded to choose the release to update to
   .vendored/manifests/&lt;vendor&gt;.version, &lt;vendor&gt;.registry
-      read through git from each repository's default branch (mode
-      outdated)
+      read through git from each repository's default branch (mode outdated)
   release-labels.json
       each vendor source's labels, read through git (mode outdated)
 
 EXIT STATUS
   0  every needed start succeeded, or nothing needed one
   1  a start failed (the repositories are named)
-  2  a usage error: an argument, a bad mode, a failed workspace list, or no
-     host adapter that can be used beside common.py
-</code></pre>
-<h2 id="check-vendor-contract">check-vendor-contract</h2>
-<pre><code class="language-text">usage: check-vendor-contract [-h] [--version VERSION] repo
-
-Check whether a repo implements the git-vendored vendor contract.
-
-positional arguments:
-  repo               Repo to validate: a git URL, or owner/repo for
-                     github.com; either with :package for a package
-
-options:
-  -h, --help         show this help message and exit
-  --version VERSION  Version to validate against (default: latest)
-
-FILES
-  (none in this repository)
-      the vendor's tags, and its install.json (&lt;package&gt;/install.json for a
-      package) with the files it names at the version's tag, are read through
-      git into a temporary directory, removed afterwards
-
-EXIT STATUS
-  0  every check passed
-  1  a check failed
-  2  the command line is wrong
+  2  a usage error: an argument, a bad mode, a failed workspace list, or a
+     file git-vendored is installed with is missing or broken
 </code></pre>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-vendored 0.19.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.20.0</span></footer>
 </div>
 </body>
 </html>

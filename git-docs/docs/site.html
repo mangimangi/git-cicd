@@ -72,7 +72,7 @@ description: &lt;a few words&gt;
 <li><strong>A program with a slash is a file of the repository; one without is looked up on the path.</strong> So a tool counts however
   it was installed: vendored, with a package manager, or your own script.</li>
 <li><strong>A tool can write its own reference</strong>, from its own source, so nothing about it is written twice. The four tools here
-  have a command <code>docs &lt;directory&gt;</code> that writes their commands (git-vendored's is <code>.vendored/audit docs</code>).</li>
+  have a command <code>docs &lt;directory&gt;</code> that writes their commands (git-vendored's is <code>.vendored/install docs</code>).</li>
 <li><strong>A renderer of a format takes the file and the directory</strong>, and reads that file and nothing else of the repository.
   git-cicd ships two, for the formats it owns: <code>git-cicd jobs-doc &lt;jobs file&gt; &lt;directory&gt;</code> and
   <code>git-cicd requires-doc &lt;git-host.requires.json&gt; &lt;directory&gt;</code>.</li>
@@ -146,7 +146,7 @@ say so and exit 2.</p>
 1.1). <span>SOURCES.md</span> says where each file is from.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-docs 0.7.2</span></footer>
+<footer><span>Built by git-docs build</span><span>git-docs 0.7.3</span></footer>
 </div>
 </body>
 </html>

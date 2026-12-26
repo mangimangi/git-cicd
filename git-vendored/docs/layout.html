@@ -22,14 +22,13 @@
 <p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-vendored</a> / docs/layout.md</p>
 <h1 id="what-is-installed">What is installed</h1>
 <pre><code class="language-text">.vendored/
-  install, check, remove, audit     the commands
+  install, check, remove            the commands
   configs/&lt;vendor&gt;.json             the vendor's settings: yours to edit
   pkg/&lt;vendor&gt;/                     the vendor's files
   manifests/&lt;vendor&gt;.files          the files it installed, one path per line
   manifests/&lt;vendor&gt;.version        the installed version
   manifests/&lt;vendor&gt;.commit         the commit of that version
   manifests/&lt;vendor&gt;.registry       where it comes from
-  manifests/&lt;vendor&gt;.schema         its config's schema, when it ships one
 </code></pre>
 <p>git-vendored's own files under <code>pkg/git-vendored/</code> are <a href="jobs.html">the jobs it ships</a> with their scripts,
 <code>install.schema</code>, the format of a vendor's <code>install.json</code>, <code>git-host.requires.json</code>, what it <a href="tokens.html#what-the-host-must-provide">requires of the
@@ -41,17 +40,11 @@ Everything but <code>configs/</code> is <a href="protection.html">protected</a>.
 <p>git-vendored installs nothing outside <code>.vendored/</code>. What runs an update or the check is <a href="jobs.html">a job</a> of git-cicd, or
 your own, calling the commands.</p>
 <p>Data a tool keeps, such as an issue tracker's records, is not under <code>.vendored/</code>; it stays where the tool puts it.</p>
-<h2 id="checking-the-configs">Checking the configs</h2>
-<pre><code class="language-bash">python3 .vendored/audit
-</code></pre>
-<p>compares the top level of every config with its vendor's schema. A missing required field or a wrong type is an error
-(exit 1); an unknown field, or one that belongs to another vendor, is a warning. A field whose type the schema leaves to
-<code>anyOf</code> or <code>oneOf</code> is not type-checked. What is inside a field is the vendor's own tool's to check.</p>
-<p>A schema that is no JSON Schema is an error too, since the config was not checked: update the vendor, or ask who
-publishes it (<a href="writing-a-vendor.html#the-configs-schema">the format</a>).</p>
+<p>An update from git-vendored 0.19 or older deletes <code>.vendored/audit</code>, and <code>manifests/&lt;vendor&gt;.schema</code> of every vendor the
+run names. Each tool checks its own config; its schema is at its publisher.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-vendored 0.19.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.20.0</span></footer>
 </div>
 </body>
 </html>
