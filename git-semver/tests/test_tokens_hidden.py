@@ -86,7 +86,8 @@ def test_an_error_that_ends_a_command(monkeypatch, capsys):
 
 
 def test_a_bump_that_cannot_be_pushed(fails, capsys):
-    clean(gs.push_refusal(TOKEN, "feature", "main", "a" * 40, None))
+    clean(gs.push_refusal(TOKEN, "feature", "main", "a" * 40, None,
+                          {"default_branch": "main"}))
     args = argparse.Namespace(source_branch="feature", target_branch="main")
     assert gs.push_fix([("root", "1.0.0", "1.0.1")], "a" * 40, args,
                        None, {}) is False

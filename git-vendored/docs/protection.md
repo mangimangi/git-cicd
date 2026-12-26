@@ -38,7 +38,7 @@ vendor lists stays.
 
 ## Path patterns
 
-`protected` and `allowed` match a whole path from the repository's root. `*` is any characters but `/`, `?` one of
+`allowed` matches a whole path from the repository's root. `*` is any characters but `/`, `?` one of
 them, `**` any number of directories: `dir/**` is everything under `dir`, and `docs/**/*.md` matches `docs/a.md` too.
 
 ## What it compares

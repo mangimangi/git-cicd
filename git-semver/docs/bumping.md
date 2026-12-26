@@ -15,7 +15,8 @@ and adds a changelog entry. It edits files and nothing else: commit them in the 
 [`release`](releasing.md) tags the version after the merge. `git-semver` stands for `.vendored/pkg/git-semver/git-semver`
 here.
 
-`git-semver check --since <commit>` only says whether a bump is needed: exit 0 when it is, 1 when not.
+A version is `X.Y.Z`, three numbers without leading zeros, as [Semantic Versioning](https://semver.org/#spec-item-2)
+says: `01.2.3` is refused.
 
 ## git-semver check-bump
 
@@ -47,7 +48,10 @@ fixed. By default nothing is written when the bump could not be pushed; the reas
 
 - `CICD_WRITE_TOKEN` is not set, as in a local run or a fork's pull request;
 - the source branch is unknown, not on `origin`, or has moved on;
-- the source branch is the target, `main` or `master`.
+- the source branch is the target or the default branch;
+- nobody says which branch is the default one: neither the config's
+  [`default_branch`](../templates/config.schema#/properties/default_branch) nor `origin`. The source branch may then be
+  it, so nothing is pushed.
 
 `"push_bump": false` in the config turns it off for every run; `git-semver check-bump --help` has the options for one.
 

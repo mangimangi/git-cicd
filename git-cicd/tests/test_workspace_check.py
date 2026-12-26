@@ -509,14 +509,36 @@ class TestConflicts:
 # ── Gathering ───────────────────────────────────────────────────────────────
 
 class TestGathering:
-    def test_glob_star_matches_within_one_segment(self):
-        assert git_cicd.glob_match(GLOB, REQ_PATH)
-        assert not git_cicd.glob_match(
-            GLOB, ".vendored/pkg/a/b/git-host.requires.json")
-        assert not git_cicd.glob_match(GLOB, "git-host.requires.json")
-        assert git_cicd.glob_match("git-host.requires.json",
-                                   "git-host.requires.json")
-        assert git_cicd.glob_match("/tools/?/x.json", "tools/a/x.json")
+    @pytest.mark.parametrize("glob,path,read", [
+        (GLOB, REQ_PATH, True),
+        (GLOB, ".vendored/pkg/a/b/git-host.requires.json", False),
+        (GLOB, "git-host.requires.json", False),
+        ("tools/?/x.json", "tools/a/x.json", True),
+        # other than up to 0.32
+        ("tools/**/x.json", "tools/a/b/x.json", True),
+        ("tools/**/x.json", "tools/x.json", True),
+        ("**", "tools/a/x.json", True),
+        ("tools/[ab]/x.json", "tools/a/x.json", False),
+        ("tools/[ab]/x.json", "tools/[ab]/x.json", True),
+        ("/tools/x.json", "tools/x.json", False),
+        ("tools/x.json/", "tools/x.json", False)])
+    def test_the_files_a_requirement_glob_reads(self, monkeypatch, glob, path,
+                                                read):
+        class Fetched:
+            def __init__(self, url):
+                pass
+
+            def paths(self):
+                return [path]
+
+            def read(self, path):
+                return json.dumps({"format": 1, "requirements": []})
+
+            def close(self):
+                pass
+        monkeypatch.setattr(git_cicd, "Fetched", Fetched)
+        found, errors = git_cicd.gather(git_cicd.Repository("r", "u"), [glob])
+        assert len(found) + len(errors) == read
 
     def test_gathers_matching_files_only_from_the_default_branch(
             self, capsys, workspace, repo, host, make_source):

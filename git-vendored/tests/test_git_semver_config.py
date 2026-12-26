@@ -36,7 +36,8 @@ def _load_matches_pattern():
     module = importlib.util.module_from_spec(spec)
     sys.modules["git_semver_bin"] = module
     spec.loader.exec_module(module)
-    return module.matches_pattern
+    return lambda path, pattern: bool(
+        module.check_files_changed([path], [pattern]))
 
 
 matches_pattern = _load_matches_pattern()

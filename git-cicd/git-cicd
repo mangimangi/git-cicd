@@ -32,7 +32,6 @@ Subcommands:
 import argparse
 import collections
 import difflib
-import fnmatch
 import inspect
 import itertools
 import json
@@ -3681,7 +3680,7 @@ def read_fact(adapter, repository, fact, scope):
     try:
         value, why = adapter["read_fact"](
             repository.url, fact, scope,
-            (READ_TOKEN_ENV, platform_token(READ_TOKEN_ENV)), glob_match)
+            (READ_TOKEN_ENV, platform_token(READ_TOKEN_ENV)), matches)
         return value if why is None else Unknown(hide(why))
     except Exception as exc:  # an adapter's failure is an unknown, not a crash
         return Unknown(hide(f"the host adapter failed: {exc}"))
@@ -3702,16 +3701,6 @@ case "$1" in
     *) printf '%s\\n' "$CICD_READ_TOKEN" ;;
 esac
 """
-
-
-def glob_match(pattern, path):
-    """Whether a repository path matches a requirements glob: `*` (and `?`,
-    `[...]`) match within one path segment, as fnmatch per segment."""
-    pattern_parts = pattern.strip("/").split("/")
-    path_parts = path.split("/")
-    return len(pattern_parts) == len(path_parts) and all(
-        fnmatch.fnmatchcase(part, pat)
-        for part, pat in zip(path_parts, pattern_parts))
 
 
 # Variables that would point git at another repository than the temporary
@@ -3801,7 +3790,7 @@ def gather(repository, globs):
     try:
         found, errors = [], []
         for path in fetched.paths():
-            if not any(glob_match(g, path) for g in globs):
+            if not matches_any(globs, path):
                 continue
             text = fetched.read(path)
             try:

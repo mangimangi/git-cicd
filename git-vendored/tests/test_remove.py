@@ -58,7 +58,6 @@ def make_config(tmp_repo):
 SAMPLE_VENDOR = {
     "repo": "owner/tool",
     "install_branch": "chore/install-tool",
-    "protected": [".tool/**"],
     "allowed": [".tool/config.json", ".tool/.version"]
 }
 
@@ -236,7 +235,7 @@ class TestMain:
 
     def test_remove_no_manifest_errors(self, make_config, tmp_repo, capsys):
         """Even if vendor exists in config, no manifest = error."""
-        vendor_config = {"repo": "owner/empty", "protected": []}
+        vendor_config = {"repo": "owner/empty"}
         make_config({"vendors": {"empty": vendor_config}})
 
         with patch("sys.argv", ["remove", "empty", "--force"]):

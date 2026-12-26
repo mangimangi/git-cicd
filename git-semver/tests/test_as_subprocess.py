@@ -30,6 +30,7 @@ def _run(cwd, *cmd):
 
 class TestGitSemverProcess:
     def test_version_prints_version(self, tmp_path):
+        subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
         (tmp_path / ".semver").mkdir()
         (tmp_path / ".semver" / "config.json").write_text(
             json.dumps({"files": [], "updates": {}}))
@@ -40,6 +41,7 @@ class TestGitSemverProcess:
         assert result.stdout.strip() == "1.4.2"
 
     def test_error_names_the_problem_and_exits_1(self, tmp_path):
+        subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
         (tmp_path / ".semver").mkdir()
         (tmp_path / ".semver" / "config.json").write_text(
             json.dumps({"files": [], "updates": {}}))

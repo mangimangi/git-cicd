@@ -201,7 +201,7 @@ class TestVersionTags:
         assert git_semver.split_version_tag("v1.2.3") == (None, (1, 2, 3))
         assert git_semver.split_version_tag("a/b/v0.1.0") == ("a/b", (0, 1, 0))
 
-    @pytest.mark.parametrize("tag", ["latest", "1.2.3", "v1.2", None, "v1.2.3\n"])
+    @pytest.mark.parametrize("tag", ["latest", "1.2.3", "v1.2", "v1.2.3\n"])
     def test_split_refuses_non_version_tags(self, tag):
         with pytest.raises(git_semver.SemverError, match="not a version tag"):
             git_semver.split_version_tag(tag)

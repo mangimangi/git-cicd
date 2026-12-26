@@ -193,7 +193,7 @@ def installed(monkeypatch, name="r"):
             pass
     monkeypatch.setattr(inst, "fetch_vendor", lambda *a, **k: Fetched())
     monkeypatch.setattr(inst, "install_from", lambda *args: {
-        "repo": REPO, "protected": [], "allowed": []})
+        "repo": REPO, "allowed": []})
     monkeypatch.setattr(inst, "read_manifest", lambda name: [])
 
 

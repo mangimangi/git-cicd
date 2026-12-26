@@ -87,7 +87,7 @@ def test_the_config_is_made_once_with_the_registry(project):
     assert registry == {
         "package": "git-docs",
         "install_branch": "chore/install-git-docs",
-        "protected": [f"{INSTALL_DIR}/**"], "allowed": [CONFIG]}
+        "allowed": [CONFIG]}
     # it says what is still to be filled in
     assert "config: packages must be a non-empty array" in \
         tool(project, "build").stderr

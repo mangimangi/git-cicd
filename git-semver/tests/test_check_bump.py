@@ -366,7 +366,7 @@ class TestCheckBumpFix:
         assert "## [0.3.1]" in (pr_repo / "backend/CHANGELOG.md").read_text()
 
     def test_only_unbumped_component_raised(self, pr_repo, capsys):
-        set_config(pr_repo, changelog=False,
+        set_config(pr_repo, changelog={"enabled": False},
                    backend={"version_file": "backend/VERSION",
                             "files": ["backend/**"]})
         write(pr_repo, "backend/VERSION", "0.3.0\n")
@@ -510,7 +510,7 @@ def origin_pr(pr_repo, tmp_path_factory, monkeypatch):
     """pr_repo with an unbumped change on `pr`, pushed to `origin`, a bare
     repository that has the host's address."""
     bare = tmp_path_factory.mktemp("origin") / "origin.git"
-    g(pr_repo, "init", "-q", "--bare", str(bare))
+    g(pr_repo, "init", "-q", "--bare", "-b", "main", str(bare))
     g(pr_repo, "remote", "add", "origin", str(bare))
     on_the_host(pr_repo, bare)
     write(pr_repo, "src/app.py", "b\n")
@@ -630,13 +630,60 @@ class TestCheckBumpPush:
         self._refused(capsys, push_boundary,
                       "source branch pr is the target branch")
 
-    @pytest.mark.parametrize("branch", ["main", "master"])
-    def test_source_is_release_branch(self, origin_pr, push_boundary, capsys,
-                                      monkeypatch, branch):
-        monkeypatch.setenv("CICD_SOURCE_BRANCH", branch)
+    def test_source_is_the_default_branch_origin_names(
+            self, origin_pr, push_boundary, capsys, monkeypatch):
+        monkeypatch.setenv("CICD_SOURCE_BRANCH", "main")
         monkeypatch.setenv("CICD_TARGET_BRANCH", "plan/x")
         self._refused(capsys, push_boundary,
-                      f"source branch {branch} is a release branch")
+                      "source branch main is the default branch")
+
+    def test_source_is_the_default_branch_the_config_names(
+            self, origin_pr, push_boundary, capsys, monkeypatch):
+        set_config(origin_pr, default_branch="trunk")
+        commit(origin_pr, "the default branch")
+        monkeypatch.setenv("CICD_SOURCE_BRANCH", "trunk")
+        self._refused(capsys, push_boundary,
+                      "source branch trunk is the default branch")
+
+    @pytest.mark.parametrize("branch,default", [("master", "main"),
+                                                ("main", "trunk")])
+    def test_a_branch_named_like_a_default_one_is_pushed_to(
+            self, origin_pr, push_boundary, capsys, monkeypatch, branch,
+            default):
+        """Only the name of the default branch counts, whatever it is."""
+        calls, _ = push_boundary
+        bare = g(origin_pr, "remote", "get-url", "origin")
+        g(origin_pr, "push", "-q", "-f", "origin", f"pr:{branch}",
+          f"main:{default}")
+        g(origin_pr, "--git-dir", bare, "symbolic-ref", "HEAD",
+          f"refs/heads/{default}")
+        monkeypatch.setenv("CICD_SOURCE_BRANCH", branch)
+        monkeypatch.setenv("CICD_TARGET_BRANCH", "plan/x")
+        assert run_check(capsys, base="HEAD~1")[0] == 1
+        assert [argv for argv, _ in calls] == [
+            ("push", "origin", f"HEAD:refs/heads/{branch}")]
+
+    def test_the_default_branch_is_not_known(self, origin_pr, push_boundary,
+                                             capsys):
+        """The source may be it, so nothing is pushed, and no name guessed."""
+        bare = g(origin_pr, "remote", "get-url", "origin")
+        g(origin_pr, "--git-dir", bare, "symbolic-ref", "HEAD",
+          "refs/heads/not-there")
+        self._refused(capsys, push_boundary, "cannot tell the default branch: "
+                      "origin/HEAD is not set and origin does not say; set "
+                      '"default_branch" in .vendored/configs/git-semver.json')
+
+    def test_the_remote_is_asked_with_the_write_token(
+            self, origin_pr, push_boundary, capsys, monkeypatch):
+        asked, ask = [], git_semver.run_git
+
+        def run_git(*args, **kwargs):
+            if args[:2] == ("ls-remote", "--symref"):
+                asked.append(kwargs["env"])
+            return ask(*args, **kwargs)
+        monkeypatch.setattr(git_semver, "run_git", run_git)
+        assert run_check(capsys, base="main")[0] == 1
+        assert [FAKE_BASIC in "".join(env.values()) for env in asked] == [True]
 
     def test_branch_not_on_origin(self, origin_pr, push_boundary, capsys,
                                   monkeypatch):
@@ -655,6 +702,8 @@ class TestCheckBumpPush:
                       f"branch pr moved on from {head} (now {later})")
 
     def test_origin_unreadable(self, origin_pr, push_boundary, capsys):
+        set_config(origin_pr, default_branch="main")
+        commit(origin_pr, "the default branch")
         g(origin_pr, "remote", "remove", "origin")
         self._refused(capsys, push_boundary, "cannot read origin: ")
 

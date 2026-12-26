@@ -15,7 +15,7 @@
       "type": "object",
       "description": "The labels of each version, by its full tag: vX.Y.Z, or <component>/vX.Y.Z.",
       "propertyNames": {
-        "pattern": "^(?:.+/)?v[0-9]+\\.[0-9]+\\.[0-9]+$"
+        "pattern": "^(?:.+/)?v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
       },
       "additionalProperties": {
         "type": "array",
@@ -52,7 +52,7 @@
         },
         "fixed_in": {
           "type": "string",
-          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
           "description": "The version of the same component that fixes it."
         }
       }

@@ -4,6 +4,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -67,8 +68,9 @@ def _no_real_tokens(monkeypatch):
 
 @pytest.fixture
 def tmp_repo(tmp_path, monkeypatch):
-    """Create a temporary directory simulating a repo and chdir into it."""
+    """Create a repository and chdir into it."""
     monkeypatch.chdir(tmp_path)
+    subprocess.run(["git", "init", "-q", "-b", "main"], check=True)
     (tmp_path / ".semver").mkdir()
     return tmp_path
 

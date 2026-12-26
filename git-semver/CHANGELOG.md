@@ -2,6 +2,24 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.18.0] - 2026-12-26
+
+### Changed
+- `files` match as the `paths` of a git-cicd job do, and a pattern may have more than one `**`. Look through yours:
+  - `src/**/x/*.js` matches `src/q/x/a.js`, and `**/tests/**` matches `a/tests/b/c.py`; neither did
+  - `src/**/a*.py` no longer matches `src/a/b/c.py`
+  - `[ab]` is no set: `[ab].py` matches the file of that name only, not `a.py`. Write a pattern for each, or `?`
+  - `docs/**` no longer matches a file named `docs`. Add `docs` for one (gcd-3ae6)
+- A version is `X.Y.Z` without leading zeros, as Semantic Versioning says: `01.2.3` in a version file, a command or a label is an error, where it was read as `1.2.3`, and a tag `v01.2.3` is no version tag. Write `1.2.3` (gcd-3ae6)
+- Every command works from any directory of the repository and reads the config at its root. A relative path on the command line starts where the command is typed. Outside a repository a command ends with exit code 2, also `version` and `bump`, which needed none; `docs` still needs none (gcd-3ae6)
+- A component without `version_file` is a config error that names it. It used the root's `VERSION`: write `"version_file": "VERSION"` to keep that, or name its own file (gcd-3ae6)
+- `check-bump` pushes no bump to the default branch, `default_branch` of the config or else what `origin` says, where it had the names `main` and `master`. It pushes to a branch `master` in a repository whose default is `main`, and refuses `trunk` where that is the default. When nobody says which branch it is, it pushes nothing and says so: set `default_branch` (gcd-3ae6)
+
+### Removed
+- The command `check`, with `--since`. Use `check-bump --base <commit> --no-fix`, whose exit codes are the other way round: 0 when nothing is missing, 1 when a version has to go up (gcd-3ae6)
+- `true`, `false` and `null` for `changelog`. Delete `true` and `null`, and write `{"enabled": false}` for `false`; any of them is a config error that says so. In a component `true` and `null` turned the changelog on whatever the top level says: write `{}` there (gcd-3ae6)
+- `protected` in the package's `install.json` and so in its installed registry, with git-vendored 0.19.0. Nothing to do (gcd-3ae6)
+
 ## [0.17.1] - 2026-12-26
 
 ### Fixed

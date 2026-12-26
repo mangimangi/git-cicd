@@ -31,4 +31,4 @@ static site on the branch [`docs`](https://github.com/mangimangi/git-cicd/tree/d
 
 ## Working on this repository
 
-[AGENTS.md](AGENTS.md) says how it is laid out, checked and released. The licence is [MIT](LICENSE).
+[AGENTS.md](AGENTS.md) says how it is laid out, checked and released. The license is [MIT](LICENSE).

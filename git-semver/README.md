@@ -84,4 +84,4 @@ The config's keys are in one place, [its schema](templates/config.schema). It is
 on the documentation site, on the branch [`docs`](https://github.com/mangimangi/git-cicd/tree/docs),
 which [git-docs](../git-docs/README.md) makes.
 Releases are in [CHANGELOG.md](CHANGELOG.md). [AGENTS.md](../AGENTS.md) says how to work on git-semver itself. The
-licence is [MIT](../LICENSE).
+license is [MIT](../LICENSE).

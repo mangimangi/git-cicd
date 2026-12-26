@@ -132,7 +132,7 @@ class TestDefaultBranch:
     def test_invalid_setting_refused(self, value):
         with pytest.raises(gs.SemverError) as exc:
             gs.stated_default_branch({"default_branch": value})
-        assert "must be a branch name" in str(exc.value)
+        assert "must be a branch's name alone" in str(exc.value)
 
     def test_not_stated(self):
         assert gs.stated_default_branch({}) is None
