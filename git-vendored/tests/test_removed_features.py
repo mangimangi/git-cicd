@@ -26,6 +26,7 @@ from test_package_self_update import (PACKAGE, ROOT, _clone, _commit,
 OLD, NEW = "0.8.0", "0.10.0"
 FEEDBACK = ".vendored/feedback"
 HELPERS = ".vendored/lib/vendor-helpers.sh"  # until 0.15.0
+AUDIT = ".vendored/audit"  # until 0.19.0
 WORKFLOW = ".github/workflows/install-vendored.yml"
 MANIFESTS = ".vendored/manifests"
 
@@ -91,15 +92,15 @@ def test_an_update_removes_the_installed_feedback(adopter):
         == f"{NEW}\n"
     assert not (adopter / FEEDBACK).exists()
     assert FEEDBACK not in _listed(adopter)
-    assert (f"git-vendored: removed (no longer shipped): {FEEDBACK}, "
+    assert (f"git-vendored: removed (no longer shipped): {AUDIT}, {FEEDBACK}, "
             f"{HELPERS}\n") in result.stdout
     assert ("warning: ignored, not options of this git-vendored: "
             "--deps=install\n") in result.stderr
-    # nothing it still ships is gone, and only those two are deleted
+    # nothing it still ships is gone, and only those are deleted
     for listed in _listed(adopter):
         assert (adopter / listed).is_file(), listed
     deleted = _run(adopter, "git", "ls-files", "--deleted").stdout
-    assert deleted.split() == [FEEDBACK, HELPERS]
+    assert deleted.split() == [AUDIT, FEEDBACK, HELPERS]
     # the installed step runs the installed version without it; the workflow
     # is the repository's own now (gcd-bdaf): kept, and not listed
     assert (adopter / WORKFLOW).is_file()

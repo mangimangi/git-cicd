@@ -1,4 +1,5 @@
-"""Tests for the check-vendor-contract script."""
+"""`install check-vendor-contract`: whether a vendor can be installed, by an
+install's own steps up to the first that writes."""
 
 import base64
 import importlib.machinery
@@ -7,7 +8,7 @@ import os
 import sys
 import tempfile
 from pathlib import Path
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 import subprocess as _real_subprocess
 
@@ -15,244 +16,143 @@ import pytest
 
 from conftest import install_json
 
-# ── Import check-vendor-contract script as module ─────────────────────────────────────
-
 ROOT = Path(__file__).parent.parent
+INSTALL = ROOT / "templates" / "install"
 
 
-def _import_validate():
-    filepath = str(ROOT / "check-vendor-contract")
-    loader = importlib.machinery.SourceFileLoader("vendored_validate", filepath)
-    spec = importlib.util.spec_from_file_location("vendored_validate", filepath, loader=loader)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["vendored_validate"] = module
-    spec.loader.exec_module(module)
+def _load_install():
+    loader = importlib.machinery.SourceFileLoader("contract_install",
+                                                  str(INSTALL))
+    module = importlib.util.module_from_spec(
+        importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
     return module
 
 
-val = _import_validate()
+inst = _load_install()
+validate = inst.check_vendor_contract
 
 SHA_A = "a" * 40
 SHA_B = "b" * 40
 
 
-# ── Tests: pick_version ──────────────────────────────────────────────────
-
-class TestPickVersion:
-    def test_latest_is_numeric_max(self):
-        tags = {"v0.0.9": SHA_A, "v0.0.10": SHA_B}
-        resolved, reason = val.pick_version(tags, "latest")
-        assert resolved == val.INSTALL.Resolved("0.0.10", "v0.0.10", SHA_B)
-        assert reason is None
-
-    def test_empty_request_means_latest(self):
-        resolved, _ = val.pick_version({"1.0.0": SHA_A}, "")
-        assert resolved == val.INSTALL.Resolved("1.0.0", "1.0.0", SHA_A)
-
-    def test_non_version_tags_ignored(self):
-        tags = {"latest": SHA_B, "v2.0.0": SHA_A, "nightly-3": SHA_B,
-                "v9.x": SHA_B, "v": SHA_B,
-                "v3.0": SHA_B, "v3.0.0.1": SHA_B, "v03.0.0": SHA_B}
-        resolved, _ = val.pick_version(tags, "latest")
-        assert resolved.tag == "v2.0.0"
-
-    def test_component_series_separate(self):
-        tags = {"v1.0.0": SHA_A, "sub/v9.9.9": SHA_B}
-        root, _ = val.pick_version(tags, "latest")
-        assert root.version == "1.0.0"
-        sub, _ = val.pick_version(tags, "latest", prefix="sub/")
-        assert sub == val.INSTALL.Resolved("9.9.9", "sub/v9.9.9", SHA_B)
-        explicit, _ = val.pick_version(tags, "9.9.9", prefix="sub/")
-        assert explicit.tag == "sub/v9.9.9"
-
-    def test_v_tag_preferred_over_bare(self):
-        tags = {"1.0.0": SHA_B, "v1.0.0": SHA_A}
-        latest, _ = val.pick_version(tags, "latest")
-        assert latest.tag == "v1.0.0"
-        explicit, _ = val.pick_version(tags, "1.0.0")
-        assert explicit == val.INSTALL.Resolved("1.0.0", "v1.0.0", SHA_A)
-
-    def test_v_tag_preferred_in_either_order(self):
-        tags = {"v1.0.0": SHA_A, "1.0.0": SHA_B}
-        latest, _ = val.pick_version(tags, "latest")
-        assert latest == val.INSTALL.Resolved("1.0.0", "v1.0.0", SHA_A)
-
-    def test_explicit_bare_tag(self):
-        resolved, _ = val.pick_version({"1.2.3": SHA_A}, "1.2.3")
-        assert resolved == val.INSTALL.Resolved("1.2.3", "1.2.3", SHA_A)
-
-    def test_explicit_missing(self):
-        assert val.pick_version({"v1.0.0": SHA_A}, "2.0.0") == \
-            (None, "no tag for 2.0.0")
-
-    def test_no_version_tags(self):
-        assert val.pick_version({"latest": SHA_A}, "latest") == \
-            (None, "no version tags found")
+def lines(tags, version="latest", address="owner/tool"):
+    """What the check says of a repository with `tags`, up to its fetch."""
+    said = []
+    repo, package = inst.parse_address(address)
+    with patch.object(inst, "ls_remote", return_value=(tags, None)), \
+            patch.object(inst, "fetch_vendor", side_effect=SystemExit(1)):
+        inst.check_steps(repo, package, version,
+                         lambda what, *why, held=None: said.append(
+                             (what, held or "; ".join(why))) or not why)
+    return dict(said)
 
 
-# ── Tests: get_auth_token ────────────────────────────────────────────────
+# ── The version ───────────────────────────────────────────────────────────
 
-class TestGetAuthToken:
-    # The installer's order (docs/tokens.md): private names, then public.
-    @pytest.mark.parametrize("env, expected", [
-        ({"GH_TOKEN": "gh-tok"}, "gh-tok"),
-        ({"GH_TOKEN": "gh-tok", "GITHUB_TOKEN": "github-tok"}, "github-tok"),
-        ({"CICD_WRITE_TOKEN": "w", "GITHUB_TOKEN": "github-tok"}, "w"),
-        ({"CICD_READ_TOKEN": "r", "CICD_WRITE_TOKEN": "w",
-          "GITHUB_TOKEN": "github-tok", "GH_TOKEN": "gh-tok"}, "r"),
-        ({"CICD_READ_TOKEN": "", "GITHUB_TOKEN": "", "GH_TOKEN": "gh-tok"},
-         "gh-tok"),
-    ])
-    def test_token_order(self, monkeypatch, env, expected):
-        for name, value in env.items():
-            monkeypatch.setenv(name, value)
-        assert val.get_auth_token() == expected
-
-    def test_returns_none_when_no_token(self):
-        assert val.get_auth_token() is None
-
-    def test_only_new_read_name(self, monkeypatch, capsys):
-        monkeypatch.setenv("CICD_READ_TOKEN", "r")
-        assert val.get_auth_token() == "r"
-        assert capsys.readouterr().err == ""
-
-    def test_old_name_vendor_pat_is_ignored(self, monkeypatch, capsys):
-        # VENDOR_PAT is retired (gcd-56ee.3): never read, nothing said.
-        monkeypatch.setenv("VENDOR_PAT", "o")
-        assert val.get_auth_token() is None
-        monkeypatch.setenv("GITHUB_TOKEN", "github-tok")
-        assert val.get_auth_token() == "github-tok"
-        assert capsys.readouterr().err == ""
+@pytest.mark.parametrize("tags,version,address,resolved", [
+    (["v0.0.9", "v0.0.10"], "latest", "o/tool", "0.0.10"),
+    (["1.0.0"], "", "o/tool", "1.0.0"),
+    (["latest", "v2.0.0", "nightly-3", "v9.x", "v", "v3.0", "v3.0.0.1",
+      "v03.0.0"], "latest", "o/tool", "2.0.0"),
+    (["v1.0.0", "sub/v9.9.9"], "latest", "o/tool", "1.0.0"),
+    (["v1.0.0", "sub/v9.9.9"], "latest", "o/tool:sub", "9.9.9"),
+    (["v1.0.0", "sub/v9.9.9"], "9.9.9", "o/tool:sub", "9.9.9"),
+    (["1.2.3"], "1.2.3", "o/tool", "1.2.3"),
+    (["v1.2.3"], "v1.2.3", "o/tool", "1.2.3"),
+    (["v1.0.0"], "2.0.0", "o/tool", "no tag for 2.0.0"),
+    (["latest"], "latest", "o/tool", "no version tags found"),
+    (["v1.0.0"], "latest", "o/tool:sub",
+     "no version tags found in the series sub/vX.Y.Z"),
+])
+def test_the_version(tags, version, address, resolved):
+    said = lines(dict.fromkeys(tags, SHA_A), version, address)
+    assert said["Version resolvable"] == resolved
 
 
-# ── Tests: ValidationResult ──────────────────────────────────────────────
+@pytest.mark.parametrize("version", ["latest", "1.0.0"])
+@pytest.mark.parametrize("tags", [
+    {"1.0.0": SHA_B, "v1.0.0": SHA_A}, {"v1.0.0": SHA_A, "1.0.0": SHA_B}])
+def test_the_tag_with_a_v_is_the_one_fetched(tags, version):
+    fetched = []
 
-class TestValidationResult:
-    def test_empty_result(self):
-        r = val.ValidationResult()
-        assert r.pass_count == 0
-        assert r.fail_count == 0
-        assert r.total == 0
-        assert r.all_passed is True
-
-    def test_all_pass(self):
-        r = val.ValidationResult()
-        r.passed("Check A")
-        r.passed("Check B", "detail")
-        assert r.pass_count == 2
-        assert r.fail_count == 0
-        assert r.all_passed is True
-        assert "PASS (2/2" in r.summary()
-
-    def test_mixed_results(self):
-        r = val.ValidationResult()
-        r.passed("Check A")
-        r.failed("Check B", "reason")
-        assert r.pass_count == 1
-        assert r.fail_count == 1
-        assert r.all_passed is False
-        assert "FAIL (1/2" in r.summary()
-
-    def test_all_fail(self):
-        r = val.ValidationResult()
-        r.failed("Check A")
-        r.failed("Check B")
-        assert r.pass_count == 0
-        assert r.fail_count == 2
-        assert r.all_passed is False
+    def fetch(repo, tag, token, commit):
+        fetched.append((tag, commit))
+        raise SystemExit(1)
+    with patch.object(inst, "ls_remote", return_value=(tags, None)), \
+            patch.object(inst, "fetch_vendor", fetch):
+        assert validate("owner/tool", version) == 1
+    assert fetched == [("v1.0.0", SHA_A)]
 
 
-SHA = "a" * 40
+# ── The token ─────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("env, expected", [
+    # the installer's order (docs/tokens.md): private names, then public
+    ({"GH_TOKEN": "gh-tok"}, "gh-tok"),
+    ({"GH_TOKEN": "gh-tok", "GITHUB_TOKEN": "github-tok"}, "github-tok"),
+    ({"CICD_WRITE_TOKEN": "w", "GITHUB_TOKEN": "github-tok"}, "w"),
+    ({"CICD_READ_TOKEN": "r", "CICD_WRITE_TOKEN": "w",
+      "GITHUB_TOKEN": "github-tok", "GH_TOKEN": "gh-tok"}, "r"),
+    ({"CICD_READ_TOKEN": "", "GITHUB_TOKEN": "", "GH_TOKEN": "gh-tok"},
+     "gh-tok"),
+    ({"VENDOR_PAT": "o"}, ""), ({}, "")])
+def test_the_token(monkeypatch, env, expected):
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    with patch.object(inst, "ls_remote",
+                      return_value=(None, "gone")) as listed:
+        assert validate("owner/tool") == 1
+    listed.assert_called_once_with("owner/tool", expected)
 
 
-def _resolved(version="1.0.0", tag=None, commit=SHA):
-    return val.INSTALL.Resolved(version, tag or f"v{version}", commit)
+def test_a_token_for_a_host_without_an_adapter(hosts_as_they_are, monkeypatch,
+                                               capsys):
+    """The form it is sent in is not known: said as a check that failed."""
+    monkeypatch.setenv("CICD_READ_TOKEN", "made-up")
+    assert validate("https://nowhere.example/o/r.git") == 1
+    out = capsys.readouterr().out
+    assert "[FAIL] Repo exists -- cannot access https://nowhere.example/o/r" \
+        ".git: no host adapter for nowhere.example: " in out
+    assert "Result: FAIL (1/1 checks failed)" in out
 
 
-# ── Tests: check_repo_exists (Check 1) ──────────────────────────────────
+# ── The command line ──────────────────────────────────────────────────────
 
-class TestCheckRepoExists:
-    def test_pass(self, vendor_repo):
-        repo = vendor_repo()
-        commit = repo.commit("one")
-        repo.tag("v1.0.0")
-        r = val.ValidationResult()
-        assert val.check_repo_exists(repo.url, None, r) == {"v1.0.0": commit}
-        assert r.checks == [("PASS", "  [PASS] Repo exists")]
+@pytest.mark.parametrize("argv,asked", [
+    (["owner/repo"], ("owner/repo", "latest")),
+    (["owner/repo", "--version", "1.0.0"], ("owner/repo", "1.0.0")),
+    (["--version", "1.0.0", "owner/repo"], ("owner/repo", "1.0.0"))])
+@pytest.mark.parametrize("code", [0, 1])
+def test_the_command_line(monkeypatch, argv, asked, code):
+    given = []
 
-    def test_fail(self, vendor_repo, tmp_path):
-        url = (tmp_path / "missing").as_uri()
-        r = val.ValidationResult()
-        assert val.check_repo_exists(url, "tok", r) is None
-        assert len(r.checks) == 1
-        status, msg = r.checks[0]
-        assert status == "FAIL"
-        assert msg.startswith(f"  [FAIL] Repo exists -- cannot access {url}: ")
-        assert "does not appear to be a git repository" in msg
-        assert "\n" not in msg and "tok" not in msg.split(url)[-1]
+    def check(address, version):
+        given.append((address, version))
+        return code
+    monkeypatch.setitem(inst.INSTALLS_NOTHING, "check-vendor-contract", (
+        check, *inst.INSTALLS_NOTHING["check-vendor-contract"][1:]))
+    with pytest.raises(SystemExit) as stopped:
+        inst.run_command(["check-vendor-contract", *argv])
+    assert stopped.value.code == code
+    assert given == [asked]
 
 
-# ── Tests: check_version_resolvable (Check 3) ───────────────────────────
-
-class TestCheckVersionResolvable:
-    def test_explicit_version(self):
-        r = val.ValidationResult()
-        resolved, reason = val.resolve({"v1.2.3": SHA}, "1.2.3")
-        assert val.check_version_resolvable(resolved, reason, r) == "1.2.3"
-        assert r.checks == [("PASS", "  [PASS] Version resolvable (1.2.3)")]
-
-    def test_latest_is_highest_version_tag(self):
-        resolved, _ = val.resolve({"v0.0.9": SHA, "v0.0.10": "b" * 40,
-                                   "latest": SHA}, "latest")
-        assert resolved == _resolved("0.0.10", commit="b" * 40)
-
-    def test_none_version_treated_as_latest(self):
-        resolved, _ = val.resolve({"v1.0.0": SHA}, None)
-        assert resolved.version == "1.0.0"
-
-    def test_fail_no_version_tags(self):
-        r = val.ValidationResult()
-        resolved, reason = val.resolve({"latest": SHA}, "latest")
-        assert val.check_version_resolvable(resolved, reason, r) is None
-        assert r.checks == [("FAIL", "  [FAIL] Version resolvable -- "
-                                     "no version tags found")]
-
-    def test_fail_explicit_without_tag(self):
-        r = val.ValidationResult()
-        resolved, reason = val.resolve({"v1.0.0": SHA}, "2.0.0")
-        val.check_version_resolvable(resolved, reason, r)
-        assert r.checks == [("FAIL", "  [FAIL] Version resolvable -- "
-                                     "no tag for 2.0.0")]
-
-
-# ── Tests: main / CLI ───────────────────────────────────────────────────
-
-class TestMain:
-    @patch("vendored_validate.validate", return_value=0)
-    def test_main_calls_validate(self, mock_validate):
-        with patch("sys.argv", ["validate", "owner/repo"]):
-            with pytest.raises(SystemExit) as exc_info:
-                val.main()
-            assert exc_info.value.code == 0
-        mock_validate.assert_called_once_with("owner/repo", "latest")
-
-    @patch("vendored_validate.validate", return_value=0)
-    def test_main_with_version(self, mock_validate):
-        with patch("sys.argv", ["validate", "owner/repo", "--version", "1.0.0"]):
-            with pytest.raises(SystemExit) as exc_info:
-                val.main()
-            assert exc_info.value.code == 0
-        mock_validate.assert_called_once_with("owner/repo", "1.0.0")
-
-    @patch("vendored_validate.validate", return_value=1)
-    def test_main_propagates_exit_code(self, mock_validate):
-        with patch("sys.argv", ["validate", "owner/repo"]):
-            with pytest.raises(SystemExit) as exc_info:
-                val.main()
-            assert exc_info.value.code == 1
-
-
-# ── Tests: empty/large manifests ─────────────────────────────────────────
+@pytest.mark.parametrize("name", inst.INSTALLS_NOTHING)
+def test_a_command_and_a_vendor_of_that_name(name, monkeypatch):
+    assert inst.asked_command([name]) == name
+    assert inst.asked_command([name, "x"]) == name
+    for argv in ([], ["all"], ["all", name], ["--force", name], ["tool"]):
+        assert inst.asked_command(argv) is None
+    # a vendor that is registered under it is updated as before
+    inst.write_registry(name, {"repo": "o/r"})
+    assert inst.asked_command([name]) is None
+    assert inst.asked_command([name, "--pr"]) is None
+    assert inst.asked_command([name, "x"]) == name
+    # a run that was handed over is an install, whatever its arguments
+    monkeypatch.setenv("GIT_VENDORED_HANDOVER", "9.9.9")
+    assert inst.asked_command([name, "x"]) is None
+    assert inst.run_command([name, "x"]) is None
 
 
 # ── Tests: end-to-end validate against local git vendors ────────────────
@@ -301,7 +201,7 @@ class TestValidateEndToEnd:
         repo = _vendor(vendor_repo)
         before = _tmp_entries()
         assert tempfile.gettempdir() == str(own_tmp)
-        assert val.validate(repo.url) == 0
+        assert validate(repo.url) == 0
         out = capsys.readouterr().out
         assert f"Validating vendor contract: {repo.url}" in out
         assert [l for l in out.splitlines() if l.startswith("  [")] == [
@@ -334,7 +234,7 @@ class TestValidateEndToEnd:
     ])
     def test_each_failure_is_said(self, vendor_repo, capsys, shipped, said):
         repo = _vendor(vendor_repo, shipped=shipped)
-        assert val.validate(repo.url) == 1
+        assert validate(repo.url) == 1
         out = capsys.readouterr().out
         for line in said:
             assert f"  [FAIL] {line}" in out
@@ -342,21 +242,21 @@ class TestValidateEndToEnd:
 
     def test_inaccessible_repo_stops_early(self, vendor_repo, tmp_path, capsys):
         url = (tmp_path / "missing").as_uri()
-        assert val.validate(url) == 1
+        assert validate(url) == 1
         out = capsys.readouterr().out
         assert f"[FAIL] Repo exists -- cannot access {url}" in out
         assert "Result: FAIL (1/1 checks failed)" in out
 
     def test_no_version_tags_stops_early(self, vendor_repo, capsys):
         repo = _vendor(vendor_repo, tag="latest")
-        assert val.validate(repo.url) == 1
+        assert validate(repo.url) == 1
         out = capsys.readouterr().out
         assert "[FAIL] Version resolvable -- no version tags found" in out
         assert "Result: FAIL (1/2 checks failed)" in out
 
     def test_explicit_version_without_tag(self, vendor_repo, capsys):
         repo = _vendor(vendor_repo)
-        assert val.validate(repo.url, "9.9.9") == 1
+        assert validate(repo.url, "9.9.9") == 1
         assert "[FAIL] Version resolvable -- no tag for 9.9.9" in \
             capsys.readouterr().out
 
@@ -368,7 +268,7 @@ class TestValidateEndToEnd:
         repo.write("install.json", GOOD)
         repo.commit("install.json after the tag")
         before = _tmp_entries()
-        assert val.validate(repo.url) == 1
+        assert validate(repo.url) == 1
         out = capsys.readouterr().out
         assert "[FAIL] install.json exists -- no install.json" in out
         assert "Result: FAIL (1/3 checks failed)" in out
@@ -376,20 +276,34 @@ class TestValidateEndToEnd:
 
     def test_fetch_failure_fails(self, vendor_repo, capsys):
         repo = _vendor(vendor_repo)
-        with patch.object(val, "resolve",
-                          return_value=(_resolved("1.2.0", tag="v-gone"), None)):
-            assert val.validate(repo.url) == 1
+        with patch.object(inst, "choose_version", return_value=inst.Choice(
+                "1.2.0", "v-gone", SHA_A)):
+            assert validate(repo.url) == 1
         assert "[FAIL] install.json exists" in capsys.readouterr().out
 
-    def test_same_resolution_as_the_installer(self, vendor_repo):
+    def test_an_inaccessible_repo_says_why_in_one_line(
+            self, tmp_path, capsys, monkeypatch):
+        monkeypatch.setenv("GH_TOKEN", "a-token")
+        url = (tmp_path / "missing").as_uri()
+        assert validate(url) == 1
+        line, = [l for l in capsys.readouterr().out.splitlines()
+                 if "[FAIL]" in l]
+        assert line.startswith(f"  [FAIL] Repo exists -- cannot access {url}")
+        assert "does not appear to be a git repository" in line
+
+    def test_what_passes_is_installed_at_the_same_version(
+            self, vendor_repo, capsys, monkeypatch):
         repo = _vendor(vendor_repo)
         repo.commit("two")
         repo.tag("v1.10.0", annotated=True)
-        tags = val.check_repo_exists(repo.url, None, val.ValidationResult())
-        resolved, _ = val.resolve(tags, "latest")
-        installed = val.INSTALL.resolve_version("tool", repo.url, "latest", "")
-        assert resolved == installed
-        assert resolved.commit == repo.rev("v1.10.0^{commit}")
+        assert validate(repo.url) == 0
+        assert "Version resolvable (1.10.0)" in capsys.readouterr().out
+        assert os.listdir(".") == []        # nothing was written
+        monkeypatch.setattr(sys, "argv", ["install", repo.url])
+        inst.main()
+        assert inst.read_manifest_version("tool") == "1.10.0"
+        assert inst.read_manifest_commit("tool") == \
+            repo.rev("v1.10.0^{commit}")
 
 
 class TestValidateNoGh:
@@ -408,7 +322,7 @@ class TestValidateNoGh:
                     dst.symlink_to(src)
         env = dict(os.environ, PATH=str(bindir))
         proc = _real_subprocess.run(
-            [sys.executable, str(ROOT / "check-vendor-contract"), repo.url],
+            [sys.executable, str(INSTALL), "check-vendor-contract", repo.url],
             cwd=str(tmp_path), capture_output=True, text=True, env=env,
             timeout=120)
         assert proc.returncode == 0, proc.stdout + proc.stderr
@@ -418,12 +332,12 @@ class TestValidateNoGh:
 class TestTokenSelection:
     def _envs(self, monkeypatch):
         calls = []
-        real = val.INSTALL.subprocess.run
+        real = inst.subprocess.run
 
         def spy(cmd, **kwargs):
             calls.append((cmd, kwargs))
             return real(cmd, **kwargs)
-        monkeypatch.setattr(val.INSTALL.subprocess, "run", spy)
+        monkeypatch.setattr(inst.subprocess, "run", spy)
         return calls
 
     @pytest.fixture(autouse=True)
@@ -438,7 +352,7 @@ class TestTokenSelection:
         repo = _vendor(vendor_repo)
         monkeypatch.setenv("GH_TOKEN", "gh-tok")
         calls = self._envs(monkeypatch)
-        assert val.validate(repo.url) == 0
+        assert validate(repo.url) == 0
         git_calls = [(c, k) for c, k in calls if c[0] == "git" and "-C" not in c
                      and c[1] != "init"]
         assert git_calls
@@ -453,7 +367,7 @@ class TestTokenSelection:
     def test_no_token_reads_anonymously(self, vendor_repo, monkeypatch):
         repo = _vendor(vendor_repo)
         calls = self._envs(monkeypatch)
-        assert val.validate(repo.url) == 0
+        assert validate(repo.url) == 0
         envs = [k["env"] for c, k in calls if "env" in k and k["env"]]
         assert envs
         assert not any("Authorization" in value
@@ -485,7 +399,7 @@ def _suite(vendor_repo, with_installer=True):
 class TestValidatePackage:
     def test_package_passes(self, vendor_repo, capsys):
         repo = _suite(vendor_repo)
-        assert val.validate(f"{repo.url}:pkg") == 0, capsys.readouterr().out
+        assert validate(f"{repo.url}:pkg") == 0, capsys.readouterr().out
         out = capsys.readouterr().out
         assert f"Validating vendor contract: {repo.url}:pkg" in out
         assert "  [PASS] install.json exists (pkg/install.json)" in out
@@ -495,30 +409,30 @@ class TestValidatePackage:
     @pytest.mark.parametrize("version", ["1.0.0", "v1.0.0"])
     def test_package_named_version(self, vendor_repo, capsys, version):
         repo = _suite(vendor_repo)
-        assert val.validate(f"{repo.url}:pkg", version) == 0, \
+        assert validate(f"{repo.url}:pkg", version) == 0, \
             capsys.readouterr().out
         assert "  [PASS] Version resolvable (1.0.0)" in capsys.readouterr().out
 
     def test_root_of_the_same_repository_is_unaffected(self, vendor_repo,
                                                        capsys):
         repo = _suite(vendor_repo)
-        assert val.validate(repo.url) == 0, capsys.readouterr().out
+        assert validate(repo.url) == 0, capsys.readouterr().out
         assert "  [PASS] Version resolvable (1.0.0)" in capsys.readouterr().out
 
     def test_package_without_install_json_fails_naming_it(self, vendor_repo,
                                                         capsys):
         repo = _suite(vendor_repo, with_installer=False)
-        assert val.validate(f"{repo.url}:pkg") == 1
+        assert validate(f"{repo.url}:pkg") == 1
         out = capsys.readouterr().out
         assert "  [FAIL] install.json exists -- no pkg/install.json" in out
 
     def test_package_without_tags_fails_naming_the_series(self, vendor_repo,
                                                           capsys):
         repo = _suite(vendor_repo)
-        assert val.validate(f"{repo.url}:other") == 1
+        assert validate(f"{repo.url}:other") == 1
         out = capsys.readouterr().out
         assert "no version tags found in the series other/vX.Y.Z" in out
 
     def test_invalid_address(self, capsys):
-        assert val.validate("owner/repo:-x") == 1
+        assert validate("owner/repo:-x") == 1
         assert "Invalid vendor address" in capsys.readouterr().out

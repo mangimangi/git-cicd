@@ -2,6 +2,11 @@
 
 Releases of git-docs. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.7.3] - 2026-12-26
+
+### Changed
+- The guide names git-vendored's `.vendored/install docs`, which was `.vendored/audit docs`. Nothing a repository calls or configures changes (gcd-32ff)
+
 ## [0.7.2] - 2026-12-26
 
 ### Changed

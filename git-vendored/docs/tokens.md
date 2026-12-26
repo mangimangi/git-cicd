@@ -13,7 +13,7 @@ A git-cicd job receives the first two only when it declares them; [the shipped j
 - A **private** vendor (`"private": true`): `CICD_READ_TOKEN`, else `CICD_WRITE_TOKEN`.
 - A **public** one: `GITHUB_TOKEN`, else `GH_TOKEN`, else none.
 
-Everything that reads a vendor keeps this order. `check-vendor-contract`, which cannot know whether a repository is
+Everything that reads a vendor keeps this order. `install check-vendor-contract`, which cannot know whether a repository is
 private, tries the private order and then the public one. No program of a vendor is given a token.
 When the host refuses the token, the read is tried once with git's own credentials.
 

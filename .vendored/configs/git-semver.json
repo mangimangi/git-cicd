@@ -28,7 +28,6 @@
       "shared/hosts/**",
       "shared/runners/**",
       "git-vendored/git-host.requires.json",
-      "git-vendored/check-vendor-contract",
       "git-vendored/templates/**",
       "git-vendored/docs/**",
       "git-vendored/README.md"

@@ -4,6 +4,7 @@ command line, a vendor or git-cicd said, or an address, in each form it could
 have there."""
 
 import base64
+import contextlib
 import importlib.machinery
 import importlib.util
 import json
@@ -46,7 +47,6 @@ def load(name, path):
 rem = load("hidden_remove", "templates/remove")
 inst = rem.install      # the installer, as remove loaded it
 check = load("hidden_check", "templates/check")
-contract = load("hidden_contract", "check-vendor-contract")
 roll_out = load("hidden_workspace", "templates/update-vendored-workspace")
 
 
@@ -340,7 +340,7 @@ def test_a_removals_pull_request(monkeypatch, capsys):
         clean(*capsys.readouterr())
 
 
-# ── check, check-vendor-contract, update-vendored-workspace ────────────────
+# ── check, the contract check, update-vendored-workspace ───────────────────
 
 def test_a_diff_the_check_cannot_make(commands, capsys):
     commands.append("diff")
@@ -353,14 +353,26 @@ def test_a_diff_the_check_cannot_make(commands, capsys):
 
 def test_what_the_contract_check_says(commands, capsys):
     commands.append("ls-remote")
-    assert contract.validate(REPO) == 1
+    assert inst.check_vendor_contract(REPO) == 1
     clean(*capsys.readouterr())
-    assert contract.validate(f"{REPO}:{TOKEN}") == 1
+    assert inst.check_vendor_contract(f"{REPO}:{TOKEN}") == 1
     clean(*capsys.readouterr())
-    result = contract.ValidationResult()
-    result.passed("a", SAID)
-    result.failed("b", SAID)
-    clean(*capsys.readouterr())
+
+
+def test_what_the_contract_check_says_of_an_install_json(monkeypatch, capsys):
+    """What passed and what failed can hold what the vendor wrote."""
+    monkeypatch.setattr(inst, "ls_remote",
+                        lambda *args: ({"v1.0.0": "a" * 40}, None))
+    monkeypatch.setattr(inst, "choose_version", lambda *args: inst.Choice(
+        SAID, SAID, "a" * 40))
+    monkeypatch.setattr(inst, "fetch_vendor", lambda *args:
+                        contextlib.nullcontext("."))
+    Path("install.json").write_text(json.dumps({"files": [
+        {"from": FORMS["value"], "to": FORMS["percent"]}]}))
+    assert inst.check_vendor_contract(REPO) == 1
+    said = clean(*capsys.readouterr())
+    assert "[PASS] Version resolvable" in said
+    assert "[FAIL] Every `from` exists" in said
 
 
 def test_what_the_workspaces_update_says(monkeypatch, capsys):
@@ -404,7 +416,8 @@ def run_program(program, *args, cwd):
 @pytest.mark.parametrize("form", FORMS)
 @pytest.mark.parametrize("program,known", [
     ("templates/install", ["v"]), ("templates/remove", ["v"]),
-    ("templates/check", []), ("check-vendor-contract", ["o/r"])])
+    ("templates/check", []),
+    ("templates/install", ["check-vendor-contract", "o/r"])])
 def test_an_argument_of_a_program_that_is_not_known(tmp_path, program, known,
                                                     form):
     """argparse's own line, which three of them do not word."""
@@ -414,30 +427,7 @@ def test_an_argument_of_a_program_that_is_not_known(tmp_path, program, known,
 
 
 @pytest.mark.parametrize("form", FORMS)
-def test_what_audit_is_given_and_reads(tmp_path, form):
-    result = run_program("templates/audit", "install-doc", FORMS[form], "out",
-                         cwd=tmp_path)
+def test_what_install_doc_is_given(tmp_path, form):
+    result = run_program("templates/install", "install-doc", FORMS[form],
+                         "out", cwd=tmp_path)
     assert result.returncode == 2 and "cannot read" in result.stderr
-    # the name of a field no schema has
-    manifests, configs = (tmp_path / ".vendored" / d
-                          for d in ("manifests", "configs"))
-    manifests.mkdir(parents=True)
-    configs.mkdir()
-    (manifests / "v.schema").write_text(json.dumps({
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "type": "object", "properties": {}}))
-    (configs / "v.json").write_text(json.dumps({FORMS[form]: 1}))
-    result = run_program("templates/audit", cwd=tmp_path)
-    assert result.returncode == 0 and "Summary: 1 warning" in result.stdout
-
-
-def test_audit_without_the_installer(tmp_path, monkeypatch, capsys):
-    """Run in this process: the coverage of a copy is not the script's."""
-    audit = load("hidden_audit", "templates/audit")
-    monkeypatch.setattr(audit, "__file__", str(tmp_path / "audit"))
-    monkeypatch.setattr(sys, "dont_write_bytecode", sys.dont_write_bytecode)
-    with pytest.raises(SystemExit) as stopped:
-        audit.load_installer()
-    assert stopped.value.code == 2
-    assert capsys.readouterr().err.startswith(
-        f"audit: cannot read the installer {tmp_path / 'install'}: ")

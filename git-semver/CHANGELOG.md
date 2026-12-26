@@ -2,6 +2,11 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.18.1] - 2026-12-26
+
+### Changed
+- The guide no longer names `.vendored/audit` and the installed copy of the config's schema, which git-vendored 0.20.0 removes. git-semver refuses a config that breaks the schema itself, as before (gcd-32ff)
+
 ## [0.18.0] - 2026-12-26
 
 ### Changed

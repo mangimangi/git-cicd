@@ -28,11 +28,11 @@ Read them where they are defined, not in a page. A page under `docs/` says why a
 - **What git-cicd does** (the rules that decide a job, a report's outcomes and notes, how a host's facts are read): in the
   code, printed by `git-cicd/git-cicd docs <directory>`. `RULES`, `OUTCOMES`, `NOTES` and the docstrings of the rules and
   of an adapter's readers are that text: change it there. The other tools have the same command: `git-semver/git-semver
-  docs`, `git-docs/git-docs docs`, `git-vendored/templates/audit docs`.
+  docs`, `git-docs/git-docs docs`, `git-vendored/templates/install docs`.
 - **A shipped job**: `<package>/templates/jobs.json`, as a document with `git-cicd/git-cicd jobs-doc <file> <directory>`;
   a `git-host.requires.json` with `requires-doc`.
 - **What a package installs**: its `install.json`, whose format is `git-vendored/templates/install.schema`; as a document
-  with `git-vendored/templates/audit install-doc <file> <directory>`.
+  with `git-vendored/templates/install install-doc <file> <directory>`.
 
 None of these is committed. `.vendored/configs/git-docs.json` puts them on the site, package by package: a new schema,
 command or document is named there.

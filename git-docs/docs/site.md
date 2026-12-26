@@ -63,7 +63,7 @@ That is the whole contract. A command that fails, writes nothing, or writes anot
 - **A program with a slash is a file of the repository; one without is looked up on the path.** So a tool counts however
   it was installed: vendored, with a package manager, or your own script.
 - **A tool can write its own reference**, from its own source, so nothing about it is written twice. The four tools here
-  have a command `docs <directory>` that writes their commands (git-vendored's is `.vendored/audit docs`).
+  have a command `docs <directory>` that writes their commands (git-vendored's is `.vendored/install docs`).
 - **A renderer of a format takes the file and the directory**, and reads that file and nothing else of the repository.
   git-cicd ships two, for the formats it owns: `git-cicd jobs-doc <jobs file> <directory>` and
   `git-cicd requires-doc <git-host.requires.json> <directory>`.

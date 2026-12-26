@@ -36,8 +36,7 @@ MANIFEST_FILES = {
     **{f"{INSTALL_DIR}/{rel}": rel for rel in (
         "runners/github-actions.py", "facts/github.com.py",
         *(f"runners/github-actions/{trigger}.yml"
-          for trigger in ("cron", "manual", "merge", "open")))},
-    f"{MANIFEST}.schema": "templates/config.schema"}
+          for trigger in ("cron", "manual", "merge", "open")))}}
 CONFIG = ".vendored/configs/git-cicd.json"
 WORKFLOWS = ".github/workflows"
 WORKFLOWS_ALLOWED = ".github/workflows/git-cicd-*.yml"

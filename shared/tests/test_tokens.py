@@ -180,7 +180,7 @@ def test_every_program_hides_what_it_prints_first():
            for node in tree.body if isinstance(node, ast.If)
            and ast.unparse(node.test) == "__name__ == '__main__'"}
     assert {"git-cicd/git-cicd", "git-docs/git-docs", "git-semver/git-semver",
-            "git-vendored/templates/audit", "ci/check-upgrade"} <= set(run)
+            "git-vendored/templates/install", "ci/check-upgrade"} <= set(run)
     assert set(run) == {path for path in PROGRAMS if not path.endswith(".py")}
     for path, (first, *_) in run.items():
         call = first.value.func
