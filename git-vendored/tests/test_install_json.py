@@ -17,7 +17,7 @@ import jsonschema
 import pytest
 import schema_cases
 
-from conftest import install_json, printed
+from conftest import on_a_host, install_json, printed
 
 ROOT = Path(__file__).resolve().parent.parent
 INSTALL = ROOT / "templates" / "install"
@@ -241,6 +241,8 @@ def test_a_vendor_of_another_repository_is_read_with_todays_token(
         f'#!/bin/bash\necho "$1 $GIT_CONFIG_VALUE_1" >> {log}\n'
         f'exec {real} "$@"\n')
     (bin_dir / "git").chmod(0o755)
+    git("remote", "set-url", "origin", str(adopter))
+    on_a_host(adopter)
     env = dict({k: v for k, v in os.environ.items()
                 if not k.startswith(("GIT_CONFIG_KEY", "GIT_CONFIG_VALUE"))
                 and k != "GIT_CONFIG_COUNT"},
@@ -254,7 +256,8 @@ def test_a_vendor_of_another_repository_is_read_with_todays_token(
     sent = {line.split(" ", 1)[1] for line in log.read_text().splitlines()
             if line.split()[0] in ("ls-remote", "clone")}
     token = "fake-read" if private else "fake-run"
-    assert sent == {f"Authorization: Basic {inst._basic(token)}"}
+    assert sent == {"Authorization: Basic " + inst.basic(
+        f"x-access-token:{token}")}
     assert inst.read_registry("tool").get("private") is (private or None)
     assert not any(b"fake-r" in content if isinstance(content, bytes)
                    else False for content, _ in everything(adopter).values())

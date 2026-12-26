@@ -12,13 +12,14 @@ Usage:
     python3 check-vendor-contract <url|owner/repo> [--version <version>]
 
     <url> is any URL git can fetch (https://, ssh://, git@host:path,
-    file://); owner/repo means that repository on github.com.
+    file://); owner/repo is short for a repository as an install takes it
+    (SHORTHAND_HOST of templates/install).
 
 Environment:
     The token handed to git is the first set of CICD_READ_TOKEN,
-    CICD_WRITE_TOKEN, GITHUB_TOKEN, GH_TOKEN: the installer's order for a
-    private vendor, then for a public one (check-vendor-contract does not know
-    which the repository is). With none, git reads anonymously.
+    CICD_WRITE_TOKEN and the host's own two (named in its adapter): the
+    installer's order for a private vendor, then for a public one
+    (check-vendor-contract does not know which the repository is). With none, git reads anonymously.
 """
 
 import argparse
@@ -47,14 +48,14 @@ INSTALL = _load_install()
 
 # ── Auth ─────────────────────────────────────────────────────────────────
 
-def get_auth_token():
+def get_auth_token(repo=""):
     """The token to read the repository with, or None.
 
     The installer's order: CICD_READ_TOKEN, CICD_WRITE_TOKEN (its
-    read_token), then GITHUB_TOKEN, GH_TOKEN.
+    read_token), then the ones of the repository's host (its
+    public_token).
     """
-    return (INSTALL.read_token() or os.environ.get("GITHUB_TOKEN")
-            or os.environ.get("GH_TOKEN") or None)
+    return INSTALL.read_token() or INSTALL.public_token(repo) or None
 
 
 # ── Validation result collector ──────────────────────────────────────────
@@ -111,7 +112,10 @@ def check_repo_exists(repo, token, result):
 
     Returns the repo's tags (tag -> commit), or None.
     """
-    tags, detail = INSTALL.ls_remote(repo, token)
+    try:
+        tags, detail = INSTALL.ls_remote(repo, token)
+    except INSTALL.UsageError as e:     # a token, for a host without an adapter
+        tags, detail = None, str(e)
     if tags is None:
         why = f"cannot access {repo}"
         if detail:
@@ -196,7 +200,7 @@ def validate(repo, requested_version=None):
     except INSTALL.AddressError as e:
         print(INSTALL.hide(f"\nInvalid vendor address: {e}"))
         return 1
-    token = get_auth_token()
+    token = get_auth_token(repo)
     result = ValidationResult()
     print(INSTALL.hide(f"\nValidating vendor contract: {address}\n"))
     tags = check_repo_exists(repo, token, result)
@@ -234,7 +238,8 @@ def main():
         epilog=HELP_EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("repo", help="Repo to validate: a git URL, or "
-                                     "owner/repo for github.com; either "
+                                     "owner/repo for "
+                                     f"{INSTALL.SHORTHAND_HOST}; either "
                                      "with :package for a package")
     parser.add_argument("--version", default="latest",
                         help="Version to validate against (default: latest)")
@@ -245,4 +250,5 @@ def main():
 
 if __name__ == "__main__":
     INSTALL.common.hide_output(INSTALL.hide)
+    INSTALL.require_adapters()
     main()

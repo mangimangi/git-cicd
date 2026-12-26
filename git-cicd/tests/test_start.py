@@ -65,7 +65,7 @@ def sent(monkeypatch):
     calls = Calls()
     answers = []
 
-    def fake(method, url, headers, body):
+    def fake(method, url, headers, body, timeout=60):
         calls.append({"method": method, "url": url, "headers": headers,
                       "body": json.loads(body)})
         if answers:
@@ -246,8 +246,7 @@ def test_unknown_host(this, sent, token, capsys):
     code, out, err = start(capsys, "release", "--repo",
                            "https://user:pw@gitlab.example.org/a/b.git")
     assert (code, out) == (1, "")
-    path = os.path.join(git_cicd.adapter_directory("host"),
-                        "gitlab.example.org.py")
+    path = git_cicd.ADAPTERS["host"].path("gitlab.example.org")
     assert err == ("git-cicd start: no host adapter for gitlab.example.org: "
                    f"{path} does not exist (installed: github.com), so "
                    "git-cicd cannot start a run in "
@@ -577,7 +576,7 @@ def test_http_send_unreachable(monkeypatch):
 
 def test_an_unreachable_api_is_said_in_plain_words(this, token, capsys,
                                                    monkeypatch):
-    def send(method, url, headers, body):
+    def send(method, url, headers, body, timeout=60):
         raise github_host.PlatformError("api.github.com", None, "refused")
 
     monkeypatch.setattr(github_host, "http_send", send)

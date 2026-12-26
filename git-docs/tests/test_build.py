@@ -16,6 +16,7 @@ import sys
 from html.parser import HTMLParser
 from pathlib import Path
 
+import adapter_cases
 import pytest
 
 from tests.conftest import REPO_ROOT, ROOT, clean_env, git_docs
@@ -392,7 +393,7 @@ def test_a_missing_font_fails_before_the_output_is_emptied(
     tool = tmp_path / ".vendored" / "pkg" / "git-docs"
     tool.mkdir(parents=True)
     shutil.copy(ROOT / "git-docs", tool / "git-docs")
-    shutil.copy(REPO_ROOT / "shared/common.py", tool)
+    adapter_cases.copy_shared(tool, "hosts")
     shutil.copytree(ROOT / "templates", tool / "templates")
     (tool / "templates" / "fonts" / name).unlink()
     result = subprocess.run(
@@ -415,8 +416,7 @@ def real_site(repo, tmp_path):
         shutil.copytree(REPO_ROOT / package, repo.path / package,
                         ignore=shutil.ignore_patterns("tests", "__pycache__",
                                                       ".coverage*"))
-    (repo.path / "shared").mkdir()
-    shutil.copy(REPO_ROOT / "shared/common.py", repo.path / "shared")
+    adapter_cases.copy_shared(repo.path / "shared")
     repo.config(OWN)
     out = tmp_path / "site"
     result = build(repo, out)

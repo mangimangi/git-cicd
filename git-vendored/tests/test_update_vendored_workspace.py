@@ -24,7 +24,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import install_common
+from conftest import on_a_host, install_common
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "templates" / "update-vendored-workspace"
@@ -132,6 +132,7 @@ class World:
         repo = self.repo(name, vendors)
         if origin:
             self.wsgit("remote", "add", "origin", repo.url)
+        on_a_host(self.ws)
         return repo
 
     def listed(self, *names, urls=None):

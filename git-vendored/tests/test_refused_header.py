@@ -29,7 +29,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import install_common, install_json
+from conftest import on_a_host, install_common, install_json
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -312,7 +312,7 @@ class TestInstall:
         work = tmp_path / "work"
         work.mkdir()
         subprocess.run(["git", "init", "-q", str(work)], check=True)
-        (work / ".vendored").mkdir()
+        on_a_host(work, base)
         shutil.copy(ROOT / "templates" / "install",
                     work / ".vendored" / "install")
         install_common(work)
@@ -350,7 +350,7 @@ class TestUpdateVendoredWorkspace:
                        capture_output=True)
         ws = Path.cwd()
         subprocess.run(["git", "init", "-q"], check=True)
-        (ws / ".vendored").mkdir()
+        on_a_host(ws, base)
         shutil.copy(ROOT / "templates" / "install",
                     ws / ".vendored" / "install")
         install_common(ws)

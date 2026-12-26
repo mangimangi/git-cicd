@@ -12,7 +12,7 @@ Usage:
 
     A vendor is named by a URL git can fetch (https://, ssh://,
     git@host:path, file://) or the owner/repo shorthand (a repository
-    on the first host this installer knows). It is
+    on SHORTHAND_HOST, below). It is
     fetched once with git at its version's tag. A repository that is already
     registered updates it. Surrounding whitespace is trimmed from the
     arguments.
@@ -39,9 +39,10 @@ Environment:
     CICD_READ_TOKEN  - Reads private vendor repos (vendor.private: true);
                        needs no write permission
     The host's own variables (its two tokens among them) are named in its
-    section below. A private vendor is read with CICD_READ_TOKEN, then
+    adapter, a file of hosts/. A private vendor is read with CICD_READ_TOKEN, then
     CICD_WRITE_TOKEN; a public one with the run's own token, then the one of
-    the host's command line. The run's own token opens the PR in --pr mode
+    the host's command line, both of the vendor's host: none is sent to
+    another. The run's own token opens the PR in --pr mode
     when no write token is set (such a PR gets no checks).
     VENDORED_OVERRIDES - Installs vendors at an unreleased ref, for one
                        run (a test). Read by this installer: a
@@ -147,6 +148,7 @@ compile_pattern = common.compile_pattern
 basic = common.basic
 token_forms = common.token_forms
 redact = common.redact
+UsageError = common.UsageError
 
 
 CONFIGS_DIR = ".vendored/configs"
@@ -171,68 +173,107 @@ VENDOR_OWNED_FIELDS = {"repo", "package", "install_branch", "protected",
 REPO_OWNED_FIELDS = {"private", "automerge"}
 
 
-# ── Adapters: the host ────────────────────────────────────────────────────
+# ── Adapters: the host and the runner ─────────────────────────────────────
 #
-# The host is where the repository lives, where owner/repo is looked up and
-# where a change is proposed; its CI is what runs the shipped jobs. All that
-# is particular to one is in its adapter, a marked section below ("host
-# adapter: ..."). The rest of this file (the core), and check and remove
-# beside it, name none and call only these functions. An adapter is a mapping
-# from their names to plain functions; it reads nothing of the core but what
-# it is given. `why` is the host's own message: the core takes the token out
-# of it.
-#
-# The host's (HOSTS: the host's name in an address -> its adapter):
-#
-#   repository_url    given owner/repo, returns the URL git fetches it from
-#   credentials       given a token's value, returns the user:password git
-#                     sends
-#   tokens            returns (the token of the run itself, the token a shell
-#                     holds for the host's command line), "" for one not set
-#   identity          returns the (name, email) the host's CI commits with
-#   open_request      given a title, a text, a branch, the branch it goes
-#                     into and a token, opens a change request; returns (its
-#                     address, None), (None, None) when the branch has one
-#                     already, or (None, why)
-#   update_request    given a branch, a title, a text and a token, gives the
-#                     branch's open change request that title and text;
-#                     returns None, or why not
-#   merge_request     given a change request's address and a token, asks the
-#                     host to merge it once its checks pass; returns None, or
-#                     why not
-#   in_run            returns whether this process is part of a run of the
-#                     host's CI
-#   change            returns the (source, target) branches of the change this
-#                     run is for, "" for one not known
-#   annotation        given a level (error, warning, notice) and a text,
-#                     returns the line that shows it on the run's page
-#   output            given a mapping of names to values, hands them to the
-#                     run's later steps, when the run asks
-#   words             returns what messages need to name: the host's CI
-#                     (runner), where its workflow files are (workflows), the
-#                     word in its refusal of a push for them
-#                     (workflows_refused), and the commands that open and
-#                     update a change request by hand (open_by_hand,
-#                     update_by_hand)
+# The host is where a repository lives and where a change is proposed; the
+# runner is what runs the shipped jobs. All that is particular to one is in
+# its adapter, a file of hosts/ or runners/ beside common.py: in an install
+# .vendored/pkg/git-vendored/, in a checkout (a handover's) the source's
+# shared/. This file, and check and remove beside it, name none and call only
+# the functions below; what each is given and returns is in its docstring
+# there. `why` is the host's own message: the token is taken out of it here.
 
-HOSTS = {}
+HOST_NEEDS = {
+    "repository_url": "the address owner/repo stands for",
+    "credentials": "the form of a token in git's basic authorization",
+    "tokens": "the run's own token and the shell's: a public vendor is read, "
+              "and a change without a write token proposed, with them",
+    "identity": "who commits an install or a removal when git has nobody "
+                "configured",
+    "open_request": "propose an install or a removal",
+    "update_request": "the title and text of one that is open already",
+    "merge_request": "merge it once its checks pass",
+    "request_words": "the commands to propose it by hand, and the word in a "
+                     "push refused for its workflow files",
+}
+RUNNER_NEEDS = {
+    "in_run": "whether this process is part of a run",
+    "change": "the branches of the change the run is for (check)",
+    "annotation": "a problem's line on the run's page",
+    "output": "the results, for the run's later steps",
+    "words": "the runner's name, and where its workflow files are",
+}
+HOSTS = common.Adapters("host", HOST_NEEDS, lambda text: hide(text))
+RUNNERS = common.Adapters("runner", RUNNER_NEEDS, lambda text: hide(text))
+
+# What owner/repo is short for: a repository on this host, whatever host the
+# repository installed into is on. The registries that are installed hold it,
+# so it has one meaning for good: read by the host at hand, the same registry
+# would name another source in a repository that moves.
+SHORTHAND_HOST = "github.com"
+
+# The repository's own settings of git-vendored: what its host is (`host`).
+OWN_CONFIG = ".vendored/configs/git-vendored.json"
 
 
-def host_adapter(address=""):
-    """The adapter of the host in a repository's address. An address without
-    a host (owner/repo, a path), or with one that has no adapter, gets the
-    first one registered."""
-    match = re.match(r"(?:[a-z+]+://)?(?:[^/@]*@)?([^/:]+)", address or "",
-                     re.I)
-    adapter = HOSTS.get(match.group(1).lower()) if match else None
-    return adapter or next(iter(HOSTS.values()))
+def host_adapter(address):
+    """The adapter of the host in a repository's address; None for an address
+    that names no host (a path, file://), and nothing needs one there.
+    UsageError for a host without an adapter: the message names the file it
+    would be."""
+    return HOSTS.serving(address or "", common.stated_host(
+        "", OWN_CONFIG, address or ""))
 
 
-def ci_host():
-    """The adapter of the host whose CI runs this process; outside CI the
-    first one registered."""
-    return next((host for host in HOSTS.values() if host["in_run"]()),
-                host_adapter())
+def this_run():
+    """The adapter of the runner this process is part of a run of, or None."""
+    return next((runner for runner in RUNNERS.usable()
+                 if runner["in_run"]()), None)
+
+
+def change_branches():
+    """The (source, target) branches of the change this run is for, "" for one
+    not known or outside a run."""
+    for runner in RUNNERS.usable():
+        found = runner["change"]()
+        if any(found):
+            return found
+    return "", ""
+
+
+def give_output(values):
+    """Hand the results to the run's later steps, when a run asks."""
+    for runner in RUNNERS.usable():
+        runner["output"](values)
+
+
+def require_adapters():
+    """A command's first act: end it, with one line that names the file, when
+    an adapter it is installed with is missing or not fit, or the config names
+    one that is not there."""
+    listed = read_manifest(GIT_VENDORED) or [] if os.path.realpath(
+        __file__) == os.path.realpath(INSTALLED) else []
+    try:
+        for path in listed:
+            if os.path.basename(os.path.dirname(path)) in (
+                    "hosts", "runners") and not os.path.isfile(path):
+                raise UsageError(f"{os.path.basename(sys.argv[0])} cannot "
+                                 f"read its adapter {path}: no such file")
+        RUNNERS.every()
+        HOSTS.every()
+        own = _read_json(OWN_CONFIG)
+        if isinstance(own, dict) and "host" in own \
+                and own["host"] not in HOSTS.names():
+            raise UsageError(f"{OWN_CONFIG}: {HOSTS.no_such(own['host'])}")
+    except UsageError as e:
+        stop(e)
+
+
+def stop(e):
+    """End the command for a UsageError: one line on stderr, exit 2, as
+    load_common does."""
+    print(f"error: {hide(str(e))}", file=sys.stderr)
+    sys.exit(2)
 
 
 def hide(text, *tokens):
@@ -241,158 +282,27 @@ def hide(text, *tokens):
     git's, a host's or a vendor's output, an address or a label. check and
     remove hide with it too."""
     values = [os.environ.get(WRITE_TOKEN_ENV), os.environ.get(READ_TOKEN_ENV)]
-    for host in HOSTS.values():
+    hosts = HOSTS.usable()
+    for host in hosts:
         values += host["tokens"]()
     return redact(text, token_forms(
-        [*values, *tokens], [host["credentials"] for host in HOSTS.values()]))
+        [*values, *tokens], [host["credentials"] for host in hosts]))
 
 
 def say(level, text):
     """Print an error, a warning or a notice (`level`), without a token: the
     one way to.
 
-    In a run of the host's CI on stdout, in the form its page shows; anywhere
+    In a run on stdout, in the form its page shows; anywhere
     else plainly on stderr, after what stdout holds already.
     """
     text = hide(text)
-    host = ci_host()
-    if host["in_run"]():
-        print(host["annotation"](level, text))
+    runner = this_run()
+    if runner:
+        print(runner["annotation"](level, text))
         return
     sys.stdout.flush()
     print(f"{level}: {text}", file=sys.stderr, flush=True)
-
-
-# ═══ BEGIN host adapter: GitHub ═══════════════════════════════════════════
-#
-# github.com and GitHub Actions. A change request is a pull request, opened
-# with GitHub's command line, gh: only here. What the core relies on:
-#
-#   GITHUB_TOKEN     the workflow's own token. GitHub starts no workflow for
-#                    a pull request opened, or a branch pushed, with it, and
-#                    it may not push files under .github/workflows/.
-#   GH_TOKEN         the token gh uses
-#   GITHUB_ACTIONS   set in every run
-#   GITHUB_HEAD_REF, GITHUB_BASE_REF
-#                    a pull request's source and target branch
-#   GITHUB_OUTPUT    the file a step writes its outputs to
-#
-# actions/checkout leaves the workflow's token as an http.extraHeader for
-# github.com in the checkout's git config; the core resets every such header.
-
-GITHUB_HOST = "github.com"
-
-
-def github_repository_url(name):
-    """The interface's repository_url."""
-    return f"https://{GITHUB_HOST}/{name}.git"
-
-
-def github_credentials(token):
-    """The interface's credentials: any token is the password of the user
-    x-access-token."""
-    return f"x-access-token:{token}"
-
-
-def github_tokens():
-    """The interface's tokens."""
-    return os.environ.get("GITHUB_TOKEN", ""), os.environ.get("GH_TOKEN", "")
-
-
-def github_token_env(token):
-    """GH_TOKEN for a gh command, as it is without a token."""
-    return {"GH_TOKEN": token or os.environ.get("GH_TOKEN", "")}
-
-
-def github_identity():
-    """The interface's identity."""
-    return ("github-actions[bot]",
-            "github-actions[bot]@users.noreply.github.com")
-
-
-def github_pr(token, *args):
-    """Run `gh pr <args>` with `token`: (its stdout, None), or (None, all it
-    printed) when it failed."""
-    result = subprocess.run(["gh", "pr", *args], capture_output=True,
-                            text=True,
-                            env={**os.environ, **github_token_env(token)})
-    if result.returncode != 0:
-        return None, (result.stdout or "") + (result.stderr or "")
-    return result.stdout.strip(), None
-
-
-def github_open_request(title, text, branch, into, token):
-    """The interface's open_request."""
-    address, why = github_pr(token, "create", "--title", title, "--body",
-                             text, "--head", branch, "--base", into)
-    if why is not None and "already exists" in why:
-        return None, None
-    return address, why
-
-
-def github_update_request(branch, title, text, token):
-    """The interface's update_request."""
-    return github_pr(token, "edit", branch, "--title", title, "--body",
-                     text)[1]
-
-
-def github_merge_request(address, token):
-    """The interface's merge_request: auto-merge, squashed."""
-    return github_pr(token, "merge", address, "--auto", "--squash")[1]
-
-
-def github_in_run():
-    """The interface's in_run."""
-    return bool(os.environ.get("GITHUB_ACTIONS"))
-
-
-def github_change():
-    """The interface's change."""
-    return (os.environ.get("GITHUB_HEAD_REF", ""),
-            os.environ.get("GITHUB_BASE_REF", ""))
-
-
-def github_annotation(level, text):
-    """The interface's annotation: a workflow command."""
-    return f"::{level}::{text}"
-
-
-def github_output(values):
-    """The interface's output: lines appended to $GITHUB_OUTPUT."""
-    path = os.environ.get("GITHUB_OUTPUT")
-    if path:
-        with open(path, "a") as f:
-            for name, value in values.items():
-                f.write(f"{name}={value}\n")
-
-
-def github_words():
-    """The interface's words."""
-    return {
-        "runner": "GitHub Actions",
-        "workflows": ".github/workflows/",
-        "workflows_refused": "workflow",
-        "open_by_hand": "gh pr create --head {branch} --base {into} --fill",
-        "update_by_hand": "gh pr edit {branch} --title {title}",
-    }
-
-
-HOSTS[GITHUB_HOST] = {
-    "repository_url": github_repository_url,
-    "credentials": github_credentials,
-    "tokens": github_tokens,
-    "identity": github_identity,
-    "open_request": github_open_request,
-    "update_request": github_update_request,
-    "merge_request": github_merge_request,
-    "in_run": github_in_run,
-    "change": github_change,
-    "annotation": github_annotation,
-    "output": github_output,
-    "words": github_words,
-}
-
-# ═══ END host adapter: GitHub ═════════════════════════════════════════════
 
 
 # ── The command line ──────────────────────────────────────────────────────
@@ -425,7 +335,7 @@ FILES
       the files it names; the only program of a vendor that is run is the
       command of its `generates`, in a copy of the repository and without a
       token
-  {workflows_dir()}
+  {shown_workflows()}
       regenerated with git-cicd generate when .vendored/configs/git-cicd.json
       is there
   release-labels.json
@@ -436,7 +346,9 @@ EXIT STATUS
   0  installed, already current, or listed
   1  refused or failed: an unknown or unreadable vendor, a version a label
      rules out, a failed install, push or pull request
-  2  the command line is wrong
+  2  the command line is wrong, --pr is asked for in a repository whose host
+     has no adapter, or a file git-vendored is installed with is missing or
+     broken
 """
 
 
@@ -552,11 +464,12 @@ def vendor_git_url(repo):
     """Return a URL git can fetch for a configured vendor `repo`.
 
     The owner/repo shorthand (exactly one '/', no ':', no scheme) means that
-    repository on the first host registered. Anything else (https://,
+    repository on SHORTHAND_HOST. Anything else (https://,
     ssh://, git@host:path, file://) is passed to git unchanged.
     """
     if not _is_url(repo) and repo.count("/") == 1:
-        return host_adapter()["repository_url"](repo)
+        return HOSTS.serving(f"https://{SHORTHAND_HOST}/{repo}")[
+            "repository_url"](repo)
     return repo
 
 
@@ -770,23 +683,37 @@ def read_token():
             or os.environ.get(WRITE_TOKEN_ENV, ""))
 
 
-def public_token():
-    """Token public vendors are read with: the run's own, then the one of
-    the host's command line."""
-    own, shell = ci_host()["tokens"]()
+def public_token(repo=""):
+    """The token a public vendor is read with: that of a run on its host, then
+    the one of the host's command line. "" for a host without an adapter, or an
+    address without a host: git reads there as it can, and no token of another
+    host is sent."""
+    try:
+        host = host_adapter(vendor_git_url(repo))
+    except UsageError:
+        host = None
+    own, shell = host["tokens"]() if host else ("", "")
     return own or shell
 
 
 def get_auth_token(vendor_config=None, private=False, required=True):
-    """The token to read a vendor with, "" for none.
+    """The token to read a vendor with, "" for none; `vendor_config` names its
+    `repo`.
 
     Private (its registry says so, or `private`): read_token. Without one the
     vendor cannot be read (VendorUnreadable); with `required` false it is
     read as a public one, with public_token.
     """
-    if private or (vendor_config and vendor_config.get("private")):
+    vendor_config = vendor_config or {}
+    repo = vendor_config.get("repo", "")
+    if private or vendor_config.get("private"):
         token = read_token()
         if token:
+            try:    # the form it is sent in is the host's
+                host_adapter(vendor_git_url(repo))
+            except UsageError as e:
+                say("error", f"a private vendor cannot be read: {e}")
+                raise VendorUnreadable(str(e)) from None
             return token
         if required:
             say("error",
@@ -794,22 +721,19 @@ def get_auth_token(vendor_config=None, private=False, required=True):
                 "for private vendor repos")
             raise VendorUnreadable(f"{READ_TOKEN_ENV} (or {WRITE_TOKEN_ENV}) "
                                    "is required for a private vendor")
-    return public_token()
+    return public_token(repo)
 
 
 # ── Git ───────────────────────────────────────────────────────────────────
 #
 # Every read of a source: the token in the environment only, never in argv.
 
-def _basic(token, url=None):
-    """`token` as the host of `url` takes it in git's basic authorization."""
-    pair = host_adapter(url)["credentials"](token)
-    return basic(pair)
-
-
-def _auth_header(token, url=None):
-    """The HTTP header value git sends `url`'s host for `token`."""
-    return f"AUTHORIZATION: basic {_basic(token, url)}"
+def _auth_header(token, address):
+    """The HTTP header git sends the host of `address` for `token`, or None
+    for an address without a host, which takes none."""
+    host = host_adapter(address)
+    return host and \
+        f"Authorization: Basic {basic(host['credentials'](token))}"
 
 
 def _auth_env(env, url, header=None):
@@ -863,7 +787,7 @@ def _git_env(token, url=None):
     env["GIT_TERMINAL_PROMPT"] = "0"
     header = None
     if token and url not in _HEADER_REFUSED:
-        header = f"Authorization: Basic {_basic(token, url)}"
+        header = _auth_header(token, url)
     return _auth_env(env, url, header)
 
 
@@ -1637,8 +1561,8 @@ def require_write_token_in_ci(allow_workflow_token=False):
     pull requests it fails after pushing its branch. Outside CI, or with
     --allow-workflow-token, nothing is checked.
     """
-    host = ci_host()
-    if allow_workflow_token or not host["in_run"]():
+    runner = this_run()
+    if allow_workflow_token or not runner:
         return
     if write_token():
         return
@@ -1646,7 +1570,7 @@ def require_write_token_in_ci(allow_workflow_token=False):
         f"--pr needs a {WRITE_TOKEN_ENV} secret in CI: without it "
         "the pull request would be opened with the workflow's own token, "
         "so no checks would run on it (and where "
-        f"{host['words']()['runner']} may not open pull requests, "
+        f"{runner['words']()['runner']} may not open pull requests, "
         "the run would fail after pushing its branch).")
     print(f"Add a {WRITE_TOKEN_ENV} secret (a token that may push branches, "
           "open pull requests and write workflow files) and declare it in "
@@ -2700,9 +2624,14 @@ def install_existing_vendor(vendor_name, vendor_config, requested_version,
 #
 # Written again when an installed vendor may have changed them.
 
-def workflows_dir():
-    """Where the host's workflow files are, with a trailing `/`."""
-    return host_adapter()["words"]()["workflows"]
+def workflows_dirs():
+    """Where the workflow files of each runner are, with a trailing `/`."""
+    return [runner["words"]()["workflows"] for runner in RUNNERS.usable()]
+
+
+def shown_workflows():
+    """The same as messages name it."""
+    return ", ".join(workflows_dirs())
 
 
 # git-cicd, when the repository has it installed: the program and the
@@ -2731,7 +2660,7 @@ def regenerate_workflows():
     """
     if not git_cicd_installed():
         return None
-    paths = [f"{workflows_dir()}git-cicd-*.yml"]
+    paths = [f"{where}git-cicd-*.yml" for where in workflows_dirs()]
     try:
         changes = generated("git-cicd", {
             "command": [GIT_CICD_PROGRAM, "generate"], "paths": paths},
@@ -2779,7 +2708,7 @@ def regeneration_note(why):
         "### Workflows not regenerated",
         "",
         f"`{GIT_CICD_PROGRAM} generate` failed after this change, so the "
-        f"workflows under `{workflows_dir()}` were not regenerated from "
+        f"workflows under `{shown_workflows()}` were not regenerated from "
         f"`{GIT_CICD_CONFIG}` and git-cicd's check fails here until they "
         "are:",
         "",
@@ -2788,7 +2717,7 @@ def regeneration_note(why):
         "```",
         "",
         f"Fix the cause, then run `{GIT_CICD_PROGRAM} generate` on this "
-        f"branch and commit `{workflows_dir()}`.",
+        f"branch and commit `{shown_workflows()}`.",
     ])
 
 
@@ -2822,7 +2751,7 @@ def output_result(result):
     config = load_config()
     install_branch = install_branch_for(result, config.get("vendors", {}))
 
-    ci_host()["output"]({
+    give_output({
         "vendor": result["vendor"],
         "old_version": result["old_version"],
         "new_version": result["new_version"],
@@ -2840,7 +2769,7 @@ def output_results(results):
         print(f"results={json.dumps(changed)}")
         print(f"changed_count={len(changed)}")
 
-        ci_host()["output"]({
+        give_output({
             "changed_vendors": json.dumps(changed),
             "changed_count": str(len(changed)),
             "changed": str(len(changed) > 0).lower(),
@@ -2924,7 +2853,7 @@ def staged_workflow_files():
     """Return the staged workflow files (written or removed)."""
     result = subprocess.run(
         ["git", "diff", "--cached", "--name-only", "--no-renames", "--",
-         workflows_dir()],
+         *workflows_dirs()],
         capture_output=True, text=True,
     )
     out = result.stdout if isinstance(result.stdout, str) else ""
@@ -2934,19 +2863,42 @@ def staged_workflow_files():
 def unstage_workflow_files():
     """Unstage the workflow files (they stay on disk)."""
     subprocess.run(
-        ["git", "reset", "HEAD", "--", workflows_dir()],
+        ["git", "reset", "HEAD", "--", *workflows_dirs()],
         capture_output=True,
     )
 
 
+def origin_address():
+    """origin's address as the repository's config states it, "" without one:
+    what its host is told by. (git may be told to send it elsewhere, which
+    _push_url follows.)"""
+    return (common.git_out(None, "config", "--get", "remote.origin.pushurl")
+            or common.git_out(None, "config", "--get", "remote.origin.url"))
+
+
+def request_host():
+    """The adapter of the host a change is proposed on: origin's. UsageError
+    for an origin that names no host, or one without an adapter."""
+    say_so = (f'"host" in {OWN_CONFIG} names the adapter of the platform it '
+              "is an instance of")
+    try:
+        host = host_adapter(origin_address())
+    except UsageError as e:
+        raise UsageError(f"--pr: {e}; {say_so}") from None
+    if host is None:
+        raise UsageError(
+            "--pr: origin names no host, so there is nowhere to open a pull "
+            f"request; {say_so}")
+    return host
+
+
 def _push_url():
-    """origin's push URL, or the first host's root when it cannot be read."""
+    """The URL git pushes origin to, "" when it cannot be read."""
     result = subprocess.run(
         ["git", "remote", "get-url", "--push", "origin"],
         capture_output=True, text=True,
     )
-    url = (result.stdout or "").strip() if result.returncode == 0 else ""
-    return url or f"https://{next(iter(HOSTS))}/"
+    return (result.stdout or "").strip() if result.returncode == 0 else ""
 
 
 def push_branch(branch, token=None):
@@ -2963,10 +2915,10 @@ def push_branch(branch, token=None):
     reset first and git sends the token's header alone. Without a token, git
     pushes with what the checkout configured.
     """
-    env = None
-    if token:
-        url = _push_url()
-        env = _auth_env(os.environ.copy(), url, _auth_header(token, url))
+    env, url = None, _push_url() if token else ""
+    if url:     # without one no header could be kept to its host
+        env = _auth_env(os.environ.copy(), url,
+                        _auth_header(token, origin_address()))
     return subprocess.run(
         ["git", "push", "--force-with-lease", "-u", "origin", branch],
         capture_output=True, text=True, env=env,
@@ -2997,11 +2949,11 @@ def workflow_files_note(results, paths):
     for vendor in owners:
         if vendor == "git-cicd":
             lines.append(f"- {vendor}: run `.vendored/pkg/git-cicd/git-cicd "
-                         f"generate` and commit `{workflows_dir()}`")
+                         f"generate` and commit `{shown_workflows()}`")
         else:
             lines.append(f"- {vendor}: run `python3 .vendored/install "
                          f"{vendor} --force` with a token that may write "
-                         f"workflow files and commit `{workflows_dir()}`")
+                         f"workflow files and commit `{shown_workflows()}`")
     lines += ["", f"Set a `{WRITE_TOKEN_ENV}` secret with workflow write "
               "permission, declared by the job that runs the install, to "
               "carry them in future install PRs."]
@@ -3044,14 +2996,18 @@ def create_pull_request(results, base, skipped=None, regen_failure=None):
     # The pull request is opened (and auto-merge requested) with the write
     # token (CICD_WRITE_TOKEN) when it is set: the host starts no workflows
     # for one opened with a run's own token, so it would get no checks.
-    host = host_adapter(_push_url())
-    words = host["words"]()
+    host = request_host()
+    words = host["request_words"]()
     pat = write_token()
     pr_token = pat or host["tokens"]()[0]
 
-    for key, value in zip(("user.name", "user.email"), host["identity"]()):
-        subprocess.run(["git", "config", key, value],
-                       check=True, capture_output=True)
+    # Who commits: the repository's own identity when git has one configured,
+    # as .vendored/remove --pr; in a CI checkout, which has none, the host's.
+    if not common.git_out(None, "config", "user.email"):
+        for key, value in zip(("user.name", "user.email"),
+                              host["identity"]()):
+            subprocess.run(["git", "config", key, value],
+                           check=True, capture_output=True)
 
     subprocess.run(
         ["git", "checkout", "-b", branch],
@@ -3160,7 +3116,9 @@ def create_pull_request(results, base, skipped=None, regen_failure=None):
         by_hand = words["open_by_hand"].format(branch=branch, into=base)
         print(f"  {by_hand}")
         if not pat:
-            print(f"If {words['runner']} may not create pull requests here, "
+            runner = this_run()
+            named = runner["words"]()["runner"] if runner else "the run"
+            print(f"If {named} may not create pull requests here, "
                   f"set a {WRITE_TOKEN_ENV} secret so the pull request is "
                   "opened with it.")
         sys.exit(1)
@@ -3233,6 +3191,7 @@ def run(args):
         # refused because of it, in CI or not and with a token or without.
         refuse_pr_under_override()
         require_write_token_in_ci(args.allow_workflow_token)
+        request_host()
         base = starting_branch()
 
     config = load_config()
@@ -3301,7 +3260,7 @@ def run(args):
         results = [result]
     elif _is_repo_spec(args.target):
         # New vendor (URL or owner/repo) — add path
-        token = get_auth_token(private=args.private)
+        token = get_auth_token({"repo": repo}, private=args.private)
         result = install_new_vendor(repo, args.version, token, args.name,
                                     private=args.private,
                                     allow_labelled=args.allow_labelled,
@@ -3358,9 +3317,12 @@ def main():
         run(args)
     except LabelledVersionRefused:
         sys.exit(1)
+    except UsageError as e:
+        stop(e)
 
 
 if __name__ == "__main__":
     common.hide_output(hide)
+    require_adapters()
     handover()
     main()

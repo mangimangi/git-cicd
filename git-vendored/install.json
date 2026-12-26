@@ -25,6 +25,14 @@
       "to": ".vendored/pkg/git-vendored/common.py"
     },
     {
+      "from": "../shared/hosts",
+      "to": ".vendored/pkg/git-vendored/hosts"
+    },
+    {
+      "from": "../shared/runners",
+      "to": ".vendored/pkg/git-vendored/runners"
+    },
+    {
       "from": "templates/install.schema",
       "to": ".vendored/pkg/git-vendored/install.schema"
     },
@@ -52,6 +60,9 @@
       "to": ".vendored/pkg/git-vendored/git-host.requires.json"
     }
   ],
+  "config": {
+    "schema": "templates/config.schema"
+  },
   "registry": {
     "install_branch": "chore/install-git-vendored",
     "protected": [

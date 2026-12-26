@@ -185,7 +185,7 @@ def test_the_tag_is_annotated_by_the_hosts_identity_and_nothing_is_committed(
     landed = world.land("1.1.0")
     assert release()[0] == 0
     assert g(world.origin, "cat-file", "-t", "v1.1.0") == "tag"
-    name, email = gs.HOSTS["github.com"]["identity"]()
+    name, email = gs.HOSTS.load("github.com")["identity"]()
     assert g(world.origin, "for-each-ref", "refs/tags/v1.1.0",
              "--format=%(taggername) %(taggeremail)") == f"{name} <{email}>"
     assert g(world.repo, "rev-parse", "HEAD") == landed
@@ -396,11 +396,11 @@ def test_a_release_page_that_is_no_boolean_is_refused(world, release):
     assert remote_tags(world.origin) == ["v1.0.0"]
 
 
-def test_a_host_without_release_pages_gets_the_tag(world, release):
+def test_a_repository_without_a_host_gets_the_tag(world, release):
     landed = world.land("1.1.0")
     g(world.repo, "remote", "set-url", "origin", str(world.origin))
     code, out, err = release()
     assert (code, err) == (0, "")
-    assert "No release page: git-semver knows none on origin's host" in out
+    assert "No release page: origin names no host" in out
     assert world.remote("v1.1.0") == landed
     assert world.pages.calls() == []

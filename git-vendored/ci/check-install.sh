@@ -268,6 +268,7 @@ UNREADABLE_URL="https://github.com/mangimangi/git-cicd-check-install-no-such-rep
 # bare origin, the pull request call to a stub) and the URL the stub answers.
 FAKE_WRITE_TOKEN="check-install-fake-write-token"
 FAKE_PR_URL="https://check-install.invalid/o/r/pull/1"
+SCRATCH_ADDRESS="https://github.com/check-install/scratch.git"
 # regenerate: the newest git-vendored release whose shipped jobs.json differs
 # from this commit's (0.7.2 names no `source`), and the git-cicd released
 # beside it. Both are tags of $SOURCE_URL. The workflow is generated from that
@@ -706,7 +707,9 @@ remove_with_pr() {
     git checkout -q -f "$start"
     git branch -q -D "$branch"
     git init -q --bare "$origin"
-    git remote add origin "$origin"
+    # the address of a host, which a pull request needs; git sends it here
+    git remote add origin "$SCRATCH_ADDRESS"
+    git config "url.$origin.insteadOf" "$SCRATCH_ADDRESS"
     git push -q origin "$start"
     mkdir -p "$bin"
     cat > "$bin/gh" <<GH

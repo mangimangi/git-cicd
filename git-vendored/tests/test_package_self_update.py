@@ -131,7 +131,13 @@ def _installed_files(path):
 def test_the_bootstrap_installs_what_install_json_names(suite, tmp_path):
     path, _ = _bootstrap(suite, tmp_path)
     shipped = json.loads((ROOT / "install.json").read_text())
-    files = sorted(entry["to"] for entry in shipped["files"])
+    files = [entry["to"] for entry in shipped["files"]
+             if not entry["from"].startswith("../shared/")]
+    package = ".vendored/pkg/git-vendored"
+    files = sorted([*files, f"{package}/common.py",
+                    f"{package}/hosts/github.com.py",
+                    f"{package}/runners/github-actions.py",
+                    ".vendored/manifests/git-vendored.schema"])
     manifests = path / ".vendored/manifests"
     assert (manifests / "git-vendored.files").read_text().splitlines() == files
     assert _installed_files(path) == sorted([

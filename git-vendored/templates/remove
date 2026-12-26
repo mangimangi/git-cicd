@@ -169,7 +169,8 @@ def origin_has_branch(branch, token):
     if not url:
         return None
     env = install._auth_env(os.environ.copy(), url,
-                            install._auth_header(token, url))
+                            install._auth_header(
+                                token, install.origin_address()))
     env["GIT_TERMINAL_PROMPT"] = "0"
     result = _git("ls-remote", "--exit-code", "--heads", "origin",
                   f"refs/heads/{branch}", env=env)
@@ -194,6 +195,10 @@ def prepare_pr(vendor):
                 "is for a test workspace, and nothing made under one is "
                 "proposed in a pull request.",
                 f"Unset {OVERRIDES_ENV} to open a pull request.")
+    try:
+        install.request_host()
+    except install.UsageError as e:
+        install.stop(e)
     token = install.write_token()
     if not token:
         _refuse(f"--pr needs a write token: set {WRITE_TOKEN_ENV} (a token "
@@ -316,8 +321,8 @@ def propose_removal(vendor, start, branch, token, version, commit, count,
     """
     # The commit's author when the repository has no user.email configured (as
     # in a CI checkout): the identity .vendored/install --pr commits with.
-    host = install.host_adapter(install._push_url())
-    words = host["words"]()
+    host = install.request_host()
+    words = host["request_words"]()
     identity = []
     if not _git("config", "user.email").stdout.strip():
         name, email = host["identity"]()
@@ -389,7 +394,7 @@ FILES
   .vendored/manifests/<vendor>.*
       the vendor's manifests, removed; <vendor>.files names the files to
       delete (a file another vendor's manifest lists is kept)
-  {install.workflows_dir()}
+  {install.shown_workflows()}
       regenerated with git-cicd generate when .vendored/configs/git-cicd.json
       is there
 
@@ -397,7 +402,9 @@ EXIT STATUS
   0  removed, or aborted at the prompt
   1  an unknown vendor, or a failed removal, regeneration, push or pull
      request
-  2  the command line is wrong
+  2  the command line is wrong, --pr is asked for in a repository whose host
+     has no adapter, or a file git-vendored is installed with is missing or
+     broken
 """
 
 
@@ -487,4 +494,5 @@ def main():
 
 if __name__ == "__main__":
     install.common.hide_output(install.hide)
+    install.require_adapters()
     main()

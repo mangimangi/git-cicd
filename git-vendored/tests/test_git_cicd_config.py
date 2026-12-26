@@ -123,7 +123,8 @@ def test_check_install_job():
     assert job["name"] == "Check Install"
     assert job["on"] == ["open"]
     assert job["branches"] == ["**"]
-    assert job["paths"] == [f"{PACKAGE}/**", "shared/common.py", "ci/**"]
+    assert job["paths"] == [f"{PACKAGE}/**", "shared/common.py",
+                            "shared/hosts/**", "shared/runners/**", "ci/**"]
     assert f"{PACKAGE}/**" in jobs["test-git-vendored"]["paths"]
     assert "ci/**" in jobs["test-ci"]["paths"]
     assert job["manual"] is False

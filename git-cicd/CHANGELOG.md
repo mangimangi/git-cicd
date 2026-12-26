@@ -2,6 +2,19 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.31.0] - 2026-12-26
+
+### Changed
+- What is particular to a host is in one file for the four packages, which an install copies to `.vendored/pkg/git-cicd/hosts/github.com.py`; how `workspace check` reads a host's settings is in a file of its own, `facts/github.com.py` ([Platforms](docs/platforms.md)). An adapter of your own needs both, and the function `open_request` of a host is now `has_request` (gcd-7d65)
+- No host stands in for another. `report --verdict-out` in a repository whose host has no adapter wrote the verdict in the form of the first host installed; it ends with 2 and names the file that is missing. Where `origin` names no host the verdict is written whole, in plain words (gcd-7d65)
+
+### Added
+- `host` in the config: what the repository's own host is an instance of, by the name of an adapter, for a repository on an instance of its own of a known platform ([config.schema](templates/config.schema#/properties/host)) (gcd-7d65)
+
+### Fixed
+- `GH_TOKEN` is kept out of what is printed too (gcd-7d65)
+- `start` did not know the default branch that the checkout knows when a branch or tag is named `origin/<branch>` (gcd-7d65)
+
 ## [0.30.1] - 2026-12-26
 
 ### Fixed

@@ -7,6 +7,7 @@ import json
 import re
 from pathlib import Path
 
+import adapter_cases
 import pytest
 
 from tests.conftest import REPO_ROOT, ROOT, SCRIPT, git_cicd
@@ -223,7 +224,7 @@ def test_the_facts_page_has_every_fact_and_its_permission(repo, tmp_path):
     rows = [line.strip("| ").split(" | ") for line in page.splitlines()
             if line.startswith("| `")]
     assert [row[0].strip("`") for row in rows] == list(git_cicd.FACTS)
-    _, read = git_cicd.load_adapter("host", "github.com")["facts"]()
+    _, read = git_cicd.ADAPTERS["facts"].load("github.com")["facts"]()
     assert set(read) == set(git_cicd.FACTS)
     for name, meaning, what, permission in rows:
         assert (what, permission) == read[name.strip("`")]
@@ -232,9 +233,10 @@ def test_the_facts_page_has_every_fact_and_its_permission(repo, tmp_path):
 
 def test_each_installed_host_has_a_page_from_its_adapter(repo, tmp_path):
     repo.install_tool()
-    stand_in = STAND_INS / "hosts" / "forge.example.py"
-    repo.write(".vendored/pkg/git-cicd/hosts/forge.example.py",
-               stand_in.read_text())
+    for stand_in in (adapter_cases.STAND_INS / "hosts", STAND_INS / "facts"):
+        repo.write(
+            f".vendored/pkg/git-cicd/{stand_in.name}/forge.example.py",
+            (stand_in / "forge.example.py").read_text())
     page = pages(repo, tmp_path)["git-cicd-facts-forge-example.md"]
     assert "# The facts read from forge.example\n\nEverything holds here." \
         in page

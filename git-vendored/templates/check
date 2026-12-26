@@ -300,7 +300,7 @@ def get_branch_name():
     current git branch. An empty variable counts as unset.
     """
     branch = (os.environ.get("CICD_SOURCE_BRANCH", "")
-              or installer().ci_host()["change"]()[0])
+              or installer().change_branches()[0])
     if branch:
         return branch
     # Fallback to git
@@ -530,7 +530,7 @@ def main():
         head_ref = "HEAD"
         base_ref = args.base
         if not base_ref:
-            target = installer().ci_host()["change"]()[1]
+            target = installer().change_branches()[1]
             base_ref = f"origin/{target or 'main'}"
 
     vendors = read_vendors()

@@ -2,6 +2,20 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.17.0] - 2026-12-26
+
+### Changed
+- What is particular to a host and to a runner is in files of their own beside the tool, `hosts/github.com.py` and `runners/github-actions.py`, which the four packages share (gcd-7d65)
+- No host stands in for another. In a repository whose host has no adapter, `release` with a release page is refused before the first tag, where it tagged and made no page, and a bump that `check-bump` would push or commit without a configured identity is refused; the error names the file that is missing. `"release_page": false` and a configured `user.email` need no host (gcd-7d65)
+- Where `origin` names no host, and git has nobody configured, git-semver commits and tags as itself, not as GitHub's bot (gcd-7d65)
+- `host` at the top level of the config is a setting now, so no component can have that name (gcd-7d65)
+
+### Added
+- `host` in the config: what the repository's own host is an instance of, by the name of an adapter, for a repository on an instance of its own of a known platform ([config.schema](templates/config.schema#/properties/host)) (gcd-7d65)
+
+### Fixed
+- A bump that cannot be committed for want of an identity is refused before a file is written (gcd-7d65)
+
 ## [0.16.1] - 2026-12-26
 
 ### Fixed

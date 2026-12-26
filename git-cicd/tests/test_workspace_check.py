@@ -15,7 +15,8 @@ import subprocess
 import pytest
 
 import git_cicd
-from tests.conftest import github_host, register_host, source_git
+from tests.conftest import (github_facts, register_facts, register_host,
+                            source_git)
 
 HOST = "host.example"
 REQ_PATH = ".vendored/pkg/tool-a/git-host.requires.json"
@@ -58,7 +59,7 @@ class FakeHost:
 def host(monkeypatch):
     """Register a fake adapter for HOST; returns a setter for its table."""
     fake = FakeHost({})
-    register_host(monkeypatch, HOST, fake.adapter())
+    register_facts(monkeypatch, HOST, fake.adapter())
     return fake
 
 
@@ -266,8 +267,8 @@ class TestOutcomes:
 
     def test_an_adapter_without_the_fact_is_unknown(
             self, capsys, workspace, repo, monkeypatch):
-        register_host(monkeypatch, HOST, github_host.ADAPTER)
-        monkeypatch.setattr(github_host, "GITHUB_FACTS", {})
+        register_facts(monkeypatch, HOST, github_facts.ADAPTER)
+        monkeypatch.setattr(github_facts, "GITHUB_FACTS", {})
         url = repo("repo-a", {})
         workspace({"repo-a": url}, [st("ci.schedules_enabled",
                                        **{"is": True})])
@@ -292,10 +293,10 @@ class TestLicense:
             workspace({"repo-a": url, "repo-b": url}, [
                 st("repository.license", **{"is": "MIT"},
                    repositories=["repo-a"], why="public code is MIT")])
-            monkeypatch.setattr(github_host, "_GITHUB_CLIENTS", {})
+            monkeypatch.setattr(github_facts, "_GITHUB_CLIENTS", {})
             monkeypatch.setattr(
-                github_host, "github_transport",
-                lambda url, headers: (200, json.dumps(answer).encode()))
+                github_facts, "github_transport",
+                lambda path, token: (200, json.dumps(answer).encode()))
             code, out, _ = run(capsys)
             assert out.count("repository.license") == 1  # repo-a's only
             return code, out
@@ -348,12 +349,12 @@ class TestSite:
             answers = {"/pages": site,
                        "/repo-a": (200, {"has_pages": has_pages})}
 
-            def transport(url, headers):
+            def transport(url, token):
                 status, body = answers[url[url.rindex("/"):]]
                 return status, json.dumps(body).encode()
 
-            monkeypatch.setattr(github_host, "_GITHUB_CLIENTS", {})
-            monkeypatch.setattr(github_host, "github_transport", transport)
+            monkeypatch.setattr(github_facts, "_GITHUB_CLIENTS", {})
+            monkeypatch.setattr(github_facts, "github_transport", transport)
             code, out, _ = run(capsys)
             return code, out
         return run_check
@@ -774,14 +775,17 @@ class TestHosts:
         ("file:///srv/git/r", None),
         ("file://localhost/srv/git/r", None),
     ])
-    def test_url_host(self, url, host):
-        assert git_cicd.url_host(url) == host
+    def test_whose_host_an_address_names(self, url, host):
+        reason = git_cicd.facts_file(url).reason
+        assert (f"no host adapter for {host}: " in reason) if host else (
+            "names no host" in reason)
 
     def test_an_existing_local_path_with_a_colon_has_no_host(self, tmp_path,
                                                              monkeypatch):
         monkeypatch.chdir(tmp_path)
         (tmp_path / "a:b").mkdir()
-        assert git_cicd.url_host("a:b") is None
+        assert git_cicd.facts_file("a:b").reason.startswith(
+            "a:b names no host")
 
     def test_no_adapter_for_an_unregistered_host(self, capsys, workspace,
                                                  repo, monkeypatch):
@@ -792,7 +796,7 @@ class TestHosts:
         code, data = run_json(capsys)
         assert code == 3
         assert results(data)[0]["reason"] == \
-            git_cicd.no_host_adapter(HOST)
+            git_cicd.ADAPTERS["host"].missing(HOST)
 
     def test_no_adapter_for_a_url_without_a_host(self, capsys, workspace,
                                                  make_source):

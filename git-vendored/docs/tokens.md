@@ -27,10 +27,18 @@ on a command line.
 
 ## Where GitHub is assumed
 
-In one marked section of `.vendored/install`, the host adapter, which `check` and `remove` use too: what `owner/repo`
-stands for, the form a token takes in git, opening and updating the pull request and asking for auto-merge, the author
-of its commits, and the variables of a run. Only the pull request needs `gh`; everything else is git. The section begins
-with the functions another host would provide.
+In two files under `.vendored/pkg/git-vendored/`, which `install`, `remove` and `check` load: `hosts/github.com.py`, the
+form a token takes in git, the pull request with its auto-merge and the author of its commits; and
+`runners/github-actions.py`, the variables of a run. Only the pull request needs `gh`; everything else is git.
+[How a host is added](../../git-cicd/docs/platforms.md#adding-a-runner-or-a-host) is the same for the four packages.
+
+- **A token goes to its own host.** A public vendor is read with a run's token on the run's host only; anywhere else git
+  reads it without one.
+- **A private vendor on a host without an adapter** cannot be read: nobody knows the form its token takes there. The
+  error names the file that is missing. So does `--pr` in a repository on such a host, before anything changes.
+- **A repository on an instance of its own** of a known platform says so in
+  [`host`](../templates/config.schema#/properties/host) of `.vendored/configs/git-vendored.json`.
+- **A repository without an origin**, or with a path for one, installs, updates and removes; only `--pr` needs a host.
 
 ## What the host must provide
 

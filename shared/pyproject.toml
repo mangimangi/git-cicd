@@ -1,5 +1,5 @@
-# shared/ holds what the packages' tools have in common: common.py, which an
-# install copies into each package. It is no package and has no version; its
+# shared/ holds what the packages' tools have in common: common.py and the
+# adapters, hosts/ and runners/, which an install copies into each package. It is no package and has no version; its
 # tests run in the suite `ci` of ci/test.sh, from this directory.
 
 [tool.pytest.ini_options]
@@ -7,7 +7,7 @@ testpaths = ["tests"]
 
 [tool.coverage.run]
 # by path from this directory: tests put stand-ins of the file elsewhere
-include = ["common.py"]
+include = ["common.py", "hosts/*.py", "runners/*.py"]
 patch = ["subprocess"]
 parallel = true
 

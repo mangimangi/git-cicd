@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "git-vendored.config.schema",
+  "title": "git-vendored.json",
+  "description": "What git-vendored has to know of the repository it installs into. Most repositories need none of it. A key that is not here is ignored.",
+  "type": "object",
+  "properties": {
+    "host": {
+      "description": "The host this repository's own host is an instance of, by the name of its adapter: a file of hosts/ in .vendored/pkg/git-vendored/, without .py. Without it, the adapter is the one named as the host in origin's address, and where that has none, what needs the host is refused.",
+      "type": "string",
+      "minLength": 1,
+      "examples": ["github.com"]
+    }
+  }
+}

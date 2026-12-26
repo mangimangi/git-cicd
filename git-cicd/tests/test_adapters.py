@@ -1,12 +1,15 @@
 """What runs the jobs and where the repository lives are each behind one
-adapter: a file beside git-cicd, runners/<name>.py or hosts/<name>.py, that the
-core loads by name and calls through the functions INTERFACE lists.
+adapter, a file by its name: runners/<name>.py and facts/<host>.py beside
+git-cicd, and hosts/<host>.py beside common.py, which the other tools take too.
+The core loads them by name and calls them through the functions INTERFACE
+lists.
 
 The core names no platform (a scan of the whole file), an adapter uses nothing
-of the core, and a stand-in of each (tests/stand_ins/), copied into a scratch
-install, carries a whole run. Inside the host's file there is one client: one
-function that sends a request (http_send, the only urlopen) and one failure
-type (PlatformError); one core function reads a token (platform_token).
+of the core, and a stand-in of each (tests/stand_ins/ and
+shared/tests/stand_ins/), copied into a scratch install, carries a whole run.
+Inside the host's file there is one client: one function that sends a request
+(http_send, the only urlopen) and one failure type (PlatformError); the facts
+file has none of its own; one core function reads a token (platform_token).
 """
 
 import ast
@@ -15,56 +18,45 @@ import re
 import shutil
 import sys
 
+import adapter_cases
 import pytest
 
 import git_cicd
-from tests.conftest import (ROOT, _import_extensionless, github_host,
-                            register_host)
+from tests.conftest import (REPO_ROOT, ROOT, _import_extensionless,
+                            github_facts, github_host, register_host)
 
 CORE = (ROOT / "git-cicd").read_text()
 RUNNER = (ROOT / "runners" / "github-actions.py").read_text()
-HOST = (ROOT / "hosts" / "github.com.py").read_text()
+SHARED_HOSTS = REPO_ROOT / "shared" / "hosts"
+HOST = (SHARED_HOSTS / "github.com.py").read_text()
+FACTS = (ROOT / "facts" / "github.com.py").read_text()
 STAND_INS = ROOT / "tests" / "stand_ins"
+FORGE_HOST = adapter_cases.STAND_INS / "hosts" / "forge.example.py"
 
 
 def test_one_file_each():
-    assert git_cicd.installed_adapters("runner") == ["github-actions"]
-    assert git_cicd.installed_adapters("host") == ["github.com"]
+    names = {kind: adapters.names()
+             for kind, adapters in git_cicd.ADAPTERS.items()}
+    assert names == {"runner": ["github-actions"], "host": ["github.com"],
+                     "facts": ["github.com"]}
     assert "═══" not in CORE    # no marked section is left
 
 
 # ── The line: the core names neither ────────────────────────────────────────
 
-FORBIDDEN = re.compile(
-    r"github|\bgh |::(?:end)?group::|::error::|::warning::|::notice::|"
-    r"x-access-token|runs-on|\$\{\{|actions/", re.I)
-
-
-def named(text):
-    """(section, line) of every line of the core that names the runner or the
-    host."""
-    found, at = [], None
-    for line in text.splitlines():
-        heading = re.match(r"# ── (.*?) ─", line)
-        if heading:
-            at = heading.group(1)
-        if FORBIDDEN.search(line):
-            found.append((at, line.strip()))
-    return found
+# (file, line) -> why it stays. None does.
+ALLOWED = {}
 
 
 def test_the_core_names_neither():
-    assert named(CORE) == []
+    assert adapter_cases.named({"git-cicd": CORE}, ALLOWED) == []
+    assert adapter_cases.unneeded({"git-cicd": CORE}, ALLOWED) == []
 
 
-@pytest.mark.parametrize("line", [
-    "# on GitHub", 'os.environ.get("GITHUB_OUTPUT")', 'run("gh api x")',
-    'print("::group::x")', 'print("::endgroup::")', 'print("::error::x")',
-    'print("::warning::x")', 'print("::notice::x")',
-    'f"x-access-token:{t}"', '"runs-on: x"', 'MARK = "${{"',
-    '"uses: actions/checkout"'])
+@pytest.mark.parametrize("line", adapter_cases.LINES)
 def test_the_scan_finds_each_word(line):
-    assert named(CORE + "\n# ── More ───\n" + line) == [("More", line)]
+    assert adapter_cases.named({"git-cicd": CORE + line}, ALLOWED) == [
+        ("git-cicd", line)]
 
 
 # ── The interface ───────────────────────────────────────────────────────────
@@ -74,13 +66,22 @@ def test_the_interface_says_what_each_function_takes_and_returns(kind):
     for name, text in git_cicd.INTERFACE[kind].items():
         assert text.startswith("given "), name
         # and there is none that nothing calls
-        assert re.search(rf'\["{name}"\]', CORE), name
+        assert re.search(rf'\["{name}"\]', CORE + FACTS), name
+        assert name in git_cicd.ADAPTERS[kind].needs
+
+
+def test_what_only_the_facts_file_calls_is_said_to_be():
+    called = set(re.findall(r'access\["(\w+)"\]', FACTS))
+    assert called == {name for name, text in git_cicd.INTERFACE["host"].items()
+                      if text.endswith("for the facts file")}
 
 
 @pytest.mark.parametrize("path", [
     *sorted((ROOT / "runners").glob("*.py")),
-    *sorted((ROOT / "hosts").glob("*.py")),
-    *sorted(STAND_INS.glob("*/*.py"))], ids=lambda path: path.name)
+    *sorted((ROOT / "facts").glob("*.py")),
+    *sorted((REPO_ROOT / "shared").glob("[hr]*s/*.py")), FORGE_HOST,
+    *sorted(STAND_INS.glob("*/*.py"))],
+    ids=lambda path: f"{path.parent.name}-{path.name}")
 def test_an_adapter_file_uses_nothing_of_the_tool(path):
     """It imports the standard library only; and since it is run on its own,
     a name of the core in it would be undefined."""
@@ -95,15 +96,12 @@ def test_an_adapter_file_uses_nothing_of_the_tool(path):
     assert not imported & {"importlib", "runpy"}
 
 
-def test_the_core_reaches_an_adapter_through_the_loader_only():
-    loader = CORE[CORE.index("def load_adapter("):
-                  CORE.index("def runner_adapter(")]
-    # load_common, the other one, runs shared/common.py and no adapter
+def test_the_core_reaches_an_adapter_through_the_shared_loader_only():
+    # load_common, the one exec left, runs shared/common.py and no adapter
     core = CORE.replace(CORE[CORE.index("def load_common("):
                              CORE.index("common = load_common(")], "")
-    assert len(re.findall(r"\bexec\(", core)) == \
-        len(re.findall(r"\bexec\(", loader)) == 1
-    assert "importlib" not in CORE and "__import__" not in CORE
+    assert not re.search(r"\bexec\(|importlib|__import__", core)
+    assert len(re.findall(r"common\.Adapters\(", core)) == 1
 
 
 # ── The loader ──────────────────────────────────────────────────────────────
@@ -114,6 +112,7 @@ def installed(repo):
     repo.install_tool()
     repo.runners = repo.tool.parent / "runners"
     repo.hosts = repo.tool.parent / "hosts"
+    repo.facts = repo.tool.parent / "facts"
     repo.config({"jobs": {}})
     return repo
 
@@ -130,7 +129,7 @@ def refusal(result):
 def test_a_name_without_a_file(name, monkeypatch, capfd):
     """Refused with what is installed, by the loader and by a command."""
     monkeypatch.setattr(git_cicd, "runner_adapter",
-                        lambda: git_cicd.load_adapter("runner", name))
+                        lambda: git_cicd.ADAPTERS["runner"].load(name))
     assert git_cicd.main(["validate"]) == 2
     assert capfd.readouterr() == ("", (
         f"git-cicd: no runner adapter {name!r} is installed in "
@@ -153,11 +152,11 @@ def test_two_runners_are_refused(installed):
 
 
 def test_no_host_is_installed(tmp_path, monkeypatch):
-    monkeypatch.setattr(git_cicd, "adapter_directory",
-                        lambda kind: str(tmp_path / kind))
-    assert git_cicd.host_named("github.com") is None
-    with pytest.raises(git_cicd.UsageError, match="no host adapter is ins"):
-        git_cicd.host_adapter("https://github.com/o/r")
+    hosts = git_cicd.ADAPTERS["host"]
+    monkeypatch.setattr(hosts, "directory", str(tmp_path))
+    assert git_cicd.host_adapter("https://github.com/o/r", None) == (
+        None, f"no host adapter for github.com: {tmp_path / 'github.com.py'} "
+        "does not exist (no host adapter is installed)")
 
 
 NOT_THERE = "no host adapter for github.com: {} does not exist (no host " \
@@ -191,7 +190,7 @@ def test_start_without_the_hosts_adapter(no_host):
     assert refused(no_host.run(*start), 1) == \
         f"git-cicd start: {no_host.missing},{said}"
     # with another host's file there, that one is named
-    shutil.copy2(STAND_INS / "hosts" / "forge.example.py", no_host.hosts)
+    shutil.copy2(FORGE_HOST, no_host.hosts)
     assert refused(no_host.run(*start), 1) == (
         "git-cicd start: no host adapter for github.com: "
         f"{no_host.hosts / 'github.com.py'} does not exist (installed: "
@@ -247,11 +246,96 @@ def report_args(repo):
             f"--verdict-out={out / 'verdict'}"]
 
 
-def test_report_without_any_host_adapter(no_host):
-    result = no_host.run(*report_args(no_host))
-    assert result.returncode == 2
-    assert result.stderr == ("git-cicd: no host adapter is installed in "
-                             f"{no_host.hosts}\n")
+def test_report_takes_the_form_of_origins_host_alone(no_host):
+    """No other host's: until 0.30.1 the first installed gave it."""
+    args = report_args(no_host)
+    verdict = no_host.path / ".git" / "out" / "verdict"
+    # an origin that names no host: nobody takes a status, and none is cut
+    result = no_host.run(*args)
+    assert result.returncode == 0, result.stderr
+    assert verdict.read_text().startswith("success\nPASSED - ")
+    verdict.unlink()
+    shutil.copy2(FORGE_HOST, no_host.hosts)
+    no_host.git("remote", "add", "origin", "https://github.com/o/r")
+    result = no_host.run(*args)
+    assert result.returncode == 2 and not verdict.exists()
+    assert result.stderr == (
+        "git-cicd: no host adapter for github.com: "
+        f"{no_host.hosts / 'github.com.py'} does not exist (installed: "
+        "forge.example)\n")
+    # the config says what the host is an instance of
+    config = no_host.path / git_cicd.CONFIG_PATH
+    config.write_text('{"jobs": {}, "host": "forge.example"}')
+    assert no_host.run(*args).returncode == 0
+    assert verdict.read_text().startswith("green\n")
+
+
+def test_plain_status():
+    assert git_cicd.plain_status(None, "a\n b", ()) == ("pending", "a b")
+    assert git_cicd.plain_status(False, "x" * 300, ["t"]) == (
+        "failure", "x" * 300)
+
+
+@pytest.mark.parametrize("stated", ["nowhere.example", 5, None, ["a"]])
+def test_a_config_that_names_no_adapter_is_refused(installed, stated):
+    installed.config({"jobs": {}, "host": stated})
+    assert refusal(installed.run("validate")) == (
+        "config: host must be the name of a host adapter that is installed "
+        f"(github.com), not {json.dumps(stated)}")
+
+
+def test_a_repository_says_what_its_host_is_an_instance_of(
+        installed, monkeypatch):
+    """`host` in its config: that adapter, with the instance's own name and
+    API, for the addresses on origin's host and for no other."""
+    installed.config({"jobs": {}, "host": "github.com"})
+    installed.git("remote", "add", "origin", "git@git.corp.example:o/r.git")
+    root = str(installed.path)
+    adapter, why = git_cicd.host_adapter("https://git.corp.example/o/x", root)
+    assert why is None
+    module = git_cicd.ADAPTERS["host"].modules["github.com",
+                                               "git.corp.example"]
+    assert module.ADAPTER is adapter is not github_host.ADAPTER
+    sent = []
+    monkeypatch.setattr(module, "http_send", lambda method, url, headers, body,
+                        timeout: (sent.append(url), (200, "{}"))[1])
+    adapter["request"]("GET", "/repos/o/x", "")
+    adapter["request"]("POST", "/graphql", "", {})
+    assert sent == ["https://git.corp.example/api/v3/repos/o/x",
+                    "https://git.corp.example/api/graphql"]
+    facts = git_cicd.facts_file("https://git.corp.example/o/x", root)
+    assert facts is git_cicd.ADAPTERS["facts"].modules[
+        "github.com", "git.corp.example"].ADAPTER
+    adapter, why = git_cicd.host_adapter("https://other.example/o/r", root)
+    assert adapter is None and why.startswith(
+        "no host adapter for other.example: ")
+
+
+def test_a_host_without_a_facts_file(installed):
+    """Its adapter does all but the workspace check, whose facts are
+    unknown."""
+    shutil.copy2(FORGE_HOST, installed.hosts)
+    tool = _import_extensionless("git_cicd_no_facts", installed.tool)
+    assert tool.host_adapter("https://forge.example/o/r", None)[1] is None
+    assert tool.facts_file("https://forge.example/o/r") == tool.Unknown(
+        f"no facts adapter for forge.example: "
+        f"{installed.facts / 'forge.example.py'} does not exist (installed: "
+        "github.com)")
+
+
+@pytest.mark.parametrize("name", git_cicd.INTERFACE["host"])
+def test_a_host_file_that_lacks_a_function_is_refused_by_its_name(
+        installed, name):
+    (installed.hosts / "github.com.py").unlink()
+    path = installed.hosts / "forge.example.py"
+    text = FORGE_HOST.read_text()
+    path.write_text(text)
+    start = ["start", "test", "--repo", "https://forge.example/o/r"]
+    assert refused(installed.run(*start), 1).startswith(
+        "git-cicd start: no token: ")   # it has more than git-cicd needs
+    path.write_text(f'{text}\ndel ADAPTER["{name}"]\n')
+    assert refusal(installed.run(*start)) == (
+        f"git-cicd: the host adapter {path} lacks {name}")
 
 
 def test_a_broken_host_adapter_is_a_usage_failure(installed):
@@ -298,7 +382,7 @@ def test_loading_leaves_nothing_in_the_repository(installed):
 def test_the_runner_stays_the_one_that_was_loaded(monkeypatch):
     """A job may replace the installed files while the tool runs it."""
     adapter = git_cicd.runner_adapter()
-    monkeypatch.setattr(git_cicd, "installed_adapters", lambda kind: [])
+    monkeypatch.setattr(git_cicd.ADAPTERS["runner"], "names", lambda: [])
     assert git_cicd.runner_adapter() is adapter
 
 
@@ -315,8 +399,8 @@ API = [r"api\.github\.com", r"/repos/",
 
 
 @pytest.mark.parametrize("pattern", API)
-def test_the_api_occurs_only_in_the_hosts_file(pattern):
-    assert re.search(pattern, HOST), pattern
+def test_the_api_occurs_only_in_the_hosts_files(pattern):
+    assert re.search(pattern, HOST + FACTS), pattern
     assert not re.search(pattern, CORE + RUNNER), pattern
 
 
@@ -325,13 +409,20 @@ def test_one_function_reads_a_token():
     read = re.compile(
         r"(?:environ|env)\s*(?:\.get\(|\[)\s*(?:\"CICD_(?:WRITE|READ)_TOKEN\"|"
         r"START_TOKEN_ENV|READ_TOKEN_ENV)")
-    assert not read.search(CORE + RUNNER + HOST)
-    assert "environ" not in HOST
+    assert not read.search(CORE + RUNNER + HOST + FACTS)
+    assert "environ" not in FACTS
+    # the host's own tokens: to hide them, and for its command line
+    places = {node.name for node in ast.parse(HOST).body
+              if isinstance(node, ast.FunctionDef)
+              and "environ" in ast.unparse(node)}
+    assert places == {"github_tokens", "_gh"}
     assert len(re.findall(r"(?m)^def platform_token\(", CORE)) == 1
 
 
 def test_one_client_and_one_failure_type():
     assert len(re.findall(r"urlopen\(", HOST)) == 1
+    assert not re.search(r"urllib\.request|urllib\.error|http_send|Bearer|"
+                         r"https://", FACTS)
     assert len(re.findall(r"^def \w+\(method, url", HOST, re.M)) == 1
     # Every failed request becomes a PlatformError, made in http_send
     # (unreachable) and github_failure (an error answer) only.
@@ -345,16 +436,14 @@ def test_one_client_and_one_failure_type():
 def test_the_reader_only_reads():
     """The host-fact reader's requests are GETs, and one POST: the fixed
     GraphQL query, which is no mutation."""
-    reader = HOST[HOST.index("# ── Reading host facts"):]
-    assert re.findall(r'http_send\("(\w+)"', reader) == ["GET", "POST"]
-    # before it: starting a run; reading for a run, and setting its status
-    asks = HOST[:HOST.index("# ── Reading host facts")]
-    assert re.findall(r'http_send\(\s*"(\w+)"', asks) == \
-        ["POST", "GET", "POST"]
-    assert github_host.GITHUB_MERGE_QUERY.startswith("query(")
-    assert "mutation" not in reader
+    assert re.findall(r'access\["request"\]\("(\w+)"', FACTS) == [
+        "GET", "POST"]
+    # starting a run; reading for a run, and setting its status
+    assert re.findall(r'_ask\(\s*"(\w+)"', HOST) == ["POST", "GET", "POST"]
+    assert github_facts.GITHUB_MERGE_QUERY.startswith("query(")
+    assert "mutation" not in FACTS
     for verb in ("PUT", "PATCH", "DELETE"):
-        assert f'"{verb}"' not in reader
+        assert f'"{verb}"' not in FACTS + HOST
 
 
 def test_the_failure_type():
@@ -380,14 +469,19 @@ def test_platform_token_reads_the_name_given(monkeypatch):
 
 
 def test_the_host_is_the_one_in_the_address(monkeypatch):
-    first, other = github_host.ADAPTER, {"status": None}
+    other = {"status": None}
     register_host(monkeypatch, "forge.example", other)
-    assert git_cicd.host_adapter("https://forge.example/o/r.git") is other
-    assert git_cicd.host_adapter("git@forge.example:o/r.git") is other
-    # no host, or one without an adapter: the first
-    for url in ("https://github.com/o/r", "https://else.example/o/r",
-                "/srv/r.git", ""):
-        assert git_cicd.host_adapter(url) is first
+    for url in ("https://forge.example/o/r.git", "git@forge.example:o/r.git"):
+        assert git_cicd.host_adapter(url, None) == (other, None)
+    assert git_cicd.host_adapter("https://github.com/o/r", None)[0] is \
+        github_host.ADAPTER
+    path = SHARED_HOSTS / "else.example.py"
+    assert git_cicd.host_adapter("https://else.example/o/r", None) == (
+        None, f"no host adapter for else.example: {path} does not exist "
+        "(installed: github.com)")
+    for url in ("/srv/r.git", ""):
+        assert git_cicd.host_adapter(url, None) == (
+            None, f"{url} names no host")
 
 
 # ── A stand-in of each carries a run ────────────────────────────────────────
@@ -404,9 +498,10 @@ class StandIn:
         repo.install_tool("tools/cicd")
         beside = repo.tool.parent
         shutil.rmtree(beside / "runners")
-        for kind in ("runners", "hosts"):
+        for kind in ("runners", "facts"):
             shutil.copytree(STAND_INS / kind, beside / kind,
                             dirs_exist_ok=True)
+        shutil.copy2(FORGE_HOST, beside / "hosts")
         assert repo.tool.read_bytes() == (ROOT / "git-cicd").read_bytes()
 
     def cicd(self, *args, code=0, **env):
@@ -543,7 +638,7 @@ def test_a_stand_in_starts_a_run_and_reads_a_fact(stand_in, monkeypatch):
     # the same install as a module, for what no command shows alone
     tool = _import_extensionless("git_cicd_stand_in", stand_in.repo.tool)
     repository = tool.Repository("thing", "https://forge.example/t/thing")
-    assert tool.read_fact(tool.adapter_for(repository.url), repository,
+    assert tool.read_fact(tool.facts_file(repository.url), repository,
                           "ci.schedules_enabled", None) is True
     # and its form of a token is hidden like the value
     monkeypatch.setenv("CICD_WRITE_TOKEN", "a-made-up-token")

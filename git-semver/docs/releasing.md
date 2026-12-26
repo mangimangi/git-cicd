@@ -27,14 +27,16 @@ shell, `CICD_TRIGGER=manual git-semver release` releases the current commit.
 
 ## The release page
 
-Tagging is git and works with any host. The page is the host's: it is made once every tag is pushed, with GitHub's
+Tagging is git and works with any host. What is particular to one is in a file by its name, `hosts/github.com.py` beside
+the tool ([how a host is added](../../git-cicd/docs/platforms.md#adding-a-runner-or-a-host)). The page is the host's: it is made once every tag is pushed, with GitHub's
 command line `gh` and the workflow's own token, `GITHUB_TOKEN`.
 
 | When | What happens |
 |---|---|
 | making a page fails | the run fails (exit 1) and says so; the tag stays. The next run at the same commit makes the page |
 | `"release_page": false` in the [config](config.md) | tags only |
-| `origin` is not on GitHub | tags only, and one line says so |
+| `origin`'s host has no such file | refused before the first tag, naming the file. Turn the page off, or, for an instance of GitHub, say so in [`host`](../templates/config.schema#/properties/host) |
+| `origin` is a path, so it has no host | tags only, and one line says so |
 
 ## Tags
 

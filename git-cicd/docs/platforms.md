@@ -1,53 +1,72 @@
 # Where GitHub is assumed
 
 git-cicd decides, runs and reports the same way anywhere. Two things around it differ from place to place, and each is
-behind one adapter, a file beside the tool:
+behind an adapter, a file by its name:
 
 - the **runner** runs the jobs. Today: GitHub Actions, `runners/github-actions.py`, with its workflow templates in
   `runners/github-actions/`;
-- the **host** is where the repository lives. Today: GitHub, `hosts/github.com.py`.
+- the **host** is where the repository lives. Today: GitHub, `hosts/github.com.py`. git-semver, git-docs and
+  git-vendored take the same file: its source is `shared/hosts/` of git-cicd's repository, and each package installs a
+  copy. How the host's settings are read, which git-cicd alone does, is in a file of its own, `facts/github.com.py`.
 
 Everything else is the core, the file `git-cicd`. It names neither and calls an adapter only through the functions of its
-interface; a test fails when GitHub is named anywhere in it.
+interface; a test of each package fails when a host or a runner is named in one of its programs.
 
 ## What each adapter owns
 
-| Runner adapter | Host adapter |
+| Runner adapter | Host adapter, and its facts file |
 |---|---|
 | the generated files: where they are, their language, their templates | the API: starting a run, reading settings |
 | the limits its syntax puts on a config | the commit status: its states, and 140 characters of text |
 | which jobs share a machine | what a run asks: open pull requests of a commit, a person's role; the user name a token goes with in git over https |
 | a step's outputs, the run's summary page, log groups, which run this is and which runs are before it | the form of a repository's address |
-| the name of its own token, kept out of reports | how each fact of a host is read, and the permission a token needs for it: the docstrings of its readers and one table, which `git-cicd docs` prints |
+| the name of its own token, kept out of reports | the facts file: how each fact of a host is read, and the permission a token needs for it: the docstrings of its readers and one table, which `git-cicd docs` prints. It has no client of its own, and asks through the host's adapter |
 
 ## How one is found
 
-The tool looks in `runners/` and `hosts/` beside itself, in an install (`.vendored/pkg/git-cicd/`) and in a source
-checkout (`git-cicd/`) alike. An adapter's name is its file's name without `.py`.
+The tool looks in `runners/`, `hosts/` and `facts/` beside itself in an install (`.vendored/pkg/git-cicd/`). In a source
+checkout the hosts are in `shared/hosts/`. An adapter's name is its file's name without `.py`.
 
 - **The runner** is the one that is installed. Nothing in a repository chooses between two, so a second one is refused.
-- **The host** is the one named in the repository's address: `https://github.com/o/r` needs `hosts/github.com.py`.
-  `start`, `workspace check` and the commands `post-status`, `wait-turn` and `read-role` refuse an address no adapter
-  knows, and name the file that would be its adapter. A status's text and git's credentials take the form of the first host installed, by name, there.
+- **The host** is the one named in the repository's address: `https://github.com/o/r` needs `hosts/github.com.py`. There
+  is no default: an address whose host has no adapter is an error that names the host and the file that would be its
+  adapter.
+- **A repository on an instance of its own** of a known platform says so in
+  [`host`](../templates/config.schema#/properties/host) of its config. That adapter then serves the addresses on
+  origin's host, under the host's own name: its API is asked there, and no token goes to the platform's public host. The
+  other three packages have the same field in their configs.
+- **An address without a host**, such as a path, needs none: `report --verdict-out` writes the verdict in plain words.
+  `start` and the commands of a run are for a host only, and refuse it.
 
 The interface is written once, in the table `INTERFACE` of the file `git-cicd`: for each kind, every function with what it
-is given and returns. A file that lacks one, or has one the table does not name, is refused when it is loaded: one line
-that names it, and exit code 2. A runner that is missing, or not the only one, ends every command so. A host without an
-adapter is no error of the tool: `start` and the three commands end with 1, and `workspace check` reports the facts as
-unknown (3). Only `report --verdict-out` takes any host's, and ends with 2 when none is installed.
+is given and returns. A file that lacks one is refused when it is loaded: one line that names it, and exit code 2. A host's
+file may have more, for the other tools; a runner's and a facts file may not. A runner that is missing, or not the only one,
+ends every command so. A host without an adapter is no error of the tool: `start` and `post-status`, `wait-turn` and
+`read-role` end with 1, and `workspace check` reports the facts as unknown (3), as for a host without a facts file.
+`report --verdict-out` ends with 2.
 
 ## Adding a runner or a host
 
-1. Write the file: `runners/<name>.py`, or `hosts/<host>.py` with the host's name as it is in an address. It defines
-   `ADAPTER`, a mapping from the names in `INTERFACE` to functions. It uses the standard library and what its functions are
-   given, and imports nothing of git-cicd. One function is there without an import: `hide(text)` returns a text without
-   any token. What an adapter returns, git-cicd hides itself, so a file needs it only for a text it cuts short, before the
-   cut: a part of a token would not be found.
-2. Put it beside the tool: a host next to the others, a runner in place of the one there.
+**A host for all four tools is one file, `shared/hosts/<host>.py`**, with the host's name as it is in an address. Two more
+are git-cicd's: `git-cicd/facts/<host>.py`, when `workspace check` is to read its settings, and a runner's file with its
+templates, when it runs jobs in its own way. No program and no `install.json` changes.
 
-`git-cicd` itself is not edited. [`tests/stand_ins/`](../tests/stand_ins) holds a small one of each, and
-`tests/test_adapters.py` does these two steps in a scratch install and carries a run through them. An
-install copies every adapter the package has.
+1. Write the file. It defines `ADAPTER`, a mapping from names to functions. The functions are those that the tools declare:
+   `INTERFACE` in `git-cicd`, and `HOST_NEEDS` in `git-semver`, `git-docs` and git-vendored's `install`. What each is given
+   and returns is the first sentence of its docstring in `shared/hosts/github.com.py`. It uses the standard library and what
+   the loader gives it: `host`, the host's name in the addresses it is asked about, and `hide(text)`, which returns a text
+   without any token. What an adapter returns, the tool hides itself, so a file needs it only for a text it cuts short,
+   before the cut: a part of a token would not be found. A facts file is also given `access`, the functions of its host's
+   adapter.
+2. Put it beside the others: a runner in place of the one there.
+
+`shared/runners/<name>.py` is the little that git-semver and git-vendored need to know of a run: whether this is one, how a
+problem is shown on its page, its outputs, and where its workflow files are. A runner of its own way of running jobs has a
+file there too.
+
+[`shared/tests/stand_ins/`](../../shared/tests/stand_ins) holds a small host and runner, which the tests of all four
+packages use. With [`tests/stand_ins/`](../tests/stand_ins), `tests/test_adapters.py` does these two steps in a scratch
+install and carries a run through them.
 
 A runner's generated files run the tool's commands: `decide`, `run-jobs`, `run-job`, `verify` and `report`, and three
 that ask the host with the run's own token: `post-status` (the verdict's status), `wait-turn` (the queue) and `read-role`
@@ -75,25 +94,19 @@ A runner's machine needs Python 3.11 or later and git. The rest is in the workfl
 | `actions/upload-artifact`, `actions/download-artifact` | carrying results to the runner job that reports |
 | GitHub's contexts, `GITHUB_TOKEN`, `RUNNER_TEMP` | the facts of the event, the token, temporary files |
 
-## Outside the tool
+## The other three packages
 
-The other three packages keep their small host section in their program, because each must install alone: git-vendored in `.vendored/install`, git-semver in `git-semver`, git-docs in
-`git-docs`.
+Each installs the host's file, and says in its program which functions it needs:
 
-- git-vendored, which git-cicd is installed by and so cannot be called from it, has a host adapter of its own:
-  a marked section of `.vendored/install`, registered in a table `HOSTS`, with its functions listed above
-  it. It holds what `owner/repo` stands for, the form of a token, the change request and its auto-merge, the author of
-  the commits, the variables of a run (`GITHUB_ACTIONS`, `GITHUB_HEAD_REF`, `GITHUB_BASE_REF`, `GITHUB_OUTPUT`), and the
-  form an error takes in its log. `.vendored/check` and `.vendored/remove`
-  use the same section, and a test fails when GitHub is named outside it.
-- git-semver has one too, in the same form, in the file `git-semver`: the form of a token and the git config key it goes
-  under, the name its commits and tags are made in, the release page of a tag (made with `GH_TOKEN` or
-  `GITHUB_TOKEN`), and the form an error takes in a run's log, which `GITHUB_ACTIONS` tells it. What a run is for it reads from git-cicd's `CICD_*` variables. A host without release pages leaves those two
-  functions out, and gets tags only.
-- `gh`, GitHub's command line, is still needed for two things in the four packages:
-  - git-vendored's `.vendored/install --pr` and `.vendored/remove --pr` open and update their pull request with it, in that section only, and
-    so do the jobs `update-vendored` and `remove-vendored` that run them;
-  - `git-semver release` makes the release page of a tag with it, in that section only. The tag itself needs git alone.
+| Package | What it asks of the host | Without an adapter for the host |
+|---|---|---|
+| git-vendored | what `owner/repo` stands for, the form of a token, the pull request and its auto-merge, who commits | `--pr` and a private vendor are refused; a public vendor is read by git without a token |
+| git-semver | the form of a token and its header, who tags and commits when git has nobody configured, release pages | `release` with a release page, and a bump that `check-bump` would push, are refused |
+| git-docs | the form of a token, the empty files a served branch needs | `publish` is refused |
+
+- `owner/repo` is short for a repository on github.com, whatever host the repository is on: installed registries hold
+  it, and it must not name another source in a repository that moves.
+- `gh`, GitHub's command line, is needed for two things, both in the host's file: the pull request of
+  `.vendored/install --pr` and `.vendored/remove --pr` (so the jobs `update-vendored` and `remove-vendored`), and the
+  release page of `git-semver release`. The tag itself needs git alone.
 - Installing a package takes git: git-vendored reads it at a tag and copies the files its `install.json` names.
-- git-docs has the smallest one, in the same form, in the file `git-docs`: the form of a token, and the empty file GitHub
-  wants on a branch it serves as pages ([its page](../../git-docs/docs/publishing.md#what-is-particular-to-a-host)).

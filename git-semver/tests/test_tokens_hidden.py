@@ -89,7 +89,7 @@ def test_a_bump_that_cannot_be_pushed(fails, capsys):
     clean(gs.push_refusal(TOKEN, "feature", "main", "a" * 40, None))
     args = argparse.Namespace(source_branch="feature", target_branch="main")
     assert gs.push_fix([("root", "1.0.0", "1.0.1")], "a" * 40, args,
-                       None) is False
+                       None, {}) is False
     assert "git push failed: ***" in clean(capsys.readouterr().out)
 
 
@@ -97,11 +97,11 @@ def test_a_bump_that_cannot_be_pushed(fails, capsys):
 def test_a_release_page_that_cannot_be_made(monkeypatch, has_page):
     monkeypatch.setattr(gs, "remote_address",
                         lambda: "https://github.com/o/r")
-    monkeypatch.setitem(gs.HOSTS, "github.com", {
-        **gs.HOSTS["github.com"], "has_page": lambda *args: has_page,
-        "make_page": lambda *args: SAID})
+    host = gs.HOSTS.load("github.com")
+    monkeypatch.setitem(host, "has_page", lambda *args: has_page)
+    monkeypatch.setitem(host, "make_page", lambda *args: SAID)
     with pytest.raises(gs.SemverError) as e:
-        gs.make_release_pages(["v1.0.0"], [])
+        gs.make_release_pages(["v1.0.0"], [], {})
     clean(e.value)
 
 
@@ -112,7 +112,7 @@ def test_the_callers_git_config_reaches_the_push(monkeypatch):
     monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
     monkeypatch.setenv("GIT_CONFIG_KEY_0", "url.file:///srv/.insteadOf")
     monkeypatch.setenv("GIT_CONFIG_VALUE_0", "https://github.com/")
-    env = gs.push_env(TOKEN)
+    env = gs.push_env(TOKEN, {})
     asked = subprocess.run(
         ["git", "ls-remote", "--get-url", "https://github.com/o/r"], env=env,
         capture_output=True, text=True)
