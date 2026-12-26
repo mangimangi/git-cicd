@@ -31,6 +31,8 @@
           "enum": [
             "repository.visibility",
             "repository.license",
+            "site.served",
+            "site.source_branch",
             "merge.methods",
             "merge.delete_source_branch",
             "merge.auto_merge_allowed",
@@ -51,6 +53,8 @@
       "oneOf": [
         {"$ref": "#/$defs/repository.visibility"},
         {"$ref": "#/$defs/repository.license"},
+        {"$ref": "#/$defs/site.served"},
+        {"$ref": "#/$defs/site.source_branch"},
         {"$ref": "#/$defs/merge.methods"},
         {"$ref": "#/$defs/merge.delete_source_branch"},
         {"$ref": "#/$defs/merge.auto_merge_allowed"},
@@ -91,6 +95,35 @@
           "type": "string",
           "minLength": 1,
           "examples": ["MIT", "Apache-2.0", "none", "other"]
+        }
+      },
+      "required": ["fact", "why", "is"],
+      "additionalProperties": false
+    },
+    "site.served": {
+      "title": "site.served",
+      "description": "Whether the host serves a site from the repository. A site served from a private repository may be public.",
+      "type": "object",
+      "properties": {
+        "fact": {"const": "site.served"},
+        "why": {"$ref": "#/$defs/why"},
+        "is": {"description": "What it must be: true, a site is served; false, none is.", "type": "boolean"}
+      },
+      "required": ["fact", "why", "is"],
+      "additionalProperties": false
+    },
+    "site.source_branch": {
+      "title": "site.source_branch",
+      "description": "The branch the host serves the repository's site from.",
+      "type": "object",
+      "properties": {
+        "fact": {"const": "site.source_branch"},
+        "why": {"$ref": "#/$defs/why"},
+        "is": {
+          "description": "What it must be: the branch's name. The value is none when no site is served, and other when one is served that is not built from a branch, as by a CI job. The site of a branch that is itself named none or other is reported as unknown.",
+          "type": "string",
+          "minLength": 1,
+          "examples": ["docs", "main", "none", "other"]
         }
       },
       "required": ["fact", "why", "is"],

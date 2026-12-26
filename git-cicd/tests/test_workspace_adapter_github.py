@@ -24,6 +24,7 @@ def fixture(name):
 
 DEFAULT_ROUTES = {
     "": "repo",
+    "/pages": "pages",
     f"/branches?protected=true&{P1}": "branches_protected",
     "/branches/main/protection": "protection_main",
     "/branches/release%2F1.x/protection": "protection_release",
@@ -181,6 +182,94 @@ class TestRepositoryFacts:
         assert read("repository.license") == git_cicd.Unknown(
             "the license's SPDX identifier in the host's answer is not a "
             "name")
+
+    SITE = ("site.served", "site.source_branch")
+
+    def site(self):
+        return tuple(read(fact) for fact in self.SITE)
+
+    def test_site_served_from_a_branch(self, api):
+        assert self.site() == (True, "docs")
+        # the site's own answer is enough, and is read once
+        assert [u for u, _ in api.requests] == [f"{BASE}/pages"]
+        assert {github_host.GITHUB_NEEDS[f] for f in self.SITE} == \
+            {"Pages: read"}
+
+    @pytest.mark.parametrize("change,branch", [
+        ({"build_type": None}, "docs"),
+        ({"status": None}, "docs"),             # not built yet
+        ({"public": False}, "docs"),            # for the repository's readers
+        ({"build_type": "workflow"}, "other"),  # a source it does not use
+        ({"build_type": "workflow", "source": None}, "other"),
+    ])
+    def test_site_forms(self, api, change, branch):
+        api.routes["/pages"] = {**fixture("pages"), **change}
+        assert self.site() == (True, branch)
+
+    def test_no_site(self, api):
+        """A 404, and the repository says that it has none."""
+        api.routes["/pages"] = (404, "not_found")
+        api.routes[""] = {**fixture("repo"), "has_pages": False}
+        assert self.site() == (False, "none")
+
+    @pytest.mark.parametrize("repository,said", [
+        ({"has_pages": True}, "says there is a site"),
+        ({}, "does not say whether there is a site"),
+        ({"has_pages": None}, "does not say whether there is a site"),
+        ((500, b"oops"), "was not read: "),
+        ((404, "not_found"), "was not read: "),
+    ])
+    def test_a_404_alone_is_not_no_site(self, api, repository, said):
+        api.routes["/pages"] = (404, "not_found")
+        api.routes[""] = repository
+        for got in self.site():
+            assert isinstance(got, git_cicd.Unknown), got
+            assert got.reason.startswith(
+                "the token may not read the site served from the repository "
+                "(HTTP 404): it needs Pages: read; the repository's own "
+                f"answer {said}")
+
+    @pytest.mark.parametrize("status", [401, 403])
+    def test_a_refusal_is_not_no_site(self, api, status):
+        """Whatever the repository says."""
+        api.routes["/pages"] = (status, "forbidden")
+        api.routes[""] = {"has_pages": False}
+        assert self.site() == (git_cicd.Unknown(
+            "the token may not read the site served from the repository "
+            f"(HTTP {status}): it needs Pages: read"),) * 2
+
+    @pytest.mark.parametrize("answer,reason", [
+        ((500, b"oops"), "the host answered HTTP 500 reading the site served "
+                         "from the repository"),
+        ((200, b"<html>"), "the host's answer reading the site served from "
+                           "the repository is not JSON"),
+        ([], "the host's answer reading the site served from the repository "
+             "is not an object"),
+        (urllib.error.URLError("no route"),
+         "the host could not be reached reading the site served from the "
+         "repository: no route"),
+    ])
+    def test_a_site_that_cannot_be_read(self, api, answer, reason):
+        api.routes["/pages"] = answer
+        api.routes[""] = {"has_pages": False}
+        assert self.site() == (git_cicd.Unknown(reason),) * 2
+
+    @pytest.mark.parametrize("change", [
+        {"source": None}, {"source": {"path": "/"}},
+        {"source": {"branch": ""}}, {"build_type": "new"}])
+    def test_a_site_whose_source_is_not_told(self, api, change):
+        api.routes["/pages"] = {**fixture("pages"), **change}
+        assert self.site() == (True, git_cicd.Unknown(
+            "what the site is served from is not in the host's answer"))
+
+    @pytest.mark.parametrize("name", git_cicd.NO_SITE_BRANCH)
+    def test_a_branch_named_like_a_site_without_one(self, api, name):
+        """It would meet a statement that says no site is served."""
+        api.routes["/pages"] = {**fixture("pages"),
+                                "source": {"branch": name, "path": "/"}}
+        assert self.site() == (True, git_cicd.Unknown(
+            f"the site is served from a branch named {name}, which this "
+            "fact uses for a site without one"))
 
     def test_merge_settings(self, api):
         assert read("merge.methods") == ["squash"]
@@ -462,6 +551,8 @@ class TestTagFacts:
 SETTINGS = {
     "repository.visibility": ("", None),
     "repository.license": ("", None),
+    "site.served": ("/pages", None),
+    "site.source_branch": ("/pages", None),
     "merge.methods": ("", None),
     "merge.delete_source_branch": ("", None),
     "merge.auto_merge_allowed": ("", None),

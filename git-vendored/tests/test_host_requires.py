@@ -22,7 +22,8 @@ INSTALLED = ".vendored/pkg/git-vendored/git-host.requires.json"
 # The vocabulary of git-host format 1 (its README, "The vocabulary of
 # format 1"), with each fact's scope.
 REPOSITORY_FACTS = {
-    "repository.visibility", "repository.license", "merge.methods",
+    "repository.visibility", "repository.license",
+    "site.served", "site.source_branch", "merge.methods",
     "merge.delete_source_branch", "merge.auto_merge_allowed", "secret.present",
     "ci.may_open_change_requests", "ci.schedules_enabled",
 }
@@ -33,7 +34,7 @@ BRANCH_FACTS = {
 }
 TAG_FACTS = {"tag.protected"}
 VOCABULARY = REPOSITORY_FACTS | BRANCH_FACTS | TAG_FACTS
-assert len(VOCABULARY) == 16
+assert len(VOCABULARY) == 18
 
 STATEMENT_KEYS = {"fact", "why", "pattern", "name", "is", "exactly",
                   "create", "move", "delete"}
