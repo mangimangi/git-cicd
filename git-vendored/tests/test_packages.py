@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import PACKAGE_INSTALL_SH, labels_file, make_suite, printed
+from conftest import install_json, labels_file, make_suite, printed
 
 ROOT = Path(__file__).parent.parent
 
@@ -45,8 +45,8 @@ SERIES = ("1.0.0", "1.1.0", {"": "2.0.0", "b": "1.2.0"}, {"b": "3.0.0"})
 @pytest.fixture
 def adopter(tmp_path, monkeypatch):
     path = tmp_path / "adopter"
-    (path / ".vendored").mkdir(parents=True)
-    (path / ".vendored" / "config.json").write_text('{"vendors": {}}\n')
+    path.mkdir()
+    (path / "README").write_text("a repository\n")
     subprocess.run(["git", "init", "-q", str(path)], check=True)
     monkeypatch.chdir(path)
     monkeypatch.delenv("VENDORED_OVERRIDES", raising=False)
@@ -272,7 +272,7 @@ class TestOverrides:
         assert not inst.override_matches("b", "a", url, "a")
 
 
-# ── installing through <name>/install.sh (gv-38d8.3) ─────────────────────
+# ── installing by <name>/install.json (gv-38d8.3) ────────────────────────
 
 CHECK = ROOT / "templates" / "check"
 REMOVE = ROOT / "templates" / "remove"
@@ -328,8 +328,7 @@ def adopter_main(adopter):
 
 def _installed(adopter, name):
     pkg = adopter / ".vendored" / "pkg" / name
-    return ((pkg / "tool.sh").read_text().strip(),
-            (pkg / "env.txt").read_text().strip())
+    return (pkg / "tool.sh").read_text().strip()
 
 
 class TestPackageInstaller:
@@ -337,11 +336,11 @@ class TestPackageInstaller:
                                capsys):
         adopter = adopter_main
         repo = make_suite(vendor_repo, versions=("1.0.0", "1.1.0"))
-        # add at 1.0.0: a/install.sh runs with the package's env
+        # add at 1.0.0: by a/install.json
         _main(monkeypatch, f"{repo.url}:a", "--version", "1.0.0")
-        assert _installed(adopter, "a") == ("echo a 1.0.0", "a/v1.0.0|a")
+        assert _installed(adopter, "a") == "echo a 1.0.0"
         assert sorted(manifest(adopter, "a", "files").splitlines()) == [
-            ".vendored/pkg/a/env.txt", ".vendored/pkg/a/tool.sh"]
+            ".vendored/pkg/a/tool.sh"]
         assert manifest(adopter, "a", "version") == "1.0.0"
         assert manifest(adopter, "a", "commit") == repo.rev("a/v1.0.0")
         reg = json.loads(manifest(adopter, "a", "registry"))
@@ -350,7 +349,7 @@ class TestPackageInstaller:
 
         # update to 1.1.0 on its install branch: the check is clean
         _main(monkeypatch, "a")
-        assert _installed(adopter, "a") == ("echo a 1.1.0", "a/v1.1.0|a")
+        assert _installed(adopter, "a") == "echo a 1.1.0"
         assert manifest(adopter, "a", "version") == "1.1.0"
         assert manifest(adopter, "a", "commit") == repo.rev("a/v1.1.0")
         assert json.loads(manifest(adopter, "a", "registry"))["package"] == "a"
@@ -406,14 +405,6 @@ class TestPackageInstaller:
         check = _check(adopter)
         assert check.returncode == 0, check.stdout + check.stderr
 
-    def test_root_vendor_clears_an_inherited_package(
-            self, vendor_repo, adopter, monkeypatch):
-        repo = make_suite(vendor_repo, packages=("a",))
-        monkeypatch.setenv("VENDOR_PACKAGE", "a")
-        _main(monkeypatch, repo.url)
-        assert _installed(adopter, "suite") == ("echo root 1.0.0",
-                                                "v1.0.0|unset")
-
     def test_package_without_installer(self, vendor_repo, adopter,
                                        monkeypatch, capsys):
         repo = make_suite(vendor_repo, packages=("a",))
@@ -422,34 +413,9 @@ class TestPackageInstaller:
             _main(monkeypatch, f"{repo.url}:c")
         assert exc_info.value.code == 1
         out = printed(capsys)
-        assert f"Repo does not implement git-vendored: {repo.url}:c" in out
-        assert "Expected c/install.sh for package c." in out
+        assert f"error: {repo.url}:c has no c/install.json, the file in " \
+            "which a vendor says what it installs" in out
         assert manifest(adopter, "c", "version") is None
-
-    def test_failing_package_installer_is_named(self, vendor_repo, adopter,
-                                                monkeypatch, capsys):
-        repo = make_suite(vendor_repo, packages=("a",))
-        repo.write("a/install.sh", "#!/bin/bash\nexit 3\n")
-        repo.commit("broken")
-        repo.tag("a/v1.1.0")
-        with pytest.raises(SystemExit):
-            _main(monkeypatch, f"{repo.url}:a")
-        assert f"a/install.sh failed for {repo.url}:a (exit 3)" in \
-            printed(capsys)
-
-    def test_deps_and_schema_under_the_package_first(self, vendor_repo,
-                                                     adopter, monkeypatch):
-        repo = make_suite(vendor_repo, packages=("a", "b"))
-        repo.write("a/templates/config.schema", json.dumps({"$schema": "a"}))
-        repo.write("templates/config.schema", json.dumps({"$schema": "root"}))
-        repo.commit("schemas")
-        repo.tag("a/v1.1.0")
-        repo.tag("b/v1.1.0")
-        _main(monkeypatch, f"{repo.url}:a")
-        _main(monkeypatch, f"{repo.url}:b")
-        assert json.loads(manifest(adopter, "a", "schema")) == {"$schema": "a"}
-        assert json.loads(manifest(adopter, "b", "schema")) == {"$schema": "root"}
-
 
 class TestBareAddress:
     def test_packages_only_repository_lists_them(self, vendor_repo, adopter,
@@ -459,8 +425,8 @@ class TestBareAddress:
             _main(monkeypatch, repo.url)
         assert exc_info.value.code == 1
         out = printed(capsys)
-        assert (f"error: {repo.url} has no installer at its root "
-                "(install.sh); it releases packages: a, b") in out
+        assert (f"error: {repo.url} has no install.json at its "
+                "root; it releases packages: a, b") in out
         assert f"  .vendored/install {repo.url}:a\n" in out
         assert f"  .vendored/install {repo.url}:b\n" in out
         assert "has no version tags" not in out
@@ -488,7 +454,7 @@ class TestBareAddress:
         repo.tag("v1.0.0")
         with pytest.raises(SystemExit):
             _main(monkeypatch, repo.url)
-        assert "Expected install.sh at repository root." in \
+        assert f"error: {repo.url} has no install.json, the file" in \
             printed(capsys)
 
     def test_package_names(self):
@@ -497,35 +463,15 @@ class TestBareAddress:
         assert inst.package_names(tags) == ["a", "b"]
 
 
-# ── a branch override of a package with a strict installer (gcd-42c1.3) ──
+# ── a branch override of a package (gcd-42c1.3) ───────────────────────────
 
-# As git-cicd's and git-semver's <package>/install.sh: it takes only a
-# version, a <package>/vX.Y.Z tag or a 40-hex commit (VENDOR_REF, else $1),
-# and records VENDOR_REF and $1.
-STRICT_INSTALL_SH = """#!/bin/bash
-set -euo pipefail
-SEMVER='[0-9]+\\.[0-9]+\\.[0-9]+'
-GIVEN="${VENDOR_REF:-${1:?}}"
-if ! [[ "$GIVEN" =~ ^v?$SEMVER$ || "$GIVEN" =~ ^[0-9a-f]{40}$ ||
-        "$GIVEN" =~ ^[a-z]+/v$SEMVER$ ]]; then
-    echo "Error: install.sh was given '$GIVEN', which is neither a version nor a commit id" >&2
-    exit 1
-fi
-mkdir -p "$VENDOR_INSTALL_DIR"
-cp "$VENDOR_CHECKOUT/$VENDOR_PACKAGE/tool.sh" "$VENDOR_INSTALL_DIR/tool.sh"
-printf '%s|%s\\n' "$VENDOR_REF" "$1" > "$VENDOR_INSTALL_DIR/env.txt"
-printf '%s\\n' "$VENDOR_INSTALL_DIR/tool.sh" "$VENDOR_INSTALL_DIR/env.txt" \\
-    > "$VENDOR_MANIFEST"
-"""
-
-
-def strict_suite(vendor_repo):
-    """Packages a and b with strict installers, tagged a/v1.0.0 and
+def next_suite(vendor_repo):
+    """Packages a and b, tagged a/v1.0.0 and
     b/v1.0.0; a branch `next` one commit on changes both tools. Returns
     (repo, next's sha); main is checked out."""
-    repo = vendor_repo("strict")
+    repo = vendor_repo("suite")
     for p in ("a", "b"):
-        repo.write(f"{p}/install.sh", STRICT_INSTALL_SH)
+        repo.write(f"{p}/install.json", install_json())
         repo.write(f"{p}/tool.sh", f"echo {p} 1.0.0\n")
     repo.commit("1.0.0")
     repo.tag("a/v1.0.0")
@@ -544,7 +490,7 @@ def _pkg_file(adopter, name, file):
 
 class TestBranchOverrideOfAPackage:
     def _registered(self, vendor_repo, adopter, monkeypatch):
-        repo, sha = strict_suite(vendor_repo)
+        repo, sha = next_suite(vendor_repo)
         _main(monkeypatch, f"{repo.url}:a")
         _main(monkeypatch, f"{repo.url}:b")
         assert manifest(adopter, "a", "version") == "1.0.0"
@@ -560,9 +506,7 @@ class TestBranchOverrideOfAPackage:
         _main(monkeypatch, target)
         out = printed(capsys)
         assert f"a: installing override next ({sha})" in out
-        # the installer is handed the branch's commit, which every installer
-        # here accepts; the manifest records the branch and the commit
-        assert _pkg_file(adopter, "a", "env.txt") == f"{sha}|{sha}"
+        # the manifest records the branch and the commit
         assert _pkg_file(adopter, "a", "tool.sh") == "echo a next"
         assert manifest(adopter, "a", "version") == "next"
         assert manifest(adopter, "a", "commit") == sha
@@ -584,26 +528,24 @@ class TestBranchOverrideOfAPackage:
         assert manifest(adopter, "a", "version") == "next"
         assert manifest(adopter, "a", "commit") == later != sha
         assert _pkg_file(adopter, "a", "tool.sh") == "echo a later"
-        assert _pkg_file(adopter, "a", "env.txt") == f"{later}|{later}"
 
-    def test_a_version_tag_override_still_hands_the_tag(
+    def test_a_version_tag_override_records_the_version(
             self, vendor_repo, adopter, monkeypatch):
         repo, _ = self._registered(vendor_repo, adopter, monkeypatch)
         repo.git("tag", "a/v1.1.0", "next")
         monkeypatch.setenv("VENDORED_OVERRIDES", "a=a/v1.1.0")
         _main(monkeypatch, "a")
         assert manifest(adopter, "a", "version") == "1.1.0"
-        assert _pkg_file(adopter, "a", "env.txt") == "a/v1.1.0|1.1.0"
+        assert _pkg_file(adopter, "a", "tool.sh") == "echo a next"
 
     @pytest.mark.parametrize("target", ["all", "a"])
     def test_an_override_that_cannot_be_installed_fails_the_run(
             self, vendor_repo, adopter, monkeypatch, capsys, target):
-        """Run as a process: the installer's error is shown and the exit
-        status is non-zero, for all and for one vendor."""
+        """Run as a process: what is wrong is shown and the exit status is
+        non-zero, for all and for one vendor."""
         repo, _ = self._registered(vendor_repo, adopter, monkeypatch)
         repo.git("checkout", "-q", "next")
-        repo.write("a/install.sh", "#!/bin/bash\n"
-                   "echo 'a: cannot install this' >&2\nexit 3\n")
+        repo.write("a/install.json", install_json(("gone.sh", "x")))
         repo.commit("broken")
         repo.git("checkout", "-q", "main")
         env = {k: v for k, v in os.environ.items()
@@ -614,7 +556,7 @@ class TestBranchOverrideOfAPackage:
             [sys.executable, str(ROOT / "templates" / "install"), target],
             capture_output=True, text=True, cwd=str(adopter), env=env)
         assert result.returncode != 0, result.stdout + result.stderr
-        assert "a: cannot install this" in result.stderr
-        assert f"a/install.sh failed for {repo.url}:a (exit 3)" in \
+        assert f"a/install.json of {repo.url}:a cannot be followed" in \
             result.stderr
+        assert "from: gone.sh: no such file" in result.stdout
         assert manifest(adopter, "a", "version") == "1.0.0"

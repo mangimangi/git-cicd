@@ -2,7 +2,7 @@
 
 The file is read by `git-host check` (mangimangi/git-host, format 1). These
 tests hold it to that format's shape and vocabulary, keep platform names out
-of it, and prove install.sh puts it at
+of it, and prove an install puts it at
 .vendored/pkg/git-vendored/git-host.requires.json and lists it in
 git-vendored's manifest.
 """
@@ -11,9 +11,12 @@ import json
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
+
+from conftest import copy_git_vendored
 
 ROOT = Path(__file__).parent.parent
 REQUIRES = ROOT / "git-host.requires.json"
@@ -102,7 +105,16 @@ class TestShape:
 
 
 class TestInstalled:
-    """install.sh, run from the local checkout as a git bootstrap does."""
+    """An install of the package from a repository that holds it."""
+
+    @pytest.fixture
+    def source(self, vendor_repo):
+        repo = vendor_repo("source")
+        copy_git_vendored(repo.path / "git-vendored")
+        repo.commit("the package")
+        for version in ("1.0.0", "1.1.0", "1.2.3"):
+            repo.tag(f"git-vendored/v{version}")
+        return repo
 
     @pytest.fixture
     def scratch(self, tmp_path):
@@ -111,19 +123,18 @@ class TestInstalled:
         subprocess.run(["git", "init", "-q", str(path)], check=True)
         return path
 
-    def run_install(self, cwd, version="1.2.3"):
-        env = dict(os.environ, VENDOR_CHECKOUT=str(ROOT.parent))
-        env.pop("VENDOR_MANIFEST", None)
-        return subprocess.run(["bash", str(ROOT / "install.sh"), version],
-                              cwd=str(cwd), env=env, capture_output=True,
-                              text=True, timeout=60)
+    def run_install(self, source, cwd, version="1.2.3"):
+        return subprocess.run(
+            [sys.executable, str(ROOT / "templates/install"),
+             f"{source.url}:git-vendored", "--version", version],
+            cwd=str(cwd), capture_output=True, text=True, timeout=60)
 
     def manifest(self, cwd):
         return (cwd / ".vendored/manifests/git-vendored.files") \
             .read_text().splitlines()
 
-    def test_bootstrap_installs_and_lists_it(self, scratch):
-        result = self.run_install(scratch)
+    def test_bootstrap_installs_and_lists_it(self, source, scratch):
+        result = self.run_install(source, scratch)
         assert result.returncode == 0, result.stdout + result.stderr
         installed = scratch / INSTALLED
         assert installed.read_bytes() == REQUIRES.read_bytes()
@@ -131,10 +142,10 @@ class TestInstalled:
         assert INSTALLED in self.manifest(scratch)
         assert not (scratch / ".vendored/git-host.requires.json").exists()
 
-    def test_upgrade_replaces_it_and_keeps_it_listed(self, scratch):
-        assert self.run_install(scratch, "1.0.0").returncode == 0
+    def test_upgrade_replaces_it_and_keeps_it_listed(self, source, scratch):
+        assert self.run_install(source, scratch, "1.0.0").returncode == 0
         (scratch / INSTALLED).write_text("stale\n")
-        result = self.run_install(scratch, "1.1.0")
+        result = self.run_install(source, scratch, "1.1.0")
         assert result.returncode == 0, result.stdout + result.stderr
         assert (scratch / INSTALLED).read_bytes() == REQUIRES.read_bytes()
         assert INSTALLED in self.manifest(scratch)

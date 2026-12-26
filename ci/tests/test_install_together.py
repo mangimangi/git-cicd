@@ -13,7 +13,7 @@ from this checkout's git (`git show <tag>:<path>`; the workflows check out
 with every tag) and, for the commit under test, from this checkout's working
 tree; a config that takes the shipped jobs with the include lines
 ci/check-upgrade's scratch config uses (SHIPPED_JOBS). An install of
-git-cicd runs its `generate`, as its install.sh does, and after the run
+git-cicd runs its `generate`, as its install.json says, and after the run
 `generate` runs again unless git-cicd was the last package installed, as
 git-vendored's `regenerate_after_install` does. The real `.vendored/install
 all` is proved by `python3 ci/check-upgrade` (baseline `released`). No
@@ -186,7 +186,7 @@ def test_install_all_in_any_order_ends_valid(released, order):
     for done, package in enumerate(order, 1):
         released.install(package, None)
         if package == "git-cicd":
-            released.ok("generate")      # git-cicd's install.sh
+            released.ok("generate")      # git-cicd's generates
         elif "git-cicd" not in order[:done]:
             # a new job file beside git-cicd 0.8.2: not supported, refused
             result = released.cicd("validate")

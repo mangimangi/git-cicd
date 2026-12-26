@@ -2,6 +2,18 @@
 
 Releases of git-docs. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.5.0] - 2026-12-26
+
+### Upgrading
+- Update with git-vendored 0.16.0 or later, as `.vendored/install all` does: an older one does not install this version.
+- **A `_vendor` key in the config is refused** as any unknown key. An install by git-vendored has always taken it out; delete one that is left.
+
+### Added
+- `install.json`, from which git-vendored installs the package (gcd-a4b8)
+
+### Removed
+- `install.sh`, and the `_vendor` block of the config template (gcd-a4b8)
+
 ## [0.4.0] - 2026-12-26
 
 ### Upgrading

@@ -4,21 +4,20 @@ git-vendored installs tools into a repository and keeps them there: a tool's fil
 committed, so a checkout has everything it runs. Updates arrive as pull requests, and a check fails any other pull
 request that changes an installed file.
 
-A tool installed this way is a *vendor*: a git repository, or a package of one, with version tags and an `install.sh`.
+A tool installed this way is a *vendor*: a git repository, or a package of one, with version tags and an
+`install.json` that says what is installed.
 git-vendored reads it with git, so any host works. It is itself a vendor, and updates itself like the others.
 
 ## Install
 
-It is the package `git-vendored` of `mangimangi/git-cicd`. From the root of your repository, on a branch, this installs
-the newest release:
+It is the package `git-vendored` of `mangimangi/git-cicd`, and its installer installs it like any vendor. From the root of
+your repository, on a branch, the last of these lines installs the newest release:
 
 ```bash
 git switch -c chore/install-vendors
-url=https://github.com/mangimangi/git-cicd.git
-tag="$(git ls-remote --refs --tags --sort=-version:refname "$url" 'git-vendored/v*' | head -n 1 | sed 's|.*refs/tags/||')"
 tmp="$(mktemp -d)"
-git clone --quiet --depth 1 --branch "$tag" "$url" "$tmp"
-VENDOR_CHECKOUT="$tmp" bash "$tmp/git-vendored/install.sh" "$tag"
+git clone --quiet --depth 1 https://github.com/mangimangi/git-cicd.git "$tmp"
+python3 "$tmp/git-vendored/templates/install" mangimangi/git-cicd:git-vendored
 ```
 
 This is needed once; from then on git-vendored updates itself.
@@ -74,15 +73,9 @@ The last line starts the update, which opens a pull request when a vendor has a 
 | [Protection](docs/protection.md) | what `.vendored/check` allows and refuses |
 | [The registry](docs/registry.md) | where a vendor comes from, `private` and `automerge` |
 | [What is installed](docs/layout.md) | the files under `.vendored/`, and `.vendored/audit` |
-| [Writing a vendor](docs/writing-a-vendor.md) | the contract of a vendor's repository |
-| [An install that is refused](docs/refused-install.md) | the messages, and the remedy |
+| [Writing a vendor](docs/writing-a-vendor.md) | `install.json`, and a version tag |
 | Commands | `--help` of each; `.vendored/audit docs <directory>` writes them as a document, which the [documentation site](https://github.com/mangimangi/git-cicd/tree/docs) has |
 
 The same pages are on the documentation site, on the branch [`docs`](https://github.com/mangimangi/git-cicd/tree/docs),
 which [git-docs](../git-docs/README.md) makes.
 Releases are in [CHANGELOG.md](CHANGELOG.md). [AGENTS.md](../AGENTS.md) says how to work on git-vendored itself.
-
-## An install that is refused
-
-A run that stops with a message naming this section met an install it does not update. Nothing was changed.
-[The remedy](docs/refused-install.md) is to remove the registration it names and install again as above.

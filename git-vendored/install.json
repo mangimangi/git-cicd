@@ -1,0 +1,60 @@
+{
+  "files": [
+    {
+      "from": "templates/install",
+      "to": ".vendored/install",
+      "executable": true
+    },
+    {
+      "from": "templates/check",
+      "to": ".vendored/check",
+      "executable": true
+    },
+    {
+      "from": "templates/remove",
+      "to": ".vendored/remove",
+      "executable": true
+    },
+    {
+      "from": "templates/audit",
+      "to": ".vendored/audit",
+      "executable": true
+    },
+    {
+      "from": "templates/install.schema",
+      "to": ".vendored/pkg/git-vendored/install.schema"
+    },
+    {
+      "from": "templates/jobs.json",
+      "to": ".vendored/pkg/git-vendored/jobs.json"
+    },
+    {
+      "from": "templates/update-vendored.sh",
+      "to": ".vendored/pkg/git-vendored/update-vendored.sh",
+      "executable": true
+    },
+    {
+      "from": "templates/remove-vendored.sh",
+      "to": ".vendored/pkg/git-vendored/remove-vendored.sh",
+      "executable": true
+    },
+    {
+      "from": "templates/update-vendored-workspace",
+      "to": ".vendored/pkg/git-vendored/update-vendored-workspace",
+      "executable": true
+    },
+    {
+      "from": "git-host.requires.json",
+      "to": ".vendored/pkg/git-vendored/git-host.requires.json"
+    }
+  ],
+  "registry": {
+    "install_branch": "chore/install-git-vendored",
+    "protected": [
+      ".vendored/**"
+    ],
+    "allowed": [
+      ".vendored/configs/git-vendored.json"
+    ]
+  }
+}

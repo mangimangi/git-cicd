@@ -98,10 +98,19 @@ def test_every_baseline_is_upgraded_to_the_releases(tmp_path, world,
     assert ("[previous] start: install git-vendored 0.1.0, git-semver 0.1.0, "
             "git-cicd 0.1.0\n") in out
     assert ("[previous] start: bootstrap git-vendored 0.1.0 (clone "
-            "git-vendored/v0.1.0, run its git-vendored/install.sh with "
-            "VENDOR_CHECKOUT)") in out
+            "git-vendored/v0.1.0, run its installer)") in out
     assert "git-cicd decide --trigger cron" in out
     assert "check-upgrade: every baseline passed (2)" in out
+
+
+def test_a_release_with_a_script_is_bootstrapped_by_it(tmp_path, tmpdir_env):
+    """git-vendored up to 0.15.0: here the release before the newest."""
+    world = World(tmp_path, scripted=["0.1.0"])
+    result = check(world, clone_caller(tmp_path, world), tmpdir_env)
+    assert result.returncode == 0, result.stdout
+    assert "[previous] start: bootstrap git-vendored 0.1.0" in result.stdout
+    assert "git-vendored/install.sh" not in git(
+        world.path, "ls-tree", "-r", "--name-only", "git-vendored/v0.2.0")
 
 
 def test_a_checkout_of_the_source_is_upgraded_to_the_commit_under_test(
@@ -283,9 +292,9 @@ def test_an_override_that_installed_the_release_fails(tmp_path, tmpdir_env):
 def test_a_vendor_check_failure_on_an_install_commit_is_named(tmp_path,
                                                               tmpdir_env):
     world = World(tmp_path)
-    # git-semver 0.3.0's install.sh also rewrites git-cicd's installed script.
+    # git-semver 0.3.0's install also rewrites git-cicd's installed script.
     tool = world["git-semver"]
-    script = world.path / "git-semver" / "install.sh"
+    script = world.path / "git-semver" / "stand-in.sh"
     script.write_text(script.read_text()
                       + 'echo "# changed" >> .vendored/pkg/git-cicd/git-cicd\n')
     git(world.path, "commit", "--quiet", "-am", "breaks git-cicd")

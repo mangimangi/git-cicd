@@ -396,7 +396,7 @@ def test_semver_components_and_tags_as_git_semver_names_them():
     assert uc.semver_components({}) == [(None, "VERSION")]
     assert uc.semver_components({
         "version_file": "V", "files": ["x"], "changelog": {"enabled": True},
-        "_vendor": {}, "pkg": {"version_file": "pkg/VERSION"}, "other": {},
+        "_comment": {}, "pkg": {"version_file": "pkg/VERSION"}, "other": {},
         "note": "text"}) == [(None, "V"), ("pkg", "pkg/VERSION"),
                              ("other", "VERSION")]
     assert uc.format_tag("1.2.3") == "v1.2.3"

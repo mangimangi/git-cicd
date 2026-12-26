@@ -5,7 +5,7 @@
       "git-cicd/git-cicd",
       "git-cicd/runners/**",
       "git-cicd/hosts/**",
-      "git-cicd/install.sh",
+      "git-cicd/install.json",
       "git-cicd/git-host.requires.json",
       "git-cicd/templates/jobs.json",
       "git-cicd/templates/config.json",
@@ -21,7 +21,7 @@
   "git-vendored": {
     "version_file": "git-vendored/VERSION",
     "files": [
-      "git-vendored/install.sh",
+      "git-vendored/install.json",
       "git-vendored/git-host.requires.json",
       "git-vendored/check-vendor-contract",
       "git-vendored/templates/**",
@@ -37,7 +37,7 @@
     "version_file": "git-semver/VERSION",
     "files": [
       "git-semver/git-semver",
-      "git-semver/install.sh",
+      "git-semver/install.json",
       "git-semver/git-host.requires.json",
       "git-semver/templates/**",
       "git-semver/docs/**",
@@ -52,7 +52,7 @@
     "version_file": "git-docs/VERSION",
     "files": [
       "git-docs/git-docs",
-      "git-docs/install.sh",
+      "git-docs/install.json",
       "git-docs/templates/**",
       "git-docs/docs/**",
       "git-docs/README.md"

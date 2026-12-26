@@ -1,11 +1,4 @@
 {
-  "_vendor": {
-    "repo": "mangimangi/git-cicd",
-    "package": "git-docs",
-    "install_branch": "chore/install-git-docs",
-    "protected": [".vendored/pkg/git-docs/**"],
-    "allowed": [".vendored/configs/git-docs.json"]
-  },
   "title": "Documentation",
   "packages": []
 }

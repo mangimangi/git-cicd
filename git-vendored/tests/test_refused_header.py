@@ -29,6 +29,8 @@ from pathlib import Path
 
 import pytest
 
+from conftest import install_json
+
 ROOT = Path(__file__).resolve().parent.parent
 
 PLACEHOLDER = "placeholder-token-2354"
@@ -153,9 +155,7 @@ def _fresh_state():
 def _served(vendor_repo, root, name="tool"):
     """A vendor with v1.0.0 and v1.1.0, served bare as <root>/<name>.git."""
     repo = vendor_repo(name)
-    repo.write("install.sh", "#!/bin/bash\nmkdir -p \"$VENDOR_INSTALL_DIR\"\n"
-               "cp \"$VENDOR_CHECKOUT/tool.sh\" \"$VENDOR_INSTALL_DIR/\"\n"
-               "echo \"$VENDOR_INSTALL_DIR/tool.sh\" > \"$VENDOR_MANIFEST\"\n")
+    repo.write("install.json", install_json())
     repo.write("tool.sh", "echo 1.0.0\n")
     repo.commit("one")
     repo.tag("v1.0.0")
@@ -313,9 +313,11 @@ class TestInstall:
         work.mkdir()
         subprocess.run(["git", "init", "-q", str(work)], check=True)
         (work / ".vendored").mkdir()
-        (work / ".vendored" / "config.json").write_text('{"vendors": {}}\n')
         shutil.copy(ROOT / "templates" / "install",
                     work / ".vendored" / "install")
+        (work / ".vendored/pkg/git-vendored").mkdir(parents=True)
+        shutil.copy(ROOT / "templates" / "install.schema",
+                    work / ".vendored/pkg/git-vendored")
         env = dict(os.environ, GH_TOKEN=PLACEHOLDER, GITHUB_TOKEN=PLACEHOLDER,
                    GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
                    **_git_helper_env())

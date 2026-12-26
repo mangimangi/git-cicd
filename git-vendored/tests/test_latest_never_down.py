@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import printed  # noqa: E402
+from conftest import install_json, printed  # noqa: E402
 
 ROOT = Path(__file__).parent.parent
 
@@ -39,15 +39,6 @@ def _import_install():
 
 inst = _import_install()
 
-# Copies tool.sh (from <package>/ for a package) and writes its manifest.
-INSTALL_SH = """#!/bin/bash
-set -euo pipefail
-here="$VENDOR_CHECKOUT${VENDOR_PACKAGE:+/$VENDOR_PACKAGE}"
-mkdir -p "$VENDOR_INSTALL_DIR"
-cp "$here/tool.sh" "$VENDOR_INSTALL_DIR/tool.sh"
-printf '%s\\n' "$VENDOR_INSTALL_DIR/tool.sh" > "$VENDOR_MANIFEST"
-"""
-
 LINE = ("not installed: an update to latest never goes down a version "
         "(name it with --version to install it)")
 
@@ -55,7 +46,7 @@ LINE = ("not installed: an update to latest never goes down a version "
 def release(repo, version, package=None):
     """Commit and tag `version` of `repo` (in `package`'s series)."""
     where = f"{package}/" if package else ""
-    repo.write(f"{where}install.sh", INSTALL_SH)
+    repo.write(f"{where}install.json", install_json())
     repo.write(f"{where}tool.sh", f"echo {version}\n")
     repo.commit(version)
     return repo.tag(f"{where}v{version}")
@@ -65,7 +56,6 @@ def release(repo, version, package=None):
 def adopter(tmp_path, monkeypatch):
     path = tmp_path / "adopter"
     (path / ".vendored").mkdir(parents=True)
-    (path / ".vendored" / "config.json").write_text('{"vendors": {}}\n')
     subprocess.run(["git", "init", "-q", str(path)], check=True)
     monkeypatch.chdir(path)
     for name in ("VENDORED_OVERRIDES", "VENDORED_VERSION",
@@ -236,7 +226,6 @@ def consumer(vendor_repo, tmp_path, monkeypatch):
     manifests = path / ".vendored" / "manifests"
     manifests.mkdir(parents=True)
     (path / ".vendored" / "configs").mkdir()
-    (path / ".vendored" / "config.json").write_text('{"vendors": {}}\n')
     (manifests / "git-vendored.registry").write_text(
         json.dumps({"repo": gv.url, "package": "git-vendored",
                     "protected": [".vendored/**"]}))

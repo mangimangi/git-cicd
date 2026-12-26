@@ -53,10 +53,9 @@ def test_the_schema_is_a_json_schema():
 
 
 def test_the_template_is_the_least_config():
-    """What is not required is left out, and git-vendored's key is there. The
-    installer's user names the title and the packages."""
+    """What is not required is left out. The installer's user names the title and the packages."""
     template = json.loads((ROOT / "templates/config.json").read_text())
-    assert set(template) == {*SCHEMA["required"], "_vendor"}
+    assert set(template) == set(SCHEMA["required"])
 
 
 @pytest.mark.parametrize("place", PLACES, ids=by_pointer)

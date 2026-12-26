@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # ci/check-install.sh: a real install through git from inside the checkout,
-# here with git, python3 and the candidate's install.sh stubbed (nothing
+# here with git, python3 and the candidate's installer stubbed (nothing
 # reaches the network, nothing is installed). Checks the commands and pins,
 # the anonymous and token runs, the copied extraheader, cleanup of the
 # scratch, failures, that a sentinel token never reaches the output, and the
@@ -26,9 +26,15 @@ setup() {
     export STUB_GIT_CONFIG="$BATS_TEST_TMPDIR/git-config.log"
     : > "$STUB_GIT_CONFIG"
     export STUB_HEADERS="http.https://github.com/.extraheader $HEADER_VALUE"
-    # The candidate's install.sh: logs how it was run.
-    cat > "$PKG_DIR/install.sh" <<'STUB'
-echo "install.sh [$*] checkout=$VENDOR_CHECKOUT cwd=$PWD" >> "$STUB_LOG"
+    for package in git-semver git-cicd git-docs; do
+        mkdir -p "$WORK/$package"
+        echo "1.2.3" > "$WORK/$package/VERSION"
+    done
+    # What the candidate's installer does, given git-vendored's address (the
+    # python3 stub runs it): logs the version, and where it read it from.
+    export STUB_BOOTSTRAP="$BATS_TEST_TMPDIR/bootstrap.sh"
+    cat > "$STUB_BOOTSTRAP" <<'STUB'
+echo "bootstrap [$1] cwd=$PWD from=${GIT_CONFIG_KEY_0:-}" >> "$STUB_LOG"
 # The registry a bootstrap writes: the package of this repository.
 mkdir -p .vendored/manifests
 echo "$1" > .vendored/manifests/git-vendored.version
@@ -128,6 +134,12 @@ else
     echo "# jobs $1" > .vendored/pkg/git-vendored/jobs.json
 fi
 REL
+        if [ -n "${STUB_NEW_RELEASE:-}" ]; then
+            # A release after 0.15.0: no script, the installer itself.
+            mkdir "$dest/templates"
+            mv "$dest/install.sh" "$dest/templates/stub.sh"
+            : > "$dest/templates/install"
+        fi
         ;;
 esac
 if [ "$1" = "-C" ] && [ "$3 $4" = "rev-parse HEAD" ]; then
@@ -152,19 +164,25 @@ stub_package() {
     mkdir -p "$d" .vendored/manifests
     if [ "${5:-}" = root ]; then
         echo "echo root $3" > "$d/tool.sh"
-        echo "v$3|${STUB_ROOT_ENV:-unset}" > "$d/env.txt"
         printf '{"repo": "%s"%s}\n' "$1" "${STUB_ROOT_RECORDS:-}" > "$m.registry"
     else
         echo "echo $2 ${STUB_PKG_TOOL:-$3}" > "$d/tool.sh"
-        echo "$2/v$3|${STUB_PKG_ENV:-$2}" > "$d/env.txt"
         printf '{"repo": "%s", "package": "%s"}\n' "$1" "${STUB_PKG_RECORDS:-$2}" > "$m.registry"
     fi
-    printf '%s\n' "$d/tool.sh" "$d/env.txt" ${STUB_PKG_EXTRA_FILE:-} > "$m.files"
+    printf '%s\n' "$d/tool.sh" ${STUB_PKG_EXTRA_FILE:-} > "$m.files"
     echo "$3" > "$m.version"
     echo "$4" > "$m.commit"
 }
 case "$1" in
     -c|-) exec "$REAL_PYTHON3" "$@" ;;
+    "$CHECKOUT_DIR/templates/install")
+        [ "$2 $3" = "mangimangi/git-cicd:git-vendored --version" ] || exit 9
+        bash "$STUB_BOOTSTRAP" "$4"
+        exit ;;
+    .git/gv-release/git-vendored/templates/install)
+        [ "$2 $3" = "mangimangi/git-cicd:git-vendored --version" ] || exit 9
+        bash "${1%install}stub.sh" "$4"
+        exit ;;
     .vendored/install)
         if [ "$2" = git-vendored ] && [ -n "${VENDORED_OVERRIDES:-}" ]; then
             # override: refused with --pr, else handed over and installed.
@@ -199,9 +217,9 @@ case "$1" in
                 suite_url="file://$suite"
                 case "$2" in *:a|*:b) pkg="${2##*:}" ;; *) pkg="" ;; esac
                 if [ -z "$pkg" ]; then
-                    if [ ! -f "$suite/install.sh" ]; then
+                    if [ ! -f "$suite/install.json" ]; then
                         [ -n "${STUB_BARE_INSTALLS:-}" ] && exit 0
-                        echo "::error::$suite_url has no installer at its root (install.sh); it releases packages: a, b"
+                        echo "::error::$suite_url has no install.json at its root; it releases packages: a, b"
                         echo "  .vendored/install $suite_url:a"
                         [ -n "${STUB_BARE_ONE:-}" ] || echo "  .vendored/install $suite_url:b"
                         exit 1
@@ -366,8 +384,8 @@ CICD
                         # fails naming the vendor it could not read.
                         echo "$sha" > "$m.version"
                         echo "$sha" > "$m.commit"
-                        [ -n "${STUB_SEMVER_STAYS:-}" ] || echo 0.5.0 > .vendored/manifests/git-semver.version
-                        echo "results=[{\"vendor\": \"git-semver\", \"new_version\": \"0.5.0\"}, {\"vendor\": \"git-vendored\", \"new_version\": \"$sha\", \"changed\": true}]"
+                        [ -n "${STUB_SEMVER_STAYS:-}" ] || echo 99.0.0 > .vendored/manifests/git-semver.version
+                        echo "results=[{\"vendor\": \"git-semver\", \"new_version\": \"99.0.0\"}, {\"vendor\": \"git-vendored\", \"new_version\": \"$sha\", \"changed\": true}]"
                         [ -n "${STUB_UNNAMED:-}" ] || {
                             echo '::error::no-such-vendor: a "not found" answer usually means a private repository; mark it private ...'
                             echo "::error::no-such-vendor could not be read (could not read x); it was not installed"
@@ -392,7 +410,7 @@ CICD
                         if [ -z "${STUB_NO_REGEN:-}" ]; then
                             .vendored/pkg/git-cicd/git-cicd generate
                             echo "wrote .github/workflows/git-cicd-manual-update-vendored.yml"
-                            echo "git-cicd generate: not run again (git-cicd's own installer ran it, after every other vendor this run installed)"
+                            echo "git-cicd generate: not run again (git-cicd's own install ran it, after every other vendor this run installed)"
                         fi
                     fi
                     echo "${STUB_UPGRADE_RECORDS:-$sha}" > "$m.version"
@@ -405,7 +423,8 @@ CICD
                 exit 0 ;;
         esac
         [ -n "${STUB_NOTE:-}" ] && echo "::warning::x: labels were not consulted; resolving versions from tags alone"
-        version="${4:-0.7.4}"
+        version="${4:-98.1.0}"
+        [ -z "${VENDORED_OVERRIDES:-}" ] || version="${VENDORED_OVERRIDES##*=}"
         [ "$version" = "${STUB_FAIL_VERSION:-}" ] && exit 5
         mkdir -p .vendored/manifests .vendored/pkg/git-semver
         echo x > .vendored/pkg/git-semver/git-semver
@@ -509,19 +528,20 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     [ "$status" -eq 0 ]
     [[ "$output" == *"no CICD_WRITE_TOKEN (a pull request from a fork has none): anonymous run only"* ]]
     [[ "$output" == *"check-install: passed"* ]]
-    logged "install.sh [7.8.9] checkout=$WORK cwd=$WORK/.check-install."
-    logged "python3 [.vendored/install] [mangimangi/git-cicd:git-semver] [--version] [0.7.3] cwd=$WORK/.check-install."
-    logged "python3 [.vendored/install] [git-semver] [--version] [0.7.4]"
+    logged "bootstrap [7.8.9] cwd=$WORK/.check-install."
+    grep "^bootstrap" "$STUB_LOG" | grep -vq "from=url.file://$WORK/.check-install..*insteadOf" && false
+    logged "python3 [.vendored/install] [mangimangi/git-cicd:git-semver] [--version] [98.0.0] cwd=$WORK/.check-install."
+    logged "python3 [.vendored/install] [git-semver] [--version] [98.1.0]"
     logged "python3 [.vendored/check] [--base] [install-commit-sha]"
     logged "check branch=chore/install-git-semver head=chore/install-git-semver"
     logged "git init -q ."
-    [ "$(count 'python3 [.vendored/install]')" -eq 34 ]
+    [ "$(count 'python3 [.vendored/install]')" -eq 36 ]
     ! logged "gh_token=$SENTINEL"
-    [ "$(count 'gh_token=<unset> others=')" -eq 94 ]
+    [ "$(count 'gh_token=<unset> others=')" -eq 112 ]
     [ "$(count 'commit -q -m')" -eq 61 ]
     # the candidate is bootstrapped in sixteen cases, all but regenerate and
-    # previous (upgrade and unreadable start from it), from the package directory
-    [ "$(count 'install.sh [7.8.9]')" -eq 16 ]
+    # previous (upgrade and unreadable start from it)
+    [ "$(count 'bootstrap [7.8.9]')" -eq 16 ]
     no_scratch_left
 }
 
@@ -534,12 +554,12 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     [[ "$output" != *"anonymous run only"* ]]
     [[ "$output" != *"$SENTINEL"* ]]
     [[ "$output" != *outer* ]]
-    [ "$(count 'gh_token=<unset> others=')" -eq 94 ]
+    [ "$(count 'gh_token=<unset> others=')" -eq 112 ]
     # the token run leaves out the seven cases that read nothing the
     # token changes (ANONYMOUS_ONLY): their 38 calls and 7 bootstraps
-    [ "$(count "gh_token=$SENTINEL others=")" -eq 56 ]
+    [ "$(count "gh_token=$SENTINEL others=")" -eq 67 ]
     ! logged "others=outer"
-    [ "$(count 'install.sh [7.8.9]')" -eq 25 ]
+    [ "$(count 'bootstrap [7.8.9]')" -eq 25 ]
     no_scratch_left
 }
 
@@ -578,16 +598,16 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     run_step CICD_WRITE_TOKEN=
     [ "$status" -eq 0 ]
     [[ "$output" == *"anonymous run only"* ]]
-    [ "$(count 'install.sh [7.8.9]')" -eq 16 ]
+    [ "$(count 'bootstrap [7.8.9]')" -eq 16 ]
 }
 
 @test "the checkout's extraheader is copied into the scratch, its value never printed" {
     run_step CICD_WRITE_TOKEN="$SENTINEL"
     [ "$status" -eq 0 ]
     logged "git -C $WORK get-regexp"
-    # every case of the anonymous run (18) and of the token run (11: the
-    # seven of ANONYMOUS_ONLY left out)
-    [ "$(wc -l < "$STUB_GIT_CONFIG")" -eq 29 ]
+    # the copy of the source, every case of the anonymous run (18) and of the
+    # token run (11: the seven of ANONYMOUS_ONLY left out)
+    [ "$(wc -l < "$STUB_GIT_CONFIG")" -eq 30 ]
     while IFS=$'\t' read -r dir key value; do
         [[ "$dir" == "$WORK/.check-install."* ]]
         [ "$key" = "http.https://github.com/.extraheader" ]
@@ -605,18 +625,18 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
 }
 
 @test "a failing install fails the step and removes the scratch" {
-    run_step STUB_FAIL_VERSION=0.7.3 CICD_WRITE_TOKEN="$SENTINEL"
+    run_step STUB_FAIL_VERSION=98.0.0 CICD_WRITE_TOKEN="$SENTINEL"
     [ "$status" -eq 1 ]
-    [[ "$output" == *"::error::check-install: install of mangimangi/git-cicd:git-semver 0.7.3 failed"* ]]
+    [[ "$output" == *"::error::check-install: install of mangimangi/git-cicd:git-semver 98.0.0 failed"* ]]
     [[ "$output" == *"::error::check-install: anonymous run, case install, failed (exit 1)"* ]]
-    ! logged "[git-semver] [--version] [0.7.4]"
-    [ "$(count 'install.sh [7.8.9]')" -eq 1 ]
+    ! logged "[git-semver] [--version] [98.1.0]"
+    [ "$(count 'bootstrap [7.8.9]')" -eq 1 ]
     [[ "$output" != *"$SENTINEL"* ]]
     no_scratch_left
 }
 
 @test "a failing update fails the step" {
-    run_step STUB_FAIL_VERSION=0.7.4
+    run_step STUB_FAIL_VERSION=98.1.0
     [ "$status" -eq 1 ]
     [[ "$output" == *"anonymous run, case install, failed"* ]]
     ! logged "[.vendored/check]"
@@ -659,7 +679,7 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
 @test "a wrong installed version fails the step" {
     run_step STUB_WRITE_VERSION=0.0.1
     [ "$status" -eq 1 ]
-    [[ "$output" == *"git-semver is at 0.0.1, expected 0.7.3"* ]]
+    [[ "$output" == *"git-semver is at 0.0.1, expected 98.0.0"* ]]
     no_scratch_left
 }
 
@@ -995,10 +1015,10 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     # regenerate case's and the previous case's.
     [ "$(grep -c "^all overrides=https" "$STUB_LOG")" -eq 4 ]
     # Between the bootstrap and the first overridden all (the upgrade
-    # case's), git-semver 0.7.3 is installed: a vendor that sorts before
-    # git-vendored, as the update job meets one.
-    run awk '/^install.sh \[7.8.9\]/ { sem = "missing" }
-             /python3 \[.vendored\/install\] \[mangimangi\/git-cicd:git-semver\] \[--version\] \[0.7.3\]/ && sem { sem = "ordered" }
+    # case's), git-semver is installed: a vendor beside it, as the update job
+    # meets one.
+    run awk '/^bootstrap \[7.8.9\]/ { sem = "missing" }
+             /python3 \[.vendored\/install\] \[mangimangi\/git-cicd:git-semver\] \[--version\] \[98.0.0\]/ && sem { sem = "ordered" }
              /^all overrides=https/ { print sem; exit }' "$STUB_LOG"
     [ "$output" = ordered ]
     ! grep -qx "all overrides=" "$STUB_LOG" || false
@@ -1063,11 +1083,18 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     [[ "$output" == *"check-install: the release git-vendored 0.2.0 handed over to $CHECKOUT_SHA"* ]]
 }
 
+@test "previous: a release without install.sh is bootstrapped by its installer" {
+    run_step STUB_NEW_RELEASE=1
+    [ "$status" -eq 0 ]
+    logged "python3 [.git/gv-release/git-vendored/templates/install] [mangimangi/git-cicd:git-vendored] [--version] [0.2.0]"
+    [[ "$output" == *"check-install: the release git-vendored 0.2.0 handed over to $CHECKOUT_SHA"* ]]
+}
+
 @test "unreadable: all goes past the unreadable vendor, updates the others, fails naming it" {
     run_step
     [ "$status" -eq 0 ]
-    logged "python3 [.vendored/install] [mangimangi/git-cicd:git-semver] [--version] [0.7.3]"
-    [[ "$output" == *"all went past the unreadable no-such-vendor: git-semver 0.5.0 and git-vendored $CHECKOUT_SHA installed"* ]]
+    logged "python3 [.vendored/install] [mangimangi/git-cicd:git-semver] [--version] [98.0.0]"
+    [[ "$output" == *"all went past the unreadable no-such-vendor: git-semver 99.0.0 and git-vendored $CHECKOUT_SHA installed"* ]]
     [[ "$output" == *"anonymous run, case unreadable, passed"* ]]
     [ "$(grep -c "^all overrides=https" "$STUB_LOG")" -eq 4 ]
 }
@@ -1088,7 +1115,7 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
 @test "unreadable: the real vendor not updated fails the step" {
     run_step STUB_SEMVER_STAYS=1
     [ "$status" -eq 1 ]
-    [[ "$output" == *"git-semver was not updated past 0.7.3 (it is at '0.7.3')"* ]]
+    [[ "$output" == *"git-semver was not updated past 98.0.0 (it is at '98.0.0')"* ]]
 }
 
 # ── a refused header (gcd-2354.1) ───────────────────────────────────────
@@ -1208,12 +1235,6 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     [[ "$output" == *"case package, failed"* ]]
 }
 
-@test "package: an installer not given VENDOR_PACKAGE fails the step" {
-    run_step STUB_PKG_ENV=unset
-    [ "$status" -ne 0 ]
-    [[ "$output" == *"a's installer was not given VENDOR_REF=a/v1.0.0, VENDOR_PACKAGE a"* ]]
-}
-
 @test "package: the root's tool.sh installed for a package fails the step" {
     run_step STUB_PKG_TOOL=root
     [ "$status" -ne 0 ]
@@ -1249,13 +1270,10 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     [[ "$output" == *"check-install: root vendor vendor-suite added, updated and removed through git"* ]]
 }
 
-@test "root: a package recorded or given, or another version, fails the step" {
+@test "root: a package recorded, or another version, fails the step" {
     run_step STUB_ROOT_RECORDS=', "package": "a"'
     [ "$status" -eq 1 ]
     [[ "$output" == *"vendor-suite.registry does not record repo and package"* ]]
-    run_step STUB_ROOT_ENV=vendor-suite
-    [ "$status" -eq 1 ]
-    [[ "$output" == *"vendor-suite's installer was not given VENDOR_REF=v1.0.0, VENDOR_PACKAGE unset"* ]]
     run_step STUB_ROOT_UPDATE_TO=1.0.1
     [ "$status" -eq 1 ]
     [[ "$output" == *"vendor-suite is at '1.0.1', expected 1.1.0"* ]]
@@ -1418,9 +1436,9 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     logged "python3 [.vendored/install] [mangimangi/git-cicd:git-semver] cwd="
     logged "python3 [.vendored/install] [mangimangi/git-cicd:git-cicd] cwd="
     logged "git ls-remote --tags --refs https://github.com/mangimangi/git-cicd.git"
-    # run with no stand-in for the source
-    grep -q "^all with everything current" "$STUB_LOG"
-    ! grep "^all with everything current" "$STUB_LOG" | grep -q insteadOf || false
+    # once from the copy of the source, once from the source itself
+    [ "$(count "all with everything current")" -eq 2 ]
+    [ "$(grep "^all with everything current" "$STUB_LOG" | grep -c insteadOf)" -eq 1 ]
     [[ "$output" == *"all in an up-to-date repository changed nothing; git-vendored stays at 7.8.9 (newest released: 0.2.0)"* ]]
 }
 
@@ -1433,7 +1451,7 @@ current_fails() {
 
 @test "current: a commit not the tag's, or a version with no tag, fails the case" {
     current_fails STUB_SEMVER_COMMIT=other
-    [[ "$output" == *"git-semver's commit is other, its tag git-semver/v0.7.4 names sha-commit-git-semver/v0.7.4"* ]]
+    [[ "$output" == *"git-semver's commit is other, its tag git-semver/v98.1.0 names sha-commit-git-semver/v98.1.0"* ]]
     current_fails STUB_NO_PACKAGE_TAG=git-cicd/v0.9.0
     [[ "$output" == *"git-cicd is at 0.9.0: no tag git-cicd/v0.9.0 in https://github.com/mangimangi/git-cicd.git"* ]]
 }

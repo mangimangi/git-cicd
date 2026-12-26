@@ -35,6 +35,7 @@ in CI; a test of the CI behaviour sets it.
 import importlib.machinery
 import json
 import os
+import shutil
 import subprocess
 import sys
 import weakref
@@ -250,6 +251,33 @@ def vendor_repo(tmp_path_factory, monkeypatch):
     return _make
 
 
+def install_json(*files, **fields):
+    """An install.json: `files` as (from, to) or (from, to, True for
+    executable), by default tool.sh in the vendor's directory; `fields` are
+    its other fields."""
+    files = files or (("tool.sh", ".vendored/pkg/{vendor}/tool.sh"),)
+    return json.dumps({"files": [
+        {"from": f[0], "to": f[1], **({"executable": True} if f[2:] else {})}
+        for f in files], **fields}, indent=2) + "\n"
+
+
+# What git-vendored ships, as its directory in its repository holds it.
+GIT_VENDORED_FILES = ("install.json", "git-host.requires.json", "VERSION",
+                      "templates")
+
+
+def copy_git_vendored(dest):
+    """This checkout's git-vendored, as a repository holds it, at `dest`."""
+    shutil.rmtree(dest, ignore_errors=True)
+    dest.mkdir(parents=True)
+    for name in GIT_VENDORED_FILES:
+        if (PACKAGE / name).is_dir():
+            shutil.copytree(PACKAGE / name, dest / name,
+                            ignore=shutil.ignore_patterns("__pycache__"))
+        else:
+            shutil.copy(PACKAGE / name, dest / name)
+
+
 def labels_file(**versions):
     """A release-labels.json (format 1).
 
@@ -263,27 +291,12 @@ def labels_file(**versions):
 
 # ── A repository with packages ────────────────────────────────────────────
 
-# One installer for the root and each package: it copies tool.sh from the
-# directory of the package it was run for, so the installed file shows
-# which ran, and records VENDOR_REF and VENDOR_PACKAGE.
-PACKAGE_INSTALL_SH = """#!/bin/bash
-set -euo pipefail
-here="$VENDOR_CHECKOUT${VENDOR_PACKAGE:+/$VENDOR_PACKAGE}"
-mkdir -p "$VENDOR_INSTALL_DIR"
-cp "$here/tool.sh" "$VENDOR_INSTALL_DIR/tool.sh"
-printf '%s|%s\\n' "$VENDOR_REF" "${VENDOR_PACKAGE-unset}" \\
-    > "$VENDOR_INSTALL_DIR/env.txt"
-printf '%s\\n' "$VENDOR_INSTALL_DIR/tool.sh" "$VENDOR_INSTALL_DIR/env.txt" \\
-    > "$VENDOR_MANIFEST"
-"""
-
-
 def make_suite(vendor_repo, packages=("a", "b"), versions=("1.0.0",),
                root=True, name="suite"):
     """A repository with packages and, when `root`, a root vendor.
 
-    Each package <p> has <p>/install.sh and <p>/tool.sh; the root has
-    install.sh and tool.sh. `versions` is a sequence of commits, each
+    Each package <p> has <p>/install.json and <p>/tool.sh; the root has
+    install.json and tool.sh. `versions` is a sequence of commits, each
     either a version (every series is tagged at it) or a dict
     {series: version} ("" for the root) tagging only those series. Returns
     the VendorRepo.
@@ -294,7 +307,7 @@ def make_suite(vendor_repo, packages=("a", "b"), versions=("1.0.0",),
         tagged = step if isinstance(step, dict) else {s: step for s in series}
         for s in series:
             where = f"{s}/" if s else ""
-            repo.write(f"{where}install.sh", PACKAGE_INSTALL_SH)
+            repo.write(f"{where}install.json", install_json())
             version = tagged.get(s)
             if version is not None:
                 repo.write(f"{where}tool.sh", f"echo {s or 'root'} {version}\n")

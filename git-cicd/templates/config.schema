@@ -59,9 +59,6 @@
       ],
       "default": "ubuntu-latest",
       "examples": [["self-hosted", "linux"]]
-    },
-    "_vendor": {
-      "description": "git-vendored's key. git-cicd ignores it, whatever it holds."
     }
   },
   "$defs": {

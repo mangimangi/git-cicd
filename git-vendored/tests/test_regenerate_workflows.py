@@ -25,7 +25,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from conftest import printed  # noqa: E402
+from conftest import install_json, printed  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -54,12 +54,12 @@ OLD_WORKFLOW = ".github/workflows/git-cicd-old.yml"
 FAIL_MESSAGE = ("include .vendored/pkg/tool/jobs.json: job tool asks for "
                 "secret NEW_SECRET, which the include does not allow")
 
-# The fake git-cicd: records "<cwd>|<args>" in $FAKE_CICD_LOG, then, by
-# $FAKE_CICD_MODE, writes WORKFLOW from what the vendor installed, removes
+# The fake git-cicd: records "<the directory's name>|<args>" in $HOME/cicd.log
+# (it sees HOME and no variable of the test's), then, by $HOME/mode, writes WORKFLOW from what the vendor installed, removes
 # OLD_WORKFLOW, changes nothing, or fails (with or without a message).
 FAKE_CICD = f"""#!/bin/bash
-printf '%s|%s\\n' "$PWD" "$*" >> "$FAKE_CICD_LOG"
-case "${{FAKE_CICD_MODE:-write}}" in
+printf '%s|%s\\n' "$(basename "$PWD")" "$*" >> "$HOME/cicd.log"
+case "$(cat "$HOME/mode")" in
     write)
         mkdir -p .github/workflows
         cat .vendored/pkg/*/tool.sh > {WORKFLOW} 2>/dev/null || true ;;
@@ -70,25 +70,10 @@ case "${{FAKE_CICD_MODE:-write}}" in
 esac
 """
 
-INSTALL_SH = """#!/bin/bash
-set -euo pipefail
-mkdir -p "$VENDOR_INSTALL_DIR"
-cp "$VENDOR_CHECKOUT/tool.sh" "$VENDOR_INSTALL_DIR/tool.sh"
-printf '%s\\n' "$VENDOR_INSTALL_DIR/tool.sh" > "$VENDOR_MANIFEST"
-"""
 
-# git-cicd as a vendor: its installer installs the program and runs its
-# generate, as git-cicd's install.sh does.
-CICD_INSTALL_SH = """#!/bin/bash
-set -euo pipefail
-mkdir -p "$VENDOR_INSTALL_DIR"
-cp "$VENDOR_CHECKOUT/git-cicd" "$VENDOR_INSTALL_DIR/git-cicd"
-chmod +x "$VENDOR_INSTALL_DIR/git-cicd"
-cp "$VENDOR_CHECKOUT/tool.sh" "$VENDOR_INSTALL_DIR/tool.sh"
-printf '%s\\n' "$VENDOR_INSTALL_DIR/git-cicd" "$VENDOR_INSTALL_DIR/tool.sh" \\
-    > "$VENDOR_MANIFEST"
-"$VENDOR_INSTALL_DIR/git-cicd" generate
-"""
+def mode(name):
+    """What the fake git-cicd does from now on."""
+    (Path(os.environ["HOME"]) / "mode").write_text(name)
 
 
 def git(*args):
@@ -102,15 +87,14 @@ def _fresh_run(monkeypatch, tmp_path):
     for name in (inst.HANDOVER_ENV, "VENDORED_PRIVATE", "VENDORED_VENDOR",
                  "VENDORED_VERSION", "GITHUB_HEAD_REF", "CICD_SOURCE_BRANCH"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("FAKE_CICD_LOG", str(tmp_path / "cicd.log"))
-    monkeypatch.setenv("FAKE_CICD_MODE", "write")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    mode("write")
 
 
 @pytest.fixture
 def adopter(tmp_path, monkeypatch, vendor_repo):
     path = tmp_path / "adopter"
     (path / ".vendored").mkdir(parents=True)
-    (path / ".vendored" / "config.json").write_text('{"vendors": {}}\n')
     subprocess.run(["git", "init", "-q", "-b", "main", str(path)], check=True)
     monkeypatch.chdir(path)
     return path
@@ -135,7 +119,7 @@ def calls(tmp_path):
 
 def make_vendor(vendor_repo, name, versions=("1.0.0", "1.1.0")):
     repo = vendor_repo(name)
-    repo.write("install.sh", INSTALL_SH)
+    repo.write("install.json", install_json())
     for v in versions:
         repo.write("tool.sh", f"echo {name} {v}\n")
         repo.commit(v)
@@ -145,7 +129,13 @@ def make_vendor(vendor_repo, name, versions=("1.0.0", "1.1.0")):
 
 def make_cicd_vendor(vendor_repo, versions=("1.0.0", "1.1.0")):
     repo = vendor_repo("git-cicd")
-    repo.write("install.sh", CICD_INSTALL_SH)
+    program = ".vendored/pkg/git-cicd/git-cicd"
+    workflows = ".github/workflows/git-cicd-*.yml"
+    repo.write("install.json", install_json(
+        ("git-cicd", program, True),
+        ("tool.sh", ".vendored/pkg/git-cicd/tool.sh"),
+        registry={"allowed": [workflows]},
+        generates={"paths": [workflows], "command": [program, "generate"]}))
     repo.write("git-cicd", FAKE_CICD)
     for v in versions:
         repo.write("tool.sh", f"echo git-cicd {v}\n")
@@ -205,7 +195,7 @@ class TestInstall:
         with_git_cicd(adopter)
         repo = make_vendor(vendor_repo, "tool")
         install(monkeypatch, repo.url, "--version", "1.0.0")
-        assert calls(tmp_path) == [f"{adopter}|generate"]
+        assert calls(tmp_path) == ["adopter|generate"]
         assert (adopter / WORKFLOW).read_text() == "echo tool 1.0.0\n"
         out = capsys.readouterr().out
         assert f"git-cicd generate: workflows changed: {WORKFLOW}" in out
@@ -213,10 +203,10 @@ class TestInstall:
     def test_an_unchanged_workflow_is_said(
             self, vendor_repo, adopter, monkeypatch, tmp_path, capsys):
         with_git_cicd(adopter)
-        monkeypatch.setenv("FAKE_CICD_MODE", "same")
+        mode("same")
         repo = make_vendor(vendor_repo, "tool")
         install(monkeypatch, repo.url)
-        assert calls(tmp_path) == [f"{adopter}|generate"]
+        assert calls(tmp_path) == ["adopter|generate"]
         assert "git-cicd generate: no workflow changed" in \
             capsys.readouterr().out
 
@@ -226,7 +216,7 @@ class TestInstall:
         (adopter / OLD_WORKFLOW).parent.mkdir(parents=True)
         (adopter / OLD_WORKFLOW).write_text("old\n")
         (adopter / ".github" / "workflows" / "sub").mkdir()
-        monkeypatch.setenv("FAKE_CICD_MODE", "remove")
+        mode("remove")
         repo = make_vendor(vendor_repo, "tool")
         install(monkeypatch, repo.url)
         assert not (adopter / OLD_WORKFLOW).exists()
@@ -245,7 +235,7 @@ class TestInstall:
         monkeypatch.setenv("CICD_WRITE_TOKEN", TOKEN)
         recorded = gh_double(monkeypatch, inst)
         install(monkeypatch, "all", "--pr")
-        assert calls(tmp_path) == [f"{adopter}|generate"]
+        assert calls(tmp_path) == ["adopter|generate"]
         branch = inst.MULTI_VENDOR_INSTALL_BRANCH
         assert pushed(origin, branch, WORKFLOW) == \
             "echo alpha 1.1.0\necho beta 1.1.0\n"
@@ -286,7 +276,7 @@ class TestGitCicdItself:
         repo = make_cicd_vendor(vendor_repo)
         install(monkeypatch, repo.url)
         # Once: by git-cicd's own installer.
-        assert calls(tmp_path) == [f"{adopter}|generate"]
+        assert calls(tmp_path) == ["adopter|generate"]
         assert "git-cicd generate: not run again" in capsys.readouterr().out
 
     def test_a_vendor_after_git_cicd_gets_it_run(
@@ -301,7 +291,7 @@ class TestGitCicdItself:
         install(monkeypatch, "all")
         # git-cicd's installer, then once after zeta, the last to change,
         # with the git-cicd installed now.
-        assert calls(tmp_path) == [f"{adopter}|generate"] * 2
+        assert calls(tmp_path) == ["adopter|generate"] * 2
         assert (adopter / WORKFLOW).read_text() == \
             "echo git-cicd 1.1.0\necho zeta 1.1.0\n"
 
@@ -313,7 +303,7 @@ class TestInstallFailure:
         repo = make_vendor(vendor_repo, "tool")
         install(monkeypatch, repo.url, "--version", "1.0.0")
         origin = base_commit(tmp_path)
-        monkeypatch.setenv("FAKE_CICD_MODE", "fail")
+        mode("fail")
         monkeypatch.setenv("CICD_WRITE_TOKEN", TOKEN)
         recorded = gh_double(monkeypatch, inst)
         with pytest.raises(SystemExit) as exc:
@@ -333,7 +323,7 @@ class TestInstallFailure:
     def test_failing_generate_without_pr_exits_non_zero(
             self, vendor_repo, adopter, monkeypatch, tmp_path, capsys):
         with_git_cicd(adopter)
-        monkeypatch.setenv("FAKE_CICD_MODE", "silent")
+        mode("silent")
         repo = make_vendor(vendor_repo, "tool")
         with pytest.raises(SystemExit) as exc:
             install(monkeypatch, repo.url)
@@ -353,7 +343,7 @@ class TestInstallFailure:
         reg["repo"] = (tmp_path / "no-such-beta").as_uri()
         registry.write_text(json.dumps(reg))
         base_commit(tmp_path)
-        monkeypatch.setenv("FAKE_CICD_MODE", "fail")
+        mode("fail")
         monkeypatch.setenv("CICD_WRITE_TOKEN", TOKEN)
         recorded = gh_double(monkeypatch, inst)
         with pytest.raises(SystemExit) as exc:
@@ -386,20 +376,20 @@ def remove(monkeypatch, *args):
 class TestRemove:
     def test_a_removal_runs_generate_once(
             self, installed, adopter, monkeypatch, tmp_path, capsys):
-        monkeypatch.setenv("FAKE_CICD_MODE", "remove")
+        mode("remove")
         remove(monkeypatch, "tool", "--force")
-        assert calls(tmp_path) == [f"{adopter}|generate"]
+        assert calls(tmp_path) == ["adopter|generate"]
         assert not (adopter / OLD_WORKFLOW).exists()
         assert f"git-cicd generate: workflows changed: {OLD_WORKFLOW}" in \
             capsys.readouterr().out
 
     def test_a_removal_pr_carries_the_change(
             self, installed, adopter, monkeypatch, tmp_path):
-        monkeypatch.setenv("FAKE_CICD_MODE", "remove")
+        mode("remove")
         monkeypatch.setenv("CICD_WRITE_TOKEN", TOKEN)
         recorded = gh_double(monkeypatch, rem)
         remove(monkeypatch, "tool", "--pr")
-        assert calls(tmp_path) == [f"{adopter}|generate"]
+        assert calls(tmp_path) == ["adopter|generate"]
         branch = "chore/remove-tool"
         assert pushed(installed, branch, OLD_WORKFLOW) is None
         assert pushed(installed, branch, ".vendored/pkg/tool/tool.sh") is None
@@ -416,7 +406,7 @@ class TestRemove:
 
     def test_failing_generate_still_opens_the_removal_pr(
             self, installed, adopter, monkeypatch, tmp_path, capsys):
-        monkeypatch.setenv("FAKE_CICD_MODE", "fail")
+        mode("fail")
         monkeypatch.setenv("CICD_WRITE_TOKEN", TOKEN)
         recorded = gh_double(monkeypatch, rem)
         with pytest.raises(SystemExit) as exc:
@@ -433,7 +423,7 @@ class TestRemove:
 
     def test_failing_generate_without_pr_exits_non_zero(
             self, installed, adopter, monkeypatch):
-        monkeypatch.setenv("FAKE_CICD_MODE", "fail")
+        mode("fail")
         with pytest.raises(SystemExit) as exc:
             remove(monkeypatch, "tool", "--force")
         assert exc.value.code == 1
@@ -452,17 +442,18 @@ class TestRegenerateWorkflows:
 
     def test_no_change(self, module, adopter, monkeypatch, tmp_path, capsys):
         with_git_cicd(adopter)
-        monkeypatch.setenv("FAKE_CICD_MODE", "same")
+        mode("same")
         assert module.regenerate_workflows() is None
-        assert calls(tmp_path) == [f"{adopter}|generate"]
+        assert calls(tmp_path) == ["adopter|generate"]
         assert "git-cicd generate: no workflow changed" in \
             printed(capsys)
 
     def test_a_failure_without_output(self, module, adopter, monkeypatch,
                                       capsys):
         with_git_cicd(adopter)
-        monkeypatch.setenv("FAKE_CICD_MODE", "silent")
-        assert module.regenerate_workflows() == "exit 3"
+        mode("silent")
+        assert module.regenerate_workflows() == \
+            f"{module.GIT_CICD_PROGRAM} generate failed: exit 3"
         assert "generate failed: exit 3" in capsys.readouterr().err
 
     def test_a_program_that_cannot_run(self, module, adopter, capsys):

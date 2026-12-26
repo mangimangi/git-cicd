@@ -22,6 +22,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from conftest import install_json
+
 
 ROOT = Path(__file__).resolve().parent.parent
 INSTALL = ROOT / "templates" / "install"
@@ -38,13 +40,6 @@ def _load():
 
 
 inst = _load()
-
-INSTALL_SH = """#!/bin/bash
-set -euo pipefail
-mkdir -p "$VENDOR_INSTALL_DIR"
-cp "$VENDOR_CHECKOUT/tool.sh" "$VENDOR_INSTALL_DIR/tool.sh"
-printf '%s\\n' "$VENDOR_INSTALL_DIR/tool.sh" > "$VENDOR_MANIFEST"
-"""
 
 PR_URL = "https://github.com/o/r/pull/9"
 GIT = ["git", "-c", "user.name=t", "-c", "user.email=t@t",
@@ -64,7 +59,6 @@ def _fresh_run(monkeypatch):
 def adopter(tmp_path, monkeypatch):
     path = tmp_path / "adopter"
     (path / ".vendored").mkdir(parents=True)
-    (path / ".vendored" / "config.json").write_text('{"vendors": {}}\n')
     subprocess.run(["git", "init", "-q", str(path)], check=True)
     monkeypatch.chdir(path)
     return path
@@ -93,7 +87,7 @@ def vendors(vendor_repo, adopter, monkeypatch, tmp_path, automerge,
     the ones in `skipped` cannot be read."""
     for name, value in automerge.items():
         repo = vendor_repo(name)
-        repo.write("install.sh", INSTALL_SH)
+        repo.write("install.json", install_json())
         for v in ("1.0.0", "1.1.0"):
             repo.write("tool.sh", f"echo {name} {v}\n")
             repo.commit(v)

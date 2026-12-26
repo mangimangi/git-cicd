@@ -33,14 +33,14 @@ run_setup() { run env PATH="$BIN" "$@" bash "$ROOT/ci/setup.sh"; }
     [[ "$output" == *'ci/setup.sh: cannot read requires-python (">=X.Y") from pyproject.toml'* ]]
 }
 
-@test "python<floor> on PATH is used; venv built in XDG_CACHE_HOME with pytest, pyyaml, coverage, pytest-xdist" {
+@test "python<floor> on PATH is used; venv built in XDG_CACHE_HOME with pytest, pyyaml, jsonschema, coverage, pytest-xdist" {
     fake_python "$BIN/python3.11"
     run_setup
     [ "$status" -eq 0 ]
     [[ "$output" == *"ci/setup.sh: using Python 3.11 at $BIN/python3.11"* ]]
     logged "python3.11 -m venv --clear $CACHE/venv-3.11"
     logged "python -m pip install --quiet --upgrade pip"
-    logged 'python -m pip install --quiet pytest pyyaml coverage>=7.2 pytest-xdist'
+    logged 'python -m pip install --quiet pytest pyyaml jsonschema coverage>=7.2 pytest-xdist'
     [ -x "$CACHE/venv-3.11/bin/python" ]
     [[ "$output" == *"Python 3.11.99"* ]]
     ! logged "uv "

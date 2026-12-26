@@ -49,8 +49,8 @@ def _jobs():
 
 
 def _scratch(tmp_path, jobs, include=INCLUDE):
-    """A git repository with the shipped files installed as install.sh
-    installs them and a config that includes jobs.json."""
+    """A git repository with the shipped files installed as an install
+    leaves them and a config that includes jobs.json."""
     repo = tmp_path / "repo"
     (repo / PKG).mkdir(parents=True)
     (repo / ".vendored" / "configs").mkdir(parents=True)

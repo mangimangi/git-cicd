@@ -15,13 +15,11 @@ the two workflows a release before 0.12.0 installed there and listed.
 Nothing reaches the network.
 """
 
-import json
-import subprocess
 import sys
 
 import pytest
 
-from test_package_self_update import (PACKAGE, _clone, _commit, _env, _run,
+from test_package_self_update import (PACKAGE, _clone, _commit, _env, _install, _run,
                                       _scratch, suite)  # noqa: F401
 
 WORKFLOWS = (".github/workflows/install-vendored.yml",
@@ -39,8 +37,7 @@ def adopter(suite, tmp_path):  # noqa: F811
     """git-vendored 0.5.1 (the newest) bootstrapped from the suite."""
     checkout = _clone(suite, f"{PACKAGE}/v0.5.1", tmp_path / "checkout")
     path = _scratch(tmp_path / "adopter")
-    _run(path, "bash", checkout / PACKAGE / "install.sh", "0.5.1", suite.url,
-         env=_env(VENDOR_CHECKOUT=str(checkout)))
+    _install(suite, checkout, path, "0.5.1")
     (path / WORKFLOWS[0]).parent.mkdir(parents=True)
     for workflow in WORKFLOWS:
         (path / workflow).write_text("# from an earlier release\n")
@@ -114,41 +111,3 @@ def test_all_drops_them_too(adopter):
     assert _dropped_line(*WORKFLOWS[::-1]) in result.stdout or \
         _dropped_line(*WORKFLOWS) in result.stdout
     assert not set(WORKFLOWS) & set(_listed(adopter))
-
-
-def test_an_installer_that_writes_no_manifest_keeps_only_what_is_there(
-        vendor_repo, tmp_path, monkeypatch):
-    """The update path of a vendor whose install.sh writes no manifest: the
-    old one is kept, without the files that are gone."""
-    import importlib.machinery
-    import importlib.util
-    from pathlib import Path
-    path = Path(__file__).resolve().parent.parent / "templates" / "install"
-    loader = importlib.machinery.SourceFileLoader("vendored_install_dm",
-                                                  str(path))
-    spec = importlib.util.spec_from_loader(loader.name, loader)
-    inst = importlib.util.module_from_spec(spec)
-    loader.exec_module(inst)
-
-    repo = vendor_repo("tool")
-    repo.write("install.sh", "#!/bin/bash\ntrue\n")
-    repo.commit("one")
-    repo.tag("v1.0.0")
-    repo.commit("two")
-    repo.tag("v1.1.0")
-    work = tmp_path / "work"
-    (work / ".vendored" / "manifests").mkdir(parents=True)
-    (work / ".vendored" / "pkg" / "tool").mkdir(parents=True)
-    (work / ".vendored" / "pkg" / "tool" / "kept.sh").write_text("x\n")
-    manifests = work / ".vendored" / "manifests"
-    (manifests / "tool.files").write_text(
-        ".vendored/pkg/tool/gone.sh\n.vendored/pkg/tool/kept.sh\n")
-    (manifests / "tool.version").write_text("1.0.0\n")
-    (manifests / "tool.registry").write_text(json.dumps(
-        {"repo": repo.url, "protected": [".vendored/pkg/tool/**"]}))
-    monkeypatch.chdir(work)
-    subprocess.run(["git", "init", "-q"], check=True)
-    inst.install_existing_vendor("tool", {"repo": repo.url}, "latest")
-    assert (manifests / "tool.files").read_text() == \
-        ".vendored/pkg/tool/kept.sh\n"
-    assert (manifests / "tool.version").read_text() == "1.0.0\n"

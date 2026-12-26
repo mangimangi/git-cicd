@@ -24,7 +24,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from conftest import printed  # noqa: E402
+from conftest import copy_git_vendored, install_json, printed  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -42,13 +42,6 @@ def _load():
 
 
 inst = _load()
-
-INSTALL_SH = """#!/bin/bash
-set -euo pipefail
-mkdir -p "$VENDOR_INSTALL_DIR"
-cp "$VENDOR_CHECKOUT/tool.sh" "$VENDOR_INSTALL_DIR/tool.sh"
-printf '%s\\n' "$VENDOR_INSTALL_DIR/tool.sh" > "$VENDOR_MANIFEST"
-"""
 
 HINT = ('a "not found" answer usually means a private repository; mark it '
         'private by running the update for that vendor once with the '
@@ -68,7 +61,6 @@ def _fresh_run(monkeypatch):
 def adopter(tmp_path, monkeypatch):
     path = tmp_path / "adopter"
     (path / ".vendored").mkdir(parents=True)
-    (path / ".vendored" / "config.json").write_text('{"vendors": {}}\n')
     subprocess.run(["git", "init", "-q", str(path)], check=True)
     monkeypatch.chdir(path)
     return path
@@ -76,7 +68,7 @@ def adopter(tmp_path, monkeypatch):
 
 def make_tool(vendor_repo, name, versions=("1.0.0", "1.1.0")):
     repo = vendor_repo(name)
-    repo.write("install.sh", INSTALL_SH)
+    repo.write("install.json", install_json())
     for v in versions:
         repo.write("tool.sh", f"echo {name} {v}\n")
         repo.commit(v)
@@ -374,13 +366,7 @@ GV_REGISTRY = {
 
 def git_vendored_release(vendor_repo, version):
     repo = vendor_repo("git-vendored")
-    package = repo.path / "git-vendored"
-    package.mkdir()
-    shutil.copy(ROOT / "install.sh", package / "install.sh")
-    shutil.copy(ROOT / "git-host.requires.json",
-                package / "git-host.requires.json")
-    shutil.copytree(ROOT / "templates", package / "templates",
-                    ignore=shutil.ignore_patterns("__pycache__"))
+    copy_git_vendored(repo.path / "git-vendored")
     repo.commit("release")
     repo.tag(f"git-vendored/v{version}")
     return repo
@@ -399,7 +385,6 @@ class TestThroughAHandover:
         gv = git_vendored_release(vendor_repo, "9.0.0")
         path = tmp_path / "consumer"
         (path / ".vendored").mkdir(parents=True)
-        (path / ".vendored" / "config.json").write_text('{"vendors": {}}\n')
         for name in NAMES:
             repo = make_tool(vendor_repo, name)
             added = run_program(INSTALL, [repo.url, "--version", "1.0.0"],

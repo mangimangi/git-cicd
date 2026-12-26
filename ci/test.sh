@@ -30,17 +30,17 @@
 #                 (test_shipped_jobs runs the shipped jobs through them);
 #                 .vendored/install (test_owner_tools_automerge);
 #                 ci/check-vendored.sh (its bats)
-#   git-semver    the same of git-cicd/ (test_shipped_jobs); git-vendored/'s
-#                 install.sh, VERSION, git-host.requires.json and templates/
-#                 (test_package_install installs through them, test_cicd_jobs);
+#   git-semver    the same of git-cicd/ (test_shipped_jobs); git-vendored/templates/
+#                 (test_package_install installs through its installer,
+#                 test_cicd_jobs);
 #                 .vendored/pkg/git-cicd/ and .github/workflows/
 #                 (test_cicd_jobs runs the installed verify)
 #   git-docs      of the other packages: what .vendored/configs/git-docs.json
 #                 names (README.md, docs/, templates/, git-host.requires.json,
 #                 VERSION, the programs that write their reference: test_build); git-cicd/git-cicd, its
-#                 adapters and git-vendored's helper library (test_install)
+#                 adapters and git-vendored's installer (test_install)
 #   ci            all four packages (test_install_together,
-#                 test_install_shape, test_shipped_jobs, test_own_site)
+#                 test_install_and_update, test_shipped_jobs, test_own_site)
 #
 # Every suite's conftest.py also loads ci/pytest-plugins/installed_tools.py:
 # the marker `installed_tools` of the tests that read what a release installs

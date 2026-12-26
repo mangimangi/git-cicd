@@ -59,11 +59,10 @@ def test_the_page_is_the_same_every_time_and_on_every_terminal(tmp_path):
 
 @pytest.fixture
 def installed(tmp_path):
-    """The commands where install.sh puts them."""
+    """The commands where an install puts them."""
     root = tmp_path / ".vendored"
     package = root / "pkg" / "git-vendored"
     package.mkdir(parents=True)
-    (root / "lib").mkdir()
     for name in ("install", "check", "remove", "audit"):
         shutil.copy2(COMMANDS[name], root / name)
     shutil.copy2(COMMANDS["update-vendored-workspace"], package)

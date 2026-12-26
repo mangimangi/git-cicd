@@ -1,0 +1,30 @@
+{
+  "files": [
+    {
+      "from": "git-semver",
+      "to": ".vendored/pkg/git-semver/git-semver",
+      "executable": true
+    },
+    {
+      "from": "templates/jobs.json",
+      "to": ".vendored/pkg/git-semver/jobs.json"
+    },
+    {
+      "from": "git-host.requires.json",
+      "to": ".vendored/pkg/git-semver/git-host.requires.json"
+    }
+  ],
+  "config": {
+    "template": "templates/config.json",
+    "schema": "templates/config.schema"
+  },
+  "registry": {
+    "install_branch": "chore/install-git-semver",
+    "protected": [
+      ".vendored/pkg/git-semver/**"
+    ],
+    "allowed": [
+      ".vendored/configs/git-semver.json"
+    ]
+  }
+}

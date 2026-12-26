@@ -72,7 +72,7 @@ def test_a_release_every_installer_can_take_passes_as_released(
 def test_a_package_whose_installer_fails_on_the_tag_fails_as_released(
         tmp_path, tmpdir_env):
     world = World(tmp_path)
-    # The same package, raising its version: its install.sh cannot install
+    # The same package, raising its version: its install cannot take
     # it from the would-be release's tag.
     sha = world["git-semver"].unreleased(version="0.3.0",
                                          knobs={"fails_on_tag": True})
@@ -221,7 +221,7 @@ SEMVER_CONFIG = ".vendored/configs/git-semver.json"
 
 
 @pytest.mark.parametrize("config", [
-    {"version_file": "VERSION", "_vendor": {"ignored": True},
+    {"version_file": "VERSION", "_comment": {"ignored": True},
      "changelog": {"enabled": False},
      "git-semver": {"version_file": "git-semver/VERSION"}},
 ])
@@ -268,7 +268,7 @@ def test_a_packages_first_release_is_added_as_released(tmp_path, tmpdir_env):
 def test_a_package_that_cannot_be_added_fails(tmp_path, tmpdir_env):
     world = World(tmp_path)
     sha = world["git-docs"].unreleased(
-        files={"git-docs/install.sh": "echo no such luck\nexit 1\n"})
+        files={"git-docs/stand-in.sh": "echo no such luck\nexit 1\n"})
     result = check(world, clone_caller(tmp_path, world, sha), tmpdir_env,
                    "--baseline", "released")
     assert result.returncode == 1

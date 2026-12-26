@@ -66,7 +66,6 @@ def test_strawman_normalized(scripts):
 
 def test_all_optional_fields_accepted(scripts):
     config = {
-        "_vendor": {"repo": "mangimangi/git-cicd", "anything": [1, 2]},
         "jobs": {
             "test": job(paths=["src/**"], setup="ci/setup.sh",
                         steps=["ci/test.sh", ["ci/coverage.sh", "--min", "80",
@@ -94,11 +93,6 @@ def test_all_optional_fields_accepted(scripts):
                                 "$(x); `y` && z"]
     assert loaded["jobs"]["nightly"]["cron"] == "0 3 * * 1"
     assert loaded["jobs"]["manual-only"]["on"] == []
-
-
-def test_vendor_key_ignored(scripts):
-    scripts.config({"_vendor": "not even an object", "jobs": {}})
-    assert scripts.run("validate").returncode == 0
 
 
 def test_empty_jobs_valid(repo):

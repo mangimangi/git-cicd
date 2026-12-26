@@ -382,7 +382,7 @@ def test_semver_files_list_every_template():
     files = component["files"]
     for adapters in ("runners", "hosts"):
         assert f"git-cicd/{adapters}/**" in files
-    for rel in ("git-cicd", "install.sh", "templates/config.json",
+    for rel in ("git-cicd", "install.json", "templates/config.json",
                 "templates/config.schema"):
         assert f"git-cicd/{rel}" in files
     for key in ("version_file", "files", "changelog"):
@@ -435,7 +435,7 @@ def needed_tests(*files):
 
 
 INSTALLED_FILES = [
-    ".vendored/install", ".vendored/check", ".vendored/lib/vendor-helpers.sh",
+    ".vendored/install", ".vendored/check",
     *(f".vendored/manifests/{name}.{kind}"
       for name in ("git-cicd", "git-semver", "git-vendored")
       for kind in ("commit", "files", "schema", "version")),
@@ -460,7 +460,7 @@ def test_an_install_pull_request_needs_only_cheap_jobs(files):
 
 @pytest.mark.parametrize("path,expected", [
     # read by the package's own suite, and by test-ci, which reads all four
-    ("git-cicd/install.sh", [CICD, CI]),
+    ("git-cicd/git-host.requires.json", [CICD, DOCS, CI]),
     ("git-cicd/tests/test_run.py", [CICD, CI]),
     # and by git-docs's, which builds the site of all four
     ("git-cicd/README.md", [CICD, DOCS, CI]),
@@ -481,9 +481,11 @@ def test_an_install_pull_request_needs_only_cheap_jobs(files):
     ("git-cicd/runners/github-actions.py", list(TEST_JOBS)),
     ("git-cicd/runners/github-actions/open.yml", list(TEST_JOBS)),
     ("git-cicd/hosts/github.com.py", list(TEST_JOBS)),
-    # git-semver's test_package_install.py installs through this checkout's
-    # git-vendored
-    ("git-vendored/install.sh", [VENDORED, SEMVER, CI]),
+    # what each package installs, shown on the site
+    ("git-cicd/install.json", [CICD, DOCS, CI]),
+    ("git-vendored/install.json", [VENDORED, DOCS, CI]),
+    # the installer, which the other packages' suites install through
+    ("git-vendored/templates/install", list(TEST_JOBS)),
     # the contracts, --help texts and shipped jobs of all four are tested by
     # git-docs's test_contracts.py and test_build.py; git-cicd's
     # test_documents.py reads the contracts and test_include_on.py the jobs

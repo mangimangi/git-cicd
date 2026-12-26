@@ -370,20 +370,6 @@ class TestVendoredConfigLoading:
         with pytest.raises(git_semver.SemverError):
             git_semver.load_config()
 
-    def test_vendor_key_filtered(self, tmp_repo):
-        """The _vendor key is filtered from loaded config."""
-        config_data = {
-            "files": ["*.py"],
-            "_vendor": {"name": "git-semver", "version": "1.0.0"},
-        }
-        vendored_dir = tmp_repo / ".vendored" / "configs"
-        vendored_dir.mkdir(parents=True)
-        (vendored_dir / "git-semver.json").write_text(json.dumps(config_data))
-
-        config = git_semver.load_config()
-        assert "_vendor" not in config
-        assert config["files"] == ["*.py"]
-
     def test_explicit_config_flag_overrides_vendored(self, tmp_repo):
         """--config flag skips vendored lookup."""
         vendored_config = {"files": ["vendored/**"]}
@@ -398,22 +384,6 @@ class TestVendoredConfigLoading:
 
         config = git_semver.load_config(str(explicit_path))
         assert config["files"] == ["explicit/**"]
-
-    def test_subdirectory_detection_unaffected_by_vendor_key(self, tmp_repo):
-        """_vendor key doesn't appear as a subdirectory."""
-        config_data = {
-            "files": ["*.py"],
-            "_vendor": {"name": "git-semver", "version": "1.0.0"},
-            "frontend": {"files": ["frontend/**/*.js"]},
-        }
-        vendored_dir = tmp_repo / ".vendored" / "configs"
-        vendored_dir.mkdir(parents=True)
-        (vendored_dir / "git-semver.json").write_text(json.dumps(config_data))
-
-        config = git_semver.load_config()
-        subdirs = git_semver.get_subdirectories(config)
-        assert "frontend" in subdirs
-        assert "_vendor" not in subdirs
 
     def test_config_path_constant(self):
         """CONFIG_PATH constant points to expected path."""

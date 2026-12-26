@@ -1,0 +1,124 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "install.schema",
+  "title": "install.json",
+  "description": "What git-vendored installs of a vendor. The vendor ships it, at its repository's root or in its package's directory. In every text of it `{vendor}` stands for the name the vendor is installed under.",
+  "type": "object",
+  "required": ["files"],
+  "additionalProperties": false,
+  "properties": {
+    "files": {
+      "description": "What is copied. The installer records each file it writes: that list is what is protected, updated and removed.",
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/file"}
+    },
+    "config": {"$ref": "#/$defs/config"},
+    "registry": {"$ref": "#/$defs/registry"},
+    "generates": {"$ref": "#/$defs/generates"}
+  },
+  "$defs": {
+    "file": {
+      "title": "A copied file or directory",
+      "description": "One file, or every file of a directory but symlinks and submodules.",
+      "type": "object",
+      "required": ["from", "to"],
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "description": "The file or directory at the vendor: a path from its package's directory (from the root without a package). `../` reaches the rest of the repository, for what several packages share.",
+          "type": "string",
+          "minLength": 1,
+          "examples": ["my-tool", "../shared/lib.py"]
+        },
+        "to": {
+          "description": "Where it goes: a path from the root of the repository installed into. It is under `.vendored/pkg/{vendor}/`, or it matches `allowed` and is outside `.vendored/`.",
+          "type": "string",
+          "minLength": 1,
+          "examples": [".vendored/pkg/{vendor}/my-tool"]
+        },
+        "executable": {
+          "description": "Whether the file, or each file of the directory, is made executable. Its mode at the vendor does not count.",
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "config": {
+      "title": "The vendor's config",
+      "description": "The config a repository has of the vendor, `.vendored/configs/{vendor}.json`.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "template": {
+          "description": "The file at the vendor that becomes the config when there is none; without one it is `{}`. An existing config is never written.",
+          "type": "string",
+          "minLength": 1,
+          "examples": ["templates/config.json"]
+        },
+        "schema": {
+          "description": "The JSON Schema of the config at the vendor, which `.vendored/audit` checks the config with.",
+          "type": "string",
+          "minLength": 1,
+          "examples": ["templates/config.schema"]
+        }
+      }
+    },
+    "registry": {
+      "title": "The vendor's rules in a repository",
+      "description": "What an install puts in `.vendored/manifests/{vendor}.registry`, beside the repository and the package it was installed from. Every update replaces it.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "install_branch": {
+          "description": "The start of the names of the branches on which the vendor's files may change.",
+          "type": "string",
+          "minLength": 1,
+          "default": "chore/install-{vendor}"
+        },
+        "protected": {
+          "description": "Patterns of the vendor's files.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/pattern"},
+          "default": [".vendored/pkg/{vendor}/**"]
+        },
+        "allowed": {
+          "description": "Patterns of the files the repository may edit, its config among them.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/pattern"},
+          "default": [".vendored/configs/{vendor}.json"]
+        }
+      }
+    },
+    "generates": {
+      "title": "Generated files",
+      "description": "Files the vendor's own program writes from the repository. They belong to the repository and are not in the list of installed files. The command runs in a copy of the repository without what git ignores, after the vendor's files are copied. When it fails, or changes a file outside `paths`, nothing is installed.",
+      "type": "object",
+      "required": ["paths", "command"],
+      "additionalProperties": false,
+      "properties": {
+        "paths": {
+          "description": "Patterns of the files it may write or delete, each within `allowed`.",
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/pattern"},
+          "examples": [[".vendored/configs/{vendor}.json"]]
+        },
+        "command": {
+          "description": "The program, one of `files` with `executable`, and its arguments. It runs without a shell and sees no token in its environment.",
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "string", "minLength": 1, "examples": [".vendored/pkg/{vendor}/my-tool"]},
+          "examples": [[".vendored/pkg/{vendor}/my-tool", "generate"]]
+        }
+      }
+    },
+    "pattern": {
+      "title": "A path pattern",
+      "description": "A path from the repository's root. `*` is any characters but `/`, `?` one of them, `**` any number of directories.",
+      "type": "string",
+      "minLength": 1,
+      "examples": [".github/workflows/{vendor}-*.yml"]
+    }
+  }
+}

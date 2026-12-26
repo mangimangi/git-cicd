@@ -1,9 +1,10 @@
-"""install.sh, run as git-vendored runs it, and what it installs at work in a
+"""What git-vendored installs by git-docs's install.json, at work in a
 repository that holds nothing else: git-docs needs no git-cicd, and git-cicd
 runs its job through an include line alone."""
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 
@@ -13,28 +14,34 @@ from tests.conftest import REPO_ROOT, ROOT, clean_env, git
 
 INSTALL_DIR = ".vendored/pkg/git-docs"
 CONFIG = ".vendored/configs/git-docs.json"
+MANIFESTS = ".vendored/manifests/git-docs"
 CICD_DIR = ".vendored/pkg/git-cicd"
 FONTS = sorted(p.name for p in (ROOT / "templates/fonts").iterdir())
 
 
 @pytest.fixture
 def project(repo, tmp_path):
-    """An empty repository; project.install() runs install.sh in it, and
-    returns the manifest."""
-    manifest = tmp_path / "manifest"
+    """An empty repository; project.install() installs git-docs in it from a
+    repository that holds this checkout's, and returns the manifest."""
+    source = tmp_path / "source"
+    shutil.copytree(ROOT, source / "git-docs", ignore=shutil.ignore_patterns(
+        "tests", "__pycache__", ".coverage*"))
+    git(source, "init", "-q", "-b", "main")
+    git(source, "add", "-A")
+    git(source, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q",
+        "-m", "git-docs")
+    git(source, "tag", "git-docs/v1.2.3")
 
     def install():
-        manifest.unlink(missing_ok=True)
+        address = [] if (repo.path / ".vendored").exists() else [
+            f"{source.as_uri()}:git-docs"]
         result = subprocess.run(
-            ["bash", str(ROOT / "install.sh"), "1.2.3"], cwd=repo.path,
-            capture_output=True, text=True, env=clean_env(
-                VENDOR_CHECKOUT=str(REPO_ROOT), VENDOR_PACKAGE="git-docs",
-                VENDOR_REF="git-docs/v1.2.3", VENDOR_INSTALL_DIR=INSTALL_DIR,
-                VENDOR_MANIFEST=str(manifest),
-                VENDOR_LIB=str(REPO_ROOT / "git-vendored/templates/lib"
-                               "/vendor-helpers.sh")))
+            [sys.executable,
+             str(REPO_ROOT / "git-vendored/templates/install"),
+             *(address or ["git-docs", "--force"])], cwd=repo.path,
+            capture_output=True, text=True, env=clean_env())
         assert result.returncode == 0, result.stdout + result.stderr
-        return manifest.read_text().splitlines()
+        return (repo.path / f"{MANIFESTS}.files").read_text().splitlines()
     repo.install = install
     return repo
 
@@ -63,14 +70,19 @@ def test_what_is_installed(project):
     written = {str(p.relative_to(project.path))
                for p in project.path.rglob("*")
                if p.is_file() and ".git" not in p.parts}
-    assert written == {*files, CONFIG}
+    assert written == {*files, CONFIG, *(
+        f"{MANIFESTS}.{kind}" for kind in (
+            "commit", "files", "registry", "version"))}
 
 
 def test_the_config_is_made_once_with_the_registry(project):
     project.install()
-    config = json.loads((project.path / CONFIG).read_text())
-    assert config["_vendor"] == {
-        "repo": "mangimangi/git-cicd", "package": "git-docs",
+    assert (project.path / CONFIG).read_bytes() == \
+        (ROOT / "templates/config.json").read_bytes()
+    registry = json.loads((project.path / f"{MANIFESTS}.registry").read_text())
+    assert registry.pop("repo").startswith("file://")
+    assert registry == {
+        "package": "git-docs",
         "install_branch": "chore/install-git-docs",
         "protected": [f"{INSTALL_DIR}/**"], "allowed": [CONFIG]}
     # it says what is still to be filled in
