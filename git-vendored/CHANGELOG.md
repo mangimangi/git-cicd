@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.17.1] - 2026-12-26
+
+### Fixed
+Places that could have printed a token, with the form it could have had:
+- A token is hidden in one way in every place below: its value, its basic and bearer header, each of these percent-encoded as in an address, and the credentials of any address in the text. A value shorter than three characters is not hidden, since it is in nearly every line (gcd-b400)
+- `.vendored/install`: git's reason why a source, its labels or an override cannot be read, a label, a push that failed and the host's reason for a pull request could hold the percent-encoded form of the token used, and any form of another one the run holds (gcd-b400)
+- `.vendored/install`: a vendor's address with credentials in it was printed with them: when it is added, updated by its address or cannot be read, and in the "Skipped" list of a pull request (gcd-b400)
+- `.vendored/install` and `.vendored/remove`: what a vendor's `generates` command or `git-cicd generate` prints, its reason in the pull request, every error, warning and notice, and an argument that is not known hid nothing (gcd-b400)
+- `.vendored/remove --pr`: git's message when the working tree cannot be read or the removal cannot be committed hid nothing (gcd-b400)
+- `.vendored/check`: git's message when it cannot list the changed or staged files hid nothing (gcd-b400)
+- `check-vendor-contract`: the address it checks and what it says of the vendor hid nothing but the token used (gcd-b400)
+- The job `update-vendored-workspace`: what git and git-cicd say could hold the percent-encoded form of a token or the credentials of an address (gcd-b400)
+
 ## [0.17.0] - 2026-12-26
 
 ### Added

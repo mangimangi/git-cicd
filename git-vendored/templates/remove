@@ -153,7 +153,7 @@ def _refuse(message, *more):
     """Refuse --pr before anything changed."""
     install.say("error", message)
     for line in more:
-        print(line)
+        print(install.hide(line))
     print("Nothing was changed.")
     sys.exit(1)
 
@@ -355,8 +355,8 @@ def propose_removal(vendor, start, branch, token, version, commit, count,
         _fail_and_restore(
             start, branch,
             f"git push failed (exit {push_result.returncode}):",
-            f"  stdout: {install._scrub(push_result.stdout, token)}",
-            f"  stderr: {install._scrub(push_result.stderr, token)}")
+            f"  stdout: {install.hide(push_result.stdout, token).strip()}",
+            f"  stderr: {install.hide(push_result.stderr, token).strip()}")
 
     body = removal_body(vendor, branch, version, commit, count, kept)
     if left_out:
@@ -369,7 +369,7 @@ def propose_removal(vendor, start, branch, token, version, commit, count,
         why = why or f"{branch} has a pull request already"
         _fail_and_restore(
             start, branch,
-            f"Failed to create PR: {install._scrub(why, token)}",
+            f"Failed to create PR: {install.hide(why, token).strip()}",
             f"The branch {branch} was pushed to origin but has no pull "
             "request. Open it by hand:",
             f"  {by_hand}")
@@ -470,7 +470,7 @@ def main():
     if args.pr:
         url = propose_removal(args.vendor, start, branch, token, version,
                               commit, removed, kept, regen_failure)
-        print(f"Created PR: {url}")
+        print(install.hide(f"Created PR: {url}"))
         print(f"The removal is committed on {branch} and proposed into "
               f"{start}; auto-merge was not requested: the repository's "
               f"owner merges it. Checked out {start} again.")

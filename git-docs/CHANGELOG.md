@@ -2,6 +2,15 @@
 
 Releases of git-docs. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.6.1] - 2026-12-26
+
+### Fixed
+Places that could have printed a token, with the form it could have had:
+- A token is hidden in one way in every place below: its value, its basic and bearer header, each of these percent-encoded as in an address, and the credentials of any address in the text. A value shorter than three characters is not hidden, since it is in nearly every line (gcd-b400)
+- `publish`: git's reason, a refusal and the line that says what was published could hold the percent-encoded form of the token, and any form of `CICD_READ_TOKEN`, `GITHUB_TOKEN` or `GH_TOKEN` (gcd-b400)
+- `build` and `publish`: an error line of the build, and an error in the config or on the command line, hid nothing (gcd-b400)
+- `build` and `publish`: what a package's command prints was printed as it is, in any form. It is printed when the command has ended, its output and then its errors (gcd-b400)
+
 ## [0.6.0] - 2026-12-26
 
 ### Added

@@ -99,7 +99,6 @@ the pull request, and last the run that calls them.
 """
 
 import argparse
-import base64
 import collections
 import contextlib
 import json
@@ -145,6 +144,9 @@ def load_common(copy, source):
 
 common = load_common("pkg/git-vendored/common.py", "../../shared/common.py")
 compile_pattern = common.compile_pattern
+basic = common.basic
+token_forms = common.token_forms
+redact = common.redact
 
 
 CONFIGS_DIR = ".vendored/configs"
@@ -233,12 +235,26 @@ def ci_host():
                 host_adapter())
 
 
+def hide(text, *tokens):
+    """`text` without any token of this process, nor any of `tokens`, in any
+    host's form: for what is printed, raised or written into a pull request of
+    git's, a host's or a vendor's output, an address or a label. check and
+    remove hide with it too."""
+    values = [os.environ.get(WRITE_TOKEN_ENV), os.environ.get(READ_TOKEN_ENV)]
+    for host in HOSTS.values():
+        values += host["tokens"]()
+    return redact(text, token_forms(
+        [*values, *tokens], [host["credentials"] for host in HOSTS.values()]))
+
+
 def say(level, text):
-    """Print an error, a warning or a notice (`level`): the one way to.
+    """Print an error, a warning or a notice (`level`), without a token: the
+    one way to.
 
     In a run of the host's CI on stdout, in the form its page shows; anywhere
     else plainly on stderr, after what stdout holds already.
     """
+    text = hide(text)
     host = ci_host()
     if host["in_run"]():
         print(host["annotation"](level, text))
@@ -709,7 +725,7 @@ class VendorUnreadable(SystemExit):
 
     def __init__(self, reason):
         super().__init__(1)
-        self.reason = reason
+        self.reason = hide(reason)
 
 
 PRIVATE_HINT = (
@@ -788,22 +804,12 @@ def get_auth_token(vendor_config=None, private=False, required=True):
 def _basic(token, url=None):
     """`token` as the host of `url` takes it in git's basic authorization."""
     pair = host_adapter(url)["credentials"](token)
-    return base64.b64encode(pair.encode()).decode()
+    return basic(pair)
 
 
 def _auth_header(token, url=None):
     """The HTTP header value git sends `url`'s host for `token`."""
     return f"AUTHORIZATION: basic {_basic(token, url)}"
-
-
-def _scrub(text, token):
-    """Remove a token (and its header form) from text that is printed."""
-    text = (text or "").strip()
-    if token:
-        for url in HOSTS:
-            text = text.replace(_basic(token, url), "***")
-        text = text.replace(token, "***")
-    return text
 
 
 def _auth_env(env, url, header=None):
@@ -922,13 +928,13 @@ def ls_remote(repo, token):
     """List a vendor's tags: (tags, None), or (None, git's message).
 
     git's stderr is kept so a failure can say why; it never holds the token
-    (git does not echo headers), and it is scrubbed of it all the same.
+    (git does not echo headers), and it is hidden in it all the same.
     """
     url = vendor_git_url(repo)
     result = read_git(url, token, lambda env: _git_quiet(
         ["git", "ls-remote", "--tags", url], env))
     if result.returncode != 0:
-        return None, _scrub(result.stderr, token)
+        return None, hide(result.stderr, token).strip()
     return _parse_ls_remote(result.stdout), None
 
 
@@ -1102,8 +1108,9 @@ def read_labels(url, token):
             head = read_git(url, token, lambda env: _git_quiet(
                 ["git", "ls-remote", url, "HEAD"], env))
             if head.returncode != 0 or head.stdout.strip():
-                return None, (f"cannot fetch the default branch of {url}: "
-                              f"{_scrub(fetched.stderr, token)}")
+                return None, hide(
+                    f"cannot fetch the default branch of {url}: "
+                    f"{fetched.stderr.strip()}", token)
             labels = {}  # no default branch, so no labels file
         else:
             listed = _git_quiet(["git", "-C", scratch, "ls-tree",
@@ -1142,7 +1149,7 @@ def label_text(label):
 
 def label_lines(labels, token):
     """Each label's text (label_text), the token taken out."""
-    return [_scrub(label_text(label), token) for label in labels]
+    return [hide(label_text(label), token).strip() for label in labels]
 
 
 # ── Overrides ─────────────────────────────────────────────────────────────
@@ -1256,16 +1263,16 @@ def resolve_override_ref(url, ref, token):
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
         if fetched.returncode != 0:
-            return None, (f"{url} has no commit {ref}: "
-                          f"{_scrub(fetched.stderr, token)}")
+            return None, hide(f"{url} has no commit {ref}: "
+                              f"{fetched.stderr.strip()}", token)
         sha = ref
     else:
         listed = read_git(url, token, lambda env: _git_quiet(
             ["git", "ls-remote", url, f"refs/tags/{ref}",
              f"refs/tags/{ref}^{{}}", f"refs/heads/{ref}"], env))
         if listed.returncode != 0:
-            return None, (f"cannot list the refs of {url}: "
-                          f"{_scrub(listed.stderr, token)}")
+            return None, hide(f"cannot list the refs of {url}: "
+                              f"{listed.stderr.strip()}", token)
         refs = {}
         for line in listed.stdout.splitlines():
             parts = line.split("\t")
@@ -1380,7 +1387,7 @@ def look_up_version(name, repo, requested, token, package=None):
     url = vendor_git_url(repo)
     found, why = find_override(name, url, token, package)
     if why:
-        return Choice(problem="bad-override", why=_scrub(why, token))
+        return Choice(problem="bad-override", why=hide(why, token).strip())
     if found:
         ref, sha = found
         version = override_version(ref, package)
@@ -1390,7 +1397,7 @@ def look_up_version(name, repo, requested, token, package=None):
         return Choice(problem="unlisted", why=why)
     labels, why = read_labels(url, token)
     if labels is None:
-        return Choice(problem="unlabelled", why=_scrub(why, token))
+        return Choice(problem="unlabelled", why=hide(why, token).strip())
     return choose_version(tags, labels, requested, package_prefix(package))
 
 
@@ -1447,7 +1454,7 @@ def _handover_failed(repo, what, detail=""):
     """Stop the run (exit 1): the target cannot be had. Names the repair."""
     say("error", f"git-vendored handover: cannot {what} {repo}")
     if detail:
-        print(detail)
+        print(hide(detail))
     print("The installed installer is not used in its place.")
     print(HANDOVER_REPAIR)
     sys.exit(1)
@@ -1558,13 +1565,14 @@ def handover(argv=None):
                            choice.commit if choice.override else None)
         if fetched.returncode != 0:
             _handover_failed(repo, f"fetch {shown} of",
-                             _scrub(fetched.stderr, token))
+                             hide(fetched.stderr, token).strip())
         installer = (f"{package}/" if package else "") + "templates/install"
         script = os.path.join(checkout, installer)
         if not os.path.isfile(script):
             _handover_failed(repo, f"find {installer} at {shown} of")
-        print(f"git-vendored {installed or '(none)'} -> {choice.version}: "
-              f"handing the update over to git-vendored {shown}")
+        print(hide(
+            f"git-vendored {installed or '(none)'} -> {choice.version}: "
+            f"handing the update over to git-vendored {shown}"))
         sys.stdout.flush()
         code = subprocess.run(
             [sys.executable, script, *argv],
@@ -1750,13 +1758,13 @@ def prepare_overrides(run_vendors):
             sys.exit(1)
         found, why = find_override(name, url, token, package)
         if found is None:
-            say("error", _scrub(why, token))
+            say("error", hide(why, token).strip())
             print("Nothing was changed.")
             sys.exit(1)
     for key in overrides:
         if key not in used:
-            print(f"{OVERRIDES_ENV}: {key} names no vendor of this run; "
-                  "it is not used")
+            print(hide(f"{OVERRIDES_ENV}: {key} names no vendor of this "
+                       "run; it is not used"))
 
 
 # ── The version to install ────────────────────────────────────────────────
@@ -1922,7 +1930,7 @@ def fetch_vendor(repo, tag, token, commit=None, by_commit=False):
         if result.returncode != 0:
             at = f"{tag} ({commit})" if by_commit else tag
             say("error", f"Failed to fetch {repo} at {at}")
-            detail = _scrub(result.stderr, token)
+            detail = hide(result.stderr, token).strip()
             if detail:
                 print(detail)
             raise VendorUnreadable(f"failed to fetch {repo} at {at}")
@@ -1969,7 +1977,7 @@ def refuse_packages_only(repo, token):
         f"releases packages: {', '.join(names)}")
     print("Name the package to install with owner/repo:<package>:")
     for name in names:
-        print(f"  .vendored/install {format_address(repo, name)}")
+        print(hide(f"  .vendored/install {format_address(repo, name)}"))
     print("Nothing was installed.")
     raise VendorUnreadable(f"{repo} releases only packages "
                            f"({', '.join(names)}); name one")
@@ -2015,7 +2023,7 @@ def refuse(why, *details):
     """Say why a vendor is not installed, and raise VendorRefused."""
     say("error", why)
     for line in details:
-        print(f"  {line}")
+        print(hide(f"  {line}"))
     raise VendorRefused(why)
 
 
@@ -2316,7 +2324,7 @@ def copy_repository(copy, changes, env):
     if listed.returncode != 0:
         raise GenerateFailed("the repository's files cannot be listed (git "
                              "ls-files): "
-                             + os.fsdecode(listed.stderr).strip())
+                             + hide(os.fsdecode(listed.stderr)).strip())
     os.makedirs(copy)
     for path in filter(None, os.fsdecode(listed.stdout).split("\0")):
         if os.path.islink(path) or os.path.isfile(path):
@@ -2379,7 +2387,7 @@ def generated(vendor, generates, allowed, changes):
                                     stdin=subprocess.DEVNULL)
         except OSError as e:
             raise GenerateFailed(f"{shown} failed: {e}")
-        output = result.stdout.strip()
+        output = hide(result.stdout).strip()
         if result.returncode != 0:
             last = output.splitlines()[-1].strip() if output else \
                 f"exit {result.returncode}"
@@ -2582,13 +2590,13 @@ def install_new_vendor(repo, version, token, name=None, private=False,
         registry["private"] = True
     with fetch_vendor(repo, resolved.tag, token, resolved.commit,
                       by_commit=bool(resolved.override)) as checkout:
-        print(f"Adding {format_address(repo, package)} "
-              f"{resolved.tag if package else shown_tag(resolved)}...")
+        print(hide(f"Adding {format_address(repo, package)} "
+                   f"{resolved.tag if package else shown_tag(resolved)}..."))
         in_force = install_from(checkout, name, registry, resolved, token)
     print(f"\nAdded vendor: {name}")
     for key in ("repo", "package"):
         if in_force.get(key):
-            print(f"  {key}: {in_force[key]}")
+            print(hide(f"  {key}: {in_force[key]}"))
     print(f"  version: {recorded_version(resolved)}")
     print(f"  manifest: {len(read_manifest(name))} files")
     print_rules(in_force)
@@ -3116,8 +3124,8 @@ def create_pull_request(results, base, skipped=None, regen_failure=None):
         push_result = push_branch(branch, pat)
     if push_result.returncode != 0:
         print(f"git push failed (exit {push_result.returncode}):")
-        print(f"  stdout: {_scrub(push_result.stdout, pat)}")
-        print(f"  stderr: {_scrub(push_result.stderr, pat)}")
+        print(f"  stdout: {hide(push_result.stdout, pat).strip()}")
+        print(f"  stderr: {hide(push_result.stderr, pat).strip()}")
         sys.exit(1)
 
     if left_out:
@@ -3133,7 +3141,7 @@ def create_pull_request(results, base, skipped=None, regen_failure=None):
         why = host["update_request"](branch, title, body, pr_token)
         if why is not None:
             print(f"Failed to update the PR for {branch}: "
-                  f"{_scrub(why, pr_token)}")
+                  f"{hide(why, pr_token).strip()}")
             print(f"The branch {branch} was pushed but its pull request "
                   "still has the title and description of an earlier "
                   "install. Update them by hand:")
@@ -3144,7 +3152,7 @@ def create_pull_request(results, base, skipped=None, regen_failure=None):
         print(f"Updated PR for {branch}: title and description")
         return
     if why is not None:
-        print(f"Failed to create PR: {_scrub(why, pr_token)}")
+        print(f"Failed to create PR: {hide(why, pr_token).strip()}")
         print(f"The branch {branch} was pushed but has no pull request. "
               "Open it by hand:")
         by_hand = words["open_by_hand"].format(branch=branch, into=base)
@@ -3154,19 +3162,19 @@ def create_pull_request(results, base, skipped=None, regen_failure=None):
                   f"set a {WRITE_TOKEN_ENV} secret so the pull request is "
                   "opened with it.")
         sys.exit(1)
-    print(f"Created PR: {pr_url}")
+    print(hide(f"Created PR: {pr_url}"))
 
     if meta["automerge"]:
         why = host["merge_request"](pr_url, pr_token)
         if why is None:
-            print(f"Auto-merge requested for {pr_url}")
+            print(hide(f"Auto-merge requested for {pr_url}"))
         else:
             # Not a failure: where the host does not allow auto-merge the
             # request is ignored and the pull request stays open.
-            print(f"Auto-merge could not be requested for {pr_url} (the "
-                  "host may not allow auto-merge here): "
-                  f"{_scrub(why, pr_token)}; the pull request stays open "
-                  "for a person to merge")
+            print(f"Auto-merge could not be requested for {hide(pr_url)} "
+                  "(the host may not allow auto-merge here): "
+                  f"{hide(why, pr_token).strip()}; the pull request stays "
+                  "open for a person to merge")
 
     return pr_url
 
@@ -3280,7 +3288,8 @@ def run(args):
     elif _is_repo_spec(args.target) and registered_name:
         # Repo (URL or owner/repo) of a registered vendor — update path
         name = registered_name
-        print(f"{args.target} is registered as vendor '{name}'; updating it")
+        print(hide(f"{args.target} is registered as vendor '{name}'; "
+                   "updating it"))
         result = install_existing_vendor(
             name, _marked(name, vendors[name], args.private), args.version,
             args.force,
@@ -3337,7 +3346,8 @@ def main():
             "ignored, not options of this git-vendored: "
             f"{' '.join(unknown)}")
     elif unknown:
-        argument_parser().error(f"unrecognized arguments: {' '.join(unknown)}")
+        argument_parser().error(
+            hide(f"unrecognized arguments: {' '.join(unknown)}"))
     if args.target is None and not args.list_vendors:
         argument_parser().error(
             "target is required (unless using --list); give it as "

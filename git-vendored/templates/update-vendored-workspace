@@ -58,7 +58,6 @@ EXIT STATUS
   2  a usage error: an argument, a bad mode, or a failed workspace list
 """
 
-import base64
 import importlib.machinery
 import importlib.util
 import json
@@ -118,33 +117,21 @@ class Usage(Exception):
     """A usage error: said on stderr, exit 2."""
 
 
-def secrets():
-    """The token values to keep out of the output, with their header form."""
-    found = []
-    for name in (READ_TOKEN_ENV, WRITE_TOKEN_ENV):
-        token = os.environ.get(name, "")
-        if token:
-            found.append(base64.b64encode(
-                f"x-access-token:{token}".encode()).decode())
-            found.append(token)
-    return found
-
-
-def scrub(text):
-    """`text` with every token (and its header form) replaced by ***."""
-    text = text or ""
-    for secret in secrets():
-        text = text.replace(secret, "***")
-    return text
+def hide(text):
+    """`text` without either token: git-cicd's and git's output, an address
+    and an error go through here."""
+    return common.redact(text, common.token_forms(
+        [os.environ.get(READ_TOKEN_ENV), os.environ.get(WRITE_TOKEN_ENV)],
+        [lambda token: f"x-access-token:{token}"]))
 
 
 def say(text, err=False):
-    print(scrub(text), file=sys.stderr if err else sys.stdout, flush=True)
+    print(hide(text), file=sys.stderr if err else sys.stdout, flush=True)
 
 
 def reason(text):
-    """git's reason: the last non-empty line of its message, scrubbed."""
-    lines = [line for line in scrub(text).splitlines() if line.strip()]
+    """git's reason: the last non-empty line of its message, without a token."""
+    lines = [line for line in hide(text).splitlines() if line.strip()]
     return lines[-1].strip() if lines else "no reason given"
 
 
@@ -313,7 +300,7 @@ def main(argv=None):
             # git-cicd ran for `workspace list`, so it can be run here.
             run = subprocess.run(args, stdout=subprocess.PIPE,
                                  stderr=subprocess.STDOUT, text=True)
-            sys.stdout.write(scrub(run.stdout))
+            sys.stdout.write(hide(run.stdout))
             sys.stdout.flush()
             if run.returncode != 0:
                 failed.append(name)

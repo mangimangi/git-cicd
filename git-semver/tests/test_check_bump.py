@@ -554,11 +554,11 @@ class TestCheckBumpPush:
         argv, env = calls[0]
         assert argv == ("push", "origin", "HEAD:refs/heads/pr")
         assert FAKE_TOKEN not in " ".join(argv)
-        assert env["GIT_CONFIG_COUNT"] == "2"
-        assert env["GIT_CONFIG_KEY_0"] == "http.https://github.com/.extraheader"
-        assert env["GIT_CONFIG_VALUE_0"] == ""
-        assert env["GIT_CONFIG_KEY_1"] == "http.https://github.com/.extraheader"
-        assert env["GIT_CONFIG_VALUE_1"] == f"AUTHORIZATION: basic {FAKE_BASIC}"
+        entries = [(env[f"GIT_CONFIG_KEY_{i}"], env[f"GIT_CONFIG_VALUE_{i}"])
+                   for i in range(int(env["GIT_CONFIG_COUNT"]))]
+        key = "http.https://github.com/.extraheader"
+        assert entries[-2:] == [
+            (key, ""), (key, f"Authorization: Basic {FAKE_BASIC}")]
         assert f"Pushed {sha} to pr" in out
         assert f"The pushed commit {sha} starts its own run; wait for that one" in out
 

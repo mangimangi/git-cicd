@@ -269,7 +269,7 @@ def get_changed_files(base_ref):
     """
     code, content_diff, stderr = _diff_names(base_ref, "HEAD")
     if code != 0:
-        print(f"Failed to get changed files: {stderr.strip()}")
+        print(f"Failed to get changed files: {installer().hide(stderr).strip()}")
         sys.exit(1)
     code, own_changes, _ = _diff_names(f"{base_ref}...HEAD")
     if code != 0:
@@ -286,7 +286,8 @@ def get_staged_files():
         capture_output=True, text=True
     )
     if result.returncode != 0:
-        print(f"Failed to get staged files: {result.stderr.strip()}")
+        why = installer().hide(result.stderr).strip()
+        print(f"Failed to get staged files: {why}")
         sys.exit(1)
     return [f for f in result.stdout.strip().split("\n") if f]
 

@@ -4,7 +4,8 @@ The API (starting a run, reading settings), the commit status, and the form a
 token takes in git over https. git-cicd loads this file by its name, the host
 in a repository's address, and calls it through ADAPTER, at the end; what each
 function is given and returns is written in git-cicd (INTERFACE). It uses the
-standard library, and nothing of git-cicd.
+standard library, and of git-cicd one function, which the loader gives it:
+hide(text, *tokens) returns a text without any token, for one that is cut.
 
 There is one client: every request goes through http_send (the one boundary
 tests replace; the suite refuses every connection), and every failed
@@ -61,21 +62,23 @@ def http_send(method, url, headers, body, timeout=60):
             return resp.status, resp.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
         return e.code, e.read().decode("utf-8", "replace")
-    except (urllib.error.URLError, OSError) as e:
-        reason = getattr(e, "reason", e)
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        # ValueError: a token that is no header, which the message quotes
+        reason = hide(str(getattr(e, "reason", e)))
         host = urllib.parse.urlsplit(url).hostname
         raise PlatformError(host, None, reason) from None
 
 
 def _github_message(text):
     """The "message" of the host's answer: its JSON's "message", or the
-    start of a text that is not JSON."""
+    start of a text that is not JSON (without a token before the cut, which
+    could leave a part)."""
     if isinstance(text, bytes):
         text = text.decode("utf-8", "replace")
     try:
         data = json.loads(text)
     except ValueError:
-        return text.strip()[:200]
+        return hide(text).strip()[:200]
     return str(data.get("message", "")) if isinstance(data, dict) else ""
 
 
@@ -308,11 +311,8 @@ class GitHub:
 
     def said(self, text):
         """The host's own words for a reason: one line, cut short, without
-        the token (replaced before the cut, which could leave a part)."""
-        text = str(text)
-        if self.token:
-            text = text.replace(self.token, "***")
-        return " ".join(text.split())[:200]
+        the token (hidden before the cut, which could leave a part)."""
+        return " ".join(hide(str(text), self.token).split())[:200]
 
     def get(self, path, what, fact, ok_404=False):
         """GET one API path (relative to the repository); the parsed JSON.

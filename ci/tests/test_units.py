@@ -1,7 +1,9 @@
 """The check's helpers, called directly."""
 
+import base64
 import json
 import subprocess
+import urllib.parse
 
 import pytest
 
@@ -193,6 +195,24 @@ def test_the_printer_redacts_every_token_value():
     printer = uc.Printer(uc.secrets_of(env), Stream())
     printer.line("abcdef abc zzz")
     assert "".join(out) == "*** *** zzz\n"
+
+    # a report shows the whole output of what failed: every form git and a
+    # tool could print it in
+    token = "made/up+token=0123456789"
+    basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+    percent = urllib.parse.quote(token, safe="")
+    for name in uc.TOKEN_NAMES:
+        out.clear()
+        uc.report_failure(
+            uc.Printer(uc.secrets_of({name: token}), Stream()), "b",
+            uc.StepFailed("step", "git", token, ["git", basic, percent],
+                          f"Bearer {token}\nBasic {basic}\n"
+                          f"https://u:{token}@h/r https://u:{percent}@h/r\n"
+                          f"https://other@h/r {percent.lower()}"))
+        text = "".join(out)
+        assert "Basic ***" in text and "https://h/r" in text
+        for left in (token, basic, percent, "0123456789", "other@"):
+            assert left.lower() not in text.lower()
 
 
 def test_the_scratch_environment(tmp_path):

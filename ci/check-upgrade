@@ -278,25 +278,23 @@ class StepFailed(Exception):
 # ── Output ──────────────────────────────────────────────────────────────────
 
 def secrets_of(environ):
-    """The token values in environ, longest first, to remove from output."""
-    values = {environ[name] for name in TOKEN_NAMES if environ.get(name)}
-    return sorted(values, key=len, reverse=True)
+    """The forms of the token values in environ, to remove from output: the
+    packages' source is on github.com, which takes any token as the password
+    of x-access-token."""
+    return common.token_forms(
+        [environ.get(name) for name in TOKEN_NAMES],
+        [lambda token: f"x-access-token:{token}"])
 
 
 class Printer:
-    """Prints lines with every token value replaced by ***."""
+    """Prints lines without a token (`secrets`: secrets_of)."""
 
     def __init__(self, secrets, stream=None):
         self.secrets = secrets
         self.stream = stream or sys.stdout
 
-    def redact(self, text):
-        for value in self.secrets:
-            text = text.replace(value, "***")
-        return text
-
     def line(self, text=""):
-        print(self.redact(text), file=self.stream, flush=True)
+        print(common.redact(text, self.secrets), file=self.stream, flush=True)
 
 
 # ── Baselines ───────────────────────────────────────────────────────────────

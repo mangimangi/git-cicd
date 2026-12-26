@@ -17,7 +17,6 @@ Subcommands:
 """
 
 import argparse
-import base64
 import html
 import json
 import os
@@ -73,6 +72,9 @@ _git_out = common.git_out
 remote_location = common.remote_location
 shown_url = common.shown_url
 git_config_env = common.git_config_env
+token_git_env = common.token_git_env
+token_forms = common.token_forms
+redact = common.redact
 _is_count = common.is_count
 HelpFormatter = common.HelpFormatter
 command_helps = common.command_helps
@@ -94,6 +96,9 @@ DEFAULT_DOCS_BRANCH = "gh-pages"  # a config default, fixed for good
 # git-cicd's variables, which it gives a job's step. From a shell, set the
 # first.
 START_TOKEN_ENV = "CICD_WRITE_TOKEN"
+# Documented too, and in the environment of a job that declares it: git-docs
+# only keeps it out of what it prints.
+READ_TOKEN_ENV = "CICD_READ_TOKEN"
 TARGET_ENV = "CICD_TARGET_BRANCH"
 
 
@@ -108,6 +113,8 @@ TARGET_ENV = "CICD_TARGET_BRANCH"
 # The host's (HOSTS: the host's name in a repository's address -> its adapter):
 #
 #   credentials   given a token's value, returns the user:password git sends
+#   tokens        returns (the token of the run itself, the token a shell
+#                 holds for the host's command line), "" for one not set
 #   branch_files  returns the names of the empty files the published branch
 #                 holds beside the site, for the host to serve it as it is
 
@@ -137,6 +144,11 @@ def github_credentials(token):
     return f"x-access-token:{token}"
 
 
+def github_tokens():
+    """The interface's tokens."""
+    return os.environ.get("GITHUB_TOKEN", ""), os.environ.get("GH_TOKEN", "")
+
+
 def github_branch_files():
     """The interface's branch_files."""
     return [GITHUB_NOJEKYLL]
@@ -144,6 +156,7 @@ def github_branch_files():
 
 HOSTS[GITHUB_HOST] = {
     "credentials": github_credentials,
+    "tokens": github_tokens,
     "branch_files": github_branch_files,
 }
 
@@ -362,28 +375,14 @@ def load_config(root, path=None):
 TOKEN_SCHEMES = ("https://",)
 
 
-def _basic(url, token):
-    """The token as HTTP basic credentials, in the form the host of `url`
-    takes (its adapter's `credentials`)."""
-    return base64.b64encode(
-        host_adapter(url)["credentials"](token).encode()).decode()
-
-
-def token_git_env(url, token):
-    """The environment that offers `token`, and nothing else, to `url` for
-    one git command: an http.<url>.extraHeader through GIT_CONFIG_COUNT,
-    never argv, a URL or a config file. An empty value first drops every
-    inherited header (a runner's checkout may leave one, which reads only
-    the repository the job runs in); GIT_CONFIG_PARAMETERS is read after these,
-    so it is dropped. Credential helpers and askpass are off, so a refused
-    token never makes git forget a credential a helper holds."""
-    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="",
-               LC_ALL="C")
-    env.pop("GIT_CONFIG_PARAMETERS", None)
-    header = f"http.{url}.extraHeader"
-    return git_config_env(env, [
-        ("credential.helper", ""), (header, ""),
-        (header, f"Authorization: Basic {_basic(url, token)}")])
+def hide(text):
+    """`text` without any token of this process, for what is printed or
+    raised of git's output, an address or a config."""
+    tokens = [os.environ.get(START_TOKEN_ENV), os.environ.get(READ_TOKEN_ENV)]
+    for host in HOSTS.values():
+        tokens += host["tokens"]()
+    return redact(text, token_forms(
+        tokens, [host["credentials"] for host in HOSTS.values()]))
 
 
 # ── Build ───────────────────────────────────────────────────────────────────
@@ -1119,13 +1118,19 @@ def parse_front_matter(text):
 def run_command(root, command, directory, label):
     """Run a package's command from the repository's root, without a shell,
     with the directory as its last argument; return the error line of one that
-    fails, else None."""
+    fails, else None. What it prints is printed when it has ended, without a
+    token: it has this process's environment."""
     try:
-        code = subprocess.run(
+        result = subprocess.run(
             [program_of(root, command[0]), *command[1:], directory],
-            cwd=root).returncode
+            cwd=root, capture_output=True, encoding="utf-8", errors="replace")
     except OSError as e:
         return f"{label} could not run: {e.strerror}"
+    for text, stream in ((result.stdout, sys.stdout),
+                         (result.stderr, sys.stderr)):
+        stream.write(hide(text))
+        stream.flush()
+    code = result.returncode
     return f"{label} failed (exit {code})" if code != 0 else None
 
 
@@ -1576,7 +1581,7 @@ def cmd_build(args, root):
     out = args.out if args.out else os.path.join(root, docs["out"])
     code, errors = build_docs(docs, root, out, markdown)
     for line in errors:
-        print(line, file=sys.stderr)
+        print(hide(line), file=sys.stderr)
     if code == 0:
         print(f"wrote the site to {out}")
     return code
@@ -1618,11 +1623,11 @@ def _publish_git(root, what, *args, env=None, data=None):
                             env=env, input=data)
     if result.returncode != 0:
         raise PublishError(f"{what}: " + _git_reason(
-            result.stderr.decode("utf-8", "replace")))
+            hide(result.stderr.decode("utf-8", "replace"))))
     return result.stdout.decode("utf-8", "surrogateescape").strip()
 
 
-def default_branch(root, url, token):
+def default_branch(root, url):
     """The repository's default branch: its origin/HEAD when the checkout
     knows it, else what the remote's HEAD points at (`git ls-remote
     --symref`, with git's own credentials)."""
@@ -1638,13 +1643,13 @@ def default_branch(root, url, token):
         ref, _, name = line.partition("\t")
         if name == "HEAD" and ref.startswith("ref: refs/heads/"):
             return ref[len("ref: refs/heads/"):]
-    reason = result.stderr.strip().replace(url, shown_url(url)).replace(
-        _basic(url, token), "***").splitlines()
-    raise PublishError(f"could not read the default branch of {shown_url(url)}"
-                       + (f" ({reason[-1]})" if reason else ""))
+    reason = result.stderr.strip().replace(url, shown_url(url)).splitlines()
+    raise PublishError(hide("could not read the default branch of "
+                            + shown_url(url)
+                            + (f" ({reason[-1]})" if reason else "")))
 
 
-def refuse_docs_branch(root, branch, url, token):
+def refuse_docs_branch(root, branch, url):
     """Raise UsageError when the site must not go to `branch`: it is the
     branch this runs on (checked out, or CICD_TARGET_BRANCH in a job, whose
     checkout may be detached) or the default branch, or the default branch
@@ -1656,7 +1661,7 @@ def refuse_docs_branch(root, branch, url, token):
         raise UsageError(f"{said}: it is the branch this runs on (name "
                          "another in the config's branch)")
     try:
-        default = default_branch(root, url, token)
+        default = default_branch(root, url)
     except PublishError as e:
         raise UsageError(f"{said}: {e}, so it could be the default "
                          "branch") from None
@@ -1689,8 +1694,11 @@ def publish_site(root, site, branch, url, token, index):
     top of its history (without a parent when there is no such branch).
     Return the line that says what happened. The push is never forced: it
     fails when the branch moved in between."""
-    env = token_git_env(url, token) if url.lower().startswith(TOKEN_SCHEMES) \
-        else dict(os.environ, GIT_TERMINAL_PROMPT="0", LC_ALL="C")
+    if url.lower().startswith(TOKEN_SCHEMES):
+        env = token_git_env(f"http.{url}.extraHeader",
+                            host_adapter(url)["credentials"](token))
+    else:
+        env = dict(os.environ, GIT_TERMINAL_PROMPT="0", LC_ALL="C")
     ref = f"refs/heads/{branch}"
     tree = site_tree(root, site, index)
     listed = _publish_git(root, f"could not read {branch}", "ls-remote", url,
@@ -1733,13 +1741,6 @@ def cmd_publish(args, root):
     if url.lower().startswith(TOKEN_SCHEMES):
         url = shown_url(url)  # the token is the one credential offered
 
-    def said(error):
-        """The error without a token or a URL's credentials."""
-        text = re.sub(r"(://)[^@/\s]*@", r"\1", str(error))
-        for secret in filter(None, (token, token and _basic(url, token))):
-            text = text.replace(secret, "***")
-        return text
-
     if not url:
         print("git-docs publish: this repository has no origin remote",
               file=sys.stderr)
@@ -1749,10 +1750,7 @@ def cmd_publish(args, root):
               "(a git-cicd job holds it only when it declares the secret)",
               file=sys.stderr)
         return 1
-    try:
-        refuse_docs_branch(root, branch, url, token)
-    except UsageError as e:
-        raise UsageError(said(e)) from None
+    refuse_docs_branch(root, branch, url)
     markdown = import_markdown()
     if markdown is None:
         return 2
@@ -1761,16 +1759,16 @@ def cmd_publish(args, root):
         site = os.path.join(tmp, "site")
         code, errors = build_docs(docs, root, site, markdown)
         for line in errors:
-            print(line, file=sys.stderr)
+            print(hide(line), file=sys.stderr)
         if code != 0:
             return code
         for name in host_adapter(url)["branch_files"]():
             with open(os.path.join(site, name), "wb"):
                 pass
-        print(said(publish_site(root, site, branch, url, token,
+        print(hide(publish_site(root, site, branch, url, token,
                                 os.path.join(tmp, "index"))))
     except PublishError as e:
-        print(f"git-docs publish: {said(e)}", file=sys.stderr)
+        print(hide(f"git-docs publish: {e}"), file=sys.stderr)
         return 1
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -1910,10 +1908,10 @@ def main(argv=None):
         return args.func(args, root)
     except ConfigError as e:
         for line in e.errors:
-            print(line, file=sys.stderr)
+            print(hide(line), file=sys.stderr)
         return 2
     except UsageError as e:
-        print(f"git-docs: {e}", file=sys.stderr)
+        print(hide(f"git-docs: {e}"), file=sys.stderr)
         return 2
 
 
