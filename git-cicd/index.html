@@ -22,14 +22,14 @@
 <p class="crumb"><a href="../index.html">git- tools</a> / package</p>
 <h1>git-cicd</h1>
 <p class="sum">Decides which of a repository&#x27;s jobs a change needs, runs them and reports one verdict.</p>
-<div class="facts"><span class="pill solid" title="version">v0.27.0</span><span class="pill quiet" title="count">3 schemas</span><span class="pill quiet" title="count">6 references</span><span class="pill quiet" title="count">17 guides</span></div>
+<div class="facts"><span class="pill solid" title="version">v0.28.0</span><span class="pill quiet" title="count">3 schemas</span><span class="pill quiet" title="count">6 references</span><span class="pill quiet" title="count">17 guides</span></div>
 </div>
 <div class="cols">
 <aside class="toc" aria-label="On this page">
 <ol>
 <li><a href="#git-cicd-json">git-cicd.json <span>40</span></a></li>
-<li><a href="#git-cicd-workspace-json">git-cicd.workspace.json <span>82</span></a></li>
-<li><a href="#git-host-requires-json">git-host.requires.json <span>64</span></a></li>
+<li><a href="#git-cicd-workspace-json">git-cicd.workspace.json <span>90</span></a></li>
+<li><a href="#git-host-requires-json">git-host.requires.json <span>70</span></a></li>
 <li><a href="#reference">Reference <span>6</span></a></li>
 <li><a href="#guides">Guides <span>17</span></a></li>
 </ol>
@@ -283,6 +283,8 @@
 <li><a href="#git-cicd-workspace-json.statement">A statement</a></li>
 <li><a href="#git-cicd-workspace-json.repository.visibility">repository.visibility</a></li>
 <li><a href="#git-cicd-workspace-json.repository.license">repository.license</a></li>
+<li><a href="#git-cicd-workspace-json.site.served">site.served</a></li>
+<li><a href="#git-cicd-workspace-json.site.source_branch">site.source_branch</a></li>
 <li><a href="#git-cicd-workspace-json.merge.methods">merge.methods</a></li>
 <li><a href="#git-cicd-workspace-json.merge.delete_source_branch">merge.delete_source_branch</a></li>
 <li><a href="#git-cicd-workspace-json.merge.auto_merge_allowed">merge.auto_merge_allowed</a></li>
@@ -334,6 +336,8 @@
 <ul class="values">
 <li><a href="#git-cicd-workspace-json.repository.visibility">repository.visibility</a>: Who can see the repository.</li>
 <li><a href="#git-cicd-workspace-json.repository.license">repository.license</a>: The license the host finds in the repository.</li>
+<li><a href="#git-cicd-workspace-json.site.served">site.served</a>: Whether the host serves a site from the repository. A site served from a private repository may be public.</li>
+<li><a href="#git-cicd-workspace-json.site.source_branch">site.source_branch</a>: The branch the host serves the repository&#x27;s site from.</li>
 <li><a href="#git-cicd-workspace-json.merge.methods">merge.methods</a>: The merge methods allowed, compared as a set.</li>
 <li><a href="#git-cicd-workspace-json.merge.delete_source_branch">merge.delete_source_branch</a>: Whether the source branch is deleted when a change request merges.</li>
 <li><a href="#git-cicd-workspace-json.merge.auto_merge_allowed">merge.auto_merge_allowed</a>: Whether a change request may be set to merge itself once it can.</li>
@@ -356,6 +360,8 @@
 <ul class="values">
 <li><code>repository.visibility</code></li>
 <li><code>repository.license</code></li>
+<li><code>site.served</code></li>
+<li><code>site.source_branch</code></li>
 <li><code>merge.methods</code></li>
 <li><code>merge.delete_source_branch</code></li>
 <li><code>merge.auto_merge_allowed</code></li>
@@ -407,6 +413,38 @@
 <p>For example <code>MIT</code>, <code>Apache-2.0</code>, <code>none</code>, <code>other</code>.</p>
 </td></tr>
 <tr id="git-cicd-workspace-json.repository.license.repositories"><td><code class="name">repositories</code></td><td><a href="#git-cicd-workspace-json.limited_to">limited to</a></td><td></td><td><p>The statement applies only to these, each a name in the top-level repositories. Without it, to every one.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-cicd-workspace-json.site.served">site.served</h3>
+<p>Whether the host serves a site from the repository. A site served from a private repository may be public.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-cicd-workspace-json.site.served.fact"><td><code class="name">fact</code></td><td><code>&quot;site.served&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-cicd-workspace-json.site.served.why"><td><code class="name">why</code></td><td><a href="#git-cicd-workspace-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.site.served.is"><td><code class="name">is</code></td><td>boolean</td><td>required</td><td><p>What it must be: true, a site is served; false, none is.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.site.served.repositories"><td><code class="name">repositories</code></td><td><a href="#git-cicd-workspace-json.limited_to">limited to</a></td><td></td><td><p>The statement applies only to these, each a name in the top-level repositories. Without it, to every one.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-cicd-workspace-json.site.source_branch">site.source_branch</h3>
+<p>The branch the host serves the repository&#x27;s site from.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-cicd-workspace-json.site.source_branch.fact"><td><code class="name">fact</code></td><td><code>&quot;site.source_branch&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-cicd-workspace-json.site.source_branch.why"><td><code class="name">why</code></td><td><a href="#git-cicd-workspace-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.site.source_branch.is"><td><code class="name">is</code></td><td>string</td><td>required</td><td><p>What it must be: the branch&#x27;s name. The value is none when no site is served, and other when one is served that is not built from a branch, as by a CI job. The site of a branch that is itself named none or other is reported as unknown.</p>
+<p>At least 1 character.</p>
+<p>For example <code>docs</code>, <code>main</code>, <code>none</code>, <code>other</code>.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.site.source_branch.repositories"><td><code class="name">repositories</code></td><td><a href="#git-cicd-workspace-json.limited_to">limited to</a></td><td></td><td><p>The statement applies only to these, each a name in the top-level repositories. Without it, to every one.</p>
 </td></tr>
 </tbody>
 </table>
@@ -683,6 +721,8 @@
 <li><a href="#git-host-requires-json.statement">A statement</a></li>
 <li><a href="#git-host-requires-json.repository.visibility">repository.visibility</a></li>
 <li><a href="#git-host-requires-json.repository.license">repository.license</a></li>
+<li><a href="#git-host-requires-json.site.served">site.served</a></li>
+<li><a href="#git-host-requires-json.site.source_branch">site.source_branch</a></li>
 <li><a href="#git-host-requires-json.merge.methods">merge.methods</a></li>
 <li><a href="#git-host-requires-json.merge.delete_source_branch">merge.delete_source_branch</a></li>
 <li><a href="#git-host-requires-json.merge.auto_merge_allowed">merge.auto_merge_allowed</a></li>
@@ -721,6 +761,8 @@
 <ul class="values">
 <li><a href="#git-host-requires-json.repository.visibility">repository.visibility</a>: Who can see the repository.</li>
 <li><a href="#git-host-requires-json.repository.license">repository.license</a>: The license the host finds in the repository.</li>
+<li><a href="#git-host-requires-json.site.served">site.served</a>: Whether the host serves a site from the repository. A site served from a private repository may be public.</li>
+<li><a href="#git-host-requires-json.site.source_branch">site.source_branch</a>: The branch the host serves the repository&#x27;s site from.</li>
 <li><a href="#git-host-requires-json.merge.methods">merge.methods</a>: The merge methods allowed, compared as a set.</li>
 <li><a href="#git-host-requires-json.merge.delete_source_branch">merge.delete_source_branch</a>: Whether the source branch is deleted when a change request merges.</li>
 <li><a href="#git-host-requires-json.merge.auto_merge_allowed">merge.auto_merge_allowed</a>: Whether a change request may be set to merge itself once it can.</li>
@@ -743,6 +785,8 @@
 <ul class="values">
 <li><code>repository.visibility</code></li>
 <li><code>repository.license</code></li>
+<li><code>site.served</code></li>
+<li><code>site.source_branch</code></li>
 <li><code>merge.methods</code></li>
 <li><code>merge.delete_source_branch</code></li>
 <li><code>merge.auto_merge_allowed</code></li>
@@ -790,6 +834,34 @@
 <tr id="git-host-requires-json.repository.license.is"><td><code class="name">is</code></td><td>string</td><td>required</td><td><p>What it must be: the license&#x27;s SPDX identifier, spelled as the host reports it. A repository without a license has the value none, one whose license the host cannot name the value other.</p>
 <p>At least 1 character.</p>
 <p>For example <code>MIT</code>, <code>Apache-2.0</code>, <code>none</code>, <code>other</code>.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-host-requires-json.site.served">site.served</h3>
+<p>Whether the host serves a site from the repository. A site served from a private repository may be public.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-host-requires-json.site.served.fact"><td><code class="name">fact</code></td><td><code>&quot;site.served&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-host-requires-json.site.served.why"><td><code class="name">why</code></td><td><a href="#git-host-requires-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-host-requires-json.site.served.is"><td><code class="name">is</code></td><td>boolean</td><td>required</td><td><p>What it must be: true, a site is served; false, none is.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-host-requires-json.site.source_branch">site.source_branch</h3>
+<p>The branch the host serves the repository&#x27;s site from.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-host-requires-json.site.source_branch.fact"><td><code class="name">fact</code></td><td><code>&quot;site.source_branch&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-host-requires-json.site.source_branch.why"><td><code class="name">why</code></td><td><a href="#git-host-requires-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-host-requires-json.site.source_branch.is"><td><code class="name">is</code></td><td>string</td><td>required</td><td><p>What it must be: the branch&#x27;s name. The value is none when no site is served, and other when one is served that is not built from a branch, as by a CI job. The site of a branch that is itself named none or other is reported as unknown.</p>
+<p>At least 1 character.</p>
+<p>For example <code>docs</code>, <code>main</code>, <code>none</code>, <code>other</code>.</p>
 </td></tr>
 </tbody>
 </table>
@@ -1060,7 +1132,7 @@
 </div>
 </div>
 </main>
-<footer><span>Built by git-docs build</span><span>git-cicd 0.27.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-cicd 0.28.0</span></footer>
 </div>
 </body>
 </html>

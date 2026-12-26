@@ -56,6 +56,18 @@ a plain name, and do not exclude it. The strictest rule is reported.</p>
 <td>Metadata: read</td>
 </tr>
 <tr>
+<td><code>site.served</code></td>
+<td>the host serves a site from the repository</td>
+<td>The repository's GitHub Pages site: true when there is one, built or not, whoever may see it. False only when GitHub answers 404 for the site and the repository's <code>has_pages</code> is false; a 404 alone may be a token without the permission, and is unknown.</td>
+<td>Pages: read</td>
+</tr>
+<tr>
+<td><code>site.source_branch</code></td>
+<td>the branch the site is served from; none when no site is served, other when it is not served from a branch</td>
+<td>The repository's GitHub Pages site: the branch of its source. No site, told as for <code>site.served</code>, is <code>none</code>; one a workflow builds (<code>build_type</code>) is <code>other</code>, whatever its source says. A branch that is itself named <code>none</code> or <code>other</code> is unknown.</td>
+<td>Pages: read</td>
+</tr>
+<tr>
 <td><code>merge.methods</code></td>
 <td>the set of merge methods allowed</td>
 <td>The merge settings: which of the three buttons are allowed.</td>
@@ -143,7 +155,7 @@ a plain name, and do not exclude it. The strictest rule is reported.</p>
 </table>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-cicd 0.27.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-cicd 0.28.0</span></footer>
 </div>
 </body>
 </html>
