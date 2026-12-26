@@ -1,4 +1,3 @@
-.vendored/manifests/git-docs.schema
 .vendored/pkg/git-docs/common.py
 .vendored/pkg/git-docs/git-docs
 .vendored/pkg/git-docs/hosts/github.com.py
