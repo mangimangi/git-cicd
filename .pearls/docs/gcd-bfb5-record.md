@@ -59,7 +59,7 @@ What it still knows is JSON Schema, Markdown, and the two lines of front matter.
 | `git-docs build` before 0.4.0 | this repository | yes: all of it. It no longer does |
 | `git-cicd/tests/test_documents.py`, `git-docs/tests/test_contracts.py`, `git-docs/tests/test_build.py`, `ci/tests/test_own_site.py` | this repository | as the site's input: the first and the last two now read `.vendored/configs/git-docs.json`, the second went with the schema |
 | `git-vendored/check-vendor-contract` | its source | no: it runs a vendor's `install.sh` in a sandbox. "Contract" there is the installer's interface |
-| `toolchain-contract` | `mangimangi/medici-dev` at 684e999, and the installed copies in the next three | no: it checks the tools' command lines against each other |
+| `toolchain-contract` | `mangimangi/medici-dev` at 684e999, and the installed copies in the next three | no: it runs medici-dev's tests across pearls, madreperla and medici. Only the name is alike |
 | pearls 6ed75ed, madreperla 04c49d5, medici c5a7397 | fresh clones, searched for `contract.json` and `contract.schema` | no code. One idea in pearls (`prl-view-docs-generated-from-each-tools-contract-data.md`) proposed the file; git-docs was built from it |
 
 No reader is left, so **nothing is left in them: the four files and their schema are deleted**. The entries for them in
