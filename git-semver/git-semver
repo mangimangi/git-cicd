@@ -472,7 +472,7 @@ def apply_updates(updates, new_version):
                     regex = re.escape(pattern) + r"\d+\.\d+\.\d+"
                     replacement = pattern + new_version
                     content = re.sub(regex, replacement, content)
-            path.write_text(content)
+            path.write_text(content, encoding="utf-8")
             print(f"Updated {filepath} (patterns)")
 
 
@@ -506,7 +506,7 @@ def update_changelog(changelog_file, new_version, description=None,
         content = content[: idx + 1] + entry + content[idx + 1 :]
     else:
         content += "\n" + entry
-    path.write_text(content)
+    path.write_text(content, encoding="utf-8")
     print(f"Updated {changelog_file}")
 
 

@@ -100,3 +100,18 @@ def test_a_file_that_is_not_utf_8_is_named(repo, file, command):
     assert result.stderr.startswith("error: ")
     assert result.stderr.endswith(f"{file} is not UTF-8 text\n")
     assert len(result.stderr.splitlines()) == 1
+
+
+def test_a_bump_keeps_the_text_of_a_file_whatever_the_locale(repo):
+    (repo / CONFIG).write_text(
+        '{"changelog": {}, "updates": {"setup.cfg": ["version = "]}}\n')
+    for name, text in (("CHANGELOG.md", "# Caf\u00e9\n"),
+                       ("setup.cfg", "# caf\u00e9\nversion = 1.0.0\n")):
+        (repo / name).write_text(text, encoding="utf-8")
+    result = _run(repo, "-X", "utf8=0", GIT_SEMVER, "bump", "patch",
+                  LC_ALL="C", PYTHONCOERCECLOCALE="0")
+    assert result.returncode == 0, result.stderr
+    assert (repo / "setup.cfg").read_text(encoding="utf-8") == \
+        "# caf\u00e9\nversion = 1.0.1\n"
+    assert (repo / "CHANGELOG.md").read_text(encoding="utf-8").startswith(
+        "# Caf\u00e9\n")
