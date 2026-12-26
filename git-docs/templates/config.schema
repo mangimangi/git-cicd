@@ -37,9 +37,6 @@
       "type": "string",
       "minLength": 1,
       "default": "gh-pages"
-    },
-    "_vendor": {
-      "description": "git-vendored's key. git-docs ignores it, whatever it holds."
     }
   },
   "$defs": {

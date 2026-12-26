@@ -1,5 +1,5 @@
 #!/bin/bash
-# Stand-in git-docs install.sh.
+# What the stand-in git-vendored runs to install the stand-in git-docs.
 set -euo pipefail
 DIR="${VENDOR_INSTALL_DIR:?VENDOR_INSTALL_DIR is required}"
 SRC="${VENDOR_CHECKOUT:?VENDOR_CHECKOUT is required}/${VENDOR_PACKAGE:?VENDOR_PACKAGE is required}"

@@ -1,0 +1,48 @@
+{
+  "files": [
+    {
+      "from": "git-cicd",
+      "to": ".vendored/pkg/git-cicd/git-cicd",
+      "executable": true
+    },
+    {
+      "from": "runners",
+      "to": ".vendored/pkg/git-cicd/runners"
+    },
+    {
+      "from": "hosts",
+      "to": ".vendored/pkg/git-cicd/hosts"
+    },
+    {
+      "from": "templates/jobs.json",
+      "to": ".vendored/pkg/git-cicd/jobs.json"
+    },
+    {
+      "from": "git-host.requires.json",
+      "to": ".vendored/pkg/git-cicd/git-host.requires.json"
+    }
+  ],
+  "config": {
+    "template": "templates/config.json",
+    "schema": "templates/config.schema"
+  },
+  "registry": {
+    "install_branch": "chore/install-git-cicd",
+    "protected": [
+      ".vendored/pkg/git-cicd/**"
+    ],
+    "allowed": [
+      ".vendored/configs/git-cicd.json",
+      ".github/workflows/git-cicd-*.yml"
+    ]
+  },
+  "generates": {
+    "paths": [
+      ".github/workflows/git-cicd-*.yml"
+    ],
+    "command": [
+      ".vendored/pkg/git-cicd/git-cicd",
+      "generate"
+    ]
+  }
+}

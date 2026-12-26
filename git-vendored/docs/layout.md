@@ -3,7 +3,6 @@
 ```text
 .vendored/
   install, check, remove, audit     the commands
-  lib/vendor-helpers.sh             helpers for the vendors' installers
   configs/<vendor>.json             the vendor's settings: yours to edit
   pkg/<vendor>/                     the vendor's files
   manifests/<vendor>.files          the files it installed, one path per line
@@ -13,8 +12,9 @@
   manifests/<vendor>.schema         its config's schema, when it ships one
 ```
 
-git-vendored's own files under `pkg/git-vendored/` are [the jobs it ships](jobs.md) with their scripts, and
-`git-host.requires.json`, what it [requires of the host](tokens.md#what-the-host-must-provide). Everything but
+git-vendored's own files under `pkg/git-vendored/` are [the jobs it ships](jobs.md) with their scripts,
+`install.schema`, the format of a vendor's `install.json`, and `git-host.requires.json`, what it [requires of the
+host](tokens.md#what-the-host-must-provide). Everything but
 `configs/` is [protected](protection.md).
 
 git-vendored installs nothing outside `.vendored/`. What runs an update or the check is [a job](jobs.md) of git-cicd, or

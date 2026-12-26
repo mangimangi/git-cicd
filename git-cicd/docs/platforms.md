@@ -44,8 +44,8 @@ unknown (3). Only `report --verdict-out` takes any host's, and ends with 2 when 
 2. Put it beside the tool: a host next to the others, a runner in place of the one there.
 
 `git-cicd` itself is not edited. [`tests/stand_ins/`](../tests/stand_ins) holds a small one of each, and
-`tests/test_adapters.py` does these two steps in a scratch install and carries a run through them. `install.sh`
-copies every adapter the package has.
+`tests/test_adapters.py` does these two steps in a scratch install and carries a run through them. An
+install copies every adapter the package has.
 
 A runner's generated files run the tool's commands: `decide`, `run-jobs`, `run-job`, `verify` and `report`, and three
 that ask the host with the run's own token: `post-status` (the verdict's status), `wait-turn` (the queue) and `read-role`
@@ -93,7 +93,6 @@ file would cost more than it gives: git-vendored in `.vendored/install`, git-sem
   - git-vendored's `.vendored/install --pr` and `.vendored/remove --pr` open and update their pull request with it, in that section only, and
     so do the jobs `update-vendored` and `remove-vendored` that run them;
   - `git-semver release` makes the release page of a tag with it, in that section only. The tag itself needs git alone.
-- Installing a package takes git and a checkout: its `install.sh` copies its files from the checkout git-vendored hands
-  it.
+- Installing a package takes git: git-vendored reads it at a tag and copies the files its `install.json` names.
 - git-docs has the smallest one, in the same form, in the file `git-docs`: the form of a token, and the empty file GitHub
   wants on a branch it serves as pages ([its page](../../git-docs/docs/publishing.md#what-is-particular-to-a-host)).

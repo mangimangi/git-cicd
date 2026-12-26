@@ -49,11 +49,14 @@ def tmp_repo(tmp_path, monkeypatch):
 
 @pytest.fixture
 def make_config(tmp_repo):
-    """Write a .vendored/config.json."""
+    """Register vendors: each one's config and its registry file."""
     def _make(config_dict):
-        config_path = tmp_repo / ".vendored" / "config.json"
-        config_path.write_text(json.dumps(config_dict, indent=2) + "\n")
-        return str(config_path)
+        for name, registry in config_dict["vendors"].items():
+            for path, held in ((f"configs/{name}.json", {}),
+                               (f"manifests/{name}.registry", registry)):
+                path = tmp_repo / ".vendored" / path
+                path.parent.mkdir(exist_ok=True)
+                path.write_text(json.dumps(held) + "\n")
     return _make
 
 
@@ -453,91 +456,26 @@ class TestGetProtectedFiles:
         assert ".vendored/manifests/tool.schema" not in result
 
 
-# ── Tests: load_config ─────────────────────────────────────────────────────
+# ── Tests: read_vendors ────────────────────────────────────────────────────
 
-class TestLoadConfig:
-    def test_loads_valid_config(self, make_config):
+class TestReadVendors:
+    def test_reads_each_registry(self, make_config):
         make_config(SAMPLE_CONFIG)
-        config = check.load_config()
-        assert "vendors" in config
-        assert "git-vendored" in config["vendors"]
+        assert check.read_vendors() == SAMPLE_CONFIG["vendors"]
 
-    def test_missing_config_exits_clean(self, tmp_repo):
-        with pytest.raises(SystemExit) as exc_info:
-            check.load_config("/nonexistent/config.json")
-        assert exc_info.value.code == 0
-
-    def test_loads_per_vendor_configs(self, tmp_repo):
-        """load_config() scans configs/ for per-vendor .json files (flat format)."""
-        configs_dir = tmp_repo / ".vendored" / "configs"
-        configs_dir.mkdir(parents=True)
-        gv_config = SAMPLE_CONFIG["vendors"]["git-vendored"]
-        (configs_dir / "git-vendored.json").write_text(json.dumps(gv_config))
-        config = check.load_config()
-        assert "vendors" in config
-        assert "git-vendored" in config["vendors"]
-        assert config["vendors"]["git-vendored"]["repo"] == "mangimangi/git-vendored"
-
-    def test_loads_per_vendor_configs_with_vendor_key(self, tmp_repo):
-        """load_config() extracts registry from _vendor key."""
-        configs_dir = tmp_repo / ".vendored" / "configs"
-        configs_dir.mkdir(parents=True)
-        gv_config = SAMPLE_CONFIG["vendors"]["git-vendored"]
-        vendor_file = {"_vendor": gv_config, "project_setting": True}
-        (configs_dir / "git-vendored.json").write_text(json.dumps(vendor_file))
-        config = check.load_config()
-        assert config["vendors"]["git-vendored"]["repo"] == "mangimangi/git-vendored"
-        # Project config should not leak into vendor registry
-        assert "project_setting" not in config["vendors"]["git-vendored"]
-
-    def test_prefers_registry_file_over_vendor_key(self, tmp_repo):
-        """load_config() reads from .registry file when available."""
-        configs_dir = tmp_repo / ".vendored" / "configs"
-        configs_dir.mkdir(parents=True)
-        gv_config = SAMPLE_CONFIG["vendors"]["git-vendored"]
-        vendor_file = {"_vendor": dict(gv_config, repo="old/repo")}
-        (configs_dir / "git-vendored.json").write_text(json.dumps(vendor_file))
-
-        manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True)
-        registry = dict(gv_config, repo="new/repo")
-        (manifests_dir / "git-vendored.registry").write_text(json.dumps(registry))
-
-        config = check.load_config()
-        assert config["vendors"]["git-vendored"]["repo"] == "new/repo"
-
-    def test_falls_back_to_vendor_key_without_registry(self, tmp_repo):
-        """load_config() falls back to _vendor when no .registry file."""
-        configs_dir = tmp_repo / ".vendored" / "configs"
-        configs_dir.mkdir(parents=True)
-        gv_config = SAMPLE_CONFIG["vendors"]["git-vendored"]
-        vendor_file = {"_vendor": gv_config}
-        (configs_dir / "git-vendored.json").write_text(json.dumps(vendor_file))
-
-        config = check.load_config()
-        assert config["vendors"]["git-vendored"]["repo"] == "mangimangi/git-vendored"
-
-    def test_empty_configs_dir_falls_back(self, tmp_repo, make_config):
-        """Empty configs/ dir falls back to monolithic config.json."""
+    def test_a_config_without_a_registry_is_no_vendor(self, make_config,
+                                                      tmp_repo):
+        """It is the repository's own; whatever it holds registers nothing."""
         make_config(SAMPLE_CONFIG)
-        (tmp_repo / ".vendored" / "configs").mkdir(parents=True)
-        config = check.load_config()
-        assert "git-vendored" in config["vendors"]
+        for name, held in (("own", {"jobs": {}}), ("flat", {"repo": "o/r"}),
+                           ("block", {"_vendor": {"repo": "o/r"}})):
+            (tmp_repo / f".vendored/configs/{name}.json").write_text(
+                json.dumps(held))
+        assert list(check.read_vendors()) == ["git-vendored", "pearls"]
 
+    def test_none(self, tmp_repo):
+        assert check.read_vendors() == {}
 
-    def test_skips_config_without_registry_or_repo(self, tmp_repo):
-        """A config with no registry and no repo is the repo's own, not a vendor."""
-        configs_dir = tmp_repo / ".vendored" / "configs"
-        configs_dir.mkdir(parents=True)
-        gv_config = SAMPLE_CONFIG["vendors"]["git-vendored"]
-        (configs_dir / "git-vendored.json").write_text(json.dumps(gv_config))
-        (configs_dir / "git-cicd.json").write_text(
-            json.dumps({"jobs": {"test": {"steps": ["ci/test.sh"]}}}))
-        config = check.load_config()
-        assert list(config["vendors"]) == ["git-vendored"]
-
-    def test_only_own_config_means_no_vendors(self, tmp_repo):
-        assert check._extract_vendor_registry({"jobs": {}}, "git-cicd") is None
 
 # ── Tests: get_branch_name ─────────────────────────────────────────────────
 
@@ -640,7 +578,8 @@ class TestDoubleStarSuffixPatterns:
         assert not check.matches_any_pattern("a/bx.lock", ["**/x.lock"])
 
     def test_compiled_once_per_pattern(self):
-        assert check.compile_pattern("q/**") is check.compile_pattern("q/**")
+        assert check.installer().compile_pattern("q/**") is \
+            check.installer().compile_pattern("q/**")
 
 
 # ── Tests: get_changed_files ──────────────────────────────────────────────
@@ -712,13 +651,14 @@ def git_repo(tmp_repo, monkeypatch):
     _git(tmp_repo, "init", "-q", "-b", "main")
     configs = tmp_repo / ".vendored" / "configs"
     configs.mkdir()
-    (configs / "tool.json").write_text(json.dumps({"_vendor": {
+    (configs / "tool.json").write_text("{}\n")
+    manifests = tmp_repo / ".vendored" / "manifests"
+    manifests.mkdir()
+    (manifests / "tool.registry").write_text(json.dumps({
         "repo": "o/tool",
         "install_branch": "chore/install-tool",
         "allowed": [".vendored/pkg/tool/settings.json"],
-    }}))
-    manifests = tmp_repo / ".vendored" / "manifests"
-    manifests.mkdir()
+    }))
     (manifests / "tool.files").write_text(
         ".vendored/pkg/tool/run\n.vendored/pkg/tool/settings.json\n")
     (manifests / "tool.version").write_text("1.0.0\n")
@@ -1086,9 +1026,9 @@ def two_vendors(tmp_repo, monkeypatch):
     monkeypatch.delenv("GITHUB_BASE_REF", raising=False)
     _git(tmp_repo, "init", "-q", "-b", "main")
     for vendor in ("tool", "other"):
-        _write(tmp_repo, f".vendored/configs/{vendor}.json", json.dumps({
-            "_vendor": {"repo": f"o/{vendor}",
-                        "install_branch": f"chore/install-{vendor}"}}))
+        _write(tmp_repo, f".vendored/configs/{vendor}.json", "{}\n")
+        _write(tmp_repo, f".vendored/manifests/{vendor}.registry", json.dumps(
+            {"repo": f"o/{vendor}", "install_branch": f"chore/install-{vendor}"}))
         _write(tmp_repo, f".vendored/pkg/{vendor}/run", f"{vendor} v1\n")
         _write(tmp_repo, f".vendored/manifests/{vendor}.files",
                f".vendored/pkg/{vendor}/run\n.github/shared.yml\n")
@@ -1258,13 +1198,13 @@ class TestRemovalBranch:
 
     def test_registered_vendor_whose_manifest_was_deleted_fails(
             self, two_vendors, monkeypatch, capsys):
-        """Keeping the config while deleting the manifest does not make the
+        """Staying registered while deleting the manifest does not make the
         vendor's files unprotected: the base's manifest still counts."""
         _remove(two_vendors, "tool")
         _git(two_vendors, "checkout", "main", "--",
-             ".vendored/configs/tool.json")
+             ".vendored/configs/tool.json", ".vendored/manifests/tool.registry")
         _git(two_vendors, "add", "-A")
-        _git(two_vendors, "commit", "-q", "-m", "remove tool, keep config")
+        _git(two_vendors, "commit", "-q", "-m", "remove tool, stay registered")
         assert _run_main(monkeypatch, "--base", "main") == 1
         out = capsys.readouterr().out
         assert "  tool:\n" in out
@@ -1307,58 +1247,6 @@ class TestRemovalBranch:
         assert "    - .vendored/configs/tool.json (not removed)\n" in out
 
 
-@pytest.fixture
-def legacy_repo(tmp_repo, monkeypatch):
-    """main with tool and other in config.json (no configs/ dir)."""
-    monkeypatch.delenv("GITHUB_HEAD_REF", raising=False)
-    monkeypatch.delenv("GITHUB_BASE_REF", raising=False)
-    _git(tmp_repo, "init", "-q", "-b", "main")
-    _write(tmp_repo, ".vendored/config.json", json.dumps({"vendors": {
-        "tool": {"repo": "o/tool", "install_branch": "chore/install-tool",
-                 "allowed": [".vendored/config.json"]},
-        "other": {"repo": "o/other", "install_branch": "chore/install-other"},
-    }}, indent=2) + "\n")
-    _write(tmp_repo, ".vendored/pkg/tool/run", "v1\n")
-    _write(tmp_repo, ".vendored/manifests/tool.files", ".vendored/pkg/tool/run\n")
-    _write(tmp_repo, ".vendored/manifests/tool.version", "1.0.0\n")
-    _git(tmp_repo, "add", "-A")
-    _git(tmp_repo, "commit", "-q", "-m", "base")
-    _git(tmp_repo, "checkout", "-q", "-b", "chore/remove-tool")
-    return tmp_repo
-
-
-class TestLegacyConfigRemoval:
-    def test_legacy_removal_on_removal_branch_passes(
-            self, legacy_repo, monkeypatch, capsys):
-        _commit_removal(legacy_repo)
-        config = json.loads((legacy_repo / ".vendored/config.json").read_text())
-        assert list(config["vendors"]) == ["other"]
-        assert _run_main(monkeypatch, "--base", "main") == 0
-
-    def test_legacy_removal_on_another_branch_names_config_json(
-            self, legacy_repo, monkeypatch, capsys):
-        """config.json is the vendor's config entry even though the vendor
-        allowed edits to it."""
-        _git(legacy_repo, "checkout", "-q", "-b", "feature")
-        _commit_removal(legacy_repo)
-        assert _run_main(monkeypatch, "--base", "main") == 1
-        out = capsys.readouterr().out
-        assert "    - .vendored/config.json\n" in out
-        assert "    - .vendored/pkg/tool/run\n" in out
-
-    def test_stale_legacy_entry_is_named(self, legacy_repo, monkeypatch, capsys):
-        """Moved to configs/ without tool, config.json still listing it."""
-        _remove(legacy_repo, "tool")
-        _git(legacy_repo, "checkout", "main", "--", ".vendored/config.json")
-        _write(legacy_repo, ".vendored/configs/other.json",
-               json.dumps({"_vendor": {"repo": "o/other"}}))
-        _git(legacy_repo, "add", "-A")
-        _git(legacy_repo, "commit", "-q", "-m", "migrate, drop tool")
-        assert _run_main(monkeypatch, "--base", "main") == 1
-        assert ("    - .vendored/config.json (not removed)\n"
-                in capsys.readouterr().out)
-
-
 class TestRemovalBranchName:
     @pytest.mark.parametrize("branch,vendor,expected", [
         ("chore/remove-git-vendored", "git-vendored", True),
@@ -1393,13 +1281,13 @@ class TestReadAtRef:
             ".vendored/manifests/tool.commit",
             ".vendored/manifests/tool.registry"]
 
-    def test_read_config_at_an_unknown_ref_is_none(self, git_repo):
-        assert check.read_config(ref="no-such-ref") is None
+    def test_no_vendor_at_an_unknown_ref(self, git_repo):
+        assert check.read_vendors("no-such-ref") == {}
 
     def test_no_config_here_or_at_the_base_exits_clean(
             self, tmp_repo, monkeypatch, capsys):
         assert _run_main(monkeypatch, "--base", "main") == 0
-        assert capsys.readouterr().out == "Config not found: .vendored/config.json\n"
+        assert capsys.readouterr().out == "No vendors configured\n"
 
 
 class TestDoubleStarNamedFile:
@@ -1420,14 +1308,9 @@ TOOL_REGISTRY = {"repo": "o/tool", "install_branch": "chore/install-tool",
 
 @pytest.fixture
 def registered_tool(git_repo):
-    """git_repo whose main also holds tool's .registry (the one in force);
-    the branch feature checked out."""
-    _git(git_repo, "checkout", "-q", "main")
-    _write(git_repo, ".vendored/manifests/tool.registry",
-           json.dumps(TOOL_REGISTRY))
-    _git(git_repo, "add", "-A")
-    _git(git_repo, "commit", "-q", "-m", "registry")
-    _git(git_repo, "checkout", "-q", "-B", "feature")
+    """git_repo: tool's .registry on main, the branch feature checked out."""
+    assert json.loads((git_repo / ".vendored/manifests/tool.registry")
+                      .read_text()) == TOOL_REGISTRY
     return git_repo
 
 
@@ -1457,20 +1340,6 @@ class TestExemptionsFromTheBase:
         assert ("  tool:\n    - .vendored/manifests/tool.registry\n"
                 "    - .vendored/pkg/tool/run\n") in out
 
-    def test_widening_allowed_in_the_config_block_is_not_read(
-            self, git_repo, monkeypatch, capsys):
-        """No .registry: the _vendor block in the config is the registry;
-        the base's still decides what is allowed."""
-        config = git_repo / ".vendored/configs/tool.json"
-        raw = json.loads(config.read_text())
-        raw["_vendor"]["allowed"].append(".vendored/pkg/tool/run")
-        config.write_text(json.dumps(raw))
-        (git_repo / ".vendored/pkg/tool/run").write_text("v2\n")
-        _git(git_repo, "commit", "-q", "-am", "widen allowed, use it")
-        assert _run_main(monkeypatch, "--base", "main") == 1
-        assert "  tool:\n    - .vendored/pkg/tool/run\n" in \
-            capsys.readouterr().out
-
     def test_install_branch_set_to_its_own_branch_is_still_checked(
             self, registered_tool, monkeypatch, capsys):
         _set_registry(registered_tool, install_branch="feature")
@@ -1480,17 +1349,6 @@ class TestExemptionsFromTheBase:
         out = capsys.readouterr().out
         assert "    - .vendored/manifests/tool.registry\n" in out
         assert "    - .vendored/pkg/tool/run\n" in out
-
-    def test_install_branch_in_the_config_block_is_not_read(
-            self, git_repo, monkeypatch, capsys):
-        config = git_repo / ".vendored/configs/tool.json"
-        raw = json.loads(config.read_text())
-        raw["_vendor"]["install_branch"] = "feature"
-        config.write_text(json.dumps(raw))
-        (git_repo / ".vendored/pkg/tool/run").write_text("v2\n")
-        _git(git_repo, "commit", "-q", "-am", "claim the install branch")
-        assert _run_main(monkeypatch, "--base", "main") == 1
-        assert "    - .vendored/pkg/tool/run\n" in capsys.readouterr().out
 
     def test_staged_registry_change_is_judged_against_head(
             self, registered_tool, monkeypatch, capsys):
@@ -1698,8 +1556,7 @@ class TestRepositoryOwnedRegistryFields:
         code, out = _run_check(check_repo)
         assert code == 1, out
         assert f"    - {REGISTRY_PATH}\n" in out
-        assert (f"{REGISTRY_PATH} is deleted while tool stays installed\n"
-                in out)
+        assert "To remove tool, commit what" in out
 
     def test_widening_allowed_and_editing_a_protected_file_reports_both(
             self, check_repo):
@@ -1778,7 +1635,7 @@ class TestRegistryChangeInProcess:
             self, registered_tool, monkeypatch, capsys):
         _write(registered_tool, REGISTRY_PATH, "not json")
         _git(registered_tool, "commit", "-q", "-am", "break it")
-        assert check.read_config()["vendors"]["tool"] == {}
+        assert check.read_vendors()["tool"] == {}
         assert _run_main(monkeypatch, "--base", "main") == 1
         assert f"{REGISTRY_PATH} is not a valid JSON object\n" in \
             capsys.readouterr().out

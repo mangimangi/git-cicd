@@ -101,7 +101,7 @@ class TestLoadSchemas:
 
 class TestLoadConfigs:
     def test_loads_config_files(self, make_config):
-        make_config("tool", {"_vendor": {"repo": "owner/tool"}, "prefix": "gv"})
+        make_config("tool", {"prefix": "gv"})
         configs = audit.load_configs()
         assert "tool" in configs
 
@@ -109,18 +109,6 @@ class TestLoadConfigs:
         configs = audit.load_configs()
         assert configs == {}
 
-
-# ── Tests: get_user_fields ───────────────────────────────────────────────
-
-class TestGetUserFields:
-    def test_excludes_vendor_key(self):
-        config = {"_vendor": {"repo": "owner/tool"}, "prefix": "gv", "debug": True}
-        fields = audit.get_user_fields(config)
-        assert "_vendor" not in fields
-        assert fields == {"prefix": "gv", "debug": True}
-
-    def test_empty_config(self):
-        assert audit.get_user_fields({}) == {}
 
 
 # ── Tests: check_type ────────────────────────────────────────────────────
@@ -166,7 +154,7 @@ class TestCheckType:
 
 class TestAuditConfig:
     def test_all_pass(self):
-        config = {"_vendor": {"repo": "owner/tool"}, "prefix": "gv", "debug": True}
+        config = {"prefix": "gv", "debug": True}
         schema = SAMPLE_SCHEMA
         field_index = audit.build_field_index({"tool": schema})
         results = audit.audit_config("tool", config, schema, field_index)
@@ -174,7 +162,7 @@ class TestAuditConfig:
         assert "error" not in levels
 
     def test_missing_required_field(self):
-        config = {"_vendor": {"repo": "owner/tool"}}  # no prefix
+        config = {}  # no prefix
         schema = SAMPLE_SCHEMA
         field_index = audit.build_field_index({"tool": schema})
         results = audit.audit_config("tool", config, schema, field_index)
@@ -184,7 +172,7 @@ class TestAuditConfig:
         assert "required field missing" in errors[0][1]
 
     def test_unknown_field_warning(self):
-        config = {"_vendor": {"repo": "owner/tool"}, "prefix": "gv", "mystery": 42}
+        config = {"prefix": "gv", "mystery": 42}
         schema = SAMPLE_SCHEMA
         field_index = audit.build_field_index({"tool": schema})
         results = audit.audit_config("tool", config, schema, field_index)
@@ -200,14 +188,14 @@ class TestAuditConfig:
         field_index = audit.build_field_index(schemas)
 
         # tool config has "special_key" which belongs to "other"
-        config = {"_vendor": {"repo": "owner/tool"}, "prefix": "gv", "special_key": "val"}
+        config = {"prefix": "gv", "special_key": "val"}
         results = audit.audit_config("tool", config, SAMPLE_SCHEMA, field_index)
         warnings = [r for r in results if r[0] == "warning"]
         assert len(warnings) == 1
         assert "other" in warnings[0][1]
 
     def test_type_mismatch_error(self):
-        config = {"_vendor": {"repo": "owner/tool"}, "prefix": 42}  # should be string
+        config = {"prefix": 42}  # should be string
         schema = SAMPLE_SCHEMA
         field_index = audit.build_field_index({"tool": schema})
         results = audit.audit_config("tool", config, schema, field_index)
@@ -216,18 +204,9 @@ class TestAuditConfig:
         assert "prefix" in errors[0][1]
         assert "expected string" in errors[0][1]
 
-    def test_vendor_key_ignored(self):
-        """_vendor key is ignored during audit (framework metadata)."""
-        config = {"_vendor": {"repo": "owner/tool"}, "prefix": "gv"}
-        schema = SAMPLE_SCHEMA
-        field_index = audit.build_field_index({"tool": schema})
-        results = audit.audit_config("tool", config, schema, field_index)
-        messages = [r[1] for r in results]
-        assert not any("_vendor" in m for m in messages)
-
     def test_optional_field_not_present_ok(self):
         """Optional fields that aren't present don't generate any result."""
-        config = {"_vendor": {"repo": "owner/tool"}, "prefix": "gv"}
+        config = {"prefix": "gv"}
         schema = SAMPLE_SCHEMA  # debug is optional
         field_index = audit.build_field_index({"tool": schema})
         results = audit.audit_config("tool", config, schema, field_index)
@@ -246,7 +225,7 @@ class TestMain:
 
     def test_all_pass_exit_zero(self, make_schema, make_config, capsys):
         make_schema("tool", SAMPLE_SCHEMA)
-        make_config("tool", {"_vendor": {"repo": "owner/tool"}, "prefix": "gv"})
+        make_config("tool", {"prefix": "gv"})
         with pytest.raises(SystemExit) as exc_info:
             audit.main()
         assert exc_info.value.code == 0
@@ -255,7 +234,7 @@ class TestMain:
 
     def test_missing_required_exits_nonzero(self, make_schema, make_config, capsys):
         make_schema("tool", SAMPLE_SCHEMA)
-        make_config("tool", {"_vendor": {"repo": "owner/tool"}})  # no prefix
+        make_config("tool", {})  # no prefix
         with pytest.raises(SystemExit) as exc_info:
             audit.main()
         assert exc_info.value.code == 1
@@ -266,7 +245,6 @@ class TestMain:
     def test_warnings_only_exit_zero(self, make_schema, make_config, capsys):
         make_schema("tool", SAMPLE_SCHEMA)
         make_config("tool", {
-            "_vendor": {"repo": "owner/tool"},
             "prefix": "gv",
             "extra": "unknown"
         })
@@ -342,7 +320,7 @@ class TestMainReport:
     def test_no_results_prints_no_summary(self, make_schema, make_config, capsys):
         """A schema with only absent optional fields produces no report lines."""
         make_schema("tool", json_schema(debug={"type": "boolean"}))
-        make_config("tool", {"_vendor": {"repo": "owner/tool"}})
+        make_config("tool", {})
         with pytest.raises(SystemExit) as exc_info:
             audit.main()
         assert exc_info.value.code == 0

@@ -36,7 +36,7 @@ def test_a_full_config(repo):
                    commands=[["ci/reference.sh", "--x"], ["sh"]],
                    documents=["tool/README.md"])
     repo.config(docs(out="build/site", intro="Tools under `.vendored/`.",
-                     flow=flow, branch="site/v1.x", _vendor={"repo": "x"},
+                     flow=flow, branch="site/v1.x",
                      packages=[full]))
     assert git_docs.load_config(str(repo.path)) == {
         "title": "My tools", "intro": "Tools under `.vendored/`.",

@@ -1,14 +1,14 @@
 #!/bin/bash
-# Stand-in git-vendored install.sh: installs .vendored/install and
+# What the stand-in git-vendored runs to install the stand-in git-vendored: installs .vendored/install and
 # .vendored/check from VENDOR_CHECKOUT (the documented bootstrap), ships its
 # jobs, and registers git-vendored when nothing does yet.
 set -euo pipefail
-VERSION="${VENDOR_REF:-${1:?Usage: install.sh <version>}}"
+VERSION="${VENDOR_REF:-${1:?Usage: stand-in.sh <version>}}"
 VERSION="${VERSION##*/v}"
 SRC="${VENDOR_CHECKOUT:?the stand-in git-vendored installs only from VENDOR_CHECKOUT}/${VENDOR_PACKAGE:?VENDOR_PACKAGE is required}"
 echo "Installing git-vendored v$VERSION from $SRC"
 if grep -q '"bootstrap_fails": true' "$SRC/standin.json"; then
-    echo "install.sh: cannot install (stand-in knob bootstrap_fails)" >&2
+    echo "stand-in.sh: cannot install (stand-in knob bootstrap_fails)" >&2
     exit 1
 fi
 mkdir -p .vendored/manifests .vendored/configs .vendored/pkg

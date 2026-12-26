@@ -31,7 +31,7 @@
 # written in the workflow or the config: this script is the only place that
 # decides it. Setup may download; the tests themselves use no network.
 #
-# A package that has its own <package>/ci/setup.sh (git-vendored: pyyaml,
+# A package that has its own <package>/ci/setup.sh (git-vendored: pyyaml, jsonschema,
 # coverage with a subprocess hook, pytest-xdist, in its own virtualenv under
 # $XDG_CACHE_HOME/git-vendored-ci; git-semver: pytest, coverage 7.10+, pyyaml,
 # pytest-xdist and a bats, in its own virtualenv under

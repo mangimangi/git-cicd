@@ -31,6 +31,7 @@
       ],
       "commands": [
         ["git-cicd/git-cicd", "docs"],
+        ["git-vendored/templates/audit", "install-doc", "git-cicd/install.json"],
         ["git-cicd/git-cicd", "jobs-doc", "git-cicd/templates/jobs.json"],
         ["git-cicd/git-cicd", "requires-doc", "git-cicd/git-host.requires.json"]
       ],
@@ -58,8 +59,12 @@
       "name": "git-vendored",
       "summary": "Installs, updates, removes and protects the vendored tools under .vendored/.",
       "version_file": "git-vendored/VERSION",
+      "schemas": [
+        "git-vendored/templates/install.schema"
+      ],
       "commands": [
         ["git-vendored/templates/audit", "docs"],
+        ["git-vendored/templates/audit", "install-doc", "git-vendored/install.json"],
         ["git-cicd/git-cicd", "jobs-doc", "git-vendored/templates/jobs.json"],
         ["git-cicd/git-cicd", "requires-doc", "git-vendored/git-host.requires.json"]
       ],
@@ -75,8 +80,7 @@
         "git-vendored/docs/protection.md",
         "git-vendored/docs/registry.md",
         "git-vendored/docs/layout.md",
-        "git-vendored/docs/writing-a-vendor.md",
-        "git-vendored/docs/refused-install.md"
+        "git-vendored/docs/writing-a-vendor.md"
       ]
     },
     {
@@ -89,6 +93,7 @@
       ],
       "commands": [
         ["git-semver/git-semver", "docs"],
+        ["git-vendored/templates/audit", "install-doc", "git-semver/install.json"],
         ["git-cicd/git-cicd", "jobs-doc", "git-semver/templates/jobs.json"],
         ["git-cicd/git-cicd", "requires-doc", "git-semver/git-host.requires.json"]
       ],
@@ -112,6 +117,7 @@
       ],
       "commands": [
         ["git-docs/git-docs", "docs"],
+        ["git-vendored/templates/audit", "install-doc", "git-docs/install.json"],
         ["git-cicd/git-cicd", "jobs-doc", "git-docs/templates/jobs.json"]
       ],
       "documents": [

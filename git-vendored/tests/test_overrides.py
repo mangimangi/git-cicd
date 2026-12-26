@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import printed  # noqa: E402
+from conftest import install_json, printed  # noqa: E402
 
 ROOT = Path(__file__).parent.parent
 INSTALL = ROOT / "templates" / "install"
@@ -37,15 +37,6 @@ def _import_install():
 
 inst = _import_install()
 
-VENDOR_INSTALL_SH = """#!/bin/bash
-set -euo pipefail
-mkdir -p "$VENDOR_INSTALL_DIR"
-cp "$VENDOR_CHECKOUT/tool.sh" "$VENDOR_INSTALL_DIR/tool.sh"
-echo "$VENDOR_REF $1" > "$VENDOR_INSTALL_DIR/ref.txt"
-printf '%s\\n' "$VENDOR_INSTALL_DIR/tool.sh" "$VENDOR_INSTALL_DIR/ref.txt" \\
-    > "$VENDOR_MANIFEST"
-"""
-
 
 @pytest.fixture(autouse=True)
 def _fresh_run(monkeypatch):
@@ -57,8 +48,8 @@ def _fresh_run(monkeypatch):
 @pytest.fixture
 def adopter(tmp_path, monkeypatch):
     path = tmp_path / "adopter"
-    (path / ".vendored").mkdir(parents=True)
-    (path / ".vendored" / "config.json").write_text('{"vendors": {}}\n')
+    path.mkdir()
+    (path / "README").write_text("a repository\n")
     subprocess.run(["git", "init", "-q", str(path)], check=True)
     monkeypatch.chdir(path)
     return path
@@ -67,7 +58,7 @@ def adopter(tmp_path, monkeypatch):
 def make_tool(vendor_repo, name="tool"):
     """tool at v1.0.0, a branch `next` one commit on; (repo, next sha)."""
     repo = vendor_repo(name)
-    repo.write("install.sh", VENDOR_INSTALL_SH)
+    repo.write("install.json", install_json())
     repo.write("tool.sh", "echo 1.0.0\n")
     repo.commit("1.0.0")
     repo.tag("v1.0.0")
@@ -228,7 +219,6 @@ class TestInstall:
         assert manifest(adopter, kind="commit") == sha
         pkg = adopter / ".vendored" / "pkg" / "tool"
         assert (pkg / "tool.sh").read_text() == "echo next\n"
-        assert (pkg / "ref.txt").read_text() == "next next\n"
         out = printed(capsys)
         assert (f"warning: tool: installing override next ({sha}), "
                 "not a release; labels not consulted") in out
@@ -255,7 +245,6 @@ class TestInstall:
         assert manifest(adopter) == "1.1.0"
         assert manifest(adopter, kind="commit") == sha
         pkg = adopter / ".vendored" / "pkg" / "tool"
-        assert (pkg / "ref.txt").read_text() == "v1.1.0 1.1.0\n"
 
     def test_labels_not_consulted(self, vendor_repo, adopter, monkeypatch):
         repo, sha = make_tool(vendor_repo)

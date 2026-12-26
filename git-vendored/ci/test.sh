@@ -9,7 +9,7 @@
 #
 # Uses the virtualenv ci/setup.sh creates for the Python floor. When setup was
 # skipped (a local `git-cicd check` without --setup), falls back to a python3
-# that already has pytest, pyyaml and coverage.
+# that already has pytest, pyyaml, jsonschema and coverage.
 #
 # Which files are measured is set in [tool.coverage.run] in pyproject.toml.
 # COVERAGE_PROCESS_START makes the .pth hook ci/setup.sh installs start
@@ -47,10 +47,10 @@ BATS_CACHED="${XDG_CACHE_HOME:-$HOME/.cache}/git-vendored-ci/bats-$BATS_VERSION/
 
 if [ -x "$VENV/bin/python" ]; then
     PYTHON="$VENV/bin/python"
-elif python3 -c "import pytest, yaml, coverage" 2>/dev/null; then
+elif python3 -c "import pytest, yaml, jsonschema, coverage" 2>/dev/null; then
     PYTHON=python3
 else
-    echo "ci/test.sh: pytest, pyyaml or coverage is not installed; $SETUP_HINT" >&2
+    echo "ci/test.sh: pytest, pyyaml, jsonschema or coverage is not installed; $SETUP_HINT" >&2
     exit 1
 fi
 

@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.16.0] - 2026-12-26
+
+### Upgrading
+- **`.vendored/install all` from 0.15.0 is enough** for a repository whose vendors all ship an `install.json`: update git-vendored alone or everything, not another vendor first. git-cicd 0.29.0, git-semver 0.15.0 and git-docs 0.5.0 are the first of their packages that this version installs, and the ones before them the last that 0.15.0 installs.
+- **Breaking for a vendor: `install.sh` is no longer run.** A vendor without an `install.json` is refused; the version installed stays, and `all` goes on with the others and fails at the end. Its publisher:
+  - writes `install.json` in the place of `install.sh` ([Writing a vendor](docs/writing-a-vendor.md)): each `fetch_file` and `fetch_dir` is an entry of `files`, with `executable` for `+x`; the config it made is `config.template`, and `templates/config.schema`, which was found by its name, is named as `config.schema`;
+  - takes the `_vendor` block out of the config template: its `install_branch`, `protected` and `allowed` are `registry` in `install.json`, its `repo` and `package` go;
+  - names what a script generated in `generates`. Nothing else a script did has a replacement;
+  - then tags a version.
+- A file a vendor installs outside `.vendored/` has to match its `allowed`, so the repository may edit it.
+- The first install is another command ([Install](README.md#install)).
+- An install from before the packages is no longer recognised: its `_vendor` blocks and `.vendored/config.json` are not read. Move it with 0.15.0 first.
+
+### Added
+- `install.json`, and its schema `templates/install.schema`: what a vendor's install copies, its config, its registry and what it generates. No program of a vendor is run to install it, and none is handed a token (gcd-a4b8)
+- `generates`: a vendor's own program writes files, in a copy of the repository, without a token in its environment. When it fails, or changes a file it did not name, nothing is installed. `git-cicd generate` runs the same way after another vendor's install or a removal (gcd-a4b8)
+- `.vendored/audit install-doc <install.json> <directory>` writes what one `install.json` installs as Markdown (gcd-a4b8)
+
+### Changed
+- An install changes all it has to or nothing (gcd-a4b8)
+- An update makes the vendor's whole registry that of the new version, git-vendored's own included; `private` and `automerge` are kept (gcd-a4b8)
+- `check-vendor-contract` checks a vendor's `install.json` against its schema, that each file is there and each destination is permitted. It runs nothing (gcd-a4b8)
+
+### Removed
+- `install.sh`, the helper library `.vendored/lib/vendor-helpers.sh` and the `VENDOR_*` variables (gcd-a4b8)
+- The refusals of installs from before the packages and of the retired repositories, with their page (gcd-a4b8)
+- What `check`, `remove` and `audit` read of older registries: `_vendor` blocks and `.vendored/config.json` (gcd-a4b8)
+
 ## [0.15.0] - 2026-12-26
 
 ### Upgrading

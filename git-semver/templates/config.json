@@ -1,11 +1,4 @@
 {
   "version_file": "VERSION",
-  "changelog": {"enabled": true},
-  "_vendor": {
-    "repo": "mangimangi/git-cicd",
-    "package": "git-semver",
-    "install_branch": "chore/install-git-semver",
-    "protected": [".vendored/pkg/git-semver/**"],
-    "allowed": [".vendored/configs/git-semver.json"]
-  }
+  "changelog": {"enabled": true}
 }

@@ -69,9 +69,9 @@ def repo(tmp_path, monkeypatch):
     work.mkdir()
     git(work, "init", "-q", "-b", "main")
     for vendor in ("tool", "other"):
-        write(work, f".vendored/configs/{vendor}.json", json.dumps({
-            "_vendor": {"repo": f"o/{vendor}",
-                        "install_branch": f"chore/install-{vendor}"}}))
+        write(work, f".vendored/configs/{vendor}.json", "{}\n")
+        write(work, f".vendored/manifests/{vendor}.registry", json.dumps(
+            {"repo": f"o/{vendor}", "install_branch": f"chore/install-{vendor}"}))
         write(work, f".vendored/pkg/{vendor}/run", f"{vendor} v1\n")
         write(work, f".vendored/manifests/{vendor}.files",
               f".vendored/pkg/{vendor}/run\n.github/shared.yml\n")
@@ -190,7 +190,7 @@ class TestProposes:
         body = cmd[cmd.index("--body") + 1]
         assert "**tool**" in body
         assert "`1.2.3`" in body and COMMIT in body
-        assert "**Files removed:** 5" in body
+        assert "**Files removed:** 6" in body
         assert "`.github/shared.yml`" in body       # kept, and said so
         assert f"accepts this removal on this branch, `{BRANCH}`" in body
         assert "Auto-merge was not requested" in body
@@ -506,10 +506,7 @@ def _code(function):
 class TestSharedWithInstall:
     def test_remove_holds_no_function_of_the_installers(self):
         theirs, ours = _functions(INSTALL), _functions(REMOVE)
-        # The names both have, for different things: the program's main, and
-        # the registries (remove still reads the older forms the installer
-        # refuses, so that such a vendor can be removed).
-        assert set(ours) & set(theirs) == {"main", "load_config"}
+        assert set(ours) & set(theirs) == {"main"}
         copied = {_code(f) for f in theirs.values()}
         assert [n for n, f in ours.items() if _code(f) in copied] == []
 

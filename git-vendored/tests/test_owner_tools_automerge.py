@@ -51,7 +51,6 @@ def _register(name, registry, config=None):
 
 
 def test_automerge_is_a_field_the_repository_owns(installed):
-    assert "automerge" in installed.REGISTRY_FIELDS
     assert "automerge" in installed.REPO_OWNED_FIELDS
     assert "automerge" not in installed.VENDOR_OWNED_FIELDS
 
@@ -64,29 +63,6 @@ def test_load_config_reads_automerge_from_the_registry(installed):
     assert vendors["tool-a"]["automerge"] is True
     assert vendors["tool-b"]["automerge"] is False
     assert "automerge" not in vendors["tool-c"]
-
-
-@pytest.mark.parametrize("ours,shipped", [
-    (True, None),
-    (True, False),
-    (False, True),
-])
-def test_an_update_keeps_the_repositorys_automerge(installed, ours, shipped):
-    old = {"repo": "owner/tool", "protected": [".vendored/pkg/tool/**"],
-           "automerge": ours}
-    _register("tool", old)
-    snapshot = installed.snapshot_vendor_state("tool")
-    # What the new version's install.sh writes: its own registry.
-    new = {"repo": "owner/tool", "protected": [".vendored/pkg/tool/v2/**"]}
-    if shipped is not None:
-        new["automerge"] = shipped
-    _write(".vendored/manifests/tool.registry", new)
-
-    registry = installed.refresh_registry("tool", old, snapshot)
-
-    assert registry["automerge"] is ours
-    assert registry["protected"] == [".vendored/pkg/tool/v2/**"]
-    assert installed.load_config()["vendors"]["tool"]["automerge"] is ours
 
 
 def test_an_update_of_vendors_that_all_have_automerge_requests_it(installed):
