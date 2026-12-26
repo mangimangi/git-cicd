@@ -12,10 +12,12 @@ the tool that loads it.
 """
 
 import argparse
+import base64
 import functools
 import os
 import re
 import subprocess
+import sys
 import textwrap
 
 
@@ -144,6 +146,129 @@ def format_tag(version, subdir=None):
     """The tag of a version: vX.Y.Z at the root, <subdir>/vX.Y.Z for a
     subdirectory."""
     return f"{subdir}/v{version}" if subdir else f"v{version}"
+
+
+# ── Tokens ──────────────────────────────────────────────────────────────────
+#
+# A token goes to git in the environment of one command, and never into a text
+# that is printed or raised. How a host takes a token (the user name it goes
+# with) is the host's: what is here is given `user:password`.
+
+def basic(credentials):
+    """`user:password` as the value of HTTP's basic authorization."""
+    return base64.b64encode(
+        credentials.encode(errors="surrogateescape")).decode()
+
+
+def token_git_env(key, credentials):
+    """The environment that offers `credentials` (user:password), and nothing
+    else, for one git command: `key`, the http.<url>.extraHeader of the
+    address they are for, through GIT_CONFIG_COUNT; never argv, a URL or a
+    config file. An empty value first drops every inherited header (a runner's
+    checkout may leave one, which reads only the repository the job runs in).
+    What the caller's GIT_CONFIG_COUNT holds stays, before these;
+    GIT_CONFIG_PARAMETERS is read after them, so it is dropped. Credential
+    helpers and askpass are off, so a refused token never makes git forget a
+    credential a helper holds."""
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="",
+               LC_ALL="C")
+    env.pop("GIT_CONFIG_PARAMETERS", None)
+    return git_config_env(env, [
+        ("credential.helper", ""), (key, ""),
+        (key, f"Authorization: Basic {basic(credentials)}")])
+
+
+HIDDEN = "***"
+# A shorter form is not hidden: one or two characters are in nearly every
+# line, so stars in their place would destroy the text and protect nothing.
+SHORTEST_HIDDEN = 3
+# The credentials an address carries: a user with a password, and over http a
+# user alone, which may be a token. Over ssh a user alone is a login name. A
+# quote, `<`, `?` or `#` ends an address's host, so an @ after one is not its.
+_ADDRESS_CREDENTIALS_RE = re.compile(
+    r"""(https?://)[^@/\s"`<>?#]*@|(://)[^@/\s"`<>?#:]*:[^@/\s"`<>?#]*@""",
+    re.I)
+
+
+def token_forms(tokens, credentials=()):
+    """The strings `redact` is to hide for the values `tokens` (an empty one
+    has none): each value, each line of it, without the white space around it,
+    and its basic authorization with each of `credentials`, a host's function
+    from a token to the user:password it is sent as. (A bearer header holds
+    the value itself.)"""
+    forms = set()
+    for token in filter(None, tokens):
+        forms.update((token, *map(str.strip, token.splitlines())))
+        forms.update(basic(form(value)) for form in credentials
+                     for value in (token, token.strip()))
+    return forms
+
+
+def _form_pattern(form):
+    """A form as it is, or with any of its characters percent-encoded, as in
+    an address."""
+    return "".join(
+        f"(?:{re.escape(char)}|" + "".join(
+            f"%(?i:{byte:02x})"
+            for byte in char.encode(errors="surrogateescape")) + ")"
+        for char in form)
+
+
+def redact(text, forms, addresses=True):
+    """`text` with every one of `forms` (token_forms) replaced by ***, also
+    where it is percent-encoded, and without the credentials of the addresses
+    in it (`addresses` false: they stay, for a text another program reads
+    addresses from). Forms that overlap are hidden as one, so that no part of
+    either is left. This is the one place that takes a token out of a text."""
+    text = text or ""
+    found = []
+    for form in forms:
+        if len(form) < SHORTEST_HIDDEN:
+            continue
+        pattern = _form_pattern(form) if "%" in text else re.escape(form)
+        # in a lookahead, so that a match may overlap the one before
+        found += [match.span(1)
+                  for match in re.finditer(f"(?=({pattern}))", text)]
+    shown, at = [], 0
+    for start, end in sorted(found):
+        if start >= at:
+            shown += [text[at:start], HIDDEN]
+        at = max(at, end)
+    text = "".join(shown) + text[at:]
+    if addresses:
+        text = _ADDRESS_CREDENTIALS_RE.sub(
+            lambda match: match[1] or match[2], text)
+    return text
+
+
+class HiddenOutput:
+    """`stream`, with every text written to it through `hide` first.
+    `unhidden` is the stream itself, for a text another program reads and
+    that is hidden in another way."""
+
+    def __init__(self, stream, hide):
+        self.unhidden = stream
+        self._hide = hide
+
+    def write(self, text):
+        self.unhidden.write(self._hide(text))
+        return len(text)
+
+    def writelines(self, lines):
+        for line in lines:
+            self.write(line)
+
+    def __getattr__(self, name):
+        return getattr(self.unhidden, name)
+
+
+def hide_output(hide):
+    """From here on this process prints nothing without `hide`, a program's
+    function from a text to it without a token: also what Python prints
+    itself, which no caller can hide (argparse's line for an argument it does
+    not take, a traceback). A program does this first when it is run."""
+    sys.stdout = HiddenOutput(sys.stdout, hide)
+    sys.stderr = HiddenOutput(sys.stderr, hide)
 
 
 # ── --help ──────────────────────────────────────────────────────────────────
