@@ -4,6 +4,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 from unittest.mock import patch, MagicMock
@@ -481,32 +482,29 @@ class TestGetBranchName:
 
 # ── Tests: get_staged_files ──────────────────────────────────────────────
 
+def _names(*names):
+    """What a git command with -z prints of these names."""
+    return MagicMock(returncode=0, stderr=b"",
+                     stdout="".join(f"{name}\0" for name in names).encode())
+
+
 class TestGetStagedFiles:
     def test_returns_staged_files(self):
         with patch("subprocess.run") as mock_run:
-            mock_run.return_value = MagicMock(
-                returncode=0,
-                stdout=".vendored/install\nREADME.md\n"
-            )
-            files = check.get_staged_files()
-            assert files == [".vendored/install", "README.md"]
-            mock_run.assert_called_once_with(
-                ["git", "diff", "--cached", "--name-only"],
-                capture_output=True, text=True
-            )
+            mock_run.return_value = _names(".vendored/install", "README.md")
+            assert check.get_staged_files() == [
+                ".vendored/install", "README.md"]
+        assert mock_run.call_args.args == (
+            ["git", "diff", "-z", "--cached", "--name-only"],)
 
     def test_empty_staging_area(self):
-        with patch("subprocess.run") as mock_run:
-            mock_run.return_value = MagicMock(
-                returncode=0, stdout="\n"
-            )
-            files = check.get_staged_files()
-            assert files == []
+        with patch("subprocess.run", return_value=_names()):
+            assert check.get_staged_files() == []
 
     def test_git_failure_exits(self):
         with patch("subprocess.run") as mock_run:
             mock_run.return_value = MagicMock(
-                returncode=1, stderr="fatal: not a git repo"
+                returncode=1, stderr=b"fatal: not a git repo"
             )
             with pytest.raises(SystemExit) as exc_info:
                 check.get_staged_files()
@@ -574,28 +572,26 @@ class TestGetChangedFiles:
         """Files in both the merge-base diff and the content diff count."""
         with patch("subprocess.run") as mock_run:
             mock_run.side_effect = [
-                MagicMock(returncode=0, stdout="a\nb/c\nbehind\n", stderr=""),
-                MagicMock(returncode=0, stdout="a\nb/c\nsame\n", stderr=""),
+                _names("a", "b/c", "behind"), _names("a", "b/c", "same"),
             ]
             assert check.get_changed_files("origin/main") == ["a", "b/c"]
             assert [c.args[0] for c in mock_run.call_args_list] == [
-                ["git", "diff", "--name-only", "origin/main", "HEAD"],
-                ["git", "diff", "--name-only", "origin/main...HEAD"],
+                ["git", "diff", "-z", "--name-only", "origin/main", "HEAD"],
+                ["git", "diff", "-z", "--name-only", "origin/main...HEAD"],
             ]
 
     def test_falls_back_to_content_diff_without_merge_base(self):
         """Without a merge base, the diff of the two refs is used."""
         with patch("subprocess.run") as mock_run:
             mock_run.side_effect = [
-                MagicMock(returncode=0, stdout="x\n", stderr=""),
-                MagicMock(returncode=128, stdout="", stderr="no merge base"),
+                _names("x"), MagicMock(returncode=128, stderr=b"no merge base"),
             ]
             assert check.get_changed_files("base") == ["x"]
 
     def test_bad_ref_exits_1(self, capsys):
         with patch("subprocess.run") as mock_run:
             mock_run.return_value = MagicMock(
-                returncode=128, stdout="", stderr="fatal: bad revision 'nope'\n")
+                returncode=128, stderr=b"fatal: bad revision 'nope'\n")
             with pytest.raises(SystemExit) as exc_info:
                 check.get_changed_files("nope")
         assert exc_info.value.code == 1
@@ -603,8 +599,7 @@ class TestGetChangedFiles:
                 in capsys.readouterr().out)
 
     def test_no_changes(self):
-        with patch("subprocess.run") as mock_run:
-            mock_run.return_value = MagicMock(returncode=0, stdout="\n", stderr="")
+        with patch("subprocess.run", return_value=_names()):
             assert check.get_changed_files("origin/main") == []
 
 
@@ -748,6 +743,81 @@ class TestMain:
         assert "Failed to get changed files:" in capsys.readouterr().out
 
 
+# ── Tests: names git quotes ───────────────────────────────────────────────
+
+# A letter outside ASCII, a space and a quote, bytes that are not UTF-8.
+QUOTED = ["caf\u00e9.md", 'a "b" c.md', os.fsdecode(b"x\xff.md")]
+
+
+@pytest.mark.parametrize("name", QUOTED)
+class TestNamesGitQuotes:
+    """A file is protected whatever its name."""
+
+    @pytest.fixture
+    def path(self, git_repo, name):
+        """A file of that name, protected at the base and changed, not yet
+        staged."""
+        path = git_repo / ".vendored/pkg/tool" / name
+        with open(git_repo / ".vendored/manifests/tool.files", "ab") as f:
+            f.write(os.fsencode(f".vendored/pkg/tool/{name}\n"))
+        path.write_text("v1\n")
+        _git(git_repo, "add", "-A")
+        _git(git_repo, "commit", "-q", "-m", "a file")
+        _git(git_repo, "branch", "-q", "-f", "main", "HEAD")
+        path.write_text("v2\n")
+        return path
+
+    def _check(self, repo, *args):
+        """(exit code, output) of the command as a job runs it."""
+        env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "templates/check"), *args], cwd=repo,
+            capture_output=True, env=env)
+        assert b"Traceback" not in result.stderr
+        return result.returncode, result.stdout.decode()
+
+    def test_a_changed_protected_file_is_refused(self, git_repo, path, name):
+        _git(git_repo, "commit", "-q", "-am", "edit it")
+        code, out = self._check(git_repo, "--base", "main")
+        shown = name.encode("utf-8", "backslashreplace").decode()
+        assert code == 1
+        assert f"  tool:\n    - .vendored/pkg/tool/{shown}\n" in out
+
+    def test_a_staged_one_is_refused(self, git_repo, path):
+        assert self._check(git_repo, "--staged") == (0, "No changed files\n")
+        _git(git_repo, "add", "-A")
+        assert self._check(git_repo, "--staged")[0] == 1
+
+    def test_an_unread_local_one_is_counted_once(self, git_repo, path, name):
+        assert check.get_unread_local_files([]) == [
+            f".vendored/pkg/tool/{name}"]
+        assert "Note: 1 uncommitted or staged file(s) not checked" in \
+            self._check(git_repo, "--base", "main")[1]
+        _git(git_repo, "commit", "-q", "-am", "edit it")
+        path.write_text("v3\n")
+        assert "Note:" not in self._check(git_repo, "--base", "main")[1]
+
+
+def test_a_vendor_whose_name_git_quotes_is_found_at_a_ref(git_repo):
+    for file in (".vendored/configs/caf\u00e9.json",
+                 ".vendored/manifests/caf\u00e9.registry"):
+        (git_repo / file).write_text("{}\n")
+    _git(git_repo, "add", "-A")
+    _git(git_repo, "commit", "-q", "-m", "a vendor")
+    assert set(check.read_vendors("HEAD")) == {"caf\u00e9", "tool"}
+    assert set(check.read_vendors("main")) == {"tool"}
+
+
+def test_a_registry_that_is_not_utf_8_is_a_finding(git_repo, monkeypatch,
+                                                   capsys):
+    registry = git_repo / ".vendored/manifests/tool.registry"
+    registry.write_bytes(b"\xff\xfe{")
+    _git(git_repo, "commit", "-q", "-am", "break it")
+    assert _run_main(monkeypatch, "--base", "main") == 1
+    assert ".vendored/manifests/tool.registry is not a valid JSON object" in \
+        capsys.readouterr().out
+
+
 # ── Tests: CICD_SOURCE_BRANCH ─────────────────────────────────────────────
 
 class TestCicdSourceBranch:
@@ -887,7 +957,7 @@ class TestBaseNotesUnreadChanges:
 
     def test_git_failure_gives_no_note(self):
         with patch("subprocess.run") as mock_run:
-            mock_run.return_value = MagicMock(returncode=128, stdout="")
+            mock_run.return_value = MagicMock(returncode=128, stderr=b"")
             assert check.get_unread_local_files([]) == []
 
 

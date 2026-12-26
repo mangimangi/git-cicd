@@ -1149,16 +1149,11 @@ def changed_files(root, base, head):
     head_sha = resolve_commit(root, head)
     if head_sha is None:
         return None, f"head {head!r} is not a commit in this repository"
-    result = subprocess.run(
-        ["git", "diff", "--name-only", "--no-renames", "-z",
-         f"{base_sha}...{head_sha}"],
-        cwd=root, capture_output=True)
-    if result.returncode != 0:
-        err = hide(result.stderr.decode("utf-8", "replace")).strip()
-        return None, "git diff failed: " + (err.splitlines()[0] if err
-                                              else f"exit {result.returncode}")
-    out = result.stdout.decode("utf-8", "surrogateescape")
-    return [f for f in out.split("\0") if f], None
+    files, why = common.git_names("diff", "--name-only", "--no-renames",
+                                  f"{base_sha}...{head_sha}", cwd=root)
+    if files is None:
+        return None, "git diff failed: " + hide(why).split("\n")[0]
+    return files, None
 
 
 def tracked_files(root):
@@ -1167,13 +1162,11 @@ def tracked_files(root):
     error, never an empty list."""
     if git("rev-parse", "--git-dir", cwd=root).returncode != 0:
         return []
-    result = subprocess.run(["git", "ls-files", "-z"], cwd=root,
-                            capture_output=True)
-    if result.returncode != 0:
-        why = hide(result.stderr.decode("utf-8", "replace")).split("\n")[0]
-        raise ConfigError([f"config: cannot list the tracked files: {why}"])
-    out = result.stdout.decode("utf-8", "surrogateescape")
-    return list(dict.fromkeys(f for f in out.split("\0") if f))
+    files, why = common.git_names("ls-files", cwd=root)
+    if files is None:
+        raise ConfigError(["config: cannot list the tracked files: "
+                           + hide(why).split("\n")[0]])
+    return list(dict.fromkeys(files))
 
 
 def contradictions(config, files):
@@ -1204,15 +1197,21 @@ def contradictions(config, files):
 SETUPS = ("setup", "added_setup")
 
 
-def untracked_setups(config, files):
-    """One error per setup script that is not among the tracked `files`, a
-    job's own or the one its include line adds: a run would not have it."""
+def untracked_scripts(config, files):
+    """One error per file a job names that is not among the tracked `files`,
+    a setup, its own or the one its include line adds, or a step: a run would
+    not have it. A file that several steps of a job run is named once."""
     said = {"setup": "its setup {}", "added_setup":
             "the setup {} its include line adds"}
-    return [f"job {name}: {said[key].format(job[key])} is not tracked by git "
-            "(git add it)"
-            for name, job in config["jobs"].items() for key in SETUPS
-            if job[key] and norm(job[key]) not in files]
+    errors = []
+    for name, job in config["jobs"].items():
+        named = [said[key].format(job[key]) for key in SETUPS
+                 if job[key] and norm(job[key]) not in files]
+        named += dict.fromkeys(f"its step {step[0]}" for step in job["steps"]
+                               if norm(step[0]) not in files)
+        errors += [f"job {name}: {script} is not tracked by git (git add it)"
+                   for script in named]
+    return errors
 
 
 def job_scripts(job):
@@ -2219,7 +2218,7 @@ def verify_workflow(config, root, tool=None):
     for rel, expected in rendered.items():
         try:
             with open(os.path.join(root, rel), encoding="utf-8",
-                      newline="") as f:
+                      errors="replace", newline="") as f:
                 actual = f.read()
         except OSError:
             actual = None
@@ -3561,10 +3560,12 @@ def _parse(text, source, keys, optional=()):
 
 def _read(path):
     try:
-        return Path(path).read_text()
+        return Path(path).read_text(encoding="utf-8")
     except OSError as exc:
         raise FormatError(str(path), f"cannot be read: {exc.strerror}") \
             from None
+    except UnicodeDecodeError:
+        raise FormatError(str(path), "is not UTF-8 text") from None
 
 
 def _statements(data, key, source, policy_names=None):
@@ -4158,7 +4159,7 @@ def cmd_validate(args, root):
     file in both lists)."""
     config = load_config(root, args.config)
     files = tracked_files(root)
-    errors = contradictions(config, files) + untracked_setups(config, files)
+    errors = contradictions(config, files) + untracked_scripts(config, files)
     if errors:
         raise ConfigError(errors)
     print("config ok: " + counted(len(config["jobs"]), "job", "jobs"))
@@ -4716,7 +4717,7 @@ def cmd_requires_doc(args, root):
     """Reads the requirements file and nothing else: no host is asked."""
     try:
         requirements = load_requirements(args.file)
-    except (FormatError, UnicodeDecodeError) as e:
+    except FormatError as e:
         raise UsageError(str(e)) from None
     tool = requirements.tool
     body = "".join(
@@ -4907,7 +4908,7 @@ def build_parser():
 
     add("validate", cmd_validate, "load and validate the config, and refuse "
         "one where a tracked file matches both needs_nothing and a job's "
-        "paths")
+        "paths, or where git does not track a job's setup or step")
 
     p = add("decide", cmd_decide, "decide which jobs a change needs")
     add_change_args(p, required=False)

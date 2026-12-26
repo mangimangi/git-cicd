@@ -2,6 +2,11 @@
 
 Releases of git-docs. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.7.4] - 2026-12-26
+
+### Fixed
+- A config that is not UTF-8 ended in a Python traceback, and so did a document, a package's own or one that a command writes. Each is an error that names the file: exit code 2, and 1 for what a command writes (gcd-a30a)
+
 ## [0.7.3] - 2026-12-26
 
 ### Changed

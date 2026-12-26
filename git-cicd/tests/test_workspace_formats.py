@@ -434,6 +434,13 @@ class TestOptionalKeys:
 
 
 class TestFileErrors:
+    def test_a_file_that_is_not_utf_8_is_named(self, tmp_path):
+        path = tmp_path / "w.json"
+        path.write_bytes(b'{"caf\xe9": 1}')
+        with pytest.raises(git_cicd.FormatError) as caught:
+            git_cicd.load_policy(path)
+        assert str(caught.value) == f"{path}: is not UTF-8 text"
+
     def test_an_unreadable_file_names_the_path(self, tmp_path):
         with pytest.raises(git_cicd.FormatError) as caught:
             git_cicd.load_policy(tmp_path / "missing.json")

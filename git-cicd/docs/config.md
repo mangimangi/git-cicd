@@ -49,7 +49,7 @@ a tracked file (`git ls-files`) matches both, with one error for each such job t
 
 Only `validate` lists files, once the rest of the config is valid. No other command refuses a config for this, so adding a
 file never stops a run: the job whose `paths` match it [is needed](when-a-job-runs.md). It also says when a job's setup
-script is not tracked, which a run would not have: `git add` what an install or you wrote, then validate.
+or a step is a file git does not track, which a run would not have: `git add` what an install or you wrote, then validate.
 
 ## The order of jobs
 

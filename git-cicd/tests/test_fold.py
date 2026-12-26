@@ -339,6 +339,7 @@ def test_a_job_of_its_own_name_must_not_hold_an_expression(tool_repo):
             "or permissions); remove ${{") in result.stderr
     # a job that holds nothing is never written: its name may hold it
     tool_repo.config({"jobs": {"d": job(name="D ${{ x }}", manual=False)}})
+    tool_repo.git("add", "-A")
     assert tool_repo.run("validate").returncode == 0
 
 

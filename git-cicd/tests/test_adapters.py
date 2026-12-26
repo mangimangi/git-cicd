@@ -526,6 +526,7 @@ def stand_in(repo, tmp_path_factory):
     step = {"on": ["open"], "branches": ["main"]}
     repo.config({"jobs": {"test": dict(step, steps=["ci/ok.sh"]),
                           "alone": dict(step, steps=["ci/ok.sh"])}})
+    repo.git("add", "-A")   # validate asks git for a job's steps
     repo.write("ci/pipeline.old", "x\n")
     return StandIn(repo, tmp_path_factory.mktemp("stand-in"))
 

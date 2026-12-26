@@ -14,6 +14,7 @@ def test_the_tool_runs_with_the_standard_library_alone(repo):
     repo.script("ci/test.sh")
     repo.config({"jobs": {"test": {"on": ["open"], "branches": ["**"],
                                    "steps": ["ci/test.sh"]}}})
+    repo.git("add", "-A")
     for args in (["validate"], ["generate"], ["verify"], ["--help"],
                  ["workspace", "list", "--help"]):
         result = subprocess.run([*alone, tool, *args], cwd=repo.path,

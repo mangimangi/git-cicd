@@ -104,7 +104,10 @@ def test_the_shipped_baselines_file_loads():
     assert baselines == {
         "released": dict.fromkeys(uc.TOOLS, "latest"),
         # git-docs has one release: nothing is behind the newest yet
+        # git-cicd goes back to "previous" once 0.33.1 is tagged: the file's
+        # description says why
         "previous": {**dict.fromkeys(uc.TOOLS, "previous"),
+                     "git-cicd": "latest",
                      "git-docs": "none"},
     }
 

@@ -328,12 +328,20 @@ def parse_changelog_config(config, subdir=None):
 
 # ── Version ─────────────────────────────────────────────────────────────────
 
+def read_text(path):
+    """The text of a file of the repository that is there."""
+    try:
+        return Path(path).read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        raise SemverError(f"{path} is not UTF-8 text") from None
+
+
 def read_version(version_file):
     """Read current version from version_file."""
     path = Path(version_file)
     if not path.exists():
         raise SemverError(f"Version file not found: {path}")
-    return common.version_text(path.read_text())[0]
+    return common.version_text(read_text(path))[0]
 
 
 def require_version(text):
@@ -393,8 +401,10 @@ def get_changed_files_between(base, head):
     Three-dot, as git-cicd computes a pull request's changed files: only what
     the change under test did, not what landed on the base since.
     """
-    result = run_git("diff", "--name-only", f"{base}...{head}")
-    return [f for f in result.stdout.strip().split("\n") if f]
+    files, why = common.git_names("diff", "--name-only", f"{base}...{head}")
+    if files is None:
+        raise SemverError(hide(f"git diff failed: {why}"))
+    return files
 
 
 def read_version_at(rev, version_file):
@@ -447,7 +457,7 @@ def apply_updates(updates, new_version):
             path.write_text(new_version + "\n")
             print(f"Updated {filepath} (file)")
         elif isinstance(action, list):
-            content = path.read_text()
+            content = read_text(path)
             for pattern in action:
                 if "=" in pattern:
                     # Backreference \1 ensures matching open/close quote is preserved
@@ -462,7 +472,7 @@ def apply_updates(updates, new_version):
                     regex = re.escape(pattern) + r"\d+\.\d+\.\d+"
                     replacement = pattern + new_version
                     content = re.sub(regex, replacement, content)
-            path.write_text(content)
+            path.write_text(content, encoding="utf-8")
             print(f"Updated {filepath} (patterns)")
 
 
@@ -490,13 +500,13 @@ def update_changelog(changelog_file, new_version, description=None,
     date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     entry = f"## [{new_version}] - {date}\n\n### Changed\n{commits_text}\n\n"
 
-    content = path.read_text()
+    content = read_text(path)
     idx = content.find("\n## [")
     if idx >= 0:
         content = content[: idx + 1] + entry + content[idx + 1 :]
     else:
         content += "\n" + entry
-    path.write_text(content)
+    path.write_text(content, encoding="utf-8")
     print(f"Updated {changelog_file}")
 
 
@@ -687,7 +697,7 @@ def load_labels(path=LABELS_FILE):
     p = Path(path)
     if not p.exists():
         return {"format": LABELS_FORMAT, "versions": {}}
-    return parse_labels(p.read_text(encoding="utf-8"), source=str(path))
+    return parse_labels(read_text(p), source=str(path))
 
 
 def _canonical_label(label):

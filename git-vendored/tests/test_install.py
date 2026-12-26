@@ -5,6 +5,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 from unittest.mock import patch, MagicMock
@@ -894,7 +895,7 @@ class TestPullRequestToken:
               pr_stderr=""):
         def side_effect(cmd, **kwargs):
             if cmd[:2] == ["git", "diff"] and "--name-only" in cmd:
-                return MagicMock(returncode=0, stdout="")
+                return MagicMock(returncode=0, stdout=b"")
             if cmd[:2] == ["git", "diff"]:
                 return MagicMock(returncode=1)
             if cmd[:3] == ["gh", "pr", "create"]:
@@ -1346,7 +1347,7 @@ class TestPullRequestWorkflowFiles:
                                  stdout="https://github.com/o/r.git\n")
             if cmd[:2] == ["git", "diff"] and "--name-only" in cmd:
                 return MagicMock(returncode=0,
-                                 stdout="\n".join(workflow_files) + "\n")
+                                 stdout="\0".join(workflow_files).encode())
             if cmd[:2] == ["git", "diff"]:
                 # --cached --quiet: 1 = something staged
                 other = not only_workflows
@@ -1815,7 +1816,7 @@ class TestPullRequestWriteToken:
             return MagicMock(returncode=0,
                              stdout="https://github.com/o/r.git\n")
         if cmd[:2] == ["git", "diff"] and "--name-only" in cmd:
-            return MagicMock(returncode=0, stdout="\n".join(WF_FILES) + "\n")
+            return MagicMock(returncode=0, stdout="\0".join(WF_FILES).encode())
         if cmd[:2] == ["git", "diff"]:
             return MagicMock(returncode=1)
         if cmd[:3] == ["gh", "pr", "create"]:
@@ -2068,3 +2069,28 @@ def test_a_registry_that_is_no_json_object(tmp_repo, capsys, text, why, argv):
 def test_a_package_name_is_the_whole_text():
     with pytest.raises(inst.AddressError):
         inst.parse_address("o/r:tool\n")
+
+
+def test_a_manifest_that_is_not_utf_8_ends_in_no_traceback(tmp_repo):
+    """A name keeps its bytes; a version or a commit is none that is known."""
+    manifests = tmp_repo / ".vendored/manifests"
+    manifests.mkdir()
+    for kind in ("files", "version", "commit"):
+        (manifests / f"tool.{kind}").write_bytes(b"x\xff\n")
+    assert inst.read_manifest("tool") == [os.fsdecode(b"x\xff")]
+    inst.write_manifest("tool", inst.read_manifest("tool"))
+    assert (manifests / "tool.files").read_bytes() == b"x\xff\n"
+    assert inst.read_manifest_version("tool") == "x\ufffd"
+    assert inst.read_manifest_commit("tool") == "x\ufffd"
+
+
+def test_a_staged_workflow_whose_name_git_quotes(tmp_repo):
+    subprocess.run(["git", "init", "-q"], check=True)
+    assert inst.staged_workflow_files() == []
+    names = [f"{inst.workflows_dirs()[0]}{name}"
+             for name in ('a "b" c.yml', "caf\u00e9.yml")]
+    for name in names:
+        Path(name).parent.mkdir(parents=True, exist_ok=True)
+        Path(name).write_text("on: push\n")
+    subprocess.run(["git", "add", "-A"], check=True)
+    assert inst.staged_workflow_files() == names

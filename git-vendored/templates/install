@@ -614,7 +614,7 @@ def read_manifest(vendor_name):
     manifest_path = os.path.join(MANIFESTS_DIR, f"{vendor_name}.files")
     if not os.path.isfile(manifest_path):
         return None
-    with open(manifest_path) as f:
+    with open(manifest_path, encoding="utf-8", errors="surrogateescape") as f:
         return [line.strip() for line in f if line.strip()]
 
 
@@ -622,7 +622,8 @@ def write_manifest(vendor_name, files):
     """Write a vendor's manifest file (one path per line)."""
     os.makedirs(MANIFESTS_DIR, exist_ok=True)
     manifest_path = os.path.join(MANIFESTS_DIR, f"{vendor_name}.files")
-    with open(manifest_path, "w") as f:
+    with open(manifest_path, "w", encoding="utf-8",
+              errors="surrogateescape") as f:
         for path in sorted(files):
             f.write(f"{path}\n")
 
@@ -631,7 +632,8 @@ def read_manifest_version(vendor_name):
     """Read a vendor's version from manifest storage."""
     version_path = os.path.join(MANIFESTS_DIR, f"{vendor_name}.version")
     if os.path.isfile(version_path):
-        return open(version_path).read().strip()
+        return open(version_path, encoding="utf-8",
+                    errors="replace").read().strip()
     return None
 
 
@@ -639,7 +641,8 @@ def read_manifest_commit(vendor_name):
     """Read the commit recorded for a vendor's installed version, or None."""
     commit_path = os.path.join(MANIFESTS_DIR, f"{vendor_name}.commit")
     if os.path.isfile(commit_path):
-        return open(commit_path).read().strip() or None
+        return open(commit_path, encoding="utf-8",
+                    errors="replace").read().strip() or None
     return None
 
 
@@ -1044,9 +1047,10 @@ def read_labels(url, token):
                     f"{fetched.stderr.strip()}", token)
             labels = {}  # no default branch, so no labels file
         else:
-            listed = common.git("-C", scratch, "ls-tree", "--name-only",
-                                "FETCH_HEAD", "--", LABELS_FILE, env=env)
-            if LABELS_FILE not in listed.stdout.split():
+            listed, _ = common.git_names(
+                "ls-tree", "--name-only", "FETCH_HEAD", "--", LABELS_FILE,
+                cwd=scratch, env=env)
+            if not listed:
                 labels = {}
             else:
                 shown = common.git("-C", scratch, "show",
@@ -2012,6 +2016,11 @@ def read_install_json(checkout, package, vendor):
             shipped = json.load(f)
     except (OSError, ValueError) as e:
         return None, [f"{path} cannot be read: {e}"]
+    # A field of the registry until 0.18, which older releases of a vendor
+    # still ship: ignored, so that they can be installed. The schema does not
+    # have it, since it does nothing in a new install.json.
+    if isinstance(shipped, dict) and isinstance(shipped.get("registry"), dict):
+        shipped["registry"].pop("protected", None)
     schema = install_schema()
     errors = schema_errors(shipped, schema, schema)
     if errors:
@@ -2834,13 +2843,9 @@ def _pr_metadata(results):
 
 def staged_workflow_files():
     """Return the staged workflow files (written or removed)."""
-    result = subprocess.run(
-        ["git", "diff", "--cached", "--name-only", "--no-renames", "--",
-         *workflows_dirs()],
-        capture_output=True, text=True,
-    )
-    out = result.stdout if isinstance(result.stdout, str) else ""
-    return sorted(line.strip() for line in out.splitlines() if line.strip())
+    files, _ = common.git_names("diff", "--cached", "--name-only",
+                                "--no-renames", "--", *workflows_dirs())
+    return sorted(files or [])
 
 
 def unstage_workflow_files():

@@ -42,6 +42,7 @@ def shared(repo):
     repo.install_tool()
     repo.write(SHARED, json.dumps({"jobs": {
         "nightly": NIGHTLY, "weekly": WEEKLY, "strict": STRICT}}) + "\n")
+    repo.git("add", "-A")   # validate asks git for a job's steps
     return repo
 
 
@@ -148,6 +149,7 @@ def test_medici_dev_line_validates_against_git_vendoreds_jobs(repo):
         "update-vendored-workspace": {
             "secrets": ["CICD_READ_TOKEN", "CICD_WRITE_TOKEN"],
             "on": []}}}]})
+    repo.git("add", "-A")
     result = repo.run("validate")
     assert result.returncode == 0, result.stderr
     narrowed = git_cicd.load_config(str(repo.path))["jobs"][
@@ -264,6 +266,7 @@ def test_weekly_update_vendored_line_against_git_vendoreds_jobs(repo):
     repo.install_tool()
     repo.config({"jobs": {}, "include": [{"path": installed, "jobs": {
         "update-vendored": WEEKLY_LINE}}]})
+    repo.git("add", "-A")
     result = repo.run("validate")
     assert result.returncode == 0, result.stderr
     taken = git_cicd.load_config(str(repo.path))["jobs"]["update-vendored"]

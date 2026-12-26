@@ -214,6 +214,18 @@ def test_nothing_a_process_prints_holds_a_token(form):
         assert left.lower() not in (result.stdout + result.stderr).lower()
 
 
+def test_a_name_the_output_cannot_hold_is_printed_escaped():
+    """The name of a file that is not UTF-8 ends no program in a traceback."""
+    result = subprocess.run(
+        [sys.executable, "-c", "import runpy, sys\n"
+         "common = runpy.run_path(sys.argv[1])\n"
+         "common['hide_output'](lambda text: text)\n"
+         "print('caf\\u00e9', 'x\\udcff')\n", str(COMMON)],
+        capture_output=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    assert (result.stdout, result.returncode) == (
+        "caf\u00e9 x\\udcff\n".encode(), 0)
+
+
 def test_a_hidden_stream_is_the_stream_otherwise():
     stream = io.StringIO()
     hidden = common.HiddenOutput(stream, lambda text: text.replace("t", "*"))

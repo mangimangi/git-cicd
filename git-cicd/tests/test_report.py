@@ -1207,6 +1207,7 @@ def test_counts_of_jobs(repo, total, words):
     repo.config({"jobs": {
         f"j{n}": {"on": ["open"], "branches": ["main"], "steps": ["ci/a.sh"]}
         for n in range(total)}})
+    repo.git("add", "-A")
     assert repo.run("validate").stdout == f"config ok: {words}\n"
 
     def verdict(state):

@@ -216,6 +216,15 @@ class TestValidateEndToEnd:
         assert "Result: PASS (7/7 checks passed)" in out
         assert _no_tmp_left(before)
 
+    def test_a_vendor_that_still_ships_registry_protected_passes(
+            self, vendor_repo, capsys):
+        repo = _vendor(vendor_repo, shipped=install_json(
+            *FILES, registry={"protected": [".vendored/pkg/tool/**"]}))
+        assert validate(repo.url) == 0
+        out = capsys.readouterr().out
+        assert "  [PASS] install.json matches its schema\n" in out
+        assert "protected" not in out
+
     @pytest.mark.parametrize("shipped,said", [
         ("{", ["install.json matches its schema -- install.json cannot be "
                "read"]),
