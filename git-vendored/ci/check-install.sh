@@ -1199,7 +1199,8 @@ PY
 #              vendor repository (make_suite) is served over loopback HTTP
 #              by proxy_server, which refuses the installer's own
 #              Authorization header. With GH_TOKEN, GITHUB_TOKEN and
-#              CICD_READ_TOKEN set to $PLACEHOLDER and git's credential
+#              CICD_READ_TOKEN set to $PLACEHOLDER, the config saying what
+#              host the proxy stands for, and git's credential
 #              helper (through GIT_CONFIG_*) giving the proxy's credential,
 #              `.vendored/install <url>:a` exits 0, says in one line that
 #              it reads <url> without the header, installs a 1.1.0 (its
@@ -1221,6 +1222,12 @@ case_refused_header() {
     done
     [ -s .git/proxy.port ] || fail "the stand-in git proxy did not start"
     url="http://127.0.0.1:$(cat .git/proxy.port)/vendor-suite.git"
+    # A token is offered to a host whose adapter is known: the repository says
+    # that its own, which the proxy stands for, is an instance of github.com.
+    git remote add origin "${url%/*}/self.git"
+    mkdir -p .vendored/configs
+    echo '{"host": "github.com"}' > .vendored/configs/git-vendored.json
+    commit "the host the proxy stands for"
     helper="!f() { echo username=$PROXY_USER; echo password=$PROXY_PASSWORD; }; f"
     status=0
     GH_TOKEN="$PLACEHOLDER" GITHUB_TOKEN="$PLACEHOLDER" \
