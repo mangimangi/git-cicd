@@ -23,6 +23,7 @@ On a pull request into `main` the job `test` runs `ci/test.sh`, an executable fi
 ## The first run
 
 ```bash
+git add .vendored ci                              # a run has only what git tracks, and validate asks
 .vendored/pkg/git-cicd/git-cicd validate          # the config, every error on its own line
 .vendored/pkg/git-cicd/git-cicd generate          # writes .github/workflows/git-cicd-*.yml
 git add .vendored .github ci && git commit -m "install git-cicd"

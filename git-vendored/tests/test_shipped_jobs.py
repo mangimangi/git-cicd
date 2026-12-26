@@ -51,7 +51,7 @@ def _jobs():
 
 def _scratch(tmp_path, jobs, include=INCLUDE):
     """A git repository with the shipped files installed as an install
-    leaves them and a config that includes jobs.json."""
+    leaves them, tracked, and a config that includes jobs.json."""
     repo = tmp_path / "repo"
     (repo / PKG).mkdir(parents=True)
     (repo / ".vendored" / "configs").mkdir(parents=True)
@@ -62,7 +62,8 @@ def _scratch(tmp_path, jobs, include=INCLUDE):
     (repo / ".vendored" / "configs" / "git-cicd.json").write_text(json.dumps(
         {"jobs": {}, "include": include}))
     env = with_coverage_env({**os.environ, **GIT_ISOLATION_ENV})
-    subprocess.run(["git", "init", "-q", str(repo)], check=True, env=env)
+    for args in (["init", "-q"], ["add", "-A"]):
+        subprocess.run(["git", *args], cwd=repo, check=True, env=env)
     return repo
 
 
