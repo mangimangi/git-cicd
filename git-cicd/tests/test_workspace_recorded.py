@@ -23,7 +23,7 @@ import json
 import pytest
 
 import git_cicd
-from tests.conftest import ROOT, github_host, source_git
+from tests.conftest import ROOT, answering, answering_query, github_facts, source_git
 
 FIXTURES = ROOT / "tests" / "fixtures" / "workspace"
 
@@ -46,23 +46,34 @@ def recorded(key):
         text = text.replace(old, new)
     host = "git.example.org"
     return text.replace(f"no host adapter for {host}",
-                        git_cicd.no_host_adapter(host))
+                        git_cicd.ADAPTERS["host"].missing(host))
+
+
+class Reader:
+    """github_facts as world.build sees a reader: it puts its two functions, of
+    an address and headers, in place."""
+    _GITHUB_CLIENTS = github_facts._GITHUB_CLIENTS
+
+    def __setattr__(self, name, value):
+        setattr(github_facts, name, {
+            "github_transport": answering, "github_query": answering_query,
+        }[name](value))
 
 
 @pytest.fixture(scope="module")
 def outputs(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("recorded")
-    real_transport = github_host.github_transport
-    real_query = github_host.github_query
+    real_transport = github_facts.github_transport
+    real_query = github_facts.github_query
     try:
         return world.build(
             git_cicd, tmp,
             ["workspace", "check", "--file", world.NAMES["file"][1]],
-            "CICD_READ_TOKEN", world.NAMES["file"][1], github_host)
+            "CICD_READ_TOKEN", world.NAMES["file"][1], Reader())
     finally:
-        github_host.github_transport = real_transport
-        github_host.github_query = real_query
-        github_host._GITHUB_CLIENTS.clear()
+        github_facts.github_transport = real_transport
+        github_facts.github_query = real_query
+        github_facts._GITHUB_CLIENTS.clear()
 
 
 @pytest.mark.parametrize("key", ["text", "json", "error", "error.json"])

@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import install_json
+from conftest import on_a_host, install_json
 
 INSTALL = Path(__file__).resolve().parent.parent / "templates" / "install"
 
@@ -63,6 +63,7 @@ def adopter(tmp_path, monkeypatch):
     git("init", "-q", "--bare", str(tmp_path / "origin.git"))
     git("remote", "add", "origin", str(tmp_path / "origin.git"))
     (path / "README").write_text("adopter\n")
+    on_a_host(path)
     git("add", "-A")
     git("commit", "-q", "-m", "base")
     git("push", "-q", "origin", "plan/x")

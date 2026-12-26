@@ -19,7 +19,7 @@ from tests.conftest import git, git_docs
 
 TOKEN = "ghp_secret-token-value"
 BASIC = base64.b64encode(f"x-access-token:{TOKEN}".encode()).decode()
-URL = "https://host.example/acme/this.git"
+URL = "https://github.com/acme/this.git"
 
 
 def write_config(repo, **docs):

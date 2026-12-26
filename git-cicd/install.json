@@ -14,8 +14,12 @@
       "to": ".vendored/pkg/git-cicd/runners"
     },
     {
-      "from": "hosts",
+      "from": "../shared/hosts",
       "to": ".vendored/pkg/git-cicd/hosts"
+    },
+    {
+      "from": "facts",
+      "to": ".vendored/pkg/git-cicd/facts"
     },
     {
       "from": "templates/jobs.json",

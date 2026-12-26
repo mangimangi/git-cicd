@@ -71,10 +71,18 @@ def installed_files(package, ref):
             source[f"git-cicd/{templates}/{name}.yml"] = \
                 f"{templates}/{name}.yml"
         if split:
-            for name in ("runners/github-actions.py", "hosts/github.com.py"):
-                source[f"git-cicd/{name}"] = name
+            source["git-cicd/runners/github-actions.py"] = \
+                "runners/github-actions.py"
+        if split and ref is not None:   # the host's is shared since 0.31.0
+            source["git-cicd/hosts/github.com.py"] = "hosts/github.com.py"
     if ref is None:  # the helpers the tools load, since 0.30.0 and its like
         source["shared/common.py"] = "common.py"
+        source["shared/hosts/github.com.py"] = "hosts/github.com.py"
+        if package == "git-cicd":
+            source["git-cicd/facts/github.com.py"] = "facts/github.com.py"
+        else:
+            source["shared/runners/github-actions.py"] = \
+                "runners/github-actions.py"
     files = {}
     for path, dest in source.items():
         if ref is None:

@@ -482,6 +482,8 @@ def test_the_report_joins_the_separate_results(scratch, run, tmp_path):
     change, outputs, decisions = run
     results = tmp_path / "results"
     results_of(scratch, change, json.loads(outputs["own"]), results)
+    # the host whose status the verdict's text is for
+    scratch.git("remote", "add", "origin", "https://github.com/acme/repo")
     summary, verdict = tmp_path / "summary.md", tmp_path / "verdict"
     result = scratch.run(
         "report", f"--decisions={decisions}", f"--results={results}",

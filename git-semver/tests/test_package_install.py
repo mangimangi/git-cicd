@@ -35,6 +35,9 @@ FILES = {f"{PKG}/git-semver": "git-semver",
          f"{PKG}/git-host.requires.json": "git-host.requires.json",
          f"{PKG}/jobs.json": "templates/jobs.json",
          f"{PKG}/common.py": "../shared/common.py",
+         f"{PKG}/hosts/github.com.py": "../shared/hosts/github.com.py",
+         f"{PKG}/runners/github-actions.py":
+             "../shared/runners/github-actions.py",
          ".vendored/manifests/git-semver.schema": "templates/config.schema"}
 
 
@@ -60,7 +63,7 @@ def world(tmp_path, monkeypatch):
     suite.mkdir()
     _git(suite, "init", "-q", "-b", "main")
     listed = _git(REPO_ROOT, "ls-files", "-z", "-co", "--exclude-standard",
-                  "--", PACKAGE, "shared/common.py")
+                  "--", PACKAGE, "shared/")
     for rel in filter(None, listed.split("\0")):
         source = REPO_ROOT / rel
         if source.is_file():

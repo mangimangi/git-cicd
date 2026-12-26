@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.18.0] - 2026-12-26
+
+### Changed
+- What is particular to a host and to a runner is in files of their own, `hosts/github.com.py` and `runners/github-actions.py` under `.vendored/pkg/git-vendored/`, which `install`, `remove`, `check` and the job `update-vendored-workspace` load. A command that misses one ends with one line that names it and exit code 2; an installer from a checkout of its repository repairs it. An update from 0.17.1 brings them in one run (gcd-7d65)
+- No host stands in for another. `install --pr` and `remove --pr` in a repository whose host has no adapter, or whose `origin` names no host, are refused before anything changes (exit code 2), and a private vendor on such a host is not read, since the form of a token there is not known; each names the file that is missing (gcd-7d65)
+- `install --pr` commits as whoever git has configured in the repository, as `remove --pr` does. It wrote the host's bot into the repository's config whoever was there (gcd-7d65)
+
+### Added
+- `host` in the config: what the repository's own host is an instance of, by the name of an adapter, for a repository on an instance of its own of a known platform ([config.schema](templates/config.schema#/properties/host)) (gcd-7d65)
+
+### Fixed
+- The run's own token, or `GH_TOKEN`, was sent to the host of every public vendor, whichever it was. It goes to its own host only (gcd-7d65)
+- Without `gh` on the machine, `install --pr` ended in a Python traceback after it had pushed its branch. It says so, and how to open the pull request by hand (gcd-7d65)
+
 ## [0.17.1] - 2026-12-26
 
 ### Fixed

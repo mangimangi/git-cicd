@@ -47,6 +47,7 @@ import pytest
 # installed under this repository's .vendored/ unmarked fails.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ci" / "pytest-plugins"))
 import installed_tools  # noqa: E402, F401 - first, to see what is read below
+import adapter_cases  # noqa: E402
 pytest_plugins = ["installed_tools"]
 
 TOKEN_ENV_VARS = ("CICD_WRITE_TOKEN", "CICD_READ_TOKEN", "VENDOR_PAT",
@@ -92,9 +93,39 @@ def _no_ambient_tokens(monkeypatch):
         refused = getattr(module, "_HEADER_REFUSED", None)
         if isinstance(refused, set):
             refused.clear()
+    _file_vendors_have_a_host(monkeypatch)
     # git may only read local repositories: a test that would reach a real
     # host (an owner/repo shorthand means github.com) fails instead.
     monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
+
+
+def _file_vendors_have_a_host(monkeypatch):
+    """The suite's vendors and origins are local repositories, or behind a
+    server on this machine. They stand for ones on github.com: in every loaded
+    copy of the installer an address is taken as if the repository's config
+    stated that for its host. on_a_host does the same for one that is run as a
+    process. A test of a host without an adapter, or of an address without a
+    host, asks for the fixture `hosts_as_they_are`."""
+    for module in list(_LOADED_SCRIPTS) + list(sys.modules.values()):
+        common = getattr(module, "common", None)
+        real = getattr(common, "stated_host", None)
+        if callable(real) and getattr(module, "OWN_CONFIG", None):
+            real = getattr(real, "real", real)
+
+            def stated(root, config, address, real=real):
+                return real(root, config, address) or "github.com"
+            stated.real = real
+            monkeypatch.setattr(common, "stated_host", stated)
+
+
+@pytest.fixture
+def hosts_as_they_are(monkeypatch):
+    """A host is what the address and the config say, as outside the tests."""
+    for module in list(_LOADED_SCRIPTS):
+        common = getattr(module, "common", None)
+        real = getattr(getattr(common, "stated_host", None), "real", None)
+        if real:
+            monkeypatch.setattr(common, "stated_host", real)
 
 
 @pytest.fixture(autouse=True)
@@ -134,6 +165,19 @@ def _popen_init(self, *args, **kwargs):
 
 
 subprocess.Popen.__init__ = _popen_init
+
+
+def on_a_host(path, server=None):
+    """State in the repository at `path` that its own host is an instance of
+    github.com, for an installer that is run as a process: for the addresses
+    without a host, as its origin is, or for the ones at `server`, which its
+    origin then is."""
+    config = Path(path) / ".vendored/configs/git-vendored.json"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text('{"host": "github.com"}\n')
+    if server:
+        subprocess.run(["git", "-C", str(path), "remote", "add", "origin",
+                        f"{server}/own.git"], check=True)
 
 
 # ── Local git repositories used as vendors ────────────────────────────────
@@ -267,18 +311,16 @@ GIT_VENDORED_FILES = ("install.json", "git-host.requires.json", "VERSION",
 
 
 def install_common(repository):
-    """Put the shared helpers where git-vendored's install puts them, for a
+    """Put the shared helpers and the adapters where git-vendored's install puts them, for a
     test that copies single commands into a repository."""
     package = repository / ".vendored/pkg/git-vendored"
-    package.mkdir(parents=True, exist_ok=True)
-    shutil.copy(REPO_ROOT / "shared/common.py", package)
+    adapter_cases.copy_shared(package)
 
 
 def copy_git_vendored(dest):
     """This checkout's git-vendored, as a repository holds it, at `dest`,
-    with the shared helpers beside it."""
-    (dest.parent / "shared").mkdir(parents=True, exist_ok=True)
-    shutil.copy(REPO_ROOT / "shared/common.py", dest.parent / "shared")
+    with shared/ beside it."""
+    adapter_cases.copy_shared(dest.parent / "shared")
     shutil.rmtree(dest, ignore_errors=True)
     dest.mkdir(parents=True)
     for name in GIT_VENDORED_FILES:

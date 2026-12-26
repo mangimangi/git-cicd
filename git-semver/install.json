@@ -10,6 +10,14 @@
       "to": ".vendored/pkg/git-semver/common.py"
     },
     {
+      "from": "../shared/hosts",
+      "to": ".vendored/pkg/git-semver/hosts"
+    },
+    {
+      "from": "../shared/runners",
+      "to": ".vendored/pkg/git-semver/runners"
+    },
+    {
       "from": "templates/jobs.json",
       "to": ".vendored/pkg/git-semver/jobs.json"
     },

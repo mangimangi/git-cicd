@@ -21,7 +21,8 @@ def programs():
     """{path: its syntax tree} of the Python programs and adapters."""
     found = {}
     for directory in ("ci", *PACKAGES, *(f"{p}/templates" for p in PACKAGES),
-                      "git-cicd/runners", "git-cicd/hosts"):
+                      "git-cicd/runners", "git-cicd/facts", "shared/hosts",
+                      "shared/runners"):
         for path in sorted((REPO_ROOT / directory).glob("*")):
             if path.is_file() and (path.suffix == ".py" or path.read_bytes()
                                    .startswith(b"#!/usr/bin/env python3\n")):
@@ -45,12 +46,6 @@ def test_the_loader_is_the_same_in_every_program_that_has_one():
     assert len(set(LOADERS.values())) == 1
 
 
-# The host pieces that two programs have the same: they stay in the programs
-# until the hosts have a shared place of their own.
-HOST = {"github_annotation", "github_credentials", "github_identity",
-        "github_in_run", "github_tokens"}
-
-
 def test_no_helper_is_written_twice():
     """A function or class with the same body in two programs belongs in
     shared/common.py, and nothing that is there is in a program."""
@@ -68,14 +63,19 @@ def test_no_helper_is_written_twice():
                        *map(ast.dump, body))
                 written.setdefault(key, []).append((path, node.name))
     twice = {places[0][1] for places in written.values() if len(places) > 1}
-    assert twice - HOST == {"load_common"}
+    assert twice == {"load_common"}
 
 
 @pytest.mark.parametrize("package", PACKAGES)
 def test_every_package_installs_its_copy(package):
-    entry, = [f for f in MANIFESTS[package] if "shared" in f["from"]]
-    assert entry == {"from": "../shared/common.py",
-                     "to": f".vendored/pkg/{package}/common.py"}
+    """And the adapters it loads: the directories, so that a new host or
+    runner is a file there and no change of a manifest."""
+    kinds = {"git-cicd": ["hosts"], "git-docs": ["hosts"],
+             "git-semver": ["hosts", "runners"],
+             "git-vendored": ["hosts", "runners"]}[package]
+    assert [f for f in MANIFESTS[package] if "shared" in f["from"]] == [
+        {"from": f"../shared/{name}", "to": f".vendored/pkg/{package}/{name}"}
+        for name in ("common.py", *kinds)]
 
 
 def lay_out(root, program):

@@ -60,6 +60,7 @@
       "summary": "Installs, updates, removes and protects the vendored tools under .vendored/.",
       "version_file": "git-vendored/VERSION",
       "schemas": [
+        "git-vendored/templates/config.schema",
         "git-vendored/templates/install.schema"
       ],
       "commands": [

@@ -9,7 +9,8 @@ import urllib.error
 import pytest
 
 import git_cicd
-from tests.conftest import ROOT, github_host, source_git
+from tests.conftest import (ROOT, answering, answering_query, github_facts,
+                            github_host, source_git)
 
 FIXTURES = ROOT / "tests" / "fixtures" / "github"
 BASE = "https://api.github.com/repos/owner/repo-a"
@@ -80,32 +81,34 @@ class FakeAPI:
 @pytest.fixture
 def api(monkeypatch):
     fake = FakeAPI()
-    monkeypatch.setattr(github_host, "github_transport", fake)
-    monkeypatch.setattr(github_host, "github_query", fake.query)
-    monkeypatch.setattr(github_host, "_GITHUB_CLIENTS", {})
+    monkeypatch.setattr(github_facts, "github_transport", answering(fake))
+    monkeypatch.setattr(github_facts, "github_query",
+                        answering_query(fake.query))
+    monkeypatch.setattr(github_facts, "_GITHUB_CLIENTS", {})
     return fake
 
 
 def read(fact, scope=None, repository=REPO):
     """The fact as the core reads it: its value, or Unknown."""
-    return git_cicd.read_fact(github_host.ADAPTER, repository, fact, scope)
+    return git_cicd.read_fact(github_facts.ADAPTER, repository, fact, scope)
 
 
 # ── Shape ───────────────────────────────────────────────────────────────────
 
 class TestShape:
     def test_one_function_per_fact(self):
-        assert set(github_host.GITHUB_FACTS) == set(git_cicd.FACTS)
-        assert all(callable(f) for f in github_host.GITHUB_FACTS.values())
+        assert set(github_facts.GITHUB_FACTS) == set(git_cicd.FACTS)
+        assert all(callable(f) for f in github_facts.GITHUB_FACTS.values())
 
     def test_registered_for_its_host_only(self):
-        assert git_cicd.installed_adapters("host") == ["github.com"]
-        adapter = github_host.ADAPTER
-        assert git_cicd.adapter_for(URL) is adapter
-        assert git_cicd.adapter_for("git@github.com:owner/repo-a.git") is \
+        for kind in ("host", "facts"):
+            assert git_cicd.ADAPTERS[kind].names() == ["github.com"]
+        adapter = github_facts.ADAPTER
+        assert git_cicd.facts_file(URL) is adapter
+        assert git_cicd.facts_file("git@github.com:owner/repo-a.git") is \
             adapter
-        assert git_cicd.adapter_for("https://git.example/o/r") == \
-            git_cicd.Unknown(git_cicd.no_host_adapter("git.example"))
+        assert git_cicd.facts_file("https://git.example/o/r") == \
+            git_cicd.Unknown(git_cicd.ADAPTERS["host"].missing("git.example"))
 
     @pytest.mark.parametrize("url,path", [
         ("https://github.com/owner/repo-a", "owner/repo-a"),
@@ -154,8 +157,8 @@ class TestRepositoryFacts:
         assert read("repository.license") == "MIT"
         # from the repository's own metadata, and nothing else
         assert [u for u, _ in api.requests] == [BASE]
-        assert github_host.GITHUB_NEEDS["repository.license"] == \
-            github_host.GITHUB_NEEDS["repository.visibility"]
+        assert github_facts.GITHUB_NEEDS["repository.license"] == \
+            github_facts.GITHUB_NEEDS["repository.visibility"]
 
     @pytest.mark.parametrize("answer,value", [
         ({"key": "apache-2.0", "name": "Apache License 2.0",
@@ -192,7 +195,7 @@ class TestRepositoryFacts:
         assert self.site() == (True, "docs")
         # the site's own answer is enough, and is read once
         assert [u for u, _ in api.requests] == [f"{BASE}/pages"]
-        assert {github_host.GITHUB_NEEDS[f] for f in self.SITE} == \
+        assert {github_facts.GITHUB_NEEDS[f] for f in self.SITE} == \
             {"Pages: read"}
 
     @pytest.mark.parametrize("change,branch", [
@@ -308,7 +311,7 @@ class TestCIAndSecrets:
         api.routes["/actions/permissions/workflow"] = {
             "default_workflow_permissions": "read",
             "can_approve_pull_request_reviews": False}
-        github_host._GITHUB_CLIENTS.clear()
+        github_facts._GITHUB_CLIENTS.clear()
         assert read("ci.may_open_change_requests") is False
 
     def test_ci_may_open_change_requests_missing(self, api):
@@ -584,7 +587,7 @@ class TestUnknown:
                             else "not_found")
         got = read(fact, scope)
         assert isinstance(got, git_cicd.Unknown), got
-        need = github_host.GITHUB_NEEDS[fact]
+        need = github_facts.GITHUB_NEEDS[fact]
         assert f"(HTTP {status}): it needs {need}" in got.reason
 
     def test_organization_secrets_refused(self, api):
@@ -758,12 +761,12 @@ class TestMergeSettings:
         assert "bad ***" in got.reason
         assert TOKEN not in got.reason
         readonly.routes[""] = (403, {"message": f"bad {TOKEN}"})
-        github_host._GITHUB_CLIENTS.clear()
+        github_facts._GITHUB_CLIENTS.clear()
         assert TOKEN not in read("merge.methods").reason
 
     def test_they_need_what_every_token_has(self):
         for fact in MERGE_FACTS:
-            assert github_host.GITHUB_NEEDS[fact] == "Metadata: read"
+            assert github_facts.GITHUB_NEEDS[fact] == "Metadata: read"
 
     def test_the_request_through_the_one_boundary(self, monkeypatch):
         """The real github_query: one POST of the fixed query to /graphql
@@ -778,7 +781,7 @@ class TestMergeSettings:
 
         monkeypatch.setenv("CICD_READ_TOKEN", TOKEN)
         monkeypatch.setattr(github_host, "http_send", send)
-        monkeypatch.setattr(github_host, "_GITHUB_CLIENTS", {})
+        monkeypatch.setattr(github_facts, "_GITHUB_CLIENTS", {})
         for fact in MERGE_FACTS:
             assert read(fact) == MERGE_FACTS[fact]
         assert [(m, u) for m, u, _, _ in sent] == [
@@ -838,12 +841,12 @@ class TestTokenAndReadOnly:
                                              {}, io.BytesIO(body))
             return Response(body)
 
-        monkeypatch.setattr(git_cicd.urllib.request, "urlopen", urlopen)
-        monkeypatch.setattr(github_host, "_GITHUB_CLIENTS", {})
+        monkeypatch.setattr(github_host.urllib.request, "urlopen", urlopen)
+        monkeypatch.setattr(github_facts, "_GITHUB_CLIENTS", {})
         for fact, (path, scope) in SETTINGS.items():
             read(fact, scope)
         fake.routes[""] = (403, "forbidden")
-        monkeypatch.setattr(github_host, "_GITHUB_CLIENTS", {})
+        monkeypatch.setattr(github_facts, "_GITHUB_CLIENTS", {})
         assert isinstance(read("repository.visibility"), git_cicd.Unknown)
         assert methods and set(methods) == {"GET"}
 
@@ -906,4 +909,4 @@ class TestCheckEndToEnd:
         assert git_cicd.main(["workspace", "check", "--json"]) == 3
         data = json.loads(capsys.readouterr().out)
         assert data["repositories"][0]["results"][0]["reason"] == \
-            git_cicd.no_host_adapter("git.example")
+            git_cicd.ADAPTERS["host"].missing("git.example")

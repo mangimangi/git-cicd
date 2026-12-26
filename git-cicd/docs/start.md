@@ -23,7 +23,8 @@ also needs Contents: read there. A job's script holds the token only when the jo
 new. No token is printed.
 
 GitHub (`github.com`) is the one host `start` knows; for any other it says `no host adapter for <host>`, with
-the file that would be one ([how a host is added](platforms.md#adding-a-runner-or-a-host)).
+the file that would be one ([how a host is added](platforms.md#adding-a-runner-or-a-host)), unless this repository's config
+says that its own host, which the address is on, [is an instance of GitHub](platforms.md#how-one-is-found).
 
 ## Who may start one
 

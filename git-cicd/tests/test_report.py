@@ -14,6 +14,7 @@ MISMATCH = (False, "diff")
 
 @pytest.fixture
 def config(repo):
+    repo.git("remote", "add", "origin", "https://github.com/acme/repo")
     for name in ("ci/setup.sh", "ci/test.sh", "ci/cov.sh", "ci/lint.sh",
                  "ci/docs.sh"):
         repo.script(name)
@@ -604,6 +605,7 @@ def test_rows_and_step_lines_title_case_default_and_written_name(
 
 @pytest.fixture
 def cron_config(repo):
+    repo.git("remote", "add", "origin", "https://github.com/acme/repo")
     for name in ("ci/a.sh", "ci/b.sh"):
         repo.script(name)
     repo.config({"jobs": {

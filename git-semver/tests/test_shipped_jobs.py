@@ -17,6 +17,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import adapter_cases
 import pytest
 
 PACKAGE = Path(__file__).resolve().parent.parent       # git-semver/
@@ -53,10 +54,10 @@ class Scratch:
         path.mkdir()
         _git(path, "init", "-q", "-b", "main")
         tool_dir = path / ".vendored" / "pkg" / "git-cicd"
-        for adapters in ("runners", "hosts"):
+        for adapters in ("runners", "facts"):
             shutil.copytree(GIT_CICD / adapters, tool_dir / adapters)
         shutil.copy2(GIT_CICD / "git-cicd", tool_dir / "git-cicd")
-        shutil.copy2(GIT_CICD.parent / "shared" / "common.py", tool_dir)
+        adapter_cases.copy_shared(tool_dir, "hosts")
         self.tool = tool_dir / "git-cicd"
         stub = path / ".vendored" / "pkg" / "git-semver" / "git-semver"
         stub.parent.mkdir(parents=True, exist_ok=True)

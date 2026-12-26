@@ -15,7 +15,8 @@
 # and listing the files opened in the checkout, and by reading the tests for
 # what a trace does not show: `git show`/`git archive`, exists/access checks):
 #
-#   all five      shared/common.py, which the programs load;
+#   all five      shared/common.py, hosts/ and runners/, which the programs
+#                 load, and shared/tests/stand_ins/;
 #                 .vendored/configs/ and the installed jobs.json files of
 #                 git-vendored and git-semver with the scripts they name (the
 #                 config is loaded and validated), and ci/setup.sh, ci/test.sh
@@ -27,7 +28,7 @@
 #                 (test_documents); all of .vendored/ (test_own_jobs archives
 #                 it, test_install installs with it); .github/workflows/ (the
 #                 committed workflows are what generate writes)
-#   git-vendored  git-cicd/git-cicd, git-cicd/runners/ and git-cicd/hosts/
+#   git-vendored  git-cicd/git-cicd, git-cicd/runners/ and git-cicd/facts/
 #                 (test_shipped_jobs runs the shipped jobs through them);
 #                 .vendored/install (test_owner_tools_automerge);
 #                 ci/check-vendored.sh (its bats)

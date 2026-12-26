@@ -1,4 +1,4 @@
-"""Shared fixtures for the tests of shared/common.py."""
+"""Shared fixtures for the tests of what the tools share."""
 
 import os
 import sys
@@ -17,6 +17,7 @@ import installed_tools  # noqa: E402, F401 - first, to see what is read below
 pytest_plugins = ["installed_tools"]
 
 common = types.ModuleType("common")
+common.__file__ = str(COMMON)
 exec(compile(COMMON.read_text(), str(COMMON), "exec"), common.__dict__)
 
 # The token names no test may read from the caller's environment. ci/test.sh

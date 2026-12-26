@@ -45,7 +45,6 @@ import sys
 import tempfile
 import time
 import types
-import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -114,7 +113,8 @@ TRIGGERS = ("open", "merge", "cron")
 DEFAULT_MAX_PARALLEL = 3
 
 TOP_LEVEL_FIELDS = ("jobs", "needs_nothing", "max_parallel",
-                    "runner_jobs", "repository", "manual_role", "include", "runner")
+                    "runner_jobs", "repository", "manual_role", "include",
+                    "runner", "host")
 # An include line (`include`: an array of these): a file in the repository
 # and the jobs taken from it, each with the most it may ask for (its limit).
 INCLUDE_FIELDS = ("path", "jobs")
@@ -168,15 +168,24 @@ def default_title(name):
 # ── Adapters: the runner and the host ───────────────────────────────────────
 #
 # The runner runs the jobs; the host is where the repository lives. All that
-# is particular to one of them is in its adapter, a file beside this one:
-# runners/<name>.py, or hosts/<name>.py with the host's name in a repository's
-# address as its own. This file, the core, names none, and calls only the
-# functions of INTERFACE, which the file gives as ADAPTER, a mapping from their
-# names. An adapter uses nothing of the core but what it is given.
-# docs/platforms.md says how to add one.
+# is particular to one of them is in its adapter, a file by its name:
+#
+#   runners/<name>.py   beside this file: the runner
+#   hosts/<host>.py     beside common.py: the host, by its name in a
+#                       repository's address. Every tool of this repository
+#                       takes the same file, and each says what it needs of it
+#   facts/<host>.py     beside this file: how that host's settings are read,
+#                       which this tool alone does. It is given the functions
+#                       of the host's adapter, as `access`
+#
+# This file, the core, names none, and calls only the functions of INTERFACE,
+# which the file gives as ADAPTER, a mapping from their names. An adapter uses
+# nothing of the core but what it is given. docs/platforms.md says how to add
+# one.
 
 # The interface: for each kind of adapter, what each function is given and
-# returns. load_adapter refuses a file that provides anything else.
+# returns. A file that lacks one is refused, by the function's name. A runner's
+# or a facts file, which only this tool has, may have no other either.
 INTERFACE = {
     "runner": {
         "check_field":
@@ -239,6 +248,44 @@ INTERFACE = {
             "manual_file, a branch, the inputs and a token (its variable's "
             "name, its value), starts a manual run; returns (the address to "
             "watch or None, None), or (None, why it did not start)",
+        "status":
+            "given whether the verdict passed (None: it is still to come), "
+            "its line and the failed jobs, returns (state, description) as "
+            "the host takes them",
+        "credentials":
+            "given a token's value, returns the user:password git sends",
+        "tokens":
+            "given nothing, returns the values of the tokens the host's own CI "
+            "and command line keep in the environment, to keep them out of "
+            "what is printed",
+        "read":
+            "given the repository's path on the host, what to read of it and "
+            "a token (name, value), returns (the answer, None), or (None, why "
+            "there is none)",
+        "set_status":
+            "given the repository's path, a commit, the status's name, state, "
+            "description and link, and a token, sets it; returns None, or why "
+            "it was not set",
+        "has_request":
+            "given the repository's path, a commit and a token, returns "
+            "(whether an open pull request has the commit as its head, None), "
+            "or (None, why that is unknown)",
+        "role":
+            "given the repository's path, a person and a token, returns "
+            "(their role there, None), or (None, why it is unknown)",
+        "request":
+            "given a method, a path of the host's API, a token's value and "
+            "what to send or None, returns (HTTP status, text), or (None, why "
+            "the host could not be reached); for the facts file",
+        "refusal":
+            "given the status and text of an answer that is no success, "
+            "returns (the host's message, the whole in words); for the facts "
+            "file",
+        "repository_path":
+            "given a repository's address, returns its path on the host, or "
+            "None when it names no repository; for the facts file",
+    },
+    "facts": {
         "read_fact":
             "given a repository's address, a fact of the workspace "
             "vocabulary, its scope, a token (name, value) and a function "
@@ -248,131 +295,45 @@ INTERFACE = {
             "given nothing, returns how read_fact reads the host, for a "
             "reader: (what holds for every fact, {fact: (what is read and "
             "how it maps, the permission the token needs)}), in Markdown",
-        "status":
-            "given whether the verdict passed (None: it is still to come), "
-            "its line and the failed jobs, returns (state, description) as "
-            "the host takes them",
-        "credentials":
-            "given a token's value, returns the user:password git sends",
-        "read":
-            "given the repository's path on the host, what to read of it and "
-            "a token (name, value), returns (the answer, None), or (None, why "
-            "there is none)",
-        "set_status":
-            "given the repository's path, a commit, the status's name, state, "
-            "description and link, and a token, sets it; returns None, or why "
-            "it was not set",
-        "open_request":
-            "given the repository's path, a commit and a token, returns "
-            "(whether an open pull request has the commit as its head, None), "
-            "or (None, why that is unknown)",
-        "role":
-            "given the repository's path, a person and a token, returns "
-            "(their role there, None), or (None, why it is unknown)",
     },
 }
 
-_ADAPTER_MODULES = {}   # (kind, name) -> the adapter's file, loaded
-
-
-def adapter_directory(kind):
-    """Where the adapters of a kind are: beside this file, in an install and
-    in a source checkout alike."""
-    return os.path.join(os.path.dirname(os.path.realpath(__file__)),
-                        f"{kind}s")
-
-
-def installed_adapters(kind):
-    """The names of the adapters of a kind that are installed, sorted."""
-    try:
-        entries = os.listdir(adapter_directory(kind))
-    except OSError:
-        return []
-    return sorted(e[:-3] for e in entries if e.endswith(".py"))
-
-
-def load_adapter(kind, name):
-    """The adapter `name` of a kind (runner, host): the ADAPTER of its file,
-    which must provide the functions of INTERFACE and no other. The file is
-    run once, from its text, so no bytecode is written into the repository.
-    It is given one function, `hide`, for a text it cuts short: a token has
-    to be out of it before the cut, which could leave a part of one."""
-    if (kind, name) in _ADAPTER_MODULES:
-        return _ADAPTER_MODULES[kind, name].ADAPTER
-    installed = installed_adapters(kind)
-    if name not in installed:
-        raise UsageError(f"no {kind} adapter {name!r} is installed in "
-                         f"{adapter_directory(kind)} (installed: {', '.join(installed) or 'none'})")
-    path = os.path.join(adapter_directory(kind), f"{name}.py")
-    module = types.ModuleType(name)
-    module.__file__ = path
-    module.hide = hide
-    try:
-        with open(path, encoding="utf-8") as f:
-            exec(compile(f.read(), path, "exec"), module.__dict__)
-    except Exception as e:  # whatever is wrong with the file, in one line
-        why = " ".join(str(e).split())
-        raise UsageError(f"the {kind} adapter {path} cannot be loaded: "
-                         f"{type(e).__name__}: {why}") from None
-    given = getattr(module, "ADAPTER", None)
-    if not isinstance(given, dict):
-        raise UsageError(f"the {kind} adapter {path} has no mapping ADAPTER")
-    wrong = [f"lacks {f}" for f in INTERFACE[kind] if f not in given]
-    wrong += [f"has {f}, which the interface does not name" for f in given
-              if f not in INTERFACE[kind]]
-    wrong += [f"has {f}, which is not a function" for f, value in given.items()
-              if f in INTERFACE[kind] and not callable(value)]
-    if wrong:
-        raise UsageError(f"the {kind} adapter {path} {'; '.join(wrong)}")
-    _ADAPTER_MODULES[kind, name] = module
-    return given
+HERE = os.path.dirname(os.path.realpath(__file__))
+ADAPTERS = {
+    kind: common.Adapters(
+        kind, INTERFACE[kind], lambda text, *tokens: hide(text, *tokens),
+        directory=directory and os.path.join(HERE, directory),
+        exact=directory is not None)
+    for kind, directory in (("runner", "runners"), ("host", None),
+                            ("facts", "facts"))}
 
 
 def runner_adapter():
     """The adapter of the runner in use: the one that is installed. Nothing
     in a repository says which of several it would be, so several are
     refused."""
-    for kind, name in _ADAPTER_MODULES:
-        if kind == "runner":    # a job may have replaced the files since
-            return load_adapter(kind, name)
-    names = installed_adapters("runner")
+    runners = ADAPTERS["runner"]
+    # a job may have replaced the files since one was loaded
+    names = [name for name, _ in runners.modules] or runners.names()
     if len(names) != 1:
         raise UsageError("one runner adapter must be installed in "
-                         f"{adapter_directory('runner')} (installed: "
+                         f"{runners.directory} (installed: "
                          f"{', '.join(names) or 'none'})")
-    return load_adapter("runner", names[0])
+    return runners.load(names[0])
 
 
-def host_named(host):
-    """The adapter of a host by its name in an address, or None."""
-    return load_adapter("host", host) if host in installed_adapters("host") \
-        else None
-
-
-def no_host_adapter(host):
-    """What a refusal says of a host without an adapter: the file that would
-    be it, and the adapters that are installed."""
-    names = installed_adapters("host")
-    path = os.path.join(adapter_directory("host"), f"{host}.py")
-    return (f"no host adapter for {host}: {path} does not exist ("
-            + (f"installed: {', '.join(names)}" if names else
-               "no host adapter is installed") + ")")
-
-
-def host_adapter(url):
-    """The adapter of the host in a repository's address. An address without
-    a host, or with one that has no adapter, gets the first one installed, by
-    name: a verdict and a token have a form everywhere, and what needs the
-    host itself (start_run, adapter_for) refuses such an address instead."""
-    location = remote_location(url)
-    adapter = host_named(location[0]) if location else None
-    if adapter is None:
-        names = installed_adapters("host")
-        if not names:
-            raise UsageError("no host adapter is installed in "
-                             f"{adapter_directory('host')}")
-        adapter = load_adapter("host", names[0])
-    return adapter
+def host_adapter(address, root):
+    """(the adapter of the host in an address, None), or (None, why there is
+    none): the address names no host, or one without an adapter. `root` is the
+    repository this runs in, whose config may say what its own host is
+    (`host`)."""
+    location = remote_location(address)
+    stated = common.stated_host(root, CONFIG_PATH, address)
+    if location is None and stated is None:
+        return None, f"{shown_url(address)} names no host"
+    host = location[0] if location else stated
+    adapter = ADAPTERS["host"].find(host, stated)
+    return adapter, None if adapter else ADAPTERS["host"].missing(host, stated)
 
 
 # ── Tokens in a text ────────────────────────────────────────────────────────
@@ -385,30 +346,19 @@ def host_adapter(url):
 ASKPASS_USER = "git-cicd"
 
 
-def usable_adapters(kind):
-    """The adapters of a kind that are loaded or can be. One that cannot be
-    has sent no token, and a text is hidden without it."""
-    found = []
-    loaded = {name for of, name in _ADAPTER_MODULES if of == kind}
-    for name in sorted(loaded.union(installed_adapters(kind))):
-        try:
-            found.append(load_adapter(kind, name))
-        except UsageError:
-            pass
-    return found
-
-
 def hidden_forms(env=None, *tokens):
-    """The forms (token_forms) of every documented secret and of the runner's
-    own that this process or `env` holds, and of `tokens`."""
-    names = [*DECLARABLE_SECRETS]
-    for runner in usable_adapters("runner"):
+    """The forms (token_forms) of every documented secret, of the runner's own
+    and of the host's that this process or `env` holds, and of `tokens`."""
+    names, hosts = [*DECLARABLE_SECRETS], ADAPTERS["host"].usable()
+    for runner in ADAPTERS["runner"].usable():
         names += runner["words"]()["secrets"]
     values = [held.get(name) for held in (os.environ, env or {})
               for name in names]
+    for host in hosts:
+        values += host["tokens"]()
     return token_forms([*values, *tokens], [
         lambda token: f"{ASKPASS_USER}:{token}",
-        *(host["credentials"] for host in usable_adapters("host"))])
+        *(host["credentials"] for host in hosts)])
 
 
 def hide(text, *tokens):
@@ -1114,6 +1064,10 @@ def validate_config(data, root, path=None):
                       "as rows show it in <name> / <repo>:<job>")
         repository = None
 
+    host = data.get("host")
+    if "host" in data and host not in ADAPTERS["host"].names():
+        errors.append(f"config: {ADAPTERS['host'].no_such(host)}")
+
     field_errors, runner = check_field("runner", data, "config", ())
     errors.extend(field_errors)
     field_errors, manual_role = check_field("manual_role", data, "config", ())
@@ -1143,6 +1097,7 @@ def validate_config(data, root, path=None):
         "repository": repository,
         "manual_role": manual_role,
         "runner": runner,
+        "host": host,
     }
 
 
@@ -3178,33 +3133,30 @@ _REFUSED_RE = re.compile(r"not found|Authentication failed|could not read "
                          r"(?:Username|Password)|returned error: 40[13]")
 
 
-def default_branch(root, url, this_repo, token, read_token_set=False):
+def default_branch(root, url, this_repo, token, credentials,
+                   read_token_set=False):
     """The target's default branch: for this repository its origin/HEAD
     when the checkout knows it, else what the remote's HEAD points at
     (`git ls-remote --symref`). Another repository is read with `token`
-    (token_git_env) and, when the host refuses that, once more with git's
-    own credentials. `read_token_set`: CICD_READ_TOKEN is set too, which
+    (token_git_env), in the form the host's `credentials` gives it, and, when
+    the host refuses that, once more with git's own credentials. `read_token_set`: CICD_READ_TOKEN is set too, which
     the failure then says is not what start reads with."""
-    if this_repo:
-        local = _git_out(root, "symbolic-ref", "--quiet", "--short",
-                         "refs/remotes/origin/HEAD")
-        if local.startswith("origin/"):
-            return local[len("origin/"):]
+    local = common.origin_head(root) if this_repo else ""
+    if local:
+        return local
     envs = [dict(os.environ, GIT_TERMINAL_PROMPT="0", LC_ALL="C")]
     offered = not this_repo and url.lower().startswith(TOKEN_SCHEMES)
     if offered:
         envs.insert(0, token_git_env(
-            f"http.{url}.extraHeader",
-            host_adapter(url)["credentials"](token)))
+            f"http.{url}.extraHeader", credentials(token)))
     failed = None
     for env in envs:
         result = subprocess.run(["git", "ls-remote", "--symref", url, "HEAD"],
                                 cwd=root, capture_output=True, text=True,
                                 env=env)
-        for line in result.stdout.splitlines():
-            ref, _, name = line.partition("\t")
-            if name == "HEAD" and ref.startswith("ref: refs/heads/"):
-                return ref[len("ref: refs/heads/"):]
+        found = common.listed_head(result.stdout)
+        if found:
+            return found
         if failed is None:
             failed = result.stderr.strip()
         if not _REFUSED_RE.search(result.stderr):
@@ -3243,9 +3195,9 @@ def start_run(root, job, repo=None, branch=None, inputs=None):
                          "the URL of a hosted repository "
                          "(https://<host>/<path> or <host>:<path>)")
     host, path = location
-    adapter = host_named(host)
+    adapter, why = host_adapter(repo, root)
     if adapter is None:
-        raise StartError(f"{no_host_adapter(host)}, so git-cicd cannot start "
+        raise StartError(f"{why}, so git-cicd cannot start "
                          f"a run in {shown_url(repo)}")
     token = platform_token(START_TOKEN_ENV)
     if not token:
@@ -3255,6 +3207,7 @@ def start_run(root, job, repo=None, branch=None, inputs=None):
     try:
         if not branch:
             branch = default_branch(root, repo, this_repo, token,
+                                    adapter["credentials"],
                                     bool(platform_token(READ_TOKEN_ENV)))
         watch, why = adapter["start"](
             path, job, runner_adapter()["manual_file"](job), branch,
@@ -3719,10 +3672,10 @@ def load_policy(path):
 
 # ── Host facts ──────────────────────────────────────────────────────────────
 #
-# A fact is read by the `read_fact` of the adapter of the host a repository's
-# URL names, which returns its value in the vocabulary's neutral form or why
-# it is unknown. An adapter fetches a fact and hands it over; it decides
-# nothing.
+# A fact is read by the `read_fact` of the facts file of the host a repository's
+# URL names, through that host's adapter. It returns its value in the
+# vocabulary's neutral form or why it is unknown. A facts file fetches a fact
+# and hands it over; it decides nothing.
 
 READ_TOKEN_ENV = "CICD_READ_TOKEN"
 
@@ -3733,39 +3686,28 @@ class Unknown:
     reason: str
 
 
-SCP_RE = re.compile(r"^(?:[^@/]+@)?([^:/]+):(?!//)")
-
-
-def url_host(url):
-    """The host named by a repository URL (https://, ssh://, git://, or
-    scp-style user@host:path), lowercased; None for a local path or a
-    file:// URL."""
-    if "://" in url:
-        parts = urllib.parse.urlsplit(url)
-        if parts.scheme.lower() == "file":
-            return None
-        return parts.hostname or None
-    match = SCP_RE.match(url)
-    if match and not os.path.exists(url):
-        return match.group(1).lower()
-    return None
-
-
-def adapter_for(url):
-    """The adapter for a repository URL, or Unknown naming why there is
-    none."""
-    host = url_host(url)
-    if host is None:
-        return Unknown(hide(f"{shown_url(url)} names no host, so no host "
+def facts_file(address, root=None):
+    """The facts file for a repository's address, or Unknown naming why there
+    is none: the address names no host, or one without an adapter or without
+    a facts file."""
+    if os.path.exists(address):     # a path with a colon is no host's
+        location = None
+    else:
+        location = remote_location(address)
+    if location is None:
+        return Unknown(hide(f"{shown_url(address)} names no host, so no host "
                             "adapter can read its facts"))
-    adapter = host_named(host)
-    if adapter is None:
-        return Unknown(no_host_adapter(host))
-    return adapter
+    access, why = host_adapter(address, root)
+    if access is None:
+        return Unknown(why)
+    name = common.stated_host(root, CONFIG_PATH, address) or location[0]
+    if name not in ADAPTERS["facts"].names():
+        return Unknown(ADAPTERS["facts"].missing(location[0], name))
+    return ADAPTERS["facts"].load(name, location[0], access=access)
 
 
 def read_fact(adapter, repository, fact, scope):
-    """Ask `adapter` for one fact; never raises."""
+    """Ask `adapter`, a facts file, for one fact; never raises."""
     if isinstance(adapter, Unknown):
         return adapter
     try:
@@ -4078,7 +4020,7 @@ def unmatched_note(policy):
         ", ".join(policy.requirements or ["(no paths)"])
 
 
-def check_repository(policy, repository):
+def check_repository(policy, repository, root=None):
     """Gather, join and compare for one repository."""
     own = [s for s in policy.statements if applies(s, repository)]
     notes, errors = [], []
@@ -4093,7 +4035,7 @@ def check_repository(policy, repository):
     statements = [s for req in gathered for s in req.statements] + own
     if not gathered:
         notes.append(unmatched_note(policy))
-    adapter = adapter_for(repository.url)
+    adapter = facts_file(repository.url, root)
     return RepositoryReport(repository,
                             compare(repository, statements, adapter),
                             notes, errors)
@@ -4210,7 +4152,7 @@ def cmd_workspace_check(args, root):
         reports = [RepositoryReport(repo, [], [unmatched_note(policy)], [])
                    for repo in repositories]
     else:
-        reports = [check_repository(policy, repo) for repo in repositories]
+        reports = [check_repository(policy, repo, root) for repo in repositories]
     code = exit_code(reports)
     if args.json:
         out = {"format": FORMAT,
@@ -4376,13 +4318,26 @@ def cmd_verify(args, root):
     return 0 if ok else 1
 
 
-def verdict_status(root):
-    """The `status` function of the adapter of the host origin names."""
-    return host_adapter(_git_out(root, "config", "--get",
-                                 "remote.origin.url"))["status"]
 
 
-def write_verdict(root, path, passed, verdict, failed=()):
+def plain_status(passed, verdict, failed):
+    """A verdict's (state, description) where no host takes it: the line
+    whole, on one line."""
+    return ({None: "pending", True: "success"}.get(passed, "failure"),
+            " ".join(verdict.split()))
+
+
+def verdict_status(root, config=None):
+    """The `status` function of the adapter of the host origin names (or that
+    the file `config` states for it), or plain_status in a repository whose
+    origin names no host."""
+    address = _git_out(root, "config", "--get", "remote.origin.url")
+    adapter = ADAPTERS["host"].serving(address, common.stated_host(
+        root, config or CONFIG_PATH, address))
+    return adapter["status"] if adapter else plain_status
+
+
+def write_verdict(root, path, passed, verdict, failed=(), config=None):
     """Write the commit status state and description, one per line, for the
     workflow step that sets the `Verdict / git-cicd:verdict` status. The host
     adapter cuts the line, so a token is taken out of it first: it holds the
@@ -4392,13 +4347,12 @@ def write_verdict(root, path, passed, verdict, failed=()):
     parent = os.path.dirname(path)
     if parent:
         os.makedirs(parent, exist_ok=True)
+    lines = verdict_status(root, config)(passed, hide(verdict), failed)
     with open(path, "w", encoding="utf-8") as f:
-        f.write("\n".join(verdict_status(root)(
-            passed, hide(verdict), failed))
-                + "\n")
+        f.write("\n".join(lines) + "\n")
 
 
-def write_cron_verdicts(root, path, verdicts):
+def write_cron_verdicts(root, path, verdicts, config=None):
     """Write one line per branch head for the cron workflow's status step:
     `<sha> TAB <state> TAB <description>`. Branches at the same commit share
     one status, failed when any of them failed."""
@@ -4413,7 +4367,7 @@ def write_cron_verdicts(root, path, verdicts):
     parent = os.path.dirname(path)
     if parent:
         os.makedirs(parent, exist_ok=True)
-    status = verdict_status(root)
+    status = verdict_status(root, config)
     with open(path, "w", encoding="utf-8") as f:
         for sha, (passed, verdict, failed) in by_sha.items():
             f.write("\t".join((sha, *status(passed, hide(verdict), failed)))
@@ -4429,29 +4383,33 @@ def cmd_report(args, root):
             decision = load_decisions(args.decisions) or {}
             write_cron_verdicts(root, args.verdict_out, [
                 (sha, False, reason) for sha in
-                (decision.get("heads") or {}).values() if sha])
+                (decision.get("heads") or {}).values() if sha], args.config)
         else:
-            write_verdict(root, args.verdict_out, False, reason)
+            write_verdict(root, args.verdict_out, False, reason,
+                          config=args.config)
         raise
     decision = load_decisions(args.decisions)
     if args.trigger == "cron" and decision is not None:
         passed, _, verdicts = report_cron(
             config, root, decision, load_result_list(args.results),
             verify_workflow(config, root)[0], sys.stdout)
-        write_cron_verdicts(root, args.verdict_out, verdicts)
+        write_cron_verdicts(root, args.verdict_out, verdicts,
+                            args.config)
         return 0 if passed else 1
     rows = []
     passed, verdict = report(config, root, decision,
                              load_results(args.results), rows_out=rows)
     if args.trigger == "cron":
-        write_cron_verdicts(root, args.verdict_out, [])
+        write_cron_verdicts(root, args.verdict_out, [], args.config)
     else:
-        write_verdict(root, args.verdict_out, passed, verdict, failed_jobs(rows))
+        write_verdict(root, args.verdict_out, passed, verdict,
+                      failed_jobs(rows), args.config)
     return 0 if passed else 1
 
 
 # What a generated workflow asks of the host. Each command is one step of it,
-# and works for a config that is not valid: none reads one.
+# and works for a config that is not valid: of it only `host` is read, when it
+# is there.
 
 QUEUE_POLL_SECONDS = 20
 
@@ -4464,7 +4422,7 @@ class RunError(Exception):
         super().__init__(hide(why))
 
 
-def current_run():
+def current_run(root):
     """(run, host adapter, the repository's path on the host, the run's
     token as (name, value)) of the run this process is part of."""
     words = runner_adapter()["words"]()
@@ -4475,9 +4433,9 @@ def current_run():
     if location is None:
         raise RunError(f"the run's repository {run['repository']} names no "
                        "host (expected https://<host>/<path>)")
-    adapter = host_named(location[0])
+    adapter, why = host_adapter(run["repository"], root)
     if adapter is None:
-        raise RunError(no_host_adapter(location[0]))
+        raise RunError(why)
     name = words["token"]
     token = (name, platform_token(name))
     if not token[1]:
@@ -4523,12 +4481,12 @@ def cmd_post_status(args, root):
     a Merge run that needs nothing never turns a failed one green."""
     if bool(args.head) == bool(args.decisions):
         raise UsageError("post-status needs --head SHA or --decisions FILE")
-    run, host, path, token = current_run()
+    run, host, path, token = current_run(root)
     failures = []
     for sha, state, description in statuses_to_post(args, host["status"],
                                                     run["job"]):
         owned, reason = (False, None) if args.trigger == "open" else \
-            host["open_request"](path, sha, token)
+            host["has_request"](path, sha, token)
         if owned:
             print(f"an open pull request has {sha} as its head: its Open run "
                   f"sets the {VERDICT_STATUS} status"
@@ -4550,7 +4508,7 @@ def cmd_post_status(args, root):
 
 def cmd_wait_turn(args, root):
     """Wait until no earlier run of the branch's queue is unfinished."""
-    run, host, path, token = current_run()
+    run, host, path, token = current_run(root)
     while True:
         earlier, reason = runner_adapter()["earlier_runs"](
             run, args.branch, lambda what: host["read"](path, what, token))
@@ -4571,7 +4529,7 @@ def cmd_read_role(args, root):
     actor = os.environ.get(MANUAL_ACTOR_ENV, "")
     if not actor:
         raise RunError(f"{MANUAL_ACTOR_ENV} is not set")
-    _, host, path, token = current_run()
+    _, host, path, token = current_run(root)
     role, reason = host["role"](path, actor, token)
     if reason:
         raise RunError(f"could not read the role of {_actor_label(actor)}: "
@@ -4708,8 +4666,9 @@ def report_page():
 
 
 def facts_page(host):
-    """How one host's adapter reads the facts of the vocabulary (FACTS)."""
-    about, read = load_adapter("host", host)["facts"]()
+    """How one host's facts file reads the facts of the vocabulary (FACTS)."""
+    about, read = ADAPTERS["facts"].load(
+        host, access=ADAPTERS["host"].load(host))["facts"]()
     rows = [(f"`{fact.name}`", fact.meaning,
              *read.get(fact.name, ("not read: always unknown", "")))
             for fact in FACTS.values()]
@@ -4724,7 +4683,7 @@ def facts_page(host):
 def cmd_docs(args, root):
     write_documents(args.directory, [
         commands_page(), rules_page(), report_page(),
-        *(facts_page(host) for host in installed_adapters("host"))])
+        *(facts_page(host) for host in ADAPTERS["facts"].names())])
     return 0
 
 
@@ -4862,9 +4821,9 @@ HELP_VERSIONS = ("<version files>", "read for the version a row shows: "
                  "the repository's version file (version_file of "
                  ".vendored/configs/git-semver.json, default VERSION) or "
                  ".vendored/manifests/<vendor>.version for a vendor's step")
-# An adapter that cannot be used is refused with 2 (load_adapter,
+# An adapter that cannot be used is refused with 2 (Adapters.load,
 # runner_adapter). A host that has none is the command's own 1, or a fact
-# unknown (3); report alone needs some host's, whatever the address.
+# unknown (3); of report, whose verdict file has the host's form, it is 2.
 NO_RUNNER = "the runner adapter is missing, broken or not the only one"
 HELP_USAGE = (2, "the config is invalid (one error per line), the command "
               f"line is wrong, or {NO_RUNNER}")
@@ -4963,8 +4922,8 @@ HELP_EXIT = {
     "report": [(0, "the verdict passed"), (1, "the verdict failed"),
                (2, "the config is invalid (a failed verdict is written "
                 f"first), the command line is wrong, {NO_RUNNER}, or, with "
-                "--verdict-out, no host adapter is installed or the one "
-                "used is broken")],
+                "--verdict-out, the adapter of origin's host is missing or "
+                "broken")],
     "post-status": [(0, "the status was set, or an open pull request owns "
                      "it"),
                     (1, "a status could not be set (the reason is printed)"),

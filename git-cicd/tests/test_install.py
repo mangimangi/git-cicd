@@ -14,6 +14,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import adapter_cases
 import pytest
 
 from tests.conftest import Repo, vendor_check
@@ -31,8 +32,9 @@ MANIFEST_FILES = {
     f"{INSTALL_DIR}/git-host.requires.json": "git-host.requires.json",
     f"{INSTALL_DIR}/jobs.json": "templates/jobs.json",
     f"{INSTALL_DIR}/common.py": "../shared/common.py",
+    f"{INSTALL_DIR}/hosts/github.com.py": "../shared/hosts/github.com.py",
     **{f"{INSTALL_DIR}/{rel}": rel for rel in (
-        "runners/github-actions.py", "hosts/github.com.py",
+        "runners/github-actions.py", "facts/github.com.py",
         *(f"runners/github-actions/{trigger}.yml"
           for trigger in ("cron", "manual", "merge", "open")))},
     f"{MANIFEST}.schema": "templates/config.schema"}
@@ -61,8 +63,7 @@ def env(tmp_path_factory):
     git(vendor, env, "init", "-q", "-b", "main")
     shutil.copytree(ROOT, vendor / "git-cicd", ignore=shutil.ignore_patterns(
         "tests", "__pycache__", ".coverage*"))
-    (vendor / "shared").mkdir()
-    shutil.copy(REPO_ROOT / "shared/common.py", vendor / "shared")
+    adapter_cases.copy_shared(vendor / "shared")
     commit(vendor, env, "the change under test")
     git(vendor, env, "tag", "git-cicd/v0.6.0")
     git(vendor, env, "tag", "git-cicd/v0.6.1")

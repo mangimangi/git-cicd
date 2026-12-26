@@ -69,7 +69,6 @@ _norm = common.norm
 _is_str_list = common.is_str_list
 _check_relpath = common.check_relpath
 _git_out = common.git_out
-remote_location = common.remote_location
 shown_url = common.shown_url
 git_config_env = common.git_config_env
 token_git_env = common.token_git_env
@@ -84,8 +83,9 @@ CONFIG_PATH = ".vendored/configs/git-docs.json"
 FONT_DIR = os.path.join("templates", "fonts")
 # The config's keys: what `build` renders (the site's title, the front page's
 # intro and strip of steps, the packages, the output directory) and the branch
-# `publish` pushes it to.
-DOCS_FIELDS = ("title", "intro", "flow", "packages", "out", "branch")
+# `publish` pushes it to, with what the repository's host is an instance of.
+DOCS_FIELDS = ("title", "intro", "flow", "packages", "out", "branch",
+               "host")
 DOCS_FLOW_FIELDS = ("label", "text")
 PACKAGE_FIELDS = ("name", "summary", "version_file", "schemas", "commands",
                   "documents")
@@ -105,62 +105,17 @@ TARGET_ENV = "CICD_TARGET_BRANCH"
 # ── Adapters: the host ──────────────────────────────────────────────────────
 #
 # The host is where the repository lives and what serves the branch as pages.
-# All that is particular to one is in its adapter, a marked section below
-# ("host adapter: ..."). The rest of this file, the core, names none and calls
-# only these functions. An adapter is a mapping from their names to plain
-# functions; it reads nothing of the core but what it is given.
-#
-# The host's (HOSTS: the host's name in a repository's address -> its adapter):
-#
-#   credentials   given a token's value, returns the user:password git sends
-#   tokens        returns (the token of the run itself, the token a shell
-#                 holds for the host's command line), "" for one not set
-#   branch_files  returns the names of the empty files the published branch
-#                 holds beside the site, for the host to serve it as it is
+# All that is particular to one is in its adapter, a file of hosts/ beside
+# common.py, by the host's name in a repository's address. This file names
+# none, and calls only the functions below; what each is given and returns is
+# in its docstring there.
 
-HOSTS = {}
-
-
-def host_adapter(url):
-    """The adapter of the host in a repository's address. An address without
-    a host, or with one that has no adapter, gets the first one registered:
-    a token has a form everywhere."""
-    location = remote_location(url)
-    first = next(iter(HOSTS.values()))
-    return HOSTS.get(location[0], first) if location else first
-
-
-# ═══ BEGIN host adapter: GitHub ═══════════════════════════════════════════
-
-GITHUB_HOST = "github.com"
-# GitHub Pages runs a branch through Jekyll, which drops some files, unless
-# this one is there.
-GITHUB_NOJEKYLL = ".nojekyll"
-
-
-def github_credentials(token):
-    """The interface's credentials: any token is the password of the user
-    x-access-token."""
-    return f"x-access-token:{token}"
-
-
-def github_tokens():
-    """The interface's tokens."""
-    return os.environ.get("GITHUB_TOKEN", ""), os.environ.get("GH_TOKEN", "")
-
-
-def github_branch_files():
-    """The interface's branch_files."""
-    return [GITHUB_NOJEKYLL]
-
-
-HOSTS[GITHUB_HOST] = {
-    "credentials": github_credentials,
-    "tokens": github_tokens,
-    "branch_files": github_branch_files,
+HOST_NEEDS = {
+    "credentials": "the form of the token the site is pushed with",
+    "tokens": "the host's own tokens, kept out of what is printed",
+    "branch_files": "the empty files a branch holds to be served as it is",
 }
-
-# ═══ END host adapter: GitHub ═════════════════════════════════════════════
+HOSTS = common.Adapters("host", HOST_NEEDS, lambda text: hide(text))
 
 
 # ── Config ──────────────────────────────────────────────────────────────────
@@ -337,6 +292,8 @@ def _validate_docs(root, docs):
         errors.append(f"{where}: branch must be a branch name git takes (the "
                       "branch publish pushes the site to; default "
                       f"{DEFAULT_DOCS_BRANCH})")
+    if "host" in docs and docs["host"] not in HOSTS.names():
+        errors.append(f"{where}: {HOSTS.no_such(docs['host'])}")
     if errors:
         return errors, None
     return [], {"title": title, "intro": docs.get("intro"),
@@ -348,7 +305,7 @@ def _validate_docs(root, docs):
                     "commands": [list(c) for c in p.get("commands", [])],
                     "documents": list(p.get("documents", []))}
                     for p in packages],
-                "out": out, "branch": branch}
+                "out": out, "branch": branch, "host": docs.get("host")}
 
 
 def load_config(root, path=None):
@@ -379,10 +336,11 @@ def hide(text):
     """`text` without any token of this process, for what is printed or
     raised of git's output, an address or a config."""
     tokens = [os.environ.get(START_TOKEN_ENV), os.environ.get(READ_TOKEN_ENV)]
-    for host in HOSTS.values():
+    hosts = HOSTS.usable()
+    for host in hosts:
         tokens += host["tokens"]()
     return redact(text, token_forms(
-        tokens, [host["credentials"] for host in HOSTS.values()]))
+        tokens, [host["credentials"] for host in hosts]))
 
 
 # ── Build ───────────────────────────────────────────────────────────────────
@@ -1631,18 +1589,16 @@ def default_branch(root, url):
     """The repository's default branch: its origin/HEAD when the checkout
     knows it, else what the remote's HEAD points at (`git ls-remote
     --symref`, with git's own credentials)."""
-    local = _git_out(root, "symbolic-ref", "--quiet", "--short",
-                     "refs/remotes/origin/HEAD")
-    if local.startswith("origin/"):
-        return local[len("origin/"):]
+    local = common.origin_head(root)
+    if local:
+        return local
     result = subprocess.run(["git", "ls-remote", "--symref", url, "HEAD"],
                             cwd=root, capture_output=True, text=True,
                             env=dict(os.environ, GIT_TERMINAL_PROMPT="0",
                                      LC_ALL="C"))
-    for line in result.stdout.splitlines():
-        ref, _, name = line.partition("\t")
-        if name == "HEAD" and ref.startswith("ref: refs/heads/"):
-            return ref[len("ref: refs/heads/"):]
+    found = common.listed_head(result.stdout)
+    if found:
+        return found
     reason = result.stderr.strip().replace(url, shown_url(url)).splitlines()
     raise PublishError(hide("could not read the default branch of "
                             + shown_url(url)
@@ -1689,14 +1645,14 @@ def site_tree(root, site, index):
                         env=env)
 
 
-def publish_site(root, site, branch, url, token, index):
+def publish_site(root, site, branch, url, credentials, index):
     """Push the files under `site` to `branch` of `url`, as one commit on
     top of its history (without a parent when there is no such branch).
     Return the line that says what happened. The push is never forced: it
-    fails when the branch moved in between."""
-    if url.lower().startswith(TOKEN_SCHEMES):
-        env = token_git_env(f"http.{url}.extraHeader",
-                            host_adapter(url)["credentials"](token))
+    fails when the branch moved in between. `credentials`, the user:password of
+    the token, are offered to an https:// address only."""
+    if credentials and url.lower().startswith(TOKEN_SCHEMES):
+        env = token_git_env(f"http.{url}.extraHeader", credentials)
     else:
         env = dict(os.environ, GIT_TERMINAL_PROMPT="0", LC_ALL="C")
     ref = f"refs/heads/{branch}"
@@ -1750,6 +1706,12 @@ def cmd_publish(args, root):
               "(a git-cicd job holds it only when it declares the secret)",
               file=sys.stderr)
         return 1
+    try:
+        host = HOSTS.serving(url, docs["host"])
+    except UsageError as e:
+        raise UsageError(f"publish: {e}; \"host\" in the config names the "
+                         "adapter of the platform it is an instance "
+                         "of") from None
     refuse_docs_branch(root, branch, url)
     markdown = import_markdown()
     if markdown is None:
@@ -1762,10 +1724,12 @@ def cmd_publish(args, root):
             print(hide(line), file=sys.stderr)
         if code != 0:
             return code
-        for name in host_adapter(url)["branch_files"]():
+        # an address without a host is a repository nobody serves pages from
+        for name in host["branch_files"]() if host else []:
             with open(os.path.join(site, name), "wb"):
                 pass
-        print(hide(publish_site(root, site, branch, url, token,
+        print(hide(publish_site(root, site, branch, url,
+                                host and host["credentials"](token),
                                 os.path.join(tmp, "index"))))
     except PublishError as e:
         print(hide(f"git-docs publish: {e}"), file=sys.stderr)
@@ -1810,16 +1774,16 @@ HELP_EXIT = {
                   "changed)"),
                  (1, "a command failed, or the site could not be published"),
                  (2, "the config or a file it names is invalid, a branch "
-                  "is refused, markdown is not installed, or the command line "
+                  "is refused, origin's host has no adapter, markdown is not installed, or the command line "
                   "is wrong")],
     "publish": [(0, "the site was published, or the branch already "
                  "holds it"),
                 (1, "a command failed or wrote a file that is not "
                  f"<slug>.md with front matter, {START_TOKEN_ENV} is "
                  "not set, or git could not read or push to origin"),
-                (2, "the branch is refused (the default branch, the "
-                 "branch this runs on, or the default branch cannot be "
-                 "read), the config or a file it names is invalid (one "
+                (2, "origin's host has no adapter, the branch is refused "
+                 "(the default branch, the branch this runs on, or the "
+                 "default branch cannot be read), the config or a file it names is invalid (one "
                  "error per line), markdown is not installed, or the "
                  "command line is wrong")],
     "build": [(0, "the site was written"),

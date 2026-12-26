@@ -9,6 +9,8 @@ import shutil
 import subprocess
 import sys
 
+import adapter_cases
+
 from tests.conftest import CI, GIT_ENV, git
 
 REPO_ROOT = CI.parent
@@ -42,8 +44,7 @@ def test_the_source_git_docs_builds_this_repositorys_site(tmp_path):
         shutil.copytree(REPO_ROOT / package["name"], repo / package["name"],
                         ignore=shutil.ignore_patterns(
                             "tests", "__pycache__", ".coverage*"))
-    (repo / "shared").mkdir()
-    shutil.copy(REPO_ROOT / "shared/common.py", repo / "shared")
+    adapter_cases.copy_shared(repo / "shared")
     config = repo / CONFIG.relative_to(REPO_ROOT)
     config.parent.mkdir(parents=True)
     shutil.copy(CONFIG, config)

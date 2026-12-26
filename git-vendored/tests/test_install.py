@@ -552,7 +552,7 @@ class TestWriteGithubOutput:
     def test_writes_to_github_output_file(self, tmp_repo, monkeypatch):
         output_file = tmp_repo / "github_output.txt"
         monkeypatch.setenv("GITHUB_OUTPUT", str(output_file))
-        inst.github_output({"vendor": "tool", "changed": "true"})
+        inst.give_output({"vendor": "tool", "changed": "true"})
         content = output_file.read_text()
         assert "vendor=tool\n" in content
         assert "changed=true\n" in content
@@ -560,7 +560,7 @@ class TestWriteGithubOutput:
     def test_no_file_when_env_unset(self, tmp_repo, monkeypatch):
         monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
         output_file = tmp_repo / "github_output.txt"
-        inst.github_output({"vendor": "tool"})
+        inst.give_output({"vendor": "tool"})
         assert not output_file.exists()
 
     def test_single_vendor_writes_github_output(self, make_config, tmp_repo, monkeypatch, capsys):
@@ -597,7 +597,7 @@ class TestWriteGithubOutput:
         output_file = tmp_repo / "github_output.txt"
         output_file.write_text("existing=value\n")
         monkeypatch.setenv("GITHUB_OUTPUT", str(output_file))
-        inst.github_output({"new_key": "new_value"})
+        inst.give_output({"new_key": "new_value"})
         content = output_file.read_text()
         assert "existing=value\n" in content
         assert "new_key=new_value\n" in content
@@ -1397,6 +1397,9 @@ class TestPullRequestWorkflowFiles:
         state = {"workflows_staged": True, "pushes": list(push_results or [])}
 
         def side_effect(cmd, **kwargs):
+            if "get-url" in cmd:
+                return MagicMock(returncode=0,
+                                 stdout="https://github.com/o/r.git\n")
             if cmd[:2] == ["git", "diff"] and "--name-only" in cmd:
                 return MagicMock(returncode=0,
                                  stdout="\n".join(workflow_files) + "\n")
@@ -1445,11 +1448,11 @@ class TestPullRequestWorkflowFiles:
         push = [c for c in mock_run.call_args_list if "push" in c[0][0]
                 and "get-url" not in c[0][0]]
         assert len(push) == 1
-        header = inst._auth_header(PAT)
+        header = inst._auth_header(PAT, "")
         assert push[0][0][0] == ["git", "push", "--force-with-lease", "-u",
                                  "origin", "chore/install-git-cicd-v0.0.4"]
         env = push[0][1]["env"]
-        key = "http.https://github.com/.extraHeader"
+        key = "http.https://github.com/o/r.git.extraHeader"
         assert [(env[f"GIT_CONFIG_KEY_{i}"], env[f"GIT_CONFIG_VALUE_{i}"])
                 for i in range(int(env["GIT_CONFIG_COUNT"]))][-2:] == \
             [(key, ""), (key, header)]
@@ -1479,7 +1482,7 @@ class TestPullRequestWorkflowFiles:
         assert env is not None
         values = [env[f"GIT_CONFIG_VALUE_{i}"]
                   for i in range(int(env["GIT_CONFIG_COUNT"]))]
-        assert values[-1] == inst._auth_header(PAT)
+        assert values[-1] == inst._auth_header(PAT, "")
 
     @patch("vendored_install.subprocess.run")
     def test_without_write_token_pushes_with_the_checkout(self, mock_run,
@@ -1497,8 +1500,8 @@ class TestPullRequestWorkflowFiles:
 
     def test_auth_header_is_basic_x_access_token(self):
         import base64
-        header = inst._auth_header(PAT)
-        assert header.startswith("AUTHORIZATION: basic ")
+        header = inst._auth_header(PAT, "")
+        assert header.startswith("Authorization: Basic ")
         assert base64.b64decode(header.split()[-1]).decode() == \
             f"x-access-token:{PAT}"
 
@@ -1577,7 +1580,7 @@ class TestPullRequestWorkflowFiles:
                  if c[0][0][:2] == ["git", "push"]][1]
         env = retry[1]["env"]
         assert env[f"GIT_CONFIG_VALUE_{int(env['GIT_CONFIG_COUNT']) - 1}"] \
-            == inst._auth_header(PAT)
+            == inst._auth_header(PAT, "")
         body = self._body(mock_run)
         assert "### Workflow files not included" in body
         assert "git-cicd generate" in body
@@ -1633,7 +1636,7 @@ class TestPullRequestWorkflowFiles:
                                                        monkeypatch, capsys):
         monkeypatch.setenv("CICD_WRITE_TOKEN", PAT)
         make_config({"vendors": {"git-cicd": NEW_CICD_VENDOR}})
-        header = inst._auth_header(PAT).split()[-1]
+        header = inst._auth_header(PAT, "").split()[-1]
         denied = MagicMock(returncode=128, stdout=f"x {header}",
                            stderr=f"remote: Permission denied for {PAT}")
         mock_run.side_effect = self._mock(push_results=[denied])
@@ -1905,6 +1908,9 @@ class TestPullRequestWriteToken:
 
     @staticmethod
     def _mock(cmd, **kwargs):
+        if "get-url" in cmd:
+            return MagicMock(returncode=0,
+                             stdout="https://github.com/o/r.git\n")
         if cmd[:2] == ["git", "diff"] and "--name-only" in cmd:
             return MagicMock(returncode=0, stdout="\n".join(WF_FILES) + "\n")
         if cmd[:2] == ["git", "diff"]:
@@ -1936,7 +1942,7 @@ class TestPullRequestWriteToken:
         monkeypatch.setenv("CICD_WRITE_TOKEN", self.WRITE)
         expected = self.WRITE
         push, create, merge, out = self._run(mock_run, capsys)
-        header = inst._auth_header(expected)
+        header = inst._auth_header(expected, "")
         assert push[0][0] == ["git", "push", "--force-with-lease", "-u",
                               "origin", "chore/install-git-cicd-v0.0.4"]
         env = push[1]["env"]

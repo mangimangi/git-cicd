@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 
+import adapter_cases
 import pytest
 
 from tests.conftest import CI, GIT_ENV
@@ -29,7 +30,19 @@ BESIDE = {"git-cicd": "0.28.0", "git-docs": "0.4.0", "git-semver": "0.14.0"}
 # the last releases without a copy of shared/common.py
 UNSHARED = {"git-vendored": "0.16.0", "git-cicd": "0.29.0",
             "git-docs": "0.5.0", "git-semver": "0.15.0"}
+# the last releases with the host and the runner inside each program
+INLINE = {"git-vendored": "0.17.1", "git-cicd": "0.30.1",
+          "git-docs": "0.6.1", "git-semver": "0.16.1"}
 COMMON = (REPO_ROOT / "shared/common.py").read_bytes()
+# the adapters each package has of its own, and of shared/
+ADAPTERS = {
+    "git-vendored": ["shared/hosts/github.com.py",
+                     "shared/runners/github-actions.py"],
+    "git-cicd": ["shared/hosts/github.com.py", "git-cicd/facts/github.com.py",
+                 "git-cicd/runners/github-actions.py"],
+    "git-docs": ["shared/hosts/github.com.py"],
+    "git-semver": ["shared/hosts/github.com.py",
+                   "shared/runners/github-actions.py"]}
 CICD = ".vendored/pkg/git-cicd/git-cicd"
 INSTALL = (sys.executable, ".vendored/install")
 BRANCH = "chore/install-vendors"
@@ -62,14 +75,20 @@ class Repository:
         return found
 
     def shares(self):
-        """The packages that have a copy of shared/common.py, each this
-        source's and recorded as the package's file."""
+        """The packages that have a copy of this source's shared/common.py,
+        recorded as the package's file, and its adapters with it."""
         found = []
         for package, files in self.installed("files").items():
             path = f".vendored/pkg/{package}/common.py"
             assert (path in files.splitlines()) == (self.path / path).exists()
-            if path in files.splitlines():
-                assert (self.path / path).read_bytes() == COMMON
+            if path in files.splitlines() and \
+                    (self.path / path).read_bytes() == COMMON:
+                for source in ADAPTERS[package]:
+                    copy = f".vendored/pkg/{package}/" + \
+                        source.partition("/")[2]
+                    assert copy in files.splitlines()
+                    assert (self.path / copy).read_bytes() == \
+                        (REPO_ROOT / source).read_bytes()
                 found.append(package)
         return found
 
@@ -110,8 +129,7 @@ def env(tmp_path_factory):
         shutil.copytree(REPO_ROOT / package, source.path / package,
                         ignore=shutil.ignore_patterns("__pycache__",
                                                       ".coverage*"))
-    (source.path / "shared").mkdir(exist_ok=True)
-    shutil.copy(REPO_ROOT / "shared/common.py", source.path / "shared")
+    adapter_cases.copy_shared(source.path / "shared")
     source.commit("the packages of the working tree")
     for package in PACKAGES:
         source.ok("git", "tag", f"{package}/v{NEW}")
@@ -213,32 +231,42 @@ def test_git_vendored_alone_can_be_updated_first(before):
     before.holds(base)
 
 
-@pytest.fixture
-def unshared(repo):
-    """The four packages at the releases before shared/common.py, the first
-    installed as its README says and the others by it."""
+def released(repo, versions):
+    """The four packages at `versions`, releases, the first installed as its
+    README says and the others by it."""
     clone = repo.path.parent / "clone"
-    version = UNSHARED["git-vendored"]
+    version = versions["git-vendored"]
     repo.ok("git", "clone", "--quiet", "--depth", "1", "--branch",
             f"git-vendored/v{version}",
             "https://github.com/mangimangi/git-cicd.git", str(clone))
-    for package, version in UNSHARED.items():
+    for package, version in versions.items():
         installer = INSTALL if package != "git-vendored" else (
             sys.executable, str(clone / "git-vendored/templates/install"))
         repo.ok(*installer, f"mangimangi/git-cicd:{package}", "--version",
                 version)
-    repo.commit("before shared/common.py")
-    assert (repo.installed(), repo.shares()) == (UNSHARED, [])
+    repo.commit("the releases")
+    assert (repo.installed(), repo.shares()) == (versions, [])
     return repo
 
 
-def test_an_update_from_the_release_before_the_shared_file(unshared):
-    base = unshared.ok("git", "rev-parse", "HEAD").strip()
-    out = unshared.ok(*INSTALL, "all")
-    assert f"git-vendored {UNSHARED['git-vendored']} -> {NEW}: handing" in out
-    assert unshared.installed() == dict.fromkeys(PACKAGES, NEW)
-    assert unshared.shares() == list(PACKAGES)
-    unshared.holds(base)
+@pytest.fixture
+def unshared(repo):
+    """The releases before shared/common.py."""
+    return released(repo, UNSHARED)
+
+
+@pytest.mark.parametrize("versions", [UNSHARED, INLINE],
+                         ids=["no-shared-file", "inline-hosts"])
+def test_an_update_from_the_releases_before_the_shared_files(repo, versions):
+    """In one run, which the new installer makes from its checkout, where the
+    adapters are the source's; a second one changes nothing (holds)."""
+    released(repo, versions)
+    base = repo.ok("git", "rev-parse", "HEAD").strip()
+    out = repo.ok(*INSTALL, "all")
+    assert f"git-vendored {versions['git-vendored']} -> {NEW}: handing" in out
+    assert repo.installed() == dict.fromkeys(PACKAGES, NEW)
+    assert repo.shares() == list(PACKAGES)
+    repo.holds(base)
 
 
 @pytest.mark.parametrize("package,command", [

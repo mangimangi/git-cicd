@@ -36,6 +36,12 @@
       "type": "string",
       "pattern": "^(?!refs/)\\S+$",
       "examples": ["main"]
+    },
+    "host": {
+      "description": "The host this repository's own host is an instance of, by the name of its adapter: a file of hosts/ beside the tool, without .py. Without it, the adapter is the one named as the host in origin's address, and where that has none, what needs the host is refused.",
+      "type": "string",
+      "minLength": 1,
+      "examples": ["github.com"]
     }
   },
   "additionalProperties": {"$ref": "#/$defs/component"},
