@@ -35,7 +35,7 @@ CONFIG_PATH = ".vendored/configs/git-docs.json"
 FONT_DIR = os.path.join("templates", "fonts")
 # The config's keys: what `build` renders (the site's title, the front page's
 # intro and strip of steps, the packages, the output directory) and the branch
-# `publish` pushes it to. `_vendor` is git-vendored's key, and ignored.
+# `publish` pushes it to.
 DOCS_FIELDS = ("title", "intro", "flow", "packages", "out", "branch")
 DOCS_FLOW_FIELDS = ("label", "text")
 PACKAGE_FIELDS = ("name", "summary", "version_file", "schemas", "commands",
@@ -297,7 +297,7 @@ def _validate_docs(root, docs):
                 f"({', '.join(DOCS_FIELDS)})"], None
     errors = [f"{where}: unknown field {key} (allowed: "
               f"{', '.join(DOCS_FIELDS)})"
-              for key in docs if key not in DOCS_FIELDS + ("_vendor",)]
+              for key in docs if key not in DOCS_FIELDS]
     title = docs.get("title")
     if "title" not in docs:
         errors.append(f"{where}: missing required field title")
