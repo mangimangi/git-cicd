@@ -7,7 +7,11 @@ from tests.conftest import git_docs
 
 
 def docs(**fields):
-    return {"title": "My tools", "contracts": ["a/contract.json"], **fields}
+    return {"title": "My tools", "packages": [package()], **fields}
+
+
+def package(**fields):
+    return {"name": "tool", "summary": "Does a thing.", **fields}
 
 
 def refused(repo, config, expected):
@@ -23,16 +27,20 @@ def without(*names):
 
 
 def test_a_full_config(repo):
-    repo.script("ci/pages.sh")
+    repo.script("ci/reference.sh")
+    for path in ("tool/VERSION", "tool/a.schema", "tool/README.md"):
+        repo.write(path)
     flow = [{"label": "Change", "text": "A pull request opens."},
             {"label": "Verdict", "text": "One status."}]
+    full = package(version_file="tool/VERSION", schemas=["tool/a.schema"],
+                   commands=[["ci/reference.sh", "--x"], ["sh"]],
+                   documents=["tool/README.md"])
     repo.config(docs(out="build/site", intro="Tools under `.vendored/`.",
                      flow=flow, branch="site/v1.x", _vendor={"repo": "x"},
-                     steps=["ci/pages.sh", ["ci/pages.sh", "--x"]]))
+                     packages=[full]))
     assert git_docs.load_config(str(repo.path)) == {
         "title": "My tools", "intro": "Tools under `.vendored/`.",
-        "flow": flow, "contracts": ["a/contract.json"], "out": "build/site",
-        "steps": [["ci/pages.sh"], ["ci/pages.sh", "--x"]],
+        "flow": flow, "packages": [full], "out": "build/site",
         "branch": "site/v1.x"}
 
 
@@ -40,8 +48,9 @@ def test_the_defaults(repo):
     repo.config(docs())
     assert git_docs.load_config(str(repo.path)) == {
         "title": "My tools", "intro": None, "flow": [],
-        "contracts": ["a/contract.json"], "out": "_site", "steps": [],
-        "branch": "gh-pages"}
+        "packages": [package(version_file=None, schemas=[], commands=[],
+                             documents=[])],
+        "out": "_site", "branch": "gh-pages"}
 
 
 STEP = {"label": "Change", "text": "It opens."}
@@ -87,44 +96,87 @@ def test_branch_refused(repo, branch):
 
 @pytest.mark.parametrize("config,expected", [
     ([], "config: the top level must be an object (title, intro, flow, "
-     "contracts, out, steps, branch)"),
+     "packages, out, branch)"),
     (docs(extra=1), "config: unknown field extra (allowed: title, "
-     "intro, flow, contracts, out, steps, branch)"),
+     "intro, flow, packages, out, branch)"),
     (without("title"), "config: missing required field title"),
     (docs(title=""), "config: title must be a non-empty line of text"),
     (docs(title="a\nb"), "config: title must be a non-empty line"),
     (docs(title=3), "config: title must be a non-empty line"),
-    (without("contracts"), "config: missing required field contracts"),
-    (docs(contracts=[]), "config: contracts must be a non-empty array "
-     "of repository paths to contract.json files"),
-    (docs(contracts="a/contract.json"), "contracts must be a non-empty"),
-    (docs(contracts=[""]), "config: contract 1: empty path"),
-    (docs(contracts=["/abs/contract.json"]),
-     "config: contract 1: /abs/contract.json is an absolute path"),
-    (docs(contracts=["../x/contract.json"]),
-     "config: contract 1: ../x/contract.json contains a '..' segment"),
-    (docs(contracts=["a/contract.json", "./a/contract.json"]),
-     "config: contract 2: ./a/contract.json is named twice"),
+    (without("packages"), "config: missing required field packages"),
+    *[(docs(packages=value), "config: packages must be a non-empty array of "
+       "packages (each an object: name, summary, version_file, schemas, "
+       "commands, documents)") for value in ([], {}, "tool", None)],
+    # what git-docs 0.3 took
+    (docs(contracts=["a/contract.json"]), "config: unknown field contracts"),
     (docs(out=1), "config: out must be a repository path"),
     (docs(out="."), "config: out cannot be the repository's root"),
     (docs(out="../site"), "config: out: ../site contains a '..' segment"),
-    (docs(steps="ci/pages.sh"), "config: steps must be an array"),
-    (docs(steps=["ci/missing.sh"]), "config: step 1: ci/missing.sh is "
-     "not a file in the repository"),
-    (docs(steps=["../x.sh"]), "config: step 1: ../x.sh contains a '..'"),
-    (docs(steps=["notes.txt"]), "config: step 1: notes.txt is not "
-     "executable (chmod +x it)"),
-    (docs(steps=["ci/pages.sh --x"]), "config: step 1: 'ci/pages.sh "
-     "--x' contains whitespace"),
-    (docs(steps=[[]]), "config: step 1: empty array"),
-    (docs(steps=[["ci/pages.sh", 1]]), "config: step 1: every element of an "
-     "array step must be a string"),
-    (docs(steps=[1]), "config: step 1: a step must be a file (string) or an "
-     "array"),
 ])
 def test_refused(repo, config, expected):
-    repo.write("notes.txt")
     refused(repo, config, expected)
+
+
+@pytest.mark.parametrize("fields,expected", [
+    ({"jobs": "a"}, "unknown field jobs (allowed: name, summary, "
+     "version_file, schemas, commands, documents)"),
+    *[({"name": value}, "name must be letters, digits, ., - and _, the first "
+       "a letter or a digit") for value in ("", "a b", "../a", ".a", "a\n", 3,
+                                            None)],
+    *[({"summary": value}, "summary must be a non-empty line of text")
+      for value in ("", "a\nb", 3)],
+    ({"version_file": 3}, "version_file must be a repository path"),
+    ({"version_file": "none"}, "version_file: none is not a file in the "
+     "repository"),
+    *[({key: value}, f"{key} must be an array of repository paths")
+      for key in ("schemas", "documents") for value in ("a", [3], None, {})],
+    ({"schemas": [""]}, "schemas 1: empty path"),
+    ({"schemas": ["/abs"]}, "schemas 1: /abs is an absolute path; use a path "
+     "relative to the repository root"),
+    ({"documents": ["../a.md"]}, "documents 1: ../a.md contains a '..' "
+     "segment"),
+    ({"documents": ["ci"]}, "documents 1: ci is not a file in the "
+     "repository"),
+    ({"documents": ["notes.txt", "./notes.txt"]},
+     "documents 2: ./notes.txt is named twice"),
+    ({"commands": "a"}, "commands must be an array of commands (each an array "
+     "of a program and its fixed arguments)"),
+    *[({"commands": [value]}, "command 1 must be a non-empty array of "
+       "strings: a program and its fixed arguments")
+      for value in ("ci/a.sh", [], [""], ["ci/a.sh", 1], 1)],
+    ({"commands": [["ci/none.sh"]]}, "command 1: ci/none.sh is not a file in "
+     "the repository"),
+    ({"commands": [["../x.sh"]]}, "command 1: ../x.sh contains a '..' "
+     "segment"),
+    ({"commands": [["/bin/sh"]]}, "command 1: /bin/sh is an absolute path; "
+     "use a path relative to the repository root"),
+    ({"commands": [["./notes.txt"]]}, "command 1: ./notes.txt is not "
+     "executable (chmod +x it)"),
+    # a file at the root is no command on the path
+    ({"commands": [["notes.txt"]]}, "command 1: notes.txt is not a command on "
+     "the path (a file of the repository is named with a slash: ./name)"),
+])
+def test_a_package_refused(repo, fields, expected):
+    repo.write("notes.txt")
+    repo.write("ci/a.sh")
+    repo.config(docs(packages=[package(), package(name="b", **{
+        k: v for k, v in fields.items() if k != "name"})
+        if "name" not in fields else package(**fields)]))
+    result = repo.run("build")
+    assert (result.returncode, result.stdout) == (2, "")
+    assert result.stderr == f"config: package 2: {expected}\n"
+
+
+def test_every_problem_of_every_package_is_said(repo):
+    repo.config(docs(packages=[{}, 3, package(), package(summary="")]))
+    where = "config: package"
+    assert repo.run("build").stderr.splitlines() == [
+        f"{where} 1: missing required field name",
+        f"{where} 1: missing required field summary",
+        f"{where} 2 must be an object (name, summary, version_file, schemas, "
+        "commands, documents)",
+        f"{where} 4: summary must be a non-empty line of text",
+        f"{where} 4: another package is named tool"]
 
 
 def test_a_config_that_cannot_be_read(repo, tmp_path):

@@ -1,7 +1,7 @@
 """The documents of this repository hold together: every relative link leads to
 a file, and to a heading or an anchor when it names one (in a schema, to the
-part a JSON pointer names), and every page under a package's docs/ is in that
-package's contract.json, so the site publishes it.
+part a JSON pointer names), and every page under a package's docs/ is among its
+`documents` in .vendored/configs/git-docs.json, so the site publishes it.
 """
 
 import json
@@ -68,12 +68,15 @@ def broken_links(path):
 def test_every_link_resolves_and_every_page_is_published():
     pages = documents()
     assert [b for path in pages for b in broken_links(path)] == []
+    site = json.loads(
+        (REPO_ROOT / ".vendored/configs/git-docs.json").read_text())
+    listed = {p["name"]: p["documents"] for p in site["packages"]}
+    assert list(listed) == list(PACKAGES)
     for package in PACKAGES:
-        root = REPO_ROOT / package
-        listed = json.loads((root / "contract.json").read_text())["docs"]
-        assert sorted(listed) == sorted(
-            str(p.relative_to(root)) for p in pages
-            if p.is_relative_to(root) and p.name != "CHANGELOG.md"), package
+        assert sorted(listed[package]) == sorted(
+            str(p.relative_to(REPO_ROOT)) for p in pages
+            if p.is_relative_to(REPO_ROOT / package)
+            and p.name != "CHANGELOG.md"), package
 
 
 def test_a_broken_link_is_found(tmp_path, monkeypatch):

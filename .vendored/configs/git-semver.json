@@ -11,8 +11,7 @@
       "git-cicd/templates/config.json",
       "git-cicd/templates/config.schema",
       "git-cicd/templates/requires.schema",
-      "git-cicd/templates/workspace.schema",
-      "git-cicd/contract.json"
+      "git-cicd/templates/workspace.schema"
     ],
     "changelog": {
       "enabled": true,
@@ -27,8 +26,7 @@
       "git-vendored/check-vendor-contract",
       "git-vendored/templates/**",
       "git-vendored/docs/**",
-      "git-vendored/README.md",
-      "git-vendored/contract.json"
+      "git-vendored/README.md"
     ],
     "changelog": {
       "enabled": true,
@@ -43,8 +41,7 @@
       "git-semver/git-host.requires.json",
       "git-semver/templates/**",
       "git-semver/docs/**",
-      "git-semver/README.md",
-      "git-semver/contract.json"
+      "git-semver/README.md"
     ],
     "changelog": {
       "enabled": true,
@@ -58,8 +55,7 @@
       "git-docs/install.sh",
       "git-docs/templates/**",
       "git-docs/docs/**",
-      "git-docs/README.md",
-      "git-docs/contract.json"
+      "git-docs/README.md"
     ],
     "changelog": {
       "enabled": true,

@@ -3,7 +3,7 @@
 A setup or step script runs in the repository at the commit under test, with the repository's root as its working
 directory. Exit 0 passes; anything else fails the job and stops its remaining steps.
 
-Setup runs first, on the same machine. What it installs on disk is all that reaches the steps; nothing else is passed
+Setup runs first, on the same machine: the job's own, then the one an [include line](include.md#the-limit) adds. What it installs on disk is all that reaches the steps; nothing else is passed
 on. A failing setup is reported as *could not run*, apart from a failed step.
 
 ## The environment

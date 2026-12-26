@@ -74,9 +74,9 @@ def test_the_config_is_made_once_with_the_registry(project):
         "install_branch": "chore/install-git-docs",
         "protected": [f"{INSTALL_DIR}/**"], "allowed": [CONFIG]}
     # it says what is still to be filled in
-    assert "config: contracts must be a non-empty array" in \
+    assert "config: packages must be a non-empty array" in \
         tool(project, "build").stderr
-    project.config({"title": "mine", "contracts": ["a/contract.json"]})
+    project.config({"title": "mine", "packages": []})
     before = (project.path / CONFIG).read_bytes()
     project.install()
     assert (project.path / CONFIG).read_bytes() == before
@@ -84,9 +84,8 @@ def test_the_config_is_made_once_with_the_registry(project):
 
 def test_build_and_publish_run_without_git_cicd(project, tmp_path):
     project.install()
-    project.write("tool/contract.json", json.dumps(
-        {"format": 1, "name": "tool", "summary": "Does a thing."}))
-    project.config({"title": "tools", "contracts": ["tool/contract.json"]})
+    project.config({"title": "tools", "packages": [
+        {"name": "tool", "summary": "Does a thing."}]})
     project.commit()
     remote = tmp_path / "remote.git"
     git(tmp_path, "init", "-q", "--bare", "-b", "main", str(remote))
@@ -163,7 +162,7 @@ def test_a_line_without_the_secret_is_refused(cicd):
 
 
 @pytest.mark.parametrize("limit,changed,needed", [
-    ({"paths": ["tool/**"]}, "tool/contract.json", True),
+    ({"paths": ["tool/**"]}, "tool/README.md", True),
     ({"paths": ["tool/**"]}, "src/a", False), ({}, "src/a", True)])
 def test_the_lines_paths_decide_when_it_runs(cicd, limit, changed, needed):
     cicd.script("ci/test.sh")
@@ -180,3 +179,50 @@ def test_the_lines_paths_decide_when_it_runs(cicd, limit, changed, needed):
     decided = {j["name"]: j["needed"]
                for j in json.loads(result.stdout)["jobs"]}
     assert decided["publish-docs"] is needed
+
+
+def test_a_repository_adds_another_tools_renderer(cicd, tmp_path):
+    """docs/site.md, "Adding another tool's renderer", from end to end: the
+    include line's setup installs a program git-docs knows nothing of, a
+    package's command calls it, and the job publishes what it wrote."""
+    there = tmp_path / "bin"        # on the machine's path, empty at first
+    there.mkdir()
+    cicd.write("api/openapi.json", '{"paths": {"/words": {}}}')
+    cicd.script("ci/setup-docs-tools.sh", f"""\
+cat > '{there}/openapi-doc' <<'EOF'
+#!/bin/sh
+printf -- '---\\nname: The API\\ndescription: Requests.\\n---\\n' > "$2/api.md"
+cat "$1" >> "$2/api.md"
+EOF
+chmod +x '{there}/openapi-doc'
+""")
+    cicd.config({"title": "tools", "packages": [{
+        "name": "tool", "summary": "Does a thing.",
+        "commands": [["openapi-doc", "api/openapi.json"]]}]})
+
+    def publish(**limit):
+        cicd.take(taking(**limit))
+        head = cicd.commit()
+        return subprocess.run(
+            [sys.executable, f"{CICD_DIR}/git-cicd", "run-job",
+             "publish-docs", "--setup", "--trigger=merge", "--target=main",
+             "--source=main", f"--base={head}", f"--head={head}"],
+            cwd=cicd.path, capture_output=True, text=True, env=clean_env(
+                CICD_WRITE_TOKEN="t", PATH=os.pathsep.join(
+                    [str(there), os.path.dirname(sys.executable),
+                     os.environ["PATH"]])))
+
+    remote = tmp_path / "remote.git"
+    git(tmp_path, "init", "-q", "--bare", "-b", "main", str(remote))
+    cicd.commit()
+    cicd.git("remote", "add", "origin", str(remote))
+    cicd.git("push", "-q", "origin", "main")
+    result = publish()
+    assert result.returncode == 1
+    assert "openapi-doc is not a command on the path" in result.stdout
+    result = publish(setup="ci/setup-docs-tools.sh")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.index("setup-docs.sh") < result.stdout.index(
+        "setup-docs-tools.sh")
+    page = git(remote, "show", "gh-pages:tool/api.html")
+    assert "The API" in page and "/words" in page

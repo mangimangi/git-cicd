@@ -1813,8 +1813,8 @@ HELP_FILES = {
     "labels": [HELP_LABELS],
     "check-bump": [HELP_CONFIG, HELP_VERSION_RW, HELP_CHANGELOG,
                    HELP_UPDATES],
-    "pages": [("DIRECTORY", "written: <slug>.md for each page, made when it is "
-                "not there; a page of the same name is replaced")],
+    "docs": [("DIRECTORY", "written: <slug>.md for each document, made when "
+              "it is not there; a document of the same name is replaced")],
 }
 HELP_EXIT = {
     "git-semver": [(0, "the command did what it was asked"),
@@ -1848,7 +1848,7 @@ HELP_EXIT = {
                    (1, "a component changed without raising its version "
                     "(also when a fix commit was made), or an error"),
                    HELP_USAGE],
-    "pages": [(0, "the pages were written"), HELP_ERROR, HELP_USAGE],
+    "docs": [(0, "the documents were written"), HELP_ERROR, HELP_USAGE],
 }
 
 
@@ -1857,7 +1857,7 @@ def help_epilog(command):
     return man_sections(HELP_FILES[command], HELP_EXIT[command])
 
 
-# ── Reference pages ─────────────────────────────────────────────────────────
+# ── The tool's own reference ────────────────────────────────────────────────
 
 HELP_WIDTH = 78     # what argparse takes on a terminal of 80 columns
 
@@ -1877,9 +1877,9 @@ def command_helps(parser):
     return found
 
 
-def cmd_pages(args):
-    """Write the tool's reference pages: Markdown under the two lines of front
-    matter the `steps` of git-docs take."""
+def cmd_docs(args):
+    """Write the tool's reference: Markdown under two lines of front matter,
+    its name and description, for a site to take."""
     name = "git-semver commands"
     body = "".join(f"\n## {command}\n\n```text\n{text.rstrip()}\n```\n"
                    for command, text in command_helps(build_parser()))
@@ -2036,12 +2036,13 @@ def build_parser():
         help="Branch the pull request goes into (default: $CICD_TARGET_BRANCH)",
     )
 
-    # pages
-    pages_parser = add(
-        "pages", help="Write git-semver's reference pages",
-        description="Write a page of git-semver's commands. " "The pages are Markdown, in the form the steps of git-docs "
-        "take. The same input gives the same bytes.")
-    pages_parser.add_argument("directory", metavar="DIRECTORY")
+    # docs
+    docs_parser = add(
+        "docs", help="Write git-semver's reference",
+        description="Write a document of git-semver's commands. It is "
+        "Markdown, with a name and a description at its start, in the form "
+        "git-docs takes. The same input gives the same bytes.")
+    docs_parser.add_argument("directory", metavar="DIRECTORY")
 
     return parser
 
@@ -2065,7 +2066,7 @@ def main():
         "unlabel": cmd_unlabel,
         "labels": cmd_labels,
         "check-bump": cmd_check_bump,
-        "pages": cmd_pages,
+        "docs": cmd_docs,
     }
 
     try:

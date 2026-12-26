@@ -1,5 +1,5 @@
-"""`audit pages`: the page of git-vendored's commands, from the --help each
-prints, in the form the steps of git-docs take."""
+"""`audit docs`: the document of git-vendored's commands, from the --help each
+prints, in the form git-docs takes."""
 
 import os
 import re
@@ -26,7 +26,7 @@ def run(script, *args, cwd, **env):
 
 
 def written(tmp_path, audit=AUDIT, **env):
-    result = run(audit, "pages", "out", cwd=tmp_path, **env)
+    result = run(audit, "docs", "out", cwd=tmp_path, **env)
     assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
     page, = (tmp_path / "out").iterdir()
     assert page.name == "git-vendored-commands.md"
@@ -73,7 +73,7 @@ def installed(tmp_path):
 def load(path):
     """The audit at `path`, as a module: in this process, so that what an
     install does is measured too."""
-    module = types.ModuleType("audit_pages")
+    module = types.ModuleType("audit_docs")
     module.__file__ = str(path)
     exec(compile(AUDIT.read_text(), str(AUDIT), "exec"), module.__dict__)
     return module
@@ -83,23 +83,24 @@ def test_an_install_writes_the_commands_it_has(installed, tmp_path):
     page = written(tmp_path, installed / "audit")
     shown = {k: v for k, v in COMMANDS.items() if k != "check-vendor-contract"}
     assert list(sections(page)) == list(shown)
-    load(installed / "audit").write_pages(str(tmp_path / "here"))
+    load(installed / "audit").write_docs(str(tmp_path / "here"))
     assert (tmp_path / "here/git-vendored-commands.md").read_text() == page
 
 
 def test_a_command_that_is_broken_is_an_error(installed, tmp_path, capsys):
     (installed / "check").write_text("raise SystemExit('no good')\n")
     with pytest.raises(SystemExit) as stopped:
-        load(installed / "audit").write_pages(str(tmp_path / "out"))
+        load(installed / "audit").write_docs(str(tmp_path / "out"))
     assert stopped.value.code == 2
     assert "check --help failed: no good" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("args,said", [
-    (["pages"], "usage: audit pages DIRECTORY"),
-    (["pages", "--help"], "usage: audit pages DIRECTORY"),
-    (["pages", "a", "b"], "usage: audit pages DIRECTORY"),
-    (["pages", "file"], "cannot write file/git-vendored-commands.md"),
+    (["pages", "out"], "usage: audit docs DIRECTORY"),
+    (["docs"], "usage: audit docs DIRECTORY"),
+    (["docs", "--help"], "usage: audit docs DIRECTORY"),
+    (["docs", "a", "b"], "usage: audit docs DIRECTORY"),
+    (["docs", "file"], "cannot write file/git-vendored-commands.md"),
 ])
 def test_what_cannot_be_done_is_refused(tmp_path, args, said):
     (tmp_path / "file").write_text("")

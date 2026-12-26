@@ -23,8 +23,12 @@ URL = "https://host.example/acme/this.git"
 
 
 def write_config(repo, **docs):
-    repo.config({"title": "My tools", "contracts": ["tool/contract.json"],
-                 **docs})
+    repo.config({"title": "My tools", "packages": [package()], **docs})
+
+
+def package(**fields):
+    return {"name": "tool", "summary": "Does a thing.",
+            "documents": ["tool/README.md", "tool/docs/guide.md"], **fields}
 
 
 @pytest.fixture
@@ -32,9 +36,6 @@ def site(repo, tmp_path):
     """A repository with a config, on the branch `work`, whose origin
     is an https:// URL served from a bare repository with the default branch
     `trunk`."""
-    repo.write("tool/contract.json", json.dumps(
-        {"format": 1, "name": "tool", "summary": "Does a thing.",
-         "docs": ["README.md", "docs/guide.md"]}))
     repo.write("tool/README.md", "# tool\n")
     repo.write("tool/docs/guide.md", "# Guide\n")
     write_config(repo)
@@ -109,9 +110,8 @@ def test_a_second_publish_adds_one_commit(site):
     assert publish(site).returncode == 0
     first = git(site.remote, "rev-parse", "gh-pages")
     assert "tool/docs/guide.html" in tree(site)
-    site.repo.write("tool/contract.json", json.dumps(
-        {"format": 1, "name": "tool", "summary": "Does more.",
-         "docs": ["README.md"]}))
+    write_config(site.repo, packages=[package(
+        summary="Does more.", documents=["tool/README.md"])])
     site.repo.commit("change")
     assert publish(site).returncode == 0
     assert git(site.remote, "rev-parse", "gh-pages^") == first
@@ -181,9 +181,10 @@ def test_the_default_branch_is_refused(site):
 @pytest.mark.parametrize("env", [{}, {"CICD_TARGET_BRANCH": "work"}])
 def test_the_branch_it_runs_on_is_refused(site, env):
     """Checked out, or, in a job whose checkout is detached, the branch
-    CICD_TARGET_BRANCH names. Before the build: its step does not run."""
-    site.repo.script("ci/step.sh", "touch ran\n")
-    write_config(site.repo, branch="work", steps=["ci/step.sh"])
+    CICD_TARGET_BRANCH names. Before the build: no command runs."""
+    site.repo.script("ci/one.sh", "touch ran\n")
+    write_config(site.repo, branch="work",
+                 packages=[package(commands=[["ci/one.sh"]])])
     if env:
         site.repo.git("checkout", "-q", "--detach")
     before = refs(site)
@@ -345,13 +346,13 @@ def test_no_origin(site):
                              "origin remote\n")
 
 
-def test_a_failing_step_publishes_nothing(site):
+def test_a_failing_command_publishes_nothing(site):
     before = refs(site)
-    site.repo.script("ci/step.sh", "exit 3\n")
-    write_config(site.repo, steps=["ci/step.sh"])
+    site.repo.script("ci/one.sh", "exit 3\n")
+    write_config(site.repo, packages=[package(commands=[["ci/one.sh"]])])
     result = publish(site)
     assert result.returncode == 1
-    assert "step 1 (ci/step.sh) failed (exit 3)" in result.stderr
+    assert "command 1 (ci/one.sh) failed (exit 3)" in result.stderr
     assert refs(site) == before
 
 

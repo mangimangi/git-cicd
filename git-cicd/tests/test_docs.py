@@ -1,4 +1,4 @@
-"""`git-cicd pages` and `git-cicd jobs-page`: the reference pages, written from
+"""`git-cicd docs`, `jobs-doc` and `requires-doc`: the reference, written from
 the tool's own source, and that the source they are written from is what runs:
 the rules in the order `decide` asks them, the notes a report carries, the
 fields of a result, the help of every command."""
@@ -13,7 +13,7 @@ from tests.conftest import REPO_ROOT, ROOT, SCRIPT, git_cicd
 
 STAND_INS = Path(__file__).parent / "stand_ins"
 PACKAGES = ("git-cicd", "git-vendored", "git-semver", "git-docs")
-# What the steps of git-docs take: <slug>.md, and this start.
+# What git-docs takes of a command: <slug>.md, and this start.
 PAGE = re.compile(r"---\nname: (\S.*)\ndescription: (\S.*)\n---\n# \1\n\n")
 
 
@@ -28,7 +28,7 @@ def written(directory):
 
 def pages(repo, tmp_path, name="out", env=None):
     out = tmp_path / name
-    result = repo.run("pages", str(out), env=env, cwd=tmp_path)
+    result = repo.run("docs", str(out), env=env, cwd=tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
     return written(out)
 
@@ -53,7 +53,7 @@ def test_every_command_is_on_the_page_with_its_help(repo, tmp_path):
     page = pages(repo, tmp_path)["git-cicd-commands.md"]
     shown = re.findall(r"(?ms)^## ([^\n]+)\n\n```text\n(.*?)\n```$", page)
     assert [name for name, _ in shown] == [name for name, _ in COMMANDS]
-    assert len(shown) == 18
+    assert len(shown) == 19
     for name, text in shown:
         printed = repo.run(*name.split()[1:], "--help", env={"COLUMNS": "80"})
         assert printed.stdout.rstrip() == text, name
@@ -243,10 +243,10 @@ def test_each_installed_host_has_a_page_from_its_adapter(repo, tmp_path):
 
 # ── A jobs file ─────────────────────────────────────────────────────────────
 
-def jobs_page(repo, tmp_path, file):
+def jobs_doc(repo, tmp_path, file):
     out = tmp_path / "jobs"
     # outside any repository: it reads the file and nothing else
-    result = repo.run("jobs-page", str(file), str(out), cwd=tmp_path)
+    result = repo.run("jobs-doc", str(file), str(out), cwd=tmp_path)
     assert (result.returncode, result.stderr) == (0, "")
     (name, text), = written(out).items()
     return name, text
@@ -255,7 +255,7 @@ def jobs_page(repo, tmp_path, file):
 @pytest.mark.parametrize("package", PACKAGES)
 def test_the_jobs_of_each_package(repo, tmp_path, package):
     file = REPO_ROOT / package / "templates" / "jobs.json"
-    name, page = jobs_page(repo, tmp_path, file)
+    name, page = jobs_doc(repo, tmp_path, file)
     assert name == f"{package}-jobs.md"
     jobs = json.loads(file.read_text())["jobs"]
     sections = re.split(r"(?m)^## ", page)[1:]
@@ -285,7 +285,7 @@ def test_a_job_with_every_field(repo, tmp_path):
                            "bare": {}}},
         "check-it": {"on": ["open"], "branches": ["main"],
                      "steps": ["ci/a.sh"]}}}))
-    name, page = jobs_page(repo, tmp_path, file)
+    name, page = jobs_doc(repo, tmp_path, file)
     assert name.endswith("-my-jobs-json-jobs.md")
     one, two = re.split(r"(?m)^## ", page)[1:]
     for row in ("| In a local check | no: the job is the runner's |",
@@ -307,16 +307,86 @@ def test_a_job_with_every_field(repo, tmp_path):
 def test_a_file_that_is_no_jobs_file_is_refused(repo, tmp_path, text, said):
     file = tmp_path / "jobs.json"
     file.write_text(text)
-    result = repo.run("jobs-page", str(file), str(tmp_path / "out"))
+    result = repo.run("jobs-doc", str(file), str(tmp_path / "out"))
     assert result.returncode == 2 and said in result.stderr
+    assert not (tmp_path / "out").exists()
+
+
+# ── A requirements file ─────────────────────────────────────────────────────
+
+def requires_doc(repo, tmp_path, file):
+    out = tmp_path / "requires"
+    result = repo.run("requires-doc", str(file), str(out), cwd=tmp_path)
+    assert (result.returncode, result.stderr) == (0, "")
+    (name, text), = written(out).items()
+    return name, text
+
+
+@pytest.mark.parametrize("package", ["git-cicd", "git-vendored",
+                                     "git-semver"])
+def test_what_each_package_requires(repo, tmp_path, package):
+    file = REPO_ROOT / package / "git-host.requires.json"
+    name, page = requires_doc(repo, tmp_path, file)
+    assert name == f"{package}-requires.md"
+    sections = re.split(r"(?m)^## ", page)[1:]
+    stated = json.loads(file.read_text())["requires"]
+    assert len(sections) == len(stated)
+    for section, statement in zip(sections, stated):
+        scope = statement.get("pattern") or statement.get("name")
+        assert section.startswith(
+            statement["fact"] + (f" `{scope}`" if scope else "") + "\n\n")
+        assert git_cicd.md_text(statement["why"]) in section
+        assert git_cicd.FACTS[statement["fact"]].meaning in section
+
+
+def test_every_form_of_a_requirement(repo, tmp_path):
+    file = tmp_path / "r.json"
+    status = {"fact": "branch.required_statuses", "pattern": "main",
+              "why": "w"}
+    file.write_text(json.dumps({"format": 1, "tool": "My tool", "requires": [
+        {**status, "is": ["A | b", "c"], "exactly": True},
+        {**status, "is": ["c"]},
+        {"fact": "branch.bypass", "pattern": "main", "is": [], "why": "w"},
+        {"fact": "repository.visibility", "is": "public", "why": "w"},
+        {"fact": "branch.required_approvals", "pattern": "main", "is": 2,
+         "why": "w"},
+        {"fact": "tag.protected", "pattern": "v*", "move": False,
+         "create": True, "why": "a <b>"}]}))
+    name, page = requires_doc(repo, tmp_path, file)
+    assert name == "my-tool-requires.md"
+    assert re.findall(r"(?m)^\| Required \| (.*) \|$", page) == [
+        "`A \\| b`, `c` and no other", "`c`", "none", "`public`", "`2`",
+        "create: `true`, move: `false`"]
+    assert "\na &lt;b>\n" in page
+
+
+def test_a_tool_that_requires_nothing(repo, tmp_path):
+    file = tmp_path / "r.json"
+    file.write_text('{"format": 1, "tool": "t", "requires": []}')
+    assert requires_doc(repo, tmp_path, file)[1].endswith("\n\nNothing.\n")
+
+
+@pytest.mark.parametrize("data,said", [
+    (b"{", "not valid JSON"), (b"\xff", "codec can't decode"),
+    (b'{"jobs": {}}', 'unknown key "jobs" at the top level'),
+    (b'{"format": 1, "tool": "t", "requires": [{"fact": "x"}]}',
+     'requires[0]: unknown fact "x"'), (None, "cannot be read")])
+def test_a_file_that_is_no_requirements_file_is_refused(repo, tmp_path, data,
+                                                        said):
+    file = tmp_path / "r.json"
+    if data is not None:
+        file.write_bytes(data)
+    result = repo.run("requires-doc", str(file), str(tmp_path / "out"))
+    assert result.returncode == 2 and said in result.stderr
+    assert result.stderr.count("\n") == 1
     assert not (tmp_path / "out").exists()
 
 
 def test_a_directory_that_cannot_be_written_is_refused(repo, tmp_path):
     (tmp_path / "file").write_text("")
-    result = repo.run("pages", str(tmp_path / "file"))
+    result = repo.run("docs", str(tmp_path / "file"))
     assert result.returncode == 2
-    assert "cannot write the pages to" in result.stderr
+    assert "cannot write to" in result.stderr
 
 
 def test_no_page_of_the_tool_is_committed():

@@ -7,5 +7,5 @@
     "allowed": [".vendored/configs/git-docs.json"]
   },
   "title": "Documentation",
-  "contracts": []
+  "packages": []
 }

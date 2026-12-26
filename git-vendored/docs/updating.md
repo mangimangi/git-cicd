@@ -46,3 +46,5 @@ A job can pass its inputs without building a command line. Arguments win over th
 | `VENDORED_VENDOR` | the vendor, address or `all` |
 | `VENDORED_VERSION` | `--version`; empty means the newest |
 | `VENDORED_PRIVATE` | `--private`, for `true`, `1` or `yes` |
+
+`GIT_VENDORED_HANDOVER` is not one to set: git-vendored sets it for the version that does the rest of the run.

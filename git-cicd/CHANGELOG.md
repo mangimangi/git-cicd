@@ -2,6 +2,21 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.27.0] - 2026-12-26
+
+### Upgrading
+- `git-cicd pages` is now `git-cicd docs`, and `git-cicd jobs-page` is `git-cicd jobs-doc`. The old names are refused. Change them where you call them, in the `steps` of a git-docs config for example.
+
+### Added
+- An include line can add a setup script of your repository to a job it takes: `setup` in [the job's limit](docs/include.md#the-limit). It runs after the job's own setup, in the same environment, and a change to it makes the job needed. No workflow changes with it (gcd-bfb5)
+- `git-cicd requires-doc <file> <directory>` writes what a tool's `git-host.requires.json` requires of the host as Markdown, beside `jobs-doc` for a jobs file (gcd-bfb5)
+
+### Changed
+- The result file of `run-job` has one more field, `added_setup`, in the form of `setup` (gcd-bfb5)
+
+### Removed
+- `contract.json`, which only git-docs read. What it listed is in the schemas, the commands' `--help` and the documents (gcd-bfb5)
+
 ## [0.26.0] - 2026-12-26
 
 ### Added

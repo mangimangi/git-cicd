@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
 """git-docs - the documentation site of the packages in a repository.
 
-Each package says what it reads, writes and offers in a contract.json. git-docs
-writes a static site from those files and the documents they name, and pushes it
-to a branch. Its settings are .vendored/configs/git-docs.json.
+The config names, package by package, what the site shows: the schemas of its
+config files, the commands that write its reference and its hand-written
+documents. git-docs renders JSON Schema and Markdown, runs those commands, lays
+the result out and pushes it to a branch. It knows no other format: whoever
+owns one ships a command that writes it as Markdown. Its settings are
+.vendored/configs/git-docs.json.
 
 Python 3 standard library, the git CLI and the Python package markdown.
 
 Subcommands:
   build      write the site to a directory
   publish    build the site and push it to a branch of origin
+  docs       write git-docs's own reference, as Markdown
 """
 
 import argparse
@@ -30,12 +34,13 @@ import textwrap
 CONFIG_PATH = ".vendored/configs/git-docs.json"
 FONT_DIR = os.path.join("templates", "fonts")
 # The config's keys: what `build` renders (the site's title, the front page's
-# intro and strip of steps, the contracts, the output directory and the steps
-# that add pages) and the branch `publish` pushes it to. `_vendor` is
-# git-vendored's key, and ignored.
-DOCS_FIELDS = ("title", "intro", "flow", "contracts", "out", "steps",
-               "branch")
+# intro and strip of steps, the packages, the output directory) and the branch
+# `publish` pushes it to. `_vendor` is git-vendored's key, and ignored.
+DOCS_FIELDS = ("title", "intro", "flow", "packages", "out", "branch")
 DOCS_FLOW_FIELDS = ("label", "text")
+PACKAGE_FIELDS = ("name", "summary", "version_file", "schemas", "commands",
+                  "documents")
+PACKAGE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 DEFAULT_DOCS_OUT = "_site"
 DEFAULT_DOCS_BRANCH = "gh-pages"  # a config default, fixed for good
 # The token `publish` pushes with, and the branch a git-cicd job runs on:
@@ -150,36 +155,38 @@ def _check_relpath(path, where):
 
 
 def _check_file(root, path, where):
-    """Errors for a setup or step file: a repository path to an executable
-    regular file, relative, without `..` segments."""
+    """Errors for a file the site is made from: a repository path, relative,
+    without `..` segments, to a regular file."""
     errors = _check_relpath(path, where)
-    if errors:
-        return errors
-    full = os.path.join(root, path)
-    if not os.path.isfile(full):
-        return [f"{where}: {path} is not a file in the repository"]
-    if not os.access(full, os.X_OK):
-        return [f"{where}: {path} is not executable (chmod +x it)"]
-    return []
+    if not errors and not os.path.isfile(os.path.join(root, path)):
+        errors = [f"{where}: {path} is not a file in the repository"]
+    return errors
 
 
-def _validate_step(root, step, where):
-    if isinstance(step, str):
-        if step.strip() != step or any(ch.isspace() for ch in step):
-            return [f"{where}: {step!r} contains whitespace; a step is a file "
-                    "plus fixed arguments, never a shell command line - use "
-                    "the array form [\"file\", \"arg\", ...]"]
-        return _check_file(root, step, where)
-    if isinstance(step, list):
-        if not step:
-            return [f"{where}: empty array; a step is a file plus fixed "
-                    "arguments"]
-        if not _is_str_list(step):
-            return [f"{where}: every element of an array step must be a "
-                    "string"]
-        return _check_file(root, step[0], where)
-    return [f"{where}: a step must be a file (string) or an array of a file "
-            "and fixed arguments"]
+def program_of(root, word):
+    """The program a command's first word names: with a slash, that file of the
+    repository; without one, the command of that name on the path. None when
+    there is no such command."""
+    if "/" in word:
+        return os.path.join(root, word)
+    found = shutil.which(word)
+    return os.path.abspath(found) if found else None
+
+
+def _validate_command(root, command, where):
+    """Errors of a command: [program, fixed args...], run without a shell."""
+    if not (_is_str_list(command) and command and command[0]):
+        return [f"{where} must be a non-empty array of strings: a program and "
+                "its fixed arguments"]
+    word = command[0]
+    if "/" not in word:
+        return [] if program_of(root, word) else [
+            f"{where}: {word} is not a command on the path (a file of the "
+            "repository is named with a slash: ./name)"]
+    errors = _check_file(root, word, where)
+    if not errors and not os.access(program_of(root, word), os.X_OK):
+        errors = [f"{where}: {word} is not executable (chmod +x it)"]
+    return errors
 
 
 def _is_line(value):
@@ -219,13 +226,71 @@ def _is_branch_name(value):
     return git("check-ref-format", f"refs/heads/{value}").returncode == 0
 
 
+def _validate_files(root, package, key, where):
+    """Errors of a list of files of a package: distinct repository paths."""
+    paths = package.get(key, [])
+    if not _is_str_list(paths):
+        return [f"{where}: {key} must be an array of repository paths"]
+    errors = []
+    for i, path in enumerate(paths, 1):
+        errors += _check_file(root, path, f"{where}: {key} {i}")
+        if _norm(path) in map(_norm, paths[:i - 1]):
+            errors.append(f"{where}: {key} {i}: {path} is named twice")
+    return errors
+
+
+def _validate_package(root, package, where):
+    """Errors of one of packages: name and summary, and what is shown."""
+    if not isinstance(package, dict):
+        return [f"{where} must be an object ({', '.join(PACKAGE_FIELDS)})"]
+    errors = [f"{where}: unknown field {key} (allowed: "
+              f"{', '.join(PACKAGE_FIELDS)})"
+              for key in package if key not in PACKAGE_FIELDS]
+    errors += [f"{where}: missing required field {key}"
+               for key in ("name", "summary") if key not in package]
+    name = package.get("name", "a")
+    if not (isinstance(name, str) and PACKAGE_NAME_RE.fullmatch(name)):
+        errors.append(f"{where}: name must be letters, digits, ., - and _, "
+                      "the first a letter or a digit")
+    if "summary" in package and not _is_line(package["summary"]):
+        errors.append(f"{where}: summary must be a non-empty line of text")
+    if "version_file" in package:
+        path = package["version_file"]
+        errors += _check_file(root, path, f"{where}: version_file") \
+            if isinstance(path, str) else [
+                f"{where}: version_file must be a repository path"]
+    for key in ("schemas", "documents"):
+        errors += _validate_files(root, package, key, where)
+    commands = package.get("commands", [])
+    if not isinstance(commands, list):
+        errors.append(f"{where}: commands must be an array of commands (each "
+                      "an array of a program and its fixed arguments)")
+    else:
+        for i, command in enumerate(commands, 1):
+            errors += _validate_command(root, command,
+                                        f"{where}: command {i}")
+    return errors
+
+
+def _validate_packages(root, packages, where):
+    """Errors of packages: a non-empty array, no two of one name."""
+    if not (isinstance(packages, list) and packages):
+        return [f"{where}: packages must be a non-empty array of packages "
+                f"(each an object: {', '.join(PACKAGE_FIELDS)})"]
+    errors, names = [], []
+    for i, package in enumerate(packages, 1):
+        errors += _validate_package(root, package, f"{where}: package {i}")
+        name = package.get("name") if isinstance(package, dict) else None
+        if isinstance(name, str) and name in names:
+            errors.append(f"{where}: package {i}: another package is named "
+                          f"{name}")
+        names.append(name)
+    return errors
+
+
 def _validate_docs(root, docs):
-    """(errors, normalized) for the config's keys: title (one
-    line), intro (one line of Markdown, optional), flow (the front page's
-    strip, a non-empty array of {label, text}, optional), contracts (a non-empty array of distinct repository paths), out
-    (a repository path, default DEFAULT_DOCS_OUT), steps (each a file or
-    [file, fixed args...], run without a shell, as a job's steps) and branch
-    (a branch name, default DEFAULT_DOCS_BRANCH)."""
+    """(errors, normalized) for the config, whose reference is
+    templates/config.schema."""
     where = "config"
     if not isinstance(docs, dict):
         return [f"{where}: the top level must be an object "
@@ -242,18 +307,11 @@ def _validate_docs(root, docs):
         errors.append(f"{where}: intro must be a non-empty line of text")
     if "flow" in docs:
         errors.extend(_validate_docs_flow(docs["flow"], f"{where}: flow"))
-    contracts = docs.get("contracts")
-    if "contracts" not in docs:
-        errors.append(f"{where}: missing required field contracts")
-    elif not (_is_str_list(contracts) and contracts):
-        errors.append(f"{where}: contracts must be a non-empty array of "
-                      "repository paths to contract.json files")
+    packages = docs.get("packages")
+    if "packages" not in docs:
+        errors.append(f"{where}: missing required field packages")
     else:
-        for i, path in enumerate(contracts, 1):
-            errors.extend(_check_relpath(path, f"{where}: contract {i}"))
-            if _norm(path) in [_norm(c) for c in contracts[:i - 1]]:
-                errors.append(f"{where}: contract {i}: {path} is named "
-                              "twice")
+        errors.extend(_validate_packages(root, packages, where))
     out = docs.get("out", DEFAULT_DOCS_OUT)
     if not isinstance(out, str):
         errors.append(f"{where}: out must be a repository path (the "
@@ -268,24 +326,18 @@ def _validate_docs(root, docs):
         errors.append(f"{where}: branch must be a branch name git takes (the "
                       "branch publish pushes the site to; default "
                       f"{DEFAULT_DOCS_BRANCH})")
-    steps = docs.get("steps", [])
-    norm_steps = []
-    if not isinstance(steps, list):
-        errors.append(f"{where}: steps must be an array of steps (each a "
-                      "file or [file, fixed args...])")
-    else:
-        for i, step in enumerate(steps, 1):
-            step_errors = _validate_step(root, step, f"{where}: step {i}")
-            errors.extend(step_errors)
-            if not step_errors:
-                norm_steps.append([step] if isinstance(step, str)
-                                  else list(step))
     if errors:
         return errors, None
     return [], {"title": title, "intro": docs.get("intro"),
                 "flow": [dict(step) for step in docs.get("flow", [])],
-                "contracts": list(contracts), "out": out,
-                "steps": norm_steps, "branch": branch}
+                "packages": [{
+                    "name": p["name"], "summary": p["summary"],
+                    "version_file": p.get("version_file"),
+                    "schemas": list(p.get("schemas", [])),
+                    "commands": [list(c) for c in p.get("commands", [])],
+                    "documents": list(p.get("documents", []))}
+                    for p in packages],
+                "out": out, "branch": branch}
 
 
 def load_config(root, path=None):
@@ -386,14 +438,11 @@ def git_config_env(env, entries):
 
 # ── Build ───────────────────────────────────────────────────────────────────
 #
-# `build` writes a static site from what the config names: a
-# front page, one page per contract (a package's contract.json, the format of
-# templates/contract.schema), one page for the files and variables several
-# contracts share, a page per document a contract names and a page per
-# Markdown file a build step writes. Files only: the tool never runs another
-# package's tool (a command's help is the file its contract names) and the
-# pages load nothing from another host. The same inputs give the same bytes.
-# Markdown is rendered with the Python package markdown, imported only here.
+# `build` writes a static site from what the config names: a front page, one
+# page per package, one per hand-written document and one per Markdown file a
+# package's commands write. The pages load nothing from another host. The same
+# inputs give the same bytes. Markdown is rendered with the Python package
+# markdown, imported only here.
 
 DOCS_MARKDOWN_MISSING = ("git-docs build: needs the Python package "
                          "markdown (pip install markdown)")
@@ -401,130 +450,7 @@ DOCS_MARKDOWN_MISSING = ("git-docs build: needs the Python package "
 # not a site this command wrote, and is not emptied.
 DOCS_MARKER = ".git-docs"
 DOCS_MARKER_TEXT = "a site written by git-docs build\n"
-CONTRACT_FORMAT = 1
-CONTRACT_FIELDS = ("format", "name", "summary", "config", "jobs", "commands",
-                   "files", "env", "requires", "docs")
-CONTRACT_ACCESS = ("r", "w", "rw")
-CONTRACT_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
-CONTRACT_VARIABLE_RE = re.compile(r"^[A-Z][A-Z0-9_]*(<[A-Z]+>)?$")
-# Each section's entries: allowed keys, required keys, and the keys a
-# reference to another package's definition (one with `owner`) may hold.
-CONTRACT_ENTRIES = {
-    "config": (("path", "schema", "description"), ("path",), None),
-    "commands": (("name", "help"), ("name", "help"), None),
-    "files": (("path", "access", "optional", "format", "description"),
-              ("path", "access"), ("path", "owner", "access")),
-    "env": (("name", "access", "description"), ("name",),
-            ("name", "owner", "access")),
-}
-STEP_PAGE_RE = re.compile(r"^[a-z0-9][a-z0-9-]*\.md$")
-
-
-def _contract_line(value):
-    return isinstance(value, str) and value != "" and "\n" not in value \
-        and "\r" not in value
-
-
-def _contract_relpath(value):
-    """A package-relative (or repository-relative) path: no leading /, no
-    . or .. segment, no backslash."""
-    return (_contract_line(value) and not value.startswith("/")
-            and "\\" not in value
-            and not any(seg in (".", "..") for seg in value.split("/")))
-
-
-def _check_contract_entry(section, i, entry, where):
-    """Errors of one entry of an array section of a contract."""
-    allowed, required, reference = CONTRACT_ENTRIES[section]
-    at = f"{where}: {section} {i}"
-    if not isinstance(entry, dict):
-        return [f"{at} must be an object"]
-    keys = reference if "owner" in entry and reference else allowed
-    errors = [f"{at}: unknown field {k}" + (" (a reference to another "
-              "package's entry holds only "
-              f"{', '.join(reference)})" if keys is reference else "")
-              for k in entry if k not in keys]
-    errors += [f"{at}: missing required field {k}"
-               for k in (reference if keys is reference else required)
-               if k not in entry]
-    for key, value in entry.items():
-        if key not in keys:
-            continue
-        if key in ("path", "schema", "help"):
-            ok = _contract_relpath(value)
-        elif key == "name" and section == "env":
-            ok = isinstance(value, str) and bool(
-                CONTRACT_VARIABLE_RE.match(value))
-        elif key in ("name", "owner"):
-            ok = isinstance(value, str) and bool(
-                CONTRACT_NAME_RE.match(value))
-        elif key == "access":
-            ok = value in CONTRACT_ACCESS
-        elif key == "optional":
-            ok = isinstance(value, bool)
-        else:  # format, description
-            ok = _contract_line(value)
-        if not ok:
-            errors.append(f"{at}: {key} is not valid: {value!r}")
-    return errors
-
-
-def check_contract(data, where, package_dir):
-    """Errors of a parsed contract.json (templates/contract.schema, checked
-    by hand: the tool reads no schema library), including each
-    package-relative path it names that is not a file."""
-    if not isinstance(data, dict):
-        return [f"{where}: the top level must be a JSON object"]
-    errors = [f"{where}: unknown field {k}" for k in data
-              if k not in CONTRACT_FIELDS]
-    errors += [f"{where}: missing required field {k}"
-               for k in ("format", "name", "summary") if k not in data]
-    if "format" in data and data["format"] != CONTRACT_FORMAT:
-        errors.append(f"{where}: format must be {CONTRACT_FORMAT}")
-    if "name" in data and not (isinstance(data["name"], str)
-                               and CONTRACT_NAME_RE.match(data["name"])):
-        errors.append(f"{where}: name must be a package name (letters, "
-                      "digits, ., - and _)")
-    if "summary" in data and not _contract_line(data["summary"]):
-        errors.append(f"{where}: summary must be one line of text")
-    pointed = []
-    for key in ("jobs", "requires"):
-        if key in data:
-            if _contract_relpath(data[key]):
-                pointed.append((key, data[key]))
-            else:
-                errors.append(f"{where}: {key} must be a package-relative "
-                              "path")
-    if "docs" in data:
-        docs = data["docs"]
-        if (not isinstance(docs, list) or len(set(map(str, docs)))
-                != len(docs)
-                or not all(_contract_relpath(d) for d in docs)):
-            errors.append(f"{where}: docs must be an array of distinct "
-                          "package-relative paths")
-        else:
-            pointed += [("docs", d) for d in docs]
-    for section in CONTRACT_ENTRIES:
-        if section not in data:
-            continue
-        entries = data[section]
-        if not isinstance(entries, list):
-            errors.append(f"{where}: {section} must be an array")
-            continue
-        for i, entry in enumerate(entries, 1):
-            entry_errors = _check_contract_entry(section, i, entry, where)
-            errors += entry_errors
-            if entry_errors:
-                continue
-            if section == "config" and "schema" in entry:
-                pointed.append((f"config {i} schema", entry["schema"]))
-            if section == "commands":
-                pointed.append((f"commands {i} help", entry["help"]))
-    for what, rel in pointed:
-        if not os.path.isfile(os.path.join(package_dir, rel)):
-            errors.append(f"{where}: {what}: {rel} is not a file of the "
-                          "package")
-    return errors
+GENERATED_RE = re.compile(r"^[a-z0-9][a-z0-9-]*\.md$")
 
 
 def _read_json(path, where):
@@ -943,95 +869,19 @@ def read_schema(schema, where, prefix):
         if DEFS + name not in reference.ids]
 
 
-def read_jobs_file(path, where):
-    """(jobs, errors): the jobs of a jobs file in git-cicd's job format,
-    {job key: job}, in the file's order."""
-    data, errors = _read_json(path, where)
-    if errors:
-        return {}, errors
-    if not (isinstance(data, dict) and isinstance(data.get("jobs"), dict)
-            and all(isinstance(j, dict) for j in data["jobs"].values())):
-        return {}, [f"{where}: not a jobs file (an object whose jobs maps "
-                    "each job's name to the job)"]
-    return data["jobs"], []
-
-
-def read_cli_md(path):
-    """{heading: help text} of a command's help file: each `## heading`
-    and the fenced block under it."""
-    with open(path, encoding="utf-8") as f:
-        text = f.read()
-    sections = {}
-    for match in re.finditer(r"^## ([^\n]+)\n\n```text\n(.*?)\n```$", text,
-                             re.M | re.S):
-        sections[match.group(1)] = match.group(2)
-    return sections
-
-
-def read_requires(path, where):
-    """(statements, errors) of a git-host.requires.json: its requires
-    array."""
-    data, errors = _read_json(path, where)
-    if errors:
-        return [], errors
-    if not (isinstance(data, dict) and isinstance(data.get("requires"), list)
-            and all(isinstance(s, dict) and isinstance(s.get("fact"), str)
-                    for s in data["requires"])):
-        return [], [f"{where}: not a requirements file (an object whose "
-                    "requires is an array of statements, each with a fact)"]
-    return data["requires"], []
-
-
-def load_contracts(root, paths):
-    """[(repository path, package dir, contract)] of the config's
-    contracts, with what each points at read; raise ConfigError with one
-    line per problem."""
-    errors = []
-    contracts = []
-    for rel in paths:
-        where = _norm(rel)
-        path = os.path.join(root, rel)
-        data, read_errors = _read_json(path, where)
-        if read_errors:
-            errors += read_errors
-            continue
-        package_dir = os.path.dirname(path)
-        contract_errors = check_contract(data, where, package_dir)
-        if contract_errors:
-            errors += contract_errors
-            continue
-        contracts.append((where, package_dir, data))
-    names = [c[2]["name"] for c in contracts]
-    errors += [f"config: two contracts are named {n}"
-               for n in sorted({n for n in names if names.count(n) > 1})]
-    if errors:
-        raise ConfigError(errors)
-    return contracts
-
-
-def short_line(text, limit=90):
-    """The first sentence of a description, at most `limit` characters
-    (cut at a word, with ...): what a section shows beside a name."""
-    text = " ".join(str(text).split())
-    first = re.split(r"(?<=[.;])\s|\s\(", text, maxsplit=1)[0].rstrip(".;")
-    if len(first) > limit:
-        first = first[:limit - 3].rsplit(" ", 1)[0] + "..."
-    return first
-
-
 class DocsSite:
     """The pages of one site, by output path. Links are written relative to
     the page that holds them, so the site opens from disk."""
 
-    def __init__(self, title, markdown, contract_names=()):
+    def __init__(self, title, markdown, package_names=()):
         self.title = title
         self.markdown = markdown
-        self.contract_names = list(contract_names)
+        self.package_names = list(package_names)
         self.versions = {}  # package name -> its version, when it has one
         self.pages = {}
-        # The source of each rendered Markdown page (a repository path, or
-        # the step page's file name under STEP_SOURCE) -> its output path,
-        # so a link from one rendered document to another reaches its page.
+        # The source of each rendered Markdown document (a repository path,
+        # or the file a command wrote, under GENERATED and its package) -> its
+        # output path, so a link from one to another reaches its page.
         self.md_pages = {}
         # The source of each schema a page shows -> (the page, the id of each
         # JSON pointer in it), so a document's link to a schema, or to a part
@@ -1050,7 +900,7 @@ class DocsSite:
         css = self.link(path, "style.css")
         home = self.link(path, "index.html")
         nav = ""
-        for name in self.contract_names:
+        for name in self.package_names:
             current = " aria-current=\"page\"" if name == package else ""
             nav += (f"<a href=\"{self.link(path, f'{name}/index.html')}\""
                     f"{current}>{_e(name)}</a>\n")
@@ -1068,7 +918,7 @@ class DocsSite:
             f"{_title(self.title)}</a>\n<nav aria-label=\"Packages\">\n{nav}"
             "</nav>\n</header>\n"
             f"<div class=\"wrap\">\n<main>\n{body}</main>\n"
-            "<footer><span>Built by git-docs build from contract.json"
+            "<footer><span>Built by git-docs build"
             f"</span><span>{_e(whose)}</span></footer>\n"
             "</div>\n</body>\n</html>\n")
 
@@ -1115,18 +965,18 @@ class DocsSite:
             src = posixpath.normpath(posixpath.join(
                 posixpath.dirname(source), target))
             page = self.md_pages.get(src)
-            # A step page links only to another step page: its relative
+            # A generated document links only to another one: its relative
             # paths are not the repository's.
-            step = posixpath.join(STEP_SOURCE, "")
-            if src in self.schemas and not source.startswith(step):
+            made = posixpath.join(GENERATED, "")
+            if src in self.schemas and not source.startswith(made):
                 page, ids = self.schemas[src]
                 if frag not in ids:
                     self.errors.append(f"{source}: the link {href} names "
                                        "nothing in the schema")
                 el.set("href", f"{self.link(here, page)}#{ids.get(frag)}")
                 return
-            if page is not None and (src.startswith(step)
-                                     == source.startswith(step)):
+            if page is not None and (src.startswith(made)
+                                     == source.startswith(made)):
                 el.set("href", self.link(here, page)
                        + (f"#{frag}" if frag else ""))
                 return
@@ -1135,7 +985,7 @@ class DocsSite:
             del el.attrib[key]
 
 
-STEP_SOURCE = "<step>"
+GENERATED = "<generated>"
 
 
 def _e(text):
@@ -1189,261 +1039,35 @@ def render_sections(sections):
     return out, links
 
 
-def _desc(text):
-    """A description: its first sentence, and the rest closed under it (the
-    whole text when the sentence was too long to show in full)."""
-    text = " ".join(str(text).split())
-    if not text:
-        return ""
-    line = short_line(text, 160)
-    if text.startswith(line):
-        rest = text[len(line):]
-        if rest.startswith("."):
-            line, rest = line + ".", rest[1:]
-        rest = rest.lstrip("; ")
-    else:
-        rest = text
-    out = f"<p>{_e(line)}</p>\n"
-    if rest:
-        out += (f"<details><summary>More</summary><p>{_e(rest)}</p>"
-                "</details>\n")
-    return out
-
-
-def _row(name, pills, body):
-    """A row: a name with its pills under it at the left, what it means at
-    the right."""
-    tags = f"<div class=\"tags\">{render_pills(pills)}</div>" if pills else ""
-    return (f"<li class=\"key\"><div><code class=\"name\">{_e(name)}</code>"
-            f"{tags}</div>\n<div>{body}</div></li>\n")
-
-
-def _rows(items):
-    return f"<ul class=\"keys\">\n{''.join(items)}</ul>\n" if items else ""
-
-
-# The icon of a pill that says when a job runs, on what and with which secret:
-# an inline SVG drawn in the text's colour (currentColor), so the page
-# fetches nothing and has no colour of its own.
-PILL_ICONS = {
-    "trigger": "<circle cx=\"8\" cy=\"8\" r=\"6\"/>"
-               "<path d=\"M8 4.5V8l2.5 1.5\"/>",
-    "branch": "<path d=\"M4.5 4.5v7M4.5 10c0-3 7-2 7-5.5\"/>"
-              "<circle cx=\"4.5\" cy=\"3\" r=\"1.3\"/>"
-              "<circle cx=\"4.5\" cy=\"13\" r=\"1.3\"/>"
-              "<circle cx=\"11.5\" cy=\"3\" r=\"1.3\"/>",
-    "secret": "<circle cx=\"5.5\" cy=\"6.5\" r=\"3.5\"/>"
-              "<path d=\"M8 9l5.5 4.5M11 11.5l1.5-1.5\"/>",
-}
-# The form of a kind of pill that is not the plain outlined one: inverted
-# (solid) or in the secondary tone (quiet).
-PILL_FORMS = {"version": "solid", "secret": "quiet", "optional": "quiet",
-              "scope": "quiet", "count": "quiet"}
+# The form of each kind of pill: inverted (solid) or in the secondary tone
+# (quiet).
+PILL_FORMS = {"version": "solid", "count": "quiet"}
 
 
 def render_pills(pills):
-    """Pills: (kind, text) each, in the kind's form and with its icon."""
-    out = ""
-    for kind, text in pills:
-        cls = f"pill {PILL_FORMS.get(kind, '')}".rstrip()
-        icon = PILL_ICONS.get(kind, "")
-        if icon:
-            icon = ("<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\">"
-                    f"{icon}</svg>")
-        out += (f"<span class=\"{cls}\" title=\"{kind}\">{icon}{_e(text)}"
-                "</span>")
-    return out
+    """Pills: (kind, text) each, in the kind's form."""
+    return "".join(f"<span class=\"pill {PILL_FORMS[kind]}\" "
+                   f"title=\"{kind}\">{_e(text)}</span>"
+                   for kind, text in pills)
 
 
-def job_pills(job):
-    triggers = job.get("on")
-    pills = [("trigger", t) for t in triggers] if triggers else [
-        ("trigger", "manual")]
-    if job.get("cron"):
-        pills.append(("trigger", f"cron {job['cron']}"))
-    pills += [("branch", b) for b in job.get("branches", [])]
-    pills += [("secret", s) for s in job.get("secrets", [])]
-    return pills
+def within_package(name, path):
+    """A document's path as its package shows it: without the directory of the
+    package's name that it may start with."""
+    return _norm(path).removeprefix(f"{name}/")
 
 
-def render_jobs(jobs):
-    items = []
-    for key, job in jobs.items():
-        steps = []
-        for step in job.get("steps", []):
-            argv = [step] if isinstance(step, str) else list(step)
-            steps.append(f"<li>{_e(shlex.join(map(str, argv)))}</li>\n")
-        name = f"<span>{_e(job['name'])}</span>" if job.get("name") else ""
-        items.append(
-            f"<article class=\"job\">\n<header><b>{_e(key)}</b>{name}"
-            f"</header>\n<div class=\"when\">{render_pills(job_pills(job))}"
-            f"</div>\n<ol>\n{''.join(steps)}</ol>\n</article>\n")
-    return f"<div class=\"jobs\">\n{''.join(items)}</div>\n"
-
-
-def _defined_by(site, here, owner):
-    """The line under a reference: the package that defines it, linked when
-    its page is in the site."""
-    if owner in site.contract_names:
-        href = site.link(here, posixpath.join(owner, "index.html"))
-        return (f"<p>defined by <a href=\"{href}\">"
-                f"{_e(owner)}</a></p>\n")
-    return f"<p>defined by {_e(owner)}</p>\n"
-
-
-def file_tree(entries):
-    """The files' paths as a tree: {name: (entry or None, children)} with a
-    directory named with a trailing /, in the order the paths come."""
-    tree = {}
-    for entry in entries:
-        parts = entry["path"].rstrip("/").split("/")
-        node = tree
-        for part in parts[:-1]:
-            node = node.setdefault(part + "/", [None, {}])[1]
-        last = parts[-1] + ("/" if entry["path"].endswith("/") else "")
-        node.setdefault(last, [None, {}])[0] = entry
-    return tree
-
-
-def _format(entry):
-    """A file's format, as a comment."""
-    if not entry.get("format"):
-        return ""
-    return f"<p class=\"comment\"># {_e(entry['format'])}</p>\n"
-
-
-def render_tree(site, here, tree):
-    items = []
-    for name, (entry, children) in tree.items():
-        meta = ""
-        under = ""
-        if entry is not None:
-            pills = [("access", entry["access"])]
-            if entry.get("optional"):
-                pills.append(("optional", "optional"))
-            meta = f"<span class=\"tags\">{render_pills(pills)}</span>"
-            under += _format(entry)
-            if entry.get("owner"):
-                under += _defined_by(site, here, entry["owner"])
-            under += _desc(entry.get("description", ""))
-        items.append(
-            f"<li><div class=\"entry\"><code>{_e(name)}"
-            f"</code>{meta}</div>\n{under}"
-            + (render_tree(site, here, children) if children else "")
-            + "</li>\n")
-    return "<ul class=\"tree\">\n" + "".join(items) + "</ul>\n"
-
-
-def render_files(site, here, entries):
-    """What a package reads and writes, as a directory tree: access and
-    optional as pills at the right of each file, its format as a comment under it."""
-    return render_tree(site, here, file_tree(entries))
-
-
-def render_env(site, here, entries):
-    items = []
-    for entry in entries:
-        owner = entry.get("owner")
-        line = _defined_by(site, here, owner) if owner else ""
-        items.append(_row(entry["name"],
-                          [("access", entry.get("access", "r"))],
-                          line + _desc(entry.get("description", ""))))
-    return _rows(items)
-
-
-def render_requires(statements):
-    items = []
-    for s in statements:
-        scope = s.get("pattern") or s.get("name")
-        items.append(_row(s["fact"], [("scope", scope)] if scope else [],
-                          _desc(s.get("why", ""))))
-    return _rows(items)
-
-
-def subcommand_descriptions(text):
-    """{subcommand: description} of a command's --help: the entries of its
-    `positional arguments:` block, each indented by four spaces under the
-    metavar argparse prints for the group, a wrapped description joined."""
-    block = re.search(r"^positional arguments:\n((?:[ ]+\S.*(?:\n|\Z))+)",
-                      text, re.M)
-    found, name = {}, None
-    for line in block.group(1).splitlines() if block else []:
-        entry = re.match(r"    (\S+)(?:\s+(.*))?$", line)
-        if entry:
-            name = entry.group(1)
-            found[name] = entry.group(2) or ""
-        elif not line.startswith("     "):
-            name = None  # the metavar line, or an argument of its own
-        elif name is not None:
-            before, more = found[name], line.strip()
-            # argparse also breaks a line after the hyphen inside a word
-            joined = re.search(r"\w-$", before) and re.match(r"\w", more)
-            found[name] = (before + ("" if joined or not before else " ")
-                           + more)
-    return found
-
-
-def read_commands(contract, package_dir):
-    """[(name, help text, [(subcommand, description, help text)])] of a
-    contract's commands, from the help files it names: a subcommand is a
-    heading that starts with the command's name (`tool docs build` is the
-    subcommand `docs build`), its description what its parent's help says."""
-    commands = []
-    for command in contract.get("commands", []):
-        name = command["name"]
-        sections = read_cli_md(os.path.join(package_dir, command["help"]))
-        subcommands = []
-        for heading, text in sections.items():
-            if not heading.startswith(name + " "):
-                continue
-            parent, _, last = heading.rpartition(" ")
-            described = subcommand_descriptions(sections.get(parent, ""))
-            subcommands.append((heading[len(name) + 1:],
-                                described.get(last, ""), text))
-        commands.append((name, sections.get(name, ""), subcommands))
-    return commands
-
-
-def count_commands(commands):
-    """How many commands read_commands found: every subcommand, and each
-    command that has none."""
-    return sum(len(subcommands) or 1 for _, _, subcommands in commands)
-
-
-def render_commands(commands):
-    """Each command: its subcommands as rows with the --help of each closed
-    under them, or its own --help when it has none."""
-    body = ""
-    for name, text, subcommands in commands:
-        body += f"<h3><code>{_e(name)}</code></h3>\n"
-        if not subcommands:
-            body += f"<pre class=\"term\">{_e(text)}</pre>\n"
-            continue
-        rows = "".join(
-            f"<li><code>{_e(sub)}</code>"
-            + (f"<span>{_e(description)}</span>" if description else "")
-            + "</li>\n" for sub, description, _ in subcommands)
-        body += f"<ul class=\"cmds\">\n{rows}</ul>\n"
-        helps = [(name, text)] + [(f"{name} {sub}", sub_text)
-                                  for sub, _, sub_text in subcommands]
-        body += "".join(
-            f"<details class=\"help\"><summary>{_e(heading)} --help</summary>"
-            f"<pre class=\"term\">{_e(help_text)}</pre></details>\n"
-            for heading, help_text in helps)
-    return body
-
-
-def doc_page_path(name, rel):
-    """The output path of a contract's document: <name>/<rel without
-    .md>.html."""
-    base = rel[:-3] if rel.endswith(".md") else rel
-    return f"{name}/{base}.html"
+def document_page(name, path):
+    """The output path of a hand-written document: under its package's."""
+    return f"{name}/{within_package(name, path).removesuffix('.md')}.html"
 
 
 def _link_list(links):
-    """A list of links, each (href, text)."""
-    items = "".join(f"<li><a href=\"{href}\">{_e(text)}</a></li>\n"
-                    for href, text in links)
+    """A list of links, each (href, text, a sentence about it or "")."""
+    items = "".join(
+        f"<li><a href=\"{href}\">{_e(text)}</a>"
+        + (f"<span>{_e(about)}</span>" if about else "") + "</li>\n"
+        for href, text, about in links)
     return f"<ul class=\"links\">\n{items}</ul>\n"
 
 
@@ -1451,132 +1075,74 @@ def _home_crumb(site, here):
     return f"<a href=\"{site.link(here, 'index.html')}\">{_e(site.title)}</a>"
 
 
-def read_package(where, package_dir, c):
-    """({version, jobs, commands, counts}, errors): what the front page and
-    the package's page say of a package besides its contract. version is the
-    line in the VERSION file beside the contract, None without one; counts
-    are texts (`2 jobs`), nothing for a count of zero."""
-    errors, version, jobs = [], None, {}
-    path = os.path.join(package_dir, "VERSION")
-    if os.path.isfile(path):
-        with open(path, encoding="utf-8", errors="replace") as f:
-            lines = f.read().splitlines()
-        if len(lines) == 1 and lines[0].strip():
-            version = lines[0].strip()
-        else:
-            errors.append(f"{where}: the VERSION file beside it must hold "
-                          "one non-empty line")
-    if "jobs" in c:
-        jobs, job_errors = read_jobs_file(
-            os.path.join(package_dir, c["jobs"]), f"{where}: jobs "
-            f"{c['jobs']}")
-        errors += job_errors
-    commands = read_commands(c, package_dir)
-    counts = [f"{n} {what}{'' if n == 1 else 's'}" for n, what in (
-        (len(c.get("config", [])), "config file"), (len(jobs), "job"),
-        (count_commands(commands), "command")) if n]
-    return {"version": version, "jobs": jobs, "commands": commands,
-            "counts": counts}, errors
+def read_version(root, path):
+    """(version, errors): the one line of a version file, None without one."""
+    if path is None:
+        return None, []
+    with open(os.path.join(root, path), encoding="utf-8",
+              errors="replace") as f:
+        lines = f.read().splitlines()
+    if len(lines) == 1 and lines[0].strip():
+        return lines[0].strip(), []
+    return None, [f"{_norm(path)}: a version file must hold one non-empty "
+                  "line"]
 
 
-def contract_page(site, item, package, shared):
-    """Add a contract's page; `package` is what read_package read."""
-    where, package_dir, c = item
-    name = c["name"]
+def read_schemas(root, paths):
+    """([(path, title, SchemaReference)], errors) of a package's schemas; the
+    title of each is its own, else its file's name."""
+    read, errors = [], []
+    for path in map(_norm, paths):
+        data, read_errors = _read_json(os.path.join(root, path), path)
+        errors += read_errors
+        if not read_errors:
+            title = data.get("title") if isinstance(data, dict) else None
+            read.append((path, title if isinstance(title, str) else
+                         posixpath.basename(path), data))
+    schemas = []
+    ids = section_ids([title for _, title, _ in read])
+    for prefix, (path, title, data) in zip(ids, read):
+        reference, schema_errors = read_schema(data, path, prefix)
+        errors += schema_errors
+        schemas.append((path, title, reference))
+    return schemas, errors
+
+
+def package_counts(package, schemas, generated):
+    """What a package has, as texts (`2 schemas`); nothing for none."""
+    return [f"{n} {what}{'' if n == 1 else 's'}" for n, what in (
+        (len(schemas), "schema"), (len(generated), "reference"),
+        (len(package["documents"]), "guide")) if n]
+
+
+def package_page(site, package, schemas, generated, counts):
+    """Add a package's page: its schemas, then the documents its commands
+    wrote (as read_generated gives them) and its hand-written ones."""
+    name = package["name"]
     here = f"{name}/index.html"
-    base = posixpath.dirname(where)
-    sections = []  # (title, path it comes from, count, HTML)
-    errors = []
-    config = c.get("config", [])
-    prefixes = section_ids([posixpath.basename(e["path"]) for e in config])
-    for i, (entry, prefix) in enumerate(zip(config, prefixes), 1):
-        body, count = _desc(entry.get("description", "")), 0
-        if "schema" in entry:
-            schema_where = f"{where}: config {i} schema {entry['schema']}"
-            data, read_errors = _read_json(
-                os.path.join(package_dir, entry["schema"]), schema_where)
-            reference, schema_errors = (None, read_errors) if read_errors \
-                else read_schema(data, schema_where, prefix)
-            errors += schema_errors
-            if reference:
-                body, count = body + reference.html(), reference.count
-                site.schemas[posixpath.normpath(posixpath.join(
-                    base, entry["schema"]))] = (here, reference.ids)
-        sections.append((posixpath.basename(entry["path"]), entry["path"],
-                         count, body))
-    if "jobs" in c:
-        jobs = package["jobs"]
-        sections.append(("Jobs", posixpath.join(base, c["jobs"]), len(jobs),
-                         render_jobs(jobs)))
-    commands = package["commands"]
-    if commands:
-        helps = dict.fromkeys(posixpath.join(base, command["help"])
-                              for command in c["commands"])
-        sections.append(("Commands", ", ".join(helps),
-                         count_commands(commands), render_commands(commands)))
-    if c.get("files"):
-        sections.append(("Files", where, len(c["files"]),
-                         render_files(site, here, c["files"])))
-    if c.get("env"):
-        sections.append(("Environment", where, len(c["env"]),
-                         render_env(site, here, c["env"])))
-    if "requires" in c:
-        statements, req_errors = read_requires(
-            os.path.join(package_dir, c["requires"]),
-            f"{where}: requires {c['requires']}")
-        errors += req_errors
-        sections.append(("Host requirements",
-                         posixpath.join(base, c["requires"]),
-                         len(statements), render_requires(statements)))
-    if c.get("docs"):
-        sections.append(("Documents", where, len(c["docs"]), _link_list(
-            [(site.link(here, doc_page_path(name, d)), d)
-             for d in c["docs"]])))
+    sections = [(title, path, reference.count, reference.html())
+                for path, title, reference in schemas]
+    if generated:
+        sections.append(("Reference", "", len(generated), _link_list(
+            [(f"{slug}.html", fields["name"], fields["description"])
+             for slug, fields, _ in generated])))
+    if package["documents"]:
+        sections.append(("Guides", "", len(package["documents"]), _link_list(
+            [(site.link(here, document_page(name, path)),
+              within_package(name, path), "")
+             for path in package["documents"]])))
     body, links = render_sections(sections)
-    if shared:
-        body += (f"<p class=\"also\"><a href=\""
-                 f"{site.link(here, 'shared.html')}\">Shared files and "
-                 "variables</a></p>\n")
     if links:
         links = ("<aside class=\"toc\" aria-label=\"On this page\">\n<ol>\n"
                  f"{links}</ol>\n</aside>\n")
-    facts = [("version", f"v{package['version']}")] \
-        if package["version"] else []
-    facts += [("contract", where)]
-    facts += [("count", count) for count in package["counts"]]
+    version = site.versions.get(name)
+    facts = [("version", f"v{version}")] if version else []
+    facts += [("count", count) for count in counts]
     site.page(here, f"{name} - {site.title}",
-              _head([_home_crumb(site, here), "package"], name, c["summary"],
-                    facts)
+              _head([_home_crumb(site, here), "package"], name,
+                    package["summary"], facts)
               + f"<div class=\"cols\">\n{links}<div>\n{body}</div>\n</div>\n",
               package=name)
-    return errors
-
-
-def shared_entries(contracts):
-    """[(kind, key, owner, definition, [(package, access)])] of each file
-    or variable a contract defines and another references, in the order of
-    the contracts and their entries."""
-    defined = {}
-    for _, _, c in contracts:
-        for kind, key in (("files", "path"), ("env", "name")):
-            for entry in c.get(kind, []):
-                if "owner" not in entry:
-                    defined.setdefault((kind, entry[key]),
-                                       (c["name"], entry))
-    users = {}
-    for _, _, c in contracts:
-        for kind, key in (("files", "path"), ("env", "name")):
-            for entry in c.get(kind, []):
-                if "owner" in entry:
-                    users.setdefault((kind, entry[key]), []).append(
-                        (c["name"], entry["access"]))
-    shared = []
-    for (kind, key), (owner, entry) in defined.items():
-        if (kind, key) in users:
-            access = [(owner, entry.get("access", "r"))]
-            shared.append((kind, key, owner, entry,
-                           access + users[(kind, key)]))
-    return shared
 
 
 def _document(crumbs, summary, body):
@@ -1587,33 +1153,8 @@ def _document(crumbs, summary, body):
     return f"<article class=\"doc\">\n{out}{body}</article>\n"
 
 
-def shared_page(site, contracts):
-    shared = shared_entries(contracts)
-    here = "shared.html"
-    sections = []
-    for kind, title in (("files", "Files"), ("env", "Environment")):
-        items = []
-        for k, key, _, entry, users in shared:
-            if k != kind:
-                continue
-            uses = "".join(
-                f"<li><a href=\"{site.link(here, f'{p}/index.html')}\">"
-                f"{_e(p)}</a>{render_pills([('access', a)])}</li>\n"
-                for p, a in users)
-            items.append(_row(key, [], _format(entry)
-                              + _desc(entry.get("description", ""))
-                              + f"<ul class=\"users\">\n{uses}</ul>\n"))
-        if items:
-            sections.append((title, "", len(items), _rows(items)))
-    title = "Shared files and variables"
-    body = _head([_home_crumb(site, here)], title) \
-        + render_sections(sections)[0]
-    site.page(here, f"{title} - {site.title}", body)
-    return {p for _, _, _, _, users in shared for p, _ in users}
-
-
 def parse_front_matter(text):
-    """(fields, body) of a step page that starts with `---` lines holding
+    """(fields, body) of a document that starts with `---` lines holding
     name: and description:, or (None, text) when it does not."""
     lines = text.split("\n")
     if not lines or lines[0].strip() != "---":
@@ -1630,41 +1171,61 @@ def parse_front_matter(text):
     return None, text
 
 
-def run_docs_steps(root, steps, build_dir):
-    """Run each step from the repository's root, without a shell, with the
-    build directory as its last argument; return the error line of the
-    first that fails, else None."""
-    for i, step in enumerate(steps, 1):
-        argv = [os.path.join(root, step[0]), *step[1:], build_dir]
-        label = shlex.join(step)
-        try:
-            code = subprocess.run(argv, cwd=root).returncode
-        except OSError as e:
-            return f"git-docs build: step {i} ({label}) could not " \
-                   f"run: {e.strerror}"
-        if code != 0:
-            return f"git-docs build: step {i} ({label}) failed " \
-                   f"(exit {code})"
-    return None
+def run_command(root, command, directory, label):
+    """Run a package's command from the repository's root, without a shell,
+    with the directory as its last argument; return the error line of one that
+    fails, else None."""
+    try:
+        code = subprocess.run(
+            [program_of(root, command[0]), *command[1:], directory],
+            cwd=root).returncode
+    except OSError as e:
+        return f"{label} could not run: {e.strerror}"
+    return f"{label} failed (exit {code})" if code != 0 else None
 
 
-def read_step_pages(build_dir):
-    """([(slug, fields, body)] sorted by file name, errors)."""
-    pages, errors = [], []
-    for entry in sorted(os.listdir(build_dir)):
-        path = os.path.join(build_dir, entry)
-        if not (STEP_PAGE_RE.match(entry) and os.path.isfile(path)):
-            errors.append(f"git-docs build: {entry}: a step writes only "
+def read_generated(directory, label):
+    """([(slug, fields, body)] sorted by file name, errors) of what a command
+    wrote."""
+    documents, errors = [], []
+    for entry in sorted(os.listdir(directory)):
+        path = os.path.join(directory, entry)
+        if not (GENERATED_RE.match(entry) and os.path.isfile(path)):
+            errors.append(f"{label}: {entry}: a command writes only "
                           "Markdown files named <slug>.md (a-z, 0-9, -)")
             continue
         with open(path, encoding="utf-8") as f:
             fields, body = parse_front_matter(f.read())
         if fields is None:
-            errors.append(f"git-docs build: {entry}: no front matter "
+            errors.append(f"{label}: {entry}: no front matter "
                           "(--- / name: ... / description: ... / ---)")
             continue
-        pages.append((entry[:-3], fields, body))
-    return pages, errors
+        documents.append((entry[:-3], fields, body))
+    if not documents and not errors:
+        errors.append(f"{label}: it wrote no document")
+    return documents, errors
+
+
+def generate_documents(root, package):
+    """(documents, errors): what the package's commands write, in the order of
+    the commands. Each command has a directory of its own, so that none
+    replaces another's document unseen; the first that fails ends the build."""
+    documents = []
+    for i, command in enumerate(package["commands"], 1):
+        label = (f"git-docs build: package {package['name']}: command {i} "
+                 f"({shlex.join(command)})")
+        directory = tempfile.mkdtemp(prefix="git-docs-")
+        try:
+            failed = run_command(root, command, directory, label)
+            if failed:
+                return [], [failed]
+            made, errors = read_generated(directory, label)
+        finally:
+            shutil.rmtree(directory, ignore_errors=True)
+        if errors:
+            return [], errors
+        documents += made
+    return documents, []
 
 
 # The fonts of the site, shipped beside the tool (FONT_DIR, whose SOURCES.md
@@ -1709,11 +1270,10 @@ def font_faces():
         for name, family, weight in DOCS_FONTS)
 
 
-def front_page(site, docs, packages, others):
+def front_page(site, docs, counts):
     """The site's front page: its title, the config's intro and strip of
-    steps when it has them, each package as a large linked row (the contract
-    and what read_package read) and `others`, the pages that are no
-    package's, each (href, name, sentence)."""
+    steps when it has them, and each package as a large linked row. `counts`
+    is each package's package_counts."""
     here = "index.html"
     body = f"<div class=\"hero\">\n<h1>{_title(docs['title'])}</h1>\n"
     if docs["intro"]:
@@ -1725,23 +1285,17 @@ def front_page(site, docs, packages, others):
                         for step in docs["flow"])
         body += f"<ol class=\"flow\">\n{steps}</ol>\n"
     rows = ""
-    for c, package in packages:
-        version = f"<span class=\"ver\">{_e(package['version'])}</span>\n" \
-            if package["version"] else ""
-        counts = " · ".join(package["counts"])
-        if counts:
-            counts = f"<span class=\"counts\">{counts}</span>\n"
-        rows += (f"<li><a href=\"{c['name']}/index.html\">\n"
-                 f"<h3>{_e(c['name'])}</h3>\n<p>{_e(c['summary'])}</p>\n"
-                 f"{version}{counts}</a></li>\n")
+    for package in docs["packages"]:
+        name = package["name"]
+        version = f"<span class=\"ver\">{_e(site.versions[name])}</span>\n" \
+            if name in site.versions else ""
+        said = f"<span class=\"counts\">{' · '.join(counts[name])}</span>\n" \
+            if counts[name] else ""
+        rows += (f"<li><a href=\"{name}/index.html\">\n"
+                 f"<h3>{_e(name)}</h3>\n<p>{_e(package['summary'])}</p>\n"
+                 f"{version}{said}</a></li>\n")
     body += ("<h2 class=\"label\">Packages</h2>\n"
              f"<ul class=\"pkgs\">\n{rows}</ul>\n")
-    if others:
-        links = "".join(f"<a href=\"{href}\"><b>{_e(name)}</b>"
-                        f"<span>{_e(sentence)}</span></a>\n"
-                        for href, name, sentence in others)
-        body += ("<h2 class=\"label\">Shared</h2>\n"
-                 f"<div class=\"shared\">\n{links}</div>\n")
     site.page(here, docs["title"], body)
 
 
@@ -1759,73 +1313,89 @@ def _clear_out_dir(out):
         shutil.rmtree(out)
 
 
-def build_docs(docs, root, out, markdown):
-    """Run the steps and write the site to `out`. Return (exit code,
-    error lines)."""
-    fonts = read_docs_fonts()
-    contracts = load_contracts(root, docs["contracts"])
-    site = DocsSite(docs["title"], markdown,
-                    [c["name"] for _, _, c in contracts])
-    build_dir = tempfile.mkdtemp(prefix="git-docs-")
-    try:
-        failed = run_docs_steps(root, docs["steps"], build_dir)
-        if failed:
-            return 1, [failed]
-        step_pages, errors = read_step_pages(build_dir)
-    finally:
-        shutil.rmtree(build_dir, ignore_errors=True)
-    if errors:
-        return 1, errors
+def generated_source(name, slug):
+    """The name a generated document's links are resolved from."""
+    return posixpath.join(GENERATED, name, f"{slug}.md")
 
-    sources = []
-    for where, package_dir, c in contracts:
-        base = posixpath.dirname(where)
-        for d in c.get("docs", []):
-            src = posixpath.normpath(posixpath.join(base, d))
-            page = doc_page_path(c["name"], d)
-            site.md_pages[src] = page
-            sources.append((c["name"], d, src, page,
-                            os.path.join(package_dir, d)))
-    for slug, _, _ in step_pages:
-        site.md_pages[posixpath.join(STEP_SOURCE, f"{slug}.md")] = \
-            f"pages/{slug}.html"
 
-    users = shared_page(site, contracts)
+def register_documents(site, package, generated):
+    """Name the page of each document of a package, for the links to it.
+    Return the errors: two documents, or one and the package's own page, that
+    would be one page."""
+    name = package["name"]
+    pages = [(f"{name}/{slug}.html", f"{slug}.md, which a command writes",
+              generated_source(name, slug)) for slug, _, _ in generated]
+    pages += [(document_page(name, path), _norm(path), _norm(path))
+              for path in package["documents"]]
+    taken = {f"{name}/index.html": "the package's own page"}
     errors = []
-    packages = []
-    for item in contracts:
-        name = item[2]["name"]
-        package, package_errors = read_package(*item)
-        if package["version"]:
-            site.versions[name] = package["version"]
-        packages.append((item[2], package))
-        errors += package_errors
-        errors += contract_page(site, item, package, name in users)
+    for page, what, source in pages:
+        if page in taken:
+            errors.append(f"config: package {name}: {what} would be the page "
+                          f"{page}, as {taken[page]} is")
+        taken[page] = what
+        site.md_pages.setdefault(source, page)
+    return errors
+
+
+def document_pages(site, root, package, generated):
+    """Add the pages of a package's documents, hand-written and generated."""
+    name = package["name"]
+
+    def add(page, title, crumb, summary, text, source):
+        home = f"<a href=\"{site.link(page, f'{name}/index.html')}\">" \
+               f"{_e(name)}</a>"
+        site.page(page, f"{title} - {site.title}", _document(
+            [_home_crumb(site, page), home, _e(crumb)], summary,
+            site.render_markdown(text, page, source)), package=name)
+
+    for path in package["documents"]:
+        with open(os.path.join(root, path), encoding="utf-8") as f:
+            text = f.read()
+        add(document_page(name, path), _norm(path),
+            within_package(name, path), "", text, _norm(path))
+    for slug, fields, body in generated:
+        add(f"{name}/{slug}.html", fields["name"], fields["name"],
+            fields["description"], body, generated_source(name, slug))
+
+
+def build_docs(docs, root, out, markdown):
+    """Run the packages' commands and write the site to `out`. Return (exit
+    code, error lines)."""
+    fonts = read_docs_fonts()
+    packages = docs["packages"]
+    site = DocsSite(docs["title"], markdown, [p["name"] for p in packages])
+    errors, schemas, generated, counts = [], {}, {}, {}
+    for package in packages:
+        name = package["name"]
+        version, version_errors = read_version(root, package["version_file"])
+        if version:
+            site.versions[name] = version
+        schemas[name], schema_errors = read_schemas(root, package["schemas"])
+        errors += version_errors + schema_errors
+        for path, _, reference in schemas[name]:
+            if reference:
+                site.schemas.setdefault(
+                    path, (f"{name}/index.html", reference.ids))
     if errors:
         raise ConfigError(errors)
-    for name, rel, src, page, path in sources:
-        with open(path, encoding="utf-8") as f:
-            text = f.read()
-        package = f"<a href=\"{site.link(page, f'{name}/index.html')}\">" \
-                  f"{_e(name)}</a>"
-        site.page(page, f"{src} - {site.title}", _document(
-            [_home_crumb(site, page), package, _e(rel)], "",
-            site.render_markdown(text, page, src)), package=name)
-    for slug, fields, body in step_pages:
-        page = f"pages/{slug}.html"
-        site.page(page, f"{fields['name']} - {site.title}", _document(
-            [_home_crumb(site, page), _e(fields["name"])],
-            fields["description"], site.render_markdown(
-                body, page, posixpath.join(STEP_SOURCE, f"{slug}.md"))))
+    for package in packages:
+        name = package["name"]
+        generated[name], failed = generate_documents(root, package)
+        if failed:
+            return 1, failed
+        errors += register_documents(site, package, generated[name])
+    if errors:
+        raise ConfigError(errors)
+    for package in packages:
+        name = package["name"]
+        counts[name] = package_counts(package, schemas[name], generated[name])
+        package_page(site, package, schemas[name], generated[name],
+                     counts[name])
+        document_pages(site, root, package, generated[name])
+    front_page(site, docs, counts)
     if site.errors:
         raise ConfigError(site.errors)
-
-    others = [("shared.html", "Shared files and variables",
-               "What several packages read and write, and which of them "
-               "defines it.")] if users else []
-    others += [(f"pages/{slug}.html", f["name"], f["description"])
-               for slug, f, _ in step_pages]
-    front_page(site, docs, packages, others)
 
     _clear_out_dir(out)
     texts = dict(site.pages)
@@ -1861,7 +1431,6 @@ DOCS_CSS = """\
     --wash: #161616;
     color-scheme: dark;
   }
-  .term { outline: 1px solid var(--hair); }
 }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
@@ -1933,16 +1502,6 @@ pre { overflow-x: auto; overflow-wrap: normal; }
   padding: 6px 8px; }
 .counts { grid-column: 2 / -1; font: 400 12px/1.5 var(--mono);
   opacity: .65; }
-.shared { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-  border-top: 3px solid var(--ink); }
-.shared a { padding: 20px 16px 22px 0; border-bottom: 1px solid var(--ink);
-  text-decoration: none; display: block; }
-.shared a:nth-child(even) { padding-left: 20px;
-  border-left: 1px solid var(--hair); }
-.shared a:hover b { text-decoration: underline; text-underline-offset: 4px; }
-.shared b { font: 600 19px/1.2 var(--display); display: block;
-  margin-bottom: 4px; }
-.shared span { color: var(--soft); font-size: 14.5px; }
 
 /* head of a page */
 .pkg-head { padding: clamp(32px, 6vw, 72px) 0 28px;
@@ -1955,7 +1514,7 @@ pre { overflow-x: auto; overflow-wrap: normal; }
   letter-spacing: -.05em; margin: 0 0 18px; }
 .sum { font-size: clamp(17px, 2vw, 21px); line-height: 1.45; max-width: 58ch;
   margin: 0 0 20px; }
-.facts, .tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.facts { display: flex; flex-wrap: wrap; gap: 6px; }
 .label { font: 500 12px/1 var(--mono); text-transform: uppercase;
   letter-spacing: .1em; color: var(--soft);
   margin: clamp(40px, 6vw, 72px) 0 12px; }
@@ -1964,9 +1523,6 @@ pre { overflow-x: auto; overflow-wrap: normal; }
   border: 1px solid var(--ink); padding: 5px 7px; }
 .pill.solid { background: var(--ink); color: var(--paper); }
 .pill.quiet { border-color: var(--hair); color: var(--soft); }
-.pill svg { width: 1em; height: 1em; flex: none; fill: none;
-  stroke: currentColor; stroke-width: 1.5; stroke-linecap: round;
-  stroke-linejoin: round; }
 
 /* the list of a page's sections, and the sections */
 .cols { display: grid; grid-template-columns: 200px minmax(0, 1fr);
@@ -1996,69 +1552,13 @@ pre { overflow-x: auto; overflow-wrap: normal; }
 .fields td:last-child { min-width: 18em; }
 .values { margin: 4px 0; padding-left: 18px; max-width: 66ch; }
 
-/* rows: a name and its pills, what it means */
-.keys, .links, .users, .tree { list-style: none; margin: 0; padding: 0; }
-.key { display: grid;
-  grid-template-columns: minmax(0, 210px) minmax(0, 1fr); gap: 4px 24px;
-  padding: 16px 0; border-bottom: 1px solid var(--hair); }
-.key:hover { background: linear-gradient(90deg, var(--wash),
-  transparent 70%); }
 .name { font: 600 14.5px/1.5 var(--mono); }
-.key .tags { margin-top: 6px; }
-.key p, .tree p { margin: 0; max-width: 62ch; }
-details { margin-top: 6px; font-size: 14.5px; color: var(--soft); }
-summary { cursor: pointer; font: 500 12px/1 var(--mono);
-  letter-spacing: .06em; text-transform: uppercase; color: var(--ink);
-  list-style: none; display: inline-block;
-  border-bottom: 1px solid var(--ink); padding-bottom: 2px; }
-summary::-webkit-details-marker { display: none; }
-summary::after { content: " +"; }
-details[open] summary::after { content: " \\2212"; }
-.key details p, .tree details p, .file > details p { margin: 8px 0 0; }
-.key .comment, .tree .comment { font: 400 12.5px/1.5 var(--mono);
-  color: var(--soft); }
-.users { margin-top: 8px; }
-.users li { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+
+/* the documents of a package */
+.links { list-style: none; margin: 0; padding: 0; }
 .links li { padding: 12px 0; border-bottom: 1px solid var(--hair); }
 .links a { font-weight: 600; }
-.also { margin: 40px 0 0; }
-
-/* jobs */
-.jobs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px; margin-top: 18px; }
-.job { border: 1px solid var(--ink); display: flex; flex-direction: column; }
-.job header { display: flex; justify-content: space-between;
-  align-items: center; gap: 8px; background: var(--ink); color: var(--paper);
-  padding: 10px 12px; }
-.job header b { font: 600 15px/1.2 var(--mono); }
-.job header span { font: 500 11px/1.2 var(--mono); text-transform: uppercase;
-  letter-spacing: .1em; opacity: .8; }
-.when { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px;
-  border-bottom: 1px solid var(--hair); }
-.job ol { margin: 0; padding: 12px 12px 14px 34px;
-  font: 400 13px/1.5 var(--mono); }
-.job ol li::marker { color: var(--soft); }
-
-/* files */
-.tree .tree { padding-left: 18px; border-left: 1px solid var(--hair); }
-.file > .tree { margin-top: 10px; }
-.tree li { padding: 5px 0; }
-.entry { display: flex; justify-content: space-between; align-items: center;
-  gap: 16px; }
-.entry .tags { flex-wrap: nowrap; flex: none; }
-
-/* commands */
-.cmds { list-style: none; margin: 18px 0; padding: 0;
-  border-top: 1px solid var(--hair); }
-.cmds li { display: grid;
-  grid-template-columns: minmax(0, 210px) minmax(0, 1fr); gap: 2px 24px;
-  padding: 10px 0; border-bottom: 1px solid var(--hair); }
-.cmds code { font-weight: 600; }
-.cmds span { color: var(--soft); font-size: 15px; }
-.help summary { text-transform: none; letter-spacing: 0; }
-.help .term { margin: 8px 0 16px; }
-.term { margin: 20px 0 0; background: var(--ink); color: var(--paper);
-  padding: 18px 20px; font: 400 13px/1.6 var(--mono); }
+.links span { display: block; color: var(--soft); font-size: 15px; }
 
 /* a Markdown page */
 .doc { max-width: 76ch; padding-top: clamp(32px, 6vw, 72px); }
@@ -2095,7 +1595,6 @@ footer { margin-top: 96px; border-top: 1px solid var(--ink);
   .toc { position: static; padding-top: 24px; }
   .toc ol { display: flex; flex-wrap: wrap; gap: 6px; }
   .toc a { border: 1px solid var(--hair); padding: 7px 9px; }
-  .jobs { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 640px) {
   .flow { grid-auto-flow: row;
@@ -2106,9 +1605,6 @@ footer { margin-top: 96px; border-top: 1px solid var(--ink);
   .flow li:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .pkgs a { grid-template-columns: minmax(0, 1fr) auto; }
   .pkgs p, .counts { grid-column: 1 / -1; }
-  .shared { grid-template-columns: minmax(0, 1fr); }
-  .shared a:nth-child(even) { border-left: 0; padding-left: 0; }
-  .key, .cmds li { grid-template-columns: minmax(0, 1fr); }
 }
 """
 
@@ -2375,14 +1871,11 @@ def man_sections(files, exits):
 HELP_READ = [
     (CONFIG_PATH, "the config, read and validated as a whole "
      "(--config names another)"),
-    ("<contract.json>", "each contract the config "
-     "names, and what it points at: config schemas, jobs "
-     "file, help files, git-host.requires.json, documents"),
-    ("VERSION", "beside each contract, when there: the "
-     "package's version, one line"),
-    ("<steps>", "run in order before rendering, each with "
-     "a temporary build directory as its last argument, "
-     "into which it writes <slug>.md pages"),
+    ("<schemas>, <documents>, <version_file>", "the files each package of the "
+     "config names: JSON Schemas, Markdown and one line"),
+    ("<commands>", "each package's, run in order from the repository's root, "
+     "with a temporary directory of its own as the last argument, into which "
+     "it writes <slug>.md documents"),
     ("templates/fonts/", "the fonts and their licences "
      "beside the tool, copied to fonts/ of the site")]
 HELP_OUT = ("<out>", "build: emptied and rewritten (default: the config's "
@@ -2397,34 +1890,34 @@ HELP_FILES = {
     "git-docs": [*HELP_READ, HELP_OUT, HELP_BRANCH],
     "build": [*HELP_READ, HELP_OUT],
     "publish": [*HELP_READ, HELP_BRANCH],
-    "pages": [("DIRECTORY", "written: <slug>.md for each page, made when it is "
-                "not there; a page of the same name is replaced")],
+    "docs": [("DIRECTORY", "written: <slug>.md for each document, made when "
+              "it is not there; a document of the same name is replaced")],
 }
 HELP_EXIT = {
     "git-docs": [(0, "the site was written, or published (or nothing had "
                   "changed)"),
-                 (1, "a step failed, or the site could not be published"),
-                 (2, "the config or a contract is invalid, a branch is "
-                  "refused, markdown is not installed, or the command line "
+                 (1, "a command failed, or the site could not be published"),
+                 (2, "the config or a file it names is invalid, a branch "
+                  "is refused, markdown is not installed, or the command line "
                   "is wrong")],
     "publish": [(0, "the site was published, or the branch already "
                  "holds it"),
-                (1, "a step failed or wrote a page that is not "
+                (1, "a command failed or wrote a file that is not "
                  f"<slug>.md with front matter, {START_TOKEN_ENV} is "
                  "not set, or git could not read or push to origin"),
                 (2, "the branch is refused (the default branch, the "
                  "branch this runs on, or the default branch cannot be "
-                 "read), the config or a contract is invalid (one "
+                 "read), the config or a file it names is invalid (one "
                  "error per line), markdown is not installed, or the "
                  "command line is wrong")],
     "build": [(0, "the site was written"),
-              (1, "a step failed, or wrote a page that is not "
+              (1, "a command failed, or wrote a file that is not "
                "<slug>.md with front matter"),
-              (2, "the config or a contract is invalid (one error per "
-               "line), markdown is not installed, or the command line "
+              (2, "the config or a file it names is invalid (one error "
+               "per line), markdown is not installed, or the command line "
                "is wrong")],
-    "pages": [(0, "the pages were written"),
-              (2, "they cannot be written, or the command line is wrong")],
+    "docs": [(0, "the documents were written"),
+             (2, "they cannot be written, or the command line is wrong")],
 }
 
 
@@ -2433,7 +1926,7 @@ def help_epilog(command):
     return man_sections(HELP_FILES[command], HELP_EXIT[command])
 
 
-# ── Reference pages ─────────────────────────────────────────────────────────
+# ── The tool's own reference ────────────────────────────────────────────────
 
 HELP_WIDTH = 78     # what argparse takes on a terminal of 80 columns
 
@@ -2453,9 +1946,9 @@ def command_helps(parser):
     return found
 
 
-def cmd_pages(args, root):
-    """Write the tool's reference pages: Markdown under the two lines of front
-    matter the `steps` of git-docs take."""
+def cmd_docs(args, root):
+    """Write the tool's reference: Markdown under the two lines of front matter
+    a site's `commands` give."""
     name = "git-docs commands"
     body = "".join(f"\n## {command}\n\n```text\n{text.rstrip()}\n```\n"
                    for command, text in command_helps(build_parser()))
@@ -2470,18 +1963,19 @@ def cmd_pages(args, root):
         raise UsageError(f"cannot write {path}: {e.strerror}") from None
     return 0
 
+
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="git-docs", description="The documentation site of a "
-        "repository's packages: their contracts and the pages build steps "
-        "write.", epilog=help_epilog("git-docs"),
+        "repository's packages: their schemas, the reference their commands "
+        "write and their documents.", epilog=help_epilog("git-docs"),
         formatter_class=HelpFormatter)
     commands = parser.add_subparsers(dest="command", metavar="COMMAND")
     commands.required = True
     p = commands.add_parser(
-        "build", help="write the site", description="Run the config's "
-        "steps, then write the site of its contracts and the "
-        "steps' pages: static HTML and one CSS file, relative links only, "
+        "build", help="write the site", description="Run the commands of "
+        "the config's packages, then write the site of their schemas, what "
+        "the commands wrote and their documents: static HTML and one CSS file, relative links only, "
         "nothing fetched from another host; the same inputs give the same "
         "bytes. Needs the Python package markdown.",
         epilog=help_epilog("build"), formatter_class=HelpFormatter)
@@ -2504,11 +1998,12 @@ def build_parser():
                           help=f"config file (default: {CONFIG_PATH} at the "
                                "repository root)")
     r = commands.add_parser(
-        "pages", help="write git-docs's reference pages",
-        description="Write a page of git-docs's commands. " "The pages are Markdown, in the form the steps of git-docs "
-        "take. The same input gives the same bytes.",
-        epilog=help_epilog("pages"), formatter_class=HelpFormatter)
-    r.set_defaults(func=cmd_pages, outside_repo=True)
+        "docs", help="write git-docs's reference",
+        description="Write a document of git-docs's commands. It is Markdown, "
+        "in the form the commands of a site's packages write. The same input "
+        "gives the same bytes.",
+        epilog=help_epilog("docs"), formatter_class=HelpFormatter)
+    r.set_defaults(func=cmd_docs, outside_repo=True)
     r.add_argument("directory", metavar="DIRECTORY")
     return parser
 

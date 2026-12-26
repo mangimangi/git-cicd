@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.15.0] - 2026-12-26
+
+### Upgrading
+- `.vendored/audit pages` is now `.vendored/audit docs`. The old name is refused, as is any other argument, which `audit` ignored. Change it where you call it, in the `steps` of a git-docs config for example.
+
+### Changed
+- `audit pages <directory>` is `audit docs <directory>`; what it writes is the same but for the name (gcd-bfb5)
+
+### Removed
+- `contract.json`, which only git-docs read (gcd-bfb5)
+
 ## [0.14.0] - 2026-12-26
 
 ### Added

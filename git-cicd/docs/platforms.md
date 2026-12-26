@@ -18,7 +18,7 @@ interface; a test fails when GitHub is named anywhere in it.
 | the limits its syntax puts on a config | the commit status: its states, and 140 characters of text |
 | which jobs share a machine | what a run asks: open pull requests of a commit, a person's role; the user name a token goes with in git over https |
 | a step's outputs, the run's summary page, log groups, which run this is and which runs are before it | the form of a repository's address |
-| the name of its own token, kept out of reports | how each fact of a host is read, and the permission a token needs for it: the docstrings of its readers and one table, which `git-cicd pages` prints |
+| the name of its own token, kept out of reports | how each fact of a host is read, and the permission a token needs for it: the docstrings of its readers and one table, which `git-cicd docs` prints |
 
 ## How one is found
 
@@ -82,11 +82,12 @@ file would cost more than it gives: git-vendored in `.vendored/install`, git-sem
 - git-vendored, which git-cicd is installed by and so cannot be called from it, has a host adapter of its own:
   a marked section of `.vendored/install`, registered in a table `HOSTS`, with its functions listed above
   it. It holds what `owner/repo` stands for, the form of a token, the change request and its auto-merge, the author of
-  the commits, the variables of a run, and the form an error takes in its log. `.vendored/check` and `.vendored/remove`
+  the commits, the variables of a run (`GITHUB_ACTIONS`, `GITHUB_HEAD_REF`, `GITHUB_BASE_REF`, `GITHUB_OUTPUT`), and the
+  form an error takes in its log. `.vendored/check` and `.vendored/remove`
   use the same section, and a test fails when GitHub is named outside it.
 - git-semver has one too, in the same form, in the file `git-semver`: the form of a token and the git config key it goes
-  under, the name its commits and tags are made in, the release page of a tag, and the form an error takes in a run's
-  log. What a run is for it reads from git-cicd's `CICD_*` variables. A host without release pages leaves those two
+  under, the name its commits and tags are made in, the release page of a tag (made with `GH_TOKEN` or
+  `GITHUB_TOKEN`), and the form an error takes in a run's log, which `GITHUB_ACTIONS` tells it. What a run is for it reads from git-cicd's `CICD_*` variables. A host without release pages leaves those two
   functions out, and gets tags only.
 - `gh`, GitHub's command line, is still needed for two things in the four packages:
   - git-vendored's `.vendored/install --pr` and `.vendored/remove --pr` open and update their pull request with it, in that section only, and

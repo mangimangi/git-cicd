@@ -4,6 +4,7 @@ schema lacks. The cases are made from the schema
 (ci/pytest-plugins/schema_cases.py)."""
 
 import json
+import os
 
 import jsonschema
 import pytest
@@ -22,10 +23,17 @@ def by_pointer(place):
 
 
 @pytest.fixture(autouse=True)
-def files(repo):
-    """The scripts the cases name."""
-    repo.script(SCHEMA["$defs"]["script"]["examples"][0])
-    repo.script("x")  # what a string without an example is given
+def files(repo, monkeypatch):
+    """The files and programs the cases name."""
+    defs = SCHEMA["$defs"]
+    repo.script(defs["command"]["examples"][0][0])
+    schemas, = defs["package"]["properties"]["schemas"]["examples"]
+    for path in (*defs["file"]["examples"], *schemas, "other", "x"):
+        repo.write(path)
+    # what a string without an example is given, as a command
+    repo.script("bin/x")
+    monkeypatch.setenv("PATH", str(repo.path / "bin") + os.pathsep
+                       + os.environ["PATH"])
 
 
 def outcome(config):
@@ -46,7 +54,7 @@ def test_the_schema_is_a_json_schema():
 
 def test_the_template_is_the_least_config():
     """What is not required is left out, and git-vendored's key is there. The
-    installer's user names the title and the contracts."""
+    installer's user names the title and the packages."""
     template = json.loads((ROOT / "templates/config.json").read_text())
     assert set(template) == {*SCHEMA["required"], "_vendor"}
 

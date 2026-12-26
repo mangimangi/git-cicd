@@ -28,7 +28,8 @@ one, each with its reason.
   include line overrides each. Say in your documents which `paths` to give.
 - **Ship no schedule**, unless the job is for a [workspace](workspace.md). A schedule costs every consumer runner time it
   did not choose; a workspace is one repository, set up to do such work.
-- **Put nothing of one consumer in `steps`, `setup`, `inputs`, `name` or `local`.** An include line cannot change these.
+- **Put nothing of one consumer in `steps`, `setup`, `inputs`, `name` or `local`.** An include line cannot change these;
+  it can add a setup script of the consumer's, run after yours.
 
 ## What a step may use
 

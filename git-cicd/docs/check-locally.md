@@ -83,7 +83,7 @@ and the verdict does not fail for it, unless `--job` named it. The runner ignore
 
 `--result PATH` writes what the check found as JSON, whenever it reaches a verdict: passed, failed or nothing run. What
 it prints and its exit status stay the same. A `PASSED` that is less than a full pass can be told from the file, by its
-notes and each job's outcome. `git-cicd pages <directory>` writes what each field holds, and which a caller may rely on,
+notes and each job's outcome. `git-cicd docs <directory>` writes what each field holds, and which a caller may rely on,
 to `git-cicd-report.md`, a page of the [documentation site](https://github.com/mangimangi/git-cicd/tree/docs).
 
 An exit status of 2 means there is no verdict: nothing is written, and a file from an earlier check is left as it was.
