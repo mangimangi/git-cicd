@@ -49,7 +49,7 @@ installing it.</p>
 <h2 id="several-vendors-in-one-repository">Several vendors in one repository</h2>
 <p>Each is a <strong>package</strong>, addressed <code>owner/repo:&lt;name&gt;</code>. It has <code>&lt;name&gt;/install.json</code>, whose <code>from</code> paths start in
 <code>&lt;name&gt;/</code>, and its own versions, the tags <code>&lt;name&gt;/vX.Y.Z</code>. A <code>from</code> that starts with <code>../</code> takes a file the packages
-share.</p>
+share: each installs a copy of its own, from the version installed, and none reads another's.</p>
 <h2 id="the-configs-schema">The config's schema</h2>
 <p><code>config.schema</code> names a <span>JSON Schema</span>, with <code>$schema</code>, for
 <a href="layout.html#checking-the-configs"><code>.vendored/audit</code></a>. <a href="../../git-docs/docs/site.html#a-schema-on-the-site">git-docs</a> shows
@@ -78,7 +78,7 @@ the repository is as it was.</p>
 job</a> has the rules.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-vendored 0.16.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.17.0</span></footer>
 </div>
 </body>
 </html>
