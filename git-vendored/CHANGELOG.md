@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.20.0] - 2026-12-26
+
+### Added
+- `.vendored/install check-vendor-contract <address> [--version <version>]`: checks whether a vendor can be installed, without installing it. It was the program `git-vendored/check-vendor-contract` of git-vendored's repository, with the same checks and exit codes ([Writing a vendor](docs/writing-a-vendor.md#3-check-it)) (gcd-32ff)
+
+### Changed
+- `.vendored/audit docs <directory>` is `.vendored/install docs <directory>`, and `.vendored/audit install-doc <install.json> <directory>` is `.vendored/install install-doc <install.json> <directory>`. The documents are the same; change the command where you call it, such as in `.vendored/configs/git-docs.json` (gcd-32ff)
+- `.vendored/check` and `.vendored/remove` without `.vendored/install` beside them, or with one that cannot be read, end with exit code 2, where it was 1, and one line that begins as every such line does: `error: check cannot read the installer`. 1 is left for what `check` finds. The job `update-vendored-workspace` says it in the same words (gcd-32ff)
+
+### Removed
+- `.vendored/audit`, with its check of the top level of each config. Each tool checks its own config, and in full: delete a call of `.vendored/audit` (gcd-32ff)
+- `.vendored/manifests/<vendor>.schema`, the installed copy of a config's schema, which only `.vendored/audit` read. There is nothing to do:
+  - the update to this version deletes `.vendored/audit`, and the copy of every vendor the run names, also of one that is at its newest version already. After an update of git-vendored alone, the next run for `all` deletes the others
+  - `config.schema` in a vendor's `install.json` stays, and is checked to be a JSON Schema
+- An installer of this version, run from a checkout, does not install git-vendored 0.19.0 or older: that ships `.vendored/audit`, which a vendor may no longer write. An installed one still goes back with `--version`, since the older version then does the run (gcd-32ff)
+
 ## [0.19.0] - 2026-12-26
 
 ### Changed

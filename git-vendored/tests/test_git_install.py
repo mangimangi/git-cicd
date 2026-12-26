@@ -167,10 +167,9 @@ class TestInstallFromGit:
         assert (manifests / "tool.version").read_text() == "1.0.0\n"
         assert (manifests / "tool.commit").read_text() == c1 + "\n"
         assert (manifests / "tool.files").read_text().split() == [
-            ".vendored/manifests/tool.schema", ".vendored/pkg/tool/tool.sh"]
+            ".vendored/pkg/tool/tool.sh"]
         registry = json.loads((manifests / "tool.registry").read_text())
         assert registry["repo"] == repo.url
-        assert json.loads((manifests / "tool.schema").read_text())["v"] == 1
 
         repo.write("tool.sh", "echo two\n")
         repo.write("templates/config.schema", json.dumps({"$schema": "x", "v": 2}))
@@ -180,21 +179,10 @@ class TestInstallFromGit:
         assert (manifests / "tool.version").read_text() == "2.0.0\n"
         assert (manifests / "tool.commit").read_text() == c2 + "\n"
         assert (adopter / ".vendored/pkg/tool/tool.sh").read_text() == "echo two\n"
-        assert json.loads((manifests / "tool.schema").read_text())["v"] == 2
         # Each run: one checkout of the vendor, one scratch to read its
         # labels file; every one removed.
         assert len(made) == 4
         assert not any(os.path.exists(p) for p in made)
-
-    def test_schema_read_at_the_tag(self, vendor_repo, adopter,
-                                    monkeypatch, capsys):
-        repo, _ = make_tool(vendor_repo)
-        # A change on the default branch after the tag is not seen
-        repo.write("templates/config.schema", "{broken")
-        repo.commit("after the tag")
-        _main(monkeypatch, repo.url)
-        manifests = adopter / ".vendored" / "manifests"
-        assert json.loads((manifests / "tool.schema").read_text())["v"] == 1
 
     def test_no_install_json_at_the_tag(self, vendor_repo, adopter, monkeypatch,
                                       capsys):
@@ -282,7 +270,7 @@ class TestNoGh:
         assert (manifests / "tool.version").read_text() == "2.0.0\n"
         assert (manifests / "tool.commit").read_text() == c2 + "\n"
         assert (manifests / "tool.files").read_text().split() == [
-            ".vendored/manifests/tool.schema", ".vendored/pkg/tool/tool.sh"]
+            ".vendored/pkg/tool/tool.sh"]
         assert (adopter / ".vendored/pkg/tool/tool.sh").read_text() == "echo two\n"
 
     def test_moved_tag_warns(self, vendor_repo, adopter, no_gh_path):

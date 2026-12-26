@@ -500,7 +500,6 @@ def test_an_install_pull_request_needs_only_cheap_jobs(files):
     # the contracts, --help texts and shipped jobs of all four are tested by
     # git-docs's test_contracts.py and test_build.py; git-cicd's
     # test_documents.py reads the contracts and test_include_on.py the jobs
-    ("git-vendored/check-vendor-contract", [VENDORED, DOCS, CI]),
     ("git-vendored/templates/jobs.json", list(TEST_JOBS)),
     ("git-semver/git-semver", [SEMVER, DOCS, CI]),
     ("git-semver/docs/config.md", [CICD, SEMVER, DOCS, CI]),

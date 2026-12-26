@@ -31,8 +31,35 @@ field, also as a page of the [documentation site](https://github.com/mangimangi/
 The versions are the tags `vX.Y.Z`. The newest is the highest number. Other tags are ignored, also `v1.2`,
 `v1.2.3.4` and one with a leading zero, `v01.2.3`.
 
-`git-vendored/check-vendor-contract <repo>`, in the repository of git-vendored, checks a tagged version without
-installing it.
+## 3. Check it
+
+```bash
+.vendored/install check-vendor-contract owner/my-tool                    # the newest version
+.vendored/install check-vendor-contract owner/my-tool --version 1.2.0    # one version
+.vendored/install check-vendor-contract owner/suite:my-tool              # a package
+```
+
+It reads the vendor as an install does, any address an install takes, and stops before the first thing an install would
+write. No program of the vendor is run. Each line of its output is one check:
+
+| Check | What it asks |
+|---|---|
+| Repo exists | git can read the repository |
+| Version resolvable | it has a version tag, or one for the version named |
+| `install.json` exists | at that tag, at the root or in the package's directory |
+| `install.json` matches its schema | [`install.schema`](../templates/install.schema) allows all of it |
+| Every `from` exists | each is a file or a directory with files, not reached through a symlink |
+| Every `to` is permitted | the vendor may write there, and no two entries write one file |
+| Its config is valid | `template` and `schema` are JSON objects, `schema` a JSON Schema |
+| What it generates is within the limits | `command` is an executable of `files`, `paths` are within `allowed` |
+
+The last two are asked of a vendor that has the field. The exit code is 0 when every check passed, 1 when one failed and
+2 for a wrong command line.
+
+It works from anywhere, also before you have a repository with git-vendored: from a clone of git-vendored's, run
+`git-vendored/templates/install check-vendor-contract <address>`. In a job, run it after the tag is pushed, with
+`CICD_READ_TOKEN` for a private vendor ([Tokens](tokens.md)). It is not `.vendored/check`, which tells whether a branch
+of your repository changed an installed file ([Protection](protection.md)).
 
 ## Several vendors in one repository
 
@@ -42,9 +69,10 @@ share: each installs a copy of its own, from the version installed, and none rea
 
 ## The config's schema
 
-`config.schema` names a [JSON Schema](https://json-schema.org/), with `$schema`, for
-[`.vendored/audit`](layout.md#checking-the-configs). [git-docs](../../git-docs/docs/site.md#a-schema-on-the-site) shows
-the same file as the reference of your config.
+`config.schema` names a [JSON Schema](https://json-schema.org/), with `$schema`. An install does not copy it, and checks
+no config with it: that is your tool's to do. It is refused when it is no JSON Schema, and named in the document
+`.vendored/install install-doc <install.json> <directory>` writes of what you install.
+[git-docs](../../git-docs/docs/site.md#a-schema-on-the-site) shows the file as the reference of your config.
 
 ## Files the tool generates
 

@@ -37,8 +37,7 @@ FILES = {f"{PKG}/git-semver": "git-semver",
          f"{PKG}/common.py": "../shared/common.py",
          f"{PKG}/hosts/github.com.py": "../shared/hosts/github.com.py",
          f"{PKG}/runners/github-actions.py":
-             "../shared/runners/github-actions.py",
-         ".vendored/manifests/git-semver.schema": "templates/config.schema"}
+             "../shared/runners/github-actions.py"}
 
 
 def _git(cwd, *args):

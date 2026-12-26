@@ -366,8 +366,8 @@ def test_no_installer_is_a_usage_error_in_mode_outdated(world):
     os.remove(world.ws / ".vendored" / "install")
     result = world.run()
     assert result.returncode == 2
-    assert f"{PROG}: cannot load .vendored/install" in result.stderr
-    assert "git-vendored must be installed" in result.stderr
+    assert result.stderr.startswith(
+        f"error: {PROG} cannot read the installer .vendored/install: ")
     assert world.starts() == []
 
 

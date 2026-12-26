@@ -46,6 +46,20 @@ def test_the_loader_is_the_same_in_every_program_that_has_one():
     assert len(set(LOADERS.values())) == 1
 
 
+def test_one_way_to_load_the_installer():
+    """git-vendored's other programs read it with the same lines, and none
+    in another way."""
+    loaders = {path: ast.get_source_segment(text, node)
+               for path, (text, tree) in PROGRAMS.items()
+               for node in tree.body if isinstance(node, ast.FunctionDef)
+               and node.name == "load_installer"}
+    assert set(loaders) == {f"git-vendored/templates/{name}" for name in (
+        "check", "remove", "update-vendored-workspace")}
+    assert len(set(loaders.values())) == 1
+    for path in loaders:
+        assert "importlib" not in PROGRAMS[path][0], path
+
+
 def test_no_helper_is_written_twice():
     """A function or class with the same body in two programs belongs in
     shared/common.py, and nothing that is there is in a program."""
@@ -63,7 +77,7 @@ def test_no_helper_is_written_twice():
                        *map(ast.dump, body))
                 written.setdefault(key, []).append((path, node.name))
     twice = {places[0][1] for places in written.values() if len(places) > 1}
-    assert twice == {"load_common"}
+    assert twice == {"load_common", "load_installer"}
 
 
 @pytest.mark.parametrize("package", PACKAGES)
@@ -132,7 +146,6 @@ def test_in_the_source_a_program_reads_the_one_file(program, tmp_path):
     assert run(tool, cwd=tmp_path).stderr == "source\n"
 
 
-def test_the_file_is_not_a_command_of_git_vendored():
-    """`audit docs` takes every program beside it for a command."""
+def test_the_file_is_no_program():
     assert not COMMON.read_text().startswith("#!")
     assert common.__doc__
