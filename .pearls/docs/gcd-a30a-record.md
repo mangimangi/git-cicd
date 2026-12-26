@@ -48,7 +48,7 @@ Fixed, each ended in a traceback:
 
 | File | Now | Test |
 |---|---|---|
-| git-semver: version file, changelog, a file of `updates`, `release-labels.json` | `<file> is not UTF-8 text`, exit code 1 | semver `test_invalid_config.py`: `test_a_file_that_is_not_utf_8_is_named` |
+| git-semver: version file, changelog, a file of `updates`, `release-labels.json` | `<file> is not UTF-8 text`, exit code 1. They are read and written as UTF-8 whatever the locale | semver `test_invalid_config.py`: `test_a_file_that_is_not_utf_8_is_named`, `test_a_bump_keeps_the_text_of_a_file_whatever_the_locale` |
 | git-semver: the version file at a commit; any file `common.git` shows | U+FFFD for the bytes, so no valid X.Y.Z | semver `test_check_bump.py`: `test_a_version_that_is_not_utf_8_is_malformed` |
 | git-cicd: workspace and requirements files | `<file>: is not UTF-8 text`, exit code 2 | cicd `test_workspace_formats.py`: `test_a_file_that_is_not_utf_8_is_named`; `test_docs.py` |
 | git-cicd: a committed workflow, in `verify` | does not match, with the diff | cicd `test_workflow.py`: `test_a_committed_workflow_that_is_not_utf_8_does_not_match` |
@@ -123,7 +123,17 @@ The second grew by the comments that say when the branch goes.
 
 ## Proofs
 
-@@PROOFS@@
+| Proof | Result |
+|---|---|
+| `ci/test.sh`, each of the five suites | passes; coverage 99% and more, `check`, `install` and `update-vendored-workspace` in full |
+| `ci/check-upgrade --local`, `released` | passed, on `557a429` |
+| `ci/check-upgrade --local`, `previous` | **does not start**, on this commit and on `6bb00b1` alike: the first entry of the next section |
+| the same with a baselines file whose `previous` has git-cicd at `latest` (0.33.0), the rest as committed (git-vendored 0.19.0, git-semver 0.18.0, no git-docs) | passed, on `557a429` |
+| `ci/check-installed-tools.sh` | passes, on `557a429` |
+| `git-vendored/ci/check-install.sh`, anonymous | all 18 cases pass, on `557a429`, in 82 s |
+
+The last ran with `GIT_CONFIG_GLOBAL=/dev/null`. In a cloud session git has a credential helper of its own, which answers
+before the one the case `refused-header` gives: the case fails there, on `6bb00b1` too.
 
 ## Found beside these and left
 
