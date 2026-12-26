@@ -1,116 +1,489 @@
 {
-  "fields": {
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "git-cicd.config.schema",
+  "title": "git-cicd.json",
+  "description": "The jobs of a repository and how they run.",
+  "type": "object",
+  "required": [
+    "jobs"
+  ],
+  "additionalProperties": false,
+  "properties": {
     "jobs": {
+      "description": "The repository's own jobs, by job name.",
       "type": "object",
-      "required": true,
-      "description": "Job name (letters, digits, - and _) -> job. A job declares: name (optional display name, a non-empty single line of printable characters, shown exactly as written; write it in title case, e.g. Unit Tests; default: the job name in title case, - and _ as spaces, e.g. unit-tests shows as Unit Tests; rows show as <name> / <repo>:<job> (<name> / <source>:<job> for a job taken from an included file that names its source, see include), and so does the name of the job's manual workflow when it allows manual runs), on (array of open, merge, cron; none means manual-only), branches (required, non-empty array of patterns; literal names for cron jobs; the branches of the merge jobs are the Merge workflow's push branches, so they cannot contain ${{ or a control character, and changing them means running generate and committing), paths (array of patterns), setup (one executable repository file), steps (required, ordered, non-empty; each a file or [file, fixed args...], run without a shell), cron (five-field expression, required exactly when on contains cron), manual (boolean, default true), blocking (boolean, default true), inputs (object: input name, lowercase letters, digits and _ starting with a letter -> declaration with description, required (boolean, default false), default (string, not with required) and choices (non-empty array of distinct strings); every value is a string, reaching scripts as CICD_INPUT_<NAME upper-cased>; each job that allows manual runs has a generated manual workflow of its own, .github/workflows/git-cicd-manual-<job>.yml, whose form holds only that job's inputs, in the order declared, with their descriptions, defaults, required and, for choices, a dropdown (another job may declare an input of the same name differently: its form has its own), at most 25 inputs per job (GitHub's limit on a manually started workflow); there is no job field and no input name is reserved; descriptions, defaults and choices of manual jobs cannot contain ${{; changing them means running generate and committing; a manual run gives the job the values of the fields it declares, ignores (and reports) any other non-empty field a script sends, and refuses a required input left empty or a value outside its choices)., secrets (array of distinct secret names from CICD_WRITE_TOKEN and CICD_READ_TOKEN; a script's environment holds a documented secret if and only if its job declares it and it is set non-empty, on every trigger and in a local check; a declared secret that is not set reaches the script unset and the report names it)., secrets_optional_locally (array of distinct names from the job's secrets: those it can do without in a local check, see below)., local (boolean, default true; false: the job is the runner's and a local check never runs it, see below)., permissions (object, scope -> level, in GitHub's syntax, e.g. {\"packages\": \"write\"}: the permissions of the workflow's own token beyond the trigger's default, scopes contents, pull-requests, issues, packages, levels read and write; no write on a job with open in on, since open runs a pull request's own code; the job runs with its trigger's default merged with the declaration, the higher level winning, and no other job gains anything from it; changing it means running generate and committing). Unknown fields are refused; enforced by git-cicd validate.",
-      "properties": {
-        "secrets": {
+      "propertyNames": {
+        "$ref": "#/$defs/job_name"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/job"
+      }
+    },
+    "include": {
+      "description": "Jobs taken from files in the repository. They follow the config's own, in the order of the lines.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/include_line"
+      },
+      "default": []
+    },
+    "needs_nothing": {
+      "description": "The files that need no job, such as documents. validate refuses a tracked file that a job's paths match too.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/pattern"
+      },
+      "default": []
+    },
+    "runner_jobs": {
+      "description": "How the jobs are spread over runner jobs, each a machine of its own. Changing it means running generate.",
+      "oneOf": [
+        {
+          "const": "single",
+          "description": "Jobs that declare no secret and no added permission run one after another on the machine that decides; those that declare exactly the same share another."
+        },
+        {
+          "const": "per-job",
+          "description": "Every job has a machine of its own."
+        }
+      ],
+      "default": "single"
+    },
+    "max_parallel": {
+      "description": "On cron only: how many branches of one runner job run at once.",
+      "type": "integer",
+      "minimum": 1,
+      "default": 3
+    },
+    "repository": {
+      "description": "The repository's name, as rows show it. Without it, the last path segment of origin's URL, else the directory's name. It cannot be . or .. and changing it means running generate.",
+      "$ref": "#/$defs/source_name"
+    },
+    "manual_role": {
+      "description": "The lowest role on the repository of a person who may start a manual run.",
+      "oneOf": [
+        {
+          "const": "admin",
+          "description": "Only who administers the repository."
+        },
+        {
+          "const": "write",
+          "description": "Anyone who can write to it."
+        }
+      ],
+      "default": "admin"
+    },
+    "runner": {
+      "description": "The machine of every runner job, written as runs-on. Changing it means running generate.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/runner_label"
+        },
+        {
           "type": "array",
-          "required": false,
           "items": {
-            "type": "string",
-            "enum": [
-              "CICD_WRITE_TOKEN",
-              "CICD_READ_TOKEN"
-            ]
+            "$ref": "#/$defs/runner_label"
           },
-          "unique": true,
-          "default": [],
-          "description": "The secrets the job's scripts receive as environment variables, by name (default: none). CICD_WRITE_TOKEN pushes branches, opens pull requests and writes workflow files; CICD_READ_TOKEN reads private repositories and cannot write. Nothing is passed undeclared, on any trigger; GITHUB_TOKEN reaches every job."
+          "minItems": 1,
+          "description": "A machine that has all of these labels."
+        }
+      ],
+      "default": "ubuntu-latest",
+      "examples": [
+        [
+          "self-hosted",
+          "linux"
+        ]
+      ]
+    },
+    "_vendor": {
+      "description": "git-vendored's key. git-cicd ignores it, whatever it holds."
+    }
+  },
+  "$defs": {
+    "job": {
+      "title": "A job",
+      "description": "What to run, and when. Its setup and steps run in order on one machine and stop at the first failure.",
+      "type": "object",
+      "required": [
+        "branches",
+        "steps"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "The display name, shown exactly as written. Without it, the job's name in title case: unit-tests shows as Unit Tests.",
+          "$ref": "#/$defs/shown_text"
+        },
+        "on": {
+          "description": "What starts the job. None means by hand only.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/trigger"
+          },
+          "uniqueItems": true,
+          "default": []
+        },
+        "branches": {
+          "description": "The target branches the job runs for. With cron in on, literal names only; with open or merge, no ${{ and no control character.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/pattern",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "paths": {
+          "description": "The files that affect the job. Without it, any change outside needs_nothing does.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/pattern"
+          }
+        },
+        "setup": {
+          "description": "The setup script, run before the steps.",
+          "$ref": "#/$defs/script"
+        },
+        "steps": {
+          "description": "What the job runs, in order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/step"
+          },
+          "minItems": 1
+        },
+        "cron": {
+          "description": "The schedule. Required when on holds cron, and refused when it does not.",
+          "$ref": "#/$defs/cron"
+        },
+        "manual": {
+          "description": "Whether the job can be started by hand, and has a workflow for it.",
+          "type": "boolean",
+          "default": true
+        },
+        "blocking": {
+          "description": "Whether its failure fails the verdict. A failure that does not is still reported.",
+          "type": "boolean",
+          "default": true
+        },
+        "inputs": {
+          "description": "What a manual run takes, by input name. At most 25 on a job that allows manual runs, which is GitHub's limit.",
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/input_name"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/input"
+          },
+          "default": {}
+        },
+        "secrets": {
+          "description": "The secrets its scripts receive, as environment variables. An undeclared one is removed.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/secret"
+          },
+          "uniqueItems": true,
+          "default": []
         },
         "secrets_optional_locally": {
+          "description": "Those of its secrets it can do without in a local check. Each must be in secrets.",
           "type": "array",
-          "required": false,
           "items": {
-            "type": "string",
-            "enum": [
-              "CICD_WRITE_TOKEN",
-              "CICD_READ_TOKEN"
-            ]
+            "$ref": "#/$defs/secret"
           },
-          "unique": true,
-          "default": [],
-          "description": "The secrets of the job's secrets it can do without in a local check (git-cicd check), by name (default: none). When every declared secret that is not set is one of these, check runs the job without them and the report says so; otherwise the job is not run locally. A name the job does not declare in secrets is refused. Nothing on the host reads it: the generated workflows and run-job are the same with and without it. A job taken by an include line brings it along; the line does not repeat it."
+          "uniqueItems": true,
+          "default": []
         },
         "local": {
+          "description": "Whether a local check may run the job. false: it is the runner's, and check never runs it.",
           "type": "boolean",
-          "required": false,
-          "default": true,
-          "description": "false: the job is the runner's, since it asks about the change request itself, which a local check does not have. git-cicd check then never runs it, whatever its options and the secrets that are set; when needed it is reported as not run locally, which fails the verdict only when --job names it. Nothing on the host reads it: the generated workflows and run-job are the same with and without it. A job taken by an include line brings it along; the line cannot set it."
+          "default": true
         },
         "permissions": {
-          "type": "object",
-          "required": false,
-          "keys": {
-            "enum": [
-              "contents",
-              "pull-requests",
-              "issues",
-              "packages"
-            ]
-          },
-          "values": {
-            "type": "string",
-            "enum": [
-              "read",
-              "write"
-            ]
-          },
-          "default": {},
-          "description": "Permissions of the workflow's own token (GITHUB_TOKEN) the job needs beyond its trigger's default (open: contents read; merge, cron, manual: contents write and pull-requests write), e.g. {\"packages\": \"write\"} for a release that publishes packages. The job gets its trigger's default merged with this, the higher level winning, in a generated runner job of its own (a job that declares secrets has one too); a sibling job gains nothing and never shares its machine. A write level is refused on a job whose on contains open: open runs a pull request's own code, and a job that must write there declares the CICD_WRITE_TOKEN secret instead."
+          "description": "What the workflow's own token may do beyond the trigger's default. No write with open in on.",
+          "$ref": "#/$defs/permissions",
+          "default": {}
         }
       }
     },
-    "needs_nothing": {
-      "type": "array",
-      "required": false,
-      "description": "Path patterns (*, **, ?) of files that need no job, such as documents and tracker records (default: empty). No tracked file may match one of them and a job's paths: git-cicd validate refuses it, and a run needs the job whose paths match"
+    "input": {
+      "title": "An input",
+      "description": "One value of a manual run. Every value is a string. On a job that allows manual runs no text of it may hold ${{, which GitHub would evaluate.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "description": "What the input is for: one line of printable characters.",
+          "type": "string",
+          "default": "",
+          "examples": [
+            "Where to publish"
+          ]
+        },
+        "required": {
+          "description": "Whether a manual run must give a value. Not together with default.",
+          "type": "boolean",
+          "default": false
+        },
+        "default": {
+          "description": "The value when none is given. With choices, one of them.",
+          "type": "string",
+          "examples": [
+            "beta"
+          ]
+        },
+        "choices": {
+          "description": "The allowed values.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "uniqueItems": true,
+          "examples": [
+            [
+              "beta",
+              "stable"
+            ]
+          ]
+        }
+      }
     },
-    "max_parallel": {
-      "type": "integer",
-      "required": false,
-      "description": "How many branches of one runner job of a cron run (a job's own, or a group's) run at once, with either runner_jobs (positive integer; default 3). It bounds nothing on open, merge and manual runs."
+    "include_line": {
+      "title": "An include line",
+      "description": "A file of the repository, and the jobs taken from it. A job of the file that the line does not name does not exist for the repository.",
+      "type": "object",
+      "required": [
+        "path",
+        "jobs"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "description": "The file, relative to the repository's root, without a .. segment.",
+          "type": "string",
+          "minLength": 1,
+          "examples": [
+            ".vendored/pkg/git-semver/jobs.json"
+          ]
+        },
+        "jobs": {
+          "description": "The jobs to take, by name, each with its limit.",
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "$ref": "#/$defs/job_name"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/limit"
+          }
+        }
+      }
     },
-    "runner_jobs": {
-      "type": "string",
-      "required": false,
+    "limit": {
+      "title": "The limit of a taken job",
+      "description": "The most a taken job may ask for, and optionally when it runs. A job that asks for more is refused.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "secrets": {
+          "description": "The secrets the job may declare.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/secret"
+          },
+          "uniqueItems": true,
+          "default": []
+        },
+        "permissions": {
+          "description": "The permissions it may declare, each at most at this level.",
+          "$ref": "#/$defs/permissions",
+          "default": {}
+        },
+        "on": {
+          "description": "Its triggers, in place of the file's. Empty leaves it by hand only. Without cron the file's schedule goes too.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/trigger"
+          },
+          "uniqueItems": true
+        },
+        "cron": {
+          "description": "Its schedule, in place of the file's. Refused unless the resulting on holds cron, and required when it does and the file has none.",
+          "$ref": "#/$defs/cron"
+        },
+        "branches": {
+          "description": "Its branches, in place of the file's, for all its triggers.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/pattern",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "paths": {
+          "description": "The files that affect it, in place of the file's.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/pattern",
+            "minLength": 1
+          },
+          "minItems": 1
+        }
+      }
+    },
+    "permissions": {
+      "title": "Permissions",
+      "description": "Permissions of the workflow's own token, in GitHub's words. The higher of this and the trigger's default holds.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "contents": {
+          "$ref": "#/$defs/level",
+          "description": "The repository's files, tags and releases."
+        },
+        "pull-requests": {
+          "$ref": "#/$defs/level",
+          "description": "Its pull requests."
+        },
+        "issues": {
+          "$ref": "#/$defs/level",
+          "description": "Its issues."
+        },
+        "packages": {
+          "$ref": "#/$defs/level",
+          "description": "Its packages and container images."
+        }
+      }
+    },
+    "level": {
+      "title": "A permission's level",
       "enum": [
-        "single",
-        "per-job"
+        "read",
+        "write"
+      ]
+    },
+    "trigger": {
+      "title": "A trigger",
+      "oneOf": [
+        {
+          "const": "open",
+          "description": "A pull request is opened or updated."
+        },
+        {
+          "const": "merge",
+          "description": "A change lands on a branch."
+        },
+        {
+          "const": "cron",
+          "description": "The job's schedule fires, once for each of its branches."
+        }
+      ]
+    },
+    "secret": {
+      "title": "A secret",
+      "oneOf": [
+        {
+          "const": "CICD_WRITE_TOKEN",
+          "description": "Proposes changes: pushes branches, opens pull requests, writes workflow files."
+        },
+        {
+          "const": "CICD_READ_TOKEN",
+          "description": "Only reads: private repositories, and the host."
+        }
+      ]
+    },
+    "step": {
+      "title": "A step",
+      "description": "A script, alone or with fixed arguments. It is run directly, never through a shell.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/script"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "description": "The file, then its arguments."
+        }
       ],
-      "default": "single",
-      "description": "How the generated workflows spread the jobs over runner jobs, on every trigger. single (default): the jobs that declare no secret and no permission beyond their trigger's default run one after another in the runner job that decides, sharing its checkout, and the jobs that declare the same share another. per-job: the first runner job only decides, and every job the trigger can need has a runner job of its own (id run-<job>, named by the job's row) that starts on the decision and is skipped when the job is not needed; the jobs share neither machine nor checkout and run in no order, so a job cannot rely on what another leaves behind, and each runner job is billed per started minute in a private repository. Any other value is refused. The verdict is one status in both. Changing it means running generate and committing."
+      "examples": [
+        [
+          "ci/test.sh",
+          "--fast"
+        ]
+      ]
     },
-    "repository": {
+    "script": {
+      "title": "A script",
+      "description": "An executable file of the repository, as a path from its root without a .. segment.",
       "type": "string",
-      "required": false,
-      "description": "The repository's name as rows and the names of the generated manual workflows show it (<repo> in <name> / <repo>:<job>; letters, digits, ., - and _). Default: the last path segment of the origin remote's URL without .git, else the checkout's directory name; no environment variable is read. Changing it means running generate and committing."
+      "pattern": "^\\S+$",
+      "examples": [
+        "ci/test.sh"
+      ]
     },
-    "manual_role": {
+    "pattern": {
+      "title": "A pattern",
+      "description": "Matches a whole path or branch name. * is any characters but /, ? is one character but /, ** is any characters, and **/ is any directories or none. Everything else is literal. So *.md is Markdown at the root only, **/*.md is Markdown anywhere, and docs/** is everything under docs.",
       "type": "string",
-      "required": false,
-      "description": "Who may start a manual run: admin (default; only someone with the admin role on the repository) or write (anyone who can write to it). decide refuses a manual run from someone below it, and one whose role could not be read; each generated manual workflow (one per job that allows manual runs) reads the role of whoever started the run. The check lives in the workflow file of the branch the run is started on, so a writer can remove it on a branch of their own."
+      "examples": [
+        "src/**"
+      ]
     },
-    "include": {
-      "type": "array",
-      "required": false,
-      "description": "Jobs taken from files in the repository (default: none). Each entry is an include line, an object with exactly path and jobs: path (required, non-empty; a file in the repository, relative to its root; absolute paths and .. segments are refused) and jobs (required, non-empty object: the name of each job taken from the file -> its limit, the most that job may ask for and when it runs, an object with secrets (array of distinct names from CICD_WRITE_TOKEN and CICD_READ_TOKEN; default none), permissions (object, scope -> read or write, as a job's permissions; default none), on (array of distinct triggers from open, merge and cron, possibly empty; it replaces the job's triggers, whether the file's job declares them or not; absent, the job keeps the file's; when it leaves out cron the file's schedule goes with it, so with no job left with cron generate writes no cron workflow; [] keeps the job as a manual job only, e.g. \"update-vendored-workspace\": {\"secrets\": [\"CICD_READ_TOKEN\", \"CICD_WRITE_TOKEN\"], \"on\": []}, and is refused on a job with manual false, which could then never run), cron (a five-field cron expression replacing the file's schedule; allowed only when the resulting on contains cron, and required then when the file's job has no schedule; absent, the file's stays; e.g. weekly plus by hand: \"update-vendored\": {\"secrets\": [\"CICD_WRITE_TOKEN\", \"CICD_READ_TOKEN\"], \"on\": [\"cron\"], \"cron\": \"17 6 * * 1\"}), branches (non-empty array of patterns replacing the job's branches for whatever triggers it ends up with; absent, the file's stay) and paths (non-empty array of patterns replacing the job's paths, whether the file's job declares them or not; absent, the file's stay; as any job's, they say when the job is needed on open and merge and cover the files they match, and they widen nothing the job may ask for). Every check of a job of this config applies to the resulting job (no write on open, literal branch names for cron, no ${{ or control character in merge branches, no empty pattern); a limit cannot change steps, setup, inputs, name or local. The file is read from the repository's working tree with a plain read (no network, no git, no other tool; git-cicd does not care how it got there) and has the shape {\"source\": name (optional), \"jobs\": {job name -> job}}, each job written exactly as a job in this config, with no other top-level key. source (letters, digits, ., - and _, as repository) names where the file's jobs come from: the rows of the jobs taken from it show as <name> / <source>:<job> (check runs, manual workflow names, the report, the job summary, check's output, log groups) in place of <name> / <repo>:<job>; a group of jobs shows a source only when every job in it has that same source (a job without one counts as the repository), else the repository; job keys, --job, runner job ids, artifact names and result paths do not change. A file without source, and this config's own jobs, keep <repo>. Only the named jobs are read and validated, as jobs of this config are; a job in the file that no include line names does not exist for the repository. The taken jobs follow the config's own jobs, in include-line order and, within a line, in the order of its jobs keys. A taken job that declares a secret not in its limit, or a permission not in its limit or wider than it (write where the limit says read), is refused, so a change to the file cannot give a job a secret or permission, or start a new job, without an edit to this config. Each of these is an invalid config (exit 2) and its error names this config, the included file and the job: the file is missing or unreadable, not valid JSON, or not of that shape (including a source that is not such a name); a named job is absent from the file; a named job has the name of one of this config's own jobs or of a job another include line takes; a job asks for more than its limit; a limit's on is [] on a job with manual false; a limit's cron is not a five-field expression or its branches or paths not a non-empty array of patterns; a job, with its limit's on, cron, branches and paths in place of the file's, fails any check of a job (such as a step or setup file that is not in the repository, write on open, a pattern in a cron job's branches, a limit's cron while the resulting on has no cron, or a resulting on with cron and no schedule in the limit or the file, which says to give cron in the include line's limit); the path leaves the repository. A change to an included file makes needed the jobs taken from that file (where the trigger and their branches allow them) and no other job by itself: every other job is decided by its paths and needs_nothing, as for any changed file; a change to a taken job means running generate and committing."
+    "cron": {
+      "title": "A schedule",
+      "description": "A cron expression of five fields, in UTC.",
+      "type": "string",
+      "pattern": "^\\s*\\S+(\\s+\\S+){4}\\s*$",
+      "examples": [
+        "17 6 * * 1"
+      ]
     },
-    "runner": {
-      "type": [
-        "string",
-        "array"
-      ],
-      "required": false,
+    "shown_text": {
+      "title": "A display name",
+      "description": "One line of printable characters that is not blank. No ${{ in the name of a job that a workflow is written for.",
+      "type": "string",
+      "pattern": "\\S",
+      "examples": [
+        "Unit Tests"
+      ]
+    },
+    "job_name": {
+      "title": "A job's name",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "examples": [
+        "unit-tests"
+      ]
+    },
+    "input_name": {
+      "title": "An input's name",
+      "description": "A script finds the value in CICD_INPUT_ and this name in capitals.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "examples": [
+        "channel"
+      ]
+    },
+    "source_name": {
+      "title": "A repository's name",
+      "type": "string",
       "pattern": "^[A-Za-z0-9._-]+$",
-      "items": {
-        "type": "string",
-        "pattern": "^[A-Za-z0-9._-]+$"
-      },
-      "min_items": 1,
-      "default": "ubuntu-latest",
-      "description": "A setting of the runner adapter (the generated workflows): the runner label written as runs-on of every generated runner job, or a non-empty array of labels (a self-hosted runner's labels, e.g. [\"self-hosted\", \"linux\"], or a smaller or larger hosted runner's label). Each label is letters, digits, ., _ and -; anything else is refused by validate, so no expression or YAML reaches a workflow. Default: ubuntu-latest. Changing it means running generate and committing."
+      "examples": [
+        "git-cicd"
+      ]
+    },
+    "runner_label": {
+      "title": "A runner label",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]+$",
+      "examples": [
+        "ubuntu-latest"
+      ]
     }
   }
 }

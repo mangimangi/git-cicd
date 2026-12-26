@@ -2177,10 +2177,21 @@ def download_schema(checkout, package=None):
     """Read templates/config.schema from a vendor checkout
     (<package>/templates/config.schema first).
 
-    Returns parsed dict or None if no (valid) schema exists.
+    Returns the parsed JSON Schema or None if no (valid) schema exists. One
+    that is not a JSON Schema (it has no "$schema"), as the format with
+    "fields" of older vendors, is not installed: a warning says what to do.
     """
-    return _read_json(_package_file(checkout, package, "templates",
-                                    "config.schema"))
+    schema = _read_json(_package_file(checkout, package, "templates",
+                                      "config.schema"))
+    if schema and "$schema" not in schema:
+        say("warning",
+            "templates/config.schema of the vendor is not a JSON Schema (it "
+            "has no \"$schema\"), so it was not installed and .vendored/audit "
+            "cannot check the config. The format with \"fields\" is no longer "
+            "read. Fix: its publisher has to write it as a JSON Schema "
+            "(git-vendored's docs/writing-a-vendor.md, \"The config's schema\")")
+        return None
+    return schema
 
 
 def write_schema(vendor_name, schema):

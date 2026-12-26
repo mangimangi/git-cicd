@@ -1,42 +1,137 @@
 {
-  "vendor": "git-docs",
-  "fields": {
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "git-docs.config.schema",
+  "title": "git-docs.json",
+  "description": "What the site shows and where it goes.",
+  "type": "object",
+  "required": [
+    "title",
+    "contracts"
+  ],
+  "additionalProperties": false,
+  "properties": {
     "title": {
-      "type": "string",
-      "required": true,
-      "description": "The site's title, one line"
+      "description": "The site's title.",
+      "$ref": "#/$defs/line"
     },
     "intro": {
-      "type": "string",
-      "required": false,
-      "description": "The paragraph under the title on the front page, one line of Markdown (default: none)"
+      "description": "The paragraph under the title on the front page, as Markdown.",
+      "$ref": "#/$defs/line"
     },
     "flow": {
+      "description": "The strip of steps on the front page. The last is drawn inverted.",
       "type": "array",
-      "required": false,
-      "description": "The strip of steps on the front page (default: none). A non-empty array of objects with exactly label, a word or two, and text, a sentence, both one line of plain text; the last is drawn inverted"
+      "items": {
+        "$ref": "#/$defs/flow_step"
+      },
+      "minItems": 1
     },
     "contracts": {
+      "description": "The packages' contract.json files, one page each, in this order. The VERSION file beside one is the version its package is shown with.",
       "type": "array",
-      "required": true,
-      "description": "The packages' contract.json files, one page each, in this order. A non-empty array of distinct repository paths, in the format of templates/contract.schema; the VERSION file beside one, when there, is the version its package is shown with"
-    },
-    "out": {
-      "type": "string",
-      "required": false,
-      "default": "_site",
-      "description": "The output directory of build, a repository path other than the root; --out names another. It is emptied and rewritten each build, and refused when it is not empty and holds no site git-docs wrote"
+      "items": {
+        "$ref": "#/$defs/path"
+      },
+      "minItems": 1,
+      "uniqueItems": true,
+      "examples": [
+        [
+          "my-tool/contract.json"
+        ]
+      ]
     },
     "steps": {
+      "description": "Scripts that add pages, run in order from the repository's root before rendering. Each is given a directory as its last argument.",
       "type": "array",
-      "required": false,
-      "description": "Scripts that add pages (default: none). Each is a file or [file, fixed args...], run without a shell from the repository's root before rendering, with the build directory as its last argument; it writes Markdown pages <slug>.md, each starting with the front matter --- / name: <page name> / description: <a few words> / ---. A failing step fails the build"
+      "items": {
+        "$ref": "#/$defs/step"
+      },
+      "default": []
+    },
+    "out": {
+      "description": "The directory build writes to; --out names another. It cannot be the root, and is emptied on each build.",
+      "$ref": "#/$defs/path",
+      "default": "_site"
     },
     "branch": {
+      "description": "The branch of origin publish pushes the site to: a name git takes. publish refuses the default branch and the one it runs on.",
       "type": "string",
-      "required": false,
-      "default": "gh-pages",
-      "description": "The branch of origin publish pushes the site to. The repository's default branch and the branch publish runs on are refused"
+      "minLength": 1,
+      "default": "gh-pages"
+    },
+    "_vendor": {
+      "description": "git-vendored's key. git-docs ignores it, whatever it holds."
+    }
+  },
+  "$defs": {
+    "flow_step": {
+      "title": "A step of the strip",
+      "type": "object",
+      "required": [
+        "label",
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "description": "A word or two.",
+          "$ref": "#/$defs/line"
+        },
+        "text": {
+          "description": "A sentence.",
+          "$ref": "#/$defs/line"
+        }
+      }
+    },
+    "line": {
+      "title": "A line of text",
+      "description": "One line that is not blank.",
+      "type": "string",
+      "pattern": "^[^\\n\\r]*[^\\s][^\\n\\r]*$",
+      "examples": [
+        "My tools"
+      ]
+    },
+    "path": {
+      "title": "A path",
+      "description": "A path from the repository's root, without a .. segment.",
+      "type": "string",
+      "minLength": 1,
+      "examples": [
+        "my-tool/contract.json"
+      ]
+    },
+    "step": {
+      "title": "A page script",
+      "description": "A script, alone or with fixed arguments. It is run directly, never through a shell.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/script"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "description": "The file, then its arguments."
+        }
+      ],
+      "examples": [
+        [
+          "ci/docs-pages.sh",
+          "--all"
+        ]
+      ]
+    },
+    "script": {
+      "title": "A script",
+      "description": "An executable file of the repository, as a path from its root without a .. segment.",
+      "type": "string",
+      "pattern": "^\\S+$",
+      "examples": [
+        "ci/docs-pages.sh"
+      ]
     }
   }
 }
