@@ -283,7 +283,7 @@
     },
     "limit": {
       "title": "The limit of a taken job",
-      "description": "The most a taken job may ask for, and optionally when it runs. A job that asks for more is refused.",
+      "description": "The most a taken job may ask for, and optionally when it runs and what this repository sets up for it. A job that asks for more is refused.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -330,6 +330,10 @@
             "minLength": 1
           },
           "minItems": 1
+        },
+        "setup": {
+          "description": "A setup script of this repository, run after the job's own setup and before its steps, with the same environment. It is tracked by git. A change to it makes the job needed. It widens nothing: the job's secrets and permissions stay within the limit.",
+          "$ref": "#/$defs/script"
         }
       }
     },
