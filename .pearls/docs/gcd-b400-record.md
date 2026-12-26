@@ -194,12 +194,11 @@ read without the header that follows a refused one. It uses the shared `basic`.
 
 ## Proofs
 
-`ci/test.sh`, each suite: git-cicd 2255, git-vendored 1313, git-semver 548, git-docs 338, ci 222 and shared 85 tests
-passed, with the bats tests; every coverage gate met, `shared/common.py` at 100%. With `redact` made to hide nothing, in
+`ci/test.sh`, each suite: git-cicd 2264, git-vendored 1349, git-semver 562, git-docs 345, ci 223 and shared 95 tests
+passed, with the bats tests; every coverage gate met, `shared/common.py` at 100%. Before `hide_output` was added, with `redact` made to hide nothing, in
 a scratch copy, every test of the four `test_tokens_hidden.py` failed but the one on git's config, which hides nothing.
 
 `ci/check-upgrade --local`: both baselines passed. `ci/check-installed-tools.sh` passed with this change installed.
 `git-vendored/ci/check-install.sh`: every case of the anonymous run passed, from GitHub at the pushed commit, without the
 session's global git config, whose credential helper answers the test's proxy (gcd-b789's record says the same); there
-was no token for the other run. They were run on the implementation before its judge's findings were fixed, and again on
-the fixed one.
+was no token for the other run. All were run again after `hide_output` was added.
