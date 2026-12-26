@@ -8,10 +8,10 @@ audit = config validation (advisory warnings, on-demand).
 
 Usage:
     python3 .vendored/audit
-    python3 .vendored/audit pages DIRECTORY
+    python3 .vendored/audit docs DIRECTORY
     python3 .vendored/audit -h|--help
 
-`pages` writes the reference page of git-vendored's commands. It is here since
+`docs` writes the reference of git-vendored's commands. It is here since
 git-vendored has no one program, and this command takes no vendor's name that
 the word could be.
 
@@ -212,15 +212,15 @@ def audit_config(vendor_name, config, schema, field_index):
 
 HELP = """\
 usage: audit [-h]
-       audit pages DIRECTORY
+       audit docs DIRECTORY
 
 Check each installed vendor's config against the schema it installed:
 required fields, unknown fields, a field in the wrong vendor's config, and
 basic types. Advisory: warnings do not fail. Run from the repository's root.
 
-With pages, write a page of git-vendored's commands instead. The pages are
-Markdown, in the form the steps of git-docs take. The same input gives the same
-bytes.
+With docs, write a document of git-vendored's commands instead. It is Markdown,
+with a name and a description at its start, in the form git-docs takes. The same
+input gives the same bytes.
 
 options:
   -h, --help  show this help message and exit
@@ -231,14 +231,15 @@ FILES
   .vendored/configs/<vendor>.json
       each vendor's config, checked against its schema
   DIRECTORY
-      pages: written, <slug>.md for each page, made when it is not there; a
-      page of the same name is replaced
+      docs: written, <slug>.md for each document, made when it is not there; a
+      document of the same name is replaced
 
 EXIT STATUS
-  0  no errors (warnings are OK), or the pages were written
+  0  no errors (warnings are OK), or the documents were written
   1  errors: a required field missing, a type mismatch, or a schema that is
      not a JSON Schema
-  2  pages: no directory is given, or the pages cannot be written
+  2  an argument that is not one of the above, or docs: the documents cannot
+     be written
 """
 
 
@@ -263,9 +264,9 @@ def commands():
     return list(found.items())
 
 
-def write_pages(directory):
-    """Write the reference pages: Markdown under the two lines of front matter
-    the `steps` of git-docs take. Each --help is laid out for 80 columns and
+def write_docs(directory):
+    """Write the reference: Markdown under two lines of front matter, its name
+    and description, for a site to take. Each --help is laid out for 80 columns and
     without colours, whatever the terminal is."""
     env = dict(os.environ, COLUMNS="80", NO_COLOR="1", PYTHON_COLORS="0")
     name = "git-vendored commands"
@@ -293,11 +294,13 @@ def main():
     if sys.argv[1:] in (["-h"], ["--help"]):
         print(HELP, end="")
         sys.exit(0)
-    if sys.argv[1:2] == ["pages"]:
-        if len(sys.argv) != 3 or sys.argv[2].startswith("-"):
-            print("usage: audit pages DIRECTORY", file=sys.stderr)
+    if sys.argv[1:]:
+        if len(sys.argv) != 3 or sys.argv[1] != "docs" \
+                or sys.argv[2].startswith("-"):
+            print("usage: audit docs DIRECTORY, or audit without an argument",
+                  file=sys.stderr)
             sys.exit(2)
-        write_pages(sys.argv[2])
+        write_docs(sys.argv[2])
         return
     schemas = load_schemas()
 

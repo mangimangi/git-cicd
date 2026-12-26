@@ -6,7 +6,7 @@
   "type": "object",
   "required": [
     "title",
-    "contracts"
+    "packages"
   ],
   "additionalProperties": false,
   "properties": {
@@ -26,27 +26,13 @@
       },
       "minItems": 1
     },
-    "contracts": {
-      "description": "The packages' contract.json files, one page each, in this order. The VERSION file beside one is the version its package is shown with.",
+    "packages": {
+      "description": "What the site shows, package by package, in this order. Nothing else is looked for.",
       "type": "array",
       "items": {
-        "$ref": "#/$defs/path"
+        "$ref": "#/$defs/package"
       },
-      "minItems": 1,
-      "uniqueItems": true,
-      "examples": [
-        [
-          "my-tool/contract.json"
-        ]
-      ]
-    },
-    "steps": {
-      "description": "Scripts that add pages, run in order from the repository's root before rendering. Each is given a directory as its last argument.",
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/step"
-      },
-      "default": []
+      "minItems": 1
     },
     "out": {
       "description": "The directory build writes to; --out names another. It cannot be the root, and is emptied on each build.",
@@ -98,39 +84,90 @@
       "type": "string",
       "minLength": 1,
       "examples": [
-        "my-tool/contract.json"
+        "build/site"
       ]
     },
-    "step": {
-      "title": "A page script",
-      "description": "A script, alone or with fixed arguments. It is run directly, never through a shell.",
-      "anyOf": [
-        {
-          "$ref": "#/$defs/script"
+    "package": {
+      "title": "A package",
+      "description": "One package: a page of its own, and under it a page for each of its documents.",
+      "type": "object",
+      "required": [
+        "name",
+        "summary"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "Its name, which is also its directory on the site. No two packages have the same.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+          "examples": [
+            "my-tool"
+          ]
         },
-        {
+        "summary": {
+          "description": "What it does.",
+          "$ref": "#/$defs/line"
+        },
+        "version_file": {
+          "description": "The file whose one line is the version it is shown with. Without it, none is shown.",
+          "$ref": "#/$defs/file"
+        },
+        "schemas": {
+          "description": "The JSON Schemas of its config files. Each is shown whole on the package's page, under its title.",
           "type": "array",
           "items": {
-            "type": "string"
+            "$ref": "#/$defs/file"
           },
-          "minItems": 1,
-          "description": "The file, then its arguments."
+          "uniqueItems": true,
+          "default": [],
+          "examples": [
+            [
+              "my-tool/config.schema"
+            ]
+          ]
+        },
+        "commands": {
+          "description": "The commands that write its reference, run in order before rendering.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/command"
+          },
+          "default": []
+        },
+        "documents": {
+          "description": "Its hand-written documents, in Markdown, a page each.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/file"
+          },
+          "uniqueItems": true,
+          "default": []
         }
-      ],
+      }
+    },
+    "file": {
+      "title": "A file",
+      "description": "A file of the repository, as a path from its root without a .. segment.",
+      "type": "string",
+      "minLength": 1,
       "examples": [
-        [
-          "ci/docs-pages.sh",
-          "--all"
-        ]
+        "my-tool/README.md"
       ]
     },
-    "script": {
-      "title": "A script",
-      "description": "An executable file of the repository, as a path from its root without a .. segment.",
-      "type": "string",
-      "pattern": "^\\S+$",
+    "command": {
+      "title": "A command",
+      "description": "A program and its fixed arguments, run from the repository's root and never through a shell. It is given a directory of its own as the last argument, and writes Markdown files <slug>.md there. A program with a slash is an executable file of the repository; one without is looked up on the path.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
       "examples": [
-        "ci/docs-pages.sh"
+        [
+          "ci/my-docs.sh",
+          "--all"
+        ]
       ]
     }
   }
