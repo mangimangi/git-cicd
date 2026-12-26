@@ -68,20 +68,39 @@ import subprocess
 import sys
 
 
-CONFIGS_DIR = ".vendored/configs"
+INSTALLER_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                              "install")
+
+_INSTALLER = None
 
 
-MANIFESTS_DIR_PATH = ".vendored/manifests"
+def installer():
+    """The installer beside this script, as a module: the host's section, the
+    one way to say a problem, the names of places and branches and the
+    registry's fields are there only. Exits 1, saying why, when it cannot be
+    read."""
+    global _INSTALLER
+    if _INSTALLER is None:
+        sys.dont_write_bytecode = True  # leave no __pycache__ in .vendored/
+        loader = importlib.machinery.SourceFileLoader(
+            "vendored_installer", INSTALLER_PATH)
+        module = importlib.util.module_from_spec(
+            importlib.util.spec_from_loader(loader.name, loader))
+        try:
+            loader.exec_module(module)
+        except (OSError, SyntaxError) as e:
+            print("error: cannot read the registry fields from the "
+                  f"installer {INSTALLER_PATH}: {e}", file=sys.stderr)
+            sys.exit(1)
+        _INSTALLER = module
+    return _INSTALLER
 
-# Branch that `.vendored/install --pr` uses when one run updates more than
-# one vendor. Keep in sync with the installer.
-MULTI_VENDOR_INSTALL_BRANCH = "chore/install-vendors"
 
-
-# Branch on which `.vendored/remove <vendor>` is committed: the check
-# accepts that vendor's complete removal there (and on <branch>/...).
-# Keep in sync with templates/remove.
-REMOVE_BRANCH_PREFIX = "chore/remove-"
+CONFIGS_DIR = installer().CONFIGS_DIR
+MANIFESTS_DIR = installer().MANIFESTS_DIR
+MULTI_VENDOR_INSTALL_BRANCH = installer().MULTI_VENDOR_INSTALL_BRANCH
+REMOVE_BRANCH_PREFIX = installer().REMOVE_BRANCH_PREFIX
+matches_any = installer().common.matches_any
 
 
 def removal_branch(vendor_name):
@@ -137,7 +156,7 @@ def _read_registry(vendor_name, ref=None):
     reads as {}: the vendor stays registered with no exemptions of its own,
     and the registry change itself is judged by registry_change.
     """
-    registry_path = os.path.join(MANIFESTS_DIR_PATH, f"{vendor_name}.registry")
+    registry_path = os.path.join(MANIFESTS_DIR, f"{vendor_name}.registry")
     text = _read_text(registry_path, ref)
     if text is None:
         return None
@@ -155,39 +174,8 @@ def _read_registry(vendor_name, ref=None):
 # automerge). The installer defines the two sets; the check reads that
 # one definition from the installer shipped beside it, never a copy.
 
-INSTALLER_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                              "install")
-
-_INSTALLER = None
-
 # A field missing from one side of a registry comparison
 _ABSENT = object()
-
-
-def installer():
-    """The installer beside this script, as a module: the host's section, the
-    one way to say a problem and the registry's fields are there only. Exits
-    1, saying why, when it cannot be read."""
-    global _INSTALLER
-    if _INSTALLER is None:
-        sys.dont_write_bytecode = True  # leave no __pycache__ in .vendored/
-        loader = importlib.machinery.SourceFileLoader(
-            "vendored_installer", INSTALLER_PATH)
-        module = importlib.util.module_from_spec(
-            importlib.util.spec_from_loader(loader.name, loader))
-        try:
-            loader.exec_module(module)
-        except (OSError, SyntaxError) as e:
-            print("error: cannot read the registry fields from the "
-                  f"installer {INSTALLER_PATH}: {e}", file=sys.stderr)
-            sys.exit(1)
-        _INSTALLER = module
-    return _INSTALLER
-
-
-def registry_field_sets():
-    """(VENDOR_OWNED_FIELDS, REPO_OWNED_FIELDS) from the installer."""
-    return installer().VENDOR_OWNED_FIELDS, installer().REPO_OWNED_FIELDS
 
 
 def registry_change(vendor_name, base_ref, head_ref):
@@ -200,7 +188,7 @@ def registry_change(vendor_name, base_ref, head_ref):
     is said to be unknown), or that the head's is not valid JSON. A registry the base does not have is new on the branch and is
     always a violation.
     """
-    path = os.path.join(MANIFESTS_DIR_PATH, f"{vendor_name}.registry")
+    path = os.path.join(MANIFESTS_DIR, f"{vendor_name}.registry")
     base_text = _read_text(path, base_ref)
     head_text = _read_text(path, head_ref)
     if base_text is None:
@@ -217,7 +205,8 @@ def registry_change(vendor_name, base_ref, head_ref):
         base = None
     if not isinstance(base, dict):
         return f"{path} is not a valid JSON object at the base"
-    vendor_owned, repo_owned = registry_field_sets()
+    vendor_owned = installer().VENDOR_OWNED_FIELDS
+    repo_owned = installer().REPO_OWNED_FIELDS
     changed = sorted(k for k in set(base) | set(head)
                      if k not in repo_owned
                      and base.get(k, _ABSENT) != head.get(k, _ABSENT))
@@ -330,15 +319,6 @@ def get_unread_local_files(range_files):
     return sorted(unread)
 
 
-def matches_any_pattern(filepath, patterns):
-    """Whether the whole path matches one of the patterns (`protected`,
-    `allowed`, a manifest's paths): the installer's one matcher."""
-    return installer().matches_any_pattern(filepath, patterns)
-
-
-MANIFESTS_DIR = ".vendored/manifests"
-
-
 def read_manifest(vendor_name, ref=None):
     """Read a vendor's manifest file, from disk or at ref.
 
@@ -377,13 +357,19 @@ def get_protected_files(vendor_name, vendor_config, ref=None):
 
 
 def tracked_files(ref):
-    """Set of paths tracked at ref ("HEAD"), or in the index when ref is ""."""
+    """Set of paths tracked at ref ("HEAD"), or in the index when ref is "".
+    A git that cannot list them ends the check: it is no empty repository."""
     if ref:
-        cmd = ["git", "ls-tree", "-r", "--name-only", "--full-tree", ref]
+        cmd = ["git", "ls-tree", "-r", "-z", "--name-only", "--full-tree", ref]
     else:
-        cmd = ["git", "ls-files", "--full-name"]
-    result = subprocess.run(cmd, capture_output=True, text=True)
-    return {f for f in result.stdout.split("\n") if f}
+        cmd = ["git", "ls-files", "-z", "--full-name"]
+    result = subprocess.run(cmd, capture_output=True)
+    if result.returncode != 0:
+        why = installer().hide(result.stderr.decode("utf-8", "replace"))
+        print(f"Failed to list the tracked files: {why.strip()}")
+        sys.exit(1)
+    out = result.stdout.decode("utf-8", "surrogateescape")
+    return {f for f in out.split("\0") if f}
 
 
 def check_removed_vendor(vendor_name, vendor_config, changed_files, branch,
@@ -403,8 +389,8 @@ def check_removed_vendor(vendor_name, vendor_config, changed_files, branch,
     if not is_removal_branch(branch, vendor_name):
         return [f for f in changed_files
                 if f == config_path
-                or (matches_any_pattern(f, protected)
-                    and not matches_any_pattern(f, allowed))]
+                or (matches_any(protected, f)
+                    and not matches_any(allowed, f))]
 
     head = tracked_files(head_ref)
     changed = set(changed_files)
@@ -412,8 +398,8 @@ def check_removed_vendor(vendor_name, vendor_config, changed_files, branch,
 
     # Protected files modified instead of removed
     for f in changed_files:
-        if f in head and matches_any_pattern(f, protected) \
-                and not matches_any_pattern(f, allowed):
+        if f in head and matches_any(protected, f) \
+                and not matches_any(allowed, f):
             violations.append(f)
 
     # What the removal left: a listed file not deleted (a file another
@@ -475,8 +461,8 @@ def check_vendor(vendor_name, vendor_config, changed_files, branch,
 
     registry_path = os.path.join(MANIFESTS_DIR, f"{vendor_name}.registry")
     for filepath in changed_files:
-        if matches_any_pattern(filepath, protected):
-            if not matches_any_pattern(filepath, allowed):
+        if matches_any(protected, filepath):
+            if not matches_any(allowed, filepath):
                 if filepath == registry_path and base_ref is not None:
                     why = registry_change(vendor_name, base_ref, head_ref)
                     if why is None:
@@ -590,9 +576,9 @@ def main():
         for note in registry_notes:
             print(note)
         if registry_notes:
-            _, repo_owned = registry_field_sets()
+            repo_owned = sorted(installer().REPO_OWNED_FIELDS)
             print("Outside an install only the repository's own registry "
-                  f"fields ({', '.join(sorted(repo_owned))}) may change.")
+                  f"fields ({', '.join(repo_owned)}) may change.")
             print()
         print("These files are managed by their respective vendor install workflows.")
         print("To update them, use the update-vendored job or .vendored/install instead.")

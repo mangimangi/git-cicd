@@ -64,16 +64,13 @@ def load_installer(path):
 
 
 install = load_installer(INSTALLER_PATH)
-_git = install.common.git   # shared/common.py, as the installer loaded it
+git = install.common.git    # shared/common.py, as the installer loaded it
 
 CONFIGS_DIR = install.CONFIGS_DIR
 MANIFESTS_DIR = install.MANIFESTS_DIR
 WRITE_TOKEN_ENV = install.WRITE_TOKEN_ENV
 OVERRIDES_ENV = install.OVERRIDES_ENV
-
-# The branch on which .vendored/check accepts a vendor's removal is
-# chore/remove-<vendor>. Keep in sync with templates/check.
-REMOVE_BRANCH_PREFIX = "chore/remove-"
+REMOVE_BRANCH_PREFIX = install.REMOVE_BRANCH_PREFIX
 
 
 def delete_vendor_config(vendor_name):
@@ -164,7 +161,7 @@ def origin_has_branch(branch, token):
     Read with the write token's header (install's _auth_env) for origin's URL,
     as the push sends it.
     """
-    result = _git("remote", "get-url", "origin")
+    result = git("remote", "get-url", "origin")
     url = result.stdout.strip() if result.returncode == 0 else ""
     if not url:
         return None
@@ -172,7 +169,7 @@ def origin_has_branch(branch, token):
                             install._auth_header(
                                 token, install.origin_address()))
     env["GIT_TERMINAL_PROMPT"] = "0"
-    result = _git("ls-remote", "--exit-code", "--heads", "origin",
+    result = git("ls-remote", "--exit-code", "--heads", "origin",
                   f"refs/heads/{branch}", env=env)
     if result.returncode == 0:
         return True
@@ -206,18 +203,18 @@ def prepare_pr(vendor):
                 "workflow files), so that the pull request's checks run.",
                 f"In a git-cicd job, declare {WRITE_TOKEN_ENV} in its "
                 "\"secrets\" so the job is given it.")
-    status = _git("status", "--porcelain")
+    status = git("status", "--porcelain")
     if status.returncode != 0:
         _refuse("--pr cannot read the working tree's status: "
                 f"{status.stderr.strip()}")
     if status.stdout.strip():
         _refuse("--pr needs a clean working tree: commit or stash these "
                 "changes first.", status.stdout.rstrip())
-    start = _git("symbolic-ref", "--quiet", "--short", "HEAD").stdout.strip()
+    start = git("symbolic-ref", "--quiet", "--short", "HEAD").stdout.strip()
     if not start:
         _refuse("--pr needs a checked-out branch (HEAD is detached): the "
                 "pull request goes into the branch the command starts from.")
-    if _git("rev-parse", "--verify", "--quiet",
+    if git("rev-parse", "--verify", "--quiet",
             f"refs/heads/{branch}").returncode == 0:
         _refuse(f"The branch {branch} exists already in this repository.",
                 f"Delete it (git branch -D {branch}) or open its pull "
@@ -288,8 +285,8 @@ def removal_workflow_note(vendor, paths):
 
 def _restore(start, branch):
     """Check the starting branch out again, as it was; drop the branch."""
-    _git("checkout", "-q", "-f", start)
-    _git("branch", "-q", "-D", branch)
+    git("checkout", "-q", "-f", start)
+    git("branch", "-q", "-D", branch)
 
 
 def _fail_and_restore(start, branch, *lines, error=None):
@@ -324,7 +321,7 @@ def propose_removal(vendor, start, branch, token, version, commit, count,
     host = install.request_host()
     words = host["request_words"]()
     identity = []
-    if not _git("config", "user.email").stdout.strip():
+    if not git("config", "user.email").stdout.strip():
         name, email = host["identity"]()
         identity = ["-c", f"user.name={name}", "-c", f"user.email={email}"]
     title = f"chore: remove {vendor}"
@@ -332,12 +329,12 @@ def propose_removal(vendor, start, branch, token, version, commit, count,
     def _commit():
         # Skip git hooks, as .vendored/install --pr does: this script is
         # the authorized mechanism for changing vendor files.
-        return _git(*identity, "commit", "-q", "--no-verify", "-m", title)
+        return git(*identity, "commit", "-q", "--no-verify", "-m", title)
 
-    if _git("checkout", "-q", "-b", branch).returncode != 0:
+    if git("checkout", "-q", "-b", branch).returncode != 0:
         _fail_and_restore(start, branch,
                           error=f"Could not create the branch {branch}.")
-    _git("add", "-A")
+    git("add", "-A")
     workflow_files = install.staged_workflow_files()
     _commit_or_fail(_commit(), start, branch)
     left_out = []
@@ -349,7 +346,7 @@ def propose_removal(vendor, start, branch, token, version, commit, count,
         # push the rest, as .vendored/install --pr does.
         print("Push with workflow files was refused (the token may not "
               "write workflows); retrying without them")
-        _git("reset", "-q", "--soft", "HEAD~1")
+        git("reset", "-q", "--soft", "HEAD~1")
         install.unstage_workflow_files()
         # The commit still holds the vendor's manifests, so it is never
         # empty.
@@ -382,7 +379,7 @@ def propose_removal(vendor, start, branch, token, version, commit, count,
     # Auto-merge is never requested: the owner merges a removal. Back on
     # the starting branch, as it was (-f: a workflow file left out of the
     # commit is deleted in the working tree only).
-    _git("checkout", "-q", "-f", start)
+    git("checkout", "-q", "-f", start)
     return url
 
 
@@ -428,7 +425,7 @@ def main():
     if args.pr:
         args.force = True
 
-    vendors = install.load_config()["vendors"]
+    vendors = install.registered_vendors()
 
     if (args.vendor not in vendors
             and os.path.isfile(os.path.join(CONFIGS_DIR, f"{args.vendor}.json"))):
