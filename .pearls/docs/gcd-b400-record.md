@@ -54,6 +54,8 @@ nothing.
 | a job that cannot be started, in the log and its result (`run_jobs`, `not_run_result`); git's message for a cron run's worktree | nothing | every form |
 | `git diff` and `git ls-files` that fail (`changed_files`, `tracked_files`) | nothing | every form |
 | `start`: the default branch cannot be read | basic header; then the value | percent-encoded; a value with `/` in the address |
+| `start`: an address without a host or an adapter, given or origin's (`start_run`) | `shown_url` only | every form but the credentials of a plain address |
+| `workspace check`: an address without a host (`adapter_for`) | `shown_url`, and `scrub` in the report | the same |
 | `start`: why the host did not start it | value | headers, percent-encoded, addresses |
 | `start`: the line with the run's link | nothing | every form |
 | a token that is no header (`http_send`) | nothing: a traceback with the value | the value |
@@ -118,6 +120,7 @@ Every line goes through `Printer.line`. Before: the values. Missed: headers, per
   is hidden there too.
 - **`audit docs`** prints the error of a git-vendored program whose `--help` fails. `--help` reads no token and runs
   nothing.
+- **`audit`** prints the names of a config's fields and their types, never a value.
 - **The line Python's argparse prints** for an option or a value it does not take repeats what was typed after the
   command. `install` words that line itself, and hides in it.
 - **The loader's line** without `common.py` names a path. There is no `redact` without the file.
@@ -164,7 +167,10 @@ read without the header that follows a refused one. It uses the shared `basic`.
    a local check has no runner. Bytes that are no text pass unchanged.
 4. **An address printed beside a scrubbed message** (`cannot fetch the default branch of <url>: ***`) kept its own
    credentials. The whole line is hidden now.
-5. **A command of git-docs's packages** wrote to the terminal itself. Its output is taken and printed when it has ended.
+5. **`shown_url` is no redaction**: it takes the credentials off an address it can read. With a `/` in them it cannot, and
+   what is before the `@` of `user@host:path` it leaves. Every message with it goes through `hide` too; git-cicd's
+   `StartError` and `RunError` hide their text when they are made, so none can be raised with a token.
+6. **A command of git-docs's packages** wrote to the terminal itself. Its output is taken and printed when it has ended.
 
 ## Tests that changed
 
@@ -175,7 +181,7 @@ read without the header that follows a refused one. It uses the shared `basic`.
 
 ## Proofs
 
-`ci/test.sh`, each suite: git-cicd 2244, git-vendored 1313, git-semver 548, git-docs 338, ci 222 and shared 85 tests
+`ci/test.sh`, each suite: git-cicd 2255, git-vendored 1313, git-semver 548, git-docs 338, ci 222 and shared 85 tests
 passed, with the bats tests; every coverage gate met, `shared/common.py` at 100%. With `redact` made to hide nothing, in
 a scratch copy, every test of the four `test_tokens_hidden.py` failed but the one on git's config, which hides nothing.
 

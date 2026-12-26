@@ -226,6 +226,32 @@ def start(capsys, *args):
     return code, "".join(capsys.readouterr())
 
 
+@pytest.mark.parametrize("repo_url", [
+    f"https://me:{TOKEN}@github.com/o/r",       # its / hides the host
+    f"https://{TOKEN}@forge.example/o/r", f"{TOKEN}/r",
+    f"https://me:{FORMS['percent']}@forge.example/o/r",
+    f"https://{FORMS['percent']}@forge.example/o/r",
+    f"https://me:{BASIC}@forge.example/o/r", f"me/{BASIC}@forge.example",
+    f"{FORMS['percent']}@forge.example:o/r",
+    f"https://forge.example/{TOKEN}/r", f"{BASIC}@forge.example:o/r"])
+def test_an_address_start_refuses(repo, capsys, repo_url):
+    """One that names no host, or a host without an adapter."""
+    for given in (["--repo", repo_url], []):
+        if not given:
+            repo.git("remote", "add", "origin", repo_url)
+        assert git_cicd.main(["start", "job", *given]) == 1
+        said = "".join(capsys.readouterr())
+        assert "names no host" in said or "cannot start a run in" in said
+        assert not [left for left in LEFT if left in said.lower()], said
+    assert not [left for left in LEFT if left in git_cicd.adapter_for(
+        f"{TOKEN}/r").reason.lower()]
+
+
+def test_an_error_is_made_without_it():
+    for error in (git_cicd.StartError, git_cicd.RunError):
+        clean(error(SAID))
+
+
 @pytest.mark.parametrize("status", [401, 403, 404, 422, 500])
 def test_a_refused_start(monkeypatch, capsys, status):
     monkeypatch.setattr(github_host, "http_send", lambda *a, **k: (

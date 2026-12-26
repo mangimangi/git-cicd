@@ -3147,7 +3147,12 @@ def platform_token(name):
 
 
 class StartError(Exception):
-    """A run could not be started; the message says why in plain words."""
+    """A run could not be started; the message says why in plain words. It
+    may name an address or be the host's, so it is without a token however it
+    is made."""
+
+    def __init__(self, why):
+        super().__init__(hide(why))
 
 
 def parse_start_inputs(values):
@@ -3750,8 +3755,8 @@ def adapter_for(url):
     none."""
     host = url_host(url)
     if host is None:
-        return Unknown(f"{shown_url(url)} names no host, so no host adapter "
-                       "can read its facts")
+        return Unknown(hide(f"{shown_url(url)} names no host, so no host "
+                            "adapter can read its facts"))
     adapter = host_named(host)
     if adapter is None:
         return Unknown(no_host_adapter(host))
@@ -4450,7 +4455,11 @@ QUEUE_POLL_SECONDS = 20
 
 
 class RunError(Exception):
-    """What a run asked of the host was not done; the message says why."""
+    """What a run asked of the host was not done; the message says why. It
+    may be the host's, so it is without a token however it is made."""
+
+    def __init__(self, why):
+        super().__init__(hide(why))
 
 
 def current_run():

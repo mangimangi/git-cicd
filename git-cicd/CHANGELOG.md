@@ -12,11 +12,12 @@ Places that could have printed a token, with the form it could have had:
 - `report --verdict-out` and `post-status`: the errors of a config that is not valid went into the verdict's commit status with nothing hidden, in any form, or the first part of one where the status is cut at 140 characters; `post-status` printed them too (gcd-b400)
 - `start`, with a token that has a line break at its end, as a secret is easily stored: it ended in a Python traceback that held the token's value. It says in one line that the token is no header, without it. `post-status`, `wait-turn`, `read-role` and `workspace check` used the same request (gcd-b400)
 - An answer of the host that is not JSON is cut at 200 characters: `start` and the commands of a run could show the first part of a token's value. It is hidden before the cut (gcd-b400)
-- `start`: git's reason and the host's message could hold the basic header or the percent-encoded form, the address its credentials, and the line that says what was started the value (gcd-b400)
+- `start`: a refusal names the address it was given, or origin's, when it names no host or one without an adapter. It could hold a token in any form: one with a `/` in the address's credentials, one before the `@` of `<user>@<host>:<path>`, or one in the path (gcd-b400)
+- `start`: git's reason why the default branch cannot be read and the host's message could hold the basic header or the percent-encoded form, the address its credentials, and the line that says what was started the value (gcd-b400)
 - `workspace check` hid the value of `CICD_READ_TOKEN` only: its header, its percent-encoded form, another token and the credentials of an address could be in a reason, in the report, with `--json` or without, and in an error; a note hid nothing (gcd-b400)
 - `workspace list` could print a token in an address. With `--json`, which other programs read the addresses from, only a token this process holds is hidden (gcd-b400)
 - `post-status`, `wait-turn` and `read-role`: an error hid values only (gcd-b400)
-- An error in the config or on the command line, and git's message when it cannot diff, list the tracked files or check out a branch of a cron run, hid nothing (gcd-b400)
+- An error in the config or on the command line, git's reason why this is no repository, and git's message when it cannot diff, list the tracked files or check out a branch of a cron run, hid nothing (gcd-b400)
 
 ### Added
 - A host's or runner's adapter is given the function `hide(text)`, for a text it cuts short ([Platforms](docs/platforms.md#adding-a-runner-or-a-host)) (gcd-b400)
