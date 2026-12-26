@@ -65,18 +65,12 @@ SAMPLE_CONFIG = {
         "git-vendored": {
             "repo": "mangimangi/git-vendored",
             "install_branch": "chore/install-git-vendored",
-            "protected": [
-                ".vendored/**",
-                ".github/workflows/install-vendored.yml",
-                ".github/workflows/check-vendor.yml"
-            ],
             "allowed": [".vendored/config.json", ".vendored/.version"]
         },
         "pearls": {
             "repo": "mangimangi/pearls",
             "private": True,
             "install_branch": "chore/install-pearls",
-            "protected": [".pearls/**"],
             "allowed": [
                 ".pearls/issues.jsonl",
                 ".vendored/configs/pearls.json",
@@ -173,6 +167,20 @@ class TestMatchesAnyPattern:
 # ── Tests: check_vendor ────────────────────────────────────────────────────
 
 class TestCheckVendor:
+    @pytest.fixture(autouse=True)
+    def _manifests(self, tmp_repo):
+        for name, files in {
+                "git-vendored": [
+                    ".vendored/install", ".vendored/check",
+                    ".vendored/config.json", ".vendored/.version",
+                    ".github/workflows/install-vendored.yml"],
+                "pearls": [".pearls/prl.py", ".pearls/merge-driver.py",
+                           ".pearls/issues.jsonl", ".pearls/.prl-version",
+                           ".pearls/archive/2024-01.jsonl"]}.items():
+            path = tmp_repo / f".vendored/manifests/{name}.files"
+            path.parent.mkdir(exist_ok=True)
+            path.write_text("\n".join(files) + "\n")
+
     def test_no_violations_unrelated_files(self, tmp_repo):
         vendor_config = SAMPLE_CONFIG["vendors"]["git-vendored"]
         violations = check.check_vendor(
@@ -219,10 +227,8 @@ class TestCheckVendor:
         """The installer's own multi-vendor branch may change any vendor's files."""
         for name in ("git-vendored", "pearls"):
             vendor_config = SAMPLE_CONFIG["vendors"][name]
-            protected = check.get_protected_files(name, vendor_config)
             violations = check.check_vendor(
-                name, vendor_config, [".vendored/install"] + [
-                    p for p in protected if "*" not in p],
+                name, vendor_config, check.get_protected_files(name),
                 "chore/install-vendors",
             )
             assert violations == []
@@ -288,14 +294,6 @@ class TestCheckVendor:
         assert ".vendored/install" in violations
         assert ".vendored/check" in violations
 
-    def test_no_protected_patterns(self, tmp_repo):
-        vendor_config = {"repo": "owner/repo", "protected": [], "allowed": []}
-        violations = check.check_vendor(
-            "empty", vendor_config,
-            [".anything/file.py"], "feature/something"
-        )
-        assert violations == []
-
 
 # ── Tests: manifest-based protection ──────────────────────────────────────
 
@@ -310,7 +308,6 @@ class TestManifestProtection:
         vendor_config = {
             "repo": "owner/my-tool",
             "install_branch": "chore/install-my-tool",
-            "protected": [".my-tool/**"],
         }
         violations = check.check_vendor(
             "my-tool", vendor_config,
@@ -328,7 +325,6 @@ class TestManifestProtection:
         vendor_config = {
             "repo": "owner/my-tool",
             "install_branch": "chore/install-my-tool",
-            "protected": [".my-tool/**"],
         }
         violations = check.check_vendor(
             "my-tool", vendor_config,
@@ -345,7 +341,6 @@ class TestManifestProtection:
         vendor_config = {
             "repo": "owner/my-tool",
             "install_branch": "chore/install-my-tool",
-            "protected": [".my-tool/**"],
         }
         violations = check.check_vendor(
             "my-tool", vendor_config,
@@ -362,7 +357,6 @@ class TestManifestProtection:
         vendor_config = {
             "repo": "owner/my-tool",
             "install_branch": "chore/install-my-tool",
-            "protected": [".my-tool/**"],
         }
         violations = check.check_vendor(
             "my-tool", vendor_config,
@@ -370,14 +364,17 @@ class TestManifestProtection:
         )
         assert violations == []
 
-    def test_no_manifest_falls_back_to_config(self, tmp_repo):
-        """Without a manifest, check uses config 'protected' patterns."""
-        vendor_config = SAMPLE_CONFIG["vendors"]["git-vendored"]
-        violations = check.check_vendor(
-            "git-vendored", vendor_config,
-            [".vendored/install"], "feature/something"
-        )
-        assert ".vendored/install" in violations
+    def test_without_a_manifest_only_the_vendors_records_are_protected(
+            self, make_config):
+        """The registry field `protected` of an install before 0.19 protects
+        nothing: it is not read."""
+        registry = {"repo": "owner/my-tool", "protected": [".my-tool/**"]}
+        make_config({"vendors": {"my-tool": registry}})
+        records = [f".vendored/manifests/my-tool.{kind}"
+                   for kind in ("files", "version", "commit", "registry")]
+        assert check.check_vendor(
+            "my-tool", check.read_vendors()["my-tool"],
+            [".my-tool/script.sh", *records], "feature/something") == records
 
     def test_manifest_with_allowed_exceptions(self, tmp_repo):
         """Allowed list still applies even with manifest-based protection."""
@@ -389,7 +386,6 @@ class TestManifestProtection:
         vendor_config = {
             "repo": "owner/my-tool",
             "install_branch": "chore/install-my-tool",
-            "protected": [".my-tool/**"],
             "allowed": [".my-tool/config.json"],
         }
         violations = check.check_vendor(
@@ -404,32 +400,24 @@ class TestManifestProtection:
 # ── Tests: get_protected_files ────────────────────────────────────────────
 
 class TestGetProtectedFiles:
-    def test_returns_config_patterns_without_manifest(self, tmp_repo):
-        vendor_config = {"protected": [".tool/**", ".github/workflows/tool.yml"]}
-        result = check.get_protected_files("tool", vendor_config)
-        assert result == [".tool/**", ".github/workflows/tool.yml"]
-
     def test_returns_manifest_files_with_manifest(self, tmp_repo):
         manifests_dir = tmp_repo / ".vendored" / "manifests"
         manifests_dir.mkdir(parents=True)
         (manifests_dir / "tool.files").write_text(
             ".tool/script.sh\n.tool/lib.py\n"
         )
-        vendor_config = {"protected": [".tool/**"]}
-        result = check.get_protected_files("tool", vendor_config)
+        result = check.get_protected_files("tool")
         assert ".tool/script.sh" in result
         assert ".tool/lib.py" in result
         assert ".vendored/manifests/tool.files" in result
         assert ".vendored/manifests/tool.version" in result
-        # Config patterns should NOT be in the result
-        assert ".tool/**" not in result
 
     def test_protects_commit_file(self, tmp_repo):
         """The recorded commit of the installed version is protected."""
         manifests_dir = tmp_repo / ".vendored" / "manifests"
         manifests_dir.mkdir(parents=True)
         (manifests_dir / "tool.files").write_text(".tool/script.sh\n")
-        result = check.get_protected_files("tool", {"protected": []})
+        result = check.get_protected_files("tool")
         assert ".vendored/manifests/tool.commit" in result
 
     def test_protects_schema_file_when_present(self, tmp_repo):
@@ -439,8 +427,7 @@ class TestGetProtectedFiles:
         (manifests_dir / "tool.files").write_text(".tool/script.sh\n")
         (manifests_dir / "tool.schema").write_text('{"vendor": "tool"}\n')
 
-        vendor_config = {"protected": [".tool/**"]}
-        result = check.get_protected_files("tool", vendor_config)
+        result = check.get_protected_files("tool")
         assert ".vendored/manifests/tool.schema" in result
 
     def test_no_schema_protection_when_missing(self, tmp_repo):
@@ -449,8 +436,7 @@ class TestGetProtectedFiles:
         manifests_dir.mkdir(parents=True)
         (manifests_dir / "tool.files").write_text(".tool/script.sh\n")
 
-        vendor_config = {"protected": [".tool/**"]}
-        result = check.get_protected_files("tool", vendor_config)
+        result = check.get_protected_files("tool")
         assert ".vendored/manifests/tool.schema" not in result
 
 
@@ -1271,13 +1257,12 @@ class TestReadAtRef:
     def test_get_protected_files_reads_a_manifest_at_a_ref(self, git_repo):
         _git(git_repo, "rm", "-q", "-r", ".vendored/manifests")
         _git(git_repo, "commit", "-q", "-m", "drop manifests")
-        assert check.get_protected_files("tool", {}) == []
-        assert check.get_protected_files("tool", {}, "main") == [
+        records = [f".vendored/manifests/tool.{kind}"
+                   for kind in ("files", "version", "commit", "registry")]
+        assert check.get_protected_files("tool") == records
+        assert check.get_protected_files("tool", "main") == [
             ".vendored/pkg/tool/run", ".vendored/pkg/tool/settings.json",
-            ".vendored/manifests/tool.files",
-            ".vendored/manifests/tool.version",
-            ".vendored/manifests/tool.commit",
-            ".vendored/manifests/tool.registry"]
+            *records]
 
     def test_no_vendor_at_an_unknown_ref(self, git_repo):
         assert check.read_vendors("no-such-ref") == {}
@@ -1412,8 +1397,9 @@ class TestExemptionsFromTheBase:
         assert "fresh/conf" not in out
 
     def test_check_vendor_prefers_the_base_config(self, tmp_repo):
-        head = {"install_branch": "feature", "allowed": ["a/**"],
-                "protected": ["a/**"]}
+        (tmp_repo / ".vendored/manifests").mkdir()
+        (tmp_repo / ".vendored/manifests/x.files").write_text("a/f\n")
+        head = {"install_branch": "feature", "allowed": ["a/**"]}
         base = {"install_branch": "chore/install-x", "allowed": []}
         assert check.check_vendor("x", head, ["a/f"], "feature") == []
         assert check.check_vendor("x", head, ["a/f"], "feature",
@@ -1492,7 +1478,6 @@ class TestRepositoryOwnedRegistryFields:
     @pytest.mark.parametrize("field,value", [
         ("allowed", [".vendored/pkg/tool/run"]),
         ("install_branch", "feature"),
-        ("protected", [".vendored/pkg/**"]),
         ("repo", "o/other"),
         ("package", "p"),
     ])
@@ -1653,7 +1638,7 @@ class TestRegistryChangeInProcess:
         vendor_owned = check.installer().VENDOR_OWNED_FIELDS
         repo_owned = check.installer().REPO_OWNED_FIELDS
         assert vendor_owned == {"repo", "package", "install_branch",
-                                "protected", "allowed"}
+                                "allowed"}
         assert repo_owned == {"private", "automerge"}
 
     def test_missing_installer_exits_1(self, monkeypatch, tmp_path, capsys):

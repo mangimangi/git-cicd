@@ -37,14 +37,4 @@ With `--pr` the result is committed on a branch and proposed as a pull request. 
 changes has `"automerge": true` in [its registry](registry.md). One that has not is enough to leave it to a person. The
 description says which. Where the host does not allow auto-merge, the pull request stays open.
 
-## Values from the environment
-
-A job can pass its inputs without building a command line. Arguments win over these:
-
-| Variable | Stands for |
-|---|---|
-| `VENDORED_VENDOR` | the vendor, address or `all` |
-| `VENDORED_VERSION` | `--version`; empty means the newest |
-| `VENDORED_PRIVATE` | `--private`, for `true`, `1` or `yes` |
-
 `GIT_VENDORED_HANDOVER` is not one to set: git-vendored sets it for the version that does the rest of the run.

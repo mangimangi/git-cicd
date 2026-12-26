@@ -159,13 +159,6 @@ class TestInstallerProper:
         assert (adopter / ".vendored/pkg/tool/tool.sh").read_text() == \
             "echo 0.4.1\n"
 
-    def test_a_version_named_by_the_environment_is_installed_as_asked(
-            self, vendor_repo, adopter, monkeypatch):
-        installed_at_070(vendor_repo, adopter, monkeypatch)
-        monkeypatch.setenv("VENDORED_VERSION", "0.4.1")
-        _main(monkeypatch, "tool")
-        assert version_of(adopter) == "0.4.1"
-
     def test_force_does_not_lift_the_rule_for_latest(
             self, vendor_repo, adopter, monkeypatch, capsys):
         installed_at_070(vendor_repo, adopter, monkeypatch)
@@ -228,7 +221,7 @@ def consumer(vendor_repo, tmp_path, monkeypatch):
     (path / ".vendored" / "configs").mkdir()
     (manifests / "git-vendored.registry").write_text(
         json.dumps({"repo": gv.url, "package": "git-vendored",
-                    "protected": [".vendored/**"]}))
+                    "allowed": []}))
     (path / ".vendored" / "configs" / "git-vendored.json").write_text("{}\n")
     (manifests / "git-vendored.version").write_text("0.7.0\n")
     (manifests / "git-vendored.files").write_text(".vendored/install\n")

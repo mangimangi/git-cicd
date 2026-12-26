@@ -25,9 +25,9 @@ FONT_DIR = ROOT / "templates" / "fonts"
 WOFF2 = ["bricolage-grotesque-latin-opsz-normal.woff2",
          *[f"ibm-plex-sans-latin-{w}-normal.woff2" for w in (400, 600)],
          *[f"ibm-plex-mono-latin-{w}-normal.woff2" for w in (400, 500, 600)]]
-LICENCES = ["OFL-bricolage-grotesque.txt", "OFL-ibm-plex-sans.txt",
+LICENSES = ["OFL-bricolage-grotesque.txt", "OFL-ibm-plex-sans.txt",
             "OFL-ibm-plex-mono.txt"]
-SITE_FONTS = WOFF2 + LICENCES
+SITE_FONTS = WOFF2 + LICENSES
 
 DIALECT = "https://json-schema.org/draft/2020-12/schema"
 CONFIG_SCHEMA = {
@@ -342,7 +342,7 @@ def test_links_are_relative_and_resolve(site_repo, tmp_path):
 # ── The fonts ───────────────────────────────────────────────────────────────
 
 def test_the_shipped_fonts_are_the_recorded_ones():
-    """templates/fonts/ holds the six fonts, the licences and SOURCES.md,
+    """templates/fonts/ holds the six fonts, the licenses and SOURCES.md,
     which records where each font came from and its sha256."""
     assert {p.name for p in FONT_DIR.iterdir()} == {*SITE_FONTS,
                                                     "SOURCES.md"}
@@ -362,12 +362,12 @@ def test_the_shipped_fonts_are_the_recorded_ones():
             len(data), hashlib.sha256(data).hexdigest()), name
         total += len(data)
     assert total < 200_000
-    for name in LICENCES:
+    for name in LICENSES:
         assert "SIL Open Font License, Version 1.1" in (
             FONT_DIR / name).read_text()
 
 
-def test_the_site_carries_the_fonts_and_their_licences(site_repo, tmp_path):
+def test_the_site_carries_the_fonts_and_their_licenses(site_repo, tmp_path):
     out = tmp_path / "site"
     assert build(site_repo, out).returncode == 0
     assert {p.name for p in (out / "fonts").iterdir()} == set(SITE_FONTS)
@@ -382,7 +382,7 @@ def test_the_site_carries_the_fonts_and_their_licences(site_repo, tmp_path):
     assert "font-weight: 200 800" in faces[0]
 
 
-@pytest.mark.parametrize("name", [WOFF2[0], LICENCES[2]])
+@pytest.mark.parametrize("name", [WOFF2[0], LICENSES[2]])
 def test_a_missing_font_fails_before_the_output_is_emptied(
         site_repo, tmp_path, name):
     """The tool copied with its templates, one font file taken away."""

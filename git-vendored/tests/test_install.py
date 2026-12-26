@@ -86,7 +86,6 @@ def make_config(tmp_repo):
 SAMPLE_VENDOR = {
     "repo": "owner/tool",
     "install_branch": "chore/install-tool",
-    "protected": [".tool/**"],
     "allowed": [".tool/config.json", ".tool/.version"]
 }
 
@@ -94,14 +93,12 @@ PRIVATE_VENDOR = {
     "repo": "owner/private-tool",
     "private": True,
     "install_branch": "chore/install-private-tool",
-    "protected": [".private-tool/**"],
     "allowed": [".private-tool/.version"]
 }
 
 EXISTING_VENDOR = {
     "repo": "owner/existing-tool",
     "install_branch": "chore/install-existing-tool",
-    "protected": [".existing-tool/**"],
 }
 
 
@@ -609,7 +606,7 @@ class TestGetPrMetadata:
         assert inst.get_pr_metadata(results) is None
 
     def test_fallback_install_branch(self, make_config):
-        vendor = {"repo": "owner/tool", "protected": [".tool/**"]}
+        vendor = {"repo": "owner/tool"}
         make_config({"vendors": {"tool": vendor}})
         results = [{"vendor": "tool", "old_version": "1.0.0",
                      "new_version": "2.0.0", "changed": True}]
@@ -1209,7 +1206,6 @@ class TestMainCLIPaths:
 OLD_CICD_REGISTRY = {
     "repo": "owner/git-cicd",
     "install_branch": "chore/install-git-cicd",
-    "protected": [".vendored/pkg/git-cicd/**"],
     "allowed": [".vendored/configs/git-cicd.json",
                 ".github/workflows/git-cicd.yml"],
 }
@@ -1217,7 +1213,6 @@ OLD_CICD_REGISTRY = {
 NEW_CICD_VENDOR = {
     "repo": "owner/git-cicd",
     "install_branch": "chore/install-git-cicd",
-    "protected": [".vendored/pkg/git-cicd/**"],
     "allowed": [".vendored/configs/git-cicd.json",
                 ".github/workflows/git-cicd-*.yml"],
 }
@@ -1691,54 +1686,20 @@ class TestVendorArgument:
         out = printed(capsys)
         assert "owner/tool" in out and "owner/other" in out
 
-    def test_env_form(self, make_config, monkeypatch):
+    @pytest.mark.parametrize("name", ["VENDORED_VENDOR", "VENDORED_VERSION",
+                                      "VENDORED_PRIVATE"])
+    def test_a_variable_that_stood_for_an_argument_is_refused(
+            self, make_config, monkeypatch, capsys, name):
+        """Without a word, another version than asked would be installed."""
         make_config({"vendors": {"git-cicd": NEW_CICD_VENDOR}})
-        monkeypatch.setenv("VENDORED_VENDOR", "git-cicd ")
-        monkeypatch.setenv("VENDORED_VERSION", " 1.2.3")
-        monkeypatch.setenv("VENDORED_PRIVATE", "true")
-        update, add, _ = self._run([])
-        args, _ = update.call_args
-        assert args[0] == "git-cicd"
-        assert args[2] == "1.2.3"
-
-    def test_env_private_adds_with_private(self, make_config, monkeypatch):
-        make_config({"vendors": {}})
-        monkeypatch.setenv("VENDORED_VENDOR", "owner/tool")
-        monkeypatch.setenv("VENDORED_PRIVATE", "Yes")
-        _, add, _ = self._run([])
-        assert add.call_args[1]["private"] is True
-
-    @pytest.mark.parametrize("value", ["false", "0", "no", ""])
-    def test_env_private_false_values(self, make_config, monkeypatch, value):
-        make_config({"vendors": {}})
-        monkeypatch.setenv("VENDORED_VENDOR", "owner/tool")
-        monkeypatch.setenv("VENDORED_PRIVATE", value)
-        _, add, _ = self._run([])
-        assert add.call_args[1]["private"] is False
-
-    def test_env_private_invalid_fails(self, make_config, monkeypatch, capsys):
-        make_config({"vendors": {}})
-        monkeypatch.setenv("VENDORED_VENDOR", "owner/tool")
-        monkeypatch.setenv("VENDORED_PRIVATE", "maybe")
+        monkeypatch.setenv(name, "1.2.3")
         with pytest.raises(SystemExit) as exc:
-            self._run([])
-        assert exc.value.code == 1
-        assert "VENDORED_PRIVATE 'maybe'" in printed(capsys)
-
-    def test_args_override_env(self, make_config, monkeypatch):
-        make_config({"vendors": {
-            "git-cicd": NEW_CICD_VENDOR, "tool": SAMPLE_VENDOR}})
-        monkeypatch.setenv("VENDORED_VENDOR", "git-cicd")
-        monkeypatch.setenv("VENDORED_VERSION", "1.2.3")
-        update, _, _ = self._run(["tool", "--version=2.0.0"])
-        args, _ = update.call_args
-        assert args[0] == "tool"
-        assert args[2] == "2.0.0"
-
-    def test_empty_env_version_means_latest(self, make_config, monkeypatch):
-        make_config({"vendors": {"git-cicd": NEW_CICD_VENDOR}})
-        monkeypatch.setenv("VENDORED_VERSION", "")
-        update, _, _ = self._run(["git-cicd", "--version", "  "])
+            self._run(["git-cicd"])
+        assert exc.value.code == 2
+        assert (f"error: {name}: no longer read; give the vendor, --version "
+                "and --private as arguments") in capsys.readouterr().err
+        monkeypatch.setenv(name, "")
+        update, _, _ = self._run(["git-cicd"])
         assert update.call_args[0][2] == "latest"
 
     def test_no_target_anywhere_errors(self, make_config, capsys):
@@ -1746,7 +1707,7 @@ class TestVendorArgument:
         with pytest.raises(SystemExit) as exc:
             self._run([])
         assert exc.value.code == 2
-        assert "VENDORED_VENDOR" in capsys.readouterr().err
+        assert "target is required" in capsys.readouterr().err
 
     @pytest.mark.parametrize("target, problem", [
         ("   ", "it is empty"),
@@ -1776,19 +1737,12 @@ class TestVendorArgument:
                 inst.main()
         run.assert_not_called()
 
-    def test_env_target_validated(self, make_config, monkeypatch, capsys):
-        make_config({"vendors": {}})
-        monkeypatch.setenv("VENDORED_VENDOR", "")
-        with pytest.raises(SystemExit):
-            self._run([])
-        assert "Invalid vendor argument ''" in printed(capsys)
-
     def test_list_unaffected_by_env(self, make_config, monkeypatch, capsys):
         make_config({"vendors": {}})
         monkeypatch.setenv("VENDORED_VENDOR", "bad target")
         with patch("sys.argv", ["install", "--list"]):
             inst.main()
-        assert "Invalid" not in capsys.readouterr().out
+        assert "no longer read" not in capsys.readouterr().err
 
     def test_unknown_vendor_lists_registered(self, make_config, capsys):
         make_config({"vendors": {"git-cicd": NEW_CICD_VENDOR}})
@@ -2080,7 +2034,7 @@ class TestUnregisteredConfig:
 
     def test_registry_without_repo_is_an_error(self, tmp_repo, capsys):
         with pytest.raises(SystemExit) as exc_info:
-            inst.install_existing_vendor("tool", {"protected": []}, "latest")
+            inst.install_existing_vendor("tool", {}, "latest")
         assert exc_info.value.code == 1
         assert ("error: Vendor 'tool' has no repo in its registry"
                 in printed(capsys))
@@ -2088,13 +2042,9 @@ class TestUnregisteredConfig:
 
 # ── What ended in a traceback (gcd-7d3e) ─────────────────────────────────────
 
-@pytest.mark.parametrize("text", ["1.\u00b2.0", "\u00b2", "1..2", "", "v1"])
-def test_what_int_does_not_take_is_no_version(text):
-    assert inst._parse_version(text) is None
-
-
-def test_a_tag_with_a_digit_that_is_no_number_is_skipped():
-    assert inst.version_tags({"v1.\u00b2.0": SHA_A, "v1.2.0": SHA_B}) == {
+@pytest.mark.parametrize("text", ["1.\u00b2.0", "1.2", "1.2.3.4", "01.2.3", "1..2"])
+def test_a_tag_that_is_no_version_is_skipped(text):
+    assert inst.version_tags({f"v{text}": SHA_A, "v1.2.0": SHA_B}) == {
         "1.2.0": ("v1.2.0", SHA_B)}
 
 

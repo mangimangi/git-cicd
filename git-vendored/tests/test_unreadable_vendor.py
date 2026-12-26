@@ -105,15 +105,10 @@ class TestPrivateFlag:
     def _read_token(self, monkeypatch):
         monkeypatch.setenv("CICD_READ_TOKEN", "fake-read-token")
 
-    @pytest.mark.parametrize("how", ["argument", "env"])
     def test_add_with_the_flag_writes_private(self, vendor_repo, adopter,
-                                              monkeypatch, how):
+                                              monkeypatch):
         repo = make_tool(vendor_repo, "tool")
-        if how == "env":
-            monkeypatch.setenv("VENDORED_PRIVATE", "true")
-            _main(monkeypatch, repo.url)
-        else:
-            _main(monkeypatch, repo.url, "--private")
+        _main(monkeypatch, repo.url, "--private")
         assert registry(adopter, "tool")["private"] is True
 
     def test_add_without_the_flag_writes_none(self, vendor_repo, adopter,

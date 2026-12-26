@@ -146,5 +146,5 @@ say so and exit 2.
 
 ## The fonts
 
-The site carries Bricolage Grotesque, IBM Plex Sans and IBM Plex Mono, each with its licence (SIL Open Font License
+The site carries Bricolage Grotesque, IBM Plex Sans and IBM Plex Mono, each with its license (SIL Open Font License
 1.1). [SOURCES.md](../templates/fonts/SOURCES.md) says where each file is from.

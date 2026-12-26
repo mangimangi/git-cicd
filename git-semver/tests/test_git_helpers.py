@@ -38,36 +38,6 @@ class TestGit:
             assert r.returncode == 1
 
 
-class TestGetChangedFiles:
-    def test_normal_diff(self, mock_git):
-        calls, mock = mock_git
-        result = MagicMock()
-        result.stdout = "file1.py\nfile2.js\n"
-        mock.return_value = result
-
-        files = git_semver.get_changed_files("abc123")
-        assert files == ["file1.py", "file2.js"]
-
-    def test_initial_commit(self, mock_git):
-        calls, mock = mock_git
-        result = MagicMock()
-        result.stdout = "file1.py\n"
-        mock.return_value = result
-
-        files = git_semver.get_changed_files("0" * 40)
-        # Should use diff-tree for initial commit
-        assert calls[0][0][0] == "diff-tree"
-
-    def test_empty_output(self, mock_git):
-        calls, mock = mock_git
-        result = MagicMock()
-        result.stdout = ""
-        mock.return_value = result
-
-        files = git_semver.get_changed_files("abc123")
-        assert files == []
-
-
 class TestGetCommitsSinceTag:
     def test_with_explicit_tag(self, mock_git):
         calls, mock = mock_git

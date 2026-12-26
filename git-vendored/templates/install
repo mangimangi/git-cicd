@@ -62,12 +62,6 @@ Environment:
                        not have stops the run with nothing changed. --pr is
                        refused while it is set (an empty value is unset).
 
-    The arguments can also be given through the environment (command-line
-    arguments win):
-    VENDORED_VENDOR  - target, used when no positional target is given
-    VENDORED_VERSION - version, used when --version is not given
-    VENDORED_PRIVATE - true/1/yes sets --private; false/0/no/empty does not
-
 Versions: resolved from the vendor's version tags and its publisher's
 labels (release-labels.json, format 1, at the root of the vendor's
 default branch, read through git), so `latest` is
@@ -148,6 +142,7 @@ matches_any = common.matches_any
 basic = common.basic
 token_forms = common.token_forms
 redact = common.redact
+parse_version = common.parse_version
 UsageError = common.UsageError
 
 
@@ -168,8 +163,7 @@ REMOVE_BRANCH_PREFIX = "chore/remove-"
 # Registry fields the vendor owns: replaced by what the installed version
 # ships on every install (add or update). They describe the vendor's files
 # and identity.
-VENDOR_OWNED_FIELDS = {"repo", "package", "install_branch", "protected",
-                       "allowed"}
+VENDOR_OWNED_FIELDS = {"repo", "package", "install_branch", "allowed"}
 
 # Registry fields the consuming repository owns: its own choices about auth
 # and merging. An update keeps them as they are.
@@ -310,15 +304,9 @@ def say(level, text):
 
 # ── The command line ──────────────────────────────────────────────────────
 #
-# The arguments, and what the environment gives in their place.
-
-# Environment form of the arguments, for jobs that pass declared inputs
-# without building a command line. Command-line arguments win.
-ENV_VENDOR = "VENDORED_VENDOR"
-ENV_VERSION = "VENDORED_VERSION"
-ENV_PRIVATE = "VENDORED_PRIVATE"
-_TRUE_VALUES = {"true", "1", "yes"}
-_FALSE_VALUES = {"false", "0", "no", ""}
+# The variables that stood for arguments up to 0.18: one that is set is
+# refused, since a run without it would install another version than asked.
+FORMER_ENV = ("VENDORED_VENDOR", "VENDORED_VERSION", "VENDORED_PRIVATE")
 ALLOW_WORKFLOW_TOKEN_FLAG = "--allow-workflow-token"
 ALLOW_LABELLED_FLAG = "--allow-labelled"
 
@@ -369,7 +357,7 @@ def argument_parser():
     )
     parser.add_argument(
         "--version", default="latest",
-        help="Version to install (default: latest, or $VENDORED_VERSION); "
+        help="Version to install (default: latest); "
              "latest never installs a lower version than the installed one, "
              "a version named here is installed as asked"
     )
@@ -413,45 +401,20 @@ def argument_parser():
 def parse_command_line(argv):
     """The arguments a run is given: (args, the ones no option takes).
 
-    From `argv`, then the environment (apply_env_args); the version without
-    surrounding whitespace, `latest` when none is given. The caller decides
-    about the unknown ones: a handover passes them on (handover, main).
+    The version is without surrounding whitespace, `latest` when none is
+    given. The caller decides about the unknown ones: a handover passes them
+    on (handover, main).
     """
-    args, unknown = argument_parser().parse_known_args(argv)
-    if not args.list_vendors:
-        apply_env_args(args, argv)
+    parser = argument_parser()
+    args, unknown = parser.parse_known_args(argv)
+    former = [name for name in FORMER_ENV if os.environ.get(name)]
+    if former and not args.list_vendors:
+        parser.error(f"{', '.join(former)}: no longer read; give the vendor, "
+                     "--version and --private as arguments")
     args.version = args.version.strip() or "latest"
     if args.name is not None:
         args.name = args.name.strip()
     return args, unknown
-
-
-def _given(argv, flag):
-    """True if `flag` was given on the command line (also as flag=value)."""
-    return any(a == flag or a.startswith(flag + "=") for a in argv)
-
-
-def apply_env_args(args, argv):
-    """Fill the target, --version and --private from the environment.
-
-    VENDORED_VENDOR is used when no target was given, VENDORED_VERSION when
-    --version was not given, VENDORED_PRIVATE (true/1/yes, false/0/no or
-    empty) when --private was not given.
-    """
-    if args.target is None and os.environ.get(ENV_VENDOR) is not None:
-        args.target = os.environ[ENV_VENDOR]
-    if not _given(argv, "--version") and os.environ.get(ENV_VERSION):
-        args.version = os.environ[ENV_VERSION]
-    if not args.private and os.environ.get(ENV_PRIVATE) is not None:
-        value = os.environ[ENV_PRIVATE].strip().lower()
-        if value in _TRUE_VALUES:
-            args.private = True
-        elif value not in _FALSE_VALUES:
-            say("error",
-                f"Invalid {ENV_PRIVATE} "
-                f"{os.environ[ENV_PRIVATE]!r}: expected true/1/yes or "
-                "false/0/no")
-            sys.exit(1)
 
 
 # ── Addresses ─────────────────────────────────────────────────────────────
@@ -906,17 +869,9 @@ def fetch_at(url, tag, checkout, token, commit=None):
 #
 # Tags and versions as text, before any source is asked.
 
-def _parse_version(text):
-    """Return a version's numeric parts as a tuple, or None if not a version."""
-    parts = text.split(".")
-    if not all(p.isdecimal() for p in parts):   # what int() takes
-        return None
-    return tuple(int(p) for p in parts)
-
-
 def bare_version(text):
     """A requested version as tags are looked up: X.Y.Z also for vX.Y.Z."""
-    if text.startswith("v") and _parse_version(text[1:]) is not None:
+    if text.startswith("v") and parse_version(text[1:]) is not None:
         return text[1:]
     return text
 
@@ -927,8 +882,8 @@ def goes_down(installed, resolved):
     False when either is not a version (absent, or a commit id an override
     install recorded): only versions are compared.
     """
-    have = _parse_version(installed or "")
-    want = _parse_version(resolved or "")
+    have = parse_version(installed)
+    want = parse_version(resolved)
     return have is not None and want is not None and want < have
 
 
@@ -949,7 +904,7 @@ def version_tags(tags, prefix=""):
         if "/" in rest:
             continue
         bare = rest[1:] if rest.startswith("v") else rest
-        if _parse_version(bare) is None:
+        if parse_version(bare) is None:
             continue
         if bare in found and not rest.startswith("v"):
             continue
@@ -1225,10 +1180,10 @@ def override_version(ref, package=None):
     """
     if package and ref.startswith(f"{package}/"):
         rest = ref[len(package) + 1:]
-        if rest.startswith("v") and _parse_version(rest[1:]) is not None:
+        if rest.startswith("v") and parse_version(rest[1:]) is not None:
             return rest[1:]
     bare = ref[1:] if ref.startswith("v") else None
-    if bare and _parse_version(bare) is not None:
+    if bare and parse_version(bare) is not None:
         return bare
     return ref
 
@@ -1294,7 +1249,7 @@ def choose_version(tags, labels, requested, prefix=""):
     if not versions:
         return Choice(None, None, None, "no-versions")
     passed = []
-    for version in sorted(versions, key=_parse_version, reverse=True):
+    for version in sorted(versions, key=parse_version, reverse=True):
         tag, commit = versions[version]
         ruling = ruling_labels(labels, tag)
         if not ruling:
@@ -2149,7 +2104,7 @@ def read_vendor(checkout, repo, package, vendor, token):
 
 # ── Path patterns ─────────────────────────────────────────────────────────
 #
-# `protected`, `allowed`, `paths` and a manifest's paths match a whole path:
+# `allowed`, `paths` and a manifest's paths match a whole path:
 # there is no fallback to the file's basename.
 
 def pattern_within(pattern, patterns):
@@ -2520,10 +2475,9 @@ def shown_tag(resolved):
 
 
 def print_rules(registry):
-    """Say what of the vendor is protected, and what of it may be edited."""
-    for key in ("protected", "allowed"):
-        if registry[key]:
-            print(f"  {key}: {', '.join(registry[key])}")
+    """Say what of the vendor may be edited."""
+    if registry["allowed"]:
+        print(f"  allowed: {', '.join(registry['allowed'])}")
 
 
 def _marked(vendor_name, vendor_config, private):
@@ -3294,8 +3248,7 @@ def main():
             hide(f"unrecognized arguments: {' '.join(unknown)}"))
     if args.target is None and not args.list_vendors:
         argument_parser().error(
-            "target is required (unless using --list); give it as "
-            f"an argument or in {ENV_VENDOR}")
+            "target is required (unless using --list)")
     try:
         run(args)
     except LabelledVersionRefused:

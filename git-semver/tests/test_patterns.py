@@ -1,92 +1,68 @@
-"""Tests for file pattern matching."""
+"""Which files `files` selects: the matcher is shared/common.py's."""
+
+import importlib.machinery
+import importlib.util
+import sys
+
+import pytest
 
 import git_semver
+from tests.conftest import ROOT
 
 
-class TestMatchesPattern:
-    # ── Simple patterns (no /) ──────────────────────────────────────────
+def selects(pattern, path):
+    return bool(git_semver.check_files_changed([path], [pattern]))
 
-    def test_simple_wildcard_match(self):
-        assert git_semver.matches_pattern("foo.py", "*.py") is True
 
-    def test_simple_wildcard_no_match(self):
-        assert git_semver.matches_pattern("foo.js", "*.py") is False
+# Where the matcher git-semver had until 0.17.1 said the opposite.
+CHANGED = [
+    ("src/**/x/*.js", "src/q/x/a.js", True),
+    ("src/**/x/*.js", "src/x/a.js", True),
+    ("**/tests/**", "a/tests/b/c.py", True),
+    ("**/tests/**", "tests/c.py", True),
+    ("src/**/a*.py", "src/a/b/c.py", False),
+    ("src/**/*/a.py", "src/q/w/a.py", True),
+    ("[ab].py", "a.py", False),
+    ("[ab].py", "[ab].py", True),
+    ("docs/**", "docs", False),
+]
+SAME = [
+    ("*.py", "foo.py", True), ("*.py", "foo.js", False),
+    ("*.py", "src/foo.py", False), ("?.py", "a.py", True),
+    ("?.py", "ab.py", False), ("Makefile", "Makefile", True),
+    ("src/*.py", "src/foo.py", True), ("src/*.py", "src/sub/foo.py", False),
+    ("src/**/*.py", "src/foo.py", True),
+    ("src/**/*.py", "src/a/b/c/foo.py", True),
+    ("src/**/*.py", "lib/foo.py", False), ("src/**", "src/any/here", True),
+    ("**/*.py", "foo.py", True), ("**/*.py", "a/b/c.py", True),
+    ("**", "any/path/file.txt", True),
+]
 
-    def test_simple_wildcard_rejects_nested(self):
-        """Single * should not match across /."""
-        assert git_semver.matches_pattern("src/foo.py", "*.py") is False
 
-    def test_question_mark(self):
-        assert git_semver.matches_pattern("a.py", "?.py") is True
+@pytest.mark.parametrize("pattern,path,selected", CHANGED + SAME)
+def test_files_selects(pattern, path, selected):
+    assert selects(pattern, path) is selected
 
-    def test_question_mark_no_match(self):
-        assert git_semver.matches_pattern("ab.py", "?.py") is False
 
-    def test_exact_filename(self):
-        assert git_semver.matches_pattern("Makefile", "Makefile") is True
-
-    def test_exact_filename_no_match(self):
-        assert git_semver.matches_pattern("Makefile", "Dockerfile") is False
-
-    # ── Path-aware patterns (with /) ────────────────────────────────────
-
-    def test_path_pattern_match(self):
-        assert git_semver.matches_pattern("src/foo.py", "src/*.py") is True
-
-    def test_path_pattern_wrong_depth(self):
-        assert git_semver.matches_pattern("src/sub/foo.py", "src/*.py") is False
-
-    def test_path_pattern_wrong_dir(self):
-        assert git_semver.matches_pattern("lib/foo.py", "src/*.py") is False
-
-    def test_path_pattern_exact(self):
-        assert git_semver.matches_pattern("src/main.py", "src/main.py") is True
-
-    def test_multi_segment_pattern(self):
-        assert git_semver.matches_pattern("a/b/c.py", "a/b/*.py") is True
-
-    def test_multi_segment_mismatch(self):
-        assert git_semver.matches_pattern("a/b/c.py", "a/x/*.py") is False
-
-    # ── Double-star patterns ────────────────────────────────────────────
-
-    def test_doublestar_basic(self):
-        assert git_semver.matches_pattern("src/foo.py", "src/**/*.py") is True
-
-    def test_doublestar_nested(self):
-        assert git_semver.matches_pattern("src/a/b/c/foo.py", "src/**/*.py") is True
-
-    def test_doublestar_wrong_prefix(self):
-        assert git_semver.matches_pattern("lib/foo.py", "src/**/*.py") is False
-
-    def test_doublestar_no_suffix(self):
-        """Pattern 'src/**' matches anything under src."""
-        assert git_semver.matches_pattern("src/anything/here", "src/**") is True
-
-    def test_doublestar_prefix_only(self):
-        assert git_semver.matches_pattern("src/deep/file.txt", "src/**") is True
-
-    def test_doublestar_no_prefix(self):
-        """Pattern '**/*.py' matches .py files at any depth."""
-        assert git_semver.matches_pattern("foo.py", "**/*.py") is True
-
-    def test_doublestar_no_prefix_nested(self):
-        assert git_semver.matches_pattern("a/b/c.py", "**/*.py") is True
-
-    def test_doublestar_no_prefix_no_match(self):
-        assert git_semver.matches_pattern("foo.js", "**/*.py") is False
-
-    def test_doublestar_match_all(self):
-        assert git_semver.matches_pattern("any/path/file.txt", "**") is True
-
-    def test_doublestar_prefix_is_file_itself(self):
-        assert git_semver.matches_pattern("src", "src/**") is True
-
-    def test_doublestar_with_yml_suffix(self):
-        assert git_semver.matches_pattern(
-            "templates/workflows/open.yml",
-            "templates/workflows/*.yml",
-        ) is True
+def test_a_pattern_selects_the_same_files_in_git_cicds_paths(monkeypatch):
+    """One pattern, `paths` of a git-cicd job and `files` here."""
+    path = str(ROOT.parent / "git-cicd" / "git-cicd")
+    loader = importlib.machinery.SourceFileLoader("git_cicd_paths", path)
+    git_cicd = importlib.util.module_from_spec(
+        importlib.util.spec_from_loader(loader.name, loader))
+    monkeypatch.setitem(sys.modules, loader.name, git_cicd)
+    monkeypatch.setattr("sys.dont_write_bytecode", True)
+    loader.exec_module(git_cicd)
+    cases = CHANGED + SAME
+    files = sorted({path for _, path, _ in cases})
+    for pattern in sorted({pattern for pattern, _, _ in cases}):
+        config = git_cicd.validate_config({"jobs": {"a": {
+            "on": ["open"], "branches": ["**"], "paths": [pattern],
+            "steps": ["ci/test.sh"]}}}, str(ROOT.parent))
+        assert [f for f in files if git_cicd.matches_any(
+            config["jobs"]["a"]["paths"], f)] == [
+                f for f, _ in git_semver.check_files_changed(
+                    files, [pattern])], pattern
 
 
 class TestCheckFilesChanged:

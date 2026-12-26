@@ -9,7 +9,7 @@ import git_semver
 
 class TestLoadConfig:
     def test_missing_config_file(self, tmp_repo):
-        with pytest.raises(git_semver.SemverError, match="Config not found"):
+        with pytest.raises(git_semver.SemverError, match="cannot read .*nonexistent.json: No such file"):
             git_semver.load_config(str(tmp_repo / "nonexistent.json"))
 
     def test_valid_root_config(self, make_config):
@@ -41,6 +41,7 @@ class TestLoadConfig:
             "files": ["*.py"],
             "updates": {"VERSION": "file"},
             "frontend": {
+                "version_file": "frontend/VERSION",
                 "files": ["frontend/**/*.js"],
                 "updates": {"frontend/VERSION": "file"},
             },
@@ -52,6 +53,7 @@ class TestLoadConfig:
         """Root files/updates optional when subdirectories are present."""
         path = make_config({
             "frontend": {
+                "version_file": "frontend/VERSION",
                 "files": ["frontend/**/*.js"],
                 "updates": {"frontend/VERSION": "file"},
             },
@@ -63,6 +65,7 @@ class TestLoadConfig:
         """files key is optional in subdirectory configs."""
         path = make_config({
             "frontend": {
+                "version_file": "frontend/VERSION",
                 "updates": {"frontend/VERSION": "file"},
             },
         })
@@ -73,6 +76,7 @@ class TestLoadConfig:
         """updates key is optional in subdirectory configs."""
         path = make_config({
             "frontend": {
+                "version_file": "frontend/VERSION",
                 "files": ["frontend/**/*.js"],
             },
         })
@@ -82,10 +86,12 @@ class TestLoadConfig:
     def test_multiple_subdirectories(self, make_config):
         path = make_config({
             "frontend": {
+                "version_file": "frontend/VERSION",
                 "files": ["frontend/**/*.js"],
                 "updates": {"frontend/VERSION": "file"},
             },
             "backend": {
+                "version_file": "backend/VERSION",
                 "files": ["backend/**/*.py"],
                 "updates": {"backend/VERSION": "file"},
             },
@@ -100,6 +106,7 @@ class TestLoadConfig:
             "files": ["core/**/*.py"],
             "updates": {"VERSION": "file"},
             "frontend": {
+                "version_file": "frontend/VERSION",
                 "files": ["frontend/**/*.js"],
                 "updates": {"frontend/VERSION": "file"},
             },
@@ -120,7 +127,7 @@ class TestGetSubdirectories:
             "version_file": "VERSION",
             "files": [],
             "updates": {},
-            "changelog": True,
+            "changelog": {},
             "push_bump": True,
             "default_branch": "main",
             "release_page": False,
@@ -203,14 +210,8 @@ class TestParseChangelogConfig:
         assert f == "CHANGELOG.md"
         assert prefixes == []
 
-    def test_explicit_true(self):
-        config = {"files": [], "updates": {}, "changelog": True}
-        enabled, f, _ = git_semver.parse_changelog_config(config)
-        assert enabled is True
-        assert f == "CHANGELOG.md"
-
     def test_disabled(self):
-        config = {"files": [], "updates": {}, "changelog": False}
+        config = {"files": [], "updates": {}, "changelog": {"enabled": False}}
         enabled, f, _ = git_semver.parse_changelog_config(config)
         assert enabled is False
         assert f is None
@@ -270,7 +271,7 @@ class TestParseChangelogConfig:
 
     def test_subdir_inherits_root_enabled(self):
         config = {
-            "changelog": True,
+            "changelog": {},
             "frontend": {"files": [], "updates": {}},
         }
         enabled, f, _ = git_semver.parse_changelog_config(config, subdir="frontend")
@@ -279,7 +280,7 @@ class TestParseChangelogConfig:
 
     def test_subdir_inherits_root_disabled(self):
         config = {
-            "changelog": False,
+            "changelog": {"enabled": False},
             "frontend": {"files": [], "updates": {}},
         }
         enabled, _, _ = git_semver.parse_changelog_config(config, subdir="frontend")
@@ -309,7 +310,7 @@ class TestParseChangelogConfig:
 
     def test_subdir_own_changelog_config(self):
         config = {
-            "changelog": True,
+            "changelog": {},
             "frontend": {
                 "files": [], "updates": {},
                 "changelog": {"file": "frontend/CHANGES.md"},
@@ -321,18 +322,7 @@ class TestParseChangelogConfig:
 
     def test_subdir_disables_changelog(self):
         config = {
-            "changelog": True,
-            "frontend": {
-                "files": [], "updates": {},
-                "changelog": False,
-            },
-        }
-        enabled, _, _ = git_semver.parse_changelog_config(config, subdir="frontend")
-        assert enabled is False
-
-    def test_subdir_disables_via_object(self):
-        config = {
-            "changelog": True,
+            "changelog": {},
             "frontend": {
                 "files": [], "updates": {},
                 "changelog": {"enabled": False},
@@ -390,34 +380,18 @@ class TestVendoredConfigLoading:
         assert git_semver.CONFIG_PATH == ".vendored/configs/git-semver.json"
 
 
-class TestParseChangelogValue:
-    def test_none(self):
-        assert git_semver._parse_changelog_value(None) == (True, "CHANGELOG.md", [])
-
-    def test_custom_default_file(self):
-        enabled, f, _ = git_semver._parse_changelog_value(True, "custom.md")
-        assert f == "custom.md"
-
-    def test_object_enabled_true(self):
-        assert git_semver._parse_changelog_value({"enabled": True}) == (True, "CHANGELOG.md", [])
-
-    def test_object_enabled_false(self):
-        assert git_semver._parse_changelog_value({"enabled": False}) == (False, None, [])
-
-    def test_object_with_all_keys(self):
-        cl = {"enabled": True, "file": "CHANGES.md", "ignore_prefixes": ["chore:"]}
-        assert git_semver._parse_changelog_value(cl) == (True, "CHANGES.md", ["chore:"])
-
-    def test_object_enabled_false_ignores_other_keys(self):
-        cl = {"enabled": False, "file": "CHANGES.md", "ignore_prefixes": ["chore:"]}
-        assert git_semver._parse_changelog_value(cl) == (False, None, [])
-
-
 # ── The types of the values (gcd-7d3e) ──────────────────────────────────────
 
 @pytest.mark.parametrize("config,said", [
     ({"push_bump": "false"}, 'push_bump is "false"; it must be true or false'),
-    ({"changelog": "x"}, 'changelog is "x"; it must be an object'),
+    *(({"changelog": value}, f"changelog is {text}; it must be an object, "
+       'such as {"enabled": false}')
+      for value, text in (("x", '"x"'), (True, "true"), (False, "false"),
+                          (None, "null"))),
+    ({"web": {"version_file": "v", "changelog": False}}, "web.changelog is "
+     'false; it must be an object, such as {"enabled": false}'),
+    ({"web": {}}, "web has no version_file; a component names the file its "
+     "version is in, such as web/VERSION"),
     ({"version_file": 5}, "version_file is 5; it must be a path"),
     ({"version_file": None}, "version_file is null; it must be a path"),
     ({"files": "src/**"}, 'files is "src/**"; it must be an array of patterns'),
@@ -426,18 +400,18 @@ class TestParseChangelogValue:
      "path to how it is updated"),
     ({"updates": {"f": "files"}}, 'updates.f is "files"; it must be "file" '
      "or an array of the texts before the version"),
-    ({"web": {"updates": {"f": ["v", 1]}}}, 'web.updates.f is ["v", 1]; it '
+    ({"web": {"version_file": "v", "updates": {"f": ["v", 1]}}}, 'web.updates.f is ["v", 1]; it '
      'must be "file" or an array of the texts before the version'),
     ({"release_page": None}, "release_page is null; it must be true or false"),
-    ({"default_branch": 3}, "default_branch is 3; it must be a branch name "
-     'such as "main"'),
+    ({"default_branch": 3}, "default_branch is 3; it must be a branch's "
+     "name"),
     ({"changelog": {"enabled": "no"}}, 'changelog.enabled is "no"; it must '
      "be true or false"),
-    ({"web": {"changelog": {"file": 1}}}, "web.changelog.file is 1; it must "
+    ({"web": {"version_file": "v", "changelog": {"file": 1}}}, "web.changelog.file is 1; it must "
      "be a path"),
     ({"changelog": {"ignore_prefixes": "chore"}}, "changelog.ignore_prefixes "
      'is "chore"; it must be an array of strings'),
-    ({"push_bump": 1, "web": {"files": {}}}, "push_bump is 1; it must be "
+    ({"push_bump": 1, "web": {"version_file": "v", "files": {}}}, "push_bump is 1; it must be "
      "true or false; web.files is {}; it must be an array of patterns")])
 def test_a_value_of_a_wrong_type_is_a_config_error(tmp_path, config, said):
     path = tmp_path / "c.json"
@@ -448,10 +422,10 @@ def test_a_value_of_a_wrong_type_is_a_config_error(tmp_path, config, said):
 
 
 @pytest.mark.parametrize("config", [
-    {"changelog": True}, {"changelog": False}, {"changelog": None},
-    {"files": None, "push_bump": None, "default_branch": None},
+    {"changelog": {}}, {"files": None, "push_bump": None,
+                        "default_branch": None},
     {"changelog": {"enabled": None, "ignore_prefixes": None}},
-    {"web": {"changelog": False, "files": None}},
+    {"web": {"version_file": "web/VERSION", "files": None}},
     {"updates": {"a": "file", "b": []}}])
 def test_what_had_a_meaning_keeps_it(tmp_path, config):
     path = tmp_path / "c.json"
@@ -462,8 +436,11 @@ def test_what_had_a_meaning_keeps_it(tmp_path, config):
 def test_null_means_what_it_did():
     assert git_semver.resolve_fix_mode(None, {"push_bump": None}) is False
     assert git_semver.stated_default_branch({"default_branch": None}) is None
-    assert git_semver.parse_changelog_config({"changelog": None}) == (
-        True, "CHANGELOG.md", [])
+    assert git_semver.parse_changelog_config(
+        {"changelog": {"enabled": None}}) == (False, None, [])
+    assert git_semver.parse_changelog_config(
+        {"changelog": {"ignore_prefixes": None}}) == (
+            True, "CHANGELOG.md", [])
     assert git_semver.check_bump_component(
         ["a"], "b", "h", {"files": None})[0] is True
 

@@ -99,13 +99,15 @@ def test_say(level, capsys, monkeypatch):
 
 
 def test_a_failed_command_is_an_annotation_in_a_run(tmp_path):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     result = subprocess.run(
         [sys.executable, str(SCRIPT), "version"], cwd=tmp_path,
         env={**os.environ, "GITHUB_ACTIONS": "true"}, capture_output=True,
         text=True)
     assert (result.returncode, result.stderr) == (1, "")
     assert result.stdout == \
-        "::error::Config not found: .vendored/configs/git-semver.json\n"
+        "::error::config: cannot read .vendored/configs/git-semver.json: " \
+        "No such file or directory\n"
 
 
 # ── Whose adapter ──────────────────────────────────────────────────────────

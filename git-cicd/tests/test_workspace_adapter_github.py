@@ -429,6 +429,21 @@ class TestBranchFacts:
         assert read("branch.deletion", "dev") is False
         assert read("branch.deletion", "main") is True
 
+    def test_a_ruleset_for_a_set_in_brackets(self, api):
+        """GitHub's globs have sets and the shared matcher has none: a name
+        one could take in is unknown, never a wrong answer."""
+        api.routes[f"/branches?protected=true&{P1}"] = []
+        rules = fixture("ruleset_42")
+        rules["conditions"] = {"ref_name": {
+            "include": ["refs/heads/release/[0-9]*", "refs/heads/release/1.x",
+                        "refs/heads/**/x"]}}
+        api.routes["/rulesets/42?includes_parents=true"] = rules
+        got = read("branch.deletion", "release/2.x")
+        assert "refs/heads/release/[0-9]*, and a set in brackets" in got.reason
+        assert read("branch.deletion", "release/1.x") is False  # another entry
+        assert read("branch.deletion", "a/b/x") is False        # ** is read
+        assert read("branch.deletion", "main") is True      # not by any set
+
     def test_a_branch_ruleset_entry_for_tags_is_ignored(self, api):
         api.routes[f"/branches?protected=true&{P1}"] = []
         rules = fixture("ruleset_42")

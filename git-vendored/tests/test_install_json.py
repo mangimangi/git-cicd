@@ -110,7 +110,7 @@ def test_files_config_schema_and_registry(vendor_repo, adopter, monkeypatch):
         ("tool.sh", f"{PKG}/tool.sh", True), ("lib", f"{PKG}/lib"),
         ("page.md", "docs/tool.md"),
         config={"template": "config.json", "schema": "config.schema"},
-        registry={"install_branch": "chore/get-tool", "protected": ["p/**"],
+        registry={"install_branch": "chore/get-tool",
                   "allowed": ["docs/*.md"]}),
         lib__a="a\n", lib__deep__b="b\n", page_md="", config_json="")
     repo.write("page.md", "the tool\n")
@@ -132,7 +132,7 @@ def test_files_config_schema_and_registry(vendor_repo, adopter, monkeypatch):
     assert Path(files[0]).read_text() == schema
     assert inst.read_registry("tool") == {
         "repo": repo.url, "install_branch": "chore/get-tool",
-        "protected": ["p/**"], "allowed": ["docs/*.md"]}
+        "allowed": ["docs/*.md"]}
     assert Path(f"{MANIFESTS}/tool.version").read_text() == "1.0.0\n"
     assert Path(f"{MANIFESTS}/tool.commit").read_text().strip() == \
         repo.rev("v1.0.0")
@@ -152,7 +152,7 @@ def test_an_update_keeps_what_is_the_repositorys(vendor_repo, adopter,
     registry = Path(f"{MANIFESTS}/tool.registry")
     registry.write_text(json.dumps(dict(
         json.loads(registry.read_text()), automerge=False, private=True,
-        dogfood=True)))
+        dogfood=True, protected=["p/**"])))
     monkeypatch.setenv("CICD_READ_TOKEN", "fake")
     release(repo, "1.1.0", install_json(config={"template": "config"}),
             config='{"new": 1}')
@@ -162,7 +162,7 @@ def test_an_update_keeps_what_is_the_repositorys(vendor_repo, adopter,
     # the vendor's fields are the new version's, by default the format's
     assert inst.read_registry("tool") == {
         "repo": repo.url, "install_branch": "chore/install-tool",
-        "protected": [f"{PKG}/**"], "allowed": [".vendored/configs/tool.json"],
+        "allowed": [".vendored/configs/tool.json"],
         "automerge": False, "private": True}
     # what it no longer ships is gone, with the directory and the schema
     assert not (adopter / PKG / "dir").exists()
@@ -204,8 +204,8 @@ def test_another_name_is_the_vendors_in_every_path(vendor_repo, adopter,
     release(repo, "1.0.0", install_json())
     main(monkeypatch, repo.url, "--name", "ours")
     assert inst.read_manifest("ours") == [".vendored/pkg/ours/tool.sh"]
-    assert inst.read_registry("ours")["protected"] == \
-        [".vendored/pkg/ours/**"]
+    assert inst.read_registry("ours")["allowed"] == \
+        [".vendored/configs/ours.json"]
 
 
 def test_a_package_takes_a_file_shared_in_its_repository(
@@ -284,6 +284,8 @@ def test_without_install_json_one_plain_message(vendor_repo, adopter,
     ('{"files": []}', "install.json: files: it is empty"),
     (install_json(registry={"automerge": True}),
      "install.json: registry: unknown field automerge"),
+    (install_json(registry={"protected": [f"{PKG}/**"]}),
+     "install.json: registry: unknown field protected"),
     (install_json(("tool.sh", "")), "install.json: files[0]: to: it is empty"),
     (install_json(("gone", f"{PKG}/x")), "from: gone: no such file"),
     (install_json(("empty", f"{PKG}/x")), "from: empty: no such file"),

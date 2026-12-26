@@ -44,7 +44,6 @@ def _run(cwd, *cmd, **env):
 
 @pytest.mark.parametrize("command", [
     ["version"],
-    ["check"],
     ["check-bump", "--base", "HEAD"],
     ["bump", "patch"],
     ["releasable"],
@@ -54,14 +53,15 @@ def test_git_semver_names_the_file_and_the_error(repo, command):
     assert result.returncode == 1
     assert "Traceback" not in result.stderr
     assert result.stderr == (
-        f"error: {CONFIG}: invalid JSON: {PARSE_ERROR}\n")
+        f"error: config: {CONFIG} is not valid JSON: {PARSE_ERROR}\n")
 
 
 def test_git_semver_names_a_config_given_with_config(repo):
     (repo / "other.json").write_text('{"files": [\n')
     result = _run(repo, GIT_SEMVER, "--config", "other.json", "version")
     assert result.returncode == 1
-    assert result.stderr == f"error: other.json: invalid JSON: {PARSE_ERROR}\n"
+    assert result.stderr == (
+        f"error: config: other.json is not valid JSON: {PARSE_ERROR}\n")
 
 
 @pytest.mark.parametrize("trigger", ["merge", "manual"])
@@ -70,4 +70,4 @@ def test_release_names_the_file_and_the_error(repo, trigger):
     assert result.returncode == 1
     assert "Traceback" not in result.stderr
     assert result.stderr == (
-        f"error: {CONFIG}: invalid JSON: {PARSE_ERROR}\n")
+        f"error: config: {CONFIG} is not valid JSON: {PARSE_ERROR}\n")

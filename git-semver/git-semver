@@ -3,7 +3,6 @@
 
 Subcommands:
     version                          Print current version
-    check [--since <commit>]         Check if a bump is needed (exit 0=yes, 1=no)
     bump [patch|minor|major] [opts]  Raise the version in the files that hold it
                                      (files only: committing is yours)
     release                          Tag the versions the landed commit raised,
@@ -40,7 +39,6 @@ import re
 import sys
 import types
 from datetime import datetime, timezone
-from fnmatch import fnmatch
 from pathlib import Path
 
 
@@ -81,6 +79,7 @@ command_helps = common.command_helps
 help_epilog = common.help_epilog
 token_forms = common.token_forms
 redact = common.redact
+parse_version = common.parse_version
 
 CONFIG_PATH = ".vendored/configs/git-semver.json"
 DEFAULT_VERSION_FILE = "VERSION"
@@ -118,10 +117,10 @@ VALUES = {
     "files": (_or_null(common.is_str_list), "an array of patterns"),
     "updates": (_is(dict), "an object, from a file's path to how it is "
                 "updated"),
-    "changelog": (_or_null(_is((dict, bool))), "an object"),
+    "changelog": (_is(dict), 'an object, such as {"enabled": false}'),
     "push_bump": (_or_null(_is(bool)), "true or false"),
     "release_page": (_is(bool), "true or false"),
-    "default_branch": (_or_null(_is(str)), 'a branch name such as "main"'),
+    "default_branch": (_or_null(_is(str)), "a branch's name"),
 }
 CHANGELOG_VALUES = {
     "enabled": (_or_null(_is(bool)), "true or false"),
@@ -205,16 +204,12 @@ def say(level, text):
 # ── Config ──────────────────────────────────────────────────────────────────
 
 def load_config(config_path=None):
-    """Load config from vendored configs path."""
-    path = Path(config_path) if config_path else Path(CONFIG_PATH)
-
-    if not path.exists():
-        raise SemverError(f"Config not found: {path}")
-    with open(path) as f:
-        try:
-            raw = json.load(f)
-        except json.JSONDecodeError as e:
-            raise SemverError(f"{path}: invalid JSON: {e}") from None
+    """The config, by default the repository's (main goes to its root)."""
+    path = config_path or CONFIG_PATH
+    try:
+        raw = common.read_config(path)
+    except common.ConfigError as e:
+        raise SemverError(str(e)) from None
     if not isinstance(raw, dict):
         raise SemverError(f"{path}: the top level must be an object")
 
@@ -266,6 +261,9 @@ def wrong_values(config):
 
     for name, part in get_components(config):
         where = f"{name}." if name else ""
+        if name and "version_file" not in part:
+            wrong.append(f"{name} has no version_file; a component names the "
+                         f"file its version is in, such as {name}/VERSION")
         look(where, part, VALUES)
         for key, values in (("changelog", CHANGELOG_VALUES),
                             ("updates", None)):
@@ -307,66 +305,25 @@ def get_components(config):
 
 
 def get_version_file(config):
-    """Return the version_file path from config (default: VERSION)."""
+    """The version file of a component; the root's is VERSION by default."""
     return config.get("version_file", DEFAULT_VERSION_FILE)
 
 
 def parse_changelog_config(config, subdir=None):
-    """Parse changelog config into (enabled, file, ignore_prefixes).
+    """(enabled, file, ignore_prefixes) of a component's changelog; the file
+    is None when it is not enabled.
 
-    For subdirectories, checks the subdir config first, then inherits
-    from root config. The default file for subdirectories is
-    <subdir>/CHANGELOG.md.
-
-    Returns:
-        (enabled: bool, file: str | None, ignore_prefixes: list[str])
+    A component without a changelog of its own takes the root's settings, but
+    not its file: that is <subdir>/CHANGELOG.md unless it names one.
     """
+    held = get_subdir_config(config, subdir).get("changelog")
+    if held is None:
+        held = {**config.get("changelog", {}), "file": None}
+    if not held.get("enabled", True):
+        return False, None, []
     default_file = f"{subdir}/CHANGELOG.md" if subdir else "CHANGELOG.md"
-
-    if subdir is not None:
-        subconfig = get_subdir_config(config, subdir)
-        if "changelog" in subconfig:
-            return _parse_changelog_value(subconfig["changelog"], default_file)
-        # Inherit from root — but always use subdir's default file path
-        root_cl = config.get("changelog", True)
-        if isinstance(root_cl, dict):
-            enabled = root_cl.get("enabled", True)
-            if not enabled:
-                return False, None, []
-            return (
-                True,
-                default_file,
-                root_cl.get("ignore_prefixes", []),
-            )
-        return _parse_changelog_value(root_cl, default_file)
-
-    return _parse_changelog_value(config.get("changelog", True), default_file)
-
-
-def _parse_changelog_value(cl, default_file="CHANGELOG.md"):
-    """Parse a single changelog config value.
-
-    Accepts:
-        - Boolean true/false (backward compat, deprecated)
-        - None (treated as enabled with defaults)
-        - Object with optional keys: enabled, file, ignore_prefixes
-
-    Returns:
-        (enabled: bool, file: str | None, ignore_prefixes: list[str])
-    """
-    if cl is False:
-        return False, None, []
-    if cl is True or cl is None:
-        return True, default_file, []
-    # Object form
-    enabled = cl.get("enabled", True)
-    if not enabled:
-        return False, None, []
-    return (
-        True,
-        cl.get("file", default_file),
-        cl.get("ignore_prefixes", []),
-    )
+    return (True, held.get("file") or default_file,
+            held.get("ignore_prefixes") or [])
 
 
 # ── Version ─────────────────────────────────────────────────────────────────
@@ -379,11 +336,12 @@ def read_version(version_file):
     return common.version_text(path.read_text())[0]
 
 
-def parse_version(version_str):
-    """Parse 'X.Y.Z' into (major, minor, patch) ints."""
-    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version_str):
-        raise SemverError(f"Invalid version format: {version_str}")
-    return tuple(int(part) for part in version_str.split("."))
+def require_version(text):
+    """parse_version, where any other text is an error."""
+    version = parse_version(text)
+    if version is None:
+        raise SemverError(f"Invalid version format: {text}")
+    return version
 
 
 def compute_new_version(major, minor, patch, bump_type):
@@ -403,46 +361,6 @@ def format_version(major, minor, patch):
 
 # ── File pattern matching ───────────────────────────────────────────────────
 
-def matches_pattern(filepath, pattern):
-    """Check if filepath matches a glob pattern using fnmatch semantics.
-
-    Supports *, **, and ? patterns. Single * does not match across /.
-    """
-    if "**" in pattern:
-        # Split on ** and match segments
-        parts = pattern.split("**")
-        if len(parts) == 2:
-            prefix, suffix = parts
-            prefix = prefix.rstrip("/")
-            suffix = suffix.lstrip("/")
-            if prefix and not filepath.startswith(prefix + "/") and filepath != prefix:
-                return False
-            if suffix:
-                if prefix:
-                    remaining = filepath[len(prefix):].lstrip("/")
-                else:
-                    remaining = filepath
-                # Match suffix against the filename or any trailing path segment
-                return fnmatch(remaining, suffix) or fnmatch(
-                    remaining.split("/")[-1] if "/" in remaining else remaining,
-                    suffix,
-                )
-            return True
-    # For patterns without **, use path-aware matching:
-    # Split both by / and match segment by segment
-    if "/" in pattern:
-        pat_parts = pattern.split("/")
-        file_parts = filepath.split("/")
-        if len(pat_parts) != len(file_parts):
-            return False
-        return all(fnmatch(fp, pp) for fp, pp in zip(file_parts, pat_parts))
-    # Simple pattern (no /) — only matches top-level files
-    # (single * must not match across /)
-    if "/" in filepath:
-        return False
-    return fnmatch(filepath, pattern)
-
-
 def check_files_changed(changed_files, patterns):
     """Check if any changed file matches any pattern.
 
@@ -451,7 +369,7 @@ def check_files_changed(changed_files, patterns):
     matches = []
     for filepath in changed_files:
         for pattern in patterns:
-            if matches_pattern(filepath, pattern):
+            if common.matches(pattern, filepath):
                 matches.append((filepath, pattern))
                 break  # One match per file is enough
     return matches
@@ -467,16 +385,6 @@ def run_git(*args, check=True, env=None):
         raise SemverError(
             hide(f"git {' '.join(args)} failed: {result.stderr.strip()}"))
     return result
-
-
-def get_changed_files(since):
-    """Get list of files changed since the given commit."""
-    if since == "0" * 40:
-        # Initial commit — diff the tree
-        result = run_git("diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD")
-    else:
-        result = run_git("diff", "--name-only", since, "HEAD")
-    return [f for f in result.stdout.strip().split("\n") if f]
 
 
 def get_changed_files_between(base, head):
@@ -612,12 +520,8 @@ def get_latest_tag_version(subdir=None):
     for tag in result.stdout.strip().split("\n"):
         if not tag.startswith(prefix):
             continue
-        version_str = tag[len(prefix):]
-        try:
-            versions.append(parse_version(version_str))
-        except SemverError:
-            continue
-    return max(versions) if versions else None
+        versions.append(parse_version(tag[len(prefix):]))
+    return max(filter(None, versions), default=None)
 
 
 # ── Core bump logic ────────────────────────────────────────────────────────
@@ -632,7 +536,7 @@ def bump_component(config, subdir=None, bump_type="patch", description=None):
 
     version_file = get_version_file(effective)
     current = read_version(version_file)
-    major, minor, patch = parse_version(current)
+    major, minor, patch = require_version(current)
 
     # Use the higher of VERSION file or latest tag as baseline.
     # Handles queued CI runs where a previous run already tagged a higher
@@ -680,16 +584,26 @@ COMMIT_SHA_RE = re.compile(r"[0-9a-f]{40}")
 LABEL_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
+def read_version_tag(tag):
+    """(component, (major, minor, patch)) of a tag as format_tag makes it,
+    vX.Y.Z or <subdir>/vX.Y.Z, or None for any other."""
+    component, slash, name = tag.rpartition("/")
+    version = parse_version(name[1:]) if name.startswith("v") else None
+    if version is None or (slash and not component) or "\n" in component:
+        return None
+    return component or None, version
+
+
 def split_version_tag(tag):
     """Split a version tag into (component, (major, minor, patch)).
 
     The component is None for the root (`vX.Y.Z`) and the subdirectory for
     `<subdir>/vX.Y.Z`. Raises SemverError for anything else.
     """
-    if not isinstance(tag, str) or not VERSION_TAG_RE.fullmatch(tag):
+    found = read_version_tag(tag)
+    if found is None:
         raise SemverError(f"not a version tag: {tag!r}")
-    component, _, version = tag.rpartition("/")
-    return component or None, parse_version(version[1:])
+    return found
 
 
 def version_tag_sort_key(tag):
@@ -723,7 +637,7 @@ def _check_label(label, where):
             raise SemverError(f"{where}: 'reason' must be a one-line string")
     if "fixed_in" in label:
         fixed_in = label["fixed_in"]
-        if not isinstance(fixed_in, str) or _try_parse_version(fixed_in) is None:
+        if not isinstance(fixed_in, str) or parse_version(fixed_in) is None:
             raise SemverError(f"{where}: 'fixed_in' must be an X.Y.Z version")
 
 
@@ -756,7 +670,7 @@ def parse_labels(text, source=LABELS_FILE):
     if not isinstance(versions, dict):
         raise SemverError(f"{source}: 'versions' must be an object")
     for tag, labels in versions.items():
-        if not VERSION_TAG_RE.fullmatch(tag):
+        if read_version_tag(tag) is None:
             raise SemverError(
                 f"{source}: versions[{tag!r}]: not a version tag "
                 "(vX.Y.Z or <subdir>/vX.Y.Z)"
@@ -827,49 +741,6 @@ def cmd_version(args):
     print(version)
 
 
-def cmd_check(args):
-    """Check if a version bump is needed based on changed files.
-
-    Returns 0 if bump needed, 1 if not.
-    """
-    config = load_config(args.config)
-    subdir = getattr(args, "subdir", None)
-    since = args.since or "HEAD~1"
-
-    effective = get_subdir_config(config, subdir)
-
-    patterns = effective.get("files")
-    if not patterns:
-        raise SemverError(
-            "No 'files' patterns configured"
-            + (f" for '{subdir}'" if subdir else " for root config")
-        )
-
-    changed = get_changed_files(since)
-    if not changed:
-        print("No files changed")
-        return 1
-
-    matches = check_files_changed(changed, patterns)
-    if matches:
-        for filepath, pattern in matches:
-            print(f"Matched: {filepath} (pattern: {pattern})")
-        return 0
-    else:
-        print("No matching files changed")
-        return 1
-
-
-def _try_parse_version(version_str):
-    """parse_version, or None when the string is missing or malformed."""
-    if version_str is None:
-        return None
-    try:
-        return parse_version(version_str)
-    except SemverError:
-        return None
-
-
 def check_bump_component(changed, base, head, effective, subdir=None):
     """Check one component for cmd_check_bump.
 
@@ -891,8 +762,8 @@ def check_bump_component(changed, base, head, effective, subdir=None):
 
     base_version = read_version_at(base, version_file)
     head_version = read_version_at(head, version_file)
-    base_tuple = _try_parse_version(base_version)
-    head_tuple = _try_parse_version(head_version)
+    base_tuple = parse_version(base_version)
+    head_tuple = parse_version(head_version)
 
     if head_tuple is not None and (base_tuple is None or head_tuple > base_tuple):
         shown_base = base_version if base_tuple is not None else "none"
@@ -1041,26 +912,28 @@ def stated_default_branch(config):
             value.startswith("refs/") or any(c.isspace() for c in value):
         raise SemverError(
             f"{CONFIG_PATH}: {DEFAULT_BRANCH_KEY} is {value!r}; it must be "
-            'a branch name such as "main"')
+            "a branch's name alone")
     return value
 
 
-def default_branch(config):
-    """The default branch's name: config, else origin/HEAD. Refuses to guess."""
+def default_branch(config, env=None):
+    """The default branch's name: config, else origin/HEAD. Refuses to guess.
+    `env` is git's environment for the question to the remote."""
     stated = stated_default_branch(config)
     if stated:
         return stated
     local = common.origin_head()
     if local:
         return local
-    remote = run_git("ls-remote", "--symref", PUSH_REMOTE, "HEAD", check=False)
+    remote = run_git("ls-remote", "--symref", PUSH_REMOTE, "HEAD",
+                     check=False, env=env)
     found = common.listed_head(remote.stdout)
     if found:
         return found
     raise SemverError(
         f"cannot tell the default branch: {PUSH_REMOTE}/HEAD is not set and "
         f"{PUSH_REMOTE} does not say; set \"{DEFAULT_BRANCH_KEY}\" in "
-        f"{CONFIG_PATH} (for example \"main\")")
+        f"{CONFIG_PATH}")
 
 
 def default_branch_tip(branch):
@@ -1161,13 +1034,10 @@ def push_env(token, config):
                                 host["credentials"](token))
 
 
-def is_release_branch(branch, target):
-    """The branches that are released from: the target, main and master."""
-    return branch in {target, "main", "master"}
-
-
-def push_refusal(token, source, target, head_sha, env):
-    """Why the fix commit may not be pushed to `source`, or None."""
+def push_refusal(token, source, target, head_sha, env, config):
+    """Why the fix commit may not be pushed to `source`, or None. Never to the
+    default branch, which is released from: where nobody says which branch that
+    is, `source` may be it, so nothing is pushed."""
     if not token:
         return "no CICD_WRITE_TOKEN: declare it on the version check job"
     if not source:
@@ -1175,8 +1045,12 @@ def push_refusal(token, source, target, head_sha, env):
                 "CICD_SOURCE_BRANCH")
     if source == target:
         return f"source branch {source} is the target branch"
-    if is_release_branch(source, target):
-        return f"source branch {source} is a release branch"
+    try:
+        released_from = default_branch(config, env)
+    except SemverError as e:
+        return str(e)
+    if source == released_from:
+        return f"source branch {source} is the default branch"
     result = run_git("ls-remote", "--heads", PUSH_REMOTE, f"refs/heads/{source}",
                  check=False, env=env)
     if result.returncode != 0:
@@ -1254,8 +1128,8 @@ def cmd_check_bump(args):
     CICD_TARGET_BRANCH) with CICD_WRITE_TOKEN, never forced. Whether it
     can be pushed is decided before anything is written: it cannot when
     there is no token, no source branch, or the source branch is the
-    target or a release branch, is not on origin (a fork) or moved on from
-    the head. Then, by default, no commit is made and nothing in the
+    target or the default branch, is not on origin (a fork) or moved on from
+    the head, or nobody says which branch is the default one. Then, by default, no commit is made and nothing in the
     working tree or index changes; the reason and the command to run are
     printed. An explicit --fix makes the commit anyway and says it was not
     pushed.
@@ -1298,7 +1172,7 @@ def cmd_check_bump(args):
 
     head_sha = run_git("rev-parse", f"{head}^{{commit}}").stdout.strip()
     token, source, target, env = push_target(args, config)
-    reason = push_refusal(token, source, target, head_sha, env)
+    reason = push_refusal(token, source, target, head_sha, env, config)
     if reason is not None and getattr(args, "fix", None) is not True:
         print(f"Not making the bump: it could not be pushed: {reason}")
         print("  (pass --fix to make the commit here anyway)")
@@ -1358,7 +1232,7 @@ def plan_tags(config, landed, base):
         if version is None:
             print(f"{label}: no {version_file} at {landed[:12]}, skipping")
             continue
-        if _try_parse_version(version) is None:
+        if parse_version(version) is None:
             errors.append(f"{label}: {version_file} holds {version!r}, "
                           "not a valid X.Y.Z version")
             continue
@@ -1484,10 +1358,6 @@ def cmd_release(args):
     return 0
 
 
-# Tag names format_tag produces: v<X.Y.Z> (root) or <subdir>/v<X.Y.Z>.
-VERSION_TAG_RE = re.compile(r"(?:.+/)?v\d+\.\d+\.\d+")
-
-
 def cmd_released(args):
     """Print the version tags pointing at a commit (default HEAD), one per line.
 
@@ -1504,7 +1374,7 @@ def version_tags_at(ref):
     """The version tags pointing at commit `ref`, sorted."""
     verify_commit(ref)
     result = run_git("tag", "--points-at", ref)
-    return sorted(t for t in result.stdout.split("\n") if VERSION_TAG_RE.fullmatch(t))
+    return sorted(t for t in result.stdout.split("\n") if read_version_tag(t))
 
 
 def cmd_releasable(args):
@@ -1557,8 +1427,7 @@ def labels_path():
 def version_arg(version):
     """'X.Y.Z' or 'vX.Y.Z' as (version string, tuple)."""
     plain = version[1:] if version.startswith("v") else version
-    parsed = parse_version(plain)
-    return format_version(*parsed), parsed
+    return plain, require_version(plain)
 
 
 def tag_commit(tag):
@@ -1722,13 +1591,13 @@ HELP_GIT_ONLY = ("(none)", "reads no file: the answer comes from git (the "
                  "commit and its tags)")
 HELP_ERROR = (1, "an error, said on stderr as error: ... (in a CI run, as "
               "an annotation)")
-HELP_USAGE = (2, "the command line is wrong, or a file git-semver is "
-              "installed with is missing or broken")
+HELP_USAGE = (2, "the command line is wrong, it is run outside a git "
+              "repository, or a file git-semver is installed with is missing "
+              "or broken")
 HELP_FILES = {
     "git-semver": [HELP_CONFIG, HELP_VERSION_RW, HELP_CHANGELOG,
                    HELP_UPDATES, HELP_LABELS],
     "version": [HELP_CONFIG, HELP_VERSION],
-    "check": [HELP_CONFIG],
     "bump": [HELP_CONFIG, HELP_VERSION_RW, HELP_CHANGELOG, HELP_UPDATES],
     "release": [HELP_CONFIG, ("<version_file>", "each component's version "
                               "(default VERSION), read through git at the "
@@ -1747,14 +1616,11 @@ HELP_FILES = {
 }
 HELP_EXIT = {
     "git-semver": [(0, "the command did what it was asked"),
-                   (1, "an error, or what it checked failed (check: no bump "
-                    "is needed; check-bump: a version was not raised; "
-                    "releasable: not on the default branch); also with no "
+                   (1, "an error, or what it checked failed (check-bump: a "
+                    "version was not raised; releasable: not on the default branch); also with no "
                     "command"),
                    HELP_USAGE],
     "version": [(0, "the version was printed"), HELP_ERROR, HELP_USAGE],
-    "check": [(0, "a bump is needed"), (1, "no bump is needed, or an "
-              "error"), HELP_USAGE],
     "bump": [(0, "the version was raised"), HELP_ERROR, HELP_USAGE],
     "release": [(0, "the landed commit's versions are tagged and have their "
                  "release pages (or there was nothing to release)"),
@@ -1810,7 +1676,7 @@ def build_parser():
     )
     parser.add_argument(
         "--config", default=None,
-        help=f"Config file path (default: {CONFIG_PATH})",
+        help=f"config file (default: {CONFIG_PATH} at the repository root)",
     )
     subparsers = parser.add_subparsers(dest="command")
 
@@ -1825,11 +1691,6 @@ def build_parser():
     # version
     version_parser = add("version", help="Print current version")
     version_parser.add_argument("--subdir", default=None, help="Subdirectory name")
-
-    # check
-    check_parser = add("check", help="Check if bump is needed")
-    check_parser.add_argument("--since", default=None, help="Commit ref to diff since")
-    check_parser.add_argument("--subdir", default=None, help="Subdirectory name")
 
     # bump
     bump_parser = add(
@@ -1955,6 +1816,16 @@ def build_parser():
     return parser
 
 
+def go_to_root(args):
+    """Work from the repository's root, where the config is and the paths in it
+    start. A relative path on the command line starts where the command was
+    typed, so it is written anew. UsageError outside a repository."""
+    root = common.repo_root()
+    if args.config and not os.path.isabs(args.config):
+        args.config = os.path.relpath(args.config, root)
+    os.chdir(root)
+
+
 def main():
     parser = build_parser()
     args = parser.parse_args()
@@ -1964,7 +1835,6 @@ def main():
 
     commands = {
         "version": cmd_version,
-        "check": cmd_check,
         "bump": cmd_bump,
         "release": cmd_release,
         "released": cmd_released,
@@ -1982,6 +1852,12 @@ def main():
     except common.UsageError as e:
         print(f"error: {hide(str(e))}", file=sys.stderr)
         sys.exit(2)
+    if args.command != "docs":      # which reads and writes no repository
+        try:
+            go_to_root(args)
+        except common.UsageError as e:
+            print(f"git-semver: {hide(str(e))}", file=sys.stderr)
+            sys.exit(2)
     try:
         result = commands[args.command](args)
         if isinstance(result, int):
