@@ -3371,6 +3371,7 @@ SECRET = "secret"           # "name": the secret's name
 BOOLEAN = "boolean"
 VISIBILITY = "visibility"   # public or private
 LICENSE = "license"         # an SPDX identifier, or one of NO_IDENTIFIER
+SITE_BRANCH = "site-branch" # a branch, or one of NO_SITE_BRANCH
 METHODS = "methods"         # a set of merge, squash, rebase
 STATUSES = "statuses"       # a list of status names (+ "exactly")
 COUNT = "count"             # a non-negative integer
@@ -3381,6 +3382,10 @@ VISIBILITIES = ("public", "private")
 # What a license is when it has no identifier: there is none, or the host
 # cannot name it. Neither is an SPDX identifier.
 NO_IDENTIFIER = ("none", "other")
+# What the branch of a site is when it is served from none: there is no site,
+# or it is not served from a branch. An adapter reports a branch of one of
+# these names as unknown: "none" must never be a site that is served.
+NO_SITE_BRANCH = ("none", "other")
 MERGE_METHODS = ("merge", "squash", "rebase")
 WHO_KINDS = ("user", "team", "role", "app")
 TAG_ACTIONS = ("create", "move", "delete")
@@ -3402,6 +3407,11 @@ FACTS = {f.name: f for f in (
     Fact("repository.license", REPOSITORY, LICENSE,
          "the license's SPDX identifier; none without a license, other for "
          "one the host cannot name"),
+    Fact("site.served", REPOSITORY, BOOLEAN,
+         "the host serves a site from the repository"),
+    Fact("site.source_branch", REPOSITORY, SITE_BRANCH,
+         "the branch the site is served from; none when no site is served, "
+         "other when it is not served from a branch"),
     Fact("merge.methods", REPOSITORY, METHODS,
          "the set of merge methods allowed"),
     Fact("merge.delete_source_branch", REPOSITORY, BOOLEAN,
@@ -3535,6 +3545,11 @@ def _check_value(fact, key, value, fail):
         if not _is_text(value):
             fail(f'"{key}" must be a license\'s SPDX identifier, or '
                  f'{" or ".join(NO_IDENTIFIER)}, not {json.dumps(value)}')
+        return value
+    if form == SITE_BRANCH:
+        if not _is_text(value):
+            fail(f'"{key}" must be a branch\'s name, or '
+                 f'{" or ".join(NO_SITE_BRANCH)}, not {json.dumps(value)}')
         return value
     if form == COUNT:
         if not _is_count(value):
@@ -3975,7 +3990,8 @@ DIFFERS = "differs"
 UNKNOWN = "unknown"
 CONFLICT = "conflict"
 
-EQUALITY_FORMS = (BOOLEAN, VISIBILITY, LICENSE, COUNT, METHODS, WHO)
+EQUALITY_FORMS = (BOOLEAN, VISIBILITY, LICENSE, SITE_BRANCH, COUNT, METHODS,
+                  WHO)
 
 
 @dataclass
