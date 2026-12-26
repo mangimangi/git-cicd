@@ -383,7 +383,10 @@ GITHUB_GLOB_CHARS = re.compile(r"[*?\[]")
 def _ref_hit(client, entries, pattern, prefix, default):
     """Whether a ruleset's ref condition entries name `pattern`: an entry
     identical to it, ~ALL, the default branch, or (for a pattern with no
-    wildcard, a plain name) an entry whose glob matches it."""
+    wildcard, a plain name) an entry whose glob matches it. GitHub's globs have
+    sets, [ab], which `matches` does not: where one could decide, the answer is
+    unknown unless another entry gives it."""
+    plain, unread = not GITHUB_GLOB_CHARS.search(pattern), None
     for entry in entries or ():
         if entry == "~ALL":
             return True
@@ -392,9 +395,15 @@ def _ref_hit(client, entries, pattern, prefix, default):
         if not isinstance(entry, str) or not entry.startswith(prefix):
             continue
         name = entry[len(prefix):]
-        if name == pattern or (not GITHUB_GLOB_CHARS.search(pattern)
-                               and client.matches(name, pattern)):
+        if name == pattern or (plain and client.matches(name, pattern)):
             return True
+        # A set stands for one character: what ? does not match, it neither.
+        if plain and "[" in name and client.matches(
+                re.sub(r"\[[^]]*\]", "?", name), pattern):
+            unread = entry
+    if unread:
+        raise _GitHubUnknown(f"a ruleset applies to {unread}, and a set in "
+                             "brackets is not read")
     return False
 
 

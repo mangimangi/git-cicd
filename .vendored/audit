@@ -341,9 +341,8 @@ def install_doc(shipped, vendor):
     body += "\n## Registry\n\n" + md_table(["What", "Value"], [
         ["Install branch", md_code(registry["install_branch"])
          if "install_branch" in registry else default],
-        *([name, codes(registry[key]) if key in registry else default]
-          for name, key in (("Protected", "protected"),
-                            ("The repository may edit", "allowed")))])
+        ["The repository may edit", codes(registry["allowed"])
+         if "allowed" in registry else default]])
     body += "\n## Generated files\n\n"
     if generates:
         body += md_table(["What", "Value"], [

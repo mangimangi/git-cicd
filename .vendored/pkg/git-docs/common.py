@@ -112,6 +112,19 @@ def version_text(text):
     return text, len(text.splitlines()) == 1
 
 
+_NUMBER = "(0|[1-9][0-9]*)"
+_VERSION_RE = re.compile(rf"{_NUMBER}\.{_NUMBER}\.{_NUMBER}")
+
+
+def parse_version(text):
+    """The three numbers of a version X.Y.Z, or None for any other text (None
+    too). They are written in ASCII digits and, as Semantic Versioning says
+    (item 2), without leading zeros: 01.2.3 is no version. The v of a tag is
+    not part of it: who reads a tag takes it off."""
+    match = _VERSION_RE.fullmatch(text or "")
+    return tuple(map(int, match.groups())) if match else None
+
+
 # ── Documents ───────────────────────────────────────────────────────────────
 #
 # The reference a tool writes of itself: Markdown under two lines of front
