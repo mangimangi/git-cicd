@@ -496,12 +496,15 @@ def test_a_missing_font_fails_before_the_output_is_emptied(
 
 
 def real_site(repo, tmp_path):
-    """The site of this checkout's packages, copied in."""
+    """The site of this checkout's packages, copied in, with the steps of its
+    own config."""
     for package in PACKAGES:
         shutil.copytree(REPO_ROOT / package, repo.path / package,
                         ignore=shutil.ignore_patterns("tests", "__pycache__",
                                                       ".coverage*"))
-    repo.config({"title": "git- tools",
+    own = json.loads((REPO_ROOT / ".vendored/configs/git-docs.json")
+                     .read_text())
+    repo.config({"title": "git- tools", "steps": own["steps"],
                  "contracts": [f"{p}/contract.json" for p in PACKAGES]})
     out = tmp_path / "site"
     result = build(repo, out)
@@ -517,7 +520,6 @@ def test_the_real_contracts_build(repo, tmp_path):
     assert "<h2>git-semver.json</h2>" in page
     assert "<h2>labels.json</h2>" not in page  # headed by the path's file
     assert "<h2>release-labels.json</h2>" in page
-    assert "<summary>git-semver check-bump --help</summary>" in page
     for package in PACKAGES:
         contract = json.loads(
             (REPO_ROOT / package / "contract.json").read_text())
@@ -1155,7 +1157,7 @@ def help_texts(page):
 
 
 def test_commands_are_rows_with_their_descriptions(site_repo, tmp_path):
-    """In the order of docs/cli.md, nested ones too: a wrapped description
+    """In the order of the help file, nested ones too: a wrapped description
     joined, one broken after a hyphen without a space, one below a long
     name; a choices argument is no row, nor is a name without a heading."""
     _, page = built_page(site_repo, tmp_path)
@@ -1195,60 +1197,18 @@ def test_subcommand_descriptions():
                  "         of its own") == {"a": "this - that"}
 
 
-# The programs the contracts name, by package.
-PROGRAMS = {
-    "git-cicd": {"git-cicd": "git-cicd"},
-    "git-semver": {"git-semver": "git-semver"},
-    "git-docs": {"git-docs": "git-docs"},
-    "git-vendored": {
-        **{name: f"templates/{name}" for name in (
-            "install", "check", "remove", "audit",
-            "update-vendored-workspace")},
-        "check-vendor-contract": "check-vendor-contract"}}
-
-
-def printed_subcommands(program, words=()):
-    """[(name, description)] as the program's own --help prints them, at a
-    width where argparse wraps nothing, nested ones after their parent."""
-    result = subprocess.run(
-        [sys.executable, str(program), *words, "--help"],
-        env=clean_env(COLUMNS="1000"), capture_output=True,
-        text=True)
-    assert result.returncode == 0, result.stderr
-    block = re.search(r"^positional arguments:\n(.*?)\n\n", result.stdout,
-                      re.M | re.S)
-    found = []
-    for name, text in re.findall(
-            r"^    (\S+)(?:\n {5,}| +)(\S.*)$", block.group(1) if block else "",
-            re.M):
-        found.append((" ".join([*words, name]), text))
-        found += printed_subcommands(program, (*words, name))
-    return found
-
-
-def test_the_rows_are_what_the_programs_print(repo, tmp_path):
-    """The real packages: no row's name or description differs from
-    the program's own --help, and the counts follow their docs/cli.md."""
+def test_the_commands_of_the_four_tools_are_shown_once(repo, tmp_path):
+    """The contracts name none; the page each tool writes has every --help,
+    which test_pages.py of its package compares with what it prints."""
     out = real_site(repo, tmp_path)
-    counts = {}
-    for package, programs in PROGRAMS.items():
-        contract = json.loads(
-            (REPO_ROOT / package / "contract.json").read_text())
-        assert [c["name"] for c in contract["commands"]] == list(programs)
-        page = (out / package / "index.html").read_text()
-        printed = {name: printed_subcommands(REPO_ROOT / package / rel)
-                   for name, rel in programs.items()}
-        assert command_rows(page) == [
-            row for rows in printed.values() for row in rows], package
-        headings = re.findall(
-            r"^## (.*)$", (REPO_ROOT / package / "docs" / "cli.md")
-            .read_text(), re.M)
-        parents = {name for name, rows in printed.items() if rows}
-        counts[package] = int(re.search(
-            r'<a href="#commands">Commands <span>(\d+)<', page).group(1))
-        assert counts[package] == len(set(headings) - parents), package
-    assert counts == {"git-cicd": 15, "git-semver": 11, "git-vendored": 6,
-                      "git-docs": 2}
+    for package in PACKAGES:
+        assert 'href="#commands"' not in (
+            out / package / "index.html").read_text()
+        page = html.unescape((out / f"pages/{package}-commands.html")
+                             .read_text())
+        assert page.count("EXIT STATUS\n") == len(
+            re.findall(r"<h2 ", page)), package
+        assert (out / f"pages/{package}-jobs.html").is_file()
 
 
 def colours(css):

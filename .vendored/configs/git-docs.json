@@ -25,6 +25,16 @@
     "git-semver/contract.json",
     "git-docs/contract.json"
   ],
+  "steps": [
+    ["git-cicd/git-cicd", "pages"],
+    ["git-vendored/templates/audit", "pages"],
+    ["git-semver/git-semver", "pages"],
+    ["git-docs/git-docs", "pages"],
+    ["git-cicd/git-cicd", "jobs-page", "git-cicd/templates/jobs.json"],
+    ["git-cicd/git-cicd", "jobs-page", "git-vendored/templates/jobs.json"],
+    ["git-cicd/git-cicd", "jobs-page", "git-semver/templates/jobs.json"],
+    ["git-cicd/git-cicd", "jobs-page", "git-docs/templates/jobs.json"]
+  ],
   "out": "_site",
   "branch": "docs"
 }

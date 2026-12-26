@@ -25,8 +25,7 @@ a branch's rules.
 ## Running the check
 
 Take the job `check-host` that git-cicd ships ([its include line](include.md#the-job-git-cicd-ships)); it runs weekly
-and by hand. Give the workspace the secret `CICD_READ_TOKEN`, a token that can read the repositories and
-[what each fact needs](host-facts.md#token-permissions). By hand, from the workspace's checkout:
+and by hand. Give the workspace the secret `CICD_READ_TOKEN` ([what it needs](#the-token)). By hand, from the workspace's checkout:
 
 ```bash
 CICD_READ_TOKEN=... .vendored/pkg/git-cicd/git-cicd workspace check
@@ -80,11 +79,7 @@ With something for `workspace check` to check:
 
 ## git-cicd workspace check
 
-```text
-git-cicd workspace check [--file PATH] [--json]
-```
-
-`--file` names another workspace file; the default is the one at the checkout's root. For each repository the check:
+For each repository of the workspace file the check:
 
 1. **Gathers** the requirement files on its default branch, with a shallow fetch into a temporary directory. A file is
    read when one of the workspace's `requirements` globs matches it.
@@ -108,15 +103,6 @@ git-cicd workspace check [--file PATH] [--json]
 - An invalid requirements file is an error for its repository; the rest is still checked. A repository that cannot be
   fetched has its statements unknown, with git's reason.
 - With no requirement files named and no policy there is nothing to check: it says so and exits 0.
-
-### Exit codes
-
-| Code | Meaning |
-|---|---|
-| 0 | everything met, or nothing to check |
-| 1 | a difference or a conflict, whatever else is unknown |
-| 2 | a file or the command line is wrong, or [an adapter cannot be used](platforms.md#how-one-is-found) |
-| 3 | facts were unknown and nothing else was found |
 
 ### The JSON report
 
@@ -144,14 +130,13 @@ With `--json` it prints one object. Within one format, keys are only added.
 ### The token
 
 `CICD_READ_TOKEN`, when set, reads private repositories and the host. It is given to git through its environment, never
-on a command line or in a file, and replaced by `***` in anything printed. For `secret.present` only a secret's name is
-read, never its value.
+on a command line or in a file, and replaced by `***` in anything printed.
+
+What it needs differs by fact. `git-cicd pages <directory>` writes, for each host git-cicd has a reader for, what is read
+of every fact and the permission that takes: `git-cicd-facts-github-com.md` for GitHub, also a page of the
+[documentation site](https://github.com/mangimangi/git-cicd/tree/docs). A fact the token may not read is *unknown*, with the permission it
+lacks. It is never taken as met.
 
 ## git-cicd workspace list
 
-```text
-git-cicd workspace list [--file PATH] [--json]
-```
-
-Prints each repository's name and URL on a line, or with `--json` the file's `repositories` object. It reads only the
-file. It exits 0, or 2 when the file or the command line is wrong.
+It prints each repository's name and URL, for a script that goes over them. It reads only the file.

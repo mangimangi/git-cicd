@@ -299,8 +299,13 @@
             "git-*/CHANGELOG.md",
             "git-*/docs/**",
             "git-*/git-host.requires.json",
-            "git-*/templates/jobs.json",
-            "git-*/templates/*.schema"
+            "git-*/templates/**",
+            "git-cicd/git-cicd",
+            "git-cicd/runners/**",
+            "git-cicd/hosts/**",
+            "git-vendored/check-vendor-contract",
+            "git-semver/git-semver",
+            "git-docs/git-docs"
           ]
         }
       }

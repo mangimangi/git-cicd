@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.14.0] - 2026-12-26
+
+### Added
+- `.vendored/audit pages <directory>` writes a page of git-vendored's commands as Markdown, from the `--help` of each, in the form the `steps` of git-docs take. `audit` without `pages` does what it did (gcd-d162)
+
+### Removed
+- `docs/cli.md`, and the tables of `docs/jobs.md` that repeated `jobs.json` (gcd-d162)
+
 ## [0.13.0] - 2026-12-26
 
 ### Upgrading

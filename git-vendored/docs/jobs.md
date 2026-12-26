@@ -1,7 +1,12 @@
 # The jobs it ships
 
-`.vendored/pkg/git-vendored/jobs.json` holds three [git-cicd](../../git-cicd/README.md) jobs. A repository takes the
-ones it wants with an include line in `.vendored/configs/git-cicd.json`:
+`.vendored/pkg/git-vendored/jobs.json` holds three [git-cicd](../../git-cicd/README.md) jobs: `update-vendored` runs
+[`.vendored/install --pr`](updating.md), `remove-vendored` runs [`.vendored/remove --pr`](removing.md), and
+[`update-vendored-workspace`](#update-vendored-workspace) starts updates in many repositories. The file is what says when
+each runs, with which inputs and secrets; the [documentation site](https://github.com/mangimangi/git-cicd/tree/docs) shows it as a page,
+which `git-cicd jobs-page` writes.
+
+A repository takes the ones it wants with an include line in `.vendored/configs/git-cicd.json`:
 
 ```json
 "include": [{
@@ -17,15 +22,8 @@ and then [regenerates its workflows](../../git-cicd/docs/config.md#regenerate). 
 may ask for ([Taking jobs from a file](../../git-cicd/docs/include.md)). A repository without git-cicd ignores the
 file.
 
-| Job | When | Inputs | What it runs |
-|---|---|---|---|
-| `update-vendored` | started, never scheduled | `vendor` (`all`), `version` (`latest`), `private` (`false`) | [`.vendored/install`](updating.md) with `--pr` |
-| `remove-vendored` | started, never scheduled | `vendor` | [`.vendored/remove`](removing.md) with `--pr` |
-| `update-vendored-workspace` | daily, 07:23 UTC; by hand | `vendor` (`all`), `mode` (`outdated`) | below |
-
-All run on `main`. A job is started from its workflow in the *Actions* tab, named
-`Update Vendored / git-vendored:update-vendored`, or with `git-cicd start update-vendored`, also from
-[another repository](../../git-cicd/docs/start.md#from-a-script).
+A job is started from its workflow in the *Actions* tab, named `Update Vendored / git-vendored:update-vendored`, or with
+`git-cicd start update-vendored`, also from [another repository](../../git-cicd/docs/start.md#from-a-script).
 
 - `private` is needed once, to add a private vendor.
 - `update-vendored` never installs a version a [label](labels.md) rules out.
@@ -54,9 +52,5 @@ The workspace needs git-cicd and git-vendored installed, and takes the job with:
 `CICD_READ_TOKEN` reads the repositories and the vendors; `CICD_WRITE_TOKEN` starts the runs. Add `"on": []` to start
 it by hand only, where runner minutes are paid for.
 
-| Input | Meaning |
-|---|---|
-| `vendor` | the vendor to look at, or `all`. A repository without it is not started |
-| `mode` | `outdated` starts only repositories that are behind; `everywhere` starts all without looking |
-
-It exits 0 when every start succeeded, 1 when one failed, and 2 for a wrong `mode` or a workspace it cannot read.
+Its input `mode` is `outdated`, or `everywhere` to start every repository without looking. One that does not have the
+vendor asked for is not started when it looks.

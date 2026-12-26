@@ -29,7 +29,7 @@ each in the repository's settings (on GitHub: *Settings*, *Secrets and variables
 
 | Secret | Fine-grained token permissions |
 |---|---|
-| `CICD_READ_TOKEN` | Contents: read, on the private repositories it reads; for [`workspace check`](workspace.md), [those of each fact](host-facts.md#token-permissions) |
+| `CICD_READ_TOKEN` | Contents: read, on the private repositories it reads; for [`workspace check`](workspace.md#the-token), those of each fact |
 | `CICD_WRITE_TOKEN` | Contents, Pull requests and Workflows: read and write, on the repositories it changes |
 
 GitHub adds Metadata: read to both.

@@ -18,7 +18,7 @@ interface; a test fails when GitHub is named anywhere in it.
 | the limits its syntax puts on a config | the commit status: its states, and 140 characters of text |
 | which jobs share a machine | what a run asks: open pull requests of a commit, a person's role; the user name a token goes with in git over https |
 | a step's outputs, the run's summary page, log groups, which run this is and which runs are before it | the form of a repository's address |
-| the name of its own token, kept out of reports | the permissions a token needs ([per fact](host-facts.md)) |
+| the name of its own token, kept out of reports | how each fact of a host is read, and the permission a token needs for it: the docstrings of its readers and one table, which `git-cicd pages` prints |
 
 ## How one is found
 

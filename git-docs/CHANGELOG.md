@@ -2,6 +2,14 @@
 
 Releases of git-docs. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.3.0] - 2026-12-26
+
+### Added
+- `git-docs pages <directory>` writes a page of its commands as Markdown, from the `--help` of each, in the form its own `steps` take. [How a tool writes its own reference](docs/site.md#pages-of-your-own) is described there. `build` and `publish` have not changed (gcd-d162)
+
+### Removed
+- `docs/cli.md`. A contract's `commands` works as before; the four packages here no longer use it (gcd-d162)
+
 ## [0.2.0] - 2026-12-26
 
 ### Upgrading
