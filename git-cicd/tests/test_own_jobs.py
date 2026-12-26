@@ -464,7 +464,7 @@ def test_an_install_pull_request_needs_only_cheap_jobs(files):
     ("git-cicd/tests/test_run.py", [CICD, CI]),
     # and by git-docs's, which builds the site of all four
     ("git-cicd/README.md", [CICD, DOCS, CI]),
-    ("git-cicd/docs/cli.md", [CICD, DOCS, CI]),
+    ("git-cicd/docs/report.md", [CICD, DOCS, CI]),
     ("git-cicd/VERSION", [CICD, DOCS, CI]),
     ("git-docs/git-docs", [DOCS, CI]),
     ("git-docs/tests/test_build.py", [DOCS, CI]),

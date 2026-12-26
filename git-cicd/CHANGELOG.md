@@ -2,6 +2,19 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.25.0] - 2026-12-26
+
+### Upgrading
+- A host adapter of your own (`hosts/<host>.py`) must provide one more function, `facts`: what `read_fact` reads of each fact and the permission it takes. A file without it is refused; the table `INTERFACE` in `git-cicd` says what it returns.
+
+### Added
+- `git-cicd pages <directory>` writes the tool's reference pages as Markdown, from its own source: every command's `--help`, the rules that decide a job in the order they are asked, the outcomes and notes of a report with the fields of `check --result`, and for each host how a fact is read and the permission it takes (gcd-d162)
+- `git-cicd jobs-page <jobs file> <directory>` writes one page of the jobs in a jobs file, a package's `jobs.json` for example (gcd-d162)
+
+### Changed
+- What decides a job is a list of small rules, `RULES`, that `decide` walks. No decision and no reason has changed (gcd-d162)
+- The pages no longer repeat what the tool prints: `docs/cli.md` and `docs/host-facts.md` are gone, and `when-a-job-runs.md`, `report.md`, `check-locally.md`, `workspace.md` and `start.md` keep why and how. A first run with what it prints is in [Getting started](docs/getting-started.md) (gcd-d162)
+
 ## [0.24.0] - 2026-12-26
 
 ### Upgrading

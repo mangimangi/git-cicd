@@ -13,11 +13,8 @@ After the first publish, set the host to serve the branch. On GitHub: *Settings*
 
 ## In CI
 
-git-docs ships one [git-cicd](../../git-cicd/README.md) job in `.vendored/pkg/git-docs/jobs.json`:
-
-| Job | When | Secret | What it runs |
-|---|---|---|---|
-| `publish-docs` | a change lands on `main`; by hand | `CICD_WRITE_TOKEN` | `git-docs publish`, after a setup that installs `markdown` |
+git-docs ships one [git-cicd](../../git-cicd/README.md) job in `.vendored/pkg/git-docs/jobs.json`, `publish-docs`. It runs
+`git-docs publish` when a change lands on `main`, after a setup that installs `markdown`.
 
 Take it in `.vendored/configs/git-cicd.json`:
 

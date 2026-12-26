@@ -62,7 +62,7 @@ With [git-cicd](../git-cicd/README.md), the [job it ships](docs/publishing.md#in
 |---|---|
 | [The site](docs/site.md) | the config, the contracts, what is written, pages of your own |
 | [Publishing](docs/publishing.md) | the branch, the token, the job for git-cicd, what is particular to a host |
-| [Commands](docs/cli.md) | the `--help` of every command |
+| Commands | `--help` of each; `git-docs pages <directory>` writes them as a page, which the [documentation site](https://github.com/mangimangi/git-cicd/tree/docs) has |
 
 The fields of the config and of a contract are in one place each, [config.schema](templates/config.schema) and
 [contract.schema](templates/contract.schema); the [documentation site](https://github.com/mangimangi/git-cicd/tree/docs)

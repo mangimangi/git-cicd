@@ -6,14 +6,6 @@
     {"path": ".vendored/config.json", "description": "the vendor list of older installs"}
   ],
   "jobs": "templates/jobs.json",
-  "commands": [
-    {"name": "install", "help": "docs/cli.md"},
-    {"name": "check", "help": "docs/cli.md"},
-    {"name": "remove", "help": "docs/cli.md"},
-    {"name": "audit", "help": "docs/cli.md"},
-    {"name": "update-vendored-workspace", "help": "docs/cli.md"},
-    {"name": "check-vendor-contract", "help": "docs/cli.md"}
-  ],
   "files": [
     {"path": ".vendored/config.json", "access": "rw", "optional": true,
      "format": "JSON, {vendors}", "description": "the vendor list of older installs; install refuses one that lists vendors"},
@@ -58,7 +50,6 @@
   "docs": [
     "README.md", "docs/adding.md", "docs/updating.md", "docs/removing.md", "docs/jobs.md",
     "docs/tokens.md", "docs/labels.md", "docs/overrides.md", "docs/protection.md",
-    "docs/registry.md", "docs/layout.md", "docs/writing-a-vendor.md", "docs/refused-install.md",
-    "docs/cli.md"
+    "docs/registry.md", "docs/layout.md", "docs/writing-a-vendor.md", "docs/refused-install.md"
   ]
 }

@@ -17,15 +17,16 @@ CONFIG = REPO_ROOT / ".vendored/configs/git-docs.json"
 
 
 def named_pages():
-    """The pages the config's contracts name: each package's own page and
-    one per document and command help."""
+    """The pages the config names: each package's own page, one per document,
+    and the pages its tool writes, which the steps run."""
     pages = {"index.html"}
     for path in json.loads(CONFIG.read_text())["contracts"]:
         package = os.path.dirname(path)
         contract = json.loads((REPO_ROOT / path).read_text())
         pages.add(f"{package}/index.html")
-        for document in (*contract["docs"],
-                         *(c["help"] for c in contract["commands"])):
+        pages |= {f"pages/{package}-commands.html",
+                  f"pages/{package}-jobs.html"}
+        for document in contract["docs"]:
             pages.add(f"{package}/{document.removesuffix('.md')}.html")
     return pages
 
@@ -48,5 +49,7 @@ def test_the_installed_git_docs_builds_this_repositorys_site(tmp_path):
     pages = named_pages()
     assert {"git-cicd/docs/shipping-a-job.html", "git-docs/index.html",
             "git-docs/docs/site.html"} <= pages
+    pages |= {"pages/git-cicd-rules.html", "pages/git-cicd-report.html",
+              "pages/git-cicd-facts-github-com.html"}
     assert pages - {str(p.relative_to(out)) for p in out.rglob("*.html")} \
         == set()

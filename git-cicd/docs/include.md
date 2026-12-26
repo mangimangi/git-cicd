@@ -63,7 +63,7 @@ A job that should run only when a schema changes, which the shipped file cannot 
 ## When the file changes
 
 A change to an included file makes the jobs taken from it needed, and no other
-([When a job runs](when-a-job-runs.md#scripts-and-included-files)). An update can change what the workflows carry, such as a
+([When a job runs](when-a-job-runs.md)). An update can change what the workflows carry, such as a
 job's triggers or inputs; then [regenerate](config.md#regenerate) in the same pull request. git-vendored does it for
 the vendors it updates.
 
@@ -78,13 +78,8 @@ Each error is one line naming the config, the included file and the job, with ex
 
 ## The job git-cicd ships
 
-`.vendored/pkg/git-cicd/jobs.json` holds one job. A repository that does not take it never sees it.
-
-| Job | When | Secret | What it runs |
-|---|---|---|---|
-| `check-host` | weekly, Mondays 06:00 UTC, on `main`; by hand | `CICD_READ_TOKEN` | [`git-cicd workspace check`](workspace.md) |
-
-A workspace takes it with:
+`.vendored/pkg/git-cicd/jobs.json` holds one job, `check-host`, which runs [`git-cicd workspace check`](workspace.md) on
+a schedule. A repository that does not take it never sees it. A workspace takes it with:
 
 ```json
 "include": [{"path": ".vendored/pkg/git-cicd/jobs.json",
@@ -96,3 +91,9 @@ minutes.
 
 git-vendored, git-semver and git-docs ship jobs too: [updates and removals](../../git-vendored/docs/jobs.md),
 [versions and releases](../../git-semver/docs/jobs.md), [the documentation site](../../git-docs/docs/publishing.md#in-ci).
+
+## Reading a jobs file
+
+`git-cicd jobs-page <jobs file> <directory>` writes a page of the jobs in a file: each with its triggers, branches, paths,
+secrets, inputs and steps. The [documentation site](https://github.com/mangimangi/git-cicd/tree/docs) has one for each of the four
+packages.

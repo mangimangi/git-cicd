@@ -37,7 +37,7 @@
 #                 (test_cicd_jobs runs the installed verify)
 #   git-docs      of the other packages: contract.json and what it names
 #                 (README.md, docs/, templates/, git-host.requires.json),
-#                 VERSION and the programs whose --help the site shows
+#                 VERSION and the programs whose pages the site shows
 #                 (test_contracts, test_build); git-cicd/git-cicd, its
 #                 adapters and git-vendored's helper library (test_install)
 #   ci            all four packages (test_install_together,

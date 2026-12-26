@@ -252,7 +252,7 @@ def test_report_without_any_host_adapter(no_host):
 
 
 def test_a_broken_host_adapter_is_a_usage_failure(installed):
-    """Exit 2 where a missing one is 1, as docs/cli.md says."""
+    """Exit 2 where a missing one is 1, as its --help says."""
     path = installed.hosts / "github.com.py"
     path.write_text("ADAPTER = None\n")
     said = f"git-cicd: the host adapter {path} has no mapping ADAPTER"

@@ -23,6 +23,7 @@ def status(passed, verdict, failed):
 ADAPTER = {
     "start": start,
     "read_fact": lambda url, fact, scope, token, matches: (True, None),
+    "facts": lambda: ("Everything holds here.", {}),
     "status": status,
     "credentials": lambda token: f"me:{token}",
     "read": lambda path, what, token: ([], None),
