@@ -157,6 +157,16 @@ def test_install_doc_says_all_the_file_says(tmp_path):
         assert row in text.splitlines(), row
 
 
+def test_install_doc_leaves_out_what_is_ignored(tmp_path):
+    allowed = {"allowed": ["docs/*.md"]}
+    old, new = tmp_path / "old", tmp_path / "new"
+    old.mkdir()
+    new.mkdir()
+    assert install_doc(old, install_json(
+        registry={**allowed, "protected": ["own/**"]})) == \
+        install_doc(new, install_json(registry=allowed))
+
+
 def test_install_doc_of_the_least_file(tmp_path):
     text = install_doc(tmp_path, install_json(registry={"allowed": []}))
     for row in ("| From | nothing: it is `{}` |", "| Its schema | none |",

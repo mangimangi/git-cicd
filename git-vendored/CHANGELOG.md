@@ -2,6 +2,9 @@
 
 ## [0.20.1] - 2026-12-26
 
+### Changed
+- A vendor whose `install.json` holds `registry.protected` is installed, and the field is ignored: nothing reads it, and the installed registry does not have it. 0.19.0 and 0.20.0 refuse such a manifest, and with it every release of git-cicd before 0.33.0, git-semver before 0.18.0 and git-docs before 0.7.2; this version goes back to those that have an `install.json`, with `--version`. Any other unknown field is refused as before, and a new `install.json` leaves this one out: `install.schema` does not have it (gcd-73fa)
+
 ### Fixed
 - `.vendored/check` did not see a change to a protected file whose name git quotes, such as one with a letter outside ASCII, a quote or a tab. **It refuses a branch, or with `--staged` a commit, that it passed until now**, where that was wrong. Its note on files it does not check counts them, and a vendor of such a name is found (gcd-a30a)
 - `--pr` of `.vendored/install` and `.vendored/remove`, and the job `update-vendored-workspace`, read such names as they are too: a workflow file in the pull request's text, a vendor's name (gcd-a30a)

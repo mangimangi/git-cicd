@@ -2016,6 +2016,11 @@ def read_install_json(checkout, package, vendor):
             shipped = json.load(f)
     except (OSError, ValueError) as e:
         return None, [f"{path} cannot be read: {e}"]
+    # A field of the registry until 0.18, which older releases of a vendor
+    # still ship: ignored, so that they can be installed. The schema does not
+    # have it, since it does nothing in a new install.json.
+    if isinstance(shipped, dict) and isinstance(shipped.get("registry"), dict):
+        shipped["registry"].pop("protected", None)
     schema = install_schema()
     errors = schema_errors(shipped, schema, schema)
     if errors:
