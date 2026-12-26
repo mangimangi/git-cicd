@@ -79,7 +79,9 @@ unknown (3). Only <code>report --verdict-out</code> takes any host's, and ends w
 <ol>
 <li>Write the file: <code>runners/&lt;name&gt;.py</code>, or <code>hosts/&lt;host&gt;.py</code> with the host's name as it is in an address. It defines
    <code>ADAPTER</code>, a mapping from the names in <code>INTERFACE</code> to functions. It uses the standard library and what its functions are
-   given, and imports nothing of git-cicd.</li>
+   given, and imports nothing of git-cicd. One function is there without an import: <code>hide(text)</code> returns a text without
+   any token. What an adapter returns, git-cicd hides itself, so a file needs it only for a text it cuts short, before the
+   cut: a part of a token would not be found.</li>
 <li>Put it beside the tool: a host next to the others, a runner in place of the one there.</li>
 </ol>
 <p><code>git-cicd</code> itself is not edited. <span><code>tests/stand_ins/</code></span> holds a small one of each, and
@@ -172,7 +174,7 @@ that ask the host with the run's own token: <code>post-status</code> (the verdic
 </ul>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-cicd 0.30.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-cicd 0.30.1</span></footer>
 </div>
 </body>
 </html>
