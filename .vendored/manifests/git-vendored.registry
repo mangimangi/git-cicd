@@ -5,5 +5,8 @@
   "protected": [
     ".vendored/**"
   ],
+  "allowed": [
+    ".vendored/configs/git-vendored.json"
+  ],
   "automerge": true
 }

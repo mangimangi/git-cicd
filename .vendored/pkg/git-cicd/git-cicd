@@ -65,7 +65,7 @@ TRIGGERS = ("open", "merge", "cron")
 # once (its matrix). It bounds nothing on the other triggers.
 DEFAULT_MAX_PARALLEL = 3
 
-TOP_LEVEL_FIELDS = ("_vendor", "jobs", "needs_nothing", "max_parallel",
+TOP_LEVEL_FIELDS = ("jobs", "needs_nothing", "max_parallel",
                     "runner_jobs", "repository", "manual_role", "include", "runner")
 # An include line (`include`: an array of these): a file in the repository
 # and the jobs taken from it, each with the most it may ask for (its limit).

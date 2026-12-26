@@ -235,9 +235,7 @@ def load_config(config_path=None):
     if not isinstance(raw, dict):
         raise SemverError(f"{path}: the top level must be an object")
 
-    # Filter out framework-owned _vendor key
-    config = {k: v for k, v in raw.items() if k != "_vendor"}
-    unknown = unknown_keys(config)
+    unknown = unknown_keys(raw)
     if unknown:
         raise SemverError(
             f"{path}: unknown key{'s' if len(unknown) > 1 else ''} "
@@ -245,7 +243,7 @@ def load_config(config_path=None):
             f"{'them' if len(unknown) > 1 else 'it'}. A config holds the keys "
             "of git-semver's config.schema only, and an object under any "
             "other name, not one that starts with _, is a component")
-    return config
+    return raw
 
 
 def unknown_keys(config):
