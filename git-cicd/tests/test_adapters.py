@@ -531,7 +531,7 @@ def test_a_stand_in_is_asked_what_a_run_asks(stand_in):
         ["role", "admin"]]
 
 
-def test_a_stand_in_starts_a_run_and_reads_a_fact(stand_in):
+def test_a_stand_in_starts_a_run_and_reads_a_fact(stand_in, monkeypatch):
     assert stand_in.cicd("start", "test", "--branch=main", "--input=a=b",
                          CICD_WRITE_TOKEN="t") == (
         "started test in forge.example/team/thing on main: "
@@ -545,4 +545,7 @@ def test_a_stand_in_starts_a_run_and_reads_a_fact(stand_in):
     repository = tool.Repository("thing", "https://forge.example/t/thing")
     assert tool.read_fact(tool.adapter_for(repository.url), repository,
                           "ci.schedules_enabled", None) is True
-    assert tool._basic(repository.url, "t") == "bWU6dA=="
+    # and its form of a token is hidden like the value
+    monkeypatch.setenv("CICD_WRITE_TOKEN", "a-made-up-token")
+    sent = tool.common.basic("me:a-made-up-token")
+    assert tool.hide(f"{sent} a-made-up-token") == "*** ***"

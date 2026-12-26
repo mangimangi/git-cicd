@@ -437,9 +437,9 @@ class TestPieces:
         assert env["GIT_TERMINAL_PROMPT"] == "0"
 
     def test_scrub(self):
-        assert inst._scrub(None, "t") == ""
-        assert inst._scrub(" a t b ", "t") == "a *** b"
-        assert inst._scrub("a t", "") == "a t"
+        assert inst.hide(None, "tok") == ""
+        assert inst.hide("a tok b", "tok") == "a *** b"
+        assert inst.hide("a tok", "") == "a tok"
 
 
 # ── acceptance: a broken installed installer still updates ────────────────

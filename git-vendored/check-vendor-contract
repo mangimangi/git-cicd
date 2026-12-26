@@ -60,7 +60,8 @@ def get_auth_token():
 # ── Validation result collector ──────────────────────────────────────────
 
 class ValidationResult:
-    """Collects pass/fail results for validation checks."""
+    """Collects pass/fail results for validation checks. A detail may be
+    what git or the vendor said: it is printed without a token."""
 
     def __init__(self):
         self.checks = []
@@ -69,6 +70,7 @@ class ValidationResult:
         msg = f"  [PASS] {name}"
         if detail:
             msg += f" ({detail})"
+        msg = INSTALL.hide(msg)
         self.checks.append(("PASS", msg))
         print(msg)
 
@@ -76,6 +78,7 @@ class ValidationResult:
         msg = f"  [FAIL] {name}"
         if detail:
             msg += f" -- {detail}"
+        msg = INSTALL.hide(msg)
         self.checks.append(("FAIL", msg))
         print(msg)
 
@@ -191,11 +194,11 @@ def validate(repo, requested_version=None):
     try:
         repo, package = INSTALL.parse_address(address)
     except INSTALL.AddressError as e:
-        print(f"\nInvalid vendor address: {e}")
+        print(INSTALL.hide(f"\nInvalid vendor address: {e}"))
         return 1
     token = get_auth_token()
     result = ValidationResult()
-    print(f"\nValidating vendor contract: {address}\n")
+    print(INSTALL.hide(f"\nValidating vendor contract: {address}\n"))
     tags = check_repo_exists(repo, token, result)
     if tags is not None:
         resolved, reason = resolve(tags, requested_version, package)
@@ -241,4 +244,5 @@ def main():
 
 
 if __name__ == "__main__":
+    INSTALL.common.hide_output(INSTALL.hide)
     main()

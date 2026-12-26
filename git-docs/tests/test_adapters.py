@@ -98,6 +98,7 @@ def test_a_stand_in_carries_a_publish(tmp_path, monkeypatch, capsys):
     url = "https://forge.example/team/thing.git"
     monkeypatch.setattr(git_docs, "HOSTS", {"forge.example": {
         "credentials": lambda token: f"me:{token}",
+        "tokens": lambda: ("", ""),
         "branch_files": lambda: [".serve-as-is"]}})
     monkeypatch.setenv("CICD_WRITE_TOKEN", "hidden")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
@@ -112,7 +113,7 @@ def test_a_stand_in_carries_a_publish(tmp_path, monkeypatch, capsys):
     repo.git("config", f"url.{remote}.insteadOf", url)
     repo.git("push", "-q", "origin", "main")
     monkeypatch.chdir(repo.path)
-    env = git_docs.token_git_env(url, "hidden")
+    env = git_docs.token_git_env(f"http.{url}.extraHeader", "me:hidden")
     assert "Authorization: Basic " + base64.b64encode(
         b"me:hidden").decode() in env.values()
     assert git_docs.main(["publish"]) == 0

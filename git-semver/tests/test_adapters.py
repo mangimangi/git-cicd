@@ -227,6 +227,7 @@ def forge(tmp_path, monkeypatch):
     log = []
     monkeypatch.setattr(gs, "HOSTS", {"forge.example": {
         "credentials": lambda token: f"robot:{token}",
+        "tokens": lambda: ("", ""),
         "header_key": lambda address: f"http.{address}.extraHeader",
         "identity": lambda: ("robot", "robot@forge.example"),
         "has_page": lambda address, tag: (False, None),
@@ -234,7 +235,7 @@ def forge(tmp_path, monkeypatch):
         "in_run": lambda: bool(os.environ.get("FORGE_RUN")),
         "annotation": lambda level, text: f"[{level}] {text}"}})
     for name in list(os.environ):
-        if name.startswith(("GITHUB_", "CICD_")):
+        if name.startswith(("GITHUB_", "CICD_", "GIT_CONFIG")):
             monkeypatch.delenv(name)
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
@@ -261,10 +262,11 @@ def _main(monkeypatch, *args):
 def test_a_stand_in_carries_a_pushed_bump_and_a_release(forge, monkeypatch,
                                                         capsys):
     repo, origin, log = forge
-    env = gs.token_git_env("fake-token")
-    assert env["GIT_CONFIG_KEY_0"] == env["GIT_CONFIG_KEY_1"] == \
+    env = gs.push_env("fake-token")
+    assert env["GIT_CONFIG_KEY_1"] == env["GIT_CONFIG_KEY_2"] == \
         f"http.{FORGE}.extraHeader"
-    assert env["GIT_CONFIG_VALUE_1"].split()[-1] == \
+    assert env["GIT_CONFIG_VALUE_1"] == ""
+    assert env["GIT_CONFIG_VALUE_2"].split()[-1] == \
         base64.b64encode(b"robot:fake-token").decode()
 
     g(repo, "checkout", "-q", "-b", "feature")

@@ -40,7 +40,9 @@ unknown (3). Only `report --verdict-out` takes any host's, and ends with 2 when 
 
 1. Write the file: `runners/<name>.py`, or `hosts/<host>.py` with the host's name as it is in an address. It defines
    `ADAPTER`, a mapping from the names in `INTERFACE` to functions. It uses the standard library and what its functions are
-   given, and imports nothing of git-cicd.
+   given, and imports nothing of git-cicd. One function is there without an import: `hide(text)` returns a text without
+   any token. What an adapter returns, git-cicd hides itself, so a file needs it only for a text it cuts short, before the
+   cut: a part of a token would not be found.
 2. Put it beside the tool: a host next to the others, a runner in place of the one there.
 
 `git-cicd` itself is not edited. [`tests/stand_ins/`](../tests/stand_ins) holds a small one of each, and

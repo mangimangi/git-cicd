@@ -31,6 +31,8 @@ Exit codes:
         that cannot be read)
 """
 
+import importlib.machinery
+import importlib.util
 import json
 import os
 import re
@@ -363,6 +365,23 @@ def write_install_doc(path, directory):
                    "Its files, config, registry and generated files.", body)
 
 
+def hide_output():
+    """Print nothing with a token in it from here on, as the installer beside
+    this script does: the hosts and their tokens are named there only."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "install")
+    sys.dont_write_bytecode = True  # leave no __pycache__ in .vendored/
+    loader = importlib.machinery.SourceFileLoader("vendored_installer", path)
+    installer = importlib.util.module_from_spec(
+        importlib.util.spec_from_loader(loader.name, loader))
+    try:
+        loader.exec_module(installer)
+    except (OSError, SyntaxError) as e:
+        print(f"audit: cannot read the installer {path}: {e}",
+              file=sys.stderr)
+        sys.exit(2)
+    installer.common.hide_output(installer.hide)
+
+
 def main():
     if sys.argv[1:] in (["-h"], ["--help"]):
         print(HELP, end="")
@@ -426,4 +445,5 @@ def main():
 
 
 if __name__ == "__main__":
+    hide_output()
     main()

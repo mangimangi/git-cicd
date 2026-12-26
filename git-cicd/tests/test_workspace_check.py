@@ -753,9 +753,9 @@ class TestUnreachable:
 
     def test_scrub(self, monkeypatch):
         monkeypatch.delenv("CICD_READ_TOKEN", raising=False)
-        assert git_cicd.scrub("a tok b") == "a tok b"
+        assert git_cicd.hide("a tok b") == "a tok b"
         monkeypatch.setenv("CICD_READ_TOKEN", "tok")
-        assert git_cicd.scrub("a tok b") == "a *** b"
+        assert git_cicd.hide("a tok b") == "a *** b"
 
 
 # ── Hosts and adapters ──────────────────────────────────────────────────────

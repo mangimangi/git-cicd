@@ -2,6 +2,21 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.16.1] - 2026-12-26
+
+### Fixed
+Places that could have printed a token, with the form it could have had:
+- A token is hidden in one way in every place below: its value, its basic and bearer header, each of these percent-encoded as in an address, and the credentials of any address in the text. A value shorter than three characters is not hidden, since it is in nearly every line (gcd-b400)
+- `check-bump`: git's reason why a bump cannot be pushed could hold the percent-encoded form of the token, the credentials of an address, and any form of `CICD_READ_TOKEN`, `GITHUB_TOKEN` or `GH_TOKEN` (gcd-b400)
+- Every command: the message of a git command that failed hid nothing, among them `release`'s push of a tag; it could hold a token in any form (gcd-b400)
+- `release`: the reason why a tag has no release page, which is what `gh` prints, hid nothing (gcd-b400)
+- Every error, warning and notice is printed without a token, in a run's log and elsewhere (gcd-b400)
+- An argument the command does not take was repeated by Python's argument parser with nothing hidden, such as an address with a token in it; so was the text of an error that ended in a Python traceback. All a command prints now goes through the hiding (gcd-b400)
+- `labels`, also with `--json`: the reason of a label hid nothing (gcd-b400)
+
+Another fix:
+- `check-bump` pushes with the git config the caller has in `GIT_CONFIG_COUNT`, such as an address written to another one; it replaced it. A `-c` of a git command around it no longer adds a header, and credential helpers are off, so a refused token does not make git forget a credential one holds. git-cicd and git-docs did so already (gcd-b400)
+
 ## [0.16.0] - 2026-12-26
 
 ### Added
