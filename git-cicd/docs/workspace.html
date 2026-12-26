@@ -39,8 +39,7 @@ reports what is met and what differs. It only reads: changing a setting is left 
 a branch's rules.</p>
 <h2 id="running-the-check">Running the check</h2>
 <p>Take the job <code>check-host</code> that git-cicd ships (<a href="include.html#the-job-git-cicd-ships">its include line</a>); it runs weekly
-and by hand. Give the workspace the secret <code>CICD_READ_TOKEN</code>, a token that can read the repositories and
-<a href="host-facts.html#token-permissions">what each fact needs</a>. By hand, from the workspace's checkout:</p>
+and by hand. Give the workspace the secret <code>CICD_READ_TOKEN</code> (<a href="#the-token">what it needs</a>). By hand, from the workspace's checkout:</p>
 <pre><code class="language-bash">CICD_READ_TOKEN=... .vendored/pkg/git-cicd/git-cicd workspace check
 </code></pre>
 <h2 id="the-formats">The formats</h2>
@@ -81,9 +80,7 @@ must be, and why. An invalid file is an error (exit status 2) that names the fil
 }
 </code></pre>
 <h2 id="git-cicd-workspace-check">git-cicd workspace check</h2>
-<pre><code class="language-text">git-cicd workspace check [--file PATH] [--json]
-</code></pre>
-<p><code>--file</code> names another workspace file; the default is the one at the checkout's root. For each repository the check:</p>
+<p>For each repository of the workspace file the check:</p>
 <ol>
 <li><strong>Gathers</strong> the requirement files on its default branch, with a shallow fetch into a temporary directory. A file is
    read when one of the workspace's <code>requirements</code> globs matches it.</li>
@@ -128,33 +125,6 @@ must be, and why. An invalid file is an error (exit status 2) that names the fil
   fetched has its statements unknown, with git's reason.</li>
 <li>With no requirement files named and no policy there is nothing to check: it says so and exits 0.</li>
 </ul>
-<h3 id="exit-codes">Exit codes</h3>
-<table>
-<thead>
-<tr>
-<td>Code</td>
-<td>Meaning</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>0</td>
-<td>everything met, or nothing to check</td>
-</tr>
-<tr>
-<td>1</td>
-<td>a difference or a conflict, whatever else is unknown</td>
-</tr>
-<tr>
-<td>2</td>
-<td>a file or the command line is wrong, or <a href="platforms.html#how-one-is-found">an adapter cannot be used</a></td>
-</tr>
-<tr>
-<td>3</td>
-<td>facts were unknown and nothing else was found</td>
-</tr>
-</tbody>
-</table>
 <h3 id="the-json-report">The JSON report</h3>
 <p>With <code>--json</code> it prints one object. Within one format, keys are only added.</p>
 <pre><code class="language-text">{&quot;format&quot;: 1,
@@ -177,16 +147,16 @@ must be, and why. An invalid file is an error (exit status 2) that names the fil
 </ul>
 <h3 id="the-token">The token</h3>
 <p><code>CICD_READ_TOKEN</code>, when set, reads private repositories and the host. It is given to git through its environment, never
-on a command line or in a file, and replaced by <code>***</code> in anything printed. For <code>secret.present</code> only a secret's name is
-read, never its value.</p>
+on a command line or in a file, and replaced by <code>***</code> in anything printed.</p>
+<p>What it needs differs by fact. <code>git-cicd pages &lt;directory&gt;</code> writes, for each host git-cicd has a reader for, what is read
+of every fact and the permission that takes: <code>git-cicd-facts-github-com.md</code> for GitHub, also a page of the
+<span>documentation site</span>. A fact the token may not read is <em>unknown</em>, with the permission it
+lacks. It is never taken as met.</p>
 <h2 id="git-cicd-workspace-list">git-cicd workspace list</h2>
-<pre><code class="language-text">git-cicd workspace list [--file PATH] [--json]
-</code></pre>
-<p>Prints each repository's name and URL on a line, or with <code>--json</code> the file's <code>repositories</code> object. It reads only the
-file. It exits 0, or 2 when the file or the command line is wrong.</p>
+<p>It prints each repository's name and URL, for a script that goes over them. It reads only the file.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.24.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.25.0</span></footer>
 </div>
 </body>
 </html>

@@ -27,19 +27,10 @@ does not matter.</p>
 <p>In the <em>Actions</em> tab pick the workflow named for the job, for example <strong>Release / web:release</strong>, choose <em>Run workflow</em>,
 pick the branch and fill in the job's <a href="inputs.html">inputs</a>.</p>
 <h2 id="from-a-script">From a script</h2>
-<pre><code class="language-text">git-cicd start &lt;job&gt; [--repo &lt;url&gt;] [--branch &lt;name&gt;] [--input &lt;name&gt;=&lt;value&gt; ...]
+<pre><code class="language-bash">.vendored/pkg/git-cicd/git-cicd start release --repo https://github.com/acme/web --input channel=beta
 </code></pre>
-<ul>
-<li><code>&lt;job&gt;</code> is the job's name in the config of the repository it runs in.</li>
-<li><code>--repo</code> is a URL git can fetch; without it, this repository's <code>origin</code>.</li>
-<li><code>--branch</code> is the branch to run on; without it, the repository's default branch.</li>
-<li><code>--input</code> may repeat.</li>
-</ul>
-<p>It prints what it started, with the run's link when the host gives one, and exits 0:</p>
-<pre><code class="language-text">started update-vendored in github.com/acme/web on main: https://github.com/acme/web/actions/runs/123
-</code></pre>
-<p>It exits 1 with the reason when the run could not be started, and 2 for a malformed <code>--input</code>. It starts one run and
-checks nothing about the target: the target's own run decides, as for a run a person starts.</p>
+<p>It prints what it started, with the run's link when the host gives one. <code>git-cicd start --help</code> has its options and exit
+status. It starts one run and checks nothing about the target: the target's own run decides, as for a run a person starts.</p>
 <p><strong>The token</strong> is <code>CICD_WRITE_TOKEN</code>, and nothing else is read. On GitHub it needs Actions: read and write on the target
 repository (a classic token: <code>repo</code>). To find the default branch of another private repository without <code>--branch</code>, it
 also needs Contents: read there. A job's script holds the token only when the job declares it. The target needs nothing
@@ -79,7 +70,7 @@ exit &quot;$failed&quot;
 (<a href="../../git-vendored/docs/jobs.html#update-vendored-workspace">its page</a>).</p>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.24.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.25.0</span></footer>
 </div>
 </body>
 </html>

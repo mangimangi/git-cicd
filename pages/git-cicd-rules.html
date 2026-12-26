@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The rules that decide a job - git- tools</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="../git-cicd/index.html">git-cicd</a>
+<a href="../git-vendored/index.html">git-vendored</a>
+<a href="../git-semver/index.html">git-semver</a>
+<a href="../git-docs/index.html">git-docs</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../index.html">git- tools</a> / The rules that decide a job</p>
+<p class="sum">Which jobs a run needs, in the order git-cicd asks.</p>
+<h1 id="the-rules-that-decide-a-job">The rules that decide a job</h1>
+<p>On each trigger the rules below are asked in this order, for every job. The first that holds decides the job, and its reason is in the report.</p>
+<p>The changed files are <code>git diff --name-only --no-renames BASE...HEAD</code>: what the branch changed since it left its base. Both paths of a rename count.</p>
+<h2 id="on-open-and-merge">On <code>open</code> and <code>merge</code></h2>
+<ol>
+<li><strong>Not needed</strong> when its <code>on</code> does not name the trigger.</li>
+<li><strong>Not needed</strong> when none of its <code>branches</code> matches the branch the change goes into. <code>check --any-target</code> leaves this rule out.</li>
+<li><strong>Needed</strong> when the config changed.</li>
+<li><strong>Needed</strong> when its <code>setup</code> or the file of one of its <code>steps</code> changed.</li>
+<li><strong>Needed</strong> when an <code>include</code> line takes it from a file, and that file changed.</li>
+<li><strong>Needed</strong> when what changed is not known: the diff cannot be computed (a push that created the branch, a base that is not a commit here), or it is empty.</li>
+<li><strong>Needed</strong> when a changed file is in no job's <code>paths</code> and not in <code>needs_nothing</code>: nothing says that the file does not matter, so every job is needed.</li>
+<li><strong>Needed</strong> when a changed file matches its <code>paths</code>, also a file that <code>needs_nothing</code> matches: the job's <code>paths</code> win, and the reason says so.</li>
+<li><strong>Not needed</strong> when <code>needs_nothing</code> matches every changed file.</li>
+<li><strong>Needed</strong> when it has no <code>paths</code>: any other change affects it.</li>
+<li><strong>Not needed</strong> otherwise: it has <code>paths</code>, and no changed file matches them.</li>
+</ol>
+<h2 id="on-cron">On <code>cron</code></h2>
+<ol>
+<li><strong>Not needed</strong> when its <code>on</code> does not name <code>cron</code>.</li>
+<li><strong>Not needed</strong> when its <code>cron</code> is another schedule than the one that fired.</li>
+<li><strong>Needed</strong> otherwise, on the head of each of its <code>branches</code>; what changed does not matter. A branch that does not exist fails the run.</li>
+</ol>
+<h2 id="on-manual">On <code>manual</code></h2>
+<ol>
+<li><strong>Not needed</strong> when another job was started.</li>
+<li><strong>Not needed</strong> when the run is refused, which also fails the verdict: the role of the person who started it is below the config's <code>manual_role</code> or cannot be read, the job has <code>"manual": false</code>, none of its <code>branches</code> matches the branch, or an input is missing or is not one of its <code>choices</code>.</li>
+<li><strong>Needed</strong> otherwise; what changed does not matter.</li>
+</ol>
+</article>
+</main>
+<footer><span>Built by git-docs build from contract.json</span><span>git- tools</span></footer>
+</div>
+</body>
+</html>

@@ -32,7 +32,7 @@
 (<a href="../../git-vendored/docs/protection.html">Protection</a>). Declare your jobs, run <code>generate</code>, commit, and open the pull
 request. A fresh config has no jobs, so it is valid and needs nothing.</p>
 <h2 id="updates">Updates</h2>
-<p>Take git-vendored's job <code>update-vendored</code> (<a href="../../git-vendored/docs/jobs.html">its page</a>) and start it:
+<p>Take git-vendored's job <code>update-vendored</code> (<a href="../../git-vendored/docs/jobs.html">how to take it</a>) and start it:
 <code>git-cicd start update-vendored</code>, or its workflow in the <em>Actions</em> tab. It opens a pull request with the new release
 and the regenerated workflows. Merge it like any other.</p>
 <p>A pull request pushed with a token that may not write workflow files leaves them out and says so. Then run <code>generate</code>
@@ -95,7 +95,7 @@ fails a pull request that changes them.</p>
 <p><code>git-host.requires.json</code> states the same for <a href="workspace.html"><code>git-cicd workspace check</code></a>, which compares hosts with it.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.24.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.25.0</span></footer>
 </div>
 </body>
 </html>

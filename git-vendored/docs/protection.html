@@ -54,33 +54,13 @@ vendor lists stays.</p>
 <p><code>protected</code> and <code>allowed</code> match a whole path from the repository's root. <code>*</code> is any characters but <code>/</code>, <code>?</code> one of
 them, <code>**</code> any number of directories: <code>dir/**</code> is everything under <code>dir</code>, and <code>docs/**/*.md</code> matches <code>docs/a.md</code> too.</p>
 <h2 id="what-it-compares">What it compares</h2>
-<table>
-<thead>
-<tr>
-<td>Option</td>
-<td>What is checked</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>none</td>
-<td>the commits since <code>origin/$GITHUB_BASE_REF</code>, else <code>origin/main</code></td>
-</tr>
-<tr>
-<td><code>--base &lt;ref&gt;</code></td>
-<td>the commits since <code>&lt;ref&gt;</code></td>
-</tr>
-<tr>
-<td><code>--staged</code></td>
-<td>the index</td>
-</tr>
-</tbody>
-</table>
+<p>The commits since the branch the pull request goes into: <code>origin/$GITHUB_BASE_REF</code>, else <code>origin/main</code>, or what <code>--base</code>
+names.</p>
 <p>Uncommitted changes are not checked without <code>--staged</code>; a note counts them. The branch's name comes from
 <code>CICD_SOURCE_BRANCH</code>, else <code>GITHUB_HEAD_REF</code>, else git.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-vendored 0.13.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-vendored 0.14.0</span></footer>
 </div>
 </body>
 </html>

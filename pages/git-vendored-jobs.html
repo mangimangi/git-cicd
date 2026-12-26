@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The jobs of git-vendored - git- tools</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="../git-cicd/index.html">git-cicd</a>
+<a href="../git-vendored/index.html">git-vendored</a>
+<a href="../git-semver/index.html">git-semver</a>
+<a href="../git-docs/index.html">git-docs</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../index.html">git- tools</a> / The jobs of git-vendored</p>
+<p class="sum">Each job&#x27;s triggers, branches, paths, secrets and steps.</p>
+<h1 id="the-jobs-of-git-vendored">The jobs of git-vendored</h1>
+<p>What each job asks for, as its file declares it. An include line of a repository's config takes a job and may narrow it.</p>
+<h2 id="update-vendored">update-vendored</h2>
+<p>Update Vendored</p>
+<table>
+<thead>
+<tr>
+<td>What</td>
+<td>Value</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Triggers</td>
+<td>none</td>
+</tr>
+<tr>
+<td>By hand</td>
+<td>yes</td>
+</tr>
+<tr>
+<td>In a local check</td>
+<td>no: a check runs <code>open</code> jobs</td>
+</tr>
+<tr>
+<td>Branches</td>
+<td><code>main</code></td>
+</tr>
+<tr>
+<td>Paths</td>
+<td>none: any change outside <code>needs_nothing</code> affects it</td>
+</tr>
+<tr>
+<td>Secrets</td>
+<td><code>CICD_WRITE_TOKEN</code>, <code>CICD_READ_TOKEN</code></td>
+</tr>
+<tr>
+<td>Permissions</td>
+<td>the trigger's default</td>
+</tr>
+<tr>
+<td>Input</td>
+<td><code>vendor</code>: Vendor to update (a vendor name, or owner/repo or owner/repo:package for a new one), or all; default <code>all</code></td>
+</tr>
+<tr>
+<td>Input</td>
+<td><code>version</code>: Version to install (default: latest); default <code>latest</code></td>
+</tr>
+<tr>
+<td>Input</td>
+<td><code>private</code>: Vendor repo is private (only needed when adding a new vendor); one of <code>false</code>, <code>true</code>; default <code>false</code></td>
+</tr>
+<tr>
+<td>Step</td>
+<td><code>.vendored/pkg/git-vendored/update-vendored.sh</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="remove-vendored">remove-vendored</h2>
+<p>Remove Vendored</p>
+<table>
+<thead>
+<tr>
+<td>What</td>
+<td>Value</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Triggers</td>
+<td>none</td>
+</tr>
+<tr>
+<td>By hand</td>
+<td>yes</td>
+</tr>
+<tr>
+<td>In a local check</td>
+<td>no: a check runs <code>open</code> jobs</td>
+</tr>
+<tr>
+<td>Branches</td>
+<td><code>main</code></td>
+</tr>
+<tr>
+<td>Paths</td>
+<td>none: any change outside <code>needs_nothing</code> affects it</td>
+</tr>
+<tr>
+<td>Secrets</td>
+<td><code>CICD_WRITE_TOKEN</code></td>
+</tr>
+<tr>
+<td>Permissions</td>
+<td>the trigger's default</td>
+</tr>
+<tr>
+<td>Input</td>
+<td><code>vendor</code>: Vendor to remove; required</td>
+</tr>
+<tr>
+<td>Step</td>
+<td><code>.vendored/pkg/git-vendored/remove-vendored.sh</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="update-vendored-workspace">update-vendored-workspace</h2>
+<p>Update Vendored Workspace</p>
+<table>
+<thead>
+<tr>
+<td>What</td>
+<td>Value</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Triggers</td>
+<td>on the schedule <code>23 7 * * *</code> (UTC)</td>
+</tr>
+<tr>
+<td>By hand</td>
+<td>yes</td>
+</tr>
+<tr>
+<td>In a local check</td>
+<td>no: a check runs <code>open</code> jobs</td>
+</tr>
+<tr>
+<td>Branches</td>
+<td><code>main</code></td>
+</tr>
+<tr>
+<td>Paths</td>
+<td>none: any change outside <code>needs_nothing</code> affects it</td>
+</tr>
+<tr>
+<td>Secrets</td>
+<td><code>CICD_READ_TOKEN</code>, <code>CICD_WRITE_TOKEN</code></td>
+</tr>
+<tr>
+<td>Permissions</td>
+<td>the trigger's default</td>
+</tr>
+<tr>
+<td>Input</td>
+<td><code>vendor</code>: Vendor to update in each repository, or all; default <code>all</code></td>
+</tr>
+<tr>
+<td>Input</td>
+<td><code>mode</code>: outdated: only repositories with a vendor behind; everywhere: every repository; one of <code>outdated</code>, <code>everywhere</code>; default <code>outdated</code></td>
+</tr>
+<tr>
+<td>Step</td>
+<td><code>.vendored/pkg/git-vendored/update-vendored-workspace</code></td>
+</tr>
+</tbody>
+</table>
+</article>
+</main>
+<footer><span>Built by git-docs build from contract.json</span><span>git- tools</span></footer>
+</div>
+</body>
+</html>

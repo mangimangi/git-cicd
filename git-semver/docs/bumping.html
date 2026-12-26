@@ -77,31 +77,14 @@ fixed. By default nothing is written when the bump could not be pushed; the reas
 <li>the source branch is unknown, not on <code>origin</code>, or has moved on;</li>
 <li>the source branch is the target, <code>main</code> or <code>master</code>.</li>
 </ul>
-<table>
-<thead>
-<tr>
-<td>To</td>
-<td>Use</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>only check</td>
-<td><code>--no-fix</code>, or <code>"push_bump": false</code> in the config</td>
-</tr>
-<tr>
-<td>make the commit even where it cannot be pushed</td>
-<td><code>--fix</code></td>
-</tr>
-</tbody>
-</table>
+<p><code>"push_bump": false</code> in the config turns it off for every run; <code>git-semver check-bump --help</code> has the options for one.</p>
 <h2 id="two-pull-requests-one-version">Two pull requests, one version</h2>
 <p>Two pull requests can raise to the same version without a conflict in git. The second release then fails. Require
 branches to be up to date before merging (<a href="releasing.html#what-the-host-must-provide">What the host must provide</a>), and
 the second one is checked again against the first.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-semver 0.12.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-semver 0.13.0</span></footer>
 </div>
 </body>
 </html>

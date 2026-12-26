@@ -29,25 +29,8 @@ as they are.</p>
 <p>After the first publish, set the host to serve the branch. On GitHub: <em>Settings</em>, <em>Pages</em>, <em>Deploy from a branch</em>.</p>
 <p><strong>On GitHub's free plans a site published from a private repository is public.</strong> Publish only what anyone may read.</p>
 <h2 id="in-ci">In CI</h2>
-<p>git-docs ships one <a href="../../git-cicd/README.html">git-cicd</a> job in <code>.vendored/pkg/git-docs/jobs.json</code>:</p>
-<table>
-<thead>
-<tr>
-<td>Job</td>
-<td>When</td>
-<td>Secret</td>
-<td>What it runs</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>publish-docs</code></td>
-<td>a change lands on <code>main</code>; by hand</td>
-<td><code>CICD_WRITE_TOKEN</code></td>
-<td><code>git-docs publish</code>, after a setup that installs <code>markdown</code></td>
-</tr>
-</tbody>
-</table>
+<p>git-docs ships one <a href="../../git-cicd/README.html">git-cicd</a> job in <code>.vendored/pkg/git-docs/jobs.json</code>, <code>publish-docs</code>. It runs
+<code>git-docs publish</code> when a change lands on <code>main</code>, after a setup that installs <code>markdown</code>.</p>
 <p>Take it in <code>.vendored/configs/git-cicd.json</code>:</p>
 <pre><code class="language-json">&quot;include&quot;: [{
   &quot;path&quot;: &quot;.vendored/pkg/git-docs/jobs.json&quot;,
@@ -97,7 +80,7 @@ GitHub is named outside it.</p>
 <p>A repository on a host without an adapter gets GitHub's form of both.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-docs 0.2.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-docs 0.3.0</span></footer>
 </div>
 </body>
 </html>

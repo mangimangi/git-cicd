@@ -37,27 +37,10 @@ ships no checks of its own.</p>
 </code></pre>
 <p>This adds the tool under <code>.vendored/pkg/git-cicd/</code> and, when there is none, the config
 <code>.vendored/configs/git-cicd.json</code>. <a href="docs/installing.html">Installing</a> says what lands where and how updates arrive.</p>
-<h2 id="the-smallest-config">The smallest config</h2>
-<p>One job, in <code>.vendored/configs/git-cicd.json</code>:</p>
-<pre><code class="language-json">{
-  &quot;jobs&quot;: {
-    &quot;test&quot;: {
-      &quot;on&quot;: [&quot;open&quot;],
-      &quot;branches&quot;: [&quot;main&quot;],
-      &quot;steps&quot;: [&quot;ci/test.sh&quot;]
-    }
-  }
-}
-</code></pre>
-<p>On a pull request into <code>main</code> the job <code>test</code> runs <code>ci/test.sh</code>, an executable file of the repository; exit 0 passes.</p>
-<h2 id="the-first-run">The first run</h2>
-<pre><code class="language-bash">.vendored/pkg/git-cicd/git-cicd validate          # the config, every error on its own line
-.vendored/pkg/git-cicd/git-cicd generate          # writes .github/workflows/git-cicd-*.yml
-git add .vendored .github ci &amp;&amp; git commit -m &quot;install git-cicd&quot;
-.vendored/pkg/git-cicd/git-cicd check --setup     # runs the needed jobs here, as CI does
-</code></pre>
-<p>Push the branch and open the pull request: its run posts the verdict on the commit. Then require the status
-<code>Verdict / git-cicd:verdict</code> on <code>main</code> in the host's branch protection.</p>
+<h2 id="getting-started">Getting started</h2>
+<p><a href="docs/getting-started.html">Getting started</a> has the smallest config, one job, and a first run with what it prints. Then
+push the branch, open the pull request, and require the status <code>Verdict / git-cicd:verdict</code> on <code>main</code> in the host's
+branch protection.</p>
 <h2 id="reference">Reference</h2>
 <table>
 <thead>
@@ -67,6 +50,10 @@ git add .vendored .github ci &amp;&amp; git commit -m &quot;install git-cicd&quo
 </tr>
 </thead>
 <tbody>
+<tr>
+<td><a href="docs/getting-started.html">Getting started</a></td>
+<td>the smallest config and a first run</td>
+</tr>
 <tr>
 <td><a href="docs/config.html">The config</a></td>
 <td>an example, where the reference of its fields is, and files that need no job</td>
@@ -89,7 +76,7 @@ git add .vendored .github ci &amp;&amp; git commit -m &quot;install git-cicd&quo
 </tr>
 <tr>
 <td><a href="docs/when-a-job-runs.html">When a job runs</a></td>
-<td>how a change decides which jobs are needed</td>
+<td>why a change needs the jobs it does</td>
 </tr>
 <tr>
 <td><a href="docs/scripts.html">What a script is given</a></td>
@@ -113,15 +100,11 @@ git add .vendored .github ci &amp;&amp; git commit -m &quot;install git-cicd&quo
 </tr>
 <tr>
 <td><a href="docs/check-locally.html">Checking locally</a></td>
-<td><code>git-cicd check</code>, its options, and checking only what changed since a commit that passed</td>
+<td><code>git-cicd check</code>, and checking only what changed since a commit that passed</td>
 </tr>
 <tr>
 <td><a href="docs/workspace.html">A workspace</a></td>
 <td>checking the hosts of many repositories</td>
-</tr>
-<tr>
-<td><a href="docs/host-facts.html">Reading GitHub's settings</a></td>
-<td>how each host fact is read, and the token it needs</td>
 </tr>
 <tr>
 <td><a href="docs/platforms.html">Where GitHub is assumed</a></td>
@@ -131,19 +114,16 @@ git add .vendored .github ci &amp;&amp; git commit -m &quot;install git-cicd&quo
 <td><a href="docs/installing.html">Installing</a></td>
 <td>what lands where, updates, what the host must provide</td>
 </tr>
-<tr>
-<td><a href="docs/cli.html">Commands</a></td>
-<td>the <code>--help</code> of every command</td>
-</tr>
 </tbody>
 </table>
-<p>The config's fields are in one place, <a href="index.html#git-cicd-json">its schema</a>. The same pages, with that schema as tables
-and the shipped job, are the documentation site on the branch
+<p>The config's fields are in one place, <a href="index.html#git-cicd-json">its schema</a>. What the tool does is in the tool: <code>--help</code>
+for a command, and <code>git-cicd pages &lt;directory&gt;</code> for pages of its commands, the rules that decide a job, a report's
+outcomes and notes, and how each host fact is read. All of it is on the documentation site, on the branch
 <span><code>docs</code></span>, which <a href="../git-docs/README.html">git-docs</a> makes. Releases are in <span>CHANGELOG.md</span>.
 <span>AGENTS.md</span> says how to work on git-cicd itself.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.24.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.25.0</span></footer>
 </div>
 </body>
 </html>

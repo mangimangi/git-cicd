@@ -3,25 +3,25 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>git-docs/docs/cli.md - git- tools</title>
-<link rel="stylesheet" href="../../style.css">
+<title>git-docs commands - git- tools</title>
+<link rel="stylesheet" href="../style.css">
 </head>
 <body>
 <header class="bar">
-<a class="mark" href="../../index.html">git<span class="dash">-</span> tools</a>
+<a class="mark" href="../index.html">git<span class="dash">-</span> tools</a>
 <nav aria-label="Packages">
-<a href="../../git-cicd/index.html">git-cicd</a>
-<a href="../../git-vendored/index.html">git-vendored</a>
-<a href="../../git-semver/index.html">git-semver</a>
-<a href="../index.html" aria-current="page">git-docs</a>
+<a href="../git-cicd/index.html">git-cicd</a>
+<a href="../git-vendored/index.html">git-vendored</a>
+<a href="../git-semver/index.html">git-semver</a>
+<a href="../git-docs/index.html">git-docs</a>
 </nav>
 </header>
 <div class="wrap">
 <main>
 <article class="doc">
-<p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-docs</a> / docs/cli.md</p>
+<p class="crumb"><a href="../index.html">git- tools</a> / git-docs commands</p>
+<p class="sum">The --help of every command: options, files and exit status.</p>
 <h1 id="git-docs-commands">git-docs commands</h1>
-<p>Generated from each command's <code>--help</code> by <code>tests/test_cli_md.py</code>; do not edit. Regenerate from the package directory on Python 3.11: <code>CLI_MD_WRITE=1 python3 -m pytest tests/test_cli_md.py</code>.</p>
 <h2 id="git-docs">git-docs</h2>
 <pre><code class="language-text">usage: git-docs [-h] COMMAND ...
 
@@ -32,6 +32,7 @@ positional arguments:
   COMMAND
     build     write the site
     publish   build the site and push it to a branch of origin
+    pages     write git-docs's reference pages
 
 options:
   -h, --help  show this help message and exit
@@ -41,7 +42,7 @@ FILES
       the config, read and validated as a whole (--config names another)
   &lt;contract.json&gt;
       each contract the config names, and what it points at: config schemas,
-      jobs file, docs/cli.md, git-host.requires.json, documents
+      jobs file, help files, git-host.requires.json, documents
   VERSION
       beside each contract, when there: the package's version, one line
   &lt;steps&gt;
@@ -84,7 +85,7 @@ FILES
       the config, read and validated as a whole (--config names another)
   &lt;contract.json&gt;
       each contract the config names, and what it points at: config schemas,
-      jobs file, docs/cli.md, git-host.requires.json, documents
+      jobs file, help files, git-host.requires.json, documents
   VERSION
       beside each contract, when there: the package's version, one line
   &lt;steps&gt;
@@ -122,7 +123,7 @@ FILES
       the config, read and validated as a whole (--config names another)
   &lt;contract.json&gt;
       each contract the config names, and what it points at: config schemas,
-      jobs file, docs/cli.md, git-host.requires.json, documents
+      jobs file, help files, git-host.requires.json, documents
   VERSION
       beside each contract, when there: the package's version, one line
   &lt;steps&gt;
@@ -145,9 +146,30 @@ EXIT STATUS
      (one error per line), markdown is not installed, or the command line is
      wrong
 </code></pre>
+<h2 id="git-docs-pages">git-docs pages</h2>
+<pre><code class="language-text">usage: git-docs pages [-h] DIRECTORY
+
+Write a page of git-docs's commands. The pages are Markdown, in the form the
+steps of git-docs take. The same input gives the same bytes.
+
+positional arguments:
+  DIRECTORY
+
+options:
+  -h, --help  show this help message and exit
+
+FILES
+  DIRECTORY
+      written: &lt;slug&gt;.md for each page, made when it is not there; a page of
+      the same name is replaced
+
+EXIT STATUS
+  0  the pages were written
+  2  they cannot be written, or the command line is wrong
+</code></pre>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-docs 0.2.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git- tools</span></footer>
 </div>
 </body>
 </html>

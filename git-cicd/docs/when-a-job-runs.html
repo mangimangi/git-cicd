@@ -23,115 +23,30 @@
 <h1 id="when-a-job-runs">When a job runs</h1>
 <p>Every decision has a reason, and the report shows it. "Not needed" only happens on purpose: when git-cicd cannot tell
 what changed, every job is needed.</p>
-<h2 id="the-triggers">The triggers</h2>
-<p>A job names its <a href="../index.html#git-cicd-json.trigger">triggers</a> in <code>on</code>; it can also be started by hand.</p>
-<table>
-<thead>
-<tr>
-<td>Trigger</td>
-<td>Which jobs are needed</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>open</code></td>
-<td>those whose <code>branches</code> match the pull request's target and which the change affects</td>
-</tr>
-<tr>
-<td><code>merge</code></td>
-<td>those whose <code>branches</code> match the branch and which the change affects</td>
-</tr>
-<tr>
-<td><code>cron</code></td>
-<td>those with the schedule that fired; what changed does not matter</td>
-</tr>
-<tr>
-<td>by hand</td>
-<td>the one started, if its <code>branches</code> match the branch and the person <a href="start.html#who-may-start-one">may start it</a></td>
-</tr>
-</tbody>
-</table>
+<p><strong>The rules are written by the tool that applies them.</strong> <code>git-cicd pages &lt;directory&gt;</code> writes them, in the order they are
+asked, to <code>git-cicd-rules.md</code>; the <span>documentation site</span> shows the same page. This one
+says why they are so, and what follows for a config.</p>
+<h2 id="why-a-job-runs-that-did-not-seem-concerned">Why a job runs that did not seem concerned</h2>
 <ul>
-<li>On <code>cron</code> a branch that does not exist fails the run, naming the branch.</li>
-<li>A manual run that is refused fails its verdict with the reason. It is never silent.</li>
-<li>A push that deletes a branch runs nothing. For one that creates a branch there is nothing to compare with, so every
-  <code>merge</code> job of the branch is needed.</li>
+<li><strong>A file no job claims makes every job needed.</strong> Nothing says that it does not matter. Name it in a job's <code>paths</code>, or in
+  <code>needs_nothing</code>.</li>
+<li><strong>A job's <code>paths</code> win over <code>needs_nothing</code>.</strong> A file in both is a contradiction: one list says the job reads the file, the
+  other that no job does. The job runs, since a check that was silently left out is worse than one too many, and
+  <a href="config.html#files-that-need-no-job"><code>validate</code> refuses such a config</a>. For a job without <code>paths</code>, <code>needs_nothing</code> is the
+  only statement: git-cicd cannot know what a script opens.</li>
+<li><strong>A job runs when its own script changed</strong>, whatever its <code>paths</code> say, or a change to a check could merge unchecked.</li>
 </ul>
-<h2 id="what-affects-a-job">What affects a job</h2>
-<p>The changed files are <code>git diff --name-only --no-renames BASE...HEAD</code>: what the branch changed since it left its base.
-Both paths of a rename count. Rules are tried in this order, and the first that holds is the reason given:</p>
-<ol>
-<li><strong>The config changed</strong>: every job.</li>
-<li><a id="scripts-and-included-files"></a><strong>A script or included file changed</strong>: the jobs that name the setup or step
-   file, or that are <a href="include.html">taken from the file</a>.</li>
-<li><strong>A changed file is in no job's <code>paths</code></strong> and not in <code>needs_nothing</code>: every job, because nothing says the file does
-   not matter.</li>
-<li><strong>A changed file matches the job's <code>paths</code></strong>, also when <code>needs_nothing</code> matches the file too, or the job has no
-   <code>paths</code> and the file is not in <code>needs_nothing</code>.</li>
-</ol>
-<p>A change that cannot be computed, or is empty, affects every job. The trigger and <code>branches</code> always bind.</p>
-<p>A file in <code>needs_nothing</code> makes a job needed only by rule 1 or 2, or when the job's own <code>paths</code> match it. The config then
-contradicts itself: one list says the job reads the file, the other that no job does. The job runs, no other job does for
-that file, and the reason says so:</p>
-<pre><code class="language-text">  docs: needed (1 changed file matches paths and also needs_nothing: the job's paths win)
-</code></pre>
-<p><a href="config.html#files-that-need-no-job"><code>validate</code> refuses such a config</a>; a run does not. For a job without <code>paths</code>,
-<code>needs_nothing</code> is the only statement: git-cicd cannot know what a script opens.</p>
-<h2 id="example-a-pull-request-that-updates-a-tool">Example: a pull request that updates a tool</h2>
+<h2 id="keeping-an-update-quiet">Keeping an update quiet</h2>
 <p>An update of a vendored tool changes files under <code>.vendored/</code>, among them its <code>jobs.json</code>, and perhaps the generated
-workflows. With this config:</p>
-<pre><code class="language-json">{
-  &quot;include&quot;: [
-    {&quot;path&quot;: &quot;.vendored/pkg/git-semver/jobs.json&quot;,
-     &quot;jobs&quot;: {&quot;check-version&quot;: {&quot;secrets&quot;: [&quot;CICD_WRITE_TOKEN&quot;]}, &quot;release&quot;: {}}}
-  ],
-  &quot;jobs&quot;: {
-    &quot;check-vendored&quot;: {&quot;on&quot;: [&quot;open&quot;], &quot;branches&quot;: [&quot;**&quot;],
-                       &quot;paths&quot;: [&quot;.vendored/**&quot;, &quot;.github/workflows/git-cicd-*.yml&quot;],
-                       &quot;steps&quot;: [&quot;.vendored/check&quot;]},
-    &quot;test&quot;: {&quot;on&quot;: [&quot;open&quot;], &quot;branches&quot;: [&quot;**&quot;], &quot;paths&quot;: [&quot;src/**&quot;, &quot;tests/**&quot;],
-             &quot;steps&quot;: [&quot;ci/test.sh&quot;]}
-  },
-  &quot;needs_nothing&quot;: [&quot;*.md&quot;, &quot;docs/**&quot;]
-}
-</code></pre>
-<p>a pull request into <code>main</code> that updates git-semver decides:</p>
-<table>
-<thead>
-<tr>
-<td>Job</td>
-<td>Needed</td>
-<td>Why</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>check-vendored</code></td>
-<td>yes</td>
-<td>its <code>paths</code> match the files under <code>.vendored/</code></td>
-</tr>
-<tr>
-<td><code>check-version</code></td>
-<td>yes</td>
-<td>its script changed</td>
-</tr>
-<tr>
-<td><code>release</code></td>
-<td>no</td>
-<td>it is a <code>merge</code> job</td>
-</tr>
-<tr>
-<td><code>test</code></td>
-<td>no</td>
-<td>no changed file matches its <code>paths</code></td>
-</tr>
-</tbody>
-</table>
-<p>It stays this quiet because some job's <code>paths</code> cover <code>.vendored/**</code> and the generated workflows, and every other job
-has <code>paths</code>. Without the first, rule 3 runs every job.</p>
+workflows. It needs few jobs when some job's <code>paths</code> cover <code>.vendored/**</code> and <code>.github/workflows/git-cicd-*.yml</code>, as a
+job that runs <code>.vendored/check</code> does, and every other job has <code>paths</code>. Without the first, those files are in no job's
+<code>paths</code>, and every job is needed.</p>
+<h2 id="pushes-that-create-or-delete-a-branch">Pushes that create or delete a branch</h2>
+<p>A push that deletes a branch runs nothing. For one that creates a branch there is nothing to compare with, so every
+<code>merge</code> job of the branch is needed.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.24.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.25.0</span></footer>
 </div>
 </body>
 </html>

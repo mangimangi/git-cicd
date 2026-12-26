@@ -3,25 +3,25 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>git-vendored/docs/cli.md - git- tools</title>
-<link rel="stylesheet" href="../../style.css">
+<title>git-vendored commands - git- tools</title>
+<link rel="stylesheet" href="../style.css">
 </head>
 <body>
 <header class="bar">
-<a class="mark" href="../../index.html">git<span class="dash">-</span> tools</a>
+<a class="mark" href="../index.html">git<span class="dash">-</span> tools</a>
 <nav aria-label="Packages">
-<a href="../../git-cicd/index.html">git-cicd</a>
-<a href="../index.html" aria-current="page">git-vendored</a>
-<a href="../../git-semver/index.html">git-semver</a>
-<a href="../../git-docs/index.html">git-docs</a>
+<a href="../git-cicd/index.html">git-cicd</a>
+<a href="../git-vendored/index.html">git-vendored</a>
+<a href="../git-semver/index.html">git-semver</a>
+<a href="../git-docs/index.html">git-docs</a>
 </nav>
 </header>
 <div class="wrap">
 <main>
 <article class="doc">
-<p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-vendored</a> / docs/cli.md</p>
+<p class="crumb"><a href="../index.html">git- tools</a> / git-vendored commands</p>
+<p class="sum">The --help of every command: options, files and exit status.</p>
 <h1 id="git-vendored-commands">git-vendored commands</h1>
-<p>Generated from each command's <code>--help</code> by <code>tests/test_cli_md.py</code>; do not edit. Regenerate from the package directory on Python 3.11: <code>CLI_MD_WRITE=1 python3 -m pytest tests/test_cli_md.py</code>.</p>
 <h2 id="install">install</h2>
 <pre><code class="language-text">usage: install [-h] [--version VERSION] [--force] [--pr] [--name NAME]
                [--list] [--private] [--allow-workflow-token]
@@ -138,10 +138,15 @@ EXIT STATUS
 </code></pre>
 <h2 id="audit">audit</h2>
 <pre><code class="language-text">usage: audit [-h]
+       audit pages DIRECTORY
 
 Check each installed vendor's config against the schema it installed:
 required fields, unknown fields, a field in the wrong vendor's config, and
 basic types. Advisory: warnings do not fail. Run from the repository's root.
+
+With pages, write a page of git-vendored's commands instead. The pages are
+Markdown, in the form the steps of git-docs take. The same input gives the same
+bytes.
 
 options:
   -h, --help  show this help message and exit
@@ -151,11 +156,15 @@ FILES
       each installed vendor's config schema, a JSON Schema
   .vendored/configs/&lt;vendor&gt;.json
       each vendor's config, checked against its schema
+  DIRECTORY
+      pages: written, &lt;slug&gt;.md for each page, made when it is not there; a
+      page of the same name is replaced
 
 EXIT STATUS
-  0  no errors (warnings are OK)
+  0  no errors (warnings are OK), or the pages were written
   1  errors: a required field missing, a type mismatch, or a schema that is
      not a JSON Schema
+  2  pages: no directory is given, or the pages cannot be written
 </code></pre>
 <h2 id="update-vendored-workspace">update-vendored-workspace</h2>
 <pre><code class="language-text">Start update-vendored in every repository of a workspace that needs it.
@@ -243,7 +252,7 @@ EXIT STATUS
 </code></pre>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-vendored 0.13.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git- tools</span></footer>
 </div>
 </body>
 </html>

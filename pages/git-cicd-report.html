@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Outcomes and notes of a report - git- tools</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="../git-cicd/index.html">git-cicd</a>
+<a href="../git-vendored/index.html">git-vendored</a>
+<a href="../git-semver/index.html">git-semver</a>
+<a href="../git-docs/index.html">git-docs</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../index.html">git- tools</a> / Outcomes and notes of a report</p>
+<p class="sum">What a report says of a job, every note it can carry, and the result as JSON.</p>
+<h1 id="outcomes-and-notes-of-a-report">Outcomes and notes of a report</h1>
+<h2 id="the-outcome-of-a-job">The outcome of a job</h2>
+<table>
+<thead>
+<tr>
+<td>Outcome</td>
+<td>Meaning</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>passed</code></td>
+<td>Its setup, where it ran, and every step exited 0.</td>
+</tr>
+<tr>
+<td><code>failed</code></td>
+<td>A step exited with another status, or could not be started; the steps after it did not run. The row names the step and its status. The verdict fails, unless the job has <code>"blocking": false</code>.</td>
+</tr>
+<tr>
+<td><code>could not run</code></td>
+<td>Its setup failed, or there is no result of it. It counts as a failure.</td>
+</tr>
+<tr>
+<td><code>not run locally</code></td>
+<td><code>git-cicd check</code> left it out: the job is the runner's (<code>"local": false</code>), or a secret it declares, and does not list in <code>secrets_optional_locally</code>, is not set. It is neither a pass nor a failure, but the verdict fails when <code>--job</code> named the job.</td>
+</tr>
+<tr>
+<td><code>not needed</code></td>
+<td>The rules decided so; the row gives the reason.</td>
+</tr>
+</tbody>
+</table>
+<p>Beside it stand the reason, and <code>(non-blocking)</code> for a job whose failure does not fail the verdict.</p>
+<h2 id="the-notes">The notes</h2>
+<p>In the order they are printed. <code>&lt;...&gt;</code> is filled in.</p>
+<table>
+<thead>
+<tr>
+<td>Note</td>
+<td>When</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>&lt;option&gt;: &lt;why&gt;, so every job for target &lt;target&gt; was needed and this verdict is not the runner's</code></td>
+<td><code>check</code> was given a <code>--base</code> or <code>--head</code> that cannot be compared, such as one that is not a commit here.</td>
+</tr>
+<tr>
+<td><code>&lt;option&gt;: &lt;base&gt; is not an ancestor of the head, so this verdict covers the changes from their common ancestor &lt;ancestor&gt;&lt;to_head&gt; and is not the runner's for target &lt;target&gt;</code></td>
+<td><code>check --base</code> named a commit the head does not come from, as after a rebase.</td>
+</tr>
+<tr>
+<td><code>&lt;option&gt;: this verdict covers only the changes from &lt;base&gt;&lt;to_head&gt;, so it is not the runner's for target &lt;target&gt;</code></td>
+<td><code>check</code> was given another <code>--base</code> or <code>--head</code> than the default.</td>
+</tr>
+<tr>
+<td><code>--any-target: branches were not applied, so this verdict is not the runner's for target &lt;target&gt;</code></td>
+<td><code>check --any-target</code>.</td>
+</tr>
+<tr>
+<td><code>--force: branches and paths were not applied, so this verdict is not the one the runner would compute</code></td>
+<td><code>check --force</code>.</td>
+</tr>
+<tr>
+<td><code>not run locally, the job is the runner's: &lt;jobs&gt;</code></td>
+<td><code>check</code> left out needed jobs that have <code>"local": false</code>.</td>
+</tr>
+<tr>
+<td><code>not run locally, a declared secret is not set: &lt;jobs&gt;</code></td>
+<td><code>check</code> left out needed jobs that lack a secret, named beside each.</td>
+</tr>
+<tr>
+<td><code>run without a secret that is optional locally: &lt;jobs&gt;</code></td>
+<td><code>check</code> ran jobs without a secret they list in <code>secrets_optional_locally</code>.</td>
+</tr>
+<tr>
+<td><code>ignored input &lt;input&gt; (job &lt;job&gt; does not declare it)</code></td>
+<td>A manual run was given a value for an input the job does not have.</td>
+</tr>
+<tr>
+<td><code>workflows match config</code></td>
+<td>Always, when the generated workflows are what the config gives.</td>
+</tr>
+<tr>
+<td><code>workflows do not match config: run &lt;command&gt;</code></td>
+<td>One is missing, differs or is left over. The verdict fails.</td>
+</tr>
+<tr>
+<td><code>declared secret &lt;secret&gt; is not set</code></td>
+<td>Under a job, or in its row when it failed: it declares the secret, and ran without it.</td>
+</tr>
+<tr>
+<td><code>setup skipped (pass --setup to run it)</code></td>
+<td>Under a job that <code>check</code> ran without its setup.</td>
+</tr>
+</tbody>
+</table>
+<p><code>&lt;option&gt;</code> is <code>--base</code>, <code>--head</code> or both; <code>&lt;to_head&gt;</code> is there when <code>--head</code> is given.</p>
+<h2 id="the-result-for-a-program">The result for a program</h2>
+<p><code>git-cicd check --result PATH</code> writes the same as JSON. A caller may rely on every field, and on the words of <code>verdict</code> and <code>outcome</code>; fields may be added. The texts (<code>line</code>, <code>notes</code>, <code>reason</code>, <code>not_run_reason</code>) are for people, and their wording may change.</p>
+<table>
+<thead>
+<tr>
+<td>Field</td>
+<td>What it holds</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>verdict</code></td>
+<td><code>passed</code> or <code>failed</code></td>
+</tr>
+<tr>
+<td><code>line</code></td>
+<td>the verdict's line, the last one the check prints</td>
+</tr>
+<tr>
+<td><code>target</code></td>
+<td>the target branch</td>
+</tr>
+<tr>
+<td><code>base</code></td>
+<td>the base commit in full; <code>null</code> when what was given is no commit</td>
+</tr>
+<tr>
+<td><code>head</code></td>
+<td>the head commit, as <code>base</code></td>
+</tr>
+<tr>
+<td><code>notes</code></td>
+<td>the notes of the report, as printed; empty for a check like the runner's</td>
+</tr>
+<tr>
+<td><code>jobs</code></td>
+<td>every declared job, in the config's order</td>
+</tr>
+</tbody>
+</table>
+<p>Each of <code>jobs</code>:</p>
+<table>
+<thead>
+<tr>
+<td>Field</td>
+<td>What it holds</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>name</code></td>
+<td>its name in the config</td>
+</tr>
+<tr>
+<td><code>needed</code></td>
+<td>whether the change needs it</td>
+</tr>
+<tr>
+<td><code>reason</code></td>
+<td>why, or why not</td>
+</tr>
+<tr>
+<td><code>outcome</code></td>
+<td>one of the outcomes above; <code>could not run</code> is given as <code>failed</code></td>
+</tr>
+<tr>
+<td><code>blocking</code></td>
+<td><code>false</code>: its failure does not fail the verdict</td>
+</tr>
+<tr>
+<td><code>seconds</code></td>
+<td>how long it took; <code>null</code> when it did not run</td>
+</tr>
+<tr>
+<td><code>not_run_reason</code></td>
+<td>why it was not run; only with <code>not run locally</code></td>
+</tr>
+</tbody>
+</table>
+</article>
+</main>
+<footer><span>Built by git-docs build from contract.json</span><span>git- tools</span></footer>
+</div>
+</body>
+</html>

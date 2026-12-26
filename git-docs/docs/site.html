@@ -87,12 +87,20 @@ description: &lt;a few words&gt;
 ---
 </code></pre>
 <p>A step that fails, or a page without these lines, fails the build.</p>
+<p><strong>A tool can write its own reference</strong>, from its own source, so nothing about it is written twice. The four tools here each
+have a command <code>pages &lt;directory&gt;</code> that writes their commands in this form, and <code>git-cicd jobs-page &lt;jobs file&gt;
+&lt;directory&gt;</code> writes the jobs of a file:</p>
+<pre><code class="language-json">&quot;steps&quot;: [
+  [&quot;.vendored/pkg/git-cicd/git-cicd&quot;, &quot;pages&quot;],
+  [&quot;.vendored/pkg/git-cicd/git-cicd&quot;, &quot;jobs-page&quot;, &quot;my-tool/jobs.json&quot;]
+]
+</code></pre>
 <h2 id="the-fonts">The fonts</h2>
 <p>The site carries Bricolage Grotesque, IBM Plex Sans and IBM Plex Mono, each with its licence (SIL Open Font License
 1.1). <span>SOURCES.md</span> says where each file is from.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-docs 0.2.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-docs 0.3.0</span></footer>
 </div>
 </body>
 </html>

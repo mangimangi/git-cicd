@@ -51,24 +51,22 @@ allowed values and meaning, a <a href="../index.html#git-cicd-json.job">job's</a
 <a href="workflows.html#runner-jobs">runner jobs</a>, <a href="start.html#who-may-start-one">who may start a job</a>.</p>
 <h2 id="files-that-need-no-job">Files that need no job</h2>
 <p>A pattern of <code>needs_nothing</code> must not match a file that a job's <code>paths</code> match. <code>git-cicd validate</code> refuses a config where
-a tracked file (<code>git ls-files</code>) matches both, with one error for each such job, also one
-<a href="include.html">taken from a file</a>, with the <code>paths</code> it has here:</p>
-<pre><code class="language-text">job docs: 2 tracked files match both needs_nothing (&quot;docs/**&quot;) and the job's paths (&quot;docs/*.md&quot;): docs/config.md, docs/start.md; narrow one of the two
-</code></pre>
+a tracked file (<code>git ls-files</code>) matches both, with one error for each such job that names the patterns and the files. A job
+<a href="include.html">taken from a file</a> counts with the <code>paths</code> it has here.</p>
 <ul>
 <li><strong>To fix it, narrow one of the two patterns</strong>: <code>needs_nothing</code> when the job does read the file, the job's <code>paths</code> when
   it does not.</li>
 <li><strong><code>paths: ["**"]</code> beside any <code>needs_nothing</code></strong> is the plain case. Drop <code>paths</code>: a job without it is affected by any
   change outside <code>needs_nothing</code>, which decides the same for that job. The other jobs may run more often: a file that only
-  <code>**</code> covered is then <a href="when-a-job-runs.html#what-affects-a-job">in no job's <code>paths</code></a>.</li>
+  <code>**</code> covered is then <a href="when-a-job-runs.html">in no job's <code>paths</code></a>.</li>
 </ul>
 <p>Only <code>validate</code> lists files, once the rest of the config is valid. No other command refuses a config for this, so adding a
-file never stops a run: the job whose <code>paths</code> match it <a href="when-a-job-runs.html#what-affects-a-job">is needed</a>.</p>
+file never stops a run: the job whose <code>paths</code> match it <a href="when-a-job-runs.html">is needed</a>.</p>
 <h2 id="the-order-of-jobs">The order of jobs</h2>
 <p>Jobs have no order between them: if order matters, it is steps in one job.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.24.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.25.0</span></footer>
 </div>
 </body>
 </html>

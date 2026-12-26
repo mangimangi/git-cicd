@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The facts read from github.com - git- tools</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="../git-cicd/index.html">git-cicd</a>
+<a href="../git-vendored/index.html">git-vendored</a>
+<a href="../git-semver/index.html">git-semver</a>
+<a href="../git-docs/index.html">git-docs</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../index.html">git- tools</a> / The facts read from github.com</p>
+<p class="sum">What git-cicd workspace check reads of each fact, and the permission its token needs.</p>
+<h1 id="the-facts-read-from-githubcom">The facts read from github.com</h1>
+<p>Each fact is read with requests to the REST API, and one fixed GraphQL query for
+the merge settings, which REST leaves out for a read-only token. Nothing is
+changed. The merge settings need a token even for a public repository.</p>
+<p>The permissions are a fine-grained token's repository permissions. A classic
+token needs <code>repo</code>, and an administrator's for the facts marked Administration.
+A fact the token may not read, or that GitHub does not answer, is <em>unknown</em>, with
+the reason and the permission needed.</p>
+<p>Every active rule GitHub has for a branch or tag pattern counts: classic branch
+protection and rulesets, the organization's too. A ruleset applies when its
+conditions name the pattern itself, all branches or the default branch, or match
+a plain name, and do not exclude it. The strictest rule is reported.</p>
+<table>
+<thead>
+<tr>
+<td>Fact</td>
+<td>What it says</td>
+<td>What is read</td>
+<td>Permission the token needs</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>repository.visibility</code></td>
+<td>public or private</td>
+<td>The repository. GitHub's <code>internal</code> is reported as <code>private</code>.</td>
+<td>Metadata: read</td>
+</tr>
+<tr>
+<td><code>merge.methods</code></td>
+<td>the set of merge methods allowed</td>
+<td>The merge settings: which of the three buttons are allowed.</td>
+<td>Metadata: read</td>
+</tr>
+<tr>
+<td><code>merge.delete_source_branch</code></td>
+<td>the source branch is deleted when a change request merges</td>
+<td>The merge settings: "Automatically delete head branches".</td>
+<td>Metadata: read</td>
+</tr>
+<tr>
+<td><code>merge.auto_merge_allowed</code></td>
+<td>a change request may be set to merge itself once it can</td>
+<td>The merge settings: "Allow auto-merge".</td>
+<td>Metadata: read</td>
+</tr>
+<tr>
+<td><code>branch.change_request_required</code></td>
+<td>changes arrive only by a reviewed request, not a direct push</td>
+<td>Branch protection and rulesets: required if any rule requires a pull request, not required without one.</td>
+<td>Administration: read</td>
+</tr>
+<tr>
+<td><code>branch.required_statuses</code></td>
+<td>the statuses that must pass before a merge</td>
+<td>Branch protection and rulesets: the required status checks of all rules together, none without a rule.</td>
+<td>Administration: read</td>
+</tr>
+<tr>
+<td><code>branch.up_to_date_before_merge</code></td>
+<td>the source must hold the branch's latest commit to merge</td>
+<td>Branch protection and rulesets: required if any rule requires it, not required without one.</td>
+<td>Administration: read</td>
+</tr>
+<tr>
+<td><code>branch.required_approvals</code></td>
+<td>the number of approving reviews required</td>
+<td>Branch protection and rulesets: the highest number of any rule, 0 without one.</td>
+<td>Administration: read</td>
+</tr>
+<tr>
+<td><code>branch.force_push</code></td>
+<td>force pushes are allowed</td>
+<td>Branch protection and rulesets: allowed only if no rule forbids it.</td>
+<td>Administration: read</td>
+</tr>
+<tr>
+<td><code>branch.deletion</code></td>
+<td>deleting the branch is allowed</td>
+<td>Branch protection and rulesets: allowed only if no rule forbids it.</td>
+<td>Administration: read</td>
+</tr>
+<tr>
+<td><code>branch.bypass</code></td>
+<td>who may bypass the branch's rules; [] means nobody</td>
+<td>Branch protection and the bypass actors of rulesets: everyone any rule lets bypass, nobody without one. From classic protection: <code>role:admin</code> unless administrators are included, and <code>user:&lt;login&gt;</code>, <code>team:&lt;slug&gt;</code> and <code>app:&lt;slug&gt;</code> for its allowances. From a ruleset: <code>role:admin</code>, <code>role:maintain</code>, <code>role:write</code>, <code>role:organization-admin</code>, <code>team:&lt;id&gt;</code>, <code>app:&lt;id&gt;</code> and <code>app:deploy-key</code>.</td>
+<td>Administration: read</td>
+</tr>
+<tr>
+<td><code>tag.protected</code></td>
+<td>whether creating, moving and deleting a matching tag is allowed</td>
+<td>Tag rulesets: the rule <code>creation</code> forbids create, <code>update</code> or <code>non_fast_forward</code> forbids move, <code>deletion</code> forbids delete. All are allowed without a rule.</td>
+<td>Metadata: read</td>
+</tr>
+<tr>
+<td><code>secret.present</code></td>
+<td>a secret of that name is available to the repository's CI</td>
+<td>The names of the repository's secrets and of those its organization shares with it. No value is ever read.</td>
+<td>Secrets: read</td>
+</tr>
+<tr>
+<td><code>ci.may_open_change_requests</code></td>
+<td>the CI runner's own token may open change requests</td>
+<td>The workflow permissions: "Allow GitHub Actions to create and approve pull requests".</td>
+<td>Administration: read</td>
+</tr>
+<tr>
+<td><code>ci.schedules_enabled</code></td>
+<td>scheduled CI runs are enabled</td>
+<td>The Actions settings and the workflows' states: Actions is enabled, and no workflow is disabled for inactivity, as GitHub does to a scheduled one after a long time without activity.</td>
+<td>Administration: read and Actions: read</td>
+</tr>
+</tbody>
+</table>
+</article>
+</main>
+<footer><span>Built by git-docs build from contract.json</span><span>git- tools</span></footer>
+</div>
+</body>
+</html>

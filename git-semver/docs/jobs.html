@@ -21,31 +21,10 @@
 <article class="doc">
 <p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-semver</a> / docs/jobs.md</p>
 <h1 id="the-jobs-it-ships">The jobs it ships</h1>
-<p><code>.vendored/pkg/git-semver/jobs.json</code> holds two <a href="../../git-cicd/README.html">git-cicd</a> jobs:</p>
-<table>
-<thead>
-<tr>
-<td>Job</td>
-<td>When</td>
-<td>Secret</td>
-<td>What it runs</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>check-version</code></td>
-<td>a pull request into <code>main</code>; not by hand</td>
-<td><code>CICD_WRITE_TOKEN</code></td>
-<td><a href="bumping.html#git-semver-check-bump"><code>git-semver check-bump</code></a></td>
-</tr>
-<tr>
-<td><code>release</code></td>
-<td>a change lands on <code>main</code>; by hand</td>
-<td>none</td>
-<td><a href="releasing.html"><code>git-semver release</code></a></td>
-</tr>
-</tbody>
-</table>
+<p><code>.vendored/pkg/git-semver/jobs.json</code> holds two <a href="../../git-cicd/README.html">git-cicd</a> jobs: <code>check-version</code>, which runs
+<a href="bumping.html#git-semver-check-bump"><code>git-semver check-bump</code></a> on a pull request, and <code>release</code>, which runs
+<a href="releasing.html"><code>git-semver release</code></a> when a change lands. The file is what says when each runs and with what; the
+<span>documentation site</span> shows it as a page, which <code>git-cicd jobs-page</code> writes.</p>
 <p>Take them with an include line in <code>.vendored/configs/git-cicd.json</code>:</p>
 <pre><code class="language-json">&quot;include&quot;: [{
   &quot;path&quot;: &quot;.vendored/pkg/git-semver/jobs.json&quot;,
@@ -68,7 +47,7 @@
 </ul>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-semver 0.12.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-semver 0.13.0</span></footer>
 </div>
 </body>
 </html>

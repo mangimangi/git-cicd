@@ -26,34 +26,8 @@
 .vendored/pkg/git-cicd/git-cicd check             # afterwards
 </code></pre>
 <p><code>check</code> decides which jobs of the <code>open</code> trigger the change needs, runs them one after another, and prints the
-<a href="report.html">report</a> and verdict CI would give. Commit first: the change is what the branch's commits hold.</p>
-<h2 id="what-it-compares">What it compares</h2>
-<table>
-<thead>
-<tr>
-<td>Option</td>
-<td>Default</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>--target</code></td>
-<td><code>CICD_TARGET_BRANCH</code> when set, else the upstream's branch (unless it is the branch's own copy), else the remote's default branch, else <code>main</code></td>
-</tr>
-<tr>
-<td><code>--source</code></td>
-<td>the current branch</td>
-</tr>
-<tr>
-<td><code>--base</code></td>
-<td><code>origin/&lt;target&gt;</code>, else <code>&lt;target&gt;</code></td>
-</tr>
-<tr>
-<td><code>--head</code></td>
-<td><code>HEAD</code></td>
-</tr>
-</tbody>
-</table>
+<a href="report.html">report</a> and verdict CI would give. Commit first: the change is what the branch's commits hold. <code>--setup</code> is off
+by default because setup installs things for real. <code>git-cicd check --help</code> has every option and exit status.</p>
 <p>The first line it prints is the target and where it came from. <strong>Name the target when the pull request does not go
 into the default branch</strong> (<code>--target plan/x</code>), or jobs meant for the default branch run.</p>
 <h2 id="checking-only-what-changed-since-a-commit-that-passed">Checking only what changed since a commit that passed</h2>
@@ -61,89 +35,30 @@ into the default branch</strong> (<code>--target plan/x</code>), or jobs meant f
 again. After a commit that passed, name it as the base:</p>
 <pre><code class="language-bash">.vendored/pkg/git-cicd/git-cicd check --base &lt;commit that passed&gt;
 </code></pre>
-<p>Each job is then decided from the diff from that commit to the head, by the same rules as ever
-(<a href="when-a-job-runs.html#what-affects-a-job">What affects a job</a>): its <code>paths</code>, and <code>needs_nothing</code>. For example, <code>test-api</code>
-has the <code>paths</code> <code>api/**</code>, <code>test-web</code> has <code>web/**</code>, <code>docs/**</code> is in <code>needs_nothing</code>, and the branch has changed both
-<code>api/</code> and <code>web/</code>, and passed.</p>
-<p>The next commit changes only a file under <code>docs/</code>. With the commit before it as the base, no job runs:</p>
-<pre><code class="language-text">  1 changed file
-  --base: this verdict covers only the changes from 9bd27aa, so it is not the runner's for target main
-  test-api: not needed (only needs_nothing files changed)
-  test-web: not needed (only needs_nothing files changed)
-...
-  --base: this verdict covers only the changes from 9bd27aa, so it is not the runner's for target main
-workflows match config
-PASSED - nothing was run: only needs_nothing files changed (run with --force to run them anyway)
-</code></pre>
-<p>The one after it changes only a file under <code>web/</code>. With the commit before it as the base, one job runs:</p>
-<pre><code class="language-text">  1 changed file
-  --base: this verdict covers only the changes from 01e4af2, so it is not the runner's for target main
-  test-api: not needed (no changed file matches paths)
-  test-web: needed (1 changed file matches paths)
-...
-  --base: this verdict covers only the changes from 01e4af2, so it is not the runner's for target main
-workflows match config
-PASSED - 1 of 2 jobs needed, 1 passed
-</code></pre>
-<p><strong>The base must be an ancestor of the head</strong>: otherwise, as after a rebase, the comparison starts at their common
-ancestor, so more may run than you meant and a change only the base had is not seen, and with a base that is not a commit
-here every job for the target is needed. The note says which:</p>
-<pre><code class="language-text">  2 changed files
-  --base: fe791af is not an ancestor of the head, so this verdict covers the changes from their common ancestor 59c238b and is not the runner's for target main
-</code></pre>
-<pre><code class="language-text">  changed files not known: base '9bd27aa' is not a commit in this repository
-  --base: base '9bd27aa' is not a commit in this repository, so every job for target main was needed and this verdict is not the runner's
-</code></pre>
-<p><strong>The base must be a commit whose own check ran and passed for the same target</strong>; a failure from before it is not seen.
-Which commits passed is the caller's to record.</p>
+<p>Each job is then decided from the diff from that commit to the head, <a href="when-a-job-runs.html">by the same rules as ever</a>. The
+report says that the verdict covers only those changes, so it is not the runner's.</p>
+<ul>
+<li><strong>The base must be an ancestor of the head.</strong> Otherwise, as after a rebase, the comparison starts at their common
+  ancestor, so more may run than you meant and a change only the base had is not seen. With a base that is not a commit
+  here every job for the target is needed. A note says which.</li>
+<li><strong>The base must be a commit whose own check ran and passed for the same target</strong>; a failure from before it is not seen.
+  Which commits passed is the caller's to record.</li>
+</ul>
 <p>git-cicd keeps no record of results. Which jobs it finds needed depends only on the tree, the base and the target, never
 on what ran on this machine before. That is what makes it, with the pull request's own base, the answer the runner gives.</p>
 <p>These jobs still run one after another here. To run a pull request's jobs side by side in CI, see
 <a href="what-a-run-costs.html#when-a-pull-request-is-slow">When a pull request is slow</a>.</p>
-<h2 id="options">Options</h2>
-<table>
-<thead>
-<tr>
-<td>Option</td>
-<td>What it does</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>--setup</code></td>
-<td>runs each job's setup first; off by default, because setup installs things for real</td>
-</tr>
-<tr>
-<td><code>--job NAME</code></td>
-<td>considers only this job; may repeat. It still runs only when the change needs it</td>
-</tr>
-<tr>
-<td><code>--any-target</code></td>
-<td>does not apply the jobs' <code>branches</code>; everything else is decided as usual</td>
-</tr>
-<tr>
-<td><code>--force</code></td>
-<td>runs the <code>open</code> jobs (or those named with <code>--job</code>) whatever their <code>branches</code> and <code>paths</code> say</td>
-</tr>
-<tr>
-<td><code>--result PATH</code></td>
-<td>also writes the result to <code>PATH</code> as JSON (<a href="#the-result-for-a-program">below</a>)</td>
-</tr>
-</tbody>
-</table>
-<p><code>--any-target</code>, <code>--force</code>, and a <code>--base</code> or <code>--head</code> other than the default say in the
-<a href="report.html#the-report">report</a> that the verdict is not the runner's. When no job runs, the last line says
-why and which option would run them.</p>
-<p><strong>A pull request into a branch no job names</strong> gets no verdict from the runner. This checks it as if it went into a branch
+<h2 id="a-branch-no-job-names">A branch no job names</h2>
+<p>A pull request into a branch no job names gets no verdict from the runner. This checks it as if it went into a branch
 the jobs name:</p>
 <pre><code class="language-bash">.vendored/pkg/git-cicd/git-cicd check --target plan/x --any-target --setup
 </code></pre>
+<p>When no job runs, the last line says why and which option would run them.</p>
 <h2 id="a-secret-that-is-not-set">A secret that is not set</h2>
-<p>A needed job that declares a secret which is not set here is <strong>not run</strong>, whatever the options. Its row and a line of
-the report name the secret, and the verdict does not fail for it, so a <code>PASSED</code> with such a line says nothing about
-that job: the runner runs it. Set the secret in the environment to run it here.</p>
-<p>A job named with <code>--job</code> that is not run for this reason does fail the verdict: it was asked for, and nothing was
-checked.</p>
+<p>A needed job that declares a secret which is not set here is <strong>not run</strong>, whatever the options. The report names the
+secret, and the verdict does not fail for it, so a <code>PASSED</code> with such a line says nothing about that job: the runner runs
+it. Set the secret in the environment to run it here. A job named with <code>--job</code> does fail the verdict then: it was asked
+for, and nothing was checked.</p>
 <p>A job that can do its work here without the secret says so in its config. This one clones a private repository: the
 runner needs the token for that, and your machine has its own access to git:</p>
 <pre><code class="language-json">&quot;contract&quot;: {
@@ -156,177 +71,20 @@ runner needs the token for that, and your machine has its own access to git:</p>
 ignores the field.</p>
 <h2 id="a-job-that-is-the-runners">A job that is the runner's</h2>
 <p>Some jobs ask about the pull request itself, not about the files: was the version raised against the branch that
-releases? A local check has no pull request, so such a job says that it is the runner's:</p>
-<pre><code class="language-json">&quot;check-version&quot;: {
-  &quot;on&quot;: [&quot;open&quot;], &quot;branches&quot;: [&quot;main&quot;],
-  &quot;steps&quot;: [[&quot;.vendored/pkg/git-semver/git-semver&quot;, &quot;check-bump&quot;]],
-  &quot;secrets&quot;: [&quot;CICD_WRITE_TOKEN&quot;],
-  &quot;local&quot;: false
-}
-</code></pre>
-<p><code>check</code> <strong>never runs it</strong>, whatever the options and the secrets that are set. When the change needs it, its row and a
-line of the report say so, and the verdict does not fail for it:</p>
-<pre><code class="language-text">git-cicd report: scratch at d434875 (the change under test; a version below is its owner's last release)
-  Test / scratch:test                       passed  0.0s
-    Test / scratch@0.1.0:test:test.sh  passed  0.0s
-  Check Version / git-semver:check-version  not run locally (the job is the runner's)
-  Release / git-semver:release              not needed (not an open job)
-  --any-target: branches were not applied, so this verdict is not the runner's for target plan/x
-  not run locally, the job is the runner's: check-version
-workflows match config
-PASSED - 2 of 3 jobs needed, 1 passed, 1 not run locally
-</code></pre>
-<p>Named with <code>--job</code> it does fail the verdict, like a job whose secret is not set. The runner ignores the field.</p>
+releases? A local check has no pull request, so such a job says that it is the runner's, with <code>"local": false</code>.
+git-semver's <code>check-version</code> is one.</p>
+<p><code>check</code> <strong>never runs it</strong>, whatever the options and the secrets that are set. When the change needs it the report says so,
+and the verdict does not fail for it, unless <code>--job</code> named it. The runner ignores the field.</p>
 <h2 id="the-result-for-a-program">The result for a program</h2>
 <p><code>--result PATH</code> writes what the check found as JSON, whenever it reaches a verdict: passed, failed or nothing run. What
-it prints and its exit status stay the same. A <code>PASSED</code> that is less than a full pass can be told from the file. This one
-is from <code>check --base &lt;commit&gt; --result result.json</code>, where one job lacked its secret:</p>
-<pre><code class="language-json">{
-  &quot;verdict&quot;: &quot;passed&quot;,
-  &quot;line&quot;: &quot;PASSED - 2 of 4 jobs needed, 1 passed, 1 not run locally&quot;,
-  &quot;target&quot;: &quot;main&quot;,
-  &quot;base&quot;: &quot;b851f2b37a28c688600e9fef72884499d24d504e&quot;,
-  &quot;head&quot;: &quot;75511b559d81b0d32a9b305b87eb9f7e06253505&quot;,
-  &quot;notes&quot;: [
-    &quot;--base: this verdict covers only the changes from b851f2b, so it is not the runner's for target main&quot;,
-    &quot;not run locally, a declared secret is not set: contract (CICD_READ_TOKEN)&quot;
-  ],
-  &quot;jobs&quot;: [
-    {
-      &quot;name&quot;: &quot;check-docs&quot;,
-      &quot;needed&quot;: false,
-      &quot;reason&quot;: &quot;no changed file matches paths&quot;,
-      &quot;outcome&quot;: &quot;not needed&quot;,
-      &quot;blocking&quot;: true,
-      &quot;seconds&quot;: null
-    },
-    {
-      &quot;name&quot;: &quot;test-api&quot;,
-      &quot;needed&quot;: true,
-      &quot;reason&quot;: &quot;1 changed file matches paths&quot;,
-      &quot;outcome&quot;: &quot;passed&quot;,
-      &quot;blocking&quot;: true,
-      &quot;seconds&quot;: 0.001
-    },
-    {
-      &quot;name&quot;: &quot;contract&quot;,
-      &quot;needed&quot;: true,
-      &quot;reason&quot;: &quot;1 changed file matches paths&quot;,
-      &quot;outcome&quot;: &quot;not run locally&quot;,
-      &quot;blocking&quot;: true,
-      &quot;seconds&quot;: null,
-      &quot;not_run_reason&quot;: &quot;declared secret CICD_READ_TOKEN is not set&quot;
-    },
-    {
-      &quot;name&quot;: &quot;test-web&quot;,
-      &quot;needed&quot;: false,
-      &quot;reason&quot;: &quot;no changed file matches paths&quot;,
-      &quot;outcome&quot;: &quot;not needed&quot;,
-      &quot;blocking&quot;: false,
-      &quot;seconds&quot;: null
-    }
-  ]
-}
-</code></pre>
-<table>
-<thead>
-<tr>
-<td>Field</td>
-<td>What it holds</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>verdict</code></td>
-<td><code>passed</code> or <code>failed</code></td>
-</tr>
-<tr>
-<td><code>line</code></td>
-<td>the verdict's line, the last one the check prints</td>
-</tr>
-<tr>
-<td><code>target</code></td>
-<td>the target branch</td>
-</tr>
-<tr>
-<td><code>base</code>, <code>head</code></td>
-<td>the commits compared, in full; <code>null</code> when what was given is not a commit</td>
-</tr>
-<tr>
-<td><code>notes</code></td>
-<td>the notes of the report, as printed: a <code>--base</code> or <code>--head</code> other than the default, <code>--any-target</code>, <code>--force</code>, a job not run locally, a job run without a secret. Empty for a check like the runner's</td>
-</tr>
-<tr>
-<td><code>jobs</code></td>
-<td>every declared job, in the config's order</td>
-</tr>
-</tbody>
-</table>
-<table>
-<thead>
-<tr>
-<td>Field of a job</td>
-<td>What it holds</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>name</code></td>
-<td>its name in the config</td>
-</tr>
-<tr>
-<td><code>needed</code>, <code>reason</code></td>
-<td>the decision, and why</td>
-</tr>
-<tr>
-<td><code>outcome</code></td>
-<td><code>passed</code>, <code>failed</code> (also a job that could not run, as when its setup failed), <code>not needed</code> or <code>not run locally</code></td>
-</tr>
-<tr>
-<td><code>not_run_reason</code></td>
-<td>why it was not run; only with <code>not run locally</code></td>
-</tr>
-<tr>
-<td><code>blocking</code></td>
-<td><code>false</code>: its failure does not fail the verdict</td>
-</tr>
-<tr>
-<td><code>seconds</code></td>
-<td>how long it took; <code>null</code> when it did not run</td>
-</tr>
-</tbody>
-</table>
-<p><strong>A caller may rely on every field above</strong> and on the words of <code>verdict</code> and <code>outcome</code>. Fields may be added; none is
-renamed or removed without a major version. The texts (<code>line</code>, <code>notes</code>, <code>reason</code>, <code>not_run_reason</code>) are for people, and
-their wording may change.</p>
+it prints and its exit status stay the same. A <code>PASSED</code> that is less than a full pass can be told from the file, by its
+notes and each job's outcome. <code>git-cicd pages &lt;directory&gt;</code> writes what each field holds, and which a caller may rely on,
+to <code>git-cicd-report.md</code>, a page of the <span>documentation site</span>.</p>
 <p>An exit status of 2 means there is no verdict: nothing is written, and a file from an earlier check is left as it was.
 <code>PATH</code>'s directory must exist.</p>
-<h2 id="exit-status">Exit status</h2>
-<table>
-<thead>
-<tr>
-<td>Code</td>
-<td>Meaning</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>0</td>
-<td>the verdict is <code>PASSED</code></td>
-</tr>
-<tr>
-<td>1</td>
-<td>the verdict is <code>FAILED</code></td>
-</tr>
-<tr>
-<td>2</td>
-<td>the config or the command line is wrong, the <code>--result</code> file cannot be written, or <a href="platforms.html#how-one-is-found">the runner's adapter cannot be used</a></td>
-</tr>
-</tbody>
-</table>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.24.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.25.0</span></footer>
 </div>
 </body>
 </html>

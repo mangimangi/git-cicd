@@ -3,25 +3,25 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>git-cicd/docs/cli.md - git- tools</title>
-<link rel="stylesheet" href="../../style.css">
+<title>git-cicd commands - git- tools</title>
+<link rel="stylesheet" href="../style.css">
 </head>
 <body>
 <header class="bar">
-<a class="mark" href="../../index.html">git<span class="dash">-</span> tools</a>
+<a class="mark" href="../index.html">git<span class="dash">-</span> tools</a>
 <nav aria-label="Packages">
-<a href="../index.html" aria-current="page">git-cicd</a>
-<a href="../../git-vendored/index.html">git-vendored</a>
-<a href="../../git-semver/index.html">git-semver</a>
-<a href="../../git-docs/index.html">git-docs</a>
+<a href="../git-cicd/index.html">git-cicd</a>
+<a href="../git-vendored/index.html">git-vendored</a>
+<a href="../git-semver/index.html">git-semver</a>
+<a href="../git-docs/index.html">git-docs</a>
 </nav>
 </header>
 <div class="wrap">
 <main>
 <article class="doc">
-<p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-cicd</a> / docs/cli.md</p>
+<p class="crumb"><a href="../index.html">git- tools</a> / git-cicd commands</p>
+<p class="sum">The --help of every command: options, files and exit status.</p>
 <h1 id="git-cicd-commands">git-cicd commands</h1>
-<p>Generated from each command's <code>--help</code> by <code>tests/test_cli_md.py</code>; do not edit. Regenerate from the package directory on Python 3.11: <code>CLI_MD_WRITE=1 python3 -m pytest tests/test_cli_md.py</code>.</p>
 <h2 id="git-cicd">git-cicd</h2>
 <pre><code class="language-text">usage: git-cicd [-h] COMMAND ...
 
@@ -29,42 +29,44 @@ Decide which jobs a change needs, run them, report.
 
 positional arguments:
   COMMAND
-    validate   load and validate the config, and refuse one where a tracked
-               file matches both needs_nothing and a job's paths
-    decide     decide which jobs a change needs
-    run-job    run one job: setup when asked, then its steps, without a shell;
-               exits 0 when it passed or is non-blocking (the report gives the
-               verdict), 1 when a blocking job failed or could not run
-    run-jobs   run every needed job that declares no secret and no permission
-               beyond its trigger's default, one after another, each with its
-               own result; none when the config's runner_jobs is per-job,
-               where each job runs in a runner job of its own
-    generate   write .github/workflows/git-cicd-&lt;trigger&gt;.yml (open, merge,
-               cron) and git-cicd-manual-&lt;job&gt;.yml for each job that allows
-               manual runs from the config, and remove every git-cicd workflow
-               it does not generate
-    verify     check that .github/workflows/git-cicd-&lt;trigger&gt;.yml (open,
-               merge, cron) and git-cicd-manual-&lt;job&gt;.yml for each job that
-               allows manual runs match what the config generates and no other
-               git-cicd workflow is there
-    report     one line per job with times, and one verdict
-    post-status
-               set the commit status Verdict / git-cicd:verdict, unless the
-               trigger is not open and an open pull request has the commit as
-               its head (its Open run sets it) (a step of the generated
-               workflows)
-    wait-turn  wait until no earlier merge or manual run on the branch is
-               queued or running (a step of the generated workflows)
-    read-role  read the role of the person who started a manual run
-               ($CICD_ACTOR), for decide (a step of the generated workflows)
-    check      decide, run the needed jobs one after another and report,
-               locally (no GitHub needed)
-    start      start a job's manual run in this repository or another
-    workspace  check or list the repositories a workspace manages (git-
-               cicd.workspace.json)
+    validate     load and validate the config, and refuse one where a tracked
+                 file matches both needs_nothing and a job's paths
+    decide       decide which jobs a change needs
+    run-job      run one job: setup when asked, then its steps, without a
+                 shell; exits 0 when it passed or is non-blocking (the report
+                 gives the verdict), 1 when a blocking job failed or could not
+                 run
+    run-jobs     run every needed job that declares no secret and no
+                 permission beyond its trigger's default, one after another,
+                 each with its own result; none when the config's runner_jobs
+                 is per-job, where each job runs in a runner job of its own
+    generate     write .github/workflows/git-cicd-&lt;trigger&gt;.yml (open, merge,
+                 cron) and git-cicd-manual-&lt;job&gt;.yml for each job that allows
+                 manual runs from the config, and remove every git-cicd
+                 workflow it does not generate
+    verify       check that .github/workflows/git-cicd-&lt;trigger&gt;.yml (open,
+                 merge, cron) and git-cicd-manual-&lt;job&gt;.yml for each job that
+                 allows manual runs match what the config generates and no
+                 other git-cicd workflow is there
+    report       one line per job with times, and one verdict
+    post-status  set the commit status Verdict / git-cicd:verdict, unless the
+                 trigger is not open and an open pull request has the commit
+                 as its head (its Open run sets it) (a step of the generated
+                 workflows)
+    wait-turn    wait until no earlier merge or manual run on the branch is
+                 queued or running (a step of the generated workflows)
+    read-role    read the role of the person who started a manual run
+                 ($CICD_ACTOR), for decide (a step of the generated workflows)
+    check        decide, run the needed jobs one after another and report,
+                 locally (no GitHub needed)
+    start        start a job's manual run in this repository or another
+    workspace    check or list the repositories a workspace manages (git-
+                 cicd.workspace.json)
+    pages        write git-cicd's reference pages
+    jobs-page    write a page of the jobs in a jobs file
 
 options:
-  -h, --help   show this help message and exit
+  -h, --help     show this help message and exit
 
 FILES
   .vendored/configs/git-cicd.json
@@ -112,8 +114,8 @@ EXIT STATUS
      or the runner adapter is missing, broken or not the only one
 </code></pre>
 <h2 id="git-cicd-decide">git-cicd decide</h2>
-<pre><code class="language-text">usage: git-cicd decide [-h] [--config CONFIG] --trigger
-                       {open,merge,cron,manual} [--target TARGET]
+<pre><code class="language-text">usage: git-cicd decide [-h] [--config CONFIG]
+                       --trigger {open,merge,cron,manual} [--target TARGET]
                        [--source SOURCE] [--base BASE] [--head HEAD]
                        [--cron EXPR] [--job NAME] [--json]
                        [--changed-files-out PATH]
@@ -154,9 +156,9 @@ EXIT STATUS
      or the runner adapter is missing, broken or not the only one
 </code></pre>
 <h2 id="git-cicd-run-job">git-cicd run-job</h2>
-<pre><code class="language-text">usage: git-cicd run-job [-h] [--config CONFIG] --trigger
-                        {open,merge,cron,manual} --target TARGET --source
-                        SOURCE --base BASE --head HEAD [--setup]
+<pre><code class="language-text">usage: git-cicd run-job [-h] [--config CONFIG]
+                        --trigger {open,merge,cron,manual} --target TARGET
+                        --source SOURCE --base BASE --head HEAD [--setup]
                         [--result PATH] [--log-groups]
                         JOB
 
@@ -355,8 +357,8 @@ EXIT STATUS
 </code></pre>
 <h2 id="git-cicd-post-status">git-cicd post-status</h2>
 <pre><code class="language-text">usage: git-cicd post-status [-h] --trigger {open,merge,cron,manual}
-                            [--head SHA] [--decisions FILE]
-                            (--pending | --verdict FILE)
+                            [--head SHA] [--decisions FILE] (--pending |
+                            --verdict FILE)
 
 A step of the generated workflows: set the commit status Verdict / git-
 cicd:verdict, unless the trigger is not open and an open pull request has the
@@ -632,9 +634,60 @@ EXIT STATUS
   2  a file or the command line is wrong, or
      the runner adapter is missing, broken or not the only one
 </code></pre>
+<h2 id="git-cicd-pages">git-cicd pages</h2>
+<pre><code class="language-text">usage: git-cicd pages [-h] DIRECTORY
+
+Write what git-cicd does: its commands, the rules that decide a job, the
+outcomes and notes of a report, and how each fact of a host is read. The pages
+are Markdown, in the form the steps of git-docs take. The same input gives the
+same bytes.
+
+positional arguments:
+  DIRECTORY
+
+options:
+  -h, --help  show this help message and exit
+
+FILES
+  DIRECTORY
+      written: &lt;slug&gt;.md for each page, made when it is not there; a page of
+      the same name is replaced
+
+EXIT STATUS
+  0  the pages were written
+  2  they cannot be written, the command line is wrong, or an adapter is
+     missing or broken
+</code></pre>
+<h2 id="git-cicd-jobs-page">git-cicd jobs-page</h2>
+<pre><code class="language-text">usage: git-cicd jobs-page [-h] FILE DIRECTORY
+
+Write one page of the jobs a jobs file declares, those and no other. It is
+named by the file's source, else by its path. The pages are Markdown, in the
+form the steps of git-docs take. The same input gives the same bytes.
+
+positional arguments:
+  FILE
+  DIRECTORY
+
+options:
+  -h, --help  show this help message and exit
+
+FILES
+  FILE
+      the jobs file, {source, jobs}, as an include line names one; nothing
+      else is read
+  DIRECTORY
+      written: &lt;slug&gt;.md for each page, made when it is not there; a page of
+      the same name is replaced
+
+EXIT STATUS
+  0  the page was written
+  2  it cannot be written, the file is no jobs file, the command line is
+     wrong, or the runner adapter is missing, broken or not the only one
+</code></pre>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.24.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git- tools</span></footer>
 </div>
 </body>
 </html>

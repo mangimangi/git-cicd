@@ -68,7 +68,7 @@ permission, and leaves the job's triggers, schedule, branches and paths as the f
 </code></pre>
 <h2 id="when-the-file-changes">When the file changes</h2>
 <p>A change to an included file makes the jobs taken from it needed, and no other
-(<a href="when-a-job-runs.html#scripts-and-included-files">When a job runs</a>). An update can change what the workflows carry, such as a
+(<a href="when-a-job-runs.html">When a job runs</a>). An update can change what the workflows carry, such as a
 job's triggers or inputs; then <a href="config.html#regenerate">regenerate</a> in the same pull request. git-vendored does it for
 the vendors it updates.</p>
 <h2 id="errors">Errors</h2>
@@ -80,26 +80,8 @@ the vendors it updates.</p>
 <li>the job, with the limit's fields in place, fails a check any job must pass.</li>
 </ul>
 <h2 id="the-job-git-cicd-ships">The job git-cicd ships</h2>
-<p><code>.vendored/pkg/git-cicd/jobs.json</code> holds one job. A repository that does not take it never sees it.</p>
-<table>
-<thead>
-<tr>
-<td>Job</td>
-<td>When</td>
-<td>Secret</td>
-<td>What it runs</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>check-host</code></td>
-<td>weekly, Mondays 06:00 UTC, on <code>main</code>; by hand</td>
-<td><code>CICD_READ_TOKEN</code></td>
-<td><a href="workspace.html"><code>git-cicd workspace check</code></a></td>
-</tr>
-</tbody>
-</table>
-<p>A workspace takes it with:</p>
+<p><code>.vendored/pkg/git-cicd/jobs.json</code> holds one job, <code>check-host</code>, which runs <a href="workspace.html"><code>git-cicd workspace check</code></a> on
+a schedule. A repository that does not take it never sees it. A workspace takes it with:</p>
 <pre><code class="language-json">&quot;include&quot;: [{&quot;path&quot;: &quot;.vendored/pkg/git-cicd/jobs.json&quot;,
              &quot;jobs&quot;: {&quot;check-host&quot;: {&quot;secrets&quot;: [&quot;CICD_READ_TOKEN&quot;]}}}]
 </code></pre>
@@ -107,9 +89,13 @@ the vendors it updates.</p>
 minutes.</p>
 <p>git-vendored, git-semver and git-docs ship jobs too: <a href="../../git-vendored/docs/jobs.html">updates and removals</a>,
 <a href="../../git-semver/docs/jobs.html">versions and releases</a>, <a href="../../git-docs/docs/publishing.html#in-ci">the documentation site</a>.</p>
+<h2 id="reading-a-jobs-file">Reading a jobs file</h2>
+<p><code>git-cicd jobs-page &lt;jobs file&gt; &lt;directory&gt;</code> writes a page of the jobs in a file: each with its triggers, branches, paths,
+secrets, inputs and steps. The <span>documentation site</span> has one for each of the four
+packages.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.24.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git-cicd 0.25.0</span></footer>
 </div>
 </body>
 </html>

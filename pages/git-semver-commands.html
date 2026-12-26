@@ -3,34 +3,33 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>git-semver/docs/cli.md - git- tools</title>
-<link rel="stylesheet" href="../../style.css">
+<title>git-semver commands - git- tools</title>
+<link rel="stylesheet" href="../style.css">
 </head>
 <body>
 <header class="bar">
-<a class="mark" href="../../index.html">git<span class="dash">-</span> tools</a>
+<a class="mark" href="../index.html">git<span class="dash">-</span> tools</a>
 <nav aria-label="Packages">
-<a href="../../git-cicd/index.html">git-cicd</a>
-<a href="../../git-vendored/index.html">git-vendored</a>
-<a href="../index.html" aria-current="page">git-semver</a>
-<a href="../../git-docs/index.html">git-docs</a>
+<a href="../git-cicd/index.html">git-cicd</a>
+<a href="../git-vendored/index.html">git-vendored</a>
+<a href="../git-semver/index.html">git-semver</a>
+<a href="../git-docs/index.html">git-docs</a>
 </nav>
 </header>
 <div class="wrap">
 <main>
 <article class="doc">
-<p class="crumb"><a href="../../index.html">git- tools</a> / <a href="../index.html">git-semver</a> / docs/cli.md</p>
+<p class="crumb"><a href="../index.html">git- tools</a> / git-semver commands</p>
+<p class="sum">The --help of every command: options, files and exit status.</p>
 <h1 id="git-semver-commands">git-semver commands</h1>
-<p>Generated from each command's <code>--help</code> by <code>tests/test_cli_md.py</code>; do not edit. Regenerate from the package directory on Python 3.11: <code>CLI_MD_WRITE=1 python3 -m pytest tests/test_cli_md.py</code>.</p>
 <h2 id="git-semver">git-semver</h2>
 <pre><code class="language-text">usage: git-semver [-h] [--config CONFIG]
-                  {version,check,bump,release,released,releasable,build-name,label,unlabel,labels,check-bump}
-                  ...
+                  {version,check,bump,release,released,releasable,build-name,label,unlabel,labels,check-bump,pages} ...
 
 Config-driven semantic versioning for git repos
 
 positional arguments:
-  {version,check,bump,release,released,releasable,build-name,label,unlabel,labels,check-bump}
+  {version,check,bump,release,released,releasable,build-name,label,unlabel,labels,check-bump,pages}
     version             Print current version
     check               Check if bump is needed
     bump                Raise the version, in files only
@@ -44,6 +43,7 @@ positional arguments:
     labels              List the labels in release-labels.json
     check-bump          Fail when configured files changed but the version was
                         not raised
+    pages               Write git-semver's reference pages
 
 options:
   -h, --help            show this help message and exit
@@ -313,9 +313,8 @@ EXIT STATUS
   2  the command line is wrong
 </code></pre>
 <h2 id="git-semver-check-bump">git-semver check-bump</h2>
-<pre><code class="language-text">usage: git-semver check-bump [-h] [--base BASE] [--head HEAD]
-                             [--fix | --no-fix]
-                             [--source-branch SOURCE_BRANCH]
+<pre><code class="language-text">usage: git-semver check-bump [-h] [--base BASE] [--head HEAD] [--fix |
+                             --no-fix] [--source-branch SOURCE_BRANCH]
                              [--target-branch TARGET_BRANCH]
 
 Fail when configured files changed but the version was not raised
@@ -355,9 +354,31 @@ EXIT STATUS
      was made), or an error
   2  the command line is wrong
 </code></pre>
+<h2 id="git-semver-pages">git-semver pages</h2>
+<pre><code class="language-text">usage: git-semver pages [-h] DIRECTORY
+
+Write a page of git-semver's commands. The pages are Markdown, in the form the
+steps of git-docs take. The same input gives the same bytes.
+
+positional arguments:
+  DIRECTORY
+
+options:
+  -h, --help  show this help message and exit
+
+FILES
+  DIRECTORY
+      written: &lt;slug&gt;.md for each page, made when it is not there; a page of
+      the same name is replaced
+
+EXIT STATUS
+  0  the pages were written
+  1  an error, said on stderr as error: ... (in a CI run, as an annotation)
+  2  the command line is wrong
+</code></pre>
 </article>
 </main>
-<footer><span>Built by git-docs build from contract.json</span><span>git-semver 0.12.0</span></footer>
+<footer><span>Built by git-docs build from contract.json</span><span>git- tools</span></footer>
 </div>
 </body>
 </html>
