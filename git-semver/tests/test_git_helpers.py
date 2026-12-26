@@ -14,7 +14,7 @@ class TestGit:
         result.stdout = "output"
         result.stderr = ""
         with patch("subprocess.run", return_value=result) as mock_run:
-            r = git_semver.git("status")
+            r = git_semver.run_git("status")
             assert r.stdout == "output"
             mock_run.assert_called_once()
             assert mock_run.call_args[0][0] == ["git", "status"]
@@ -26,7 +26,7 @@ class TestGit:
         result.stderr = "fatal: error"
         with patch("subprocess.run", return_value=result):
             with pytest.raises(git_semver.SemverError, match="git status failed"):
-                git_semver.git("status")
+                git_semver.run_git("status")
 
     def test_failed_command_check_false(self):
         result = MagicMock()
@@ -34,26 +34,8 @@ class TestGit:
         result.stdout = ""
         result.stderr = "not found"
         with patch("subprocess.run", return_value=result):
-            r = git_semver.git("describe", "--tags", check=False)
+            r = git_semver.run_git("describe", "--tags", check=False)
             assert r.returncode == 1
-
-    def test_capture_false(self):
-        result = MagicMock()
-        result.returncode = 0
-        result.stdout = None
-        result.stderr = None
-        with patch("subprocess.run", return_value=result) as mock_run:
-            git_semver.git("push", capture=False)
-            call_kwargs = mock_run.call_args[1]
-            assert call_kwargs["capture_output"] is False
-
-    def test_failed_no_capture_empty_stderr(self):
-        result = MagicMock()
-        result.returncode = 1
-        result.stderr = None
-        with patch("subprocess.run", return_value=result):
-            with pytest.raises(git_semver.SemverError):
-                git_semver.git("push", capture=False)
 
 
 class TestGetChangedFiles:

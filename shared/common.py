@@ -80,6 +80,78 @@ def compile_pattern(pattern):
     return re.compile("".join(out) + r"\Z", re.DOTALL)
 
 
+def matches(pattern, path):
+    """Whether the path pattern matches the path as a whole."""
+    return compile_pattern(pattern).match(path) is not None
+
+
+def matches_any(patterns, path):
+    return any(matches(pattern, path) for pattern in patterns)
+
+
+# ── Files with one form ─────────────────────────────────────────────────────
+
+def read_config(path):
+    """The JSON a tool's config holds. ConfigError when the file cannot be
+    read or is not JSON; what it holds is the tool's to check."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except OSError as e:
+        raise ConfigError([f"config: cannot read {path}: {e.strerror}"])
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as e:
+        raise ConfigError([f"config: {path} is not valid JSON: {e}"])
+
+
+def version_text(text):
+    """(what a version file's text says, whether it keeps the rule): it is the
+    text without the white space around it, and must be one line."""
+    text = text.strip()
+    return text, len(text.splitlines()) == 1
+
+
+# ── Documents ───────────────────────────────────────────────────────────────
+#
+# The reference a tool writes of itself: Markdown under two lines of front
+# matter, its name and description, for a site to take.
+
+def write_document(directory, slug, name, description, body):
+    """Write one document as <directory>/<slug>.md, the directory made when it
+    is not there. An OSError is the tool's to report."""
+    os.makedirs(directory, exist_ok=True)
+    with open(os.path.join(directory, f"{slug}.md"), "w",
+              encoding="utf-8") as f:
+        f.write(f"---\nname: {name}\ndescription: {description}\n---\n"
+                f"# {name}\n\n{body.strip()}\n")
+
+
+def md_cell(text):
+    """Text as a table's cell holds it: on one line, its bars escaped."""
+    return str(text).replace("|", "\\|").replace("\n", " ")
+
+
+def md_code(text):
+    """Text as inline code, shown literally whatever it holds, also in a
+    table's cell."""
+    text = md_cell(text)
+    fence = "`"
+    while fence in text:
+        fence += "`"
+    pad = " " if text.startswith("`") or text.endswith("`") else ""
+    return f"{fence}{pad}{text}{pad}{fence}"
+
+
+def md_table(header, rows):
+    """A Markdown table; a cell is Markdown, whose code may have its bars
+    escaped already (md_code)."""
+    lines = [header, ["---"] * len(header), *rows]
+    return "".join("| " + " | ".join(
+        re.sub(r"(?<!\\)\|", r"\\|", " ".join(cell.split()))
+        for cell in line) + " |\n" for line in lines)
+
+
 # ── git ─────────────────────────────────────────────────────────────────────
 
 def git(*args, cwd=None, check=False, env=None):

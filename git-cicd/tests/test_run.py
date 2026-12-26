@@ -246,7 +246,8 @@ def test_manual_run_job_refusals(repo, log, job, branch, reason):
     repo.script("ci/a.sh", LOG_STEP)
     repo.config({"jobs": {
         "t": {"branches": ["main"], "steps": ["ci/a.sh"]},
-        "off": {"branches": ["**"], "steps": ["ci/a.sh"], "manual": False}}})
+        "off": {"on": ["open"], "branches": ["**"], "steps": ["ci/a.sh"],
+                "manual": False}}})
     sha = repo.commit("base")
     result = repo.run("run-job", job, "--trigger=manual", f"--target={branch}",
                       f"--source={branch}", f"--base={sha}", f"--head={sha}",

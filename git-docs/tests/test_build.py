@@ -556,6 +556,15 @@ def test_a_document_without_front_matter_fails(site_repo, tmp_path, body):
     assert "command 1 (ci/one.sh): notes.md: no front matter" in said
 
 
+def test_a_generated_file_whose_name_ends_in_a_newline_fails(site_repo,
+                                                              tmp_path):
+    site_repo.write("notes.md", "---\nname: N\ndescription: x\n---\n# N\n")
+    code, said = one_command(site_repo, tmp_path,
+                             'cp notes.md "$1/notes.md\n"\n')
+    assert code == 1
+    assert "a command writes only Markdown files named <slug>.md" in said
+
+
 @pytest.mark.parametrize("body,expected", [
     *[(make, "a command writes only Markdown files named <slug>.md")
       for make in ('mkdir "$1/sub"\n', 'echo x > "$1/a.txt"\n',
@@ -837,6 +846,15 @@ def test_versions_and_counts_follow_the_packages(site_repo, tmp_path):
     assert '<div class="facts">' + pill("count", "1 guide", "quiet") \
         + "</div>" in b
     assert "<span>tool-b</span></footer>" in b
+
+
+@pytest.mark.parametrize("content", ["1.2.3\n\n", "\n 1.2.3"])
+def test_white_space_around_a_version_is_not_its(site_repo, tmp_path, content):
+    site_repo.write("tool-a/VERSION", content)
+    out = tmp_path / "site"
+    assert build(site_repo, out).returncode == 0
+    assert "<span>tool-a 1.2.3</span></footer>" in (
+        out / "tool-a" / "index.html").read_text()
 
 
 @pytest.mark.parametrize("content", ["", "\n", "  \n", "1.2.3\n1.2.4\n"])

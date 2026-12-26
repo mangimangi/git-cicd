@@ -2,6 +2,12 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.17.1] - 2026-12-26
+
+### Fixed
+- The values of the config were not checked for their type. `"push_bump": "false"` turned pushing on, an unknown word in `updates` left the file as it was without a message, and `"changelog": "x"` or `"version_file": 5` ended in a Python traceback. Each is an error that names the key, from every command that reads the config. `null` and a boolean `changelog` mean what they did (gcd-7d3e)
+- A newline at the end of a label's `commit` or `date` in `release-labels.json` was accepted (gcd-7d3e)
+
 ## [0.17.0] - 2026-12-26
 
 ### Changed

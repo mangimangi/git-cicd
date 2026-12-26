@@ -70,7 +70,7 @@ def git_calls(word):
     for function in ast.parse(SOURCE).body:
         for call in ast.walk(function):
             if isinstance(call, ast.Call) and \
-                    getattr(call.func, "id", "") == "git" and \
+                    getattr(call.func, "id", "") == "run_git" and \
                     next((a.value for a in call.args
                           if isinstance(a, ast.Constant)), None) == word:
                 found.append((function.name, ast.unparse(call)))

@@ -126,14 +126,30 @@ def check_repo_exists(repo, token, result):
     return tags
 
 
+def pick_version(tags, requested_version, prefix=""):
+    """Resolve a requested version against tag -> commit, labels aside.
+
+    Returns (Resolved, None) or (None, reason): choose_version with no
+    labels. `latest` (or empty) is the highest version tag by numeric
+    order; an explicit version X is tag `<prefix>vX` if it exists, else
+    `<prefix>X`.
+    """
+    choice = INSTALL.choose_version(tags, {}, requested_version, prefix)
+    if choice.problem == "no-tag":
+        return None, f"no tag for {requested_version}"
+    if choice.problem:
+        return None, "no version tags found"
+    return INSTALL.Resolved(choice.version, choice.tag, choice.commit), None
+
+
 def resolve(tags, requested_version, package=None):
     """Resolve a version as an install does: (Resolved, None) or (None, why).
 
     For a package, in its own series `<package>/vX.Y.Z`.
     """
     requested = INSTALL.bare_version(requested_version or "latest")
-    resolved, why = INSTALL.pick_version(tags, requested,
-                                         INSTALL.package_prefix(package))
+    resolved, why = pick_version(tags, requested,
+                                 INSTALL.package_prefix(package))
     if resolved is None and package:
         why += f" in the series {package}/vX.Y.Z"
     return resolved, why

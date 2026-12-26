@@ -105,17 +105,17 @@ EXISTING_VENDOR = {
 }
 
 
-# ── Tests: load_config ────────────────────────────────────────────────────
+# ── Tests: registered_vendors ────────────────────────────────────────────────────
 
-class TestLoadConfig:
+class TestRegisteredVendors:
     def test_no_configs_directory_is_no_vendor(self, tmp_repo):
-        assert inst.load_config() == {"vendors": {}}
+        assert inst.registered_vendors() == {}
 
     def test_reads_each_vendors_registry_file(self, tmp_repo):
         register(tmp_repo, "tool", SAMPLE_VENDOR, config={"custom_key": 1})
         register(tmp_repo, "other", EXISTING_VENDOR)
-        assert inst.load_config() == {"vendors": {"other": EXISTING_VENDOR,
-                                                  "tool": SAMPLE_VENDOR}}
+        assert inst.registered_vendors() == {"other": EXISTING_VENDOR,
+                                             "tool": SAMPLE_VENDOR}
 
     @pytest.mark.parametrize("config", [
         {"_vendor": SAMPLE_VENDOR}, SAMPLE_VENDOR, {"jobs": {}}],
@@ -125,7 +125,7 @@ class TestLoadConfig:
         configs = tmp_repo / ".vendored" / "configs"
         configs.mkdir()
         (configs / "tool.json").write_text(json.dumps(config))
-        assert inst.load_config() == {"vendors": {}}
+        assert inst.registered_vendors() == {}
 
     def test_config_json_and_the_dot_directorys_config_are_not_read(
             self, tmp_repo):
@@ -135,7 +135,7 @@ class TestLoadConfig:
         dot = tmp_repo / ".tool" / "config.json"
         dot.write_text('{"mine": 1}')
         register(tmp_repo, "tool", SAMPLE_VENDOR)
-        assert list(inst.load_config()["vendors"]) == ["tool"]
+        assert list(inst.registered_vendors()) == ["tool"]
         assert dot.read_text() == '{"mine": 1}'
 
 
@@ -314,57 +314,6 @@ class TestGitEnv:
             stdout=f"garbage\n{SHA_A}\trefs/heads/main\n{SHA_B}\trefs/tags/v1.0.0\n")
         assert inst.ls_remote("owner/tool", "") == (
             {"v1.0.0": SHA_B}, None)
-
-
-class TestPickVersion:
-    def test_latest_is_numeric_max(self):
-        tags = {"v0.0.9": SHA_A, "v0.0.10": SHA_B}
-        resolved, reason = inst.pick_version(tags, "latest")
-        assert resolved == inst.Resolved("0.0.10", "v0.0.10", SHA_B)
-        assert reason is None
-
-    def test_empty_request_means_latest(self):
-        resolved, _ = inst.pick_version({"1.0.0": SHA_A}, "")
-        assert resolved == inst.Resolved("1.0.0", "1.0.0", SHA_A)
-
-    def test_non_version_tags_ignored(self):
-        tags = {"latest": SHA_B, "v2.0": SHA_A, "nightly-3": SHA_B,
-                "v9.x": SHA_B, "v": SHA_B}
-        resolved, _ = inst.pick_version(tags, "latest")
-        assert resolved.tag == "v2.0"
-
-    def test_component_series_separate(self):
-        tags = {"v1.0.0": SHA_A, "sub/v9.9.9": SHA_B}
-        root, _ = inst.pick_version(tags, "latest")
-        assert root.version == "1.0.0"
-        sub, _ = inst.pick_version(tags, "latest", prefix="sub/")
-        assert sub == inst.Resolved("9.9.9", "sub/v9.9.9", SHA_B)
-        explicit, _ = inst.pick_version(tags, "9.9.9", prefix="sub/")
-        assert explicit.tag == "sub/v9.9.9"
-
-    def test_v_tag_preferred_over_bare(self):
-        tags = {"1.0.0": SHA_B, "v1.0.0": SHA_A}
-        latest, _ = inst.pick_version(tags, "latest")
-        assert latest.tag == "v1.0.0"
-        explicit, _ = inst.pick_version(tags, "1.0.0")
-        assert explicit == inst.Resolved("1.0.0", "v1.0.0", SHA_A)
-
-    def test_v_tag_preferred_in_either_order(self):
-        tags = {"v1.0.0": SHA_A, "1.0.0": SHA_B}
-        latest, _ = inst.pick_version(tags, "latest")
-        assert latest == inst.Resolved("1.0.0", "v1.0.0", SHA_A)
-
-    def test_explicit_bare_tag(self):
-        resolved, _ = inst.pick_version({"1.2.3": SHA_A}, "1.2.3")
-        assert resolved == inst.Resolved("1.2.3", "1.2.3", SHA_A)
-
-    def test_explicit_missing(self):
-        assert inst.pick_version({"v1.0.0": SHA_A}, "2.0.0") == \
-            (None, "no tag for 2.0.0")
-
-    def test_no_version_tags(self):
-        assert inst.pick_version({"latest": SHA_A}, "latest") == \
-            (None, "no version tags found")
 
 
 class TestResolveVersion:
@@ -2093,9 +2042,9 @@ def _repo_with_own_config(tmp_repo):
 
 
 class TestUnregisteredConfig:
-    def test_load_config_skips_own_config(self, tmp_repo):
+    def test_registered_vendors_skips_own_config(self, tmp_repo):
         _repo_with_own_config(tmp_repo)
-        assert list(inst.load_config()["vendors"]) == ["tool"]
+        assert list(inst.registered_vendors()) == ["tool"]
 
     def test_all_updates_vendor_and_leaves_own_config(self, tmp_repo, capsys,
                                                       fake_fetch):
@@ -2135,3 +2084,37 @@ class TestUnregisteredConfig:
         assert exc_info.value.code == 1
         assert ("error: Vendor 'tool' has no repo in its registry"
                 in printed(capsys))
+
+
+# ── What ended in a traceback (gcd-7d3e) ─────────────────────────────────────
+
+@pytest.mark.parametrize("text", ["1.\u00b2.0", "\u00b2", "1..2", "", "v1"])
+def test_what_int_does_not_take_is_no_version(text):
+    assert inst._parse_version(text) is None
+
+
+def test_a_tag_with_a_digit_that_is_no_number_is_skipped():
+    assert inst.version_tags({"v1.\u00b2.0": SHA_A, "v1.2.0": SHA_B}) == {
+        "1.2.0": ("v1.2.0", SHA_B)}
+
+
+@pytest.mark.parametrize("text,why", [
+    ("{", "it is not valid JSON (Expecting property name"),
+    ("", "it is not valid JSON (Expecting value"),
+    ("[]", "it holds no JSON object")])
+@pytest.mark.parametrize("argv", [["all"], ["tool"], ["o/new"]])
+def test_a_registry_that_is_no_json_object(tmp_repo, capsys, text, why, argv):
+    register(tmp_repo, "tool", SAMPLE_VENDOR)
+    path = ".vendored/manifests/tool.registry"
+    (tmp_repo / path).write_text(text)
+    with patch("sys.argv", ["install", *argv]), \
+            pytest.raises(SystemExit) as stopped:
+        inst.main()
+    assert stopped.value.code == 1
+    out, err = capsys.readouterr()
+    assert (out + err).startswith(f"error: {path} cannot be read: {why}")
+
+
+def test_a_package_name_is_the_whole_text():
+    with pytest.raises(inst.AddressError):
+        inst.parse_address("o/r:tool\n")

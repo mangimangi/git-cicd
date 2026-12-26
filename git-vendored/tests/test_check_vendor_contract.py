@@ -32,6 +32,62 @@ def _import_validate():
 
 val = _import_validate()
 
+SHA_A = "a" * 40
+SHA_B = "b" * 40
+
+
+# ── Tests: pick_version ──────────────────────────────────────────────────
+
+class TestPickVersion:
+    def test_latest_is_numeric_max(self):
+        tags = {"v0.0.9": SHA_A, "v0.0.10": SHA_B}
+        resolved, reason = val.pick_version(tags, "latest")
+        assert resolved == val.INSTALL.Resolved("0.0.10", "v0.0.10", SHA_B)
+        assert reason is None
+
+    def test_empty_request_means_latest(self):
+        resolved, _ = val.pick_version({"1.0.0": SHA_A}, "")
+        assert resolved == val.INSTALL.Resolved("1.0.0", "1.0.0", SHA_A)
+
+    def test_non_version_tags_ignored(self):
+        tags = {"latest": SHA_B, "v2.0": SHA_A, "nightly-3": SHA_B,
+                "v9.x": SHA_B, "v": SHA_B}
+        resolved, _ = val.pick_version(tags, "latest")
+        assert resolved.tag == "v2.0"
+
+    def test_component_series_separate(self):
+        tags = {"v1.0.0": SHA_A, "sub/v9.9.9": SHA_B}
+        root, _ = val.pick_version(tags, "latest")
+        assert root.version == "1.0.0"
+        sub, _ = val.pick_version(tags, "latest", prefix="sub/")
+        assert sub == val.INSTALL.Resolved("9.9.9", "sub/v9.9.9", SHA_B)
+        explicit, _ = val.pick_version(tags, "9.9.9", prefix="sub/")
+        assert explicit.tag == "sub/v9.9.9"
+
+    def test_v_tag_preferred_over_bare(self):
+        tags = {"1.0.0": SHA_B, "v1.0.0": SHA_A}
+        latest, _ = val.pick_version(tags, "latest")
+        assert latest.tag == "v1.0.0"
+        explicit, _ = val.pick_version(tags, "1.0.0")
+        assert explicit == val.INSTALL.Resolved("1.0.0", "v1.0.0", SHA_A)
+
+    def test_v_tag_preferred_in_either_order(self):
+        tags = {"v1.0.0": SHA_A, "1.0.0": SHA_B}
+        latest, _ = val.pick_version(tags, "latest")
+        assert latest == val.INSTALL.Resolved("1.0.0", "v1.0.0", SHA_A)
+
+    def test_explicit_bare_tag(self):
+        resolved, _ = val.pick_version({"1.2.3": SHA_A}, "1.2.3")
+        assert resolved == val.INSTALL.Resolved("1.2.3", "1.2.3", SHA_A)
+
+    def test_explicit_missing(self):
+        assert val.pick_version({"v1.0.0": SHA_A}, "2.0.0") == \
+            (None, "no tag for 2.0.0")
+
+    def test_no_version_tags(self):
+        assert val.pick_version({"latest": SHA_A}, "latest") == \
+            (None, "no version tags found")
+
 
 # ── Tests: get_auth_token ────────────────────────────────────────────────
 

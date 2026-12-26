@@ -392,7 +392,8 @@ def test_a_release_page_that_is_no_boolean_is_refused(world, release):
     world.land("1.1.0")
     code, _, err = release()
     assert code == 1
-    assert err == 'error: release_page is "no"; it must be true or false\n'
+    assert err == ('error: .vendored/configs/git-semver.json: release_page is '
+                   '"no"; it must be true or false\n')
     assert remote_tags(world.origin) == ["v1.0.0"]
 
 
