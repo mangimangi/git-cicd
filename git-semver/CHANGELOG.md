@@ -2,6 +2,14 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.13.0] - 2026-12-26
+
+### Added
+- `git-semver pages <directory>` writes a page of its commands as Markdown, from the `--help` of each, in the form the `steps` of git-docs take (gcd-d162)
+
+### Removed
+- `docs/cli.md`, and the table of `docs/jobs.md` that repeated `jobs.json` (gcd-d162)
+
 ## [0.12.0] - 2026-12-26
 
 ### Upgrading

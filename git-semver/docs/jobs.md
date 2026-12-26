@@ -1,11 +1,9 @@
 # The jobs it ships
 
-`.vendored/pkg/git-semver/jobs.json` holds two [git-cicd](../../git-cicd/README.md) jobs:
-
-| Job | When | Secret | What it runs |
-|---|---|---|---|
-| `check-version` | a pull request into `main`; not by hand | `CICD_WRITE_TOKEN` | [`git-semver check-bump`](bumping.md#git-semver-check-bump) |
-| `release` | a change lands on `main`; by hand | none | [`git-semver release`](releasing.md) |
+`.vendored/pkg/git-semver/jobs.json` holds two [git-cicd](../../git-cicd/README.md) jobs: `check-version`, which runs
+[`git-semver check-bump`](bumping.md#git-semver-check-bump) on a pull request, and `release`, which runs
+[`git-semver release`](releasing.md) when a change lands. The file is what says when each runs and with what; the
+[documentation site](https://github.com/mangimangi/git-cicd/tree/docs) shows it as a page, which `git-cicd jobs-page` writes.
 
 Take them with an include line in `.vendored/configs/git-cicd.json`:
 

@@ -18,7 +18,7 @@ request. A fresh config has no jobs, so it is valid and needs nothing.
 
 ## Updates
 
-Take git-vendored's job `update-vendored` ([its page](../../git-vendored/docs/jobs.md)) and start it:
+Take git-vendored's job `update-vendored` ([how to take it](../../git-vendored/docs/jobs.md)) and start it:
 `git-cicd start update-vendored`, or its workflow in the *Actions* tab. It opens a pull request with the new release
 and the regenerated workflows. Merge it like any other.
 

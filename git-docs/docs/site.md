@@ -85,6 +85,17 @@ description: <a few words>
 
 A step that fails, or a page without these lines, fails the build.
 
+**A tool can write its own reference**, from its own source, so nothing about it is written twice. The four tools here each
+have a command `pages <directory>` that writes their commands in this form, and `git-cicd jobs-page <jobs file>
+<directory>` writes the jobs of a file:
+
+```json
+"steps": [
+  [".vendored/pkg/git-cicd/git-cicd", "pages"],
+  [".vendored/pkg/git-cicd/git-cicd", "jobs-page", "my-tool/jobs.json"]
+]
+```
+
 ## The fonts
 
 The site carries Bricolage Grotesque, IBM Plex Sans and IBM Plex Mono, each with its licence (SIL Open Font License

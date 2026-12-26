@@ -38,42 +38,22 @@ Set `repository` where a checkout's `origin` ends in another name.
 ## The report
 
 It is in the job summary of the runner job that reported (open the run, then the job, then *Summary*), and `git-cicd
-check` prints the same table locally. In it:
+check` prints the same table locally. It has a line per job, a line per setup and step that ran with its time, the notes,
+whether the generated workflows match the config, and the verdict. What a job's outcomes mean and every note there is are
+the tool's to say: `git-cicd pages <directory>` writes them to `git-cicd-report.md`, a page of the
+[documentation site](https://github.com/mangimangi/git-cicd/tree/docs).
 
-- **One line per job**, in the config's order: passed, failed (which step, its exit code), could not run, or not
-  needed, with the reason. A non-blocking job is marked.
-- **One line per setup and step that ran**, with its time: `Unit Tests / web@1.4.0:unit-tests:test.sh  passed  2.5s`.
-  The version is the last release of whoever owns the file: a vendor's recorded version, else the repository's version
-  file. It is left out when there is none.
-- **For a failed job**, the lines of its output that carry the failure (as pytest and bats print them) and the last 20.
-  Secrets are replaced by `***`.
-- **From `git-cicd check`, why the verdict is not the runner's**: a line for each option that makes it so, in this order.
-
-  ```text
-  --base: this verdict covers only the changes from 01e4af2, so it is not the runner's for target main
-  --any-target: branches were not applied, so this verdict is not the runner's for target main
-  --force: branches and paths were not applied, so this verdict is not the one the runner would compute
-  ```
-
-  The line of `--base` is another one when the base is not an ancestor of the head, or is not a commit here:
-
-  ```text
-  --base: fe791af is not an ancestor of the head, so this verdict covers the changes from their common ancestor 59c238b and is not the runner's for target main
-  --base: base '9bd27aa' is not a commit in this repository, so every job for target main was needed and this verdict is not the runner's
-  ```
-
-  A `--head` other than `HEAD` shares the line of `--base`. The defaults of both leave none.
-- **Whether the generated workflows match the config.**
-- **The verdict.**
+- **The version in a step's row**, as in `Unit Tests / web@1.4.0:unit-tests:test.sh`, is the last release of whoever owns
+  the file: a vendor's recorded version, else the repository's version file. It is left out when there is none.
+- **For a failed job** the report has the lines of its output that carry the failure (as pytest and bats print them) and
+  the last 20. Secrets are replaced by `***`.
+- **From `git-cicd check`** the notes say why a verdict is not the runner's.
 
 The log of a runner job has one collapsible group per job, named by its row.
 
 ## The verdict
 
-| Verdict | When |
-|---|---|
-| `FAILED` | a blocking job failed or could not run, or the workflows do not match the config |
-| `PASSED` | otherwise, for example `PASSED - 2 of 3 jobs needed, 2 passed` |
+It fails when a blocking job failed or could not run, or the workflows do not match the config.
 
 A change that needs nothing passes and says why: `PASSED - 0 of 3 jobs needed: only needs_nothing files changed`. On
 `cron` there is a section and a verdict for each branch, then the run's.

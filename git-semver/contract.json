@@ -9,9 +9,6 @@
      "description": "labels on released versions"}
   ],
   "jobs": "templates/jobs.json",
-  "commands": [
-    {"name": "git-semver", "help": "docs/cli.md"}
-  ],
   "files": [
     {"path": ".vendored/configs/git-semver.json", "access": "r",
      "format": "JSON, config.schema", "description": "components and their files"},
@@ -40,6 +37,6 @@
   "requires": "git-host.requires.json",
   "docs": [
     "README.md", "docs/config.md", "docs/bumping.md", "docs/releasing.md", "docs/jobs.md",
-    "docs/publishing.md", "docs/labels.md", "docs/comparison.md", "docs/cli.md"
+    "docs/publishing.md", "docs/labels.md", "docs/comparison.md"
   ]
 }

@@ -15,6 +15,7 @@ itself: each comes as (the variable's name, its value), the name for
 messages.
 """
 
+import inspect
 import json
 import os
 import re
@@ -89,7 +90,7 @@ def github_failure(status, text):
 # event. `return_run_details` asks for the run's id and link in the answer
 # (200); without them GitHub answers 204.
 GITHUB_DISPATCH_PATH = "/repos/{path}/actions/workflows/{workflow}/dispatches"
-# The token's permission, in GitHub's words (and docs/host-facts.md's).
+# The token's permission, in GitHub's words.
 GITHUB_PERMISSION = ('the repository permission "Actions: Read and write" '
                      "(a fine-grained token) or the repo scope (a classic "
                      "token)")
@@ -219,8 +220,8 @@ GITHUB_PAGE = 100           # items per page
 GITHUB_MAX_PAGES = 20       # a listing longer than this is cut short
 GITHUB_TIMEOUT = 30
 
-# What a token needs to read each fact (docs/host-facts.md's token-permissions
-# table says the same, word for word).
+# What a token needs to read each fact. The reader's docstring says what is
+# read; `git-cicd pages` prints both (github_facts).
 GITHUB_NEEDS = {
     "repository.visibility": "Metadata: read",
     "merge.methods": "Metadata: read",
@@ -487,6 +488,7 @@ def _settings(client, *keys):
 
 @_github_fact("repository.visibility")
 def github_visibility(client, scope, fact):
+    """The repository. GitHub's `internal` is reported as `private`."""
     data = client.repo(fact)
     visibility = data.get("visibility")
     if visibility is None and isinstance(data.get("private"), bool):
@@ -500,6 +502,7 @@ def github_visibility(client, scope, fact):
 
 @_github_fact("merge.methods")
 def github_merge_methods(client, scope, fact):
+    """The merge settings: which of the three buttons are allowed."""
     allowed = _settings(client, "allow_merge_commit", "allow_squash_merge",
                         "allow_rebase_merge")
     return sorted(m for m, on in zip(("merge", "squash", "rebase"), allowed) if on)
@@ -507,11 +510,13 @@ def github_merge_methods(client, scope, fact):
 
 @_github_fact("merge.delete_source_branch")
 def github_delete_source_branch(client, scope, fact):
+    """The merge settings: "Automatically delete head branches"."""
     return _settings(client, "delete_branch_on_merge")[0]
 
 
 @_github_fact("merge.auto_merge_allowed")
 def github_auto_merge(client, scope, fact):
+    """The merge settings: "Allow auto-merge"."""
     return _settings(client, "allow_auto_merge")[0]
 
 
@@ -663,12 +668,16 @@ def _branch_rules(client, pattern, fact):
 
 @_github_fact("branch.change_request_required")
 def github_change_request_required(client, pattern, fact):
+    """Branch protection and rulesets: required if any rule requires a pull
+    request, not required without one."""
     return any(r["change_request"] for r in _branch_rules(client, pattern,
                                                           fact))
 
 
 @_github_fact("branch.required_statuses")
 def github_required_statuses(client, pattern, fact):
+    """Branch protection and rulesets: the required status checks of all rules
+    together, none without a rule."""
     statuses = set()
     for r in _branch_rules(client, pattern, fact):
         statuses |= r["statuses"]
@@ -677,29 +686,41 @@ def github_required_statuses(client, pattern, fact):
 
 @_github_fact("branch.up_to_date_before_merge")
 def github_up_to_date(client, pattern, fact):
+    """Branch protection and rulesets: required if any rule requires it, not
+    required without one."""
     return any(r["strict"] for r in _branch_rules(client, pattern, fact))
 
 
 @_github_fact("branch.required_approvals")
 def github_required_approvals(client, pattern, fact):
+    """Branch protection and rulesets: the highest number of any rule, 0 without
+    one."""
     return max([r["approvals"] for r in _branch_rules(client, pattern, fact)],
                default=0)
 
 
 @_github_fact("branch.force_push")
 def github_force_push(client, pattern, fact):
+    """Branch protection and rulesets: allowed only if no rule forbids it."""
     return not any(r["force_push_forbidden"]
                    for r in _branch_rules(client, pattern, fact))
 
 
 @_github_fact("branch.deletion")
 def github_deletion(client, pattern, fact):
+    """Branch protection and rulesets: allowed only if no rule forbids it."""
     return not any(r["deletion_forbidden"]
                    for r in _branch_rules(client, pattern, fact))
 
 
 @_github_fact("branch.bypass")
 def github_bypass(client, pattern, fact):
+    """Branch protection and the bypass actors of rulesets: everyone any rule
+    lets bypass, nobody without one. From classic protection: `role:admin`
+    unless administrators are included, and `user:<login>`, `team:<slug>` and
+    `app:<slug>` for its allowances. From a ruleset: `role:admin`,
+    `role:maintain`, `role:write`, `role:organization-admin`, `team:<id>`,
+    `app:<id>` and `app:deploy-key`."""
     who = set()
     for r in _branch_rules(client, pattern, fact):
         if r["bypass"] is None:
@@ -712,6 +733,9 @@ def github_bypass(client, pattern, fact):
 
 @_github_fact("tag.protected")
 def github_tag_protected(client, pattern, fact):
+    """Tag rulesets: the rule `creation` forbids create, `update` or
+    `non_fast_forward` forbids move, `deletion` forbids delete. All are
+    allowed without a rule."""
     allowed = {"create": True, "move": True, "delete": True}
     forbids = {"creation": "create", "update": "move",
                "non_fast_forward": "move", "deletion": "delete"}
@@ -726,8 +750,8 @@ def github_tag_protected(client, pattern, fact):
 
 @_github_fact("secret.present")
 def github_secret_present(client, name, fact):
-    """Repository secrets and the organization secrets shared with the
-    repository both count. Names only: no value is ever read."""
+    """The names of the repository's secrets and of those its organization
+    shares with it. No value is ever read."""
     names = {s.get("name") for s in client.pages(
         "/actions/secrets", "the repository's secret names", fact,
         key="secrets")}
@@ -742,6 +766,8 @@ def github_secret_present(client, name, fact):
 
 @_github_fact("ci.may_open_change_requests")
 def github_ci_change_requests(client, scope, fact):
+    """The workflow permissions: "Allow GitHub Actions to create and approve
+    pull requests"."""
     data = client.get("/actions/permissions/workflow",
                       "the repository's workflow permissions", fact)
     value = data.get("can_approve_pull_request_reviews")
@@ -753,9 +779,9 @@ def github_ci_change_requests(client, scope, fact):
 
 @_github_fact("ci.schedules_enabled")
 def github_schedules_enabled(client, scope, fact):
-    """Scheduled runs happen when workflows are enabled for the repository
-    and none is disabled for inactivity (the state the platform puts a
-    scheduled workflow in after a period without activity)."""
+    """The Actions settings and the workflows' states: Actions is enabled, and
+    no workflow is disabled for inactivity, as GitHub does to a scheduled one
+    after a long time without activity."""
     data = client.get("/actions/permissions",
                       "the repository's workflow settings", fact)
     if not isinstance(data.get("enabled"), bool):
@@ -767,6 +793,29 @@ def github_schedules_enabled(client, scope, fact):
                              key="workflows")
     return not any(w.get("state") == "disabled_inactivity"
                    for w in workflows)
+
+
+GITHUB_FACTS_ABOUT = """\
+Each fact is read with requests to the REST API, and one fixed GraphQL query for
+the merge settings, which REST leaves out for a read-only token. Nothing is
+changed. The merge settings need a token even for a public repository.
+
+The permissions are a fine-grained token's repository permissions. A classic
+token needs `repo`, and an administrator's for the facts marked Administration.
+A fact the token may not read, or that GitHub does not answer, is *unknown*, with
+the reason and the permission needed.
+
+Every active rule GitHub has for a branch or tag pattern counts: classic branch
+protection and rulesets, the organization's too. A ruleset applies when its
+conditions name the pattern itself, all branches or the default branch, or match
+a plain name, and do not exclude it. The strictest rule is reported."""
+
+
+def github_facts():
+    """The interface's facts: each reader's docstring and GITHUB_NEEDS."""
+    return GITHUB_FACTS_ABOUT, {
+        fact: (" ".join(inspect.getdoc(reader).split()), GITHUB_NEEDS[fact])
+        for fact, reader in GITHUB_FACTS.items()}
 
 
 # ── The commit status and git over https ────────────────────────────────────
@@ -814,6 +863,7 @@ def github_credentials(token):
 ADAPTER = {
     "start": github_start_run,
     "read_fact": github_read_fact,
+    "facts": github_facts,
     "status": github_status,
     "credentials": github_credentials,
     "read": github_read,

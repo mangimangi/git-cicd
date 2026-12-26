@@ -11,9 +11,6 @@
      "description": "what an installed tool requires of the host"}
   ],
   "jobs": "templates/jobs.json",
-  "commands": [
-    {"name": "git-cicd", "help": "docs/cli.md"}
-  ],
   "files": [
     {"path": ".vendored/configs/git-cicd.json", "access": "r",
      "format": "JSON, config.schema", "description": "jobs and settings"},
@@ -59,10 +56,10 @@
   ],
   "requires": "git-host.requires.json",
   "docs": [
-    "README.md", "docs/config.md", "docs/secrets-and-permissions.md", "docs/inputs.md",
+    "README.md", "docs/getting-started.md", "docs/config.md", "docs/secrets-and-permissions.md",
+    "docs/inputs.md",
     "docs/include.md", "docs/shipping-a-job.md", "docs/when-a-job-runs.md", "docs/scripts.md", "docs/report.md",
     "docs/workflows.md", "docs/what-a-run-costs.md", "docs/start.md", "docs/check-locally.md",
-    "docs/workspace.md", "docs/host-facts.md", "docs/platforms.md", "docs/installing.md",
-    "docs/cli.md"
+    "docs/workspace.md", "docs/platforms.md", "docs/installing.md"
   ]
 }

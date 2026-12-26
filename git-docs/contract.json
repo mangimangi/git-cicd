@@ -9,9 +9,6 @@
      "description": "what a package reads, writes and offers"}
   ],
   "jobs": "templates/jobs.json",
-  "commands": [
-    {"name": "git-docs", "help": "docs/cli.md"}
-  ],
   "files": [
     {"path": ".vendored/configs/git-docs.json", "access": "r",
      "format": "JSON, config.schema", "description": "what the site shows and where it goes"},
@@ -26,5 +23,5 @@
     {"name": "CICD_WRITE_TOKEN", "owner": "git-cicd", "access": "r"},
     {"name": "CICD_TARGET_BRANCH", "owner": "git-cicd", "access": "r"}
   ],
-  "docs": ["README.md", "docs/site.md", "docs/publishing.md", "docs/cli.md"]
+  "docs": ["README.md", "docs/site.md", "docs/publishing.md"]
 }

@@ -49,10 +49,7 @@ fixed. By default nothing is written when the bump could not be pushed; the reas
 - the source branch is unknown, not on `origin`, or has moved on;
 - the source branch is the target, `main` or `master`.
 
-| To | Use |
-|---|---|
-| only check | `--no-fix`, or `"push_bump": false` in the config |
-| make the commit even where it cannot be pushed | `--fix` |
+`"push_bump": false` in the config turns it off for every run; `git-semver check-bump --help` has the options for one.
 
 ## Two pull requests, one version
 

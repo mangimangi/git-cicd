@@ -18,6 +18,20 @@ How to develop the packages `git-cicd/`, `git-vendored/`, `git-semver/` and `git
 | `.vendored/` | the installed releases; in `configs/`, this repository's jobs (`git-cicd.json`), versions (`git-semver.json`) and site (`git-docs.json`) |
 | `.pearls/` | issues (`prl list`, `prl show <id>`), records and planning |
 
+## Where the facts are
+
+Read them where they are defined, not in a page. A page under `docs/` says why and how, never what.
+
+- **A config's fields**: its schema, `<package>/templates/*.schema`.
+- **A command**: its `--help`.
+- **What git-cicd does** (the rules that decide a job, a report's outcomes and notes, how a host's facts are read): in the
+  code, printed by `git-cicd/git-cicd pages <directory>`. `RULES`, `OUTCOMES`, `NOTES` and the docstrings of the rules and
+  of an adapter's readers are that text: change it there. The other tools have the same command: `git-semver/git-semver
+  pages`, `git-docs/git-docs pages`, `git-vendored/templates/audit pages`.
+- **A shipped job**: `<package>/templates/jobs.json`, as a page with `git-cicd/git-cicd jobs-page <file> <directory>`.
+
+None of these pages is committed. `steps` in `.vendored/configs/git-docs.json` puts them on the site.
+
 ## Checking a change
 
 From the root, with the source under change:

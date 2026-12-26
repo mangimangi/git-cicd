@@ -39,21 +39,17 @@ What a schema does not say is on these pages: [when a job runs](when-a-job-runs.
 ## Files that need no job
 
 A pattern of `needs_nothing` must not match a file that a job's `paths` match. `git-cicd validate` refuses a config where
-a tracked file (`git ls-files`) matches both, with one error for each such job, also one
-[taken from a file](include.md), with the `paths` it has here:
-
-```text
-job docs: 2 tracked files match both needs_nothing ("docs/**") and the job's paths ("docs/*.md"): docs/config.md, docs/start.md; narrow one of the two
-```
+a tracked file (`git ls-files`) matches both, with one error for each such job that names the patterns and the files. A job
+[taken from a file](include.md) counts with the `paths` it has here.
 
 - **To fix it, narrow one of the two patterns**: `needs_nothing` when the job does read the file, the job's `paths` when
   it does not.
 - **`paths: ["**"]` beside any `needs_nothing`** is the plain case. Drop `paths`: a job without it is affected by any
   change outside `needs_nothing`, which decides the same for that job. The other jobs may run more often: a file that only
-  `**` covered is then [in no job's `paths`](when-a-job-runs.md#what-affects-a-job).
+  `**` covered is then [in no job's `paths`](when-a-job-runs.md).
 
 Only `validate` lists files, once the rest of the config is valid. No other command refuses a config for this, so adding a
-file never stops a run: the job whose `paths` match it [is needed](when-a-job-runs.md#what-affects-a-job).
+file never stops a run: the job whose `paths` match it [is needed](when-a-job-runs.md).
 
 ## The order of jobs
 

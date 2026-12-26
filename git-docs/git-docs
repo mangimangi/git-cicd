@@ -14,6 +14,7 @@ Subcommands:
 
 import argparse
 import base64
+import functools
 import html
 import json
 import os
@@ -390,7 +391,7 @@ def git_config_env(env, entries):
 # templates/contract.schema), one page for the files and variables several
 # contracts share, a page per document a contract names and a page per
 # Markdown file a build step writes. Files only: the tool never runs another
-# package's tool (a command's help is its committed docs/cli.md) and the
+# package's tool (a command's help is the file its contract names) and the
 # pages load nothing from another host. The same inputs give the same bytes.
 # Markdown is rendered with the Python package markdown, imported only here.
 
@@ -956,7 +957,7 @@ def read_jobs_file(path, where):
 
 
 def read_cli_md(path):
-    """{heading: help text} of a generated docs/cli.md: each `## heading`
+    """{heading: help text} of a command's help file: each `## heading`
     and the fenced block under it."""
     with open(path, encoding="utf-8") as f:
         text = f.read()
@@ -2376,7 +2377,7 @@ HELP_READ = [
      "(--config names another)"),
     ("<contract.json>", "each contract the config "
      "names, and what it points at: config schemas, jobs "
-     "file, docs/cli.md, git-host.requires.json, documents"),
+     "file, help files, git-host.requires.json, documents"),
     ("VERSION", "beside each contract, when there: the "
      "package's version, one line"),
     ("<steps>", "run in order before rendering, each with "
@@ -2396,6 +2397,8 @@ HELP_FILES = {
     "git-docs": [*HELP_READ, HELP_OUT, HELP_BRANCH],
     "build": [*HELP_READ, HELP_OUT],
     "publish": [*HELP_READ, HELP_BRANCH],
+    "pages": [("DIRECTORY", "written: <slug>.md for each page, made when it is "
+                "not there; a page of the same name is replaced")],
 }
 HELP_EXIT = {
     "git-docs": [(0, "the site was written, or published (or nothing had "
@@ -2420,6 +2423,8 @@ HELP_EXIT = {
               (2, "the config or a contract is invalid (one error per "
                "line), markdown is not installed, or the command line "
                "is wrong")],
+    "pages": [(0, "the pages were written"),
+              (2, "they cannot be written, or the command line is wrong")],
 }
 
 
@@ -2427,6 +2432,43 @@ def help_epilog(command):
     """The FILES and EXIT STATUS sections of a command's --help."""
     return man_sections(HELP_FILES[command], HELP_EXIT[command])
 
+
+# ── Reference pages ─────────────────────────────────────────────────────────
+
+HELP_WIDTH = 78     # what argparse takes on a terminal of 80 columns
+
+
+def command_helps(parser):
+    """[(command, its --help)] of a parser and its subcommands, in the order
+    they are declared, laid out for one width and without colours whatever the
+    terminal is."""
+    parser.formatter_class = functools.partial(HelpFormatter,
+                                               width=HELP_WIDTH)
+    parser.color = False
+    found = [(parser.prog, parser.format_help())]
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            for child in action.choices.values():
+                found += command_helps(child)
+    return found
+
+
+def cmd_pages(args, root):
+    """Write the tool's reference pages: Markdown under the two lines of front
+    matter the `steps` of git-docs take."""
+    name = "git-docs commands"
+    body = "".join(f"\n## {command}\n\n```text\n{text.rstrip()}\n```\n"
+                   for command, text in command_helps(build_parser()))
+    path = os.path.join(args.directory, "git-docs-commands.md")
+    try:
+        os.makedirs(args.directory, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(f"---\nname: {name}\ndescription: The --help of every "
+                    "command: options, files and exit status.\n---\n"
+                    f"# {name}\n{body}")
+    except OSError as e:
+        raise UsageError(f"cannot write {path}: {e.strerror}") from None
+    return 0
 
 def build_parser():
     parser = argparse.ArgumentParser(
@@ -2461,13 +2503,21 @@ def build_parser():
         each.add_argument("--config", default=None,
                           help=f"config file (default: {CONFIG_PATH} at the "
                                "repository root)")
+    r = commands.add_parser(
+        "pages", help="write git-docs's reference pages",
+        description="Write a page of git-docs's commands. " "The pages are Markdown, in the form the steps of git-docs "
+        "take. The same input gives the same bytes.",
+        epilog=help_epilog("pages"), formatter_class=HelpFormatter)
+    r.set_defaults(func=cmd_pages, outside_repo=True)
+    r.add_argument("directory", metavar="DIRECTORY")
     return parser
 
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
     try:
-        return args.func(args, repo_root())
+        root = None if getattr(args, "outside_repo", False) else repo_root()
+        return args.func(args, root)
     except ConfigError as e:
         for line in e.errors:
             print(line, file=sys.stderr)

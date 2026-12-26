@@ -43,11 +43,8 @@ them, `**` any number of directories: `dir/**` is everything under `dir`, and `d
 
 ## What it compares
 
-| Option | What is checked |
-|---|---|
-| none | the commits since `origin/$GITHUB_BASE_REF`, else `origin/main` |
-| `--base <ref>` | the commits since `<ref>` |
-| `--staged` | the index |
+The commits since the branch the pull request goes into: `origin/$GITHUB_BASE_REF`, else `origin/main`, or what `--base`
+names.
 
 Uncommitted changes are not checked without `--staged`; a note counts them. The branch's name comes from
 `CICD_SOURCE_BRANCH`, else `GITHUB_HEAD_REF`, else git.

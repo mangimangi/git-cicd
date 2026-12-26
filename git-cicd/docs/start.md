@@ -10,23 +10,12 @@ pick the branch and fill in the job's [inputs](inputs.md).
 
 ## From a script
 
-```text
-git-cicd start <job> [--repo <url>] [--branch <name>] [--input <name>=<value> ...]
+```bash
+.vendored/pkg/git-cicd/git-cicd start release --repo https://github.com/acme/web --input channel=beta
 ```
 
-- `<job>` is the job's name in the config of the repository it runs in.
-- `--repo` is a URL git can fetch; without it, this repository's `origin`.
-- `--branch` is the branch to run on; without it, the repository's default branch.
-- `--input` may repeat.
-
-It prints what it started, with the run's link when the host gives one, and exits 0:
-
-```text
-started update-vendored in github.com/acme/web on main: https://github.com/acme/web/actions/runs/123
-```
-
-It exits 1 with the reason when the run could not be started, and 2 for a malformed `--input`. It starts one run and
-checks nothing about the target: the target's own run decides, as for a run a person starts.
+It prints what it started, with the run's link when the host gives one. `git-cicd start --help` has its options and exit
+status. It starts one run and checks nothing about the target: the target's own run decides, as for a run a person starts.
 
 **The token** is `CICD_WRITE_TOKEN`, and nothing else is read. On GitHub it needs Actions: read and write on the target
 repository (a classic token: `repo`). To find the default branch of another private repository without `--branch`, it

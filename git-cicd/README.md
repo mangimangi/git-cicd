@@ -24,59 +24,35 @@ git switch -c chore/install-git-cicd
 This adds the tool under `.vendored/pkg/git-cicd/` and, when there is none, the config
 `.vendored/configs/git-cicd.json`. [Installing](docs/installing.md) says what lands where and how updates arrive.
 
-## The smallest config
+## Getting started
 
-One job, in `.vendored/configs/git-cicd.json`:
-
-```json
-{
-  "jobs": {
-    "test": {
-      "on": ["open"],
-      "branches": ["main"],
-      "steps": ["ci/test.sh"]
-    }
-  }
-}
-```
-
-On a pull request into `main` the job `test` runs `ci/test.sh`, an executable file of the repository; exit 0 passes.
-
-## The first run
-
-```bash
-.vendored/pkg/git-cicd/git-cicd validate          # the config, every error on its own line
-.vendored/pkg/git-cicd/git-cicd generate          # writes .github/workflows/git-cicd-*.yml
-git add .vendored .github ci && git commit -m "install git-cicd"
-.vendored/pkg/git-cicd/git-cicd check --setup     # runs the needed jobs here, as CI does
-```
-
-Push the branch and open the pull request: its run posts the verdict on the commit. Then require the status
-`Verdict / git-cicd:verdict` on `main` in the host's branch protection.
+[Getting started](docs/getting-started.md) has the smallest config, one job, and a first run with what it prints. Then
+push the branch, open the pull request, and require the status `Verdict / git-cicd:verdict` on `main` in the host's
+branch protection.
 
 ## Reference
 
 | Page | What it says |
 |---|---|
+| [Getting started](docs/getting-started.md) | the smallest config and a first run |
 | [The config](docs/config.md) | an example, where the reference of its fields is, and files that need no job |
 | [Secrets and permissions](docs/secrets-and-permissions.md) | what a job declares, and what its token needs |
 | [Inputs](docs/inputs.md) | the values a manual run takes |
 | [Taking jobs from a file](docs/include.md) | include lines, their limits, and the job git-cicd ships |
 | [Shipping a job](docs/shipping-a-job.md) | the rules for a job other repositories take, each with its reason |
-| [When a job runs](docs/when-a-job-runs.md) | how a change decides which jobs are needed |
+| [When a job runs](docs/when-a-job-runs.md) | why a change needs the jobs it does |
 | [What a script is given](docs/scripts.md) | environment, exit codes, and no injection |
 | [The report and the verdict](docs/report.md) | the rows, the report, the status to wait on |
 | [The generated workflows](docs/workflows.md) | the files, their events, tokens and queues, and runner jobs |
 | [What a run costs](docs/what-a-run-costs.md) | billed minutes, and what to set when a pull request is slow: jobs one after another or side by side |
 | [Starting a job](docs/start.md) | by hand, from a script, in another repository, and who may |
-| [Checking locally](docs/check-locally.md) | `git-cicd check`, its options, and checking only what changed since a commit that passed |
+| [Checking locally](docs/check-locally.md) | `git-cicd check`, and checking only what changed since a commit that passed |
 | [A workspace](docs/workspace.md) | checking the hosts of many repositories |
-| [Reading GitHub's settings](docs/host-facts.md) | how each host fact is read, and the token it needs |
 | [Where GitHub is assumed](docs/platforms.md) | the runner and the host, and what another one would provide |
 | [Installing](docs/installing.md) | what lands where, updates, what the host must provide |
-| [Commands](docs/cli.md) | the `--help` of every command |
 
-The config's fields are in one place, [its schema](templates/config.schema). The same pages, with that schema as tables
-and the shipped job, are the documentation site on the branch
+The config's fields are in one place, [its schema](templates/config.schema). What the tool does is in the tool: `--help`
+for a command, and `git-cicd pages <directory>` for pages of its commands, the rules that decide a job, a report's
+outcomes and notes, and how each host fact is read. All of it is on the documentation site, on the branch
 [`docs`](https://github.com/mangimangi/git-cicd/tree/docs), which [git-docs](../git-docs/README.md) makes. Releases are in [CHANGELOG.md](CHANGELOG.md).
 [AGENTS.md](../AGENTS.md) says how to work on git-cicd itself.

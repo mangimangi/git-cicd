@@ -35,6 +35,7 @@ Config: .vendored/configs/git-semver.json (see docs/config.md)
 
 import argparse
 import base64
+import functools
 import json
 import os
 import re
@@ -1812,6 +1813,8 @@ HELP_FILES = {
     "labels": [HELP_LABELS],
     "check-bump": [HELP_CONFIG, HELP_VERSION_RW, HELP_CHANGELOG,
                    HELP_UPDATES],
+    "pages": [("DIRECTORY", "written: <slug>.md for each page, made when it is "
+                "not there; a page of the same name is replaced")],
 }
 HELP_EXIT = {
     "git-semver": [(0, "the command did what it was asked"),
@@ -1845,12 +1848,50 @@ HELP_EXIT = {
                    (1, "a component changed without raising its version "
                     "(also when a fix commit was made), or an error"),
                    HELP_USAGE],
+    "pages": [(0, "the pages were written"), HELP_ERROR, HELP_USAGE],
 }
 
 
 def help_epilog(command):
     """The FILES and EXIT STATUS sections of a command's --help."""
     return man_sections(HELP_FILES[command], HELP_EXIT[command])
+
+
+# ── Reference pages ─────────────────────────────────────────────────────────
+
+HELP_WIDTH = 78     # what argparse takes on a terminal of 80 columns
+
+
+def command_helps(parser):
+    """[(command, its --help)] of a parser and its subcommands, in the order
+    they are declared, laid out for one width and without colours whatever the
+    terminal is."""
+    parser.formatter_class = functools.partial(HelpFormatter,
+                                               width=HELP_WIDTH)
+    parser.color = False
+    found = [(parser.prog, parser.format_help())]
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            for child in action.choices.values():
+                found += command_helps(child)
+    return found
+
+
+def cmd_pages(args):
+    """Write the tool's reference pages: Markdown under the two lines of front
+    matter the `steps` of git-docs take."""
+    name = "git-semver commands"
+    body = "".join(f"\n## {command}\n\n```text\n{text.rstrip()}\n```\n"
+                   for command, text in command_helps(build_parser()))
+    path = os.path.join(args.directory, "git-semver-commands.md")
+    try:
+        os.makedirs(args.directory, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(f"---\nname: {name}\ndescription: The --help of every "
+                    "command: options, files and exit status.\n---\n"
+                    f"# {name}\n{body}")
+    except OSError as e:
+        raise SemverError(f"cannot write {path}: {e.strerror}") from None
 
 
 def build_parser():
@@ -1995,6 +2036,13 @@ def build_parser():
         help="Branch the pull request goes into (default: $CICD_TARGET_BRANCH)",
     )
 
+    # pages
+    pages_parser = add(
+        "pages", help="Write git-semver's reference pages",
+        description="Write a page of git-semver's commands. " "The pages are Markdown, in the form the steps of git-docs "
+        "take. The same input gives the same bytes.")
+    pages_parser.add_argument("directory", metavar="DIRECTORY")
+
     return parser
 
 
@@ -2017,6 +2065,7 @@ def main():
         "unlabel": cmd_unlabel,
         "labels": cmd_labels,
         "check-bump": cmd_check_bump,
+        "pages": cmd_pages,
     }
 
     try:
