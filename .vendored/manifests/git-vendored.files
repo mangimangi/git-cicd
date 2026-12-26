@@ -1,6 +1,7 @@
 .vendored/audit
 .vendored/check
 .vendored/install
+.vendored/pkg/git-vendored/common.py
 .vendored/pkg/git-vendored/git-host.requires.json
 .vendored/pkg/git-vendored/install.schema
 .vendored/pkg/git-vendored/jobs.json

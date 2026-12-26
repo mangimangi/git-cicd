@@ -39,7 +39,6 @@ import argparse
 import importlib.machinery
 import importlib.util
 import os
-import subprocess
 import sys
 
 
@@ -65,6 +64,7 @@ def load_installer(path):
 
 
 install = load_installer(INSTALLER_PATH)
+_git = install.common.git   # shared/common.py, as the installer loaded it
 
 CONFIGS_DIR = install.CONFIGS_DIR
 MANIFESTS_DIR = install.MANIFESTS_DIR
@@ -148,11 +148,6 @@ def cleanup_empty_dirs(files):
 
 
 # ── --pr: propose the removal ─────────────────────────────────────────────
-
-def _git(*args, env=None):
-    return subprocess.run(["git", *args], capture_output=True, text=True,
-                          env=env)
-
 
 def _refuse(message, *more):
     """Refuse --pr before anything changed."""
