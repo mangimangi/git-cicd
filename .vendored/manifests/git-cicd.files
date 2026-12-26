@@ -1,5 +1,6 @@
 .vendored/manifests/git-cicd.schema
 .vendored/pkg/git-cicd/common.py
+.vendored/pkg/git-cicd/facts/github.com.py
 .vendored/pkg/git-cicd/git-cicd
 .vendored/pkg/git-cicd/git-host.requires.json
 .vendored/pkg/git-cicd/hosts/github.com.py

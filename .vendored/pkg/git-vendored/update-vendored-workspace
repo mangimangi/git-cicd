@@ -55,7 +55,8 @@ FILES
 EXIT STATUS
   0  every needed start succeeded, or nothing needed one
   1  a start failed (the repositories are named)
-  2  a usage error: an argument, a bad mode, or a failed workspace list
+  2  a usage error: an argument, a bad mode, a failed workspace list, or no
+     host adapter that can be used beside common.py
 """
 
 import importlib.machinery
@@ -117,12 +118,17 @@ class Usage(Exception):
     """A usage error: said on stderr, exit 2."""
 
 
+# What this needs of a host's adapter (hosts/, beside common.py): the form it
+# takes a token in, which is hidden too.
+HOSTS = common.Adapters("host", ("credentials",), lambda text: hide(text))
+
+
 def hide(text):
     """`text` without either token: git-cicd's and git's output, an address
     and an error go through here."""
     return common.redact(text, common.token_forms(
         [os.environ.get(READ_TOKEN_ENV), os.environ.get(WRITE_TOKEN_ENV)],
-        [lambda token: f"x-access-token:{token}"]))
+        [host["credentials"] for host in HOSTS.usable()]))
 
 
 def say(text, err=False):
@@ -208,9 +214,12 @@ class Look:
         self.count += 1
         tree = os.path.join(self.scratch, str(self.count))
         git("init", "-q", "--bare", tree)
-        fetched = self.fetch_head(tree, url) if url else None
-        if fetched is None or fetched.returncode != 0:
+        try:
+            fetched = self.fetch_head(tree, url) if url else None
             why = reason(fetched.stderr) if fetched else "no url"
+        except self.installer.UsageError as e:  # a host without an adapter
+            fetched, why = None, str(e)
+        if fetched is None or fetched.returncode != 0:
             say(f"{name}: cannot be read ({why}); starting the update")
             return True
         if self.vendor == "all":
@@ -251,7 +260,10 @@ class Look:
             return [f"{vendor} has no registry repo"]
         package = package if isinstance(package, str) and package else None
         source = inst.format_address(repo, package)
-        tags, detail = inst.ls_remote(repo, self.token)
+        try:
+            tags, detail = inst.ls_remote(repo, self.token)
+        except inst.UsageError as e:    # a host without an adapter
+            tags, detail = None, str(e)
         if tags is None:
             return [f"{vendor}'s source {source} cannot be read "
                     f"({reason(detail)})"]
@@ -281,6 +293,10 @@ def main(argv=None):
     git_cicd = os.environ.get("GIT_CICD") or GIT_CICD_DEFAULT
     scratch = tempfile.mkdtemp(prefix="gv-workspace-")
     try:
+        try:
+            HOSTS.every()
+        except common.UsageError as e:
+            raise Usage(str(e)) from None
         if argv:
             raise Usage("takes no arguments: the inputs are CICD_INPUT_VENDOR "
                         "and CICD_INPUT_MODE")

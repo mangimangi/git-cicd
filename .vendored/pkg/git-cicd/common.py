@@ -6,19 +6,22 @@ another package's; run from this repository's source, it reads this file. So a
 change here is a change of every package, and raises the version of each.
 
 A helper belongs here when two programs need the same of it. What names a host
-or a platform, or exists to talk to one, does not: that is in the adapters and
-beside them. It uses the Python standard library and git only, and nothing of
+or a platform, or exists to talk to one, does not: that is in the adapters, the
+files hosts/ and runners/ beside this one, which an install copies too and
+`Adapters` loads. It uses the Python standard library and git only, and nothing of
 the tool that loads it.
 """
 
 import argparse
 import base64
 import functools
+import json
 import os
 import re
 import subprocess
 import sys
 import textwrap
+import types
 
 
 class ConfigError(Exception):
@@ -142,10 +145,186 @@ def shown_url(url):
     return re.sub(r"^([A-Za-z][A-Za-z0-9+.-]*://)[^@/]*@", r"\1", url)
 
 
+def origin_head(root=None):
+    """The default branch of origin as the checkout knows it (its
+    refs/remotes/origin/HEAD), "" when it does not. The ref is read whole: its
+    short form is another when a branch or a tag is named origin/<branch>."""
+    prefix = "refs/remotes/origin/"
+    ref = git_out(root, "symbolic-ref", "--quiet", f"{prefix}HEAD")
+    return ref[len(prefix):] if ref.startswith(prefix) else ""
+
+
+def listed_head(listing):
+    """The default branch in what `git ls-remote --symref <address> HEAD`
+    printed, "" when it names none."""
+    for line in listing.splitlines():
+        target, _, name = line.partition("\t")
+        if name == "HEAD" and target.startswith("ref: refs/heads/"):
+            return target[len("ref: refs/heads/"):]
+    return ""
+
+
 def format_tag(version, subdir=None):
     """The tag of a version: vX.Y.Z at the root, <subdir>/vX.Y.Z for a
     subdirectory."""
     return f"{subdir}/v{version}" if subdir else f"v{version}"
+
+
+# ── Adapters ────────────────────────────────────────────────────────────────
+#
+# What is particular to where a repository lives (a host) or to what runs its
+# jobs (a runner) is in one file each, by its name. A tool names none: it says
+# which functions it needs and asks for the file that serves an address. There
+# is no default: an address whose host has no file is an error that names it.
+
+class Adapters:
+    """The adapter files of one kind ("host", "runner") for one tool.
+
+    An adapter's name is its file's without `.py`; a host's is the host in a
+    repository's address. The file gives ADAPTER, a mapping from names to
+    functions. `needs` names the ones this tool calls: a file that lacks one is
+    refused, by its name; what else it has is another tool's (`exact`: is
+    refused too, for a file only this tool has). The files are in `directory`,
+    by default the one for their kind beside this file, in an install and in
+    the source alike.
+
+    A file uses the standard library and what it is given: `hide`, this tool's
+    function from a text to it without a token, for a text the file cuts short
+    (a part of a token would not be found afterwards), and what `load` adds.
+    """
+
+    def __init__(self, kind, needs, hide, directory=None, exact=False):
+        self.kind = kind
+        self.needs = tuple(needs)
+        self.hide = hide
+        self.directory = directory or os.path.join(
+            os.path.dirname(os.path.realpath(__file__)), f"{kind}s")
+        self.exact = exact
+        self.modules = {}       # (name, host) -> the file, loaded
+
+    def path(self, name):
+        return os.path.join(self.directory, f"{name}.py")
+
+    def names(self):
+        """The adapters that are there, sorted."""
+        try:
+            entries = os.listdir(self.directory)
+        except OSError:
+            return []
+        return sorted(e[:-3] for e in entries if e.endswith(".py"))
+
+    def load(self, name, host=None, **given):
+        """The functions of the adapter `name`, whose file is run once for
+        each `host`, from its text, so no bytecode is written. It finds the
+        host's name in the addresses it is asked about as `host` (by default
+        its own name), and `given` under their names. UsageError for a file
+        that is not there, cannot be run or lacks a function."""
+        host = host or name
+        if (name, host) in self.modules:
+            return self.modules[name, host].ADAPTER
+        what, path = f"{self.kind} adapter", self.path(name)
+        installed = self.names()
+        if name not in installed:
+            raise UsageError(f"no {what} {name!r} is installed in "
+                             f"{self.directory} (installed: "
+                             f"{', '.join(installed) or 'none'})")
+        module = types.ModuleType(name)
+        module.__dict__.update(given, __file__=path, hide=self.hide, host=host)
+        try:
+            with open(path, encoding="utf-8") as f:
+                exec(compile(f.read(), path, "exec"), module.__dict__)
+        except Exception as e:  # whatever is wrong with the file, in one line
+            why = " ".join(str(e).split())
+            raise UsageError(f"the {what} {path} cannot be loaded: "
+                             f"{type(e).__name__}: {why}") from None
+        found = getattr(module, "ADAPTER", None)
+        if not isinstance(found, dict):
+            raise UsageError(f"the {what} {path} has no mapping ADAPTER")
+        wrong = [f"lacks {f}" for f in self.needs if f not in found]
+        wrong += [f"has {f}, which the interface does not name" for f in found
+                  if self.exact and f not in self.needs]
+        wrong += [f"has {f}, which is not a function" for f in self.needs
+                  if f in found and not callable(found[f])]
+        if wrong:
+            raise UsageError(f"the {what} {path} {'; '.join(wrong)}")
+        self.modules[name, host] = module
+        return found
+
+    def usable(self):
+        """Every adapter that is loaded or can be, for what is asked of all of
+        them: how a token may look. One that cannot be loaded has sent none."""
+        found = []
+        for name in sorted({name for name, _ in self.modules}.union(
+                self.names())):
+            try:
+                found.append(self.load(name))
+            except UsageError:
+                pass
+        return found
+
+    def every(self):
+        """Every adapter that is there, each fit for this tool. UsageError for
+        one that is not, and when there is none."""
+        if not self.names():
+            raise UsageError(f"no {self.kind} adapter is installed in "
+                             f"{self.directory}")
+        return [self.load(name) for name in self.names()]
+
+    def find(self, host, stated=None):
+        """The adapter of a host by its name in an address, or None. `stated`
+        is the one the repository's config names for it (`stated_host`): the
+        host is an instance of that one's platform."""
+        name = stated or host
+        return self.load(name, host) if name in self.names() else None
+
+    def missing(self, host, stated=None):
+        """What a refusal says of a host without an adapter: the file that
+        would be it, and the ones that are there."""
+        names = self.names()
+        return (f"no {self.kind} adapter for {host}: "
+                f"{self.path(stated or host)} does not exist ("
+                + (f"installed: {', '.join(names)}" if names else
+                   f"no {self.kind} adapter is installed") + ")")
+
+    def no_such(self, stated):
+        """What is wrong with a config's `host` that names no adapter."""
+        return ("host must be the name of a host adapter that is installed "
+                f"({', '.join(self.names()) or 'none is'}), not "
+                f"{json.dumps(stated)}")
+
+    def serving(self, address, stated=None):
+        """The adapter of the host in a repository's address. None for an
+        address that names no host (a path, no address at all) and has none
+        `stated`: what needs no host works there. UsageError for a host
+        without an adapter."""
+        location = remote_location(address)
+        host = location[0] if location else stated
+        if host is None:
+            return None
+        adapter = self.find(host, stated)
+        if adapter is None:
+            raise UsageError(self.missing(host, stated))
+        return adapter
+
+
+def stated_host(root, config_path, address):
+    """The adapter a repository's config names for its own host (the field
+    `host` of `config_path`), when `address` is on that host, origin's; else
+    None. This one word is read of the config, whatever else is wrong with
+    it: the config's own check says that."""
+    try:
+        with open(os.path.join(root or "", config_path),
+                  encoding="utf-8") as f:
+            config = json.load(f)
+    except (OSError, ValueError):
+        return None
+    stated = config.get("host") if isinstance(config, dict) else None
+    if not (isinstance(stated, str) and stated):
+        return None
+    origin = remote_location(git_out(root or None, "config", "--get",
+                                     "remote.origin.url"))
+    asked = remote_location(address)
+    return stated if (origin and origin[0]) == (asked and asked[0]) else None
 
 
 # ── Tokens ──────────────────────────────────────────────────────────────────
