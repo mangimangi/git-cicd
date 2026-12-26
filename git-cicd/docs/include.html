@@ -28,10 +28,10 @@ own config. This page is for who takes a job; <a href="shipping-a-job.html">Ship
   &quot;jobs&quot;: {&quot;check-version&quot;: {&quot;secrets&quot;: [&quot;CICD_WRITE_TOKEN&quot;]}, &quot;release&quot;: {}}
 }]
 </code></pre>
-<p>The fields of <span>a line</span> and of
-<span>a limit</span> are in the schema. git-cicd reads the file from the working tree; how
+<p>The fields of <a href="../index.html#git-cicd-json.include_line">a line</a> and of
+<a href="../index.html#git-cicd-json.limit">a limit</a> are in the schema. git-cicd reads the file from the working tree; how
 it got there (vendored, committed by hand, a submodule) does not matter. A taken job is then a job like any other: every
-check of <span>a job</span> applies to it.</p>
+check of <a href="../index.html#git-cicd-json.job">a job</a> applies to it.</p>
 <h2 id="the-file">The file</h2>
 <pre><code class="language-json">{
   &quot;source&quot;: &quot;git-semver&quot;,
@@ -51,7 +51,7 @@ check of <span>a job</span> applies to it.</p>
 read <code>&lt;name&gt; / &lt;source&gt;:&lt;job&gt;</code> in every repository, as <code>Check Version / git-semver:check-version</code>. Without it they show
 the repository's name. <code>--job</code>, artifacts and results use the job's name either way.</p>
 <h2 id="the-limit">The limit</h2>
-<p>Each job a line takes has a <span>limit</span>. <code>{}</code> allows no secret and no added
+<p>Each job a line takes has a <a href="../index.html#git-cicd-json.limit">limit</a>. <code>{}</code> allows no secret and no added
 permission, and leaves the job's triggers, schedule, branches and paths as the file has them.</p>
 <ul>
 <li><strong>An update cannot widen anything.</strong> A job that asks for more than its limit makes the config invalid, with the

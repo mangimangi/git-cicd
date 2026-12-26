@@ -27,9 +27,9 @@
 <div class="cols">
 <aside class="toc" aria-label="On this page">
 <ol>
-<li><a href="#git-cicd-json">git-cicd.json <span>9</span></a></li>
-<li><a href="#git-cicd-workspace-json">git-cicd.workspace.json <span>4</span></a></li>
-<li><a href="#git-host-requires-json">git-host.requires.json <span>3</span></a></li>
+<li><a href="#git-cicd-json">git-cicd.json <span>39</span></a></li>
+<li><a href="#git-cicd-workspace-json">git-cicd.workspace.json <span>78</span></a></li>
+<li><a href="#git-host-requires-json">git-host.requires.json <span>61</span></a></li>
 <li><a href="#jobs">Jobs <span>1</span></a></li>
 <li><a href="#commands">Commands <span>15</span></a></li>
 <li><a href="#files">Files <span>11</span></a></li>
@@ -42,76 +42,954 @@
 <section class="file" id="git-cicd-json">
 <header><h2>git-cicd.json</h2><span class="path">.vendored/configs/git-cicd.json</span></header>
 <p>the repository&#x27;s jobs and settings</p>
-<ul class="keys">
-<li class="key"><div><code class="name">jobs</code><div class="tags"><span class="pill" title="type">object</span><span class="pill solid" title="required">required</span></div></div>
-<div><p>The repository&#x27;s own jobs, by job name.</p>
-</div></li>
-<li class="key"><div><code class="name">include</code><div class="tags"><span class="pill" title="type">array</span><span class="pill quiet" title="default">default []</span></div></div>
-<div><p>Jobs taken from files in the repository.</p>
-<details><summary>More</summary><p>They follow the config&#x27;s own, in the order of the lines.</p></details>
-</div></li>
-<li class="key"><div><code class="name">needs_nothing</code><div class="tags"><span class="pill" title="type">array</span><span class="pill quiet" title="default">default []</span></div></div>
-<div><p>The files that need no job, such as documents.</p>
-<details><summary>More</summary><p>validate refuses a tracked file that a job&#x27;s paths match too.</p></details>
-</div></li>
-<li class="key"><div><code class="name">runner_jobs</code><div class="tags"><span class="pill quiet" title="default">default single</span></div></div>
-<div><p>How the jobs are spread over runner jobs, each a machine of its own.</p>
-<details><summary>More</summary><p>Changing it means running generate.</p></details>
-</div></li>
-<li class="key"><div><code class="name">max_parallel</code><div class="tags"><span class="pill" title="type">integer</span><span class="pill quiet" title="default">default 3</span></div></div>
-<div><p>On cron only: how many branches of one runner job run at once.</p>
-</div></li>
-<li class="key"><div><code class="name">repository</code></div>
-<div><p>The repository&#x27;s name, as rows show it.</p>
-<details><summary>More</summary><p>Without it, the last path segment of origin&#x27;s URL, else the directory&#x27;s name. It cannot be . or .. and changing it means running generate.</p></details>
-</div></li>
-<li class="key"><div><code class="name">manual_role</code><div class="tags"><span class="pill quiet" title="default">default admin</span></div></div>
-<div><p>The lowest role on the repository of a person who may start a manual run.</p>
-</div></li>
-<li class="key"><div><code class="name">runner</code><div class="tags"><span class="pill quiet" title="default">default ubuntu-latest</span></div></div>
-<div><p>The machine of every runner job, written as runs-on.</p>
-<details><summary>More</summary><p>Changing it means running generate.</p></details>
-</div></li>
-<li class="key"><div><code class="name">_vendor</code></div>
-<div><p>git-vendored&#x27;s key.</p>
-<details><summary>More</summary><p>git-cicd ignores it, whatever it holds.</p></details>
-</div></li>
+<ul class="parts">
+<li><a href="#git-cicd-json.job">A job</a></li>
+<li><a href="#git-cicd-json.include_line">An include line</a></li>
+<li><a href="#git-cicd-json.input">An input</a></li>
+<li><a href="#git-cicd-json.permissions">Permissions</a></li>
+<li><a href="#git-cicd-json.limit">The limit of a taken job</a></li>
+<li><a href="#git-cicd-json.job_name">A job&#x27;s name</a></li>
+<li><a href="#git-cicd-json.pattern">A pattern</a></li>
+<li><a href="#git-cicd-json.source_name">A repository&#x27;s name</a></li>
+<li><a href="#git-cicd-json.runner_label">A runner label</a></li>
+<li><a href="#git-cicd-json.shown_text">A display name</a></li>
+<li><a href="#git-cicd-json.trigger">A trigger</a></li>
+<li><a href="#git-cicd-json.script">A script</a></li>
+<li><a href="#git-cicd-json.step">A step</a></li>
+<li><a href="#git-cicd-json.cron">A schedule</a></li>
+<li><a href="#git-cicd-json.input_name">An input&#x27;s name</a></li>
+<li><a href="#git-cicd-json.secret">A secret</a></li>
+<li><a href="#git-cicd-json.level">A permission&#x27;s level</a></li>
 </ul>
+<p>The jobs of a repository and how they run.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-cicd-json.jobs"><td><code class="name">jobs</code></td><td>object: <a href="#git-cicd-json.job_name">job name</a> → <a href="#git-cicd-json.job">job</a></td><td>required</td><td><p>The repository&#x27;s own jobs, by job name.</p>
+</td></tr>
+<tr id="git-cicd-json.include"><td><code class="name">include</code></td><td>array of <a href="#git-cicd-json.include_line">include line</a></td><td><code>[]</code></td><td><p>Jobs taken from files in the repository. They follow the config&#x27;s own, in the order of the lines.</p>
+</td></tr>
+<tr id="git-cicd-json.needs_nothing"><td><code class="name">needs_nothing</code></td><td>array of <a href="#git-cicd-json.pattern">pattern</a></td><td><code>[]</code></td><td><p>The files that need no job, such as documents. validate refuses a tracked file that a job&#x27;s paths match too.</p>
+</td></tr>
+<tr id="git-cicd-json.runner_jobs"><td><code class="name">runner_jobs</code></td><td>string</td><td><code>single</code></td><td><p>How the jobs are spread over runner jobs, each a machine of its own. Changing it means running generate.</p>
+<ul class="values">
+<li><code>single</code>: Jobs that declare no secret and no added permission run one after another on the machine that decides; those that declare exactly the same share another.</li>
+<li><code>per-job</code>: Every job has a machine of its own.</li>
+</ul>
+</td></tr>
+<tr id="git-cicd-json.max_parallel"><td><code class="name">max_parallel</code></td><td>integer</td><td><code>3</code></td><td><p>On cron only: how many branches of one runner job run at once.</p>
+<p>At least 1.</p>
+</td></tr>
+<tr id="git-cicd-json.repository"><td><code class="name">repository</code></td><td><a href="#git-cicd-json.source_name">source name</a></td><td></td><td><p>The repository&#x27;s name, as rows show it. Without it, the last path segment of origin&#x27;s URL, else the directory&#x27;s name. It cannot be . or .. and changing it means running generate.</p>
+</td></tr>
+<tr id="git-cicd-json.manual_role"><td><code class="name">manual_role</code></td><td>string</td><td><code>admin</code></td><td><p>The lowest role on the repository of a person who may start a manual run.</p>
+<ul class="values">
+<li><code>admin</code>: Only who administers the repository.</li>
+<li><code>write</code>: Anyone who can write to it.</li>
+</ul>
+</td></tr>
+<tr id="git-cicd-json.runner"><td><code class="name">runner</code></td><td><a href="#git-cicd-json.runner_label">runner label</a> or array of <a href="#git-cicd-json.runner_label">runner label</a></td><td><code>ubuntu-latest</code></td><td><p>The machine of every runner job, written as runs-on. Changing it means running generate.</p>
+<p>For example <code>[&quot;self-hosted&quot;, &quot;linux&quot;]</code>.</p>
+<ul class="values">
+<li>array of <a href="#git-cicd-json.runner_label">runner label</a>: A machine that has all of these labels. At least 1 item.</li>
+</ul>
+</td></tr>
+<tr id="git-cicd-json._vendor"><td><code class="name">_vendor</code></td><td>any value</td><td></td><td><p>git-vendored&#x27;s key. git-cicd ignores it, whatever it holds.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-cicd-json.job">A job</h3>
+<p>What to run, and when. Its setup and steps run in order on one machine and stop at the first failure.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-cicd-json.job.name"><td><code class="name">name</code></td><td><a href="#git-cicd-json.shown_text">shown text</a></td><td></td><td><p>The display name, shown exactly as written. Without it, the job&#x27;s name in title case: unit-tests shows as Unit Tests.</p>
+</td></tr>
+<tr id="git-cicd-json.job.on"><td><code class="name">on</code></td><td>array of <a href="#git-cicd-json.trigger">trigger</a></td><td><code>[]</code></td><td><p>What starts the job. None means by hand only.</p>
+<p>No two the same.</p>
+</td></tr>
+<tr id="git-cicd-json.job.branches"><td><code class="name">branches</code></td><td>array of <a href="#git-cicd-json.pattern">pattern</a></td><td>required</td><td><p>The target branches the job runs for. With cron in on, literal names only; with open or merge, no ${{ and no control character.</p>
+<p>At least 1 item; each item: at least 1 character.</p>
+</td></tr>
+<tr id="git-cicd-json.job.paths"><td><code class="name">paths</code></td><td>array of <a href="#git-cicd-json.pattern">pattern</a></td><td></td><td><p>The files that affect the job. Without it, any change outside needs_nothing does.</p>
+</td></tr>
+<tr id="git-cicd-json.job.setup"><td><code class="name">setup</code></td><td><a href="#git-cicd-json.script">script</a></td><td></td><td><p>The setup script, run before the steps.</p>
+</td></tr>
+<tr id="git-cicd-json.job.steps"><td><code class="name">steps</code></td><td>array of <a href="#git-cicd-json.step">step</a></td><td>required</td><td><p>What the job runs, in order.</p>
+<p>At least 1 item.</p>
+</td></tr>
+<tr id="git-cicd-json.job.cron"><td><code class="name">cron</code></td><td><a href="#git-cicd-json.cron">cron</a></td><td></td><td><p>The schedule. Required when on holds cron, and refused when it does not.</p>
+</td></tr>
+<tr id="git-cicd-json.job.manual"><td><code class="name">manual</code></td><td>boolean</td><td><code>true</code></td><td><p>Whether the job can be started by hand, and has a workflow for it.</p>
+</td></tr>
+<tr id="git-cicd-json.job.blocking"><td><code class="name">blocking</code></td><td>boolean</td><td><code>true</code></td><td><p>Whether its failure fails the verdict. A failure that does not is still reported.</p>
+</td></tr>
+<tr id="git-cicd-json.job.inputs"><td><code class="name">inputs</code></td><td>object: <a href="#git-cicd-json.input_name">input name</a> → <a href="#git-cicd-json.input">input</a></td><td><code>{}</code></td><td><p>What a manual run takes, by input name. At most 25 on a job that allows manual runs, which is GitHub&#x27;s limit.</p>
+</td></tr>
+<tr id="git-cicd-json.job.secrets"><td><code class="name">secrets</code></td><td>array of <a href="#git-cicd-json.secret">secret</a></td><td><code>[]</code></td><td><p>The secrets its scripts receive, as environment variables. An undeclared one is removed.</p>
+<p>No two the same.</p>
+</td></tr>
+<tr id="git-cicd-json.job.secrets_optional_locally"><td><code class="name">secrets_optional_locally</code></td><td>array of <a href="#git-cicd-json.secret">secret</a></td><td><code>[]</code></td><td><p>Those of its secrets it can do without in a local check. Each must be in secrets.</p>
+<p>No two the same.</p>
+</td></tr>
+<tr id="git-cicd-json.job.local"><td><code class="name">local</code></td><td>boolean</td><td><code>true</code></td><td><p>Whether a local check may run the job. false: it is the runner&#x27;s, and check never runs it.</p>
+</td></tr>
+<tr id="git-cicd-json.job.permissions"><td><code class="name">permissions</code></td><td><a href="#git-cicd-json.permissions">permissions</a></td><td><code>{}</code></td><td><p>What the workflow&#x27;s own token may do beyond the trigger&#x27;s default. No write with open in on.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-cicd-json.include_line">An include line</h3>
+<p>A file of the repository, and the jobs taken from it. A job of the file that the line does not name does not exist for the repository.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-cicd-json.include_line.path"><td><code class="name">path</code></td><td>string</td><td>required</td><td><p>The file, relative to the repository&#x27;s root, without a .. segment.</p>
+<p>At least 1 character.</p>
+<p>For example <code>.vendored/pkg/git-semver/jobs.json</code>.</p>
+</td></tr>
+<tr id="git-cicd-json.include_line.jobs"><td><code class="name">jobs</code></td><td>object: <a href="#git-cicd-json.job_name">job name</a> → <a href="#git-cicd-json.limit">limit</a></td><td>required</td><td><p>The jobs to take, by name, each with its limit.</p>
+<p>At least 1 entry.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-cicd-json.input">An input</h3>
+<p>One value of a manual run. Every value is a string. On a job that allows manual runs no text of it may hold ${{, which GitHub would evaluate.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-cicd-json.input.description"><td><code class="name">description</code></td><td>string</td><td><code>&quot;&quot;</code></td><td><p>What the input is for: one line of printable characters.</p>
+<p>For example <code>Where to publish</code>.</p>
+</td></tr>
+<tr id="git-cicd-json.input.required"><td><code class="name">required</code></td><td>boolean</td><td><code>false</code></td><td><p>Whether a manual run must give a value. Not together with default.</p>
+</td></tr>
+<tr id="git-cicd-json.input.default"><td><code class="name">default</code></td><td>string</td><td></td><td><p>The value when none is given. With choices, one of them.</p>
+<p>For example <code>beta</code>.</p>
+</td></tr>
+<tr id="git-cicd-json.input.choices"><td><code class="name">choices</code></td><td>array of string</td><td></td><td><p>The allowed values.</p>
+<p>At least 1 item; no two the same.</p>
+<p>For example <code>[&quot;beta&quot;, &quot;stable&quot;]</code>.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-cicd-json.permissions">Permissions</h3>
+<p>Permissions of the workflow&#x27;s own token, in GitHub&#x27;s words. The higher of this and the trigger&#x27;s default holds.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-cicd-json.permissions.contents"><td><code class="name">contents</code></td><td><a href="#git-cicd-json.level">level</a></td><td></td><td><p>The repository&#x27;s files, tags and releases.</p>
+</td></tr>
+<tr id="git-cicd-json.permissions.pull-requests"><td><code class="name">pull-requests</code></td><td><a href="#git-cicd-json.level">level</a></td><td></td><td><p>Its pull requests.</p>
+</td></tr>
+<tr id="git-cicd-json.permissions.issues"><td><code class="name">issues</code></td><td><a href="#git-cicd-json.level">level</a></td><td></td><td><p>Its issues.</p>
+</td></tr>
+<tr id="git-cicd-json.permissions.packages"><td><code class="name">packages</code></td><td><a href="#git-cicd-json.level">level</a></td><td></td><td><p>Its packages and container images.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-cicd-json.limit">The limit of a taken job</h3>
+<p>The most a taken job may ask for, and optionally when it runs. A job that asks for more is refused.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-cicd-json.limit.secrets"><td><code class="name">secrets</code></td><td>array of <a href="#git-cicd-json.secret">secret</a></td><td><code>[]</code></td><td><p>The secrets the job may declare.</p>
+<p>No two the same.</p>
+</td></tr>
+<tr id="git-cicd-json.limit.permissions"><td><code class="name">permissions</code></td><td><a href="#git-cicd-json.permissions">permissions</a></td><td><code>{}</code></td><td><p>The permissions it may declare, each at most at this level.</p>
+</td></tr>
+<tr id="git-cicd-json.limit.on"><td><code class="name">on</code></td><td>array of <a href="#git-cicd-json.trigger">trigger</a></td><td></td><td><p>Its triggers, in place of the file&#x27;s. Empty leaves it by hand only. Without cron the file&#x27;s schedule goes too.</p>
+<p>No two the same.</p>
+</td></tr>
+<tr id="git-cicd-json.limit.cron"><td><code class="name">cron</code></td><td><a href="#git-cicd-json.cron">cron</a></td><td></td><td><p>Its schedule, in place of the file&#x27;s. Refused unless the resulting on holds cron, and required when it does and the file has none.</p>
+</td></tr>
+<tr id="git-cicd-json.limit.branches"><td><code class="name">branches</code></td><td>array of <a href="#git-cicd-json.pattern">pattern</a></td><td></td><td><p>Its branches, in place of the file&#x27;s, for all its triggers.</p>
+<p>At least 1 item; each item: at least 1 character.</p>
+</td></tr>
+<tr id="git-cicd-json.limit.paths"><td><code class="name">paths</code></td><td>array of <a href="#git-cicd-json.pattern">pattern</a></td><td></td><td><p>The files that affect it, in place of the file&#x27;s.</p>
+<p>At least 1 item; each item: at least 1 character.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-cicd-json.job_name">A job&#x27;s name</h3>
+<p>Matches <code>^[A-Za-z0-9_-]+$</code>.</p>
+<p>For example <code>unit-tests</code>.</p>
+<p>Type: string.</p>
+<h3 id="git-cicd-json.pattern">A pattern</h3>
+<p>Matches a whole path or branch name. * is any characters but /, ? is one character but /, ** is any characters, and **/ is any directories or none. Everything else is literal. So *.md is Markdown at the root only, **/*.md is Markdown anywhere, and docs/** is everything under docs.</p>
+<p>For example <code>src/**</code>.</p>
+<p>Type: string.</p>
+<h3 id="git-cicd-json.source_name">A repository&#x27;s name</h3>
+<p>Matches <code>^[A-Za-z0-9._-]+$</code>.</p>
+<p>For example <code>git-cicd</code>.</p>
+<p>Type: string.</p>
+<h3 id="git-cicd-json.runner_label">A runner label</h3>
+<p>Matches <code>^[A-Za-z0-9._-]+$</code>.</p>
+<p>For example <code>ubuntu-latest</code>.</p>
+<p>Type: string.</p>
+<h3 id="git-cicd-json.shown_text">A display name</h3>
+<p>One line of printable characters that is not blank. No ${{ in the name of a job that a workflow is written for.</p>
+<p>Matches <code>\S</code>.</p>
+<p>For example <code>Unit Tests</code>.</p>
+<p>Type: string.</p>
+<h3 id="git-cicd-json.trigger">A trigger</h3>
+<ul class="values">
+<li><code>open</code>: A pull request is opened or updated.</li>
+<li><code>merge</code>: A change lands on a branch.</li>
+<li><code>cron</code>: The job&#x27;s schedule fires, once for each of its branches.</li>
+</ul>
+<p>Type: string.</p>
+<h3 id="git-cicd-json.script">A script</h3>
+<p>An executable file of the repository, as a path from its root without a .. segment.</p>
+<p>Matches <code>^\S+$</code>.</p>
+<p>For example <code>ci/test.sh</code>.</p>
+<p>Type: string.</p>
+<h3 id="git-cicd-json.step">A step</h3>
+<p>A script, alone or with fixed arguments. It is run directly, never through a shell.</p>
+<p>For example <code>[&quot;ci/test.sh&quot;, &quot;--fast&quot;]</code>.</p>
+<ul class="values">
+<li><a href="#git-cicd-json.script">script</a>: An executable file of the repository, as a path from its root without a .. segment.</li>
+<li>array of string: The file, then its arguments. At least 1 item.</li>
+</ul>
+<p>Type: <a href="#git-cicd-json.script">script</a> or array of string.</p>
+<h3 id="git-cicd-json.cron">A schedule</h3>
+<p>A cron expression of five fields, in UTC.</p>
+<p>Matches <code>^\s*\S+(\s+\S+){4}\s*$</code>.</p>
+<p>For example <code>17 6 * * 1</code>.</p>
+<p>Type: string.</p>
+<h3 id="git-cicd-json.input_name">An input&#x27;s name</h3>
+<p>A script finds the value in CICD_INPUT_ and this name in capitals.</p>
+<p>Matches <code>^[a-z][a-z0-9_]*$</code>.</p>
+<p>For example <code>channel</code>.</p>
+<p>Type: string.</p>
+<h3 id="git-cicd-json.secret">A secret</h3>
+<ul class="values">
+<li><code>CICD_WRITE_TOKEN</code>: Proposes changes: pushes branches, opens pull requests, writes workflow files.</li>
+<li><code>CICD_READ_TOKEN</code>: Only reads: private repositories, and the host.</li>
+</ul>
+<p>Type: string.</p>
+<h3 id="git-cicd-json.level">A permission&#x27;s level</h3>
+<ul class="values">
+<li><code>read</code></li>
+<li><code>write</code></li>
+</ul>
+<p>Type: string.</p>
 </section>
 <section class="file" id="git-cicd-workspace-json">
 <header><h2>git-cicd.workspace.json</h2><span class="path">git-cicd.workspace.json</span></header>
 <p>the repositories a workspace manages</p>
-<ul class="keys">
-<li class="key"><div><code class="name">format</code><div class="tags"><span class="pill" title="type">1</span><span class="pill solid" title="required">required</span></div></div>
-<div><p>The format of the file.</p>
-<details><summary>More</summary><p>Within one format facts are only added: none changes its meaning or is removed.</p></details>
-</div></li>
-<li class="key"><div><code class="name">repositories</code><div class="tags"><span class="pill" title="type">object</span><span class="pill solid" title="required">required</span></div></div>
-<div><p>The repositories the workspace covers, by name.</p>
-</div></li>
-<li class="key"><div><code class="name">requirements</code><div class="tags"><span class="pill" title="type">array</span><span class="pill quiet" title="default">default []</span></div></div>
-<div><p>Where in each repository the installed tools&#x27; requirement files are.</p>
-</div></li>
-<li class="key"><div><code class="name">policy</code><div class="tags"><span class="pill" title="type">array</span><span class="pill quiet" title="default">default []</span></div></div>
-<div><p>The owner&#x27;s own statements.</p>
-</div></li>
+<ul class="parts">
+<li><a href="#git-cicd-workspace-json.repository">A repository</a></li>
+<li><a href="#git-cicd-workspace-json.statement">A statement</a></li>
+<li><a href="#git-cicd-workspace-json.repository.visibility">repository.visibility</a></li>
+<li><a href="#git-cicd-workspace-json.merge.methods">merge.methods</a></li>
+<li><a href="#git-cicd-workspace-json.merge.delete_source_branch">merge.delete_source_branch</a></li>
+<li><a href="#git-cicd-workspace-json.merge.auto_merge_allowed">merge.auto_merge_allowed</a></li>
+<li><a href="#git-cicd-workspace-json.branch.change_request_required">branch.change_request_required</a></li>
+<li><a href="#git-cicd-workspace-json.branch.required_statuses">branch.required_statuses</a></li>
+<li><a href="#git-cicd-workspace-json.branch.up_to_date_before_merge">branch.up_to_date_before_merge</a></li>
+<li><a href="#git-cicd-workspace-json.branch.required_approvals">branch.required_approvals</a></li>
+<li><a href="#git-cicd-workspace-json.branch.force_push">branch.force_push</a></li>
+<li><a href="#git-cicd-workspace-json.branch.deletion">branch.deletion</a></li>
+<li><a href="#git-cicd-workspace-json.branch.bypass">branch.bypass</a></li>
+<li><a href="#git-cicd-workspace-json.tag.protected">tag.protected</a></li>
+<li><a href="#git-cicd-workspace-json.secret.present">secret.present</a></li>
+<li><a href="#git-cicd-workspace-json.ci.may_open_change_requests">ci.may_open_change_requests</a></li>
+<li><a href="#git-cicd-workspace-json.ci.schedules_enabled">ci.schedules_enabled</a></li>
+<li><a href="#git-cicd-workspace-json.path_glob">A path glob</a></li>
+<li><a href="#git-cicd-workspace-json.why">The reason</a></li>
+<li><a href="#git-cicd-workspace-json.limited_to">The repositories it is limited to</a></li>
+<li><a href="#git-cicd-workspace-json.name_pattern">A branch or tag pattern</a></li>
+<li><a href="#git-cicd-workspace-json.who">Who may bypass</a></li>
 </ul>
+<p>The repositories an owner manages and, optionally, what they require of them. Kept in a private workspace.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-cicd-workspace-json.format"><td><code class="name">format</code></td><td><code>1</code></td><td>required</td><td><p>The format of the file. Within one format facts are only added: none changes its meaning or is removed.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.repositories"><td><code class="name">repositories</code></td><td>object: name → <a href="#git-cicd-workspace-json.repository">repository</a></td><td>required</td><td><p>The repositories the workspace covers, by name.</p>
+<p>Each name: at least 1 character.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.requirements"><td><code class="name">requirements</code></td><td>array of <a href="#git-cicd-workspace-json.path_glob">path glob</a></td><td><code>[]</code></td><td><p>Where in each repository the installed tools&#x27; requirement files are.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.policy"><td><code class="name">policy</code></td><td>array of <a href="#git-cicd-workspace-json.statement">statement</a></td><td><code>[]</code></td><td><p>The owner&#x27;s own statements.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-cicd-workspace-json.repository">A repository</h3>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-cicd-workspace-json.repository.url"><td><code class="name">url</code></td><td>string</td><td>required</td><td><p>Any URL git can fetch, a local path and a file:// URL included.</p>
+<p>At least 1 character.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-cicd-workspace-json.statement">A statement</h3>
+<p>One fact of the repository&#x27;s host, and what it must be. Which other keys it takes depends on the fact.</p>
+<ul class="values">
+<li><a href="#git-cicd-workspace-json.repository.visibility">repository.visibility</a>: Who can see the repository.</li>
+<li><a href="#git-cicd-workspace-json.merge.methods">merge.methods</a>: The merge methods allowed, compared as a set.</li>
+<li><a href="#git-cicd-workspace-json.merge.delete_source_branch">merge.delete_source_branch</a>: Whether the source branch is deleted when a change request merges.</li>
+<li><a href="#git-cicd-workspace-json.merge.auto_merge_allowed">merge.auto_merge_allowed</a>: Whether a change request may be set to merge itself once it can.</li>
+<li><a href="#git-cicd-workspace-json.branch.change_request_required">branch.change_request_required</a>: Whether changes arrive only by a reviewed request, not a direct push.</li>
+<li><a href="#git-cicd-workspace-json.branch.required_statuses">branch.required_statuses</a>: The statuses that must pass before a merge, by name.</li>
+<li><a href="#git-cicd-workspace-json.branch.up_to_date_before_merge">branch.up_to_date_before_merge</a>: Whether the source must hold the branch&#x27;s latest commit to merge.</li>
+<li><a href="#git-cicd-workspace-json.branch.required_approvals">branch.required_approvals</a>: The number of approving reviews required.</li>
+<li><a href="#git-cicd-workspace-json.branch.force_push">branch.force_push</a>: Whether force pushes are allowed.</li>
+<li><a href="#git-cicd-workspace-json.branch.deletion">branch.deletion</a>: Whether deleting the branch is allowed.</li>
+<li><a href="#git-cicd-workspace-json.branch.bypass">branch.bypass</a>: Who may bypass the branch&#x27;s rules, compared as a set. An empty list means nobody.</li>
+<li><a href="#git-cicd-workspace-json.tag.protected">tag.protected</a>: What is allowed with a matching tag. At least one of create, move and delete is stated; one left out is not constrained.</li>
+<li><a href="#git-cicd-workspace-json.secret.present">secret.present</a>: Whether a secret of that name is available to the repository&#x27;s CI. Its value is never read.</li>
+<li><a href="#git-cicd-workspace-json.ci.may_open_change_requests">ci.may_open_change_requests</a>: Whether the CI runner&#x27;s own token may open change requests.</li>
+<li><a href="#git-cicd-workspace-json.ci.schedules_enabled">ci.schedules_enabled</a>: Whether scheduled CI runs are enabled.</li>
+</ul>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-cicd-workspace-json.statement.fact"><td><code class="name">fact</code></td><td>string</td><td>required</td><td><p>The fact the statement is about.</p>
+<ul class="values">
+<li><code>repository.visibility</code></li>
+<li><code>merge.methods</code></li>
+<li><code>merge.delete_source_branch</code></li>
+<li><code>merge.auto_merge_allowed</code></li>
+<li><code>branch.change_request_required</code></li>
+<li><code>branch.required_statuses</code></li>
+<li><code>branch.up_to_date_before_merge</code></li>
+<li><code>branch.required_approvals</code></li>
+<li><code>branch.force_push</code></li>
+<li><code>branch.deletion</code></li>
+<li><code>branch.bypass</code></li>
+<li><code>tag.protected</code></li>
+<li><code>secret.present</code></li>
+<li><code>ci.may_open_change_requests</code></li>
+<li><code>ci.schedules_enabled</code></li>
+</ul>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-cicd-workspace-json.repository.visibility">repository.visibility</h3>
+<p>Who can see the repository.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-cicd-workspace-json.repository.visibility.fact"><td><code class="name">fact</code></td><td><code>&quot;repository.visibility&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-cicd-workspace-json.repository.visibility.why"><td><code class="name">why</code></td><td><a href="#git-cicd-workspace-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.repository.visibility.is"><td><code class="name">is</code></td><td>string</td><td>required</td><td><p>What it must be.</p>
+<ul class="values">
+<li><code>public</code></li>
+<li><code>private</code></li>
+</ul>
+</td></tr>
+<tr id="git-cicd-workspace-json.repository.visibility.repositories"><td><code class="name">repositories</code></td><td><a href="#git-cicd-workspace-json.limited_to">limited to</a></td><td></td><td><p>The statement applies only to these, each a name in the top-level repositories. Without it, to every one.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-cicd-workspace-json.merge.methods">merge.methods</h3>
+<p>The merge methods allowed, compared as a set.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-cicd-workspace-json.merge.methods.fact"><td><code class="name">fact</code></td><td><code>&quot;merge.methods&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-cicd-workspace-json.merge.methods.why"><td><code class="name">why</code></td><td><a href="#git-cicd-workspace-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.merge.methods.is"><td><code class="name">is</code></td><td>array of string</td><td>required</td><td><p>What it must be.</p>
+<p>No two the same.</p>
+<ul class="values">
+<li><code>merge</code></li>
+<li><code>squash</code></li>
+<li><code>rebase</code></li>
+</ul>
+</td></tr>
+<tr id="git-cicd-workspace-json.merge.methods.repositories"><td><code class="name">repositories</code></td><td><a href="#git-cicd-workspace-json.limited_to">limited to</a></td><td></td><td><p>The statement applies only to these, each a name in the top-level repositories. Without it, to every one.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-cicd-workspace-json.merge.delete_source_branch">merge.delete_source_branch</h3>
+<p>Whether the source branch is deleted when a change request merges.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-cicd-workspace-json.merge.delete_source_branch.fact"><td><code class="name">fact</code></td><td><code>&quot;merge.delete_source_branch&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-cicd-workspace-json.merge.delete_source_branch.why"><td><code class="name">why</code></td><td><a href="#git-cicd-workspace-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.merge.delete_source_branch.is"><td><code class="name">is</code></td><td>boolean</td><td>required</td><td><p>What it must be.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.merge.delete_source_branch.repositories"><td><code class="name">repositories</code></td><td><a href="#git-cicd-workspace-json.limited_to">limited to</a></td><td></td><td><p>The statement applies only to these, each a name in the top-level repositories. Without it, to every one.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-cicd-workspace-json.merge.auto_merge_allowed">merge.auto_merge_allowed</h3>
+<p>Whether a change request may be set to merge itself once it can.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-cicd-workspace-json.merge.auto_merge_allowed.fact"><td><code class="name">fact</code></td><td><code>&quot;merge.auto_merge_allowed&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-cicd-workspace-json.merge.auto_merge_allowed.why"><td><code class="name">why</code></td><td><a href="#git-cicd-workspace-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.merge.auto_merge_allowed.is"><td><code class="name">is</code></td><td>boolean</td><td>required</td><td><p>What it must be.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.merge.auto_merge_allowed.repositories"><td><code class="name">repositories</code></td><td><a href="#git-cicd-workspace-json.limited_to">limited to</a></td><td></td><td><p>The statement applies only to these, each a name in the top-level repositories. Without it, to every one.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-cicd-workspace-json.branch.change_request_required">branch.change_request_required</h3>
+<p>Whether changes arrive only by a reviewed request, not a direct push.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-cicd-workspace-json.branch.change_request_required.fact"><td><code class="name">fact</code></td><td><code>&quot;branch.change_request_required&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-cicd-workspace-json.branch.change_request_required.why"><td><code class="name">why</code></td><td><a href="#git-cicd-workspace-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.branch.change_request_required.pattern"><td><code class="name">pattern</code></td><td><a href="#git-cicd-workspace-json.name_pattern">name pattern</a></td><td>required</td><td><p>A glob on the branch&#x27;s or tag&#x27;s name.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.branch.change_request_required.is"><td><code class="name">is</code></td><td>boolean</td><td>required</td><td><p>What it must be.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.branch.change_request_required.repositories"><td><code class="name">repositories</code></td><td><a href="#git-cicd-workspace-json.limited_to">limited to</a></td><td></td><td><p>The statement applies only to these, each a name in the top-level repositories. Without it, to every one.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-cicd-workspace-json.branch.required_statuses">branch.required_statuses</h3>
+<p>The statuses that must pass before a merge, by name.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-cicd-workspace-json.branch.required_statuses.fact"><td><code class="name">fact</code></td><td><code>&quot;branch.required_statuses&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-cicd-workspace-json.branch.required_statuses.why"><td><code class="name">why</code></td><td><a href="#git-cicd-workspace-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.branch.required_statuses.pattern"><td><code class="name">pattern</code></td><td><a href="#git-cicd-workspace-json.name_pattern">name pattern</a></td><td>required</td><td><p>A glob on the branch&#x27;s or tag&#x27;s name.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.branch.required_statuses.is"><td><code class="name">is</code></td><td>array of string</td><td>required</td><td><p>What it must be.</p>
+<p>Each item: at least 1 character.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.branch.required_statuses.exactly"><td><code class="name">exactly</code></td><td>boolean</td><td><code>false</code></td><td><p>Whether no other status may be required.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.branch.required_statuses.repositories"><td><code class="name">repositories</code></td><td><a href="#git-cicd-workspace-json.limited_to">limited to</a></td><td></td><td><p>The statement applies only to these, each a name in the top-level repositories. Without it, to every one.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-cicd-workspace-json.branch.up_to_date_before_merge">branch.up_to_date_before_merge</h3>
+<p>Whether the source must hold the branch&#x27;s latest commit to merge.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-cicd-workspace-json.branch.up_to_date_before_merge.fact"><td><code class="name">fact</code></td><td><code>&quot;branch.up_to_date_before_merge&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-cicd-workspace-json.branch.up_to_date_before_merge.why"><td><code class="name">why</code></td><td><a href="#git-cicd-workspace-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.branch.up_to_date_before_merge.pattern"><td><code class="name">pattern</code></td><td><a href="#git-cicd-workspace-json.name_pattern">name pattern</a></td><td>required</td><td><p>A glob on the branch&#x27;s or tag&#x27;s name.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.branch.up_to_date_before_merge.is"><td><code class="name">is</code></td><td>boolean</td><td>required</td><td><p>What it must be.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.branch.up_to_date_before_merge.repositories"><td><code class="name">repositories</code></td><td><a href="#git-cicd-workspace-json.limited_to">limited to</a></td><td></td><td><p>The statement applies only to these, each a name in the top-level repositories. Without it, to every one.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-cicd-workspace-json.branch.required_approvals">branch.required_approvals</h3>
+<p>The number of approving reviews required.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-cicd-workspace-json.branch.required_approvals.fact"><td><code class="name">fact</code></td><td><code>&quot;branch.required_approvals&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-cicd-workspace-json.branch.required_approvals.why"><td><code class="name">why</code></td><td><a href="#git-cicd-workspace-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.branch.required_approvals.pattern"><td><code class="name">pattern</code></td><td><a href="#git-cicd-workspace-json.name_pattern">name pattern</a></td><td>required</td><td><p>A glob on the branch&#x27;s or tag&#x27;s name.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.branch.required_approvals.is"><td><code class="name">is</code></td><td>integer</td><td>required</td><td><p>What it must be.</p>
+<p>At least 0.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.branch.required_approvals.repositories"><td><code class="name">repositories</code></td><td><a href="#git-cicd-workspace-json.limited_to">limited to</a></td><td></td><td><p>The statement applies only to these, each a name in the top-level repositories. Without it, to every one.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-cicd-workspace-json.branch.force_push">branch.force_push</h3>
+<p>Whether force pushes are allowed.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-cicd-workspace-json.branch.force_push.fact"><td><code class="name">fact</code></td><td><code>&quot;branch.force_push&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-cicd-workspace-json.branch.force_push.why"><td><code class="name">why</code></td><td><a href="#git-cicd-workspace-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.branch.force_push.pattern"><td><code class="name">pattern</code></td><td><a href="#git-cicd-workspace-json.name_pattern">name pattern</a></td><td>required</td><td><p>A glob on the branch&#x27;s or tag&#x27;s name.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.branch.force_push.is"><td><code class="name">is</code></td><td>boolean</td><td>required</td><td><p>What it must be.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.branch.force_push.repositories"><td><code class="name">repositories</code></td><td><a href="#git-cicd-workspace-json.limited_to">limited to</a></td><td></td><td><p>The statement applies only to these, each a name in the top-level repositories. Without it, to every one.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-cicd-workspace-json.branch.deletion">branch.deletion</h3>
+<p>Whether deleting the branch is allowed.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-cicd-workspace-json.branch.deletion.fact"><td><code class="name">fact</code></td><td><code>&quot;branch.deletion&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-cicd-workspace-json.branch.deletion.why"><td><code class="name">why</code></td><td><a href="#git-cicd-workspace-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.branch.deletion.pattern"><td><code class="name">pattern</code></td><td><a href="#git-cicd-workspace-json.name_pattern">name pattern</a></td><td>required</td><td><p>A glob on the branch&#x27;s or tag&#x27;s name.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.branch.deletion.is"><td><code class="name">is</code></td><td>boolean</td><td>required</td><td><p>What it must be.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.branch.deletion.repositories"><td><code class="name">repositories</code></td><td><a href="#git-cicd-workspace-json.limited_to">limited to</a></td><td></td><td><p>The statement applies only to these, each a name in the top-level repositories. Without it, to every one.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-cicd-workspace-json.branch.bypass">branch.bypass</h3>
+<p>Who may bypass the branch&#x27;s rules, compared as a set. An empty list means nobody.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-cicd-workspace-json.branch.bypass.fact"><td><code class="name">fact</code></td><td><code>&quot;branch.bypass&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-cicd-workspace-json.branch.bypass.why"><td><code class="name">why</code></td><td><a href="#git-cicd-workspace-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.branch.bypass.pattern"><td><code class="name">pattern</code></td><td><a href="#git-cicd-workspace-json.name_pattern">name pattern</a></td><td>required</td><td><p>A glob on the branch&#x27;s or tag&#x27;s name.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.branch.bypass.is"><td><code class="name">is</code></td><td>array of <a href="#git-cicd-workspace-json.who">who</a></td><td>required</td><td><p>What it must be.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.branch.bypass.repositories"><td><code class="name">repositories</code></td><td><a href="#git-cicd-workspace-json.limited_to">limited to</a></td><td></td><td><p>The statement applies only to these, each a name in the top-level repositories. Without it, to every one.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-cicd-workspace-json.tag.protected">tag.protected</h3>
+<p>What is allowed with a matching tag. At least one of create, move and delete is stated; one left out is not constrained.</p>
+<p>At least one of these is required: create, move, delete.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-cicd-workspace-json.tag.protected.fact"><td><code class="name">fact</code></td><td><code>&quot;tag.protected&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-cicd-workspace-json.tag.protected.why"><td><code class="name">why</code></td><td><a href="#git-cicd-workspace-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.tag.protected.pattern"><td><code class="name">pattern</code></td><td><a href="#git-cicd-workspace-json.name_pattern">name pattern</a></td><td>required</td><td><p>A glob on the branch&#x27;s or tag&#x27;s name.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.tag.protected.create"><td><code class="name">create</code></td><td>boolean</td><td></td><td><p>Whether creating one is allowed.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.tag.protected.move"><td><code class="name">move</code></td><td>boolean</td><td></td><td><p>Whether moving one is allowed.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.tag.protected.delete"><td><code class="name">delete</code></td><td>boolean</td><td></td><td><p>Whether deleting one is allowed.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.tag.protected.repositories"><td><code class="name">repositories</code></td><td><a href="#git-cicd-workspace-json.limited_to">limited to</a></td><td></td><td><p>The statement applies only to these, each a name in the top-level repositories. Without it, to every one.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-cicd-workspace-json.secret.present">secret.present</h3>
+<p>Whether a secret of that name is available to the repository&#x27;s CI. Its value is never read.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-cicd-workspace-json.secret.present.fact"><td><code class="name">fact</code></td><td><code>&quot;secret.present&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-cicd-workspace-json.secret.present.why"><td><code class="name">why</code></td><td><a href="#git-cicd-workspace-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.secret.present.name"><td><code class="name">name</code></td><td>string</td><td>required</td><td><p>The secret&#x27;s name.</p>
+<p>At least 1 character.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.secret.present.is"><td><code class="name">is</code></td><td>boolean</td><td>required</td><td><p>What it must be.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.secret.present.repositories"><td><code class="name">repositories</code></td><td><a href="#git-cicd-workspace-json.limited_to">limited to</a></td><td></td><td><p>The statement applies only to these, each a name in the top-level repositories. Without it, to every one.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-cicd-workspace-json.ci.may_open_change_requests">ci.may_open_change_requests</h3>
+<p>Whether the CI runner&#x27;s own token may open change requests.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-cicd-workspace-json.ci.may_open_change_requests.fact"><td><code class="name">fact</code></td><td><code>&quot;ci.may_open_change_requests&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-cicd-workspace-json.ci.may_open_change_requests.why"><td><code class="name">why</code></td><td><a href="#git-cicd-workspace-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.ci.may_open_change_requests.is"><td><code class="name">is</code></td><td>boolean</td><td>required</td><td><p>What it must be.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.ci.may_open_change_requests.repositories"><td><code class="name">repositories</code></td><td><a href="#git-cicd-workspace-json.limited_to">limited to</a></td><td></td><td><p>The statement applies only to these, each a name in the top-level repositories. Without it, to every one.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-cicd-workspace-json.ci.schedules_enabled">ci.schedules_enabled</h3>
+<p>Whether scheduled CI runs are enabled.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-cicd-workspace-json.ci.schedules_enabled.fact"><td><code class="name">fact</code></td><td><code>&quot;ci.schedules_enabled&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-cicd-workspace-json.ci.schedules_enabled.why"><td><code class="name">why</code></td><td><a href="#git-cicd-workspace-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.ci.schedules_enabled.is"><td><code class="name">is</code></td><td>boolean</td><td>required</td><td><p>What it must be.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.ci.schedules_enabled.repositories"><td><code class="name">repositories</code></td><td><a href="#git-cicd-workspace-json.limited_to">limited to</a></td><td></td><td><p>The statement applies only to these, each a name in the top-level repositories. Without it, to every one.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-cicd-workspace-json.path_glob">A path glob</h3>
+<p>A path from a repository&#x27;s root. * matches within one path segment.</p>
+<p>At least 1 character.</p>
+<p>For example <code>.vendored/pkg/*/git-host.requires.json</code>.</p>
+<p>Type: string.</p>
+<h3 id="git-cicd-workspace-json.why">The reason</h3>
+<p>Why it must be so, in one sentence.</p>
+<p>At least 1 character.</p>
+<p>Type: string.</p>
+<h3 id="git-cicd-workspace-json.limited_to">The repositories it is limited to</h3>
+<p>The statement applies only to these, each a name in the top-level repositories. Without it, to every one.</p>
+<p>Type: array of string.</p>
+<h3 id="git-cicd-workspace-json.name_pattern">A branch or tag pattern</h3>
+<p>A glob on the branch&#x27;s or tag&#x27;s name.</p>
+<p>At least 1 character.</p>
+<p>For example <code>main</code>.</p>
+<p>Type: string.</p>
+<h3 id="git-cicd-workspace-json.who">Who may bypass</h3>
+<p>A kind (user, team, role or app), a colon and a name.</p>
+<p>Matches <code>^(user|team|role|app):.+$</code>.</p>
+<p>For example <code>role:admin</code>.</p>
+<p>Type: string.</p>
 </section>
 <section class="file" id="git-host-requires-json">
 <header><h2>git-host.requires.json</h2><span class="path">.vendored/pkg/&lt;vendor&gt;/git-host.requires.json</span></header>
 <p>what an installed tool requires of the host</p>
-<ul class="keys">
-<li class="key"><div><code class="name">format</code><div class="tags"><span class="pill" title="type">1</span><span class="pill solid" title="required">required</span></div></div>
-<div><p>The format of the file.</p>
-<details><summary>More</summary><p>Within one format facts are only added: none changes its meaning or is removed.</p></details>
-</div></li>
-<li class="key"><div><code class="name">tool</code><div class="tags"><span class="pill" title="type">string</span><span class="pill solid" title="required">required</span></div></div>
-<div><p>The tool&#x27;s name.</p>
-</div></li>
-<li class="key"><div><code class="name">requires</code><div class="tags"><span class="pill" title="type">array</span><span class="pill solid" title="required">required</span></div></div>
-<div><p>What the tool requires.</p>
-</div></li>
+<ul class="parts">
+<li><a href="#git-host-requires-json.statement">A statement</a></li>
+<li><a href="#git-host-requires-json.repository.visibility">repository.visibility</a></li>
+<li><a href="#git-host-requires-json.merge.methods">merge.methods</a></li>
+<li><a href="#git-host-requires-json.merge.delete_source_branch">merge.delete_source_branch</a></li>
+<li><a href="#git-host-requires-json.merge.auto_merge_allowed">merge.auto_merge_allowed</a></li>
+<li><a href="#git-host-requires-json.branch.change_request_required">branch.change_request_required</a></li>
+<li><a href="#git-host-requires-json.branch.required_statuses">branch.required_statuses</a></li>
+<li><a href="#git-host-requires-json.branch.up_to_date_before_merge">branch.up_to_date_before_merge</a></li>
+<li><a href="#git-host-requires-json.branch.required_approvals">branch.required_approvals</a></li>
+<li><a href="#git-host-requires-json.branch.force_push">branch.force_push</a></li>
+<li><a href="#git-host-requires-json.branch.deletion">branch.deletion</a></li>
+<li><a href="#git-host-requires-json.branch.bypass">branch.bypass</a></li>
+<li><a href="#git-host-requires-json.tag.protected">tag.protected</a></li>
+<li><a href="#git-host-requires-json.secret.present">secret.present</a></li>
+<li><a href="#git-host-requires-json.ci.may_open_change_requests">ci.may_open_change_requests</a></li>
+<li><a href="#git-host-requires-json.ci.schedules_enabled">ci.schedules_enabled</a></li>
+<li><a href="#git-host-requires-json.why">The reason</a></li>
+<li><a href="#git-host-requires-json.name_pattern">A branch or tag pattern</a></li>
+<li><a href="#git-host-requires-json.who">Who may bypass</a></li>
 </ul>
+<p>What one tool requires of the place a repository using it is hosted. The tool ships it.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-host-requires-json.format"><td><code class="name">format</code></td><td><code>1</code></td><td>required</td><td><p>The format of the file. Within one format facts are only added: none changes its meaning or is removed.</p>
+</td></tr>
+<tr id="git-host-requires-json.tool"><td><code class="name">tool</code></td><td>string</td><td>required</td><td><p>The tool&#x27;s name.</p>
+<p>At least 1 character.</p>
+<p>For example <code>git-semver</code>.</p>
+</td></tr>
+<tr id="git-host-requires-json.requires"><td><code class="name">requires</code></td><td>array of <a href="#git-host-requires-json.statement">statement</a></td><td>required</td><td><p>What the tool requires.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-host-requires-json.statement">A statement</h3>
+<p>One fact of the repository&#x27;s host, and what it must be. Which other keys it takes depends on the fact.</p>
+<ul class="values">
+<li><a href="#git-host-requires-json.repository.visibility">repository.visibility</a>: Who can see the repository.</li>
+<li><a href="#git-host-requires-json.merge.methods">merge.methods</a>: The merge methods allowed, compared as a set.</li>
+<li><a href="#git-host-requires-json.merge.delete_source_branch">merge.delete_source_branch</a>: Whether the source branch is deleted when a change request merges.</li>
+<li><a href="#git-host-requires-json.merge.auto_merge_allowed">merge.auto_merge_allowed</a>: Whether a change request may be set to merge itself once it can.</li>
+<li><a href="#git-host-requires-json.branch.change_request_required">branch.change_request_required</a>: Whether changes arrive only by a reviewed request, not a direct push.</li>
+<li><a href="#git-host-requires-json.branch.required_statuses">branch.required_statuses</a>: The statuses that must pass before a merge, by name.</li>
+<li><a href="#git-host-requires-json.branch.up_to_date_before_merge">branch.up_to_date_before_merge</a>: Whether the source must hold the branch&#x27;s latest commit to merge.</li>
+<li><a href="#git-host-requires-json.branch.required_approvals">branch.required_approvals</a>: The number of approving reviews required.</li>
+<li><a href="#git-host-requires-json.branch.force_push">branch.force_push</a>: Whether force pushes are allowed.</li>
+<li><a href="#git-host-requires-json.branch.deletion">branch.deletion</a>: Whether deleting the branch is allowed.</li>
+<li><a href="#git-host-requires-json.branch.bypass">branch.bypass</a>: Who may bypass the branch&#x27;s rules, compared as a set. An empty list means nobody.</li>
+<li><a href="#git-host-requires-json.tag.protected">tag.protected</a>: What is allowed with a matching tag. At least one of create, move and delete is stated; one left out is not constrained.</li>
+<li><a href="#git-host-requires-json.secret.present">secret.present</a>: Whether a secret of that name is available to the repository&#x27;s CI. Its value is never read.</li>
+<li><a href="#git-host-requires-json.ci.may_open_change_requests">ci.may_open_change_requests</a>: Whether the CI runner&#x27;s own token may open change requests.</li>
+<li><a href="#git-host-requires-json.ci.schedules_enabled">ci.schedules_enabled</a>: Whether scheduled CI runs are enabled.</li>
+</ul>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-host-requires-json.statement.fact"><td><code class="name">fact</code></td><td>string</td><td>required</td><td><p>The fact the statement is about.</p>
+<ul class="values">
+<li><code>repository.visibility</code></li>
+<li><code>merge.methods</code></li>
+<li><code>merge.delete_source_branch</code></li>
+<li><code>merge.auto_merge_allowed</code></li>
+<li><code>branch.change_request_required</code></li>
+<li><code>branch.required_statuses</code></li>
+<li><code>branch.up_to_date_before_merge</code></li>
+<li><code>branch.required_approvals</code></li>
+<li><code>branch.force_push</code></li>
+<li><code>branch.deletion</code></li>
+<li><code>branch.bypass</code></li>
+<li><code>tag.protected</code></li>
+<li><code>secret.present</code></li>
+<li><code>ci.may_open_change_requests</code></li>
+<li><code>ci.schedules_enabled</code></li>
+</ul>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-host-requires-json.repository.visibility">repository.visibility</h3>
+<p>Who can see the repository.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-host-requires-json.repository.visibility.fact"><td><code class="name">fact</code></td><td><code>&quot;repository.visibility&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-host-requires-json.repository.visibility.why"><td><code class="name">why</code></td><td><a href="#git-host-requires-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-host-requires-json.repository.visibility.is"><td><code class="name">is</code></td><td>string</td><td>required</td><td><p>What it must be.</p>
+<ul class="values">
+<li><code>public</code></li>
+<li><code>private</code></li>
+</ul>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-host-requires-json.merge.methods">merge.methods</h3>
+<p>The merge methods allowed, compared as a set.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-host-requires-json.merge.methods.fact"><td><code class="name">fact</code></td><td><code>&quot;merge.methods&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-host-requires-json.merge.methods.why"><td><code class="name">why</code></td><td><a href="#git-host-requires-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-host-requires-json.merge.methods.is"><td><code class="name">is</code></td><td>array of string</td><td>required</td><td><p>What it must be.</p>
+<p>No two the same.</p>
+<ul class="values">
+<li><code>merge</code></li>
+<li><code>squash</code></li>
+<li><code>rebase</code></li>
+</ul>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-host-requires-json.merge.delete_source_branch">merge.delete_source_branch</h3>
+<p>Whether the source branch is deleted when a change request merges.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-host-requires-json.merge.delete_source_branch.fact"><td><code class="name">fact</code></td><td><code>&quot;merge.delete_source_branch&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-host-requires-json.merge.delete_source_branch.why"><td><code class="name">why</code></td><td><a href="#git-host-requires-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-host-requires-json.merge.delete_source_branch.is"><td><code class="name">is</code></td><td>boolean</td><td>required</td><td><p>What it must be.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-host-requires-json.merge.auto_merge_allowed">merge.auto_merge_allowed</h3>
+<p>Whether a change request may be set to merge itself once it can.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-host-requires-json.merge.auto_merge_allowed.fact"><td><code class="name">fact</code></td><td><code>&quot;merge.auto_merge_allowed&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-host-requires-json.merge.auto_merge_allowed.why"><td><code class="name">why</code></td><td><a href="#git-host-requires-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-host-requires-json.merge.auto_merge_allowed.is"><td><code class="name">is</code></td><td>boolean</td><td>required</td><td><p>What it must be.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-host-requires-json.branch.change_request_required">branch.change_request_required</h3>
+<p>Whether changes arrive only by a reviewed request, not a direct push.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-host-requires-json.branch.change_request_required.fact"><td><code class="name">fact</code></td><td><code>&quot;branch.change_request_required&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-host-requires-json.branch.change_request_required.why"><td><code class="name">why</code></td><td><a href="#git-host-requires-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-host-requires-json.branch.change_request_required.pattern"><td><code class="name">pattern</code></td><td><a href="#git-host-requires-json.name_pattern">name pattern</a></td><td>required</td><td><p>A glob on the branch&#x27;s or tag&#x27;s name.</p>
+</td></tr>
+<tr id="git-host-requires-json.branch.change_request_required.is"><td><code class="name">is</code></td><td>boolean</td><td>required</td><td><p>What it must be.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-host-requires-json.branch.required_statuses">branch.required_statuses</h3>
+<p>The statuses that must pass before a merge, by name.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-host-requires-json.branch.required_statuses.fact"><td><code class="name">fact</code></td><td><code>&quot;branch.required_statuses&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-host-requires-json.branch.required_statuses.why"><td><code class="name">why</code></td><td><a href="#git-host-requires-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-host-requires-json.branch.required_statuses.pattern"><td><code class="name">pattern</code></td><td><a href="#git-host-requires-json.name_pattern">name pattern</a></td><td>required</td><td><p>A glob on the branch&#x27;s or tag&#x27;s name.</p>
+</td></tr>
+<tr id="git-host-requires-json.branch.required_statuses.is"><td><code class="name">is</code></td><td>array of string</td><td>required</td><td><p>What it must be.</p>
+<p>Each item: at least 1 character.</p>
+</td></tr>
+<tr id="git-host-requires-json.branch.required_statuses.exactly"><td><code class="name">exactly</code></td><td>boolean</td><td><code>false</code></td><td><p>Whether no other status may be required.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-host-requires-json.branch.up_to_date_before_merge">branch.up_to_date_before_merge</h3>
+<p>Whether the source must hold the branch&#x27;s latest commit to merge.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-host-requires-json.branch.up_to_date_before_merge.fact"><td><code class="name">fact</code></td><td><code>&quot;branch.up_to_date_before_merge&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-host-requires-json.branch.up_to_date_before_merge.why"><td><code class="name">why</code></td><td><a href="#git-host-requires-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-host-requires-json.branch.up_to_date_before_merge.pattern"><td><code class="name">pattern</code></td><td><a href="#git-host-requires-json.name_pattern">name pattern</a></td><td>required</td><td><p>A glob on the branch&#x27;s or tag&#x27;s name.</p>
+</td></tr>
+<tr id="git-host-requires-json.branch.up_to_date_before_merge.is"><td><code class="name">is</code></td><td>boolean</td><td>required</td><td><p>What it must be.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-host-requires-json.branch.required_approvals">branch.required_approvals</h3>
+<p>The number of approving reviews required.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-host-requires-json.branch.required_approvals.fact"><td><code class="name">fact</code></td><td><code>&quot;branch.required_approvals&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-host-requires-json.branch.required_approvals.why"><td><code class="name">why</code></td><td><a href="#git-host-requires-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-host-requires-json.branch.required_approvals.pattern"><td><code class="name">pattern</code></td><td><a href="#git-host-requires-json.name_pattern">name pattern</a></td><td>required</td><td><p>A glob on the branch&#x27;s or tag&#x27;s name.</p>
+</td></tr>
+<tr id="git-host-requires-json.branch.required_approvals.is"><td><code class="name">is</code></td><td>integer</td><td>required</td><td><p>What it must be.</p>
+<p>At least 0.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-host-requires-json.branch.force_push">branch.force_push</h3>
+<p>Whether force pushes are allowed.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-host-requires-json.branch.force_push.fact"><td><code class="name">fact</code></td><td><code>&quot;branch.force_push&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-host-requires-json.branch.force_push.why"><td><code class="name">why</code></td><td><a href="#git-host-requires-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-host-requires-json.branch.force_push.pattern"><td><code class="name">pattern</code></td><td><a href="#git-host-requires-json.name_pattern">name pattern</a></td><td>required</td><td><p>A glob on the branch&#x27;s or tag&#x27;s name.</p>
+</td></tr>
+<tr id="git-host-requires-json.branch.force_push.is"><td><code class="name">is</code></td><td>boolean</td><td>required</td><td><p>What it must be.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-host-requires-json.branch.deletion">branch.deletion</h3>
+<p>Whether deleting the branch is allowed.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-host-requires-json.branch.deletion.fact"><td><code class="name">fact</code></td><td><code>&quot;branch.deletion&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-host-requires-json.branch.deletion.why"><td><code class="name">why</code></td><td><a href="#git-host-requires-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-host-requires-json.branch.deletion.pattern"><td><code class="name">pattern</code></td><td><a href="#git-host-requires-json.name_pattern">name pattern</a></td><td>required</td><td><p>A glob on the branch&#x27;s or tag&#x27;s name.</p>
+</td></tr>
+<tr id="git-host-requires-json.branch.deletion.is"><td><code class="name">is</code></td><td>boolean</td><td>required</td><td><p>What it must be.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-host-requires-json.branch.bypass">branch.bypass</h3>
+<p>Who may bypass the branch&#x27;s rules, compared as a set. An empty list means nobody.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-host-requires-json.branch.bypass.fact"><td><code class="name">fact</code></td><td><code>&quot;branch.bypass&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-host-requires-json.branch.bypass.why"><td><code class="name">why</code></td><td><a href="#git-host-requires-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-host-requires-json.branch.bypass.pattern"><td><code class="name">pattern</code></td><td><a href="#git-host-requires-json.name_pattern">name pattern</a></td><td>required</td><td><p>A glob on the branch&#x27;s or tag&#x27;s name.</p>
+</td></tr>
+<tr id="git-host-requires-json.branch.bypass.is"><td><code class="name">is</code></td><td>array of <a href="#git-host-requires-json.who">who</a></td><td>required</td><td><p>What it must be.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-host-requires-json.tag.protected">tag.protected</h3>
+<p>What is allowed with a matching tag. At least one of create, move and delete is stated; one left out is not constrained.</p>
+<p>At least one of these is required: create, move, delete.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-host-requires-json.tag.protected.fact"><td><code class="name">fact</code></td><td><code>&quot;tag.protected&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-host-requires-json.tag.protected.why"><td><code class="name">why</code></td><td><a href="#git-host-requires-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-host-requires-json.tag.protected.pattern"><td><code class="name">pattern</code></td><td><a href="#git-host-requires-json.name_pattern">name pattern</a></td><td>required</td><td><p>A glob on the branch&#x27;s or tag&#x27;s name.</p>
+</td></tr>
+<tr id="git-host-requires-json.tag.protected.create"><td><code class="name">create</code></td><td>boolean</td><td></td><td><p>Whether creating one is allowed.</p>
+</td></tr>
+<tr id="git-host-requires-json.tag.protected.move"><td><code class="name">move</code></td><td>boolean</td><td></td><td><p>Whether moving one is allowed.</p>
+</td></tr>
+<tr id="git-host-requires-json.tag.protected.delete"><td><code class="name">delete</code></td><td>boolean</td><td></td><td><p>Whether deleting one is allowed.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-host-requires-json.secret.present">secret.present</h3>
+<p>Whether a secret of that name is available to the repository&#x27;s CI. Its value is never read.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-host-requires-json.secret.present.fact"><td><code class="name">fact</code></td><td><code>&quot;secret.present&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-host-requires-json.secret.present.why"><td><code class="name">why</code></td><td><a href="#git-host-requires-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-host-requires-json.secret.present.name"><td><code class="name">name</code></td><td>string</td><td>required</td><td><p>The secret&#x27;s name.</p>
+<p>At least 1 character.</p>
+</td></tr>
+<tr id="git-host-requires-json.secret.present.is"><td><code class="name">is</code></td><td>boolean</td><td>required</td><td><p>What it must be.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-host-requires-json.ci.may_open_change_requests">ci.may_open_change_requests</h3>
+<p>Whether the CI runner&#x27;s own token may open change requests.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-host-requires-json.ci.may_open_change_requests.fact"><td><code class="name">fact</code></td><td><code>&quot;ci.may_open_change_requests&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-host-requires-json.ci.may_open_change_requests.why"><td><code class="name">why</code></td><td><a href="#git-host-requires-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-host-requires-json.ci.may_open_change_requests.is"><td><code class="name">is</code></td><td>boolean</td><td>required</td><td><p>What it must be.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-host-requires-json.ci.schedules_enabled">ci.schedules_enabled</h3>
+<p>Whether scheduled CI runs are enabled.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-host-requires-json.ci.schedules_enabled.fact"><td><code class="name">fact</code></td><td><code>&quot;ci.schedules_enabled&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-host-requires-json.ci.schedules_enabled.why"><td><code class="name">why</code></td><td><a href="#git-host-requires-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-host-requires-json.ci.schedules_enabled.is"><td><code class="name">is</code></td><td>boolean</td><td>required</td><td><p>What it must be.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-host-requires-json.why">The reason</h3>
+<p>Why it must be so, in one sentence.</p>
+<p>At least 1 character.</p>
+<p>Type: string.</p>
+<h3 id="git-host-requires-json.name_pattern">A branch or tag pattern</h3>
+<p>A glob on the branch&#x27;s or tag&#x27;s name.</p>
+<p>At least 1 character.</p>
+<p>For example <code>main</code>.</p>
+<p>Type: string.</p>
+<h3 id="git-host-requires-json.who">Who may bypass</h3>
+<p>A kind (user, team, role or app), a colon and a name.</p>
+<p>Matches <code>^(user|team|role|app):.+$</code>.</p>
+<p>For example <code>role:admin</code>.</p>
+<p>Type: string.</p>
 </section>
 <section class="file" id="jobs">
 <header><h2>Jobs</h2><span class="path">git-cicd/templates/jobs.json</span></header>

@@ -24,7 +24,7 @@
 <p><code>git-docs build</code> writes a static site from data packages already have. Each package states what it reads, writes and
 offers in a <code>contract.json</code> at its root: its config files with their schemas, its jobs file, its commands' <code>--help</code>, the
 files and variables it uses, what it requires of the host, and its documents. The reference of its fields is the schema,
-<span>contract.schema</span>.</p>
+<a href="../index.html#contract-json">contract.schema</a>.</p>
 <h2 id="the-config">The config</h2>
 <p><code>.vendored/configs/git-docs.json</code> says what to render:</p>
 <pre><code class="language-json">{
@@ -40,7 +40,7 @@ files and variables it uses, what it requires of the host, and its documents. Th
   &quot;branch&quot;: &quot;gh-pages&quot;
 }
 </code></pre>
-<p><strong>The reference is the schema, <span>config.schema</span></strong>: each field with its type, default and
+<p><strong>The reference is the schema, <a href="../index.html#git-docs-json">config.schema</a></strong>: each field with its type, default and
 meaning. The <span>documentation site</span> shows both schemas as tables, on
 git-docs's page.</p>
 <p>A contract that is not valid, or names a file that is not there, fails the build with one line per problem.</p>

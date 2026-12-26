@@ -158,6 +158,14 @@ pre { overflow-x: auto; overflow-wrap: normal; }
 .path { font: 400 12.5px/1.3 var(--mono); color: var(--soft); }
 .file > p { color: var(--soft); margin: 10px 0 0; }
 
+/* a schema: its parts, and the fields of each */
+.parts { list-style: none; margin: 14px 0 0; padding: 0; display: flex;
+  flex-wrap: wrap; gap: 4px 16px; font: 500 13px/1.5 var(--mono); }
+.file h3, .fields tr { scroll-margin-top: 64px; }
+.fields p { margin: 0 0 4px; max-width: 62ch; }
+.fields td:last-child { min-width: 18em; }
+.values { margin: 4px 0; padding-left: 18px; max-width: 66ch; }
+
 /* rows: a name and its pills, what it means */
 .keys, .links, .users, .tree { list-style: none; margin: 0; padding: 0; }
 .key { display: grid;

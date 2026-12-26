@@ -99,7 +99,7 @@ command line <code>gh</code> and the workflow's own token, <code>GITHUB_TOKEN</c
 <h2 id="only-the-default-branch">Only the default branch</h2>
 <p><code>release</code> first checks that the commit is on the default branch, as the remote has it. Otherwise it stops: nothing is
 tagged, pushed or released. No option turns this off.</p>
-<p>When neither the <span>config</span> nor the remote says which branch that
+<p>When neither the <a href="../index.html#git-semver-json.default_branch">config</a> nor the remote says which branch that
 is, the command stops and asks for the key. A shallow clone fetches what it needs to answer.</p>
 <p><code>git-semver releasable [&lt;ref&gt;]</code> makes the same check for a script that releases by other means: exit 0 when the commit
 may be tagged.</p>

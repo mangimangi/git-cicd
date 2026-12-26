@@ -29,21 +29,21 @@
   &quot;changelog&quot;: {&quot;file&quot;: &quot;CHANGELOG.md&quot;, &quot;ignore_prefixes&quot;: [&quot;chore:&quot;, &quot;docs:&quot;]}
 }
 </code></pre>
-<p><strong>The reference is the schema, <span>config.schema</span></strong>: each key with its type, default and
+<p><strong>The reference is the schema, <a href="../index.html#git-semver-json">config.schema</a></strong>: each key with its type, default and
 meaning. The <span>documentation site</span> shows it as tables, on
 git-semver's page. The installed copy is <code>.vendored/manifests/git-semver.schema</code>; <code>.vendored/audit</code> checks the config
 against it. A key the schema does not have is refused.</p>
 <h2 id="other-files-that-hold-the-version">Other files that hold the version</h2>
-<p><code>updates</code> names each file and <span>how it is updated</span>. Two examples, a file that
+<p><code>updates</code> names each file and <a href="../index.html#git-semver-json.update">how it is updated</a>. Two examples, a file that
 is only the version and one that holds it:</p>
 <pre><code class="language-json">&quot;updates&quot;: {&quot;docs/version.txt&quot;: &quot;file&quot;, &quot;package.json&quot;: [&quot;\&quot;version\&quot;: \&quot;&quot;]}
 </code></pre>
 <p>The second text ends with a quote because the version in a <code>package.json</code> is in quotes and the text holds no <code>=</code>.</p>
 <h2 id="the-changelog">The changelog</h2>
 <p>An entry is headed <code>## [X.Y.Z] - &lt;date&gt;</code> and lists the commit messages since the last tag, or the text given with
-<code>--description</code>. <span>Its settings</span> can leave messages out.</p>
+<code>--description</code>. <a href="../index.html#git-semver-json.changelog-2">Its settings</a> can leave messages out.</p>
 <h2 id="several-components">Several components</h2>
-<p>A <span>component</span> is an object under a name of its own at the top level:</p>
+<p>A <a href="../index.html#git-semver-json.component">component</a> is an object under a name of its own at the top level:</p>
 <pre><code class="language-json">{
   &quot;changelog&quot;: {&quot;ignore_prefixes&quot;: [&quot;chore:&quot;]},
   &quot;frontend&quot;: {

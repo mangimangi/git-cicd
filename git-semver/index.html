@@ -27,8 +27,8 @@
 <div class="cols">
 <aside class="toc" aria-label="On this page">
 <ol>
-<li><a href="#git-semver-json">git-semver.json <span>8</span></a></li>
-<li><a href="#release-labels-json">release-labels.json <span>2</span></a></li>
+<li><a href="#git-semver-json">git-semver.json <span>15</span></a></li>
+<li><a href="#release-labels-json">release-labels.json <span>7</span></a></li>
 <li><a href="#jobs">Jobs <span>2</span></a></li>
 <li><a href="#commands">Commands <span>11</span></a></li>
 <li><a href="#files">Files <span>5</span></a></li>
@@ -41,44 +41,143 @@
 <section class="file" id="git-semver-json">
 <header><h2>git-semver.json</h2><span class="path">.vendored/configs/git-semver.json</span></header>
 <p>the components and their files</p>
-<ul class="keys">
-<li class="key"><div><code class="name">version_file</code></div>
-<div></div></li>
-<li class="key"><div><code class="name">files</code></div>
-<div></div></li>
-<li class="key"><div><code class="name">updates</code></div>
-<div></div></li>
-<li class="key"><div><code class="name">changelog</code><div class="tags"><span class="pill quiet" title="default">default true</span></div></div>
-<div><p>The changelog a bump writes.</p>
-</div></li>
-<li class="key"><div><code class="name">push_bump</code><div class="tags"><span class="pill" title="type">boolean</span><span class="pill quiet" title="default">default true</span></div></div>
-<div><p>Whether check-bump may raise a missing version by a patch and push it to the pull request&#x27;s branch.</p>
-</div></li>
-<li class="key"><div><code class="name">release_page</code><div class="tags"><span class="pill" title="type">boolean</span><span class="pill quiet" title="default">default true</span></div></div>
-<div><p>Whether release makes the host&#x27;s release page of each tag it pushes.</p>
-</div></li>
-<li class="key"><div><code class="name">default_branch</code><div class="tags"><span class="pill" title="type">string</span></div></div>
-<div><p>The branch whose commits may be tagged and released, by its name alone.</p>
-<details><summary>More</summary><p>Without it, the remote&#x27;s own.</p></details>
-</div></li>
-<li class="key"><div><code class="name">_vendor</code></div>
-<div><p>git-vendored&#x27;s key.</p>
-<details><summary>More</summary><p>git-semver ignores it, whatever it holds.</p></details>
-</div></li>
+<ul class="parts">
+<li><a href="#git-semver-json.changelog-2">The changelog</a></li>
+<li><a href="#git-semver-json.component">A component</a></li>
+<li><a href="#git-semver-json.version_file-2">The version file</a></li>
+<li><a href="#git-semver-json.files-2">The release&#x27;s files</a></li>
+<li><a href="#git-semver-json.updates-2">Other files that hold the version</a></li>
+<li><a href="#git-semver-json.pattern">A pattern</a></li>
+<li><a href="#git-semver-json.update">How a file is updated</a></li>
 </ul>
+<p>What makes up a release and where its version is written. A key that is none of these and holds an object is a component, which has a version of its own.</p>
+<p>Each name: A component&#x27;s name does not start with _; each name: matches <code>^([^_]|_vendor$)</code>; each name: for example <code>frontend</code>.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-semver-json.version_file"><td><code class="name">version_file</code></td><td><a href="#git-semver-json.version_file-2">version file</a></td><td><code>VERSION</code></td><td><p>The file that holds the version, and nothing else.</p>
+</td></tr>
+<tr id="git-semver-json.files"><td><code class="name">files</code></td><td><a href="#git-semver-json.files-2">files</a></td><td><code>[]</code></td><td><p>The files whose change needs a higher version. Without any, check-bump skips the component.</p>
+</td></tr>
+<tr id="git-semver-json.updates"><td><code class="name">updates</code></td><td><a href="#git-semver-json.updates-2">updates</a></td><td><code>{}</code></td><td><p>Each file a bump writes the version into, by path, with how. The version file needs no entry.</p>
+</td></tr>
+<tr id="git-semver-json.changelog"><td><code class="name">changelog</code></td><td><a href="#git-semver-json.changelog-2">changelog</a> or boolean</td><td><code>true</code></td><td><p>The changelog a bump writes.</p>
+<ul class="values">
+<li>boolean: Deprecated: only turns the changelog on or off.</li>
+</ul>
+</td></tr>
+<tr id="git-semver-json.push_bump"><td><code class="name">push_bump</code></td><td>boolean</td><td><code>true</code></td><td><p>Whether check-bump may raise a missing version by a patch and push it to the pull request&#x27;s branch.</p>
+</td></tr>
+<tr id="git-semver-json.release_page"><td><code class="name">release_page</code></td><td>boolean</td><td><code>true</code></td><td><p>Whether release makes the host&#x27;s release page of each tag it pushes.</p>
+</td></tr>
+<tr id="git-semver-json.default_branch"><td><code class="name">default_branch</code></td><td>string</td><td></td><td><p>The branch whose commits may be tagged and released, by its name alone. Without it, the remote&#x27;s own.</p>
+<p>Matches <code>^(?!refs/)\S+$</code>.</p>
+<p>For example <code>main</code>.</p>
+</td></tr>
+<tr id="git-semver-json._vendor"><td><code class="name">_vendor</code></td><td>any value</td><td></td><td><p>git-vendored&#x27;s key. git-semver ignores it, whatever it holds.</p>
+</td></tr>
+<tr><td><code class="name">&lt;any other key&gt;</code></td><td><a href="#git-semver-json.component">component</a></td><td></td><td><p>A part of the repository with a version of its own, tagged &lt;component&gt;/vX.Y.Z. All its paths are from the repository&#x27;s root.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-semver-json.changelog-2">The changelog</h3>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-semver-json.changelog-2.enabled"><td><code class="name">enabled</code></td><td>boolean</td><td><code>true</code></td><td><p>Whether a bump writes an entry.</p>
+</td></tr>
+<tr id="git-semver-json.changelog-2.file"><td><code class="name">file</code></td><td>string</td><td></td><td><p>The file. When it does not exist, no entry is written. Without it, CHANGELOG.md, in a component&#x27;s own directory for a component.</p>
+<p>For example <code>CHANGES.md</code>.</p>
+</td></tr>
+<tr id="git-semver-json.changelog-2.ignore_prefixes"><td><code class="name">ignore_prefixes</code></td><td>array of string</td><td><code>[]</code></td><td><p>Commit messages that start with one of these are left out.</p>
+<p>For example <code>[&quot;chore:&quot;, &quot;docs:&quot;]</code>.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-semver-json.component">A component</h3>
+<p>A part of the repository with a version of its own, tagged &lt;component&gt;/vX.Y.Z. All its paths are from the repository&#x27;s root.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-semver-json.component.version_file"><td><code class="name">version_file</code></td><td><a href="#git-semver-json.version_file-2">version file</a></td><td><code>VERSION</code></td><td><p>The file that holds the version, and nothing else.</p>
+</td></tr>
+<tr id="git-semver-json.component.files"><td><code class="name">files</code></td><td><a href="#git-semver-json.files-2">files</a></td><td><code>[]</code></td><td><p>The files whose change needs a higher version. Without any, check-bump skips the component.</p>
+</td></tr>
+<tr id="git-semver-json.component.updates"><td><code class="name">updates</code></td><td><a href="#git-semver-json.updates-2">updates</a></td><td><code>{}</code></td><td><p>Each file a bump writes the version into, by path, with how. The version file needs no entry.</p>
+</td></tr>
+<tr id="git-semver-json.component.changelog"><td><code class="name">changelog</code></td><td><a href="#git-semver-json.changelog-2">changelog</a> or boolean</td><td></td><td><p>Its changelog. Without it, enabled and ignore_prefixes are the top level&#x27;s. Its file is &lt;component&gt;/CHANGELOG.md unless it names another.</p>
+<ul class="values">
+<li>boolean: Deprecated: only turns the changelog on or off.</li>
+</ul>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-semver-json.version_file-2">The version file</h3>
+<p>The file that holds the version, and nothing else.</p>
+<p>Type: string.</p>
+<p>Default: <code>VERSION</code>.</p>
+<h3 id="git-semver-json.files-2">The release&#x27;s files</h3>
+<p>The files whose change needs a higher version. Without any, check-bump skips the component.</p>
+<p>Type: array of <a href="#git-semver-json.pattern">pattern</a>.</p>
+<p>Default: <code>[]</code>.</p>
+<h3 id="git-semver-json.updates-2">Other files that hold the version</h3>
+<p>Each file a bump writes the version into, by path, with how. The version file needs no entry.</p>
+<p>Type: object: name → <a href="#git-semver-json.update">update</a>.</p>
+<p>Default: <code>{}</code>.</p>
+<h3 id="git-semver-json.pattern">A pattern</h3>
+<p>Matches a whole path. * is any characters but /, ? is one character, [ab] is one of those in the brackets, and dir/** is everything under dir. What follows a ** is matched against the whole rest of the path and against the file&#x27;s name alone. So src/**/*.py is every Python file under src. Use at most one ** in a pattern.</p>
+<p>For example <code>src/**/*.py</code>.</p>
+<p>Type: string.</p>
+<h3 id="git-semver-json.update">How a file is updated</h3>
+<p>For example <code>[&quot;VERSION = &quot;]</code>.</p>
+<ul class="values">
+<li><code>file</code>: The whole file becomes the version.</li>
+<li>array of string: The version after each of these texts is replaced. After a text that holds = the version may be in quotes, which are kept; after any other it is bare.</li>
+</ul>
+<p>Type: <code>&quot;file&quot;</code> or array of string.</p>
 </section>
 <section class="file" id="release-labels-json">
 <header><h2>release-labels.json</h2><span class="path">release-labels.json</span></header>
 <p>labels on released versions</p>
-<ul class="keys">
-<li class="key"><div><code class="name">format</code><div class="tags"><span class="pill" title="type">1</span><span class="pill solid" title="required">required</span></div></div>
-<div><p>The format of the file.</p>
-<details><summary>More</summary><p>A reader refuses one it does not know.</p></details>
-</div></li>
-<li class="key"><div><code class="name">versions</code><div class="tags"><span class="pill" title="type">object</span><span class="pill solid" title="required">required</span></div></div>
-<div><p>The labels of each version, by its full tag: vX.Y.Z, or &lt;component&gt;/vX.Y.Z.</p>
-</div></li>
+<ul class="parts">
+<li><a href="#release-labels-json.label">A label</a></li>
 </ul>
+<p>The labels a publisher puts on its released versions, at the root of the repository&#x27;s default branch.</p>
+<p>Other keys are allowed.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="release-labels-json.format"><td><code class="name">format</code></td><td><code>1</code></td><td>required</td><td><p>The format of the file. A reader refuses one it does not know.</p>
+</td></tr>
+<tr id="release-labels-json.versions"><td><code class="name">versions</code></td><td>object: name → array of <a href="#release-labels-json.label">label</a></td><td>required</td><td><p>The labels of each version, by its full tag: vX.Y.Z, or &lt;component&gt;/vX.Y.Z.</p>
+<p>Each name: matches <code>^(?:.+/)?v[0-9]+\.[0-9]+\.[0-9]+$</code>.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="release-labels-json.label">A label</h3>
+<p>Other keys are allowed.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="release-labels-json.label.name"><td><code class="name">name</code></td><td>string</td><td>required</td><td><p>The label. git-semver makes defect: the version should not be used. A reader ignores a name it does not know.</p>
+<p>At least 1 character.</p>
+</td></tr>
+<tr id="release-labels-json.label.reason"><td><code class="name">reason</code></td><td>string</td><td></td><td><p>Why, in one line.</p>
+<p>Matches <code>^[^\r\n]*$</code>.</p>
+</td></tr>
+<tr id="release-labels-json.label.date"><td><code class="name">date</code></td><td>string</td><td>required</td><td><p>The UTC date the label was made.</p>
+<p>Matches <code>^[0-9]{4}-[0-9]{2}-[0-9]{2}$</code>.</p>
+</td></tr>
+<tr id="release-labels-json.label.commit"><td><code class="name">commit</code></td><td>string</td><td>required</td><td><p>The commit the version&#x27;s tag pointed at then.</p>
+<p>Matches <code>^[0-9a-f]{40}$</code>.</p>
+</td></tr>
+<tr id="release-labels-json.label.fixed_in"><td><code class="name">fixed_in</code></td><td>string</td><td></td><td><p>The version of the same component that fixes it.</p>
+<p>Matches <code>^[0-9]+\.[0-9]+\.[0-9]+$</code>.</p>
+</td></tr>
+</tbody>
+</table>
 </section>
 <section class="file" id="jobs">
 <header><h2>Jobs</h2><span class="path">git-semver/templates/jobs.json</span></header>

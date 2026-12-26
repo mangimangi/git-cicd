@@ -73,7 +73,7 @@ when one is missing, differs or is left over. Every run does this, so a stale wo
 <h2 id="runner-jobs">Runner jobs</h2>
 <p>A <em>runner job</em> is one job of a workflow run: one machine. <code>Checks / git-cicd:run</code> is always the first. It sets the
 status to pending as soon as it has checked out git-cicd, and decides which jobs are needed. How the needed jobs are
-then spread is the config's <span><code>runner_jobs</code></span>.</p>
+then spread is the config's <a href="../index.html#git-cicd-json.runner_jobs"><code>runner_jobs</code></a>.</p>
 <p>A job <em>declares something</em> when it has <code>secrets</code>, or <code>permissions</code> above its trigger's default.</p>
 <table>
 <thead>
@@ -189,7 +189,7 @@ or pending, which is never a pass.</p>
 </ul>
 <p>The workflows use GitHub's own checkout and artifact actions only. They install no language: a job's setup does.</p>
 <h2 id="the-runner">The runner</h2>
-<p>One setting names the machine of all runner jobs, <span><code>runner</code></span>. Your own
+<p>One setting names the machine of all runner jobs, <a href="../index.html#git-cicd-json.runner"><code>runner</code></a>. Your own
 machine, by its labels:</p>
 <pre><code class="language-json">&quot;runner&quot;: [&quot;self-hosted&quot;, &quot;linux&quot;, &quot;x64&quot;]
 </code></pre>

@@ -47,11 +47,11 @@ and by hand. Give the workspace the secret <code>CICD_READ_TOKEN</code>, a token
 <p>Two files, each with a schema that is its reference: every key, and every fact with the value it takes. The
 <span>documentation site</span> shows both on git-cicd's page.</p>
 <ul>
-<li><code>git-host.requires.json</code>, which a tool ships: <span>requires.schema</span>.</li>
-<li><code>git-cicd.workspace.json</code>, which the owner writes: <span>workspace.schema</span>.</li>
+<li><code>git-host.requires.json</code>, which a tool ships: <a href="../index.html#git-host-requires-json">requires.schema</a>.</li>
+<li><code>git-cicd.workspace.json</code>, which the owner writes: <a href="../index.html#git-cicd-workspace-json">workspace.schema</a>.</li>
 </ul>
-<p>Both hold <strong>statements</strong> (<span>in a tool's file</span>,
-<span>in a workspace's</span>). A statement names a fact in neutral words, what it
+<p>Both hold <strong>statements</strong> (<a href="../index.html#git-host-requires-json.statement">in a tool's file</a>,
+<a href="../index.html#git-cicd-workspace-json.statement">in a workspace's</a>). A statement names a fact in neutral words, what it
 must be, and why. An invalid file is an error (exit status 2) that names the file, the statement and the problem.</p>
 <h3 id="git-hostrequiresjson">git-host.requires.json</h3>
 <pre><code class="language-json">{

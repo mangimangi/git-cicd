@@ -47,7 +47,7 @@ new. No token is printed.</p>
 <p>GitHub (<code>github.com</code>) is the one host <code>start</code> knows; for any other it says <code>no host adapter for &lt;host&gt;</code>, with
 the file that would be one (<a href="platforms.html#adding-a-runner-or-a-host">how a host is added</a>).</p>
 <h2 id="who-may-start-one">Who may start one</h2>
-<p><code>manual_role</code> in the <span>config</span> of the repository the job runs in says
+<p><code>manual_role</code> in the <a href="../index.html#git-cicd-json.manual_role">config</a> of the repository the job runs in says
 which role a person needs there. The run reads the role of who started it, and is refused when it is lower or cannot be read. A run
 started with a token is started by the token's owner.</p>
 <p>GitHub already lets only people with write access start a workflow. The default closes what is left: someone who can
