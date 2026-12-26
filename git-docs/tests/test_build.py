@@ -839,6 +839,15 @@ def test_versions_and_counts_follow_the_packages(site_repo, tmp_path):
     assert "<span>tool-b</span></footer>" in b
 
 
+@pytest.mark.parametrize("content", ["1.2.3\n\n", "\n 1.2.3"])
+def test_white_space_around_a_version_is_not_its(site_repo, tmp_path, content):
+    site_repo.write("tool-a/VERSION", content)
+    out = tmp_path / "site"
+    assert build(site_repo, out).returncode == 0
+    assert "<span>tool-a 1.2.3</span></footer>" in (
+        out / "tool-a" / "index.html").read_text()
+
+
 @pytest.mark.parametrize("content", ["", "\n", "  \n", "1.2.3\n1.2.4\n"])
 def test_a_version_file_that_is_not_one_line(site_repo, tmp_path, content):
     site_repo.write("tool-a/VERSION", content)

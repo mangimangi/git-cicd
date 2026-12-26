@@ -154,6 +154,7 @@ def cicd(project):
 
 def test_the_include_line_is_all_it_takes(cicd):
     cicd.take(taking())
+    cicd.git("add", "-A")   # validate asks git for the setup
     result = cicd.cicd("validate")
     assert (result.returncode, result.stdout) == (0, "config ok: 1 job\n"), \
         result.stderr

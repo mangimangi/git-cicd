@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.18.1] - 2026-12-26
+
+### Fixed
+- `.vendored/install` ended in a Python traceback when a vendor had a tag such as `v1.².0`, whose digit is no number to Python. The tag is no version and is skipped (gcd-7d3e)
+- `.vendored/install` and `.vendored/remove` ended in a Python traceback when a `.vendored/manifests/<vendor>.registry` was not a JSON object. They say which file it is, with exit code 1 (gcd-7d3e)
+- `.vendored/check`, on a removal's branch: a file whose name git quotes, such as one with a newline or a letter outside ASCII, was not found when the removal had left it, and a git that could not list the files was read as an empty repository. The second is an error (exit code 1) (gcd-7d3e)
+- `.vendored/audit install-doc`: a bar in a table's cell, a line break or two backticks in a value of `install.json` broke the page (gcd-7d3e)
+
 ## [0.18.0] - 2026-12-26
 
 ### Changed

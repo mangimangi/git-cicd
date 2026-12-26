@@ -232,6 +232,7 @@ def scratch(repo):
     repo.script("ci/a.sh")
     repo.script("ci/setup.sh")
     repo.install_tool()
+    repo.git("add", "-A")
     return repo
 
 

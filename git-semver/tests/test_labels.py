@@ -41,7 +41,8 @@ def file_text(versions, **extra):
 class TestLoad:
     def test_missing_file_reads_empty(self, tmp_repo):
         assert git_semver.load_labels() == {"format": 1, "versions": {}}
-        assert git_semver.load_labels(tmp_repo / "nope.json") == git_semver.empty_labels()
+        assert git_semver.load_labels(tmp_repo / "nope.json") == {
+            "format": 1, "versions": {}}
 
     def test_default_path_is_repo_root_file(self):
         assert git_semver.LABELS_FILE == "release-labels.json"
@@ -157,7 +158,7 @@ class TestWrite:
         assert path.read_text() == text
 
     def test_empty_file_form(self):
-        assert git_semver.dump_labels(git_semver.empty_labels()) == (
+        assert git_semver.dump_labels({"format": 1, "versions": {}}) == (
             '{\n  "format": 1,\n  "versions": {}\n}\n')
 
     def test_versions_sorted_by_component_then_precedence(self):
@@ -462,3 +463,12 @@ class TestLabelsCommand:
         cli(monkeypatch, "unlabel", "0.1.2", "eol")
         cli(monkeypatch, "label", "0.1.2", "defect", "--reason", "again")
         assert state(root) == before
+
+
+@pytest.mark.parametrize("field,value", [
+    ("commit", "a" * 40 + "\n"), ("date", "2026-01-02\n")])
+def test_a_newline_at_the_end_of_a_field_is_refused(field, value):
+    label = {"name": "defect", "commit": "a" * 40, "date": "2026-01-02"}
+    git_semver._check_label(label, "x")
+    with pytest.raises(git_semver.SemverError, match=f"'{field}' must be"):
+        git_semver._check_label({**label, field: value}, "x")

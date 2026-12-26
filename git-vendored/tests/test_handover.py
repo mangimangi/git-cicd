@@ -198,7 +198,7 @@ class TestHandsOver:
 # ── when it does not ──────────────────────────────────────────────────────
 
 class TestNoHandover:
-    @pytest.mark.parametrize("text", [None, "[]", "{}"])
+    @pytest.mark.parametrize("text", [None, "{}"])
     def test_no_registry_that_names_a_repo(self, gv, adopter, monkeypatch,
                                            text):
         path = adopter / ".vendored/manifests/git-vendored.registry"
@@ -358,15 +358,16 @@ class TestPieces:
         assert inst.vendor_git_url("git@h:o/r.git") == "git@h:o/r.git"
         assert inst.vendor_git_url("a/b/c") == "a/b/c"
 
-    def test_a_registry_that_is_not_json_stops_the_run(self, gv, adopter,
-                                                       monkeypatch):
-        """As it stops load_config, before anything is read or changed."""
+    @pytest.mark.parametrize("text", ["not json", "[]"])
+    def test_a_registry_that_is_not_json_stops_the_run(
+            self, gv, adopter, monkeypatch, text):
+        """As it stops registered_vendors, before anything is read or changed."""
         (adopter / ".vendored/manifests/git-vendored.registry").write_text(
-            "not json")
+            text)
         calls = spy_run(monkeypatch)
-        with pytest.raises(ValueError):
+        with pytest.raises(SystemExit, match="^1$"):
             inst.handover(["all"])
-        with pytest.raises(ValueError):
+        with pytest.raises(SystemExit, match="^1$"):
             inst.read_registry("git-vendored")
         assert calls == []
 

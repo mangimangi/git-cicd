@@ -257,6 +257,7 @@ def test_after_the_update_git_docs_can_be_added(released):
             "secrets": ["CICD_WRITE_TOKEN"],
             "paths": ["tool/README.md", "tool/docs/**"]}}})
     released.config(config)
+    git(released.path, "add", "-A")   # validate asks git for a job's setup
     assert released.ok("validate").stdout.strip() == "config ok: 8 jobs"
     released.ok("generate")
     released.commit("add git-docs")

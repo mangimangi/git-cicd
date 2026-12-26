@@ -411,3 +411,64 @@ class TestParseChangelogValue:
     def test_object_enabled_false_ignores_other_keys(self):
         cl = {"enabled": False, "file": "CHANGES.md", "ignore_prefixes": ["chore:"]}
         assert git_semver._parse_changelog_value(cl) == (False, None, [])
+
+
+# ── The types of the values (gcd-7d3e) ──────────────────────────────────────
+
+@pytest.mark.parametrize("config,said", [
+    ({"push_bump": "false"}, 'push_bump is "false"; it must be true or false'),
+    ({"changelog": "x"}, 'changelog is "x"; it must be an object'),
+    ({"version_file": 5}, "version_file is 5; it must be a path"),
+    ({"version_file": None}, "version_file is null; it must be a path"),
+    ({"files": "src/**"}, 'files is "src/**"; it must be an array of patterns'),
+    ({"files": [1]}, "files is [1]; it must be an array of patterns"),
+    ({"updates": []}, "updates is []; it must be an object, from a file's "
+     "path to how it is updated"),
+    ({"updates": {"f": "files"}}, 'updates.f is "files"; it must be "file" '
+     "or an array of the texts before the version"),
+    ({"web": {"updates": {"f": ["v", 1]}}}, 'web.updates.f is ["v", 1]; it '
+     'must be "file" or an array of the texts before the version'),
+    ({"release_page": None}, "release_page is null; it must be true or false"),
+    ({"default_branch": 3}, "default_branch is 3; it must be a branch name "
+     'such as "main"'),
+    ({"changelog": {"enabled": "no"}}, 'changelog.enabled is "no"; it must '
+     "be true or false"),
+    ({"web": {"changelog": {"file": 1}}}, "web.changelog.file is 1; it must "
+     "be a path"),
+    ({"changelog": {"ignore_prefixes": "chore"}}, "changelog.ignore_prefixes "
+     'is "chore"; it must be an array of strings'),
+    ({"push_bump": 1, "web": {"files": {}}}, "push_bump is 1; it must be "
+     "true or false; web.files is {}; it must be an array of patterns")])
+def test_a_value_of_a_wrong_type_is_a_config_error(tmp_path, config, said):
+    path = tmp_path / "c.json"
+    path.write_text(json.dumps(config))
+    with pytest.raises(git_semver.SemverError) as error:
+        git_semver.load_config(path)
+    assert str(error.value) == f"{path}: {said}"
+
+
+@pytest.mark.parametrize("config", [
+    {"changelog": True}, {"changelog": False}, {"changelog": None},
+    {"files": None, "push_bump": None, "default_branch": None},
+    {"changelog": {"enabled": None, "ignore_prefixes": None}},
+    {"web": {"changelog": False, "files": None}},
+    {"updates": {"a": "file", "b": []}}])
+def test_what_had_a_meaning_keeps_it(tmp_path, config):
+    path = tmp_path / "c.json"
+    path.write_text(json.dumps(config))
+    assert git_semver.load_config(path) == config
+
+
+def test_null_means_what_it_did():
+    assert git_semver.resolve_fix_mode(None, {"push_bump": None}) is False
+    assert git_semver.stated_default_branch({"default_branch": None}) is None
+    assert git_semver.parse_changelog_config({"changelog": None}) == (
+        True, "CHANGELOG.md", [])
+    assert git_semver.check_bump_component(
+        ["a"], "b", "h", {"files": None})[0] is True
+
+
+def test_the_config_of_no_subdirectory_is_the_roots():
+    config = {"web": {"files": []}}
+    assert git_semver.get_subdir_config(config, None) is config
+    assert git_semver.get_subdir_config(config, "web") is config["web"]

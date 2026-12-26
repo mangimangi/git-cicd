@@ -141,7 +141,7 @@ def reason(text):
     return lines[-1].strip() if lines else "no reason given"
 
 
-def norm(url):
+def bare_address(url):
     """A URL compared without a trailing / and .git."""
     url = url[:-1] if url.endswith("/") else url
     return url[:-4] if url.endswith(".git") else url
@@ -184,10 +184,11 @@ def workspace_repositories(git_cicd):
 def repositories_with_self(listed):
     """[(name, url, is_self)]: the listed ones, and the workspace itself."""
     origin = git("config", "--get", "remote.origin.url").stdout.strip()
-    found = [(name, url, bool(origin) and norm(url) == norm(origin))
+    own = bare_address(origin)
+    found = [(name, url, bool(origin) and bare_address(url) == own)
              for name, url in listed]
     if not any(is_self for _, _, is_self in found):
-        name = os.path.basename(norm(origin or os.getcwd()))
+        name = os.path.basename(bare_address(origin or os.getcwd()))
         found.append((name, origin, True))
     return found
 

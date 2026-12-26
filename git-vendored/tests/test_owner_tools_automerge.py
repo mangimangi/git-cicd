@@ -50,16 +50,24 @@ def _register(name, registry, config=None):
     _write(f".vendored/manifests/{name}.registry", registry)
 
 
+def _vendors(installed):
+    """The registered vendors; the installed release may be one whose function
+    had another name."""
+    if hasattr(installed, "registered_vendors"):
+        return installed.registered_vendors()
+    return installed.load_config()["vendors"]
+
+
 def test_automerge_is_a_field_the_repository_owns(installed):
     assert "automerge" in installed.REPO_OWNED_FIELDS
     assert "automerge" not in installed.VENDOR_OWNED_FIELDS
 
 
-def test_load_config_reads_automerge_from_the_registry(installed):
+def test_automerge_is_read_from_the_registry(installed):
     _register("tool-a", {"repo": "owner/tool-a", "automerge": True})
     _register("tool-b", {"repo": "owner/tool-b", "automerge": False})
     _register("tool-c", {"repo": "owner/tool-c"})
-    vendors = installed.load_config()["vendors"]
+    vendors = _vendors(installed)
     assert vendors["tool-a"]["automerge"] is True
     assert vendors["tool-b"]["automerge"] is False
     assert "automerge" not in vendors["tool-c"]
@@ -68,7 +76,7 @@ def test_load_config_reads_automerge_from_the_registry(installed):
 def test_an_update_of_vendors_that_all_have_automerge_requests_it(installed):
     _register("tool-a", {"repo": "owner/tool-a", "automerge": True})
     _register("tool-b", {"repo": "owner/tool-b", "automerge": True})
-    vendors = installed.load_config()["vendors"]
+    vendors = _vendors(installed)
     changed = [{"vendor": "tool-a"}, {"vendor": "tool-b"}]
     assert installed._automerge_decision(changed, vendors)[0] is True
 
@@ -77,7 +85,7 @@ def test_an_update_of_vendors_that_all_have_automerge_requests_it(installed):
 def test_one_vendor_without_automerge_refuses_it(installed, other):
     _register("tool-a", {"repo": "owner/tool-a", "automerge": True})
     _register("tool-b", {"repo": "owner/tool-b", **other})
-    vendors = installed.load_config()["vendors"]
+    vendors = _vendors(installed)
     changed = [{"vendor": "tool-a"}, {"vendor": "tool-b"}]
     assert installed._automerge_decision(changed, vendors)[0] is False
 
@@ -85,6 +93,6 @@ def test_one_vendor_without_automerge_refuses_it(installed, other):
 def test_only_the_changed_vendors_decide(installed):
     _register("tool-a", {"repo": "owner/tool-a", "automerge": True})
     _register("tool-b", {"repo": "owner/tool-b"})
-    vendors = installed.load_config()["vendors"]
+    vendors = _vendors(installed)
     assert installed._automerge_decision(
         [{"vendor": "tool-a"}], vendors)[0] is True

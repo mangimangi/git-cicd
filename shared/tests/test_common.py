@@ -128,3 +128,58 @@ def test_help_is_the_same_on_every_terminal(monkeypatch):
     assert text.endswith(common.help_epilog("tool", files, exits))
     assert sub_text.endswith(
         "FILES\n  b\n      it\n\nEXIT STATUS\n  0  gone\n")
+
+
+def test_matches():
+    assert common.matches("d/*.md", "d/a.md")
+    assert not common.matches("*.md", "d/a.md")
+    assert not common.matches("*.md", "a.md\n")
+    assert common.matches_any(["x", "*.md"], "a.md")
+    assert not common.matches_any(["x"], "a.md")
+    assert not common.matches_any([], "a.md")
+
+
+def test_read_config(tmp_path):
+    path = tmp_path / "c.json"
+    with pytest.raises(common.ConfigError) as error:
+        common.read_config(path)
+    assert error.value.errors == [
+        f"config: cannot read {path}: No such file or directory"]
+    path.write_text("{")
+    with pytest.raises(common.ConfigError) as error:
+        common.read_config(path)
+    assert str(error.value).startswith(
+        f"config: {path} is not valid JSON: Expecting property name")
+    path.write_text('["\u00e9"]', encoding="utf-8")
+    assert common.read_config(path) == ["\u00e9"]
+
+
+@pytest.mark.parametrize("text,said", [
+    ("1.2.3", ("1.2.3", True)), ("1.2.3\n\n", ("1.2.3", True)),
+    ("\r\n 1.2.3\t\n", ("1.2.3", True)), ("", ("", False)),
+    (" \n", ("", False)), ("1\n2\n", ("1\n2", False))])
+def test_version_text(text, said):
+    assert common.version_text(text) == said
+
+
+def test_write_document(tmp_path):
+    for body in ("## A\n\ntext", "\n## A\n\ntext\n\n"):
+        common.write_document(tmp_path / "a/b", "s", "N", "D.", body)
+        assert (tmp_path / "a/b/s.md").read_bytes() == (
+            b"---\nname: N\ndescription: D.\n---\n# N\n\n## A\n\ntext\n")
+    with pytest.raises(OSError):
+        common.write_document(tmp_path / "a/b/s.md", "s", "N", "D.", "")
+
+
+@pytest.mark.parametrize("text,code", [
+    ("a", "`a`"), ("a|b\nc", "`a\\|b c`"), ("a`b", "``a`b``"),
+    ("one``two", "```one``two```"), ("`", "`` ` ``"), (5, "`5`")])
+def test_md_code_shows_what_it_is_given(text, code):
+    assert common.md_code(text) == code
+    assert common.md_table(["H"], [[code]]) == \
+        f"| H |\n| --- |\n| {code} |\n"
+
+
+def test_md_table_keeps_a_cell_in_its_place():
+    assert common.md_table(("A", "B"), [("x|y", "one\ntwo\r\n three")]) == (
+        "| A | B |\n| --- | --- |\n| x\\|y | one two three |\n")
