@@ -36,7 +36,8 @@
 </code></pre>
 <p>On a pull request into <code>main</code> the job <code>test</code> runs <code>ci/test.sh</code>, an executable file of the repository; exit 0 passes.</p>
 <h2 id="the-first-run">The first run</h2>
-<pre><code class="language-bash">.vendored/pkg/git-cicd/git-cicd validate          # the config, every error on its own line
+<pre><code class="language-bash">git add .vendored ci                              # a run has only what git tracks, and validate asks
+.vendored/pkg/git-cicd/git-cicd validate          # the config, every error on its own line
 .vendored/pkg/git-cicd/git-cicd generate          # writes .github/workflows/git-cicd-*.yml
 git add .vendored .github ci &amp;&amp; git commit -m &quot;install git-cicd&quot;
 .vendored/pkg/git-cicd/git-cicd check --setup     # runs the needed jobs here, as CI does
@@ -61,7 +62,7 @@ PASSED - 1 of 1 job needed, 1 passed
 <p>Next: <a href="config.html">the config</a>, and <a href="when-a-job-runs.html">when a job runs</a>.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-cicd 0.33.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-cicd 0.33.1</span></footer>
 </div>
 </body>
 </html>

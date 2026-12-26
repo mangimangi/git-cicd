@@ -30,7 +30,8 @@ Decide which jobs a change needs, run them, report.
 positional arguments:
   COMMAND
     validate      load and validate the config, and refuse one where a tracked
-                  file matches both needs_nothing and a job's paths
+                  file matches both needs_nothing and a job's paths, or where
+                  git does not track a job's setup or step
     decide        decide which jobs a change needs
     run-job       run one job: setup when asked, then its steps, without a
                   shell; exits 0 when it passed or is non-blocking (the report
@@ -94,7 +95,8 @@ EXIT STATUS
 <pre><code class="language-text">usage: git-cicd validate [-h] [--config CONFIG]
 
 load and validate the config, and refuse one where a tracked file matches both
-needs_nothing and a job's paths
+needs_nothing and a job's paths, or where git does not track a job's setup or
+step
 
 options:
   -h, --help       show this help message and exit
@@ -714,7 +716,7 @@ EXIT STATUS
 </code></pre>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-cicd 0.33.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-cicd 0.33.1</span></footer>
 </div>
 </body>
 </html>
