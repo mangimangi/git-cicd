@@ -88,56 +88,53 @@ SAMPLE_CONFIG = {
 }
 
 
-# ── Tests: matches_any_pattern ─────────────────────────────────────────────
+# ── Tests: matches_any ─────────────────────────────────────────────
 
 class TestMatchesAnyPattern:
     def test_exact_match(self):
-        assert check.matches_any_pattern(".vendored/config.json", [".vendored/config.json"])
+        assert check.matches_any([".vendored/config.json"], ".vendored/config.json")
 
     def test_no_match(self):
-        assert not check.matches_any_pattern("README.md", [".vendored/**"])
+        assert not check.matches_any([".vendored/**"], "README.md")
 
     def test_glob_star(self):
-        assert check.matches_any_pattern(".vendored/install", [".vendored/*"])
+        assert check.matches_any([".vendored/*"], ".vendored/install")
 
     def test_double_star_nested(self):
-        assert check.matches_any_pattern(".pearls/archive/old.jsonl", [".pearls/**"])
+        assert check.matches_any([".pearls/**"], ".pearls/archive/old.jsonl")
 
     def test_double_star_deep_nested(self):
-        assert check.matches_any_pattern(".vendored/a/b/c.py", [".vendored/**"])
+        assert check.matches_any([".vendored/**"], ".vendored/a/b/c.py")
 
     def test_star_within_one_segment(self):
-        assert check.matches_any_pattern(".pearls/archive/2024.jsonl", [".pearls/archive/*.jsonl"])
+        assert check.matches_any([".pearls/archive/*.jsonl"], ".pearls/archive/2024.jsonl")
 
     def test_star_does_not_cross_a_slash(self):
         """`*` matches within one path segment only (fnmatch's crossed `/`)."""
-        assert not check.matches_any_pattern(".vendored/a/b", [".vendored/*"])
-        assert not check.matches_any_pattern(".pearls/archive/x/2024.jsonl",
-                                             [".pearls/archive/*.jsonl"])
+        assert not check.matches_any([".vendored/*"], ".vendored/a/b")
+        assert not check.matches_any([".pearls/archive/*.jsonl"], ".pearls/archive/x/2024.jsonl")
 
     def test_workflow_pattern_matches_one_file_not_a_nested_one(self):
         pattern = [".github/workflows/git-cicd-*.yml"]
-        assert check.matches_any_pattern(".github/workflows/git-cicd-open.yml", pattern)
-        assert not check.matches_any_pattern(".github/workflows/git-cicd-x/y.yml", pattern)
-        assert not check.matches_any_pattern(".github/workflows/other.yml", pattern)
+        assert check.matches_any(pattern, ".github/workflows/git-cicd-open.yml")
+        assert not check.matches_any(pattern, ".github/workflows/git-cicd-x/y.yml")
+        assert not check.matches_any(pattern, ".github/workflows/other.yml")
 
     def test_question_mark_is_one_character_not_a_slash(self):
-        assert check.matches_any_pattern("docs/a1.md", ["docs/a?.md"])
-        assert not check.matches_any_pattern("docs/a12.md", ["docs/a?.md"])
-        assert not check.matches_any_pattern("docs/a.md", ["docs/a?.md"])
-        assert not check.matches_any_pattern("docs/a/.md", ["docs/a?.md"])
+        assert check.matches_any(["docs/a?.md"], "docs/a1.md")
+        assert not check.matches_any(["docs/a?.md"], "docs/a12.md")
+        assert not check.matches_any(["docs/a?.md"], "docs/a.md")
+        assert not check.matches_any(["docs/a?.md"], "docs/a/.md")
 
     def test_pattern_matches_the_whole_path(self):
-        assert not check.matches_any_pattern("x/.vendored/configs/git-cicd.json",
-                                             [".vendored/configs/git-cicd.json"])
-        assert not check.matches_any_pattern(".vendored/configs/git-cicd.json.bak",
-                                             [".vendored/configs/git-cicd.json"])
-        assert not check.matches_any_pattern(".vendored", [".vendored/**"])
+        assert not check.matches_any([".vendored/configs/git-cicd.json"], "x/.vendored/configs/git-cicd.json")
+        assert not check.matches_any([".vendored/configs/git-cicd.json"], ".vendored/configs/git-cicd.json.bak")
+        assert not check.matches_any([".vendored/**"], ".vendored")
 
     def test_other_characters_are_literal(self):
-        assert check.matches_any_pattern("a+b[1].txt", ["a+b[1].txt"])
-        assert not check.matches_any_pattern("a+b1.txt", ["a+b[1].txt"])
-        assert not check.matches_any_pattern("aXtxt", ["a.txt"])
+        assert check.matches_any(["a+b[1].txt"], "a+b[1].txt")
+        assert not check.matches_any(["a+b[1].txt"], "a+b1.txt")
+        assert not check.matches_any(["a.txt"], "aXtxt")
 
     @pytest.mark.parametrize("pattern,inside,outside", [
         # the registries' and docs' shapes (git-vendored/templates/config.json,
@@ -162,15 +159,15 @@ class TestMatchesAnyPattern:
     ])
     def test_every_pattern_shape_in_use(self, pattern, inside, outside):
         for path in inside:
-            assert check.matches_any_pattern(path, [pattern]), path
+            assert check.matches_any([pattern], path), path
         for path in outside:
-            assert not check.matches_any_pattern(path, [pattern]), path
+            assert not check.matches_any([pattern], path), path
 
     def test_multiple_patterns(self):
         patterns = [".vendored/**", ".github/workflows/check-vendor.yml"]
-        assert check.matches_any_pattern(".github/workflows/check-vendor.yml", patterns)
-        assert check.matches_any_pattern(".vendored/install", patterns)
-        assert not check.matches_any_pattern("src/main.py", patterns)
+        assert check.matches_any(patterns, ".github/workflows/check-vendor.yml")
+        assert check.matches_any(patterns, ".vendored/install")
+        assert not check.matches_any(patterns, "src/main.py")
 
 
 # ── Tests: check_vendor ────────────────────────────────────────────────────
@@ -238,9 +235,10 @@ class TestCheckVendor:
         )
         assert ".vendored/install" in violations
 
-    def test_installer_and_check_agree_on_the_multi_vendor_branch(self):
-        installer = (Path(__file__).parent.parent / "templates" / "install").read_text()
-        assert f'MULTI_VENDOR_INSTALL_BRANCH = "{check.MULTI_VENDOR_INSTALL_BRANCH}"' in installer
+    def test_the_names_check_shares_are_the_installers(self):
+        for name in ("CONFIGS_DIR", "MANIFESTS_DIR", "REMOVE_BRANCH_PREFIX",
+                     "MULTI_VENDOR_INSTALL_BRANCH"):
+            assert getattr(check, name) is getattr(check.installer(), name)
 
     def test_pearls_allowed_files(self, tmp_repo):
         vendor_config = SAMPLE_CONFIG["vendors"]["pearls"]
@@ -534,52 +532,52 @@ class TestDoubleStarSuffixPatterns:
     def test_suffix_matches_file_directly_under_prefix(self):
         """'docs/**/*.md' covers docs/a.md: a `**/` segment may stand for no
         directory."""
-        assert check.matches_any_pattern("docs/a.md", ["docs/**/*.md"])
+        assert check.matches_any(["docs/**/*.md"], "docs/a.md")
 
     def test_suffix_matches_at_several_directories(self):
         """'docs/**/x*.md' covers docs/a/xb.md and docs/a/b/c/xd.md: `**`
         stands for any number of segments, the last segment is matched by
         `x*.md`."""
-        assert check.matches_any_pattern("docs/a/xb.md", ["docs/**/x*.md"])
-        assert check.matches_any_pattern("docs/a/b/c/xd.md", ["docs/**/x*.md"])
-        assert not check.matches_any_pattern("docs/a/yb.md", ["docs/**/x*.md"])
+        assert check.matches_any(["docs/**/x*.md"], "docs/a/xb.md")
+        assert check.matches_any(["docs/**/x*.md"], "docs/a/b/c/xd.md")
+        assert not check.matches_any(["docs/**/x*.md"], "docs/a/yb.md")
 
     def test_suffix_rejects_other_extension_nested(self):
-        assert not check.matches_any_pattern("docs/a/b.txt", ["docs/**/*.md"])
+        assert not check.matches_any(["docs/**/*.md"], "docs/a/b.txt")
 
     def test_suffix_rejects_other_extension_at_top(self):
-        assert not check.matches_any_pattern("docs/b.txt", ["docs/**/*.md"])
+        assert not check.matches_any(["docs/**/*.md"], "docs/b.txt")
 
     def test_trailing_slash_pattern_names_directories_no_file_is(self):
         """'tools/**/' ends in `/`, so it matches a directory's path only; a
         file below tools/ is protected by 'tools/**'."""
-        assert not check.matches_any_pattern("tools/x", ["tools/**/"])
-        assert check.matches_any_pattern("tools/x", ["tools/**"])
+        assert not check.matches_any(["tools/**/"], "tools/x")
+        assert check.matches_any(["tools/**"], "tools/x")
 
     def test_prefix_mismatch_is_not_a_match(self):
-        assert not check.matches_any_pattern("other/a.md", ["docs/**/*.md"])
+        assert not check.matches_any(["docs/**/*.md"], "other/a.md")
 
     def test_two_double_stars_need_the_middle_segment(self):
         """No basename fallback: 'a/**/b/**/x.py' needs a `b` segment between
         a and x.py (idea check-double-star-over-match)."""
         pattern = ["a/**/b/**/x.py"]
-        assert not check.matches_any_pattern("a/d/x.py", pattern)
-        assert check.matches_any_pattern("a/b/x.py", pattern)
-        assert check.matches_any_pattern("a/c/b/d/x.py", pattern)
-        assert not check.matches_any_pattern("a/c/bb/d/x.py", pattern)
+        assert not check.matches_any(pattern, "a/d/x.py")
+        assert check.matches_any(pattern, "a/b/x.py")
+        assert check.matches_any(pattern, "a/c/b/d/x.py")
+        assert not check.matches_any(pattern, "a/c/bb/d/x.py")
 
     def test_double_star_inside_a_segment_crosses_directories(self):
-        assert check.matches_any_pattern("lib/a/b/x.py", ["lib/**.py"])
-        assert not check.matches_any_pattern("lib/a/b/x.pyc", ["lib/**.py"])
+        assert check.matches_any(["lib/**.py"], "lib/a/b/x.py")
+        assert not check.matches_any(["lib/**.py"], "lib/a/b/x.pyc")
 
     def test_a_leading_double_star_segment(self):
-        assert check.matches_any_pattern("x.lock", ["**/x.lock"])
-        assert check.matches_any_pattern("a/b/x.lock", ["**/x.lock"])
-        assert not check.matches_any_pattern("a/bx.lock", ["**/x.lock"])
+        assert check.matches_any(["**/x.lock"], "x.lock")
+        assert check.matches_any(["**/x.lock"], "a/b/x.lock")
+        assert not check.matches_any(["**/x.lock"], "a/bx.lock")
 
     def test_compiled_once_per_pattern(self):
-        assert check.installer().compile_pattern("q/**") is \
-            check.installer().compile_pattern("q/**")
+        assert check.installer().common.compile_pattern("q/**") is \
+            check.installer().common.compile_pattern("q/**")
 
 
 # ── Tests: get_changed_files ──────────────────────────────────────────────
@@ -1294,10 +1292,8 @@ class TestDoubleStarNamedFile:
     def test_named_file_needs_every_named_segment(self):
         """Two ** in a pattern: the path must hold the `x` segment between
         them; the file's basename alone is no match (no basename fallback)."""
-        assert not check.matches_any_pattern(".vendored/a/b.py",
-                                             [".vendored/**/x/**/b.py"])
-        assert check.matches_any_pattern(".vendored/a/x/c/b.py",
-                                         [".vendored/**/x/**/b.py"])
+        assert not check.matches_any([".vendored/**/x/**/b.py"], ".vendored/a/b.py")
+        assert check.matches_any([".vendored/**/x/**/b.py"], ".vendored/a/x/c/b.py")
 
 
 # ── Tests: exemptions read from the base (gv-38d8.6) ──────────────────────
@@ -1654,7 +1650,8 @@ class TestRegistryChangeInProcess:
 
     def test_field_sets_are_the_installers(self, monkeypatch):
         monkeypatch.setattr(check, "_INSTALLER", None)
-        vendor_owned, repo_owned = check.registry_field_sets()
+        vendor_owned = check.installer().VENDOR_OWNED_FIELDS
+        repo_owned = check.installer().REPO_OWNED_FIELDS
         assert vendor_owned == {"repo", "package", "install_branch",
                                 "protected", "allowed"}
         assert repo_owned == {"private", "automerge"}
@@ -1664,6 +1661,33 @@ class TestRegistryChangeInProcess:
         monkeypatch.setattr(check, "INSTALLER_PATH",
                             str(tmp_path / "no-installer"))
         with pytest.raises(SystemExit) as exc_info:
-            check.registry_field_sets()
+            check.installer()
         assert exc_info.value.code == 1
         assert "cannot read the registry fields" in capsys.readouterr().err
+
+
+class TestTrackedFiles:
+    """Every name as it is, and a git that fails is no empty repository."""
+
+    NAMES = {"a\nb", 'q"uote', "tab\there", "\u00e9.txt"}
+
+    def test_a_name_git_quotes_is_listed_as_it_is(self, git_repo):
+        for name in self.NAMES:
+            (git_repo / name).write_text("x")
+        before = check.tracked_files("")
+        _git(git_repo, "add", "-A")
+        assert check.tracked_files("") - before == self.NAMES
+        assert not self.NAMES & check.tracked_files("HEAD")
+        _git(git_repo, "commit", "-q", "-m", "names")
+        assert check.tracked_files("HEAD") == check.tracked_files("")
+
+    @pytest.mark.parametrize("ref", ["no-such-ref", ""])
+    def test_a_git_that_fails_is_an_error(self, git_repo, ref, monkeypatch,
+                                          capsys):
+        if not ref:
+            monkeypatch.setenv("GIT_DIR", str(git_repo / "nowhere"))
+        with pytest.raises(SystemExit) as stopped:
+            check.tracked_files(ref)
+        assert stopped.value.code == 1
+        assert capsys.readouterr().out.startswith(
+            "Failed to list the tracked files: fatal: ")

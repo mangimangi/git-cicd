@@ -649,7 +649,7 @@ def test_filter_pattern_ok_agrees_with_the_config_matcher():
     for pattern in PASSED_THROUGH:
         assert github_actions.filter_pattern_ok(pattern), pattern
         for name in names:
-            assert git_cicd.match(pattern, name) == bool(
+            assert git_cicd.matches(pattern, name) == bool(
                 github(pattern).match(name)), (pattern, name)
     for pattern in FALLS_BACK:
         assert not github_actions.filter_pattern_ok(pattern), pattern
@@ -1370,7 +1370,7 @@ def test_verify_fails_until_the_form_is_regenerated(tool_repo, change):
         config["jobs"]["another"] = {"on": [], "branches": ["main"],
                                      "steps": ["ci/test.sh"]}
     else:
-        config["jobs"]["update"]["manual"] = False
+        config["jobs"]["update"].update(manual=False, on=["open"])
     tool_repo.config(config)
     result = tool_repo.run("verify")
     assert result.returncode == 1
@@ -1981,7 +1981,7 @@ def test_one_manual_workflow_per_manual_job(tool_repo, names):
     """Zero, one and three jobs that allow manual runs: one file each, in
     config order; a job with "manual": false has none."""
     jobs = {"test": dict(base_config()["jobs"]["test"], manual=False),
-            "off": manual_job(manual=False)}
+            "off": manual_job(manual=False, on=["open"])}
     jobs.update({n: manual_job(inputs={f"{n}_in": {}}) for n in names})
     tool_repo.config({"jobs": jobs})
     result = tool_repo.run("generate")
@@ -2007,14 +2007,14 @@ def test_a_job_gains_and_a_job_loses_manual_runs(tool_repo):
     """Between two generate runs one job starts and one stops allowing
     manual runs: their files appear and disappear, and generate prints each file it wrote and removed."""
     config = {"jobs": {"keep": manual_job(), "lose": manual_job(),
-                       "gain": manual_job(manual=False),
+                       "gain": manual_job(manual=False, on=["open"]),
                        "test": dict(base_config()["jobs"]["test"],
                                     manual=False)}}
     tool_repo.config(config)
     assert tool_repo.run("generate").returncode == 0
     assert manual_files(tool_repo) == ["git-cicd-manual-keep.yml",
                                        "git-cicd-manual-lose.yml"]
-    config["jobs"]["lose"]["manual"] = False
+    config["jobs"]["lose"].update(manual=False, on=["open"])
     config["jobs"]["gain"]["manual"] = True
     tool_repo.config(config)
     result = tool_repo.run("verify")
@@ -2134,7 +2134,7 @@ def test_verify_names_a_stale_manual_workflow(tool_repo):
 def test_verify_names_a_left_over_manual_workflow(tool_repo):
     generate(tool_repo, manual_config())
     config = manual_config()
-    config["jobs"]["deploy"]["manual"] = False
+    config["jobs"]["deploy"].update(manual=False, on=["open"])
     tool_repo.config(config)
     out = verify_says(tool_repo)
     assert (f"{MANUAL_DEPLOY} is still there, but it is not generated (no "

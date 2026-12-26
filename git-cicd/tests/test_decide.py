@@ -632,17 +632,14 @@ def test_github_output_names_the_needed_jobs_of_their_own(repo, tmp_path):
                                             "own_any=true"]
 
 
-def test_changed_files_out_and_human_output(repo, tmp_path):
+def test_human_output(repo):
     base = setup_repo(repo)
     repo.write("src/app.py", "x = 2\n")
     repo.write("README.md", "x\n")
     head = repo.commit("two")
-    out = tmp_path / "changed.txt"
     result = repo.run("decide", "--trigger", "open", "--target", "main",
-                      "--source", "feature", "--base", base, "--head", head,
-                      "--changed-files-out", str(out))
+                      "--source", "feature", "--base", base, "--head", head)
     assert result.returncode == 0
-    assert out.read_text() == "README.md\nsrc/app.py\n"
     assert "test: needed (1 changed file matches paths)" in result.stdout
     assert "release: not needed (not an open job)" in result.stdout
     assert "2 changed files" in result.stdout
@@ -784,7 +781,7 @@ INPUT_JOBS = {
                "inputs": {"vendor": {"default": "all"},
                           "private": {"choices": ["false", "true"]},
                           "free": {}}},
-    "hidden": {"branches": ["main"], "steps": ["ci/bump.sh"],
+    "hidden": {"on": ["open"], "branches": ["main"], "steps": ["ci/bump.sh"],
                "manual": False, "inputs": {"secret": {"default": "s"}}},
 }
 

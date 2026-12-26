@@ -280,7 +280,7 @@ def test_what_the_host_says_of_a_pull_request(proposing, answers, capsys):
 
 def test_the_text_of_a_pull_request(proposing, monkeypatch):
     """Why a vendor was skipped and why generate failed are in it."""
-    monkeypatch.setattr(rem, "_git", lambda *args, **k: subprocess.run(
+    monkeypatch.setattr(rem, "git", lambda *args, **k: subprocess.run(
         ["git", *args], text=True))
     inst.create_pull_request([], "main", regen_failure=SAID)
     clean(proposing["asked"][0][1])
@@ -298,7 +298,7 @@ def test_an_install_that_cannot_be_pushed(proposing, commands, capsys):
 @pytest.mark.parametrize("failing", ["status", "commit", "push"])
 def test_a_removal_that_fails(commands, monkeypatch, capsys, failing):
     commands.append(failing)
-    monkeypatch.setattr(rem, "_git", lambda *args, **k: subprocess.run(
+    monkeypatch.setattr(rem, "git", lambda *args, **k: subprocess.run(
         ["git", *args], text=True))
     with pytest.raises(SystemExit):
         if failing == "status":
@@ -308,7 +308,7 @@ def test_a_removal_that_fails(commands, monkeypatch, capsys, failing):
 
 
 def test_a_removal_the_working_tree_is_not_clean_for(monkeypatch, capsys):
-    monkeypatch.setattr(rem, "_git", lambda *args, **k:
+    monkeypatch.setattr(rem, "git", lambda *args, **k:
                         subprocess.CompletedProcess(args, 0, SAID, ""))
     with pytest.raises(SystemExit):
         rem.prepare_pr("tool")
@@ -317,7 +317,7 @@ def test_a_removal_the_working_tree_is_not_clean_for(monkeypatch, capsys):
 
 def test_a_removal_whose_pull_request_is_not_opened(proposing, capsys,
                                                     monkeypatch):
-    monkeypatch.setattr(rem, "_git", lambda *args, **k: subprocess.run(
+    monkeypatch.setattr(rem, "git", lambda *args, **k: subprocess.run(
         ["git", *args], text=True))
     proposing["open_request"] = (None, SAID)
     with pytest.raises(SystemExit):
@@ -331,8 +331,8 @@ def test_a_removals_pull_request(monkeypatch, capsys):
             "recorded": ("1", "c"), "propose_removal": FORMS["address"],
             "get_shared_files": set()}.items():
         monkeypatch.setattr(rem, name, lambda *args, value=value: value)
-    monkeypatch.setattr(inst, "load_config",
-                        lambda: {"vendors": {"tool": {}}})
+    monkeypatch.setattr(inst, "registered_vendors",
+                        lambda: {"tool": {}})
     monkeypatch.setattr(inst, "read_manifest", lambda name: [])
     monkeypatch.setattr(sys, "argv", ["remove", "tool", "--pr"])
     rem.main()
@@ -437,7 +437,7 @@ def test_audit_without_the_installer(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(audit, "__file__", str(tmp_path / "audit"))
     monkeypatch.setattr(sys, "dont_write_bytecode", sys.dont_write_bytecode)
     with pytest.raises(SystemExit) as stopped:
-        audit.hide_output()
+        audit.load_installer()
     assert stopped.value.code == 2
     assert capsys.readouterr().err.startswith(
         f"audit: cannot read the installer {tmp_path / 'install'}: ")

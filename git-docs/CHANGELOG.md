@@ -2,6 +2,12 @@
 
 Releases of git-docs. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.7.1] - 2026-12-26
+
+### Fixed
+- A version file with a blank line before or after the version was refused. The version is the text without the white space around it, which must be one line (gcd-7d3e)
+- A file a command wrote whose name ends in a newline was taken for a document (gcd-7d3e)
+
 ## [0.7.0] - 2026-12-26
 
 ### Changed

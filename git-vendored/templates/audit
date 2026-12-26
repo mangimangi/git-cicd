@@ -41,8 +41,30 @@ import subprocess
 import sys
 
 
-MANIFESTS_DIR = ".vendored/manifests"
-CONFIGS_DIR = ".vendored/configs"
+def load_installer():
+    """The installer beside this script, as a module: the places, the shared
+    helpers, and the hosts and their tokens are named there only."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "install")
+    sys.dont_write_bytecode = True  # leave no __pycache__ in .vendored/
+    loader = importlib.machinery.SourceFileLoader("vendored_installer", path)
+    installer = importlib.util.module_from_spec(
+        importlib.util.spec_from_loader(loader.name, loader))
+    try:
+        loader.exec_module(installer)
+    except (OSError, SyntaxError) as e:
+        print(f"audit: cannot read the installer {path}: {e}",
+              file=sys.stderr)
+        sys.exit(2)
+    return installer
+
+
+install = load_installer()
+common = install.common
+md_code = common.md_code
+md_table = common.md_table
+
+MANIFESTS_DIR = install.MANIFESTS_DIR
+CONFIGS_DIR = install.CONFIGS_DIR
 
 TYPE_MAP = {
     "string": str,
@@ -266,16 +288,12 @@ def commands():
     return list(found.items())
 
 
-def write_document(directory, slug, name, description, body):
-    """Write one document: Markdown under two lines of front matter, its name
-    and description, for a site to take."""
-    path = os.path.join(directory, f"{slug}.md")
+def write_or_exit(directory, slug, name, description, body):
+    """Write one document, or end with 2."""
     try:
-        os.makedirs(directory, exist_ok=True)
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(f"---\nname: {name}\ndescription: {description}\n---\n"
-                    f"# {name}\n{body}")
+        common.write_document(directory, slug, name, description, body)
     except OSError as e:
+        path = os.path.join(directory, f"{slug}.md")
         print(f"audit: cannot write {path}: {e.strerror}", file=sys.stderr)
         sys.exit(2)
 
@@ -293,20 +311,9 @@ def write_docs(directory):
                   file=sys.stderr)
             sys.exit(2)
         text += f"\n## {command}\n\n```text\n{run.stdout.rstrip()}\n```\n"
-    write_document(directory, "git-vendored-commands", "git-vendored commands",
+    write_or_exit(directory, "git-vendored-commands", "git-vendored commands",
                    "The --help of every command: options, files and exit "
                    "status.", text)
-
-
-def md_code(text):
-    """Text as Markdown code that may stand in a table's cell."""
-    text = str(text).replace("|", "\\|")
-    return f"`` {text} ``" if "`" in text else f"`{text}`"
-
-
-def md_table(head, rows):
-    return "".join("| " + " | ".join(row) + " |\n" for row in
-                   [head, ["---"] * len(head), *rows])
 
 
 def install_doc(shipped, vendor):
@@ -361,25 +368,8 @@ def write_install_doc(path, directory):
               "is)", file=sys.stderr)
         sys.exit(2)
     slug = re.sub(r"[^A-Za-z0-9]+", "-", vendor).strip("-") or "vendor"
-    write_document(directory, f"{slug}-install", f"What {vendor} installs",
+    write_or_exit(directory, f"{slug}-install", f"What {vendor} installs",
                    "Its files, config, registry and generated files.", body)
-
-
-def hide_output():
-    """Print nothing with a token in it from here on, as the installer beside
-    this script does: the hosts and their tokens are named there only."""
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "install")
-    sys.dont_write_bytecode = True  # leave no __pycache__ in .vendored/
-    loader = importlib.machinery.SourceFileLoader("vendored_installer", path)
-    installer = importlib.util.module_from_spec(
-        importlib.util.spec_from_loader(loader.name, loader))
-    try:
-        loader.exec_module(installer)
-    except (OSError, SyntaxError) as e:
-        print(f"audit: cannot read the installer {path}: {e}",
-              file=sys.stderr)
-        sys.exit(2)
-    installer.common.hide_output(installer.hide)
 
 
 def main():
@@ -445,5 +435,5 @@ def main():
 
 
 if __name__ == "__main__":
-    hide_output()
+    common.hide_output(install.hide)
     main()

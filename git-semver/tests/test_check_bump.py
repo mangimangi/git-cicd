@@ -526,18 +526,18 @@ def origin_pr(pr_repo, tmp_path_factory, monkeypatch):
 def push_boundary(monkeypatch):
     """Run git for real except `git push`, which is recorded with its env."""
     calls = []
-    real_git = git_semver.git
+    real_git = git_semver.run_git
     response = {"rc": 0, "stderr": "", "stdout": ""}
 
-    def _git(*a, check=True, capture=True, env=None):
+    def _git(*a, check=True, env=None):
         if a[:1] == ("push",):
             calls.append((a, env))
             return subprocess.CompletedProcess(
                 ["git", *a], response["rc"], response["stdout"],
                 response["stderr"])
-        return real_git(*a, check=check, capture=capture, env=env)
+        return real_git(*a, check=check, env=env)
 
-    monkeypatch.setattr(git_semver, "git", _git)
+    monkeypatch.setattr(git_semver, "run_git", _git)
     return calls, response
 
 

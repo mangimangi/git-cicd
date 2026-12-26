@@ -47,7 +47,7 @@ DEFAULT_RUNNER_JOBS = "single"
 # every runner job. A plain label only, so no expression or YAML can reach
 # a workflow from the config.
 DEFAULT_RUNNER = "ubuntu-latest"
-RUNNER_LABEL_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+RUNNER_LABEL_RE = re.compile(r"[A-Za-z0-9._-]+")
 
 # Who may start a manual run (`manual_role`): the lowest role, in rank
 # order, of the person who started it. The Manual workflow supplies that
@@ -128,7 +128,7 @@ def _validate_branches(prefix, branches, on):
 def _validate_runner(prefix, runner):
     """(errors, the label or labels) for the config's `runner`."""
     labels = runner if isinstance(runner, list) else [runner]
-    if labels and all(isinstance(lb, str) and RUNNER_LABEL_RE.match(lb)
+    if labels and all(isinstance(lb, str) and RUNNER_LABEL_RE.fullmatch(lb)
                       for lb in labels):
         return [], list(runner) if isinstance(runner, list) else runner
     return [f"{prefix}: runner must be a runner label (letters, "
@@ -636,7 +636,7 @@ def manual_path_job(rel):
             and rel.endswith(MANUAL_WORKFLOW_SUFFIX)):
         return None
     name = rel[len(MANUAL_WORKFLOW_PREFIX):-len(MANUAL_WORKFLOW_SUFFIX)]
-    return name if re.match(r"^[A-Za-z0-9_-]+$", name) else None
+    return name if re.fullmatch(r"[A-Za-z0-9_-]+", name) else None
 
 
 def manual_config(config, name):

@@ -202,7 +202,7 @@ class TestMain:
         assert not (manifests_dir / "tool.commit").exists()
 
         # Verify config updated
-        vendors = rem.install.load_config()["vendors"]
+        vendors = rem.install.registered_vendors()
         assert "tool" not in vendors
 
         out = capsys.readouterr().out
@@ -223,7 +223,7 @@ class TestMain:
         # Files should NOT have been deleted (no manifest = no removal)
         assert (tmp_repo / ".tool" / "script.sh").exists()
         # Config should NOT have been modified
-        vendors = rem.install.load_config()["vendors"]
+        vendors = rem.install.registered_vendors()
         assert "tool" in vendors
 
     def test_remove_unknown_vendor_exits(self, make_config):
@@ -245,7 +245,7 @@ class TestMain:
             assert exc_info.value.code == 1
 
         # Config should NOT have been modified
-        vendors = rem.install.load_config()["vendors"]
+        vendors = rem.install.registered_vendors()
         assert "empty" in vendors
 
     def test_abort_without_force(self, make_config, tmp_repo, capsys):
@@ -410,7 +410,7 @@ class TestPrompts:
         assert exc_info.value.code == 0
         assert "Aborted." in capsys.readouterr().out
         assert (tmp_repo / ".tool" / "script.sh").exists()
-        vendors = rem.install.load_config()["vendors"]
+        vendors = rem.install.registered_vendors()
         assert "tool" in vendors
 
     def test_yes_to_the_prompt_removes(self, make_config, tmp_repo, capsys):
@@ -420,7 +420,7 @@ class TestPrompts:
                 rem.main()
         assert mock_input.call_count == 1
         assert not (tmp_repo / ".tool" / "script.sh").exists()
-        vendors = rem.install.load_config()["vendors"]
+        vendors = rem.install.registered_vendors()
         assert vendors == {"other": SAMPLE_VENDOR}
 
     def test_listing_marks_missing_files(self, make_config, tmp_repo, capsys):

@@ -170,3 +170,13 @@ def test_install_doc_of_another_file_is_refused(tmp_path, shipped, said):
 def test_the_page_is_not_committed():
     assert not (ROOT / "docs" / "cli.md").exists()
     assert not list((ROOT / "docs").glob("*-commands.md"))
+
+
+def test_install_doc_of_values_that_would_break_the_page(tmp_path):
+    """A bar, a line break and backticks are in the cell, not of the table."""
+    text = install_doc(tmp_path, install_json(
+        ("a|b\nc", ".vendored/pkg/tool/a"),
+        registry={"protected": ["one``two", "`"], "allowed": []}))
+    rows = text.splitlines()
+    assert "| `a\\|b c` | `.vendored/pkg/tool/a` | no |" in rows
+    assert "| Protected | ```one``two```, `` ` `` |" in rows

@@ -49,7 +49,7 @@ def tokens(monkeypatch):
 @pytest.fixture
 def fails(monkeypatch):
     """Every command fails, saying the tokens."""
-    monkeypatch.setattr(gs.subprocess, "run", lambda cmd, **_:
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **_:
                         subprocess.CompletedProcess(cmd, 1, "", SAID))
 
 
@@ -64,7 +64,7 @@ def test_every_token_a_run_holds_is_hidden(variable, monkeypatch):
 def test_a_git_command_that_fails(fails):
     """A tag's push in `release` is one."""
     with pytest.raises(gs.SemverError) as e:
-        gs.git("push", FORMS["address"], "v1.0.0")
+        gs.run_git("push", FORMS["address"], "v1.0.0")
     clean(e.value)
 
 

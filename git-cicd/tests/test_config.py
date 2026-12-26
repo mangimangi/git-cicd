@@ -14,6 +14,7 @@ def scripts(repo):
     for name in ("ci/setup.sh", "ci/test.sh", "ci/coverage.sh", "ci/bump.sh",
                  "ci/publish.sh"):
         repo.script(name)
+    repo.git("add", "-A")   # validate asks git for a job's setup
     return repo
 
 
@@ -1188,3 +1189,88 @@ def test_loading_the_config_for_a_run_lists_no_files(scripts, monkeypatch):
     monkeypatch.setattr(git_cicd.subprocess, "Popen", forbidden)
     config = git_cicd.load_config(str(scripts.path))
     assert list(config["jobs"]) == ["docs", "all", "test", "any"]
+
+
+# ── what was accepted and is wrong (gcd-7d3e) ───────────────────────────────
+
+@pytest.mark.parametrize("config,said", [
+    ({"repository": "r\n", "jobs": {}}, "config: repository must be"),
+    ({"runner": "ubuntu-latest\n", "jobs": {}}, "config: runner must be"),
+    ({"jobs": {"test\n": job()}}, "invalid job name"),
+    ({"jobs": {"test": job(inputs={"a\n": {}})}}, "invalid input name"),
+    ({"jobs": {}, "include": [{"path": "f.json", "jobs": {"a\n": {}}}]},
+     "invalid job name")])
+def test_a_name_with_a_newline_at_its_end_is_refused(scripts, config, said):
+    refused(scripts, config, said)
+
+
+def test_a_source_with_a_newline_at_its_end_is_refused(scripts):
+    scripts.write("f.json", json.dumps({"source": "s\n", "jobs": {
+        "a": job()}}))
+    refused(scripts, {"jobs": {}, "include": [
+        {"path": "f.json", "jobs": {"a": {}}}]}, "source must be a name")
+
+
+def test_an_actor_with_a_newline_is_shown_as_data():
+    """A name is printed as it is, anything else quoted, on one line."""
+    assert git_cicd._actor_label("octo[bot]") == "octo[bot]"
+    assert git_cicd._actor_label("octo\n") == "'octo\\n'"
+
+
+@pytest.mark.parametrize("config,where", [
+    ({"jobs": {"test": job(paths=["src/**", ""])}}, "job test: paths"),
+    ({"jobs": {"test": job(branches=[""])}}, "job test: branches"),
+    ({"jobs": {"test": job()}, "needs_nothing": [""]},
+     "config: needs_nothing")])
+def test_an_empty_pattern_is_refused_in_every_list(scripts, config, where):
+    result = refused(scripts, config)
+    assert result.stderr == f"{where} contains an empty pattern\n"
+
+
+@pytest.mark.parametrize("fields", [{"on": []}, {}, {"on": [], "local": False},
+                                    {"on": [], "local": True}])
+def test_a_job_that_can_never_run_is_refused(scripts, fields):
+    j = {"branches": ["**"], "steps": ["ci/test.sh"], "manual": False,
+         **fields}
+    result = refused(scripts, {"jobs": {"test": j}})
+    assert result.stderr == (
+        "job test: on is empty and the job allows no manual run (manual: "
+        "false), so it could never run; name a trigger in on or leave manual "
+        "out\n")
+    for runs in ({"manual": True}, {"on": ["open"]}, {"on": ["merge"]}):
+        scripts.config({"jobs": {"test": {**j, **runs}}})
+        assert scripts.run("validate").returncode == 0
+
+
+def test_a_local_check_does_not_run_a_job_without_a_trigger(scripts):
+    """Why `local` does not save such a job: not even --job with --force
+    starts one that is no `open` job."""
+    scripts.install_tool()
+    scripts.config({"jobs": {"test": job(on=[], local=True)}})
+    scripts.run("generate")
+    scripts.commit()
+    result = scripts.run("check", "--target", "main", "--job", "test",
+                         "--force")
+    assert "test: not needed (not an open job)" in result.stdout
+
+
+def test_a_taken_job_that_can_never_run_is_refused(scripts):
+    scripts.write("f.json", json.dumps({"jobs": {
+        "a": job(on=[], manual=False)}}))
+    line = {"path": "f.json", "jobs": {"a": {}}}
+    refused(scripts, {"jobs": {}, "include": [line]},
+            "include f.json: job a: its on is empty and",
+            "name one in the include line's limit")
+    line["jobs"]["a"] = {"on": ["open"]}
+    scripts.config({"jobs": {}, "include": [line]})
+    assert scripts.run("validate").returncode == 0
+
+
+def test_a_jobs_own_setup_must_be_tracked(scripts):
+    config = {"jobs": {"test": job(setup="./ci/setup.sh")}}
+    scripts.config(config)
+    assert scripts.run("validate").returncode == 0
+    scripts.git("rm", "-q", "--cached", "ci/setup.sh")
+    assert refused(scripts, config).stderr == (
+        "job test: its setup ./ci/setup.sh is not tracked by git (git add "
+        "it)\n")

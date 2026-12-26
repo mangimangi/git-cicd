@@ -2,6 +2,18 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.32.0] - 2026-12-26
+
+### Removed
+- `decide --changed-files-out`: no workflow, document or shipped job passed it. `decide --json` has the same list, `changed_files` (gcd-7d3e)
+
+### Fixed
+- A name with a newline at its end was accepted: `repository`, `runner`, a job's and an input's name, the `source` of an included file, and who starts a manual run (gcd-7d3e)
+- An empty pattern was accepted in a job's `paths` and in `needs_nothing`, where it matches nothing. It is refused, as in `branches` (gcd-7d3e)
+- A job that nothing can start, `"manual": false` without a trigger in `on`, was accepted unless an include line's limit made it one. It is refused, whatever its `local`: a local check runs `open` jobs only. Give it a trigger, or delete it (gcd-7d3e)
+- `validate` did not say that a job's own `setup` is not tracked by git, only the one an include line adds. A run would not have either. After an install, `git add` before `validate` (gcd-7d3e)
+- A version file with a blank line before the version was read as none, and the first of several lines as the version. The version is the text without the white space around it, which must be one line (gcd-7d3e)
+
 ## [0.31.0] - 2026-12-26
 
 ### Changed

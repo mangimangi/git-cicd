@@ -87,3 +87,10 @@ class TestReadVersion:
     def test_missing_file(self, tmp_repo):
         with pytest.raises(git_semver.SemverError, match="Version file not found"):
             git_semver.read_version("NONEXISTENT")
+
+
+@pytest.mark.parametrize("content", ["1.2.3\n\n", "\n1.2.3", " 1.2.3 "])
+def test_white_space_around_a_version_is_not_its(tmp_path, content):
+    path = tmp_path / "VERSION"
+    path.write_text(content)
+    assert git_semver.read_version(path) == "1.2.3"

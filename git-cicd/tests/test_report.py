@@ -334,14 +334,15 @@ def test_report_manual_run_passes(config, repo, tmp_path):
         "PASSED - 1 of 3 jobs needed, 1 passed"
 
 
-def test_load_results_ignores_other_json(tmp_path):
+def test_load_result_list_ignores_other_json(tmp_path):
     (tmp_path / "a" / "b").mkdir(parents=True)
     (tmp_path / "a" / "b" / "r.json").write_text(json.dumps(
         {"job": "x", "state": "passed"}))
     (tmp_path / "a" / "junk.json").write_text("{nope")
     (tmp_path / "a" / "other.json").write_text("[1]")
     (tmp_path / "a" / "notes.txt").write_text("hi")
-    assert list(git_cicd.load_results(str(tmp_path))) == ["x"]
+    assert [r["job"] for r in git_cicd.load_result_list(
+        str(tmp_path))] == ["x"]
 
 
 # ── --verdict-out: what the workflow sets the `Verdict / git-cicd:verdict`
@@ -764,7 +765,14 @@ def test_version_file_outside_the_repository_is_never_read(owned, monkeypatch,
     assert "@" not in text
 
 
-@pytest.mark.parametrize("content", ["\n", "1.0\x07\n"])
+@pytest.mark.parametrize("content", ["1.2.3\n\n", "\n1.2.3", " 1.2.3 "])
+def test_a_version_is_the_file_without_the_space_around_it(
+        owned, monkeypatch, content):
+    owned.write("VERSION", content)
+    assert "@1.2.3" in owned_report(owned, monkeypatch)
+
+
+@pytest.mark.parametrize("content", ["\n", "1.0\x07\n", "1.2.3\n1.2.4\n"])
 def test_blank_or_unprintable_version_is_no_version(owned, monkeypatch,
                                                     content):
     owned.write("VERSION", content)

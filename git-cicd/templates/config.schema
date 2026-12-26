@@ -22,7 +22,7 @@
     "needs_nothing": {
       "description": "The files that need no job, such as documents. validate refuses a tracked file that a job's paths match too.",
       "type": "array",
-      "items": {"$ref": "#/$defs/pattern"},
+      "items": {"$ref": "#/$defs/pattern", "minLength": 1},
       "default": []
     },
     "runner_jobs": {
@@ -80,7 +80,7 @@
           "$ref": "#/$defs/shown_text"
         },
         "on": {
-          "description": "What starts the job. None means by hand only.",
+          "description": "What starts the job. None means by hand only, so a job without any is refused when manual is false: nothing could start it, a local check included.",
           "type": "array",
           "items": {"$ref": "#/$defs/trigger"},
           "uniqueItems": true,
@@ -95,7 +95,7 @@
         "paths": {
           "description": "The files that affect the job. Without it, any change outside needs_nothing does.",
           "type": "array",
-          "items": {"$ref": "#/$defs/pattern"}
+          "items": {"$ref": "#/$defs/pattern", "minLength": 1}
         },
         "setup": {
           "description": "The setup script, run before the steps.",
