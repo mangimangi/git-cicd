@@ -24,6 +24,9 @@ Subcommands:
   start      start a job's manual run in this repository or another
   workspace  check (or list) the repositories a workspace manages: what
              their tools require of the host and the owner's policy
+  pages, jobs-page
+             write reference pages as Markdown: what this tool does, and
+             the jobs of a jobs file
 """
 
 import argparse
@@ -31,6 +34,9 @@ import base64
 import collections
 import difflib
 import fnmatch
+import functools
+import inspect
+import itertools
 import json
 import os
 import re
@@ -202,6 +208,10 @@ INTERFACE = {
             "vocabulary, its scope, a token (name, value) and a function "
             "(pattern, name) -> bool, returns (the fact's value, None), or "
             "(None, why it is unknown)",
+        "facts":
+            "given nothing, returns how read_fact reads the host, for a "
+            "reader: (what holds for every fact, {fact: (what is read and "
+            "how it maps, the permission the token needs)}), in Markdown",
         "status":
             "given whether the verdict passed (None: it is still to come), "
             "its line and the failed jobs, returns (state, description) as "
@@ -574,8 +584,8 @@ def manual_input_values(job):
         if key in declared:
             given[key] = value
         elif value != "":
-            ignored.append(f"ignored input {key} (job {job['name']} does "
-                           "not declare it)")
+            ignored.append(note("ignored_input", input=key,
+                                job=job["name"]))
     values, why = input_values(job, given)
     if why:
         return None, [], why
@@ -1303,12 +1313,11 @@ def role_refusal(config, role, actor):
 
 
 def decide_manual(config, target, source, base, head, job):
-    """A manual run: the named job is needed when it may run (paths and
-    needs_nothing are ignored); every other job is not needed. A refusal is
-    recorded in the decision record, never raised, so the report shows it.
-    The person who started the run must hold the config's `manual_role`
-    (MANUAL_ROLE_ENV, supplied by the job's manual workflow); `run-job` does not
-    ask, so a local run is not refused for it."""
+    """A manual run. A refusal is recorded in the decision record, never
+    raised, so the report shows it. The person who started the run must hold
+    the config's `manual_role` (MANUAL_ROLE_ENV, supplied by the job's manual
+    workflow); `run-job` does not ask, so a local run is not refused for
+    it."""
     refused = role_refusal(config, os.environ.get(MANUAL_ROLE_ENV, ""),
                            os.environ.get(MANUAL_ACTOR_ENV, ""))
     if not refused:
@@ -1316,17 +1325,7 @@ def decide_manual(config, target, source, base, head, job):
     ignored = []
     if not refused:
         _, ignored, refused = manual_input_values(config["jobs"][job])
-    decisions = []
-    for name, j in config["jobs"].items():
-        if name != job:
-            needed, reason = False, "not the job asked for"
-        elif refused:
-            needed, reason = False, refused
-        else:
-            needed, reason = True, "manual run"
-        decisions.append({"name": name, "title": j["title"],
-                          "needed": needed, "reason": reason,
-                          "blocking": j["blocking"]})
+    run = Run("manual", asked=job, refused=refused)
     return {
         "trigger": "manual",
         "target": target,
@@ -1337,7 +1336,7 @@ def decide_manual(config, target, source, base, head, job):
         "refused": refused,
         "ignored": ignored,
         "changed_files": [],
-        "jobs": decisions,
+        "jobs": decide_jobs(config, run),
         "max_parallel": config["max_parallel"],
     }
 
@@ -1353,35 +1352,24 @@ def branch_head(root, branch):
 
 
 def decide_cron(config, root, cron):
-    """A schedule fired: the runs are every (job, branch) pair whose job has
-    cron in on and whose expression is the one that fired, for each of its
-    literal branches. paths do not apply. A branch that does not exist is
+    """A schedule fired: the runs are every (job, branch) pair of a needed
+    job and one of its literal branches. A branch that does not exist is
     recorded as missing, and the report fails it."""
-    fired = _cron_key(cron)
+    decisions = decide_jobs(config, Run("cron", fired=_cron_key(cron)))
     heads = {}
     runs = []
     missing = []
-    decisions = []
-    for name, job in config["jobs"].items():
-        if "cron" not in job["on"]:
-            needed, reason = False, "not a cron job"
-        elif _cron_key(job["cron"]) != fired:
-            needed, reason = False, f"scheduled at {job['cron']}"
-        else:
-            needed, reason = True, f"scheduled {job['cron']}"
-            for n, branch in enumerate(job["branches"], 1):
-                if branch not in heads:
-                    heads[branch] = branch_head(root, branch)
-                if heads[branch] is None:
-                    missing.append({"job": name, "branch": branch,
-                                    "reason": f"branch {branch} does not "
-                                              "exist"})
-                else:
-                    runs.append({"key": f"{name}-{n}", "job": name,
-                                 "branch": branch, "sha": heads[branch]})
-        decisions.append({"name": name, "title": job["title"],
-                          "needed": needed, "reason": reason,
-                          "blocking": job["blocking"]})
+    for name in [d["name"] for d in decisions if d["needed"]]:
+        for n, branch in enumerate(config["jobs"][name]["branches"], 1):
+            if branch not in heads:
+                heads[branch] = branch_head(root, branch)
+            if heads[branch] is None:
+                missing.append({"job": name, "branch": branch,
+                                "reason": f"branch {branch} does not "
+                                          "exist"})
+            else:
+                runs.append({"key": f"{name}-{n}", "job": name,
+                             "branch": branch, "sha": heads[branch]})
     return {
         "trigger": "cron",
         "cron": cron,
@@ -1398,23 +1386,210 @@ def decide_cron(config, root, cron):
     }
 
 
-def forced_reason(job, files, config_paths):
-    """Why the changed files force this one job whatever its paths and
-    needs_nothing say, or None: the config changed, else a setup or step file
-    the job names, else the included file the job is taken from."""
-    if any(_norm(f) in config_paths for f in files):
-        return "the config changed"
-    scripts = job_scripts(job)
-    touched = [f for f in files if _norm(f) in scripts]
-    if touched:
-        return "its script changed: " + _name_files(touched)
-    included = job.get("included_from")
-    if included and any(_norm(f) == included for f in files):
-        return f"taken from {included}, which changed"
-    return None
-
-
 NO_DIFF = "cannot compute the diff"  # the reason of a job it forces
+
+
+# ── The rules that decide a job ─────────────────────────────────────────────
+#
+# Each rule is a function of the run and one job. It returns (needed, reason)
+# when it decides the job, else None, and the next rule of RULES is asked. Its
+# docstring is its description on the page `git-cicd pages` writes.
+
+@dataclass
+class Run:
+    """What the rules know of a run besides the job."""
+    trigger: str
+    # open and merge
+    target: str = None
+    any_target: bool = False    # a local check's --any-target
+    files: list = None          # the changed files; None: not known
+    diff_error: str = None      # and why
+    config_paths: frozenset = frozenset()
+    needs_nothing: tuple = ()
+    uncovered: tuple = ()       # in no job's paths and not in needs_nothing
+    # cron
+    fired: str = None           # the schedule that fired
+    # manual
+    asked: str = None           # the job that was started
+    refused: str = None         # why it may not run
+
+    def changed(self, paths):
+        """The changed files that are one of `paths`."""
+        return [f for f in self.files or [] if _norm(f) in paths]
+
+    def relevant(self):
+        """The changed files outside needs_nothing."""
+        return [f for f in self.files or []
+                if not match_any(self.needs_nothing, f)]
+
+
+def rule_other_trigger(run, job):
+    """**Not needed** when its `on` does not name the trigger."""
+    if run.trigger not in job["on"]:
+        article = "an" if run.trigger == "open" else "a"
+        return False, f"not {article} {run.trigger} job"
+
+
+def rule_other_branch(run, job):
+    """**Not needed** when none of its `branches` matches the branch the
+    change goes into. `check --any-target` leaves this rule out."""
+    if not run.any_target and not match_any(job["branches"],
+                                            run.target or ""):
+        return False, f"target {run.target} does not match branches"
+
+
+def rule_config_changed(run, job):
+    """**Needed** when the config changed."""
+    if run.changed(run.config_paths):
+        return True, "the config changed"
+
+
+def rule_script_changed(run, job):
+    """**Needed** when its `setup` or the file of one of its `steps`
+    changed."""
+    touched = run.changed(job_scripts(job))
+    if touched:
+        return True, "its script changed: " + _name_files(touched)
+
+
+def rule_included_file_changed(run, job):
+    """**Needed** when an `include` line takes it from a file, and that file
+    changed."""
+    included = job.get("included_from")
+    if included and run.changed({included}):
+        return True, f"taken from {included}, which changed"
+
+
+def rule_change_not_known(run, job):
+    """**Needed** when what changed is not known: the diff cannot be computed
+    (a push that created the branch, a base that is not a commit here), or it
+    is empty."""
+    if run.files is None:
+        return True, f"{NO_DIFF}: {run.diff_error}"
+    if not run.files:
+        return True, "no changed files found"
+
+
+def rule_file_in_no_paths(run, job):
+    """**Needed** when a changed file is in no job's `paths` and not in
+    `needs_nothing`: nothing says that the file does not matter, so every job
+    is needed."""
+    if run.uncovered:
+        verb = "is" if len(run.uncovered) == 1 else "are"
+        return True, (f"{_name_files(run.uncovered)} {verb} in no job's "
+                      "paths and not in needs_nothing")
+
+
+def rule_paths_match(run, job):
+    """**Needed** when a changed file matches its `paths`, also a file that
+    `needs_nothing` matches: the job's `paths` win, and the reason says so."""
+    hits = [f for f in run.files if match_any(job["paths"] or [], f)]
+    if hits:
+        reason = counted(len(hits), "changed file matches paths",
+                         "changed files match paths")
+        both = sum(match_any(run.needs_nothing, f) for f in hits)
+        if both:
+            reason += (" and" if both == len(hits)
+                       else f", {both} of them") + (
+                " also needs_nothing: the job's paths win")
+        return True, reason
+
+
+def rule_only_needs_nothing(run, job):
+    """**Not needed** when `needs_nothing` matches every changed file."""
+    if not run.relevant():
+        return False, "only needs_nothing files changed"
+
+
+def rule_no_paths(run, job):
+    """**Needed** when it has no `paths`: any other change affects it."""
+    if job["paths"] is None:
+        return True, (counted(len(run.relevant()), "changed file",
+                              "changed files")
+                      + " outside needs_nothing (the job has no paths)")
+
+
+def rule_paths_do_not_match(run, job):
+    """**Not needed** otherwise: it has `paths`, and no changed file matches
+    them."""
+    return False, "no changed file matches paths"
+
+
+def rule_not_scheduled(run, job):
+    """**Not needed** when its `on` does not name `cron`."""
+    if "cron" not in job["on"]:
+        return False, "not a cron job"
+
+
+def rule_other_schedule(run, job):
+    """**Not needed** when its `cron` is another schedule than the one that
+    fired."""
+    if _cron_key(job["cron"]) != run.fired:
+        return False, f"scheduled at {job['cron']}"
+
+
+def rule_scheduled(run, job):
+    """**Needed** otherwise, on the head of each of its `branches`; what
+    changed does not matter. A branch that does not exist fails the run."""
+    return True, f"scheduled {job['cron']}"
+
+
+def rule_other_job(run, job):
+    """**Not needed** when another job was started."""
+    if job["name"] != run.asked:
+        return False, "not the job asked for"
+
+
+def rule_refused(run, job):
+    """**Not needed** when the run is refused, which also fails the verdict:
+    the role of the person who started it is below the config's `manual_role`
+    or cannot be read, the job has `"manual": false`, none of its `branches`
+    matches the branch, or an input is missing or is not one of its
+    `choices`."""
+    if run.refused:
+        return False, run.refused
+
+
+def rule_started(run, job):
+    """**Needed** otherwise; what changed does not matter."""
+    return True, "manual run"
+
+
+# Every rule with the triggers it is for, in the order they are asked.
+ON_CHANGE = ("open", "merge")
+RULES = (
+    (ON_CHANGE, rule_other_trigger),
+    (ON_CHANGE, rule_other_branch),
+    (ON_CHANGE, rule_config_changed),
+    (ON_CHANGE, rule_script_changed),
+    (ON_CHANGE, rule_included_file_changed),
+    (ON_CHANGE, rule_change_not_known),
+    (ON_CHANGE, rule_file_in_no_paths),
+    (ON_CHANGE, rule_paths_match),
+    (ON_CHANGE, rule_only_needs_nothing),
+    (ON_CHANGE, rule_no_paths),
+    (ON_CHANGE, rule_paths_do_not_match),
+    (("cron",), rule_not_scheduled),
+    (("cron",), rule_other_schedule),
+    (("cron",), rule_scheduled),
+    (("manual",), rule_other_job),
+    (("manual",), rule_refused),
+    (("manual",), rule_started),
+)
+
+
+def decide_jobs(config, run):
+    """One decision per declared job: what the first rule of RULES that
+    decides it says."""
+    decisions = []
+    for name, job in config["jobs"].items():
+        needed, reason = next(filter(None, (
+            rule(run, job) for triggers, rule in RULES
+            if run.trigger in triggers)))
+        decisions.append({"name": name, "title": job["title"],
+                          "needed": needed, "reason": reason,
+                          "blocking": job["blocking"]})
+    return decisions
 
 
 def decide(config, root, trigger, target, source, base, head, files=None,
@@ -1422,18 +1597,9 @@ def decide(config, root, trigger, target, source, base, head, files=None,
     """Decide every declared job for the trigger, one decision each, with a
     reason. Return the decision record (what `decide --json` prints).
     any_target (a local check's --any-target) leaves the jobs' branches
-    unapplied on open and merge and changes nothing else.
-
-    On open and merge a job the trigger and branches allow is forced, in this
-    order, by a change to the config, to its own setup or step files or to the
-    included file it is taken from (forced_reason: per job), then by what
-    forces every job: no changed files, a diff that cannot be computed, or a
-    changed file in no job's paths and not in needs_nothing. A job nothing
-    forces is decided by needs_nothing and its paths, over all the changed
-    files, those that force another job included. A file in both lists makes
-    the job whose paths match it needed, and no other: its paths win. When the
-    diff cannot be computed the record says why in diff_error, which it
-    otherwise lacks."""
+    unapplied on open and merge and changes nothing else. RULES says what
+    decides a job. When the diff cannot be computed the record says why in
+    diff_error, which it otherwise lacks."""
     check_trigger(trigger)
     if trigger == "manual":
         return decide_manual(config, target, source, base, head, job)
@@ -1442,58 +1608,13 @@ def decide(config, root, trigger, target, source, base, head, files=None,
     if files is None and diff_error is None:
         files, diff_error = changed_files(root, base, head)
 
-    needs_nothing = config["needs_nothing"]
-    force = None
-    if files is not None:
-        if not files:
-            force = "no changed files found"
-        else:
-            covering = [j["paths"] for j in config["jobs"].values()
-                        if j["paths"] is not None]
-            uncovered = [f for f in files
-                         if not match_any(needs_nothing, f)
-                         and not any(match_any(p, f) for p in covering)]
-            if uncovered:
-                verb = "is" if len(uncovered) == 1 else "are"
-                force = (f"{_name_files(uncovered)} {verb} in no job's "
-                         "paths and not in needs_nothing")
-    else:
-        force = f"{NO_DIFF}: {diff_error}"
-
-    relevant = [f for f in (files or []) if not match_any(needs_nothing, f)]
-    config_paths = {config_relpath(config, root), CONFIG_PATH}
-    decisions = []
-    for name, job in config["jobs"].items():
-        forced = forced_reason(job, files or [], config_paths) or force
-        hits = [f for f in files or [] if match_any(job["paths"] or [], f)]
-        if trigger not in job["on"]:
-            needed, reason = False, (
-                f"not {'an' if trigger == 'open' else 'a'} {trigger} job")
-        elif not any_target and not match_any(job["branches"], target or ""):
-            needed, reason = False, f"target {target} does not match branches"
-        elif forced:
-            needed, reason = True, forced
-        elif hits:
-            needed = True
-            reason = counted(len(hits), "changed file matches paths",
-                             "changed files match paths")
-            both = sum(match_any(needs_nothing, f) for f in hits)
-            if both:
-                reason += (" and" if both == len(hits)
-                           else f", {both} of them") + (
-                    " also needs_nothing: the job's paths win")
-        elif not relevant:
-            needed, reason = False, "only needs_nothing files changed"
-        elif job["paths"] is None:
-            needed = True
-            reason = (counted(len(relevant), "changed file", "changed files")
-                      + " outside needs_nothing (the job has no paths)")
-        else:
-            needed, reason = False, "no changed file matches paths"
-        decisions.append({"name": name, "title": job["title"],
-                          "needed": needed, "reason": reason,
-                          "blocking": job["blocking"]})
-
+    covering = [j["paths"] for j in config["jobs"].values()
+                if j["paths"] is not None]
+    run = Run(trigger, target=target, any_target=any_target, files=files,
+              diff_error=diff_error, needs_nothing=config["needs_nothing"],
+              config_paths={config_relpath(config, root), CONFIG_PATH})
+    run.uncovered = [f for f in run.relevant()
+                     if not any(match_any(p, f) for p in covering)]
     decision = {
         "trigger": trigger,
         "target": target,
@@ -1501,7 +1622,7 @@ def decide(config, root, trigger, target, source, base, head, files=None,
         "base": base,
         "head": head,
         "changed_files": list(files or []),
-        "jobs": decisions,
+        "jobs": decide_jobs(config, run),
         "max_parallel": config["max_parallel"],
     }
     if files is None:
@@ -1572,12 +1693,98 @@ def absent_secrets(declared):
     return [n for n in declared if not os.environ.get(n)]
 
 
-# The state of a needed job a local check leaves out: the job is the runner's
-# ("local": false), or a secret it declares, and cannot do without there
-# (secrets_optional_locally), is not set. It is neither a pass nor a failure,
-# but the verdict fails when the job was named with --job.
+# What can become of a job in a report: each outcome and what it means, in the
+# order a verdict counts them. `git-cicd pages` prints the table.
+PASSED = "passed"
+FAILED = "failed"
+COULD_NOT_RUN = "could not run"
 NOT_RUN_LOCALLY = "not run locally"
+NOT_NEEDED = "not needed"
+OUTCOMES = {
+    PASSED: "Its setup, where it ran, and every step exited 0.",
+    FAILED: "A step exited with another status, or could not be started; the "
+            "steps after it did not run. The row names the step and its "
+            "status. The verdict fails, unless the job has `\"blocking\": "
+            "false`.",
+    COULD_NOT_RUN: "Its setup failed, or there is no result of it. It counts "
+                   "as a failure.",
+    NOT_RUN_LOCALLY: "`git-cicd check` left it out: the job is the runner's "
+                     "(`\"local\": false`), or a secret it declares, and does "
+                     "not list in `secrets_optional_locally`, is not set. It "
+                     "is neither a pass nor a failure, but the verdict fails "
+                     "when `--job` named the job.",
+    NOT_NEEDED: "The rules decided so; the row gives the reason.",
+}
 RUNNERS_JOB = "the job is the runner's"
+UNSET_SECRET = "a declared secret is not set"
+
+
+@dataclass(frozen=True)
+class Note:
+    text: str   # as printed, with the {facts} note() fills in
+    when: str
+
+
+# Every note a report can carry, in the order they are printed: those of the
+# report, then those of one job's row. `git-cicd pages` prints the table.
+NOTES = {
+    "not_compared": Note(
+        "{option}: {why}, so every job for target {target} was needed and "
+        "this verdict is not the runner's",
+        "`check` was given a `--base` or `--head` that cannot be compared, "
+        "such as one that is not a commit here."),
+    "no_ancestor": Note(
+        "{option}: {base} is not an ancestor of the head, so this verdict "
+        "covers the changes from their common ancestor {ancestor}{to_head} "
+        "and is not the runner's for target {target}",
+        "`check --base` named a commit the head does not come from, as after "
+        "a rebase."),
+    "part_compared": Note(
+        "{option}: this verdict covers only the changes from "
+        "{base}{to_head}, so it is not the runner's for target {target}",
+        "`check` was given another `--base` or `--head` than the default."),
+    "any_target": Note(
+        "--any-target: branches were not applied, so this verdict is not the "
+        "runner's for target {target}",
+        "`check --any-target`."),
+    "force": Note(
+        "--force: branches and paths were not applied, so this verdict is "
+        "not the one the runner would compute",
+        "`check --force`."),
+    "runners_job": Note(
+        f"{NOT_RUN_LOCALLY}, {RUNNERS_JOB}: {{jobs}}",
+        "`check` left out needed jobs that have `\"local\": false`."),
+    "unset_secret": Note(
+        f"{NOT_RUN_LOCALLY}, {UNSET_SECRET}: {{jobs}}",
+        "`check` left out needed jobs that lack a secret, named beside "
+        "each."),
+    "ran_without": Note(
+        "run without a secret that is optional locally: {jobs}",
+        "`check` ran jobs without a secret they list in "
+        "`secrets_optional_locally`."),
+    "ignored_input": Note(
+        "ignored input {input} (job {job} does not declare it)",
+        "A manual run was given a value for an input the job does not "
+        "have."),
+    "workflows_match": Note(
+        "workflows match config",
+        "Always, when the generated workflows are what the config gives."),
+    "workflows_differ": Note(
+        "workflows do not match config: run {command}",
+        "One is missing, differs or is left over. The verdict fails."),
+    "secret": Note(
+        "declared secret {secret} is not set",
+        "Under a job, or in its row when it failed: it declares the secret, "
+        "and ran without it."),
+    "setup_skipped": Note(
+        "setup skipped (pass --setup to run it)",
+        "Under a job that `check` ran without its setup."),
+}
+
+
+def note(key, **facts):
+    """The note `key` of NOTES with its facts."""
+    return NOTES[key].text.format(**facts)
 
 
 def left_out_locally(job):
@@ -1598,23 +1805,16 @@ def left_out_result(name, facts, absent):
 
 
 def left_out_reasons(left_out):
-    """One text per reason with the jobs a local check left out for it:
-    left_out is {job name: its reason (left_out_locally)}."""
+    """[(the note of NOTES, the jobs)] of each reason a local check left jobs
+    out for: left_out is {job name: its reason (left_out_locally)}."""
     runners = [name for name, absent in left_out.items() if not absent]
     unset = {name: absent for name, absent in left_out.items() if absent}
     reasons = []
     if runners:
-        reasons.append(f"{RUNNERS_JOB}: {', '.join(runners)}")
+        reasons.append(("runners_job", ", ".join(runners)))
     if unset:
-        reasons.append("a declared secret is not set: " + names_by_job(unset))
+        reasons.append(("unset_secret", names_by_job(unset)))
     return reasons
-
-
-def ran_without_note(without):
-    """The summary line of a local check's jobs run without secrets they can
-    do without there: without is {job name: [secret names]}."""
-    return ("run without a secret that is optional locally: "
-            + names_by_job(without))
 
 
 def names_by_job(secrets):
@@ -1659,7 +1859,7 @@ def script_env(job_name, facts, changed_files_path, inputs=None,
 
 def secret_notes(absent):
     """One note per declared secret that was not set (names only)."""
-    return [f"declared secret {n} is not set" for n in absent]
+    return [note("secret", secret=n) for n in absent]
 
 
 # Where a declared secret that is not set comes from, said at a failure.
@@ -1800,7 +2000,7 @@ def run_job(config, root, name, facts, setup=False, files=None):
         print(f"==> git-cicd: job {name}: {note}", flush=True)
 
     result = {"job": name, "target": facts["target"], "head": facts["head"],
-              "state": "passed", "failed_step": None,
+              "state": PASSED, "failed_step": None,
               "exit_code": 0, "error": None, "setup": None,
               "setup_skipped": bool(job["setup"]) and not setup,
               "absent_secrets": absent,
@@ -1816,7 +2016,7 @@ def run_job(config, root, name, facts, setup=False, files=None):
             if code != 0:
                 result["setup"]["output"] = tail
             if code != 0:
-                result.update(state="could not run", exit_code=code,
+                result.update(state=COULD_NOT_RUN, exit_code=code,
                               error=error)
                 if absent:
                     print(f"==> git-cicd: job {name}: " + failed_with_unset(
@@ -1834,7 +2034,7 @@ def run_job(config, root, name, facts, setup=False, files=None):
             if code != 0:
                 result["steps"][-1]["output"] = tail
             if code != 0:
-                result.update(state="failed", failed_step=label,
+                result.update(state=FAILED, failed_step=label,
                               exit_code=code, error=error)
                 if absent:
                     print(f"==> git-cicd: job {name}: " + failed_with_unset(
@@ -1871,7 +2071,7 @@ def shared_runs(config, decision):
 def not_run_result(name, facts, error):
     """The result of a job that could not be started at all."""
     return {"job": name, "target": facts["target"], "head": facts["head"],
-            "state": "could not run", "failed_step": None,
+            "state": COULD_NOT_RUN, "failed_step": None,
             "exit_code": None, "error": error, "setup": None,
             "setup_skipped": False, "absent_secrets": [], "steps": [],
             "seconds": 0.0}
@@ -2285,13 +2485,13 @@ def job_rows(config, decision, results, root=None, repo=None):
                "output": [],
                "runner": _runner_of(config, repo, trigger, name)}
         if d is None:
-            row.update(state="could not run", detail="no decision")
+            row.update(state=COULD_NOT_RUN, detail="no decision")
         elif not d["needed"]:
-            row.update(state="not needed", detail=d["reason"])
+            row.update(state=NOT_NEEDED, detail=d["reason"])
         else:
             r = results.get(name)
             if r is None:
-                row.update(state="could not run", detail="no result")
+                row.update(state=COULD_NOT_RUN, detail="no result")
             else:
                 row["seconds"] = r.get("seconds")
                 row["setup_skipped"] = bool(r.get("setup_skipped"))
@@ -2320,22 +2520,22 @@ def job_rows(config, decision, results, root=None, repo=None):
                     if isinstance(part.get("output"), list):
                         row["output"] = [str(x) for x in part["output"]]
                 state = r.get("state")
-                if state == "passed":
-                    row.update(state="passed", detail="")
+                if state == PASSED:
+                    row.update(state=PASSED, detail="")
                 elif state == NOT_RUN_LOCALLY:
                     # the names are the row's own detail, not notes under it
                     row.update(state=NOT_RUN_LOCALLY, seconds=None, notes=[],
                                detail="; ".join(secret_notes(absent))
                                or RUNNERS_JOB)
-                elif state == "could not run":
-                    row.update(state="could not run", detail=(
+                elif state == COULD_NOT_RUN:
+                    row.update(state=COULD_NOT_RUN, detail=(
                         "setup failed" if setup or not r.get("error")
                         else str(r.get("error"))))
                 else:
-                    row.update(state="failed", detail=(
+                    row.update(state=FAILED, detail=(
                         f"step {r.get('failed_step')}, "
                         + _exit_text(r.get("exit_code"), r.get("error"))))
-                if (row["state"] in ("failed", "could not run") and absent
+                if (row["state"] in (FAILED, COULD_NOT_RUN) and absent
                         and not r.get("optional_locally")):
                     # The failure names the secrets that were not set: a
                     # job with one unset goes on, so this is where it shows.
@@ -2356,13 +2556,13 @@ def verdict_line(rows, decision, workflow_ok, local=False, named_out=None):
     (left_out_locally)}, holds the jobs a local check was asked for by name
     (--job) and did not run: any fails the verdict, blocking or not."""
     of_all = "of " + counted(len(rows), "job needed", "jobs needed")
-    needed = [r for r in rows if r["state"] != "not needed"]
+    needed = [r for r in rows if r["state"] != NOT_NEEDED]
     counts = {}
     nonblocking_bad = 0
     blocking_bad = False
     for r in needed:
         counts[r["state"]] = counts.get(r["state"], 0) + 1
-        if r["state"] in ("failed", "could not run"):
+        if r["state"] in (FAILED, COULD_NOT_RUN):
             if r["blocking"]:
                 blocking_bad = True
             else:
@@ -2391,7 +2591,7 @@ def verdict_line(rows, decision, workflow_ok, local=False, named_out=None):
                        else "no jobs are declared"))
     else:
         parts = [f"{len(needed)} {of_all}"]
-        for state in ("passed", "failed", "could not run", NOT_RUN_LOCALLY):
+        for state in OUTCOMES:
             if counts.get(state):
                 parts.append(f"{counts[state]} {state}")
         text = f"{word} - "
@@ -2400,8 +2600,9 @@ def verdict_line(rows, decision, workflow_ok, local=False, named_out=None):
         text += ", ".join(parts)
         if nonblocking_bad:
             text += f" ({nonblocking_bad} non-blocking)"
-    for reason in left_out_reasons(named_out or {}):
-        text += f"; named with --job and not run, {reason}"
+    for key, jobs in left_out_reasons(named_out or {}):
+        text += "; named with --job and " + note(key, jobs=jobs).replace(
+            NOT_RUN_LOCALLY, "not run", 1)
     if not workflow_ok:
         text += "; the workflows do not match the config"
     return passed, text
@@ -2433,13 +2634,13 @@ def format_report(rows, verdict, workflow_text, setup_note=False,
         for label, seconds, result in r["children"]:
             lines.append(f"    {label}  {result}  {_secs(seconds)}")
         if setup_note and r["setup_skipped"]:
-            lines.append("    setup skipped (pass --setup to run it)")
-        lines += [f"    {note}" for note in r.get("notes", ())]
-        if r["state"] != "passed" and r.get("output"):
+            lines.append("    " + note("setup_skipped"))
+        lines += [f"    {line}" for line in r.get("notes", ())]
+        if r["state"] != PASSED and r.get("output"):
             lines.append("    the lines of its output that carry the failure, "
                          "and its last lines:")
             lines += [f"    | {line}" for line in r["output"]]
-    lines += [f"  {note}" for note in notes]
+    lines += [f"  {line}" for line in notes]
     lines.append(workflow_text)
     lines.append(verdict)
     return "\n".join(lines) + "\n"
@@ -2486,7 +2687,7 @@ def format_markdown(rows, verdict, workflow_text, setup_note=False,
         state = r["state"] + ("" if r["blocking"] else " (non-blocking)")
         time_text = _secs(r["seconds"]) if r["seconds"] is not None else ""
         runner = r.get("runner")
-        ran = "" if r["state"] in ("not needed", NOT_RUN_LOCALLY) else \
+        ran = "" if r["state"] in (NOT_NEEDED, NOT_RUN_LOCALLY) else \
             RUNNER_TEXT.get(runner, _md_code(runner) if runner else "")
         lines.append(f"| {_md_code(r['display'])} | {_md(state)} | "
                      f"{time_text} | {ran} | {_md(r['detail'])} |")
@@ -2502,7 +2703,7 @@ def format_markdown(rows, verdict, workflow_text, setup_note=False,
         lines.append("")
         lines += [f"- {_md(note)}" for note in notes]
     for r in rows:
-        if r["state"] in ("failed", "could not run"):
+        if r["state"] in (FAILED, COULD_NOT_RUN):
             lines += ["", f"### {_md_code(r['display'])} {r['state']}", "",
                       f"{_md(r['detail'])}."]
             if r.get("output"):
@@ -2515,12 +2716,12 @@ def format_markdown(rows, verdict, workflow_text, setup_note=False,
 
 def _workflow_text(root, workflow_ok):
     if workflow_ok:
-        return "workflows match config"
+        return note("workflows_match")
     try:
         tool = tool_path(root)
     except UsageError:
         tool = "git-cicd"
-    return f"workflows do not match config: run {generate_command(tool)}"
+    return note("workflows_differ", command=generate_command(tool))
 
 
 def branch_decision(decision, branch):
@@ -2561,8 +2762,8 @@ def report_cron(config, root, decision, result_list, workflow_ok, out):
         if sha is None:
             why = f"branch {branch} does not exist"
             for row in rows:
-                if row["state"] != "not needed":
-                    row.update(state="could not run", detail=why)
+                if row["state"] != NOT_NEEDED:
+                    row.update(state=COULD_NOT_RUN, detail=why)
             passed, verdict = False, f"FAILED - {why}"
         else:
             passed, verdict = verdict_line(rows, part, workflow_ok)
@@ -2596,8 +2797,7 @@ def report_cron(config, root, decision, result_list, workflow_ok, out):
 def failed_jobs(rows):
     """The names of the jobs that failed or could not run, in config
     order."""
-    return [r["name"] for r in rows if r["state"] in ("failed",
-                                                     "could not run")
+    return [r["name"] for r in rows if r["state"] in (FAILED, COULD_NOT_RUN)
             and r["detail"] != "no decision"]
 
 
@@ -2715,18 +2915,16 @@ def increment_note(root, target, base, head, diff_error):
         return None
     given = " and ".join(flags)
     if diff_error:
-        return (f"{given}: {diff_error}, so every job for target {target} "
-                "was needed and this verdict is not the runner's")
+        return note("not_compared", option=given, why=diff_error,
+                    target=target)
     to = f" to {short_head(root, head)}" if "--head" in flags else ""
     start = _git_out(root, "merge-base", commit(base), commit(head))
     if "--base" in flags and start != commit(base):
-        return (f"{given}: {short_head(root, base)} is not an ancestor of the "
-                "head, so this verdict covers the changes from their common "
-                f"ancestor {short_head(root, start)}{to} and is not the "
-                f"runner's for target {target}")
-    return (f"{given}: this verdict covers only the changes from "
-            f"{short_head(root, start)}{to}, so it is not the runner's for "
-            f"target {target}")
+        return note("no_ancestor", option=given, base=short_head(root, base),
+                    ancestor=short_head(root, start), to_head=to,
+                    target=target)
+    return note("part_compared", option=given, base=short_head(root, start),
+                to_head=to, target=target)
 
 
 def check(config, root, target=None, source=None, base=None, head=None,
@@ -2778,13 +2976,9 @@ def check(config, root, target=None, source=None, base=None, head=None,
     if increment:
         notes.append(increment)
     if any_target:
-        notes.append("--any-target: branches were not applied, so this "
-                     "verdict is not the runner's for target "
-                     f"{target}")
+        notes.append(note("any_target", target=target))
     if force:
-        notes.append(
-            "--force: branches and paths were not applied, so this verdict "
-            "is not the one the runner would compute")
+        notes.append(note("force"))
     left_out, without = {}, {}
     for name in needed_jobs(decision):
         declared = config["jobs"][name]
@@ -2794,10 +2988,10 @@ def check(config, root, target=None, source=None, base=None, head=None,
             left_out[name] = reason
         elif absent:
             without[name] = absent
-    notes += [f"{NOT_RUN_LOCALLY}, {reason}"
-              for reason in left_out_reasons(left_out)]
+    notes += [note(key, jobs=jobs)
+              for key, jobs in left_out_reasons(left_out)]
     if without:
-        notes.append(ran_without_note(without))
+        notes.append(note("ran_without", jobs=names_by_job(without)))
     print(format_decision(decision), flush=True)
 
     facts = {"trigger": "open", "target": target, "source": source,
@@ -2831,17 +3025,42 @@ def check(config, root, target=None, source=None, base=None, head=None,
     return 0 if passed else 1
 
 
+# The fields of the result `check --result` writes, and of each of its jobs.
+# Callers rely on them: one may be added; to rename or remove one takes a major
+# version. `git-cicd pages` prints both.
+RESULT_FIELDS = {
+    "verdict": "`passed` or `failed`",
+    "line": "the verdict's line, the last one the check prints",
+    "target": "the target branch",
+    "base": "the base commit in full; `null` when what was given is no "
+            "commit",
+    "head": "the head commit, as `base`",
+    "notes": "the notes of the report, as printed; empty for a check like "
+             "the runner's",
+    "jobs": "every declared job, in the config's order",
+}
+RESULT_JOB_FIELDS = {
+    "name": "its name in the config",
+    "needed": "whether the change needs it",
+    "reason": "why, or why not",
+    "outcome": f"one of the outcomes above; `{COULD_NOT_RUN}` is given as "
+               f"`{FAILED}`",
+    "blocking": "`false`: its failure does not fail the verdict",
+    "seconds": "how long it took; `null` when it did not run",
+    "not_run_reason": f"why it was not run; only with `{NOT_RUN_LOCALLY}`",
+}
+
+
 def check_result(passed, verdict, target, base, head, decision, rows):
     """The result of a local check for a program (check --result), from the
-    decision and the report's rows. Callers rely on these fields: one may be
-    added; to rename or remove one takes a major version. base and head are
-    None when what was given is not a commit."""
+    decision and the report's rows (RESULT_FIELDS). base and head are None
+    when what was given is not a commit."""
     jobs = []
     for d, row in zip(decision["jobs"], rows):
         state = row["state"]
         job = {"name": d["name"], "needed": d["needed"],
                "reason": d["reason"],
-               "outcome": "failed" if state == "could not run" else state,
+               "outcome": FAILED if state == COULD_NOT_RUN else state,
                "blocking": row["blocking"], "seconds": row["seconds"]}
         if state == NOT_RUN_LOCALLY:
             job["not_run_reason"] = row["detail"]
@@ -4112,7 +4331,7 @@ def facts_from_args(args):
 def result_line(result):
     """The one line run-job and run-jobs print when a job has run."""
     line = f"==> git-cicd: job {result['job']}: {result['state']}"
-    if result["state"] == "failed":
+    if result["state"] == FAILED:
         line += f" (step {result['failed_step']}, exit {result['exit_code']})"
     return f"{line} in {result['seconds']:.1f}s"
 
@@ -4137,7 +4356,7 @@ def cmd_run_job(args, root):
         with open(args.result, "w", encoding="utf-8") as f:
             json.dump(result, f, indent=2)
             f.write("\n")
-    if result["state"] == "passed":
+    if result["state"] == PASSED:
         return 0
     return 1 if config["jobs"][result["job"]]["blocking"] else 0
 
@@ -4396,6 +4615,221 @@ def cmd_check(args, root):
                  any_target=args.any_target, result_path=args.result)
 
 
+# ── Reference pages ─────────────────────────────────────────────────────────
+#
+# `git-cicd pages` writes what this file and its adapters say of themselves:
+# the --help of every command, RULES, OUTCOMES, NOTES, the result's fields and
+# each host's facts. `git-cicd jobs-page` writes the jobs of one jobs file. A
+# page is Markdown under the two lines of front matter git-docs' `steps` take.
+
+HELP_WIDTH = 78     # what argparse takes on a terminal of 80 columns
+
+
+def command_helps(parser):
+    """[(command, its --help)] of a parser and its subcommands, in the order
+    they are declared, laid out for one width and without colours whatever the
+    terminal is."""
+    parser.formatter_class = functools.partial(HelpFormatter,
+                                               width=HELP_WIDTH)
+    parser.color = False
+    found = [(parser.prog, parser.format_help())]
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            for child in action.choices.values():
+                found += command_helps(child)
+    return found
+
+
+def write_pages(directory, pages):
+    """Write each page, (slug, name, description, body), as
+    <directory>/<slug>.md."""
+    try:
+        os.makedirs(directory, exist_ok=True)
+        for slug, name, description, body in pages:
+            with open(os.path.join(directory, f"{slug}.md"), "w",
+                      encoding="utf-8") as f:
+                f.write(f"---\nname: {name}\ndescription: {description}\n"
+                        f"---\n# {name}\n\n{body.strip()}\n")
+    except OSError as e:
+        raise UsageError(f"cannot write the pages to {directory}: "
+                         f"{e.strerror}") from None
+
+
+def md_table(header, rows):
+    """A Markdown table; a cell is Markdown, whose code may have its bars
+    escaped already (_md_code)."""
+    lines = [header, ["---"] * len(header), *rows]
+    return "".join("| " + " | ".join(
+        re.sub(r"(?<!\\)\|", r"\\|", " ".join(cell.split()))
+        for cell in line) + " |\n" for line in lines)
+
+
+def md_text(text):
+    """Text of a jobs file as Markdown that shows it literally."""
+    return re.sub(r"([\\`*_\[\]])", r"\\\1", text).replace("<", "&lt;")
+
+
+def _description(function):
+    """A rule's docstring, on one line."""
+    return " ".join(inspect.getdoc(function).split())
+
+
+def _names(values):
+    return " and ".join(f"`{value}`" for value in values)
+
+
+def commands_page():
+    body = "".join(f"## {name}\n\n```text\n{text.rstrip()}\n```\n\n"
+                   for name, text in command_helps(build_parser()))
+    return ("git-cicd-commands", "git-cicd commands",
+            "The --help of every command: options, files and exit status.",
+            body)
+
+
+def rules_page():
+    body = ("On each trigger the rules below are asked in this order, for "
+            "every job. The first that holds decides the job, and its reason "
+            "is in the report.\n\n"
+            "The changed files are `git diff --name-only --no-renames "
+            "BASE...HEAD`: what the branch changed since it left its base. "
+            "Both paths of a rename count.\n\n")
+    for triggers, rules in itertools.groupby(RULES, lambda rule: rule[0]):
+        body += f"## On {_names(triggers)}\n\n" + "".join(
+            f"{n}. {_description(rule)}\n"
+            for n, (_, rule) in enumerate(rules, 1)) + "\n"
+    return ("git-cicd-rules", "The rules that decide a job",
+            "Which jobs a run needs, in the order git-cicd asks.", body)
+
+
+def report_page():
+    body = ("## The outcome of a job\n\n"
+            + md_table(("Outcome", "Meaning"),
+                       [(f"`{state}`", text)
+                        for state, text in OUTCOMES.items()])
+            + "\nBeside it stand the reason, and `(non-blocking)` for a job "
+              "whose failure does not fail the verdict.\n\n"
+              "## The notes\n\n"
+              "In the order they are printed. `<...>` is filled in.\n\n"
+            + md_table(("Note", "When"),
+                       [("`" + re.sub(r"\{(\w+)\}", r"<\1>", n.text) + "`",
+                         n.when) for n in NOTES.values()])
+            + "\n`<option>` is `--base`, `--head` or both; `<to_head>` is "
+              "there when `--head` is given.\n\n"
+              "## The result for a program\n\n"
+              "`git-cicd check --result PATH` writes the same as JSON. A "
+              "caller may rely on every field, and on the words of `verdict` "
+              "and `outcome`; fields may be added. The texts (`line`, "
+              "`notes`, `reason`, `not_run_reason`) are for people, and "
+              "their wording may change.\n\n"
+            + md_table(("Field", "What it holds"),
+                       [(f"`{k}`", v) for k, v in RESULT_FIELDS.items()])
+            + "\nEach of `jobs`:\n\n"
+            + md_table(("Field", "What it holds"),
+                       [(f"`{k}`", v)
+                        for k, v in RESULT_JOB_FIELDS.items()]))
+    return ("git-cicd-report", "Outcomes and notes of a report",
+            "What a report says of a job, every note it can carry, and the "
+            "result as JSON.", body)
+
+
+def facts_page(host):
+    """How one host's adapter reads the facts of the vocabulary (FACTS)."""
+    about, read = load_adapter("host", host)["facts"]()
+    rows = [(f"`{fact.name}`", fact.meaning,
+             *read.get(fact.name, ("not read: always unknown", "")))
+            for fact in FACTS.values()]
+    slug = re.sub(r"[^a-z0-9]+", "-", host.lower()).strip("-")
+    return (f"git-cicd-facts-{slug}", f"The facts read from {host}",
+            "What git-cicd workspace check reads of each fact, and the "
+            "permission its token needs.",
+            f"{about}\n\n" + md_table(
+                ("Fact", "What it says", "What is read",
+                 "Permission the token needs"), rows))
+
+
+def cmd_pages(args, root):
+    write_pages(args.directory, [
+        commands_page(), rules_page(), report_page(),
+        *(facts_page(host) for host in installed_adapters("host"))])
+    return 0
+
+
+def _job_input(name, declared):
+    """One input of a job, in words."""
+    words = [md_text(declared["description"])] \
+        if declared.get("description") else []
+    if declared.get("choices"):
+        words.append("one of " + ", ".join(
+            _md_code(c) for c in declared["choices"]))
+    if declared.get("required"):
+        words.append("required")
+    if declared.get("default") is not None:
+        words.append(f"default {_md_code(declared['default'])}")
+    return ": ".join(filter(None, (f"`{name}`", "; ".join(words))))
+
+
+def _job_section(name, job):
+    """The section of one job of a jobs file: its declaration in words."""
+    def codes(values, none):
+        return ", ".join(_md_code(v) for v in values) if values else none
+
+    steps = [[step] if isinstance(step, str) else step
+             for step in job["steps"]]
+    when = [f"`{t}`" for t in job["on"] if t != "cron"]
+    if "cron" in job["on"]:
+        when.append(f"on the schedule `{job['cron']}` (UTC)")
+    rows = [
+        ("Triggers", ", ".join(when) or "none"),
+        ("By hand", "yes" if job.get("manual", True) else "no"),
+        ("In a local check", f"no: {RUNNERS_JOB}"
+         if not job.get("local", True) else "yes" if "open" in job["on"]
+         else "no: a check runs `open` jobs"),
+        ("Branches", codes(job["branches"], "")),
+        ("Paths", codes(job.get("paths"), "none: any change outside "
+                        "`needs_nothing` affects it")),
+        ("Secrets", codes(job.get("secrets"), "none")),
+        *([("Secrets it can do without locally",
+            codes(job["secrets_optional_locally"], "none"))]
+          if job.get("secrets_optional_locally") else []),
+        ("Permissions", codes([f"{scope}: {level}" for scope, level in
+                               (job.get("permissions") or {}).items()],
+                              "the trigger's default")),
+        *(("Input", _job_input(key, declared))
+          for key, declared in (job.get("inputs") or {}).items()),
+        *([("Setup", _md_code(job["setup"]))] if job.get("setup") else []),
+        *(("Step", _md_code(shlex.join(step))) for step in steps),
+        *([("Blocking", "no: its failure does not fail the verdict")]
+          if not job.get("blocking", True) else []),
+    ]
+    title = job.get("name") or default_title(name)
+    return (f"## {name}\n\n{md_text(title)}\n\n"
+            + md_table(("What", "Value"), rows) + "\n")
+
+
+def cmd_jobs_page(args, root):
+    """Reads the jobs file and nothing else, so it does not check that the
+    files a job names are there; validate does, where the job is taken."""
+    errors, jobs, source = _read_included("", args.file, args.file)
+    if errors:
+        raise ConfigError(errors)
+    body = ("What each job asks for, as its file declares it. An include "
+            "line of a repository's config takes a job and may narrow "
+            "it.\n\n")
+    for name, job in jobs.items():
+        try:
+            body += _job_section(name, job)
+        except (AttributeError, KeyError, TypeError):
+            raise UsageError(f"{args.file}: job {name} is not a job "
+                             "(templates/config.schema says what one "
+                             "is)") from None
+    whose = source or _norm(args.file)
+    slug = re.sub(r"[^a-z0-9]+", "-", whose.lower()).strip("-")
+    write_pages(args.directory, [(
+        f"{slug}-jobs", f"The jobs of {whose}",
+        "Each job's triggers, branches, paths, secrets and steps.", body)])
+    return 0
+
+
 def add_change_args(p, required=True):
     """The facts about a change, as given by the platform or the caller.
     decide checks them per trigger (cron takes --cron instead)."""
@@ -4461,6 +4895,10 @@ HELP_USAGE = (2, "the config is invalid (one error per line), the command "
               f"line is wrong, or {NO_RUNNER}")
 HELP_ASKS_USAGE = (2, f"the command line is wrong, {NO_RUNNER}, or the host "
                    "adapter is broken")
+HELP_DIRECTORY = ("DIRECTORY", "written: <slug>.md for each page, made when "
+                  "it is not there; a page of the same name is replaced")
+
+
 def help_files():
     """The FILES of each command's --help."""
     words = runner_adapter()["words"]()
@@ -4514,6 +4952,10 @@ def help_files():
                    "its default branch are asked of git (another "
                    "repository's with the token); the token is "
                    f"${START_TOKEN_ENV}")],
+        "pages": [HELP_DIRECTORY],
+        "jobs-page": [("FILE", "the jobs file, {source, jobs}, as an include "
+                       "line names one; nothing else is read"),
+                      HELP_DIRECTORY],
     }
 
 
@@ -4559,6 +5001,12 @@ HELP_EXIT = {
     "start": [(0, "the run was started"),
               (1, "it could not be started (the reason is printed)"),
               HELP_ASKS_USAGE],
+    "pages": [(0, "the pages were written"),
+              (2, "they cannot be written, the command line is wrong, or an "
+               "adapter is missing or broken")],
+    "jobs-page": [(0, "the page was written"),
+                  (2, "it cannot be written, the file is no jobs file, the "
+                   f"command line is wrong, or {NO_RUNNER}")],
 }
 
 
@@ -4754,6 +5202,28 @@ def build_parser():
                    help="an input of the job (may repeat)")
 
     add_workspace_parser(sub)
+
+    def add_pages(name, func, help_text, description):
+        p = sub.add_parser(name, help=help_text, description=description
+                           + " The pages are Markdown, in the form the steps "
+                           "of git-docs take. The same input gives the same "
+                           "bytes.", epilog=help_epilog(name),
+                           formatter_class=HelpFormatter)
+        p.set_defaults(func=func, outside_repo=True)
+        return p
+
+    p = add_pages("pages", cmd_pages, "write git-cicd's reference pages",
+                  "Write what git-cicd does: its commands, the rules that "
+                  "decide a job, the outcomes and notes of a report, and how "
+                  "each fact of a host is read.")
+    p.add_argument("directory", metavar="DIRECTORY")
+    p = add_pages("jobs-page", cmd_jobs_page,
+                  "write a page of the jobs in a jobs file",
+                  "Write one page of the jobs a jobs file declares, those "
+                  "and no other. It is named by the file's source, else by "
+                  "its path.")
+    p.add_argument("file", metavar="FILE")
+    p.add_argument("directory", metavar="DIRECTORY")
     return parser
 
 

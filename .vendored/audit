@@ -8,7 +8,12 @@ audit = config validation (advisory warnings, on-demand).
 
 Usage:
     python3 .vendored/audit
+    python3 .vendored/audit pages DIRECTORY
     python3 .vendored/audit -h|--help
+
+`pages` writes the reference page of git-vendored's commands. It is here since
+git-vendored has no one program, and this command takes no vendor's name that
+the word could be.
 
 Checks performed:
     1. Required fields -- every required field in schema is present in config
@@ -27,6 +32,7 @@ Exit codes:
 
 import json
 import os
+import subprocess
 import sys
 
 
@@ -206,10 +212,15 @@ def audit_config(vendor_name, config, schema, field_index):
 
 HELP = """\
 usage: audit [-h]
+       audit pages DIRECTORY
 
 Check each installed vendor's config against the schema it installed:
 required fields, unknown fields, a field in the wrong vendor's config, and
 basic types. Advisory: warnings do not fail. Run from the repository's root.
+
+With pages, write a page of git-vendored's commands instead. The pages are
+Markdown, in the form the steps of git-docs take. The same input gives the same
+bytes.
 
 options:
   -h, --help  show this help message and exit
@@ -219,18 +230,75 @@ FILES
       each installed vendor's config schema, a JSON Schema
   .vendored/configs/<vendor>.json
       each vendor's config, checked against its schema
+  DIRECTORY
+      pages: written, <slug>.md for each page, made when it is not there; a
+      page of the same name is replaced
 
 EXIT STATUS
-  0  no errors (warnings are OK)
+  0  no errors (warnings are OK), or the pages were written
   1  errors: a required field missing, a type mismatch, or a schema that is
      not a JSON Schema
+  2  pages: no directory is given, or the pages cannot be written
 """
+
+
+def commands():
+    """[(name, path)] of git-vendored's commands: the four installed as
+    .vendored/<name>, then every other Python program of the package. Those are
+    under pkg/git-vendored/ in an install, and in a source checkout beside this
+    file and in the directory above."""
+    here = os.path.dirname(os.path.realpath(__file__))
+    found = {name: os.path.join(here, name)
+             for name in ("install", "check", "remove", "audit")}
+    places = [here, os.path.dirname(here)] \
+        if os.path.basename(here) == "templates" \
+        else [os.path.join(here, "pkg", "git-vendored")]
+    for place in places:
+        for name in sorted(os.listdir(place)):
+            path = os.path.join(place, name)
+            if name not in found and os.path.isfile(path):
+                with open(path, "rb") as f:
+                    if f.readline() == b"#!/usr/bin/env python3\n":
+                        found[name] = path
+    return list(found.items())
+
+
+def write_pages(directory):
+    """Write the reference pages: Markdown under the two lines of front matter
+    the `steps` of git-docs take. Each --help is laid out for 80 columns and
+    without colours, whatever the terminal is."""
+    env = dict(os.environ, COLUMNS="80", NO_COLOR="1", PYTHON_COLORS="0")
+    name = "git-vendored commands"
+    text = (f"---\nname: {name}\ndescription: The --help of every command: "
+            f"options, files and exit status.\n---\n# {name}\n")
+    for command, path in commands():
+        run = subprocess.run([sys.executable, path, "--help"], env=env,
+                             capture_output=True, text=True)
+        if run.returncode != 0:
+            print(f"audit: {path} --help failed: {run.stderr.strip()}",
+                  file=sys.stderr)
+            sys.exit(2)
+        text += f"\n## {command}\n\n```text\n{run.stdout.rstrip()}\n```\n"
+    path = os.path.join(directory, "git-vendored-commands.md")
+    try:
+        os.makedirs(directory, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+    except OSError as e:
+        print(f"audit: cannot write {path}: {e.strerror}", file=sys.stderr)
+        sys.exit(2)
 
 
 def main():
     if sys.argv[1:] in (["-h"], ["--help"]):
         print(HELP, end="")
         sys.exit(0)
+    if sys.argv[1:2] == ["pages"]:
+        if len(sys.argv) != 3 or sys.argv[2].startswith("-"):
+            print("usage: audit pages DIRECTORY", file=sys.stderr)
+            sys.exit(2)
+        write_pages(sys.argv[2])
+        return
     schemas = load_schemas()
 
     if not schemas:
