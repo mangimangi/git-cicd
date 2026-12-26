@@ -162,7 +162,8 @@ update and a removal with their requests.
 
 ## Proofs
 
-Run on the commits of this branch; what is committed after them is this record.
+The suites were run on the last commit but for this record. The upgrade and install proofs were run on the branch's first two
+commits; after them no line of a program was changed, only two comments, tests and this record.
 
 | | |
 |---|---|
