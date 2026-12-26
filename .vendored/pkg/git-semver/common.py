@@ -93,12 +93,14 @@ def matches_any(patterns, path):
 
 def read_config(path):
     """The JSON a tool's config holds. ConfigError when the file cannot be
-    read or is not JSON; what it holds is the tool's to check."""
+    read, is not UTF-8 or is not JSON; what it holds is the tool's to check."""
     try:
         with open(path, encoding="utf-8") as f:
             text = f.read()
     except OSError as e:
         raise ConfigError([f"config: cannot read {path}: {e.strerror}"])
+    except UnicodeDecodeError:
+        raise ConfigError([f"config: {path} is not UTF-8 text"])
     try:
         return json.loads(text)
     except json.JSONDecodeError as e:
@@ -169,9 +171,24 @@ def md_table(header, rows):
 
 def git(*args, cwd=None, check=False, env=None):
     """Run git with a list argv (never through a shell). `env`, when given,
-    is its whole environment."""
+    is its whole environment. Bytes that are no text, as a file shown may
+    hold, are read as U+FFFD; for the names of files there is git_names."""
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True,
-                          text=True, check=check, env=env)
+                          text=True, errors="replace", check=check, env=env)
+
+
+def git_names(command, *args, cwd=None, env=None):
+    """(names, "") of the files a git command lists, or (None, git's reason)
+    when it fails. The command gets -z: without it git writes a name with a
+    quote, a control character or a letter outside ASCII in a quoted form,
+    which is the name of no file. A name that is not UTF-8 keeps its bytes as
+    surrogates, as Python has a file's name."""
+    result = subprocess.run(["git", command, "-z", *args], cwd=cwd,
+                            capture_output=True, env=env)
+    if result.returncode != 0:
+        return None, result.stderr.decode("utf-8", "replace").strip()
+    names = result.stdout.decode("utf-8", "surrogateescape").split("\0")
+    return [name for name in names if name], ""
 
 
 def git_out(root, *args):
@@ -530,7 +547,11 @@ def hide_output(hide):
     """From here on this process prints nothing without `hide`, a program's
     function from a text to it without a token: also what Python prints
     itself, which no caller can hide (argparse's line for an argument it does
-    not take, a traceback). A program does this first when it is run."""
+    not take, a traceback). A program does this first when it is run. What
+    the output's encoding does not have, such as the bytes of a file's name
+    that is not UTF-8, is printed escaped, as Python does on stderr."""
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="backslashreplace")
     sys.stdout = HiddenOutput(sys.stdout, hide)
     sys.stderr = HiddenOutput(sys.stderr, hide)
 

@@ -1093,8 +1093,12 @@ def read_generated(directory, label):
             errors.append(f"{label}: {entry}: a command writes only "
                           "Markdown files named <slug>.md (a-z, 0-9, -)")
             continue
-        with open(path, encoding="utf-8") as f:
-            fields, body = parse_front_matter(f.read())
+        try:
+            with open(path, encoding="utf-8") as f:
+                fields, body = parse_front_matter(f.read())
+        except UnicodeDecodeError:
+            errors.append(f"{label}: {entry}: it is not UTF-8 text")
+            continue
         if fields is None:
             errors.append(f"{label}: {entry}: no front matter "
                           "(--- / name: ... / description: ... / ---)")
@@ -1249,8 +1253,12 @@ def document_pages(site, root, package, generated):
             site.render_markdown(text, page, source)), package=name)
 
     for path in package["documents"]:
-        with open(os.path.join(root, path), encoding="utf-8") as f:
-            text = f.read()
+        try:
+            with open(os.path.join(root, path), encoding="utf-8") as f:
+                text = f.read()
+        except UnicodeDecodeError:
+            site.errors.append(f"{norm(path)}: it is not UTF-8 text")
+            continue
         add(document_page(name, path), norm(path),
             within_package(name, path), "", text, norm(path))
     for slug, fields, body in generated:
