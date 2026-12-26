@@ -70,7 +70,7 @@ exists.
 
 | Page | What it says |
 |---|---|
-| [The config](docs/config.md) | every key, and several components in one repository |
+| [The config](docs/config.md) | an example, where the reference of its keys is, and several components in one repository |
 | [Raising the version](docs/bumping.md) | `bump`, `check-bump` and the bump it pushes itself |
 | [Releasing](docs/releasing.md) | what `release` does, which commits may be released, what the host must provide |
 | [The jobs it ships](docs/jobs.md) | `check-version` and `release`, taken into git-cicd |
@@ -79,7 +79,8 @@ exists.
 | [Comparison](docs/comparison.md) | beside semantic-release and release-please |
 | [Commands](docs/cli.md) | the `--help` of every command |
 
-The same pages are on the documentation site, on the branch [`docs`](https://github.com/mangimangi/git-cicd/tree/docs),
+The config's keys are in one place, [its schema](templates/config.schema). It is shown as tables, with the same pages,
+on the documentation site, on the branch [`docs`](https://github.com/mangimangi/git-cicd/tree/docs),
 which [git-docs](../git-docs/README.md) makes.
 Releases are in [CHANGELOG.md](CHANGELOG.md). [AGENTS.md](../AGENTS.md) says how to work on git-semver itself. The
 licence is [MIT](../LICENSE).

@@ -2,6 +2,19 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.12.0] - 2026-12-26
+
+### Upgrading
+- **A config with a key git-semver does not know is refused.** Delete such keys from `.vendored/configs/git-semver.json` in the update's pull request: the `_comment_*` keys that a first install wrote before this release, `bump_on`, which 0.9.0 to 0.11.0 ignored, and any misspelt one. The error names each.
+- Update git-vendored, git-cicd and git-docs with it, as `.vendored/install all` does. `.vendored/audit` before git-vendored 0.13.0 does not read the new `.vendored/manifests/git-semver.schema` and warns of every key.
+
+### Changed
+- An unknown key at the top level, in a component or in `changelog` ends every command that reads the config with an error naming it. It was ignored without a word, so a misspelt key did nothing. An object under any other name at the top level is a component as before, unless the name starts with `_` (gcd-6e6c)
+- `templates/config.schema`, the reference of the config, is a JSON Schema and has every key, those of a component, of `updates` and of `changelog` too. The pages link to it in place of their tables (gcd-6e6c)
+
+### Removed
+- The `_comment_*` keys of the config a first install writes (gcd-6e6c)
+
 ## [0.11.0] - 2026-12-25
 
 ### Upgrading

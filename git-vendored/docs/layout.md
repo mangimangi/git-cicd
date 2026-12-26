@@ -28,5 +28,9 @@ Data a tool keeps, such as an issue tracker's records, is not under `.vendored/`
 python3 .vendored/audit
 ```
 
-compares every config with its vendor's schema. A missing required field or a wrong type is an error (exit 1); an
-unknown field, or one that belongs to another vendor, is a warning.
+compares the top level of every config with its vendor's schema. A missing required field or a wrong type is an error
+(exit 1); an unknown field, or one that belongs to another vendor, is a warning. A field whose type the schema leaves to
+`anyOf` or `oneOf` is not type-checked. What is inside a field is the vendor's own tool's to check.
+
+A schema that is no JSON Schema is an error too, since the config was not checked: update the vendor, or ask who
+publishes it ([the format](writing-a-vendor.md#the-configs-schema)).

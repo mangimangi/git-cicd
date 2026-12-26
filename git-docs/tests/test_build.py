@@ -27,13 +27,19 @@ LICENCES = ["OFL-bricolage-grotesque.txt", "OFL-ibm-plex-sans.txt",
             "OFL-ibm-plex-mono.txt"]
 SITE_FONTS = WOFF2 + LICENCES
 
-FIELDS_SCHEMA = {"fields": {
-    "jobs": {"type": "object", "required": True,
-             "description": "Job name -> job. Each job runs its steps."},
-    "level": {"type": ["string", "array"], "required": False,
-              "default": "low",
-              "description": "How loud. A longer explanation follows here."},
-}}
+DIALECT = "https://json-schema.org/draft/2020-12/schema"
+CONFIG_SCHEMA = {
+    "$schema": DIALECT, "type": "object", "required": ["jobs"],
+    "additionalProperties": False,
+    "properties": {
+        "jobs": {"description": "Job name -> job. Each runs its steps.",
+                 "type": "object",
+                 "additionalProperties": {"$ref": "#/$defs/job"}},
+        "level": {"type": ["string", "array"], "default": "low",
+                  "description": "How loud."}},
+    "$defs": {"job": {"title": "A job", "type": "object", "properties": {
+        "steps": {"type": "array", "items": {"type": "string"}}}}},
+}
 JSON_SCHEMA = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "labels.json", "type": "object",
@@ -132,6 +138,8 @@ REQUIRES = {"format": 1, "tool": "tool-a", "requires": [
 README = """\
 # tool-a
 
+[The config](templates/config.schema), [a job](templates/config.schema#/$defs/job).
+
 See [the guide](docs/guide.md#start), [the other tool](../tool-b/README.md),
 [a file](templates/jobs.json), [a host](https://example.com/x),
 [mail](mailto:a@example.com) and [here](#tool-a).
@@ -189,7 +197,7 @@ def site_repo(repo):
     """A repository with two packages, tool-a and tool-b, and a config
     naming their contracts."""
     write_json(repo, "tool-a/contract.json", contract_a())
-    write_json(repo, "tool-a/templates/config.schema", FIELDS_SCHEMA)
+    write_json(repo, "tool-a/templates/config.schema", CONFIG_SCHEMA)
     write_json(repo, "tool-a/templates/labels.schema", JSON_SCHEMA)
     write_json(repo, "tool-a/templates/jobs.json", JOBS_FILE)
     write_json(repo, "tool-a/git-host.requires.json", REQUIRES)
@@ -308,13 +316,9 @@ def test_contract_page_sections(site_repo, tmp_path):
             ("Documents", "tool-a/contract.json")):
         assert (f'<header><h2>{heading}</h2><span class="path">{path}'
                 "</span></header>") in page, heading
-    # fields format and JSON Schema keys, with types
-    assert '<code class="name">jobs</code>' in page
-    assert '<code class="name">level</code>' in page
-    assert "string|array" in page
-    assert '<code class="name">format</code>' in page
-    assert '<code class="name">kind</code>' in page
-    assert "&quot;a&quot;|&quot;b&quot;" in page
+    # the fields of each schema (test_schema.py)
+    for name in ("jobs", "level", "steps", "format", "kind", "versions"):
+        assert f'<code class="name">{name}</code>' in page
     # jobs: steps in order, triggers, branches, secrets
     assert ("<li>.vendored/pkg/tool-a/check</li>\n"
             "<li>.vendored/pkg/tool-a/run --all</li>") in page
@@ -379,6 +383,26 @@ class Links(HTMLParser):
                 self.links.append(value)
 
 
+def test_a_link_to_a_schema_reaches_its_reference(site_repo, tmp_path):
+    out, _ = built_page(site_repo, tmp_path)
+    readme = (out / "tool-a/README.html").read_text()
+    assert ('<a href="index.html#tool-a-json">The config</a>, '
+            '<a href="index.html#tool-a-json.job">a job</a>') in readme
+
+
+def test_a_link_to_no_part_of_a_schema_fails(site_repo, tmp_path):
+    """Nothing is written, and every such link is named."""
+    site_repo.write("tool-b/README.md", "[a](../tool-a/templates/config.schema"
+                    "#/$defs/none) [b](../tool-a/templates/labels.schema#x)\n")
+    result = build(site_repo, tmp_path / "site")
+    assert result.returncode == 2
+    assert result.stderr.splitlines() == [
+        f"tool-b/README.md: the link ../tool-a/templates/{link} names "
+        "nothing in the schema"
+        for link in ("config.schema#/$defs/none", "labels.schema#x")]
+    assert not (tmp_path / "site").exists()
+
+
 def test_links_are_relative_and_resolve(site_repo, tmp_path):
     out = tmp_path / "site"
     assert build(site_repo, out).returncode == 0
@@ -389,10 +413,11 @@ def test_links_are_relative_and_resolve(site_repo, tmp_path):
         for link in parser.links:
             assert not re.match(r"^[a-z]+:", link), (path, link)
             assert not link.startswith("/"), (path, link)
-            target = link.partition("#")[0]
-            if target:
-                assert (path.parent / target).resolve().is_file(), \
-                    (path, link)
+            target, _, part = link.partition("#")
+            page = (path.parent / target).resolve() if target else path
+            assert page.is_file(), (path, link)
+            if part:
+                assert f' id="{part}"' in page.read_text(), (path, link)
     for path in list(out.rglob("*.html")) + [out / "style.css"]:
         text = path.read_text()
         assert not re.search(
@@ -498,6 +523,21 @@ def test_the_real_contracts_build(repo, tmp_path):
             (REPO_ROOT / package / "contract.json").read_text())
         for doc in contract["docs"]:
             assert (out / package / doc).with_suffix(".html").is_file(), doc
+
+
+def test_every_link_of_the_real_site_resolves(repo, tmp_path):
+    """Those from a document to a part of a schema among them."""
+    out, parts = real_site(repo, tmp_path), 0
+    pages = {p.resolve(): p.read_text() for p in out.rglob("*.html")}
+    for path, text in pages.items():
+        for link in re.findall(r'<a [^>]*href="([^"]*)"', text):
+            target, _, part = html.unescape(link).partition("#")
+            page = (path.parent / target).resolve() if target else path
+            assert page in pages, (path, link)
+            if part:
+                assert f' id="{part}"' in pages[page], (path, link)
+                parts += ".html#" in link
+    assert parts > 10
 
 
 # ── Steps ───────────────────────────────────────────────────────────────────
@@ -704,8 +744,11 @@ def test_two_contracts_of_one_name(site_repo, tmp_path):
 
 
 @pytest.mark.parametrize("rel,content,expected", [
-    ("tool-a/templates/config.schema", {"type": "object"},
-     "neither a fields-format schema"),
+    ("tool-a/templates/config.schema", {"fields": {"a": {}}},
+     'not a JSON Schema (it has no "$schema")'),
+    ("tool-a/templates/config.schema", {"$schema": DIALECT, "allOf": [{}]},
+     "tool-a/contract.json: config 1 schema templates/config.schema: the top "
+     "level: git-docs does not know allOf, so the site would not show it"),
     ("tool-a/templates/config.schema", "{", "not valid JSON"),
     ("tool-a/templates/jobs.json", {"jobs": []}, "not a jobs file"),
     ("tool-a/templates/jobs.json", "[", "not valid JSON"),
@@ -723,16 +766,6 @@ def test_a_broken_pointed_file_fails(site_repo, tmp_path, rel, content,
     assert result.returncode == 2
     assert expected in result.stderr
     assert rel.split("/", 1)[1] in result.stderr
-
-
-def test_schema_keys_of_odd_entries():
-    keys, errors = git_docs.schema_keys(
-        {"fields": {"a": "not an object"}}, "w")
-    assert errors == [] and keys == [{"key": "a", "type": "",
-                                      "required": False, "description": ""}]
-    keys, errors = git_docs.schema_keys(
-        {"$schema": "x", "properties": {"b": 1}}, "w")
-    assert errors == [] and keys[0]["key"] == "b"
 
 
 def test_short_line():
@@ -863,7 +896,7 @@ def test_a_package_page_has_a_head_and_lists_its_sections(full_site):
     contract = contract_a()
     commands = re.findall(r"^## tool-a .*$", CLI_MD, re.M)
     assert [(title, int(n)) for _, title, n in entries] == [
-        ("tool-a.json", len(FIELDS_SCHEMA["fields"])),
+        ("tool-a.json", 3),  # those of the file and of a job
         ("labels.json", len(JSON_SCHEMA["properties"])),
         ("plain.json", 0),
         ("Jobs", len(JOBS_FILE["jobs"])),
@@ -887,31 +920,6 @@ def test_ids_are_unique_on_every_page(site_repo, tmp_path):
     for path in out.rglob("*.html"):
         ids = re.findall(r' id="([^"]*)"', path.read_text())
         assert len(ids) == len(set(ids)), path
-
-
-def test_a_config_key_shows_its_name_and_type_pill(site_repo, tmp_path):
-    _, page = built_page(site_repo, tmp_path)
-    assert key_row("jobs", [pill("type", "object"),
-                            pill("required", "required", "solid")],
-                   "<p>Job name -&gt; job.</p>\n<details><summary>More"
-                   "</summary><p>Each job runs its steps.</p></details>\n") \
-        in page
-    assert "<details open" not in page
-
-
-def test_a_schemas_default_is_a_pill(site_repo, tmp_path):
-    """In both schema formats; a string as it is, anything else as JSON."""
-    _, page = built_page(site_repo, tmp_path)
-    assert (pill("type", "string|array") + pill("default", "default low",
-                                                "quiet")) in page
-    assert (pill("type", "&quot;a&quot;|&quot;b&quot;")
-            + pill("default", "default a", "quiet")) in page
-    assert page.count(">default ") == 2  # no other key has one
-    for value, text in ((False, "false"), ("", '""'), (None, "null"),
-                        (["é"], '["é"]'), ("x", "x")):
-        keys, _ = git_docs.schema_keys(
-            {"fields": {"a": {"default": value}}}, "w")
-        assert git_docs._default_text(keys[0]["default"]) == f"default {text}"
 
 
 def test_a_description_is_its_first_sentence_and_the_rest():

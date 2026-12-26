@@ -1,6 +1,7 @@
 """The documents of this repository hold together: every relative link leads to
-a file, and to a heading or an anchor when it names one, and every page under a
-package's docs/ is in that package's contract.json, so the site publishes it.
+a file, and to a heading or an anchor when it names one (in a schema, to the
+part a JSON pointer names), and every page under a package's docs/ is in that
+package's contract.json, so the site publishes it.
 """
 
 import json
@@ -36,6 +37,22 @@ def anchors(path):
     return found
 
 
+def in_schema(path, pointer):
+    """Whether a JSON pointer (/$defs/job) names a part of a schema."""
+    part = json.loads(path.read_text())
+    for key in pointer.split("/")[1:]:
+        if key not in part:
+            return False
+        part = part[key]
+    return pointer.startswith("/")
+
+
+def names_nothing(target, anchor):
+    if target.suffix == ".schema":
+        return not in_schema(target, anchor)
+    return anchor not in anchors(target)
+
+
 def broken_links(path):
     broken = []
     for link in LINK.findall(prose(path)):
@@ -43,7 +60,7 @@ def broken_links(path):
             continue
         name, _, anchor = link.partition("#")
         target = (path.parent / name).resolve() if name else path
-        if not target.exists() or anchor and anchor not in anchors(target):
+        if not target.exists() or anchor and names_nothing(target, anchor):
             broken.append(f"{path.relative_to(REPO_ROOT)}: {link}")
     return broken
 
@@ -62,9 +79,12 @@ def test_every_link_resolves_and_every_page_is_published():
 def test_a_broken_link_is_found(tmp_path, monkeypatch):
     monkeypatch.setattr("tests.test_documents.REPO_ROOT", tmp_path)
     (tmp_path / "b.md").write_text('# The end\n\n<a id="x"></a>text\n')
+    (tmp_path / "c.schema").write_text('{"$defs": {"job": {}}}')
     page = tmp_path / "a.md"
     page.write_text("[a](b.md#the-end) [b](b.md#x) [c](https://e.org/n)\n"
                     "```\n[d](none.md)\n```\n[e](none.md) [f](b.md#no)\n"
-                    "[g](#here)\n")
+                    "[g](#here) [h](c.schema) [i](c.schema#/$defs/job)\n"
+                    "[j](c.schema#/$defs/none) [k](c.schema#job)\n")
     assert broken_links(page) == [
-        "a.md: none.md", "a.md: b.md#no", "a.md: #here"]
+        "a.md: none.md", "a.md: b.md#no", "a.md: #here",
+        "a.md: c.schema#/$defs/none", "a.md: c.schema#job"]

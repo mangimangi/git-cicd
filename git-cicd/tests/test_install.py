@@ -208,22 +208,8 @@ def test_registry_written_into_an_existing_config(tmp_path, project,
 
 def test_schema_installed(tmp_path, project):
     run_install(project)
-    schema = json.loads(
-        (project / ".vendored/manifests/git-cicd.schema").read_text())
-    fields = schema["fields"]
-    assert fields["jobs"]["type"] == "object" and fields["jobs"]["required"]
-    assert fields["needs_nothing"]["type"] == "array"
-    assert fields["max_parallel"]["type"] == "integer"
-    for name, field in fields.items():
-        extra = {"properties"} if name == "jobs" else \
-            {"pattern", "items", "min_items", "default"} \
-            if name == "runner" else \
-            {"enum", "default"} if name == "runner_jobs" else set()
-        assert set(field) == {"type", "required", "description"} | extra
-    secrets = fields["jobs"]["properties"]["secrets"]
-    assert secrets["items"]["enum"] == list(git_cicd.DECLARABLE_SECRETS)
-    assert "CICD_READ_TOKEN" in secrets["description"]
-    assert "deprecated" not in secrets["description"]
+    assert (project / ".vendored/manifests/git-cicd.schema").read_text() == \
+        (ROOT / "templates/config.schema").read_text()
 
 
 def test_workflow_generated_and_regenerated(tmp_path, project):

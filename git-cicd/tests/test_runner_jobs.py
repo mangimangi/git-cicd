@@ -258,15 +258,6 @@ def test_another_value_is_refused(scratch, value):
     assert " or per-job (" in result.stderr
 
 
-def test_the_schema_describes_the_setting():
-    schema = json.loads((Path(git_cicd.__file__).parent / "templates" /
-                         "config.schema").read_text())["fields"]
-    field = schema["runner_jobs"]
-    assert field["enum"] == list(github_actions.RUNNER_JOBS)
-    assert field["default"] == github_actions.DEFAULT_RUNNER_JOBS
-    assert field["required"] is False
-
-
 def test_an_expression_in_any_name_is_refused_in_per_job(scratch):
     """Every job's row is written into a workflow, a plain job's too."""
     jobs = {"plain": job(name="A ${{ x }}", manual=False)}

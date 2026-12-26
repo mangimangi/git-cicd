@@ -1,38 +1,123 @@
 {
-  "fields": {
-    "version_file": {
-      "type": "string",
-      "required": false,
-      "description": "Path to file storing the current version string (default: VERSION)"
-    },
-    "files": {
-      "type": "array",
-      "required": false,
-      "description": "Glob patterns for files whose changes need a version bump in the pull request (checked by git-semver check-bump)"
-    },
-    "updates": {
-      "type": "object",
-      "required": false,
-      "description": "File path to update action mapping for version bumps"
-    },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "git-semver.config.schema",
+  "title": "git-semver.json",
+  "description": "What makes up a release and where its version is written. A key that is none of these and holds an object is a component, which has a version of its own.",
+  "type": "object",
+  "propertyNames": {
+    "description": "A component's name does not start with _.",
+    "pattern": "^([^_]|_vendor$)",
+    "examples": ["frontend"]
+  },
+  "properties": {
+    "version_file": {"$ref": "#/$defs/version_file"},
+    "files": {"$ref": "#/$defs/files"},
+    "updates": {"$ref": "#/$defs/updates"},
     "changelog": {
-      "required": false,
-      "description": "Changelog generation config: an object (enabled, file, ignore_prefixes) or a boolean (deprecated; true = enabled with defaults, false = disabled). No type is given because the format has no type for both"
-    },
-    "release_page": {
-      "type": "boolean",
-      "required": false,
-      "description": "release makes the host's release page of each tag it pushes, where the host has them (default true); false = tags only"
-    },
-    "default_branch": {
-      "type": "string",
-      "required": false,
-      "description": "The branch whose commits may be tagged and released, as a branch name such as \"main\" (default: the remote's HEAD, origin/HEAD); release refuses a commit not reachable from its tip"
+      "description": "The changelog a bump writes.",
+      "anyOf": [
+        {"$ref": "#/$defs/changelog"},
+        {"type": "boolean", "description": "Deprecated: only turns the changelog on or off."}
+      ],
+      "default": true
     },
     "push_bump": {
+      "description": "Whether check-bump may raise a missing version by a patch and push it to the pull request's branch.",
       "type": "boolean",
-      "required": false,
-      "description": "check-bump raises a missing version by a patch and pushes it to the pull request branch (default true); false = check only"
+      "default": true
+    },
+    "release_page": {
+      "description": "Whether release makes the host's release page of each tag it pushes.",
+      "type": "boolean",
+      "default": true
+    },
+    "default_branch": {
+      "description": "The branch whose commits may be tagged and released, by its name alone. Without it, the remote's own.",
+      "type": "string",
+      "pattern": "^(?!refs/)\\S+$",
+      "examples": ["main"]
+    },
+    "_vendor": {
+      "description": "git-vendored's key. git-semver ignores it, whatever it holds."
+    }
+  },
+  "additionalProperties": {"$ref": "#/$defs/component"},
+  "$defs": {
+    "component": {
+      "title": "A component",
+      "description": "A part of the repository with a version of its own, tagged <component>/vX.Y.Z. All its paths are from the repository's root.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "version_file": {"$ref": "#/$defs/version_file"},
+        "files": {"$ref": "#/$defs/files"},
+        "updates": {"$ref": "#/$defs/updates"},
+        "changelog": {
+          "description": "Its changelog. Without it, enabled and ignore_prefixes are the top level's. Its file is <component>/CHANGELOG.md unless it names another.",
+          "anyOf": [
+            {"$ref": "#/$defs/changelog"},
+            {"type": "boolean", "description": "Deprecated: only turns the changelog on or off."}
+          ]
+        }
+      }
+    },
+    "version_file": {
+      "title": "The version file",
+      "description": "The file that holds the version, and nothing else.",
+      "type": "string",
+      "default": "VERSION"
+    },
+    "files": {
+      "title": "The release's files",
+      "description": "The files whose change needs a higher version. Without any, check-bump skips the component.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/pattern"},
+      "default": []
+    },
+    "updates": {
+      "title": "Other files that hold the version",
+      "description": "Each file a bump writes the version into, by path, with how. The version file needs no entry.",
+      "type": "object",
+      "additionalProperties": {"$ref": "#/$defs/update"},
+      "default": {}
+    },
+    "update": {
+      "title": "How a file is updated",
+      "anyOf": [
+        {"const": "file", "description": "The whole file becomes the version."},
+        {"type": "array", "items": {"type": "string"}, "description": "The version after each of these texts is replaced. After a text that holds = the version may be in quotes, which are kept; after any other it is bare."}
+      ],
+      "examples": [["VERSION = "]]
+    },
+    "changelog": {
+      "title": "The changelog",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "description": "Whether a bump writes an entry.",
+          "type": "boolean",
+          "default": true
+        },
+        "file": {
+          "description": "The file. When it does not exist, no entry is written. Without it, CHANGELOG.md, in a component's own directory for a component.",
+          "type": "string",
+          "examples": ["CHANGES.md"]
+        },
+        "ignore_prefixes": {
+          "description": "Commit messages that start with one of these are left out.",
+          "type": "array",
+          "items": {"type": "string"},
+          "default": [],
+          "examples": [["chore:", "docs:"]]
+        }
+      }
+    },
+    "pattern": {
+      "title": "A pattern",
+      "description": "Matches a whole path. * is any characters but /, ? is one character, [ab] is one of those in the brackets, and dir/** is everything under dir. What follows a ** is matched against the whole rest of the path and against the file's name alone. So src/**/*.py is every Python file under src. Use at most one ** in a pattern.",
+      "type": "string",
+      "examples": ["src/**/*.py"]
     }
   }
 }

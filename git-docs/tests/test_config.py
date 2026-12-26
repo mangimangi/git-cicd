@@ -1,11 +1,9 @@
 """The config, .vendored/configs/git-docs.json: what it may say, and one line
 for every problem."""
 
-import json
-
 import pytest
 
-from tests.conftest import ROOT, git_docs
+from tests.conftest import git_docs
 
 
 def docs(**fields):
@@ -150,15 +148,3 @@ def test_outside_a_repository(tmp_path, monkeypatch, capsys):
     assert git_docs.main(["build"]) == 2
     assert capsys.readouterr().err.startswith(
         "git-docs: not inside a git repository: ")
-
-
-def test_the_schema_and_the_template_name_the_fields_the_tool_reads():
-    fields = json.loads(
-        (ROOT / "templates/config.schema").read_text())["fields"]
-    assert set(fields) == set(git_docs.DOCS_FIELDS)
-    required = {k for k, f in fields.items() if f["required"]}
-    assert required == {"title", "contracts"}
-    template = json.loads((ROOT / "templates/config.json").read_text())
-    assert set(template) == required | {"_vendor"}
-    assert fields["out"]["default"] == git_docs.DEFAULT_DOCS_OUT
-    assert fields["branch"]["default"] == git_docs.DEFAULT_DOCS_BRANCH

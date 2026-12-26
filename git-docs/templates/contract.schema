@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "git-docs.contract.schema",
   "title": "contract.json",
-  "description": "What one package reads, writes and offers (format 1), at the package's root: pointers to its own data (config schemas, jobs file, generated help, host requirements, documents) and the files and variables it uses in a repository. A file or variable several packages use is defined once, by the package that owns it; the others reference it with owner and state only their own access. description fields are display only, a few words; nothing reads them for behaviour. Read by git-docs build.",
+  "description": "What one package reads, writes and offers, at the package's root. A file or variable several packages use is defined once, by the package that owns it; the others name it with owner and state only their own access. A description is for display alone, a few words.",
   "type": "object",
   "required": [
     "format",
@@ -12,65 +12,37 @@
   "additionalProperties": false,
   "properties": {
     "format": {
+      "description": "The format of the file.",
       "const": 1
     },
     "name": {
-      "description": "the package's name",
+      "description": "The package's name.",
       "$ref": "#/$defs/package"
     },
     "summary": {
-      "description": "one line saying what the package does",
+      "description": "What the package does.",
       "$ref": "#/$defs/line"
     },
     "config": {
-      "description": "each config file the package reads, as a path in an adopting repository, with the package-relative path of its schema (git-vendored's fields format or JSON Schema)",
+      "description": "Each config file the package reads.",
       "type": "array",
       "items": {
-        "type": "object",
-        "required": [
-          "path"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "path": {
-            "$ref": "#/$defs/repo_path"
-          },
-          "schema": {
-            "$ref": "#/$defs/package_path"
-          },
-          "description": {
-            "$ref": "#/$defs/line"
-          }
-        }
+        "$ref": "#/$defs/config_file"
       }
     },
     "jobs": {
-      "description": "the package-relative path of its jobs file, in git-cicd's job format",
+      "description": "Its jobs file, in git-cicd's job format.",
       "$ref": "#/$defs/package_path"
     },
     "commands": {
-      "description": "each command the package installs, with the package-relative path of the generated file holding its --help (docs/cli.md); the renderer reads the file and never runs a tool",
+      "description": "Each command the package installs. The site reads the file and never runs a tool.",
       "type": "array",
       "items": {
-        "type": "object",
-        "required": [
-          "name",
-          "help"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "name": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
-          },
-          "help": {
-            "$ref": "#/$defs/package_path"
-          }
-        }
+        "$ref": "#/$defs/command"
       }
     },
     "files": {
-      "description": "what the package reads and writes in a repository",
+      "description": "What the package reads and writes in a repository.",
       "type": "array",
       "items": {
         "oneOf": [
@@ -84,7 +56,7 @@
       }
     },
     "env": {
-      "description": "the environment variables the package reads (r), or sets for the commands it runs (w)",
+      "description": "The environment variables the package reads, or sets for the commands it runs.",
       "type": "array",
       "items": {
         "oneOf": [
@@ -98,11 +70,11 @@
       }
     },
     "requires": {
-      "description": "the package-relative path of its git-host.requires.json",
+      "description": "Its git-host.requires.json, what it requires of the host.",
       "$ref": "#/$defs/package_path"
     },
     "docs": {
-      "description": "package-relative paths of its documents: README.md and docs/*.md",
+      "description": "Its documents, a page each: README.md and those under docs/.",
       "type": "array",
       "items": {
         "$ref": "#/$defs/package_path"
@@ -112,37 +84,54 @@
   },
   "$defs": {
     "package": {
+      "title": "A name",
+      "description": "The name of a package or a command.",
       "type": "string",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
     },
     "line": {
+      "title": "A line of text",
       "type": "string",
       "minLength": 1,
       "pattern": "^[^\\n\\r]+$"
     },
     "package_path": {
-      "description": "a path relative to the package's root: no leading /, no . or .. segment",
+      "title": "A path in the package",
+      "description": "A path from the package's root, without a . or .. segment.",
       "type": "string",
       "pattern": "^(?!/)(?!.*(^|/)\\.\\.?(/|$))[^\\n\\r\\\\]+$"
     },
     "repo_path": {
-      "description": "a path relative to an adopting repository's root, <word> naming a part that varies: no leading /, no . or .. segment",
+      "title": "A path in a repository",
+      "description": "A path from the repository's root, without a . or .. segment. <word> names a part that varies.",
       "type": "string",
       "pattern": "^(?!/)(?!.*(^|/)\\.\\.?(/|$))[^\\n\\r\\\\]+$"
     },
     "access": {
-      "enum": [
-        "r",
-        "w",
-        "rw"
+      "title": "Access",
+      "oneOf": [
+        {
+          "const": "r",
+          "description": "Reads it."
+        },
+        {
+          "const": "w",
+          "description": "Writes it, or sets it for what it runs."
+        },
+        {
+          "const": "rw",
+          "description": "Both."
+        }
       ]
     },
     "variable_name": {
-      "description": "the variable's name, <NAME> naming a part that varies",
+      "title": "A variable's name",
+      "description": "<NAME> at its end names a part that varies.",
       "type": "string",
       "pattern": "^[A-Z][A-Z0-9_]*(<[A-Z]+>)?$"
     },
     "file": {
+      "title": "A file",
       "type": "object",
       "required": [
         "path",
@@ -151,24 +140,31 @@
       "additionalProperties": false,
       "properties": {
         "path": {
+          "description": "The file, or a directory with a / at its end.",
           "$ref": "#/$defs/repo_path"
         },
         "access": {
+          "description": "What the package does with it.",
           "$ref": "#/$defs/access"
         },
         "optional": {
-          "type": "boolean"
+          "description": "Whether it may be absent.",
+          "type": "boolean",
+          "default": false
         },
         "format": {
+          "description": "What kind of file it is.",
           "$ref": "#/$defs/line"
         },
         "description": {
+          "description": "What it is for.",
           "$ref": "#/$defs/line"
         }
       }
     },
     "file_reference": {
-      "description": "a file another package defines: its path exactly as the owner's contract writes it, the owner, and this package's access",
+      "title": "A file another package defines",
+      "description": "The file is described where it is defined.",
       "type": "object",
       "required": [
         "path",
@@ -178,17 +174,21 @@
       "additionalProperties": false,
       "properties": {
         "path": {
+          "description": "The path, exactly as the owner's contract has it.",
           "$ref": "#/$defs/repo_path"
         },
         "owner": {
+          "description": "The package that defines it.",
           "$ref": "#/$defs/package"
         },
         "access": {
+          "description": "What this package does with it.",
           "$ref": "#/$defs/access"
         }
       }
     },
     "variable": {
+      "title": "A variable",
       "type": "object",
       "required": [
         "name"
@@ -196,18 +196,23 @@
       "additionalProperties": false,
       "properties": {
         "name": {
+          "description": "The variable.",
           "$ref": "#/$defs/variable_name"
         },
         "access": {
-          "$ref": "#/$defs/access"
+          "description": "What the package does with it.",
+          "$ref": "#/$defs/access",
+          "default": "r"
         },
         "description": {
+          "description": "What it is for.",
           "$ref": "#/$defs/line"
         }
       }
     },
     "variable_reference": {
-      "description": "a variable another package defines: its name, the owner, and this package's access",
+      "title": "A variable another package defines",
+      "description": "The variable is described where it is defined.",
       "type": "object",
       "required": [
         "name",
@@ -217,13 +222,57 @@
       "additionalProperties": false,
       "properties": {
         "name": {
+          "description": "The variable, exactly as the owner's contract has it.",
           "$ref": "#/$defs/variable_name"
         },
         "owner": {
+          "description": "The package that defines it.",
           "$ref": "#/$defs/package"
         },
         "access": {
+          "description": "What this package does with it.",
           "$ref": "#/$defs/access"
+        }
+      }
+    },
+    "config_file": {
+      "title": "A config file",
+      "type": "object",
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "description": "The file, as a path in a repository that has the package.",
+          "$ref": "#/$defs/repo_path"
+        },
+        "schema": {
+          "description": "Its schema, a JSON Schema. The site shows all of it.",
+          "$ref": "#/$defs/package_path"
+        },
+        "description": {
+          "description": "What it is for.",
+          "$ref": "#/$defs/line"
+        }
+      }
+    },
+    "command": {
+      "title": "A command",
+      "type": "object",
+      "required": [
+        "name",
+        "help"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "The command's name.",
+          "$ref": "#/$defs/package"
+        },
+        "help": {
+          "description": "The generated file that holds its --help, a heading and a block for each command.",
+          "$ref": "#/$defs/package_path"
         }
       }
     }

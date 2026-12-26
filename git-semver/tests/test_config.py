@@ -131,8 +131,7 @@ class TestGetSubdirectories:
         config = {
             "files": [],
             "updates": {},
-            "_comment": {"this": "is ignored"},
-            "_hidden": {"also": "ignored"},
+            "_comment": {"this": "is no component"},
         }
         assert git_semver.get_subdirectories(config) == {}
 

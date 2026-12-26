@@ -1549,9 +1549,9 @@ class TestSchemaHandling:
     def test_download_schema_returns_dict(self, tmp_path):
         """download_schema parses templates/config.schema from the checkout."""
         schema = {
-            "vendor": "my-tool",
-            "fields": {
-                "prefix": {"required": True, "type": "string", "description": "Command prefix"}
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+                "prefix": {"type": "string", "description": "Command prefix"}
             }
         }
         (tmp_path / "templates").mkdir()
@@ -1565,9 +1565,9 @@ class TestSchemaHandling:
     def test_write_schema(self, tmp_repo):
         """write_schema creates .schema file with JSON content."""
         schema = {
-            "vendor": "tool",
-            "fields": {
-                "prefix": {"required": True, "type": "string", "description": "Prefix"}
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+                "prefix": {"type": "string", "description": "Prefix"}
             }
         }
         inst.write_schema("tool", schema)
@@ -1585,13 +1585,13 @@ class TestSchemaHandling:
             import shutil
             shutil.rmtree(manifests_dir)
 
-        inst.write_schema("tool", {"vendor": "tool", "fields": {}})
+        inst.write_schema("tool", {"$schema": "x", "properties": {}})
         assert (manifests_dir / "tool.schema").is_file()
 
     def test_write_schema_overwrites_on_update(self, tmp_repo):
         """write_schema overwrites existing schema (framework-managed)."""
-        old_schema = {"vendor": "tool", "fields": {"a": {"required": True, "type": "string"}}}
-        new_schema = {"vendor": "tool", "fields": {"b": {"required": False, "type": "number"}}}
+        old_schema = {"$schema": "x", "properties": {"a": {"type": "string"}}}
+        new_schema = {"$schema": "x", "properties": {"b": {"type": "number"}}}
 
         inst.write_schema("tool", old_schema)
         inst.write_schema("tool", new_schema)
@@ -1618,7 +1618,7 @@ class TestSchemaHandling:
             returncode=0, stdout=f"{SHA_A}\trefs/tags/v2.0.0\n", stderr="")
         mock_download_install.return_value = [".tool/script.sh"]
 
-        schema = {"vendor": "tool", "fields": {"prefix": {"required": True, "type": "string"}}}
+        schema = {"$schema": "x", "properties": {"prefix": {"type": "string"}}}
         mock_download_schema.return_value = schema
 
         # Create the file so validate_manifest passes
@@ -1716,8 +1716,19 @@ class TestCheckoutReaders:
 
     def test_download_schema_reads_checkout(self, tmp_path):
         (tmp_path / "templates").mkdir()
-        (tmp_path / "templates" / "config.schema").write_text('{"a": 1}')
-        assert inst.download_schema(str(tmp_path)) == {"a": 1}
+        (tmp_path / "templates" / "config.schema").write_text('{"$schema": "x"}')
+        assert inst.download_schema(str(tmp_path)) == {"$schema": "x"}
+
+    def test_download_schema_of_the_older_format_is_not_installed(
+            self, tmp_path, capsys):
+        (tmp_path / "templates").mkdir()
+        (tmp_path / "templates" / "config.schema").write_text(
+            '{"vendor": "tool", "fields": {"a": {"type": "string"}}}')
+        assert inst.download_schema(str(tmp_path)) is None
+        said = capsys.readouterr()
+        text = said.out + said.err
+        assert "is not a JSON Schema" in text and "Fix: " in text
+        assert "writing-a-vendor.md" in text
 
     def test_check_install_sh(self, tmp_path, capsys):
         with pytest.raises(SystemExit) as exc_info:
@@ -1859,7 +1870,7 @@ class TestInstallNewVendorAutoRegister:
         assert registry["repo"] == "owner/tool"
 
     def test_schema_written_and_allowed_reported(self, tmp_repo, capsys):
-        schema = {"vendor": "tool", "fields": {}}
+        schema = {"$schema": "x", "properties": {}}
         entry = {"repo": "owner/tool", "install_branch": "chore/install-tool",
                  "protected": [".tool/**"], "allowed": [".tool/config.json"]}
         _, mock_schema = self._run(tmp_repo, None, schema=schema,

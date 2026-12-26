@@ -58,7 +58,7 @@ Push the branch and open the pull request: its run posts the verdict on the comm
 
 | Page | What it says |
 |---|---|
-| [The config](docs/config.md) | every field of the config and of a job, and the patterns |
+| [The config](docs/config.md) | an example, where the reference of its fields is, and files that need no job |
 | [Secrets and permissions](docs/secrets-and-permissions.md) | what a job declares, and what its token needs |
 | [Inputs](docs/inputs.md) | the values a manual run takes |
 | [Taking jobs from a file](docs/include.md) | include lines, their limits, and the job git-cicd ships |
@@ -76,6 +76,7 @@ Push the branch and open the pull request: its run posts the verdict on the comm
 | [Installing](docs/installing.md) | what lands where, updates, what the host must provide |
 | [Commands](docs/cli.md) | the `--help` of every command |
 
-The same pages, with the config's keys and the shipped job, are the documentation site on the branch
+The config's fields are in one place, [its schema](templates/config.schema). The same pages, with that schema as tables
+and the shipped job, are the documentation site on the branch
 [`docs`](https://github.com/mangimangi/git-cicd/tree/docs), which [git-docs](../git-docs/README.md) makes. Releases are in [CHANGELOG.md](CHANGELOG.md).
 [AGENTS.md](../AGENTS.md) says how to work on git-cicd itself.

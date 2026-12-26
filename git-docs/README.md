@@ -64,5 +64,7 @@ With [git-cicd](../git-cicd/README.md), the [job it ships](docs/publishing.md#in
 | [Publishing](docs/publishing.md) | the branch, the token, the job for git-cicd, what is particular to a host |
 | [Commands](docs/cli.md) | the `--help` of every command |
 
-Releases are in [CHANGELOG.md](CHANGELOG.md). [AGENTS.md](../AGENTS.md) says how to work on git-docs itself. The licence
+The fields of the config and of a contract are in one place each, [config.schema](templates/config.schema) and
+[contract.schema](templates/contract.schema); the [documentation site](https://github.com/mangimangi/git-cicd/tree/docs)
+shows them as tables. Releases are in [CHANGELOG.md](CHANGELOG.md). [AGENTS.md](../AGENTS.md) says how to work on git-docs itself. The licence
 is [MIT](../LICENSE); the fonts in a site have [their own](docs/site.md#the-fonts).

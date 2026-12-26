@@ -819,9 +819,10 @@ class Baseline:
 
     def write_configs(self):
         """A git-cicd config with a job of each trigger kind and the jobs
-        the packages ship, and a git-semver config. Its bump_on is for the
-        baseline `previous`, which starts at git-semver 0.8.0: that release
-        refuses a config without it. 0.9.0 ignores it."""
+        the packages ship, and a git-semver config of real keys only: the
+        `_comment` keys that git-semver before 0.12.0 put in a new config are
+        deleted, as its changelog tells a repository to, since 0.12.0 refuses
+        them."""
         script = self.repo / JOB_SCRIPT
         script.parent.mkdir(parents=True, exist_ok=True)
         script.write_text(f"#!/bin/sh\n# a job of {PROG}'s scratch git-cicd "
@@ -836,15 +837,19 @@ class Baseline:
         self.extend_config("git-cicd", jobs=GIT_CICD_JOBS, include=include)
         self.run("git-cicd", self.python(self.tool_path("git-cicd"))
                  + ["generate"], what="git-cicd generate failed")
-        self.say("write a git-semver config with bump_on pull_request")
+        self.say("write a git-semver config, without the comments of its "
+                 "template")
         self.extend_config("git-semver", version_file="VERSION",
-                           files=["src/**"], bump_on="pull_request")
+                           files=["src/**"])
         (self.repo / "VERSION").write_text("0.1.0\n")
 
     def extend_config(self, tool, **fields):
-        """Set fields in the config the tool's install left, if any."""
+        """Set fields in the config the tool's install left, if any, and
+        delete its comments."""
         path = self.repo / ".vendored/configs" / f"{tool}.json"
         config = json_object(path.read_text() if path.is_file() else None)
+        config = {key: value for key, value in config.items()
+                  if not key.startswith("_comment")}
         config.update(fields)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(config, indent=2) + "\n")
