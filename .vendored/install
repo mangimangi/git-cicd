@@ -144,7 +144,7 @@ def load_common(copy, source):
 
 
 common = load_common("pkg/git-vendored/common.py", "../../shared/common.py")
-compile_pattern = common.compile_pattern
+matches_any = common.matches_any
 basic = common.basic
 token_forms = common.token_forms
 redact = common.redact
@@ -159,8 +159,11 @@ INSTALLED = ".vendored/install"
 GIT_VENDORED = "git-vendored"
 
 # Branch used when one run updates more than one vendor. `.vendored/check`
-# accepts changes to protected files on it; keep the two in sync.
+# accepts changes to protected files on it.
 MULTI_VENDOR_INSTALL_BRANCH = "chore/install-vendors"
+# `.vendored/remove <vendor>` commits on this and the vendor's name, and
+# `.vendored/check` accepts the vendor's complete removal there.
+REMOVE_BRANCH_PREFIX = "chore/remove-"
 
 # Registry fields the vendor owns: replaced by what the installed version
 # ships on every install (add or update). They describe the vendor's files
@@ -475,7 +478,7 @@ def vendor_git_url(repo):
 
 # A package's name: a tag prefix (<name>/vX.Y.Z), a directory
 # (<name>/install.json) and a vendor name, so safe in all three.
-PACKAGE_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\Z")
+PACKAGE_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 
 class AddressError(ValueError):
@@ -503,7 +506,7 @@ def parse_address(text):
     if colon < 0:
         return text, None
     repo, package = text[:colon], text[colon + 1:]
-    if not PACKAGE_NAME_RE.match(package):
+    if not PACKAGE_NAME_RE.fullmatch(package):
         raise AddressError(
             f"{package!r} after the ':' of {text!r} is not a package name "
             "(letters, digits, '.', '_', '-', starting with a letter or "
@@ -548,17 +551,26 @@ def _is_repo_spec(arg):
 def read_registry(vendor_name):
     """Read vendor registry from .vendored/manifests/<vendor>.registry.
 
-    Returns parsed dict or None if no .registry file exists.
+    Returns parsed dict or None if no .registry file exists. One that holds
+    no JSON object ends the command: which vendor it is, is not known.
     """
     registry_path = os.path.join(MANIFESTS_DIR, f"{vendor_name}.registry")
     if not os.path.isfile(registry_path):
         return None
-    with open(registry_path) as f:
-        return json.load(f)
+    try:
+        with open(registry_path) as f:
+            registry = json.load(f)
+        why = "it holds no JSON object"
+    except ValueError as e:
+        registry, why = None, f"it is not valid JSON ({e})"
+    if not isinstance(registry, dict):
+        say("error", f"{registry_path} cannot be read: {why}")
+        sys.exit(1)
+    return registry
 
 
-def load_config():
-    """Return the registered vendors: {"vendors": {"name": {...}, ...}}.
+def registered_vendors():
+    """The registered vendors: {name: its registry}.
 
     A file under .vendored/configs/ is a vendor's when
     .vendored/manifests/<vendor>.registry, the only place a registry is
@@ -573,7 +585,7 @@ def load_config():
                 registry = read_registry(vendor_name)
                 if registry is not None:
                     vendors[vendor_name] = registry
-    return {"vendors": vendors}
+    return vendors
 
 
 def write_registry(vendor_name, registry):
@@ -791,11 +803,6 @@ def _git_env(token, url=None):
     return _auth_env(env, url, header)
 
 
-def _git_quiet(cmd, env):
-    """Run one git command, capturing its output."""
-    return subprocess.run(cmd, capture_output=True, text=True, env=env)
-
-
 def read_git(url, token, run):
     """run(env) for one read of `url`, retried once without the header.
 
@@ -855,8 +862,8 @@ def ls_remote(repo, token):
     (git does not echo headers), and it is hidden in it all the same.
     """
     url = vendor_git_url(repo)
-    result = read_git(url, token, lambda env: _git_quiet(
-        ["git", "ls-remote", "--tags", url], env))
+    result = read_git(url, token, lambda env: common.git(
+        "ls-remote", "--tags", url, env=env))
     if result.returncode != 0:
         return None, hide(result.stderr, token).strip()
     return _parse_ls_remote(result.stdout), None
@@ -870,12 +877,12 @@ def _fetch_commit(url, commit, checkout, token):
     installed commit is the override named, whether its ref is a branch, a tag or a sha.
     """
     def run(env):
-        for cmd in (["git", "init", "-q", checkout],
-                    ["git", "-C", checkout, "fetch", "--depth", "1",
-                     "--quiet", url, commit],
-                    ["git", "-C", checkout, "-c", "advice.detachedHead=false",
+        for cmd in (["init", "-q", checkout],
+                    ["-C", checkout, "fetch", "--depth", "1", "--quiet", url,
+                     commit],
+                    ["-C", checkout, "-c", "advice.detachedHead=false",
                      "checkout", "-q", "FETCH_HEAD"]):
-            result = _git_quiet(cmd, env)
+            result = common.git(*cmd, env=env)
             if result.returncode != 0:
                 return result
         return result
@@ -890,9 +897,9 @@ def fetch_at(url, tag, checkout, token, commit=None):
     """
     if commit:
         return _fetch_commit(url, commit, checkout, token)
-    return read_git(url, token, lambda env: _git_quiet(
-        ["git", "clone", "--depth", "1", "--branch", tag, "--quiet",
-         "-c", "advice.detachedHead=false", url, checkout], env))
+    return read_git(url, token, lambda env: common.git(
+        "clone", "--depth", "1", "--branch", tag, "--quiet",
+        "-c", "advice.detachedHead=false", url, checkout, env=env))
 
 
 # ── Version numbers ───────────────────────────────────────────────────────
@@ -902,7 +909,7 @@ def fetch_at(url, tag, checkout, token, commit=None):
 def _parse_version(text):
     """Return a version's numeric parts as a tuple, or None if not a version."""
     parts = text.split(".")
-    if not parts or not all(p.isdigit() for p in parts):
+    if not all(p.isdecimal() for p in parts):   # what int() takes
         return None
     return tuple(int(p) for p in parts)
 
@@ -1023,28 +1030,27 @@ def read_labels(url, token):
         return _LABELS_READ[url], None
     scratch = tempfile.mkdtemp(prefix="gv-labels-")
     try:
-        _git_quiet(["git", "init", "-q", scratch], _git_env(token, url))
-        fetched = read_git(url, token, lambda env: _git_quiet(
-            ["git", "-C", scratch, "fetch", "--depth", "1", "--quiet", url,
-             "HEAD"], env))
+        common.git("init", "-q", scratch, env=_git_env(token, url))
+        fetched = read_git(url, token, lambda env: common.git(
+            "-C", scratch, "fetch", "--depth", "1", "--quiet", url, "HEAD",
+            env=env))
         env = _git_env(token, url)
         if fetched.returncode != 0:
-            head = read_git(url, token, lambda env: _git_quiet(
-                ["git", "ls-remote", url, "HEAD"], env))
+            head = read_git(url, token, lambda env: common.git(
+                "ls-remote", url, "HEAD", env=env))
             if head.returncode != 0 or head.stdout.strip():
                 return None, hide(
                     f"cannot fetch the default branch of {url}: "
                     f"{fetched.stderr.strip()}", token)
             labels = {}  # no default branch, so no labels file
         else:
-            listed = _git_quiet(["git", "-C", scratch, "ls-tree",
-                                 "--name-only", "FETCH_HEAD", "--",
-                                 LABELS_FILE], env)
+            listed = common.git("-C", scratch, "ls-tree", "--name-only",
+                                "FETCH_HEAD", "--", LABELS_FILE, env=env)
             if LABELS_FILE not in listed.stdout.split():
                 labels = {}
             else:
-                shown = _git_quiet(["git", "-C", scratch, "show",
-                                    f"FETCH_HEAD:{LABELS_FILE}"], env)
+                shown = common.git("-C", scratch, "show",
+                                   f"FETCH_HEAD:{LABELS_FILE}", env=env)
                 labels, why = parse_labels(shown.stdout)
                 if labels is None:
                     return None, why
@@ -1191,9 +1197,9 @@ def resolve_override_ref(url, ref, token):
                               f"{fetched.stderr.strip()}", token)
         sha = ref
     else:
-        listed = read_git(url, token, lambda env: _git_quiet(
-            ["git", "ls-remote", url, f"refs/tags/{ref}",
-             f"refs/tags/{ref}^{{}}", f"refs/heads/{ref}"], env))
+        listed = read_git(url, token, lambda env: common.git(
+            "ls-remote", url, f"refs/tags/{ref}", f"refs/tags/{ref}^{{}}",
+            f"refs/heads/{ref}", env=env))
         if listed.returncode != 0:
             return None, hide(f"cannot list the refs of {url}: "
                               f"{listed.stderr.strip()}", token)
@@ -1708,22 +1714,6 @@ def recorded_version(resolved):
     return resolved.override or resolved.version
 
 
-def pick_version(tags, requested_version, prefix=""):
-    """Resolve a requested version against tag -> commit, labels aside.
-
-    Returns (Resolved, None) or (None, reason): choose_version with no
-    labels. `latest` (or empty) is the highest version tag by numeric
-    order; an explicit version X is tag `<prefix>vX` if it exists, else
-    `<prefix>X`. validate resolves with it.
-    """
-    choice = choose_version(tags, {}, requested_version, prefix)
-    if choice.problem == "no-tag":
-        return None, f"no tag for {requested_version}"
-    if choice.problem:
-        return None, "no version tags found"
-    return Resolved(choice.version, choice.tag, choice.commit), None
-
-
 def _labelled(vendor_name, repo, requested_version, choice, token,
               allow_labelled, prefix=""):
     """A version a label rules out: refuse it, or with --allow-labelled
@@ -1879,7 +1869,7 @@ def package_names(tags):
     names = set()
     for tag in tags:
         name, sep, rest = tag.partition("/")
-        if (sep and PACKAGE_NAME_RE.match(name)
+        if (sep and PACKAGE_NAME_RE.fullmatch(name)
                 and version_tags({rest: ""}) != {}):
             names.add(name)
     return sorted(names)
@@ -2052,7 +2042,7 @@ def destination_problem(path, vendor, allowed):
     top = path.split("/")[0].lower()
     if top in (".git", ".vendored"):
         return f"under {top}/ a vendor has only .vendored/pkg/{vendor}/"
-    if matches_any_pattern(path, allowed):
+    if matches_any(allowed, path):
         return None
     return f"it is neither under .vendored/pkg/{vendor}/ nor in `allowed`"
 
@@ -2158,20 +2148,16 @@ def read_vendor(checkout, repo, package, vendor, token):
 
 
 # ── Path patterns ─────────────────────────────────────────────────────────
-
-def matches_any_pattern(path, patterns):
-    """True when the whole path matches one of the patterns (`protected`,
-    `allowed`, `paths`, a manifest's paths). There is no fallback to the
-    file's basename."""
-    return any(compile_pattern(p).match(path) for p in patterns)
-
+#
+# `protected`, `allowed`, `paths` and a manifest's paths match a whole path:
+# there is no fallback to the file's basename.
 
 def pattern_within(pattern, patterns):
     """Whether one of `patterns` covers `pattern`: it is one of them, or they
     match it with each wildcard standing for names nobody writes out."""
     sample = pattern.replace("**", "\0\0/\0\0").replace("*", "\0\0")
-    return pattern in patterns or matches_any_pattern(
-        sample.replace("?", "\0"), patterns)
+    return pattern in patterns or matches_any(
+        patterns, sample.replace("?", "\0"))
 
 
 # ── Generated files ───────────────────────────────────────────────────────
@@ -2326,8 +2312,8 @@ def generated(vendor, generates, allowed, changes):
                          else _entry(path)):
                 made[path] = entry
         outside = [path for path, entry in made.items()
-                   if not (matches_any_pattern(path, paths)
-                           and matches_any_pattern(path, allowed))
+                   if not (matches_any(paths, path)
+                           and matches_any(allowed, path))
                    or destination_problem(path, vendor, allowed)
                    or (entry and isinstance(entry[0], str))]
         if outside:
@@ -2748,8 +2734,7 @@ def output_result(result):
     print(f"new_version={result['new_version']}")
     print(f"changed={str(result['changed']).lower()}")
 
-    config = load_config()
-    install_branch = install_branch_for(result, config.get("vendors", {}))
+    install_branch = install_branch_for(result, registered_vendors())
 
     give_output({
         "vendor": result["vendor"],
@@ -2819,8 +2804,7 @@ def _pr_metadata(results):
     if not changed:
         return None
 
-    config = load_config()
-    vendors = config.get("vendors", {})
+    vendors = registered_vendors()
     automerge, automerge_line = _automerge_decision(changed, vendors)
 
     if len(results) == 1:
@@ -3194,8 +3178,7 @@ def run(args):
         request_host()
         base = starting_branch()
 
-    config = load_config()
-    vendors = config["vendors"]
+    vendors = registered_vendors()
 
     registered_name = None
     repo, package = parse_address(args.target)

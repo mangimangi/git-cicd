@@ -84,17 +84,21 @@ ConfigError = common.ConfigError
 UsageError = common.UsageError
 git = common.git
 repo_root = common.repo_root
-_norm = common.norm
-_is_str_list = common.is_str_list
-_check_relpath = common.check_relpath
-_git_out = common.git_out
+norm = common.norm
+is_str_list = common.is_str_list
+check_relpath = common.check_relpath
+git_out = common.git_out
 remote_location = common.remote_location
 shown_url = common.shown_url
 token_git_env = common.token_git_env
 token_forms = common.token_forms
 redact = common.redact
-_is_count = common.is_count
-compile_pattern = common.compile_pattern
+is_count = common.is_count
+matches = common.matches
+matches_any = common.matches_any
+md_cell = common.md_cell
+md_code = common.md_code
+md_table = common.md_table
 HelpFormatter = common.HelpFormatter
 command_helps = common.command_helps
 help_epilog = common.help_epilog
@@ -131,10 +135,10 @@ INCLUDED_FILE_FIELDS = ("source", "jobs")
 MANUAL_ROLE_ENV = "CICD_ACTOR_ROLE"
 MANUAL_ACTOR_ENV = "CICD_ACTOR"
 # A name shown as given in a refusal; anything else is shown quoted.
-ACTOR_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*(\[bot\])?$")
+ACTOR_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*(\[bot\])?")
 # The repository name a config may set (`repository`), and an included file's
 # `source`: characters that are safe in a row and that hosts allow in a name.
-REPOSITORY_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+REPOSITORY_RE = re.compile(r"[A-Za-z0-9._-]+")
 JOB_FIELDS = ("name", "on", "branches", "paths", "setup", "steps", "cron", "manual",
               "blocking", "inputs", "secrets", "secrets_optional_locally",
               "permissions", "local")
@@ -145,9 +149,9 @@ JOB_FIELDS = ("name", "on", "branches", "paths", "setup", "steps", "cron", "manu
 DECLARABLE_SECRETS = ("CICD_WRITE_TOKEN", "CICD_READ_TOKEN")
 INPUT_FIELDS = ("description", "required", "default", "choices")
 
-JOB_NAME_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+JOB_NAME_RE = re.compile(r"[A-Za-z0-9_-]+")
 # A declared input's name.
-INPUT_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+INPUT_NAME_RE = re.compile(r"[a-z][a-z0-9_]*")
 # Every declared input reaches a script as CICD_INPUT_<NAME upper-cased>.
 INPUT_ENV_PREFIX = "CICD_INPUT_"
 # The values of a manual run: the job's manual workflow's form as one JSON
@@ -366,23 +370,12 @@ def hide(text, *tokens):
     return redact(text, hidden_forms(None, *tokens))
 
 
-# ── Patterns ────────────────────────────────────────────────────────────────
-
-def match(pattern, path):
-    """True when path matches the glob pattern as a whole."""
-    return compile_pattern(pattern).match(path) is not None
-
-
-def match_any(patterns, path):
-    return any(match(p, path) for p in patterns)
-
-
 # ── Config ──────────────────────────────────────────────────────────────────
 
-def _check_file(root, path, where):
+def _check_executable(root, path, where):
     """Errors for a setup or step file: a repository path to an executable
     regular file, relative, without `..` segments."""
-    errors = _check_relpath(path, where)
+    errors = check_relpath(path, where)
     if errors:
         return errors
     full = os.path.join(root, path)
@@ -393,21 +386,27 @@ def _check_file(root, path, where):
     return []
 
 
+def _empty_pattern(patterns, where):
+    """The error of a list of patterns that holds an empty one: it matches
+    nothing, so it is a slip, never meant."""
+    return [f"{where} contains an empty pattern"] if "" in patterns else []
+
+
 def _validate_step(root, step, where):
     if isinstance(step, str):
         if step.strip() != step or any(ch.isspace() for ch in step):
             return [f"{where}: {step!r} contains whitespace; a step is a file "
                     "plus fixed arguments, never a shell command line - use "
                     "the array form [\"file\", \"arg\", ...]"]
-        return _check_file(root, step, where)
+        return _check_executable(root, step, where)
     if isinstance(step, list):
         if not step:
             return [f"{where}: empty array; a step is a file plus fixed "
                     "arguments"]
-        if not _is_str_list(step):
+        if not is_str_list(step):
             return [f"{where}: every element of an array step must be a "
                     "string"]
-        return _check_file(root, step[0], where)
+        return _check_executable(root, step[0], where)
     return [f"{where}: a step must be a file (string) or an array of a file "
             "and fixed arguments"]
 
@@ -424,7 +423,7 @@ def _validate_inputs(prefix, inputs):
     for name, decl in inputs.items():
         where = f"{prefix}: input {name}"
         before = len(errors)
-        if not INPUT_NAME_RE.match(name):
+        if not INPUT_NAME_RE.fullmatch(name):
             errors.append(f"{where}: invalid input name (lowercase letters, "
                           "digits and _, starting with a letter)")
         if not isinstance(decl, dict):
@@ -454,7 +453,7 @@ def _validate_inputs(prefix, inputs):
             if not isinstance(choices, list) or not choices:
                 errors.append(f"{where}: choices must be a non-empty array "
                               "of strings")
-            elif not _is_str_list(choices):
+            elif not is_str_list(choices):
                 errors.append(f"{where}: every choice must be a string")
             else:
                 for dupe in sorted({c for c in choices
@@ -472,10 +471,6 @@ def _validate_inputs(prefix, inputs):
                 "choices": list(choices) if choices is not None else None,
             }
     return errors, normalized
-
-
-def input_env_name(name):
-    return INPUT_ENV_PREFIX + name.upper()
 
 
 def parse_manual_form(text):
@@ -554,16 +549,18 @@ def _validate_setup(root, setup, where):
     if any(ch.isspace() for ch in setup):
         return [f"{where} {setup!r} contains whitespace; setup is one file, "
                 "never a shell command line"]
-    return _check_file(root, setup, where)
+    return _check_executable(root, setup, where)
 
 
-def _validate_job(root, name, job, missing_cron_hint=""):
+def _validate_job(root, name, job, missing_cron_hint="", whose_on="on",
+                  never_hint="name a trigger in on or leave manual out"):
     """Return (errors, normalized job). `missing_cron_hint` ends the error
-    of a job whose on contains cron with no cron expression (an included
-    job says where to give one)."""
+    of a job whose on contains cron with no cron expression, and `whose_on`
+    and `never_hint` word the one of a job nothing can start (an included job
+    says where to give either)."""
     errors = []
     prefix = f"job {name}"
-    if not JOB_NAME_RE.match(name):
+    if not JOB_NAME_RE.fullmatch(name):
         errors.append(f"{prefix}: invalid job name (letters, digits, - and _ "
                       "only)")
     if not isinstance(job, dict):
@@ -593,7 +590,7 @@ def _validate_job(root, name, job, missing_cron_hint=""):
 
     # on
     on = job.get("on", [])
-    if not _is_str_list(on):
+    if not is_str_list(on):
         errors.append(f"{prefix}: on must be an array of triggers "
                       f"({', '.join(TRIGGERS)})")
         on = []
@@ -612,15 +609,14 @@ def _validate_job(root, name, job, missing_cron_hint=""):
     if "branches" not in job:
         errors.append(f"{prefix}: missing required field branches")
         branches = []
-    elif not _is_str_list(branches):
+    elif not is_str_list(branches):
         errors.append(f"{prefix}: branches must be an array of strings")
         branches = []
     elif not branches:
         errors.append(f"{prefix}: missing required field branches (the list "
                       "is empty)")
-    elif any(b == "" for b in branches):
-        errors.append(f"{prefix}: branches contains an empty pattern")
     else:
+        errors += _empty_pattern(branches, f"{prefix}: branches")
         errors.extend(runner_adapter()["check_field"](
             "branches", job, prefix, on)[0])
 
@@ -647,9 +643,10 @@ def _validate_job(root, name, job, missing_cron_hint=""):
 
     # paths
     paths = job.get("paths")
-    if "paths" in job and not _is_str_list(paths):
+    if "paths" in job and not is_str_list(paths):
         errors.append(f"{prefix}: paths must be an array of strings")
         paths = None
+    errors += _empty_pattern(paths or [], f"{prefix}: paths")
 
     # setup
     setup = job.get("setup")
@@ -680,7 +677,7 @@ def _validate_job(root, name, job, missing_cron_hint=""):
     # secrets
     secrets = job.get("secrets", [])
     if "secrets" in job:
-        if not _is_str_list(secrets):
+        if not is_str_list(secrets):
             errors.append(f"{prefix}: secrets must be an array of secret "
                           f"names ({', '.join(DECLARABLE_SECRETS)})")
             secrets = []
@@ -696,7 +693,7 @@ def _validate_job(root, name, job, missing_cron_hint=""):
 
     # secrets_optional_locally: read by a local check only
     optional = job.get("secrets_optional_locally", [])
-    if not _is_str_list(optional):
+    if not is_str_list(optional):
         errors.append(f"{prefix}: secrets_optional_locally must be an array "
                       "of names from the job's secrets")
         optional = []
@@ -718,6 +715,11 @@ def _validate_job(root, name, job, missing_cron_hint=""):
     for flag in ("manual", "blocking", "local"):
         if flag in job and not isinstance(job[flag], bool):
             errors.append(f"{prefix}: {flag} must be a boolean")
+    # `local` does not help such a job: a local check runs `open` jobs only
+    if job.get("on", []) == [] and job.get("manual") is False:
+        errors.append(f"{prefix}: {whose_on} is empty and the job allows no "
+                      "manual run (manual: false), so it could never run; "
+                      f"{never_hint}")
 
     normalized = {
         "name": name,
@@ -791,7 +793,7 @@ def _validate_limit(root, prefix, value):
             errors.append(f"{prefix}: unknown field {key} in the limit "
                           f"(allowed: {', '.join(INCLUDE_LIMIT_FIELDS)})")
     secrets = value.get("secrets", [])
-    if (not _is_str_list(secrets)
+    if (not is_str_list(secrets)
             or any(s not in DECLARABLE_SECRETS for s in secrets)
             or len(set(secrets)) != len(secrets)):
         errors.append(f"{prefix}: the limit's secrets must be an array of "
@@ -802,7 +804,7 @@ def _validate_limit(root, prefix, value):
         "permissions", value, f"{prefix}: the limit", ())
     errors.extend(permission_errors)
     on = value.get("on")
-    if "on" in value and (not _is_str_list(on)
+    if "on" in value and (not is_str_list(on)
                           or any(t not in TRIGGERS for t in on)
                           or len(set(on)) != len(on)):
         errors.append(f"{prefix}: the limit's on must be an array of "
@@ -816,12 +818,12 @@ def _validate_limit(root, prefix, value):
                       "cron expression (five space-separated fields)")
         cron = None
     branches = value.get("branches")
-    if "branches" in value and not (_is_str_list(branches) and branches):
+    if "branches" in value and not (is_str_list(branches) and branches):
         errors.append(f"{prefix}: the limit's branches must be a non-empty "
                       "array of patterns")
         branches = None
     paths = value.get("paths")
-    if "paths" in value and not (_is_str_list(paths) and paths
+    if "paths" in value and not (is_str_list(paths) and paths
                                  and all(paths)):
         errors.append(f"{prefix}: the limit's paths must be a non-empty "
                       "array of patterns")
@@ -914,7 +916,7 @@ def _read_included(root, path, where):
                       f"({shape})")
     source = data.get("source")
     if "source" in data and not (
-            isinstance(source, str) and REPOSITORY_RE.match(source)
+            isinstance(source, str) and REPOSITORY_RE.fullmatch(source)
             and source not in (".", "..")):
         errors.append(f"{where}: source must be a name (letters, digits, "
                       "., - and _; for example git-semver), as the rows of "
@@ -953,7 +955,7 @@ def _validate_includes(value, root, config_where, own_names):
             errors.append(f"{where}: path must be a non-empty string (a "
                           "file in the repository, relative to its root)")
             continue
-        path_errors = _check_relpath(path, where)
+        path_errors = check_relpath(path, where)
         raw = line.get("jobs")
         if not isinstance(raw, dict) or not raw:
             errors.extend(path_errors)
@@ -963,7 +965,7 @@ def _validate_includes(value, root, config_where, own_names):
         limits = {}
         for name, limit_value in raw.items():
             job_where = f"{where}: job {name}"
-            if not JOB_NAME_RE.match(name):
+            if not JOB_NAME_RE.fullmatch(name):
                 errors.append(f"{job_where}: invalid job name (letters, "
                               "digits, - and _ only)")
                 continue
@@ -985,7 +987,7 @@ def _validate_includes(value, root, config_where, own_names):
         if path_errors:
             errors.extend(path_errors)
             continue
-        paths.append(_norm(path))
+        paths.append(norm(path))
         file_errors, file_jobs, source = _read_included(root, path, where)
         if file_errors:
             errors.extend(file_errors)
@@ -998,17 +1000,16 @@ def _validate_includes(value, root, config_where, own_names):
                 continue
             job_errors, normalized = _validate_job(
                 root, name, _overlay_limit(file_jobs[name], limit),
-                "; give cron in the include line's limit")
+                "; give cron in the include line's limit",
+                "the limit's on" if limit["on"] == [] else "its on",
+                "keep one of its triggers" if limit["on"] == []
+                else "name one in the include line's limit")
             errors.extend(f"{where}: {e}" for e in job_errors)
             if normalized is None:
                 continue
             errors.extend(_limit_errors(job_where, normalized, limit))
-            if limit["on"] == [] and not normalized["manual"]:
-                errors.append(f"{job_where}: the limit's on is empty and the "
-                              "job allows no manual run (manual: false), so "
-                              "it could never run; keep one of its triggers")
             normalized["source"] = source
-            normalized["included_from"] = _norm(path)
+            normalized["included_from"] = norm(path)
             normalized["added_setup"] = limit["setup"]
             jobs[name] = normalized
     return errors, jobs, paths
@@ -1040,10 +1041,11 @@ def validate_config(data, root, path=None):
                 jobs[name] = normalized
 
     needs_nothing = data.get("needs_nothing", [])
-    if not _is_str_list(needs_nothing):
+    if not is_str_list(needs_nothing):
         errors.append("config: needs_nothing must be an array of path "
                       "patterns")
         needs_nothing = []
+    errors += _empty_pattern(needs_nothing, "config: needs_nothing")
 
     max_parallel = data.get("max_parallel", DEFAULT_MAX_PARALLEL)
     if (not isinstance(max_parallel, int) or isinstance(max_parallel, bool)
@@ -1057,7 +1059,7 @@ def validate_config(data, root, path=None):
 
     repository = data.get("repository")
     if "repository" in data and not (
-            isinstance(repository, str) and REPOSITORY_RE.match(repository)
+            isinstance(repository, str) and REPOSITORY_RE.fullmatch(repository)
             and repository not in (".", "..")):
         errors.append("config: repository must be the repository's name "
                       "(letters, digits, ., - and _; for example git-cicd), "
@@ -1075,7 +1077,7 @@ def validate_config(data, root, path=None):
 
     includes = []
     if "include" in data:
-        config_where = CONFIG_PATH if path is None else _norm(
+        config_where = CONFIG_PATH if path is None else norm(
             os.path.relpath(os.path.abspath(path), os.path.abspath(root)))
         own_names = set(raw_jobs) if isinstance(raw_jobs, dict) else set()
         include_errors, included, includes = _validate_includes(
@@ -1104,16 +1106,7 @@ def validate_config(data, root, path=None):
 def load_config(root, path=None):
     """Read and validate the config. Raise ConfigError on any problem."""
     path = path or os.path.join(root, CONFIG_PATH)
-    try:
-        with open(path, encoding="utf-8") as f:
-            text = f.read()
-    except OSError as e:
-        raise ConfigError([f"config: cannot read {path}: {e.strerror}"])
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError as e:
-        raise ConfigError([f"config: {path} is not valid JSON: {e}"])
-    config = validate_config(data, root, path)
+    config = validate_config(common.read_config(path), root, path)
     config["path"] = path
     return config
 
@@ -1188,15 +1181,15 @@ def contradictions(config, files):
     """One error per job whose paths match a file needs_nothing matches too:
     one list says the job reads it, the other that no job does. It names the
     patterns of each list that match such a file, and the files."""
-    nothing = [f for f in files if match_any(config["needs_nothing"], f)]
+    nothing = [f for f in files if matches_any(config["needs_nothing"], f)]
     errors = []
     for name, job in config["jobs"].items():
-        both = [f for f in nothing if match_any(job["paths"] or [], f)]
+        both = [f for f in nothing if matches_any(job["paths"] or [], f)]
         if not both:
             continue
         ours, theirs = (
             ", ".join(json.dumps(p, ensure_ascii=False) for p in patterns
-                      if any(match(p, f) for f in both))
+                      if any(matches(p, f) for f in both))
             for patterns in (config["needs_nothing"], job["paths"]))
         included = job.get("included_from")
         errors.append(
@@ -1207,30 +1200,32 @@ def contradictions(config, files):
     return errors
 
 
-def untracked_setups(config, files):
-    """One error per setup script an include line adds that is not among the
-    tracked `files`: a run would not have it."""
-    return [f"job {name}: the setup {job['added_setup']} its include line "
-            "adds is not tracked by git (git add it)"
-            for name, job in config["jobs"].items() if job["added_setup"]
-            and _norm(job["added_setup"]) not in files]
-
-
 # The setup scripts of a job, in the order they run: its own, then the one the
 # include line it is taken with adds.
 SETUPS = ("setup", "added_setup")
 
 
+def untracked_setups(config, files):
+    """One error per setup script that is not among the tracked `files`, a
+    job's own or the one its include line adds: a run would not have it."""
+    said = {"setup": "its setup {}", "added_setup":
+            "the setup {} its include line adds"}
+    return [f"job {name}: {said[key].format(job[key])} is not tracked by git "
+            "(git add it)"
+            for name, job in config["jobs"].items() for key in SETUPS
+            if job[key] and norm(job[key]) not in files]
+
+
 def job_scripts(job):
     """The files one job names: its setup and step files."""
-    return {_norm(path) for path in (*(step[0] for step in job["steps"]),
+    return {norm(path) for path in (*(step[0] for step in job["steps"]),
                                      *(job[key] for key in SETUPS)) if path}
 
 
 def config_relpath(config, root):
     path = config.get("path") or os.path.join(root, CONFIG_PATH)
     rel = os.path.relpath(os.path.abspath(path), os.path.abspath(root))
-    return _norm(rel)
+    return norm(rel)
 
 
 def counted(n, one, many):
@@ -1256,7 +1251,7 @@ def manual_refusal(config, name, target):
                 f"{', '.join(config['jobs']) or 'none'})")
     if not job["manual"]:
         return f'job {name} cannot be run by hand ("manual": false)'
-    if not match_any(job["branches"], target or ""):
+    if not matches_any(job["branches"], target or ""):
         return (f"branch {target} does not match the branches of job {name} "
                 f"({', '.join(job['branches'])})")
     return None
@@ -1266,7 +1261,7 @@ def _actor_label(actor):
     """The person who started a run, as a refusal names them."""
     if not actor:
         return "the person who started the run"
-    if ACTOR_NAME_RE.match(actor):
+    if ACTOR_NAME_RE.fullmatch(actor):
         return actor
     return repr(actor)
 
@@ -1394,12 +1389,12 @@ class Run:
 
     def changed(self, paths):
         """The changed files that are one of `paths`."""
-        return [f for f in self.files or [] if _norm(f) in paths]
+        return [f for f in self.files or [] if norm(f) in paths]
 
     def relevant(self):
         """The changed files outside needs_nothing."""
         return [f for f in self.files or []
-                if not match_any(self.needs_nothing, f)]
+                if not matches_any(self.needs_nothing, f)]
 
 
 def rule_other_trigger(run, job):
@@ -1412,7 +1407,7 @@ def rule_other_trigger(run, job):
 def rule_other_branch(run, job):
     """**Not needed** when none of its `branches` matches the branch the
     change goes into. `check --any-target` leaves this rule out."""
-    if not run.any_target and not match_any(job["branches"],
+    if not run.any_target and not matches_any(job["branches"],
                                             run.target or ""):
         return False, f"target {run.target} does not match branches"
 
@@ -1462,11 +1457,11 @@ def rule_file_in_no_paths(run, job):
 def rule_paths_match(run, job):
     """**Needed** when a changed file matches its `paths`, also a file that
     `needs_nothing` matches: the job's `paths` win, and the reason says so."""
-    hits = [f for f in run.files if match_any(job["paths"] or [], f)]
+    hits = [f for f in run.files if matches_any(job["paths"] or [], f)]
     if hits:
         reason = counted(len(hits), "changed file matches paths",
                          "changed files match paths")
-        both = sum(match_any(run.needs_nothing, f) for f in hits)
+        both = sum(matches_any(run.needs_nothing, f) for f in hits)
         if both:
             reason += (" and" if both == len(hits)
                        else f", {both} of them") + (
@@ -1593,7 +1588,7 @@ def decide(config, root, trigger, target, source, base, head, files=None,
               diff_error=diff_error, needs_nothing=config["needs_nothing"],
               config_paths={config_relpath(config, root), CONFIG_PATH})
     run.uncovered = [f for f in run.relevant()
-                     if not any(match_any(p, f) for p in covering)]
+                     if not any(matches_any(p, f) for p in covering)]
     decision = {
         "trigger": trigger,
         "target": target,
@@ -1823,7 +1818,7 @@ def script_env(job_name, facts, changed_files_path, inputs=None,
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(INPUT_ENV_PREFIX) and k not in dropped}
     for key, value in (inputs or {}).items():
-        env[input_env_name(key)] = value
+        env[INPUT_ENV_PREFIX + key.upper()] = value
     env.update({
         "CICD_TRIGGER": facts["trigger"],
         "CICD_JOB": job_name,
@@ -2149,20 +2144,20 @@ def run_jobs(config, root, decision, results_dir, setup=False,
 
 # ── Workflow ────────────────────────────────────────────────────────────────
 
-TOOL_PATH_RE = re.compile(r"^[A-Za-z0-9._/-]+$")
+TOOL_PATH_RE = re.compile(r"[A-Za-z0-9._/-]+")
 
 
 def tool_path(root):
     """The running script's path relative to the repository root: where the
     tool is installed, never something the config decides."""
     here = os.path.realpath(os.path.abspath(__file__))
-    rel = _norm(os.path.relpath(here, os.path.realpath(root)))
+    rel = norm(os.path.relpath(here, os.path.realpath(root)))
     if rel.startswith("../") or rel == "..":
         raise UsageError(f"git-cicd runs from {here}, outside the repository "
                          f"{root}; the generated workflow needs the tool "
                          "inside the repository (install it, or run the "
                          "installed copy)")
-    if not TOOL_PATH_RE.match(rel):
+    if not TOOL_PATH_RE.fullmatch(rel):
         raise UsageError(f"the tool path {rel!r} contains characters the "
                          "generated workflow does not accept")
     return rel
@@ -2267,11 +2262,6 @@ def verify_workflow(config, root, tool=None):
 
 # ── Report ──────────────────────────────────────────────────────────────────
 
-def load_results(directory):
-    """Every run-job result JSON under directory (any nesting), by job."""
-    return {r["job"]: r for r in load_result_list(directory)}
-
-
 def load_result_list(directory):
     """Every run-job result JSON under directory (any nesting), in order (a
     cron run has one per job and branch)."""
@@ -2299,10 +2289,6 @@ def _secs(value):
     return f"{value:.1f}s" if isinstance(value, (int, float)) else "-"
 
 
-def _exit_text(code, error):
-    return f"error: {error}" if error else f"exit {code}"
-
-
 SEMVER_CONFIG_PATH = ".vendored/configs/git-semver.json"
 VENDOR_PKG_PREFIX = ".vendored/pkg/"
 VENDOR_VERSION_PATH = ".vendored/manifests/{vendor}.version"
@@ -2317,7 +2303,7 @@ def repo_identity(root, config=None):
     run-job and the report agree."""
     if config and config.get("repository"):
         return config["repository"], "the config's repository"
-    url = _git_out(root, "config", "--get", "remote.origin.url")
+    url = git_out(root, "config", "--get", "remote.origin.url")
     if url:
         name = re.split(r"[/:]", url.rstrip("/"))[-1]
         if name.endswith(".git"):
@@ -2351,19 +2337,17 @@ def _committed_repo(config, text, repo, job=None):
 
 
 def _read_version(root, rel):
-    """The first line of a version file, or None when there is none. A
-    version is read, never guessed."""
+    """What a version file says, or None when that is not one printable line.
+    A version is read, never guessed."""
     if not isinstance(rel, str) or not rel or os.path.isabs(rel) \
             or ".." in rel.replace("\\", "/").split("/"):
         return None
     try:
         with open(os.path.join(root, rel), encoding="utf-8") as f:
-            line = f.readline().strip()
+            line, one = common.version_text(f.read())
     except (OSError, ValueError):
         return None
-    if not line or not all(ch.isprintable() for ch in line):
-        return None
-    return line
+    return line if one and line.isprintable() else None
 
 
 def repo_version_file(root):
@@ -2384,7 +2368,7 @@ def step_owner(root, path, repo):
     """(owner, version or None) of a setup or step file: the vendor for a
     file under .vendored/pkg/<vendor>/ with the version from its manifest,
     otherwise the repository with the version from its version file."""
-    rel = _norm(path or "")
+    rel = norm(path or "")
     if rel.startswith(VENDOR_PKG_PREFIX):
         vendor = rel[len(VENDOR_PKG_PREFIX):].split("/", 1)[0]
         if vendor:
@@ -2407,7 +2391,7 @@ def step_name(title, owner, version, job, path):
     """A step's report line: `<name> / <owner>@<version>:<job>:<step>`, the
     step being its file name; without `@<version>` when there is none."""
     at = f"@{version}" if version else ""
-    return f"{title} / {owner}{at}:{job}:{os.path.basename(_norm(path))}"
+    return f"{title} / {owner}{at}:{job}:{os.path.basename(norm(path))}"
 
 
 def _child_result(code, error):
@@ -2425,7 +2409,7 @@ def short_head(root, head):
     if root is not None:
         sha = resolve_commit(root, str(head))
         if sha:
-            return _git_out(root, "rev-parse", "--short", sha) or sha[:7]
+            return git_out(root, "rev-parse", "--short", sha) or sha[:7]
     head = str(head)
     if re.fullmatch(r"[0-9a-f]{7,40}", head):
         return head[:7]
@@ -2512,8 +2496,9 @@ def job_rows(config, decision, results, root=None, repo=None):
                         else str(r.get("error"))))
                 else:
                     row.update(state=FAILED, detail=(
-                        f"step {r.get('failed_step')}, "
-                        + _exit_text(r.get("exit_code"), r.get("error"))))
+                        f"step {r.get('failed_step')}, " + (
+                            f"error: {r['error']}" if r.get("error")
+                            else f"exit {r.get('exit_code')}")))
                 if (row["state"] in (FAILED, COULD_NOT_RUN) and absent
                         and not r.get("optional_locally")):
                     # The failure names the secrets that were not set: a
@@ -2625,20 +2610,6 @@ def format_report(rows, verdict, workflow_text, setup_note=False,
     return "\n".join(lines) + "\n"
 
 
-def _md(text):
-    return str(text).replace("|", "\\|").replace("\n", " ")
-
-
-def _md_code(text):
-    """Text as inline code, shown literally whatever it holds."""
-    text = _md(text)
-    fence = "`"
-    while fence in text:
-        fence += "`"
-    pad = " " if text.startswith("`") or text.endswith("`") else ""
-    return f"{fence}{pad}{text}{pad}{fence}"
-
-
 RUNNER_TEXT = {"decide": "Checks / git-cicd:run",
                "own": "its own runner job"}
 
@@ -2659,8 +2630,8 @@ def format_markdown(rows, verdict, workflow_text, setup_note=False,
     its output that carry the failure and its last lines. It is written to the
     run's page, not printed, so it is without a token here."""
     word = verdict.split(" ", 1)[0]
-    lines = [f"## {VERDICT_STATUS}: {word}", "", f"**{_md(verdict)}**", "",
-             _md(header), "",
+    lines = [f"## {VERDICT_STATUS}: {word}", "", f"**{md_cell(verdict)}**", "",
+             md_cell(header), "",
              "| Job | State | Time | Ran in | Detail |",
              "|---|---|---|---|---|"]
     for r in rows:
@@ -2668,29 +2639,29 @@ def format_markdown(rows, verdict, workflow_text, setup_note=False,
         time_text = _secs(r["seconds"]) if r["seconds"] is not None else ""
         runner = r.get("runner")
         ran = "" if r["state"] in (NOT_NEEDED, NOT_RUN_LOCALLY) else \
-            RUNNER_TEXT.get(runner, _md_code(runner) if runner else "")
-        lines.append(f"| {_md_code(r['display'])} | {_md(state)} | "
-                     f"{time_text} | {ran} | {_md(r['detail'])} |")
+            RUNNER_TEXT.get(runner, md_code(runner) if runner else "")
+        lines.append(f"| {md_code(r['display'])} | {md_cell(state)} | "
+                     f"{time_text} | {ran} | {md_cell(r['detail'])} |")
         for label, seconds, result in r["children"]:
-            lines.append(f"| &nbsp;&nbsp;↳ {_md_code(label)} | {_md(result)} "
+            lines.append(f"| &nbsp;&nbsp;↳ {md_code(label)} | {md_cell(result)} "
                          f"| {_secs(seconds)} | | |")
         if setup_note and r["setup_skipped"]:
             lines.append("| &nbsp;&nbsp;↳ setup | skipped | | | pass --setup "
                          "to run it |")
         for note in r.get("notes", ()):
-            lines.append(f"| &nbsp;&nbsp;↳ secrets | {_md(note)} | | | |")
+            lines.append(f"| &nbsp;&nbsp;↳ secrets | {md_cell(note)} | | | |")
     if notes:
         lines.append("")
-        lines += [f"- {_md(note)}" for note in notes]
+        lines += [f"- {md_cell(note)}" for note in notes]
     for r in rows:
         if r["state"] in (FAILED, COULD_NOT_RUN):
-            lines += ["", f"### {_md_code(r['display'])} {r['state']}", "",
-                      f"{_md(r['detail'])}."]
+            lines += ["", f"### {md_code(r['display'])} {r['state']}", "",
+                      f"{md_cell(r['detail'])}."]
             if r.get("output"):
                 lines += ["", "The lines of its output that carry the "
                           "failure, and its last lines:", ""]
                 lines += _md_block(r["output"])
-    lines += ["", f"Workflow: {_md(workflow_text)}", ""]
+    lines += ["", f"Workflow: {md_cell(workflow_text)}", ""]
     return hide("\n".join(lines))
 
 
@@ -2822,10 +2793,6 @@ def load_decisions(path):
 
 # ── Check (local) ───────────────────────────────────────────────────────────
 
-def default_source(root):
-    return _git_out(root, "rev-parse", "--abbrev-ref", "HEAD") or "HEAD"
-
-
 TARGET_ENV = "CICD_TARGET_BRANCH"
 
 
@@ -2847,9 +2814,9 @@ def guess_target(root, source):
     set (and it is not the branch's own remote copy), else the remote
     default branch, else main."""
     if source and source != "HEAD":
-        upstream = _git_out(root, "rev-parse", "--abbrev-ref",
+        upstream = git_out(root, "rev-parse", "--abbrev-ref",
                             "--symbolic-full-name", "@{upstream}")
-        remote = _git_out(root, "config", "--get",
+        remote = git_out(root, "config", "--get",
                           f"branch.{source}.remote")
         if upstream:
             name = upstream
@@ -2857,7 +2824,7 @@ def guess_target(root, source):
                 name = name[len(remote) + 1:]
             if name != source:
                 return name, f"the upstream of {source}"
-    origin_head = _git_out(root, "symbolic-ref", "--quiet", "--short",
+    origin_head = git_out(root, "symbolic-ref", "--quiet", "--short",
                            "refs/remotes/origin/HEAD")
     if origin_head.startswith("origin/"):
         return origin_head[len("origin/"):], "the remote default branch " \
@@ -2893,7 +2860,7 @@ def increment_note(root, target, base, head, diff_error):
         return note("not_compared", option=given, why=diff_error,
                     target=target)
     to = f" to {short_head(root, head)}" if "--head" in flags else ""
-    start = _git_out(root, "merge-base", commit(base), commit(head))
+    start = git_out(root, "merge-base", commit(base), commit(head))
     if "--base" in flags and start != commit(base):
         return note("no_ancestor", option=given, base=short_head(root, base),
                     ancestor=short_head(root, start), to_head=to,
@@ -2923,7 +2890,8 @@ def check(config, root, target=None, source=None, base=None, head=None,
         if name not in config["jobs"]:
             raise UsageError(f"unknown job {name!r} (declared: "
                              f"{', '.join(config['jobs']) or 'none'})")
-    source = source or default_source(root)
+    source = (source or git_out(root, "rev-parse", "--abbrev-ref", "HEAD")
+              or "HEAD")
     target, origin = check_target(root, source, target)
     print(f"git-cicd check: target {target} (from {origin}; pass --target "
           f"or set {TARGET_ENV} to name another)", flush=True)
@@ -3178,14 +3146,14 @@ def default_branch(root, url, this_repo, token, credentials,
 def start_run(root, job, repo=None, branch=None, inputs=None):
     """Start one manual run of `job`; the line naming what was started.
     Raises StartError when it could not be started."""
-    if not JOB_NAME_RE.match(job):
+    if not JOB_NAME_RE.fullmatch(job):
         raise UsageError(f"job {job!r}: a job is its config key (letters, "
                          "digits, - and _)")
     this_repo = repo is None
     if this_repo:
         if root is None:
             raise UsageError("not inside a git repository: pass --repo <url>")
-        repo = _git_out(root, "config", "--get", "remote.origin.url")
+        repo = git_out(root, "config", "--get", "remote.origin.url")
         if not repo:
             raise StartError("this repository has no origin remote: pass "
                              "--repo <url>")
@@ -3433,7 +3401,7 @@ def _check_value(fact, key, value, fail):
                  f'{" or ".join(NO_SITE_BRANCH)}, not {json.dumps(value)}')
         return value
     if form == COUNT:
-        if not _is_count(value):
+        if not is_count(value):
             fail(f'"{key}" must be a non-negative whole number, '
                  f"not {json.dumps(value)}")
         return value
@@ -4069,10 +4037,6 @@ def exit_code(reports):
     return EXIT_OK
 
 
-def _value(value):
-    return json.dumps(value)
-
-
 def _scope_text(result):
     if result.scope is None:
         return result.fact
@@ -4092,7 +4056,8 @@ def render_text(reports):
         for r in rep.results:
             head = f"  {r.outcome:<9} {_scope_text(r)}"
             if r.outcome == MET:
-                lines.append(f"{head}: {_value(_json_expected(r.sources[0]))}")
+                lines.append(
+                    f"{head}: {json.dumps(_json_expected(r.sources[0]))}")
             elif r.outcome == UNKNOWN:
                 lines.append(f"{head}: {r.reason}")
                 for s in r.sources:
@@ -4100,8 +4065,8 @@ def render_text(reports):
             elif r.outcome == DIFFERS:
                 lines.append(head)
                 lines.append("      expected: "
-                             f"{_value(_json_expected(r.sources[0]))}")
-                lines.append(f"      found:    {_value(r.found)}")
+                             f"{json.dumps(_json_expected(r.sources[0]))}")
+                lines.append(f"      found:    {json.dumps(r.found)}")
                 for s in r.sources:
                     lines.append(f"      source:   {s.source}")
                     lines.append(f"      why:      {s.why}")
@@ -4109,7 +4074,7 @@ def render_text(reports):
                 lines.append(f"{head}: {r.reason}")
                 for s in r.sources:
                     lines.append("      expected: "
-                                 f"{_value(_json_expected(s))}")
+                                 f"{json.dumps(_json_expected(s))}")
                     lines.append(f"      source:   {s.source}")
                     lines.append(f"      why:      {s.why}")
         if not rep.results and not rep.errors:
@@ -4233,8 +4198,6 @@ def cmd_decide(args, root):
                              f"{', '.join(missing)}")
     decision = decide(config, root, args.trigger, args.target, args.source,
                       args.base, args.head, job=args.job, cron=args.cron)
-    if args.changed_files_out:
-        write_changed_files(args.changed_files_out, decision["changed_files"])
     runner_adapter()["hand_over"](config, decision,
                                   needed_own_jobs(config, decision))
     if args.json:
@@ -4242,11 +4205,6 @@ def cmd_decide(args, root):
     else:
         print(format_decision(decision))
     return 0
-
-
-def facts_from_args(args):
-    return {"trigger": args.trigger, "target": args.target,
-            "source": args.source, "base": args.base, "head": args.head}
 
 
 def result_line(result):
@@ -4267,8 +4225,10 @@ def cmd_run_job(args, root):
         print(log_group(config, root, args.job), flush=True)
     result = None
     try:
-        result = run_job(config, root, args.job, facts_from_args(args),
-                         setup=args.setup)
+        result = run_job(config, root, args.job, {
+            key: getattr(args, key)
+            for key in ("trigger", "target", "source", "base", "head")},
+            setup=args.setup)
     finally:
         if args.log_groups:
             close_log_group(result)
@@ -4331,7 +4291,7 @@ def verdict_status(root, config=None):
     """The `status` function of the adapter of the host origin names (or that
     the file `config` states for it), or plain_status in a repository whose
     origin names no host."""
-    address = _git_out(root, "config", "--get", "remote.origin.url")
+    address = git_out(root, "config", "--get", "remote.origin.url")
     adapter = ADAPTERS["host"].serving(address, common.stated_host(
         root, config or CONFIG_PATH, address))
     return adapter["status"] if adapter else plain_status
@@ -4398,7 +4358,8 @@ def cmd_report(args, root):
         return 0 if passed else 1
     rows = []
     passed, verdict = report(config, root, decision,
-                             load_results(args.results), rows_out=rows)
+                             {r["job"]: r for r in
+                              load_result_list(args.results)}, rows_out=rows)
     if args.trigger == "cron":
         write_cron_verdicts(root, args.verdict_out, [], args.config)
     else:
@@ -4570,15 +4531,10 @@ def cmd_check(args, root):
 # lines of front matter, its name and description, for a site to take.
 
 def write_documents(directory, documents):
-    """Write each document, (slug, name, description, body), as
-    <directory>/<slug>.md."""
+    """Write each document: (slug, name, description, body)."""
     try:
-        os.makedirs(directory, exist_ok=True)
-        for slug, name, description, body in documents:
-            with open(os.path.join(directory, f"{slug}.md"), "w",
-                      encoding="utf-8") as f:
-                f.write(f"---\nname: {name}\ndescription: {description}\n"
-                        f"---\n# {name}\n\n{body.strip()}\n")
+        for document in documents:
+            common.write_document(directory, *document)
     except OSError as e:
         raise UsageError(f"cannot write to {directory}: {e.strerror}") from None
 
@@ -4586,15 +4542,6 @@ def write_documents(directory, documents):
 def document_slug(name):
     """A name as the part of a document's file name."""
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
-
-
-def md_table(header, rows):
-    """A Markdown table; a cell is Markdown, whose code may have its bars
-    escaped already (_md_code)."""
-    lines = [header, ["---"] * len(header), *rows]
-    return "".join("| " + " | ".join(
-        re.sub(r"(?<!\\)\|", r"\\|", " ".join(cell.split()))
-        for cell in line) + " |\n" for line in lines)
 
 
 def md_text(text):
@@ -4693,18 +4640,18 @@ def _job_input(name, declared):
         if declared.get("description") else []
     if declared.get("choices"):
         words.append("one of " + ", ".join(
-            _md_code(c) for c in declared["choices"]))
+            md_code(c) for c in declared["choices"]))
     if declared.get("required"):
         words.append("required")
     if declared.get("default") is not None:
-        words.append(f"default {_md_code(declared['default'])}")
+        words.append(f"default {md_code(declared['default'])}")
     return ": ".join(filter(None, (f"`{name}`", "; ".join(words))))
 
 
 def _job_section(name, job):
     """The section of one job of a jobs file: its declaration in words."""
     def codes(values, none):
-        return ", ".join(_md_code(v) for v in values) if values else none
+        return ", ".join(md_code(v) for v in values) if values else none
 
     steps = [[step] if isinstance(step, str) else step
              for step in job["steps"]]
@@ -4729,8 +4676,8 @@ def _job_section(name, job):
                               "the trigger's default")),
         *(("Input", _job_input(key, declared))
           for key, declared in (job.get("inputs") or {}).items()),
-        *([("Setup", _md_code(job["setup"]))] if job.get("setup") else []),
-        *(("Step", _md_code(shlex.join(step))) for step in steps),
+        *([("Setup", md_code(job["setup"]))] if job.get("setup") else []),
+        *(("Step", md_code(shlex.join(step))) for step in steps),
         *([("Blocking", "no: its failure does not fail the verdict")]
           if not job.get("blocking", True) else []),
     ]
@@ -4755,7 +4702,7 @@ def cmd_jobs_doc(args, root):
             raise UsageError(f"{args.file}: job {name} is not a job "
                              "(templates/config.schema says what one "
                              "is)") from None
-    whose = source or _norm(args.file)
+    whose = source or norm(args.file)
     slug = document_slug(whose)
     write_documents(args.directory, [(
         f"{slug}-jobs", f"The jobs of {whose}",
@@ -4767,13 +4714,13 @@ def _required_value(statement):
     """What a statement asks of its fact, as Markdown."""
     expected = statement.expected
     if isinstance(expected, dict):  # what may be done to a tag
-        return ", ".join(f"{action}: {_md_code(_value(allowed))}"
+        return ", ".join(f"{action}: {md_code(json.dumps(allowed))}"
                          for action, allowed in expected.items())
     if isinstance(expected, list):
-        return (", ".join(map(_md_code, expected)) or "none") + (
+        return (", ".join(map(md_code, expected)) or "none") + (
             " and no other" if statement.exactly else "")
-    return _md_code(expected if isinstance(expected, str)
-                    else _value(expected))
+    return md_code(expected if isinstance(expected, str)
+                    else json.dumps(expected))
 
 
 def cmd_requires_doc(args, root):
@@ -4784,7 +4731,7 @@ def cmd_requires_doc(args, root):
         raise UsageError(str(e)) from None
     tool = requirements.tool
     body = "".join(
-        f"## {s.fact}" + (f" {_md_code(s.scope)}" if s.scope else "")
+        f"## {s.fact}" + (f" {md_code(s.scope)}" if s.scope else "")
         + f"\n\n{md_text(s.why)}\n\n" + md_table(("What", "Value"), [
             ("It says", FACTS[s.fact].meaning),
             ("Required", _required_value(s))]) + "\n"
@@ -4846,8 +4793,6 @@ def help_files():
                      ("<tracked files>", "their names, as git ls-files lists "
                       "them")],
         "decide": [HELP_CONFIG, HELP_INCLUDES,
-                   ("--changed-files-out PATH", "written: the changed files, "
-                    "one per line"),
                    (words["outputs"], "appended to when set: the decision as "
                     "step outputs")],
         "run-job": [HELP_CONFIG, HELP_INCLUDES, HELP_STEPS, HELP_VERSIONS,
@@ -4985,8 +4930,6 @@ def build_parser():
                         "manual run is for")
     p.add_argument("--json", action="store_true",
                    help="print the decisions as JSON")
-    p.add_argument("--changed-files-out", metavar="PATH",
-                   help="write the changed files, one per line, to PATH")
 
     p = add("run-job", cmd_run_job,
             "run one job: setup when asked, then its steps, without a shell; "

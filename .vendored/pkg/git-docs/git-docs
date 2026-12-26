@@ -65,16 +65,16 @@ ConfigError = common.ConfigError
 UsageError = common.UsageError
 git = common.git
 repo_root = common.repo_root
-_norm = common.norm
-_is_str_list = common.is_str_list
-_check_relpath = common.check_relpath
-_git_out = common.git_out
+norm = common.norm
+is_str_list = common.is_str_list
+check_relpath = common.check_relpath
+git_out = common.git_out
 shown_url = common.shown_url
 git_config_env = common.git_config_env
 token_git_env = common.token_git_env
 token_forms = common.token_forms
 redact = common.redact
-_is_count = common.is_count
+is_count = common.is_count
 HelpFormatter = common.HelpFormatter
 command_helps = common.command_helps
 help_epilog = common.help_epilog
@@ -89,7 +89,7 @@ DOCS_FIELDS = ("title", "intro", "flow", "packages", "out", "branch",
 DOCS_FLOW_FIELDS = ("label", "text")
 PACKAGE_FIELDS = ("name", "summary", "version_file", "schemas", "commands",
                   "documents")
-PACKAGE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+PACKAGE_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 DEFAULT_DOCS_OUT = "_site"
 DEFAULT_DOCS_BRANCH = "gh-pages"  # a config default, fixed for good
 # The token `publish` pushes with, and the branch a git-cicd job runs on:
@@ -123,7 +123,7 @@ HOSTS = common.Adapters("host", HOST_NEEDS, lambda text: hide(text))
 def _check_file(root, path, where):
     """Errors for a file the site is made from: a repository path, relative,
     without `..` segments, to a regular file."""
-    errors = _check_relpath(path, where)
+    errors = check_relpath(path, where)
     if not errors and not os.path.isfile(os.path.join(root, path)):
         errors = [f"{where}: {path} is not a file in the repository"]
     return errors
@@ -141,7 +141,7 @@ def program_of(root, word):
 
 def _validate_command(root, command, where):
     """Errors of a command: [program, fixed args...], run without a shell."""
-    if not (_is_str_list(command) and command and command[0]):
+    if not (is_str_list(command) and command and command[0]):
         return [f"{where} must be a non-empty array of strings: a program and "
                 "its fixed arguments"]
     word = command[0]
@@ -195,12 +195,12 @@ def _is_branch_name(value):
 def _validate_files(root, package, key, where):
     """Errors of a list of files of a package: distinct repository paths."""
     paths = package.get(key, [])
-    if not _is_str_list(paths):
+    if not is_str_list(paths):
         return [f"{where}: {key} must be an array of repository paths"]
     errors = []
     for i, path in enumerate(paths, 1):
         errors += _check_file(root, path, f"{where}: {key} {i}")
-        if _norm(path) in map(_norm, paths[:i - 1]):
+        if norm(path) in map(norm, paths[:i - 1]):
             errors.append(f"{where}: {key} {i}: {path} is named twice")
     return errors
 
@@ -283,8 +283,8 @@ def _validate_docs(root, docs):
         errors.append(f"{where}: out must be a repository path (the "
                       f"output directory; default {DEFAULT_DOCS_OUT})")
     else:
-        out_errors = _check_relpath(out, f"{where}: out")
-        if not out_errors and _norm(out) == ".":
+        out_errors = check_relpath(out, f"{where}: out")
+        if not out_errors and norm(out) == ".":
             out_errors = [f"{where}: out cannot be the repository's root"]
         errors.extend(out_errors)
     branch = docs.get("branch", DEFAULT_DOCS_BRANCH)
@@ -311,16 +311,7 @@ def _validate_docs(root, docs):
 def load_config(root, path=None):
     """Read and validate the config. Raise ConfigError on any problem."""
     path = path or os.path.join(root, CONFIG_PATH)
-    try:
-        with open(path, encoding="utf-8") as f:
-            text = f.read()
-    except OSError as e:
-        raise ConfigError([f"config: cannot read {path}: {e.strerror}"])
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError as e:
-        raise ConfigError([f"config: {path} is not valid JSON: {e}"])
-    errors, docs = _validate_docs(root, data)
+    errors, docs = _validate_docs(root, common.read_config(path))
     if errors:
         raise ConfigError(errors)
     return docs
@@ -357,7 +348,7 @@ DOCS_MARKDOWN_MISSING = ("git-docs build: needs the Python package "
 # not a site this command wrote, and is not emptied.
 DOCS_MARKER = ".git-docs"
 DOCS_MARKER_TEXT = "a site written by git-docs build\n"
-GENERATED_RE = re.compile(r"^[a-z0-9][a-z0-9-]*\.md$")
+GENERATED_RE = re.compile(r"[a-z0-9][a-z0-9-]*\.md")
 
 
 def _read_json(path, where):
@@ -385,7 +376,7 @@ def _is_number(value):
 
 def _is_types(value):
     return value in SCHEMA_TYPES if isinstance(value, str) else (
-        _is_str_list(value) and value != []
+        is_str_list(value) and value != []
         and all(t in SCHEMA_TYPES for t in value))
 
 
@@ -396,10 +387,10 @@ SCHEMA_WORDS = {
     **dict.fromkeys(("examples", "enum", "oneOf", "anyOf"),
                     lambda v: isinstance(v, list) and v != []),
     **dict.fromkeys(("minLength", "maxLength", "minItems", "maxItems",
-                     "minProperties", "maxProperties"), _is_count),
+                     "minProperties", "maxProperties"), is_count),
     **dict.fromkeys(("minimum", "maximum"), _is_number),
     "type": _is_types,
-    "required": _is_str_list,
+    "required": is_str_list,
     "uniqueItems": lambda v: isinstance(v, bool),
     "properties": lambda v: isinstance(v, dict),
     # what these hold is a schema, checked as one
@@ -424,7 +415,7 @@ DEFS = "/$defs/"
 def _is_requirement(branches):
     """Whether the branches of an anyOf or oneOf only name required keys."""
     return all(isinstance(b, dict) and set(b) == {"required"}
-               and _is_str_list(b["required"]) for b in branches)
+               and is_str_list(b["required"]) for b in branches)
 
 
 def _branches(node):
@@ -956,7 +947,7 @@ def render_pills(pills):
 def within_package(name, path):
     """A document's path as its package shows it: without the directory of the
     package's name that it may start with."""
-    return _norm(path).removeprefix(f"{name}/")
+    return norm(path).removeprefix(f"{name}/")
 
 
 def document_page(name, path):
@@ -983,10 +974,10 @@ def read_version(root, path):
         return None, []
     with open(os.path.join(root, path), encoding="utf-8",
               errors="replace") as f:
-        lines = f.read().splitlines()
-    if len(lines) == 1 and lines[0].strip():
-        return lines[0].strip(), []
-    return None, [f"{_norm(path)}: a version file must hold one non-empty "
+        version, one = common.version_text(f.read())
+    if one:
+        return version, []
+    return None, [f"{norm(path)}: a version file must hold one non-empty "
                   "line"]
 
 
@@ -994,7 +985,7 @@ def read_schemas(root, paths):
     """([(path, title, SchemaReference)], errors) of a package's schemas; the
     title of each is its own, else its file's name."""
     read, errors = [], []
-    for path in map(_norm, paths):
+    for path in map(norm, paths):
         data, read_errors = _read_json(os.path.join(root, path), path)
         errors += read_errors
         if not read_errors:
@@ -1098,7 +1089,7 @@ def read_generated(directory, label):
     documents, errors = [], []
     for entry in sorted(os.listdir(directory)):
         path = os.path.join(directory, entry)
-        if not (GENERATED_RE.match(entry) and os.path.isfile(path)):
+        if not (GENERATED_RE.fullmatch(entry) and os.path.isfile(path)):
             errors.append(f"{label}: {entry}: a command writes only "
                           "Markdown files named <slug>.md (a-z, 0-9, -)")
             continue
@@ -1233,7 +1224,7 @@ def register_documents(site, package, generated):
     name = package["name"]
     pages = [(f"{name}/{slug}.html", f"{slug}.md, which a command writes",
               generated_source(name, slug)) for slug, _, _ in generated]
-    pages += [(document_page(name, path), _norm(path), _norm(path))
+    pages += [(document_page(name, path), norm(path), norm(path))
               for path in package["documents"]]
     taken = {f"{name}/index.html": "the package's own page"}
     errors = []
@@ -1260,8 +1251,8 @@ def document_pages(site, root, package, generated):
     for path in package["documents"]:
         with open(os.path.join(root, path), encoding="utf-8") as f:
             text = f.read()
-        add(document_page(name, path), _norm(path),
-            within_package(name, path), "", text, _norm(path))
+        add(document_page(name, path), norm(path),
+            within_package(name, path), "", text, norm(path))
     for slug, fields, body in generated:
         add(f"{name}/{slug}.html", fields["name"], fields["name"],
             fields["description"], body, generated_source(name, slug))
@@ -1611,7 +1602,7 @@ def refuse_docs_branch(root, branch, url):
     checkout may be detached) or the default branch, or the default branch
     cannot be read, so nobody knows that it is not."""
     said = f"publish: refusing to publish to {branch}"
-    running = [_git_out(root, "symbolic-ref", "--quiet", "--short", "HEAD"),
+    running = [git_out(root, "symbolic-ref", "--quiet", "--short", "HEAD"),
                os.environ.get(TARGET_ENV)]
     if branch in running:
         raise UsageError(f"{said}: it is the branch this runs on (name "
@@ -1639,7 +1630,7 @@ def site_tree(root, site, index):
     env = dict(os.environ, GIT_INDEX_FILE=index)
     _publish_git(root, "could not store the site", "update-index", "-z",
                  "--index-info", env=env, data="".join(
-                     f"100644 {blob}\t{_norm(rel)}\0"
+                     f"100644 {blob}\t{norm(rel)}\0"
                      for blob, rel in zip(blobs, files)).encode())
     return _publish_git(root, "could not store the site", "write-tree",
                         env=env)
@@ -1672,7 +1663,7 @@ def publish_site(root, site, branch, url, credentials, index):
         if held == tree:
             return f"nothing to publish: {branch} already holds this site"
         parent = ["-p", head]
-    source = _git_out(root, "rev-parse", "--short", "HEAD")
+    source = git_out(root, "rev-parse", "--short", "HEAD")
     commit = _publish_git(
         root, "could not commit the site", "commit-tree", tree, *parent,
         "-m", f"docs: the site of {source}",
@@ -1692,7 +1683,7 @@ def cmd_publish(args, root):
     """Build the site and push it to the config's branch."""
     docs = load_config(root, args.config)
     branch = docs["branch"]
-    url = _git_out(root, "config", "--get", "remote.origin.url")
+    url = git_out(root, "config", "--get", "remote.origin.url")
     token = os.environ.get(START_TOKEN_ENV, "")
     if url.lower().startswith(TOKEN_SCHEMES):
         url = shown_url(url)  # the token is the one credential offered
@@ -1802,17 +1793,16 @@ HELP_EXIT = {
 def cmd_docs(args, root):
     """Write the tool's reference: Markdown under the two lines of front matter
     a site's `commands` give."""
-    name = "git-docs commands"
     body = "".join(f"\n## {command}\n\n```text\n{text.rstrip()}\n```\n"
                    for command, text in command_helps(build_parser()))
-    path = os.path.join(args.directory, "git-docs-commands.md")
+    slug = "git-docs-commands"
     try:
-        os.makedirs(args.directory, exist_ok=True)
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(f"---\nname: {name}\ndescription: The --help of every "
-                    "command: options, files and exit status.\n---\n"
-                    f"# {name}\n{body}")
+        common.write_document(
+            args.directory, slug, "git-docs commands",
+            "The --help of every command: options, files and exit status.",
+            body)
     except OSError as e:
+        path = os.path.join(args.directory, f"{slug}.md")
         raise UsageError(f"cannot write {path}: {e.strerror}") from None
     return 0
 
