@@ -1,22 +1,18 @@
-"""This repository's documentation site, built from this tree by the installed
-git-docs with .vendored/configs/git-docs.json, as the job publish-docs does
-on a merge. Needs the Python package markdown (ci/setup.sh installs it)."""
+"""This repository's documentation site, built from this tree by the source
+git-docs with .vendored/configs/git-docs.json: the config and the documents are
+the source's. The installed git-docs may be a release behind them, so the site
+is built in a copy of the tree that has no installed tool. Needs the Python
+package markdown (ci/setup.sh installs it)."""
 
 import json
+import shutil
 import subprocess
 import sys
 
-import pytest
-
-from tests.conftest import CI
+from tests.conftest import CI, GIT_ENV, git
 
 REPO_ROOT = CI.parent
-TOOL = REPO_ROOT / ".vendored/pkg/git-docs/git-docs"
-INSTALLED = REPO_ROOT / ".vendored/manifests/git-docs.schema"
-SOURCE = REPO_ROOT / "git-docs/templates/config.schema"
 CONFIG = REPO_ROOT / ".vendored/configs/git-docs.json"
-
-
 PACKAGES = json.loads(CONFIG.read_text())["packages"]
 
 
@@ -40,18 +36,19 @@ def test_every_package_is_on_the_site():
         path.parent.name for path in REPO_ROOT.glob("git-*/VERSION")}
 
 
-@pytest.mark.installed_tools
-def test_the_installed_git_docs_builds_this_repositorys_site(tmp_path):
-    behind = [key for key in json.loads(CONFIG.read_text())
-              if key not in json.loads(INSTALLED.read_text())["properties"]]
-    if behind and INSTALLED.read_text() != SOURCE.read_text():
-        pytest.skip(f"the installed git-docs is behind the source and has no "
-                    f"{', '.join(behind)}; the job check-upgrade runs this "
-                    "with the commit under test installed")
-    out = tmp_path / "site"
+def test_the_source_git_docs_builds_this_repositorys_site(tmp_path):
+    repo, out = tmp_path / "repo", tmp_path / "site"
+    for package in PACKAGES:
+        shutil.copytree(REPO_ROOT / package["name"], repo / package["name"],
+                        ignore=shutil.ignore_patterns(
+                            "tests", "__pycache__", ".coverage*"))
+    config = repo / CONFIG.relative_to(REPO_ROOT)
+    config.parent.mkdir(parents=True)
+    shutil.copy(CONFIG, config)
+    git(repo, "init", "-q")
     result = subprocess.run(
-        [sys.executable, str(TOOL), "build", "--out", str(out)],
-        cwd=REPO_ROOT, capture_output=True, text=True)
+        [sys.executable, "git-docs/git-docs", "build", "--out", str(out)],
+        cwd=repo, capture_output=True, text=True, env=GIT_ENV)
     # nothing but the one line: no warning
     assert (result.returncode, result.stdout, result.stderr) == (
         0, f"wrote the site to {out}\n", "")

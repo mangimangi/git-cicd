@@ -21,6 +21,8 @@ REQUIRES = ROOT / "git-host.requires.json"
 VOCABULARY = {
     "repository.visibility": "repository",
     "repository.license": "repository",
+    "site.served": "repository",
+    "site.source_branch": "repository",
     "merge.methods": "repository",
     "merge.delete_source_branch": "repository",
     "merge.auto_merge_allowed": "repository",

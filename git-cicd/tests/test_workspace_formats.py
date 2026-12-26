@@ -44,6 +44,8 @@ WHY = "a reason in one sentence"
 VALID = {
     "repository.visibility": {"is": "private"},
     "repository.license": {"is": "MIT"},
+    "site.served": {"is": False},
+    "site.source_branch": {"is": "docs"},
     "merge.methods": {"is": ["squash", "merge"]},
     "merge.delete_source_branch": {"is": True},
     "merge.auto_merge_allowed": {"is": False},
@@ -201,6 +203,18 @@ INVALID = [
      "requires[0] (repository.license)",
      '"is" must be a license\'s SPDX identifier, or none or other, not ""',
      True),
+    ("site served as a string", "policy",
+     policy(stmt("site.served", **{"is": "no"})),
+     "policy[0] (site.served)",
+     '"is" must be true or false, not a string', True),
+    ("site branch as null", "policy",
+     policy(stmt("site.source_branch", **{"is": None})),
+     "policy[0] (site.source_branch)",
+     '"is" must be a branch\'s name, or none or other, not null', True),
+    ("site branch empty", "requires",
+     requirements(stmt("site.source_branch", **{"is": ""})),
+     "requires[0] (site.source_branch)",
+     '"is" must be a branch\'s name, or none or other, not ""', True),
     ("approvals as a boolean", "requires",
      requirements(stmt("branch.required_approvals", **{"is": True})),
      "requires[0] (branch.required_approvals)",
@@ -497,7 +511,7 @@ def _words():
     words = list(git_cicd.FACTS)
     words += [f.meaning for f in git_cicd.FACTS.values()]
     words += list(git_cicd.VISIBILITIES + git_cicd.NO_IDENTIFIER +
-                  git_cicd.MERGE_METHODS +
+                  git_cicd.NO_SITE_BRANCH + git_cicd.MERGE_METHODS +
                   git_cicd.WHO_KINDS + git_cicd.TAG_ACTIONS)
     words += ["format", "tool", "requires", "repositories", "requirements",
               "policy", "url", "fact", "why", "pattern", "name", "is",

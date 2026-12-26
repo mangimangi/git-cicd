@@ -225,6 +225,8 @@ GITHUB_TIMEOUT = 30
 GITHUB_NEEDS = {
     "repository.visibility": "Metadata: read",
     "repository.license": "Metadata: read",
+    "site.served": "Pages: read",
+    "site.source_branch": "Pages: read",
     "merge.methods": "Metadata: read",
     "merge.delete_source_branch": "Metadata: read",
     "merge.auto_merge_allowed": "Metadata: read",
@@ -520,6 +522,67 @@ def github_license(client, scope, fact):
         raise _GitHubUnknown("the license's SPDX identifier in the host's "
                              "answer is not a name")
     return identifier
+
+
+def _site(client, fact):
+    """The repository's Pages site as GitHub describes it, or None when it
+    has none. GitHub answers 404 for both "no site" and "this token may not
+    read it", so a 404 is "no site" only when the repository's own answer
+    (`has_pages`, which takes no more than Metadata: read) says so too."""
+    what = "the site served from the repository"
+    site = client.get("/pages", what, fact, ok_404=True)
+    if not isinstance(site, GitHubNotFound):
+        if not isinstance(site, dict):
+            raise _GitHubUnknown(f"the host's answer reading {what} is not "
+                                 "an object")
+        return site
+    try:
+        has_pages = client.repo(None).get("has_pages")
+    except _GitHubUnknown as exc:
+        said = f"was not read: {exc}"
+    else:
+        if has_pages is False:
+            return None
+        said = ("says there is a site" if has_pages is True
+                else "does not say whether there is a site")
+    raise _GitHubUnknown(
+        f"the token may not read {what} (HTTP 404): it needs "
+        f"{GITHUB_NEEDS[fact]}; the repository's own answer {said}")
+
+
+@_github_fact("site.served")
+def github_site_served(client, scope, fact):
+    """The repository's GitHub Pages site: true when there is one, built or
+    not, whoever may see it. False only when GitHub answers 404 for the site
+    and the repository's `has_pages` is false; a 404 alone may be a token
+    without the permission, and is unknown."""
+    return _site(client, fact) is not None
+
+
+@_github_fact("site.source_branch")
+def github_site_source_branch(client, scope, fact):
+    """The repository's GitHub Pages site: the branch of its source. No site,
+    told as for `site.served`, is `none`; one a workflow builds
+    (`build_type`) is `other`, whatever its source says. A branch that is
+    itself named `none` or `other` is unknown."""
+    site = _site(client, fact)
+    if site is None:
+        return "none"
+    build = site.get("build_type")
+    if build == "workflow":
+        return "other"
+    source = site.get("source")
+    branch = source.get("branch") if isinstance(source, dict) else None
+    # null or absent: GitHub's documented example has no build_type.
+    if build not in (None, "legacy") or not isinstance(branch, str) \
+            or not branch:
+        raise _GitHubUnknown("what the site is served from is not in the "
+                             "host's answer")
+    if branch in ("none", "other"):
+        raise _GitHubUnknown(f"the site is served from a branch named "
+                             f"{branch}, which this fact uses for a site "
+                             "without one")
+    return branch
 
 
 @_github_fact("merge.methods")
