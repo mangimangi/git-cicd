@@ -211,9 +211,9 @@ class Look:
             say(f"{name}: cannot be read ({why}); starting the update")
             return True
         if self.vendor == "all":
-            listed = git("-C", tree, "ls-tree", "--name-only",
-                         f"FETCH_HEAD:{MANIFESTS}").stdout.split()
-            vendors = [f[:-len(".version")] for f in listed
+            listed, _ = common.git_names("ls-tree", "--name-only",
+                                         f"FETCH_HEAD:{MANIFESTS}", cwd=tree)
+            vendors = [f[:-len(".version")] for f in listed or []
                        if f.endswith(".version")]
         elif git("-C", tree, "cat-file", "-e",
                  f"FETCH_HEAD:{MANIFESTS}/{self.vendor}.version"

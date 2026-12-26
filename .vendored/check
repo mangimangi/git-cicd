@@ -95,6 +95,7 @@ MANIFESTS_DIR = install.MANIFESTS_DIR
 MULTI_VENDOR_INSTALL_BRANCH = install.MULTI_VENDOR_INSTALL_BRANCH
 REMOVE_BRANCH_PREFIX = install.REMOVE_BRANCH_PREFIX
 matches_any = install.common.matches_any
+git_names = install.common.git_names
 
 
 def removal_branch(vendor_name):
@@ -116,30 +117,25 @@ def _read_text(path, ref=None):
     """Contents of path: from disk when ref is None, else `git show ref:path`.
 
     A ref of "" reads the index (`git show :path`). Returns None when the
-    file does not exist there (or the ref cannot be read).
+    file does not exist there (or the ref cannot be read). Bytes that are not
+    UTF-8 are kept as surrogates, as in the names git gives.
     """
     if ref is None:
         if not os.path.isfile(path):
             return None
-        with open(path) as f:
+        with open(path, encoding="utf-8", errors="surrogateescape") as f:
             return f.read()
     result = subprocess.run(
-        ["git", "show", f"{ref}:{path}"], capture_output=True, text=True
-    )
-    return result.stdout if result.returncode == 0 else None
+        ["git", "show", f"{ref}:{path}"], capture_output=True)
+    return (result.stdout.decode("utf-8", "surrogateescape")
+            if result.returncode == 0 else None)
 
 
 def _list_dir(path, ref=None):
     """Names of the entries of directory path, on disk or at ref."""
     if ref is None:
         return os.listdir(path) if os.path.isdir(path) else []
-    result = subprocess.run(
-        ["git", "ls-tree", "--name-only", f"{ref}:{path}"],
-        capture_output=True, text=True
-    )
-    if result.returncode != 0:
-        return []
-    return [f for f in result.stdout.split("\n") if f]
+    return git_names("ls-tree", "--name-only", f"{ref}:{path}")[0] or []
 
 
 def _read_registry(vendor_name, ref=None):
@@ -227,16 +223,6 @@ def read_vendors(ref=None):
     return vendors
 
 
-def _diff_names(*refs):
-    """Run `git diff --name-only <refs...>`. Returns (returncode, names, stderr)."""
-    result = subprocess.run(
-        ["git", "diff", "--name-only", *refs],
-        capture_output=True, text=True
-    )
-    names = [f for f in result.stdout.strip().split("\n") if f]
-    return result.returncode, names, result.stderr
-
-
 def get_changed_files(base_ref):
     """Get the files this branch would change in base_ref.
 
@@ -250,12 +236,12 @@ def get_changed_files(base_ref):
 
     Without a merge base only the content diff of the two refs is used.
     """
-    code, content_diff, stderr = _diff_names(base_ref, "HEAD")
-    if code != 0:
-        print(f"Failed to get changed files: {install.hide(stderr).strip()}")
+    content_diff, why = git_names("diff", "--name-only", base_ref, "HEAD")
+    if content_diff is None:
+        print(f"Failed to get changed files: {install.hide(why)}")
         sys.exit(1)
-    code, own_changes, _ = _diff_names(f"{base_ref}...HEAD")
-    if code != 0:
+    own_changes, _ = git_names("diff", "--name-only", f"{base_ref}...HEAD")
+    if own_changes is None:
         # No merge base: judge by content alone
         return content_diff
     differing = set(content_diff)
@@ -264,15 +250,11 @@ def get_changed_files(base_ref):
 
 def get_staged_files():
     """Get list of files staged for commit."""
-    result = subprocess.run(
-        ["git", "diff", "--cached", "--name-only"],
-        capture_output=True, text=True
-    )
-    if result.returncode != 0:
-        why = install.hide(result.stderr).strip()
-        print(f"Failed to get staged files: {why}")
+    files, why = git_names("diff", "--cached", "--name-only")
+    if files is None:
+        print(f"Failed to get staged files: {install.hide(why)}")
         sys.exit(1)
-    return [f for f in result.stdout.strip().split("\n") if f]
+    return files
 
 
 def get_branch_name():
@@ -301,16 +283,10 @@ def get_unread_local_files(range_files):
     --name-only` (staged). A git failure counts as no changes: this only
     feeds an informational note.
     """
-    in_range = set(range_files)
     unread = set()
-    for cmd in (["git", "diff", "--name-only"],
-                ["git", "diff", "--cached", "--name-only"]):
-        result = subprocess.run(cmd, capture_output=True, text=True)
-        if result.returncode != 0:
-            continue
-        unread.update(f for f in result.stdout.strip().split("\n")
-                      if f and f not in in_range)
-    return sorted(unread)
+    for args in ((), ("--cached",)):
+        unread.update(git_names("diff", "--name-only", *args)[0] or [])
+    return sorted(unread.difference(range_files))
 
 
 def read_manifest(vendor_name, ref=None):
@@ -339,16 +315,14 @@ def tracked_files(ref):
     """Set of paths tracked at ref ("HEAD"), or in the index when ref is "".
     A git that cannot list them ends the check: it is no empty repository."""
     if ref:
-        cmd = ["git", "ls-tree", "-r", "-z", "--name-only", "--full-tree", ref]
+        files, why = git_names("ls-tree", "-r", "--name-only", "--full-tree",
+                               ref)
     else:
-        cmd = ["git", "ls-files", "-z", "--full-name"]
-    result = subprocess.run(cmd, capture_output=True)
-    if result.returncode != 0:
-        why = install.hide(result.stderr.decode("utf-8", "replace"))
-        print(f"Failed to list the tracked files: {why.strip()}")
+        files, why = git_names("ls-files", "--full-name")
+    if files is None:
+        print(f"Failed to list the tracked files: {install.hide(why)}")
         sys.exit(1)
-    out = result.stdout.decode("utf-8", "surrogateescape")
-    return {f for f in out.split("\0") if f}
+    return set(files)
 
 
 def check_removed_vendor(vendor_name, vendor_config, changed_files, branch,
