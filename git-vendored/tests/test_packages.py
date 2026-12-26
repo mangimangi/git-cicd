@@ -440,15 +440,15 @@ class TestPackageInstaller:
     def test_deps_and_schema_under_the_package_first(self, vendor_repo,
                                                      adopter, monkeypatch):
         repo = make_suite(vendor_repo, packages=("a", "b"))
-        repo.write("a/templates/config.schema", json.dumps({"for": "a"}))
-        repo.write("templates/config.schema", json.dumps({"for": "root"}))
+        repo.write("a/templates/config.schema", json.dumps({"$schema": "a"}))
+        repo.write("templates/config.schema", json.dumps({"$schema": "root"}))
         repo.commit("schemas")
         repo.tag("a/v1.1.0")
         repo.tag("b/v1.1.0")
         _main(monkeypatch, f"{repo.url}:a")
         _main(monkeypatch, f"{repo.url}:b")
-        assert json.loads(manifest(adopter, "a", "schema")) == {"for": "a"}
-        assert json.loads(manifest(adopter, "b", "schema")) == {"for": "root"}
+        assert json.loads(manifest(adopter, "a", "schema")) == {"$schema": "a"}
+        assert json.loads(manifest(adopter, "b", "schema")) == {"$schema": "root"}
 
 
 class TestBareAddress:

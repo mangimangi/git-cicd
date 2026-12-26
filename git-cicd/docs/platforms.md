@@ -57,11 +57,11 @@ that ask the host with the run's own token: `post-status` (the verdict's status)
 | Field | What GitHub Actions decides about it |
 |---|---|
 | [`permissions`](secrets-and-permissions.md) | the scopes, the levels, and each trigger's default |
-| [`runner`](workflows.md#the-runner) | the machine labels, and the default `ubuntu-latest` |
+| [`runner`](workflows.md#the-runner) | the machine labels, and their default |
 | [`manual_role`](start.md#who-may-start-one) | the roles |
 | [`runner_jobs`](workflows.md#runner-jobs) | how jobs are spread over runner jobs |
 | [`branches`](workflows.md#branch-filters) | the patterns its branch filter cannot take |
-| [`inputs`](inputs.md) | at most 25, and no `${{` in what its form shows |
+| [`inputs`](inputs.md) | how many its form takes, and what it cannot show |
 
 ## What the generated workflows depend on
 

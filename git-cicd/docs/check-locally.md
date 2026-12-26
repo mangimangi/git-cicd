@@ -160,11 +160,6 @@ PASSED - 2 of 3 jobs needed, 1 passed, 1 not run locally
 
 Named with `--job` it does fail the verdict, like a job whose secret is not set. The runner ignores the field.
 
-| Field | For a job that |
-|---|---|
-| `secrets_optional_locally` | can do its work here without a secret |
-| `"local": false` | has no work to do here, with or without its secrets |
-
 ## The result for a program
 
 `--result PATH` writes what the check found as JSON, whenever it reaches a verdict: passed, failed or nothing run. What

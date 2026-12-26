@@ -24,18 +24,17 @@ request, and `update-deps` pushes a branch and opens a pull request. None of the
 
 ## Secrets
 
-Two names can be declared. Add each in the repository's settings (on GitHub: *Settings*, *Secrets and variables*,
-*Actions*) under exactly that name.
+[The schema](../templates/config.schema#/$defs/secret) says which secrets a job can declare, and what each is for. Add
+each in the repository's settings (on GitHub: *Settings*, *Secrets and variables*, *Actions*) under exactly that name.
 
-| Secret | For a job that | Fine-grained token permissions |
-|---|---|---|
-| `CICD_READ_TOKEN` | only reads: a private repository, or the host for [`workspace check`](workspace.md) | Contents: read, on the private repositories it reads; for `workspace check`, [those of each fact](host-facts.md#token-permissions) |
-| `CICD_WRITE_TOKEN` | proposes changes: pushes branches, opens pull requests, writes workflow files | Contents, Pull requests and Workflows: read and write, on the repositories it changes |
+| Secret | Fine-grained token permissions |
+|---|---|
+| `CICD_READ_TOKEN` | Contents: read, on the private repositories it reads; for [`workspace check`](workspace.md), [those of each fact](host-facts.md#token-permissions) |
+| `CICD_WRITE_TOKEN` | Contents, Pull requests and Workflows: read and write, on the repositories it changes |
 
 GitHub adds Metadata: read to both.
 
-- **Undeclared secrets are removed.** A script sees one of the two only when its job declares it and it is set, also
-  in a local `check`. Any other name in `secrets` is refused.
+- **Undeclared secrets are removed**, also in a local `check`.
 - **A declared secret that is not set** (absent or empty) is unset for the script, and the report says so by name. The
   job goes on, because a fork's pull request is given no secret and a job may do its work without. When a step then
   fails, its report row names the missing secret. A local check [does not run such a
@@ -45,17 +44,15 @@ GitHub adds Metadata: read to both.
 
 ## Permissions
 
-`permissions` raises the workflow's own token above the trigger's default, in GitHub's words (scope → level). The
-scopes are `contents`, `pull-requests`, `issues` and `packages`; the levels `read` and `write`.
+`permissions` raises the workflow's own token above the trigger's default. The scopes and levels are in
+[the schema](../templates/config.schema#/$defs/permissions).
 
 | Trigger | Default |
 |---|---|
 | `open` | `contents: read` |
 | `merge`, `cron`, by hand | `contents: write`, `pull-requests: write` |
 
-- The job runs with the default merged with its declaration, the higher level winning. A declaration that adds nothing
-  changes nothing.
-- **No `write` on a job with `open` in `on`**: that trigger runs a pull request's own code. A pull request job that
-  must write declares `CICD_WRITE_TOKEN` instead.
+- **Why `open` allows no `write`**: that trigger runs a pull request's own code. A pull request job that must write
+  declares `CICD_WRITE_TOKEN` instead.
 - A job that declares a secret, or a permission above the default, never shares a machine with a job that declares
   less ([Runner jobs](workflows.md#runner-jobs)).

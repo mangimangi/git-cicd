@@ -38,8 +38,8 @@ the file that would be one ([how a host is added](platforms.md#adding-a-runner-o
 
 ## Who may start one
 
-`manual_role` in the config of the repository the job runs in: `admin` (the default) or `write`, the role a person
-needs there. The run reads the role of who started it, and is refused when it is lower or cannot be read. A run
+`manual_role` in the [config](../templates/config.schema#/properties/manual_role) of the repository the job runs in says
+which role a person needs there. The run reads the role of who started it, and is refused when it is lower or cannot be read. A run
 started with a token is started by the token's owner.
 
 GitHub already lets only people with write access start a workflow. The default closes what is left: someone who can

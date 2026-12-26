@@ -52,7 +52,7 @@ def make_tool(vendor_repo, name="tool"):
     repo = vendor_repo(name)
     repo.write("install.sh", VENDOR_INSTALL_SH)
     repo.write("tool.sh", "echo one\n")
-    repo.write("templates/config.schema", json.dumps({"vendor": "tool", "v": 1}))
+    repo.write("templates/config.schema", json.dumps({"$schema": "x", "v": 1}))
     repo.commit("v1")
     return repo, repo.tag("v1.0.0")
 
@@ -183,7 +183,7 @@ class TestInstallFromGit:
         assert json.loads((manifests / "tool.schema").read_text())["v"] == 1
 
         repo.write("tool.sh", "echo two\n")
-        repo.write("templates/config.schema", json.dumps({"vendor": "tool", "v": 2}))
+        repo.write("templates/config.schema", json.dumps({"$schema": "x", "v": 2}))
         repo.commit("v2")
         c2 = repo.tag("v2.0.0", annotated=True)
         _main(monkeypatch, "tool")

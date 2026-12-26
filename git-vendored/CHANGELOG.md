@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.13.0] - 2026-12-26
+
+### Upgrading
+- **Breaking for a vendor whose `templates/config.schema` is in the format `{"fields": {...}}`**: it is no longer read. Installing such a vendor works, with a warning that its schema was not installed, and `.vendored/audit` fails for a schema of that format an earlier install left. Its publisher writes the schema as a JSON Schema ([the format](docs/writing-a-vendor.md#the-configs-schema)): each field under `properties`, the required ones in the list `required`, and `$schema`.
+- Update git-cicd, git-semver and git-docs with it, as `.vendored/install all` does: their schemas have changed to the new format.
+
+### Changed
+- `.vendored/audit` and the installer read a config's schema as a JSON Schema. The checks are the same: required fields, unknown and misplaced ones, and types, of the top level (gcd-6e6c)
+
+### Added
+- `.vendored/audit` knows the types `integer` and `null` and a list of types, on which it ended with a traceback, and does not warn of a key that the schema's `additionalProperties` allows, such as a component of git-semver (gcd-6e6c)
+
 ## [0.12.2] - 2026-12-24
 
 ### Changed

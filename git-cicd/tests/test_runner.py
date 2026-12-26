@@ -4,6 +4,7 @@ generated workflows) writes as runs-on of every generated runner job."""
 import json
 import re
 
+import jsonschema
 import pytest
 
 from tests.conftest import (REPO_ROOT, ROOT, WORKFLOW_TEMPLATES, git_cicd,
@@ -94,32 +95,15 @@ def test_an_invalid_runner_is_a_config_error_naming_it(tool_repo, value):
     assert not (tool_repo.path / PATHS[0]).exists()
 
 
-def schema_accepts(field, value):
-    """The checks templates/config.schema states for a field, applied to a
-    value (the shape the schema file uses: type, pattern, items,
-    min_items)."""
-    types = field["type"] if isinstance(field["type"], list) \
-        else [field["type"]]
-    if isinstance(value, str) and "string" in types:
-        return re.search(field["pattern"], value) is not None and \
-            "\n" not in value
-    if isinstance(value, list) and "array" in types:
-        items = field["items"]
-        return len(value) >= field.get("min_items", 0) and all(
-            isinstance(v, str) and re.search(items["pattern"], v)
-            and "\n" not in v for v in value)
-    return False
-
-
 @pytest.mark.parametrize("value", INVALID + [
     "ubuntu-latest", "self-hosted", "1.0", ["self-hosted", "linux"]])
 def test_the_schema_accepts_what_validate_accepts(tool_repo, value):
     schema = json.loads((ROOT / "templates" / "config.schema").read_text())
-    field = schema["fields"]["runner"]
-    assert field["default"] == github_actions.DEFAULT_RUNNER
     tool_repo.config(config(runner=value))
     valid = tool_repo.run("validate").returncode == 0
-    assert schema_accepts(field, value) is valid, value
+    # `$` of the pattern is the end of the text, as JSON Schema has it
+    assert jsonschema.Draft202012Validator(schema).is_valid(
+        config(runner=value)) is valid, value
 
 
 def test_verify_fails_with_the_command_when_the_runner_changes(tool_repo):

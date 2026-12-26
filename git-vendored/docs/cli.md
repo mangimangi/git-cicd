@@ -139,13 +139,14 @@ options:
 
 FILES
   .vendored/manifests/<vendor>.schema
-      each installed vendor's config schema (fields format)
+      each installed vendor's config schema, a JSON Schema
   .vendored/configs/<vendor>.json
       each vendor's config, checked against its schema
 
 EXIT STATUS
   0  no errors (warnings are OK)
-  1  errors: a required field missing or a type mismatch
+  1  errors: a required field missing, a type mismatch, or a schema that is
+     not a JSON Schema
 ```
 
 ## update-vendored-workspace
