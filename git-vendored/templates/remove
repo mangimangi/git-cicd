@@ -363,7 +363,8 @@ def propose_removal(vendor, start, branch, token, version, commit, count,
         body += removal_workflow_note(vendor, left_out)
     if regen_failure:
         body += install.regeneration_note(regen_failure)
-    url, why = host["open_request"](title, body, branch, start, token)
+    url, why = host["open_request"](title, install.hide(body, token), branch,
+                                    start, token)
     if url is None:
         by_hand = words["open_by_hand"].format(branch=branch, into=start)
         why = why or f"{branch} has a pull request already"

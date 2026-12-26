@@ -170,6 +170,54 @@ def test_an_error_that_ends_a_command(monkeypatch, capsys, error):
     clean(capsys.readouterr().err)
 
 
+@pytest.mark.parametrize("trigger", ["open", "cron"])
+@pytest.mark.parametrize("form", FORMS)
+def test_the_verdict_on_a_config_that_is_wrong(repo, monkeypatch, capsys,
+                                               trigger, form):
+    """The commit status holds the config's errors, cut at 140 characters; it
+    is written to a file by one command, and posted and printed by another."""
+    head = repo.commit("init")
+    decisions, verdict = repo.path / "decisions", repo.path / "verdict"
+    decisions.write_text(json.dumps(
+        {"heads": {"main": head}, "jobs": []}))
+    given = ["--decisions", str(decisions)] if trigger == "cron" else \
+        ["--head", head]
+    posted = []
+    monkeypatch.setattr(git_cicd, "current_run", lambda: (
+        {"job": "report", "link": "l"},
+        {**git_cicd.host_named("github.com"),
+         "open_request": lambda *args: (False, None),
+         "set_status": lambda *args: posted.append(args[4])},
+        "o/r", ("GITHUB_TOKEN", "t")))
+    for before in range(0, 130, 13):
+        # an unknown field: its name is in the error
+        repo.config({"jobs": {}, "x" * before + FORMS[form]: 1})
+        assert git_cicd.main([
+            "report", f"--trigger={trigger}", f"--decisions={decisions}",
+            f"--results={repo.path}", f"--verdict-out={verdict}"]) == 2
+        said = verdict.read_text()
+        assert git_cicd.main(["post-status", f"--trigger={trigger}", *given,
+                              f"--verdict={verdict}"]) == 0
+        said += "".join(capsys.readouterr()) + posted[-1]
+        assert "the config is invalid" in posted[-1]
+        for left in (TOKEN[:7], BASIC[:26], FORMS["percent"][:9]):
+            assert left.lower() not in said.lower(), said
+
+
+def test_a_status_is_posted_without_it(monkeypatch, capsys):
+    posted = []
+    monkeypatch.setattr(git_cicd, "current_run", lambda: (
+        {"job": "report", "link": "l"},
+        {"status": None, "set_status": lambda *args: posted.append(args[4])},
+        "o/r", ("GITHUB_TOKEN", TOKEN)))
+    monkeypatch.setattr(git_cicd, "statuses_to_post",
+                        lambda *args: [("a" * 40, "failure", SAID)])
+    assert git_cicd.main(["post-status", "--trigger=open", "--head=a",
+                          "--verdict=v"]) == 0
+    clean(*posted)
+    clean(capsys.readouterr().out)
+
+
 # ── What a host says ───────────────────────────────────────────────────────
 
 def start(capsys, *args):

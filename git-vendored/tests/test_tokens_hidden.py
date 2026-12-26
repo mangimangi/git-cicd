@@ -132,6 +132,21 @@ def test_a_label_and_a_vendor_that_is_refused(capsys):
     clean(*capsys.readouterr())
 
 
+def test_an_install_json_that_is_wrong(capsys, tmp_path):
+    """What a field holds is cut at 60 characters: no part of a token that
+    crosses the cut is left. The unknown field's name is not cut."""
+    for held, unknown in ((v, k) for v in FORMS.values() for k in (0, 1)):
+        for before in range(0, 60, 7):
+            wrong = {SAID: 1} if unknown else {}
+            (tmp_path / "install.json").write_text(json.dumps(
+                {"files": "x" * before + held, **wrong}))
+            with pytest.raises(inst.VendorRefused) as e:
+                inst.read_vendor(str(tmp_path), REPO, None, "tool", TOKEN)
+            said = "".join(capsys.readouterr()) + e.value.reason
+            for left in (TOKEN[:7], BASIC[:26], FORMS["percent"][:9]):
+                assert left.lower() not in said.lower(), said
+
+
 def test_a_fetch_that_fails(commands, capsys):
     commands.append("clone")
     with pytest.raises(inst.VendorUnreadable) as e:
@@ -235,8 +250,12 @@ def proposing(monkeypatch, commands):
     """create_pull_request up to its push, with the host's answers."""
     answers = {"open_request": ("https://github.com/o/r/pull/1", None),
                "update_request": None, "merge_request": None}
+    asked = answers["asked"] = []
+
+    def answer(name):
+        return lambda *args: (asked.append(args), answers[name])[1]
     host = {**inst.HOSTS["github.com"], **{
-        name: lambda *args, name=name: answers[name] for name in answers}}
+        name: answer(name) for name in answers if name != "asked"}}
     monkeypatch.setitem(inst.HOSTS, "github.com", host)
     monkeypatch.setattr(inst, "get_pr_metadata", lambda *args: {
         "branch": "b", "title": "t", "body": "", "automerge": True})
@@ -258,6 +277,16 @@ def test_what_the_host_says_of_a_pull_request(proposing, answers, capsys):
     except SystemExit as e:
         assert e.code == 1
     clean(*capsys.readouterr())
+
+
+def test_the_text_of_a_pull_request(proposing, monkeypatch):
+    """Why a vendor was skipped and why generate failed are in it."""
+    monkeypatch.setattr(rem, "_git", lambda *args, **k: subprocess.run(
+        ["git", *args], text=True))
+    inst.create_pull_request([], "main", regen_failure=SAID)
+    clean(proposing["asked"][0][1])
+    rem.propose_removal("tool", "main", "b", TOKEN, "1", "c", 1, [], SAID)
+    clean(proposing["asked"][-1][1])
 
 
 def test_an_install_that_cannot_be_pushed(proposing, commands, capsys):

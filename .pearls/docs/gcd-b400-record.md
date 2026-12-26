@@ -64,6 +64,7 @@ nothing.
 | `workspace list` | nothing | every form |
 | `workspace list --json` | nothing | every form of a token; the credentials of an address stay (below) |
 | an error of `post-status`, `wait-turn`, `read-role` (`RunError`) | `redact` | headers, percent-encoded, addresses |
+| the verdict's commit status with a wrong config's errors: the file of `report --verdict-out`, and what `post-status` posts and prints | nothing, and cut | every form; the first part of one |
 | an error in the config or the command line, `not inside a git repository` with git's reason included | nothing | every form |
 
 ### git-semver
@@ -92,7 +93,9 @@ nothing.
 | a label (`label_lines`) | `_scrub` | percent-encoded, addresses, other tokens |
 | every error, warning and notice (`say`) | nothing, but for a part a caller had scrubbed | every form |
 | a vendor that cannot be read or is refused: its reason, also in a pull request's body | nothing | the address's credentials, every form in `install.json`'s errors |
-| the details of a refusal and of a failed handover | nothing for the first | every form |
+| what is wrong with an `install.json` (`schema_errors`, cut at 60 characters; `refuse`) | nothing | every form; the first part of one |
+| the details of a failed handover | `_scrub` | percent-encoded, other tokens, addresses |
+| the text of a pull request (`create_pull_request`, `propose_removal`) | nothing | every form |
 | the vendor's address when it is added, updated by it or releases only packages; an override not used | nothing | every form |
 | a `generates` command and `git-cicd generate`: output, reason, the pull request's body; `git ls-files` | nothing | every form |
 | a push that failed; a pull request that is not opened, updated or merged | `_scrub` | percent-encoded, addresses, other tokens |
@@ -115,6 +118,8 @@ Every line goes through `Printer.line`. Before: the values. Missed: headers, per
   is hidden there too.
 - **`audit docs`** prints the error of a git-vendored program whose `--help` fails. `--help` reads no token and runs
   nothing.
+- **The line Python's argparse prints** for an option or a value it does not take repeats what was typed after the
+  command. `install` words that line itself, and hides in it.
 - **The loader's line** without `common.py` names a path. There is no `redact` without the file.
 - **A program that writes to the terminal itself**: the installer a handover runs, the git-cicd of a cron run's
   worktree. Each hides its own, from this version on.
@@ -151,7 +156,9 @@ read without the header that follows a refused one. It uses the shared `basic`.
    message has the line break escaped, so the value as stored would not be found in it; hence the value without the white
    space around it.
 2. **A cut before the hiding** leaves the first part of a token. An adapter cuts the host's answer, and may use nothing of
-   git-cicd: the loader gives it one function, `hide`. The interface's functions are what they were, so an adapter written
+   git-cicd: the loader gives it one function, `hide`. The programs were searched for every text that is cut: besides the
+   adapter's two there are the commit status (140 characters), hidden before the adapter gets it, and a value of an
+   `install.json` (60). The interface's functions are what they were, so an adapter written
    for 0.30.0 loads.
 3. **A job's output in the log** was printed as it came, though the docs say that no secret is. The runner may mask it;
    a local check has no runner. Bytes that are no text pass unchanged.
@@ -168,6 +175,12 @@ read without the header that follows a refused one. It uses the shared `basic`.
 
 ## Proofs
 
-`ci/test.sh`, each suite: git-cicd 2229, git-vendored 1311, git-semver 548, git-docs 338, ci 222 and shared 85 tests
+`ci/test.sh`, each suite: git-cicd 2244, git-vendored 1313, git-semver 548, git-docs 338, ci 222 and shared 85 tests
 passed, with the bats tests; every coverage gate met, `shared/common.py` at 100%. With `redact` made to hide nothing, in
 a scratch copy, every test of the four `test_tokens_hidden.py` failed but the one on git's config, which hides nothing.
+
+`ci/check-upgrade --local`: both baselines passed. `ci/check-installed-tools.sh` passed with this change installed.
+`git-vendored/ci/check-install.sh`: every case of the anonymous run passed, from GitHub at the pushed commit, without the
+session's global git config, whose credential helper answers the test's proxy (gcd-b789's record says the same); there
+was no token for the other run. They were run on the implementation before its judge's findings were fixed, and again on
+the fixed one.

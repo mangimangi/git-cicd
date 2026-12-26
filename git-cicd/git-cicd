@@ -4377,14 +4377,17 @@ def verdict_status(root):
 
 def write_verdict(root, path, passed, verdict, failed=()):
     """Write the commit status state and description, one per line, for the
-    workflow step that sets the `Verdict / git-cicd:verdict` status."""
+    workflow step that sets the `Verdict / git-cicd:verdict` status. The host
+    adapter cuts the line, so a token is taken out of it first: it holds the
+    config's errors when the config is not valid."""
     if not path:
         return
     parent = os.path.dirname(path)
     if parent:
         os.makedirs(parent, exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
-        f.write("\n".join(verdict_status(root)(passed, verdict, failed))
+        f.write("\n".join(verdict_status(root)(
+            passed, hide(verdict), failed))
                 + "\n")
 
 
@@ -4406,7 +4409,7 @@ def write_cron_verdicts(root, path, verdicts):
     status = verdict_status(root)
     with open(path, "w", encoding="utf-8") as f:
         for sha, (passed, verdict, failed) in by_sha.items():
-            f.write("\t".join((sha, *status(passed, verdict, failed)))
+            f.write("\t".join((sha, *status(passed, hide(verdict), failed)))
                     + "\n")
 
 
@@ -4521,6 +4524,7 @@ def cmd_post_status(args, root):
                   + ("" if args.pending else
                      f"; this run's verdict is the {run['job']} check"))
             continue
+        description = hide(description)
         reason = reason or host["set_status"](
             path, sha, VERDICT_STATUS, state, description, run["link"], token)
         if reason:

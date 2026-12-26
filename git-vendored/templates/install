@@ -2056,7 +2056,8 @@ def schema_errors(value, node, schema, where=INSTALL_JSON):
         node = schema["$defs"][node["$ref"].rpartition("/")[2]]
     if not isinstance(value, JSON_TYPES[node["type"]]):
         return [f"{where}: expected {node['type']}, "
-                f"got {json.dumps(value)[:60]}"]
+                # hidden before the cut, which could leave a part of a token
+                f"got {hide(json.dumps(value))[:60]}"]
     errors = []
     if isinstance(value, dict):
         errors += [f"{where}: {key} is missing"
@@ -3134,6 +3135,7 @@ def create_pull_request(results, base, skipped=None, regen_failure=None):
         body += regeneration_note(regen_failure)
     if not pat:
         body += NO_CHECKS_NOTE
+    body = hide(body, pr_token)
 
     pr_url, why = host["open_request"](title, body, branch, base, pr_token)
     if pr_url is None and why is None:
