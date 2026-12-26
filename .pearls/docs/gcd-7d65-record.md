@@ -125,7 +125,34 @@ update and a removal with their requests.
 
 ## Proofs
 
-PROOFS
+Run on the commits of this branch; what is committed after them is this record.
+
+| | |
+|---|---|
+| `ci/test.sh`, each suite | git-cicd 2301, git-vendored 1334, git-semver 567, git-docs 366, ci 224 and shared 150 tests passed, with the bats tests; every coverage gate met, `shared/` at 100% |
+| `ci/check-upgrade --local` | both baselines (`released`, `previous`) passed |
+| `ci/check-installed-tools.sh` | the marked tests passed with this change installed |
+| `git-vendored/ci/check-install.sh` | the anonymous run passed, 18 cases, from GitHub at the pushed commit, without the session's global git config, whose credential helper answers the test's proxy (gcd-b789's record says the same). The run with a token was not made: there was none |
+
+Its case `refused-header` failed on the first commit. It reads a vendor from a proxy at `127.0.0.1` and expects the token to be offered
+there, which was so only because every host got GitHub's form. The case now states in the config what host the proxy stands
+for. A session whose git is sent to a proxy by `insteadOf` needs nothing: the address is github.com's.
+
+**In a scratch copy**, with this commit tagged as the four releases it would become:
+
+- An update from 0.30.1, 0.17.1, 0.16.1 and 0.6.1: `.vendored/install all` handed over and brought the four packages and
+  their adapters in one run, exit 0. A second run said `already at` for each and left `git status` empty.
+  `test_an_update_from_the_releases_before_the_shared_files` does the same in the suite, with the vendor check.
+- Each installed tool with `origin` at `https://nowhere.example/team/r.git`. Every line names the file,
+  `.vendored/pkg/<package>/hosts/nowhere.example.py`:
+
+| Command | Exit | It begins |
+|---|---|---|
+| `git-cicd start x` | 1 | `git-cicd start: no host adapter for nowhere.example: …` |
+| `git-semver release` | 1 | `error: no host adapter for nowhere.example: …`, and nothing is tagged |
+| `git-docs publish` | 2 | `git-docs: publish: no host adapter for nowhere.example: …` |
+| `.vendored/install all --pr` | 2 | `error: --pr: no host adapter for nowhere.example: …` |
+| `.vendored/remove git-docs --pr` | 2 | the same |
 
 ## Found and left
 

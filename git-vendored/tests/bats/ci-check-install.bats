@@ -539,7 +539,7 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     [ "$(count 'python3 [.vendored/install]')" -eq 36 ]
     ! logged "gh_token=$SENTINEL"
     [ "$(count 'gh_token=<unset> others=')" -eq 112 ]
-    [ "$(count 'commit -q -m')" -eq 61 ]
+    [ "$(count 'commit -q -m')" -eq 62 ]
     # the candidate is bootstrapped in sixteen cases, all but regenerate and
     # previous (upgrade and unreadable start from it)
     [ "$(count 'bootstrap [7.8.9]')" -eq 16 ]

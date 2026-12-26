@@ -3673,9 +3673,9 @@ def load_policy(path):
 # ── Host facts ──────────────────────────────────────────────────────────────
 #
 # A fact is read by the `read_fact` of the facts file of the host a repository's
-# URL names, through that host's adapter. It returns its value in the vocabulary's neutral form or why
-# it is unknown. An adapter fetches a fact and hands it over; it decides
-# nothing.
+# URL names, through that host's adapter. It returns its value in the
+# vocabulary's neutral form or why it is unknown. A facts file fetches a fact
+# and hands it over; it decides nothing.
 
 READ_TOKEN_ENV = "CICD_READ_TOKEN"
 

@@ -293,8 +293,8 @@ def say(level, text):
     """Print an error, a warning or a notice (`level`), without a token: the
     one way to.
 
-    In a run on stdout, in the form its page shows; anywhere
-    else plainly on stderr, after what stdout holds already.
+    In a run on stdout, in the form its page shows; anywhere else plainly on
+    stderr, after what stdout holds already.
     """
     text = hide(text)
     runner = this_run()
