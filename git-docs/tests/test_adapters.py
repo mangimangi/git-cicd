@@ -24,6 +24,10 @@ SCANNED = {"git-docs": SOURCE, SETUP: (ROOT / SETUP).read_text()}
 
 # (file, line) -> why it stays.
 ALLOWED = {
+    ("git-docs", 'DEFAULT_DOCS_BRANCH = "gh-pages"  # a config default, fixed '
+     "for good"):
+        "the default of the config's branch, as its schema has it: sites are "
+        "on that branch",
     (SETUP, r"env -u CICD_WRITE_TOKEN -u CICD_READ_TOKEN -u GITHUB_TOKEN "
      "-u GH_TOKEN \\"):
         "takes every token out of the environment pip runs in, before "

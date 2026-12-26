@@ -39,6 +39,55 @@ def test_no_shared_program_names_a_host_or_a_runner():
         {"common.py": (SHARED / "common.py").read_text()}, {}) == []
 
 
+# Every file of the repository outside the adapters that names a host or a
+# runner, and why. The programs' lines are listed one by one in each package's
+# test_adapters.py. Left out: tests, documents (what is said of GitHub is said
+# there), and what an install or a generator writes.
+WORDS = "a description or an example of what the runner decides, or of `host`"
+OURS = "this repository's own: where its releases, its runner's cache or " \
+    "its runs' variables are"
+STAYS = {
+    "git-cicd/install.json": "where the generated workflows are",
+    "git-vendored/templates/install.schema": "an example of such a place",
+    "git-cicd/templates/config.schema": WORDS,
+    "git-docs/templates/config.schema": f"{WORDS}; the default of `branch`",
+    "git-semver/templates/config.schema": WORDS,
+    "git-vendored/templates/config.schema": WORDS,
+    "git-docs/git-docs": "see git-docs/tests/test_adapters.py",
+    "git-docs/templates/setup-docs.sh": "see git-docs/tests/test_adapters.py",
+    **dict.fromkeys(("git-vendored/templates/install",
+                     "git-vendored/templates/update-vendored.sh",
+                     "git-vendored/templates/remove-vendored.sh"),
+                    "see git-vendored/tests/test_adapters.py"),
+    "git-cicd/pyproject.toml": "the names of the measured adapter files",
+    "ci/pytest-plugins/adapter_cases.py": "the words that the scan looks for",
+    **dict.fromkeys((
+        "ci/check-installed-tools.sh", "ci/check-upgrade",
+        "ci/check-upgrade.baselines.json", "ci/check-vendored.sh",
+        "ci/test.sh", "git-semver/ci/setup.sh", "git-vendored/ci/setup.sh",
+        "git-vendored/ci/check-install.sh",
+        "git-vendored/ci/check-vendor-contract.sh"), OURS),
+}
+
+
+def test_every_file_that_names_a_host_is_known():
+    listed = subprocess.run(
+        ["git", "ls-files", "-co", "--exclude-standard"], cwd=REPO_ROOT,
+        capture_output=True, text=True, check=True).stdout.splitlines()
+    found = set()
+    for path in listed:
+        file = REPO_ROOT / path
+        if path.startswith((".", "shared/hosts/", "shared/runners/",
+                            "git-cicd/facts/", "git-cicd/runners/")) \
+                or "tests" in file.parts or not file.is_file() \
+                or file.suffix in (".md", ".woff2") or "fonts" in file.parts:
+            continue
+        if adapter_cases.NAMES.search(file.read_text()):
+            found.add(path)
+    assert found == set(STAYS)
+    assert all(STAYS.values())
+
+
 def test_a_file_is_run_once_for_each_host(hosts):
     forge = hosts.load("forge.example")
     assert hosts.load("forge.example") is forge

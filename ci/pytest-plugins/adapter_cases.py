@@ -13,7 +13,7 @@ FORGE = "forge.example"
 
 # A host's or a runner's name, its command line, tokens, addresses and forms.
 NAMES = re.compile(
-    r"github|gitlab|bitbucket|gitea|forgejo|jekyll|circleci|jenkins|"
+    r"github|gh-pages|gitlab|bitbucket|gitea|forgejo|jekyll|circleci|jenkins|"
     r"\bGH_[A-Z]+|\bgh (?:pr|api|auth|run|release|repo)\b|[\"']gh[\"' ]|"
     r"\bwith gh\b|x-access-token|::(?:error|warning|notice|group|endgroup)::|"
     r"\bactions/|runs-on|\$\{\{", re.I)
@@ -26,7 +26,7 @@ LINES = [
     'print("::error::x")', 'print(f"::warning::{x}")', '"::notice::x"',
     'print("::group::x")', 'open(".nojekyll")', '"runs-on: x"', 'M = "${{"',
     "# actions/checkout leaves one", 'DIR = ".github/workflows/"',
-    'HOST = "gitlab.com"', '"a@users.noreply.github.com"']
+    'HOST = "gitlab.com"', 'BRANCH = "gh-pages"', '"a@users.noreply.github.com"']
 
 
 def named(sources, allowed):
