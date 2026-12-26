@@ -89,18 +89,26 @@ out: they are the repository's, and dropped. A vendor that ships no block keeps 
 ## The config's schema
 
 A `templates/config.schema` in the vendor (a package's own first) is installed for
-[`.vendored/audit`](layout.md#checking-the-configs). It describes the top level of the config:
+[`.vendored/audit`](layout.md#checking-the-configs). It is a [JSON Schema](https://json-schema.org/) and describes the
+config:
 
 ```json
 {
-  "vendor": "my-tool",
-  "fields": {
-    "prefix": {"required": true, "type": "string", "description": "What an id starts with"}
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["prefix"],
+  "additionalProperties": false,
+  "properties": {
+    "prefix": {"type": "string", "description": "What an id starts with"},
+    "debug": {"type": "boolean", "default": false}
   }
 }
 ```
 
-`type` is `string`, `number`, `boolean`, `array` or `object`.
+`$schema` is required: a file without it is not installed, and a warning says so. That is also what happens to the format
+before git-vendored 0.13.0, `{"fields": {...}}`. To move one, put each field under `properties`, and the names of those
+with `"required": true` in the list `required`. [git-docs](../../git-docs/docs/site.md#a-schema-on-the-site) shows the
+same file as the reference of your config.
 
 A tool reads its settings from `.vendored/configs/<vendor>.json`, and keeps its data outside `.vendored/`.
 

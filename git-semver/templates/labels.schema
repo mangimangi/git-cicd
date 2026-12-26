@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "release-labels.json",
-  "description": "release-labels.json: the labels a publisher puts on its released versions, at the root of the repository's default branch. Written by git-semver label/unlabel; read by an installer (git-vendored first) before it installs a version. Unknown label names, label fields and top-level keys are allowed: a reader keeps and ignores what it does not know.",
+  "description": "The labels a publisher puts on its released versions, at the root of the repository's default branch.",
   "type": "object",
   "required": ["format", "versions"],
   "additionalProperties": true,
@@ -9,11 +9,11 @@
     "format": {
       "type": "integer",
       "const": 1,
-      "description": "Format version of this file. A reader refuses a format it does not support"
+      "description": "The format of the file. A reader refuses one it does not know."
     },
     "versions": {
       "type": "object",
-      "description": "Labels per released version, keyed by the full version tag name: vX.Y.Z for the root, <subdir>/vX.Y.Z for a subdirectory component",
+      "description": "The labels of each version, by its full tag: vX.Y.Z, or <component>/vX.Y.Z.",
       "propertyNames": {
         "pattern": "^(?:.+/)?v[0-9]+\\.[0-9]+\\.[0-9]+$"
       },
@@ -25,6 +25,7 @@
   },
   "$defs": {
     "label": {
+      "title": "A label",
       "type": "object",
       "required": ["name", "date", "commit"],
       "additionalProperties": true,
@@ -32,27 +33,27 @@
         "name": {
           "type": "string",
           "minLength": 1,
-          "description": "The label: \"defect\" (the version should not be used); a reader ignores a name it does not know"
+          "description": "The label. git-semver makes defect: the version should not be used. A reader ignores a name it does not know."
         },
         "reason": {
           "type": "string",
           "pattern": "^[^\\r\\n]*$",
-          "description": "Why, in one line (git-semver label requires it for defect)"
+          "description": "Why, in one line."
         },
         "date": {
           "type": "string",
           "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
-          "description": "UTC date the label was made (YYYY-MM-DD)"
+          "description": "The UTC date the label was made."
         },
         "commit": {
           "type": "string",
           "pattern": "^[0-9a-f]{40}$",
-          "description": "The commit the version's tag pointed at when the label was made"
+          "description": "The commit the version's tag pointed at then."
         },
         "fixed_in": {
           "type": "string",
           "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
-          "description": "Optional: the version (X.Y.Z, same component) that fixes it"
+          "description": "The version of the same component that fixes it."
         }
       }
     }

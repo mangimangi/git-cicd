@@ -302,15 +302,14 @@ def test_without_a_config_it_is_refused(world, release):
     assert (code, err) == (1, f"error: Config not found: {CONFIG}\n")
 
 
-@pytest.mark.parametrize("value", ["pull_request", "merge", 3])
-def test_an_old_bump_on_is_ignored(world, release, value):
-    world.config(files=["src/**"], bump_on=value)
-    landed = world.land("1.1.0")
-    assert semver(world.repo, "check-bump", "--no-fix", "--base",
-                  "HEAD~1").returncode == 0
-    code, out, err = release()
-    assert (code, err) == (0, "") and "bump_on" not in out
-    assert world.remote("v1.1.0") == landed
+def test_a_key_the_tool_does_not_know_stops_a_release(world, release):
+    """bump_on, which 0.9.0 to 0.11.0 ignored, is one."""
+    world.config(files=["src/**"], bump_on="pull_request")
+    world.land("1.1.0")
+    code, _, err = release()
+    assert code == 1
+    assert err.startswith(f"error: {CONFIG}: unknown key bump_on: delete ")
+    assert tags(world.repo) == ["v1.0.0"]
 
 
 # ── The release page, apart from the tag ──────────────────────────────────

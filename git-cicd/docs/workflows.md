@@ -27,11 +27,11 @@ Which jobs a change needs is decided when a workflow runs, so most of the config
 
 A *runner job* is one job of a workflow run: one machine. `Checks / git-cicd:run` is always the first. It sets the
 status to pending as soon as it has checked out git-cicd, and decides which jobs are needed. How the needed jobs are
-then spread is the config's `runner_jobs`.
+then spread is the config's [`runner_jobs`](../templates/config.schema#/properties/runner_jobs).
 
 A job *declares something* when it has `secrets`, or `permissions` above its trigger's default.
 
-| | `single` (default) | `per-job` |
+| | `single` | `per-job` |
 |---|---|---|
 | Jobs that declare nothing | run one after another in `Checks / git-cicd:run` | one runner job each |
 | Jobs that declare something | one runner job for all that declare exactly the same | one runner job each |
@@ -91,17 +91,15 @@ or pending, which is never a pass.
 - GitHub runs them only from the default branch's copy of the file, so a new schedule does nothing until it is merged.
 - GitHub switches a schedule off after a long time without activity. Switch it on again in the Actions tab;
   [`workspace check`](workspace.md) reports it.
-- Each job runs on the head of each of its `branches`, with that commit's config. `max_parallel` is how many branches
-  of one runner job run at once.
+- Each job runs on the head of each of its `branches`, with that commit's config.
 
 The workflows use GitHub's own checkout and artifact actions only. They install no language: a job's setup does.
 
 ## The runner
 
-`runner` is the machine label written as `runs-on` of every runner job. A list means a machine that has all of them:
+One setting names the machine of all runner jobs, [`runner`](../templates/config.schema#/properties/runner). Your own
+machine, by its labels:
 
 ```json
 "runner": ["self-hosted", "linux", "x64"]
 ```
-
-A label is letters, digits, `.`, `_` and `-`. There is one setting for all jobs.

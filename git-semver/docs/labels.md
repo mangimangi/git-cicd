@@ -52,17 +52,8 @@ one of your `files`, so labelling asks for no new version.
 }
 ```
 
-| Field | Type | Meaning |
-|---|---|---|
-| `format` | `1`, required | the format of the file; a reader refuses a higher one |
-| `versions` | object, required | the labels of each version, by its full tag: `vX.Y.Z`, or `<component>/vX.Y.Z` |
-| `name` | string, required | the label. A reader ignores one it does not know |
-| `date` | `YYYY-MM-DD`, required | the UTC date it was made |
-| `commit` | 40 hex digits, required | the commit the tag pointed at then |
-| `reason` | string | why, in one line |
-| `fixed_in` | `X.Y.Z` | the version of the same component that fixes it |
-
-[templates/labels.schema](../templates/labels.schema) is the same as a JSON Schema.
+Its fields are in the schema, [labels.schema](../templates/labels.schema), which the [documentation site](https://github.com/mangimangi/git-cicd/tree/docs)
+shows as tables, on git-semver's page.
 
 - A file that breaks these rules is refused, with what is wrong and where. No file means no labels.
 - A label, a field or a top-level key git-semver does not know is kept and written back.

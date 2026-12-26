@@ -5,12 +5,14 @@ what changed, every job is needed.
 
 ## The triggers
 
-| Trigger | What happens | Which jobs are needed |
-|---|---|---|
-| `open` | a pull request is opened or updated | those whose `branches` match its target and which the change affects |
-| `merge` | a change lands on a branch (a push) | those whose `branches` match that branch and which the change affects |
-| `cron` | a schedule fires | those with that schedule, once on each of their branches; what changed does not matter |
-| by hand | someone starts one job | that job, if its `branches` match the branch and the person [may start it](start.md#who-may-start-one) |
+A job names its [triggers](../templates/config.schema#/$defs/trigger) in `on`; it can also be started by hand.
+
+| Trigger | Which jobs are needed |
+|---|---|
+| `open` | those whose `branches` match the pull request's target and which the change affects |
+| `merge` | those whose `branches` match the branch and which the change affects |
+| `cron` | those with the schedule that fired; what changed does not matter |
+| by hand | the one started, if its `branches` match the branch and the person [may start it](start.md#who-may-start-one) |
 
 - On `cron` a branch that does not exist fails the run, naming the branch.
 - A manual run that is refused fails its verdict with the reason. It is never silent.
@@ -27,8 +29,8 @@ Both paths of a rename count. Rules are tried in this order, and the first that 
    file, or that are [taken from the file](include.md).
 3. **A changed file is in no job's `paths`** and not in `needs_nothing`: every job, because nothing says the file does
    not matter.
-4. **A changed file matches the job's `paths`**, also when `needs_nothing` matches the file too. A job without `paths` is affected by any change outside
-   `needs_nothing`.
+4. **A changed file matches the job's `paths`**, also when `needs_nothing` matches the file too, or the job has no
+   `paths` and the file is not in `needs_nothing`.
 
 A change that cannot be computed, or is empty, affects every job. The trigger and `branches` always bind.
 

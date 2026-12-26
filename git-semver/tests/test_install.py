@@ -72,11 +72,7 @@ class TestInstallFreshProject:
         assert result.returncode == 0, f"stderr: {result.stderr}"
         schema_path = project / ".vendored" / "manifests" / "git-semver.schema"
         assert schema_path.exists()
-        import json
-        schema = json.loads(schema_path.read_text())
-        assert "fields" in schema
-        assert "version_file" in schema["fields"]
-        assert "changelog" in schema["fields"]
+        assert schema_path.read_text() == TEMPLATE_SCHEMA
 
     def test_output_reports_success(self, tmp_path):
         result = _run_install(tmp_path, version="1.0.0")
@@ -352,14 +348,10 @@ class TestDefaultConfig:
     """templates/config.json: the config a first install writes and the
     registry the package ships."""
 
-    def test_default_config_holds_only_keys_the_tool_reads(self):
-        import json
+    def test_default_config_is_one_the_tool_takes(self):
+        """It has no key the tool refuses, so none that is a comment."""
         import git_semver
-        config = {key for key in json.loads(TEMPLATE_CONFIG)
-                  if not key.startswith("_")}
-        assert config <= git_semver.RESERVED_KEYS
-        assert set(json.loads(TEMPLATE_SCHEMA)["fields"]) == \
-            git_semver.RESERVED_KEYS
+        git_semver.load_config(ROOT / "templates" / "config.json")
 
     def test_registry_protects_no_workflow(self):
         import json

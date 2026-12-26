@@ -111,9 +111,8 @@ class World:
         git(self.path, "init", "--quiet", "--initial-branch=main")
         config = self.path / SEMVER_CONFIG
         config.parent.mkdir(parents=True)
-        config.write_text(json.dumps(dict(
-            {"bump_on": "pull_request"},
-            **{tool: {"version_file": f"{tool}/VERSION"} for tool in TOOLS}),
+        config.write_text(json.dumps(
+            {tool: {"version_file": f"{tool}/VERSION"} for tool in TOOLS},
             indent=2) + "\n")
         git(self.path, "add", "-A")
         git(self.path, "commit", "--quiet", "-m", "the git-semver config")

@@ -62,21 +62,18 @@ def make_config(tmp_repo):
     return _make
 
 
-SAMPLE_SCHEMA = {
-    "vendor": "tool",
-    "fields": {
-        "prefix": {
-            "required": True,
-            "type": "string",
-            "description": "Command prefix"
-        },
-        "debug": {
-            "required": False,
-            "type": "boolean",
-            "description": "Enable debug mode"
-        }
-    }
-}
+DIALECT = "https://json-schema.org/draft/2020-12/schema"
+
+
+def json_schema(required=(), **properties):
+    return {"$schema": DIALECT, "type": "object", "required": list(required),
+            "properties": properties}
+
+
+SAMPLE_SCHEMA = json_schema(
+    ["prefix"],
+    prefix={"type": "string", "description": "Command prefix"},
+    debug={"type": "boolean", "description": "Enable debug mode"})
 
 
 # ── Tests: load_schemas ──────────────────────────────────────────────────
@@ -86,7 +83,7 @@ class TestLoadSchemas:
         make_schema("tool", SAMPLE_SCHEMA)
         schemas = audit.load_schemas()
         assert "tool" in schemas
-        assert schemas["tool"]["vendor"] == "tool"
+        assert schemas["tool"] == SAMPLE_SCHEMA
 
     def test_no_manifests_dir(self, tmp_repo):
         schemas = audit.load_schemas()
@@ -155,6 +152,12 @@ class TestCheckType:
         assert audit.check_type({"a": 1}, "object") is True
         assert audit.check_type([1], "object") is False
 
+    def test_integer_and_null(self):
+        assert audit.check_type(3, "integer") is True
+        assert audit.check_type(3.5, "integer") is False
+        assert audit.check_type(True, "integer") is False
+        assert audit.check_type(None, "null") is True
+
     def test_unknown_type(self):
         assert audit.check_type("anything", "unknown_type") is True
 
@@ -191,13 +194,8 @@ class TestAuditConfig:
         assert "unknown field" in warnings[0][1]
 
     def test_cross_vendor_misplacement(self):
-        other_schema = {
-            "vendor": "other",
-            "fields": {
-                "prefix": {"required": True, "type": "string"},
-                "special_key": {"required": False, "type": "string"}
-            }
-        }
+        other_schema = json_schema(["prefix"], prefix={"type": "string"},
+                                   special_key={"type": "string"})
         schemas = {"tool": SAMPLE_SCHEMA, "other": other_schema}
         field_index = audit.build_field_index(schemas)
 
@@ -323,9 +321,7 @@ class TestMainReport:
     def test_errors_and_warnings_across_vendors(self, make_schema, make_config,
                                                 capsys):
         make_schema("tool", SAMPLE_SCHEMA)
-        make_schema("other", {"fields": {
-            "port": {"required": True, "type": "number"},
-        }})
+        make_schema("other", json_schema(["port"], port={"type": "number"}))
         # tool: wrong type for debug, missing prefix, carries other's field
         make_config("tool", {"debug": "yes", "port": 8080, "mystery": 1})
         # other: port given as bool (not a number in JSON)
@@ -345,9 +341,65 @@ class TestMainReport:
 
     def test_no_results_prints_no_summary(self, make_schema, make_config, capsys):
         """A schema with only absent optional fields produces no report lines."""
-        make_schema("tool", {"fields": {"debug": {"type": "boolean"}}})
+        make_schema("tool", json_schema(debug={"type": "boolean"}))
         make_config("tool", {"_vendor": {"repo": "owner/tool"}})
         with pytest.raises(SystemExit) as exc_info:
             audit.main()
         assert exc_info.value.code == 0
         assert capsys.readouterr().out == ""
+
+
+# ── Tests: what a JSON Schema says of a field's type ─────────────────────
+
+def audited(config, schema):
+    return audit.audit_config("tool", config, schema,
+                              audit.build_field_index({"tool": schema}))
+
+
+class TestJsonSchema:
+    SCHEMA = {**json_schema(
+        path={"$ref": "#/$defs/path", "description": "a path"},
+        both={"type": ["string", "array"]},
+        either={"anyOf": [{"type": "string"}, {"type": "array"}]},
+        away={"$ref": "#/$defs/none"}),
+        "$defs": {"path": {"type": "string"}, "part": {"type": "object"}}}
+
+    @pytest.mark.parametrize("config,expected", [
+        ({"path": "a"}, ("pass", "[PASS] path: valid optional field")),
+        ({"path": 3}, ("error", "[FAIL] path: expected string, got int")),
+        ({"both": []}, ("pass", "[PASS] both: valid optional field")),
+        ({"both": {}},
+         ("error", "[FAIL] both: expected string or array, got dict")),
+        # no type of its own: not type-checked
+        ({"either": 3}, ("pass", "[PASS] either: valid optional field")),
+        ({"away": 3}, ("pass", "[PASS] away: valid optional field")),
+    ])
+    def test_a_fields_type(self, config, expected):
+        assert audited(config, self.SCHEMA) == [expected]
+
+    def test_a_key_that_additional_properties_allows(self):
+        schema = {**self.SCHEMA,
+                  "additionalProperties": {"$ref": "#/$defs/part"}}
+        assert audited({"web": {}, "typo": "x"}, schema) == [
+            ("pass", "[PASS] web: a key the schema allows"),
+            ("warning", "[WARN] typo: unknown field (not in tool schema)")]
+
+    @pytest.mark.parametrize("schema", [
+        {"vendor": "tool", "fields": {"prefix": {"type": "string"}}},
+        {"properties": {}}, [], None])
+    def test_another_format_is_an_error_that_names_the_fix(
+            self, make_schema, make_config, capsys, schema):
+        make_schema("tool", schema)
+        make_schema("other", SAMPLE_SCHEMA)
+        make_config("tool", {"prefix": 3})
+        make_config("other", {"prefix": "x"})
+        with pytest.raises(SystemExit) as exc_info:
+            audit.main()
+        assert exc_info.value.code == 1
+        out = capsys.readouterr().out
+        assert "[FAIL] .vendored/manifests/tool.schema is not a JSON " \
+            "Schema" in out
+        assert "Fix: update tool (.vendored/install tool)" in out
+        assert "expected string" not in out  # not read by that format
+        assert "[PASS] prefix: required field present" in out  # the other
+        assert "Summary: 1 error\n" in out

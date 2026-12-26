@@ -47,8 +47,8 @@ command line `gh` and the workflow's own token, `GITHUB_TOKEN`.
 `release` first checks that the commit is on the default branch, as the remote has it. Otherwise it stops: nothing is
 tagged, pushed or released. No option turns this off.
 
-The branch is the config's `default_branch`, else the remote's own. When neither can be read, the command stops and
-asks for the key. A shallow clone fetches what it needs to answer.
+When neither the [config](../templates/config.schema#/properties/default_branch) nor the remote says which branch that
+is, the command stops and asks for the key. A shallow clone fetches what it needs to answer.
 
 `git-semver releasable [<ref>]` makes the same check for a script that releases by other means: exit 0 when the commit
 may be tagged.

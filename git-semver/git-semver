@@ -54,6 +54,9 @@ RESERVED_KEYS = frozenset({
     "version_file", "files", "updates", "changelog", "push_bump",
     "default_branch", "release_page",
 })
+# The keys of a component, and of a changelog.
+COMPONENT_KEYS = frozenset({"version_file", "files", "updates", "changelog"})
+CHANGELOG_KEYS = frozenset({"enabled", "file", "ignore_prefixes"})
 
 
 class SemverError(Exception):
@@ -233,7 +236,33 @@ def load_config(config_path=None):
 
     # Filter out framework-owned _vendor key
     config = {k: v for k, v in raw.items() if k != "_vendor"}
+    unknown = unknown_keys(config)
+    if unknown:
+        raise SemverError(
+            f"{path}: unknown key{'s' if len(unknown) > 1 else ''} "
+            f"{', '.join(unknown)}: delete or correct "
+            f"{'them' if len(unknown) > 1 else 'it'}. A config holds the keys "
+            "of git-semver's config.schema only, and an object under any "
+            "other name, not one that starts with _, is a component")
     return config
+
+
+def unknown_keys(config):
+    """The keys of a config that git-semver does not read, each as the path to
+    it: at the top level one that is neither reserved nor a component's name,
+    and any other key of a component or of a changelog."""
+    components = get_subdirectories(config)
+    unknown = [k for k in config if k not in RESERVED_KEYS
+               and k not in components]
+    for where, part in [("", config), *((f"{name}.", part)
+                                        for name, part in components.items())]:
+        if where:
+            unknown += [where + k for k in part if k not in COMPONENT_KEYS]
+        changelog = part.get("changelog")
+        if isinstance(changelog, dict):
+            unknown += [f"{where}changelog.{k}" for k in changelog
+                        if k not in CHANGELOG_KEYS]
+    return unknown
 
 
 def get_subdirectories(config):

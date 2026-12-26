@@ -28,7 +28,7 @@
     {"path": ".vendored/manifests/<vendor>.registry", "access": "rw",
      "format": "JSON, registry fields", "description": "where a vendor comes from"},
     {"path": ".vendored/manifests/<vendor>.schema", "access": "rw", "optional": true,
-     "format": "JSON, fields format", "description": "the vendor's config schema"},
+     "format": "JSON Schema", "description": "the vendor's config schema"},
     {"path": ".vendored/pkg/<vendor>/", "access": "w",
      "format": "the vendor's files", "description": "an installed vendor"},
     {"path": ".vendored/install", "access": "w", "description": "the installed commands"},

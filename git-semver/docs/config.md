@@ -11,46 +11,30 @@
 }
 ```
 
-| Key | Default | Meaning |
-|---|---|---|
-| `version_file` | `VERSION` | the file that holds the version |
-| `files` | none | patterns (`*`, `**`, `?`) of the files whose change needs a higher version |
-| `updates` | none | other files to write the version into, below |
-| `changelog` | enabled | the changelog, below |
-| `push_bump` | `true` | whether `check-bump` may [push a missing patch bump](bumping.md#the-bump-it-pushes-itself) |
-| `release_page` | `true` | whether `release` makes a [release page](releasing.md#the-release-page) of each tag |
-| `default_branch` | the remote's | the branch [whose commits may be released](releasing.md#only-the-default-branch) |
-
-The installed schema is `.vendored/manifests/git-semver.schema`; `.vendored/audit` checks the config against it.
+**The reference is the schema, [config.schema](../templates/config.schema)**: each key with its type, default and
+meaning. The [documentation site](https://github.com/mangimangi/git-cicd/tree/docs) shows it as tables, on
+git-semver's page. The installed copy is `.vendored/manifests/git-semver.schema`; `.vendored/audit` checks the config
+against it. A key the schema does not have is refused.
 
 ## Other files that hold the version
 
-`updates` maps a file to how the version is written into it:
+`updates` names each file and [how it is updated](../templates/config.schema#/$defs/update). Two examples, a file that
+is only the version and one that holds it:
 
-| Value | What happens | Example |
-|---|---|---|
-| `"file"` | the whole file becomes the version | `"docs/version.txt": "file"` |
-| a list of patterns | the version after each pattern is replaced | `"src/version.py": ["VERSION = "]` |
+```json
+"updates": {"docs/version.txt": "file", "package.json": ["\"version\": \""]}
+```
 
-A pattern is plain text, followed in the file by the version. After a pattern that holds a `=` the version may be in
-quotes, which are kept; after any other it is bare, so the pattern ends with the quote, as `"\"version\": \""` does for a
-`package.json`. The version file itself needs no entry.
+The second text ends with a quote because the version in a `package.json` is in quotes and the text holds no `=`.
 
 ## The changelog
 
-| Key | Default | Meaning |
-|---|---|---|
-| `enabled` | `true` | whether a bump writes an entry |
-| `file` | `CHANGELOG.md` | the file; when it does not exist, no entry is written |
-| `ignore_prefixes` | `[]` | commit messages that start with one of these are left out |
-
 An entry is headed `## [X.Y.Z] - <date>` and lists the commit messages since the last tag, or the text given with
-`--description`. `true` or `false` in place of the object only turns the changelog on or off.
+`--description`. [Its settings](../templates/config.schema#/$defs/changelog) can leave messages out.
 
 ## Several components
 
-Any other top-level key whose value is an object is a component with a version of its own. It takes `version_file`,
-`files`, `updates` and `changelog`, and its tags are `<component>/vX.Y.Z`:
+A [component](../templates/config.schema#/$defs/component) is an object under a name of its own at the top level:
 
 ```json
 {
@@ -68,7 +52,4 @@ Any other top-level key whose value is an object is a component with a version o
 ```
 
 - The top level may have `files` too, tagged `vX.Y.Z`, or none, as here.
-- A component without `changelog` takes `enabled` and `ignore_prefixes` from the top level. Its file is
-  `<component>/CHANGELOG.md`.
 - `check-bump` checks every component. `--subdir <component>` makes a command work on one.
-- The keys in the first table, and keys that start with `_`, are never components.

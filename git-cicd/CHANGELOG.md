@@ -2,6 +2,16 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.24.0] - 2026-12-26
+
+### Upgrading
+- Update git-vendored, git-semver and git-docs with it, as `.vendored/install all` does. `.vendored/audit` before git-vendored 0.13.0 does not read the new `.vendored/manifests/git-cicd.schema` and warns of every field.
+
+### Changed
+- `templates/config.schema`, the reference of the config, is a JSON Schema and says everything the tool accepts: every field of a job, an input, an include line, its limit and the permissions, each with its type, default, allowed values and meaning, and the pattern syntax once. Nothing the tool accepts or does has changed (gcd-6e6c)
+- `templates/workspace.schema` and `templates/requires.schema` have a meaning for every key and fact. They accept what they accepted (gcd-6e6c)
+- The pages have no tables of fields any more and link to the schema, which the documentation site shows whole (gcd-6e6c)
+
 ## [0.23.0] - 2026-12-25
 
 ### Upgrading

@@ -49,6 +49,9 @@ ci/test.sh <suite>                                   # one suite: git-cicd, git-
 - **A test of an installed tool** reads something under `.vendored/` other than `configs/`. It carries the pytest
   marker `installed_tools`, or it fails. A bats test may not read there.
 - **A test does not pin a document's words.** One that runs a documented example is welcome.
+- **A config's field is described in its schema only** (`<package>/templates/*.schema`), never in a page: a page links to
+  it. `tests/test_config_schema.py` of each package builds its cases from the schema and fails when tool and schema
+  differ. A field needs an `examples` or a `default` when its type alone does not give a valid value.
 
 ## Jobs and their paths
 
