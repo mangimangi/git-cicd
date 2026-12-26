@@ -38,7 +38,6 @@ Environment (--pr):
 import argparse
 import importlib.machinery
 import importlib.util
-import json
 import os
 import subprocess
 import sys
@@ -67,7 +66,6 @@ def load_installer(path):
 
 install = load_installer(INSTALLER_PATH)
 
-CONFIG_PATH = install.CONFIG_PATH
 CONFIGS_DIR = install.CONFIGS_DIR
 MANIFESTS_DIR = install.MANIFESTS_DIR
 WRITE_TOKEN_ENV = install.WRITE_TOKEN_ENV
@@ -78,85 +76,11 @@ OVERRIDES_ENV = install.OVERRIDES_ENV
 REMOVE_BRANCH_PREFIX = "chore/remove-"
 
 
-def _extract_vendor_registry(raw, vendor_name=None):
-    """Extract registry fields from a per-vendor config file's contents.
-
-    A file under .vendored/configs/ is a vendor only when a registry says
-    so: a .vendored/manifests/<vendor>.registry file, a _vendor block in
-    the file, or (the pre-_vendor form) top-level registry fields that
-    include `repo`. Returns None for any other file: it is the repository's
-    own configuration (for example a tool's job config in its own repo).
-    """
-    if vendor_name:
-        registry = install.read_registry(vendor_name)
-        if registry is not None:
-            return registry
-    if "_vendor" in raw:
-        return dict(raw["_vendor"])
-    if "repo" in raw:
-        return dict(raw)
-    return None
-
-
-def load_config(config_path=CONFIG_PATH):
-    """Load and return the vendored config.
-
-    Scans .vendored/configs/ for per-vendor <vendor>.json files first.
-    Falls back to monolithic config.json if configs/ dir doesn't exist
-    or has no .json files.
-
-    Registry fields are read from .vendored/manifests/<vendor>.registry
-    when available, falling back to _vendor key in the config file.
-    """
-    # Try per-vendor configs first
-    if os.path.isdir(CONFIGS_DIR):
-        json_files = [f for f in os.listdir(CONFIGS_DIR) if f.endswith(".json")]
-        if json_files:
-            vendors = {}
-            for filename in sorted(json_files):
-                vendor_name = filename[:-5]  # strip .json
-                filepath = os.path.join(CONFIGS_DIR, filename)
-                with open(filepath) as f:
-                    raw = json.load(f)
-                registry = _extract_vendor_registry(raw, vendor_name)
-                if registry is not None:
-                    vendors[vendor_name] = registry
-            return {"vendors": vendors}
-
-    # Fallback to monolithic config.json
-    if not os.path.isfile(config_path):
-        install.say("error", f"Config not found: {config_path}")
-        sys.exit(1)
-    with open(config_path) as f:
-        return json.load(f)
-
-
 def delete_vendor_config(vendor_name):
     """Delete a vendor's config file from configs/."""
     filepath = os.path.join(CONFIGS_DIR, f"{vendor_name}.json")
     if os.path.isfile(filepath):
         os.remove(filepath)
-
-
-def save_config(config, removed=()):
-    """Write config back to disk.
-
-    If per-vendor configs/ is in use, deletes the config files of the
-    vendors in `removed` (remaining vendors are left as-is on disk to
-    preserve their _vendor structure and project config). Any other file
-    under configs/ (the repository's own config, with no registry) is never
-    touched. Otherwise writes monolithic config.json.
-    """
-    if os.path.isdir(CONFIGS_DIR):
-        json_files = [f for f in os.listdir(CONFIGS_DIR) if f.endswith(".json")]
-        if json_files:
-            for vendor_name in removed:
-                delete_vendor_config(vendor_name)
-            return
-
-    with open(CONFIG_PATH, "w") as f:
-        json.dump(config, f, indent=2)
-        f.write("\n")
 
 
 def get_shared_files(vendor_name):
@@ -464,8 +388,6 @@ def propose_removal(vendor, start, branch, token, version, commit, count,
 # The end of --help: what remove reads and writes, and its exit codes.
 HELP_EPILOG = f"""\
 FILES
-  .vendored/config.json
-      the vendor list; the vendor's entry is removed
   .vendored/configs/<vendor>.json
       the vendor's config, removed
   .vendored/manifests/<vendor>.*
@@ -503,8 +425,7 @@ def main():
     if args.pr:
         args.force = True
 
-    config = load_config()
-    vendors = config.get("vendors", {})
+    vendors = install.load_config()["vendors"]
 
     if (args.vendor not in vendors
             and os.path.isfile(os.path.join(CONFIGS_DIR, f"{args.vendor}.json"))):
@@ -546,10 +467,7 @@ def main():
     removed = remove_files(files)
     cleanup_empty_dirs(files)
 
-    # Remove config entry
-    del vendors[args.vendor]
-    config["vendors"] = vendors
-    save_config(config, removed=[args.vendor])
+    delete_vendor_config(args.vendor)
 
     print(f"\nRemoved vendor: {args.vendor} ({removed} files deleted)")
     # The config may include a jobs file the vendor shipped (gv-5bd7).

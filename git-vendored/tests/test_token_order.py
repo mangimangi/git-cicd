@@ -3,8 +3,7 @@
 get_auth_token reads a public vendor. The Python readers are checked here:
 the installer (get_auth_token, which the handover reads with too) and
 check-vendor-contract (get_auth_token, which tries the private order first,
-then the public one). The shell readers (vendor-helpers.sh, install.sh) are
-checked by their bats tests. Every token value is a fake one the test sets.
+then the public one). Every token value is a fake one the test sets.
 """
 
 import importlib.machinery

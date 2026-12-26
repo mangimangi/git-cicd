@@ -14,9 +14,15 @@ The install:
 
 1. finds the newest version among the repository's tags that no [label](labels.md) rules out, or takes `--version`;
 2. fetches the repository once at that tag, into a temporary directory;
-3. runs its `install.sh`, which copies the vendor's files and lists them;
-4. records the list, the version, the commit and [the registry](registry.md) under `.vendored/manifests/`;
+3. copies the files its `install.json` names, and makes its config when there is none;
+4. records the list of files, the version, the commit and [the registry](registry.md) under `.vendored/manifests/`;
 5. runs `git-cicd generate` when the repository has git-cicd, since the vendor may ship jobs.
+
+An install changes all it has to or nothing: when a step fails, the repository is as it was. No program of the vendor is
+run, except the command of its [generated files](writing-a-vendor.md#files-the-tool-generates), if it has any.
+
+A vendor without an `install.json` is refused. Its publisher [writes one](writing-a-vendor.md); a run for `all` goes on
+with the other vendors, and an installed version stays as it is.
 
 ## Addresses
 

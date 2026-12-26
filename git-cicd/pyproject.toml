@@ -24,7 +24,7 @@ parallel = true
 # Report every copy of a file as the package's: one row each. ci/test.sh
 # runs pytest from the package directory (git-cicd/), so "./" is the package's
 # script. Aliases map directories: the package first, then the install directories the tests copy the
-# script into: Repo.install_tool's default (install.sh's too) and the
+# script into: Repo.install_tool's default (an install's too) and the
 # tools/ directories of tests/test_workflow.py. A pattern may not end with a
 # wildcard, so each directory is named.
 git-cicd = ["./", "*/.vendored/pkg/git-cicd/", "*/tools/cicd/",

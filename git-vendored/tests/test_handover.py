@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import REPO_ROOT, labels_file, printed, released_commit
+from conftest import copy_git_vendored, install_json, REPO_ROOT, labels_file, printed, released_commit
 
 ROOT = Path(__file__).resolve().parent.parent
 INSTALL = ROOT / "templates" / "install"
@@ -275,7 +275,7 @@ class TestFailure:
         out = printed(capsys)
         assert f"error: git-vendored handover: cannot list the tags of " \
                f"{missing}" in out
-        assert "install.sh <X.Y.Z>" in out
+        assert "templates/install git-vendored --force" in out
         assert "not used in its place" in out
         assert SENTINEL not in out
         assert log(adopter) is None
@@ -452,15 +452,8 @@ def _broken(*args, **kwargs):
 
 
 resolve_version = fetch_vendor = install_existing_vendor = _broken
-download_and_run_install = create_pull_request = _broken
+install_from = create_pull_request = _broken
 '''
-
-TOOL_INSTALL_SH = """#!/bin/bash
-set -euo pipefail
-mkdir -p "$VENDOR_INSTALL_DIR"
-cp "$VENDOR_CHECKOUT/tool.sh" "$VENDOR_INSTALL_DIR/tool.sh"
-printf '%s\\n' "$VENDOR_INSTALL_DIR/tool.sh" > "$VENDOR_MANIFEST"
-"""
 
 GV_REGISTRY = {
     "package": "git-vendored",
@@ -482,13 +475,7 @@ def broken_candidate():
 def git_vendored_release(vendor_repo, version):
     """A file:// git-vendored at `version`: this commit's code."""
     repo = vendor_repo("git-vendored")
-    package = repo.path / "git-vendored"
-    package.mkdir()
-    shutil.copy(ROOT / "install.sh", package / "install.sh")
-    shutil.copy(ROOT / "git-host.requires.json",
-                package / "git-host.requires.json")
-    shutil.copytree(ROOT / "templates", package / "templates",
-                    ignore=shutil.ignore_patterns("__pycache__"))
+    copy_git_vendored(repo.path / "git-vendored")
     repo.commit("release")
     repo.tag(f"git-vendored/v{version}")
     return repo
@@ -505,7 +492,7 @@ def consumer(vendor_repo, tmp_path, monkeypatch):
     """A repository with git-vendored 0.0.1 (broken) and tool at 1.0.0."""
     monkeypatch.delenv(inst.HANDOVER_ENV, raising=False)
     tool = vendor_repo("tool")
-    tool.write("install.sh", TOOL_INSTALL_SH)
+    tool.write("install.json", install_json())
     tool.write("tool.sh", "echo one\n")
     tool.commit("v1")
     tool.tag("v1.0.0")
@@ -513,7 +500,6 @@ def consumer(vendor_repo, tmp_path, monkeypatch):
 
     path = tmp_path / "consumer"
     (path / ".vendored").mkdir(parents=True)
-    (path / ".vendored" / "config.json").write_text('{"vendors": {}}\n')
     added = run_program(INSTALL, [tool.url, "--version", "1.0.0"], path)
     assert added.returncode == 0, added.stdout + added.stderr
     tool.write("tool.sh", "echo two\n")
@@ -572,7 +558,7 @@ class TestBrokenInstalledInstaller:
 
 # The release before this source; its own installer is read from this
 # repository's history.
-PREVIOUS = "0.12.0"
+PREVIOUS = "0.15.0"
 
 
 def released_package(version, dest):
@@ -591,18 +577,23 @@ class TestBetweenReleases:
     """Each side run as a program, as a repository runs it."""
 
     def _installed(self, tmp_path, monkeypatch, source, version):
-        """A repository with git-vendored `version` of `source` installed by
-        its own install.sh."""
+        """A repository with git-vendored `version` of `source` installed as
+        that version's README says."""
         for name in (inst.HANDOVER_ENV, "VENDORED_OVERRIDES",
                      "VENDORED_VENDOR", "VENDORED_VERSION"):
             monkeypatch.delenv(name, raising=False)
         path = tmp_path / "repository"
         path.mkdir()
         subprocess.run(["git", "init", "-q", str(path)], check=True)
-        subprocess.run(
-            ["bash", str(source.path / "git-vendored" / "install.sh"),
-             version, source.url], cwd=path, check=True, capture_output=True,
-            env=dict(os.environ, VENDOR_CHECKOUT=str(source.path)))
+        package = source.path / "git-vendored"
+        if version == PREVIOUS:  # the last with a script
+            command = ["bash", str(package / "install.sh"), version,
+                       source.url]
+        else:
+            command = [sys.executable, str(package / "templates/install"),
+                       f"{source.url}:git-vendored", "--version", version]
+        subprocess.run(command, cwd=path, check=True, capture_output=True,
+                       env=dict(os.environ, VENDOR_CHECKOUT=str(source.path)))
         return path
 
     def test_the_previous_release_hands_over_to_this_source(
@@ -615,11 +606,7 @@ class TestBetweenReleases:
         installed = (path / ".vendored/install").read_bytes()
         assert installed != INSTALL.read_bytes()
 
-        shutil.rmtree(source.path / "git-vendored")
-        for name in ("install.sh", "git-host.requires.json", "templates"):
-            copy = shutil.copytree if (ROOT / name).is_dir() else shutil.copy
-            (source.path / "git-vendored").mkdir(exist_ok=True)
-            copy(ROOT / name, source.path / "git-vendored" / name)
+        copy_git_vendored(source.path / "git-vendored")
         source.commit("this source")
         source.tag("git-vendored/v99.0.0")
 
@@ -945,8 +932,8 @@ class TestPackage:
         assert run_handover(["all", "--version", "9.9.9"]) == 1
         out = printed(capsys)
         assert "cannot find version 9.9.9 in" in out
-        assert ("--branch git-vendored/v<X.Y.Z> <repository URL>" in out
-                and "<tmpdir>/git-vendored/install.sh" in out)
+        assert ("git clone --depth 1 <repository URL>" in out
+                and "<tmpdir>/git-vendored/templates/install" in out)
 
     def test_a_label_on_the_package_tag_rules_it_out(self, gv_package,
                                                      adopter, capsys,
@@ -1000,7 +987,7 @@ class TestPackage:
         assert run_handover(["all"]) == 1
         out = capsys.readouterr().out
         assert "no tag or branch no-such-ref" in out
-        assert "<tmpdir>/git-vendored/install.sh" in out
+        assert "<tmpdir>/git-vendored/templates/install" in out
 
     def test_no_package_installer_at_the_tag(self, vendor_repo, adopter,
                                              capsys, fresh_run):
@@ -1022,7 +1009,7 @@ class TestPackage:
         assert run_handover(["all"]) == 1
         out = printed(capsys)
         assert "cannot list the tags of" in out
-        assert "--branch git-vendored/v<X.Y.Z>" in out
+        assert "templates/install git-vendored --force" in out
 
     def test_unreadable_labels_name_the_package_repair(
             self, gv_package, adopter, capsys, fresh_run):
@@ -1031,7 +1018,7 @@ class TestPackage:
         assert run_handover(["all"]) == 1
         out = printed(capsys)
         assert "cannot read the labels" in out
-        assert "<tmpdir>/git-vendored/install.sh" in out
+        assert "<tmpdir>/git-vendored/templates/install" in out
 
     def test_every_version_ruled_out_names_the_package_repair(
             self, gv_package, adopter, capsys, fresh_run):
@@ -1041,7 +1028,7 @@ class TestPackage:
         assert run_handover(["all"]) == 1
         out = printed(capsys)
         assert "find a version no label rules out" in out
-        assert "<tmpdir>/git-vendored/install.sh" in out
+        assert "<tmpdir>/git-vendored/templates/install" in out
 
     def test_clone_failure_names_the_package_repair(
             self, gv_package, adopter, monkeypatch, capsys, fresh_run):
@@ -1055,7 +1042,7 @@ class TestPackage:
         assert run_handover(["all"]) == 1
         out = printed(capsys)
         assert "cannot fetch git-vendored/v0.5.1 of" in out
-        assert "<tmpdir>/git-vendored/install.sh" in out
+        assert "<tmpdir>/git-vendored/templates/install" in out
 
     def test_a_registry_without_a_package_is_as_before(self, gv, adopter,
                                                        monkeypatch,

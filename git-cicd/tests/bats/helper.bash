@@ -1,5 +1,5 @@
 # git-cicd/tests/bats/helper.bash - shared setup for the bats tests of
-# install.sh and the ci/ scripts.
+# the ci/ scripts.
 #
 # Each test gets a temporary git repository ($REPO, the working directory)
 # laid out as this one: copies of the repository's ci/ scripts at its root

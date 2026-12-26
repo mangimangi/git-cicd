@@ -39,7 +39,7 @@ run_test_sh() { run env PATH="$BIN" "$@" bash "$ROOT/ci/test.sh"; }
     logged "env COVERAGE_PROCESS_START=$WORK/pyproject.toml GIT_VENDORED_ROOT=$WORK"
 }
 
-@test "without the venv: falls back to a python3 that has pytest, pyyaml and coverage" {
+@test "without the venv: falls back to a python3 that has pytest, pyyaml, jsonschema and coverage" {
     rm -rf "$VENV"
     fake_python "$BIN/python3"
     run_test_sh
@@ -52,7 +52,7 @@ run_test_sh() { run env PATH="$BIN" "$@" bash "$ROOT/ci/test.sh"; }
     fake_python "$BIN/python3"
     run_test_sh STUB_IMPORT_STATUS=1
     [ "$status" -eq 1 ]
-    [[ "$output" == *"ci/test.sh: pytest, pyyaml or coverage is not installed; run: git-cicd/git-cicd check --setup (from the repository's root)"* ]]
+    [[ "$output" == *"ci/test.sh: pytest, pyyaml, jsonschema or coverage is not installed; run: git-cicd/git-cicd check --setup (from the repository's root)"* ]]
     ! logged "coverage run"
 }
 

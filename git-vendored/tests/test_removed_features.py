@@ -18,12 +18,14 @@ import sys
 
 import pytest
 
-from conftest import REPO_ROOT, VendorRepo, released_commit, printed
+from conftest import (REPO_ROOT, VendorRepo, copy_git_vendored, printed,
+                      released_commit)
 from test_package_self_update import (PACKAGE, ROOT, _clone, _commit,
-                                      _copy_package, _run, _scratch, _env)
+                                      _run, _scratch, _env)
 
 OLD, NEW = "0.8.0", "0.10.0"
 FEEDBACK = ".vendored/feedback"
+HELPERS = ".vendored/lib/vendor-helpers.sh"  # until 0.15.0
 WORKFLOW = ".github/workflows/install-vendored.yml"
 MANIFESTS = ".vendored/manifests"
 
@@ -60,7 +62,7 @@ def adopter(tmp_path, monkeypatch):
     source.commit(OLD)
     source.tag(f"{PACKAGE}/v{OLD}")
     source.git("rm", "-rq", PACKAGE)
-    _copy_package(source.path)
+    copy_git_vendored(source.path / PACKAGE)
     source.write(f"{PACKAGE}/VERSION", f"{NEW}\n")
     source.commit(NEW)
     source.tag(f"{PACKAGE}/v{NEW}")
@@ -89,15 +91,15 @@ def test_an_update_removes_the_installed_feedback(adopter):
         == f"{NEW}\n"
     assert not (adopter / FEEDBACK).exists()
     assert FEEDBACK not in _listed(adopter)
-    assert f"git-vendored: removed (no longer shipped): {FEEDBACK}\n" in \
-        result.stdout
+    assert (f"git-vendored: removed (no longer shipped): {FEEDBACK}, "
+            f"{HELPERS}\n") in result.stdout
     assert ("warning: ignored, not options of this git-vendored: "
             "--deps=install\n") in result.stderr
-    # nothing it still ships is gone, and only feedback is deleted
+    # nothing it still ships is gone, and only those two are deleted
     for listed in _listed(adopter):
         assert (adopter / listed).is_file(), listed
     deleted = _run(adopter, "git", "ls-files", "--deleted").stdout
-    assert deleted.split() == [FEEDBACK]
+    assert deleted.split() == [FEEDBACK, HELPERS]
     # the installed step runs the installed version without it; the workflow
     # is the repository's own now (gcd-bdaf): kept, and not listed
     assert (adopter / WORKFLOW).is_file()
@@ -128,79 +130,18 @@ def _write(path, text=""):
     path.write_text(text)
 
 
-class TestRemoveNoLongerShipped:
-    def test_only_the_vendors_own_files_under_vendored(self, repo, capsys):
-        gone = ".vendored/pkg/tool/gone.sh"
-        kept = [".vendored/pkg/tool/tool.sh", ".vendored/shared.sh",
-                ".vendored/configs/tool.json", f"{MANIFESTS}/tool.schema",
-                ".github/workflows/tool.yml", "README"]
-        for name in (gone, *kept):
-            _write(repo / name)
-        inst.write_manifest("tool", [gone])
-        inst.write_manifest("other", [".vendored/shared.sh"])
-        inst.remove_no_longer_shipped(
-            "tool", [gone, *kept, ".vendored/pkg/tool/never-there",
-                     ".vendored/../README"], [kept[0]])
-        assert not (repo / gone).exists()
-        for name in kept:
-            assert (repo / name).exists(), name
-        assert capsys.readouterr().out == \
-            f"tool: removed (no longer shipped): {gone}\n"
-
-    def test_nothing_to_remove_says_nothing(self, repo, capsys):
-        _write(repo / ".vendored/pkg/tool/tool.sh")
-        inst.remove_no_longer_shipped(
-            "tool", [".vendored/pkg/tool/tool.sh"],
-            ["./.vendored/pkg/tool/tool.sh"])
-        assert (repo / ".vendored/pkg/tool/tool.sh").exists()
-        assert capsys.readouterr().out == ""
-
-
-VENDOR_INSTALL_SH = """#!/bin/bash
-set -euo pipefail
-mkdir -p "$VENDOR_INSTALL_DIR/hooks" .vendored/configs
-cp "$VENDOR_CHECKOUT/post-install.sh" "$VENDOR_INSTALL_DIR/hooks/"
-echo "$VENDOR_INSTALL_DIR/hooks/post-install.sh" > "$VENDOR_MANIFEST"
-cp "$VENDOR_CHECKOUT/shipped.json" .vendored/configs/tool.json
-"""
-
-
-def test_what_is_left_of_each_feature_is_ignored(repo, vendor_repo,
-                                                 monkeypatch, capsys):
-    """The one rule for the four: a registry field is dropped like any
-    unknown one, deps.json and hooks/post-install.sh are files like any
-    other; nothing is refused, on an add or an update."""
-    (repo / ".git").mkdir()
-    vendor = vendor_repo("tool")
-    vendor.write("install.sh", VENDOR_INSTALL_SH)
-    vendor.write("post-install.sh", "touch hook-ran\n")
-    vendor.write("deps.json", json.dumps({"dep": {"repo": "o/dep"}}))
-    vendor.write("shipped.json", json.dumps({"_vendor": {
-        "install_branch": "chore/install-tool", "protected": ["x"],
-        "dogfood": True, "support": {"issues": "x"},
-        "dependency_mode": "install"}}))
-    vendor.commit("one")
-    vendor.tag("v1.0.0")
-    monkeypatch.setattr(sys, "argv", ["install", vendor.url])
-    inst.main()
-    registry = repo / MANIFESTS / "tool.registry"
-    expected = {"repo": vendor.url, "install_branch": "chore/install-tool",
-                "protected": ["x"]}
-    assert json.loads(registry.read_text()) == expected
-
-    registry.write_text(json.dumps(dict(
-        expected, dogfood=True, support={}, dependency_mode="error")))
-    vendor.write("README", "two\n")
-    vendor.commit("two")
-    vendor.tag("v1.1.0")
-    monkeypatch.setattr(sys, "argv", ["install", "tool"])
-    inst.main()
-    assert json.loads(registry.read_text()) == expected
-    assert (repo / ".vendored/pkg/tool/hooks/post-install.sh").is_file()
-    assert not (repo / "hook-ran").exists()
-    assert sorted(p.name for p in (repo / MANIFESTS).iterdir()) == [
-        "tool.commit", "tool.files", "tool.registry", "tool.version"]
-    assert "::" not in capsys.readouterr().out
+def test_no_longer_shipped_is_the_vendors_own_under_vendored(repo):
+    gone = ".vendored/pkg/tool/gone.sh"
+    kept = [".vendored/pkg/tool/tool.sh", ".vendored/shared.sh",
+            ".vendored/configs/tool.json", f"{MANIFESTS}/tool.schema",
+            ".github/workflows/tool.yml", "README"]
+    for name in (gone, *kept):
+        _write(repo / name)
+    inst.write_manifest("other", [".vendored/shared.sh"])
+    inst.write_manifest("tool", [gone, *kept, ".vendored/pkg/tool/never-there",
+                                 ".vendored/../README"])
+    assert inst.no_longer_shipped("tool", [kept[0]]) == [gone]
+    assert inst.no_longer_shipped("tool", [gone, f"./{kept[0]}"]) == []
 
 
 class TestUnknownOptions:

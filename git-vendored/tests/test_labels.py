@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import labels_file, printed
+from conftest import install_json, labels_file, printed
 
 ROOT = Path(__file__).parent.parent
 INSTALL = ROOT / "templates" / "install"
@@ -39,13 +39,6 @@ inst = _import_install()
 
 TOKEN = "s3cret-labels-token"
 
-VENDOR_INSTALL_SH = """#!/bin/bash
-set -euo pipefail
-mkdir -p "$VENDOR_INSTALL_DIR"
-cp "$VENDOR_CHECKOUT/tool.sh" "$VENDOR_INSTALL_DIR/tool.sh"
-printf '%s\\n' "$VENDOR_INSTALL_DIR/tool.sh" > "$VENDOR_MANIFEST"
-"""
-
 
 @pytest.fixture(autouse=True)
 def _fresh_run():
@@ -57,7 +50,6 @@ def _fresh_run():
 def adopter(tmp_path, monkeypatch):
     path = tmp_path / "adopter"
     (path / ".vendored").mkdir(parents=True)
-    (path / ".vendored" / "config.json").write_text('{"vendors": {}}\n')
     subprocess.run(["git", "init", "-q", str(path)], check=True)
     monkeypatch.chdir(path)
     return path
@@ -67,7 +59,7 @@ def make_tool(vendor_repo, name="tool", versions=("1.0.0", "1.1.0", "1.2.0"),
               prefix=""):
     """A vendor with one tagged commit per version; returns (repo, {v: sha})."""
     repo = vendor_repo(name)
-    repo.write("install.sh", VENDOR_INSTALL_SH)
+    repo.write("install.json", install_json())
     shas = {}
     for v in versions:
         repo.write("tool.sh", f"echo {v}\n")

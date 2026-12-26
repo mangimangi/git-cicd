@@ -16,13 +16,9 @@ from pathlib import Path
 
 import pytest
 
-INSTALL = Path(__file__).resolve().parent.parent / "templates" / "install"
+from conftest import install_json
 
-INSTALL_SH = """#!/bin/bash
-set -euo pipefail
-cp "$VENDOR_CHECKOUT/tool.sh" "$VENDOR_INSTALL_DIR/tool.sh"
-printf '%s\\n' "$VENDOR_INSTALL_DIR/tool.sh" > "$VENDOR_MANIFEST"
-"""
+INSTALL = Path(__file__).resolve().parent.parent / "templates" / "install"
 
 GH = """#!/bin/bash
 printf '%s\\n' "$@" > "$GH_LOG"
@@ -41,7 +37,7 @@ def git(*args):
 @pytest.fixture
 def tool(vendor_repo):
     repo = vendor_repo("tool")
-    repo.write("install.sh", INSTALL_SH)
+    repo.write("install.json", install_json())
     repo.write("tool.sh", "echo tool\n")
     repo.commit("one")
     repo.tag("v1.0.0")

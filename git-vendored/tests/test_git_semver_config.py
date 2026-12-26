@@ -51,16 +51,16 @@ def _patterns():
     "filepath",
     [
         # Top-level shipped artifacts
-        "git-vendored/install.sh",
+        "git-vendored/install.json",
         "git-vendored/check-vendor-contract",
         "git-vendored/git-host.requires.json",
-        # Install-payload (fetched by install.sh into consumer .vendored/)
+        # Install-payload (installed into consumer .vendored/)
         "git-vendored/templates/install",
         "git-vendored/templates/check",
         "git-vendored/templates/audit",
         "git-vendored/templates/remove",
         "git-vendored/templates/config.json",
-        "git-vendored/templates/lib/vendor-helpers.sh",
+        "git-vendored/templates/install.schema",
         # User-facing docs
         "git-vendored/docs/jobs.md",
         "git-vendored/docs/writing-a-vendor.md",
@@ -98,7 +98,7 @@ def test_user_facing_file_is_covered(filepath):
         ".vendored/configs/git-semver.json",
         # The other packages of the repository
         "git-cicd/git-cicd",
-        "git-cicd/install.sh",
+        "git-cicd/install.json",
     ],
 )
 def test_internal_file_is_not_covered(filepath):

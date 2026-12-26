@@ -1,5 +1,5 @@
 #!/bin/bash
-# Stand-in git-cicd install.sh: the script, a config when missing, and (unless
+# What the stand-in git-vendored runs to install the stand-in git-cicd: the script, a config when missing, and (unless
 # the knob no_regenerate is set) the workflows regenerated from the config,
 # its jobs.json and its git-host.requires.json (of format 2 with the knob bad_requires).
 set -euo pipefail

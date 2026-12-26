@@ -153,83 +153,12 @@ class TestRegisteredVendorForRepo:
             [("b", {"repo": "o/repo", "private": False, "package": "b"})]
 
 
-# ── the registry keeps `package` ──────────────────────────────────────────
-
-def _snapshot_and_ship(tmp_path, monkeypatch, old, shipped):
-    monkeypatch.chdir(tmp_path)
-    inst.write_registry("v", old)
-    snapshot = inst.snapshot_vendor_state("v")
-    if shipped is not None:
-        (tmp_path / ".vendored" / "configs").mkdir(parents=True,
-                                                   exist_ok=True)
-        (tmp_path / ".vendored" / "configs" / "v.json").write_text(
-            json.dumps({"_vendor": shipped}))
-    return inst.refresh_registry("v", old, snapshot)
-
-
-class TestRefreshRegistry:
-    OLD = {"repo": "o/repo", "package": "a", "install_branch": "chore/install-a",
-           "protected": [".vendored/pkg/a/**"], "automerge": True}
-
-    def test_nothing_shipped_keeps_package(self, tmp_path, monkeypatch):
-        reg = _snapshot_and_ship(tmp_path, monkeypatch, self.OLD, None)
-        assert reg["package"] == "a"
-        assert inst.read_registry("v")["package"] == "a"
-
-    def test_block_without_repo_keeps_repo_and_package(self, tmp_path,
-                                                       monkeypatch):
-        reg = _snapshot_and_ship(tmp_path, monkeypatch, self.OLD,
-                                 {"protected": [".vendored/pkg/a/**", "x"]})
-        assert (reg["repo"], reg["package"]) == ("o/repo", "a")
-        assert reg["protected"] == [".vendored/pkg/a/**", "x"]
-        assert reg["automerge"] is True
-
-    def test_block_with_same_repo_keeps_package(self, tmp_path, monkeypatch):
-        reg = _snapshot_and_ship(tmp_path, monkeypatch, self.OLD,
-                                 {"repo": "o/repo", "protected": ["p"]})
-        assert reg["package"] == "a"
-
-    def test_block_moving_to_a_package_of_another_repo(self, tmp_path,
-                                                       monkeypatch):
-        old = {"repo": "o/tool", "protected": ["p"]}
-        reg = _snapshot_and_ship(tmp_path, monkeypatch, old,
-                                 {"repo": "o/suite", "package": "tool",
-                                  "protected": ["p"]})
-        assert (reg["repo"], reg["package"]) == ("o/suite", "tool")
-        assert inst.read_registry("v")["package"] == "tool"
-
-    def test_block_changing_package(self, tmp_path, monkeypatch):
-        reg = _snapshot_and_ship(tmp_path, monkeypatch, self.OLD,
-                                 {"repo": "o/repo", "package": "b",
-                                  "protected": ["p"]})
-        assert reg["package"] == "b"
-
-    def test_block_moving_to_another_repo_root(self, tmp_path, monkeypatch):
-        reg = _snapshot_and_ship(tmp_path, monkeypatch, self.OLD,
-                                 {"repo": "o/new", "protected": ["p"]})
-        assert reg["repo"] == "o/new"
-        assert "package" not in reg
-
-    def test_root_vendor_has_no_package_key(self, tmp_path, monkeypatch):
-        reg = _snapshot_and_ship(tmp_path, monkeypatch, {"repo": "o/r"},
-                                 {"repo": "o/r", "protected": ["p"]})
-        assert "package" not in reg
-
-    def test_save_vendor_config_writes_package(self, tmp_path, monkeypatch):
-        monkeypatch.chdir(tmp_path)
-        inst.save_vendor_config("a", {"repo": "o/r", "package": "a",
-                                      "protected": ["p"]})
-        assert inst.read_registry("a") == {"repo": "o/r", "package": "a",
-                                           "protected": ["p"]}
-        assert inst.load_config()["vendors"]["a"]["package"] == "a"
-
 # ── end to end: two packages of one repository ────────────────────────────
 
 @pytest.fixture
 def adopter(tmp_path, monkeypatch):
     path = tmp_path / "adopter"
     (path / ".vendored").mkdir(parents=True)
-    (path / ".vendored" / "config.json").write_text('{"vendors": {}}\n')
     subprocess.run(["git", "init", "-q", str(path)], check=True)
     monkeypatch.chdir(path)
     inst._LABELS_READ.clear()
@@ -280,20 +209,6 @@ class TestTwoPackages:
         assert "'again'" in out
         assert not (adopter / ".vendored" / "manifests"
                     / "again.registry").exists()
-
-    def test_add_path_refuses_a_registered_pair(self, vendor_repo, adopter,
-                                                capsys):
-        """The add path's own check, for a pair registered meanwhile."""
-        repo = make_suite(vendor_repo)
-        inst.save_vendor_config("first", {"repo": repo.url, "package": "a",
-                                          "protected": ["p"]})
-        resolved = inst.Resolved("1.0.0", "a/v1.0.0", "0" * 40)
-        with pytest.raises(SystemExit):
-            inst._add_from_checkout(repo.url, resolved, "", "second", False,
-                                    str(repo.path), package="a")
-        assert (f"Vendor 'first' already registered for {repo.url}:a; it "
-                "cannot be added again as 'second'.") in \
-            printed(capsys)
 
     def test_address_of_registered_package_updates_it(
             self, vendor_repo, adopter, monkeypatch, capsys):

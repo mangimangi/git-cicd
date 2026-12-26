@@ -6,11 +6,11 @@ How to develop the packages `git-cicd/`, `git-vendored/`, `git-semver/` and `git
 
 | Path | What |
 |---|---|
-| `<package>/` | `README.md`, `docs/`, `CHANGELOG.md`, `VERSION`, `install.sh`, `tests/`, and where it has them `git-host.requires.json` and `tests/bats/` |
+| `<package>/` | `README.md`, `docs/`, `CHANGELOG.md`, `VERSION`, `install.json`, `tests/`, and where it has them `git-host.requires.json` and `tests/bats/` |
 | `git-cicd/git-cicd` | the tool: the core, which names no platform |
 | `git-cicd/runners/`, `git-cicd/hosts/` | its adapters: a file for each runner, with its workflow templates, and for each host (`git-cicd/docs/platforms.md`) |
 | `git-cicd/templates/` | the schemas and shipped job |
-| `git-vendored/templates/` | what its installer ships: the commands, the jobs and their scripts |
+| `git-vendored/templates/` | what it ships: the commands, the schema of `install.json`, the jobs and their scripts |
 | `git-semver/git-semver` | the tool: the core, and one host adapter |
 | `git-docs/git-docs` | the tool: the site's build and publish, and one host adapter |
 | `git-docs/templates/` | the config's schema, the shipped job with its setup, and the site's fonts |
@@ -30,6 +30,8 @@ Read them where they are defined, not in a page. A page under `docs/` says why a
   docs`, `git-docs/git-docs docs`, `git-vendored/templates/audit docs`.
 - **A shipped job**: `<package>/templates/jobs.json`, as a document with `git-cicd/git-cicd jobs-doc <file> <directory>`;
   a `git-host.requires.json` with `requires-doc`.
+- **What a package installs**: its `install.json`, whose format is `git-vendored/templates/install.schema`; as a document
+  with `git-vendored/templates/audit install-doc <file> <directory>`.
 
 None of these is committed. `.vendored/configs/git-docs.json` puts them on the site, package by package: a new schema,
 command or document is named there.

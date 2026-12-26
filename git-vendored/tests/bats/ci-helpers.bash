@@ -73,7 +73,7 @@ case "${1:-}" in
         case "$2" in
             *git-vendored-coverage.pth*) exit "${STUB_HOOK_STATUS:-0}" ;;
             *sysconfig*) mkdir -p "$STUB_SITE"; echo "$STUB_SITE"; exit 0 ;;
-            *"import pytest, yaml, coverage"*) exit "${STUB_IMPORT_STATUS:-0}" ;;
+            *"import pytest, yaml, jsonschema, coverage"*) exit "${STUB_IMPORT_STATUS:-0}" ;;
             *"import xdist"*) exit "${STUB_XDIST_STATUS:-0}" ;;
             *"import coverage"*) exit "${STUB_COVERAGE_STATUS:-0}" ;;
             *sys.version_info*)

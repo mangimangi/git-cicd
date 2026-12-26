@@ -6,7 +6,7 @@
   "type": "object",
   "propertyNames": {
     "description": "A component's name does not start with _.",
-    "pattern": "^([^_]|_vendor$)",
+    "pattern": "^[^_]",
     "examples": ["frontend"]
   },
   "properties": {
@@ -36,9 +36,6 @@
       "type": "string",
       "pattern": "^(?!refs/)\\S+$",
       "examples": ["main"]
-    },
-    "_vendor": {
-      "description": "git-vendored's key. git-semver ignores it, whatever it holds."
     }
   },
   "additionalProperties": {"$ref": "#/$defs/component"},

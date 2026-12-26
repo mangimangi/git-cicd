@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import printed
+from conftest import install_json, printed
 
 TEMPLATES = Path(__file__).resolve().parent.parent / "templates"
 SECTION = "host adapter: GitHub"
@@ -198,7 +198,6 @@ def stand_in_host(log):
     """A host that is not GitHub: nothing of the section is used."""
     return {
         "repository_url": lambda name: f"https://forge.example/{name}",
-        "repository_name": lambda address: address,
         "credentials": lambda token: f"robot:{token}",
         "tokens": lambda: ("", ""),
         "token_env": lambda token: {"FORGE_TOKEN": token},
@@ -238,10 +237,9 @@ def forge(vendor_repo, tmp_path, monkeypatch):
             monkeypatch.delenv(name)
     monkeypatch.setenv("CICD_WRITE_TOKEN", "fake-forge-token")
     tool = vendor_repo("tool")
-    tool.write("install.sh", (
-        "mkdir -p \"$VENDOR_INSTALL_DIR\"\n"
-        "echo \"$FORGE_TOKEN\" > \"$VENDOR_INSTALL_DIR/run\"\n"
-        "echo \"$VENDOR_INSTALL_DIR/run\" > \"$VENDOR_MANIFEST\"\n"))
+    tool.write("install.json", install_json(
+        ("run", ".vendored/pkg/tool/run")))
+    tool.write("run", "a tool\n")
     tool.commit()
     tool.tag("v1.0.0")
     work = tmp_path / "work"

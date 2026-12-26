@@ -172,8 +172,8 @@ the file named by --baselines or $CHECK_UPGRADE_BASELINES), in a fresh
 scratch repository:
 
   1. start: bootstrap git-vendored at the baseline version (latest: the
-     newest release no label rules out, previous: the one before it), whose
-     install.sh registers it, install the other packages at theirs (none:
+     newest release no label rules out, previous: the one before it), which
+     registers it, install the other packages at theirs (none:
      the package is left out here and added in steps 3 and 4),
      each from its series <package>/vX.Y.Z, as <source>:<package>, write
      a git-cicd config including the jobs the packages ship and a
@@ -791,9 +791,8 @@ class Baseline:
         source = self.ctx.sources["git-vendored"]
         package = self.ctx.packages["git-vendored"]
         checkout = self.home / "git-vendored-bootstrap"
-        script = f"{package}/install.sh"
         self.say(f"bootstrap git-vendored {format_version(version)} "
-                 f"(clone {tag}, run its {script} with VENDOR_CHECKOUT)")
+                 f"(clone {tag}, run its installer)")
         clone = ["git", "-c", "advice.detachedHead=false", "clone", "--quiet",
                  "--depth", "1", "--branch", tag, source, str(checkout)]
         code, output = self.run("git-vendored", clone, cwd=self.home,
@@ -802,11 +801,18 @@ class Baseline:
             raise StepFailed(self.step, "git-vendored",
                              f"{source} could not be read", clone, output,
                              unchecked=True)
-        env = {"VENDOR_CHECKOUT": str(checkout), "VENDOR_PACKAGE": package,
-               "VENDOR_REF": tag}
-        self.run("git-vendored",
-                 ["bash", str(checkout / script), format_version(version)],
-                 what="the bootstrap failed", env=env)
+        # As the README of that release says. Up to 0.15.0 it is a script;
+        # this goes when no baseline starts there any more.
+        script, env = checkout / package / "install.sh", None
+        command = self.python(str(checkout / package / "templates/install")) \
+            + [self.target("git-vendored"), "--version",
+               format_version(version)]
+        if script.is_file():
+            command = ["bash", str(script), format_version(version)]
+            env = {"VENDOR_CHECKOUT": str(checkout),
+                   "VENDOR_PACKAGE": package, "VENDOR_REF": tag}
+        self.run("git-vendored", command, what="the bootstrap failed",
+                 env=env)
         shutil.rmtree(checkout, ignore_errors=True)
 
         for tool in self.has[1:]:

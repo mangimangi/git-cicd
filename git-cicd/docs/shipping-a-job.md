@@ -45,15 +45,13 @@ one, each with its reason.
 
 ## Installing it
 
-- **The installer copies from the checkout with the helper library** ([Writing a
-  vendor](../../git-vendored/docs/writing-a-vendor.md)): `jobs.json`, each step file and `setup`. The library lists each
-  file in the manifest, and a file that is not listed is neither protected nor updated.
-- **It ships the registry block**, the `_vendor` key of the config it writes. The block names the package, its install
-  branch and what is protected, so the job's files change only by an update.
+- **`install.json` names each file** ([Writing a vendor](../../git-vendored/docs/writing-a-vendor.md)): `jobs.json`,
+  each step file and `setup`, the last two with `executable`. What it does not name is not installed.
+- **The files are protected**, being under `.vendored/pkg/<tool>/`: they change only by an update.
 
 ## Proving it
 
-1. `git-vendored/check-vendor-contract <repo>[:<package>]` checks the installer and what it lists.
+1. `git-vendored/check-vendor-contract <repo>[:<package>]` checks `install.json` and what it names.
 2. A test installs the package into an empty repository and writes a config whose include line takes the job. There
    `git-cicd validate`, `generate` and `verify` pass. git-docs's
    [test_install.py](../../git-docs/tests/test_install.py) does this.

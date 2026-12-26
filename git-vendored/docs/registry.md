@@ -29,5 +29,5 @@ fields are replaced on every update by what the installed version ships, and the
 `.vendored/configs/<vendor>.json` is something else: the vendor's own settings, which are yours. An update keeps your
 values.
 
-A vendor hands its registry over as a `_vendor` block in that config. The install moves the block to the `.registry`
-file, so you never see it ([Writing a vendor](writing-a-vendor.md#the-registry)).
+The vendor's fields are the `registry` of its `install.json` ([Writing a vendor](writing-a-vendor.md)), but for `repo` and
+`package`, which are what the vendor was installed from.

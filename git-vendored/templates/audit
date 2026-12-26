@@ -9,11 +9,12 @@ audit = config validation (advisory warnings, on-demand).
 Usage:
     python3 .vendored/audit
     python3 .vendored/audit docs DIRECTORY
+    python3 .vendored/audit install-doc FILE DIRECTORY
     python3 .vendored/audit -h|--help
 
-`docs` writes the reference of git-vendored's commands. It is here since
-git-vendored has no one program, and this command takes no vendor's name that
-the word could be.
+`docs` writes the reference of git-vendored's commands, and `install-doc` what
+one install.json installs. They are here since git-vendored has no one program,
+and this command takes no vendor's name that the words could be.
 
 Checks performed:
     1. Required fields -- every required field in schema is present in config
@@ -32,15 +33,14 @@ Exit codes:
 
 import json
 import os
+import re
+import shlex
 import subprocess
 import sys
 
 
 MANIFESTS_DIR = ".vendored/manifests"
 CONFIGS_DIR = ".vendored/configs"
-
-# Fields managed by the framework, not user config
-FRAMEWORK_FIELDS = {"_vendor"}
 
 TYPE_MAP = {
     "string": str,
@@ -97,11 +97,6 @@ def load_configs():
     return configs
 
 
-def get_user_fields(config):
-    """Extract user-owned fields from a config (exclude framework metadata)."""
-    return {k: v for k, v in config.items() if k not in FRAMEWORK_FIELDS}
-
-
 def is_json_schema(schema):
     """True for the one format read: an object that says it is a JSON Schema."""
     return isinstance(schema, dict) and "$schema" in schema
@@ -153,7 +148,7 @@ def audit_config(vendor_name, config, schema, field_index):
     Returns list of (level, message) tuples where level is 'pass', 'error',
     or 'warning'.
     """
-    user_fields = get_user_fields(config)
+    user_fields = config
     fields_spec = get_fields(schema)
     required_fields = schema.get("required", [])
     # What the schema says of any key it does not name, when it takes one
@@ -213,14 +208,17 @@ def audit_config(vendor_name, config, schema, field_index):
 HELP = """\
 usage: audit [-h]
        audit docs DIRECTORY
+       audit install-doc FILE DIRECTORY
 
 Check each installed vendor's config against the schema it installed:
 required fields, unknown fields, a field in the wrong vendor's config, and
 basic types. Advisory: warnings do not fail. Run from the repository's root.
 
-With docs, write a document of git-vendored's commands instead. It is Markdown,
-with a name and a description at its start, in the form git-docs takes. The same
-input gives the same bytes.
+With docs, write a document of git-vendored's commands instead; with
+install-doc, one of what FILE, a vendor's install.json, installs: its files,
+its config, its registry and what it generates. FILE is all it reads. A
+document is Markdown, with a name and a description at its start, in the form
+git-docs takes. The same input gives the same bytes.
 
 options:
   -h, --help  show this help message and exit
@@ -230,16 +228,18 @@ FILES
       each installed vendor's config schema, a JSON Schema
   .vendored/configs/<vendor>.json
       each vendor's config, checked against its schema
+  FILE
+      install-doc: read. The vendor is named by the directory that holds it
   DIRECTORY
-      docs: written, <slug>.md for each document, made when it is not there; a
-      document of the same name is replaced
+      docs, install-doc: written, <slug>.md for each document, made when it is
+      not there; a document of the same name is replaced
 
 EXIT STATUS
   0  no errors (warnings are OK), or the documents were written
   1  errors: a required field missing, a type mismatch, or a schema that is
      not a JSON Schema
-  2  an argument that is not one of the above, or docs: the documents cannot
-     be written
+  2  an argument that is not one of the above, a FILE that is no
+     install.json, or a document that cannot be written
 """
 
 
@@ -264,14 +264,25 @@ def commands():
     return list(found.items())
 
 
+def write_document(directory, slug, name, description, body):
+    """Write one document: Markdown under two lines of front matter, its name
+    and description, for a site to take."""
+    path = os.path.join(directory, f"{slug}.md")
+    try:
+        os.makedirs(directory, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(f"---\nname: {name}\ndescription: {description}\n---\n"
+                    f"# {name}\n{body}")
+    except OSError as e:
+        print(f"audit: cannot write {path}: {e.strerror}", file=sys.stderr)
+        sys.exit(2)
+
+
 def write_docs(directory):
-    """Write the reference: Markdown under two lines of front matter, its name
-    and description, for a site to take. Each --help is laid out for 80 columns and
-    without colours, whatever the terminal is."""
+    """Write the reference of the commands. Each --help is laid out for 80
+    columns and without colours, whatever the terminal is."""
     env = dict(os.environ, COLUMNS="80", NO_COLOR="1", PYTHON_COLORS="0")
-    name = "git-vendored commands"
-    text = (f"---\nname: {name}\ndescription: The --help of every command: "
-            f"options, files and exit status.\n---\n# {name}\n")
+    text = ""
     for command, path in commands():
         run = subprocess.run([sys.executable, path, "--help"], env=env,
                              capture_output=True, text=True)
@@ -280,14 +291,76 @@ def write_docs(directory):
                   file=sys.stderr)
             sys.exit(2)
         text += f"\n## {command}\n\n```text\n{run.stdout.rstrip()}\n```\n"
-    path = os.path.join(directory, "git-vendored-commands.md")
+    write_document(directory, "git-vendored-commands", "git-vendored commands",
+                   "The --help of every command: options, files and exit "
+                   "status.", text)
+
+
+def md_code(text):
+    """Text as Markdown code that may stand in a table's cell."""
+    text = str(text).replace("|", "\\|")
+    return f"`` {text} ``" if "`" in text else f"`{text}`"
+
+
+def md_table(head, rows):
+    return "".join("| " + " | ".join(row) + " |\n" for row in
+                   [head, ["---"] * len(head), *rows])
+
+
+def install_doc(shipped, vendor):
+    """What an install.json installs, as Markdown; a field left out is said
+    to be, and its default is the schema's to say."""
+    def codes(values):
+        return ", ".join(map(md_code, values)) or "none"
+
+    registry = shipped.get("registry", {})
+    config = shipped.get("config", {})
+    generates = shipped.get("generates")
+    default = "the default of the format"
+    body = ("\nWhat an install of it writes into a repository, as its "
+            "`install.json` says.\n\n## Files\n\n" + md_table(
+                ["From", "To", "Executable"],
+                [[md_code(f["from"]), md_code(f["to"]),
+                  "yes" if f.get("executable") else "no"]
+                 for f in shipped["files"]]))
+    body += "\n## Config\n\n" + md_table(["What", "Value"], [
+        ["Made when there is none", md_code(f".vendored/configs/{vendor}.json")],
+        ["From", md_code(config["template"]) if "template" in config
+         else "nothing: it is `{}`"],
+        ["Its schema", md_code(config["schema"]) if "schema" in config
+         else "none"]])
+    body += "\n## Registry\n\n" + md_table(["What", "Value"], [
+        ["Install branch", md_code(registry["install_branch"])
+         if "install_branch" in registry else default],
+        *([name, codes(registry[key]) if key in registry else default]
+          for name, key in (("Protected", "protected"),
+                            ("The repository may edit", "allowed")))])
+    body += "\n## Generated files\n\n"
+    if generates:
+        body += md_table(["What", "Value"], [
+            ["Paths", codes(generates["paths"])],
+            ["Command", md_code(shlex.join(generates["command"]))]])
+    else:
+        body += "None.\n"
+    return body
+
+
+def write_install_doc(path, directory):
+    """Write the document of one install.json, which is all that is read."""
+    vendor = os.path.basename(os.path.dirname(os.path.abspath(path)))
     try:
-        os.makedirs(directory, exist_ok=True)
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(text)
-    except OSError as e:
-        print(f"audit: cannot write {path}: {e.strerror}", file=sys.stderr)
+        with open(path, encoding="utf-8") as f:
+            body = install_doc(json.load(f), vendor)
+    except (OSError, ValueError) as e:
+        print(f"audit: cannot read {path}: {e}", file=sys.stderr)
         sys.exit(2)
+    except (AttributeError, KeyError, TypeError):
+        print(f"audit: {path} is no install.json (install.schema says what one "
+              "is)", file=sys.stderr)
+        sys.exit(2)
+    slug = re.sub(r"[^A-Za-z0-9]+", "-", vendor).strip("-") or "vendor"
+    write_document(directory, f"{slug}-install", f"What {vendor} installs",
+                   "Its files, config, registry and generated files.", body)
 
 
 def main():
@@ -295,12 +368,15 @@ def main():
         print(HELP, end="")
         sys.exit(0)
     if sys.argv[1:]:
-        if len(sys.argv) != 3 or sys.argv[1] != "docs" \
-                or sys.argv[2].startswith("-"):
-            print("usage: audit docs DIRECTORY, or audit without an argument",
-                  file=sys.stderr)
+        command, *given = sys.argv[1:]
+        write = {("docs", 1): write_docs,
+                 ("install-doc", 2): write_install_doc}.get(
+                     (command, len(given)))
+        if write is None or any(arg.startswith("-") for arg in given):
+            print("usage: audit docs DIRECTORY, audit install-doc FILE "
+                  "DIRECTORY, or audit without an argument", file=sys.stderr)
             sys.exit(2)
-        write_docs(sys.argv[2])
+        write(*given)
         return
     schemas = load_schemas()
 
