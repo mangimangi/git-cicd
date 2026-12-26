@@ -15,7 +15,8 @@
 # and listing the files opened in the checkout, and by reading the tests for
 # what a trace does not show: `git show`/`git archive`, exists/access checks):
 #
-#   all five      .vendored/configs/ and the installed jobs.json files of
+#   all five      shared/common.py, which the programs load;
+#                 .vendored/configs/ and the installed jobs.json files of
 #                 git-vendored and git-semver with the scripts they name (the
 #                 config is loaded and validated), and ci/setup.sh, ci/test.sh
 #   git-cicd      of the other packages: README.md, CHANGELOG.md, docs/, VERSION,
@@ -40,7 +41,8 @@
 #                 VERSION, the programs that write their reference: test_build); git-cicd/git-cicd, its
 #                 adapters and git-vendored's installer (test_install)
 #   ci            all four packages (test_install_together,
-#                 test_install_and_update, test_shipped_jobs, test_own_site)
+#                 test_install_and_update, test_shipped_jobs, test_own_site,
+#                 and shared/tests/) and all of shared/
 #
 # Every suite's conftest.py also loads ci/pytest-plugins/installed_tools.py:
 # the marker `installed_tools` of the tests that read what a release installs
@@ -94,7 +96,9 @@
 # coverage of ci/check-upgrade, measured in the pytest process and in every
 # run of the check a test starts, failing below 99%), with the Python of
 # git-cicd/pyproject.toml's floor (the virtualenv `ci/setup.sh ci` creates,
-# else git-cicd's). The documentation site of the four packages is built by
+# else git-cicd's); then shared/tests/, the tests of shared/common.py, the same
+# way from shared/ (shared/pyproject.toml: at least 99% of that file). The
+# documentation site of the four packages is built by
 # git-docs's own suite, and here with this repository's config
 # (ci/tests/test_own_site.py), both with the source: a file the config names
 # that does not build fails them.
@@ -262,6 +266,14 @@ if listed ci "${ASKED[@]}"; then
     if [ -d "$TOP/ci/tests" ]; then
         echo "ci/test.sh: the tests of ci/check-upgrade (ci/tests/)"
         cd "$TOP/ci"
+        pytest_suite "$VENV_CI"
+        cd "$TOP"
+    fi
+
+    # What the packages' tools share, which is no package: shared/tests/.
+    if [ -d "$TOP/shared/tests" ]; then
+        echo "ci/test.sh: the tests of shared/common.py (shared/tests/)"
+        cd "$TOP/shared"
         pytest_suite "$VENV_CI"
         cd "$TOP"
     fi

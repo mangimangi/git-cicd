@@ -13,9 +13,10 @@
 ```
 
 git-vendored's own files under `pkg/git-vendored/` are [the jobs it ships](jobs.md) with their scripts,
-`install.schema`, the format of a vendor's `install.json`, and `git-host.requires.json`, what it [requires of the
-host](tokens.md#what-the-host-must-provide). Everything but
-`configs/` is [protected](protection.md).
+`install.schema`, the format of a vendor's `install.json`, `git-host.requires.json`, what it [requires of the
+host](tokens.md#what-the-host-must-provide), and `common.py`, helpers that the commands load. git-cicd,
+git-semver and git-docs each have a `common.py` of their own beside the tool, from the release that is installed.
+Everything but `configs/` is [protected](protection.md).
 
 git-vendored installs nothing outside `.vendored/`. What runs an update or the check is [a job](jobs.md) of git-cicd, or
 your own, calling the commands.

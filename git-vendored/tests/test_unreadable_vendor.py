@@ -24,7 +24,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from conftest import copy_git_vendored, install_json, printed  # noqa: E402
+from conftest import copy_git_vendored, install_common, install_json, printed  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -400,6 +400,7 @@ class TestThroughAHandover:
             "{}\n")
         (manifests / "git-vendored.version").write_text("0.0.1\n")
         shutil.copy(INSTALL, path / ".vendored" / "install")
+        install_common(path)
 
         result = run_program(".vendored/install", ["all"], path)
         out = result.stdout + result.stderr

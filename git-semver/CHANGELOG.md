@@ -2,6 +2,11 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.16.0] - 2026-12-26
+
+### Added
+- An install brings one file more, `.vendored/pkg/git-semver/common.py`: helpers that the tool reads, which the tools of this repository had each written out. Nothing a repository calls or configures changes. A program without the file ends in one line and exit code 2; install the package again (gcd-b789)
+
 ## [0.15.0] - 2026-12-26
 
 ### Upgrading

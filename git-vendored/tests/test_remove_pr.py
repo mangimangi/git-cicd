@@ -99,7 +99,7 @@ def repo(tmp_path, monkeypatch):
 def gh(monkeypatch):
     """gh calls are recorded; each answers with gh.answer."""
     calls = _Calls()
-    real = rem.subprocess.run
+    real = rem.install.subprocess.run
 
     def run(cmd, *args, **kwargs):
         if cmd[0] == "gh":
@@ -108,7 +108,7 @@ def gh(monkeypatch):
         return real(cmd, *args, **kwargs)
     calls.answer = MagicMock(returncode=0, stderr="",
                              stdout="https://github.com/o/r/pull/7\n")
-    monkeypatch.setattr(rem.subprocess, "run", run)
+    monkeypatch.setattr(rem.install.subprocess, "run", run)
     return calls
 
 
@@ -375,14 +375,14 @@ class TestRefusals:
         assert state(repo) == before and not gh
 
     def test_status_unreadable(self, repo, gh, monkeypatch, capsys):
-        real = rem.subprocess.run
+        real = rem.install.subprocess.run
 
         def run(cmd, *args, **kwargs):
             if cmd[:2] == ["git", "status"]:
                 return MagicMock(returncode=128, stdout="",
                                  stderr="fatal: broken")
             return real(cmd, *args, **kwargs)
-        monkeypatch.setattr(rem.subprocess, "run", run)
+        monkeypatch.setattr(rem.install.subprocess, "run", run)
         with pytest.raises(SystemExit):
             run_main(monkeypatch, "tool", "--pr")
         assert "cannot read the working tree's status: fatal: broken" in \
@@ -430,7 +430,7 @@ class TestFailuresRestore:
 
     @pytest.mark.parametrize("step", ["checkout", "commit"])
     def test_failed_git_step(self, repo, gh, monkeypatch, capsys, step):
-        real = rem.subprocess.run
+        real = rem.install.subprocess.run
 
         def run(cmd, *args, **kwargs):
             if step in cmd and cmd[0] == "git" and (
@@ -438,7 +438,7 @@ class TestFailuresRestore:
                 return MagicMock(returncode=1, stdout="", stderr="no")
             return real(cmd, *args, **kwargs)
         before = state(repo)
-        monkeypatch.setattr(rem.subprocess, "run", run)
+        monkeypatch.setattr(rem.install.subprocess, "run", run)
         with pytest.raises(SystemExit) as exc:
             run_main(monkeypatch, "tool", "--pr")
         assert exc.value.code == 1
@@ -473,7 +473,7 @@ class TestFailuresRestore:
     def test_failed_second_commit_restores(self, repo, gh, monkeypatch,
                                            capsys):
         _reject_pushes(repo, "echo 'workflow scope needed' >&2\nexit 1\n")
-        real = rem.subprocess.run
+        real = rem.install.subprocess.run
         commits = []
 
         def run(cmd, *args, **kwargs):
@@ -483,7 +483,7 @@ class TestFailuresRestore:
                     return MagicMock(returncode=1, stdout="", stderr="no")
             return real(cmd, *args, **kwargs)
         before = state(repo)
-        monkeypatch.setattr(rem.subprocess, "run", run)
+        monkeypatch.setattr(rem.install.subprocess, "run", run)
         with pytest.raises(SystemExit):
             run_main(monkeypatch, "tool", "--pr")
         assert "Could not commit the removal" in printed(capsys)

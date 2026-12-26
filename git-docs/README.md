@@ -23,7 +23,7 @@ git switch -c chore/install-git-docs
 python3 -m pip install markdown
 ```
 
-This adds the tool under `.vendored/pkg/git-docs/` and, when there is none, the config
+This adds the tool, with the helpers it loads (`common.py`), under `.vendored/pkg/git-docs/` and, when there is none, the config
 `.vendored/configs/git-docs.json`.
 
 ## The smallest config

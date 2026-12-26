@@ -37,7 +37,7 @@ installing it.
 
 Each is a **package**, addressed `owner/repo:<name>`. It has `<name>/install.json`, whose `from` paths start in
 `<name>/`, and its own versions, the tags `<name>/vX.Y.Z`. A `from` that starts with `../` takes a file the packages
-share.
+share: each installs a copy of its own, from the version installed, and none reads another's.
 
 ## The config's schema
 

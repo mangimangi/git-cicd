@@ -102,7 +102,6 @@ import argparse
 import base64
 import collections
 import contextlib
-import functools
 import json
 import os
 import re
@@ -111,6 +110,41 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import types
+
+
+# ── Shared helpers ──────────────────────────────────────────────────────────
+#
+# What this tool does as others of its repository do is in shared/common.py
+# there, and the names below are all it takes from it. An install puts its copy
+# where git-vendored's files other than the commands go. The loader is the same
+# lines in each tool: a test beside shared/common.py compares them.
+
+def load_common(copy, source):
+    """The shared helpers as a module, read once from their text, so that no
+    bytecode is written and `sys.path` stays as it is. Both paths are from
+    this file's directory: `copy` is what an install puts there, `source` the
+    file in the repository's source, which is not looked for from an install.
+    Without them nothing works: one line says so, and the exit code is 2, the
+    one no tool answers a question with (1 is a finding, or a "no")."""
+    here = os.path.dirname(os.path.realpath(__file__))
+    path = os.path.join(here, copy)
+    if not os.path.exists(path) and ".vendored" not in here.split(os.sep):
+        path = os.path.normpath(os.path.join(here, source))
+    module = types.ModuleType("common")
+    module.__file__ = path
+    try:
+        with open(path, encoding="utf-8") as f:
+            exec(compile(f.read(), path, "exec"), module.__dict__)
+    except (OSError, SyntaxError) as e:
+        print(f"error: {os.path.basename(__file__)} cannot read its shared "
+              f"helpers: {e}", file=sys.stderr)
+        sys.exit(2)
+    return module
+
+
+common = load_common("pkg/git-vendored/common.py", "../../shared/common.py")
+compile_pattern = common.compile_pattern
 
 
 CONFIGS_DIR = ".vendored/configs"
@@ -2191,22 +2225,6 @@ def read_vendor(checkout, repo, package, vendor, token):
 
 
 # ── Path patterns ─────────────────────────────────────────────────────────
-
-@functools.lru_cache(maxsize=None)
-def compile_pattern(pattern):
-    """Compile a path pattern to a regex matching a whole path.
-
-    `*` matches any characters within one path segment (never `/`), `?` one
-    character other than `/`, `**` any number of segments: a trailing
-    `dir/**` matches everything under `dir`, and a `**/` segment may also
-    match no directory at all (`docs/**/*.md` matches `docs/a.md`).
-    Everything else is literal. fnmatch is not used: its `*` crosses `/`.
-    """
-    words = {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]"}
-    out = [words.get(part) or re.escape(part) for part in
-           re.split(r"((?:(?<=/)|\A)\*\*/|\*\*|\*|\?)", pattern)]
-    return re.compile("".join(out) + r"\Z", re.DOTALL)
-
 
 def matches_any_pattern(path, patterns):
     """True when the whole path matches one of the patterns (`protected`,

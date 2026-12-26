@@ -28,6 +28,7 @@
         "git-docs/docs/**",
         "git-docs/templates/**",
         "git-docs/tests/test_install.py",
+        "shared/common.py",
         "ci/*.sh",
         "ci/pytest-plugins/**",
         "ci/check-upgrade",
@@ -58,6 +59,7 @@
         "git-cicd/git-cicd",
         "git-cicd/runners/**",
         "git-cicd/hosts/**",
+        "shared/common.py",
         "ci/*.sh",
         "ci/pytest-plugins/**",
         "ci/check-upgrade",
@@ -88,6 +90,7 @@
         "git-vendored/VERSION",
         "git-vendored/git-host.requires.json",
         "git-vendored/templates/**",
+        "shared/common.py",
         "ci/*.sh",
         "ci/pytest-plugins/**",
         ".vendored/configs/**"
@@ -134,6 +137,7 @@
         "git-semver/git-host.requires.json",
         "git-semver/install.json",
         "git-semver/templates/**",
+        "shared/common.py",
         "ci/*.sh",
         "ci/pytest-plugins/**",
         ".vendored/configs/**"
@@ -157,6 +161,7 @@
       ],
       "paths": [
         "ci/**",
+        "shared/**",
         "git-cicd/**",
         "git-vendored/**",
         "git-semver/**",
@@ -199,6 +204,7 @@
       ],
       "paths": [
         "git-vendored/**",
+        "shared/common.py",
         "ci/**"
       ],
       "secrets": [
@@ -242,6 +248,7 @@
         "git-vendored/**",
         "git-semver/**",
         "git-docs/**",
+        "shared/common.py",
         "ci/**"
       ],
       "setup": "ci/setup-check-upgrade.sh",
@@ -296,6 +303,7 @@
             "git-*/git-host.requires.json",
             "git-*/install.json",
             "git-*/templates/**",
+            "shared/common.py",
             "git-cicd/git-cicd",
             "git-cicd/runners/**",
             "git-cicd/hosts/**",

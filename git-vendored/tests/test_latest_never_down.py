@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import install_json, printed  # noqa: E402
+from conftest import install_common, install_json, printed  # noqa: E402
 
 ROOT = Path(__file__).parent.parent
 
@@ -233,6 +233,7 @@ def consumer(vendor_repo, tmp_path, monkeypatch):
     (manifests / "git-vendored.version").write_text("0.7.0\n")
     (manifests / "git-vendored.files").write_text(".vendored/install\n")
     (path / ".vendored" / "install").write_text(INSTALL.read_text())
+    install_common(path)
     return path, gv
 
 

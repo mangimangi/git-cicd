@@ -387,7 +387,7 @@ class TestPackageInstaller:
         _git(adopter, "push", "-q", "origin", "main")
         monkeypatch.setenv("CICD_WRITE_TOKEN", "fake-package-remove-token")
         calls = []
-        real = rem.subprocess.run
+        real = rem.install.subprocess.run
 
         def run(cmd, *args, **kwargs):
             if cmd[0] == "gh":
@@ -395,7 +395,7 @@ class TestPackageInstaller:
                 return subprocess.CompletedProcess(
                     cmd, 0, "https://github.com/o/r/pull/1\n", "")
             return real(cmd, *args, **kwargs)
-        monkeypatch.setattr(rem.subprocess, "run", run)
+        monkeypatch.setattr(rem.install.subprocess, "run", run)
         monkeypatch.setattr(sys, "argv", ["remove", "a", "--pr"])
         rem.main()
         assert calls and calls[0][:3] == ["gh", "pr", "create"]

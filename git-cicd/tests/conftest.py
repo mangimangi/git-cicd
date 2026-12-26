@@ -18,6 +18,7 @@ import pytest
 ROOT = Path(__file__).parent.parent
 REPO_ROOT = ROOT.parent
 SCRIPT = ROOT / "git-cicd"
+COMMON = REPO_ROOT / "shared" / "common.py"   # what the script loads
 
 # The marker installed_tools and its guard: a test that reads the tools
 # installed under this repository's .vendored/ unmarked fails.
@@ -145,13 +146,14 @@ class Repo:
         return git(self.path, *args)
 
     def install_tool(self, rel=".vendored/pkg/git-cicd"):
-        """Copy the script and its adapters into the repository, as the
-        installer does. Return the tool path relative to the root."""
+        """Copy the script, what it loads and its adapters into the
+        repository, as the installer does. Return the tool path relative to the root."""
         dest = self.path / rel
         for adapters in ("runners", "hosts"):
             shutil.copytree(ROOT / adapters, dest / adapters,
                             dirs_exist_ok=True)
         shutil.copy2(SCRIPT, dest / "git-cicd")
+        shutil.copy2(COMMON, dest / "common.py")
         self.tool = dest / "git-cicd"
         return f"{rel}/git-cicd"
 

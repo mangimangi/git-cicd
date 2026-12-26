@@ -29,7 +29,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import install_json
+from conftest import install_common, install_json
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -315,7 +315,7 @@ class TestInstall:
         (work / ".vendored").mkdir()
         shutil.copy(ROOT / "templates" / "install",
                     work / ".vendored" / "install")
-        (work / ".vendored/pkg/git-vendored").mkdir(parents=True)
+        install_common(work)
         shutil.copy(ROOT / "templates" / "install.schema",
                     work / ".vendored/pkg/git-vendored")
         env = dict(os.environ, GH_TOKEN=PLACEHOLDER, GITHUB_TOKEN=PLACEHOLDER,
@@ -353,6 +353,7 @@ class TestUpdateVendoredWorkspace:
         (ws / ".vendored").mkdir()
         shutil.copy(ROOT / "templates" / "install",
                     ws / ".vendored" / "install")
+        install_common(ws)
         listing = tmp_path / "list.json"
         listing.write_text(json.dumps({"one": {"url": f"{base}/one.git"}}))
         starts = tmp_path / "starts.log"
