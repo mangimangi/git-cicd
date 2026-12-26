@@ -432,10 +432,13 @@ def test_what_audit_is_given_and_reads(tmp_path, form):
     assert result.returncode == 0 and "Summary: 1 warning" in result.stdout
 
 
-def test_audit_without_the_installer(tmp_path):
-    audit = tmp_path / "audit"
-    audit.write_text((ROOT / "templates/audit").read_text())
-    result = subprocess.run([sys.executable, str(audit)], cwd=tmp_path,
-                            capture_output=True, text=True)
-    assert result.returncode == 2
-    assert result.stderr.startswith("audit: cannot read the installer ")
+def test_audit_without_the_installer(tmp_path, monkeypatch, capsys):
+    """Run in this process: the coverage of a copy is not the script's."""
+    audit = load("hidden_audit", "templates/audit")
+    monkeypatch.setattr(audit, "__file__", str(tmp_path / "audit"))
+    monkeypatch.setattr(sys, "dont_write_bytecode", sys.dont_write_bytecode)
+    with pytest.raises(SystemExit) as stopped:
+        audit.hide_output()
+    assert stopped.value.code == 2
+    assert capsys.readouterr().err.startswith(
+        f"audit: cannot read the installer {tmp_path / 'install'}: ")

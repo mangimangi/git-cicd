@@ -195,7 +195,9 @@ read without the header that follows a refused one. It uses the shared `basic`.
 ## Proofs
 
 `ci/test.sh`, each suite: git-cicd 2264, git-vendored 1349, git-semver 562, git-docs 345, ci 223 and shared 95 tests
-passed, with the bats tests; every coverage gate met, `shared/common.py` at 100%. Before `hide_output` was added, with `redact` made to hide nothing, in
+passed, with the bats tests; every coverage gate met, `shared/common.py` at 100%. The gate of git-vendored was missed at
+first: the test of `audit` without the installer ran a copy, whose lines are not counted, and left `templates/audit` at
+98.63%. It now calls the script's own function, and `templates/audit` is at 100%. Before `hide_output` was added, with `redact` made to hide nothing, in
 a scratch copy, every test of the four `test_tokens_hidden.py` failed but the one on git's config, which hides nothing.
 
 `ci/check-upgrade --local`: both baselines passed. `ci/check-installed-tools.sh` passed with this change installed.
