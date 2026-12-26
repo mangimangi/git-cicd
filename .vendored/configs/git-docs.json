@@ -19,21 +19,107 @@
       "text": "One required status: PASSED - 4 of 9 jobs needed, 4 passed."
     }
   ],
-  "contracts": [
-    "git-cicd/contract.json",
-    "git-vendored/contract.json",
-    "git-semver/contract.json",
-    "git-docs/contract.json"
-  ],
-  "steps": [
-    ["git-cicd/git-cicd", "pages"],
-    ["git-vendored/templates/audit", "pages"],
-    ["git-semver/git-semver", "pages"],
-    ["git-docs/git-docs", "pages"],
-    ["git-cicd/git-cicd", "jobs-page", "git-cicd/templates/jobs.json"],
-    ["git-cicd/git-cicd", "jobs-page", "git-vendored/templates/jobs.json"],
-    ["git-cicd/git-cicd", "jobs-page", "git-semver/templates/jobs.json"],
-    ["git-cicd/git-cicd", "jobs-page", "git-docs/templates/jobs.json"]
+  "packages": [
+    {
+      "name": "git-cicd",
+      "summary": "Decides which of a repository's jobs a change needs, runs them and reports one verdict.",
+      "version_file": "git-cicd/VERSION",
+      "schemas": [
+        "git-cicd/templates/config.schema",
+        "git-cicd/templates/workspace.schema",
+        "git-cicd/templates/requires.schema"
+      ],
+      "commands": [
+        ["git-cicd/git-cicd", "docs"],
+        ["git-cicd/git-cicd", "jobs-doc", "git-cicd/templates/jobs.json"],
+        ["git-cicd/git-cicd", "requires-doc", "git-cicd/git-host.requires.json"]
+      ],
+      "documents": [
+        "git-cicd/README.md",
+        "git-cicd/docs/getting-started.md",
+        "git-cicd/docs/config.md",
+        "git-cicd/docs/secrets-and-permissions.md",
+        "git-cicd/docs/inputs.md",
+        "git-cicd/docs/include.md",
+        "git-cicd/docs/shipping-a-job.md",
+        "git-cicd/docs/when-a-job-runs.md",
+        "git-cicd/docs/scripts.md",
+        "git-cicd/docs/report.md",
+        "git-cicd/docs/workflows.md",
+        "git-cicd/docs/what-a-run-costs.md",
+        "git-cicd/docs/start.md",
+        "git-cicd/docs/check-locally.md",
+        "git-cicd/docs/workspace.md",
+        "git-cicd/docs/platforms.md",
+        "git-cicd/docs/installing.md"
+      ]
+    },
+    {
+      "name": "git-vendored",
+      "summary": "Installs, updates, removes and protects the vendored tools under .vendored/.",
+      "version_file": "git-vendored/VERSION",
+      "commands": [
+        ["git-vendored/templates/audit", "docs"],
+        ["git-cicd/git-cicd", "jobs-doc", "git-vendored/templates/jobs.json"],
+        ["git-cicd/git-cicd", "requires-doc", "git-vendored/git-host.requires.json"]
+      ],
+      "documents": [
+        "git-vendored/README.md",
+        "git-vendored/docs/adding.md",
+        "git-vendored/docs/updating.md",
+        "git-vendored/docs/removing.md",
+        "git-vendored/docs/jobs.md",
+        "git-vendored/docs/tokens.md",
+        "git-vendored/docs/labels.md",
+        "git-vendored/docs/overrides.md",
+        "git-vendored/docs/protection.md",
+        "git-vendored/docs/registry.md",
+        "git-vendored/docs/layout.md",
+        "git-vendored/docs/writing-a-vendor.md",
+        "git-vendored/docs/refused-install.md"
+      ]
+    },
+    {
+      "name": "git-semver",
+      "summary": "Tells a repository's versions, raises them in a pull request and releases them on merge.",
+      "version_file": "git-semver/VERSION",
+      "schemas": [
+        "git-semver/templates/config.schema",
+        "git-semver/templates/labels.schema"
+      ],
+      "commands": [
+        ["git-semver/git-semver", "docs"],
+        ["git-cicd/git-cicd", "jobs-doc", "git-semver/templates/jobs.json"],
+        ["git-cicd/git-cicd", "requires-doc", "git-semver/git-host.requires.json"]
+      ],
+      "documents": [
+        "git-semver/README.md",
+        "git-semver/docs/config.md",
+        "git-semver/docs/bumping.md",
+        "git-semver/docs/releasing.md",
+        "git-semver/docs/jobs.md",
+        "git-semver/docs/publishing.md",
+        "git-semver/docs/labels.md",
+        "git-semver/docs/comparison.md"
+      ]
+    },
+    {
+      "name": "git-docs",
+      "summary": "Composes and publishes a documentation site from schemas, commands and documents; needs the Python package markdown.",
+      "version_file": "git-docs/VERSION",
+      "schemas": [
+        "git-docs/templates/config.schema"
+      ],
+      "commands": [
+        ["git-docs/git-docs", "docs"],
+        ["git-cicd/git-cicd", "jobs-doc", "git-docs/templates/jobs.json"]
+      ],
+      "documents": [
+        "git-docs/README.md",
+        "git-docs/docs/site.md",
+        "git-docs/docs/publishing.md"
+      ]
+    }
   ],
   "out": "_site",
   "branch": "docs"

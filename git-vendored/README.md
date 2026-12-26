@@ -76,7 +76,7 @@ The last line starts the update, which opens a pull request when a vendor has a 
 | [What is installed](docs/layout.md) | the files under `.vendored/`, and `.vendored/audit` |
 | [Writing a vendor](docs/writing-a-vendor.md) | the contract of a vendor's repository |
 | [An install that is refused](docs/refused-install.md) | the messages, and the remedy |
-| Commands | `--help` of each; `.vendored/audit pages <directory>` writes them as a page, which the [documentation site](https://github.com/mangimangi/git-cicd/tree/docs) has |
+| Commands | `--help` of each; `.vendored/audit docs <directory>` writes them as a document, which the [documentation site](https://github.com/mangimangi/git-cicd/tree/docs) has |
 
 The same pages are on the documentation site, on the branch [`docs`](https://github.com/mangimangi/git-cicd/tree/docs),
 which [git-docs](../git-docs/README.md) makes.

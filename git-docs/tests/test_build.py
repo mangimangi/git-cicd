@@ -1,4 +1,5 @@
-"""git-docs build: the site of the config, from contracts and steps.
+"""git-docs build: the site of the config, from the schemas, the
+commands and the documents of its packages.
 
 Each test builds its own repository (the `repo` fixture) and its own output
 directories under its tmp_path. ci/setup.sh installs markdown, and the test of its absence removes it itself.
@@ -51,90 +52,6 @@ JSON_SCHEMA = {
         "versions": {"type": "object"},
     },
 }
-JOBS_FILE = {"source": "tool-a", "jobs": {
-    "check-thing": {"name": "Check Thing", "on": ["open", "cron"],
-                    "cron": "0 6 * * 1", "branches": ["main"],
-                    "secrets": ["CICD_READ_TOKEN"],
-                    "steps": [".vendored/pkg/tool-a/check",
-                              [".vendored/pkg/tool-a/run", "--all"]]},
-    "by-hand": {"on": [], "branches": ["main"], "steps": ["x"]},
-}}
-CLI_MD = """\
-# tool-a commands
-
-Generated.
-
-## tool-a
-
-```text
-usage: tool-a [-h] COMMAND
-
-positional arguments:
-  COMMAND
-    sub       do it to x (and
-              then to y) in the (tool-
-              a.json) file
-    a-long-name
-              has its description
-              below
-    gone      described, but no command
-
-options:
-  -h, --help  show this help message and exit
-
-FILES
-  thing.json
-      read
-
-EXIT STATUS
-  0  ok
-```
-
-## tool-a sub
-
-```text
-usage: tool-a sub [-h] <x> & "y"
-
-positional arguments:
-  {patch,minor}  How much
-                 to raise
-```
-
-## tool-a a-long-name
-
-```text
-usage: tool-a a-long-name [-h] {deep} ...
-
-positional arguments:
-  {deep}
-    deep      goes deeper
-```
-
-## tool-a a-long-name deep
-
-```text
-usage: tool-a a-long-name deep
-```
-
-## tool-a bare
-
-```text
-usage: tool-a bare
-```
-
-## tool-ab
-
-```text
-usage: tool-ab
-```
-"""
-REQUIRES = {"format": 1, "tool": "tool-a", "requires": [
-    {"fact": "branch.required_statuses", "pattern": "main",
-     "is": ["Verdict"], "why": "A verdict must pass. More words here."},
-    {"fact": "secret.present", "name": "CICD_READ_TOKEN", "is": True,
-     "why": "reads"},
-    {"fact": "ci.schedules_enabled", "is": True, "why": "cron"},
-]}
 README = """\
 # tool-a
 
@@ -155,37 +72,44 @@ See [the guide](docs/guide.md#start), [the other tool](../tool-b/README.md),
 PACKAGES = ("git-cicd", "git-vendored", "git-semver", "git-docs")
 
 
-def contract_a(**extra):
-    doc = {
-        "format": 1, "name": "tool-a", "summary": "Does a thing.",
-        "config": [{"path": ".vendored/configs/tool-a.json",
-                    "schema": "templates/config.schema",
-                    "description": "settings"},
-                   {"path": "labels.json", "schema": "templates/labels.schema"},
-                   {"path": "plain.json"}],
-        "jobs": "templates/jobs.json",
-        "commands": [{"name": "tool-a", "help": "docs/cli.md"}],
-        "files": [{"path": "thing.json", "access": "rw", "optional": True,
-                   "format": "JSON", "description": "a thing"},
-                  {"path": "other.json", "access": "r"},
-                  {"path": "elsewhere.json", "owner": "tool-z",
-                   "access": "r"}],
-        "env": [{"name": "TOOL_A_TOKEN", "description": "a token"},
-                {"name": "TOOL_A_SET", "access": "w"}],
-        "requires": "git-host.requires.json",
-        "docs": ["README.md", "docs/guide.md"],
-    }
-    doc.update(extra)
-    return doc
+# What tool-a's command writes: <slug>.md, given the directory last.
+COMMAND = """\
+printf '%s\\n' "$PWD" "$@" > "$PWD/command-args"
+cat > "$2/notes.md" <<'EOF'
+---
+name: Notes <a>
+description: release notes
+---
+# Notes
+
+See [more](more.md#end), [the tool](../tool-a/README.md) and
+[the config](../../tool-a/templates/config.schema).
+EOF
+cat > "$2/more.md" <<'EOF'
+---
+name: More
+description: more notes
+---
+# End
+
+Back to [notes](notes.md).
+EOF
+"""
 
 
-def contract_b():
-    return {"format": 1, "name": "tool-b", "summary": "Uses tool-a.",
-            "files": [{"path": "thing.json", "owner": "tool-a",
-                       "access": "r"}],
-            "env": [{"name": "TOOL_A_TOKEN", "owner": "tool-a",
-                     "access": "r"}],
-            "docs": ["README.md"]}
+def tool_a(**fields):
+    return {"name": "tool-a", "summary": "Does a thing.",
+            "version_file": "tool-a/VERSION",
+            "schemas": ["tool-a/templates/config.schema",
+                        "tool-a/templates/labels.schema"],
+            "commands": [["ci/reference.sh", "--fixed"]],
+            "documents": ["tool-a/README.md", "tool-a/docs/guide.md"],
+            **fields}
+
+
+def tool_b(**fields):
+    return {"name": "tool-b", "summary": "Uses tool-a.",
+            "documents": ["tool-b/README.md"], **fields}
 
 
 def write_json(repo, rel, data):
@@ -194,29 +118,24 @@ def write_json(repo, rel, data):
 
 @pytest.fixture
 def site_repo(repo):
-    """A repository with two packages, tool-a and tool-b, and a config
-    naming their contracts."""
-    write_json(repo, "tool-a/contract.json", contract_a())
+    """A repository with two packages, tool-a and tool-b, and a config that
+    says what to show of each."""
     write_json(repo, "tool-a/templates/config.schema", CONFIG_SCHEMA)
     write_json(repo, "tool-a/templates/labels.schema", JSON_SCHEMA)
-    write_json(repo, "tool-a/templates/jobs.json", JOBS_FILE)
-    write_json(repo, "tool-a/git-host.requires.json", REQUIRES)
-    repo.write("tool-a/docs/cli.md", CLI_MD)
+    repo.script("ci/reference.sh", COMMAND)
     repo.write("tool-a/VERSION", "1.2.3\n")
     repo.write("tool-a/README.md", README)
     repo.write("tool-a/docs/guide.md", "# Guide\n\n## Start\n\nBack to "
                "[the README](../README.md).\n")
-    write_json(repo, "tool-b/contract.json", contract_b())
     repo.write("tool-b/README.md", "# tool-b\n\nSee [tool-a](../tool-a/"
                "README.md).\n")
     docs_config(repo)
     return repo
 
 
-def docs_config(repo, **docs):
+def docs_config(repo, *packages, **docs):
     repo.config({"title": "My tools",
-                 "contracts": ["tool-a/contract.json",
-                               "tool-b/contract.json"], **docs})
+                 "packages": list(packages) or [tool_a(), tool_b()], **docs})
 
 
 def build(repo, out, *args):
@@ -236,15 +155,15 @@ def test_build_writes_the_site(site_repo, tmp_path):
     assert result.returncode == 0, result.stderr
     assert result.stdout == f"wrote the site to {out}\n"
     assert set(files_of(out)) == {
-        ".git-docs", "index.html", "style.css", "shared.html",
-        "tool-a/index.html", "tool-a/README.html", "tool-a/docs/guide.html",
+        ".git-docs", "index.html", "style.css",
+        "tool-a/index.html", "tool-a/notes.html", "tool-a/more.html",
+        "tool-a/README.html", "tool-a/docs/guide.html",
         "tool-b/index.html", "tool-b/README.html"} | {
         f"fonts/{name}" for name in SITE_FONTS}
     index = (out / "index.html").read_text()
     assert "<h1>My tools</h1>" in index
     assert 'href="tool-a/index.html"' in index
     assert "Does a thing." in index
-    assert 'href="shared.html"' in index
 
 
 def test_default_out_is_the_configs(site_repo):
@@ -285,7 +204,7 @@ def test_a_directory_that_holds_no_site_is_refused(site_repo, tmp_path):
     assert (out / "keep.txt").read_text() == "mine"
     result = site_repo.run("build", "--out", ".")
     assert result.returncode == 2
-    assert (site_repo.path / "tool-a" / "contract.json").is_file()
+    assert (site_repo.path / "tool-a" / "README.md").is_file()
     file = tmp_path / "a-file"
     file.write_text("x")
     result = build(site_repo, file)
@@ -300,56 +219,46 @@ def test_an_empty_directory_is_used(site_repo, tmp_path):
     assert (out / "index.html").is_file()
 
 
-def test_contract_page_sections(site_repo, tmp_path):
-    out = tmp_path / "site"
-    assert build(site_repo, out).returncode == 0
-    page = (out / "tool-a" / "index.html").read_text()
-    # each section's title, and the path it comes from at its right
+def test_the_sections_of_a_packages_page(site_repo, tmp_path):
+    _, page = built_page(site_repo, tmp_path)
+    # each schema under its title, with the file it is at its right
     for heading, path in (
-            ("tool-a.json", ".vendored/configs/tool-a.json"),
-            ("labels.json", "labels.json"), ("plain.json", "plain.json"),
-            ("Jobs", "tool-a/templates/jobs.json"),
-            ("Commands", "tool-a/docs/cli.md"),
-            ("Files", "tool-a/contract.json"),
-            ("Environment", "tool-a/contract.json"),
-            ("Host requirements", "tool-a/git-host.requires.json"),
-            ("Documents", "tool-a/contract.json")):
+            ("config.schema", "tool-a/templates/config.schema"),  # no title
+            ("labels.json", "tool-a/templates/labels.schema")):
         assert (f'<header><h2>{heading}</h2><span class="path">{path}'
                 "</span></header>") in page, heading
     # the fields of each schema (test_schema.py)
     for name in ("jobs", "level", "steps", "format", "kind", "versions"):
         assert f'<code class="name">{name}</code>' in page
-    # jobs: steps in order, triggers, branches, secrets
-    assert ("<li>.vendored/pkg/tool-a/check</li>\n"
-            "<li>.vendored/pkg/tool-a/run --all</li>") in page
-    assert "Check Thing" in page and "CICD_READ_TOKEN" in page
-    assert "cron 0 6 * * 1" in page
-    assert ">manual<" in page
-    # the command's help and its subcommand's, escaped; not tool-ab's
-    assert "<summary>tool-a sub --help</summary>" in page
-    assert "&lt;x&gt; &amp; &quot;y&quot;" in page
-    assert "tool-ab" not in page
-    # files and variables, a reference to a package not rendered
-    assert "<code>thing.json</code>" in page and "a thing" in page
-    assert "defined by tool-z" in page
-    assert '<code class="name">TOOL_A_TOKEN</code>' in page
-    # host requirements
-    assert "branch.required_statuses" in page and "A verdict must pass" in page
-    assert ">CICD_READ_TOKEN<" in page
-    assert 'href="docs/guide.html"' in page
-    assert 'href="../shared.html"' in page
+    # what the command wrote, by file name, then the documents as listed
+    assert ('<h2>Reference</h2></header>\n<ul class="links">\n'
+            '<li><a href="more.html">More</a><span>more notes</span></li>\n'
+            '<li><a href="notes.html">Notes &lt;a&gt;</a>'
+            "<span>release notes</span></li>\n</ul>") in page
+    assert ('<h2>Guides</h2></header>\n<ul class="links">\n'
+            '<li><a href="README.html">README.md</a></li>\n'
+            '<li><a href="docs/guide.html">docs/guide.md</a></li>\n'
+            "</ul>") in page
 
 
-def test_shared_page_joins_definitions_and_references(site_repo, tmp_path):
-    out = tmp_path / "site"
-    assert build(site_repo, out).returncode == 0
-    shared = (out / "shared.html").read_text()
-    assert '<code class="name">thing.json</code>' in shared
-    assert '<p class="comment"># JSON</p>' in shared
-    assert '<code class="name">TOOL_A_TOKEN</code>' in shared
-    assert "other.json" not in shared  # nobody references it
-    b = (out / "tool-b" / "index.html").read_text()
-    assert 'defined by <a href="../tool-a/index.html">tool-a</a>' in b
+def test_a_package_of_which_nothing_is_shown(site_repo, tmp_path):
+    docs_config(site_repo, {"name": "bare", "summary": "Has nothing."})
+    out, page = built_page(site_repo, tmp_path, "bare/index.html")
+    assert "Has nothing." in page
+    assert "<section" not in page and "<aside" not in page
+    assert package_rows((out / "index.html").read_text()) == [
+        ("bare", "Has nothing.", None, None)]
+
+
+def test_a_document_outside_its_packages_directory(site_repo, tmp_path):
+    """It keeps its whole path, under the package's; links still reach it."""
+    site_repo.write("docs/b.md", "[a](../tool-a/README.md)\n")
+    site_repo.write("tool-b/README.md", "[b](../docs/b.md)\n")
+    docs_config(site_repo, tool_a(), tool_b(
+        documents=["./tool-b/README.md", "docs/b.md"]))
+    out, page = built_page(site_repo, tmp_path, "tool-b/docs/b.html")
+    assert 'href="../../tool-a/README.html"' in page
+    assert 'href="docs/b.html"' in (out / "tool-b/README.html").read_text()
 
 
 def test_documents_are_pages_with_their_links_rewritten(site_repo, tmp_path):
@@ -386,8 +295,8 @@ class Links(HTMLParser):
 def test_a_link_to_a_schema_reaches_its_reference(site_repo, tmp_path):
     out, _ = built_page(site_repo, tmp_path)
     readme = (out / "tool-a/README.html").read_text()
-    assert ('<a href="index.html#tool-a-json">The config</a>, '
-            '<a href="index.html#tool-a-json.job">a job</a>') in readme
+    assert ('<a href="index.html#config-schema">The config</a>, '
+            '<a href="index.html#config-schema.job">a job</a>') in readme
 
 
 def test_a_link_to_no_part_of_a_schema_fails(site_repo, tmp_path):
@@ -495,36 +404,54 @@ def test_a_missing_font_fails_before_the_output_is_emptied(
     assert files_of(out) == before
 
 
+OWN = json.loads((REPO_ROOT / ".vendored/configs/git-docs.json").read_text())
+
+
 def real_site(repo, tmp_path):
-    """The site of this checkout's packages, copied in, with the steps of its
-    own config."""
+    """The site of this repository's own config, with the packages of this
+    checkout copied in."""
     for package in PACKAGES:
         shutil.copytree(REPO_ROOT / package, repo.path / package,
                         ignore=shutil.ignore_patterns("tests", "__pycache__",
                                                       ".coverage*"))
-    own = json.loads((REPO_ROOT / ".vendored/configs/git-docs.json")
-                     .read_text())
-    repo.config({"title": "git- tools", "steps": own["steps"],
-                 "contracts": [f"{p}/contract.json" for p in PACKAGES]})
+    repo.config(OWN)
     out = tmp_path / "site"
     result = build(repo, out)
     assert result.returncode == 0, result.stderr
     return out
 
 
-def test_the_real_contracts_build(repo, tmp_path):
-    """A broken contract (or a path it names) fails the pull request
-    here."""
+def test_this_repositorys_site_has_each_package_together(repo, tmp_path):
+    """Its schemas, what its commands wrote and its documents, all under the
+    package: a file its config names that is not there, or a document no page
+    of the config names, fails the pull request here."""
     out = real_site(repo, tmp_path)
-    page = (out / "git-semver" / "index.html").read_text()
-    assert "<h2>git-semver.json</h2>" in page
-    assert "<h2>labels.json</h2>" not in page  # headed by the path's file
-    assert "<h2>release-labels.json</h2>" in page
-    for package in PACKAGES:
-        contract = json.loads(
-            (REPO_ROOT / package / "contract.json").read_text())
-        for doc in contract["docs"]:
-            assert (out / package / doc).with_suffix(".html").is_file(), doc
+    assert [p["name"] for p in OWN["packages"]] == list(PACKAGES)
+    for package in OWN["packages"]:
+        name = package["name"]
+        root = REPO_ROOT / name
+        shipped = {str(p.relative_to(REPO_ROOT))
+                   for p in (root / "templates").glob("*.schema")}
+        assert set(package.get("schemas", [])) == shipped
+        assert set(package["documents"]) == {f"{name}/README.md"} | {
+            str(p.relative_to(REPO_ROOT))
+            for p in (root / "docs").glob("**/*.md")}
+        page = (out / name / "index.html").read_text()
+        for path in shipped:
+            title = json.loads((REPO_ROOT / path).read_text())["title"]
+            assert f'<h2>{title}</h2><span class="path">{path}<' in page
+        made = [f"{name}-commands", f"{name}-jobs"]
+        if (root / "git-host.requires.json").is_file():
+            made.append(f"{name}-requires")
+        for slug in made:
+            assert f'href="{slug}.html"' in page
+            assert (out / name / f"{slug}.html").is_file()
+        commands = html.unescape(
+            (out / f"{name}/{name}-commands.html").read_text())
+        assert commands.count("EXIT STATUS\n") == len(
+            re.findall(r"<h2 ", commands)), name
+    assert {p.name for p in out.iterdir() if p.is_dir()} == {
+        "fonts", *PACKAGES}
 
 
 def test_every_link_of_the_real_site_resolves(repo, tmp_path):
@@ -542,100 +469,118 @@ def test_every_link_of_the_real_site_resolves(repo, tmp_path):
     assert parts > 10
 
 
-# ── Steps ───────────────────────────────────────────────────────────────────
+# ── Commands ────────────────────────────────────────────────────────────────
 
-STEP = """\
-printf '%s\\n' "$@" > "$PWD/step-args"
-cat > "$2/notes.md" <<'EOF'
----
-name: Notes
-description: release notes
----
-# Notes
-
-See [more](more.md) and [the tool](../tool-a/README.md).
-EOF
-cat > "$2/more.md" <<'EOF'
----
-name: More
-description: more notes
----
-Back to [notes](notes.md).
-EOF
-"""
+def test_a_command_is_given_a_directory_last(site_repo, tmp_path):
+    out, notes = built_page(site_repo, tmp_path, "tool-a/notes.html")
+    cwd, fixed, made = (site_repo.path / "command-args").read_text() \
+        .splitlines()
+    assert (cwd, fixed) == (str(site_repo.path), "--fixed")
+    assert made != str(out) and Path(made).is_absolute()
+    assert not Path(made).exists()  # removed after the build
+    assert "<title>Notes &lt;a&gt; - My tools</title>" in notes
+    assert '<p class="sum">release notes</p>' in notes
+    assert 'href="more.html#end"' in notes
+    # neither a page's source nor a schema's: its paths are its own
+    assert "<span>the tool</span>" in notes
+    assert "<span>the config</span>" in notes
+    assert 'href="notes.html"' in (out / "tool-a/more.html").read_text()
 
 
-def test_steps_run_in_order_with_the_build_directory_last(site_repo,
-                                                         tmp_path):
-    site_repo.script("ci/pages.sh", STEP)
-    site_repo.script("ci/second.sh",
-                     'test -f "$1/notes.md" && echo second >> step-args\n')
-    docs_config(site_repo, steps=[["ci/pages.sh", "--fixed"],
-                                  "ci/second.sh"])
+WRITE = ('printf -- "---\\nname: $1\\ndescription: x\\n---\\n" '
+         '> "$2/$1.md"\n')
+
+
+def test_commands_run_in_order_each_in_a_directory_of_its_own(
+        site_repo, tmp_path):
+    site_repo.script("ci/write.sh", 'ls "$2" >> seen\n' + WRITE)
+    docs_config(site_repo, tool_b(commands=[
+        ["ci/write.sh", "z"], ["ci/write.sh", "a"]]))
+    _, page = built_page(site_repo, tmp_path, "tool-b/index.html")
+    assert page.index('href="z.html"') < page.index('href="a.html"')
+    assert (site_repo.path / "seen").read_text() == ""
+
+
+def test_a_program_without_a_slash_is_looked_up_on_the_path(site_repo,
+                                                            tmp_path):
+    """However it was installed; one with a slash is the repository's, also
+    when the path has another of its name."""
+    there = tmp_path / "bin"
+    there.mkdir()
+    for path, said in ((there / "renderer", "installed"),
+                       (site_repo.path / "renderer", "own")):
+        path.write_text(f"#!/bin/sh\nset -- {said} \"$1\"\n" + WRITE)
+        path.chmod(0o755)
+    docs_config(site_repo, tool_b(commands=[["renderer"], ["./renderer"]]))
     out = tmp_path / "site"
-    result = build(site_repo, out)
+    result = site_repo.run("build", "--out", str(out), env={
+        "PATH": f"{there}{os.pathsep}{os.environ['PATH']}"})
     assert result.returncode == 0, result.stderr
-    args = (site_repo.path / "step-args").read_text().splitlines()
-    assert args[0] == "--fixed"
-    assert args[1] != str(out) and Path(args[1]).is_absolute()
-    assert not Path(args[1]).exists()  # removed after the build
-    assert args[2] == "second"
-    index = (out / "index.html").read_text()
-    assert index.index(">More<") < index.index(">Notes<")  # by file name
-    assert "release notes" in index
-    notes = (out / "pages" / "notes.html").read_text()
-    assert "<title>Notes - My tools</title>" in notes
-    assert 'href="more.html"' in notes
-    assert "<span>the tool</span>" in notes  # no rendered page's source
-    assert 'href="notes.html"' in (out / "pages" / "more.html").read_text()
-    first = files_of(out)
-    assert build(site_repo, out).returncode == 0
-    assert files_of(out) == first
+    assert (out / "tool-b/installed.html").is_file()
+    assert (out / "tool-b/own.html").is_file()
 
 
-def test_a_failing_step_fails_the_build(site_repo, tmp_path):
-    site_repo.script("ci/pages.sh", "exit 3\n")
-    docs_config(site_repo, steps=[["ci/pages.sh", "a b"]])
-    out = tmp_path / "site"
-    result = build(site_repo, out)
-    assert result.returncode == 1
-    assert result.stderr.strip() == ("git-docs build: step 1 "
-                                     "(ci/pages.sh 'a b') failed (exit 3)")
-    assert not out.exists()
+def one_command(repo, tmp_path, body, *args):
+    """The result of a build whose one command has this body."""
+    repo.script("ci/one.sh", body)
+    docs_config(repo, tool_b(commands=[["ci/one.sh", *args]]))
+    result = build(repo, tmp_path / "site")
+    assert not (tmp_path / "site").exists()
+    return result.returncode, result.stderr
 
 
-def test_a_step_that_cannot_run_fails_the_build(site_repo, tmp_path):
+def test_a_failing_command_fails_the_build(site_repo, tmp_path):
+    assert one_command(site_repo, tmp_path, "exit 3\n", "a b") == (
+        1, "git-docs build: package tool-b: command 1 (ci/one.sh 'a b') "
+        "failed (exit 3)\n")
+
+
+def test_a_command_that_cannot_run_fails_the_build(site_repo, tmp_path):
     site_repo.write("ci/pages.sh", "no interpreter line\n", executable=True)
-    docs_config(site_repo, steps=["ci/pages.sh"])
+    docs_config(site_repo, tool_b(commands=[["ci/pages.sh"]]))
     result = build(site_repo, tmp_path / "site")
     assert result.returncode == 1
-    assert "step 1 (ci/pages.sh) could not run" in result.stderr
+    assert "command 1 (ci/pages.sh) could not run: " in result.stderr
+
+
+@pytest.mark.parametrize("body", [
+    "# no front matter\n", "---\nname: Notes\n---\n",
+    "---\nname: Notes\ndescription: x\n"])
+def test_a_document_without_front_matter_fails(site_repo, tmp_path, body):
+    site_repo.write("notes.md", body)
+    code, said = one_command(site_repo, tmp_path, 'cp notes.md "$1/"\n')
+    assert code == 1
+    assert "command 1 (ci/one.sh): notes.md: no front matter" in said
 
 
 @pytest.mark.parametrize("body,expected", [
-    ("# no front matter\n", "notes.md: no front matter"),
-    ("---\nname: Notes\n---\n", "notes.md: no front matter"),
-    ("---\nname: Notes\ndescription: x\n", "notes.md: no front matter"),
-])
-def test_a_page_without_front_matter_fails(site_repo, tmp_path, body,
-                                           expected):
-    site_repo.write("pages/notes.md", body)
-    site_repo.script("ci/pages.sh", 'cp pages/notes.md "$1/"\n')
-    docs_config(site_repo, steps=["ci/pages.sh"])
-    result = build(site_repo, tmp_path / "site")
-    assert result.returncode == 1
-    assert expected in result.stderr
+    *[(make, "a command writes only Markdown files named <slug>.md")
+      for make in ('mkdir "$1/sub"\n', 'echo x > "$1/a.txt"\n',
+                   'echo x > "$1/Upper.md"\n')],
+    ("exit 0\n", "command 1 (ci/one.sh): it wrote no document")])
+def test_what_a_command_must_write(site_repo, tmp_path, body, expected):
+    code, said = one_command(site_repo, tmp_path, body)
+    assert code == 1 and expected in said
 
 
-@pytest.mark.parametrize("make", ['mkdir "$1/sub"', 'echo x > "$1/a.txt"',
-                                  'echo x > "$1/Upper.md"'])
-def test_a_step_writes_only_slug_pages(site_repo, tmp_path, make):
-    site_repo.script("ci/pages.sh", make + "\n")
-    docs_config(site_repo, steps=["ci/pages.sh"])
+def test_two_documents_of_one_page_are_refused(site_repo, tmp_path):
+    """Neither replaces the other unseen: two commands' files, a command's
+    and a hand-written one, the package's own page."""
+    site_repo.script("ci/write.sh", WRITE)
+    site_repo.write("tool-b/a.md", "# a\n")
+    docs_config(site_repo, tool_b(
+        commands=[["ci/write.sh", n] for n in ("a", "a", "index")],
+        documents=["tool-b/a.md"]))
     result = build(site_repo, tmp_path / "site")
-    assert result.returncode == 1
-    assert "a step writes only Markdown files named <slug>.md" in \
-        result.stderr
+    assert result.returncode == 2
+    made = "which a command writes"
+    assert result.stderr.splitlines() == [
+        f"config: package tool-b: {what} would be the page tool-b/{page}, as "
+        f"{other} is" for what, page, other in (
+            (f"a.md, {made}", "a.html", f"a.md, {made}"),
+            (f"index.md, {made}", "index.html", "the package's own page"),
+            ("tool-b/a.md", "a.html", f"a.md, {made}"))]
+    assert not (tmp_path / "site").exists()
 
 
 def test_front_matter_parsing():
@@ -646,136 +591,41 @@ def test_front_matter_parsing():
     assert git_docs.parse_front_matter("") == (None, "")
 
 
-# ── Broken contracts and config ─────────────────────────────────────────────
+# ── Broken files and config ─────────────────────────────────────────────────
 
-@pytest.mark.parametrize("change,expected", [
-    (lambda c: c.update(extra=1), "tool-a/contract.json: unknown field extra"),
-    (lambda c: c.update(format=2), "format must be 1"),
-    (lambda c: c.pop("summary"), "missing required field summary"),
-    (lambda c: c.update(name="a b"), "name must be a package name"),
-    (lambda c: c.update(summary="a\nb"), "summary must be one line"),
-    (lambda c: c.update(jobs="../x"), "jobs must be a package-relative path"),
-    (lambda c: c.update(jobs="nope.json"),
-     "jobs: nope.json is not a file of the package"),
-    (lambda c: c.update(requires="nope.json"),
-     "requires: nope.json is not a file of the package"),
-    (lambda c: c.update(docs=["README.md", "README.md"]),
-     "docs must be an array of distinct package-relative paths"),
-    (lambda c: c.update(docs="README.md"), "docs must be an array"),
-    (lambda c: c.update(docs=["missing.md"]),
-     "docs: missing.md is not a file of the package"),
-    (lambda c: c.update(files={}), "files must be an array"),
-    (lambda c: c.update(files=["x"]), "files 1 must be an object"),
-    (lambda c: c.update(files=[{"path": "a", "access": "x"}]),
-     "files 1: access is not valid: 'x'"),
-    (lambda c: c.update(files=[{"path": "a"}]),
-     "files 1: missing required field access"),
-    (lambda c: c.update(files=[{"path": "a", "access": "r", "owner": "b",
-                                "format": "JSON"}]),
-     "files 1: unknown field format (a reference to another package's "
-     "entry holds only path, owner, access)"),
-    (lambda c: c.update(files=[{"path": "a", "owner": "b"}]),
-     "files 1: missing required field access"),
-    (lambda c: c.update(files=[{"path": "a", "access": "r",
-                                "optional": "yes"}]),
-     "files 1: optional is not valid"),
-    (lambda c: c.update(files=[{"path": "a", "access": "r",
-                                "owner": "no good"}]),
-     "files 1: owner is not valid"),
-    (lambda c: c.update(env=[{"name": "lower"}]), "env 1: name is not valid"),
-    (lambda c: c.update(env=[{"name": "A", "description": ""}]),
-     "env 1: description is not valid"),
-    (lambda c: c.update(commands=[{"name": "x", "help": "docs/none.md"}]),
-     "commands 1 help: docs/none.md is not a file of the package"),
-    (lambda c: c.update(commands=[{"name": "x y", "help": "docs/cli.md"}]),
-     "commands 1: name is not valid"),
-    (lambda c: c.update(config=[{"path": "/abs"}]),
-     "config 1: path is not valid"),
-    (lambda c: c.update(config=[{"path": "a", "schema": "none.schema"}]),
-     "config 1 schema: none.schema is not a file of the package"),
-])
-def test_a_broken_contract_fails_with_one_line_each(site_repo, tmp_path,
-                                                   change, expected):
-    doc = contract_a()
-    change(doc)
-    write_json(site_repo, "tool-a/contract.json", doc)
+@pytest.mark.parametrize("content,expected", [
+    ({"fields": {"a": {}}}, 'not a JSON Schema (it has no "$schema")'),
+    ([], 'not a JSON Schema (it has no "$schema")'),
+    ({"$schema": DIALECT, "title": 3}, "the top level: title is not valid: 3"),
+    ({"$schema": DIALECT, "allOf": [{}]}, "the top level: git-docs does not "
+     "know allOf, so the site would not show it"),
+    ("{", "not valid JSON: Expecting property name")])
+def test_a_broken_schema_fails_before_a_command_runs(site_repo, tmp_path,
+                                                     content, expected):
+    site_repo.write("tool-a/templates/config.schema", content if isinstance(
+        content, str) else json.dumps(content))
     result = build(site_repo, tmp_path / "site")
-    assert result.returncode == 2, result.stderr
-    assert expected in result.stderr, result.stderr
+    assert result.returncode == 2
+    assert result.stderr.startswith(
+        f"tool-a/templates/config.schema: {expected}")
     assert not (tmp_path / "site").exists()
+    assert not (site_repo.path / "command-args").exists()
 
 
-def test_every_problem_of_every_contract_is_said(site_repo, tmp_path):
-    write_json(site_repo, "tool-a/contract.json", contract_a(extra=1,
-                                                              format=2))
-    site_repo.write("tool-b/contract.json", "{not json")
-    result = build(site_repo, tmp_path / "site")
-    assert result.returncode == 2
-    lines = result.stderr.splitlines()
-    assert "tool-a/contract.json: unknown field extra" in lines
-    assert "tool-a/contract.json: format must be 1" in lines
-    assert any(line.startswith("tool-b/contract.json: not valid JSON")
-               for line in lines)
+def test_a_file_that_cannot_be_read(site_repo):
+    path = str(site_repo.path / "none.schema")
+    assert git_docs._read_json(path, "none.schema") == (
+        None, ["none.schema: cannot read it: No such file or directory"])
 
 
-@pytest.mark.parametrize("doc,expected", [
-    ([], "tool-a/contract.json: the top level must be a JSON object"),
-])
-def test_a_contract_that_is_not_an_object(site_repo, tmp_path, doc,
-                                          expected):
-    write_json(site_repo, "tool-a/contract.json", doc)
-    result = build(site_repo, tmp_path / "site")
-    assert result.returncode == 2
-    assert expected in result.stderr
-
-
-def test_a_missing_contract(site_repo, tmp_path):
-    (site_repo.path / "tool-b" / "contract.json").unlink()
-    result = build(site_repo, tmp_path / "site")
-    assert result.returncode == 2
-    assert "tool-b/contract.json: cannot read it" in result.stderr
-
-
-def test_two_contracts_of_one_name(site_repo, tmp_path):
-    doc = contract_b()
-    doc["name"] = "tool-a"
-    write_json(site_repo, "tool-b/contract.json", doc)
-    result = build(site_repo, tmp_path / "site")
-    assert result.returncode == 2
-    assert "config: two contracts are named tool-a" in result.stderr
-
-
-@pytest.mark.parametrize("rel,content,expected", [
-    ("tool-a/templates/config.schema", {"fields": {"a": {}}},
-     'not a JSON Schema (it has no "$schema")'),
-    ("tool-a/templates/config.schema", {"$schema": DIALECT, "allOf": [{}]},
-     "tool-a/contract.json: config 1 schema templates/config.schema: the top "
-     "level: git-docs does not know allOf, so the site would not show it"),
-    ("tool-a/templates/config.schema", "{", "not valid JSON"),
-    ("tool-a/templates/jobs.json", {"jobs": []}, "not a jobs file"),
-    ("tool-a/templates/jobs.json", "[", "not valid JSON"),
-    ("tool-a/git-host.requires.json", {"requires": [{}]},
-     "not a requirements file"),
-    ("tool-a/git-host.requires.json", "[", "not valid JSON"),
-])
-def test_a_broken_pointed_file_fails(site_repo, tmp_path, rel, content,
-                                     expected):
-    if isinstance(content, str):
-        site_repo.write(rel, content)
-    else:
-        write_json(site_repo, rel, content)
-    result = build(site_repo, tmp_path / "site")
-    assert result.returncode == 2
-    assert expected in result.stderr
-    assert rel.split("/", 1)[1] in result.stderr
-
-
-def test_short_line():
-    assert git_docs.short_line("One. Two.") == "One"
-    assert git_docs.short_line("A thing (with more)") == "A thing"
-    long = "word " * 40
-    line = git_docs.short_line(long)
-    assert len(line) <= 90 and line.endswith("...")
+def test_every_broken_file_is_said(site_repo, tmp_path):
+    for name in ("config", "labels"):
+        site_repo.write(f"tool-a/templates/{name}.schema", "{not json")
+    site_repo.write("tool-a/VERSION", "")
+    lines = build(site_repo, tmp_path / "site").stderr.splitlines()
+    assert [line.split(":")[0] for line in lines] == [
+        "tool-a/VERSION", "tool-a/templates/config.schema",
+        "tool-a/templates/labels.schema"]
 
 
 def test_an_invalid_config_fails_before_anything(site_repo, tmp_path):
@@ -818,22 +668,10 @@ def built_page(site_repo, tmp_path, rel="tool-a/index.html"):
     return out, (out / rel).read_text()
 
 
-def pill(kind, text, form=""):
-    icon = git_docs.PILL_ICONS.get(kind)
-    icon = (f'<svg viewBox="0 0 16 16" aria-hidden="true">{icon}</svg>'
-            if icon else "")
-    return (f'<span class="pill{form and " " + form}" title="{kind}">'
-            f"{icon}{text}</span>")
+def pill(kind, text, form):
+    return f'<span class="pill {form}" title="{kind}">{text}</span>'
 
 
-def key_row(name, pills, body):
-    return (f'<li class="key"><div><code class="name">{name}</code>'
-            f'<div class="tags">{"".join(pills)}</div></div>\n'
-            f"<div>{body}</div></li>\n")
-
-
-STEP_PAGE = ('printf -- "---\\nname: Notes\\ndescription: news\\n---\\n'
-             '# Notes\\n" > "$1/notes.md"\n')
 FRONT = {"title": "my- tools",
          "intro": "Tools under `.vendored/` & [more](tool-a/README.md), "
                   "[a host](https://example.com/).",
@@ -841,7 +679,8 @@ FRONT = {"title": "my- tools",
                   {"label": "Run", "text": "Only `needed` jobs run."},
                   {"label": "Verdict", "text": "One status."}]}
 # every kind of page, and the package each belongs to
-KINDS = {"index.html": None, "shared.html": None, "pages/notes.html": None,
+KINDS = {"index.html": None, "tool-a/notes.html": "tool-a",
+         "tool-a/more.html": "tool-a",
          "tool-a/index.html": "tool-a", "tool-a/README.html": "tool-a",
          "tool-a/docs/guide.html": "tool-a", "tool-b/index.html": "tool-b",
          "tool-b/README.html": "tool-b"}
@@ -850,8 +689,7 @@ KINDS = {"index.html": None, "shared.html": None, "pages/notes.html": None,
 @pytest.fixture
 def full_site(site_repo, tmp_path):
     """{path: text} of a site with every kind of page."""
-    site_repo.script("ci/pages.sh", STEP_PAGE)
-    docs_config(site_repo, steps=["ci/pages.sh"], **FRONT)
+    docs_config(site_repo, **FRONT)
     out, _ = built_page(site_repo, tmp_path)
     return {str(p.relative_to(out)): p.read_text()
             for p in out.rglob("*") if p.suffix in (".html", ".css")}
@@ -876,7 +714,7 @@ def test_every_page_has_the_top_bar_and_the_footer(full_site):
             for name in ("tool-a", "tool-b")], path
         footer = re.search(r"<footer>(.*?)</footer>", pages[path]).group(1)
         assert footer == (
-            "<span>Built by git-docs build from contract.json</span>"
+            "<span>Built by git-docs build</span>"
             f"<span>{whose[package]}</span>"), path
 
 
@@ -888,80 +726,36 @@ def test_a_package_page_has_a_head_and_lists_its_sections(full_site):
             "</p>\n<h1>tool-a</h1>\n<p class=\"sum\">Does a thing.</p>\n"
             '<div class="facts">') in head
     assert ('<div class="facts">' + pill("version", "v1.2.3", "solid")
-            + pill("contract", "tool-a/contract.json")
             + "".join(pill("count", text, "quiet") for text in (
-                "3 config files", "2 jobs", "4 commands")) + "</div>") in head
+                "2 schemas", "2 references", "2 guides")) + "</div>") in head
     toc = re.search(r'<aside class="toc" aria-label="On this page">(.*?)'
                     "</aside>", page, re.S).group(1)
     entries = re.findall(r'<a href="#([^"]+)">(.*?) <span>(\d+)</span></a>',
                          toc)
-    contract = contract_a()
-    commands = re.findall(r"^## tool-a .*$", CLI_MD, re.M)
     assert [(title, int(n)) for _, title, n in entries] == [
-        ("tool-a.json", 3),  # those of the file and of a job
+        ("config.schema", 3),  # those of the file and of a job
         ("labels.json", len(JSON_SCHEMA["properties"])),
-        ("plain.json", 0),
-        ("Jobs", len(JOBS_FILE["jobs"])),
-        ("Commands", len(commands)),
-        ("Files", len(contract["files"])),
-        ("Environment", len(contract["env"])),
-        ("Host requirements", len(REQUIRES["requires"])),
-        ("Documents", len(contract["docs"]))]
+        ("Reference", 2), ("Guides", 2)]
     assert [name for name, _, _ in entries] == re.findall(
         r'<section class="file" id="([^"]+)">', page)
 
 
 def test_ids_are_unique_on_every_page(site_repo, tmp_path):
     """Also where two sections have one title."""
-    write_json(site_repo, "tool-a/contract.json", contract_a(config=[
-        {"path": "a/same.json"}, {"path": "b/same.json"},
-        {"path": "same-json-2"}, {"path": "..."}]))
+    schemas = []
+    for i, title in enumerate(("same.json", "same.json", "same-json-2",
+                               "...", "Guides")):
+        schemas.append(f"tool-a/{i}.schema")
+        write_json(site_repo, schemas[-1], {**JSON_SCHEMA, "title": title})
+    site_repo.write("tool-a/README.md", "# tool-a\n")
+    docs_config(site_repo, tool_a(schemas=schemas))
     out, page = built_page(site_repo, tmp_path)
-    assert re.findall(r'<section class="file" id="([^"]+)">', page)[:4] == [
-        "same-json", "same-json-2", "same-json-2-2", "s"]
+    assert re.findall(r'<section class="file" id="([^"]+)">', page) == [
+        "same-json", "same-json-2", "same-json-2-2", "s", "guides",
+        "reference", "guides-2"]
     for path in out.rglob("*.html"):
         ids = re.findall(r' id="([^"]*)"', path.read_text())
         assert len(ids) == len(set(ids)), path
-
-
-def test_a_description_is_its_first_sentence_and_the_rest():
-    assert git_docs._desc("") == ""
-    assert git_docs._desc("One.") == "<p>One.</p>\n"
-    assert git_docs._desc("A <b> (or c)") == (
-        "<p>A &lt;b&gt;</p>\n<details><summary>More</summary><p>(or c)</p>"
-        "</details>\n")
-    assert git_docs._desc("One; two\n three") == (
-        "<p>One</p>\n<details><summary>More</summary><p>two three</p>"
-        "</details>\n")
-    long = "word " * 40 + "end"  # cut: the whole text is under More
-    assert git_docs._desc(long).endswith(
-        f"...</p>\n<details><summary>More</summary><p>{long}</p>"
-        "</details>\n")
-
-
-def test_a_job_shows_its_pills_and_numbered_steps(site_repo, tmp_path):
-    _, page = built_page(site_repo, tmp_path)
-    assert ('<article class="job">\n<header><b>check-thing</b><span>Check '
-            'Thing</span></header>\n<div class="when">' + "".join([
-                pill("trigger", "open"), pill("trigger", "cron"),
-                pill("trigger", "cron 0 6 * * 1"), pill("branch", "main"),
-                pill("secret", "CICD_READ_TOKEN", "quiet")]) + "</div>\n"
-            "<ol>\n<li>.vendored/pkg/tool-a/check</li>\n") in page
-    assert ('<header><b>by-hand</b></header>\n<div class="when">'
-            + pill("trigger", "manual")) in page
-
-
-def test_the_icons_are_the_ones_pills_use(full_site):
-    """A trigger, a branch and a secret have an icon, nothing else has, and
-    no icon is left that no pill uses."""
-    assert set(git_docs.PILL_ICONS) == {"trigger", "branch", "secret"}
-    seen = set()
-    for text in full_site.values():
-        for kind, start in re.findall(
-                r'<span class="pill[^"]*" title="([a-z]+)">(.{0,4})', text):
-            assert (start == "<svg") == (kind in git_docs.PILL_ICONS), kind
-            seen.add(kind)
-    assert seen >= set(git_docs.PILL_ICONS) | set(git_docs.PILL_FORMS)
 
 
 def test_no_script_handler_or_style_on_any_page(full_site):
@@ -1011,7 +805,7 @@ def test_the_front_page_has_the_intro_and_the_steps(full_site):
                      r"color: var\(--paper\);", css)
 
 
-def test_the_front_page_without_intro_and_steps(site_repo, tmp_path):
+def test_the_front_page_without_intro_and_flow(site_repo, tmp_path):
     _, index = built_page(site_repo, tmp_path, "index.html")
     assert ('<div class="hero">\n<h1>My tools</h1>\n</div>\n'
             '<h2 class="label">Packages</h2>\n') in index
@@ -1022,24 +816,22 @@ def test_versions_and_counts_follow_the_packages(site_repo, tmp_path):
     _, index = built_page(site_repo, tmp_path, "index.html")
     assert package_rows(index) == [
         ("tool-a", "Does a thing.", "1.2.3",
-         "3 config files · 2 jobs · 4 commands"),
-        ("tool-b", "Uses tool-a.", None, None)]
+         "2 schemas · 2 references · 2 guides"),
+        ("tool-b", "Uses tool-a.", None, "1 guide")]
     site_repo.write("tool-a/VERSION", "2.0.0-rc.1")
-    jobs = dict(JOBS_FILE["jobs"])
-    del jobs["by-hand"]
-    write_json(site_repo, "tool-a/templates/jobs.json", {"jobs": jobs})
-    write_json(site_repo, "tool-a/contract.json", contract_a(
-        config=[], commands=[{"name": "tool-ab", "help": "docs/cli.md"}]))
+    docs_config(site_repo, tool_a(commands=[], schemas=[
+        "tool-a/templates/config.schema"]), tool_b())
     out, index = built_page(site_repo, tmp_path, "index.html")
-    assert package_rows(index)[0][2:] == ("2.0.0-rc.1", "1 job · 1 command")
+    assert package_rows(index)[0][2:] == ("2.0.0-rc.1",
+                                          "1 schema · 2 guides")
     page = (out / "tool-a" / "index.html").read_text()
     assert ('<div class="facts">' + pill("version", "v2.0.0-rc.1", "solid")
-            + pill("contract", "tool-a/contract.json")
-            + pill("count", "1 job", "quiet")
-            + pill("count", "1 command", "quiet") + "</div>") in page
+            + pill("count", "1 schema", "quiet")
+            + pill("count", "2 guides", "quiet") + "</div>") in page
     assert "<span>tool-a 2.0.0-rc.1</span></footer>" in page
-    b = (out / "tool-b" / "index.html").read_text()  # no VERSION file
-    assert '<div class="facts">' + pill("contract", "tool-b/contract.json") \
+    # a package whose version file the config does not name shows none
+    b = (out / "tool-b" / "index.html").read_text()
+    assert '<div class="facts">' + pill("count", "1 guide", "quiet") \
         + "</div>" in b
     assert "<span>tool-b</span></footer>" in b
 
@@ -1050,26 +842,8 @@ def test_a_version_file_that_is_not_one_line(site_repo, tmp_path, content):
     result = build(site_repo, tmp_path / "site")
     assert result.returncode == 2
     assert result.stderr.splitlines() == [
-        "tool-a/contract.json: the VERSION file beside it must hold one "
-        "non-empty line"]
+        "tool-a/VERSION: a version file must hold one non-empty line"]
     assert not (tmp_path / "site").exists()
-
-
-def test_the_front_page_lists_the_shared_pages(full_site, site_repo,
-                                               tmp_path):
-    shared = re.search(r'<h2 class="label">Shared</h2>\n<div class="shared">'
-                       r"(.*?)</div>", full_site["index.html"], re.S).group(1)
-    links = re.findall(r'<a href="([^"]*)"><b>([^<]*)</b><span>([^<]*)</span>',
-                       shared)
-    assert [(href, name) for href, name, _ in links] == [
-        ("shared.html", "Shared files and variables"),
-        ("pages/notes.html", "Notes")]
-    assert all(sentence for _, _, sentence in links)
-    # nothing shared and no step: no such part
-    docs_config(site_repo, contracts=["tool-a/contract.json"])
-    out = tmp_path / "one"
-    assert build(site_repo, out).returncode == 0
-    assert ">Shared</h2>" not in (out / "index.html").read_text()
 
 
 @pytest.mark.parametrize("title,expected", [
@@ -1087,7 +861,7 @@ def test_a_hyphen_that_ends_a_word_of_the_title_is_a_bar(
     assert f"<title>{html.escape(title)}</title>" in index
 
 
-def test_a_second_build_with_intro_and_steps_is_byte_identical(site_repo,
+def test_a_second_build_with_intro_and_flow_is_byte_identical(site_repo,
                                                                tmp_path):
     docs_config(site_repo, **FRONT)
     for name in ("one", "two"):
@@ -1099,116 +873,6 @@ def test_no_column_labels_anywhere(site_repo, tmp_path):
     out, _ = built_page(site_repo, tmp_path)
     for path in out.rglob("*.html"):
         assert not re.search(r"<th[ >]", path.read_text()), path
-
-
-def tags(*pills):
-    return f'<span class="tags">{"".join(pills)}</span></div>\n'
-
-
-def test_files_are_a_tree_with_access_optional_and_format(site_repo,
-                                                         tmp_path):
-    write_json(site_repo, "tool-a/contract.json", contract_a(files=[
-        {"path": ".vendored/configs/a.json", "access": "rw",
-         "optional": True, "format": "JSON, config.schema",
-         "description": "settings"},
-        {"path": ".vendored/configs/b.json", "access": "r"},
-        {"path": ".vendored/pkg/<vendor>/", "access": "w"},
-        {"path": "top.json", "owner": "tool-b", "access": "r"}]))
-    _, page = built_page(site_repo, tmp_path)
-    assert (
-        '<ul class="tree">\n'
-        '<li><div class="entry"><code>.vendored/</code></div>\n'
-        '<ul class="tree">\n'
-        '<li><div class="entry"><code>configs/</code></div>\n'
-        '<ul class="tree">\n'
-        '<li><div class="entry"><code>a.json</code>'
-        + tags(pill("access", "rw"), pill("optional", "optional", "quiet"))
-        + '<p class="comment"># JSON, config.schema</p>\n'
-        '<p>settings</p>\n</li>\n'
-        '<li><div class="entry"><code>b.json</code>'
-        + tags(pill("access", "r")) + '</li>\n</ul>\n</li>\n'
-        '<li><div class="entry"><code>pkg/</code></div>\n'
-        '<ul class="tree">\n'
-        '<li><div class="entry"><code>&lt;vendor&gt;/</code>'
-        + tags(pill("access", "w")) + '</li>\n</ul>\n</li>\n'
-        '</ul>\n</li>\n'
-        '<li><div class="entry"><code>top.json</code>'
-        + tags(pill("access", "r")) + '<p>defined by <a href="../tool-b/index.html">tool-b'
-        '</a></p>\n</li>\n</ul>\n') in page
-
-
-def command_rows(page):
-    """[(name, description or None)] of a page's commands table."""
-    return [(html.unescape(name), html.unescape(text) if text else None)
-            for name, text in re.findall(
-                r"<li><code>([^<]*)</code>(?:<span>([^<]*)</span>)?</li>",
-                "".join(re.findall(r'<ul class="cmds">(.*?)</ul>', page,
-                                   re.S)))]
-
-
-def help_texts(page):
-    """({heading: text} of the closed ones, [text] of the open ones)."""
-    closed = dict(re.findall(
-        r'<details class="help"><summary>([^<]*) --help</summary>'
-        r'<pre class="term">([^<]*)</pre></details>', page))
-    opened = re.findall(r'</h3>\n<pre class="term">([^<]*)</pre>', page)
-    return ({html.unescape(k): html.unescape(v) for k, v in closed.items()},
-            [html.unescape(v) for v in opened])
-
-
-def test_commands_are_rows_with_their_descriptions(site_repo, tmp_path):
-    """In the order of the help file, nested ones too: a wrapped description
-    joined, one broken after a hyphen without a space, one below a long
-    name; a choices argument is no row, nor is a name without a heading."""
-    _, page = built_page(site_repo, tmp_path)
-    assert command_rows(page) == [
-        ("sub", "do it to x (and then to y) in the (tool-a.json) file"),
-        ("a-long-name", "has its description below"),
-        ("a-long-name deep", "goes deeper"),
-        ("bare", None)]
-
-
-def test_the_full_help_is_closed_under_the_rows(site_repo, tmp_path):
-    _, page = built_page(site_repo, tmp_path)
-    closed, opened = help_texts(page)
-    assert opened == []
-    assert closed == {name: text for name, text in re.findall(
-        r"^## (tool-a(?: [^\n]*)?)\n\n```text\n(.*?)\n```$", CLI_MD,
-        re.M | re.S)}
-    assert len(closed) == 5
-
-
-def test_a_command_without_subcommands_shows_its_help(site_repo, tmp_path):
-    write_json(site_repo, "tool-a/contract.json", contract_a(commands=[
-        {"name": "tool-ab", "help": "docs/cli.md"}]))
-    _, page = built_page(site_repo, tmp_path)
-    assert help_texts(page) == ({}, ["usage: tool-ab"])
-    assert command_rows(page) == []
-    assert '<a href="#commands">Commands <span>1</span></a>' in page
-
-
-def test_subcommand_descriptions():
-    parse = git_docs.subcommand_descriptions
-    assert parse("usage: x\n\nno block\n") == {}
-    # a dash of its own is no broken word; the argument after the group
-    # and its wrapped text are no subcommand's
-    assert parse("positional arguments:\n  {a}\n    a    this -\n"
-                 "         that\n  name   an argument\n"
-                 "         of its own") == {"a": "this - that"}
-
-
-def test_the_commands_of_the_four_tools_are_shown_once(repo, tmp_path):
-    """The contracts name none; the page each tool writes has every --help,
-    which test_pages.py of its package compares with what it prints."""
-    out = real_site(repo, tmp_path)
-    for package in PACKAGES:
-        assert 'href="#commands"' not in (
-            out / package / "index.html").read_text()
-        page = html.unescape((out / f"pages/{package}-commands.html")
-                             .read_text())
-        assert page.count("EXIT STATUS\n") == len(
-            re.findall(r"<h2 ", page)), package
-        assert (out / f"pages/{package}-jobs.html").is_file()
 
 
 def colours(css):
@@ -1259,15 +923,13 @@ def test_readable_at_phone_width(site_repo, tmp_path):
     # only a code block and a table scroll sideways
     assert re.findall(r"([^{}]*)\{[^{}]*overflow-x: auto", re.sub(
         r"/\*.*?\*/", "", css, flags=re.S)) == ["\npre ", "\ntable "]
-    assert "flex-wrap: wrap" in css  # pills wrap under the name
+    assert "flex-wrap: wrap" in css  # pills wrap
     assert not re.search(r"(?<![-\w])width:\s*\d+px", css)  # no fixed width
-    # the columns, the job cards and the rows stack
+    # the columns stack
     one = "{ grid-template-columns: minmax(0, 1fr);"
     wide, narrow = css.split("@media (max-width: 820px)")[1].split(
         "@media (max-width: 640px)")
-    assert f".cols {one}" in wide and f".jobs {one}" in wide
+    assert f".cols {one}" in wide
     assert ".toc { position: static;" in wide
-    assert f".key, .cmds li {one}" in narrow
-    assert f".shared {one}" in narrow
     assert re.search(r"\.flow \{ grid-auto-flow: row;\s+grid-template-columns:"
                      r" repeat\(2, minmax\(0, 1fr\)\)", narrow)

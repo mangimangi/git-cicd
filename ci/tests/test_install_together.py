@@ -245,7 +245,7 @@ def test_after_the_update_git_docs_can_be_added(released):
         "path": ".vendored/pkg/git-docs/jobs.json",
         "jobs": {"publish-docs": {
             "secrets": ["CICD_WRITE_TOKEN"],
-            "paths": ["tool/contract.json", "tool/docs/**"]}}})
+            "paths": ["tool/README.md", "tool/docs/**"]}}})
     released.config(config)
     assert released.ok("validate").stdout.strip() == "config ok: 8 jobs"
     released.ok("generate")

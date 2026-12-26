@@ -1,11 +1,12 @@
 # git-docs
 
-git-docs makes the documentation site of a repository that holds one or more packages. Each package says what it reads,
-writes and offers in a `contract.json`. git-docs turns those files, and the documents they name, into a static site.
+git-docs makes the documentation site of a repository that holds one or more packages. Its config says what to show of
+each: the JSON Schemas of its config files, the commands that write its reference, and its hand-written documents.
+git-docs renders them, runs the commands, and lays it all out as one static site.
 
 - **`git-docs build`** writes the site to a directory: plain HTML that opens from disk and loads nothing from another
-  host. The same inputs give the same bytes.
-- **`git-docs publish`** builds it and pushes it to a branch, which your host can serve as pages.
+  host, so it can be served from anywhere. The same inputs give the same bytes.
+- **`git-docs publish`** builds it and pushes it to a branch, which your host can serve.
 
 It is one Python script that needs Python 3.11 or later, git, and the Python package
 [markdown](https://pypi.org/project/Markdown/). It works without git-cicd.
@@ -32,18 +33,11 @@ In `.vendored/configs/git-docs.json`:
 ```json
 {
   "title": "my tools",
-  "contracts": ["my-tool/contract.json"]
-}
-```
-
-And the least a contract says, in `my-tool/contract.json`:
-
-```json
-{
-  "format": 1,
-  "name": "my-tool",
-  "summary": "Does one thing.",
-  "docs": ["README.md"]
+  "packages": [{
+    "name": "my-tool",
+    "summary": "Does one thing.",
+    "documents": ["my-tool/README.md"]
+  }]
 }
 ```
 
@@ -60,11 +54,10 @@ With [git-cicd](../git-cicd/README.md), the [job it ships](docs/publishing.md#in
 
 | Page | What it says |
 |---|---|
-| [The site](docs/site.md) | the config, the contracts, what is written, pages of your own |
-| [Publishing](docs/publishing.md) | the branch, the token, the job for git-cicd, what is particular to a host |
-| Commands | `--help` of each; `git-docs pages <directory>` writes them as a page, which the [documentation site](https://github.com/mangimangi/git-cicd/tree/docs) has |
+| [Composing a site](docs/site.md) | a worked config, what a command does, adding another tool's renderer |
+| [Publishing](docs/publishing.md) | to a branch, the job for git-cicd, delivering it elsewhere, what is particular to a host |
+| Commands | `--help` of each; `git-docs docs <directory>` writes them as a document, which the [documentation site](https://github.com/mangimangi/git-cicd/tree/docs) has |
 
-The fields of the config and of a contract are in one place each, [config.schema](templates/config.schema) and
-[contract.schema](templates/contract.schema); the [documentation site](https://github.com/mangimangi/git-cicd/tree/docs)
-shows them as tables. Releases are in [CHANGELOG.md](CHANGELOG.md). [AGENTS.md](../AGENTS.md) says how to work on git-docs itself. The licence
+The fields of the config are in one place, [config.schema](templates/config.schema); the
+[documentation site](https://github.com/mangimangi/git-cicd/tree/docs) shows them as tables. Releases are in [CHANGELOG.md](CHANGELOG.md). [AGENTS.md](../AGENTS.md) says how to work on git-docs itself. The licence
 is [MIT](../LICENSE); the fonts in a site have [their own](docs/site.md#the-fonts).

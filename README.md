@@ -8,7 +8,7 @@ them, report one verdict, release what merges, and publish its documentation. Ea
 | [git-cicd](git-cicd/README.md) | decides which of a repository's jobs a change needs, runs them, and reports one verdict |
 | [git-vendored](git-vendored/README.md) | installs, updates, removes and protects the tools under `.vendored/` |
 | [git-semver](git-semver/README.md) | makes a pull request raise the version when a release's files change, and tags the merge |
-| [git-docs](git-docs/README.md) | builds a documentation site from each package's contract and documents, and publishes it |
+| [git-docs](git-docs/README.md) | composes a documentation site from each package's schemas, commands and documents, and publishes it |
 
 Each needs Python 3 and git; git-docs also needs the Python package `markdown`. Each is a directory here with its own version, changelog and tags, `<package>/vX.Y.Z`.
 

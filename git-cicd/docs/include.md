@@ -46,9 +46,13 @@ permission, and leaves the job's triggers, schedule, branches and paths as the f
   secret or permission named; widening the limit is an edit to the repository's own config.
 - **A limit cannot change** a job's `steps`, `setup`, `inputs`, `name` or `local`. A repository that needs other steps
   declares its own job, with the shipped script as a step.
+- **`setup` in a limit adds a script of your repository**, run after the job's own setup and before its steps, in the same
+  environment. It is for what the job needs only here, such as a tool its step calls. It widens nothing the limit
+  guards: the script is yours, not the file's, and the job's secrets and permissions stay as limited. No workflow
+  changes with it, so there is nothing to regenerate.
 - `"on": []` is refused on a job with `"manual": false`, which could then never run.
 
-Two limits, as examples. A job that ships without a schedule, run weekly and still by hand:
+Three limits, as examples. A job that ships without a schedule, run weekly and still by hand:
 
 ```json
 "update-vendored": {"secrets": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"], "on": ["cron"], "cron": "17 6 * * 1"}
@@ -58,6 +62,12 @@ A job that should run only when a schema changes, which the shipped file cannot 
 
 ```json
 "check-schemas": {"paths": ["schemas/**", "tools/*.schema"]}
+```
+
+A job that needs one more tool here ([what this one is for](../../git-docs/docs/site.md#adding-another-tools-renderer)):
+
+```json
+"publish-docs": {"secrets": ["CICD_WRITE_TOKEN"], "setup": "ci/setup-docs-tools.sh"}
 ```
 
 ## When the file changes
@@ -94,6 +104,6 @@ git-vendored, git-semver and git-docs ship jobs too: [updates and removals](../.
 
 ## Reading a jobs file
 
-`git-cicd jobs-page <jobs file> <directory>` writes a page of the jobs in a file: each with its triggers, branches, paths,
+`git-cicd jobs-doc <jobs file> <directory>` writes a document of the jobs in a file: each with its triggers, branches, paths,
 secrets, inputs and steps. The [documentation site](https://github.com/mangimangi/git-cicd/tree/docs) has one for each of the four
 packages.

@@ -3,7 +3,7 @@
 Every decision has a reason, and the report shows it. "Not needed" only happens on purpose: when git-cicd cannot tell
 what changed, every job is needed.
 
-**The rules are written by the tool that applies them.** `git-cicd pages <directory>` writes them, in the order they are
+**The rules are written by the tool that applies them.** `git-cicd docs <directory>` writes them, in the order they are
 asked, to `git-cicd-rules.md`; the [documentation site](https://github.com/mangimangi/git-cicd/tree/docs) shows the same page. This one
 says why they are so, and what follows for a config.
 

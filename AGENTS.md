@@ -6,14 +6,14 @@ How to develop the packages `git-cicd/`, `git-vendored/`, `git-semver/` and `git
 
 | Path | What |
 |---|---|
-| `<package>/` | `README.md`, `docs/`, `CHANGELOG.md`, `VERSION`, `contract.json`, `install.sh`, `tests/`, and where it has them `git-host.requires.json` and `tests/bats/` |
+| `<package>/` | `README.md`, `docs/`, `CHANGELOG.md`, `VERSION`, `install.sh`, `tests/`, and where it has them `git-host.requires.json` and `tests/bats/` |
 | `git-cicd/git-cicd` | the tool: the core, which names no platform |
 | `git-cicd/runners/`, `git-cicd/hosts/` | its adapters: a file for each runner, with its workflow templates, and for each host (`git-cicd/docs/platforms.md`) |
 | `git-cicd/templates/` | the schemas and shipped job |
 | `git-vendored/templates/` | what its installer ships: the commands, the jobs and their scripts |
 | `git-semver/git-semver` | the tool: the core, and one host adapter |
 | `git-docs/git-docs` | the tool: the site's build and publish, and one host adapter |
-| `git-docs/templates/` | the schemas (of `contract.json` too), the shipped job with its setup, and the site's fonts |
+| `git-docs/templates/` | the config's schema, the shipped job with its setup, and the site's fonts |
 | `ci/`, `<package>/ci/` | the job scripts, the upgrade check and its tests, the pytest plugin every suite loads |
 | `.vendored/` | the installed releases; in `configs/`, this repository's jobs (`git-cicd.json`), versions (`git-semver.json`) and site (`git-docs.json`) |
 | `.pearls/` | issues (`prl list`, `prl show <id>`), records and planning |
@@ -25,12 +25,14 @@ Read them where they are defined, not in a page. A page under `docs/` says why a
 - **A config's fields**: its schema, `<package>/templates/*.schema`.
 - **A command**: its `--help`.
 - **What git-cicd does** (the rules that decide a job, a report's outcomes and notes, how a host's facts are read): in the
-  code, printed by `git-cicd/git-cicd pages <directory>`. `RULES`, `OUTCOMES`, `NOTES` and the docstrings of the rules and
+  code, printed by `git-cicd/git-cicd docs <directory>`. `RULES`, `OUTCOMES`, `NOTES` and the docstrings of the rules and
   of an adapter's readers are that text: change it there. The other tools have the same command: `git-semver/git-semver
-  pages`, `git-docs/git-docs pages`, `git-vendored/templates/audit pages`.
-- **A shipped job**: `<package>/templates/jobs.json`, as a page with `git-cicd/git-cicd jobs-page <file> <directory>`.
+  docs`, `git-docs/git-docs docs`, `git-vendored/templates/audit docs`.
+- **A shipped job**: `<package>/templates/jobs.json`, as a document with `git-cicd/git-cicd jobs-doc <file> <directory>`;
+  a `git-host.requires.json` with `requires-doc`.
 
-None of these pages is committed. `steps` in `.vendored/configs/git-docs.json` puts them on the site.
+None of these is committed. `.vendored/configs/git-docs.json` puts them on the site, package by package: a new schema,
+command or document is named there.
 
 ## Checking a change
 
@@ -76,7 +78,7 @@ ci/test.sh <suite>                                   # one suite: git-cicd, git-
 - Each job has a machine of its own here (`"runner_jobs": "per-job"`), so its `setup` installs all it needs.
 - After a change to `.vendored/configs/git-cicd.json` run `.vendored/pkg/git-cicd/git-cicd generate` and commit what it
   writes and removes.
-- A document added to a `contract.json` must match the `paths` of `publish-docs`, which publishes the site on a merge.
+- A document or command added to `.vendored/configs/git-docs.json` must match the `paths` of `publish-docs`, which publishes the site on a merge.
 
 ## Releasing
 

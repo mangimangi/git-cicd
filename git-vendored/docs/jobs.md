@@ -4,7 +4,7 @@
 [`.vendored/install --pr`](updating.md), `remove-vendored` runs [`.vendored/remove --pr`](removing.md), and
 [`update-vendored-workspace`](#update-vendored-workspace) starts updates in many repositories. The file is what says when
 each runs, with which inputs and secrets; the [documentation site](https://github.com/mangimangi/git-cicd/tree/docs) shows it as a page,
-which `git-cicd jobs-page` writes.
+which `git-cicd jobs-doc` writes.
 
 A repository takes the ones it wants with an include line in `.vendored/configs/git-cicd.json`:
 

@@ -77,7 +77,7 @@ exists.
 | [Publishing](docs/publishing.md) | your own step after a release, and builds before it |
 | [Labels](docs/labels.md) | saying that a released version should not be used |
 | [Comparison](docs/comparison.md) | beside semantic-release and release-please |
-| Commands | `--help` of each; `git-semver pages <directory>` writes them as a page, which the [documentation site](https://github.com/mangimangi/git-cicd/tree/docs) has |
+| Commands | `--help` of each; `git-semver docs <directory>` writes them as a document, which the [documentation site](https://github.com/mangimangi/git-cicd/tree/docs) has |
 
 The config's keys are in one place, [its schema](templates/config.schema). It is shown as tables, with the same pages,
 on the documentation site, on the branch [`docs`](https://github.com/mangimangi/git-cicd/tree/docs),
