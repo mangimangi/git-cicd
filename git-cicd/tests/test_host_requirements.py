@@ -20,6 +20,7 @@ REQUIRES = ROOT / "git-host.requires.json"
 # fact -> scope ("branch", "tag", "secret" or "repository").
 VOCABULARY = {
     "repository.visibility": "repository",
+    "repository.license": "repository",
     "merge.methods": "repository",
     "merge.delete_source_branch": "repository",
     "merge.auto_merge_allowed": "repository",

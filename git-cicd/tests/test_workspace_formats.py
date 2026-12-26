@@ -43,6 +43,7 @@ WHY = "a reason in one sentence"
 # One valid statement per fact of the vocabulary.
 VALID = {
     "repository.visibility": {"is": "private"},
+    "repository.license": {"is": "MIT"},
     "merge.methods": {"is": ["squash", "merge"]},
     "merge.delete_source_branch": {"is": True},
     "merge.auto_merge_allowed": {"is": False},
@@ -190,6 +191,16 @@ INVALID = [
      policy(stmt("repository.visibility", **{"is": "internal"})),
      "policy[0] (repository.visibility)",
      '"is" must be one of public, private, not "internal"', True),
+    ("license as a list", "policy",
+     policy(stmt("repository.license", **{"is": ["MIT"]})),
+     "policy[0] (repository.license)",
+     '"is" must be a license\'s SPDX identifier, or none or other, not '
+     '["MIT"]', True),
+    ("license empty", "requires",
+     requirements(stmt("repository.license", **{"is": ""})),
+     "requires[0] (repository.license)",
+     '"is" must be a license\'s SPDX identifier, or none or other, not ""',
+     True),
     ("approvals as a boolean", "requires",
      requirements(stmt("branch.required_approvals", **{"is": True})),
      "requires[0] (branch.required_approvals)",
@@ -422,7 +433,7 @@ class TestFileErrors:
         with pytest.raises(git_cicd.FormatError) as caught:
             check_requirements_text(requirements(
                 {"fact": "x", "why": WHY}))
-        assert "(format 1 knows: repository.visibility, merge.methods" in \
+        assert f"(format 1 knows: {', '.join(git_cicd.FACTS)})" in \
             str(caught.value)
 
 
@@ -465,6 +476,15 @@ class TestSchemas:
             assert schema["$defs"]["statement"]["properties"]["fact"][
                 "enum"] == list(git_cicd.FACTS)
 
+    def test_schemas_define_every_fact(self):
+        """The statement takes each fact's own definition, about that fact."""
+        for schema in (REQUIRES_SCHEMA, POLICY_SCHEMA):
+            defs = schema["$defs"]
+            assert [d["$ref"] for d in defs["statement"]["oneOf"]] == \
+                [f"#/$defs/{fact}" for fact in git_cicd.FACTS]
+            for fact in git_cicd.FACTS:
+                assert defs[fact]["properties"]["fact"] == {"const": fact}
+
     def test_installed_with_the_tool(self):
         assert (ROOT / "templates/requires.schema").is_file()
         assert (ROOT / "templates/workspace.schema").is_file()
@@ -476,7 +496,8 @@ def _words():
     """Every fact name, key and documented enum value of the formats."""
     words = list(git_cicd.FACTS)
     words += [f.meaning for f in git_cicd.FACTS.values()]
-    words += list(git_cicd.VISIBILITIES + git_cicd.MERGE_METHODS +
+    words += list(git_cicd.VISIBILITIES + git_cicd.NO_IDENTIFIER +
+                  git_cicd.MERGE_METHODS +
                   git_cicd.WHO_KINDS + git_cicd.TAG_ACTIONS)
     words += ["format", "tool", "requires", "repositories", "requirements",
               "policy", "url", "fact", "why", "pattern", "name", "is",

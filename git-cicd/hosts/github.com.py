@@ -224,6 +224,7 @@ GITHUB_TIMEOUT = 30
 # read; `git-cicd pages` prints both (github_facts).
 GITHUB_NEEDS = {
     "repository.visibility": "Metadata: read",
+    "repository.license": "Metadata: read",
     "merge.methods": "Metadata: read",
     "merge.delete_source_branch": "Metadata: read",
     "merge.auto_merge_allowed": "Metadata: read",
@@ -498,6 +499,27 @@ def github_visibility(client, scope, fact):
                              "host's answer")
     # internal: visible inside an enterprise only, which is not public.
     return "public" if visibility == "public" else "private"
+
+
+@_github_fact("repository.license")
+def github_license(client, scope, fact):
+    """The repository: the license GitHub detected in its default branch.
+    None is `none`; one GitHub cannot name (`NOASSERTION`) is `other`."""
+    data = client.repo(fact)
+    if "license" in data and data["license"] is None:
+        return "none"
+    found = data.get("license")
+    if not isinstance(found, dict) or "spdx_id" not in found:
+        raise _GitHubUnknown("the repository's license is not in the "
+                             "host's answer")
+    identifier = found["spdx_id"]
+    # null: a license GitHub knows by a name of its own, without an identifier.
+    if identifier is None or identifier == "NOASSERTION":
+        return "other"
+    if not isinstance(identifier, str) or not identifier:
+        raise _GitHubUnknown("the license's SPDX identifier in the host's "
+                             "answer is not a name")
+    return identifier
 
 
 @_github_fact("merge.methods")

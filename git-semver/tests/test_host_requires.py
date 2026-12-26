@@ -10,6 +10,7 @@ REQUIRES = ROOT / "git-host.requires.json"
 # fact's scope.
 REPOSITORY_FACTS = {
     "repository.visibility",
+    "repository.license",
     "merge.methods",
     "merge.delete_source_branch",
     "merge.auto_merge_allowed",
@@ -41,8 +42,8 @@ def _load() -> dict:
     return json.loads(REQUIRES.read_text())
 
 
-def test_vocabulary_has_fifteen_facts():
-    assert len(VOCABULARY) == 15
+def test_vocabulary_has_sixteen_facts():
+    assert len(VOCABULARY) == 16
 
 
 def test_top_level_shape():
