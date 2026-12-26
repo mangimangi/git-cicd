@@ -66,17 +66,26 @@ checks and cannot merge where a status is required. That token may not push work
 <p>No token is printed, and none is written to a git config file. For a read it reaches git through the environment, never
 on a command line.</p>
 <h2 id="where-github-is-assumed">Where GitHub is assumed</h2>
-<p>In one marked section of <code>.vendored/install</code>, the host adapter, which <code>check</code> and <code>remove</code> use too: what <code>owner/repo</code>
-stands for, the form a token takes in git, opening and updating the pull request and asking for auto-merge, the author
-of its commits, and the variables of a run. Only the pull request needs <code>gh</code>; everything else is git. The section begins
-with the functions another host would provide.</p>
+<p>In two files under <code>.vendored/pkg/git-vendored/</code>, which <code>install</code>, <code>remove</code> and <code>check</code> load: <code>hosts/github.com.py</code>, the
+form a token takes in git, the pull request with its auto-merge and the author of its commits; and
+<code>runners/github-actions.py</code>, the variables of a run. Only the pull request needs <code>gh</code>; everything else is git.
+<a href="../../git-cicd/docs/platforms.html#adding-a-runner-or-a-host">How a host is added</a> is the same for the four packages.</p>
+<ul>
+<li><strong>A token goes to its own host.</strong> A public vendor is read with a run's token on the run's host only; anywhere else git
+  reads it without one.</li>
+<li><strong>A private vendor on a host without an adapter</strong> cannot be read: nobody knows the form its token takes there. The
+  error names the file that is missing. So does <code>--pr</code> in a repository on such a host, before anything changes.</li>
+<li><strong>A repository on an instance of its own</strong> of a known platform says so in
+  <a href="../index.html#git-vendored-json.host"><code>host</code></a> of <code>.vendored/configs/git-vendored.json</code>.</li>
+<li><strong>A repository without an origin</strong>, or with a path for one, installs, updates and removes; only <code>--pr</code> needs a host.</li>
+</ul>
 <h2 id="what-the-host-must-provide">What the host must provide</h2>
 <p><code>git-host.requires.json</code>, installed beside the jobs, states it for
 <a href="../../git-cicd/docs/workspace.html"><code>git-cicd workspace check</code></a>: the secret <code>CICD_WRITE_TOKEN</code> is present, and scheduled
 runs are enabled, for the jobs that run on a schedule.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-vendored 0.17.1</span></footer>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.18.0</span></footer>
 </div>
 </body>
 </html>

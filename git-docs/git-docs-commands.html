@@ -61,8 +61,9 @@ FILES
 EXIT STATUS
   0  the site was written, or published (or nothing had changed)
   1  a command failed, or the site could not be published
-  2  the config or a file it names is invalid, a branch is refused, markdown
-     is not installed, or the command line is wrong
+  2  the config or a file it names is invalid, a branch is refused, origin's
+     host has no adapter, markdown is not installed, or the command line is
+     wrong
 </code></pre>
 <h2 id="git-docs-build">git-docs build</h2>
 <pre><code class="language-text">usage: git-docs build [-h] [--out DIR] [--config CONFIG]
@@ -140,10 +141,10 @@ EXIT STATUS
   1  a command failed or wrote a file that is not &lt;slug&gt;.md with front
      matter, CICD_WRITE_TOKEN is not set, or git could not read or push to
      origin
-  2  the branch is refused (the default branch, the branch this runs on, or
-     the default branch cannot be read), the config or a file it names is
-     invalid (one error per line), markdown is not installed, or the command
-     line is wrong
+  2  origin's host has no adapter, the branch is refused (the default
+     branch, the branch this runs on, or the default branch cannot be read),
+     the config or a file it names is invalid (one error per line), markdown
+     is not installed, or the command line is wrong
 </code></pre>
 <h2 id="git-docs-docs">git-docs docs</h2>
 <pre><code class="language-text">usage: git-docs docs [-h] DIRECTORY
@@ -168,7 +169,7 @@ EXIT STATUS
 </code></pre>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-docs 0.6.1</span></footer>
+<footer><span>Built by git-docs build</span><span>git-docs 0.7.0</span></footer>
 </div>
 </body>
 </html>

@@ -71,7 +71,8 @@ EXIT STATUS
   1  an error, or what it checked failed (check: no bump is needed;
      check-bump: a version was not raised; releasable: not on the default
      branch); also with no command
-  2  the command line is wrong
+  2  the command line is wrong, or a file git-semver is installed with is
+     missing or broken
 </code></pre>
 <h2 id="git-semver-version">git-semver version</h2>
 <pre><code class="language-text">usage: git-semver version [-h] [--subdir SUBDIR]
@@ -93,7 +94,8 @@ FILES
 EXIT STATUS
   0  the version was printed
   1  an error, said on stderr as error: ... (in a CI run, as an annotation)
-  2  the command line is wrong
+  2  the command line is wrong, or a file git-semver is installed with is
+     missing or broken
 </code></pre>
 <h2 id="git-semver-check">git-semver check</h2>
 <pre><code class="language-text">usage: git-semver check [-h] [--since SINCE] [--subdir SUBDIR]
@@ -113,7 +115,8 @@ FILES
 EXIT STATUS
   0  a bump is needed
   1  no bump is needed, or an error
-  2  the command line is wrong
+  2  the command line is wrong, or a file git-semver is installed with is
+     missing or broken
 </code></pre>
 <h2 id="git-semver-bump">git-semver bump</h2>
 <pre><code class="language-text">usage: git-semver bump [-h] [--subdir SUBDIR] [--description DESCRIPTION]
@@ -148,7 +151,8 @@ FILES
 EXIT STATUS
   0  the version was raised
   1  an error, said on stderr as error: ... (in a CI run, as an annotation)
-  2  the command line is wrong
+  2  the command line is wrong, or a file git-semver is installed with is
+     missing or broken
 </code></pre>
 <h2 id="git-semver-release">git-semver release</h2>
 <pre><code class="language-text">usage: git-semver release [-h]
@@ -174,9 +178,11 @@ EXIT STATUS
      (or there was nothing to release)
   1  refused, with nothing tagged: a trigger other than merge or manual, a
      manual input, an override active, a commit not on the default branch, a
-     version already tagged at another commit; or a tag, push or release
-     page failed (a pushed tag stays)
-  2  the command line is wrong
+     version already tagged at another commit, a release page wanted of a
+     host that has no adapter; or a tag, push or release page failed (a
+     pushed tag stays)
+  2  the command line is wrong, or a file git-semver is installed with is
+     missing or broken
 </code></pre>
 <h2 id="git-semver-released">git-semver released</h2>
 <pre><code class="language-text">usage: git-semver released [-h] [ref]
@@ -196,7 +202,8 @@ FILES
 EXIT STATUS
   0  the version tags at the commit were printed (none is no error)
   1  an error, said on stderr as error: ... (in a CI run, as an annotation)
-  2  the command line is wrong
+  2  the command line is wrong, or a file git-semver is installed with is
+     missing or broken
 </code></pre>
 <h2 id="git-semver-releasable">git-semver releasable</h2>
 <pre><code class="language-text">usage: git-semver releasable [-h] [ref]
@@ -216,7 +223,8 @@ FILES
 EXIT STATUS
   0  the commit is on the default branch
   1  it is not, or an error
-  2  the command line is wrong
+  2  the command line is wrong, or a file git-semver is installed with is
+     missing or broken
 </code></pre>
 <h2 id="git-semver-build-name">git-semver build-name</h2>
 <pre><code class="language-text">usage: git-semver build-name [-h] [--semver] [ref]
@@ -237,7 +245,8 @@ FILES
 EXIT STATUS
   0  the name was printed
   1  the commit is released, or an error
-  2  the command line is wrong
+  2  the command line is wrong, or a file git-semver is installed with is
+     missing or broken
 </code></pre>
 <h2 id="git-semver-label">git-semver label</h2>
 <pre><code class="language-text">usage: git-semver label [-h] [--reason REASON] [--fixed-in FIXED_IN]
@@ -264,7 +273,8 @@ FILES
 EXIT STATUS
   0  the label was written
   1  an error, said on stderr as error: ... (in a CI run, as an annotation)
-  2  the command line is wrong
+  2  the command line is wrong, or a file git-semver is installed with is
+     missing or broken
 </code></pre>
 <h2 id="git-semver-unlabel">git-semver unlabel</h2>
 <pre><code class="language-text">usage: git-semver unlabel [-h] [--subdir SUBDIR] version name
@@ -287,7 +297,8 @@ FILES
 EXIT STATUS
   0  the label was removed, or was not there
   1  an error, said on stderr as error: ... (in a CI run, as an annotation)
-  2  the command line is wrong
+  2  the command line is wrong, or a file git-semver is installed with is
+     missing or broken
 </code></pre>
 <h2 id="git-semver-labels">git-semver labels</h2>
 <pre><code class="language-text">usage: git-semver labels [-h] [--subdir SUBDIR] [--json] [version]
@@ -310,7 +321,8 @@ FILES
 EXIT STATUS
   0  the labels were listed
   1  an error, said on stderr as error: ... (in a CI run, as an annotation)
-  2  the command line is wrong
+  2  the command line is wrong, or a file git-semver is installed with is
+     missing or broken
 </code></pre>
 <h2 id="git-semver-check-bump">git-semver check-bump</h2>
 <pre><code class="language-text">usage: git-semver check-bump [-h] [--base BASE] [--head HEAD] [--fix |
@@ -352,7 +364,8 @@ EXIT STATUS
   0  every component passes
   1  a component changed without raising its version (also when a fix commit
      was made), or an error
-  2  the command line is wrong
+  2  the command line is wrong, or a file git-semver is installed with is
+     missing or broken
 </code></pre>
 <h2 id="git-semver-docs">git-semver docs</h2>
 <pre><code class="language-text">usage: git-semver docs [-h] DIRECTORY
@@ -375,11 +388,12 @@ FILES
 EXIT STATUS
   0  the documents were written
   1  an error, said on stderr as error: ... (in a CI run, as an annotation)
-  2  the command line is wrong
+  2  the command line is wrong, or a file git-semver is installed with is
+     missing or broken
 </code></pre>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-semver 0.16.1</span></footer>
+<footer><span>Built by git-docs build</span><span>git-semver 0.17.0</span></footer>
 </div>
 </body>
 </html>

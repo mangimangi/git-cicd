@@ -22,12 +22,12 @@
 <p class="crumb"><a href="../index.html">git- tools</a> / package</p>
 <h1>git-semver</h1>
 <p class="sum">Tells a repository&#x27;s versions, raises them in a pull request and releases them on merge.</p>
-<div class="facts"><span class="pill solid" title="version">v0.16.1</span><span class="pill quiet" title="count">2 schemas</span><span class="pill quiet" title="count">4 references</span><span class="pill quiet" title="count">8 guides</span></div>
+<div class="facts"><span class="pill solid" title="version">v0.17.0</span><span class="pill quiet" title="count">2 schemas</span><span class="pill quiet" title="count">4 references</span><span class="pill quiet" title="count">8 guides</span></div>
 </div>
 <div class="cols">
 <aside class="toc" aria-label="On this page">
 <ol>
-<li><a href="#git-semver-json">git-semver.json <span>14</span></a></li>
+<li><a href="#git-semver-json">git-semver.json <span>15</span></a></li>
 <li><a href="#release-labels-json">release-labels.json <span>7</span></a></li>
 <li><a href="#reference">Reference <span>4</span></a></li>
 <li><a href="#guides">Guides <span>8</span></a></li>
@@ -68,6 +68,10 @@
 <tr id="git-semver-json.default_branch"><td><code class="name">default_branch</code></td><td>string</td><td></td><td><p>The branch whose commits may be tagged and released, by its name alone. Without it, the remote&#x27;s own.</p>
 <p>Matches <code>^(?!refs/)\S+$</code>.</p>
 <p>For example <code>main</code>.</p>
+</td></tr>
+<tr id="git-semver-json.host"><td><code class="name">host</code></td><td>string</td><td></td><td><p>The host this repository&#x27;s own host is an instance of, by the name of its adapter: a file of hosts/ beside the tool, without .py. Without it, the adapter is the one named as the host in origin&#x27;s address, and where that has none, what needs the host is refused.</p>
+<p>At least 1 character.</p>
+<p>For example <code>github.com</code>.</p>
 </td></tr>
 <tr><td><code class="name">&lt;any other key&gt;</code></td><td><a href="#git-semver-json.component">component</a></td><td></td><td><p>A part of the repository with a version of its own, tagged &lt;component&gt;/vX.Y.Z. All its paths are from the repository&#x27;s root.</p>
 </td></tr>
@@ -196,7 +200,7 @@
 </div>
 </div>
 </main>
-<footer><span>Built by git-docs build</span><span>git-semver 0.16.1</span></footer>
+<footer><span>Built by git-docs build</span><span>git-semver 0.17.0</span></footer>
 </div>
 </body>
 </html>

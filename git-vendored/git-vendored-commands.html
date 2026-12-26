@@ -78,7 +78,9 @@ EXIT STATUS
   0  installed, already current, or listed
   1  refused or failed: an unknown or unreadable vendor, a version a label
      rules out, a failed install, push or pull request
-  2  the command line is wrong
+  2  the command line is wrong, --pr is asked for in a repository whose host
+     has no adapter, or a file git-vendored is installed with is missing or
+     broken
 </code></pre>
 <h2 id="check">check</h2>
 <pre><code class="language-text">usage: check [-h] [--base BASE] [--staged]
@@ -133,7 +135,9 @@ EXIT STATUS
   0  removed, or aborted at the prompt
   1  an unknown vendor, or a failed removal, regeneration, push or pull
      request
-  2  the command line is wrong
+  2  the command line is wrong, --pr is asked for in a repository whose host
+     has no adapter, or a file git-vendored is installed with is missing or
+     broken
 </code></pre>
 <h2 id="audit">audit</h2>
 <pre><code class="language-text">usage: audit [-h]
@@ -228,7 +232,8 @@ FILES
 EXIT STATUS
   0  every needed start succeeded, or nothing needed one
   1  a start failed (the repositories are named)
-  2  a usage error: an argument, a bad mode, or a failed workspace list
+  2  a usage error: an argument, a bad mode, a failed workspace list, or no
+     host adapter that can be used beside common.py
 </code></pre>
 <h2 id="check-vendor-contract">check-vendor-contract</h2>
 <pre><code class="language-text">usage: check-vendor-contract [-h] [--version VERSION] repo
@@ -256,7 +261,7 @@ EXIT STATUS
 </code></pre>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-vendored 0.17.1</span></footer>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.18.0</span></footer>
 </div>
 </body>
 </html>

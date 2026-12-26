@@ -36,7 +36,8 @@ repository (a classic token: <code>repo</code>). To find the default branch of a
 also needs Contents: read there. A job's script holds the token only when the job declares it. The target needs nothing
 new. No token is printed.</p>
 <p>GitHub (<code>github.com</code>) is the one host <code>start</code> knows; for any other it says <code>no host adapter for &lt;host&gt;</code>, with
-the file that would be one (<a href="platforms.html#adding-a-runner-or-a-host">how a host is added</a>).</p>
+the file that would be one (<a href="platforms.html#adding-a-runner-or-a-host">how a host is added</a>), unless this repository's config
+says that its own host, which the address is on, <a href="platforms.html#how-one-is-found">is an instance of GitHub</a>.</p>
 <h2 id="who-may-start-one">Who may start one</h2>
 <p><code>manual_role</code> in the <a href="../index.html#git-cicd-json.manual_role">config</a> of the repository the job runs in says
 which role a person needs there. The run reads the role of who started it, and is refused when it is lower or cannot be read. A run
@@ -70,7 +71,7 @@ exit &quot;$failed&quot;
 (<a href="../../git-vendored/docs/jobs.html#update-vendored-workspace">its page</a>).</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-cicd 0.30.1</span></footer>
+<footer><span>Built by git-docs build</span><span>git-cicd 0.31.0</span></footer>
 </div>
 </body>
 </html>

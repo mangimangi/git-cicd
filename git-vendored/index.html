@@ -22,17 +22,32 @@
 <p class="crumb"><a href="../index.html">git- tools</a> / package</p>
 <h1>git-vendored</h1>
 <p class="sum">Installs, updates, removes and protects the vendored tools under .vendored/.</p>
-<div class="facts"><span class="pill solid" title="version">v0.17.1</span><span class="pill quiet" title="count">1 schema</span><span class="pill quiet" title="count">4 references</span><span class="pill quiet" title="count">12 guides</span></div>
+<div class="facts"><span class="pill solid" title="version">v0.18.0</span><span class="pill quiet" title="count">2 schemas</span><span class="pill quiet" title="count">4 references</span><span class="pill quiet" title="count">12 guides</span></div>
 </div>
 <div class="cols">
 <aside class="toc" aria-label="On this page">
 <ol>
+<li><a href="#git-vendored-json">git-vendored.json <span>1</span></a></li>
 <li><a href="#install-json">install.json <span>14</span></a></li>
 <li><a href="#reference">Reference <span>4</span></a></li>
 <li><a href="#guides">Guides <span>12</span></a></li>
 </ol>
 </aside>
 <div>
+<section class="file" id="git-vendored-json">
+<header><h2>git-vendored.json</h2><span class="path">git-vendored/templates/config.schema</span></header>
+<p>What git-vendored has to know of the repository it installs into. Most repositories need none of it. A key that is not here is ignored.</p>
+<p>Other keys are allowed.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-vendored-json.host"><td><code class="name">host</code></td><td>string</td><td></td><td><p>The host this repository&#x27;s own host is an instance of, by the name of its adapter: a file of hosts/ in .vendored/pkg/git-vendored/, without .py. Without it, the adapter is the one named as the host in origin&#x27;s address, and where that has none, what needs the host is refused.</p>
+<p>At least 1 character.</p>
+<p>For example <code>github.com</code>.</p>
+</td></tr>
+</tbody>
+</table>
+</section>
 <section class="file" id="install-json">
 <header><h2>install.json</h2><span class="path">git-vendored/templates/install.schema</span></header>
 <ul class="parts">
@@ -158,7 +173,7 @@
 </div>
 </div>
 </main>
-<footer><span>Built by git-docs build</span><span>git-vendored 0.17.1</span></footer>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.18.0</span></footer>
 </div>
 </body>
 </html>

@@ -78,9 +78,10 @@ rsync -a --delete &quot;$SITE/&quot; docs@docs.example.com:/srv/docs/
 secrets</a> and no other, so the machine of the job has it already, as a
 runner of your own can. Otherwise run the same script from a workflow you write yourself.</p>
 <h2 id="what-is-particular-to-a-host">What is particular to a host</h2>
-<p>Publishing is git: a commit pushed to a branch. Two things around it differ from host to host. They are in one marked
-section of the file <code>git-docs</code>, the host adapter, registered in the table <code>HOSTS</code> by the host's name; a test fails when
-GitHub is named outside it.</p>
+<p>Publishing is git: a commit pushed to a branch. Two things around it differ from host to host. They are in a file by the
+host's name, <code>hosts/github.com.py</code> beside the tool, which
+<a href="../../git-cicd/docs/platforms.html#adding-a-runner-or-a-host">the four packages share</a>; a test fails when GitHub is named
+in the tool.</p>
 <table>
 <thead>
 <tr>
@@ -107,10 +108,12 @@ GitHub is named outside it.</p>
 </tr>
 </tbody>
 </table>
-<p>A repository on a host without an adapter gets GitHub's form of each.</p>
+<p><code>publish</code> in a repository on a host without such a file is refused, with the name of the file that is missing. When the
+host is an instance of a known platform, say so in <a href="../index.html#git-docs-json.host"><code>host</code></a>. An <code>origin</code> that
+is a path has no host: the site is pushed there as it is, without a token.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-docs 0.6.1</span></footer>
+<footer><span>Built by git-docs build</span><span>git-docs 0.7.0</span></footer>
 </div>
 </body>
 </html>

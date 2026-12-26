@@ -66,7 +66,8 @@ step of the shipped job <a href="jobs.html"><code>release</code></a>, makes both
 <a href="../../git-cicd/docs/scripts.html#the-environment">git-cicd's variables</a>: <code>CICD_TRIGGER</code>, <code>CICD_HEAD</code> and <code>CICD_BASE</code>. In a
 shell, <code>CICD_TRIGGER=manual git-semver release</code> releases the current commit.</p>
 <h2 id="the-release-page">The release page</h2>
-<p>Tagging is git and works with any host. The page is the host's: it is made once every tag is pushed, with GitHub's
+<p>Tagging is git and works with any host. What is particular to one is in a file by its name, <code>hosts/github.com.py</code> beside
+the tool (<a href="../../git-cicd/docs/platforms.html#adding-a-runner-or-a-host">how a host is added</a>). The page is the host's: it is made once every tag is pushed, with GitHub's
 command line <code>gh</code> and the workflow's own token, <code>GITHUB_TOKEN</code>.</p>
 <table>
 <thead>
@@ -85,7 +86,11 @@ command line <code>gh</code> and the workflow's own token, <code>GITHUB_TOKEN</c
 <td>tags only</td>
 </tr>
 <tr>
-<td><code>origin</code> is not on GitHub</td>
+<td><code>origin</code>'s host has no such file</td>
+<td>refused before the first tag, naming the file. Turn the page off, or, for an instance of GitHub, say so in <a href="../index.html#git-semver-json.host"><code>host</code></a></td>
+</tr>
+<tr>
+<td><code>origin</code> is a path, so it has no host</td>
 <td>tags only, and one line says so</td>
 </tr>
 </tbody>
@@ -118,7 +123,7 @@ read or change files work as usual.</p>
 <a href="../../git-cicd/docs/workspace.html"><code>git-cicd workspace check</code></a>.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-semver 0.16.1</span></footer>
+<footer><span>Built by git-docs build</span><span>git-semver 0.17.0</span></footer>
 </div>
 </body>
 </html>

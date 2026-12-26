@@ -33,8 +33,10 @@
 </code></pre>
 <p>git-vendored's own files under <code>pkg/git-vendored/</code> are <a href="jobs.html">the jobs it ships</a> with their scripts,
 <code>install.schema</code>, the format of a vendor's <code>install.json</code>, <code>git-host.requires.json</code>, what it <a href="tokens.html#what-the-host-must-provide">requires of the
-host</a>, and <code>common.py</code>, helpers that the commands load. git-cicd,
-git-semver and git-docs each have a <code>common.py</code> of their own beside the tool, from the release that is installed.
+host</a>, and what the commands load: <code>common.py</code>, helpers, and <code>hosts/</code> and <code>runners/</code>,
+<a href="tokens.html#where-github-is-assumed">what is particular to GitHub</a>. A command that misses one says so in one line; run the
+installer from a checkout of its repository to repair it. git-cicd, git-semver and git-docs each have files of the same
+names of their own beside the tool, from the release that is installed.
 Everything but <code>configs/</code> is <a href="protection.html">protected</a>.</p>
 <p>git-vendored installs nothing outside <code>.vendored/</code>. What runs an update or the check is <a href="jobs.html">a job</a> of git-cicd, or
 your own, calling the commands.</p>
@@ -49,7 +51,7 @@ your own, calling the commands.</p>
 publishes it (<a href="writing-a-vendor.html#the-configs-schema">the format</a>).</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-vendored 0.17.1</span></footer>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.18.0</span></footer>
 </div>
 </body>
 </html>

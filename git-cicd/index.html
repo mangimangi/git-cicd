@@ -22,12 +22,12 @@
 <p class="crumb"><a href="../index.html">git- tools</a> / package</p>
 <h1>git-cicd</h1>
 <p class="sum">Decides which of a repository&#x27;s jobs a change needs, runs them and reports one verdict.</p>
-<div class="facts"><span class="pill solid" title="version">v0.30.1</span><span class="pill quiet" title="count">3 schemas</span><span class="pill quiet" title="count">7 references</span><span class="pill quiet" title="count">17 guides</span></div>
+<div class="facts"><span class="pill solid" title="version">v0.31.0</span><span class="pill quiet" title="count">3 schemas</span><span class="pill quiet" title="count">7 references</span><span class="pill quiet" title="count">17 guides</span></div>
 </div>
 <div class="cols">
 <aside class="toc" aria-label="On this page">
 <ol>
-<li><a href="#git-cicd-json">git-cicd.json <span>39</span></a></li>
+<li><a href="#git-cicd-json">git-cicd.json <span>40</span></a></li>
 <li><a href="#git-cicd-workspace-json">git-cicd.workspace.json <span>90</span></a></li>
 <li><a href="#git-host-requires-json">git-host.requires.json <span>70</span></a></li>
 <li><a href="#reference">Reference <span>7</span></a></li>
@@ -89,6 +89,10 @@
 <ul class="values">
 <li>array of <a href="#git-cicd-json.runner_label">runner label</a>: A machine that has all of these labels. At least 1 item.</li>
 </ul>
+</td></tr>
+<tr id="git-cicd-json.host"><td><code class="name">host</code></td><td>string</td><td></td><td><p>The host this repository&#x27;s own host is an instance of, by the name of its adapter: a file of hosts/ beside the tool, without .py. Without it, the adapter is the one named as the host in origin&#x27;s address, and where that has none, what needs the host is refused.</p>
+<p>At least 1 character.</p>
+<p>For example <code>github.com</code>.</p>
 </td></tr>
 </tbody>
 </table>
@@ -1131,7 +1135,7 @@
 </div>
 </div>
 </main>
-<footer><span>Built by git-docs build</span><span>git-cicd 0.30.1</span></footer>
+<footer><span>Built by git-docs build</span><span>git-cicd 0.31.0</span></footer>
 </div>
 </body>
 </html>
