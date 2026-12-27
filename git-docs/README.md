@@ -8,8 +8,8 @@ git-docs renders them, runs the commands, and lays it all out as one static site
   host, so it can be served from anywhere. The same inputs give the same bytes.
 - **`git-docs publish`** builds it and pushes it to a branch, which your host can serve.
 
-It is one Python script that needs Python 3.11 or later, git, and the Python package
-[markdown](https://pypi.org/project/Markdown/). It works without git-cicd.
+It is one Python script and needs [Python, git and the package markdown](https://github.com/mangimangi/git-cicd#requirements).
+It works without git-cicd.
 
 ## Install
 

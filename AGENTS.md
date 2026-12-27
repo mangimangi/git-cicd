@@ -2,6 +2,34 @@
 
 How to develop the packages `git-cicd/`, `git-vendored/`, `git-semver/` and `git-docs/`. What each does is in its `README.md`.
 
+## The bar
+
+A change is judged by these first.
+
+- **Smaller, or justified.** A unit that makes a program longer says in its record, one sentence each, what every new
+  function, option, setting and environment variable is for and what breaks without it. "For safety" and "for the
+  future" are not reasons.
+- **One way.** Before adding a helper, a check, a reader of a file, or a way to call git or a host, find the one that
+  exists and use or extend it. Two ways to do one thing is a defect, also when both are tested.
+- **Said once.** A setting is described in its schema, a command in its `--help`, a rule in its docstring. Everything
+  else links. A second description is a defect.
+- **Nothing for what cannot happen.** Handle what a user, a repository or a host can really produce. No branch, option
+  or message for a state the code rules out.
+- **No host and no runner by name** outside the adapter files. The scan tests are the check; a new entry on their
+  lists is the owner's decision.
+- **A removal removes.** See "Old releases".
+- **A public name is decided first.** A command, option, setting, file name or file format that a consumer types or
+  writes is in the brief, or goes to the owner as a proposal. A unit does not invent one.
+- **Plain words.** Messages, `--help` and pages use short common words. A comment or docstring uses the exact
+  technical word where there is one, and two plain sentences before one compressed one.
+
+## Old releases
+
+Consumers update all four tools together, so no tool supports an older version of the others. **A released
+`install.json`** crosses versions. A field the installer no longer uses is ignored, not refused; a field unknown in a new
+manifest is refused. A test asks the installer under change to follow each released manifest. What an old release left in
+a repository is removed by the next update without a branch of its own where the update's ordinary clean-up does it.
+
 ## Where things are
 
 | Path | What |
@@ -42,9 +70,7 @@ command or document is named there.
 A helper two programs need the same of is in `shared/common.py`, once; a test fails when a second program defines it.
 Two programs' functions of one name are one helper too: another body is a line with its reason in
 `shared/tests/test_loading.py`. Every package's `install.json` copies the file, so a change to it raises the version of
-all four. A tool names what it takes from it at its top, below `load_common`, whose lines are the same in every tool. What
-names a host or a platform is not put there, nor in any program: it is in the host's file under `shared/hosts/`, or the
-runner's, and each program declares the functions it needs of it. A test in each package fails when a program names one.
+all four. A tool names what it takes from it at its top, below `load_common`, whose lines are the same in every tool.
 
 ## Checking a change
 
@@ -56,6 +82,8 @@ git-cicd/git-cicd check --target <branch>            # afterwards
 ci/test.sh <suite>                                   # one suite: git-cicd, git-vendored, git-semver, git-docs or ci (with shared/)
 ```
 
+- Before you push, run `ci/test.sh <suite>` for every package the diff touches, and `ci` when `shared/` changed. After
+  `--setup` it is what the runner runs, with the same gates.
 - For a target other than `main`, add `--force` and a `--job` for each suite the change needs, and `check-vendored`.
 - After a change to a workflow template this report says `workflows do not match config`; only the installed tool's
   `verify` counts.
@@ -76,12 +104,11 @@ ci/test.sh <suite>                                   # one suite: git-cicd, git-
   run alone says why beside its mark.
 - **A test of an installed tool** reads something under `.vendored/` other than `configs/`. It carries the pytest
   marker `installed_tools`, or it fails. A bats test may not read there.
-- **A test sees no token and nothing of the run it is part of** (`GITHUB_*`, `CICD_*` and the like):
-  `ci/pytest-plugins/clean_environment.py` removes them in every suite, and `ci/clean-environment.sh` for the bats tests. A
-  test that needs one sets it itself.
+- **A test reads nothing of the environment that it did not set**; the shared fixture removes a run's variables and
+  tokens. It is `ci/pytest-plugins/clean_environment.py`, and `ci/clean-environment.sh` for the bats tests.
 - **A test does not pin a document's words.** One that runs a documented example is welcome.
-- **A config's field is described in its schema only** (`<package>/templates/*.schema`), never in a page: a page links to
-  it. `tests/test_config_schema.py` of each package builds its cases from the schema and fails when tool and schema
+- **A schema and its tool agree**: `tests/test_config_schema.py` of git-cicd, git-semver and git-docs, and
+  `git-vendored/tests/test_install_json.py` for `install.schema`, build their cases from the schema and fail when the two
   differ. A field needs an `examples` or a `default` when its type alone does not give a valid value.
 
 ## Jobs and their paths
@@ -100,6 +127,8 @@ ci/test.sh <suite>                                   # one suite: git-cicd, git-
 - A pull request that changes a package's files, as `.vendored/configs/git-semver.json` lists them, raises its version:
   `.vendored/pkg/git-semver/git-semver bump patch --subdir <package>`, then commit. `check-version` fails without it.
 - The merge tags `<package>/vX.Y.Z`.
+- Units of one plan are released together unless a consumer waits for one. A release found to break an install or an
+  update is labelled `defect` in the pull request that fixes it.
 - It reaches `.vendored/` by the job `update-vendored`, never by the pull request that changes the package.
 
 ## The rules
@@ -117,9 +146,13 @@ The owner's, with their numbers; the full text is `rules.md` in the owner's priv
 - **7.** This repository's automation runs the installed release of each package, never the source under change. The
   source is proved by its tests and by the install and upgrade checks.
 - **8.** No repository schedules its own updates; the workspace starts them.
-- **9.** A release is a merge into `main`, and only the owner merges there.
-- **10.** A behaviour is a git question where git can answer it. What only a platform knows lives in git-cicd's
-  platform-adapter section, which other packages reach through its commands. **11.** A new one goes to the owner first.
+- **9.** A release is a merge into `main`. Who merges, a person or a session, is medici's configuration for the
+  workspace; a red or unexpected result always stops.
+- **10.** A behaviour is a git question where git can answer it. What only a host or a runner knows is in its adapter
+  file: `shared/hosts/`, `shared/runners/`, and git-cicd's own `runners/` and `facts/`. A program names no host and no
+  runner, but for what the scan tests list, and calls only the adapter functions it declares.
+- **11.** Anything new that only a host or a runner knows goes to the owner first.
+- **12.** A name says what the thing does or holds, never a tool that is gone.
 - **13.** A test builds the world it describes: the tool, token, Python version or network it depends on is made or
   removed by the test itself.
 - **14.** A platform mechanism is proved by a named real run, not by recalled documentation.

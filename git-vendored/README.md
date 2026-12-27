@@ -7,6 +7,7 @@ request that changes an installed file.
 A tool installed this way is a *vendor*: a git repository, or a package of one, with version tags and an
 `install.json` that says what is installed.
 git-vendored reads it with git, so any host works. It is itself a vendor, and updates itself like the others.
+It needs [Python and git](https://github.com/mangimangi/git-cicd#requirements).
 
 ## Install
 

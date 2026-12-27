@@ -10,7 +10,12 @@ them, report one verdict, release what merges, and publish its documentation. Ea
 | [git-semver](git-semver/README.md) | makes a pull request raise the version when a release's files change, and tags the merge |
 | [git-docs](git-docs/README.md) | composes a documentation site from each package's schemas, commands and documents, and publishes it |
 
-Each needs Python 3 and git; git-docs also needs the Python package `markdown`. Each is a directory here with its own version, changelog and tags, `<package>/vX.Y.Z`.
+Each is a directory here with its own version, changelog and tags, `<package>/vX.Y.Z`.
+
+## Requirements
+
+Python 3.11 or later, and a git that has `GIT_CONFIG_COUNT` and `git rev-parse --end-of-options`. git-docs also needs the
+Python package [markdown](https://pypi.org/project/Markdown/).
 
 ## Install
 
