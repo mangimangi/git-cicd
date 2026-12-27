@@ -210,7 +210,9 @@ def _generated(tmp_path, include=INCLUDE):
     tool = repo / ".vendored" / "pkg" / "git-cicd"
     for adapters in ("runners", "facts"):
         shutil.copytree(GIT_CICD.parent / adapters, tool / adapters)
-    shutil.copy2(GIT_CICD, tool / "git-cicd")
+    (tool / "templates").mkdir()
+    for rel in ("git-cicd", "templates/config.schema"):
+        shutil.copy2(GIT_CICD.parent / rel, tool / rel)
     adapter_cases.copy_shared(tool, "hosts")
     (repo / ".vendored" / "configs" / "git-cicd.json").write_text(json.dumps(
         {"repository": "medici", "jobs": {}, "include": include}))

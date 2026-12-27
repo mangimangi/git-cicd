@@ -7,6 +7,7 @@ git-docs renders them, runs the commands, and lays it all out as one static site
 - **`git-docs build`** writes the site to a directory: plain HTML that opens from disk and loads nothing from another
   host, so it can be served from anywhere. The same inputs give the same bytes.
 - **`git-docs publish`** builds it and pushes it to a branch, which your host can serve.
+- **`git-docs check-config`** [checks a config](docs/site.md#checking-a-config) against its schema.
 
 It is one Python script and needs [Python, git and the package markdown](https://github.com/mangimangi/git-cicd#requirements).
 It works without git-cicd.
@@ -23,7 +24,7 @@ git switch -c chore/install-git-docs
 python3 -m pip install markdown
 ```
 
-This adds the tool, with what it loads (`common.py`, `hosts/`), under `.vendored/pkg/git-docs/` and, when there is none, the config
+This adds the tool, with what it loads (`common.py`, `hosts/`, `templates/`), under `.vendored/pkg/git-docs/` and, when there is none, the config
 `.vendored/configs/git-docs.json`.
 
 ## The smallest config

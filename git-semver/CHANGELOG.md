@@ -2,6 +2,14 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.20.0] - 2026-12-27
+
+### Changed
+- **`default_branch` that is no branch's name alone (empty, with white space, or `refs/...`) is refused by every command that reads the config**, where only those that asked for the branch refused it (gcd-1417)
+- **What is said of a wrong config has another wording**, `<config>: web.files: expected array or null, got {}`: it is checked against its schema. A typing slip in a key is `unknown field <key> (allowed: ...)` (gcd-1417)
+- The schema says what `null` means at the five keys that take it; that they do is not new (gcd-1417)
+- An install has `templates/config.schema` beside the tool, which reads it (gcd-1417)
+
 ## [0.19.0] - 2026-12-27
 
 ### Changed

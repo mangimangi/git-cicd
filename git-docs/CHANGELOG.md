@@ -2,6 +2,16 @@
 
 Releases of git-docs. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.8.0] - 2026-12-27
+
+### Added
+- **`git-docs check-config <schema> <file>`** checks a config, any tool's, against its JSON Schema, and prints a line for each finding (gcd-1417)
+
+### Changed
+- What is said of a wrong config has another wording, and names the place by its keys, counted from 0: `config: packages[0].documents[1]: ...`. The config is checked against its schema first; a file that is not there and the like is said once the schema allows the config (gcd-1417)
+- **A schema whose `pattern` is no regular expression that Python reads fails the build**: a config could not be checked with it (gcd-1417)
+- An install has `templates/config.schema` beside the tool, which reads it (gcd-1417)
+
 ## [0.7.7] - 2026-12-27
 
 ### Changed

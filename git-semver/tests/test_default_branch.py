@@ -128,14 +128,14 @@ class TestDefaultBranch:
             gs.default_branch({})
         assert 'set "default_branch"' in str(exc.value)
 
-    @pytest.mark.parametrize("value", ["", " ", "refs/heads/main", "a b"])
-    def test_invalid_setting_refused(self, value):
+    @pytest.mark.parametrize("value", ["", " ", "refs/heads/main", "a b",
+                                       "main\n"])
+    def test_invalid_setting_refused(self, value, tmp_path):
+        path = tmp_path / "c.json"
+        path.write_text(json.dumps({"default_branch": value}))
         with pytest.raises(gs.SemverError) as exc:
-            gs.stated_default_branch({"default_branch": value})
-        assert "must be a branch's name alone" in str(exc.value)
-
-    def test_not_stated(self):
-        assert gs.stated_default_branch({}) is None
+            gs.load_config(path)
+        assert "default_branch: expected text that matches" in str(exc.value)
 
     def test_reserved_key_is_not_a_subdirectory(self):
         assert "default_branch" in gs.RESERVED_KEYS

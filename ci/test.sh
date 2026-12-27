@@ -28,7 +28,7 @@
 #                 (test_documents); all of .vendored/ (test_own_jobs archives
 #                 it, test_install installs with it); .github/workflows/ (the
 #                 committed workflows are what generate writes)
-#   git-vendored  git-cicd/git-cicd, git-cicd/runners/ and git-cicd/facts/
+#   git-vendored  git-cicd/git-cicd with its config.schema, runners/ and facts/
 #                 (test_shipped_jobs runs the shipped jobs through them);
 #                 .vendored/install (test_owner_tools_automerge);
 #                 ci/check-vendored.sh (its bats)

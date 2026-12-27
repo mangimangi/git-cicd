@@ -624,7 +624,7 @@ def test_front_matter_parsing():
     ([], 'not a JSON Schema (it has no "$schema")'),
     ({"$schema": DIALECT, "title": 3}, "the top level: title is not valid: 3"),
     ({"$schema": DIALECT, "allOf": [{}]}, "the top level: git-docs does not "
-     "know allOf, so the site would not show it"),
+     "know allOf, so it would be neither shown nor checked"),
     ("{", "not valid JSON: Expecting property name")])
 def test_a_broken_schema_fails_before_a_command_runs(site_repo, tmp_path,
                                                      content, expected):
@@ -658,7 +658,7 @@ def test_an_invalid_config_fails_before_anything(site_repo, tmp_path):
     site_repo.config({"title": ""})
     result = build(site_repo, tmp_path / "site")
     assert result.returncode == 2
-    assert "config: title must be a non-empty line of text" in result.stderr
+    assert "config: title: expected text that matches" in result.stderr
 
 
 def test_without_markdown_one_line_and_exit_2(site_repo, tmp_path):

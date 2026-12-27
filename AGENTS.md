@@ -107,9 +107,9 @@ ci/test.sh <suite>                                   # one suite: git-cicd, git-
 - **A test reads nothing of the environment that it did not set**; the shared fixture removes a run's variables and
   tokens. It is `ci/pytest-plugins/clean_environment.py`, and `ci/clean-environment.sh` for the bats tests.
 - **A test does not pin a document's words.** One that runs a documented example is welcome.
-- **A schema and its tool agree**: `tests/test_config_schema.py` of git-cicd, git-semver and git-docs, and
-  `git-vendored/tests/test_install_json.py` for `install.schema`, build their cases from the schema and fail when the two
-  differ. A field needs an `examples` or a `default` when its type alone does not give a valid value.
+- **A schema and its tool agree**: each tool reads its schema (`schema_findings` in `shared/common.py`) and has code only
+  for what a schema cannot say. `tests/test_config_schema.py` of git-cicd, git-semver and git-docs builds its cases from
+  the schema and fails when that code refuses what the schema allows, or has another default. A field needs an `examples` or a `default` when its type alone does not give a valid value.
 
 ## Jobs and their paths
 

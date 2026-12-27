@@ -70,7 +70,7 @@ share: each installs a copy of its own, from the version installed, and none rea
 ## The config's schema
 
 `config.schema` names a [JSON Schema](https://json-schema.org/), with `$schema`. An install does not copy it, and checks
-no config with it: that is your tool's to do. It is refused when it is no JSON Schema, and named in the document
+no config with it: that is your tool's to do, or [`git-docs check-config`](../../git-docs/docs/site.md#checking-a-config)'s. It is refused when it is no JSON Schema, and named in the document
 `.vendored/install install-doc <install.json> <directory>` writes of what you install.
 [git-docs](../../git-docs/docs/site.md#a-schema-on-the-site) shows the file as the reference of your config.
 

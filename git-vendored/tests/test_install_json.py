@@ -315,7 +315,7 @@ def test_without_install_json_one_plain_message(vendor_repo, adopter,
 @pytest.mark.parametrize("shipped,said", [
     ("{", "install.json cannot be read"),
     ("[]", "install.json: expected object, got []"),
-    ('{"files": []}', "install.json: files: it is empty"),
+    ('{"files": []}', "install.json: files: expected at least 1 item, got []"),
     (install_json(registry={"automerge": True}),
      "install.json: registry: unknown field automerge"),
     # `protected` is ignored in the registry only, and hides nothing beside it
@@ -325,7 +325,7 @@ def test_without_install_json_one_plain_message(vendor_repo, adopter,
      "install.json: registry: unknown field automerge"),
     (install_json(registry=["protected"]),
      "install.json: registry: expected object"),
-    (install_json(("tool.sh", "")), "install.json: files[0]: to: it is empty"),
+    (install_json(("tool.sh", "")), 'install.json: files[0].to: expected at least 1 character, got ""'),
     (install_json(("gone", f"{PKG}/x")), "from: gone: no such file"),
     (install_json(("empty", f"{PKG}/x")), "from: empty: no such file"),
     (install_json(("../tool.sh", f"{PKG}/x")), "from: ../tool.sh: no such"),
@@ -743,7 +743,8 @@ OBJECTS = [p for p in PLACES if "properties" in p.node]
 
 
 def errors(shipped):
-    return inst.schema_errors(shipped, SCHEMA, SCHEMA)
+    return inst.common.schema_findings(shipped, SCHEMA, "install.json",
+                                       inst.hide)
 
 
 def by_pointer(place):

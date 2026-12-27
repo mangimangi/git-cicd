@@ -134,24 +134,6 @@ class TestGetSubdirectories:
         }
         assert git_semver.get_subdirectories(config) == {}
 
-    def test_underscore_keys_skipped(self):
-        config = {
-            "files": [],
-            "updates": {},
-            "_comment": {"this": "is no component"},
-        }
-        assert git_semver.get_subdirectories(config) == {}
-
-    def test_non_dict_values_skipped(self):
-        config = {
-            "files": [],
-            "updates": {},
-            "some_string": "not a dict",
-            "some_list": [1, 2, 3],
-            "some_bool": True,
-        }
-        assert git_semver.get_subdirectories(config) == {}
-
     def test_detects_subdirectories(self):
         config = {
             "files": [],
@@ -171,7 +153,7 @@ class TestGetSubdirectories:
         path = tmp_path / "c.json"
         path.write_text("[]")
         with pytest.raises(git_semver.SemverError,
-                           match="the top level must be an object"):
+                           match=r"c.json: expected object, got \[\]"):
             git_semver.load_config(path)
 
 
@@ -383,42 +365,36 @@ class TestVendoredConfigLoading:
 # ── The types of the values (gcd-7d3e) ──────────────────────────────────────
 
 @pytest.mark.parametrize("config,said", [
-    ({"push_bump": "false"}, 'push_bump is "false"; it must be true or false'),
-    *(({"changelog": value}, f"changelog is {text}; it must be an object, "
-       'such as {"enabled": false}')
-      for value, text in (("x", '"x"'), (True, "true"), (False, "false"),
-                          (None, "null"))),
-    ({"web": {"version_file": "v", "changelog": False}}, "web.changelog is "
-     'false; it must be an object, such as {"enabled": false}'),
-    ({"web": {}}, "web has no version_file; a component names the file its "
-     "version is in, such as web/VERSION"),
-    ({"version_file": 5}, "version_file is 5; it must be a path"),
-    ({"version_file": None}, "version_file is null; it must be a path"),
-    ({"files": "src/**"}, 'files is "src/**"; it must be an array of patterns'),
-    ({"files": [1]}, "files is [1]; it must be an array of patterns"),
-    ({"updates": []}, "updates is []; it must be an object, from a file's "
-     "path to how it is updated"),
-    ({"updates": {"f": "files"}}, 'updates.f is "files"; it must be "file" '
-     "or an array of the texts before the version"),
-    ({"web": {"version_file": "v", "updates": {"f": ["v", 1]}}}, 'web.updates.f is ["v", 1]; it '
-     'must be "file" or an array of the texts before the version'),
-    ({"release_page": None}, "release_page is null; it must be true or false"),
-    ({"default_branch": 3}, "default_branch is 3; it must be a branch's "
-     "name"),
-    ({"changelog": {"enabled": "no"}}, 'changelog.enabled is "no"; it must '
-     "be true or false"),
-    ({"web": {"version_file": "v", "changelog": {"file": 1}}}, "web.changelog.file is 1; it must "
-     "be a path"),
-    ({"changelog": {"ignore_prefixes": "chore"}}, "changelog.ignore_prefixes "
-     'is "chore"; it must be an array of strings'),
-    ({"push_bump": 1, "web": {"version_file": "v", "files": {}}}, "push_bump is 1; it must be "
-     "true or false; web.files is {}; it must be an array of patterns")])
+    ({"push_bump": "false"}, 'push_bump: expected boolean or null, got '
+     '"false"'),
+    ({"changelog": False}, "changelog: expected object, got false"),
+    ({"web": {"version_file": "v", "changelog": None}},
+     "web.changelog: expected object, got null"),
+    ({"web": {}}, "web: version_file is missing"),
+    ({"version_file": None}, "version_file: expected string, got null"),
+    ({"files": [1]}, "files[0]: expected string, got 1"),
+    ({"updates": []}, "updates: expected object, got []"),
+    ({"updates": {"a.py": "files"}}, 'updates.a.py: expected "file" or array '
+     "(The version after each of these texts is replaced), got "
+     '"files"'),
+    ({"updates": {"f": ["v", 1]}}, "updates.f[1]: expected string, got 1"),
+    ({"changelog": {"enable": False}}, "changelog: unknown field enable "
+     "(allowed: enabled, file, ignore_prefixes)"),
+    ({"bump_on": "merge"}, "unknown field bump_on (allowed: version_file, "
+     "files, updates, changelog, push_bump, release_page, default_branch, "
+     "host, any other that holds object)"),
+    ({"_web": {"version_file": "v"}}, "a key: expected text that matches "
+     '^[^_] (A component\'s name does not start with _), got "_web"'),
+    ({"push_bump": 1, "web": {"version_file": "v", "files": {}}},
+     "push_bump: expected boolean or null, got 1; {path}: web.files: "
+     "expected array or null, got {}")])
 def test_a_value_of_a_wrong_type_is_a_config_error(tmp_path, config, said):
     path = tmp_path / "c.json"
     path.write_text(json.dumps(config))
     with pytest.raises(git_semver.SemverError) as error:
         git_semver.load_config(path)
-    assert str(error.value) == f"{path}: {said}"
+    assert str(error.value) == f"{path}: " + said.replace(
+        "{path}", str(path))
 
 
 @pytest.mark.parametrize("config", [
@@ -435,7 +411,6 @@ def test_what_had_a_meaning_keeps_it(tmp_path, config):
 
 def test_null_means_what_it_did():
     assert git_semver.resolve_fix_mode(None, {"push_bump": None}) is False
-    assert git_semver.stated_default_branch({"default_branch": None}) is None
     assert git_semver.parse_changelog_config(
         {"changelog": {"enabled": None}}) == (False, None, [])
     assert git_semver.parse_changelog_config(

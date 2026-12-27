@@ -660,7 +660,7 @@ def test_invalid_config_refused(repo):
     result = repo.run("decide", "--trigger", "open", "--target", "main",
                       "--source", "f", "--base", base, "--head", base)
     assert result.returncode == 2
-    assert "job x: missing required field branches" in result.stderr
+    assert "config: jobs.x: branches is missing" in result.stderr
 
 
 def test_decide_function_with_given_files(repo):

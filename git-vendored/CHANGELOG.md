@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.22.1] - 2026-12-27
+
+### Changed
+- What is said of an `install.json` that its schema does not allow has another wording: `install.json: files[0].to: expected at least 1 character, got ""`. What is allowed is the same (gcd-1417)
+
 ## [0.22.0] - 2026-12-27
 
 ### Changed

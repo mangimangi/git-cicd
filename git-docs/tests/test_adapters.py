@@ -111,9 +111,8 @@ def test_the_config_says_what_the_host_is_an_instance_of(published, capsys):
                               "gh-pages").splitlines()
 
 
-@pytest.mark.parametrize("stated", ["nowhere.example", 5, None])
-def test_a_config_that_names_no_adapter_is_refused(published, capsys, stated):
-    assert published(UNKNOWN, host=stated) == 2
+def test_a_config_that_names_no_adapter_is_refused(published, capsys):
+    assert published(UNKNOWN, host="nowhere.example") == 2
     assert capsys.readouterr().err.startswith(
         "config: host must be the name of a host adapter that is installed "
         "(github.com), not ")

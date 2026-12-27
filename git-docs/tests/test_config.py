@@ -1,6 +1,8 @@
 """The config, .vendored/configs/git-docs.json: what it may say, and one line
 for every problem."""
 
+import json
+
 import pytest
 
 from tests.conftest import git_docs
@@ -53,63 +55,36 @@ def test_the_defaults(repo):
         "out": "_site", "branch": "gh-pages", "host": None}
 
 
-STEP = {"label": "Change", "text": "It opens."}
-
-
-@pytest.mark.parametrize("fields,expected", [
-    *[({"intro": value}, ["intro must be a non-empty line of text"])
-      for value in ("", " ", "a\nb", "a\rb", None, 3)],
-    *[({"flow": value}, ["flow must be a non-empty array of steps (each an "
-                         "object with label and text)"])
-      for value in ([], {}, "Change", None)],
-    ({"flow": [STEP, "x"]}, ["flow 2 must be an object (label, text)"]),
-    ({"flow": [STEP, {"label": "Run"}]},
-     ["flow 2: missing required field text"]),
-    ({"flow": [{"text": "It opens."}]},
-     ["flow 1: missing required field label"]),
-    ({"flow": [{**STEP, "icon": "x"}]},
-     ["flow 1: unknown field icon (allowed: label, text)"]),
-    ({"flow": [{"label": "", "text": "a\nb"}]},
-     ["flow 1: label must be a non-empty line of text",
-      "flow 1: text must be a non-empty line of text"]),
-    ({"intro": "", "flow": [{}]},
-     ["intro must be a non-empty line of text",
-      "flow 1: missing required field label",
-      "flow 1: missing required field text"]),
-])
-def test_intro_and_flow_refused(repo, fields, expected):
-    """One line per problem, naming the field."""
-    repo.config(docs(**fields))
-    result = repo.run("build")
-    assert result.returncode == 2
-    assert result.stderr.splitlines() == [f"config: {e}" for e in expected]
-
-
 @pytest.mark.parametrize("branch", [
-    "", None, 3, ["a"], "a b", "a..b", "-f", "HEAD", "a:b", "@{-1}", "a.lock",
+    "a b", "a..b", "-f", "HEAD", "a:b", "@{-1}", "a.lock",
     "a/", "a\nb", "a\0b", "\ud800"])
 def test_branch_refused(repo, branch):
     refused(repo, docs(branch=branch), "config: branch must be a "
-            "branch name git takes (the branch publish pushes the site "
-            "to; default gh-pages)")
+            "branch name git takes")
+
+
+LINE = "expected text that matches ^[^\\n\\r]*[^\\s][^\\n\\r]*$ (A line of text)"
+STEP = {"label": "Change", "text": "It opens."}
 
 
 @pytest.mark.parametrize("config,expected", [
-    ([], "config: the top level must be an object (title, intro, flow, "
-     "packages, out, branch, host)"),
+    ([], "config: expected object, got []"),
     (docs(extra=1), "config: unknown field extra (allowed: title, "
      "intro, flow, packages, out, branch, host)"),
-    (without("title"), "config: missing required field title"),
-    (docs(title=""), "config: title must be a non-empty line of text"),
-    (docs(title="a\nb"), "config: title must be a non-empty line"),
-    (docs(title=3), "config: title must be a non-empty line"),
-    (without("packages"), "config: missing required field packages"),
-    *[(docs(packages=value), "config: packages must be a non-empty array of "
-       "packages (each an object: name, summary, version_file, schemas, "
-       "commands, documents)") for value in ([], {}, "tool", None)],
-    # what git-docs 0.3 took
-    (docs(contracts=["a/contract.json"]), "config: unknown field contracts"),
-    (docs(out=1), "config: out must be a repository path"),
+    (without("title"), "config: title is missing"),
+    (docs(title=""), f'config: title: {LINE}, got ""'),
+    (docs(title=3), "config: title: expected string, got 3"),
+    *[(docs(intro=value), f"config: intro: {LINE}, got {said}")
+      for value, said in ((" ", '" "'), ("a\nb", r'"a\nb"'),
+                          ("a\rb", r'"a\rb"'))],
+    (docs(flow=[]), "config: flow: expected at least 1 item, got []"),
+    (docs(flow=[STEP, "x"]), 'config: flow[1]: expected object, got "x"'),
+    (docs(flow=[{**STEP, "icon": "x"}]),
+     "config: flow[0]: unknown field icon (allowed: label, text)"),
+    (without("packages"), "config: packages is missing"),
+    (docs(packages=[]), "config: packages: expected at least 1 item, got []"),
+    (docs(out=1), "config: out: expected string, got 1"),
+    (docs(branch=""), 'config: branch: expected at least 1 character, got ""'),
     (docs(out="."), "config: out cannot be the repository's root"),
     (docs(out="../site"), "config: out: ../site contains a '..' segment"),
 ])
@@ -118,41 +93,39 @@ def test_refused(repo, config, expected):
 
 
 @pytest.mark.parametrize("fields,expected", [
-    ({"jobs": "a"}, "unknown field jobs (allowed: name, summary, "
+    ({"jobs": "a"}, ": unknown field jobs (allowed: name, summary, "
      "version_file, schemas, commands, documents)"),
-    *[({"name": value}, f"name must be {git_docs.common.NAME_RULE}") for value in ("", "a b", "../a", ".a", "a\n", 3,
-                                            None)],
-    *[({"summary": value}, "summary must be a non-empty line of text")
-      for value in ("", "a\nb", 3)],
-    ({"version_file": 3}, "version_file must be a repository path"),
-    ({"version_file": "none"}, "version_file: none is not a file in the "
+    *[({"name": value}, ".name: expected text that matches "
+       "^[A-Za-z0-9][A-Za-z0-9._-]*$ (Its name, which is also its directory on "
+       f"the site), got {json.dumps(value)}")
+      for value in ("", "a b", "../a", ".a", "a\n")],
+    ({"version_file": 3}, ".version_file: expected string, got 3"),
+    ({"schemas": "a"}, '.schemas: expected array, got "a"'),
+    ({"schemas": [""]}, '.schemas[0]: expected at least 1 character, got ""'),
+    ({"documents": ["a", "a"]},
+     '.documents[1]: "a" is there already, at [0]'),
+    ({"commands": [[]]}, ".commands[0]: expected at least 1 item, got []"),
+    ({"commands": [["ci/a.sh", 1]]}, ".commands[0][1]: expected string, got 1"),
+    ({"version_file": "none"}, ".version_file: none is not a file in the "
      "repository"),
-    *[({key: value}, f"{key} must be an array of repository paths")
-      for key in ("schemas", "documents") for value in ("a", [3], None, {})],
-    ({"schemas": [""]}, "schemas 1: empty path"),
-    ({"schemas": ["/abs"]}, "schemas 1: /abs is an absolute path; use a path "
+    ({"schemas": ["/abs"]}, ".schemas[0]: /abs is an absolute path; use a path "
      "relative to the repository root"),
-    ({"documents": ["../a.md"]}, "documents 1: ../a.md contains a '..' "
+    ({"documents": ["../a.md"]}, ".documents[0]: ../a.md contains a '..' "
      "segment"),
-    ({"documents": ["ci"]}, "documents 1: ci is not a file in the "
+    ({"documents": ["ci"]}, ".documents[0]: ci is not a file in the "
      "repository"),
     ({"documents": ["notes.txt", "./notes.txt"]},
-     "documents 2: ./notes.txt is named twice"),
-    ({"commands": "a"}, "commands must be an array of commands (each an array "
-     "of a program and its fixed arguments)"),
-    *[({"commands": [value]}, "command 1 must be a non-empty array of "
-       "strings: a program and its fixed arguments")
-      for value in ("ci/a.sh", [], [""], ["ci/a.sh", 1], 1)],
-    ({"commands": [["ci/none.sh"]]}, "command 1: ci/none.sh is not a file in "
+     ".documents[1]: ./notes.txt is named twice"),
+    ({"commands": [["ci/none.sh"]]}, ".commands[0]: ci/none.sh is not a file in "
      "the repository"),
-    ({"commands": [["../x.sh"]]}, "command 1: ../x.sh contains a '..' "
+    ({"commands": [["../x.sh"]]}, ".commands[0]: ../x.sh contains a '..' "
      "segment"),
-    ({"commands": [["/bin/sh"]]}, "command 1: /bin/sh is an absolute path; "
+    ({"commands": [["/bin/sh"]]}, ".commands[0]: /bin/sh is an absolute path; "
      "use a path relative to the repository root"),
-    ({"commands": [["./notes.txt"]]}, "command 1: ./notes.txt is not "
+    ({"commands": [["./notes.txt"]]}, ".commands[0]: ./notes.txt is not "
      "executable (chmod +x it)"),
     # a file at the root is no command on the path
-    ({"commands": [["notes.txt"]]}, "command 1: notes.txt is not a command on "
+    ({"commands": [["notes.txt"]]}, ".commands[0]: notes.txt is not a command on "
      "the path (a file of the repository is named with a slash: ./name)"),
 ])
 def test_a_package_refused(repo, fields, expected):
@@ -163,19 +136,23 @@ def test_a_package_refused(repo, fields, expected):
         if "name" not in fields else package(**fields)]))
     result = repo.run("build")
     assert (result.returncode, result.stdout) == (2, "")
-    assert result.stderr == f"config: package 2: {expected}\n"
+    assert result.stderr == f"config: packages[1]{expected}\n"
 
 
-def test_every_problem_of_every_package_is_said(repo):
-    repo.config(docs(packages=[{}, 3, package(), package(summary="")]))
-    where = "config: package"
+def test_every_problem_is_said(repo):
+    """What the schema says of the whole config, then, when it allows it, the
+    rest."""
+    repo.config(docs(packages=[{}, 3, package()], branch="a b"))
+    where = "config: packages"
     assert repo.run("build").stderr.splitlines() == [
-        f"{where} 1: missing required field name",
-        f"{where} 1: missing required field summary",
-        f"{where} 2 must be an object (name, summary, version_file, schemas, "
-        "commands, documents)",
-        f"{where} 4: summary must be a non-empty line of text",
-        f"{where} 4: another package is named tool"]
+        f"{where}[0]: name is missing", f"{where}[0]: summary is missing",
+        f"{where}[1]: expected object, got 3"]
+    repo.config(docs(packages=[package(), package(documents=["none.md"])],
+                     branch="a b"))
+    assert repo.run("build").stderr.splitlines() == [
+        f"{where}[1].documents[0]: none.md is not a file in the repository",
+        f"{where}[1]: another package is named tool",
+        "config: branch must be a branch name git takes"]
 
 
 def test_a_config_that_cannot_be_read(repo, tmp_path):
@@ -195,7 +172,7 @@ def test_a_config_that_cannot_be_read(repo, tmp_path):
     other.write_text("[]")
     result = repo.run("publish", "--config", str(other))
     assert result.returncode == 2
-    assert "config: the top level must be an object" in result.stderr
+    assert "config: expected object, got []" in result.stderr
 
 
 def test_outside_a_repository(tmp_path, monkeypatch, capsys):

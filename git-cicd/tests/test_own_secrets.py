@@ -76,15 +76,12 @@ def test_a_job_and_a_limit_take_a_name_of_the_repositorys_own(tool_repo, name):
     assert config["secrets"] == sorted({*git_cicd.TOOL_SECRETS, name})
 
 
-FORM = "a name is capital letters, digits and _, from a letter on"
 TOOLS = "names that start with CICD_ are the tools' own"
 HOSTS = "the host's command line reads this variable for itself"
 MACHINES = "the machine's programs read this variable"
 
 
 @pytest.mark.parametrize("name,why", [
-    *((name, FORM) for name in ("npm_token", "_X", "2X", "A-B", "", "X\n",
-                                "${{ x }}")),
     # what a step is given, a manual run's values, and any other of the tools'
     *((name, TOOLS) for name in (
         "CICD_JOB", "CICD_HEAD", "CICD_INPUT_CHANNEL", "CICD_MANUAL_FORM",
@@ -104,6 +101,14 @@ def test_a_name_with_a_meaning_already_is_refused(tool_repo, name, why):
     assert result.returncode == 2
     assert f"job r: the limit's secrets: {name!r} cannot name a secret: " \
         f"{why}" in result.stderr
+
+
+@pytest.mark.parametrize("name", ["npm_token", "_X", "2X", "A-B", "", "X\n",
+                                  "${{ x }}"])
+def test_a_name_no_variable_has_is_refused(tool_repo, name):
+    refused(tool_repo, {"r": job(secrets=[name])}, "config: jobs.r.secrets[0]"
+            ": expected text that matches ^[A-Z][A-Z0-9_]*$ (A secret), got "
+            + json.dumps(name))
 
 
 RUNNERS = ["CI", "GITHUB_TOKEN", "GITHUB_SHA", "RUNNER_TEMP",
@@ -146,7 +151,7 @@ def test_what_every_script_is_given_can_be_no_secret(tool_repo):
         if value in ("x", "j") and name.startswith("CICD_")}
     assert len(given) == 8
     for name in given:
-        assert git_cicd._validate_secrets([name], "here"), name
+        assert git_cicd._check_secrets([name], "here"), name
 
 
 def test_a_limit_bounds_a_secret_of_its_own_name(tool_repo):
@@ -200,7 +205,7 @@ def test_a_config_that_is_none_declares_the_tools_secrets(data):
 
 def test_permissions_is_an_unknown_field(tool_repo):
     refused(tool_repo, {"r": job(permissions={"packages": "write"})},
-            "job r: unknown field permissions\n")
+            "config: jobs.r: unknown field permissions ")
 
 
 # ── the run's own token ─────────────────────────────────────────────────────

@@ -276,12 +276,11 @@ def test_plain_status():
         "failure", "x" * 300)
 
 
-@pytest.mark.parametrize("stated", ["nowhere.example", 5, None, ["a"]])
-def test_a_config_that_names_no_adapter_is_refused(installed, stated):
-    installed.config({"jobs": {}, "host": stated})
+def test_a_config_that_names_no_adapter_is_refused(installed):
+    installed.config({"jobs": {}, "host": "nowhere.example"})
     assert refusal(installed.run("validate")) == (
         "config: host must be the name of a host adapter that is installed "
-        f"(github.com), not {json.dumps(stated)}")
+        '(github.com), not "nowhere.example"')
 
 
 def test_a_repository_says_what_its_host_is_an_instance_of(
