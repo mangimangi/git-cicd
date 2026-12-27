@@ -108,8 +108,9 @@ and the run fails.
 
 Installing a vendor runs its code, with the rights of the user who runs the install: its `generates` command at the
 install and at later ones, its other programs when the repository's jobs call them. git-vendored guards the repository's
-files and the tokens, not the machine: the `generates` command cannot change a file of the repository outside its `paths`
-and is given no token, but it can read and write whatever else that user can. Install a vendor you would run.
+files and the tokens, not the machine: the `generates` command is given a copy of the repository, from which nothing
+outside its `paths` is taken, and no token. It is no sandbox: a program that means harm reaches every file that user can.
+Install a vendor you would run.
 
 ## Jobs for git-cicd
 

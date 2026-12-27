@@ -2165,10 +2165,9 @@ def pattern_within(pattern, patterns):
 # ── Generated files ───────────────────────────────────────────────────────
 #
 # The one hook: a vendor's own program writes files into the repository. It
-# runs as the user, with HOME and PATH. What holds is that it cannot change the
-# repository's files outside its `paths`, since it runs in a copy and only
-# changes to the files it may write are taken from there, and that it is given
-# no token. docs/writing-a-vendor.md says it to who installs one.
+# runs in a copy of the repository, so what it changes there outside its `paths`
+# never gets into the repository's files, and it is given no token. No more
+# holds: it runs as the user, with HOME and PATH, and reaches what the user can.
 
 # All that the program sees of this process's environment. A token is in none
 # of these, whatever the name it was given under.

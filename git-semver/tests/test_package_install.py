@@ -111,7 +111,7 @@ def test_install_update_and_nothing_to_do(world):
     assert json.loads(read(world, f"{manifests}.registry")) == {
         "repo": "mangimangi/git-cicd", "package": PACKAGE,
         "install_branch": "chore/install-git-semver",
-        "allowed": [CONFIG]}
+        "allowed": [CONFIG], "generates": None}
     assert read(world, CONFIG) == (ROOT / "templates/config.json").read_text()
     assert not (world / ".github").exists()
 

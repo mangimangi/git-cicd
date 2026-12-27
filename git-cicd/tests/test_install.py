@@ -129,7 +129,8 @@ def test_a_first_install(project, env):
     assert json.loads((project / f"{MANIFEST}.registry").read_text()) == {
         "repo": "mangimangi/git-cicd", "package": "git-cicd",
         "install_branch": "chore/install-git-cicd",
-        "allowed": [CONFIG, WORKFLOWS_ALLOWED]}
+        "allowed": [CONFIG, WORKFLOWS_ALLOWED],
+        "generates": SHIPPED["generates"]}
     # the new config has no job, so there is no workflow, not even Open
     assert not (project / ".github").exists()
     assert tool(project, env, "validate").stdout == "config ok: 0 jobs\n"
