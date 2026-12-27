@@ -28,6 +28,7 @@ git-docs renders them, runs the commands, and lays it all out as one static site
 <li><strong><code>git-docs build</code></strong> writes the site to a directory: plain HTML that opens from disk and loads nothing from another
   host, so it can be served from anywhere. The same inputs give the same bytes.</li>
 <li><strong><code>git-docs publish</code></strong> builds it and pushes it to a branch, which your host can serve.</li>
+<li><strong><code>git-docs check-config</code></strong> <a href="docs/site.html#checking-a-config">checks a config</a> against its schema.</li>
 </ul>
 <p>It is one Python script and needs <span>Python, git and the package markdown</span>.
 It works without git-cicd.</p>
@@ -39,7 +40,7 @@ It works without git-cicd.</p>
 .vendored/install mangimangi/git-cicd:git-docs
 python3 -m pip install markdown
 </code></pre>
-<p>This adds the tool, with what it loads (<code>common.py</code>, <code>hosts/</code>), under <code>.vendored/pkg/git-docs/</code> and, when there is none, the config
+<p>This adds the tool, with what it loads (<code>common.py</code>, <code>hosts/</code>, <code>templates/</code>), under <code>.vendored/pkg/git-docs/</code> and, when there is none, the config
 <code>.vendored/configs/git-docs.json</code>.</p>
 <h2 id="the-smallest-config">The smallest config</h2>
 <p>In <code>.vendored/configs/git-docs.json</code>:</p>
@@ -85,7 +86,7 @@ CICD_WRITE_TOKEN=&lt;token&gt; .vendored/pkg/git-docs/git-docs publish    # push
 is <span>MIT</span>; the fonts in a site have <a href="docs/site.html#the-fonts">their own</a>.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-docs 0.7.7</span></footer>
+<footer><span>Built by git-docs build</span><span>git-docs 0.8.0</span></footer>
 </div>
 </body>
 </html>

@@ -134,6 +134,9 @@ description, in the schema, serves the reader of the site and the tools that rea
   <code>additionalProperties</code>, <code>propertyNames</code>, <code>items</code>, <code>enum</code>, <code>const</code>, <code>oneOf</code>, <code>anyOf</code>, <code>$ref</code> into <code>$defs</code>, <code>default</code>,
   <code>examples</code>, <code>title</code>, <code>description</code>, <code>pattern</code>, <code>uniqueItems</code> and the <code>min</code> and <code>max</code> words.</li>
 </ul>
+<h2 id="checking-a-config">Checking a config</h2>
+<p><code>git-docs check-config &lt;schema&gt; &lt;file&gt;</code> checks a config, any tool's, against such a schema: what the site shows of it is
+what is checked. <code>git-docs check-config --help</code> says the rest.</p>
 <h2 id="looking-at-it-locally">Looking at it locally</h2>
 <pre><code class="language-bash">python3 -m pip install markdown
 .vendored/pkg/git-docs/git-docs build
@@ -146,7 +149,7 @@ say so and exit 2.</p>
 1.1). <span>SOURCES.md</span> says where each file is from.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-docs 0.7.7</span></footer>
+<footer><span>Built by git-docs build</span><span>git-docs 0.8.0</span></footer>
 </div>
 </body>
 </html>

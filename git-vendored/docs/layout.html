@@ -40,10 +40,11 @@ Everything but <code>configs/</code> is <a href="protection.html">protected</a>.
 <p>git-vendored installs nothing outside <code>.vendored/</code>. What runs an update or the check is <a href="jobs.html">a job</a> of git-cicd, or
 your own, calling the commands.</p>
 <p>Data a tool keeps, such as an issue tracker's records, is not under <code>.vendored/</code>; it stays where the tool puts it.</p>
-<p>Each tool checks its own config; its schema is at its publisher.</p>
+<p>Each tool checks its own config. git-cicd, git-semver and git-docs read its schema for that, <code>templates/config.schema</code>
+beside the tool.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-vendored 0.22.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.22.1</span></footer>
 </div>
 </body>
 </html>
