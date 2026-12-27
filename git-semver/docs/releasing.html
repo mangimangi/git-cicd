@@ -68,7 +68,8 @@ shell, <code>CICD_TRIGGER=manual git-semver release</code> releases the current 
 <h2 id="the-release-page">The release page</h2>
 <p>Tagging is git and works with any host. What is particular to one is in a file by its name, <code>hosts/github.com.py</code> beside
 the tool (<a href="../../git-cicd/docs/platforms.html#adding-a-runner-or-a-host">how a host is added</a>). The page is the host's: it is made once every tag is pushed, with GitHub's
-command line <code>gh</code> and the workflow's own token, <code>GITHUB_TOKEN</code>.</p>
+command line <code>gh</code> and the workflow's own token, <code>GITHUB_TOKEN</code>. In a shell <code>GH_TOKEN</code> goes before it, and without either
+<code>gh</code> uses its own login.</p>
 <table>
 <thead>
 <tr>
@@ -123,7 +124,7 @@ read or change files work as usual.</p>
 <a href="../../git-cicd/docs/workspace.html"><code>git-cicd workspace check</code></a>.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-semver 0.18.2</span></footer>
+<footer><span>Built by git-docs build</span><span>git-semver 0.18.4</span></footer>
 </div>
 </body>
 </html>

@@ -50,7 +50,8 @@ with the other vendors, and an installed version stays as it is.</p>
 </ul>
 <h2 id="names">Names</h2>
 <p>A vendor's name is the last part of its URL without <code>.git</code>, or its package's name. <code>--name</code> gives another. The name is
-what the other commands take, and names its files under <code>.vendored/</code>.</p>
+what the other commands take, and names its files under <code>.vendored/</code>: letters, digits, <code>.</code>, <code>_</code> and <code>-</code>, the first a
+letter or a digit. Any other is refused.</p>
 <p>Adding an address that is registered already updates that vendor. A name that is taken by another address is refused,
 naming both.</p>
 <h2 id="a-private-repository">A private repository</h2>
@@ -61,7 +62,7 @@ naming both.</p>
 recorded, the install warns, naming both; <code>--force</code> installs the new commit.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-vendored 0.20.1</span></footer>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.21.1</span></footer>
 </div>
 </body>
 </html>
