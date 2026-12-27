@@ -97,15 +97,16 @@ ci/test.sh <suite>                                   # one suite: git-cicd, git-
 ## Writing tests
 
 - **Coverage is at least 99%** of lines, in total, for `git-cicd/git-cicd` with its own adapters,
-  `git-docs/git-docs`, `ci/check-upgrade` and `shared/` (`common.py` with the shared adapters), and also per file
-  for git-vendored's and git-semver's scripts. A change adds its tests in the same pull request. A line is excluded
-  only when no test can reach it, with the reason beside it.
+  `git-semver/git-semver`, `git-docs/git-docs`, git-vendored's scripts, `ci/check-upgrade` and `shared/` (`common.py`
+  with the shared adapters), and for each file where the `pyproject.toml` says `per_file`. A change adds its tests in
+  the same pull request. A line is excluded only when no test can reach it, with the reason beside it.
 - **Tests run in parallel** and share nothing: no fixed temporary path, no listing of the shared one. A test that must
   run alone says why beside its mark.
 - **A test of an installed tool** reads something under `.vendored/` other than `configs/`. It carries the pytest
   marker `installed_tools`, or it fails. A bats test may not read there.
 - **A test reads nothing of the environment that it did not set**; the shared fixture removes a run's variables and
   tokens. It is `ci/pytest-plugins/clean_environment.py`, and `ci/clean-environment.sh` for the bats tests.
+- **What two `conftest.py` need** is in `ci/pytest-plugins/`, once: `suite.py` has what most of them import.
 - **A test does not pin a document's words.** One that runs a documented example is welcome.
 - **A schema and its tool agree**: each tool reads its schema (`schema_findings` in `shared/common.py`) and has code only
   for what a schema cannot say. `tests/test_config_schema.py` of git-cicd, git-semver and git-docs builds its cases from

@@ -144,8 +144,8 @@ def test_every_suite_loads_the_guard():
     assert {"ci", "git-cicd", "git-semver", "git-vendored", "git-docs"} <= set(SUITES)
     for suite in SUITES:
         text = (REPO_ROOT / suite / "tests/conftest.py").read_text()
-        assert ("\nimport installed_tools " in text
-                and '\npytest_plugins = ["installed_tools", ' in text), suite
+        assert re.search(r"\nfrom suite import \([^)]*\bpytest_plugins\b",
+                         text), suite
 
 
 # A path from the checkout ($ROOT, $REPO_ROOT, $BATS_TEST_DIRNAME) into

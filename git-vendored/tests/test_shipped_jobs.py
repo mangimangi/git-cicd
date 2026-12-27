@@ -23,7 +23,7 @@ from pathlib import Path
 import adapter_cases
 import pytest
 
-from conftest import GIT_ISOLATION_ENV, REPO_ROOT, with_coverage_env
+from conftest import GIT_ISOLATION_ENV, REPO_ROOT
 
 ROOT = Path(__file__).resolve().parent.parent
 GIT_CICD = REPO_ROOT / "git-cicd" / "git-cicd"
@@ -61,14 +61,14 @@ def _scratch(tmp_path, jobs, include=INCLUDE):
     (repo / PKG / "jobs.json").write_text(json.dumps(jobs))
     (repo / ".vendored" / "configs" / "git-cicd.json").write_text(json.dumps(
         {"jobs": {}, "include": include}))
-    env = with_coverage_env({**os.environ, **GIT_ISOLATION_ENV})
+    env = {**os.environ, **GIT_ISOLATION_ENV}
     for args in (["init", "-q"], ["add", "-A"]):
         subprocess.run(["git", *args], cwd=repo, check=True, env=env)
     return repo
 
 
 def _validate(repo):
-    env = with_coverage_env({**os.environ, **GIT_ISOLATION_ENV})
+    env = {**os.environ, **GIT_ISOLATION_ENV}
     return subprocess.run([sys.executable, str(GIT_CICD), "validate"],
                           cwd=repo, capture_output=True, text=True, env=env)
 
@@ -216,7 +216,7 @@ def _generated(tmp_path, include=INCLUDE):
     adapter_cases.copy_shared(tool, "hosts")
     (repo / ".vendored" / "configs" / "git-cicd.json").write_text(json.dumps(
         {"repository": "medici", "jobs": {}, "include": include}))
-    env = with_coverage_env({**os.environ, **GIT_ISOLATION_ENV})
+    env = {**os.environ, **GIT_ISOLATION_ENV}
     result = subprocess.run([sys.executable, str(tool / "git-cicd"),
                              "generate"], cwd=repo, capture_output=True,
                             text=True, env=env)

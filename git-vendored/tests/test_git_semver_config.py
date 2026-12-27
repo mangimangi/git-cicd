@@ -90,7 +90,7 @@ def test_user_facing_file_is_covered(filepath):
         # Repo's own CI (consumers don't ship these)
         ".github/workflows/git-cicd-open.yml",
         "git-vendored/pyproject.toml",
-        "git-vendored/ci/setup.sh",
+        "git-vendored/ci/check-install.sh",
         # Tests aren't shipped to consumers
         "git-vendored/tests/test_install.py",
         # Vendor configs themselves

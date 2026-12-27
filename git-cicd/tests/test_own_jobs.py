@@ -475,7 +475,7 @@ def test_an_install_pull_request_needs_only_cheap_jobs(files):
     ("git-vendored/tests/test_check.py", [VENDORED, CI]),
     # the script of check-install: no other job is forced by it
     ("git-vendored/ci/check-install.sh", [VENDORED, CI]),
-    ("git-vendored/ci/test.sh", [VENDORED, CI]),
+    ("git-vendored/pyproject.toml", [VENDORED, CI]),
     ("git-semver/tests/test_labels.py", [SEMVER, CI]),
     # what the tools of all four load, and its own tests
     ("shared/common.py", list(TEST_JOBS)),

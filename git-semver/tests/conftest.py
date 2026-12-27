@@ -1,7 +1,5 @@
 """Shared fixtures for git-semver tests."""
 
-import importlib.machinery
-import importlib.util
 import json
 import subprocess
 import sys
@@ -14,27 +12,13 @@ import pytest
 
 ROOT = Path(__file__).parent.parent
 
-# The marker installed_tools and its guard: a test that reads the tools
-# installed under this repository's .vendored/ unmarked fails.
+# What the suites share, the guards of every suite first.
 sys.path.insert(0, str(ROOT.parent / "ci" / "pytest-plugins"))
-import installed_tools  # noqa: E402, F401 - first, to see what is read below
-import clean_environment  # noqa: E402, F401 - and before the programs
-pytest_plugins = ["installed_tools", "clean_environment"]
+from suite import (  # noqa: E402, F401
+    load_script, pytest_plugins)
 
 
-def _import_extensionless(name, filename):
-    """Import a script without .py extension as a Python module."""
-    filepath = str(ROOT / filename)
-    loader = importlib.machinery.SourceFileLoader(name, filepath)
-    spec = importlib.util.spec_from_loader(name, loader, origin=filepath)
-    module = importlib.util.module_from_spec(spec)
-    module.__file__ = filepath
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-_import_extensionless("git_semver", "git-semver")
+load_script("git_semver", ROOT / "git-semver")
 
 
 # ── Fixtures ────────────────────────────────────────────────────────────────

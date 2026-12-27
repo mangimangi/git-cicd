@@ -6,11 +6,11 @@ import subprocess
 
 import pytest
 
-from tests.conftest import CI, _import_extensionless, git
+from tests.conftest import CI, load_script, git
 
 ROOT = CI.parent
 PACKAGES = sorted(path.parent.name for path in ROOT.glob("*/install.json"))
-install = _import_extensionless(
+install = load_script(
     "installer_under_test", ROOT / "git-vendored/templates/install")
 
 # The last release that is refused: older ones are not asked.

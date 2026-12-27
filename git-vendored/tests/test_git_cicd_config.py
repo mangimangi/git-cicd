@@ -133,8 +133,7 @@ def test_check_install_job():
 
 
 def test_test_job_runs_on_a_change_to_the_package():
-    """`test-git-vendored` runs git-vendored's suite (ci/test.sh hands it to
-    git-vendored/ci/test.sh), so a change under git-vendored/ runs it."""
+    """`test-git-vendored` runs git-vendored's suite (ci/test.sh), so a change under git-vendored/ runs it."""
     job = _jobs()["test-git-vendored"]
     assert f"{PACKAGE}/**" in job["paths"]
     assert job["steps"] == [["ci/test.sh", PACKAGE]]
