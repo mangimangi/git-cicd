@@ -19,9 +19,11 @@ gives it:
 
 There is one client of the API: every request goes through http_send (the one
 boundary tests replace), and every failed one is a PlatformError with the HTTP
-status (None: the host could not be reached) and the host's message. It reads
-no token itself: each is given to it. Pull requests and release pages are made
-with GitHub's command line, gh: only here. Its tokens are
+status (None: the host could not be reached) and the host's message. A
+function uses the token and the repository's address it is given, and looks
+for neither: only `tokens` reads a token, for a tool to choose from. Pull
+requests and release pages are made with GitHub's command line, gh: only here.
+Its tokens are
 
   GITHUB_TOKEN   the workflow's own token. GitHub starts no workflow for a pull
                  request opened, or a branch pushed, with it, and it may not
@@ -206,17 +208,22 @@ def github_branch_files():
 
 # ── GitHub's command line: pull requests and release pages ──────────────────
 
+# Where gh looks for a token, for a repository and for a host: none of what
+# the environment holds there reaches it.
+GH_READS = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN",
+            "GITHUB_ENTERPRISE_TOKEN", "GH_REPO", "GH_HOST")
+
+
 def _gh(token, *args):
-    """Run gh with `token`, or with the one it finds: (exit code, stdout,
-    stderr), the code None when it could not be run. For another instance gh
-    has to be told its name, and reads the token under another."""
-    env = dict(os.environ)
-    if token:
-        env["GH_TOKEN"] = token
+    """Run gh with `token`: (exit code, stdout, stderr), the code None when it
+    could not be run. With an empty one gh has only the login it keeps itself
+    (`gh auth login`, on a person's machine). For another instance gh has to
+    be told its name, and reads the token under another."""
+    env = {k: v for k, v in os.environ.items() if k not in GH_READS}
     if not GITHUB_PUBLIC:
-        env.update(GH_HOST=GITHUB_HOST,
-                   GH_ENTERPRISE_TOKEN=token or github_tokens()[1]
-                   or github_tokens()[0])
+        env["GH_HOST"] = GITHUB_HOST
+    if token:
+        env["GH_TOKEN" if GITHUB_PUBLIC else "GH_ENTERPRISE_TOKEN"] = token
     try:
         result = subprocess.run(["gh", *args], capture_output=True, text=True,
                                 env=env)
@@ -225,28 +232,47 @@ def _gh(token, *args):
     return result.returncode, result.stdout or "", result.stderr or ""
 
 
+GITHUB_NO_REPOSITORY = \
+    "the address of the repository names no owner and repository"
+
+
+def _gh_repository(address):
+    """The repository of an address as gh's --repo takes it, or None."""
+    path = github_repository_path(address)
+    return path if path is None or GITHUB_PUBLIC else f"{GITHUB_HOST}/{path}"
+
+
 def _gh_pr(token, *args):
     """`gh pr <args>`: (its stdout, None), or (None, all it printed)."""
     code, out, err = _gh(token, "pr", *args)
     return (out.strip(), None) if code == 0 else (None, out + err)
 
 
-def github_open_request(title, text, branch, into, token):
-    """open_request: given a title, a text, a branch, the branch it goes into
-    and a token, opens a pull request; returns (its address, None), (None,
-    None) when the branch has one already, or (None, why)."""
-    address, why = _gh_pr(token, "create", "--title", title, "--body",
-                          text, "--head", branch, "--base", into)
+def github_open_request(address, title, text, branch, into, token):
+    """open_request: given a repository's address, a title, a text, a branch,
+    the branch it goes into and a token, opens a pull request there; returns
+    (its address, None), (None, None) when the branch has one already, or
+    (None, why)."""
+    repository = _gh_repository(address)
+    if repository is None:
+        return None, GITHUB_NO_REPOSITORY
+    opened, why = _gh_pr(token, "create", "--repo", repository, "--title",
+                         title, "--body", text, "--head", branch, "--base",
+                         into)
     if why is not None and "already exists" in why:
         return None, None
-    return address, why
+    return opened, why
 
 
-def github_update_request(branch, title, text, token):
-    """update_request: given a branch, a title, a text and a token, gives the
-    branch's open pull request that title and text; returns None, or why
-    not."""
-    return _gh_pr(token, "edit", branch, "--title", title, "--body", text)[1]
+def github_update_request(address, branch, title, text, token):
+    """update_request: given a repository's address, a branch, a title, a text
+    and a token, gives the branch's open pull request there that title and
+    text; returns None, or why not."""
+    repository = _gh_repository(address)
+    if repository is None:
+        return GITHUB_NO_REPOSITORY
+    return _gh_pr(token, "edit", branch, "--repo", repository, "--title",
+                  title, "--body", text)[1]
 
 
 def github_merge_request(address, token):
@@ -272,24 +298,24 @@ def github_request_words():
 GITHUB_NO_RELEASE = "release not found"
 
 
-def _gh_release(action, address, tag, *options):
+def _gh_release(action, address, tag, token, *options):
     """Run `gh release <action> <tag>`: None, or why it failed."""
-    path = github_repository_path(address)
-    if path is None:
-        return "the address of the repository names no owner and repository"
-    command = ["release", action, tag, "--repo",
-               path if GITHUB_PUBLIC else f"{GITHUB_HOST}/{path}"]
-    code, _, err = _gh("", *command, *options)
+    repository = _gh_repository(address)
+    if repository is None:
+        return GITHUB_NO_REPOSITORY
+    command = ["release", action, tag, "--repo", repository]
+    code, _, err = _gh(token, *command, *options)
     if code == 0:
         return None
     return err if code is None else (
         f"`gh {' '.join(command)}` failed (exit {code}): {err.strip()}")
 
 
-def github_has_page(address, tag):
-    """has_page: given a repository's address and a tag, returns (whether the
-    tag has a release page, None), or (None, why it cannot tell)."""
-    why = _gh_release("view", address, tag)
+def github_has_page(address, tag, token):
+    """has_page: given a repository's address, a tag and a token, returns
+    (whether the tag has a release page, None), or (None, why it cannot
+    tell)."""
+    why = _gh_release("view", address, tag, token)
     if why is None:
         return True, None
     if GITHUB_NO_RELEASE in why.lower():
@@ -297,11 +323,11 @@ def github_has_page(address, tag):
     return None, why
 
 
-def github_make_page(address, tag):
-    """make_page: given a repository's address and a tag, makes the tag's
-    release page, with the notes GitHub generates; returns None, or why
+def github_make_page(address, tag, token):
+    """make_page: given a repository's address, a tag and a token, makes the
+    tag's release page, with the notes GitHub generates; returns None, or why
     not."""
-    return _gh_release("create", address, tag, "--title", tag,
+    return _gh_release("create", address, tag, token, "--title", tag,
                        "--generate-notes")
 
 

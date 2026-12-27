@@ -89,7 +89,6 @@ DOCS_FIELDS = ("title", "intro", "flow", "packages", "out", "branch",
 DOCS_FLOW_FIELDS = ("label", "text")
 PACKAGE_FIELDS = ("name", "summary", "version_file", "schemas", "commands",
                   "documents")
-PACKAGE_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 DEFAULT_DOCS_OUT = "_site"
 DEFAULT_DOCS_BRANCH = "gh-pages"  # a config default, fixed for good
 # The token `publish` pushes with, and the branch a git-cicd job runs on:
@@ -215,9 +214,8 @@ def _validate_package(root, package, where):
     errors += [f"{where}: missing required field {key}"
                for key in ("name", "summary") if key not in package]
     name = package.get("name", "a")
-    if not (isinstance(name, str) and PACKAGE_NAME_RE.fullmatch(name)):
-        errors.append(f"{where}: name must be letters, digits, ., - and _, "
-                      "the first a letter or a digit")
+    if not common.is_name(name):
+        errors.append(f"{where}: name must be {common.NAME_RULE}")
     if "summary" in package and not _is_line(package["summary"]):
         errors.append(f"{where}: summary must be a non-empty line of text")
     if "version_file" in package:
