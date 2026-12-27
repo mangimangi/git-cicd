@@ -159,10 +159,7 @@ def test_release_job():
     assert job["on"] == ["merge"]
     assert job["branches"] == ["main"]
     assert job.get("manual", True) is True
-    # a command of the tool since git-semver 0.9.0, a script before
-    assert job["steps"] in (
-        [[".vendored/pkg/git-semver/git-semver", "release"]],
-        [".vendored/pkg/git-semver/release"])
+    assert job["steps"] == [[".vendored/pkg/git-semver/git-semver", "release"]]
     assert "inputs" not in job
 
 
@@ -226,8 +223,8 @@ def test_declared_secrets():
     """git-cicd 0.2.0 hands a job only the secrets it declares (gv-a509):
     check-version needs the write token to push a missing bump and
     check-install for its token run (the included update-vendored and
-    remove-vendored declare only it too), as release does since git-semver
-    0.19.0; no other job gets a secret."""
+    remove-vendored declare only it too), as release does; no
+    other job gets a secret."""
     jobs = {**_jobs(), **_semver_jobs()}
     assert jobs["check-version"]["secrets"] == ["CICD_WRITE_TOKEN"]
     assert jobs["check-install"]["secrets"] == ["CICD_WRITE_TOKEN"]

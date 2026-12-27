@@ -45,8 +45,9 @@ with this in `.vendored/configs/git-cicd.json`:
 }
 ```
 
-Add the secret `CICD_WRITE_TOKEN` to the repository ([which token does what](docs/tokens.md)). A repository without
-git-cicd runs an update by calling `.vendored/install all --pr` from whatever runs its jobs.
+`.github/workflows/` is where [GitHub Actions keeps its workflows](docs/protection.md). Add the secret `CICD_WRITE_TOKEN`
+to the repository ([which token does what](docs/tokens.md)). A repository without git-cicd runs an update by calling
+`.vendored/install all --pr` from whatever runs its jobs.
 
 ## The first run
 

@@ -99,25 +99,16 @@ class TestGetFilesToRemove:
         files = rem.get_files_to_remove("tool")
         assert ".vendored/manifests/tool.commit" in files
 
-    def test_includes_schema_file(self, tmp_repo):
-        """get_files_to_remove includes .schema file when it exists."""
+    def test_includes_whatever_the_manifests_hold_of_it(self, tmp_repo):
+        """And nothing of a vendor whose name begins with its own."""
         manifests_dir = tmp_repo / ".vendored" / "manifests"
         manifests_dir.mkdir(parents=True, exist_ok=True)
         (manifests_dir / "tool.files").write_text(".tool/script.sh\n")
-        (manifests_dir / "tool.version").write_text("1.0.0\n")
-        (manifests_dir / "tool.schema").write_text('{"vendor": "tool"}\n')
-
-        files = rem.get_files_to_remove("tool")
-        assert ".vendored/manifests/tool.schema" in files
-
-    def test_skips_missing_schema_file(self, tmp_repo):
-        """get_files_to_remove does not include .schema when it doesn't exist."""
-        manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True, exist_ok=True)
-        (manifests_dir / "tool.files").write_text(".tool/script.sh\n")
-
-        files = rem.get_files_to_remove("tool")
-        assert ".vendored/manifests/tool.schema" not in files
+        for name in ("tool.other", "tool.b.files", "toolbox.files"):
+            (manifests_dir / name).write_text("")
+        assert rem.get_files_to_remove("tool") == [
+            ".tool/script.sh", ".vendored/manifests/tool.files",
+            ".vendored/manifests/tool.other"]
 
     def test_includes_registry_file(self, tmp_repo):
         """get_files_to_remove includes .registry file when it exists."""

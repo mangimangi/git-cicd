@@ -367,10 +367,7 @@ class TestManifestProtection:
 
     def test_without_a_manifest_only_the_vendors_records_are_protected(
             self, make_config):
-        """The registry field `protected` of an install before 0.19 protects
-        nothing: it is not read."""
-        registry = {"repo": "owner/my-tool", "protected": [".my-tool/**"]}
-        make_config({"vendors": {"my-tool": registry}})
+        make_config({"vendors": {"my-tool": {"repo": "owner/my-tool"}}})
         records = [f".vendored/manifests/my-tool.{kind}"
                    for kind in ("files", "version", "commit", "registry")]
         assert check.check_vendor(
@@ -420,26 +417,6 @@ class TestGetProtectedFiles:
         (manifests_dir / "tool.files").write_text(".tool/script.sh\n")
         result = check.get_protected_files("tool")
         assert ".vendored/manifests/tool.commit" in result
-
-    def test_protects_an_old_schema_copy_its_manifest_lists(self, tmp_repo):
-        """An install up to 0.19 made it, and lists it."""
-        manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True)
-        (manifests_dir / "tool.files").write_text(
-            ".tool/script.sh\n.vendored/manifests/tool.schema\n")
-        (manifests_dir / "tool.schema").write_text('{"vendor": "tool"}\n')
-
-        result = check.get_protected_files("tool")
-        assert ".vendored/manifests/tool.schema" in result
-
-    def test_no_schema_protection_when_missing(self, tmp_repo):
-        """Schema file is not in protected list when it doesn't exist."""
-        manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True)
-        (manifests_dir / "tool.files").write_text(".tool/script.sh\n")
-
-        result = check.get_protected_files("tool")
-        assert ".vendored/manifests/tool.schema" not in result
 
 
 # ── Tests: read_vendors ────────────────────────────────────────────────────
@@ -1707,7 +1684,7 @@ class TestRegistryChangeInProcess:
         vendor_owned = check.install.VENDOR_OWNED_FIELDS
         repo_owned = check.install.REPO_OWNED_FIELDS
         assert vendor_owned == {"repo", "package", "install_branch",
-                                "allowed"}
+                                "allowed", "generates"}
         assert repo_owned == {"private", "automerge"}
 
 

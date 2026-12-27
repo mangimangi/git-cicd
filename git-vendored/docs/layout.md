@@ -24,5 +24,4 @@ your own, calling the commands.
 
 Data a tool keeps, such as an issue tracker's records, is not under `.vendored/`; it stays where the tool puts it.
 
-An update from git-vendored 0.19 or older deletes `.vendored/audit`, and `manifests/<vendor>.schema` of every vendor the
-run names. Each tool checks its own config; its schema is at its publisher.
+Each tool checks its own config; its schema is at its publisher.

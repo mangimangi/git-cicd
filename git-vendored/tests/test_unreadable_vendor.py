@@ -52,9 +52,6 @@ HINT = ('a "not found" answer usually means a private repository; mark it '
 def _fresh_run(monkeypatch):
     inst._LABELS_READ.clear()
     monkeypatch.delenv(inst.HANDOVER_ENV, raising=False)
-    monkeypatch.delenv("VENDORED_PRIVATE", raising=False)
-    monkeypatch.delenv("VENDORED_VENDOR", raising=False)
-    monkeypatch.delenv("VENDORED_VERSION", raising=False)
 
 
 @pytest.fixture

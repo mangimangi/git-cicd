@@ -97,9 +97,8 @@ section "Handover" states what the two rely on.
 The file reads in the order a run goes: the constants and the host, the
 command line, what is installed, how a vendor's source is read and its
 version chosen, the handover, then what a vendor's install.json says, its
-generated files, one vendor's install, git-cicd's workflows, the output and
-the pull request, the commands that install nothing, and last the run that
-calls them.
+generated files, one vendor's install, the output and the pull request, the
+commands that install nothing, and last the run that calls them.
 """
 
 import argparse
@@ -173,7 +172,8 @@ REMOVE_BRANCH_PREFIX = "chore/remove-"
 # Registry fields the vendor owns: replaced by what the installed version
 # ships on every install (add or update). They describe the vendor's files
 # and identity.
-VENDOR_OWNED_FIELDS = {"repo", "package", "install_branch", "allowed"}
+VENDOR_OWNED_FIELDS = {"repo", "package", "install_branch", "allowed",
+                       "generates"}
 
 # Registry fields the consuming repository owns: its own choices about auth
 # and merging. An update keeps them as they are.
@@ -254,6 +254,11 @@ def give_output(values):
         runner["output"](values)
 
 
+def workflows_dirs():
+    """Where the workflow files of each runner are, with a trailing `/`."""
+    return [runner["words"]()["workflows"] for runner in RUNNERS.usable()]
+
+
 def require_adapters():
     """A command's first act: end it, with one line that names the file, when
     an adapter it is installed with is missing or not fit, or the config names
@@ -313,10 +318,7 @@ def say(level, text):
 
 
 # ── The command line ──────────────────────────────────────────────────────
-#
-# The variables that stood for arguments up to 0.18: one that is set is
-# refused, since a run without it would install another version than asked.
-FORMER_ENV = ("VENDORED_VENDOR", "VENDORED_VERSION", "VENDORED_PRIVATE")
+
 ALLOW_WORKFLOW_TOKEN_FLAG = "--allow-workflow-token"
 ALLOW_LABELLED_FLAG = "--allow-labelled"
 
@@ -345,6 +347,13 @@ HELP_EXIT = {
 }
 
 
+# What an install and a removal write beside the vendor's own files.
+GENERATED_HELP = (
+    "<files a vendor generates>",
+    "the `paths` of each vendor's `generates`: written again by its command "
+    "when any vendor was installed, updated or removed")
+
+
 def help_epilog(command="install"):
     """The end of a command's --help: what it reads and writes, its exit
     codes."""
@@ -365,9 +374,7 @@ def help_epilog(command="install"):
              "version, with the files it names; the only program of a vendor "
              "that is run is the command of its `generates`, in a copy of the "
              "repository and without a token"),
-            (shown_workflows(),
-             "regenerated with git-cicd generate when "
-             ".vendored/configs/git-cicd.json is there"),
+            GENERATED_HELP,
             ("release-labels.json",
              "the vendor's labels, read through git from its repository; a "
              "defect or eol label rules a version out")],
@@ -449,12 +456,7 @@ def parse_command_line(argv):
     given. The caller decides about the unknown ones: a handover passes them
     on (handover, main).
     """
-    parser = argument_parser()
-    args, unknown = parser.parse_known_args(argv)
-    former = [name for name in FORMER_ENV if os.environ.get(name)]
-    if former and not args.list_vendors:
-        parser.error(f"{', '.join(former)}: no longer read; give the vendor, "
-                     "--version and --private as arguments")
+    args, unknown = argument_parser().parse_known_args(argv)
     args.version = args.version.strip() or "latest"
     if args.name is not None:
         args.name = args.name.strip()
@@ -1567,7 +1569,7 @@ def require_write_token_in_ci(allow_workflow_token=False):
         "the run would fail after pushing its branch).")
     print(f"Add a {WRITE_TOKEN_ENV} secret (a token that may push branches, "
           "open pull requests and write workflow files) and declare it in "
-          "the git-cicd job that runs this install, so the job is given it.")
+          "the job that runs this install, so the job is given it.")
     print(f"To open the pull request with the workflow's own token on "
           f"purpose, pass {ALLOW_WORKFLOW_TOKEN_FLAG}. Nothing was changed.")
     sys.exit(1)
@@ -1980,14 +1982,18 @@ def schema_errors(value, node, schema, where=INSTALL_JSON):
     return errors
 
 
-def _named(value, vendor):
-    """`value` with {vendor} replaced in every string of it."""
+def _named(value, vendor, directories):
+    """`value` with {vendor} replaced in every string of it, and {workflows} by
+    the runners' directories: what holds it in a list is there once for each."""
     if isinstance(value, dict):
-        return {key: _named(held, vendor) for key, held in value.items()}
+        return {key: _named(held, vendor, directories)
+                for key, held in value.items()}
     if isinstance(value, list):
-        return [_named(held, vendor) for held in value]
-    return value.replace("{vendor}", vendor) if isinstance(value, str) \
-        else value
+        return [_named(held, vendor, [where]) for held in value
+                for where in (directories if "{workflows}" in json.dumps(held)
+                              else directories[:1])]
+    return value.replace("{vendor}", vendor).replace(
+        "{workflows}", directories[0]) if isinstance(value, str) else value
 
 
 def read_install_json(checkout, package, vendor):
@@ -1999,20 +2005,24 @@ def read_install_json(checkout, package, vendor):
             shipped = json.load(f)
     except (OSError, ValueError) as e:
         return None, [f"{path} cannot be read: {e}"]
-    # A field of the registry until 0.18, which older releases of a vendor
-    # still ship: ignored, so that they can be installed. The schema does not
-    # have it, since it does nothing in a new install.json.
+    # A field that released manifests hold and nothing uses: ignored, so that
+    # they can be installed. The schema refuses it in a new one.
     if isinstance(shipped, dict) and isinstance(shipped.get("registry"), dict):
         shipped["registry"].pop("protected", None)
     schema = install_schema()
     errors = schema_errors(shipped, schema, schema)
+    directories = workflows_dirs()
+    if "{workflows}" in json.dumps(shipped) and not directories:
+        errors.append(f"{path}: {{workflows}} is the directory a runner keeps "
+                      "its workflows in, and git-vendored has no adapter of a "
+                      f"runner here ({RUNNERS.directory})")
     if errors:
         return None, errors
     fields = schema["$defs"]["registry"]["properties"]
     given = shipped.get("registry", {})
     shipped["registry"] = {key: given.get(key, spec["default"])
                            for key, spec in fields.items()}
-    return _named(shipped, vendor), []
+    return _named(shipped, vendor, directories or [""]), []
 
 
 def _is_plain_path(path):
@@ -2154,10 +2164,10 @@ def pattern_within(pattern, patterns):
 
 # ── Generated files ───────────────────────────────────────────────────────
 #
-# The one hook: a vendor's own program writes files into the repository, such
-# as git-cicd its workflows. It runs in a copy of the repository, so what it
-# does wrong reaches nothing: only changes to the files it may write are taken
-# from there.
+# The one hook: a vendor's own program writes files into the repository. It
+# runs in a copy of the repository, so what it changes there outside its `paths`
+# never gets into the repository's files, and it is given no token. No more
+# holds: it runs as the user, with HOME and PATH, and reaches what the user can.
 
 # All that the program sees of this process's environment. A token is in none
 # of these, whatever the name it was given under.
@@ -2391,10 +2401,12 @@ def install_from(checkout, vendor_name, registry, resolved, token):
         template = shipped.get("config", {}).get("template")
         changes[config] = (template and _read_bytes(vendor_source(
             checkout, package, template)) or b"{}\n", mode)
-    changes[manifest_path(vendor_name, "schema")] = None    # until 0.19
+    # An install up to 0.19 made it: goes when no repository updates from
+    # there (pearls, madreperla and medici have 0.12.2). tidy_manifest's too.
+    changes[manifest_path(vendor_name, "schema")] = None
     in_force = {key: registry[key] for key in ("repo", "package")
                 if registry.get(key)}
-    in_force.update(shipped["registry"])
+    in_force.update(shipped["registry"], generates=shipped.get("generates"))
     in_force.update((key, registry[key]) for key in sorted(REPO_OWNED_FIELDS)
                     if key in registry)
     for kind, text in (
@@ -2407,9 +2419,16 @@ def install_from(checkout, vendor_name, registry, resolved, token):
     gone = no_longer_shipped(vendor_name, files)
     changes.update(dict.fromkeys(gone))
     try:
-        if "generates" in shipped:
-            changes.update(generated(vendor_name, shipped["generates"],
-                                     in_force["allowed"], changes))
+        made = generated(vendor_name, shipped["generates"],
+                         in_force["allowed"], changes) \
+            if "generates" in shipped else {}
+        taken = not_its_own(vendor_name, registry, files, made)
+        if taken:
+            refuse(f"{vendor_name} was not installed: it would replace files "
+                   "of the repository that it did not install: "
+                   f"{', '.join(taken)}. Remove them, or have the vendor put "
+                   "its own elsewhere. The repository is as it was.")
+        changes.update(made)
         write_files(changes)
     except (GenerateFailed, OSError) as e:
         output = getattr(e, "output", "")
@@ -2423,6 +2442,23 @@ def install_from(checkout, vendor_name, registry, resolved, token):
         print(f"{vendor_name}: removed (no longer shipped): "
               f"{', '.join(gone)}")
     return in_force
+
+
+def not_its_own(vendor_name, registry, files, made):
+    """Those of `files` (to copy) and `made` (generated) the vendor may not
+    write or delete: files that are there and that its previous install, whose
+    registry is `registry`, neither copied nor generated. Under .vendored/ all
+    it may write is its own."""
+    copied = {os.path.normpath(p) for p in read_manifest(vendor_name) or []}
+    wrote = (registry.get("generates") or {}).get("paths", [])
+    # A registry of git-vendored 0.21.2 or older (pearls, madreperla and medici
+    # have 0.12.2) does not say what the vendor generated: what it generates
+    # now, where it might. Goes when none is left.
+    before = wrote if "generates" in registry else registry.get("allowed", [])
+    return [path for path in sorted({**files, **made})
+            if os.path.lexists(path) and not path.startswith(".vendored/")
+            and path not in copied
+            and not matches_any(wrote if path in files else before, path)]
 
 
 def tidy_manifest(vendor_name):
@@ -2597,104 +2633,72 @@ def install_existing_vendor(vendor_name, vendor_config, requested_version,
                    vendor_config.get("install_branch"))
 
 
-# ── git-cicd's workflows ──────────────────────────────────────────────────
+# ── Generated again ───────────────────────────────────────────────────────
 #
-# Written again when an installed vendor may have changed them.
+# What a vendor generates may depend on another vendor's files.
 
-def workflows_dirs():
-    """Where the workflow files of each runner are, with a trailing `/`."""
-    return [runner["words"]()["workflows"] for runner in RUNNERS.usable()]
+def regenerate(changed):
+    """Run the `generates` of each installed vendor again, after a run that
+    installed, updated or removed the vendors `changed`, in that order. None, or
+    why it failed: then nothing of it is written, its output and the reason are
+    printed, and the caller still proposes the change and exits non-zero.
 
-
-def shown_workflows():
-    """The same as messages name it."""
-    return ", ".join(workflows_dirs())
-
-
-# git-cicd, when the repository has it installed: the program and the
-# config it generates the workflows from .
-GIT_CICD_PROGRAM = ".vendored/pkg/git-cicd/git-cicd"
-GIT_CICD_CONFIG = ".vendored/configs/git-cicd.json"
-
-
-def git_cicd_installed():
-    """True when git-cicd is installed: its program and its config exist."""
-    return (os.path.isfile(GIT_CICD_PROGRAM)
-            and os.path.isfile(GIT_CICD_CONFIG))
-
-
-def regenerate_workflows():
-    """Run `git-cicd generate` when git-cicd is installed; None, or why not.
-
-    A vendor's install, update or removal may change a jobs file the
-    repository's git-cicd config includes, so the generated workflows are
-    written again from the config with the git-cicd installed now, within the
-    limits of any generated file (generated). Says in one line which workflows
-    changed, or that none did. Without git-cicd nothing is run and nothing is
-    said. When generate fails, its output and the reason are printed on stderr
-    and the reason is returned (the caller still proposes the change and
-    exits non-zero).
+    Each runs once, as at its install (generated). The last vendor that changed
+    does not: its own install has just run it.
     """
-    if not git_cicd_installed():
-        return None
-    paths = [f"{where}git-cicd-*.yml" for where in workflows_dirs()]
+    vendors = registered_vendors() if changed else {}
+    changes, said = {}, []
     try:
-        changes = generated("git-cicd", {
-            "command": [GIT_CICD_PROGRAM, "generate"], "paths": paths},
-            paths, {})
+        for name in install_order(vendors):
+            generates = vendors[name].get("generates")
+            if not generates:
+                continue
+            if name == changed[-1]:
+                said.append(f"{name}: not generated again (its own install did, "
+                            "after every other vendor this run changed)")
+                continue
+            made = generated(name, generates, vendors[name]["allowed"], changes)
+            changes.update(made)
+            said.append(f"{name}: generated again, "
+                        + (f"files changed: {', '.join(sorted(made))}" if made
+                           else "no file changed"))
         write_files(changes)
     except (GenerateFailed, OSError) as e:
         output = getattr(e, "output", "")
         if output:
             print(output, file=sys.stderr)
-        say("error", f"The workflows could not be regenerated: {e}")
+        say("error", f"What the vendors generate could not be written again: {e}")
         return str(e)
-    if changes:
-        print("git-cicd generate: workflows changed: "
-              + ", ".join(sorted(changes)))
-    else:
-        print("git-cicd generate: no workflow changed")
+    print("".join(f"{line}\n" for line in said), end="")
     return None
 
 
-def regenerate_after_install(results):
-    """Regenerate git-cicd's workflows after the run's installs.
-
-    None, or why `git-cicd generate` failed (regenerate_workflows). Nothing
-    is run without git-cicd installed, or when no vendor changed. When
-    git-cicd is the last vendor this run changed, its own install has just
-    generated them and nothing is run again.
-    """
-    if not git_cicd_installed():
-        return None
-    changed = [r["vendor"] for r in results if r.get("changed")]
-    if not changed:
-        return None
-    if changed[-1] == "git-cicd":
-        print("git-cicd generate: not run again (git-cicd's own install "
-              "ran it, after every other vendor this run installed)")
-        return None
-    return regenerate_workflows()
+def generate_commands():
+    """{vendor: (its generating command as it is typed, the `paths` of it)} of
+    the installed vendors."""
+    return {name: (shlex.join(registry["generates"]["command"]),
+                   registry["generates"]["paths"])
+            for name, registry in registered_vendors().items()
+            if registry.get("generates")}
 
 
 def regeneration_note(why):
-    """Pull request body section: the workflows could not be regenerated."""
+    """Pull request body section: what vendors generate was not written again."""
     return "\n".join([
         "",
         "",
-        "### Workflows not regenerated",
+        "### Files not generated again",
         "",
-        f"`{GIT_CICD_PROGRAM} generate` failed after this change, so the "
-        f"workflows under `{shown_workflows()}` were not regenerated from "
-        f"`{GIT_CICD_CONFIG}` and git-cicd's check fails here until they "
-        "are:",
+        "The files that installed vendors generate could not be written again "
+        "after this change, so they may not match it:",
         "",
         "```",
         why,
         "```",
         "",
-        f"Fix the cause, then run `{GIT_CICD_PROGRAM} generate` on this "
-        f"branch and commit `{shown_workflows()}`.",
+        "Fix the cause, then run on this branch, and commit what changes:",
+        "",
+        *(f"- `{command}`" for command, _ in generate_commands().values()),
     ])
 
 
@@ -2900,13 +2904,13 @@ def push_branch(branch, token=None):
 def workflow_files_note(results, paths):
     """PR body section listing workflow files left out, and how to add them."""
     changed = [r["vendor"] for r in results if r["changed"]]
-    owners = []
-    for vendor in changed:
-        manifest = set(read_manifest(vendor) or [])
-        if vendor == "git-cicd" or manifest.intersection(paths):
-            owners.append(vendor)
-    if not owners:
-        owners = changed
+    commands = [f"{vendor}: run `{command}`" for vendor, (command, wrote)
+                in generate_commands().items()
+                if any(matches_any(wrote, path) for path in paths)]
+    copied = [vendor for vendor in changed
+              if set(read_manifest(vendor) or []).intersection(paths)]
+    if not commands:
+        copied = copied or changed
     lines = [
         "",
         "",
@@ -2918,14 +2922,10 @@ def workflow_files_note(results, paths):
     ]
     lines += [f"- `{path}`" for path in paths]
     lines += ["", "To add them, on this branch:", ""]
-    for vendor in owners:
-        if vendor == "git-cicd":
-            lines.append(f"- {vendor}: run `.vendored/pkg/git-cicd/git-cicd "
-                         f"generate` and commit `{shown_workflows()}`")
-        else:
-            lines.append(f"- {vendor}: run `python3 .vendored/install "
-                         f"{vendor} --force` with a token that may write "
-                         f"workflow files and commit `{shown_workflows()}`")
+    lines += [f"- {line} and commit the workflow files" for line in (
+        *commands, *(f"{vendor}: run `python3 .vendored/install {vendor} "
+                     "--force` with a token that may write workflow files"
+                     for vendor in copied))]
     lines += ["", f"Set a `{WRITE_TOKEN_ENV}` secret with workflow write "
               "permission, declared by the job that runs the install, to "
               "carry them in future install PRs."]
@@ -2942,8 +2942,8 @@ def create_pull_request(results, base, skipped=None, regen_failure=None):
     one the run started from (starting_branch).
 
     `skipped` names the vendors an `all` run could not install, for the body.
-    `regen_failure` is why `git-cicd generate` failed after the install, for
-    the body (regenerate_after_install).
+    `regen_failure` is why `regenerate` failed after the install, for the
+    body.
 
     Never for a vendor installed at an override: that is refused before
     any branch is made or pushed.
@@ -3346,15 +3346,15 @@ INSTALLS_NOTHING = {
     "docs": (
         write_docs,
         "Write a document of git-vendored's commands, from the --help of each. "
-        "It is Markdown, with a name and a description at its start, in the "
-        "form git-docs takes. The same version gives the same bytes.",
+        "It is Markdown, with a name and a description at its start. The "
+        "same version gives the same bytes.",
         _DIRECTORY),
     "install-doc": (
         write_install_doc,
         "Write a document of what FILE, a vendor's install.json, installs: "
         "its files, its config, its registry and what it generates. FILE is "
-        "all it reads. The document is Markdown, in the form git-docs takes; "
-        "the same input gives the same bytes.",
+        "all it reads. The document is Markdown, with a name and a "
+        "description at its start; the same input gives the same bytes.",
         {"file": {"metavar": "FILE", "help": "a vendor's install.json"},
          **_DIRECTORY}),
     "check-vendor-contract": (
@@ -3466,7 +3466,8 @@ def run(args):
                 left_out.append((name, f"could not be read ({e.reason})"))
         if results:
             output_results(results)
-        regen_failure = regenerate_after_install(results)
+        regen_failure = regenerate(
+            [r["vendor"] for r in results if r["changed"]])
         if refused or left_out:
             # The vendors that updated still get their pull request, which
             # names the ones skipped; the run then fails, naming each.
@@ -3527,7 +3528,8 @@ def run(args):
         sys.exit(1)
 
     if args.target != "all":
-        regen_failure = regenerate_after_install(results)
+        regen_failure = regenerate(
+            [r["vendor"] for r in results if r["changed"]])
     if args.pr:
         create_pull_request(results, base, regen_failure=regen_failure)
     if regen_failure:

@@ -176,7 +176,7 @@ TOKEN_NAMES = ("CICD_WRITE_TOKEN", "CICD_READ_TOKEN", "GH_TOKEN",
 # Variables of the caller's run that would change what a tool in the scratch
 # repository does (git-cicd's facts, GitHub's, git-vendored's inputs and
 # overrides, git's own repository variables, coverage of a caller's tests).
-DROPPED_PREFIXES = ("CICD_", "GITHUB_", "VENDORED_", "VENDOR_", "COVERAGE_")
+DROPPED_PREFIXES = ("CICD_", "GITHUB_", "VENDORED_", "COVERAGE_")
 DROPPED_NAMES = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE",
                  "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR",
                  "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE",

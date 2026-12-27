@@ -49,7 +49,7 @@ OURS = "this repository's own: where its releases, its runner's cache or " \
     "its runs' variables are"
 STAYS = {
     "git-cicd/install.json": "where the generated workflows are",
-    "git-vendored/templates/install.schema": "an example of such a place",
+    "git-vendored/templates/install.schema": "what {workflows} stands for, by an example",
     "git-cicd/templates/config.schema": WORDS,
     "git-docs/templates/config.schema": f"{WORDS}; the default of `branch`",
     "git-semver/templates/config.schema": WORDS,

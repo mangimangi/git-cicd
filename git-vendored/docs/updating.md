@@ -18,9 +18,11 @@ With `--pr` the result is committed on a branch and proposed as a pull request. 
   version named with `--version` is installed as asked.
 - **Files no longer shipped are deleted**, if they are under `.vendored/` and no other vendor lists them. Configs are
   kept.
-- **git-cicd's workflows are regenerated** with the git-cicd installed now, when a vendor changed. If that fails, for
-  example because a job asks for a secret its include line does not allow, the vendors stay updated, the pull request
-  says what to do, and the run fails.
+- **A file of yours is never replaced.** A vendor that would is refused ([what `allowed` is
+  for](protection.md#what-allowed-is-for)).
+- **What vendors generate is written again**, such as git-cicd's workflows, when a vendor changed, with the version
+  installed now. If that fails, for example because a job asks for a secret its include line does not allow, the vendors
+  stay updated, the pull request says what to do, and the run fails.
 - **Other vendors go on** when one is refused or cannot be read. The run then fails at the end, naming each.
 
 ## The pull request
