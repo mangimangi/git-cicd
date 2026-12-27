@@ -3,6 +3,7 @@
 .vendored/pkg/git-docs/hosts/github.com.py
 .vendored/pkg/git-docs/jobs.json
 .vendored/pkg/git-docs/setup-docs.sh
+.vendored/pkg/git-docs/templates/config.schema
 .vendored/pkg/git-docs/templates/fonts/OFL-bricolage-grotesque.txt
 .vendored/pkg/git-docs/templates/fonts/OFL-ibm-plex-mono.txt
 .vendored/pkg/git-docs/templates/fonts/OFL-ibm-plex-sans.txt

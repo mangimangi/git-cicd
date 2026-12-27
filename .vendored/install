@@ -1913,7 +1913,6 @@ def _read_bytes(path):
 
 INSTALL_JSON = "install.json"
 COMMANDS = ("install", "check", "remove")
-JSON_TYPES = {"object": dict, "array": list, "string": str, "boolean": bool}
 HOW_TO_WRITE = "git-vendored's docs/writing-a-vendor.md says how"
 
 
@@ -1952,36 +1951,6 @@ def install_schema():
         sys.exit(1)
 
 
-def schema_errors(value, node, schema, where=INSTALL_JSON):
-    """What of `value` the schema's `node` does not allow, one line each.
-    Reads the words of JSON Schema that install.schema uses."""
-    if "$ref" in node:
-        node = schema["$defs"][node["$ref"].rpartition("/")[2]]
-    if not isinstance(value, JSON_TYPES[node["type"]]):
-        return [f"{where}: expected {node['type']}, "
-                # hidden before the cut, which could leave a part of a token
-                f"got {hide(json.dumps(value))[:60]}"]
-    errors = []
-    if isinstance(value, dict):
-        errors += [f"{where}: {key} is missing"
-                   for key in node.get("required", []) if key not in value]
-        for key, held in value.items():
-            if key in node["properties"]:
-                errors += schema_errors(held, node["properties"][key], schema,
-                                        f"{where}: {key}")
-            else:
-                errors.append(f"{where}: unknown field {key}")
-    elif isinstance(value, list):
-        if len(value) < node.get("minItems", 0):
-            errors.append(f"{where}: it is empty")
-        for i, held in enumerate(value):
-            errors += schema_errors(held, node["items"], schema,
-                                    f"{where}[{i}]")
-    elif isinstance(value, str) and len(value) < node.get("minLength", 0):
-        errors.append(f"{where}: it is empty")
-    return errors
-
-
 def _named(value, vendor, directories):
     """`value` with {vendor} replaced in every string of it, and {workflows} by
     the runners' directories: what holds it in a list is there once for each."""
@@ -2010,7 +1979,7 @@ def read_install_json(checkout, package, vendor):
     if isinstance(shipped, dict) and isinstance(shipped.get("registry"), dict):
         shipped["registry"].pop("protected", None)
     schema = install_schema()
-    errors = schema_errors(shipped, schema, schema)
+    errors = common.schema_findings(shipped, schema, INSTALL_JSON, hide)
     directories = workflows_dirs()
     if "{workflows}" in json.dumps(shipped) and not directories:
         errors.append(f"{path}: {{workflows}} is the directory a runner keeps "

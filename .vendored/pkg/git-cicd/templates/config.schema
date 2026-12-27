@@ -1,0 +1,323 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "git-cicd.config.schema",
+  "title": "git-cicd.json",
+  "description": "The jobs of a repository and how they run.",
+  "type": "object",
+  "required": ["jobs"],
+  "additionalProperties": false,
+  "properties": {
+    "jobs": {
+      "description": "The repository's own jobs, by job name.",
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/job_name"},
+      "additionalProperties": {"$ref": "#/$defs/job"}
+    },
+    "include": {
+      "description": "Jobs taken from files in the repository. They follow the config's own, in the order of the lines.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/include_line"},
+      "default": []
+    },
+    "needs_nothing": {
+      "description": "The files that need no job, such as documents. validate refuses a tracked file that a job's paths match too.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/pattern", "minLength": 1},
+      "default": []
+    },
+    "runner_jobs": {
+      "description": "How the jobs are spread over runner jobs, each a machine of its own. Changing it means running generate.",
+      "oneOf": [
+        {"const": "single", "description": "Jobs that declare no secret run one after another on the machine that decides; those that declare exactly the same share another."},
+        {"const": "per-job", "description": "Every job has a machine of its own."}
+      ],
+      "default": "single"
+    },
+    "max_parallel": {
+      "description": "On cron only: how many branches of one runner job run at once.",
+      "type": "integer",
+      "minimum": 1,
+      "default": 3
+    },
+    "repository": {
+      "description": "The repository's name, as rows show it. Without it, the last path segment of origin's URL, else the directory's name. It cannot be . or .. and changing it means running generate.",
+      "$ref": "#/$defs/source_name"
+    },
+    "manual_role": {
+      "description": "The lowest role on the repository of a person who may start a manual run. The words are git-cicd's own: the host's adapter says which of them a person has.",
+      "oneOf": [
+        {"const": "admin", "description": "Only who administers the repository."},
+        {"const": "write", "description": "Anyone who can write to it."}
+      ],
+      "default": "admin"
+    },
+    "runner": {
+      "description": "The machine of every runner job: a label, which the runner's adapter passes on as it is. Without it, the adapter's own choice. Changing it means running generate.",
+      "anyOf": [
+        {"$ref": "#/$defs/runner_label"},
+        {"type": "array", "items": {"$ref": "#/$defs/runner_label"}, "minItems": 1, "description": "A machine that has all of these labels."}
+      ],
+      "examples": [["linux", "large"]]
+    },
+    "host": {
+      "description": "The host this repository's own host is an instance of, by the name of its adapter: a file of hosts/ beside the tool, without .py. Without it, the adapter is the one named as the host in origin's address, and where that has none, what needs the host is refused.",
+      "type": "string",
+      "minLength": 1,
+      "examples": ["github.com"]
+    }
+  },
+  "$defs": {
+    "job": {
+      "title": "A job",
+      "description": "What to run, and when. Its setup and steps run in order on one machine and stop at the first failure.",
+      "type": "object",
+      "required": ["branches", "steps"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "The display name, shown exactly as written. Without it, the job's name in title case: unit-tests shows as Unit Tests.",
+          "$ref": "#/$defs/shown_text"
+        },
+        "on": {
+          "description": "What starts the job. None means by hand only, so a job without any is refused when manual is false: nothing could start it, a local check included.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/trigger"},
+          "uniqueItems": true,
+          "default": []
+        },
+        "branches": {
+          "description": "The target branches the job runs for. With cron in on, literal names only.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/pattern", "minLength": 1},
+          "minItems": 1
+        },
+        "paths": {
+          "description": "The files that affect the job. Without it, any change outside needs_nothing does.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/pattern", "minLength": 1}
+        },
+        "setup": {
+          "description": "The setup script, run before the steps.",
+          "$ref": "#/$defs/script"
+        },
+        "steps": {
+          "description": "What the job runs, in order.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/step"},
+          "minItems": 1
+        },
+        "cron": {
+          "description": "The schedule. Required when on holds cron, and refused when it does not.",
+          "$ref": "#/$defs/cron"
+        },
+        "manual": {
+          "description": "Whether the job can be started by hand, and has a workflow for it.",
+          "type": "boolean",
+          "default": true
+        },
+        "blocking": {
+          "description": "Whether its failure fails the verdict. A failure that does not is still reported.",
+          "type": "boolean",
+          "default": true
+        },
+        "inputs": {
+          "description": "What a manual run takes, by input name.",
+          "type": "object",
+          "propertyNames": {"$ref": "#/$defs/input_name"},
+          "additionalProperties": {"$ref": "#/$defs/input"},
+          "default": {}
+        },
+        "secrets": {
+          "description": "The secrets its scripts receive, as environment variables. An undeclared one is removed.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/secret"},
+          "uniqueItems": true,
+          "default": []
+        },
+        "secrets_optional_locally": {
+          "description": "Those of its secrets it can do without in a local check. Each must be in secrets.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/secret"},
+          "uniqueItems": true,
+          "default": []
+        },
+        "local": {
+          "description": "Whether a local check may run the job. false: it is the runner's, and check never runs it.",
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
+    "input": {
+      "title": "An input",
+      "description": "One value of a manual run. Every value is a string.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "description": "What the input is for: one line of printable characters.",
+          "type": "string",
+          "default": "",
+          "examples": ["Where to publish"]
+        },
+        "required": {
+          "description": "Whether a manual run must give a value. Not together with default.",
+          "type": "boolean",
+          "default": false
+        },
+        "default": {
+          "description": "The value when none is given. With choices, one of them.",
+          "type": "string",
+          "examples": ["beta"]
+        },
+        "choices": {
+          "description": "The allowed values.",
+          "type": "array",
+          "items": {"type": "string"},
+          "minItems": 1,
+          "uniqueItems": true,
+          "examples": [["beta", "stable"]]
+        }
+      }
+    },
+    "include_line": {
+      "title": "An include line",
+      "description": "A file of the repository, and the jobs taken from it. A job of the file that the line does not name does not exist for the repository.",
+      "type": "object",
+      "required": ["path", "jobs"],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "description": "The file, relative to the repository's root, without a .. segment.",
+          "type": "string",
+          "minLength": 1,
+          "examples": [".vendored/pkg/git-semver/jobs.json"]
+        },
+        "jobs": {
+          "description": "The jobs to take, by name, each with its limit.",
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {"$ref": "#/$defs/job_name"},
+          "additionalProperties": {"$ref": "#/$defs/limit"}
+        }
+      }
+    },
+    "limit": {
+      "title": "The limit of a taken job",
+      "description": "The most a taken job may ask for, and optionally when it runs and what this repository sets up for it. A job that asks for more is refused.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "secrets": {
+          "description": "The secrets the job may declare.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/secret"},
+          "uniqueItems": true,
+          "default": []
+        },
+        "on": {
+          "description": "Its triggers, in place of the file's. Empty leaves it by hand only. Without cron the file's schedule goes too.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/trigger"},
+          "uniqueItems": true
+        },
+        "cron": {
+          "description": "Its schedule, in place of the file's. Refused unless the resulting on holds cron, and required when it does and the file has none.",
+          "$ref": "#/$defs/cron"
+        },
+        "branches": {
+          "description": "Its branches, in place of the file's, for all its triggers.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/pattern", "minLength": 1},
+          "minItems": 1
+        },
+        "paths": {
+          "description": "The files that affect it, in place of the file's.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/pattern", "minLength": 1},
+          "minItems": 1
+        },
+        "setup": {
+          "description": "A setup script of this repository, run after the job's own setup and before its steps, with the same environment. It is tracked by git. A change to it makes the job needed. It widens nothing: the job's secrets stay within the limit.",
+          "$ref": "#/$defs/script"
+        }
+      }
+    },
+    "trigger": {
+      "title": "A trigger",
+      "oneOf": [
+        {"const": "open", "description": "A pull request is opened or updated."},
+        {"const": "merge", "description": "A change lands on a branch."},
+        {"const": "cron", "description": "The job's schedule fires, once for each of its branches."}
+      ]
+    },
+    "secret": {
+      "title": "A secret",
+      "description": "The name of a secret of the repository, and of the variable a script finds it in: an environment variable's name in capitals, of the repository's own choice. Two are what the tools themselves use: CICD_WRITE_TOKEN proposes changes (pushes branches and tags, opens pull requests, writes workflow files), and CICD_READ_TOKEN only reads private repositories and the host. Every other name that starts with CICD_ is refused, and so is one that the host, the runner or the machine's programs read for themselves, such as PATH.",
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]*$",
+      "examples": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN", "PACKAGES_WRITE_TOKEN"]
+    },
+    "step": {
+      "title": "A step",
+      "description": "A script, alone or with fixed arguments. It is run directly, never through a shell.",
+      "anyOf": [
+        {"$ref": "#/$defs/script"},
+        {"type": "array", "items": {"type": "string"}, "minItems": 1, "description": "The file, then its arguments."}
+      ],
+      "examples": [["ci/test.sh", "--fast"]]
+    },
+    "script": {
+      "title": "A script",
+      "description": "An executable file of the repository, as a path from its root without a .. segment.",
+      "type": "string",
+      "pattern": "^\\S+$",
+      "examples": ["ci/test.sh"]
+    },
+    "pattern": {
+      "title": "A pattern",
+      "description": "Matches a whole path or branch name. * is any characters but /, ? is one character but /, ** is any characters, and **/ is any directories or none. Everything else is literal. So *.md is Markdown at the root only, **/*.md is Markdown anywhere, and docs/** is everything under docs.",
+      "type": "string",
+      "examples": ["src/**"]
+    },
+    "cron": {
+      "title": "A schedule",
+      "description": "A cron expression of five fields, in UTC.",
+      "type": "string",
+      "pattern": "^\\s*\\S+(\\s+\\S+){4}\\s*$",
+      "examples": ["17 6 * * 1"]
+    },
+    "shown_text": {
+      "title": "A display name",
+      "description": "One line of printable characters that is not blank.",
+      "type": "string",
+      "pattern": "\\S",
+      "examples": ["Unit Tests"]
+    },
+    "job_name": {
+      "title": "A job's name",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "examples": ["unit-tests"]
+    },
+    "input_name": {
+      "title": "An input's name",
+      "description": "A script finds the value in CICD_INPUT_ and this name in capitals.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "examples": ["channel"]
+    },
+    "source_name": {
+      "title": "A repository's name",
+      "type": "string",
+      "pattern": "^(?!\\.\\.?$)[A-Za-z0-9._-]+$",
+      "examples": ["git-cicd"]
+    },
+    "runner_label": {
+      "title": "A runner label",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]+$",
+      "examples": ["linux"]
+    }
+  }
+}

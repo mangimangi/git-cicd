@@ -4,3 +4,4 @@
 .vendored/pkg/git-semver/hosts/github.com.py
 .vendored/pkg/git-semver/jobs.json
 .vendored/pkg/git-semver/runners/github-actions.py
+.vendored/pkg/git-semver/templates/config.schema
