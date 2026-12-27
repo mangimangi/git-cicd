@@ -46,8 +46,8 @@ Modes:
     --staged        Check staged files only
 
 Environment:
-    CICD_SOURCE_BRANCH  Source branch of the change (set by git-cicd); read
-                        first when set and non-empty
+    CICD_SOURCE_BRANCH  Source branch of the change (what runs a
+                        job gives it); read first when set and non-empty
     The host's own variables for the change a CI run is for (named in the
     host's section of the installer beside this script): its source branch
     is read next (the current git branch is the last fallback), and its
@@ -260,7 +260,7 @@ def get_staged_files():
 def get_branch_name():
     """Get the change's source branch.
 
-    In order: CICD_SOURCE_BRANCH (git-cicd gives it to a job's steps, in
+    In order: CICD_SOURCE_BRANCH (what runs a job's steps gives it, in
     CI and locally), then the source branch the host's CI gives, then the
     current git branch. An empty variable counts as unset.
     """
