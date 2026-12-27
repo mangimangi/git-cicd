@@ -45,12 +45,14 @@ Tests, in `git-vendored/tests/test_generated_again.py` (before: `test_regenerate
   `.files` nor generated (the `paths` its registry records). `install_from` refuses before the first write.
 - An untracked or ignored file counts too: the owner's text says "a path that does not exist". So does one with the same
   content: it would become protected, and deleted with the vendor.
+- **Once, an exception** for generated files: the row on `not_its_own` in the table of item 4.
 - A generating command that leaves an existing file as it is stops nothing.
 - **No need for a flag that forces it was found.** The tests, both upgrade baselines and the install check pass without.
 
 Tests, in `test_install_json.py`: `test_a_copied_file_that_is_there` (`allowed: ["**"]` over a tracked file, a link, an
 untracked and an ignored one, at a first install and at an update), `test_a_workflow_written_by_hand_and_a_new_one`,
-`test_a_generated_file_that_is_there`, `test_an_update_that_begins_to_generate_a_file_that_is_there`. What `allowed` is
+`test_a_generated_file_that_is_there`, `test_an_update_that_begins_to_generate_a_file_that_is_there`,
+`test_a_registry_that_does_not_say_what_was_generated`. What `allowed` is
 for is said in `docs/protection.md`; `docs/writing-a-vendor.md` links it.
 
 ## 3. What a vendor's code can do
@@ -68,8 +70,8 @@ pearls, madreperla and medici have git-vendored 0.12.2.
 | Where | What it was for | Now |
 |---|---|---|
 | `install`, `FORMER_ENV` | refused `VENDORED_VENDOR`, `VENDORED_VERSION`, `VENDORED_PRIVATE` (until 0.18) | deleted |
-| `install`, `install_from` and `tidy_manifest` | delete `manifests/<vendor>.schema`, which installs up to 0.19 wrote and no list holds, so an update's clean-up does not see it | **kept**: 0.12.2 wrote it. Goes when no repository updates from 0.19 or older |
-| `install`, `not_its_own` | a registry without `generates`: what the vendor's `allowed` matches counts as its own | **kept**, new here: without it the update from 0.12.2, and from 0.21.2, is refused for git-cicd's own workflows. Goes when no registry of 0.21.2 or older is left |
+| `install`, `install_from` and `tidy_manifest` | delete `manifests/<vendor>.schema`, which installs up to 0.19 wrote; an update's ordinary clean-up leaves everything under `manifests/` | **kept**: 0.12.2 wrote it. Goes when no repository updates from 0.19 or older |
+| `install`, `not_its_own` | a registry without `generates`: a file the vendor generates now counts as its own when its old `allowed` matches it. A file it copies does not: the list of files says which those are | **kept**, new here: without it the update from 0.12.2, and from 0.21.2, is refused for git-cicd's own workflows. At that one update a vendor that newly generates a file `allowed` matches could replace one of the repository's; nothing recorded tells the two apart. Goes when no registry of 0.21.2 or older is left |
 | `install`, `no_longer_shipped` and `not_its_own`, `normpath` | the lists that vendors' own install scripts wrote could hold `./` | **kept**: 0.12.2 took such lists. Goes with the first row kept |
 | `install`, `read_install_json` | ignores `registry.protected` | **kept**: the exception for a released `install.json` |
 | `install`, the handover, and `main`'s warning for an unknown option | what any two releases rely on | **kept** for good: it is the protocol between releases, not a branch for an old one |
@@ -83,7 +85,10 @@ pearls, madreperla and medici have git-vendored 0.12.2.
 | `ci/check-upgrade`, `VENDOR_` | dropped the variables an `install.sh` was given | deleted |
 | `git-vendored/tests/`: updates from 0.8.0, 0.15.0 and 0.19.0 | fixed old releases | deleted |
 | `ci/tests/test_install_and_update.py`: from 0.15.0, 0.16.0 and 0.17.1 | the same | one release now, 0.12.2 with those beside it. Goes, or moves up, with the last repository there. One package updated alone starts at the newest release |
+| `ci/tests/test_install_together.py`: from git-cicd 0.8.2, git-vendored 0.7.2 and git-semver 0.7.2, with a branch for each older layout of a package | the update to a jobs file with `source`, which 0.8.2 refused | deleted. What it says of the shipped jobs taken together stays, from this source alone |
+| `git-vendored/tests/conftest.py`, `released_commit` | found the commit of a release older than the tags | deleted: its callers went |
 | `ci/tests/test_released_manifests.py`, `REFUSED_UP_TO` | 0.19.0 ships `.vendored/audit` | **kept**: the exception for released manifests |
+| `test_check.py`, `test_git_cicd_config.py`, `test_adapters.py` | a schema copy that is listed, the registry's `protected`, git-semver's old `release` script, and what 0.17.1 did | deleted, or said without the old release |
 | tests that `VENDOR_PAT` is ignored | a name nothing reads | deleted; `test_clean_environment.py` still removes it from a test's environment |
 
 **What an update from 0.12.2 needs** is the first two rows kept. `test_an_update_from_the_oldest_release_in_use` runs that

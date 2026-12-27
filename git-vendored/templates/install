@@ -2422,7 +2422,7 @@ def install_from(checkout, vendor_name, registry, resolved, token):
         made = generated(vendor_name, shipped["generates"],
                          in_force["allowed"], changes) \
             if "generates" in shipped else {}
-        taken = not_its_own(vendor_name, registry, {**files, **made})
+        taken = not_its_own(vendor_name, registry, files, made)
         if taken:
             refuse(f"{vendor_name} was not installed: it would replace files "
                    "of the repository that it did not install: "
@@ -2444,21 +2444,21 @@ def install_from(checkout, vendor_name, registry, resolved, token):
     return in_force
 
 
-def not_its_own(vendor_name, registry, paths):
-    """Those of `paths` the vendor may not write or delete: files that are
-    there and that its previous install, whose registry is `registry`, neither
-    copied nor generated. Under .vendored/ all it may write is its own."""
-    if "generates" in registry:
-        wrote = (registry["generates"] or {}).get("paths", [])
-    else:
-        # A registry of git-vendored 0.21.2 or older (pearls, madreperla and
-        # medici have 0.12.2) does not say what the vendor generates: all it
-        # may have. Goes when none is left.
-        wrote = registry.get("allowed", [])
+def not_its_own(vendor_name, registry, files, made):
+    """Those of `files` (to copy) and `made` (generated) the vendor may not
+    write or delete: files that are there and that its previous install, whose
+    registry is `registry`, neither copied nor generated. Under .vendored/ all
+    it may write is its own."""
     copied = {os.path.normpath(p) for p in read_manifest(vendor_name) or []}
-    return [path for path in sorted(paths)
+    wrote = (registry.get("generates") or {}).get("paths", [])
+    # A registry of git-vendored 0.21.2 or older (pearls, madreperla and medici
+    # have 0.12.2) does not say what the vendor generated: what it generates
+    # now, where it might. Goes when none is left.
+    before = wrote if "generates" in registry else registry.get("allowed", [])
+    return [path for path in sorted({**files, **made})
             if os.path.lexists(path) and not path.startswith(".vendored/")
-            and path not in copied and not matches_any(wrote, path)]
+            and path not in copied
+            and not matches_any(wrote if path in files else before, path)]
 
 
 def tidy_manifest(vendor_name):

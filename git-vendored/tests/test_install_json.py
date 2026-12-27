@@ -676,6 +676,26 @@ def test_an_update_that_begins_to_generate_a_file_that_is_there(
                                             "tool")
 
 
+def test_a_registry_that_does_not_say_what_was_generated(
+        vendor_repo, adopter, monkeypatch, capsys):
+    """As git-vendored 0.12.2 to 0.21.2 wrote it. A file the vendor generates
+    may be its own, by `allowed`; one it copies is its own only when its list of
+    files has it."""
+    repo = vendor_repo("tool")
+    generator(repo, "1.0.0", "mkdir out; echo a > out/a.txt", allowed=["**"])
+    main(monkeypatch, repo.url)
+    registry = inst.read_registry("tool")
+    del registry["generates"]
+    inst.write_registry("tool", registry)
+    release(repo, "1.1.0", install_json(("tool.sh", "README"), registry=ANY))
+    assert f"{REPLACES}README. " in refused(monkeypatch, capsys, adopter,
+                                            "tool")
+    generator(repo, "1.2.0", "echo b > out/a.txt", allowed=["**"])
+    main(monkeypatch, "tool")
+    assert Path("out/a.txt").read_text() == "b\n"
+    assert inst.read_registry("tool")["generates"]["paths"] == [GENERATED]
+
+
 # ── {workflows} ───────────────────────────────────────────────────────────
 
 SHIPS_WORKFLOWS = json.loads(install_json(
