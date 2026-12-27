@@ -28,16 +28,16 @@ on:
         default: "latest"
         type: string
 
-permissions:
-  contents: read
+# Each runner job has the rights its own steps need, and no other.
+permissions: {}
 
 jobs:
   decide:
     name: Checks / git-cicd:run
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
+      pull-requests: read
       statuses: write
       actions: read
     outputs:
@@ -126,8 +126,7 @@ jobs:
     if: contains(needs.decide.outputs.own, '"check-vendor-contract"')
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
     steps:
       - name: Check out the commit
         uses: actions/checkout@v4
@@ -162,8 +161,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      statuses: write
       pull-requests: read
+      statuses: write
     steps:
       - name: Check out the commit
         uses: actions/checkout@v4
