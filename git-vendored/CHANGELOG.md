@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.21.2] - 2026-12-27
+
+### Changed
+- `hosts/github.com.py`, which the packages share, has what git-cicd 0.34.0 needs. Nothing a repository calls or configures changes (gcd-0c45)
+
 ## [0.21.1] - 2026-12-27
 
 ### Changed

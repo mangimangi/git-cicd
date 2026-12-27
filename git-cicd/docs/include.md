@@ -6,7 +6,7 @@ own config. This page is for who takes a job; [Shipping a job](shipping-a-job.md
 ```json
 "include": [{
   "path": ".vendored/pkg/git-semver/jobs.json",
-  "jobs": {"check-version": {"secrets": ["CICD_WRITE_TOKEN"]}, "release": {}}
+  "jobs": {"check-version": {"secrets": ["CICD_WRITE_TOKEN"]}, "release": {"secrets": ["CICD_WRITE_TOKEN"]}}
 }]
 ```
 
@@ -39,16 +39,15 @@ the repository's name. `--job`, artifacts and results use the job's name either 
 
 ## The limit
 
-Each job a line takes has a [limit](../templates/config.schema#/$defs/limit). `{}` allows no secret and no added
-permission, and leaves the job's triggers, schedule, branches and paths as the file has them.
+Each job a line takes has a [limit](../templates/config.schema#/$defs/limit). `{}` allows no secret, and leaves the job's triggers, schedule, branches and paths as the file has them.
 
 - **An update cannot widen anything.** A job that asks for more than its limit makes the config invalid, with the
-  secret or permission named; widening the limit is an edit to the repository's own config.
+  secret named; widening the limit is an edit to the repository's own config.
 - **A limit cannot change** a job's `steps`, `setup`, `inputs`, `name` or `local`. A repository that needs other steps
   declares its own job, with the shipped script as a step.
 - **`setup` in a limit adds a script of your repository**, run after the job's own setup and before its steps, in the same
   environment. It is for what the job needs only here, such as a tool its step calls. It widens nothing the limit
-  guards: the script is yours, not the file's, and the job's secrets and permissions stay as limited. No workflow
+  guards: the script is yours, not the file's, and the job's secrets stay as limited. No workflow
   changes with it, so there is nothing to regenerate.
 - `"on": []` is refused on a job with `"manual": false`, which could then never run.
 

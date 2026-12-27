@@ -17,10 +17,10 @@ interface; a test of each package fails when a host or a runner is named in one 
 | Runner adapter | Host adapter, and its facts file |
 |---|---|
 | the generated files: where they are, their language, their templates | the API: starting a run, reading settings |
-| the limits its syntax puts on a config | the commit status: its states, and 140 characters of text |
-| which jobs share a machine | what a run asks: open pull requests of a commit, a person's role; the user name a token goes with in git over https |
+| the limits its syntax puts on a config, and their description | the commit status: its states, and 140 characters of text |
+| which jobs share a machine | what a run asks: open pull requests of a commit, a person's role, in git-cicd's words; the variables its command line reads, which no secret may be named; the user name a token goes with in git over https |
 | a step's outputs, the run's summary page, log groups, which run this is and which runs are before it | the form of a repository's address |
-| the name of its own token, kept out of reports | the facts file: how each fact of a host is read, and the permission a token needs for it: the docstrings of its readers and one table, which `git-cicd docs` prints. It has no client of its own, and asks through the host's adapter |
+| its own token: the name, kept out of reports, and what it may do | the facts file: how each fact of a host is read, and the permission a token needs for it: the docstrings of its readers and one table, which `git-cicd docs` prints. It has no client of its own, and asks through the host's adapter |
 
 ## How one is found
 
@@ -73,16 +73,14 @@ that ask the host with the run's own token: `post-status` (the verdict's status)
 (who started a manual run). They also pass a manual run's form (`CICD_MANUAL_FORM`) and who started it (`CICD_ACTOR`,
 `CICD_ACTOR_ROLE`).
 
-## Config words that are the runner's
+## What a config says of a runner
 
-| Field | What GitHub Actions decides about it |
-|---|---|
-| [`permissions`](secrets-and-permissions.md) | the scopes, the levels, and each trigger's default |
-| [`runner`](workflows.md#the-runner) | the machine labels, and their default |
-| [`manual_role`](start.md#who-may-start-one) | the roles |
-| [`runner_jobs`](workflows.md#runner-jobs) | how jobs are spread over runner jobs |
-| [`branches`](workflows.md#branch-filters) | the patterns its branch filter cannot take |
-| [`inputs`](inputs.md) | how many its form takes, and what it cannot show |
+The schema says what a job needs, in words that hold on any runner; the adapter owns what its runner cannot express. So the
+tool checks a config's form, and asks the adapter (`check_jobs`) for the errors of what it cannot write or run. The
+adapter describes these limits itself (`limits`), and `git-cicd docs` prints them. Two settings reach it as they are:
+
+- [`runner`](workflows.md#the-runner): a label, whose default is the adapter's own.
+- [`runner_jobs`](workflows.md#runner-jobs): the adapter says which jobs share a machine.
 
 ## What the generated workflows depend on
 

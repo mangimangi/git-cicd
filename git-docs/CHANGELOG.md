@@ -2,6 +2,12 @@
 
 Releases of git-docs. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.7.7] - 2026-12-27
+
+### Changed
+- The guide to publishing elsewhere says that the job may declare the upload's credential as a secret of its own name, which git-cicd 0.34.0 allows (gcd-0c45)
+- `hosts/github.com.py`, which the packages share, has what git-cicd 0.34.0 needs. Nothing a repository calls or configures changes (gcd-0c45)
+
 ## [0.7.6] - 2026-12-27
 
 ### Changed

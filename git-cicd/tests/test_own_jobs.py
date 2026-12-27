@@ -199,7 +199,6 @@ def test_this_repository_declares_its_own_jobs():
         assert job["manual"] is True and job["branches"] == ["main"]
         assert job["secrets"] == shipped[name]["secrets"]
         assert "CICD_WRITE_TOKEN" in job["secrets"]
-        assert job["permissions"] == {}
         assert job["steps"] == shipped_steps(shipped[name])
         assert all(step[0].startswith(".vendored/pkg/git-vendored/")
                    for step in job["steps"])
@@ -222,8 +221,8 @@ def test_this_repository_declares_its_own_jobs():
 def test_check_upgrade_is_an_own_job_with_no_secret():
     """The upgrade check is this repository's own job (ci/check-upgrade, it
     tests the four packages together): run on a pull request into any
-    branch that changes a package or ci/, by hand too, with no secret and no
-    permission, as upgrade-check had when it was included from git-dev.
+    branch that changes a package or ci/, by hand too, with no secret, as
+    upgrade-check when it was included from git-dev.
     Nothing here reads git-dev's vendor."""
     data = json.loads((REPO_ROOT / ".vendored/configs/git-cicd.json").read_text())
     assert not any("git-dev" in line["path"] for line in data["include"])
@@ -241,7 +240,7 @@ def test_check_upgrade_is_an_own_job_with_no_secret():
     # test installed in a scratch copy
     assert upgrade["steps"] == [["ci/check-upgrade"],
                                 ["ci/check-installed-tools.sh"]]
-    assert upgrade["secrets"] == [] and upgrade["permissions"] == {}
+    assert upgrade["secrets"] == []
     assert upgrade["manual"] is True and upgrade["inputs"] == {}
     for script in ("check-upgrade", "check-installed-tools.sh"):
         assert os.access(REPO_ROOT / "ci" / script, os.X_OK), script
@@ -265,14 +264,13 @@ def test_update_and_remove_vendored_are_included_from_git_vendored():
 def test_check_version_and_release_are_included_from_git_semver():
     """git-semver ships check-version and release (0.7.0); this repository
     takes them by an include line whose limit is what each declares:
-    CICD_WRITE_TOKEN for check-version, nothing for release (it releases
-    with the platform's token). The jobs loaded are the shipped ones, field
+    CICD_WRITE_TOKEN (release: since git-semver 0.19.0). The jobs loaded are the shipped ones, field
     by field, and the config writes neither by hand."""
     data = json.loads((REPO_ROOT / ".vendored/configs/git-cicd.json").read_text())
     assert data["include"][1] == {
         "path": GIT_SEMVER_JOBS,
         "jobs": {"check-version": {"secrets": ["CICD_WRITE_TOKEN"]},
-                 "release": {}}}
+                 "release": {"secrets": ["CICD_WRITE_TOKEN"]}}}
     assert "check-version" not in data["jobs"]
     assert "release" not in data["jobs"]
     config = git_cicd.load_config(str(REPO_ROOT))
@@ -287,7 +285,6 @@ def test_check_version_and_release_are_included_from_git_semver():
         assert job["paths"] == decl.get("paths"), name
         assert job["steps"] == shipped_steps(decl), name
         assert job["secrets"] == decl.get("secrets", []), name
-        assert job["permissions"] == decl.get("permissions", {}), name
         assert job["manual"] is decl.get("manual", True), name
         assert list(job["inputs"]) == list(decl.get("inputs") or {}), name
     # the steps are the ones this repository wrote by hand before
@@ -422,7 +419,7 @@ def test_one_test_job_per_suite():
         assert job["setup"] == f"ci/setup-{suite}.sh"
         assert job["steps"] == [["ci/test.sh", suite]]
         assert job["manual"] is False
-        assert job["secrets"] == [] and job["permissions"] == {}
+        assert job["secrets"] == []
 
 
 def needed_jobs(*files):
@@ -782,13 +779,13 @@ def shipped_secrets(job):
     ("update-vendored", "manual", shipped_secrets("update-vendored")),
     ("remove-vendored", "manual", shipped_secrets("remove-vendored")),
     (own_job(CHECK_VERSION), "open", {"CICD_WRITE_TOKEN"}),
-    ("release", "merge", set()),
-    ("release", "manual", set()),
+    ("release", "merge", shipped_secrets("release")),
+    ("release", "manual", shipped_secrets("release")),
 ])
 def test_own_jobs_get_only_what_they_declare(own, job, trigger, expected):
-    """With both secrets in the caller's environment, update-vendored and
-    remove-vendored see what the installed jobs file declares for them,
-    check-version CICD_WRITE_TOKEN only, release neither of them."""
+    """With both secrets in the caller's environment, an included job
+    sees what the installed jobs file declares for it, check-version
+    CICD_WRITE_TOKEN only."""
     before = own.commit("before")
     sha = own.commit("head")
     result = run_job(own, job, trigger, sha, base=before,
@@ -805,16 +802,16 @@ def test_own_jobs_get_only_what_they_declare(own, job, trigger, expected):
 
 def test_own_declarations():
     config = git_cicd.load_config(str(REPO_ROOT))
-    declared = {n: (j["secrets"], j["permissions"])
+    declared = {n: j["secrets"]
                 for n, j in config["jobs"].items()}
     assert declared == {
-        **{name: ([], {}) for name in TEST_JOBS}, "check-version": (["CICD_WRITE_TOKEN"], {}),
-        "release": ([], {}), "check-vendored": ([], {}),
-        "check-install": (["CICD_WRITE_TOKEN"], {}), "check-vendor-contract": ([], {}),
-        "update-vendored": (included()["update-vendored"]["secrets"], {}),
-        "remove-vendored": (["CICD_WRITE_TOKEN"], {}),
-        "check-upgrade": ([], {}),
-        "publish-docs": (["CICD_WRITE_TOKEN"], {}),
+        **{name: [] for name in TEST_JOBS}, "check-version": ["CICD_WRITE_TOKEN"],
+        "release": sorted(shipped_secrets("release")), "check-vendored": [],
+        "check-install": ["CICD_WRITE_TOKEN"], "check-vendor-contract": [],
+        "update-vendored": included()["update-vendored"]["secrets"],
+        "remove-vendored": ["CICD_WRITE_TOKEN"],
+        "check-upgrade": [],
+        "publish-docs": ["CICD_WRITE_TOKEN"],
     }
 
 
@@ -824,7 +821,7 @@ def test_own_declarations():
 def test_generated_workflows_give_update_vendored_the_write_token(
         own, tmp_path, trigger, job):
     """The committed workflows give update-vendored a runner job of its own
-    whose step reads the secrets it declares, and release one with no secret; decide's `own` (from
+    whose step reads the secrets it declares, and so release; decide's `own` (from
     this repository's config) names the jobs that run."""
     from tests.test_workflow import job_blocks, secret_lines
     path = (github_actions.manual_workflow_path(job) if trigger == "manual"
@@ -835,12 +832,13 @@ def test_generated_workflows_give_update_vendored_the_write_token(
     if trigger == "merge":
         assert set(jobs) == {"decide", "run-release", "run-publish-docs",
                              "verdict"}
-        assert used == secret_lines(["CICD_WRITE_TOKEN"])
-        assert all(line in jobs["run-publish-docs"] for line in used)
-        assert "secrets." not in jobs["run-release"]
+        for name, declares in (("release", shipped_secrets("release")),
+                               ("publish-docs", ["CICD_WRITE_TOKEN"])):
+            assert [line for line in jobs[f"run-{name}"].splitlines()
+                    if "secrets." in line] == secret_lines(declares)
     elif job == "release":
         assert set(jobs) == {"decide", "run-release", "verdict"}
-        assert used == []
+        assert used == secret_lines(shipped_secrets("release"))
     else:
         assert set(jobs) == {"decide", "run-update-vendored", "verdict"}
         assert used == secret_lines(included()["update-vendored"]["secrets"])

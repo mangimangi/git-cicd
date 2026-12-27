@@ -41,9 +41,7 @@ def test_only_a_workspaces_job_has_a_schedule(package, name, job):
 
 
 @each_job
-def test_it_asks_for_no_permission_and_only_for_known_secrets(package, name,
-                                                              job):
-    assert "permissions" not in job
+def test_it_asks_only_for_the_tools_own_secrets(package, name, job):
     assert set(job.get("secrets", [])) <= {"CICD_WRITE_TOKEN",
                                            "CICD_READ_TOKEN"}
 

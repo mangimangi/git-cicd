@@ -1067,8 +1067,8 @@ def test_summary_and_description_nothing_needed(config, repo, monkeypatch,
 
 def test_summary_and_description_mix_of_shared_and_own_runner_jobs(
         repo, monkeypatch, tmp_path):
-    """A job that holds nothing ran in decide; a job with a secret or a
-    permission in its own runner job, which the summary says."""
+    """A job that holds nothing ran in decide; a job with a secret in
+    its own runner job, which the summary says."""
     for name in ("ci/a.sh", "ci/b.sh"):
         repo.script(name)
     repo.config({"jobs": {
@@ -1076,7 +1076,7 @@ def test_summary_and_description_mix_of_shared_and_own_runner_jobs(
         "contract": {"on": ["open"], "branches": ["**"],
                      "steps": ["ci/b.sh"], "secrets": ["CICD_READ_TOKEN"]},
         "pkg": {"on": ["open"], "branches": ["**"], "steps": ["ci/b.sh"],
-                "permissions": {"packages": "read"}}}})
+                "secrets": ["PACKAGES_WRITE_TOKEN"]}}})
     config = git_cicd.load_config(str(repo.path))
     dec = {"trigger": "open", "target": "main", "source": "f", "base": "b",
            "head": "h", "changed_files": [],

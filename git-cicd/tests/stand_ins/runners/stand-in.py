@@ -4,9 +4,6 @@ handed it writes to the file $STAND_IN_LOG, one JSON line each."""
 import json
 import os
 
-DEFAULTS = {"branches": None, "permissions": {}, "runner": "any",
-            "runner_jobs": "single", "manual_role": "admin"}
-
 
 def log(*entry):
     with open(os.environ["STAND_IN_LOG"], "a", encoding="utf-8") as f:
@@ -28,14 +25,19 @@ def words():
             "generated": "ci/pipeline", "templates": "(none)",
             "outputs": "(none)", "summary": "(none)", "schedule": "(none)",
             "log_group": "[...]", "run": "(the test)",
-            "secrets": ("STAND_IN_TOKEN",), "token": "STAND_IN_TOKEN",
-            "roles": ("admin",)}
+            "secrets": ("STAND_IN_TOKEN",), "token": "STAND_IN_TOKEN"}
+
+
+def check_jobs(config):
+    """This runner takes any text and any number of inputs, which GitHub
+    Actions does not; its own limit is one that Actions does not have."""
+    return [f"job {name}: steps: at most 2 on this runner"
+            for name, job in config["jobs"].items() if len(job["steps"]) > 2]
 
 
 ADAPTER = {
-    "check_field": lambda field, given, prefix, triggers: (
-        [], given.get(field, DEFAULTS[field])),
-    "check_jobs": lambda config: [],
+    "check_jobs": check_jobs,
+    "limits": lambda: ["A job has at most 2 `steps`."],
     "job_groups": lambda config, trigger: [("m1", ["alone"])],
     "files": files,
     "stale_files": stale_files,

@@ -2,6 +2,21 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.34.0] - 2026-12-27
+
+### Removed
+- **`permissions`, of a job and of an include line's limit.** A config that has it is refused as one with any unknown field. Store a token with the right as a secret of the repository under a name of your own, such as `PACKAGES_WRITE_TOKEN`, declare it in the job's `secrets` (and in the limit, for a taken job), and use it in the script in place of `GITHUB_TOKEN` (gcd-0c45)
+
+### Changed
+- **The run's own token, `GITHUB_TOKEN`, only reads the repository in a job's script.** On `merge`, on `cron` and by hand it could write contents and pull requests. A job that pushed, tagged or released with it, or with the credentials the checkout leaves, declares a secret with that right. git-semver's job `release` is one: with git-semver 0.19.0 its include line needs `"release": {"secrets": ["CICD_WRITE_TOKEN"]}`, which this and every earlier version takes, so write it before the update (gcd-0c45)
+- Run `generate` and commit: every workflow changes (gcd-0c45)
+- `runner` has no default in the schema: without it the machine is the runner adapter's choice, `ubuntu-latest` as before (gcd-0c45)
+- An adapter of your own changes: a runner's has no `check_field` and no `roles` among its `words`, and has `limits`; a host's has `own_names` ([Platforms](docs/platforms.md)) (gcd-0c45)
+
+### Added
+- A job, and an include line's limit, may declare a secret under any name in capitals, not only `CICD_WRITE_TOKEN` and `CICD_READ_TOKEN`. All that holds for the two holds for it. A name that the tools, the host, the runner or the machine's programs give a meaning is refused ([config.schema](templates/config.schema#/$defs/secret)) (gcd-0c45)
+- `git-cicd docs` writes one document more, `git-cicd-runner-limits.md`: what a config cannot ask on the runner in use (gcd-0c45)
+
 ## [0.33.2] - 2026-12-27
 
 ### Changed

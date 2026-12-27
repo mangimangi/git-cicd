@@ -94,16 +94,6 @@ def test_a_job_asking_for_another_secret_fails(tmp_path, job):
         "line's limit" in result.stderr
 
 
-@pytest.mark.parametrize("job", sorted(LIMIT))
-def test_a_job_asking_for_a_permission_fails(tmp_path, job):
-    jobs = _jobs()
-    jobs["jobs"][job]["permissions"] = {"contents": "write"}
-    result = _validate(_scratch(tmp_path, jobs))
-    assert result.returncode != 0
-    assert f"job {job}: permission contents is not in the include line's " \
-        "limit" in result.stderr
-
-
 def test_a_narrower_limit_than_the_readme_gives_fails(tmp_path):
     include = copy.deepcopy(INCLUDE)
     include[0]["jobs"]["update-vendored"] = {}
@@ -147,7 +137,6 @@ def test_the_workspace_job():
     assert job["branches"] == ["main"]
     assert job["secrets"] == ["CICD_READ_TOKEN", "CICD_WRITE_TOKEN"]
     assert job["steps"] == [f"{PKG}/update-vendored-workspace"]
-    assert "permissions" not in job
     assert job["inputs"] == {
         "vendor": {
             "description": "Vendor to update in each repository, or all",
@@ -190,7 +179,6 @@ def test_the_two_jobs():
     assert remove["inputs"]["vendor"]["required"] is True
 
     for job in (update, remove):
-        assert "permissions" not in job
         assert "cron" not in job
 
 

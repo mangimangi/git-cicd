@@ -106,12 +106,13 @@ def test_a_release_page_that_cannot_be_made(monkeypatch, has_page):
     clean(e.value)
 
 
-@pytest.mark.parametrize("own, shell, given", [
-    ("runs", "", "runs"), ("runs", "shells", "shells"), ("", "", "")])
-def test_a_release_page_is_made_with_the_hosts_token(monkeypatch, own, shell,
-                                                     given):
-    """The shell's goes before the run's, as the host's command line had it
-    when it looked for them itself."""
+@pytest.mark.parametrize("jobs, own, shell, given", [
+    ("jobs", "runs", "shells", "jobs"), ("", "runs", "", "runs"),
+    ("", "runs", "shells", "shells"), ("", "", "", "")])
+def test_a_release_page_is_made_with_the_jobs_token(monkeypatch, jobs, own,
+                                                    shell, given):
+    """The one the job declares, else the shell's, else the run's."""
+    monkeypatch.setenv("CICD_WRITE_TOKEN", jobs)
     monkeypatch.setattr(gs, "remote_address",
                         lambda: "https://github.com/o/r")
     host, asked = gs.HOSTS.load("github.com"), []

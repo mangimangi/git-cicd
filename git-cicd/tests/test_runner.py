@@ -17,8 +17,7 @@ PATHS = [".github/workflows/git-cicd-open.yml",
          ".github/workflows/git-cicd-manual-plain.yml",
          ".github/workflows/git-cicd-manual-deploy.yml"]
 ERROR = ("config: runner must be a runner label (letters, digits, ., _ and "
-         "-; for example ubuntu-latest) or a non-empty array of them; it is "
-         "written as runs-on of every generated job")
+         "-) or a non-empty array of them")
 
 
 @pytest.fixture
@@ -61,8 +60,8 @@ def test_default_is_ubuntu_latest(tool_repo):
     files = generated(tool_repo, config())
     for path, text in files.items():
         assert runs_on(text) == ["ubuntu-latest"] * runner_jobs(path), path
-    assert git_cicd.load_config(str(tool_repo.path))["runner"] == \
-        "ubuntu-latest"
+    # the adapter's choice: the config names none
+    assert git_cicd.load_config(str(tool_repo.path))["runner"] is None
 
 
 @pytest.mark.parametrize("value,written", [
@@ -130,7 +129,7 @@ def test_every_template_job_runs_on_the_runner():
 @pytest.mark.installed_tools
 def test_this_repository_runs_on_the_default():
     config = git_cicd.load_config(str(REPO_ROOT))
-    assert config["runner"] == "ubuntu-latest"
+    assert config["runner"] is None
     for path in github_actions.generated_paths(config):
         text = (REPO_ROOT / path).read_text()
         assert set(runs_on(text)) == {"ubuntu-latest"}, path

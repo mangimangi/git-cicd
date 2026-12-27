@@ -8,9 +8,8 @@
 #
 __SINGLE__
 # Runner jobs: `Checks / git-cicd:run` decides, then runs the needed jobs that
-# declare no secret and no permission above the default. Jobs that declare the
-# same ones share a runner job of their own, and `Report / git-cicd:report`
-# then collects the results.
+# declare no secret. Jobs that declare the same ones share a runner job of their
+# own, and `Report / git-cicd:report` then collects the results.
 __PER_JOB__
 # One runner job per job (`runner_jobs` is `per-job` in the config):
 # `Checks / git-cicd:run` decides, each needed job runs on a machine of its
@@ -26,17 +25,15 @@ name: Cron
 on:
 __SCHEDULE__
 
-permissions:
-  contents: read
+# Each runner job has the rights its own steps need, and no other.
+permissions: {}
 
 jobs:
   decide:
     name: Checks / git-cicd:run
     runs-on: __RUNNER__
     permissions:
-      contents: write
-      pull-requests: write
-      statuses: write
+__PERMISSIONS__
     outputs:
       own: ${{ steps.decide.outputs.own }}
       own_any: ${{ steps.decide.outputs.own_any }}
@@ -150,9 +147,7 @@ __SECRETS__
     if: always() && needs.decide.outputs.own_any == 'true'
     runs-on: __RUNNER__
     permissions:
-      contents: read
-      statuses: write
-      pull-requests: read
+__PERMISSIONS__
     steps:
       - name: Check out the commit
         uses: actions/checkout@v4

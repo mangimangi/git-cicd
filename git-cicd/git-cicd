@@ -121,8 +121,7 @@ TOP_LEVEL_FIELDS = ("jobs", "needs_nothing", "max_parallel",
 # An include line (`include`: an array of these): a file in the repository
 # and the jobs taken from it, each with the most it may ask for (its limit).
 INCLUDE_FIELDS = ("path", "jobs")
-INCLUDE_LIMIT_FIELDS = ("secrets", "permissions", "on", "cron", "branches",
-                        "paths", "setup")
+INCLUDE_LIMIT_FIELDS = ("secrets", "on", "cron", "branches", "paths", "setup")
 # The top-level keys of an included file: {"source": name, "jobs": {...}};
 # `source` (optional, the characters of `repository`) names where its jobs
 # come from, and the rows of the jobs taken from it show it in place of the
@@ -140,12 +139,37 @@ ACTOR_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*(\[bot\])?")
 REPOSITORY_RE = re.compile(r"[A-Za-z0-9._-]+")
 JOB_FIELDS = ("name", "on", "branches", "paths", "setup", "steps", "cron", "manual",
               "blocking", "inputs", "secrets", "secrets_optional_locally",
-              "permissions", "local")
-# The secrets a job may declare. A script's environment holds one of them if
-# and only if its job declares it and it is set non-empty, on every trigger
-# and in a local check. CICD_WRITE_TOKEN pushes branches, opens pull requests
-# and writes workflow files; CICD_READ_TOKEN reads private repositories.
-DECLARABLE_SECRETS = ("CICD_WRITE_TOKEN", "CICD_READ_TOKEN")
+              "local")
+# The secrets the tools themselves use: `start` the first, `workspace` the
+# second. A job may declare others, under names of the repository's own.
+START_TOKEN_ENV = "CICD_WRITE_TOKEN"
+READ_TOKEN_ENV = "CICD_READ_TOKEN"
+TOOL_SECRETS = (START_TOKEN_ENV, READ_TOKEN_ENV)
+# A secret's name: that of an environment variable, in capitals. No leading `_`,
+# since `_` itself is a variable every shell sets.
+SECRET_NAME_RE = re.compile(r"[A-Z][A-Z0-9_]*")
+# What every tool sets for a script starts so, and is no secret's name.
+TOOL_ENV_PREFIX = "CICD_"
+# Variables that would point git at another repository than the one a command
+# runs in, or at another way to ask for a password.
+GIT_PLACE = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
+             "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+             "GIT_NAMESPACE", "GIT_PREFIX", "GIT_ASKPASS")
+# What a machine tells every program: with a secret in its place a script, or
+# the tool, would not start or would run other code.
+MACHINE_NAME_RE = re.compile(
+    r"PATH|HOME|SHELL|USER|LOGNAME|PWD|IFS|ENV|BASH_ENV|TMPDIR|LANG|"
+    r"LC_[A-Z]+|LD_PRELOAD|LD_LIBRARY_PATH|PYTHON[A-Z]+|" + "|".join(GIT_PLACE))
+# How the jobs are spread over machines (`runner_jobs`).
+RUNNER_JOBS = ("single", "per-job")
+DEFAULT_RUNNER_JOBS = "single"
+# A label of `runner`: plain text in any runner's files.
+RUNNER_LABEL_RE = re.compile(r"[A-Za-z0-9._-]+")
+# The roles git-cicd knows, lowest first; a host's adapter answers with one of
+# them. `manual_role` is one of the MANUAL_ROLES.
+ROLES = ("read", "write", "admin")
+MANUAL_ROLES = ("write", "admin")
+DEFAULT_MANUAL_ROLE = "admin"
 INPUT_FIELDS = ("description", "required", "default", "choices")
 
 JOB_NAME_RE = re.compile(r"[A-Za-z0-9_-]+")
@@ -191,14 +215,12 @@ def default_title(name):
 # or a facts file, which only this tool has, may have no other either.
 INTERFACE = {
     "runner": {
-        "check_field":
-            "given a config field whose words are the runner's (branches, "
-            "manual_role, permissions, runner, runner_jobs), the object that "
-            "holds it, the words an error starts with and the job's triggers, "
-            "returns (errors, the field's value or default)",
         "check_jobs":
-            "given the config, returns the errors of what cannot be written "
-            "into the runner's files",
+            "given the config, returns what this runner cannot write or run "
+            "of it: the errors, each naming the job and the setting",
+        "limits":
+            "given nothing, returns what check_jobs refuses, for a reader: "
+            "Markdown, a text for each limit",
         "job_groups":
             "given the config and a trigger, returns the jobs that do not run "
             "on the machine that decides: [(id, [jobs sharing one])]",
@@ -230,8 +252,8 @@ INTERFACE = {
             "given nothing, returns what the core's help, messages and "
             "reports need to name, by key: platform, files (path, what they "
             "are), generated, templates, outputs, summary, schedule, "
-            "log_group, run, secrets (the variables kept out of reports), "
-            "token (the variable that holds the run's own token) and roles",
+            "log_group, run, secrets (the variables kept out of reports) and "
+            "token (the variable that holds the run's own token)",
         "this_run":
             "given nothing, returns the run this process is part of: the "
             "repository's address, the run's id and link, and the row of the "
@@ -275,7 +297,11 @@ INTERFACE = {
             "or (None, why that is unknown)",
         "role":
             "given the repository's path, a person and a token, returns "
-            "(their role there, None), or (None, why it is unknown)",
+            "(their role there, None), or (None, why it is unknown); the role "
+            "is read, write or admin, and any other word is no role",
+        "own_names":
+            "given nothing, returns the names of the variables the host's "
+            "command line reads for itself, which no secret may have",
         "request":
             "given a method, a path of the host's API, a token's value and "
             "what to send or None, returns (HTTP status, text), or (None, why "
@@ -349,10 +375,33 @@ def host_adapter(address, root):
 ASKPASS_USER = "git-cicd"
 
 
+# The secrets the config declares (declared_secrets), once it is read.
+HIDDEN_NAMES = set(TOOL_SECRETS)
+
+
+def declared_secrets(data):
+    """The names of every secret that a job or an include line's limit of a
+    parsed config declares, and TOOL_SECRETS, sorted. What is no config or no
+    name is passed over: validate_config says what is wrong with it."""
+    def entries(value):
+        return list(value.values()) if isinstance(value, dict) else []
+
+    data = data if isinstance(data, dict) else {}
+    lines = data.get("include")
+    holders = entries(data.get("jobs"))
+    for line in lines if isinstance(lines, list) else []:
+        holders += entries(line.get("jobs") if isinstance(line, dict) else None)
+    lists = [h.get("secrets") for h in holders if isinstance(h, dict)]
+    return sorted({*TOOL_SECRETS, *(
+        name for names in lists if isinstance(names, list) for name in names
+        if isinstance(name, str) and SECRET_NAME_RE.fullmatch(name))})
+
+
 def hidden_forms(env=None, *tokens):
-    """The forms (token_forms) of every documented secret, of the runner's own
-    and of the host's that this process or `env` holds, and of `tokens`."""
-    names, hosts = [*DECLARABLE_SECRETS], ADAPTERS["host"].usable()
+    """The forms (token_forms) of every secret the config declares, of the
+    runner's own and of the host's that this process or `env` holds, and of
+    `tokens`."""
+    names, hosts = [*HIDDEN_NAMES], ADAPTERS["host"].usable()
     for runner in ADAPTERS["runner"].usable():
         names += runner["words"]()["secrets"]
     values = [held.get(name) for held in (os.environ, env or {})
@@ -389,6 +438,33 @@ def _empty_pattern(patterns, where):
     """The error of a list of patterns that holds an empty one: it matches
     nothing, so it is a slip, never meant."""
     return [f"{where} contains an empty pattern"] if "" in patterns else []
+
+
+def _validate_secrets(secrets, where):
+    """Errors of a list of secrets, of a job or of a limit: names, each once,
+    none of them one that a tool, the host or the machine gives a meaning.
+    (The runner's own names are its adapter's to refuse.)"""
+    if not is_str_list(secrets):
+        return [f"{where} must be an array of secret names"]
+    errors = [f"{where}: {dupe} is listed more than once"
+              for dupe in sorted({s for s in secrets if secrets.count(s) > 1})]
+    hosts = {name for host in ADAPTERS["host"].usable()
+             for name in host["own_names"]()}
+    for name in dict.fromkeys(secrets):
+        if not SECRET_NAME_RE.fullmatch(name):
+            why = "a name is capital letters, digits and _, from a letter on"
+        elif name.startswith(TOOL_ENV_PREFIX) and name not in TOOL_SECRETS:
+            why = (f"names that start with {TOOL_ENV_PREFIX} are the tools' "
+                   f"own; of them only {' and '.join(TOOL_SECRETS)} are "
+                   "secrets")
+        elif name in hosts:
+            why = "the host's command line reads this variable for itself"
+        elif MACHINE_NAME_RE.fullmatch(name):
+            why = "the machine's programs read this variable"
+        else:
+            continue
+        errors.append(f"{where}: {name!r} cannot name a secret: {why}")
+    return errors
 
 
 def _validate_step(root, step, where):
@@ -616,8 +692,6 @@ def _validate_job(root, name, job, missing_cron_hint="", whose_on="on",
                       "is empty)")
     else:
         errors += _empty_pattern(branches, f"{prefix}: branches")
-        errors.extend(runner_adapter()["check_field"](
-            "branches", job, prefix, on)[0])
 
     # cron
     has_cron = "cron" in on
@@ -676,19 +750,9 @@ def _validate_job(root, name, job, missing_cron_hint="", whose_on="on",
     # secrets
     secrets = job.get("secrets", [])
     if "secrets" in job:
+        errors += _validate_secrets(secrets, f"{prefix}: secrets")
         if not is_str_list(secrets):
-            errors.append(f"{prefix}: secrets must be an array of secret "
-                          f"names ({', '.join(DECLARABLE_SECRETS)})")
             secrets = []
-        else:
-            for secret in secrets:
-                if secret not in DECLARABLE_SECRETS:
-                    errors.append(f"{prefix}: unknown secret {secret!r} in "
-                                  "secrets (allowed: "
-                                  f"{', '.join(DECLARABLE_SECRETS)})")
-            for dupe in sorted({s for s in secrets if secrets.count(s) > 1}):
-                errors.append(f"{prefix}: secret {dupe} listed more than "
-                              "once in secrets")
 
     # secrets_optional_locally: read by a local check only
     optional = job.get("secrets_optional_locally", [])
@@ -704,11 +768,6 @@ def _validate_job(root, name, job, missing_cron_hint="", whose_on="on",
         if optional.count(secret) > 1:
             errors.append(f"{prefix}: secret {secret} listed more than once "
                           "in secrets_optional_locally")
-
-    # permissions
-    permission_errors, permissions = runner_adapter()["check_field"](
-        "permissions", job, prefix, on)
-    errors.extend(permission_errors)
 
     # flags (local is read by a local check only)
     for flag in ("manual", "blocking", "local"):
@@ -736,7 +795,6 @@ def _validate_job(root, name, job, missing_cron_hint="", whose_on="on",
         "inputs": inputs,
         "secrets": list(dict.fromkeys(secrets)),
         "secrets_optional_locally": list(dict.fromkeys(optional)),
-        "permissions": permissions,
         "local": job.get("local", True) is not False,
         # where the job comes from, shown in its rows in place of the
         # repository: the `source` of the included file it is taken from,
@@ -777,11 +835,10 @@ def group_row(config, repo, members):
 
 def _validate_limit(root, prefix, value):
     """Return (errors, limit) for the limit an include line gives a job: the
-    most it may ask for and when it runs, {"secrets": [...], "permissions":
-    {scope: level}, "on": [...] or None, "cron": str or None, "branches":
-    [...] or None, "paths": [...] or None, "setup": str or None} (secrets and
-    permissions default to none; on, cron, branches and paths, which replace
-    the job's own, to None: the file's). setup is a script of the including
+    most it may ask for and when it runs, {"secrets": [...], "on": [...] or
+    None, "cron": str or None, "branches": [...] or None, "paths": [...] or
+    None, "setup": str or None} (secrets default to none; on, cron, branches
+    and paths, which replace the job's own, to None: the file's). setup is a script of the including
     repository, which the job gets beside its own."""
     if not isinstance(value, dict):
         return [f"{prefix}: the limit must be an object "
@@ -792,16 +849,10 @@ def _validate_limit(root, prefix, value):
             errors.append(f"{prefix}: unknown field {key} in the limit "
                           f"(allowed: {', '.join(INCLUDE_LIMIT_FIELDS)})")
     secrets = value.get("secrets", [])
-    if (not is_str_list(secrets)
-            or any(s not in DECLARABLE_SECRETS for s in secrets)
-            or len(set(secrets)) != len(secrets)):
-        errors.append(f"{prefix}: the limit's secrets must be an array of "
-                      "distinct secret names "
-                      f"({', '.join(DECLARABLE_SECRETS)})")
+    secret_errors = _validate_secrets(secrets, f"{prefix}: the limit's secrets")
+    if secret_errors:
+        errors += secret_errors
         secrets = []
-    permission_errors, permissions = runner_adapter()["check_field"](
-        "permissions", value, f"{prefix}: the limit", ())
-    errors.extend(permission_errors)
     on = value.get("on")
     if "on" in value and (not is_str_list(on)
                           or any(t not in TRIGGERS for t in on)
@@ -830,7 +881,7 @@ def _validate_limit(root, prefix, value):
     if "setup" in value:
         errors.extend(_validate_setup(root, value["setup"],
                                       f"{prefix}: the limit's setup"))
-    return errors, {"secrets": list(secrets), "permissions": permissions,
+    return errors, {"secrets": list(secrets),
                     "on": list(on) if on is not None else None,
                     "cron": cron,
                     "branches": list(branches) if branches is not None
@@ -871,18 +922,6 @@ def _limit_errors(prefix, job, limit):
             errors.append(f"{prefix}: secret {secret} is not in the include "
                           f"line's limit (allowed: {allowed}); widening it "
                           "is an edit to the include line")
-    granted = ", ".join(f"{s}: {lv}" for s, lv in
-                        limit["permissions"].items()) or "none"
-    for scope, level in job["permissions"].items():
-        most = limit["permissions"].get(scope)
-        if most is None:
-            errors.append(f"{prefix}: permission {scope} is not in the "
-                          f"include line's limit (allowed: {granted}); "
-                          "widening it is an edit to the include line")
-        elif level == "write" and most == "read":
-            errors.append(f"{prefix}: permission {scope}: write is wider "
-                          f"than the include line's limit ({scope}: read); "
-                          "widening it is an edit to the include line")
     return errors
 
 
@@ -1019,6 +1058,8 @@ def validate_config(data, root, path=None):
     ConfigError with every error found. `path` is the config file, named in
     the errors of its include lines (default: CONFIG_PATH)."""
     errors = []
+    secrets = declared_secrets(data)
+    HIDDEN_NAMES.update(secrets)    # before an error quotes the config
     if not isinstance(data, dict):
         raise ConfigError(["config: the top level must be a JSON object"])
 
@@ -1052,9 +1093,13 @@ def validate_config(data, root, path=None):
         errors.append("config: max_parallel must be a positive integer")
         max_parallel = DEFAULT_MAX_PARALLEL
 
-    check_field = runner_adapter()["check_field"]
-    field_errors, runner_jobs = check_field("runner_jobs", data, "config", ())
-    errors.extend(field_errors)
+    runner_jobs = data.get("runner_jobs", DEFAULT_RUNNER_JOBS)
+    if runner_jobs not in RUNNER_JOBS:
+        errors.append("config: runner_jobs must be single (the jobs that "
+                      "declare no secret run on the machine that decides) or "
+                      "per-job (a machine for each job); default "
+                      f"{DEFAULT_RUNNER_JOBS}")
+        runner_jobs = DEFAULT_RUNNER_JOBS
 
     repository = data.get("repository")
     if "repository" in data and not (
@@ -1069,10 +1114,18 @@ def validate_config(data, root, path=None):
     if "host" in data and host not in ADAPTERS["host"].names():
         errors.append(f"config: {ADAPTERS['host'].no_such(host)}")
 
-    field_errors, runner = check_field("runner", data, "config", ())
-    errors.extend(field_errors)
-    field_errors, manual_role = check_field("manual_role", data, "config", ())
-    errors.extend(field_errors)
+    runner = data.get("runner")
+    labels = runner if isinstance(runner, list) else [runner]
+    if "runner" in data and not (is_str_list(labels) and labels and all(
+            map(RUNNER_LABEL_RE.fullmatch, labels))):
+        errors.append("config: runner must be a runner label (letters, "
+                      "digits, ., _ and -) or a non-empty array of them")
+
+    manual_role = data.get("manual_role", DEFAULT_MANUAL_ROLE)
+    if manual_role not in MANUAL_ROLES:
+        errors.append(f"config: manual_role must be one of "
+                      f"{', '.join(MANUAL_ROLES)} (the lowest role of whoever "
+                      f"starts a manual run; default {DEFAULT_MANUAL_ROLE})")
 
     includes = []
     if "include" in data:
@@ -1091,6 +1144,7 @@ def validate_config(data, root, path=None):
         raise ConfigError(errors)
     return {
         "jobs": jobs,
+        "secrets": secrets,
         "includes": includes,
         "needs_nothing": list(needs_nothing),
         "max_parallel": max_parallel,
@@ -1269,17 +1323,15 @@ def role_refusal(config, role, actor):
     job's manual workflow read for them, `role`) may not start it, or None. The
     config's `manual_role` is the lowest role allowed; an empty or unknown
     role is refused (fail closed)."""
-    _, required = runner_adapter()["check_field"]("manual_role", config,
-                                                  "config", ())
-    roles = runner_adapter()["words"]()["roles"]
+    required = config["manual_role"]
     who = _actor_label(actor)
     hint = (f'a manual run needs role {required} ("manual_role": '
             f'"{required}")')
     if not role:
         return f"the role of {who} could not be read; {hint}"
-    if role not in roles:
+    if role not in ROLES:
         return f"{who} has the unknown role {role!r}; {hint}"
-    if roles.index(role) < roles.index(required):
+    if ROLES.index(role) < ROLES.index(required):
         return f"{who} has role {role}; {hint}"
     return None
 
@@ -1796,22 +1848,22 @@ def names_by_job(secrets):
 
 
 def script_env(job_name, facts, changed_files_path, inputs=None,
-               secrets=()):
+               secrets=(), known=TOOL_SECRETS):
     """The inherited environment plus the CICD_ facts about the change and
     one CICD_INPUT_<NAME> per declared input.
 
     Inherited CICD_INPUT_ variables and the manual run's raw form values
     (CICD_MANUAL_FORM) are removed, so the declared inputs are the only
-    channel. Every name of DECLARABLE_SECRETS the job does not declare in
-    `secrets` is removed, on every trigger (open, merge, cron, manual) and so
+    channel. Every name of `known`, the secrets the config declares, that the
+    job does not declare in `secrets` is removed, on every trigger (open, merge, cron, manual) and so
     in a local check, and so is a declared one that is empty: a script sees
-    a documented secret if and only if its job declares it and it is set,
+    a declared secret if and only if its job declares it and it is set,
     never as an empty string it could mistake for a value. The runner's own
     token reaches scripts unchanged through the inherited environment.
     git-cicd itself never prints a secret's value.
     """
     dropped = {MANUAL_FORM_ENV}
-    dropped |= {n for n in DECLARABLE_SECRETS
+    dropped |= {n for n in known
                 if n not in secrets or not os.environ.get(n)}
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(INPUT_ENV_PREFIX) and k not in dropped}
@@ -1961,7 +2013,7 @@ def run_job(config, root, name, facts, setup=False, files=None):
     write_changed_files(changed_path, files or [])
     declared = job.get("secrets") or []
     env = script_env(name, facts, os.path.abspath(changed_path), inputs,
-                     declared)
+                     declared, config["secrets"])
     absent = absent_secrets(declared)
     for note in secret_notes(absent):
         print(f"==> git-cicd: job {name}: {note}", flush=True)
@@ -2457,7 +2509,8 @@ def job_rows(config, decision, results, root=None, repo=None):
                 row["seconds"] = r.get("seconds")
                 row["setup_skipped"] = bool(r.get("setup_skipped"))
                 absent = r.get("absent_secrets")
-                absent = ([n for n in absent if n in DECLARABLE_SECRETS]
+                absent = ([n for n in map(str, absent)
+                           if SECRET_NAME_RE.fullmatch(n)]
                           if isinstance(absent, list) else [])
                 row["notes"] = secret_notes(absent)
                 setups = [r[key] for key in SETUPS if r.get(key)]
@@ -3054,12 +3107,9 @@ def nothing_run_reason(decision):
 # the inputs and the token. How a run is asked for (the API, and how inputs
 # are sent) is the host adapter's `start`.
 
-# The one secret start uses (a git-cicd job's script holds it only when the
-# job declares it). Whether CICD_READ_TOKEN is set is looked at only to word
+# The one secret start uses is START_TOKEN_ENV (a git-cicd job's script holds it
+# only when the job declares it). Whether CICD_READ_TOKEN is set is looked at only to word
 # a failure; it is never used.
-START_TOKEN_ENV = "CICD_WRITE_TOKEN"
-
-
 def platform_token(name):
     """The value of the token in the environment variable `name`
     (CICD_WRITE_TOKEN for start, CICD_READ_TOKEN for reading the host), or "" when it is not set. git-cicd's own Python code reads the
@@ -3645,9 +3695,6 @@ def load_policy(path):
 # vocabulary's neutral form or why it is unknown. A facts file fetches a fact
 # and hands it over; it decides nothing.
 
-READ_TOKEN_ENV = "CICD_READ_TOKEN"
-
-
 @dataclass(frozen=True)
 class Unknown:
     """A fact that could not be read, and why."""
@@ -3703,12 +3750,6 @@ case "$1" in
 esac
 """
 
-
-# Variables that would point git at another repository than the temporary
-# one (set when git-cicd runs inside a git hook, say).
-GIT_PLACE = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
-             "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-             "GIT_NAMESPACE", "GIT_PREFIX", "GIT_ASKPASS")
 
 # Lines git adds to every failed fetch; dropped from the reason.
 GIT_BOILERPLATE = ("Please make sure you have the correct access rights",
@@ -4485,7 +4526,7 @@ def cmd_read_role(args, root):
     if reason:
         raise RunError(f"could not read the role of {_actor_label(actor)}: "
                        f"{reason}")
-    known = role in runner_adapter()["words"]()["roles"]
+    known = role in ROLES
     print(f"role of {_actor_label(actor)}: "
           + (role if known else "none that git-cicd knows"))
     runner_adapter()["output"]("role", role if known else "")
@@ -4514,8 +4555,8 @@ def cmd_check(args, root):
 # ── Reference documents ─────────────────────────────────────────────────────
 #
 # `git-cicd docs` writes what this file and its adapters say of themselves:
-# the --help of every command, RULES, OUTCOMES, NOTES, the result's fields and
-# each host's facts. `git-cicd jobs-doc` writes the jobs of one jobs file, and
+# the --help of every command, RULES, OUTCOMES, NOTES, the result's fields, the
+# runner's limits and each host's facts. `git-cicd jobs-doc` writes the jobs of one jobs file, and
 # `git-cicd requires-doc` the statements of one requirements file: the formats
 # are git-cicd's, so their renderers are too. A document is Markdown under two
 # lines of front matter, its name and description, for a site to take.
@@ -4617,9 +4658,18 @@ def facts_page(host):
                  "Permission the token needs"), rows))
 
 
+def limits_page():
+    """What the runner cannot write of a config, as its adapter says it."""
+    adapter = runner_adapter()
+    return ("git-cicd-runner-limits", "Limits of this runner",
+            f"What a config cannot ask on {adapter['words']()['platform']}.",
+            "`git-cicd validate` refuses a config that goes past one:\n\n"
+            + "".join(f"- {text}\n" for text in adapter["limits"]()))
+
+
 def cmd_docs(args, root):
     write_documents(args.directory, [
-        commands_page(), rules_page(), report_page(),
+        commands_page(), rules_page(), report_page(), limits_page(),
         *(facts_page(host) for host in ADAPTERS["facts"].names())])
     return 0
 
@@ -4661,9 +4711,6 @@ def _job_section(name, job):
         *([("Secrets it can do without locally",
             codes(job["secrets_optional_locally"], "none"))]
           if job.get("secrets_optional_locally") else []),
-        ("Permissions", codes([f"{scope}: {level}" for scope, level in
-                               (job.get("permissions") or {}).items()],
-                              "the trigger's default")),
         *(("Input", _job_input(key, declared))
           for key, declared in (job.get("inputs") or {}).items()),
         *([("Setup", md_code(job["setup"]))] if job.get("setup") else []),
@@ -4938,8 +4985,7 @@ def build_parser():
                         "again after the group")
 
     p = add("run-jobs", cmd_run_jobs,
-            "run every needed job that declares no secret and no permission "
-            "beyond its trigger's default, one after another, each with its "
+            "run every needed job that declares no secret, one after another, each with its "
             "own result; none when the config's runner_jobs is per-job, where "
             "each job runs in a runner job of its own")
     p.add_argument("--decisions", required=True, metavar="FILE",
@@ -5208,6 +5254,12 @@ def main(argv=None):
             if not getattr(args, "outside_repo", False):
                 raise
             root = None
+        # a command that reads no config hides what it declares too
+        try:
+            HIDDEN_NAMES.update(declared_secrets(common.read_config(
+                os.path.join(root or "", CONFIG_PATH))))
+        except (ConfigError, UsageError):
+            pass
         return args.func(args, root)
     except ConfigError as e:
         for line in e.errors:

@@ -10,7 +10,7 @@ Take them with an include line in `.vendored/configs/git-cicd.json`:
 ```json
 "include": [{
   "path": ".vendored/pkg/git-semver/jobs.json",
-  "jobs": {"check-version": {"secrets": ["CICD_WRITE_TOKEN"]}, "release": {}}
+  "jobs": {"check-version": {"secrets": ["CICD_WRITE_TOKEN"]}, "release": {"secrets": ["CICD_WRITE_TOKEN"]}}
 }]
 ```
 
@@ -22,8 +22,9 @@ and [regenerate the workflows](../../git-cicd/docs/config.md#regenerate).
   version is raised later, and with `--base <commit that passed>` after the raise, where the version is no higher than
   that commit's.
 - **To ask by hand**, name the target's commit: `git-semver check-bump --base origin/main --no-fix`.
-- `CICD_WRITE_TOKEN` need not be set on the runner: without it the job only checks.
+- `CICD_WRITE_TOKEN` need not be set on the runner for `check-version`: without it the job only checks.
 - **For another branch than `main`** give both `"branches"` in the line
   ([The limit](../../git-cicd/docs/include.md#the-limit)).
-- `release` needs no added permission: on a merge the workflow's own token may already write tags and releases.
+- `release` needs it, with Contents: read and write, to push the tags and make their pages: the run's own token [only
+  reads](../../git-cicd/docs/secrets.md#the-runs-own-token).
 - Their rows are `Check Version / git-semver:check-version` and `Release / git-semver:release` in every repository.

@@ -606,16 +606,14 @@ def test_github_output_none_needed(repo, tmp_path):
 
 
 def test_github_output_names_the_needed_jobs_of_their_own(repo, tmp_path):
-    """`own` lists the needed jobs that declare a secret or a permission
-    beyond the default, in config order; a job that holds nothing, and one
+    """`own` lists the needed jobs that declare a secret, in config
+    order; a job that holds nothing, and one
     that is not needed, is not in it."""
     repo.script("ci/t.sh")
     repo.config({"jobs": {
         "plain": {"on": ["open"], "branches": ["**"], "steps": ["ci/t.sh"]},
         "pkg": {"on": ["open"], "branches": ["**"], "steps": ["ci/t.sh"],
-                "permissions": {"packages": "read"}},
-        "same": {"on": ["open"], "branches": ["**"], "steps": ["ci/t.sh"],
-                 "permissions": {"contents": "read"}},
+                "secrets": ["PACKAGES_WRITE_TOKEN"]},
         "tok": {"on": ["open"], "branches": ["**"], "steps": ["ci/t.sh"],
                 "secrets": ["CICD_READ_TOKEN"]},
         "later": {"on": ["merge"], "branches": ["**"],
@@ -1086,7 +1084,7 @@ def test_manual_workflows_are_named_for_their_jobs_and_map_both_ways(repo):
         assert f"\nname: {json.dumps(row)}\n" in text
         assert f"decide --trigger=manual --job={key} " in text
         # each form is the job's own field, with no names of jobs appended
-        form = text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+        form = text.split("\non:\n", 1)[1].split("\n# Each", 1)[0]
         assert "      vendor:\n" in form and "job:" not in form
         assert '        description: ""\n' in form
     assert not (repo.path / ".github/workflows/git-cicd-manual-lint.yml"
