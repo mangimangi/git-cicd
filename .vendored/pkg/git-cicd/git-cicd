@@ -184,9 +184,11 @@ def default_title(name):
 # nothing of the core but what it is given. docs/platforms.md says how to add
 # one.
 
-# The interface: for each kind of adapter, what each function is given and
-# returns. A file that lacks one is refused, by the function's name. A runner's
-# or a facts file, which only this tool has, may have no other either.
+# The interface: for each kind of adapter, the names of its functions. What one
+# is given and returns is said here for a runner, and for a host and its facts in
+# the function's docstring, in the adapter's file. A file that lacks one is
+# refused, by the function's name. A runner's or a facts file, which only this
+# tool has, may have no other either.
 INTERFACE = {
     "runner": {
         "check_jobs":
@@ -241,64 +243,12 @@ INTERFACE = {
             "given a name and a value, hands it to the machine's later steps, "
             "when the runner asks",
     },
-    "host": {
-        "start":
-            "given the repository's path on the host, a job, the job's "
-            "manual_file, a branch, the inputs and a token (its variable's "
-            "name, its value), starts a manual run; returns (the address to "
-            "watch or None, None), or (None, why it did not start)",
-        "status":
-            "given whether the verdict passed (None: it is still to come), "
-            "its line and the failed jobs, returns (state, description) as "
-            "the host takes them",
-        "credentials":
-            "given a token's value, returns the user:password git sends",
-        "tokens":
-            "given nothing, returns the values of the tokens the host's own CI "
-            "and command line keep in the environment, to keep them out of "
-            "what is printed",
-        "read":
-            "given the repository's path on the host, what to read of it and "
-            "a token (name, value), returns (the answer, None), or (None, why "
-            "there is none)",
-        "set_status":
-            "given the repository's path, a commit, the status's name, state, "
-            "description and link, and a token, sets it; returns None, or why "
-            "it was not set",
-        "has_request":
-            "given the repository's path, a commit and a token, returns "
-            "(whether an open pull request has the commit as its head, None), "
-            "or (None, why that is unknown)",
-        "role":
-            "given the repository's path, a person and a token, returns "
-            "(their role there, None), or (None, why it is unknown); the role "
-            "is read, write or admin, and any other word is no role",
-        "own_names":
-            "given nothing, returns the names of the variables the host's "
-            "command line reads for itself, which no secret may have",
-        "request":
-            "given a method, a path of the host's API, a token's value and "
-            "what to send or None, returns (HTTP status, text), or (None, why "
-            "the host could not be reached); for the facts file",
-        "refusal":
-            "given the status and text of an answer that is no success, "
-            "returns (the host's message, the whole in words); for the facts "
-            "file",
-        "repository_path":
-            "given a repository's address, returns its path on the host, or "
-            "None when it names no repository; for the facts file",
-    },
-    "facts": {
-        "read_fact":
-            "given a repository's address, a fact of the workspace "
-            "vocabulary, its scope, a token (name, value) and a function "
-            "(pattern, name) -> bool, returns (the fact's value, None), or "
-            "(None, why it is unknown)",
-        "facts":
-            "given nothing, returns how read_fact reads the host, for a "
-            "reader: (what holds for every fact, {fact: (what is read and "
-            "how it maps, the permission the token needs)}), in Markdown",
-    },
+    "host": (
+        "start", "status", "credentials", "tokens", "read", "set_status",
+        "has_request", "role",
+        # for the facts file, as `access`
+        "request", "refusal", "repository_path"),
+    "facts": ("read_fact", "facts"),
 }
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -410,19 +360,14 @@ def _check_executable(root, path, where):
 
 def _check_secrets(secrets, where):
     """Errors of a list of secrets, of a job or of a limit, that is as the
-    schema has it: a name that a tool, the host or the machine gives a meaning.
-    Which those are, the code and the hosts' adapters know. (The runner's own
-    names are its adapter's to refuse.)"""
+    schema has it: a name that a tool or the machine gives a meaning. (The
+    runner's own names are its adapter's to refuse.)"""
     errors = []
-    hosts = {name for host in ADAPTERS["host"].usable()
-             for name in host["own_names"]()}
     for name in secrets:
         if name.startswith(TOOL_ENV_PREFIX) and name not in TOOL_SECRETS:
             why = (f"names that start with {TOOL_ENV_PREFIX} are the tools' "
                    f"own; of them only {' and '.join(TOOL_SECRETS)} are "
                    "secrets")
-        elif name in hosts:
-            why = "the host's command line reads this variable for itself"
         elif MACHINE_NAME_RE.fullmatch(name):
             why = "the machine's programs read this variable"
         else:
@@ -2837,7 +2782,6 @@ def start_run(root, job, repo=None, branch=None, inputs=None):
         raise StartError(f"{shown_url(repo)} names no host: start needs "
                          "the URL of a hosted repository "
                          "(https://<host>/<path> or <host>:<path>)")
-    host, path = location
     adapter, why = host_adapter(repo, root)
     if adapter is None:
         raise StartError(f"{why}, so git-cicd cannot start "
@@ -2846,15 +2790,15 @@ def start_run(root, job, repo=None, branch=None, inputs=None):
     if not token:
         raise StartError(f"no token: {START_TOKEN_ENV} is not set (a git-cicd "
                          "job holds it only when it declares the secret)")
-    where = f"{host}/{path}"
+    where = "/".join(location)
     try:
         if not branch:
             branch = default_branch(root, repo, this_repo, token,
                                     adapter["credentials"],
                                     bool(platform_token(READ_TOKEN_ENV)))
         watch, why = adapter["start"](
-            path, job, runner_adapter()["manual_file"](job), branch,
-            inputs or {}, (START_TOKEN_ENV, token))
+            repo, job, runner_adapter()["manual_file"](job), branch,
+            inputs or {}, token)
         if why is not None:
             raise StartError(why)
     except StartError as e:
@@ -4042,24 +3986,23 @@ class RunError(Exception):
 
 
 def current_run(root):
-    """(run, host adapter, the repository's path on the host, the run's
-    token as (name, value)) of the run this process is part of."""
+    """(run, host adapter, the repository's address, the run's token) of the
+    run this process is part of."""
     words = runner_adapter()["words"]()
     run = runner_adapter()["this_run"]()
     if run is None:
         raise RunError(f"this is not a run ({words['run']} say which)")
-    location = remote_location(run["repository"])
-    if location is None:
+    if remote_location(run["repository"]) is None:
         raise RunError(f"the run's repository {run['repository']} names no "
                        "host (expected https://<host>/<path>)")
     adapter, why = host_adapter(run["repository"], root)
     if adapter is None:
         raise RunError(why)
     name = words["token"]
-    token = (name, platform_token(name))
-    if not token[1]:
+    token = platform_token(name)
+    if not token:
         raise RunError(f"{name} is not set")
-    return run, adapter, location[1], token
+    return run, adapter, run["repository"], token
 
 
 def decided_heads(path):
@@ -4100,12 +4043,12 @@ def cmd_post_status(args, root):
     a Merge run that needs nothing never turns a failed one green."""
     if bool(args.head) == bool(args.decisions):
         raise UsageError("post-status needs --head SHA or --decisions FILE")
-    run, host, path, token = current_run(root)
+    run, host, address, token = current_run(root)
     failures = []
     for sha, state, description in statuses_to_post(args, host["status"],
                                                     run["job"]):
         owned, reason = (False, None) if args.trigger == "open" else \
-            host["has_request"](path, sha, token)
+            host["has_request"](address, sha, token)
         if owned:
             print(f"an open pull request has {sha} as its head: its Open run "
                   f"sets the {VERDICT_STATUS} status"
@@ -4114,7 +4057,8 @@ def cmd_post_status(args, root):
             continue
         description = hide(description)
         reason = reason or host["set_status"](
-            path, sha, VERDICT_STATUS, state, description, run["link"], token)
+            address, sha, VERDICT_STATUS, state, description, run["link"],
+            token)
         if reason:
             failures.append(f"{sha}: {reason}")
         else:
@@ -4127,10 +4071,11 @@ def cmd_post_status(args, root):
 
 def cmd_wait_turn(args, root):
     """Wait until no earlier run of the branch's queue is unfinished."""
-    run, host, path, token = current_run(root)
+    run, host, address, token = current_run(root)
     while True:
         earlier, reason = runner_adapter()["earlier_runs"](
-            run, args.branch, lambda what: host["read"](path, what, token))
+            run, args.branch,
+            lambda what: host["read"](address, what, token))
         if reason:
             raise RunError(f"could not read the earlier runs on "
                            f"{args.branch}: {reason}")
@@ -4148,8 +4093,8 @@ def cmd_read_role(args, root):
     actor = os.environ.get(MANUAL_ACTOR_ENV, "")
     if not actor:
         raise RunError(f"{MANUAL_ACTOR_ENV} is not set")
-    _, host, path, token = current_run(root)
-    role, reason = host["role"](path, actor, token)
+    _, host, address, token = current_run(root)
+    role, reason = host["role"](address, actor, token)
     if reason:
         raise RunError(f"could not read the role of {_actor_label(actor)}: "
                        f"{reason}")

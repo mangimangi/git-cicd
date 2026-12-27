@@ -105,19 +105,9 @@ class SemverError(Exception):
 # and calls only the functions below; what each is given and returns is in its
 # docstring there. An `address` is that of the repository's remote.
 
-HOST_NEEDS = {
-    "credentials": "the form of the token a bump is pushed with",
-    "tokens": "the host's own tokens: a release page can be made with one, and "
-              "both are kept out of what is printed",
-    "header_key": "the header a push's token replaces",
-    "identity": "who commits and tags when git has nobody configured",
-    "has_page": "whether a tag has its release page",
-    "make_page": "a tag's release page",
-}
-RUNNER_NEEDS = {
-    "in_run": "whether this process is part of a run",
-    "annotation": "a problem's line on the run's page",
-}
+HOST_NEEDS = ("credentials", "tokens", "header_key", "identity", "has_page",
+              "make_page")
+RUNNER_NEEDS = ("in_run", "annotation")
 HOSTS = common.Adapters("host", HOST_NEEDS, lambda text: hide(text))
 RUNNERS = common.Adapters("runner", RUNNER_NEEDS, lambda text: hide(text))
 
