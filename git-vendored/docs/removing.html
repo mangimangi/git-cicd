@@ -27,8 +27,8 @@
 <p>Either commits the removal on <code>chore/remove-my-tool</code>, pushes it, opens the pull request and prints its URL. A person
 merges it: auto-merge is never requested.</p>
 <p>It deletes the files the vendor's manifest lists, its files under <code>.vendored/manifests/</code> and its config. A file another
-vendor lists stays. With git-cicd installed the workflows are regenerated too; if that fails, because the config still
-takes the vendor's jobs, the pull request says so and the command fails.</p>
+vendor lists stays. What the other vendors generate, such as git-cicd its workflows, is written again; if that
+fails, because git-cicd's config still takes the vendor's jobs, the pull request says so and the command fails.</p>
 <p><code>--pr</code> refuses, with nothing changed, when:</p>
 <ul>
 <li>the vendor is not installed, or has no manifest (install it again first);</li>
@@ -40,7 +40,7 @@ takes the vendor's jobs, the pull request says so and the command fails.</p>
 <a href="protection.html#removals">vendor check</a> accepts a removal only there, and only a complete one.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-vendored 0.21.2</span></footer>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.22.0</span></footer>
 </div>
 </body>
 </html>

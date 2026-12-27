@@ -22,7 +22,7 @@
 <p class="crumb"><a href="../index.html">git- tools</a> / package</p>
 <h1>git-vendored</h1>
 <p class="sum">Installs, updates, removes and protects the vendored tools under .vendored/.</p>
-<div class="facts"><span class="pill solid" title="version">v0.21.2</span><span class="pill quiet" title="count">2 schemas</span><span class="pill quiet" title="count">4 references</span><span class="pill quiet" title="count">12 guides</span></div>
+<div class="facts"><span class="pill solid" title="version">v0.22.0</span><span class="pill quiet" title="count">2 schemas</span><span class="pill quiet" title="count">4 references</span><span class="pill quiet" title="count">12 guides</span></div>
 </div>
 <div class="cols">
 <aside class="toc" aria-label="On this page">
@@ -57,7 +57,7 @@
 <li><a href="#install-json.generates-2">Generated files</a></li>
 <li><a href="#install-json.pattern">A path pattern</a></li>
 </ul>
-<p>What git-vendored installs of a vendor. The vendor ships it, at its repository&#x27;s root or in its package&#x27;s directory. In every text of it `{vendor}` stands for the name the vendor is installed under.</p>
+<p>What git-vendored installs of a vendor. The vendor ships it, at its repository&#x27;s root or in its package&#x27;s directory. In every text of it `{vendor}` stands for the name the vendor is installed under, and `{workflows}` for the directory the runner keeps its workflows in, with a `/` at its end (`.github/workflows/` with GitHub Actions). With several runners an entry of a list that holds `{workflows}` stands for one entry for each; with none that git-vendored knows the vendor is refused.</p>
 <p>Any other key is refused.</p>
 <table class="fields">
 <thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
@@ -69,7 +69,7 @@
 </td></tr>
 <tr id="install-json.registry"><td><code class="name">registry</code></td><td><a href="#install-json.registry-2">registry</a></td><td></td><td><p>What an install puts in `.vendored/manifests/{vendor}.registry`, beside the repository and the package it was installed from. Every update replaces it.</p>
 </td></tr>
-<tr id="install-json.generates"><td><code class="name">generates</code></td><td><a href="#install-json.generates-2">generates</a></td><td></td><td><p>Files the vendor&#x27;s own program writes from the repository. They belong to the repository and are not in the list of installed files. The command runs in a copy of the repository without what git ignores, after the vendor&#x27;s files are copied. When it fails, or changes a file outside `paths`, nothing is installed.</p>
+<tr id="install-json.generates"><td><code class="name">generates</code></td><td><a href="#install-json.generates-2">generates</a></td><td></td><td><p>Files the vendor&#x27;s own program writes from the repository. They belong to the repository and are not in the list of installed files. The command runs in a copy of the repository without what git ignores, after the vendor&#x27;s files are copied. When it fails, or changes a file outside `paths` or one the repository had before the vendor, nothing is installed. It is run again after another vendor was installed, updated or removed.</p>
 </td></tr>
 </tbody>
 </table>
@@ -83,7 +83,7 @@
 <p>At least 1 character.</p>
 <p>For example <code>my-tool</code>, <code>../shared/lib.py</code>.</p>
 </td></tr>
-<tr id="install-json.file.to"><td><code class="name">to</code></td><td>string</td><td>required</td><td><p>Where it goes: a path from the root of the repository installed into. It is under `.vendored/pkg/{vendor}/`, or it matches `allowed` and is outside `.vendored/`.</p>
+<tr id="install-json.file.to"><td><code class="name">to</code></td><td>string</td><td>required</td><td><p>Where it goes: a path from the root of the repository installed into. It is under `.vendored/pkg/{vendor}/`, or it matches `allowed` and is outside `.vendored/`. There an install is refused when the repository has a file of that name which the vendor did not install.</p>
 <p>At least 1 character.</p>
 <p>For example <code>.vendored/pkg/{vendor}/my-tool</code>.</p>
 </td></tr>
@@ -116,19 +116,19 @@
 <tr id="install-json.registry-2.install_branch"><td><code class="name">install_branch</code></td><td>string</td><td><code>chore/install-{vendor}</code></td><td><p>The start of the names of the branches on which the vendor&#x27;s files may change.</p>
 <p>At least 1 character.</p>
 </td></tr>
-<tr id="install-json.registry-2.allowed"><td><code class="name">allowed</code></td><td>array of <a href="#install-json.pattern">pattern</a></td><td><code>[&quot;.vendored/configs/{vendor}.json&quot;]</code></td><td><p>Patterns of the files the repository may edit, its config among them.</p>
+<tr id="install-json.registry-2.allowed"><td><code class="name">allowed</code></td><td>array of <a href="#install-json.pattern">pattern</a></td><td><code>[&quot;.vendored/configs/{vendor}.json&quot;]</code></td><td><p>Patterns of the files the repository may edit, its config among them. Only what matches them may the vendor put outside `.vendored/`.</p>
 </td></tr>
 </tbody>
 </table>
 <h3 id="install-json.generates-2">Generated files</h3>
-<p>Files the vendor&#x27;s own program writes from the repository. They belong to the repository and are not in the list of installed files. The command runs in a copy of the repository without what git ignores, after the vendor&#x27;s files are copied. When it fails, or changes a file outside `paths`, nothing is installed.</p>
+<p>Files the vendor&#x27;s own program writes from the repository. They belong to the repository and are not in the list of installed files. The command runs in a copy of the repository without what git ignores, after the vendor&#x27;s files are copied. When it fails, or changes a file outside `paths` or one the repository had before the vendor, nothing is installed. It is run again after another vendor was installed, updated or removed.</p>
 <p>Any other key is refused.</p>
 <table class="fields">
 <thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
 <tbody>
 <tr id="install-json.generates-2.paths"><td><code class="name">paths</code></td><td>array of <a href="#install-json.pattern">pattern</a></td><td>required</td><td><p>Patterns of the files it may write or delete, each within `allowed`.</p>
 <p>At least 1 item.</p>
-<p>For example <code>[&quot;.vendored/configs/{vendor}.json&quot;]</code>.</p>
+<p>For example <code>[&quot;{workflows}{vendor}-*.yml&quot;]</code>.</p>
 </td></tr>
 <tr id="install-json.generates-2.command"><td><code class="name">command</code></td><td>array of string</td><td>required</td><td><p>The program, one of `files` with `executable`, and its arguments. It runs without a shell and sees no token in its environment.</p>
 <p>At least 1 item; each item: at least 1 character; each item: for example <code>.vendored/pkg/{vendor}/my-tool</code>.</p>
@@ -139,7 +139,7 @@
 <h3 id="install-json.pattern">A path pattern</h3>
 <p>A path from the repository&#x27;s root. `*` is any characters but `/`, `?` one of them, `**` any number of directories.</p>
 <p>At least 1 character.</p>
-<p>For example <code>.github/workflows/{vendor}-*.yml</code>.</p>
+<p>For example <code>{workflows}{vendor}-*.yml</code>.</p>
 <p>Type: string.</p>
 </section>
 <section class="file" id="reference">
@@ -171,7 +171,7 @@
 </div>
 </div>
 </main>
-<footer><span>Built by git-docs build</span><span>git-vendored 0.21.2</span></footer>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.22.0</span></footer>
 </div>
 </body>
 </html>

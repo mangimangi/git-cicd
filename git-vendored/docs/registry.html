@@ -27,6 +27,7 @@
   &quot;package&quot;: &quot;my-tool&quot;,
   &quot;install_branch&quot;: &quot;chore/install-my-tool&quot;,
   &quot;allowed&quot;: [&quot;.vendored/configs/my-tool.json&quot;],
+  &quot;generates&quot;: null,
   &quot;automerge&quot;: true
 }
 </code></pre>
@@ -57,7 +58,12 @@
 <tr>
 <td><code>allowed</code></td>
 <td>the vendor's</td>
-<td><a href="protection.html#path-patterns">patterns</a> of its files the repository may edit</td>
+<td><a href="protection.html#what-allowed-is-for">patterns</a> of what the repository may edit, and of where the vendor may write</td>
+</tr>
+<tr>
+<td><code>generates</code></td>
+<td>the vendor's</td>
+<td>the <a href="writing-a-vendor.html#files-the-tool-generates">files it generates</a> and the command, <code>null</code> for none</td>
 </tr>
 <tr>
 <td><code>private</code></td>
@@ -76,11 +82,11 @@ fields are replaced on every update by what the installed version ships, and the
 protected is not among them: it is <a href="protection.html#what-it-refuses">the files the vendor's manifest lists</a>.</p>
 <p><code>.vendored/configs/&lt;vendor&gt;.json</code> is something else: the vendor's own settings, which are yours. An update keeps your
 values.</p>
-<p>The vendor's fields are the <code>registry</code> of its <code>install.json</code> (<a href="writing-a-vendor.html">Writing a vendor</a>), but for <code>repo</code> and
-<code>package</code>, which are what the vendor was installed from.</p>
+<p>The vendor's fields are the <code>registry</code> and the <code>generates</code> of its <code>install.json</code> (<a href="writing-a-vendor.html">Writing a
+vendor</a>), but for <code>repo</code> and <code>package</code>, which are what the vendor was installed from.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-vendored 0.21.2</span></footer>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.22.0</span></footer>
 </div>
 </body>
 </html>

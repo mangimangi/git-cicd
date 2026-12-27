@@ -32,12 +32,12 @@
   &quot;config&quot;: {&quot;template&quot;: &quot;config.json&quot;, &quot;schema&quot;: &quot;config.schema&quot;}
 }
 </code></pre>
-<p>git-vendored copies the files, makes the config when the repository has none, and records what it installed. Nothing of
-the vendor is run, and it is handed no token. <a href="../index.html#install-json"><code>install.schema</code></a> is the reference of every
+<p>git-vendored copies the files, makes the config when the repository has none, and records what it installed. <a href="../index.html#install-json"><code>install.schema</code></a> is the reference of every
 field, also as a page of the <span>documentation site</span>.</p>
 <ul>
-<li><strong>A file that must be elsewhere</strong>, such as a GitHub workflow, needs a pattern in <code>registry.allowed</code> that matches it.
-  The repository may then edit it (<a href="protection.html">Protection</a>).</li>
+<li><strong>A file that must be elsewhere</strong>, such as a workflow, needs a pattern in <code>registry.allowed</code> that matches it
+  (<a href="protection.html#what-allowed-is-for">what <code>allowed</code> is for</a>). Give it a name no repository has already: an install
+  that would replace a file of the repository is refused.</li>
 <li><strong>Leave <code>registry</code> out</strong> when its defaults do: an install branch <code>chore/install-&lt;vendor&gt;</code>, and a repository that may
   edit the config alone. <a href="registry.html">The registry</a> says what each field does.</li>
 <li><strong>A tool reads its settings</strong> from <code>.vendored/configs/&lt;vendor&gt;.json</code>, and keeps its data outside <code>.vendored/</code>.</li>
@@ -112,13 +112,15 @@ no config with it: that is your tool's to do. It is refused when it is no JSON S
 <h2 id="files-the-tool-generates">Files the tool generates</h2>
 <p>A tool that writes files from the repository's own, as git-cicd writes workflows from its config, names them and the
 command that writes them:</p>
-<pre><code class="language-json">&quot;registry&quot;: {&quot;allowed&quot;: [&quot;.vendored/configs/my-tool.json&quot;, &quot;.github/workflows/my-tool-*.yml&quot;]},
+<pre><code class="language-json">&quot;registry&quot;: {&quot;allowed&quot;: [&quot;.vendored/configs/my-tool.json&quot;, &quot;{workflows}my-tool-*.yml&quot;]},
 &quot;generates&quot;: {
-  &quot;paths&quot;: [&quot;.github/workflows/my-tool-*.yml&quot;],
+  &quot;paths&quot;: [&quot;{workflows}my-tool-*.yml&quot;],
   &quot;command&quot;: [&quot;.vendored/pkg/my-tool/my-tool&quot;, &quot;generate&quot;]
 }
 </code></pre>
-<p>It is the one program of a vendor that an install runs:</p>
+<p><code>{workflows}</code> is the directory of the runner's workflows; <a href="../index.html#install-json"><code>install.schema</code></a> says what it
+stands for. git-vendored before 0.22.0 does not know it.</p>
+<p>The command is the one program of a vendor that an install runs:</p>
 <ul>
 <li>in a copy of the repository, after the vendor's files are copied: every file git does not ignore, git's list of the
   tracked files and the address of <code>origin</code>, but no history;</li>
@@ -127,13 +129,22 @@ command that writes them:</p>
 </ul>
 <p>The files it wrote are taken from the copy. When it fails, or changes a file outside <code>paths</code>, nothing is installed and
 the repository is as it was.</p>
+<p>It runs again, in the same way, after a run that installed, updated or removed another vendor, since what it generates
+may depend on that vendor's files. When that fails nothing it wrote is taken, the other vendor stays as the run left it,
+and the run fails.</p>
+<h2 id="what-installing-a-vendor-means">What installing a vendor means</h2>
+<p>Installing a vendor runs its code, with the rights of the user who runs the install: its <code>generates</code> command at the
+install and at later ones, its other programs when the repository's jobs call them. git-vendored guards the repository's
+files and the tokens, not the machine: the <code>generates</code> command is given a copy of the repository, from which nothing
+outside its <code>paths</code> is taken, and no token. It is no sandbox: a program that means harm reaches every file that user can.
+Install a vendor you would run.</p>
 <h2 id="jobs-for-git-cicd">Jobs for git-cicd</h2>
 <p>A vendor can ship jobs a repository takes into <a href="../../git-cicd/README.html">git-cicd</a> with an include line. Install them as
 <code>.vendored/pkg/&lt;vendor&gt;/jobs.json</code>, with the scripts they run beside it. <a href="../../git-cicd/docs/shipping-a-job.html">Shipping a
 job</a> has the rules.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-vendored 0.21.2</span></footer>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.22.0</span></footer>
 </div>
 </body>
 </html>

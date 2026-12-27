@@ -68,9 +68,9 @@ FILES
       with the files it names; the only program of a vendor that is run is
       the command of its `generates`, in a copy of the repository and
       without a token
-  .github/workflows/
-      regenerated with git-cicd generate when
-      .vendored/configs/git-cicd.json is there
+  &lt;files a vendor generates&gt;
+      the `paths` of each vendor's `generates`: written again by its command
+      when any vendor was installed, updated or removed
   release-labels.json
       the vendor's labels, read through git from its repository; a defect or
       eol label rules a version out
@@ -87,8 +87,8 @@ EXIT STATUS
 <pre><code class="language-text">usage: install docs [-h] DIRECTORY
 
 Write a document of git-vendored's commands, from the --help of each. It is
-Markdown, with a name and a description at its start, in the form git-docs
-takes. The same version gives the same bytes.
+Markdown, with a name and a description at its start. The same version gives
+the same bytes.
 
 positional arguments:
   DIRECTORY   where the document is written
@@ -111,8 +111,8 @@ EXIT STATUS
 
 Write a document of what FILE, a vendor's install.json, installs: its files,
 its config, its registry and what it generates. FILE is all it reads. The
-document is Markdown, in the form git-docs takes; the same input gives the
-same bytes.
+document is Markdown, with a name and a description at its start; the same
+input gives the same bytes.
 
 positional arguments:
   FILE        a vendor's install.json
@@ -206,9 +206,9 @@ FILES
   .vendored/manifests/&lt;vendor&gt;.*
       the vendor's manifests, removed; &lt;vendor&gt;.files names the files to
       delete (a file another vendor's manifest lists is kept)
-  .github/workflows/
-      regenerated with git-cicd generate when
-      .vendored/configs/git-cicd.json is there
+  &lt;files a vendor generates&gt;
+      the `paths` of each vendor's `generates`: written again by its command
+      when any vendor was installed, updated or removed
 
 EXIT STATUS
   0  removed, or aborted at the prompt
@@ -279,7 +279,7 @@ EXIT STATUS
 </code></pre>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-vendored 0.21.2</span></footer>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.22.0</span></footer>
 </div>
 </body>
 </html>

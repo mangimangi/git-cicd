@@ -36,9 +36,11 @@ python3 .vendored/install my-tool --version 2.0.0   # one, to a version
   version named with <code>--version</code> is installed as asked.</li>
 <li><strong>Files no longer shipped are deleted</strong>, if they are under <code>.vendored/</code> and no other vendor lists them. Configs are
   kept.</li>
-<li><strong>git-cicd's workflows are regenerated</strong> with the git-cicd installed now, when a vendor changed. If that fails, for
-  example because a job asks for a secret its include line does not allow, the vendors stay updated, the pull request
-  says what to do, and the run fails.</li>
+<li><strong>A file of yours is never replaced.</strong> A vendor that would is refused (<a href="protection.html#what-allowed-is-for">what <code>allowed</code> is
+  for</a>).</li>
+<li><strong>What vendors generate is written again</strong>, such as git-cicd's workflows, when a vendor changed, with the version
+  installed now. If that fails, for example because a job asks for a secret its include line does not allow, the vendors
+  stay updated, the pull request says what to do, and the run fails.</li>
 <li><strong>Other vendors go on</strong> when one is refused or cannot be read. The run then fails at the end, naming each.</li>
 </ul>
 <h2 id="the-pull-request">The pull request</h2>
@@ -57,7 +59,7 @@ description says which. Where the host does not allow auto-merge, the pull reque
 <p><code>GIT_VENDORED_HANDOVER</code> is not one to set: git-vendored sets it for the version that does the rest of the run.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-vendored 0.21.2</span></footer>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.22.0</span></footer>
 </div>
 </body>
 </html>

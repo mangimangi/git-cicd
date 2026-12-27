@@ -34,7 +34,8 @@ as its <code>vendor</code>.</p>
 <li>fetches the repository once at that tag, into a temporary directory;</li>
 <li>copies the files its <code>install.json</code> names, and makes its config when there is none;</li>
 <li>records the list of files, the version, the commit and <a href="registry.html">the registry</a> under <code>.vendored/manifests/</code>;</li>
-<li>runs <code>git-cicd generate</code> when the repository has git-cicd, since the vendor may ship jobs.</li>
+<li>writes again what the other vendors <a href="writing-a-vendor.html#files-the-tool-generates">generate</a>, such as git-cicd its
+   workflows, since the vendor may ship jobs.</li>
 </ol>
 <p>An install changes all it has to or nothing: when a step fails, the repository is as it was. No program of the vendor is
 run, except the command of its <a href="writing-a-vendor.html#files-the-tool-generates">generated files</a>, if it has any.</p>
@@ -62,7 +63,7 @@ naming both.</p>
 recorded, the install warns, naming both; <code>--force</code> installs the new commit.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-vendored 0.21.2</span></footer>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.22.0</span></footer>
 </div>
 </body>
 </html>
