@@ -37,10 +37,10 @@ positional arguments:
                   shell; exits 0 when it passed or is non-blocking (the report
                   gives the verdict), 1 when a blocking job failed or could
                   not run
-    run-jobs      run every needed job that declares no secret and no
-                  permission beyond its trigger's default, one after another,
-                  each with its own result; none when the config's runner_jobs
-                  is per-job, where each job runs in a runner job of its own
+    run-jobs      run every needed job that declares no secret, one after
+                  another, each with its own result; none when the config's
+                  runner_jobs is per-job, where each job runs in a runner job
+                  of its own
     generate      write .github/workflows/git-cicd-&lt;trigger&gt;.yml (open, merge,
                   cron) and git-cicd-manual-&lt;job&gt;.yml for each job that allows
                   manual runs from the config, and remove every git-cicd
@@ -210,10 +210,9 @@ EXIT STATUS
 <pre><code class="language-text">usage: git-cicd run-jobs [-h] [--config CONFIG] --decisions FILE --results DIR
                          [--setup] [--log-groups]
 
-run every needed job that declares no secret and no permission beyond its
-trigger's default, one after another, each with its own result; none when the
-config's runner_jobs is per-job, where each job runs in a runner job of its
-own
+run every needed job that declares no secret, one after another, each with its
+own result; none when the config's runner_jobs is per-job, where each job runs
+in a runner job of its own
 
 options:
   -h, --help        show this help message and exit
@@ -716,7 +715,7 @@ EXIT STATUS
 </code></pre>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-cicd 0.33.2</span></footer>
+<footer><span>Built by git-docs build</span><span>git-cicd 0.34.0</span></footer>
 </div>
 </body>
 </html>

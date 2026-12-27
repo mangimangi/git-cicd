@@ -74,9 +74,8 @@ SITE=&quot;$(mktemp -d)&quot;
 .vendored/pkg/git-docs/git-docs build --out &quot;$SITE&quot;
 rsync -a --delete &quot;$SITE/&quot; docs@docs.example.com:/srv/docs/
 </code></pre>
-<p>The credential of the upload is between you and the machine: git-cicd hands a job <a href="../../git-cicd/docs/secrets-and-permissions.html">its two
-secrets</a> and no other, so the machine of the job has it already, as a
-runner of your own can. Otherwise run the same script from a workflow you write yourself.</p>
+<p>The credential of the upload is a secret of your own that the job declares
+(<a href="../../git-cicd/docs/secrets.html">Secrets</a>), or one the machine has already, as a runner of your own can.</p>
 <h2 id="what-is-particular-to-a-host">What is particular to a host</h2>
 <p>Publishing is git: a commit pushed to a branch. Two things around it differ from host to host. They are in a file by the
 host's name, <code>hosts/github.com.py</code> beside the tool, which
@@ -113,7 +112,7 @@ host is an instance of a known platform, say so in <a href="../index.html#git-do
 is a path has no host: the site is pushed there as it is, without a token.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-docs 0.7.6</span></footer>
+<footer><span>Built by git-docs build</span><span>git-docs 0.7.7</span></footer>
 </div>
 </body>
 </html>

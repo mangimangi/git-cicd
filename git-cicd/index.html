@@ -22,15 +22,15 @@
 <p class="crumb"><a href="../index.html">git- tools</a> / package</p>
 <h1>git-cicd</h1>
 <p class="sum">Decides which of a repository&#x27;s jobs a change needs, runs them and reports one verdict.</p>
-<div class="facts"><span class="pill solid" title="version">v0.33.2</span><span class="pill quiet" title="count">3 schemas</span><span class="pill quiet" title="count">7 references</span><span class="pill quiet" title="count">17 guides</span></div>
+<div class="facts"><span class="pill solid" title="version">v0.34.0</span><span class="pill quiet" title="count">3 schemas</span><span class="pill quiet" title="count">8 references</span><span class="pill quiet" title="count">17 guides</span></div>
 </div>
 <div class="cols">
 <aside class="toc" aria-label="On this page">
 <ol>
-<li><a href="#git-cicd-json">git-cicd.json <span>40</span></a></li>
+<li><a href="#git-cicd-json">git-cicd.json <span>34</span></a></li>
 <li><a href="#git-cicd-workspace-json">git-cicd.workspace.json <span>90</span></a></li>
 <li><a href="#git-host-requires-json">git-host.requires.json <span>70</span></a></li>
-<li><a href="#reference">Reference <span>7</span></a></li>
+<li><a href="#reference">Reference <span>8</span></a></li>
 <li><a href="#guides">Guides <span>17</span></a></li>
 </ol>
 </aside>
@@ -41,7 +41,6 @@
 <li><a href="#git-cicd-json.job">A job</a></li>
 <li><a href="#git-cicd-json.include_line">An include line</a></li>
 <li><a href="#git-cicd-json.input">An input</a></li>
-<li><a href="#git-cicd-json.permissions">Permissions</a></li>
 <li><a href="#git-cicd-json.limit">The limit of a taken job</a></li>
 <li><a href="#git-cicd-json.job_name">A job&#x27;s name</a></li>
 <li><a href="#git-cicd-json.pattern">A pattern</a></li>
@@ -54,7 +53,6 @@
 <li><a href="#git-cicd-json.cron">A schedule</a></li>
 <li><a href="#git-cicd-json.input_name">An input&#x27;s name</a></li>
 <li><a href="#git-cicd-json.secret">A secret</a></li>
-<li><a href="#git-cicd-json.level">A permission&#x27;s level</a></li>
 </ul>
 <p>The jobs of a repository and how they run.</p>
 <p>Any other key is refused.</p>
@@ -70,7 +68,7 @@
 </td></tr>
 <tr id="git-cicd-json.runner_jobs"><td><code class="name">runner_jobs</code></td><td>string</td><td><code>single</code></td><td><p>How the jobs are spread over runner jobs, each a machine of its own. Changing it means running generate.</p>
 <ul class="values">
-<li><code>single</code>: Jobs that declare no secret and no added permission run one after another on the machine that decides; those that declare exactly the same share another.</li>
+<li><code>single</code>: Jobs that declare no secret run one after another on the machine that decides; those that declare exactly the same share another.</li>
 <li><code>per-job</code>: Every job has a machine of its own.</li>
 </ul>
 </td></tr>
@@ -79,14 +77,14 @@
 </td></tr>
 <tr id="git-cicd-json.repository"><td><code class="name">repository</code></td><td><a href="#git-cicd-json.source_name">source name</a></td><td></td><td><p>The repository&#x27;s name, as rows show it. Without it, the last path segment of origin&#x27;s URL, else the directory&#x27;s name. It cannot be . or .. and changing it means running generate.</p>
 </td></tr>
-<tr id="git-cicd-json.manual_role"><td><code class="name">manual_role</code></td><td>string</td><td><code>admin</code></td><td><p>The lowest role on the repository of a person who may start a manual run.</p>
+<tr id="git-cicd-json.manual_role"><td><code class="name">manual_role</code></td><td>string</td><td><code>admin</code></td><td><p>The lowest role on the repository of a person who may start a manual run. The words are git-cicd&#x27;s own: the host&#x27;s adapter says which of them a person has.</p>
 <ul class="values">
 <li><code>admin</code>: Only who administers the repository.</li>
 <li><code>write</code>: Anyone who can write to it.</li>
 </ul>
 </td></tr>
-<tr id="git-cicd-json.runner"><td><code class="name">runner</code></td><td><a href="#git-cicd-json.runner_label">runner label</a> or array of <a href="#git-cicd-json.runner_label">runner label</a></td><td><code>ubuntu-latest</code></td><td><p>The machine of every runner job, written as runs-on. Changing it means running generate.</p>
-<p>For example <code>[&quot;self-hosted&quot;, &quot;linux&quot;]</code>.</p>
+<tr id="git-cicd-json.runner"><td><code class="name">runner</code></td><td><a href="#git-cicd-json.runner_label">runner label</a> or array of <a href="#git-cicd-json.runner_label">runner label</a></td><td></td><td><p>The machine of every runner job: a label, which the runner&#x27;s adapter passes on as it is. Without it, the adapter&#x27;s own choice. Changing it means running generate.</p>
+<p>For example <code>[&quot;linux&quot;, &quot;large&quot;]</code>.</p>
 <ul class="values">
 <li>array of <a href="#git-cicd-json.runner_label">runner label</a>: A machine that has all of these labels. At least 1 item.</li>
 </ul>
@@ -108,7 +106,7 @@
 <tr id="git-cicd-json.job.on"><td><code class="name">on</code></td><td>array of <a href="#git-cicd-json.trigger">trigger</a></td><td><code>[]</code></td><td><p>What starts the job. None means by hand only, so a job without any is refused when manual is false: nothing could start it, a local check included.</p>
 <p>No two the same.</p>
 </td></tr>
-<tr id="git-cicd-json.job.branches"><td><code class="name">branches</code></td><td>array of <a href="#git-cicd-json.pattern">pattern</a></td><td>required</td><td><p>The target branches the job runs for. With cron in on, literal names only; with open or merge, no ${{ and no control character.</p>
+<tr id="git-cicd-json.job.branches"><td><code class="name">branches</code></td><td>array of <a href="#git-cicd-json.pattern">pattern</a></td><td>required</td><td><p>The target branches the job runs for. With cron in on, literal names only.</p>
 <p>At least 1 item; each item: at least 1 character.</p>
 </td></tr>
 <tr id="git-cicd-json.job.paths"><td><code class="name">paths</code></td><td>array of <a href="#git-cicd-json.pattern">pattern</a></td><td></td><td><p>The files that affect the job. Without it, any change outside needs_nothing does.</p>
@@ -125,7 +123,7 @@
 </td></tr>
 <tr id="git-cicd-json.job.blocking"><td><code class="name">blocking</code></td><td>boolean</td><td><code>true</code></td><td><p>Whether its failure fails the verdict. A failure that does not is still reported.</p>
 </td></tr>
-<tr id="git-cicd-json.job.inputs"><td><code class="name">inputs</code></td><td>object: <a href="#git-cicd-json.input_name">input name</a> → <a href="#git-cicd-json.input">input</a></td><td><code>{}</code></td><td><p>What a manual run takes, by input name. At most 25 on a job that allows manual runs, which is GitHub&#x27;s limit.</p>
+<tr id="git-cicd-json.job.inputs"><td><code class="name">inputs</code></td><td>object: <a href="#git-cicd-json.input_name">input name</a> → <a href="#git-cicd-json.input">input</a></td><td><code>{}</code></td><td><p>What a manual run takes, by input name.</p>
 </td></tr>
 <tr id="git-cicd-json.job.secrets"><td><code class="name">secrets</code></td><td>array of <a href="#git-cicd-json.secret">secret</a></td><td><code>[]</code></td><td><p>The secrets its scripts receive, as environment variables. An undeclared one is removed.</p>
 <p>No two the same.</p>
@@ -134,8 +132,6 @@
 <p>No two the same.</p>
 </td></tr>
 <tr id="git-cicd-json.job.local"><td><code class="name">local</code></td><td>boolean</td><td><code>true</code></td><td><p>Whether a local check may run the job. false: it is the runner&#x27;s, and check never runs it.</p>
-</td></tr>
-<tr id="git-cicd-json.job.permissions"><td><code class="name">permissions</code></td><td><a href="#git-cicd-json.permissions">permissions</a></td><td><code>{}</code></td><td><p>What the workflow&#x27;s own token may do beyond the trigger&#x27;s default. No write with open in on.</p>
 </td></tr>
 </tbody>
 </table>
@@ -155,7 +151,7 @@
 </tbody>
 </table>
 <h3 id="git-cicd-json.input">An input</h3>
-<p>One value of a manual run. Every value is a string. On a job that allows manual runs no text of it may hold ${{, which GitHub would evaluate.</p>
+<p>One value of a manual run. Every value is a string.</p>
 <p>Any other key is refused.</p>
 <table class="fields">
 <thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
@@ -174,22 +170,6 @@
 </td></tr>
 </tbody>
 </table>
-<h3 id="git-cicd-json.permissions">Permissions</h3>
-<p>Permissions of the workflow&#x27;s own token, in GitHub&#x27;s words. The higher of this and the trigger&#x27;s default holds.</p>
-<p>Any other key is refused.</p>
-<table class="fields">
-<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
-<tbody>
-<tr id="git-cicd-json.permissions.contents"><td><code class="name">contents</code></td><td><a href="#git-cicd-json.level">level</a></td><td></td><td><p>The repository&#x27;s files, tags and releases.</p>
-</td></tr>
-<tr id="git-cicd-json.permissions.pull-requests"><td><code class="name">pull-requests</code></td><td><a href="#git-cicd-json.level">level</a></td><td></td><td><p>Its pull requests.</p>
-</td></tr>
-<tr id="git-cicd-json.permissions.issues"><td><code class="name">issues</code></td><td><a href="#git-cicd-json.level">level</a></td><td></td><td><p>Its issues.</p>
-</td></tr>
-<tr id="git-cicd-json.permissions.packages"><td><code class="name">packages</code></td><td><a href="#git-cicd-json.level">level</a></td><td></td><td><p>Its packages and container images.</p>
-</td></tr>
-</tbody>
-</table>
 <h3 id="git-cicd-json.limit">The limit of a taken job</h3>
 <p>The most a taken job may ask for, and optionally when it runs and what this repository sets up for it. A job that asks for more is refused.</p>
 <p>Any other key is refused.</p>
@@ -198,8 +178,6 @@
 <tbody>
 <tr id="git-cicd-json.limit.secrets"><td><code class="name">secrets</code></td><td>array of <a href="#git-cicd-json.secret">secret</a></td><td><code>[]</code></td><td><p>The secrets the job may declare.</p>
 <p>No two the same.</p>
-</td></tr>
-<tr id="git-cicd-json.limit.permissions"><td><code class="name">permissions</code></td><td><a href="#git-cicd-json.permissions">permissions</a></td><td><code>{}</code></td><td><p>The permissions it may declare, each at most at this level.</p>
 </td></tr>
 <tr id="git-cicd-json.limit.on"><td><code class="name">on</code></td><td>array of <a href="#git-cicd-json.trigger">trigger</a></td><td></td><td><p>Its triggers, in place of the file&#x27;s. Empty leaves it by hand only. Without cron the file&#x27;s schedule goes too.</p>
 <p>No two the same.</p>
@@ -212,7 +190,7 @@
 <tr id="git-cicd-json.limit.paths"><td><code class="name">paths</code></td><td>array of <a href="#git-cicd-json.pattern">pattern</a></td><td></td><td><p>The files that affect it, in place of the file&#x27;s.</p>
 <p>At least 1 item; each item: at least 1 character.</p>
 </td></tr>
-<tr id="git-cicd-json.limit.setup"><td><code class="name">setup</code></td><td><a href="#git-cicd-json.script">script</a></td><td></td><td><p>A setup script of this repository, run after the job&#x27;s own setup and before its steps, with the same environment. It is tracked by git. A change to it makes the job needed. It widens nothing: the job&#x27;s secrets and permissions stay within the limit.</p>
+<tr id="git-cicd-json.limit.setup"><td><code class="name">setup</code></td><td><a href="#git-cicd-json.script">script</a></td><td></td><td><p>A setup script of this repository, run after the job&#x27;s own setup and before its steps, with the same environment. It is tracked by git. A change to it makes the job needed. It widens nothing: the job&#x27;s secrets stay within the limit.</p>
 </td></tr>
 </tbody>
 </table>
@@ -230,10 +208,10 @@
 <p>Type: string.</p>
 <h3 id="git-cicd-json.runner_label">A runner label</h3>
 <p>Matches <code>^[A-Za-z0-9._-]+$</code>.</p>
-<p>For example <code>ubuntu-latest</code>.</p>
+<p>For example <code>linux</code>.</p>
 <p>Type: string.</p>
 <h3 id="git-cicd-json.shown_text">A display name</h3>
-<p>One line of printable characters that is not blank. No ${{ in the name of a job that a workflow is written for.</p>
+<p>One line of printable characters that is not blank.</p>
 <p>Matches <code>\S</code>.</p>
 <p>For example <code>Unit Tests</code>.</p>
 <p>Type: string.</p>
@@ -268,16 +246,9 @@
 <p>For example <code>channel</code>.</p>
 <p>Type: string.</p>
 <h3 id="git-cicd-json.secret">A secret</h3>
-<ul class="values">
-<li><code>CICD_WRITE_TOKEN</code>: Proposes changes: pushes branches, opens pull requests, writes workflow files.</li>
-<li><code>CICD_READ_TOKEN</code>: Only reads: private repositories, and the host.</li>
-</ul>
-<p>Type: string.</p>
-<h3 id="git-cicd-json.level">A permission&#x27;s level</h3>
-<ul class="values">
-<li><code>read</code></li>
-<li><code>write</code></li>
-</ul>
+<p>The name of a secret of the repository, and of the variable a script finds it in: an environment variable&#x27;s name in capitals, of the repository&#x27;s own choice. Two are what the tools themselves use: CICD_WRITE_TOKEN proposes changes (pushes branches and tags, opens pull requests, writes workflow files), and CICD_READ_TOKEN only reads private repositories and the host. Every other name that starts with CICD_ is refused, and so is one that the host, the runner or the machine&#x27;s programs read for themselves, such as PATH.</p>
+<p>Matches <code>^[A-Z][A-Z0-9_]*$</code>.</p>
+<p>For example <code>CICD_WRITE_TOKEN</code>, <code>CICD_READ_TOKEN</code>, <code>PACKAGES_WRITE_TOKEN</code>.</p>
 <p>Type: string.</p>
 </section>
 <section class="file" id="git-cicd-workspace-json">
@@ -1107,6 +1078,7 @@
 <li><a href="git-cicd-facts-github-com.html">The facts read from github.com</a><span>What git-cicd workspace check reads of each fact, and the permission its token needs.</span></li>
 <li><a href="git-cicd-report.html">Outcomes and notes of a report</a><span>What a report says of a job, every note it can carry, and the result as JSON.</span></li>
 <li><a href="git-cicd-rules.html">The rules that decide a job</a><span>Which jobs a run needs, in the order git-cicd asks.</span></li>
+<li><a href="git-cicd-runner-limits.html">Limits of this runner</a><span>What a config cannot ask on GitHub.</span></li>
 <li><a href="git-cicd-install.html">What git-cicd installs</a><span>Its files, config, registry and generated files.</span></li>
 <li><a href="git-cicd-jobs.html">The jobs of git-cicd</a><span>Each job&#x27;s triggers, branches, paths, secrets and steps.</span></li>
 <li><a href="git-cicd-requires.html">What git-cicd requires of the host</a><span>Each setting of the host it relies on, and why.</span></li>
@@ -1118,7 +1090,7 @@
 <li><a href="README.html">README.md</a></li>
 <li><a href="docs/getting-started.html">docs/getting-started.md</a></li>
 <li><a href="docs/config.html">docs/config.md</a></li>
-<li><a href="docs/secrets-and-permissions.html">docs/secrets-and-permissions.md</a></li>
+<li><a href="docs/secrets.html">docs/secrets.md</a></li>
 <li><a href="docs/inputs.html">docs/inputs.md</a></li>
 <li><a href="docs/include.html">docs/include.md</a></li>
 <li><a href="docs/shipping-a-job.html">docs/shipping-a-job.md</a></li>
@@ -1137,7 +1109,7 @@
 </div>
 </div>
 </main>
-<footer><span>Built by git-docs build</span><span>git-cicd 0.33.2</span></footer>
+<footer><span>Built by git-docs build</span><span>git-cicd 0.34.0</span></footer>
 </div>
 </body>
 </html>

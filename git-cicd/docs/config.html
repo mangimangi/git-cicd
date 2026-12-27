@@ -46,8 +46,11 @@ workflows do not match the config, and CI cannot write them itself.</p>
 allowed values and meaning, a <a href="../index.html#git-cicd-json.job">job's</a> among them. The
 <span>documentation site</span> shows it as tables, on git-cicd's page.</p>
 <p>What a schema does not say is on these pages: <a href="when-a-job-runs.html">when a job runs</a>,
-<a href="include.html">taking jobs from a file</a>, <a href="inputs.html">inputs</a>, <a href="secrets-and-permissions.html">secrets and permissions</a>,
+<a href="include.html">taking jobs from a file</a>, <a href="inputs.html">inputs</a>, <a href="secrets.html">secrets</a>,
 <a href="workflows.html#runner-jobs">runner jobs</a>, <a href="start.html#who-may-start-one">who may start a job</a>.</p>
+<p><strong>Limits of this runner.</strong> What the runner in use cannot write, though the schema allows it, is <code>validate</code>'s to refuse and
+the runner adapter's to say: <code>git-cicd docs</code> prints it as <code>git-cicd-runner-limits.md</code>, also a page of the documentation
+site.</p>
 <h2 id="files-that-need-no-job">Files that need no job</h2>
 <p>A pattern of <code>needs_nothing</code> must not match a file that a job's <code>paths</code> match. <code>git-cicd validate</code> refuses a config where
 a tracked file (<code>git ls-files</code>) matches both, with one error for each such job that names the patterns and the files. A job
@@ -66,7 +69,7 @@ or a step is a file git does not track, which a run would not have: <code>git ad
 <p>Jobs have no order between them: if order matters, it is steps in one job.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-cicd 0.33.2</span></footer>
+<footer><span>Built by git-docs build</span><span>git-cicd 0.34.0</span></footer>
 </div>
 </body>
 </html>

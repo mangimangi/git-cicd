@@ -25,7 +25,7 @@
 own config. This page is for who takes a job; <a href="shipping-a-job.html">Shipping a job</a> is for who writes one.</p>
 <pre><code class="language-json">&quot;include&quot;: [{
   &quot;path&quot;: &quot;.vendored/pkg/git-semver/jobs.json&quot;,
-  &quot;jobs&quot;: {&quot;check-version&quot;: {&quot;secrets&quot;: [&quot;CICD_WRITE_TOKEN&quot;]}, &quot;release&quot;: {}}
+  &quot;jobs&quot;: {&quot;check-version&quot;: {&quot;secrets&quot;: [&quot;CICD_WRITE_TOKEN&quot;]}, &quot;release&quot;: {&quot;secrets&quot;: [&quot;CICD_WRITE_TOKEN&quot;]}}
 }]
 </code></pre>
 <p>The fields of <a href="../index.html#git-cicd-json.include_line">a line</a> and of
@@ -51,16 +51,15 @@ check of <a href="../index.html#git-cicd-json.job">a job</a> applies to it.</p>
 read <code>&lt;name&gt; / &lt;source&gt;:&lt;job&gt;</code> in every repository, as <code>Check Version / git-semver:check-version</code>. Without it they show
 the repository's name. <code>--job</code>, artifacts and results use the job's name either way.</p>
 <h2 id="the-limit">The limit</h2>
-<p>Each job a line takes has a <a href="../index.html#git-cicd-json.limit">limit</a>. <code>{}</code> allows no secret and no added
-permission, and leaves the job's triggers, schedule, branches and paths as the file has them.</p>
+<p>Each job a line takes has a <a href="../index.html#git-cicd-json.limit">limit</a>. <code>{}</code> allows no secret, and leaves the job's triggers, schedule, branches and paths as the file has them.</p>
 <ul>
 <li><strong>An update cannot widen anything.</strong> A job that asks for more than its limit makes the config invalid, with the
-  secret or permission named; widening the limit is an edit to the repository's own config.</li>
+  secret named; widening the limit is an edit to the repository's own config.</li>
 <li><strong>A limit cannot change</strong> a job's <code>steps</code>, <code>setup</code>, <code>inputs</code>, <code>name</code> or <code>local</code>. A repository that needs other steps
   declares its own job, with the shipped script as a step.</li>
 <li><strong><code>setup</code> in a limit adds a script of your repository</strong>, run after the job's own setup and before its steps, in the same
   environment. It is for what the job needs only here, such as a tool its step calls. It widens nothing the limit
-  guards: the script is yours, not the file's, and the job's secrets and permissions stay as limited. No workflow
+  guards: the script is yours, not the file's, and the job's secrets stay as limited. No workflow
   changes with it, so there is nothing to regenerate.</li>
 <li><code>"on": []</code> is refused on a job with <code>"manual": false</code>, which could then never run.</li>
 </ul>
@@ -102,7 +101,7 @@ secrets, inputs and steps. The <span>documentation site</span> has one for each 
 packages.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-cicd 0.33.2</span></footer>
+<footer><span>Built by git-docs build</span><span>git-cicd 0.34.0</span></footer>
 </div>
 </body>
 </html>

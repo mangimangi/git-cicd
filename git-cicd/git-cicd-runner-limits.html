@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Limits of this runner - git- tools</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../index.html">git<span class="dash">-</span> tools</a>
+<nav aria-label="Packages">
+<a href="index.html" aria-current="page">git-cicd</a>
+<a href="../git-vendored/index.html">git-vendored</a>
+<a href="../git-semver/index.html">git-semver</a>
+<a href="../git-docs/index.html">git-docs</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../index.html">git- tools</a> / <a href="index.html">git-cicd</a> / Limits of this runner</p>
+<p class="sum">What a config cannot ask on GitHub.</p>
+<h1 id="limits-of-this-runner">Limits of this runner</h1>
+<p><code>git-cicd validate</code> refuses a config that goes past one:</p>
+<ul>
+<li>The <code>branches</code> of a job on <code>open</code> or <code>merge</code> hold no <code>${{</code> and no control character: they are written into the workflow's trigger.</li>
+<li>The <code>name</code> of a job that can be started by hand, or that has a runner job of its own, holds no <code>${{</code>, which GitHub would evaluate.</li>
+<li>A job that can be started by hand has at most 25 <code>inputs</code>, and no description, default or choice of one holds <code>${{</code>: they are the form of its workflow.</li>
+<li>No secret is named <code>CI</code>, <code>GITHUB_...</code>, <code>RUNNER_...</code> or <code>ACTIONS_...</code>, which GitHub sets itself, or <code>BASE</code>, <code>BRANCH</code>, <code>HEAD_SHA</code>, <code>SOURCE</code> or <code>TARGET</code>, which the step that runs a job sets.</li>
+<li>No two groups of jobs get the same runner job: its id is <code>run-</code> and the names of its jobs joined by <code>-</code>, so <code>a-b</code> beside <code>a</code> and <code>b</code> that share one is refused.</li>
+</ul>
+</article>
+</main>
+<footer><span>Built by git-docs build</span><span>git-cicd 0.34.0</span></footer>
+</div>
+</body>
+</html>

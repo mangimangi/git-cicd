@@ -96,12 +96,12 @@ on. A failing setup is reported as <em>could not run</em>, apart from a failed s
 <td>one per <a href="inputs.html">declared input</a></td>
 </tr>
 <tr>
-<td><code>CICD_READ_TOKEN</code>, <code>CICD_WRITE_TOKEN</code></td>
-<td>only when the job <a href="secrets-and-permissions.html">declares it</a> and it is set</td>
+<td>each secret, by its name</td>
+<td>only when the job <a href="secrets.html">declares it</a> and it is set</td>
 </tr>
 <tr>
 <td><code>GITHUB_TOKEN</code></td>
-<td>the workflow's own token, passed through</td>
+<td>the <a href="secrets.html#the-runs-own-token">run's own token</a>, passed through</td>
 </tr>
 </tbody>
 </table>
@@ -112,11 +112,11 @@ on. A failing setup is reported as <em>could not run</em>, apart from a failed s
 <li>Branch names, commits, changed files and input values reach a script only as environment variables or a file.</li>
 <li>The generated workflows follow the same rule: such a value is an <code>env:</code> entry, never <code>${{ }}</code> inside <code>run:</code>.</li>
 <li>What a form shows from the config (names, descriptions, choices) is written as JSON strings under
-  <code>workflow_dispatch</code>, and <code>${{</code> in it is refused.</li>
+  <code>workflow_dispatch</code>.</li>
 </ul>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-cicd 0.33.2</span></footer>
+<footer><span>Built by git-docs build</span><span>git-cicd 0.34.0</span></footer>
 </div>
 </body>
 </html>

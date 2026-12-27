@@ -46,19 +46,19 @@ interface; a test of each package fails when a host or a runner is named in one 
 <td>the API: starting a run, reading settings</td>
 </tr>
 <tr>
-<td>the limits its syntax puts on a config</td>
+<td>the limits its syntax puts on a config, and their description</td>
 <td>the commit status: its states, and 140 characters of text</td>
 </tr>
 <tr>
 <td>which jobs share a machine</td>
-<td>what a run asks: open pull requests of a commit, a person's role; the user name a token goes with in git over https</td>
+<td>what a run asks: open pull requests of a commit, a person's role, in git-cicd's words; the variables its command line reads, which no secret may be named; the user name a token goes with in git over https</td>
 </tr>
 <tr>
 <td>a step's outputs, the run's summary page, log groups, which run this is and which runs are before it</td>
 <td>the form of a repository's address</td>
 </tr>
 <tr>
-<td>the name of its own token, kept out of reports</td>
+<td>its own token: the name, kept out of reports, and what it may do</td>
 <td>the facts file: how each fact of a host is read, and the permission a token needs for it: the docstrings of its readers and one table, which <code>git-cicd docs</code> prints. It has no client of its own, and asks through the host's adapter</td>
 </tr>
 </tbody>
@@ -108,41 +108,14 @@ install and carries a run through them.</p>
 that ask the host with the run's own token: <code>post-status</code> (the verdict's status), <code>wait-turn</code> (the queue) and <code>read-role</code>
 (who started a manual run). They also pass a manual run's form (<code>CICD_MANUAL_FORM</code>) and who started it (<code>CICD_ACTOR</code>,
 <code>CICD_ACTOR_ROLE</code>).</p>
-<h2 id="config-words-that-are-the-runners">Config words that are the runner's</h2>
-<table>
-<thead>
-<tr>
-<td>Field</td>
-<td>What GitHub Actions decides about it</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><a href="secrets-and-permissions.html"><code>permissions</code></a></td>
-<td>the scopes, the levels, and each trigger's default</td>
-</tr>
-<tr>
-<td><a href="workflows.html#the-runner"><code>runner</code></a></td>
-<td>the machine labels, and their default</td>
-</tr>
-<tr>
-<td><a href="start.html#who-may-start-one"><code>manual_role</code></a></td>
-<td>the roles</td>
-</tr>
-<tr>
-<td><a href="workflows.html#runner-jobs"><code>runner_jobs</code></a></td>
-<td>how jobs are spread over runner jobs</td>
-</tr>
-<tr>
-<td><a href="workflows.html#branch-filters"><code>branches</code></a></td>
-<td>the patterns its branch filter cannot take</td>
-</tr>
-<tr>
-<td><a href="inputs.html"><code>inputs</code></a></td>
-<td>how many its form takes, and what it cannot show</td>
-</tr>
-</tbody>
-</table>
+<h2 id="what-a-config-says-of-a-runner">What a config says of a runner</h2>
+<p>The schema says what a job needs, in words that hold on any runner; the adapter owns what its runner cannot express. So the
+tool checks a config's form, and asks the adapter (<code>check_jobs</code>) for the errors of what it cannot write or run. The
+adapter describes these limits itself (<code>limits</code>), and <code>git-cicd docs</code> prints them. Two settings reach it as they are:</p>
+<ul>
+<li><a href="workflows.html#the-runner"><code>runner</code></a>: a label, whose default is the adapter's own.</li>
+<li><a href="workflows.html#runner-jobs"><code>runner_jobs</code></a>: the adapter says which jobs share a machine.</li>
+</ul>
 <h2 id="what-the-generated-workflows-depend-on">What the generated workflows depend on</h2>
 <p>A runner's machine needs <span>Python and git</span>. The rest is in the workflow templates:</p>
 <table>
@@ -205,7 +178,7 @@ that ask the host with the run's own token: <code>post-status</code> (the verdic
 </ul>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-cicd 0.33.2</span></footer>
+<footer><span>Built by git-docs build</span><span>git-cicd 0.34.0</span></footer>
 </div>
 </body>
 </html>

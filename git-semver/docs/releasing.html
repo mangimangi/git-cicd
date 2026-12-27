@@ -68,8 +68,8 @@ shell, <code>CICD_TRIGGER=manual git-semver release</code> releases the current 
 <h2 id="the-release-page">The release page</h2>
 <p>Tagging is git and works with any host. What is particular to one is in a file by its name, <code>hosts/github.com.py</code> beside
 the tool (<a href="../../git-cicd/docs/platforms.html#adding-a-runner-or-a-host">how a host is added</a>). The page is the host's: it is made once every tag is pushed, with GitHub's
-command line <code>gh</code> and the workflow's own token, <code>GITHUB_TOKEN</code>. In a shell <code>GH_TOKEN</code> goes before it, and without either
-<code>gh</code> uses its own login.</p>
+command line <code>gh</code>. The tags are pushed and the pages made with <code>CICD_WRITE_TOKEN</code>, which the job declares. Where it is not
+set, as in a shell, git pushes with its own credentials, and <code>gh</code> has <code>GH_TOKEN</code>, else <code>GITHUB_TOKEN</code>, else its own login.</p>
 <table>
 <thead>
 <tr>
@@ -88,7 +88,7 @@ command line <code>gh</code> and the workflow's own token, <code>GITHUB_TOKEN</c
 </tr>
 <tr>
 <td><code>origin</code>'s host has no such file</td>
-<td>refused before the first tag, naming the file. Turn the page off, or, for an instance of GitHub, say so in <a href="../index.html#git-semver-json.host"><code>host</code></a></td>
+<td>refused before the first tag, naming the file. Turn the page off and leave <code>CICD_WRITE_TOKEN</code> unset, whose form nobody knows there, or, for an instance of GitHub, say so in <a href="../index.html#git-semver-json.host"><code>host</code></a></td>
 </tr>
 <tr>
 <td><code>origin</code> is a path, so it has no host</td>
@@ -124,7 +124,7 @@ read or change files work as usual.</p>
 <a href="../../git-cicd/docs/workspace.html"><code>git-cicd workspace check</code></a>.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-semver 0.18.4</span></footer>
+<footer><span>Built by git-docs build</span><span>git-semver 0.19.0</span></footer>
 </div>
 </body>
 </html>

@@ -66,7 +66,7 @@ when one is missing, differs or is left over. Every run does this, so a stale wo
 <p>Which jobs a change needs is decided when a workflow runs, so most of the config never reaches the files. What does:</p>
 <ul>
 <li>the schedules, and the branches the Open and Merge workflows start for;</li>
-<li>the runner jobs: which jobs have one, their rows, secrets and permissions;</li>
+<li>the runner jobs: which jobs have one, their rows and secrets;</li>
 <li>the name and form of each manual workflow;</li>
 <li><code>runner</code>, <code>runner_jobs</code> and <code>max_parallel</code>, and the path git-cicd is installed at.</li>
 </ul>
@@ -74,7 +74,6 @@ when one is missing, differs or is left over. Every run does this, so a stale wo
 <p>A <em>runner job</em> is one job of a workflow run: one machine. <code>Checks / git-cicd:run</code> is always the first. It sets the
 status to pending as soon as it has checked out git-cicd, and decides which jobs are needed. How the needed jobs are
 then spread is the config's <a href="../index.html#git-cicd-json.runner_jobs"><code>runner_jobs</code></a>.</p>
-<p>A job <em>declares something</em> when it has <code>secrets</code>, or <code>permissions</code> above its trigger's default.</p>
 <table>
 <thead>
 <tr>
@@ -85,12 +84,12 @@ then spread is the config's <a href="../index.html#git-cicd-json.runner_jobs"><c
 </thead>
 <tbody>
 <tr>
-<td>Jobs that declare nothing</td>
+<td>Jobs that declare no secret</td>
 <td>run one after another in <code>Checks / git-cicd:run</code></td>
 <td>one runner job each</td>
 </tr>
 <tr>
-<td>Jobs that declare something</td>
+<td>Jobs that declare one</td>
 <td>one runner job for all that declare exactly the same</td>
 <td>one runner job each</td>
 </tr>
@@ -113,8 +112,8 @@ then spread is the config's <a href="../index.html#git-cicd-json.runner_jobs"><c
 </table>
 <p>In both, a job that fails does not stop the others, a job that is not needed is skipped, and <code>Report / git-cicd:report</code>
 collects the results when jobs ran outside the first runner job. In a run without such jobs, the first one reports.</p>
-<p><strong>No job shares a machine with one that declares less.</strong> Jobs share a runner job only when their secrets, as a set, and
-their resulting permissions are identical. Its row names them all: <code>Check Version + Check Install /
+<p><strong>No job shares a machine with one that declares less.</strong> Jobs share a runner job only when their secrets are the same,
+in any order. Its row names them all: <code>Check Version + Check Install /
 web:check-version+check-install</code>.</p>
 <p><strong>With <code>per-job</code>, a job finds nothing an earlier one left behind.</strong> Give it a <code>setup</code> that makes what it needs. In
 <code>single</code> a job may see what an earlier one built or installed, but do not rely on it: locally, or after a change of
@@ -147,13 +146,6 @@ still decides each job against the branch, so such a run may find nothing to do;
 <td><code>schedule</code></td>
 </tr>
 <tr>
-<td>Token of the scripts</td>
-<td>read-only</td>
-<td>may write contents and pull requests</td>
-<td>as <code>Merge</code></td>
-<td>as <code>Merge</code></td>
-</tr>
-<tr>
 <td>Checkout</td>
 <td>the commit</td>
 <td>full history and tags</td>
@@ -169,8 +161,7 @@ still decides each job against the branch, so such a run may find nothing to do;
 </tr>
 </tbody>
 </table>
-<p>A job's <code>permissions</code> come on top of its trigger's default. The runner jobs that post the status may also write
-statuses.</p>
+<p>Each runner job's own token has <a href="secrets.html#the-runs-own-token">the rights its steps need</a>.</p>
 <p><strong>The queue.</strong> A Merge or manual run waits, in its first runner job, until no earlier Merge or manual run on the same
 branch is queued or running. A GitHub concurrency group would cancel a waiting run when a newer one joins, and a
 release must not be skipped. It checks out twice: first the tool, to mark the commit and wait, then the full history,
@@ -195,7 +186,7 @@ machine, by its labels:</p>
 </code></pre>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-cicd 0.33.2</span></footer>
+<footer><span>Built by git-docs build</span><span>git-cicd 0.34.0</span></footer>
 </div>
 </body>
 </html>
