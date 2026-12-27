@@ -64,12 +64,15 @@ nothing before that. A push with <code>CICD_WRITE_TOKEN</code> is not tried agai
 <h2 id="why-the-write-token">Why the write token</h2>
 <p>GitHub starts no workflow for a pull request opened with a workflow's own token, so an update opened that way gets no
 checks and cannot merge where a status is required. That token may not push workflow files either.</p>
+<p>From a shell, set it for <code>--pr</code> too: without a token the branch is pushed, and the command ends with an error that asks for
+it. An install without <code>--pr</code> needs none.</p>
 <p>No token is printed, and none is written to a git config file. For a read it reaches git through the environment, never
 on a command line.</p>
 <h2 id="where-github-is-assumed">Where GitHub is assumed</h2>
 <p>In two files under <code>.vendored/pkg/git-vendored/</code>, which <code>install</code>, <code>remove</code> and <code>check</code> load: <code>hosts/github.com.py</code>, the
 form a token takes in git, the pull request with its auto-merge and the author of its commits; and
-<code>runners/github-actions.py</code>, the variables of a run. Only the pull request needs <code>gh</code>; everything else is git.
+<code>runners/github-actions.py</code>, the variables of a run. The pull request is a request to the
+host's API; everything else is git.
 <a href="../../git-cicd/docs/platforms.html#adding-a-runner-or-a-host">How a host is added</a> is the same for the four packages.</p>
 <ul>
 <li><strong>A token goes to its own host.</strong> A public vendor is read with a run's token on the run's host only; anywhere else git
@@ -86,7 +89,7 @@ form a token takes in git, the pull request with its auto-merge and the author o
 runs are enabled, for the jobs that run on a schedule.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-vendored 0.22.1</span></footer>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.23.0</span></footer>
 </div>
 </body>
 </html>

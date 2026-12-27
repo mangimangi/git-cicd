@@ -81,38 +81,14 @@ rsync -a --delete &quot;$SITE/&quot; docs@docs.example.com:/srv/docs/
 host's name, <code>hosts/github.com.py</code> beside the tool, which
 <a href="../../git-cicd/docs/platforms.html#adding-a-runner-or-a-host">the four packages share</a>; a test fails when GitHub is named
 in the tool.</p>
-<table>
-<thead>
-<tr>
-<td>Function</td>
-<td>What it gives</td>
-<td>On GitHub</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>credentials</code></td>
-<td>the <code>user:password</code> git sends for a token</td>
-<td>any token is the password of <code>x-access-token</code></td>
-</tr>
-<tr>
-<td><code>tokens</code></td>
-<td>the tokens the host's CI and command line keep in the environment, to keep them out of what is printed</td>
-<td><code>GITHUB_TOKEN</code>, <code>GH_TOKEN</code></td>
-</tr>
-<tr>
-<td><code>branch_files</code></td>
-<td>empty files the branch holds beside the site, for the host to serve it as it is</td>
-<td><code>.nojekyll</code></td>
-</tr>
-</tbody>
-</table>
+<p>git-docs asks it for the form a token takes in git, for the tokens to keep out of what is printed, and for the empty
+files the branch holds beside the site. The docstrings of that file say how each is given.</p>
 <p><code>publish</code> in a repository on a host without such a file is refused, with the name of the file that is missing. When the
 host is an instance of a known platform, say so in <a href="../index.html#git-docs-json.host"><code>host</code></a>. An <code>origin</code> that
 is a path has no host: the site is pushed there as it is, without a token.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-docs 0.8.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-docs 0.8.1</span></footer>
 </div>
 </body>
 </html>

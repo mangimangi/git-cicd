@@ -33,36 +33,18 @@ behind an adapter, a file by its name:</p>
 <p>Everything else is the core, the file <code>git-cicd</code>. It names neither and calls an adapter only through the functions of its
 interface; a test of each package fails when a host or a runner is named in one of its programs.</p>
 <h2 id="what-each-adapter-owns">What each adapter owns</h2>
-<table>
-<thead>
-<tr>
-<td>Runner adapter</td>
-<td>Host adapter, and its facts file</td>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>the generated files: where they are, their language, their templates</td>
-<td>the API: starting a run, reading settings</td>
-</tr>
-<tr>
-<td>the limits its syntax puts on a config, and their description</td>
-<td>the commit status: its states, and 140 characters of text</td>
-</tr>
-<tr>
-<td>which jobs share a machine</td>
-<td>what a run asks: open pull requests of a commit, a person's role, in git-cicd's words; the variables its command line reads, which no secret may be named; the user name a token goes with in git over https</td>
-</tr>
-<tr>
-<td>a step's outputs, the run's summary page, log groups, which run this is and which runs are before it</td>
-<td>the form of a repository's address</td>
-</tr>
-<tr>
-<td>its own token: the name, kept out of reports, and what it may do</td>
-<td>the facts file: how each fact of a host is read, and the permission a token needs for it: the docstrings of its readers and one table, which <code>git-cicd docs</code> prints. It has no client of its own, and asks through the host's adapter</td>
-</tr>
-</tbody>
-</table>
+<p>The <strong>runner adapter</strong> owns</p>
+<ul>
+<li>the generated files: where they are, their language, their templates;</li>
+<li>the limits its syntax puts on a config, and their description;</li>
+<li>which jobs share a machine;</li>
+<li>a step's outputs, the run's summary page, log groups, which run this is and which runs are before it;</li>
+<li>its own token: the name, kept out of reports, and what it may do.</li>
+</ul>
+<p>The <strong>host adapter</strong> owns the host's API, the form of an address and of a token, and the host's words. What it does is
+its functions, each described in its docstring: <span><code>shared/hosts/github.com.py</code></span>. Its
+<strong>facts file</strong> says how each fact of the host is read, and the permission a token needs for it: the docstrings of its
+readers and one table, which <code>git-cicd docs</code> prints. It has no client of its own, and asks through the host's adapter.</p>
 <h2 id="how-one-is-found">How one is found</h2>
 <p>The tool looks in <code>runners/</code>, <code>hosts/</code> and <code>facts/</code> beside itself in an install (<code>.vendored/pkg/git-cicd/</code>). In a source
 checkout the hosts are in <code>shared/hosts/</code>. An adapter's name is its file's name without <code>.py</code>.</p>
@@ -78,8 +60,8 @@ checkout the hosts are in <code>shared/hosts/</code>. An adapter's name is its f
 <li><strong>An address without a host</strong>, such as a path, needs none: <code>report --verdict-out</code> writes the verdict in plain words.
   <code>start</code> and the commands of a run are for a host only, and refuse it.</li>
 </ul>
-<p>The interface is written once, in the table <code>INTERFACE</code> of the file <code>git-cicd</code>: for each kind, every function with what it
-is given and returns. A file that lacks one is refused when it is loaded: one line that names it, and exit code 2. A host's
+<p>The functions a kind must have are named in <code>INTERFACE</code> of the file <code>git-cicd</code>; what a runner's are given and return is
+said there too. A file that lacks one is refused when it is loaded: one line that names it, and exit code 2. A host's
 file may have more, for the other tools; a runner's and a facts file may not. A runner that is missing, or not the only one,
 ends every command so. A host without an adapter is no error of the tool: <code>start</code> and <code>post-status</code>, <code>wait-turn</code> and
 <code>read-role</code> end with 1, and <code>workspace check</code> reports the facts as unknown (3), as for a host without a facts file.
@@ -89,9 +71,9 @@ ends every command so. A host without an adapter is no error of the tool: <code>
 are git-cicd's: <code>git-cicd/facts/&lt;host&gt;.py</code>, when <code>workspace check</code> is to read its settings, and a runner's file with its
 templates, when it runs jobs in its own way. No program and no <code>install.json</code> changes.</p>
 <ol>
-<li>Write the file. It defines <code>ADAPTER</code>, a mapping from names to functions. The functions are those that the tools declare:
-   <code>INTERFACE</code> in <code>git-cicd</code>, and <code>HOST_NEEDS</code> in <code>git-semver</code>, <code>git-docs</code> and git-vendored's <code>install</code>. What each is given
-   and returns is the first sentence of its docstring in <code>shared/hosts/github.com.py</code>. It uses the standard library and what
+<li>Write the file. It defines <code>ADAPTER</code>, a mapping from names to functions. For a host they are those of <code>ADAPTER</code> in
+   <code>shared/hosts/github.com.py</code>, and the docstring of each says what it is given and returns. A function that acts on a
+   repository takes the repository's address first and a token's value last. The file uses the standard library and what
    the loader gives it: <code>host</code>, the host's name in the addresses it is asked about, and <code>hide(text)</code>, which returns a text
    without any token. What an adapter returns, the tool hides itself, so a file needs it only for a text it cuts short,
    before the cut: a part of a token would not be found. A facts file is also given <code>access</code>, the functions of its host's
@@ -141,29 +123,25 @@ adapter describes these limits itself (<code>limits</code>), and <code>git-cicd 
 </tbody>
 </table>
 <h2 id="the-other-three-packages">The other three packages</h2>
-<p>Each installs the host's file, and says in its program which functions it needs:</p>
+<p>Each installs the host's file, and names in its program the functions it needs (<code>HOST_NEEDS</code>):</p>
 <table>
 <thead>
 <tr>
 <td>Package</td>
-<td>What it asks of the host</td>
 <td>Without an adapter for the host</td>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td>git-vendored</td>
-<td>what <code>owner/repo</code> stands for, the form of a token, the pull request and its auto-merge, who commits</td>
 <td><code>--pr</code> and a private vendor are refused; a public vendor is read by git without a token</td>
 </tr>
 <tr>
 <td>git-semver</td>
-<td>the form of a token and its header, who tags and commits when git has nobody configured, release pages</td>
 <td><code>release</code> with a release page, and a bump that <code>check-bump</code> would push, are refused</td>
 </tr>
 <tr>
 <td>git-docs</td>
-<td>the form of a token, the empty files a served branch needs</td>
 <td><code>publish</code> is refused</td>
 </tr>
 </tbody>
@@ -171,14 +149,13 @@ adapter describes these limits itself (<code>limits</code>), and <code>git-cicd 
 <ul>
 <li><code>owner/repo</code> is short for a repository on github.com, whatever host the repository is on: installed registries hold
   it, and it must not name another source in a repository that moves.</li>
-<li><code>gh</code>, GitHub's command line, is needed for two things, both in the host's file: the pull request of
-  <code>.vendored/install --pr</code> and <code>.vendored/remove --pr</code> (so the jobs <code>update-vendored</code> and <code>remove-vendored</code>), and the
-  release page of <code>git-semver release</code>. The tag itself needs git alone.</li>
+<li>No tool runs a host's command line: pull requests and release pages are requests to its API, with a token. A tag needs
+  git alone.</li>
 <li>Installing a package takes git: git-vendored reads it at a tag and copies the files its <code>install.json</code> names.</li>
 </ul>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-cicd 0.34.2</span></footer>
+<footer><span>Built by git-docs build</span><span>git-cicd 0.35.0</span></footer>
 </div>
 </body>
 </html>
