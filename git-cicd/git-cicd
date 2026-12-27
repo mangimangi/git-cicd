@@ -84,7 +84,6 @@ UsageError = common.UsageError
 git = common.git
 repo_root = common.repo_root
 norm = common.norm
-is_str_list = common.is_str_list
 check_relpath = common.check_relpath
 git_out = common.git_out
 remote_location = common.remote_location
@@ -115,18 +114,6 @@ TRIGGERS = ("open", "merge", "cron")
 # once (its matrix). It bounds nothing on the other triggers.
 DEFAULT_MAX_PARALLEL = 3
 
-TOP_LEVEL_FIELDS = ("jobs", "needs_nothing", "max_parallel",
-                    "runner_jobs", "repository", "manual_role", "include",
-                    "runner", "host")
-# An include line (`include`: an array of these): a file in the repository
-# and the jobs taken from it, each with the most it may ask for (its limit).
-INCLUDE_FIELDS = ("path", "jobs")
-INCLUDE_LIMIT_FIELDS = ("secrets", "on", "cron", "branches", "paths", "setup")
-# The top-level keys of an included file: {"source": name, "jobs": {...}};
-# `source` (optional, the characters of `repository`) names where its jobs
-# come from, and the rows of the jobs taken from it show it in place of the
-# repository: `<name> / <source>:<job>`.
-INCLUDED_FILE_FIELDS = ("source", "jobs")
 # Who started a manual run: the runner's files supply the facts, the role of
 # that person in MANUAL_ROLE_ENV and their name in MANUAL_ACTOR_ENV; the tool
 # decides (role_refusal).
@@ -134,12 +121,6 @@ MANUAL_ROLE_ENV = "CICD_ACTOR_ROLE"
 MANUAL_ACTOR_ENV = "CICD_ACTOR"
 # A name shown as given in a refusal; anything else is shown quoted.
 ACTOR_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*(\[bot\])?")
-# The repository name a config may set (`repository`), and an included file's
-# `source`: characters that are safe in a row and that hosts allow in a name.
-REPOSITORY_RE = re.compile(r"[A-Za-z0-9._-]+")
-JOB_FIELDS = ("name", "on", "branches", "paths", "setup", "steps", "cron", "manual",
-              "blocking", "inputs", "secrets", "secrets_optional_locally",
-              "local")
 # The secrets the tools themselves use: `start` the first, `workspace` the
 # second. A job may declare others, under names of the repository's own.
 START_TOKEN_ENV = "CICD_WRITE_TOKEN"
@@ -161,20 +142,13 @@ MACHINE_NAME_RE = re.compile(
     r"PATH|HOME|SHELL|USER|LOGNAME|PWD|IFS|ENV|BASH_ENV|TMPDIR|LANG|"
     r"LC_[A-Z]+|LD_PRELOAD|LD_LIBRARY_PATH|PYTHON[A-Z]+|" + "|".join(GIT_PLACE))
 # How the jobs are spread over machines (`runner_jobs`).
-RUNNER_JOBS = ("single", "per-job")
 DEFAULT_RUNNER_JOBS = "single"
-# A label of `runner`: plain text in any runner's files.
-RUNNER_LABEL_RE = re.compile(r"[A-Za-z0-9._-]+")
 # The roles git-cicd knows, lowest first; a host's adapter answers with one of
-# them. `manual_role` is one of the MANUAL_ROLES.
+# them.
 ROLES = ("read", "write", "admin")
-MANUAL_ROLES = ("write", "admin")
 DEFAULT_MANUAL_ROLE = "admin"
-INPUT_FIELDS = ("description", "required", "default", "choices")
 
 JOB_NAME_RE = re.compile(r"[A-Za-z0-9_-]+")
-# A declared input's name.
-INPUT_NAME_RE = re.compile(r"[a-z][a-z0-9_]*")
 # Every declared input reaches a script as CICD_INPUT_<NAME upper-cased>.
 INPUT_ENV_PREFIX = "CICD_INPUT_"
 # The values of a manual run: the job's manual workflow's form as one JSON
@@ -434,26 +408,16 @@ def _check_executable(root, path, where):
     return []
 
 
-def _empty_pattern(patterns, where):
-    """The error of a list of patterns that holds an empty one: it matches
-    nothing, so it is a slip, never meant."""
-    return [f"{where} contains an empty pattern"] if "" in patterns else []
-
-
-def _validate_secrets(secrets, where):
-    """Errors of a list of secrets, of a job or of a limit: names, each once,
-    none of them one that a tool, the host or the machine gives a meaning.
-    (The runner's own names are its adapter's to refuse.)"""
-    if not is_str_list(secrets):
-        return [f"{where} must be an array of secret names"]
-    errors = [f"{where}: {dupe} is listed more than once"
-              for dupe in sorted({s for s in secrets if secrets.count(s) > 1})]
+def _check_secrets(secrets, where):
+    """Errors of a list of secrets, of a job or of a limit, that is as the
+    schema has it: a name that a tool, the host or the machine gives a meaning.
+    Which those are, the code and the hosts' adapters know. (The runner's own
+    names are its adapter's to refuse.)"""
+    errors = []
     hosts = {name for host in ADAPTERS["host"].usable()
              for name in host["own_names"]()}
-    for name in dict.fromkeys(secrets):
-        if not SECRET_NAME_RE.fullmatch(name):
-            why = "a name is capital letters, digits and _, from a letter on"
-        elif name.startswith(TOOL_ENV_PREFIX) and name not in TOOL_SECRETS:
+    for name in secrets:
+        if name.startswith(TOOL_ENV_PREFIX) and name not in TOOL_SECRETS:
             why = (f"names that start with {TOOL_ENV_PREFIX} are the tools' "
                    f"own; of them only {' and '.join(TOOL_SECRETS)} are "
                    "secrets")
@@ -467,85 +431,21 @@ def _validate_secrets(secrets, where):
     return errors
 
 
-def _validate_step(root, step, where):
-    if isinstance(step, str):
-        if step.strip() != step or any(ch.isspace() for ch in step):
-            return [f"{where}: {step!r} contains whitespace; a step is a file "
-                    "plus fixed arguments, never a shell command line - use "
-                    "the array form [\"file\", \"arg\", ...]"]
-        return _check_executable(root, step, where)
-    if isinstance(step, list):
-        if not step:
-            return [f"{where}: empty array; a step is a file plus fixed "
-                    "arguments"]
-        if not is_str_list(step):
-            return [f"{where}: every element of an array step must be a "
-                    "string"]
-        return _check_executable(root, step[0], where)
-    return [f"{where}: a step must be a file (string) or an array of a file "
-            "and fixed arguments"]
-
-
-def _validate_inputs(prefix, inputs):
-    """Return (errors, normalized inputs) for a job's `inputs` field: input
-    name -> {description, required, default, choices}. Every value is a
-    string, since values reach scripts as environment variables."""
-    if not isinstance(inputs, dict):
-        return [f"{prefix}: inputs must be an object (input name -> "
-                "declaration)"], {}
-    errors = []
-    normalized = {}
-    for name, decl in inputs.items():
-        where = f"{prefix}: input {name}"
-        before = len(errors)
-        if not INPUT_NAME_RE.fullmatch(name):
-            errors.append(f"{where}: invalid input name (lowercase letters, "
-                          "digits and _, starting with a letter)")
-        if not isinstance(decl, dict):
-            errors.append(f"{where}: a declaration must be an object "
-                          f"({', '.join(INPUT_FIELDS)})")
-            continue
-        for key in decl:
-            if key not in INPUT_FIELDS:
-                errors.append(f"{where}: unknown field {key}")
-        description = decl.get("description", "")
-        if not isinstance(description, str) or not all(
-                ch.isprintable() for ch in description):
-            errors.append(f"{where}: description must be a single-line "
-                          "string of printable characters")
-        required = decl.get("required", False)
-        if not isinstance(required, bool):
-            errors.append(f"{where}: required must be a boolean")
-        default = decl.get("default")
-        if "default" in decl and not isinstance(default, str):
-            errors.append(f"{where}: default must be a string (every input "
-                          "value is a string)")
-        if required is True and "default" in decl:
-            errors.append(f"{where}: a required input cannot have a default "
-                          "(leave required out, or drop the default)")
-        choices = decl.get("choices")
-        if "choices" in decl:
-            if not isinstance(choices, list) or not choices:
-                errors.append(f"{where}: choices must be a non-empty array "
-                              "of strings")
-            elif not is_str_list(choices):
-                errors.append(f"{where}: every choice must be a string")
-            else:
-                for dupe in sorted({c for c in choices
-                                    if choices.count(c) > 1}):
-                    errors.append(f"{where}: choice {dupe!r} is listed more "
-                                  "than once")
-                if isinstance(default, str) and default not in choices:
-                    errors.append(f"{where}: default {default!r} is not one "
-                                  f"of the choices ({', '.join(choices)})")
-        if len(errors) == before:
-            normalized[name] = {
-                "description": description,
-                "required": required,
-                "default": default,
-                "choices": list(choices) if choices is not None else None,
-            }
-    return errors, normalized
+def _check_input(where, declared):
+    """Errors of a job's input: of its fields together, and of a description
+    that is not printable, which no pattern can say."""
+    errors, default = [], declared.get("default")
+    if not declared.get("description", "").isprintable():
+        errors.append(f"{where}: description must be a single-line string of "
+                      "printable characters")
+    if declared.get("required") and default is not None:
+        errors.append(f"{where}: a required input cannot have a default "
+                      "(leave required out, or drop the default)")
+    choices = declared.get("choices")
+    if choices and default is not None and default not in choices:
+        errors.append(f"{where}: default {default!r} is not one of the "
+                      f"choices ({', '.join(choices)})")
+    return errors
 
 
 def parse_manual_form(text):
@@ -617,185 +517,70 @@ def manual_input_values(job):
     return values, ignored, None
 
 
-def _validate_setup(root, setup, where):
-    """Errors of a setup script: one executable file of the repository."""
-    if not isinstance(setup, str):
-        return [f"{where} must be one repository path (a string)"]
-    if any(ch.isspace() for ch in setup):
-        return [f"{where} {setup!r} contains whitespace; setup is one file, "
-                "never a shell command line"]
-    return _check_executable(root, setup, where)
-
-
-def _validate_job(root, name, job, missing_cron_hint="", whose_on="on",
-                  never_hint="name a trigger in on or leave manual out"):
-    """Return (errors, normalized job). `missing_cron_hint` ends the error
-    of a job whose on contains cron with no cron expression, and `whose_on`
-    and `never_hint` word the one of a job nothing can start (an included job
-    says where to give either)."""
-    errors = []
+def _load_job(root, name, job, missing_cron_hint="", whose_on="on",
+              never_hint="name a trigger in on or leave manual out"):
+    """Return (errors, normalized job) of a job that is as the schema has it:
+    what no schema can say, between its fields and of the repository's files.
+    `missing_cron_hint` ends the error of a job whose on contains cron with no
+    cron expression, and `whose_on` and `never_hint` word the one of a job
+    nothing can start (an included job says where to give either)."""
     prefix = f"job {name}"
-    if not JOB_NAME_RE.fullmatch(name):
-        errors.append(f"{prefix}: invalid job name (letters, digits, - and _ "
-                      "only)")
-    if not isinstance(job, dict):
-        return errors + [f"{prefix}: a job must be an object"], None
-
-    for key in job:
-        if key not in JOB_FIELDS:
-            errors.append(f"{prefix}: unknown field {key}")
-
-    # name (the display name; data, never part of a command line)
+    errors = []
     title = job.get("name", default_title(name))
-    if "name" in job:
-        if not isinstance(title, str):
-            errors.append(f"{prefix}: name must be a string (a short "
-                          "human-readable display name)")
-            title = default_title(name)
-        elif not title.strip():
-            errors.append(f"{prefix}: name is empty; give a short "
-                          "human-readable display name or leave the field "
-                          "out")
-            title = default_title(name)
-        elif not all(ch.isprintable() for ch in title):
-            errors.append(f"{prefix}: name {title!r} must be a single line "
-                          "of printable characters (no newline, tab or "
-                          "other control character)")
-            title = default_title(name)
-
-    # on
+    if not title.isprintable():
+        errors.append(f"{prefix}: name {title!r} must be a single line of "
+                      "printable characters (no newline, tab or other control "
+                      "character)")
     on = job.get("on", [])
-    if not is_str_list(on):
-        errors.append(f"{prefix}: on must be an array of triggers "
-                      f"({', '.join(TRIGGERS)})")
-        on = []
-    else:
-        for trigger in on:
-            if trigger not in TRIGGERS:
-                errors.append(f"{prefix}: unknown trigger {trigger!r} in on "
-                              f"(allowed: {', '.join(TRIGGERS)})")
-        dupes = sorted({m for m in on if on.count(m) > 1})
-        for trigger in dupes:
-            errors.append(f"{prefix}: trigger {trigger} listed more than once "
-                          "in on")
-
-    # branches
-    branches = job.get("branches")
-    if "branches" not in job:
-        errors.append(f"{prefix}: missing required field branches")
-        branches = []
-    elif not is_str_list(branches):
-        errors.append(f"{prefix}: branches must be an array of strings")
-        branches = []
-    elif not branches:
-        errors.append(f"{prefix}: missing required field branches (the list "
-                      "is empty)")
-    else:
-        errors += _empty_pattern(branches, f"{prefix}: branches")
-
-    # cron
-    has_cron = "cron" in on
-    cron = job.get("cron")
-    if "cron" in job:
-        if not has_cron:
-            errors.append(f"{prefix}: cron is set but on does not contain "
-                          "cron")
-        elif not isinstance(cron, str):
-            errors.append(f"{prefix}: cron must be a string cron expression")
-        elif len(cron.split()) != 5:
-            errors.append(f"{prefix}: cron {cron!r} is not a cron expression "
-                          "(five space-separated fields)")
-    elif has_cron:
-        errors.append(f"{prefix}: on contains cron but no cron expression is "
-                      f"given{missing_cron_hint}")
-    if has_cron:
-        for b in branches:
-            if any(ch in b for ch in GLOB_CHARS):
-                errors.append(f"{prefix}: a cron job's branches are literal "
-                              f"names; {b!r} is a pattern")
-
-    # paths
-    paths = job.get("paths")
-    if "paths" in job and not is_str_list(paths):
-        errors.append(f"{prefix}: paths must be an array of strings")
-        paths = None
-    errors += _empty_pattern(paths or [], f"{prefix}: paths")
-
-    # setup
+    if "cron" in job and "cron" not in on:
+        errors.append(f"{prefix}: cron is set but on does not contain cron")
+    if "cron" in on:
+        if "cron" not in job:
+            errors.append(f"{prefix}: on contains cron but no cron expression "
+                          f"is given{missing_cron_hint}")
+        errors += [f"{prefix}: a cron job's branches are literal names; "
+                   f"{branch!r} is a pattern" for branch in job["branches"]
+                   if any(ch in branch for ch in GLOB_CHARS)]
     setup = job.get("setup")
-    if "setup" in job:
-        errors.extend(_validate_setup(root, setup, f"{prefix}: setup"))
-
-    # steps
-    steps = job.get("steps")
-    norm_steps = []
-    if "steps" not in job:
-        errors.append(f"{prefix}: missing required field steps")
-    elif not isinstance(steps, list) or not steps:
-        errors.append(f"{prefix}: steps must be a non-empty array")
-    else:
-        for i, step in enumerate(steps, 1):
-            step_errors = _validate_step(root, step, f"{prefix}: step {i}")
-            errors.extend(step_errors)
-            if not step_errors:
-                norm_steps.append([step] if isinstance(step, str)
-                                  else list(step))
-
-    # inputs
-    inputs = {}
-    if "inputs" in job:
-        input_errors, inputs = _validate_inputs(prefix, job["inputs"])
-        errors.extend(input_errors)
-
-    # secrets
+    if setup is not None:
+        errors += _check_executable(root, setup, f"{prefix}: setup")
+    steps = [[step] if isinstance(step, str) else step
+             for step in job["steps"]]
+    for i, step in enumerate(steps, 1):
+        errors += _check_executable(root, step[0], f"{prefix}: step {i}")
+    inputs = job.get("inputs", {})
+    for key, declared in inputs.items():
+        errors += _check_input(f"{prefix}: input {key}", declared)
     secrets = job.get("secrets", [])
-    if "secrets" in job:
-        errors += _validate_secrets(secrets, f"{prefix}: secrets")
-        if not is_str_list(secrets):
-            secrets = []
-
-    # secrets_optional_locally: read by a local check only
+    errors += _check_secrets(secrets, f"{prefix}: secrets")
     optional = job.get("secrets_optional_locally", [])
-    if not is_str_list(optional):
-        errors.append(f"{prefix}: secrets_optional_locally must be an array "
-                      "of names from the job's secrets")
-        optional = []
-    for secret in dict.fromkeys(optional):
-        if secret not in secrets:
-            errors.append(f"{prefix}: secret {secret!r} in "
-                          "secrets_optional_locally is not one the job "
-                          "declares in secrets")
-        if optional.count(secret) > 1:
-            errors.append(f"{prefix}: secret {secret} listed more than once "
-                          "in secrets_optional_locally")
-
-    # flags (local is read by a local check only)
-    for flag in ("manual", "blocking", "local"):
-        if flag in job and not isinstance(job[flag], bool):
-            errors.append(f"{prefix}: {flag} must be a boolean")
+    errors += [f"{prefix}: secret {secret!r} in secrets_optional_locally is "
+               "not one the job declares in secrets"
+               for secret in optional if secret not in secrets]
     # `local` does not help such a job: a local check runs `open` jobs only
-    if job.get("on", []) == [] and job.get("manual") is False:
+    if not on and not job.get("manual", True):
         errors.append(f"{prefix}: {whose_on} is empty and the job allows no "
                       "manual run (manual: false), so it could never run; "
                       f"{never_hint}")
-
-    normalized = {
+    return errors, {
         "name": name,
         "title": title,
-        "on": list(on),
-        "branches": list(branches),
-        "paths": list(paths) if paths is not None else None,
+        "on": on,
+        "branches": job["branches"],
+        "paths": job.get("paths"),
         "setup": setup,
         # the setup script an include line adds to a taken job
         "added_setup": None,
-        "steps": norm_steps,
-        "cron": cron if has_cron else None,
-        "manual": job.get("manual", True) is not False,
-        "blocking": job.get("blocking", True) is not False,
-        "inputs": inputs,
-        "secrets": list(dict.fromkeys(secrets)),
-        "secrets_optional_locally": list(dict.fromkeys(optional)),
-        "local": job.get("local", True) is not False,
+        "steps": steps,
+        "cron": job.get("cron"),
+        "manual": job.get("manual", True),
+        "blocking": job.get("blocking", True),
+        "inputs": {key: {"description": "", "required": False,
+                         "default": None, "choices": None, **declared}
+                   for key, declared in inputs.items()},
+        "secrets": secrets,
+        "secrets_optional_locally": optional,
+        "local": job.get("local", True),
         # where the job comes from, shown in its rows in place of the
         # repository: the `source` of the included file it is taken from,
         # None for the repository's own jobs and a file without one
@@ -804,7 +589,6 @@ def _validate_job(root, name, job, missing_cron_hint="", whose_on="on",
         # which forces the job (forced_reason); None for an own job
         "included_from": None,
     }
-    return errors, normalized
 
 
 def group_of(config, trigger, name):
@@ -833,92 +617,29 @@ def group_row(config, repo, members):
                     owner, "+".join(members))
 
 
-def _validate_limit(root, prefix, value):
-    """Return (errors, limit) for the limit an include line gives a job: the
-    most it may ask for and when it runs, {"secrets": [...], "on": [...] or
-    None, "cron": str or None, "branches": [...] or None, "paths": [...] or
-    None, "setup": str or None} (secrets default to none; on, cron, branches
-    and paths, which replace the job's own, to None: the file's). setup is a script of the including
-    repository, which the job gets beside its own."""
-    if not isinstance(value, dict):
-        return [f"{prefix}: the limit must be an object "
-                f"({', '.join(INCLUDE_LIMIT_FIELDS)})"], None
-    errors = []
-    for key in value:
-        if key not in INCLUDE_LIMIT_FIELDS:
-            errors.append(f"{prefix}: unknown field {key} in the limit "
-                          f"(allowed: {', '.join(INCLUDE_LIMIT_FIELDS)})")
-    secrets = value.get("secrets", [])
-    secret_errors = _validate_secrets(secrets, f"{prefix}: the limit's secrets")
-    if secret_errors:
-        errors += secret_errors
-        secrets = []
-    on = value.get("on")
-    if "on" in value and (not is_str_list(on)
-                          or any(t not in TRIGGERS for t in on)
-                          or len(set(on)) != len(on)):
-        errors.append(f"{prefix}: the limit's on must be an array of "
-                      f"distinct triggers ({', '.join(TRIGGERS)}), the "
-                      "triggers the job runs on in place of its own")
-        on = None
-    cron = value.get("cron")
-    if "cron" in value and not (isinstance(cron, str)
-                                and len(cron.split()) == 5):
-        errors.append(f"{prefix}: the limit's cron must be a five-field "
-                      "cron expression (five space-separated fields)")
-        cron = None
-    branches = value.get("branches")
-    if "branches" in value and not (is_str_list(branches) and branches):
-        errors.append(f"{prefix}: the limit's branches must be a non-empty "
-                      "array of patterns")
-        branches = None
-    paths = value.get("paths")
-    if "paths" in value and not (is_str_list(paths) and paths
-                                 and all(paths)):
-        errors.append(f"{prefix}: the limit's paths must be a non-empty "
-                      "array of patterns")
-        paths = None
-    if "setup" in value:
-        errors.extend(_validate_setup(root, value["setup"],
-                                      f"{prefix}: the limit's setup"))
-    return errors, {"secrets": list(secrets),
-                    "on": list(on) if on is not None else None,
-                    "cron": cron,
-                    "branches": list(branches) if branches is not None
-                    else None,
-                    "paths": list(paths) if paths is not None else None,
-                    "setup": value.get("setup")}
-
-
 def _overlay_limit(job, limit):
     """A copy of a taken job's raw object with its include line's limit
     laid over it: the limit's on, cron, branches and paths replace the file's
     (a limit's on without cron drops the file's schedule; with cron and no
-    cron of the limit's, the file's stays). The result is validated as a
+    cron of the limit's, the file's stays). The result is checked as a
     repository's own job, so every own-job rule applies to it."""
     if not isinstance(job, dict):
         return job
     job = dict(job)
-    if limit["on"] is not None:
-        job["on"] = list(limit["on"])
-        if "cron" not in limit["on"]:
-            job.pop("cron", None)
-    if limit["cron"] is not None:
-        job["cron"] = limit["cron"]
-    if limit["branches"] is not None:
-        job["branches"] = list(limit["branches"])
-    if limit["paths"] is not None:
-        job["paths"] = list(limit["paths"])
-    return job
+    if "cron" not in limit.get("on", ["cron"]):
+        job.pop("cron", None)
+    return {**job, **{key: limit[key] for key in (
+        "on", "cron", "branches", "paths") if key in limit}}
 
 
 def _limit_errors(prefix, job, limit):
     """Errors for a job taken from an included file that asks for more than
     its include line's limit."""
     errors = []
-    allowed = ", ".join(limit["secrets"]) or "none"
+    secrets = limit.get("secrets", [])
+    allowed = ", ".join(secrets) or "none"
     for secret in job["secrets"]:
-        if secret not in limit["secrets"]:
+        if secret not in secrets:
             errors.append(f"{prefix}: secret {secret} is not in the include "
                           f"line's limit (allowed: {allowed}); widening it "
                           "is an edit to the include line")
@@ -940,76 +661,38 @@ def _read_included(root, path, where):
         data = json.loads(text)
     except json.JSONDecodeError as e:
         return [f"{where}: the file is not valid JSON: {e}"], None, None
-    shape = ('an included file is {"source": name (optional), "jobs": '
-             '{job name -> job}}')
-    if not isinstance(data, dict):
-        return [f"{where}: the top level must be a JSON object ({shape})"], \
-            None, None
-    errors = [f"{where}: unknown field {key} in the file ({shape})"
-              for key in data if key not in INCLUDED_FILE_FIELDS]
-    if "jobs" not in data:
-        errors.append(f"{where}: the file has no jobs ({shape})")
-    elif not isinstance(data["jobs"], dict):
-        errors.append(f"{where}: jobs must be an object in the file "
-                      f"({shape})")
-    source = data.get("source")
-    if "source" in data and not (
-            isinstance(source, str) and REPOSITORY_RE.fullmatch(source)
-            and source not in (".", "..")):
-        errors.append(f"{where}: source must be a name (letters, digits, "
-                      "., - and _; for example git-semver), as the rows of "
-                      "its jobs show it in <name> / <source>:<job>")
+    # its jobs are checked as they are taken: one no line names may be wrong
+    errors = common.schema_findings(data, {
+        "$defs": common.own_schema(__file__)["$defs"], "type": "object",
+        "required": ["jobs"], "additionalProperties": False, "properties": {
+            "source": {"$ref": f"{common.SCHEMA_DEFS}source_name"},
+            "jobs": {"type": "object"}}}, where, hide)
     if errors:
         return errors, None, None
-    return [], data["jobs"], source
+    return [], data["jobs"], data.get("source")
 
 
-def _validate_includes(value, root, config_where, own_names):
+def _load_includes(lines, root, config_where, own_names):
     """Return (errors, included jobs, included paths) for the config's
-    `include`. The jobs are normalized as the repository's own and come in
-    include-line order, within a line in the order of its `jobs` keys; only
-    the jobs a line names are read, and each asks for at most its limit."""
-    if not isinstance(value, list):
-        return [f"{config_where}: include must be an array of include lines "
-                '({"path": file, "jobs": {job name -> limit}})'], {}, []
-    errors = []
-    jobs = {}
-    paths = []
-    taken_by = {}
-    for index, line in enumerate(value):
-        where = f"{config_where}: include[{index}]"
-        if not isinstance(line, dict):
-            errors.append(f"{where}: an include line must be an object "
-                          f"({', '.join(INCLUDE_FIELDS)})")
-            continue
-        path = line.get("path")
-        if isinstance(path, str) and path:
-            where = f"{config_where}: include {path}"
-        for key in line:
-            if key not in INCLUDE_FIELDS:
-                errors.append(f"{where}: unknown field {key} (allowed: "
-                              f"{', '.join(INCLUDE_FIELDS)})")
-        if not (isinstance(path, str) and path):
-            errors.append(f"{where}: path must be a non-empty string (a "
-                          "file in the repository, relative to its root)")
-            continue
-        path_errors = check_relpath(path, where)
-        raw = line.get("jobs")
-        if not isinstance(raw, dict) or not raw:
-            errors.extend(path_errors)
-            errors.append(f"{where}: jobs must be a non-empty object (job "
-                          f"name -> limit: {', '.join(INCLUDE_LIMIT_FIELDS)})")
-            continue
+    `include`, which is as the schema has it. The jobs are normalized as the
+    repository's own and come in include-line order, within a line in the order
+    of its `jobs` keys; only the jobs a line names are read, and each asks for
+    at most its limit."""
+    errors, jobs, paths, taken_by = [], {}, [], {}
+    a_job = {"$defs": common.own_schema(__file__)["$defs"],
+             "$ref": f"{common.SCHEMA_DEFS}job"}
+    for line in lines:
+        path = line["path"]
+        where = f"{config_where}: include {path}"
         limits = {}
-        for name, limit_value in raw.items():
+        for name, limit in line["jobs"].items():
             job_where = f"{where}: job {name}"
-            if not JOB_NAME_RE.fullmatch(name):
-                errors.append(f"{job_where}: invalid job name (letters, "
-                              "digits, - and _ only)")
-                continue
-            limit_errors, limit = _validate_limit(root, job_where,
-                                                  limit_value)
-            errors.extend(limit_errors)
+            limit_errors = _check_secrets(limit.get("secrets", []),
+                                          f"{job_where}: the limit's secrets")
+            if "setup" in limit:
+                limit_errors += _check_executable(
+                    root, limit["setup"], f"{job_where}: the limit's setup")
+            errors += limit_errors
             if name in own_names:
                 errors.append(f"{job_where}: the config declares a job "
                               f"{name} of its own; a job name is taken "
@@ -1022,13 +705,14 @@ def _validate_includes(value, root, config_where, own_names):
                 taken_by[name] = path
                 if not limit_errors:
                     limits[name] = limit
+        path_errors = check_relpath(path, where)
         if path_errors:
-            errors.extend(path_errors)
+            errors += path_errors
             continue
         paths.append(norm(path))
         file_errors, file_jobs, source = _read_included(root, path, where)
         if file_errors:
-            errors.extend(file_errors)
+            errors += file_errors
             continue
         for name, limit in limits.items():
             job_where = f"{where}: job {name}"
@@ -1036,122 +720,65 @@ def _validate_includes(value, root, config_where, own_names):
                 errors.append(f"{job_where}: the file has no job {name} "
                               f"(it has: {', '.join(file_jobs) or 'none'})")
                 continue
-            job_errors, normalized = _validate_job(
-                root, name, _overlay_limit(file_jobs[name], limit),
-                "; give cron in the include line's limit",
-                "the limit's on" if limit["on"] == [] else "its on",
-                "keep one of its triggers" if limit["on"] == []
-                else "name one in the include line's limit")
-            errors.extend(f"{where}: {e}" for e in job_errors)
-            if normalized is None:
+            raw = _overlay_limit(file_jobs[name], limit)
+            job_errors = common.schema_findings(raw, a_job, job_where, hide)
+            if job_errors:
+                errors += job_errors
                 continue
-            errors.extend(_limit_errors(job_where, normalized, limit))
-            normalized["source"] = source
-            normalized["included_from"] = norm(path)
-            normalized["added_setup"] = limit["setup"]
-            jobs[name] = normalized
+            by_hand = limit.get("on") == []
+            job_errors, job = _load_job(
+                root, name, raw, "; give cron in the include line's limit",
+                "the limit's on" if by_hand else "its on",
+                "keep one of its triggers" if by_hand
+                else "name one in the include line's limit")
+            errors += [f"{where}: {e}" for e in job_errors]
+            errors += _limit_errors(job_where, job, limit)
+            job["source"] = source
+            job["included_from"] = norm(path)
+            job["added_setup"] = limit.get("setup")
+            jobs[name] = job
     return errors, jobs, paths
 
 
 def validate_config(data, root, path=None):
-    """Validate a parsed config. Return the normalized config or raise
+    """Validate a parsed config: against its schema first, then, when that
+    allows it, what no schema can say. Return the normalized config or raise
     ConfigError with every error found. `path` is the config file, named in
     the errors of its include lines (default: CONFIG_PATH)."""
-    errors = []
     secrets = declared_secrets(data)
     HIDDEN_NAMES.update(secrets)    # before an error quotes the config
-    if not isinstance(data, dict):
-        raise ConfigError(["config: the top level must be a JSON object"])
-
-    for key in data:
-        if key not in TOP_LEVEL_FIELDS:
-            errors.append(f"config: unknown field {key}")
-
+    errors = common.schema_findings(data, common.own_schema(__file__),
+                                    "config", hide)
+    if errors:
+        raise ConfigError(errors)
     jobs = {}
-    raw_jobs = data.get("jobs")
-    if "jobs" not in data:
-        errors.append("config: missing required field jobs")
-    elif not isinstance(raw_jobs, dict):
-        errors.append("config: jobs must be an object (job name -> job)")
-    else:
-        for name, job in raw_jobs.items():
-            job_errors, normalized = _validate_job(root, name, job)
-            errors.extend(job_errors)
-            if normalized is not None:
-                jobs[name] = normalized
-
-    needs_nothing = data.get("needs_nothing", [])
-    if not is_str_list(needs_nothing):
-        errors.append("config: needs_nothing must be an array of path "
-                      "patterns")
-        needs_nothing = []
-    errors += _empty_pattern(needs_nothing, "config: needs_nothing")
-
-    max_parallel = data.get("max_parallel", DEFAULT_MAX_PARALLEL)
-    if (not isinstance(max_parallel, int) or isinstance(max_parallel, bool)
-            or max_parallel < 1):
-        errors.append("config: max_parallel must be a positive integer")
-        max_parallel = DEFAULT_MAX_PARALLEL
-
-    runner_jobs = data.get("runner_jobs", DEFAULT_RUNNER_JOBS)
-    if runner_jobs not in RUNNER_JOBS:
-        errors.append("config: runner_jobs must be single (the jobs that "
-                      "declare no secret run on the machine that decides) or "
-                      "per-job (a machine for each job); default "
-                      f"{DEFAULT_RUNNER_JOBS}")
-        runner_jobs = DEFAULT_RUNNER_JOBS
-
-    repository = data.get("repository")
-    if "repository" in data and not (
-            isinstance(repository, str) and REPOSITORY_RE.fullmatch(repository)
-            and repository not in (".", "..")):
-        errors.append("config: repository must be the repository's name "
-                      "(letters, digits, ., - and _; for example git-cicd), "
-                      "as rows show it in <name> / <repo>:<job>")
-        repository = None
-
+    for name, job in data["jobs"].items():
+        job_errors, jobs[name] = _load_job(root, name, job)
+        errors += job_errors
     host = data.get("host")
-    if "host" in data and host not in ADAPTERS["host"].names():
+    if host is not None and host not in ADAPTERS["host"].names():
         errors.append(f"config: {ADAPTERS['host'].no_such(host)}")
-
-    runner = data.get("runner")
-    labels = runner if isinstance(runner, list) else [runner]
-    if "runner" in data and not (is_str_list(labels) and labels and all(
-            map(RUNNER_LABEL_RE.fullmatch, labels))):
-        errors.append("config: runner must be a runner label (letters, "
-                      "digits, ., _ and -) or a non-empty array of them")
-
-    manual_role = data.get("manual_role", DEFAULT_MANUAL_ROLE)
-    if manual_role not in MANUAL_ROLES:
-        errors.append(f"config: manual_role must be one of "
-                      f"{', '.join(MANUAL_ROLES)} (the lowest role of whoever "
-                      f"starts a manual run; default {DEFAULT_MANUAL_ROLE})")
-
-    includes = []
-    if "include" in data:
-        config_where = CONFIG_PATH if path is None else norm(
-            os.path.relpath(os.path.abspath(path), os.path.abspath(root)))
-        own_names = set(raw_jobs) if isinstance(raw_jobs, dict) else set()
-        include_errors, included, includes = _validate_includes(
-            data["include"], root, config_where, own_names)
-        errors.extend(include_errors)
-        jobs.update(included)
-
-    errors.extend(runner_adapter()["check_jobs"](
-        {"jobs": jobs, "runner_jobs": runner_jobs}))
-
+    config_where = CONFIG_PATH if path is None else norm(
+        os.path.relpath(os.path.abspath(path), os.path.abspath(root)))
+    include_errors, included, includes = _load_includes(
+        data.get("include", []), root, config_where, data["jobs"])
+    errors += include_errors
+    jobs.update(included)
+    runner_jobs = data.get("runner_jobs", DEFAULT_RUNNER_JOBS)
+    errors += runner_adapter()["check_jobs"](
+        {"jobs": jobs, "runner_jobs": runner_jobs})
     if errors:
         raise ConfigError(errors)
     return {
         "jobs": jobs,
         "secrets": secrets,
         "includes": includes,
-        "needs_nothing": list(needs_nothing),
-        "max_parallel": max_parallel,
+        "needs_nothing": data.get("needs_nothing", []),
+        "max_parallel": data.get("max_parallel", DEFAULT_MAX_PARALLEL),
         "runner_jobs": runner_jobs,
-        "repository": repository,
-        "manual_role": manual_role,
-        "runner": runner,
+        "repository": data.get("repository"),
+        "manual_role": data.get("manual_role", DEFAULT_MANUAL_ROLE),
+        "runner": data.get("runner"),
         "host": host,
     }
 

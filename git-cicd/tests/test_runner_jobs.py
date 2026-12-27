@@ -274,8 +274,8 @@ def test_another_value_is_refused(scratch, value):
     scratch.config(dict(MIXED, runner_jobs=value))
     result = scratch.run("validate")
     assert result.returncode == 2
-    assert result.stderr.startswith("config: runner_jobs must be single (")
-    assert " or per-job (" in result.stderr
+    assert result.stderr == ('config: runner_jobs: expected "single" or '
+                             f'"per-job", got {json.dumps(value)}\n')
 
 
 def test_an_expression_in_any_name_is_refused_in_per_job(scratch):

@@ -310,7 +310,7 @@
     "source_name": {
       "title": "A repository's name",
       "type": "string",
-      "pattern": "^[A-Za-z0-9._-]+$",
+      "pattern": "^(?!\\.\\.?$)[A-Za-z0-9._-]+$",
       "examples": ["git-cicd"]
     },
     "runner_label": {

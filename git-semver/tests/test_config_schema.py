@@ -1,6 +1,6 @@
-"""templates/config.schema and the tool agree, in both directions: every key,
-value and default the schema declares is the tool's, and the tool takes no key
-the schema lacks. The cases are made from the schema
+"""templates/config.schema and the tool agree on what the tool's code adds to
+the schema it reads: the code refuses nothing the schema allows, and a default
+the schema declares is the tool's. The cases are made from the schema
 (ci/pytest-plugins/schema_cases.py)."""
 
 import json
@@ -14,7 +14,6 @@ from tests.conftest import ROOT
 SCHEMA = json.loads((ROOT / "templates" / "config.schema").read_text())
 PLACES = schema_cases.places(SCHEMA)
 OBJECTS = [p for p in PLACES if "properties" in p.node]
-WORDS = schema_cases.words(ROOT / "git-semver")
 
 
 def by_pointer(place):
@@ -50,7 +49,7 @@ def reads(config):
     config = load(config)
     seen = [git_semver.resolve_fix_mode(None, config),
             git_semver.wants_release_page(config),
-            git_semver.stated_default_branch(config)]
+            config.get("default_branch")]
     for name, part in git_semver.get_components(config):
         written = {}
         for path in ("VERSION", "frontend/VERSION", "other", "x", "a-name", "CHANGELOG.md",
@@ -84,18 +83,6 @@ def test_what_the_schema_allows_is_accepted(place):
         reads(place.put(value))
 
 
-@pytest.mark.parametrize("place", OBJECTS, ids=by_pointer)
-def test_a_key_the_schema_lacks_is_refused(place):
-    """Every word of the tool's source is tried, so a key the tool reads and
-    the schema lacks is found without anyone listing it. At the top level a
-    key that holds an object is a component, so none is given one."""
-    least = schema_cases.minimal(SCHEMA, place.node)
-    taken = [word for word in [*WORDS, "not_a_key", "_comment"]
-             if word not in place.node["properties"]
-             and accepts(place.put({**least, word: "x"}))]
-    assert taken == []
-
-
 def test_what_is_no_components_name_is_refused():
     component = {"version_file": "frontend/VERSION"}
     assert accepts({"frontend": component})
@@ -119,15 +106,3 @@ def test_a_declared_default_is_the_tools(place, key):
     assert reads(place.put({**least, key: spec["default"]})) == without
     assert any(reads(place.put({**least, key: value})) != without
                for value in schema_cases.others(SCHEMA, spec))
-
-
-def test_the_error_names_every_key_and_the_remedy():
-    with pytest.raises(git_semver.SemverError) as error:
-        load({"_comment_files": "x", "web": {"push_bump": True},
-              "changelog": {"enable": False}})
-    assert str(error.value).startswith(
-        "config.json: unknown keys _comment_files, changelog.enable, "
-        "web.push_bump: delete or correct them.")
-    with pytest.raises(git_semver.SemverError, match="unknown key bump_on: "
-                       "delete or correct it"):
-        load({"bump_on": "pull_request"})

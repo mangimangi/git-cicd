@@ -11,9 +11,10 @@ owns one ships a command that writes it as Markdown. Its settings are
 Python 3 standard library, the git CLI and the Python package markdown.
 
 Subcommands:
-  build      write the site to a directory
-  publish    build the site and push it to a branch of origin
-  docs       write git-docs's own reference, as Markdown
+  build         write the site to a directory
+  publish       build the site and push it to a branch of origin
+  check-config  check a config against its JSON Schema
+  docs          write git-docs's own reference, as Markdown
 """
 
 import argparse
@@ -74,21 +75,13 @@ git_config_env = common.git_config_env
 token_git_env = common.token_git_env
 token_forms = common.token_forms
 redact = common.redact
-is_count = common.is_count
+json_type = common.json_type
 HelpFormatter = common.HelpFormatter
 command_helps = common.command_helps
 help_epilog = common.help_epilog
 
 CONFIG_PATH = ".vendored/configs/git-docs.json"
 FONT_DIR = os.path.join("templates", "fonts")
-# The config's keys: what `build` renders (the site's title, the front page's
-# intro and strip of steps, the packages, the output directory) and the branch
-# `publish` pushes it to, with what the repository's host is an instance of.
-DOCS_FIELDS = ("title", "intro", "flow", "packages", "out", "branch",
-               "host")
-DOCS_FLOW_FIELDS = ("label", "text")
-PACKAGE_FIELDS = ("name", "summary", "version_file", "schemas", "commands",
-                  "documents")
 DEFAULT_DOCS_OUT = "_site"
 DEFAULT_DOCS_BRANCH = "gh-pages"  # a config default, fixed for good
 # The token `publish` pushes with, and the branch a git-cicd job runs on:
@@ -138,11 +131,8 @@ def program_of(root, word):
     return os.path.abspath(found) if found else None
 
 
-def _validate_command(root, command, where):
-    """Errors of a command: [program, fixed args...], run without a shell."""
-    if not (is_str_list(command) and command and command[0]):
-        return [f"{where} must be a non-empty array of strings: a program and "
-                "its fixed arguments"]
+def _check_command(root, command, where):
+    """Errors of the program of a command, which is run without a shell."""
     word = command[0]
     if "/" not in word:
         return [] if program_of(root, word) else [
@@ -154,155 +144,59 @@ def _validate_command(root, command, where):
     return errors
 
 
-def _is_line(value):
-    """A non-empty line of text."""
-    return (isinstance(value, str) and value.strip() != ""
-            and "\n" not in value and "\r" not in value)
-
-
-def _validate_docs_flow(flow, where):
-    """Errors of flow: a non-empty array of {label, text}."""
-    if not (isinstance(flow, list) and flow):
-        return [f"{where} must be a non-empty array of steps (each an "
-                f"object with {' and '.join(DOCS_FLOW_FIELDS)})"]
-    errors = []
-    for i, step in enumerate(flow, 1):
-        at = f"{where} {i}"
-        if not isinstance(step, dict):
-            errors.append(f"{at} must be an object "
-                          f"({', '.join(DOCS_FLOW_FIELDS)})")
-            continue
-        errors += [f"{at}: unknown field {key} (allowed: "
-                   f"{', '.join(DOCS_FLOW_FIELDS)})"
-                   for key in step if key not in DOCS_FLOW_FIELDS]
-        for key in DOCS_FLOW_FIELDS:
-            if key not in step:
-                errors.append(f"{at}: missing required field {key}")
-            elif not _is_line(step[key]):
-                errors.append(f"{at}: {key} must be a non-empty line of text")
-    return errors
-
-
 def _is_branch_name(value):
-    """True for a string git takes as a branch's name."""
-    if not (isinstance(value, str) and value.isprintable()) \
-            or value.startswith("-") or value == "HEAD":
+    """True for a text git takes as a branch's name."""
+    if not value.isprintable() or value.startswith("-") or value == "HEAD":
         return False
     return git("check-ref-format", f"refs/heads/{value}").returncode == 0
 
 
-def _validate_files(root, package, key, where):
-    """Errors of a list of files of a package: distinct repository paths."""
-    paths = package.get(key, [])
-    if not is_str_list(paths):
-        return [f"{where}: {key} must be an array of repository paths"]
-    errors = []
-    for i, path in enumerate(paths, 1):
-        errors += _check_file(root, path, f"{where}: {key} {i}")
-        if norm(path) in map(norm, paths[:i - 1]):
-            errors.append(f"{where}: {key} {i}: {path} is named twice")
-    return errors
-
-
-def _validate_package(root, package, where):
-    """Errors of one of packages: name and summary, and what is shown."""
-    if not isinstance(package, dict):
-        return [f"{where} must be an object ({', '.join(PACKAGE_FIELDS)})"]
-    errors = [f"{where}: unknown field {key} (allowed: "
-              f"{', '.join(PACKAGE_FIELDS)})"
-              for key in package if key not in PACKAGE_FIELDS]
-    errors += [f"{where}: missing required field {key}"
-               for key in ("name", "summary") if key not in package]
-    name = package.get("name", "a")
-    if not common.is_name(name):
-        errors.append(f"{where}: name must be {common.NAME_RULE}")
-    if "summary" in package and not _is_line(package["summary"]):
-        errors.append(f"{where}: summary must be a non-empty line of text")
-    if "version_file" in package:
-        path = package["version_file"]
-        errors += _check_file(root, path, f"{where}: version_file") \
-            if isinstance(path, str) else [
-                f"{where}: version_file must be a repository path"]
+def _check_package(root, package, where):
+    """Errors of what one of packages names: files that are there, each once
+    however its path is written, and programs that can be run."""
+    errors = _check_file(root, package["version_file"], f"{where}.version_file"
+                         ) if "version_file" in package else []
     for key in ("schemas", "documents"):
-        errors += _validate_files(root, package, key, where)
-    commands = package.get("commands", [])
-    if not isinstance(commands, list):
-        errors.append(f"{where}: commands must be an array of commands (each "
-                      "an array of a program and its fixed arguments)")
-    else:
-        for i, command in enumerate(commands, 1):
-            errors += _validate_command(root, command,
-                                        f"{where}: command {i}")
-    return errors
-
-
-def _validate_packages(root, packages, where):
-    """Errors of packages: a non-empty array, no two of one name."""
-    if not (isinstance(packages, list) and packages):
-        return [f"{where}: packages must be a non-empty array of packages "
-                f"(each an object: {', '.join(PACKAGE_FIELDS)})"]
-    errors, names = [], []
-    for i, package in enumerate(packages, 1):
-        errors += _validate_package(root, package, f"{where}: package {i}")
-        name = package.get("name") if isinstance(package, dict) else None
-        if isinstance(name, str) and name in names:
-            errors.append(f"{where}: package {i}: another package is named "
-                          f"{name}")
-        names.append(name)
+        paths = package.get(key, [])
+        for i, path in enumerate(paths):
+            errors += _check_file(root, path, f"{where}.{key}[{i}]")
+            if norm(path) in map(norm, paths[:i]):
+                errors.append(f"{where}.{key}[{i}]: {path} is named twice")
+    for i, command in enumerate(package.get("commands", [])):
+        errors += _check_command(root, command, f"{where}.commands[{i}]")
     return errors
 
 
 def _validate_docs(root, docs):
-    """(errors, normalized) for the config, whose reference is
-    templates/config.schema."""
-    where = "config"
-    if not isinstance(docs, dict):
-        return [f"{where}: the top level must be an object "
-                f"({', '.join(DOCS_FIELDS)})"], None
-    errors = [f"{where}: unknown field {key} (allowed: "
-              f"{', '.join(DOCS_FIELDS)})"
-              for key in docs if key not in DOCS_FIELDS]
-    title = docs.get("title")
-    if "title" not in docs:
-        errors.append(f"{where}: missing required field title")
-    elif not _is_line(title):
-        errors.append(f"{where}: title must be a non-empty line of text")
-    if "intro" in docs and not _is_line(docs["intro"]):
-        errors.append(f"{where}: intro must be a non-empty line of text")
-    if "flow" in docs:
-        errors.extend(_validate_docs_flow(docs["flow"], f"{where}: flow"))
-    packages = docs.get("packages")
-    if "packages" not in docs:
-        errors.append(f"{where}: missing required field packages")
-    else:
-        errors.extend(_validate_packages(root, packages, where))
-    out = docs.get("out", DEFAULT_DOCS_OUT)
-    if not isinstance(out, str):
-        errors.append(f"{where}: out must be a repository path (the "
-                      f"output directory; default {DEFAULT_DOCS_OUT})")
-    else:
-        out_errors = check_relpath(out, f"{where}: out")
-        if not out_errors and norm(out) == ".":
-            out_errors = [f"{where}: out cannot be the repository's root"]
-        errors.extend(out_errors)
-    branch = docs.get("branch", DEFAULT_DOCS_BRANCH)
-    if not _is_branch_name(branch):
-        errors.append(f"{where}: branch must be a branch name git takes (the "
-                      "branch publish pushes the site to; default "
-                      f"{DEFAULT_DOCS_BRANCH})")
-    if "host" in docs and docs["host"] not in HOSTS.names():
-        errors.append(f"{where}: {HOSTS.no_such(docs['host'])}")
+    """(errors, normalized) for the config: what its schema does not allow,
+    else what no schema can say, of the repository, git and the adapters."""
+    errors = common.schema_findings(
+        docs, common.own_schema(__file__), "config", hide)
     if errors:
         return errors, None
-    return [], {"title": title, "intro": docs.get("intro"),
-                "flow": [dict(step) for step in docs.get("flow", [])],
-                "packages": [{
-                    "name": p["name"], "summary": p["summary"],
-                    "version_file": p.get("version_file"),
-                    "schemas": list(p.get("schemas", [])),
-                    "commands": [list(c) for c in p.get("commands", [])],
-                    "documents": list(p.get("documents", []))}
-                    for p in packages],
+    names = [package["name"] for package in docs["packages"]]
+    for i, package in enumerate(docs["packages"]):
+        where = f"config: packages[{i}]"
+        errors += _check_package(root, package, where)
+        if names[i] in names[:i]:
+            errors.append(f"{where}: another package is named {names[i]}")
+    out = docs.get("out", DEFAULT_DOCS_OUT)
+    out_errors = check_relpath(out, "config: out")
+    if not out_errors and norm(out) == ".":
+        out_errors = ["config: out cannot be the repository's root"]
+    errors += out_errors
+    branch = docs.get("branch", DEFAULT_DOCS_BRANCH)
+    if not _is_branch_name(branch):
+        errors.append("config: branch must be a branch name git takes")
+    if "host" in docs and docs["host"] not in HOSTS.names():
+        errors.append(f"config: {HOSTS.no_such(docs['host'])}")
+    if errors:
+        return errors, None
+    return [], {"title": docs["title"], "intro": docs.get("intro"),
+                "flow": docs.get("flow", []),
+                "packages": [{"version_file": None, "schemas": [],
+                              "commands": [], "documents": [], **package}
+                             for package in docs["packages"]],
                 "out": out, "branch": branch, "host": docs.get("host")}
 
 
@@ -360,54 +254,7 @@ def _read_json(path, where):
         return None, [f"{where}: not valid JSON: {e}"]
 
 
-# A config's schema is a JSON Schema, and the site shows all of it. These are
-# the words it knows, each with what its value must be; any other is an error of
-# the build, so nothing a schema says is left out unseen. $schema, $id and the
-# title of the whole name the schema itself: the page has the file's name.
-SCHEMA_TYPES = ("string", "integer", "number", "boolean", "array", "object",
-                "null")
-
-
-def _is_number(value):
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
-
-
-def _is_types(value):
-    return value in SCHEMA_TYPES if isinstance(value, str) else (
-        is_str_list(value) and value != []
-        and all(t in SCHEMA_TYPES for t in value))
-
-
-SCHEMA_WORDS = {
-    **dict.fromkeys(("title", "description", "$ref", "pattern"),
-                    lambda v: isinstance(v, str)),
-    **dict.fromkeys(("default", "const"), lambda v: True),
-    **dict.fromkeys(("examples", "enum", "oneOf", "anyOf"),
-                    lambda v: isinstance(v, list) and v != []),
-    **dict.fromkeys(("minLength", "maxLength", "minItems", "maxItems",
-                     "minProperties", "maxProperties"), is_count),
-    **dict.fromkeys(("minimum", "maximum"), _is_number),
-    "type": _is_types,
-    "required": is_str_list,
-    "uniqueItems": lambda v: isinstance(v, bool),
-    "properties": lambda v: isinstance(v, dict),
-    # what these hold is a schema, checked as one
-    **dict.fromkeys(("items", "propertyNames", "additionalProperties"),
-                    lambda v: True),
-}
-SCHEMA_ROOT_WORDS = {"$schema": lambda v: isinstance(v, str),
-                     "$id": lambda v: isinstance(v, str),
-                     "$defs": lambda v: isinstance(v, dict)}
-# What a limit says, for a count of one and for more.
-SCHEMA_LIMITS = {
-    "minLength": ("at least", "character", "characters"),
-    "maxLength": ("at most", "character", "characters"),
-    "minItems": ("at least", "item", "items"),
-    "maxItems": ("at most", "item", "items"),
-    "minProperties": ("at least", "entry", "entries"),
-    "maxProperties": ("at most", "entry", "entries"),
-}
-DEFS = "/$defs/"
+DEFS = common.SCHEMA_DEFS.removeprefix("#")    # as a pointer
 
 
 def _is_requirement(branches):
@@ -431,9 +278,11 @@ def _is_object(node):
 
 
 def check_schema(schema, where):
-    """The errors of a schema the site cannot show whole: a word it does not
-    know, a value of the wrong shape, a $ref to no definition, a required key
-    no property describes."""
+    """The errors of a schema the site cannot show whole, and check-config not
+    check: a word that is not of SCHEMA_WORDS, so that nothing a schema says is
+    left out unseen, a value of the wrong shape, a $ref to no definition, a
+    required key no property describes. $schema, $id and the title of the whole
+    name the schema itself: the page has the file's name."""
     if not (isinstance(schema, dict) and "$schema" in schema):
         return [f"{where}: not a JSON Schema (it has no \"$schema\")"]
     errors = []
@@ -445,11 +294,12 @@ def check_schema(schema, where):
         if not isinstance(node, dict):
             errors.append(f"{said}: a schema must be an object")
             return
-        words = SCHEMA_WORDS if at else {**SCHEMA_WORDS, **SCHEMA_ROOT_WORDS}
+        words = common.SCHEMA_WORDS if at else {
+            **common.SCHEMA_WORDS, **common.SCHEMA_ROOT_WORDS}
         for word, value in node.items():
             if word not in words:
                 errors.append(f"{said}: git-docs does not know {word}, so "
-                              "the site would not show it")
+                              "it would be neither shown nor checked")
             elif not words[word](value):
                 errors.append(f"{said}: {word} is not valid: {_json(value)}")
             elif word in ("$defs", "properties"):
@@ -465,8 +315,8 @@ def check_schema(schema, where):
                     word == "additionalProperties"
                     and not isinstance(value, bool)):
                 check(value, f"{at}/{word}")
-            elif word == "$ref" and value not in ["#" + DEFS + d
-                                                  for d in defs]:
+            elif word == "$ref" and value not in [
+                    common.SCHEMA_DEFS + d for d in defs]:
                 errors.append(f"{said}: $ref {value} is no definition of the "
                               "schema (#/$defs/<name>)")
             elif word == "required":
@@ -488,14 +338,6 @@ def _json(value):
     return json.dumps(value, ensure_ascii=False)
 
 
-def _json_type(value):
-    """The JSON type of a value a schema lists."""
-    if value is None or isinstance(value, bool):
-        return "null" if value is None else "boolean"
-    return {str: "string", int: "integer", float: "number", list: "array",
-            dict: "object"}[type(value)]
-
-
 def _value(value):
     """A value as the site shows it: a string as it is, anything else (and an
     empty string) as JSON."""
@@ -509,10 +351,8 @@ def _limits(node):
     said = []
     if "pattern" in node:
         said.append(f"matches <code>{_e(node['pattern'])}</code>")
-    for word, (bound, thing, things) in SCHEMA_LIMITS.items():
-        if word in node:
-            n = node[word]
-            said.append(f"{bound} {n} {thing if n == 1 else things}")
+    said += [common.limit_text(word, node[word])
+             for word in common.SCHEMA_LIMITS if word in node]
     if "minimum" in node:
         said.append(f"at least {_json(node['minimum'])}")
     if "maximum" in node:
@@ -586,7 +426,7 @@ class SchemaReference:
 
     def _definition(self, node):
         """(pointer, name, definition) of a schema's $ref."""
-        name = node["$ref"].removeprefix("#" + DEFS)
+        name = node["$ref"].removeprefix(common.SCHEMA_DEFS)
         spec = self.schema["$defs"][name]
         return DEFS + name, name if spec.get("title") == name \
             else name.replace("_", " "), spec
@@ -625,11 +465,11 @@ class SchemaReference:
         if "const" in node:
             return f"<code>{_e(_json(node['const']))}</code>"
         if "enum" in node:
-            kinds = map(_json_type, node["enum"])
+            kinds = map(json_type, node["enum"])
         elif not kinds:
             forms = _branches(node)
             only_values = all("const" in spec for _, _, spec in forms)
-            kinds = [_json_type(spec["const"]) if only_values
+            kinds = [json_type(spec["const"]) if only_values
                      else self._type(f"{pointer}/{word}/{i}", spec)
                      for word, i, spec in forms] or ["any value"]
         out = []
@@ -1763,6 +1603,9 @@ HELP_FILES = {
     "git-docs": [*HELP_READ, HELP_OUT, HELP_BRANCH],
     "build": [*HELP_READ, HELP_OUT],
     "publish": [*HELP_READ, HELP_BRANCH],
+    "check-config": [
+        ("<schema>", "a JSON Schema of the words a site can show"),
+        ("<file>", "the config, as JSON; - is standard input")],
     "docs": [("DIRECTORY", "written: <slug>.md for each document, made when "
               "it is not there; a document of the same name is replaced")],
 }
@@ -1789,9 +1632,32 @@ HELP_EXIT = {
               (2, "the config or a file it names is invalid (one error "
                "per line), markdown is not installed, or the command line "
                "is wrong")],
+    "check-config": [
+        (0, "the schema allows the config; nothing is printed"),
+        (1, "it does not: one line for each finding, on stdout"),
+        (2, "a file cannot be read or is not JSON, the schema has a word "
+         "git-docs does not know or is not valid, or the command line is "
+         "wrong")],
     "docs": [(0, "the documents were written"),
              (2, "they cannot be written, or the command line is wrong")],
 }
+
+
+# ── A config and its schema ─────────────────────────────────────────────────
+
+def cmd_check_config(args, root):
+    """Print what of a JSON file its JSON Schema does not allow."""
+    schema, errors = _read_json(args.schema, args.schema)
+    errors = errors or check_schema(schema, args.schema)
+    name = "standard input" if args.file == "-" else args.file
+    config, file_errors = _read_json(0 if args.file == "-" else args.file,
+                                     name)
+    if errors + file_errors:
+        raise ConfigError(errors + file_errors)
+    findings = common.schema_findings(config, schema, name, hide)
+    for line in findings:
+        print(line)
+    return 1 if findings else 0
 
 
 # ── The tool's own reference ────────────────────────────────────────────────
@@ -1849,6 +1715,18 @@ def build_parser():
         each.add_argument("--config", default=None,
                           help=f"config file (default: {CONFIG_PATH} at the "
                                "repository root)")
+    c = commands.add_parser(
+        "check-config", help="check a config against its schema",
+        description="Check a config against its JSON Schema, any tool's, and "
+        "print each finding with the path of the keys to its place. A schema "
+        "with a word the site could not show is refused, as build refuses it. "
+        "A tool whose config is YAML prints it as JSON and pipes it in. Reads "
+        "no config of git-docs and needs no repository.",
+        epilog=help_epilog("check-config", HELP_FILES, HELP_EXIT),
+        formatter_class=HelpFormatter)
+    c.set_defaults(func=cmd_check_config, outside_repo=True)
+    c.add_argument("schema", metavar="<schema>")
+    c.add_argument("file", metavar="<file>")
     r = commands.add_parser(
         "docs", help="write git-docs's reference",
         description="Write a document of git-docs's commands. It is Markdown, "

@@ -19,8 +19,8 @@
       "default": {}
     },
     "push_bump": {
-      "description": "Whether check-bump may raise a missing version by a patch and push it to the pull request's branch.",
-      "type": "boolean",
+      "description": "Whether check-bump may raise a missing version by a patch and push it to the pull request's branch. null is false.",
+      "type": ["boolean", "null"],
       "default": true
     },
     "release_page": {
@@ -29,8 +29,8 @@
       "default": true
     },
     "default_branch": {
-      "description": "The branch whose commits may be tagged and released, by its name alone. Without it, the remote's own.",
-      "type": "string",
+      "description": "The branch whose commits may be tagged and released, by its name alone. Without it, or with null, the remote's own.",
+      "type": ["string", "null"],
       "pattern": "^(?!refs/)\\S+$",
       "examples": ["main"]
     },
@@ -66,8 +66,8 @@
     },
     "files": {
       "title": "The release's files",
-      "description": "The files whose change needs a higher version. Without any, check-bump skips the component.",
-      "type": "array",
+      "description": "The files whose change needs a higher version. Without any, check-bump skips the component. null is none.",
+      "type": ["array", "null"],
       "items": {"$ref": "#/$defs/pattern"},
       "default": []
     },
@@ -92,8 +92,8 @@
       "additionalProperties": false,
       "properties": {
         "enabled": {
-          "description": "Whether a bump writes an entry.",
-          "type": "boolean",
+          "description": "Whether a bump writes an entry. null is false.",
+          "type": ["boolean", "null"],
           "default": true
         },
         "file": {
@@ -102,8 +102,8 @@
           "examples": ["CHANGES.md"]
         },
         "ignore_prefixes": {
-          "description": "Commit messages that start with one of these are left out.",
-          "type": "array",
+          "description": "Commit messages that start with one of these are left out. null is none.",
+          "type": ["array", "null"],
           "items": {"type": "string"},
           "default": [],
           "examples": [["chore:", "docs:"]]

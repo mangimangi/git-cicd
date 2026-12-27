@@ -202,14 +202,15 @@ def test_an_object_of_several_forms_lists_them():
 
 
 @pytest.mark.parametrize("schema,expected", [
-    ({"if": {}}, "the top level: git-docs does not know if, so the site "
-     "would not show it"),
+    ({"if": {}}, "the top level: git-docs does not know if, so it would "
+     "be neither shown nor checked"),
     ({"properties": {"a": {"items": {"format": "date"}}}},
-     "/properties/a/items: git-docs does not know format, so the site would "
-     "not show it"),
+     "/properties/a/items: git-docs does not know format, so it would be "
+     "neither shown nor checked"),
     ({"$defs": {"a": {"$defs": {}}}, "properties": {
         "a": {"$ref": "#/$defs/a"}}},
-     "/$defs/a: git-docs does not know $defs, so the site would not show it"),
+     "/$defs/a: git-docs does not know $defs, so it would be neither "
+     "shown nor checked"),
     ({"properties": {"a": {"$ref": "other.json"}}},
      "/properties/a: $ref other.json is no definition of the schema "
      "(#/$defs/<name>)"),
@@ -225,12 +226,13 @@ def test_an_object_of_several_forms_lists_them():
      "object"),
     ({"items": [{}]}, "/items: a schema must be an object"),
     ({"properties": {"a": {"anyOf": [{"allOf": []}]}}},
-     "/properties/a/anyOf/0: git-docs does not know allOf, so the site would "
-     "not show it"),
+     "/properties/a/anyOf/0: git-docs does not know allOf, so it would be "
+     "neither shown nor checked"),
     *[({word: value}, f"the top level: {word} is not valid: "
        f"{json.dumps(value)}") for word, value in [
         ("type", "text"), ("type", []), ("type", 3), ("enum", []),
         ("minLength", -1), ("minItems", True), ("minimum", "0"),
+        ("pattern", "("), ("pattern", 1),
         ("required", "a"), ("uniqueItems", 1), ("properties", []),
         ("$defs", []), ("description", 1)]],
 ])

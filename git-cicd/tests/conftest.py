@@ -187,7 +187,9 @@ class Repo:
         for adapters in ("runners", "facts"):
             shutil.copytree(ROOT / adapters, dest / adapters,
                             dirs_exist_ok=True)
-        shutil.copy2(SCRIPT, dest / "git-cicd")
+        (dest / "templates").mkdir(exist_ok=True)
+        for file in ("git-cicd", "templates/config.schema"):
+            shutil.copy2(ROOT / file, dest / file)
         adapter_cases.copy_shared(dest, "hosts")
         self.tool = dest / "git-cicd"
         return f"{rel}/git-cicd"

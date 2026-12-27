@@ -91,45 +91,6 @@ RESERVED_KEYS = frozenset({
     "version_file", "files", "updates", "changelog", "push_bump",
     "default_branch", "release_page", "host",
 })
-# The keys of a component, and of a changelog.
-COMPONENT_KEYS = frozenset({"version_file", "files", "updates", "changelog"})
-CHANGELOG_KEYS = frozenset({"enabled", "file", "ignore_prefixes"})
-
-
-def _or_null(fits):
-    """`fits`, or null, which has a meaning at the keys that take it: what the
-    key's absence or false means."""
-    return lambda value: value is None or fits(value)
-
-
-def _is(kind):
-    return lambda value: isinstance(value, kind)
-
-
-def _is_update(value):
-    return value == "file" or common.is_str_list(value)
-
-
-# What the value of a key must be, by config.schema: a test of it, and the
-# words. `host` is held against the adapters, and a default branch's name is
-# looked at closer where it is used.
-VALUES = {
-    "version_file": (_is(str), "a path"),
-    "files": (_or_null(common.is_str_list), "an array of patterns"),
-    "updates": (_is(dict), "an object, from a file's path to how it is "
-                "updated"),
-    "changelog": (_is(dict), 'an object, such as {"enabled": false}'),
-    "push_bump": (_or_null(_is(bool)), "true or false"),
-    "release_page": (_is(bool), "true or false"),
-    "default_branch": (_or_null(_is(str)), "a branch's name"),
-}
-CHANGELOG_VALUES = {
-    "enabled": (_or_null(_is(bool)), "true or false"),
-    "file": (_is(str), "a path"),
-    "ignore_prefixes": (_or_null(common.is_str_list), "an array of strings"),
-}
-UPDATE = (_is_update, '"file" or an array of the texts before the version')
-
 
 class SemverError(Exception):
     """Raised for git-semver operational errors."""
@@ -211,85 +172,22 @@ def load_config(config_path=None):
     path = config_path or CONFIG_PATH
     try:
         raw = common.read_config(path)
+        schema = common.own_schema(__file__)
     except common.ConfigError as e:
         raise SemverError(str(e)) from None
-    if not isinstance(raw, dict):
-        raise SemverError(f"{path}: the top level must be an object")
-
-    unknown = unknown_keys(raw)
-    if unknown:
-        raise SemverError(
-            f"{path}: unknown key{'s' if len(unknown) > 1 else ''} "
-            f"{', '.join(unknown)}: delete or correct "
-            f"{'them' if len(unknown) > 1 else 'it'}. A config holds the keys "
-            "of git-semver's config.schema only, and an object under any "
-            "other name, not one that starts with _, is a component")
-    wrong = wrong_values(raw)
-    if wrong:
-        raise SemverError(f"{path}: {'; '.join(wrong)}")
-    if "host" in raw and raw["host"] not in HOSTS.names():
-        raise SemverError(f"{path}: {HOSTS.no_such(raw['host'])}")
+    findings = common.schema_findings(raw, schema, str(path), hide)
+    if not findings and "host" in raw and raw["host"] not in HOSTS.names():
+        findings = [f"{path}: {HOSTS.no_such(raw['host'])}"]
+    if findings:
+        raise SemverError("; ".join(findings))
     return raw
 
 
-def unknown_keys(config):
-    """The keys of a config that git-semver does not read, each as the path to
-    it: at the top level one that is neither reserved nor a component's name,
-    and any other key of a component or of a changelog."""
-    components = get_subdirectories(config)
-    unknown = [k for k in config if k not in RESERVED_KEYS
-               and k not in components]
-    for where, part in [("", config), *((f"{name}.", part)
-                                        for name, part in components.items())]:
-        if where:
-            unknown += [where + k for k in part if k not in COMPONENT_KEYS]
-        changelog = part.get("changelog")
-        if isinstance(changelog, dict):
-            unknown += [f"{where}changelog.{k}" for k in changelog
-                        if k not in CHANGELOG_KEYS]
-    return unknown
-
-
-def wrong_values(config):
-    """What is wrong with the values of a config that has known keys only: one
-    text for each, which names the key by the path to it."""
-    wrong = []
-
-    def look(where, part, values):
-        for key, value in part.items():
-            fits, what = values.get(key) or (None, None)
-            if fits and not fits(value):
-                wrong.append(f"{where}{key} is {json.dumps(value)}; it must "
-                             f"be {what}")
-
-    for name, part in get_components(config):
-        where = f"{name}." if name else ""
-        if name and "version_file" not in part:
-            wrong.append(f"{name} has no version_file; a component names the "
-                         f"file its version is in, such as {name}/VERSION")
-        look(where, part, VALUES)
-        for key, values in (("changelog", CHANGELOG_VALUES),
-                            ("updates", None)):
-            held = part.get(key)
-            if isinstance(held, dict):
-                look(f"{where}{key}.", held,
-                     values or dict.fromkeys(held, UPDATE))
-    return wrong
-
-
 def get_subdirectories(config):
-    """Extract subdirectory configs from root config.
-
-    Any top-level key that is not reserved, does not start with '_',
-    and whose value is a dict is treated as a subdirectory configuration.
-    """
-    subdirs = {}
-    for key, value in config.items():
-        if key.startswith("_"):
-            continue
-        if key not in RESERVED_KEYS and isinstance(value, dict):
-            subdirs[key] = value
-    return subdirs
+    """The components of a config, by name: under every key that is not one of
+    the config's own, as its schema has it."""
+    return {key: value for key, value in config.items()
+            if key not in RESERVED_KEYS}
 
 
 def get_subdir_config(config, subdir):
@@ -911,23 +809,10 @@ DEFAULT_BRANCH_KEY = "default_branch"
 REMOTE_HEAD_REF = f"refs/remotes/{PUSH_REMOTE}/"
 
 
-def stated_default_branch(config):
-    """The config's "default_branch", or None when it is not stated."""
-    value = config.get(DEFAULT_BRANCH_KEY)
-    if value is None:
-        return None
-    if not value.strip() or \
-            value.startswith("refs/") or any(c.isspace() for c in value):
-        raise SemverError(
-            f"{CONFIG_PATH}: {DEFAULT_BRANCH_KEY} is {value!r}; it must be "
-            "a branch's name alone")
-    return value
-
-
 def default_branch(config, env=None):
     """The default branch's name: config, else origin/HEAD. Refuses to guess.
     `env` is git's environment for the question to the remote."""
-    stated = stated_default_branch(config)
+    stated = config.get(DEFAULT_BRANCH_KEY)
     if stated:
         return stated
     local = common.origin_head()

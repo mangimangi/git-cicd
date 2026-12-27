@@ -57,7 +57,9 @@ class Scratch:
         tool_dir = path / ".vendored" / "pkg" / "git-cicd"
         for adapters in ("runners", "facts"):
             shutil.copytree(GIT_CICD / adapters, tool_dir / adapters)
-        shutil.copy2(GIT_CICD / "git-cicd", tool_dir / "git-cicd")
+        (tool_dir / "templates").mkdir()
+        for rel in ("git-cicd", "templates/config.schema"):
+            shutil.copy2(GIT_CICD / rel, tool_dir / rel)
         adapter_cases.copy_shared(tool_dir, "hosts")
         self.tool = tool_dir / "git-cicd"
         stub = path / ".vendored" / "pkg" / "git-semver" / "git-semver"

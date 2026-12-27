@@ -22,6 +22,10 @@
       "to": ".vendored/pkg/git-cicd/facts"
     },
     {
+      "from": "templates/config.schema",
+      "to": ".vendored/pkg/git-cicd/templates/config.schema"
+    },
+    {
       "from": "templates/jobs.json",
       "to": ".vendored/pkg/git-cicd/jobs.json"
     },
