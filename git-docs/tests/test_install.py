@@ -61,10 +61,12 @@ def test_what_is_installed(project):
         f"{INSTALL_DIR}/git-docs", f"{INSTALL_DIR}/jobs.json",
         f"{INSTALL_DIR}/common.py", f"{INSTALL_DIR}/hosts/github.com.py",
         f"{INSTALL_DIR}/setup-docs.sh",
+        f"{INSTALL_DIR}/templates/config.schema",
         *(f"{INSTALL_DIR}/templates/fonts/{name}" for name in FONTS)])
     for rel, source in (("git-docs", "git-docs"),
                         ("jobs.json", "templates/jobs.json"),
                         ("setup-docs.sh", "templates/setup-docs.sh"),
+                        ("templates/config.schema",) * 2,
                         *((f"templates/fonts/{n}",) * 2 for n in FONTS)):
         assert (project.path / INSTALL_DIR / rel).read_bytes() == \
             (ROOT / source).read_bytes(), rel
@@ -89,7 +91,7 @@ def test_the_config_is_made_once_with_the_registry(project):
         "install_branch": "chore/install-git-docs",
         "allowed": [CONFIG], "generates": None}
     # it says what is still to be filled in
-    assert "config: packages must be a non-empty array" in \
+    assert "config: packages: expected at least 1 item, got []" in \
         tool(project, "build").stderr
     project.config({"title": "mine", "packages": []})
     before = (project.path / CONFIG).read_bytes()
@@ -134,7 +136,8 @@ def cicd(project):
     """The project with git-docs installed, and git-cicd's tool with its
     adapters beside it."""
     project.install()
-    for rel in ("git-cicd", "runners/github-actions.py",
+    for rel in ("git-cicd", "templates/config.schema",
+                "runners/github-actions.py",
                 *(f"runners/github-actions/{t}.yml"
                   for t in ("open", "merge", "cron", "manual")),
                 "facts/github.com.py"):

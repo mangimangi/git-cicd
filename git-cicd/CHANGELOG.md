@@ -2,6 +2,12 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.34.2] - 2026-12-27
+
+### Changed
+- **What is said of a wrong config has another wording**, and names the place by its keys: `config: jobs.test.steps[0]: expected ...`. The config is checked against its schema first; what no schema can say, such as a script that is not there or a `cron` without its trigger, is said once the schema allows the config. What is accepted and the exit codes are the same (gcd-1417)
+- An install has `templates/config.schema` beside the tool, which reads it (gcd-1417)
+
 ## [0.34.1] - 2026-12-27
 
 ### Changed

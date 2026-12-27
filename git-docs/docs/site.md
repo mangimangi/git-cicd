@@ -133,6 +133,11 @@ description, in the schema, serves the reader of the site and the tools that rea
   `additionalProperties`, `propertyNames`, `items`, `enum`, `const`, `oneOf`, `anyOf`, `$ref` into `$defs`, `default`,
   `examples`, `title`, `description`, `pattern`, `uniqueItems` and the `min` and `max` words.
 
+## Checking a config
+
+`git-docs check-config <schema> <file>` checks a config, any tool's, against such a schema: what the site shows of it is
+what is checked. `git-docs check-config --help` says the rest.
+
 ## Looking at it locally
 
 ```bash

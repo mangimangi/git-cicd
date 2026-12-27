@@ -309,7 +309,7 @@ def test_a_key_the_tool_does_not_know_stops_a_release(world, release):
     world.land("1.1.0")
     code, _, err = release()
     assert code == 1
-    assert err.startswith(f"error: {CONFIG}: unknown key bump_on: delete ")
+    assert err.startswith(f"error: {CONFIG}: unknown field bump_on (")
     assert tags(world.repo) == ["v1.0.0"]
 
 
@@ -393,8 +393,8 @@ def test_a_release_page_that_is_no_boolean_is_refused(world, release):
     world.land("1.1.0")
     code, _, err = release()
     assert code == 1
-    assert err == ('error: .vendored/configs/git-semver.json: release_page is '
-                   '"no"; it must be true or false\n')
+    assert err == ('error: .vendored/configs/git-semver.json: release_page: '
+                   'expected boolean, got "no"\n')
     assert remote_tags(world.origin) == ["v1.0.0"]
 
 

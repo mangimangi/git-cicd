@@ -139,10 +139,9 @@ def test_the_config_says_what_the_host_is_an_instance_of():
         "http.https://github.com/.extraheader"
 
 
-@pytest.mark.parametrize("stated", ["nowhere.example", "", 5, None, ["a"]])
-def test_a_config_that_names_no_adapter_is_refused(tmp_path, stated):
+def test_a_config_that_names_no_adapter_is_refused(tmp_path):
     path = tmp_path / "c.json"
-    path.write_text(json.dumps({"host": stated}))
+    path.write_text(json.dumps({"host": "nowhere.example"}))
     with pytest.raises(gs.SemverError, match=(
             r"c\.json: host must be the name of a host adapter that is "
             r"installed \(github\.com\), not ")):

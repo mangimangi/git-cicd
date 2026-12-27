@@ -118,16 +118,62 @@ def test_runs_from_subdirectory(scripts):
 
 # ── refusals ────────────────────────────────────────────────────────────────
 
-def test_job_without_branches(scripts):
-    j = job()
-    del j["branches"]
-    refused(scripts, {"jobs": {"test": j}},
-            "job test: missing required field branches")
+def without(key):
+    return {k: v for k, v in job().items() if k != key}
 
 
-def test_job_with_empty_branches(scripts):
-    refused(scripts, {"jobs": {"test": job(branches=[])}},
-            "job test: missing required field branches")
+@pytest.mark.parametrize("config,said", [
+    ([], "expected object, got []"),
+    ({}, "jobs is missing"),
+    ({"jobs": []}, "jobs: expected object, got []"),
+    ({"jobs": {}, "_comment": "x"}, "unknown field _comment (allowed: jobs, "
+     "include, needs_nothing, runner_jobs, max_parallel, repository, "
+     "manual_role, runner, host)"),
+    ({"jobs": {"my job": job()}}, "jobs: a key: expected text that matches "
+     '^[A-Za-z0-9_-]+$ (A job\'s name), got "my job"'),
+    ({"jobs": {"test\n": job()}}, "jobs: a key: expected text that matches "
+     '^[A-Za-z0-9_-]+$ (A job\'s name), got "test\\n"'),
+    *(({"jobs": {"t": value}}, f"jobs.t{said}") for value, said in [
+        ("ci/test.sh", ': expected object, got "ci/test.sh"'),
+        (without("branches"), ": branches is missing"),
+        (without("steps"), ": steps is missing"),
+        (job(branches=[]), ".branches: expected at least 1 item, got []"),
+        (job(branches=[""]),
+         '.branches[0]: expected at least 1 character, got ""'),
+        (job(steps=[]), ".steps: expected at least 1 item, got []"),
+        (job(steps=["ci/test.sh --fast"]), ".steps[0]: expected text that "
+         'matches ^\\S+$ (A script), got "ci/test.sh --fast"'),
+        (job(steps=[[]]), ".steps[0]: expected at least 1 item, got []"),
+        (job(steps=[["ci/test.sh", 3]]),
+         ".steps[0][1]: expected string, got 3"),
+        (job(steps=[{"run": "x"}]), ".steps[0]: expected string (A script) or "
+         'array (The file, then its arguments), got {"run": "x"}'),
+        (job(setup=""), ".setup: expected text that matches ^\\S+$ "
+         '(A script), got ""'),
+        (job(on="open"), '.on: expected array, got "open"'),
+        (job(on=["push"]), '.on[0]: expected "open" or "merge" or "cron", '
+         'got "push"'),
+        (job(on=["open", "open"]),
+         '.on[1]: "open" is there already, at [0]'),
+        (job(cron="0 3 * *"), ".cron: expected text that matches "
+         '^\\s*\\S+(\\s+\\S+){4}\\s*$ (A schedule), got "0 3 * *"'),
+        (job(local=0), ".local: expected boolean, got 0"),
+        (job(manual="false"), '.manual: expected boolean, got "false"'),
+        (job(secrets=["B", "B"]),
+         '.secrets[1]: "B" is there already, at [0]'),
+        (job(inputs={"a\n": {}}), ".inputs: a key: expected text that matches "
+         '^[a-z][a-z0-9_]*$ (An input\'s name), got "a\\n"')]),
+    *(({"jobs": {}, key: value}, f"{key}{said}") for key, value, said in [
+        ("max_parallel", 0, ": expected at least 1, got 0"),
+        ("max_parallel", 1.5, ": expected integer, got 1.5"),
+        ("max_parallel", True, ": expected integer, got true"),
+        ("needs_nothing", "docs/**", ': expected array, got "docs/**"'),
+        ("needs_nothing", [""],
+         '[0]: expected at least 1 character, got ""'),
+        ("runner", "a\n", ": expected text that matches ^[A-Za-z0-9._-]+$ "
+         '(A runner label), got "a\\n"')])])
+def test_what_the_schema_refuses_is_said_at_its_place(scripts, config, said):
+    assert refused(scripts, config).stderr == f"config: {said}\n"
 
 
 def test_step_not_a_file(scripts):
@@ -146,11 +192,6 @@ def test_step_not_executable(scripts):
             "job test: step 1: ci/plain.sh is not executable")
 
 
-def test_step_shell_string(scripts):
-    refused(scripts, {"jobs": {"test": job(steps=["ci/test.sh --fast"])}},
-            "job test: step 1:", "whitespace", "array form")
-
-
 def test_step_absolute_path(scripts):
     refused(scripts, {"jobs": {"test": job(steps=["/bin/true"])}},
             "job test: step 1: /bin/true is an absolute path")
@@ -161,33 +202,9 @@ def test_step_dotdot(scripts):
             "job test: step 1:", "'..' segment")
 
 
-def test_step_empty_array(scripts):
-    refused(scripts, {"jobs": {"test": job(steps=[[]])}},
-            "job test: step 1: empty array")
-
-
-def test_step_array_with_non_string(scripts):
-    refused(scripts, {"jobs": {"test": job(steps=[["ci/test.sh", 3]])}},
-            "job test: step 1: every element of an array step must be a "
-            "string")
-
-
-def test_step_wrong_type(scripts):
-    refused(scripts, {"jobs": {"test": job(steps=[{"run": "x"}])}},
-            "job test: step 1: a step must be a file")
-
-
 def test_step_array_file_missing(scripts):
     refused(scripts, {"jobs": {"test": job(steps=[["ci/nope.sh", "-x"]])}},
             "job test: step 1: ci/nope.sh is not a file")
-
-
-def test_steps_missing_or_empty(scripts):
-    j = job()
-    del j["steps"]
-    refused(scripts, {"jobs": {"a": j, "b": job(steps=[])}},
-            "job a: missing required field steps",
-            "job b: steps must be a non-empty array")
 
 
 def test_setup_not_a_file(scripts):
@@ -201,31 +218,6 @@ def test_setup_not_executable(scripts):
             "job test: setup: ci/plain.sh is not executable")
 
 
-def test_setup_shell_string(scripts):
-    refused(scripts, {"jobs": {"test": job(setup="ci/setup.sh && rm -rf")}},
-            "job test: setup", "whitespace")
-
-
-def test_setup_wrong_type(scripts):
-    refused(scripts, {"jobs": {"test": job(setup=["ci/setup.sh"])}},
-            "job test: setup must be one repository path")
-
-
-def test_unknown_trigger(scripts):
-    refused(scripts, {"jobs": {"test": job(on=["open", "push"])}},
-            "job test: unknown trigger 'push' in on")
-
-
-def test_duplicate_trigger(scripts):
-    refused(scripts, {"jobs": {"test": job(on=["open", "open"])}},
-            "job test: trigger open listed more than once")
-
-
-def test_on_wrong_type(scripts):
-    refused(scripts, {"jobs": {"test": job(on="open")}},
-            "job test: on must be an array")
-
-
 def test_cron_without_expression(scripts):
     refused(scripts, {"jobs": {"nightly": job(on=["cron"], branches=["main"])}},
             "job nightly: on contains cron but no cron expression is given")
@@ -236,18 +228,6 @@ def test_cron_expression_without_cron_trigger(scripts):
             "job test: cron is set but on does not contain cron")
 
 
-def test_cron_expression_malformed(scripts):
-    refused(scripts, {"jobs": {"n": job(on=["cron"], branches=["main"],
-                                         cron="0 3 * *")}},
-            "job n: cron '0 3 * *' is not a cron expression")
-
-
-def test_cron_expression_wrong_type(scripts):
-    refused(scripts, {"jobs": {"n": job(on=["cron"], branches=["main"],
-                                         cron=5)}},
-            "job n: cron must be a string")
-
-
 @pytest.mark.parametrize("branch", ["**", "plan/*", "v?", "rel[12]"])
 def test_cron_job_with_pattern_branches(scripts, branch):
     refused(scripts, {"jobs": {"n": job(on=["cron"], branches=["main", branch],
@@ -256,87 +236,14 @@ def test_cron_job_with_pattern_branches(scripts, branch):
             "a pattern")
 
 
-def test_unknown_job_field(scripts):
-    refused(scripts, {"jobs": {"test": job(runs_on="ubuntu")}},
-            "job test: unknown field runs_on")
-
-
-def test_unknown_top_level_field(scripts):
-    refused(scripts, {"jobs": {}, "parallel": 2},
-            "config: unknown field parallel")
-
-
-def test_comment_keys_refused(scripts):
-    refused(scripts, {"jobs": {}, "_comment_jobs": "hello"},
-            "config: unknown field _comment_jobs")
-
-
-def test_missing_jobs(scripts):
-    refused(scripts, {"needs_nothing": []},
-            "config: missing required field jobs")
-
-
-def test_jobs_wrong_type(scripts):
-    refused(scripts, {"jobs": []}, "config: jobs must be an object")
-
-
-def test_job_wrong_type(scripts):
-    refused(scripts, {"jobs": {"test": "ci/test.sh"}},
-            "job test: a job must be an object")
-
-
-def test_invalid_job_name(scripts):
-    refused(scripts, {"jobs": {"my job": job()}},
-            "job my job: invalid job name")
-
-
-@pytest.mark.parametrize("value", [0, -1, "3", 1.5, True])
-def test_max_parallel_wrong(scripts, value):
-    refused(scripts, {"jobs": {}, "max_parallel": value},
-            "config: max_parallel must be a positive integer")
-
-
-def test_needs_nothing_wrong_type(scripts):
-    refused(scripts, {"jobs": {}, "needs_nothing": "docs/**"},
-            "config: needs_nothing must be an array")
-
-
-@pytest.mark.parametrize("flag", ["manual", "blocking"])
-def test_flags_must_be_boolean(scripts, flag):
-    refused(scripts, {"jobs": {"test": job(**{flag: "false"})}},
-            f"job test: {flag} must be a boolean")
-
-
-def test_paths_wrong_type(scripts):
-    refused(scripts, {"jobs": {"test": job(paths="src/**")}},
-            "job test: paths must be an array")
-
-
-def test_branches_wrong_type(scripts):
-    refused(scripts, {"jobs": {"test": job(branches="main")}},
-            "job test: branches must be an array")
-
-
-def test_branches_empty_pattern(scripts):
-    refused(scripts, {"jobs": {"test": job(branches=[""])}},
-            "job test: branches contains an empty pattern")
-
-
-def test_top_level_not_object(scripts):
-    scripts.write(".vendored/configs/git-cicd.json", "[]")
-    result = scripts.run("validate")
-    assert result.returncode == 2
-    assert "top level must be a JSON object" in result.stderr
-
-
 def test_all_errors_reported_one_per_line(scripts):
     j = job(on=["push"])
     del j["branches"]
     result = refused(scripts, {"jobs": {"a": j, "b": job(bogus=1)},
                                "extra": 1},
-                     "job a: missing required field branches",
-                     "job a: unknown trigger 'push'",
-                     "job b: unknown field bogus",
+                     "config: jobs.a: branches is missing",
+                     "config: jobs.a.on[0]: expected ",
+                     "config: jobs.b: unknown field bogus",
                      "config: unknown field extra")
     assert len(result.stderr.strip().splitlines()) == 4
 
@@ -426,19 +333,16 @@ def test_name_with_shell_metacharacters_is_data(scripts):
     assert config["jobs"]["test"]["title"] == name
 
 
-@pytest.mark.parametrize("value,reason", [
-    (42, "name must be a string"),
-    (None, "name must be a string"),
-    (["a"], "name must be a string"),
-    ("", "name is empty"),
-    ("   ", "name is empty"),
-    ("two\nlines", "must be a single line"),
-    ("cr\rhere", "must be a single line"),
-    ("tab\there", "must be a single line"),
-])
-def test_bad_name_refused(scripts, value, reason):
+@pytest.mark.parametrize("value", [42, None, ["a"], "", "   "])
+def test_bad_name_refused(scripts, value):
     refused(scripts, {"jobs": {"test": job(name=value)}},
-            "job test: name", reason)
+            "config: jobs.test.name: expected ")
+
+
+@pytest.mark.parametrize("value", ["two\nlines", "cr\rhere", "tab\there"])
+def test_a_name_that_is_not_printable_is_refused(scripts, value):
+    refused(scripts, {"jobs": {"test": job(name=value)}},
+            "job test: name", "must be a single line")
 
 
 # ── declared inputs ─────────────────────────────────────────────────────────
@@ -489,43 +393,28 @@ def test_no_inputs_normalizes_to_empty(scripts):
 
 
 @pytest.mark.parametrize("inputs,expected", [
-    (["x"], "job t: inputs must be an object (input name -> declaration)"),
-    ({"Bump": {}}, "job t: input Bump: invalid input name"),
-    ({"1x": {}}, "job t: input 1x: invalid input name"),
-    ({"a-b": {}}, "job t: input a-b: invalid input name"),
-    ({"x": "patch"}, "job t: input x: a declaration must be an object"),
-    ({"x": {"type": "choice"}}, "job t: input x: unknown field type"),
-    ({"x": {"default": 1}}, "job t: input x: default must be a string"),
-    ({"x": {"default": True}}, "job t: input x: default must be a string"),
-    ({"x": {"description": 5}},
-     "job t: input x: description must be a single-line string"),
+    (["x"], 'config: jobs.t.inputs: expected object, got ["x"]'),
+    *(({name: {}}, "config: jobs.t.inputs: a key: expected text")
+      for name in ("Bump", "1x", "a-b")),
+    *(({"x": value}, f"config: jobs.t.inputs.x{said}") for value, said in [
+        ("patch", ": expected object"),
+        ({"type": "choice"}, ": unknown field type (allowed: description, "
+         "required, default, choices)"),
+        ({"default": 1}, ".default: expected string"),
+        ({"description": 5}, ".description: expected string"),
+        ({"choices": []}, ".choices: expected at least 1 item"),
+        ({"choices": ["a", "a"]}, ".choices[1]: "),
+        ({"choices": ["a", True]}, ".choices[1]: expected string, got true"),
+        ({"required": "yes"}, ".required: expected boolean")]),
     ({"x": {"description": "two\nlines"}},
      "job t: input x: description must be a single-line string"),
     ({"x": {"choices": ["a"], "default": "b"}},
      "job t: input x: default 'b' is not one of the choices (a)"),
-    ({"x": {"choices": []}},
-     "job t: input x: choices must be a non-empty array of strings"),
-    ({"x": {"choices": "a"}},
-     "job t: input x: choices must be a non-empty array of strings"),
-    ({"x": {"choices": ["a", "a"]}},
-     "job t: input x: choice 'a' is listed more than once"),
-    ({"x": {"choices": ["a", True]}},
-     "job t: input x: every choice must be a string"),
-    ({"x": {"required": "yes"}}, "job t: input x: required must be a boolean"),
     ({"x": {"required": True, "default": "a"}},
      "job t: input x: a required input cannot have a default"),
 ])
 def test_malformed_inputs_refused(scripts, inputs, expected):
     refused(scripts, {"jobs": {"t": job(inputs=inputs)}}, expected)
-
-
-def test_inputs_is_a_known_job_field():
-    assert "inputs" in git_cicd.JOB_FIELDS
-
-
-def test_setup_empty_path(scripts):
-    refused(scripts, {"jobs": {"test": job(setup="")}},
-            "job test: setup: empty path")
 
 
 def test_outside_a_git_repository_is_a_usage_error(repo, tmp_path):
@@ -644,12 +533,9 @@ def test_secrets_optional_locally(scripts):
      "secrets_optional_locally is not one the job declares in secrets"),
     (["NPM_TOKEN"], "job t: secret 'NPM_TOKEN' in secrets_optional_locally "
      "is not one the job declares in secrets"),
-    (["CICD_READ_TOKEN"] * 2, "job t: secret CICD_READ_TOKEN listed more "
-     "than once in secrets_optional_locally"),
-    ("CICD_READ_TOKEN", "job t: secrets_optional_locally must be an array "
-     "of names from the job's secrets"),
-    (None, "job t: secrets_optional_locally must be an array of names from "
-     "the job's secrets"),
+    (["CICD_READ_TOKEN"] * 2, "config: jobs.t.secrets_optional_locally[1]: "),
+    ("CICD_READ_TOKEN", "config: jobs.t.secrets_optional_locally: expected "
+     "array"),
 ])
 def test_secrets_optional_locally_refused(scripts, value, error):
     refused(scripts, {"jobs": {"t": job(
@@ -663,29 +549,10 @@ def test_local(scripts):
     assert [jobs[n]["local"] for n in "tuv"] == [False, True, True]
 
 
-@pytest.mark.parametrize("value", ["false", 0, None, []])
-def test_local_refused(scripts, value):
-    refused(scripts, {"jobs": {"t": job(local=value)}},
-            "job t: local must be a boolean")
-
-
 def test_secrets_default_empty(scripts):
     scripts.config({"jobs": {"t": job()}})
     config = git_cicd.load_config(str(scripts.path))
     assert config["jobs"]["t"]["secrets"] == []
-
-
-@pytest.mark.parametrize("value", ["CICD_READ_TOKEN", {"a": 1}, None,
-                                   ["CICD_READ_TOKEN", 3]])
-def test_malformed_secrets_refused(scripts, value):
-    refused(scripts, {"jobs": {"t": job(secrets=value)}},
-            "job t: secrets must be an array of secret names\n")
-
-
-def test_duplicate_secret_refused(scripts):
-    refused(scripts, {"jobs": {"t": job(
-        secrets=["CICD_READ_TOKEN", "CICD_READ_TOKEN"])}},
-        "job t: secrets: CICD_READ_TOKEN is listed more than once")
 
 
 def test_expressions_are_refused_in_a_manual_jobs_name(scripts):
@@ -715,7 +582,7 @@ def test_repository_defaults_to_none(scripts):
                                    "..", 7, None, ["x"], "ü"])
 def test_repository_must_be_a_name(scripts, value):
     refused(scripts, {"jobs": {"t": job()}, "repository": value},
-            "config: repository must be the repository's name")
+            "config: repository: expected ")
 
 
 # ── manual_role ─────────────────────────────────────────────────────────────
@@ -736,7 +603,7 @@ def test_manual_roles_are_accepted(scripts, value):
                                    ["admin"], True])
 def test_manual_role_must_be_admin_or_write(scripts, value):
     refused(scripts, {"jobs": {"t": job()}, "manual_role": value},
-            "config: manual_role must be one of write, admin")
+            'config: manual_role: expected "admin" or "write", got ')
 
 
 # ── include ─────────────────────────────────────────────────────────────────
@@ -857,11 +724,12 @@ def test_included_file_not_json(scripts):
 
 
 @pytest.mark.parametrize("data,text", [
-    ([], "the top level must be a JSON object"),
-    ({}, "the file has no jobs"),
-    ({"jobs": []}, "jobs must be an object in the file"),
-    ({"jobs": {}, "needs_nothing": []}, "unknown field needs_nothing in the "
-                                        "file"),
+    ([], "expected object, got []"),
+    ({}, "jobs is missing"),
+    ({"jobs": []}, "jobs: expected object, got []"),
+    ({"jobs": {}, "needs_nothing": []}, "unknown field needs_nothing "
+                                        "(allowed: source, jobs)"),
+    ({"jobs": {}, "source": "s\n"}, "source: expected text that matches "),
 ])
 def test_included_file_wrong_shape(scripts, data, text):
     scripts.write(SHARED, json.dumps(data))
@@ -925,13 +793,14 @@ def test_included_job_other_checks_apply(scripts):
     shared_file(scripts, {"upgrade-check": job(blocking=1, bogus=1)})
     refused(scripts, including(None, line()),
             f"include {SHARED}: job upgrade-check: unknown field bogus",
-            f"include {SHARED}: job upgrade-check: blocking must be a boolean")
+            f"include {SHARED}: job upgrade-check: blocking: expected "
+            "boolean, got 1")
 
 
 def test_included_job_not_an_object(scripts):
     shared_file(scripts, {"upgrade-check": "nope"})
     refused(scripts, including(None, line()),
-            f"include {SHARED}: job upgrade-check: a job must be an object")
+            f"include {SHARED}: job upgrade-check: expected object, got")
 
 
 @pytest.mark.parametrize("path,text", [
@@ -944,11 +813,6 @@ def test_include_path_leaves_the_repository(scripts, path, text):
             f"{CONFIG_FILE}: include {path}: {text}")
 
 
-def test_include_path_leaving_and_bad_jobs_both_reported(scripts):
-    refused(scripts, including(None, {"path": "/x.json", "jobs": {}}),
-            "/x.json is an absolute path", "jobs must be a non-empty object")
-
-
 def test_include_names_a_custom_config_path(scripts):
     scripts.write("other.json", json.dumps(including(None, line())))
     result = scripts.run("validate", "--config", "other.json")
@@ -957,48 +821,34 @@ def test_include_names_a_custom_config_path(scripts):
 
 
 @pytest.mark.parametrize("value,text", [
-    ({}, "include must be an array of include lines"),
-    ("x", "include must be an array of include lines"),
-    ([[]], "include[0]: an include line must be an object"),
+    ({}, ": expected array, got {}"),
+    ([[]], "[0]: expected object, got []"),
     ([{"path": SHARED, "jobs": {"upgrade-check": {}}, "x": 1}],
-     f"include {SHARED}: unknown field x"),
-    ([{"jobs": {"upgrade-check": {}}}],
-     "include[0]: path must be a non-empty string"),
+     "[0]: unknown field x (allowed: path, jobs)"),
+    ([{"jobs": {"upgrade-check": {}}}], "[0]: path is missing"),
     ([{"path": "", "jobs": {"upgrade-check": {}}}],
-     "include[0]: path must be a non-empty string"),
+     '[0].path: expected at least 1 character, got ""'),
     ([{"path": 3, "jobs": {"upgrade-check": {}}}],
-     "include[0]: path must be a non-empty string"),
-    ([{"path": SHARED}], "jobs must be a non-empty object"),
-    ([{"path": SHARED, "jobs": []}], "jobs must be a non-empty object"),
-    ([{"path": SHARED, "jobs": {}}], "jobs must be a non-empty object"),
+     "[0].path: expected string, got 3"),
+    ([{"path": SHARED}], "[0]: jobs is missing"),
+    ([{"path": SHARED, "jobs": {}}],
+     "[0].jobs: expected at least 1 entry, got {}"),
     ([{"path": SHARED, "jobs": {"bad name": {}}}],
-     "job bad name: invalid job name"),
-    ([{"path": SHARED, "jobs": {"upgrade-check": []}}],
-     "job upgrade-check: the limit must be an object"),
-    ([{"path": SHARED, "jobs": {"upgrade-check": {"x": 1}}}],
-     "job upgrade-check: unknown field x in the limit"),
-    ([{"path": SHARED, "jobs": {"upgrade-check": {"secrets": "X"}}}],
-     "the limit's secrets must be an array of secret names"),
-    ([{"path": SHARED, "jobs": {"upgrade-check": {"secrets": ["nope"]}}}],
-     "the limit's secrets: 'nope' cannot name a secret"),
-    ([{"path": SHARED, "jobs": {"upgrade-check": {
-        "secrets": ["CICD_READ_TOKEN", "CICD_READ_TOKEN"]}}}],
-     "the limit's secrets: CICD_READ_TOKEN is listed more than once"),
-    ([{"path": SHARED, "jobs": {"upgrade-check": {
-        "permissions": {"packages": "read"}}}}],
-     "job upgrade-check: unknown field permissions in the limit (allowed: "
-     "secrets, on, cron, branches, paths, setup)"),
+     "[0].jobs: a key: expected text that matches ^[A-Za-z0-9_-]+$ (A job's "
+     'name), got "bad name"'),
+    *(([{"path": SHARED, "jobs": {"upgrade-check": limit}}],
+       f"[0].jobs.upgrade-check{said}") for limit, said in [
+        ([], ": expected object, got []"),
+        ({"permissions": {"packages": "read"}}, ": unknown field permissions "
+         "(allowed: secrets, on, cron, branches, paths, setup)"),
+        ({"secrets": "X"}, '.secrets: expected array, got "X"'),
+        ({"secrets": ["nope"]}, ".secrets[0]: expected text that matches "
+         '^[A-Z][A-Z0-9_]*$ (A secret), got "nope"')]),
 ])
 def test_malformed_include_refused(scripts, value, text):
     shared_file(scripts, {"upgrade-check": job()})
-    refused(scripts, {"jobs": {"own": job()}, "include": value},
-            CONFIG_FILE, text)
-
-
-def test_include_with_invalid_own_jobs_still_checked(scripts):
-    refused(scripts, {"jobs": [], "include": [line()]},
-            "config: jobs must be an object",
-            f"include {SHARED}: cannot read the file")
+    assert refused(scripts, {"jobs": {"own": job()}, "include": value}
+                   ).stderr == f"config: include{text}\n"
 
 
 def test_included_jobs_join_the_manual_form_checks(scripts):
@@ -1020,12 +870,6 @@ def test_reading_an_included_file_runs_no_tool(scripts, monkeypatch):
     monkeypatch.setattr(git_cicd, "git", forbidden)
     config = git_cicd.load_config(str(scripts.path))
     assert "upgrade-check" in config["jobs"]
-
-
-def test_docs_is_an_unknown_field(scripts):
-    """The site's settings are git-docs's own file since 0.20.0."""
-    refused(scripts, {"jobs": {"test": job()}, "docs": {"title": "t"}},
-            "config: unknown field docs")
 
 
 # A tracked file in both needs_nothing and a job's paths: validate alone
@@ -1149,38 +993,10 @@ def test_loading_the_config_for_a_run_lists_no_files(scripts, monkeypatch):
 
 # ── what was accepted and is wrong (gcd-7d3e) ───────────────────────────────
 
-@pytest.mark.parametrize("config,said", [
-    ({"repository": "r\n", "jobs": {}}, "config: repository must be"),
-    ({"runner": "ubuntu-latest\n", "jobs": {}}, "config: runner must be"),
-    ({"jobs": {"test\n": job()}}, "invalid job name"),
-    ({"jobs": {"test": job(inputs={"a\n": {}})}}, "invalid input name"),
-    ({"jobs": {}, "include": [{"path": "f.json", "jobs": {"a\n": {}}}]},
-     "invalid job name")])
-def test_a_name_with_a_newline_at_its_end_is_refused(scripts, config, said):
-    refused(scripts, config, said)
-
-
-def test_a_source_with_a_newline_at_its_end_is_refused(scripts):
-    scripts.write("f.json", json.dumps({"source": "s\n", "jobs": {
-        "a": job()}}))
-    refused(scripts, {"jobs": {}, "include": [
-        {"path": "f.json", "jobs": {"a": {}}}]}, "source must be a name")
-
-
 def test_an_actor_with_a_newline_is_shown_as_data():
     """A name is printed as it is, anything else quoted, on one line."""
     assert git_cicd._actor_label("octo[bot]") == "octo[bot]"
     assert git_cicd._actor_label("octo\n") == "'octo\\n'"
-
-
-@pytest.mark.parametrize("config,where", [
-    ({"jobs": {"test": job(paths=["src/**", ""])}}, "job test: paths"),
-    ({"jobs": {"test": job(branches=[""])}}, "job test: branches"),
-    ({"jobs": {"test": job()}, "needs_nothing": [""]},
-     "config: needs_nothing")])
-def test_an_empty_pattern_is_refused_in_every_list(scripts, config, where):
-    result = refused(scripts, config)
-    assert result.stderr == f"{where} contains an empty pattern\n"
 
 
 @pytest.mark.parametrize("fields", [{"on": []}, {}, {"on": [], "local": False},

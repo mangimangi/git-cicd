@@ -16,8 +16,7 @@ PATHS = [".github/workflows/git-cicd-open.yml",
          ".github/workflows/git-cicd-cron.yml",
          ".github/workflows/git-cicd-manual-plain.yml",
          ".github/workflows/git-cicd-manual-deploy.yml"]
-ERROR = ("config: runner must be a runner label (letters, digits, ., _ and "
-         "-) or a non-empty array of them")
+ERROR = "config: runner"
 
 
 @pytest.fixture

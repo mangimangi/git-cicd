@@ -489,6 +489,7 @@ def test_an_install_pull_request_needs_only_cheap_jobs(files):
     ("git-cicd/runners/github-actions.py", list(TEST_JOBS)),
     ("git-cicd/runners/github-actions/open.yml", list(TEST_JOBS)),
     ("git-cicd/facts/github.com.py", list(TEST_JOBS)),
+    ("git-cicd/templates/config.schema", list(TEST_JOBS)),
     # what each package installs, shown on the site
     ("git-cicd/install.json", [CICD, DOCS, CI]),
     ("git-vendored/install.json", [VENDORED, DOCS, CI]),

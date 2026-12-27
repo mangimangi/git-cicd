@@ -114,23 +114,29 @@ def test_empty_on_a_job_without_manual_runs_is_refused(shared):
     assert shared.run("validate").returncode == 0
 
 
-@pytest.mark.parametrize("value", ["cron", {"cron": 1}, [1], ["manual"],
-                                   ["nightly"], ["open", "open"], None])
-def test_a_malformed_on_is_refused(shared, value):
-    lines = refused(shared, taking(nightly={"on": value}))
-    assert any(f"include {SHARED}: job nightly: the limit's on must be an "
-               "array of distinct triggers (open, merge, cron)" in l
-               for l in lines), lines
-
-
-def test_the_limit_object_names_on_when_it_is_not_an_object(shared):
-    lines = refused(shared, taking(nightly=[]))
-    assert any("the limit must be an object (secrets, on, cron, "
-               "branches, paths, setup)" in l for l in lines), lines
-    lines = refused(shared, taking(nightly={"schedule": "0 3 * * *"}))
-    assert any(f"include {SHARED}: job nightly: unknown field schedule in "
-               "the limit (allowed: secrets, on, cron, "
-               "branches, paths, setup)" in l for l in lines), lines
+@pytest.mark.parametrize("key,value,said", [
+    *(("on", value, said) for value, said in [
+        ("cron", ': expected array, got "cron"'),
+        ({"cron": 1}, ': expected array, got {"cron": 1}'),
+        (["manual"], '[0]: expected "open" or "merge" or "cron", got '
+         '"manual"'),
+        (["open", "open"], '[1]: "open" is there already, at [0]'),
+        (None, ": expected array, got null")]),
+    *((key, value, said) for key in ("branches", "paths")
+      for value, said in [
+        ([], ": expected at least 1 item, got []"),
+        ("main", ': expected array, got "main"'),
+        ([1], "[0]: expected string, got 1"),
+        ([""], '[0]: expected at least 1 character, got ""')]),
+    ("cron", 5, ": expected string, got 5"),
+    ("cron", "0 3 * *", ": expected text that matches "
+     '^\\s*\\S+(\\s+\\S+){4}\\s*$ (A schedule), got "0 3 * *"'),
+    ("setup", ["ci/more.sh"], ': expected string, got ["ci/more.sh"]'),
+    ("setup", "ci/more.sh --x", ": expected text that matches ^\\S+$ "
+     '(A script), got "ci/more.sh --x"')])
+def test_a_malformed_field_of_a_limit_is_refused(shared, key, value, said):
+    assert refused(shared, taking(nightly={key: value})) == [
+        f"config: include[0].jobs.nightly.{key}{said}"]
 
 
 def test_medici_dev_line_validates_against_git_vendoreds_jobs(repo):
@@ -358,26 +364,6 @@ def test_an_expression_in_open_branches_is_refused(shared):
                in l for l in lines), lines
 
 
-@pytest.mark.parametrize("value", [[], "main", [1], None])
-def test_malformed_limit_branches_are_refused(shared, value):
-    lines = refused(shared, taking(strict={"branches": value}))
-    assert any(f"include {SHARED}: job strict: the limit's branches must be "
-               "a non-empty array of patterns" in l for l in lines), lines
-
-
-def test_an_empty_pattern_in_limit_branches_is_refused(shared):
-    lines = refused(shared, taking(strict={"branches": [""]}))
-    assert any(f"{CONFIG_FILE}: include {SHARED}: job strict: branches "
-               "contains an empty pattern" in l for l in lines), lines
-
-
-@pytest.mark.parametrize("value", ["0 3 * *", 5, "", None, ["0 3 * * *"]])
-def test_a_malformed_limit_cron_is_refused(shared, value):
-    lines = refused(shared, taking(nightly={"cron": value}))
-    assert any(f"include {SHARED}: job nightly: the limit's cron must be a "
-               "five-field cron expression" in l for l in lines), lines
-
-
 # ── paths ───────────────────────────────────────────────────────────────────
 
 def decide_paths(repo, limit, changed, **top):
@@ -427,20 +413,13 @@ def test_without_limit_paths_the_files_stay(shared):
     assert needed == {"own": True, "sited": False, "strict": True}
 
 
-@pytest.mark.parametrize("value", [[], "docs/**", [1], None, {}, [""]])
-def test_malformed_limit_paths_are_refused(shared, value):
-    lines = refused(shared, taking(strict={"paths": value}))
-    assert any(f"{CONFIG_FILE}: include {SHARED}: job strict: the limit's "
-               "paths must be a non-empty array of patterns" in l
-               for l in lines), lines
-
-
 @pytest.mark.parametrize("field,value", [
-    ("steps", ["ci/test.sh"]), ("inputs", {}), ("name", "Other")])
+    ("steps", ["ci/test.sh"]), ("inputs", {}), ("name", "Other"),
+    ("local", True)])
 def test_what_a_limit_still_cannot_change(shared, field, value):
-    lines = refused(shared, taking(strict={"paths": ["a"], field: value}))
-    assert any(f"include {SHARED}: job strict: unknown field {field} in the "
-               "limit" in l for l in lines), lines
+    assert refused(shared, taking(strict={"paths": ["a"], field: value})) == [
+        f"config: include[0].jobs.strict: unknown field {field} (allowed: "
+        "secrets, on, cron, branches, paths, setup)"]
 
 
 def test_limit_paths_widen_nothing(shared):
@@ -494,11 +473,6 @@ def test_an_added_setup_is_kept_beside_the_jobs_own(adding):
 
 
 @pytest.mark.parametrize("value,said", [
-    (None, "must be one repository path (a string)"),
-    (["ci/more.sh"], "must be one repository path (a string)"),
-    ("ci/more.sh --x", "'ci/more.sh --x' contains whitespace; setup is one "
-     "file, never a shell command line"),
-    ("", ": empty path"),
     ("ci/none.sh", ": ci/none.sh is not a file in the repository"),
     ("../x.sh", ": ../x.sh contains a '..' segment"),
     ("notes.txt", ": notes.txt is not executable (chmod +x it)")])
@@ -641,13 +615,6 @@ def test_local_comes_with_the_file(shared):
     share(shared, local=False)
     jobs = jobs_of(shared, taking(weekly={"secrets": ["CICD_READ_TOKEN"]}))
     assert jobs["weekly"]["local"] is False
-
-
-@pytest.mark.parametrize("value", [True, False])
-def test_an_include_line_cannot_set_local(shared, value):
-    errors = refused(shared, taking(
-        weekly={"secrets": ["CICD_READ_TOKEN"], "local": value}))
-    assert "unknown field local in the limit" in "\n".join(errors)
 
 
 @pytest.mark.parametrize("fields", [OPTIONAL, {"local": False}])

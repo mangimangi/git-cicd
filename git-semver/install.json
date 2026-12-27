@@ -18,6 +18,10 @@
       "to": ".vendored/pkg/git-semver/runners"
     },
     {
+      "from": "templates/config.schema",
+      "to": ".vendored/pkg/git-semver/templates/config.schema"
+    },
+    {
       "from": "templates/jobs.json",
       "to": ".vendored/pkg/git-semver/jobs.json"
     },
