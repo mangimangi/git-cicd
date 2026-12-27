@@ -60,6 +60,7 @@ class _Proxy(http.server.BaseHTTPRequestHandler):
     root = None
     seen = None
     accept_helper = True
+    refusal = 403
 
     def _handle(self):
         headers = self.headers.get_all("Authorization") or []
@@ -67,7 +68,8 @@ class _Proxy(http.server.BaseHTTPRequestHandler):
         if any(h.startswith("Basic ") and base64.b64decode(
                 h[6:]).decode().startswith("x-access-token:")
                for h in headers):
-            return self._reply(403)
+            return self._reply(self.refusal, [
+                ("WWW-Authenticate", 'Basic realm="proxy"')])
         if not (self.accept_helper
                 and headers == [_basic(HELPER_USER, HELPER_PASSWORD)]):
             return self._reply(401, [("WWW-Authenticate",
@@ -199,6 +201,35 @@ class TestReproduction:
         assert all(h in ([], [_basic(HELPER_USER, HELPER_PASSWORD)])
                    for h in seen)
         assert _notices(capsys.readouterr().err) == []
+
+    def test_a_token_that_is_not_known_falls_back_and_says_so(
+            self, vendor_repo, proxy, helper, monkeypatch, capsys):
+        """The host asks for another credential (401) where it could refuse
+        (403). Until 0.21.0 git asked the helper in the same read, and nothing
+        said that the token was not the one that worked."""
+        base, root, seen, handler = proxy
+        repo = _served(vendor_repo, root)
+        monkeypatch.setattr(handler, "refusal", 401)
+        tags, _ = inst.ls_remote(f"{base}/tool.git", PLACEHOLDER)
+        assert tags["v1.0.0"] == repo.rev("v1.0.0")
+        assert len(_notices(capsys.readouterr().err)) == 1
+        # the first read asked the helper for nothing
+        assert seen[0] == [_basic("x-access-token", PLACEHOLDER)]
+        assert seen[1] == []
+
+    def test_a_push_does_not_fall_back(self, vendor_repo, proxy, helper,
+                                       monkeypatch):
+        """It is made with the write token or not at all: one made as anyone
+        else may start no checks."""
+        base, root, seen, handler = proxy
+        repo = _served(vendor_repo, root)
+        monkeypatch.setattr(handler, "refusal", 401)
+        monkeypatch.chdir(repo.path)
+        repo.git("remote", "add", "origin", f"{base}/tool.git")
+        assert inst.push_branch("main", PLACEHOLDER).returncode != 0
+        assert seen and all(
+            headers == [_basic("x-access-token", PLACEHOLDER)]
+            for headers in seen)
 
     def test_a_fetch_of_a_commit_falls_back_too(self, vendor_repo, proxy,
                                                 helper, tmp_path, capsys):

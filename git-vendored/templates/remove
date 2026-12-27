@@ -156,17 +156,14 @@ def _refuse(message, *more):
 def origin_has_branch(branch, token):
     """True or False: origin has `branch`; None when origin cannot be read.
 
-    Read with the write token's header (install's _auth_env) for origin's URL,
+    Read with the write token's header (install's git_env) for origin's URL,
     as the push sends it.
     """
     result = git("remote", "get-url", "origin")
     url = result.stdout.strip() if result.returncode == 0 else ""
     if not url:
         return None
-    env = install._auth_env(os.environ.copy(), url,
-                            install._auth_header(
-                                token, install.origin_address()))
-    env["GIT_TERMINAL_PROMPT"] = "0"
+    env = install.git_env(token, url, install.origin_address())
     result = git("ls-remote", "--exit-code", "--heads", "origin",
                   f"refs/heads/{branch}", env=env)
     if result.returncode == 0:
@@ -363,8 +360,9 @@ def propose_removal(vendor, start, branch, token, version, commit, count,
         body += removal_workflow_note(vendor, left_out)
     if regen_failure:
         body += install.regeneration_note(regen_failure)
-    url, why = host["open_request"](title, install.hide(body, token), branch,
-                                    start, token)
+    url, why = host["open_request"](install.origin_address(), title,
+                                    install.hide(body, token), branch, start,
+                                    token)
     if url is None:
         by_hand = words["open_by_hand"].format(branch=branch, into=start)
         why = why or f"{branch} has a pull request already"

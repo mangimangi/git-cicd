@@ -2,6 +2,7 @@
 address or what a config states for it, with the functions the tool needs, and
 never a default."""
 
+import inspect
 import json
 import subprocess
 
@@ -63,6 +64,7 @@ STAYS = {
     "ci/pytest-plugins/adapter_cases.py": "the words that the scan looks for",
     **dict.fromkeys((
         "ci/check-installed-tools.sh", "ci/check-upgrade",
+        "ci/clean-environment.sh",
         "ci/check-upgrade.baselines.json", "ci/check-vendored.sh",
         "ci/test.sh", "git-semver/ci/setup.sh", "git-vendored/ci/setup.sh",
         "git-vendored/ci/check-install.sh"), OURS),
@@ -126,6 +128,38 @@ def test_what_a_tool_does_not_need_is_another_tools(hosts):
     with pytest.raises(common.UsageError,
                        match="has repository_url, which the interface does"):
         exact.load("forge.example")
+
+
+A = "https://forge.example/team/r"
+HELD = ("NAME", "tok")
+
+
+@pytest.mark.parametrize("name, given, where", [
+    ("open_request", (A, "title", "text", "b", "main", "tok"), (0, 5)),
+    ("update_request", (A, "b", "title", "text", "tok"), (0, 4)),
+    ("merge_request", (f"{A}/7", "tok"), (0, 1)),
+    ("has_page", (A, "v1", "tok"), (0, 2)),
+    ("make_page", (A, "v1", "tok"), (0, 2)),
+    ("header_key", (A,), (0,)), ("credentials", ("tok",), (0,)),
+    ("start", ("team/r", "job", "file", "main", {}, HELD), (5,)),
+    ("read", ("team/r", "what", HELD), (2,)),
+    ("set_status", ("team/r", "c", "n", "s", "d", "l", HELD), (6,)),
+    ("has_request", ("team/r", "c", HELD), (2,)),
+    ("role", ("team/r", "me", HELD), (2,))])
+def test_the_stand_in_refuses_a_call_without_what_is_promised(
+        hosts, name, given, where, monkeypatch, tmp_path):
+    """Each token and each address, so that a tool's test proves it gives
+    them. And it is given as many arguments as the real one takes."""
+    monkeypatch.setenv("STAND_IN_LOG", str(tmp_path / "log"))
+    ask = hosts.load("forge.example")[name]
+    ask(*given)
+    for place in where:
+        empty = ("NAME", "") if given[place] is HELD else ""
+        for wrong in (empty, None):
+            with pytest.raises((AssertionError, TypeError)):
+                ask(*given[:place], wrong, *given[place + 1:])
+    real = common.Adapters("host", (), str).load("github.com")[name]
+    assert len(inspect.signature(real).parameters) == len(given)
 
 
 def test_no_file_and_no_directory(hosts, tmp_path):

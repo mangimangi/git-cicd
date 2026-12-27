@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import clean_environment
 import pytest
 
 import git_semver as gs
@@ -52,8 +53,9 @@ def remote_tags(origin):
 
 
 def clean_env(**extra):
-    env = {k: v for k, v in os.environ.items()
-           if not k.startswith(("CICD_", "GITHUB_", "INPUT_"))}
+    """A shell's environment: without what a test told a job of its run."""
+    told = clean_environment.of_a_run()
+    env = {k: v for k, v in os.environ.items() if k not in told}
     env.update(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.com",
                GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.com")
     env.update(extra)
@@ -73,8 +75,6 @@ def world(tmp_path, monkeypatch):
     VERSION is 1.0.0 and untagged; `older` is main's first commit; the
     clone has origin/HEAD (as `git clone` sets it).
     """
-    for key in [k for k in os.environ if k.startswith(("CICD_", "GITHUB_", "INPUT_"))]:
-        monkeypatch.delenv(key, raising=False)
     origin = tmp_path / "origin.git"
     seed = tmp_path / "seed"
     g(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))

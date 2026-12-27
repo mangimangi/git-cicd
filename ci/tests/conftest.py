@@ -16,7 +16,8 @@ CHECK = CI / "check-upgrade"
 # installed under this repository's .vendored/ unmarked fails.
 sys.path.insert(0, str(CI / "pytest-plugins"))
 import installed_tools  # noqa: E402, F401 - first, to see what is read below
-pytest_plugins = ["installed_tools"]
+import clean_environment  # noqa: E402, F401 - and before the programs
+pytest_plugins = ["installed_tools", "clean_environment"]
 
 
 def _import_extensionless(name, path):
@@ -33,36 +34,11 @@ def _import_extensionless(name, path):
 check_upgrade = _import_extensionless("check_upgrade", CHECK)
 
 
-# ── Environment guards ──────────────────────────────────────────────────────
+# ── git ─────────────────────────────────────────────────────────────────────
 
-# The token names no test may read from the runner. ci/test.sh sets each to a
-# sentinel value; the autouse fixture below removes them before every test,
-# and tests/test_token_guard.py fails while one is set. A test that needs one
-# sets a fake value itself.
-TOKEN_NAMES = ("CICD_WRITE_TOKEN", "CICD_READ_TOKEN", "GH_TOKEN",
-               "GITHUB_TOKEN")
-
-
-@pytest.fixture(autouse=True)
-def _clean_environment(monkeypatch):
-    """No token, override, CI fact or check option of the runner's
-    environment reaches a test; a test that wants one sets it."""
-    for name in list(os.environ):
-        if _guarded(name):
-            monkeypatch.delenv(name, raising=False)
-
-
-def _guarded(name):
-    return (name in TOKEN_NAMES
-            or name.startswith(("CICD_", "GITHUB_", "VENDORED_", "VENDOR_",
-                                "CHECK_UPGRADE_"))
-            or name == "CI")
-
-
-# git run by the tests sees no global or system config of the machine, and
-# no token or CI fact of the runner.
+# git run by the tests sees no global or system config of the machine.
 GIT_ENV = {k: v for k, v in os.environ.items()
-           if not k.startswith("GIT_") and not _guarded(k)}
+           if not k.startswith("GIT_")}
 GIT_ENV.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 
 

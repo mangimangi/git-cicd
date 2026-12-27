@@ -71,12 +71,12 @@ def test_registry_url_expands_the_shorthand(tmp_path):
     assert uc.registry_url(str(tmp_path / "o")) == str(tmp_path / "o")
 
 
-def test_parse_version():
-    assert uc.parse_version(" v1.2.3\n") == (1, 2, 3)
-    assert uc.parse_version("v1.2.3") == (1, 2, 3)
-    assert uc.parse_version("0.0.31") == (0, 0, 31)
+def test_read_v():
+    assert uc.read_v(" v1.2.3\n") == (1, 2, 3)
+    assert uc.read_v("v1.2.3") == (1, 2, 3)
+    assert uc.read_v("0.0.31") == (0, 0, 31)
     for text in ("latest", "1.2", "v1.2.3-rc1", None, 3):
-        assert uc.parse_version(text) is None
+        assert uc.read_v(text) is None
 
 
 def write(tmp_path, data):

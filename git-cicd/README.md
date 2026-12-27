@@ -7,8 +7,8 @@ which jobs a change needs, runs them and reports every decision, so "nothing ran
 It runs jobs when a pull request opens, when a change lands on a branch, on a schedule, by hand, and locally with one
 command. A run gives one verdict, the commit status `Verdict / git-cicd:verdict`: the one thing to require and wait on.
 
-It is one Python file that needs Python 3.11 or later and git. It has no dependency: the standard library is enough. It
-ships no checks of its own.
+It is one Python file and needs [Python and git](https://github.com/mangimangi/git-cicd#requirements). It has no
+dependency: the standard library is enough. It ships no checks of its own.
 
 ## Install
 

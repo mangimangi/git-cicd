@@ -145,7 +145,7 @@ def test_every_suite_loads_the_guard():
     for suite in SUITES:
         text = (REPO_ROOT / suite / "tests/conftest.py").read_text()
         assert ("\nimport installed_tools " in text
-                and '\npytest_plugins = ["installed_tools"]\n' in text), suite
+                and '\npytest_plugins = ["installed_tools", ' in text), suite
 
 
 # A path from the checkout ($ROOT, $REPO_ROOT, $BATS_TEST_DIRNAME) into

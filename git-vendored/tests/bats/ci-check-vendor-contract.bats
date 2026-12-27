@@ -6,7 +6,6 @@ load ci-helpers
 
 setup() {
     ci_setup
-    unset CICD_INPUT_REPO CICD_INPUT_VERSION
     cat > "$BIN/python3" <<'STUB'
 #!/bin/bash
 line="python3"

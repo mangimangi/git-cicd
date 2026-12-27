@@ -70,6 +70,7 @@ def load_common(copy, source):
 common = load_common("common.py", "../shared/common.py")
 UsageError = common.UsageError
 format_tag = common.format_tag
+format_version = common.format_version
 
 PROG = "check-upgrade"
 TOOLS = ("git-vendored", "git-semver", "git-cicd", "git-docs")
@@ -92,7 +93,6 @@ REQUESTS = (LATEST, PREVIOUS, NONE)
 # versions are the tags <package>/vX.Y.Z of the source, its labels the keys
 # <package>/vX.Y.Z, and it is installed as <source>:<package>.
 PACKAGE = "package"
-PACKAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 # A publisher's labels: release-labels.json at the root of its default
 # branch, format 1 ({"format": 1, "versions": {"<tag>": [{"name": ...}]}}),
@@ -304,14 +304,10 @@ class Printer:
 
 # ── Baselines ───────────────────────────────────────────────────────────────
 
-def parse_version(text):
+def read_v(text):
     """(X, Y, Z) of 'X.Y.Z' or 'vX.Y.Z', else None."""
     return common.parse_version(text.strip().removeprefix("v")) \
         if isinstance(text, str) else None
-
-
-def format_version(version):
-    return ".".join(str(part) for part in version)
 
 
 def default_baselines_path():
@@ -349,8 +345,7 @@ def load_baselines(path):
                 entry.get("source"), str) or not entry["source"].strip():
             errors.append(f"tools: {tool}: expected {{\"source\": <git URL>, "
                           "\"package\": <name>}")
-        elif not isinstance(entry.get(PACKAGE), str) \
-                or not PACKAGE_RE.match(entry[PACKAGE]):
+        elif not common.is_name(entry.get(PACKAGE)):
             errors.append(f"tools: {tool}: {PACKAGE}: expected a package name "
                           "(one path segment: letters, digits, . _ -)")
         else:
@@ -549,9 +544,9 @@ def tag_version(name, package=None):
     <package>/vX.Y.Z for a package; None for a tag of another series."""
     if package:
         prefix = f"{package}/v"
-        return parse_version(name[len(prefix):]) \
+        return read_v(name[len(prefix):]) \
             if name.startswith(prefix) else None
-    return parse_version(name)
+    return read_v(name)
 
 
 class Tags:
@@ -756,7 +751,7 @@ class Baseline:
     def installed_version(self, tool):
         """The installed X.Y.Z, or None."""
         text = self.manifest(tool, "version")
-        return parse_version(text) if text else None
+        return read_v(text) if text else None
 
     def target(self, tool):
         """What .vendored/install is given to add a tool."""
@@ -955,15 +950,10 @@ class Baseline:
         url.<url>.insteadOf, through GIT_CONFIG_COUNT after any
         configuration the environment already gives."""
         keys = self.source_keys(registry_repo=True)
-        try:
-            first = int(self.env.get("GIT_CONFIG_COUNT", "0"))
-        except ValueError:
-            first = 0
-        env = {"GIT_CONFIG_COUNT": str(first + len(keys))}
-        for index, key in enumerate(sorted(keys), start=first):
-            env[f"GIT_CONFIG_KEY_{index}"] = f"url.{url}.insteadOf"
-            env[f"GIT_CONFIG_VALUE_{index}"] = key
-        return env
+        count = self.env.get("GIT_CONFIG_COUNT", "0")
+        return common.git_config_env(
+            {"GIT_CONFIG_COUNT": count},
+            [(f"url.{url}.insteadOf", key) for key in sorted(keys)])
 
     def source_keys(self, registry_repo=False):
         """Every spelling of the caller's source: as given, as git-vendored
@@ -1114,7 +1104,7 @@ class Baseline:
             have = self.manifest(tool, "version") or ""
             expected.append(f"{tool} {format_version(want)} "
                             f"({self.ctx.packages[tool]}/)")
-            if parse_version(have) != want:
+            if read_v(have) != want:
                 behind.append((tool, f"{tool} is at {have or 'no version'}, "
                                f"not the expected {format_version(want)}",
                                f"{tool}.version", have))
@@ -1336,13 +1326,13 @@ class Release:
                     if tag_version(name, subdir)}
             newest = max(tags) if tags else None
             tag = format_tag(version, subdir)
-            if newest is None or parse_version(version) > newest:
+            if newest is None or read_v(version) > newest:
                 self.tags.append(tag)
                 self.components.append(
                     f"{path} {version}, newest tag "
                     + (tags[newest] if newest else "none")
                     + f": would release {tag}")
-            elif parse_version(version) == newest:
+            elif read_v(version) == newest:
                 self.components.append(f"{path} {version} is the newest tag "
                                        f"{tags[newest]}")
             else:

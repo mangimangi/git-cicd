@@ -240,7 +240,7 @@ def test_a_vendor_of_another_repository_is_read_with_todays_token(
     real = subprocess.run(["which", "git"], capture_output=True, text=True,
                           check=True).stdout.strip()
     (bin_dir / "git").write_text(
-        f'#!/bin/bash\necho "$1 $GIT_CONFIG_VALUE_1" >> {log}\n'
+        f'#!/bin/bash\necho "$1 $GIT_CONFIG_VALUE_2" >> {log}\n'
         f'exec {real} "$@"\n')
     (bin_dir / "git").chmod(0o755)
     git("remote", "set-url", "origin", str(adopter))
@@ -258,7 +258,7 @@ def test_a_vendor_of_another_repository_is_read_with_todays_token(
     sent = {line.split(" ", 1)[1] for line in log.read_text().splitlines()
             if line.split()[0] in ("ls-remote", "clone")}
     token = "fake-read" if private else "fake-run"
-    assert sent == {"Authorization: Basic " + inst.basic(
+    assert sent == {"Authorization: Basic " + inst.common.basic(
         f"x-access-token:{token}")}
     assert inst.read_registry("tool").get("private") is (private or None)
     assert not any(b"fake-r" in content if isinstance(content, bytes)

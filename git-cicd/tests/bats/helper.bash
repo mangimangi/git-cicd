@@ -13,18 +13,11 @@
 # REPO_ROOT: the repository holding it (ci/ is there).
 ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
 REPO_ROOT="$(cd "$ROOT/.." && pwd)"
+source "$REPO_ROOT/ci/clean-environment.sh"
 
 common_setup() {
     # Nothing from the caller's environment decides a test.
-    local var
-    for var in $(compgen -e); do
-        case "$var" in
-            GITHUB_*|CICD_*|INPUT_*|VENDOR_*) unset "$var" ;;
-        esac
-    done
-    unset GH_TOKEN CI
-    # no test reads a real token (ci/test.sh sets sentinels for these)
-    unset CICD_WRITE_TOKEN CICD_READ_TOKEN GH_TOKEN GITHUB_TOKEN
+    clean_environment
 
     REPO="$BATS_TEST_TMPDIR/repo"
     STUBS="$BATS_TEST_TMPDIR/stubs"

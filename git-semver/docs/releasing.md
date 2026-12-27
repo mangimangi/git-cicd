@@ -29,7 +29,8 @@ shell, `CICD_TRIGGER=manual git-semver release` releases the current commit.
 
 Tagging is git and works with any host. What is particular to one is in a file by its name, `hosts/github.com.py` beside
 the tool ([how a host is added](../../git-cicd/docs/platforms.md#adding-a-runner-or-a-host)). The page is the host's: it is made once every tag is pushed, with GitHub's
-command line `gh` and the workflow's own token, `GITHUB_TOKEN`.
+command line `gh` and the workflow's own token, `GITHUB_TOKEN`. In a shell `GH_TOKEN` goes before it, and without either
+`gh` uses its own login.
 
 | When | What happens |
 |---|---|

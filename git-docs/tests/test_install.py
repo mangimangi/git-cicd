@@ -11,7 +11,7 @@ import sys
 import adapter_cases
 import pytest
 
-from tests.conftest import REPO_ROOT, ROOT, clean_env, git
+from tests.conftest import REPO_ROOT, ROOT, git
 
 INSTALL_DIR = ".vendored/pkg/git-docs"
 CONFIG = ".vendored/configs/git-docs.json"
@@ -41,7 +41,7 @@ def project(repo, tmp_path):
             [sys.executable,
              str(REPO_ROOT / "git-vendored/templates/install"),
              *(address or ["git-docs", "--force"])], cwd=repo.path,
-            capture_output=True, text=True, env=clean_env())
+            capture_output=True, text=True, env=dict(os.environ))
         assert result.returncode == 0, result.stdout + result.stderr
         return (repo.path / f"{MANIFESTS}.files").read_text().splitlines()
     repo.install = install
@@ -52,7 +52,7 @@ def tool(repo, *args, **env):
     """The installed git-docs, run from a shell."""
     return subprocess.run([sys.executable, f"{INSTALL_DIR}/git-docs", *args],
                           cwd=repo.path, capture_output=True, text=True,
-                          env=clean_env(**env))
+                          env=dict(os.environ, **env))
 
 
 def test_what_is_installed(project):
@@ -145,7 +145,7 @@ def cicd(project):
     def run(*args):
         return subprocess.run(
             [sys.executable, f"{CICD_DIR}/git-cicd", *args], cwd=project.path,
-            capture_output=True, text=True, env=clean_env())
+            capture_output=True, text=True, env=dict(os.environ))
     project.cicd = run
     project.take = lambda config: project.write(
         ".vendored/configs/git-cicd.json", json.dumps(config))
@@ -224,8 +224,8 @@ chmod +x '{there}/openapi-doc'
             [sys.executable, f"{CICD_DIR}/git-cicd", "run-job",
              "publish-docs", "--setup", "--trigger=merge", "--target=main",
              "--source=main", f"--base={head}", f"--head={head}"],
-            cwd=cicd.path, capture_output=True, text=True, env=clean_env(
-                CICD_WRITE_TOKEN="t", PATH=os.pathsep.join(
+            cwd=cicd.path, capture_output=True, text=True, env=dict(
+                os.environ, CICD_WRITE_TOKEN="t", PATH=os.pathsep.join(
                     [str(there), os.path.dirname(sys.executable),
                      os.environ["PATH"]])))
 

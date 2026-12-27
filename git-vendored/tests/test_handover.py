@@ -424,7 +424,7 @@ class TestPieces:
     def test_git_env_resets_inherited(self, monkeypatch):
         monkeypatch.setenv("GIT_CONFIG_PARAMETERS", "'http.extraheader'='x'")
         monkeypatch.setenv("GIT_CONFIG_COUNT", "bogus")
-        env = inst._git_env("", "file:///x")
+        env = inst.git_env("", "file:///x")
         assert "GIT_CONFIG_PARAMETERS" not in env
         assert env["GIT_CONFIG_COUNT"] == "1"
         assert env["GIT_CONFIG_KEY_0"] == "http.file:///x.extraHeader"

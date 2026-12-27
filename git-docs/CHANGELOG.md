@@ -2,6 +2,16 @@
 
 Releases of git-docs. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.7.6] - 2026-12-27
+
+### Changed
+- The README links the one place that says which Python and git the tools need (gcd-9b26)
+
+## [0.7.5] - 2026-12-27
+
+### Changed
+- The error for a package's `name` that does not fit words the rule as git-vendored does. The rule is the same (gcd-f19f)
+
 ## [0.7.4] - 2026-12-26
 
 ### Fixed

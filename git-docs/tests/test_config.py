@@ -120,8 +120,7 @@ def test_refused(repo, config, expected):
 @pytest.mark.parametrize("fields,expected", [
     ({"jobs": "a"}, "unknown field jobs (allowed: name, summary, "
      "version_file, schemas, commands, documents)"),
-    *[({"name": value}, "name must be letters, digits, ., - and _, the first "
-       "a letter or a digit") for value in ("", "a b", "../a", ".a", "a\n", 3,
+    *[({"name": value}, f"name must be {git_docs.common.NAME_RULE}") for value in ("", "a b", "../a", ".a", "a\n", 3,
                                             None)],
     *[({"summary": value}, "summary must be a non-empty line of text")
       for value in ("", "a\nb", 3)],

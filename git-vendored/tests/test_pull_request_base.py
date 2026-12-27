@@ -61,7 +61,9 @@ def adopter(tmp_path, monkeypatch):
     monkeypatch.chdir(path)
     git("init", "-q", "-b", "plan/x")
     git("init", "-q", "--bare", str(tmp_path / "origin.git"))
-    git("remote", "add", "origin", str(tmp_path / "origin.git"))
+    git("remote", "add", "origin", "https://github.com/o/r.git")
+    git("config", f"url.{tmp_path / 'origin.git'}.insteadOf",
+        "https://github.com/o/r.git")
     (path / "README").write_text("adopter\n")
     on_a_host(path)
     git("add", "-A")
@@ -79,7 +81,7 @@ def test_into_the_branch_the_run_started_from(tool, adopter, tmp_path):
     result = install(tool.url, "--pr")
     assert result.returncode == 0, result.stdout + result.stderr
     call = (tmp_path / "gh.log").read_text().splitlines()
-    assert call[:2] == ["pr", "create"]
+    assert call[:4] == ["pr", "create", "--repo", "o/r"]
     assert call[call.index("--base") + 1] == "plan/x"
     assert call[call.index("--head") + 1] == "chore/install-tool-v1.0.0"
 

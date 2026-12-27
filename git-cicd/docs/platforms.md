@@ -86,7 +86,7 @@ that ask the host with the run's own token: `post-status` (the verdict's status)
 
 ## What the generated workflows depend on
 
-A runner's machine needs Python 3.11 or later and git. The rest is in the workflow templates:
+A runner's machine needs [Python and git](https://github.com/mangimangi/git-cicd#requirements). The rest is in the workflow templates:
 
 | Dependency | Used for |
 |---|---|

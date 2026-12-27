@@ -19,7 +19,7 @@ from pathlib import Path
 import adapter_cases
 import pytest
 
-from tests.conftest import REPO_ROOT, ROOT, clean_env, git_docs
+from tests.conftest import REPO_ROOT, ROOT, git_docs
 
 FONT_DIR = ROOT / "templates" / "fonts"
 WOFF2 = ["bricolage-grotesque-latin-opsz-normal.woff2",

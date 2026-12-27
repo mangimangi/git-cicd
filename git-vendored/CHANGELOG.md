@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.21.1] - 2026-12-27
+
+### Changed
+- The README links the one place that says which Python and git the tools need (gcd-9b26)
+
+## [0.21.0] - 2026-12-27
+
+### Changed
+- **A vendor's name that is not safe as a directory's and a file's is refused, where it was accepted**: letters, digits, `.`, `_`, `-`, starting with a letter or digit. `--name a/b` ended with exit code 0 and a vendor that was in no list and no update. The run ends with exit code 2, the rule, and nothing changed. It is asked of `--name`, of the name in an address (a repository named `.github` needs `--name`), and of each vendor that is registered, whichever the run is for: remove one that does not fit with `.vendored/remove '<name>'`, which takes it, and add it again with `--name` (gcd-f19f)
+- With a token, git asks no credential helper and no askpass program in the same command:
+  - a read whose token the host does not know (401) is tried again with git's own credentials, as one it refuses (403) was already, and a line says so. Git asked the helper by itself, and nothing said that the token did not work
+  - `--pr` with a `CICD_WRITE_TOKEN` the host does not know fails, where a helper could push in its place. Renew the token, or unset it to push with git's own credentials (gcd-f19f)
+- A pull request is opened, and its text updated, in the repository of `origin`'s address, where GitHub's command line chose one from the directory's remotes. In a fork whose checkout has a remote for the original too, that could be the original (gcd-f19f)
+
 ## [0.20.1] - 2026-12-26
 
 ### Changed

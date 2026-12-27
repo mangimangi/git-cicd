@@ -60,13 +60,13 @@ class TestComputeNewVersion:
 
 class TestFormatVersion:
     def test_basic(self):
-        assert git_semver.format_version(1, 2, 3) == "1.2.3"
+        assert git_semver.format_version((1, 2, 3)) == "1.2.3"
 
     def test_zeros(self):
-        assert git_semver.format_version(0, 0, 0) == "0.0.0"
+        assert git_semver.format_version((0, 0, 0)) == "0.0.0"
 
     def test_large(self):
-        assert git_semver.format_version(10, 20, 30) == "10.20.30"
+        assert git_semver.format_version((10, 20, 30)) == "10.20.30"
 
 
 class TestReadVersion:
