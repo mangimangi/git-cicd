@@ -23,8 +23,9 @@ SCRIPT = ROOT / "git-cicd"
 # installed under this repository's .vendored/ unmarked fails.
 sys.path.insert(0, str(REPO_ROOT / "ci" / "pytest-plugins"))
 import installed_tools  # noqa: E402, F401 - first, to see what is read below
+import clean_environment  # noqa: E402, F401 - and before the programs
 import adapter_cases  # noqa: E402
-pytest_plugins = ["installed_tools"]
+pytest_plugins = ["installed_tools", "clean_environment"]
 
 
 def _import_extensionless(name, filename):
@@ -194,12 +195,7 @@ class Repo:
     def run(self, *args, env=None, cwd=None):
         """Run the git-cicd script as a subprocess in the repository (the
         installed copy when install_tool was called)."""
-        run_env = os.environ.copy()
-        for key in list(run_env):
-            if key.startswith(("GITHUB_", "CICD_")):
-                del run_env[key]
-        if env:
-            run_env.update(env)
+        run_env = {**os.environ, **(env or {})}
         script = getattr(self, "tool", SCRIPT)
         result = subprocess.run([sys.executable, str(script), *args],
                                 cwd=cwd or self.path, capture_output=True,
@@ -214,12 +210,8 @@ class Repo:
 def vendor_check(repo_path, base, branch):
     """Run the scratch repository's own `.vendored/check --base <base>` (its
     documented command) as the change from `branch` would be checked: with
-    CICD_SOURCE_BRANCH and GITHUB_HEAD_REF set to that branch, and no other
-    GITHUB_*, CICD_* or token variable from the caller's environment."""
-    env = {k: v for k, v in os.environ.items()
-           if not k.startswith(("GITHUB_", "CICD_")) and k not in TOKEN_NAMES}
-    env["CICD_SOURCE_BRANCH"] = branch
-    env["GITHUB_HEAD_REF"] = branch
+    CICD_SOURCE_BRANCH and GITHUB_HEAD_REF set to that branch."""
+    env = dict(os.environ, CICD_SOURCE_BRANCH=branch, GITHUB_HEAD_REF=branch)
     return subprocess.run([sys.executable, ".vendored/check", "--base", base],
                           cwd=repo_path, capture_output=True, text=True,
                           env=env)
@@ -231,27 +223,6 @@ def copy_committed_vendored(dest):
                              cwd=REPO_ROOT, capture_output=True, check=True)
     subprocess.run(["tar", "-x", "-C", str(dest)], input=archive.stdout,
                    check=True)
-
-
-# The token names no test may read from the caller's environment. ci/test.sh
-# sets each to a sentinel value; the autouse fixture below removes them before
-# every test, and tests/test_token_guard.py fails while one is set.
-TOKEN_NAMES = ("CICD_WRITE_TOKEN", "CICD_READ_TOKEN", "GH_TOKEN",
-               "GITHUB_TOKEN")
-
-
-@pytest.fixture(autouse=True)
-def no_tokens(monkeypatch):
-    """Before every test, remove the tokens and every GITHUB_* and CICD_*
-    variable the caller's environment holds (a test sets its own with
-    monkeypatch), so no test passes locally and fails in CI, where Actions
-    sets GITHUB_REPOSITORY, GITHUB_ACTIONS and the rest, or the other way
-    round."""
-    for key in TOKEN_NAMES:
-        monkeypatch.delenv(key, raising=False)
-    for key in list(os.environ):
-        if key.startswith(("GITHUB_", "CICD_")):
-            monkeypatch.delenv(key)
 
 
 class ConnectionRefusedByTests(AssertionError):

@@ -169,7 +169,8 @@ class TestPush:
                    [f"basic {_basic(SENTINEL)}".lower()] for h in seen)
         assert SENTINEL not in result.stderr
 
-    def test_without_an_origin_there_is_no_address(self, checkout):
+    def test_without_an_origin_there_is_no_address(self, checkout,
+                                                   hosts_as_they_are):
         assert inst._push_url() == "" == inst.origin_address()
 
     def test_push_url_is_origins(self, checkout):

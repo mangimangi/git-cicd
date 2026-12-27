@@ -20,7 +20,8 @@ SCRIPT = ROOT / "git-docs"
 # installed under this repository's .vendored/ unmarked fails.
 sys.path.insert(0, str(REPO_ROOT / "ci" / "pytest-plugins"))
 import installed_tools  # noqa: E402, F401 - first, to see what is read below
-pytest_plugins = ["installed_tools"]
+import clean_environment  # noqa: E402, F401 - and before the programs
+pytest_plugins = ["installed_tools", "clean_environment"]
 
 
 def _import_script():
@@ -35,20 +36,6 @@ def _import_script():
 
 
 git_docs = _import_script()
-
-# The token names no test may read from the caller's environment. ci/test.sh
-# sets each to a sentinel value; tests/test_token_guard.py fails while one is
-# set.
-TOKEN_NAMES = ("CICD_WRITE_TOKEN", "CICD_READ_TOKEN", "GH_TOKEN",
-               "GITHUB_TOKEN")
-CALLERS = ("GITHUB_", "CICD_", "VENDOR_", "VENDORED_")
-
-
-def clean_env(**extra):
-    """The environment without what a run of the caller's puts there."""
-    env = {k: v for k, v in os.environ.items()
-           if not k.startswith(CALLERS) and k not in TOKEN_NAMES}
-    return {**env, **extra}
 
 
 def git(repo, *args):
@@ -99,15 +86,7 @@ class Repo:
         """Run git-docs as a subprocess in the repository."""
         return subprocess.run([sys.executable, str(SCRIPT), *args],
                               cwd=self.path, capture_output=True, text=True,
-                              env=clean_env(**(env or {})))
-
-
-@pytest.fixture(autouse=True)
-def no_tokens(monkeypatch):
-    """No test sees the tokens, or the run, of whoever starts the suite."""
-    for key in list(os.environ):
-        if key in TOKEN_NAMES or key.startswith(CALLERS):
-            monkeypatch.delenv(key)
+                              env={**os.environ, **(env or {})})
 
 
 @pytest.fixture(autouse=True)

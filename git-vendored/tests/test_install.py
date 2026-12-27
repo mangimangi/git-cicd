@@ -1,5 +1,6 @@
 """Tests for the unified templates/install script."""
 
+import base64
 import contextlib
 import importlib.machinery
 import importlib.util
@@ -31,6 +32,12 @@ def _import_install():
 
 
 inst = _import_install()
+
+
+def auth_header(token):
+    """The header that carries a token to github.com."""
+    form = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+    return f"Authorization: Basic {form}"
 
 
 # ── Fixtures ──────────────────────────────────────────────────────────────
@@ -248,43 +255,17 @@ class TestGitEnv:
             if key.startswith("GIT_CONFIG_"):
                 monkeypatch.delenv(key)
 
-    def test_token_only_in_git_config_env(self, capsys):
-        env = inst._git_env("s3cret")
-        assert env["GIT_TERMINAL_PROMPT"] == "0"
-        assert env["GIT_CONFIG_COUNT"] == "2"
-        assert env["GIT_CONFIG_KEY_0"] == "http.extraHeader"
-        assert env["GIT_CONFIG_VALUE_0"] == ""
-        assert env["GIT_CONFIG_KEY_1"] == "http.extraHeader"
-        value = env["GIT_CONFIG_VALUE_1"]
-        assert value.startswith("Authorization: Basic ")
-        import base64
-        decoded = base64.b64decode(value.split()[-1]).decode()
-        assert decoded == "x-access-token:s3cret"
-        assert "s3cret" not in value
-        assert capsys.readouterr().out == ""
+    URL = "https://example.invalid/o/t"
+    KEY = f"http.{URL}.extraHeader"
 
-    def test_appends_after_ambient_git_config(self, monkeypatch):
-        monkeypatch.setenv("GIT_CONFIG_COUNT", "2")
-        monkeypatch.setenv("GIT_CONFIG_KEY_0", "a.b")
-        monkeypatch.setenv("GIT_CONFIG_VALUE_0", "1")
-        env = inst._git_env("tok")
-        assert env["GIT_CONFIG_COUNT"] == "4"
-        assert env["GIT_CONFIG_KEY_0"] == "a.b"
-        assert env["GIT_CONFIG_KEY_2"] == "http.extraHeader"
-        assert env["GIT_CONFIG_VALUE_2"] == ""
-        assert env["GIT_CONFIG_KEY_3"] == "http.extraHeader"
-
-    def test_bad_ambient_count_starts_at_zero(self, monkeypatch):
-        monkeypatch.setenv("GIT_CONFIG_COUNT", "x")
-        env = inst._git_env("tok")
-        assert env["GIT_CONFIG_COUNT"] == "2"
-        assert env["GIT_CONFIG_KEY_0"] == "http.extraHeader"
+    def test_with_a_token_it_is_the_shared_environment(self):
+        assert inst.git_env("s3cret", self.URL) == inst.common.token_git_env(
+            self.KEY, "x-access-token:s3cret")
 
     def test_no_token_resets_inherited_headers(self):
-        env = inst._git_env("", "https://example.invalid/o/t")
-        key = "http.https://example.invalid/o/t.extraHeader"
+        env = inst.git_env("", self.URL)
         assert env["GIT_CONFIG_COUNT"] == "1"
-        assert env["GIT_CONFIG_KEY_0"] == key
+        assert env["GIT_CONFIG_KEY_0"] == self.KEY
         assert env["GIT_CONFIG_VALUE_0"] == ""
         assert "GIT_CONFIG_VALUE_1" not in env
         assert env["GIT_TERMINAL_PROMPT"] == "0"
@@ -292,7 +273,8 @@ class TestGitEnv:
     def test_drops_caller_git_config_parameters(self, monkeypatch):
         monkeypatch.setenv("GIT_CONFIG_PARAMETERS",
                            "'http.extraheader'='Authorization: x'")
-        assert "GIT_CONFIG_PARAMETERS" not in inst._git_env("tok")
+        for token in ("tok", ""):
+            assert "GIT_CONFIG_PARAMETERS" not in inst.git_env(token, self.URL)
 
     @patch("vendored_install.subprocess.run")
     def test_ls_remote_token_not_in_argv(self, mock_run):
@@ -303,7 +285,7 @@ class TestGitEnv:
                        "https://github.com/owner/tool.git"]
         assert not any("s3cret" in part for part in cmd)
         assert "Authorization: Basic" in \
-            mock_run.call_args[1]["env"]["GIT_CONFIG_VALUE_1"]
+            mock_run.call_args[1]["env"]["GIT_CONFIG_VALUE_2"]
 
     @patch("vendored_install.subprocess.run")
     def test_ls_remote_skips_unexpected_lines(self, mock_run):
@@ -778,7 +760,7 @@ class TestCreatePullRequest:
         assert title == "chore: install tool v2.0.0"
         assert inst.NO_CHECKS_NOTE in body
         assert edits[0] == ["gh", "pr", "edit", "chore/install-tool-v2.0.0",
-                            "--title", title, "--body", body]
+                            "--repo", "o/r", "--title", title, "--body", body]
         assert ("Updated PR for chore/install-tool-v2.0.0: title and "
                 "description") in out
 
@@ -1393,7 +1375,7 @@ class TestPullRequestWorkflowFiles:
         push = [c for c in mock_run.call_args_list if "push" in c[0][0]
                 and "get-url" not in c[0][0]]
         assert len(push) == 1
-        header = inst._auth_header(PAT, "")
+        header = auth_header(PAT)
         assert push[0][0][0] == ["git", "push", "--force-with-lease", "-u",
                                  "origin", "chore/install-git-cicd-v0.0.4"]
         env = push[0][1]["env"]
@@ -1427,7 +1409,7 @@ class TestPullRequestWorkflowFiles:
         assert env is not None
         values = [env[f"GIT_CONFIG_VALUE_{i}"]
                   for i in range(int(env["GIT_CONFIG_COUNT"]))]
-        assert values[-1] == inst._auth_header(PAT, "")
+        assert values[-1] == auth_header(PAT)
 
     @patch("vendored_install.subprocess.run")
     def test_without_write_token_pushes_with_the_checkout(self, mock_run,
@@ -1442,13 +1424,6 @@ class TestPullRequestWorkflowFiles:
                 and "get-url" not in c[0][0]]
         assert len(push) == 1
         assert push[0][1]["env"] is None
-
-    def test_auth_header_is_basic_x_access_token(self):
-        import base64
-        header = inst._auth_header(PAT, "")
-        assert header.startswith("Authorization: Basic ")
-        assert base64.b64decode(header.split()[-1]).decode() == \
-            f"x-access-token:{PAT}"
 
     @patch("vendored_install.subprocess.run")
     def test_without_write_token_unstages_and_lists_git_cicd(self, mock_run,
@@ -1525,7 +1500,7 @@ class TestPullRequestWorkflowFiles:
                  if c[0][0][:2] == ["git", "push"]][1]
         env = retry[1]["env"]
         assert env[f"GIT_CONFIG_VALUE_{int(env['GIT_CONFIG_COUNT']) - 1}"] \
-            == inst._auth_header(PAT, "")
+            == auth_header(PAT)
         body = self._body(mock_run)
         assert "### Workflow files not included" in body
         assert "git-cicd generate" in body
@@ -1581,7 +1556,7 @@ class TestPullRequestWorkflowFiles:
                                                        monkeypatch, capsys):
         monkeypatch.setenv("CICD_WRITE_TOKEN", PAT)
         make_config({"vendors": {"git-cicd": NEW_CICD_VENDOR}})
-        header = inst._auth_header(PAT, "").split()[-1]
+        header = auth_header(PAT).split()[-1]
         denied = MagicMock(returncode=128, stdout=f"x {header}",
                            stderr=f"remote: Permission denied for {PAT}")
         mock_run.side_effect = self._mock(push_results=[denied])
@@ -1846,7 +1821,7 @@ class TestPullRequestWriteToken:
         monkeypatch.setenv("CICD_WRITE_TOKEN", self.WRITE)
         expected = self.WRITE
         push, create, merge, out = self._run(mock_run, capsys)
-        header = inst._auth_header(expected, "")
+        header = auth_header(expected)
         assert push[0][0] == ["git", "push", "--force-with-lease", "-u",
                               "origin", "chore/install-git-cicd-v0.0.4"]
         env = push[1]["env"]

@@ -2,6 +2,11 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.18.3] - 2026-12-27
+
+### Changed
+- The host's file is given the token a release page is made with, where GitHub's command line looked for one itself: `GH_TOKEN`, else `GITHUB_TOKEN`, as before. Nothing a repository calls or configures changes (gcd-f19f)
+
 ## [0.18.2] - 2026-12-26
 
 ### Fixed

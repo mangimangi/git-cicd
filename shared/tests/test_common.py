@@ -212,6 +212,15 @@ def test_md_table_keeps_a_cell_in_its_place():
         "| A | B |\n| --- | --- |\n| x\\|y | one two three |\n")
 
 
+@pytest.mark.parametrize("value, fits", [
+    ("tool", True), ("a.b_c-1", True), ("9", True), ("", False),
+    ("a/b", False), ("..", False), (".github", False), ("-x", False),
+    ("a b", False), ("a\n", False), ("caf\u00e9", False), (None, False),
+    (5, False)])
+def test_is_name(value, fits):
+    assert common.is_name(value) is fits
+
+
 @pytest.mark.parametrize("text,version", [
     ("1.2.3", (1, 2, 3)), ("0.0.0", (0, 0, 0)), ("100.20.3", (100, 20, 3)),
     ("01.2.3", None), ("1.02.3", None), ("1.2.00", None),
@@ -221,3 +230,5 @@ def test_md_table_keeps_a_cell_in_its_place():
     ("", None), (None, None)])
 def test_parse_version(text, version):
     assert common.parse_version(text) == version
+    if version:
+        assert common.format_version(version) == text

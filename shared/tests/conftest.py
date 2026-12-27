@@ -14,24 +14,19 @@ COMMON = REPO_ROOT / "shared" / "common.py"
 # installed under this repository's .vendored/ unmarked fails.
 sys.path.insert(0, str(REPO_ROOT / "ci" / "pytest-plugins"))
 import installed_tools  # noqa: E402, F401 - first, to see what is read below
-pytest_plugins = ["installed_tools"]
+import clean_environment  # noqa: E402, F401 - and before the programs
+pytest_plugins = ["installed_tools", "clean_environment"]
 
 common = types.ModuleType("common")
 common.__file__ = str(COMMON)
 exec(compile(COMMON.read_text(), str(COMMON), "exec"), common.__dict__)
 
-# The token names no test may read from the caller's environment. ci/test.sh
-# sets each to a sentinel value; tests/test_token_guard.py fails while one is
-# set.
-TOKEN_NAMES = ("CICD_WRITE_TOKEN", "CICD_READ_TOKEN", "GH_TOKEN",
-               "GITHUB_TOKEN")
-
 
 @pytest.fixture(autouse=True)
-def clean_environment(monkeypatch):
-    """No token or git variable of the caller's reaches a test."""
+def git_alone(monkeypatch):
+    """No git variable or config of the caller's reaches a test."""
     for name in list(os.environ):
-        if name in TOKEN_NAMES or name.startswith("GIT_"):
+        if name.startswith("GIT_"):
             monkeypatch.delenv(name)
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")

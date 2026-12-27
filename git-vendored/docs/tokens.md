@@ -15,7 +15,8 @@ A git-cicd job receives the first two only when it declares them; [the shipped j
 
 Everything that reads a vendor keeps this order. `install check-vendor-contract`, which cannot know whether a repository is
 private, tries the private order and then the public one. No program of a vendor is given a token.
-When the host refuses the token, the read is tried once with git's own credentials.
+When a read with the token fails, it is tried once with git's own credentials (a credential helper), which are asked for
+nothing before that. A push with `CICD_WRITE_TOKEN` is not tried again: made as anyone else it may start no checks.
 
 ## Why the write token
 

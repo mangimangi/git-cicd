@@ -13,7 +13,6 @@ load ci-helpers
 # shipped_setup <script> <command>: e.g. update-vendored.sh .vendored/install
 shipped_setup() {
     ci_setup
-    unset CICD_INPUT_VENDOR CICD_INPUT_VERSION CICD_INPUT_PRIVATE
     ln -s "$REAL_PYTHON3" "$BIN/python3"
     SHIPPED=".vendored/pkg/git-vendored/$1"
     mkdir -p "$WORK/.vendored/pkg/git-vendored"

@@ -283,9 +283,9 @@ def test_the_text_of_a_pull_request(proposing, monkeypatch):
     monkeypatch.setattr(rem, "git", lambda *args, **k: subprocess.run(
         ["git", *args], text=True))
     inst.create_pull_request([], "main", regen_failure=SAID)
-    clean(proposing["asked"][0][1])
+    clean(proposing["asked"][0][2])
     rem.propose_removal("tool", "main", "b", TOKEN, "1", "c", 1, [], SAID)
-    clean(proposing["asked"][-1][1])
+    clean(proposing["asked"][-1][2])
 
 
 def test_an_install_that_cannot_be_pushed(proposing, commands, capsys):

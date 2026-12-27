@@ -8,15 +8,8 @@ counted. This wraps ``subprocess.Popen`` (which ``run``, ``call`` and
 ``check_output`` all use) to copy those variables into such an env when the
 test did not set them itself.
 
-Tokens: no test may read a token from the ambient environment. In CI the
-job's environment holds real secrets (CICD_WRITE_TOKEN, CICD_READ_TOKEN,
-VENDOR_PAT), and a failed assertion that compares against one prints part of
-it, which GitHub does not mask. So CICD_WRITE_TOKEN, CICD_READ_TOKEN,
-VENDOR_PAT, GH_TOKEN and GITHUB_TOKEN are removed from os.environ when
-this file is imported (before collection and any session fixture), and again
-before every test by an autouse fixture; a test that needs one sets a fake
-value with monkeypatch. The override variable VENDORED_OVERRIDES is unset
-the same way.
+The run and its tokens: ci/pytest-plugins/clean_environment.py, as for every
+suite.
 
 Network: every test runs with GIT_ALLOW_PROTOCOL=file, so git reads only
 local repositories (the ``vendor_repo`` fixture's file:// URLs) and a test
@@ -25,11 +18,6 @@ that would reach a real host fails.
 Current directory: every test starts in an empty directory of its own, so
 nothing of this checkout (its .vendored/, its manifests) is read by a test
 that did not set it up.
-
-CI marker: GITHUB_ACTIONS is set in CI, and the installer's --pr mode refuses
-to run there without a write token and prints an error in the form a run's
-page shows. Each test starts without it, so a test behaves the same locally and
-in CI; a test of the CI behaviour sets it.
 """
 
 import importlib.machinery
@@ -48,21 +36,9 @@ import pytest
 # installed under this repository's .vendored/ unmarked fails.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ci" / "pytest-plugins"))
 import installed_tools  # noqa: E402, F401 - first, to see what is read below
+import clean_environment  # noqa: E402, F401 - and before the programs
 import adapter_cases  # noqa: E402
-pytest_plugins = ["installed_tools"]
-
-TOKEN_ENV_VARS = ("CICD_WRITE_TOKEN", "CICD_READ_TOKEN", "VENDOR_PAT",
-                  "GH_TOKEN", "GITHUB_TOKEN")
-OVERRIDE_ENV_VARS = ("VENDORED_OVERRIDES",)
-
-
-def clear_token_env():
-    """Remove every token variable from os.environ."""
-    for name in TOKEN_ENV_VARS:
-        os.environ.pop(name, None)
-
-
-clear_token_env()
+pytest_plugins = ["installed_tools", "clean_environment"]
 
 # The scripts the tests load with SourceFileLoader (not in sys.modules), so
 # the per-test reset below reaches every loaded copy.
@@ -87,14 +63,8 @@ def _loaded_scripts():
 
 
 @pytest.fixture(autouse=True)
-def _no_ambient_tokens(monkeypatch):
-    """Each test starts with no token variable set."""
-    for name in TOKEN_ENV_VARS:
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
-    # No override from the caller's shell.
-    for name in OVERRIDE_ENV_VARS:
-        monkeypatch.delenv(name, raising=False)
+def _as_a_new_process(monkeypatch):
+    """Each test starts as a new run of the installer would."""
     # The URLs read without the token's header are remembered for one run
     # (gcd-2354.1): each test starts as a new process would, in every
     # loaded copy of the installer.
@@ -112,7 +82,8 @@ def _file_vendors_have_a_host(monkeypatch):
     """The suite's vendors and origins are local repositories, or behind a
     server on this machine. They stand for ones on github.com: in every loaded
     copy of the installer an address is taken as if the repository's config
-    stated that for its host. on_a_host does the same for one that is run as a
+    stated that for its host, and an origin without one is https://github.com/o/r,
+    where a pull request goes. on_a_host does the same for one that is run as a
     process. A test of a host without an adapter, or of an address without a
     host, asks for the fixture `hosts_as_they_are`."""
     for module in _loaded_scripts():
@@ -125,6 +96,14 @@ def _file_vendors_have_a_host(monkeypatch):
                 return real(root, config, address) or "github.com"
             stated.real = real
             monkeypatch.setattr(common, "stated_host", stated)
+            own = getattr(module.origin_address, "real", module.origin_address)
+
+            def origin(own=own, common=common):
+                address = own()
+                return address if common.remote_location(address) \
+                    else "https://github.com/o/r"
+            origin.real = own
+            monkeypatch.setattr(module, "origin_address", origin)
 
 
 @pytest.fixture
@@ -135,6 +114,8 @@ def hosts_as_they_are(monkeypatch):
         real = getattr(getattr(common, "stated_host", None), "real", None)
         if real:
             monkeypatch.setattr(common, "stated_host", real)
+            monkeypatch.setattr(module, "origin_address",
+                                module.origin_address.real)
 
 
 @pytest.fixture(autouse=True)
