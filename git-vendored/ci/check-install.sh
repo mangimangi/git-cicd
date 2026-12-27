@@ -127,32 +127,15 @@
 #              exit non-zero, update git-vendored to that commit and
 #              $VENDOR_NAME past $INSTALL_VERSION, and name
 #              $UNREADABLE_NAME with the hint on marking a private vendor.
-#   regenerate - an update regenerates git-cicd's workflows (gv-5bd7).
-#              git-vendored $REGEN_FROM (the newest release whose jobs.json
-#              differs from this commit's; the case asserts they differ) is
-#              bootstrapped with its own install.sh from its tag, git-cicd
-#              $REGEN_CICD, the release beside it, installed by it
-#              (`.vendored/install $CICD_SPEC:git-cicd --version ...`) with a
-#              config that includes git-vendored's shipped jobs, and the
-#              workflows generated (by that release) and committed. The
-#              update takes git-cicd from the candidate together with
-#              git-vendored, as a repository updates the packages (gcd-d356:
-#              a new git-vendored beside an older git-cicd is not supported;
-#              from git-cicd 0.9.0 the shipped jobs.json names its `source`,
-#              which an older git-cicd refuses): `.vendored/install all`,
-#              with VENDORED_OVERRIDES ($REGEN_OVERRIDES) setting both
-#              packages installed, git-vendored and git-cicd of
-#              $SOURCE_URL, to the commit under test: the release hands over
-#              to that commit's installer, which installs git-vendored, then
-#              git-cicd, whose `generates` writes the workflows from
-#              the new jobs.json and says it wrote $REGEN_WORKFLOW
-#              (.vendored/install says it does not generate again). The update is committed: that
-#              workflow is in the commit, `git-cicd verify` (the
-#              candidate's) passes and `.vendored/check` is clean on it as
-#              on chore/install-vendors (the branch of an update of more
-#              than one vendor).
-#              The scratch's include line limits update-vendored to
-#              $REGEN_LIMIT, the line git-vendored's docs/jobs.md gives.
+#   regenerate - an update of one vendor writes again what another generates
+#              (gv-5bd7). The candidate bootstrapped, git-cicd installed
+#              (`released`) and a scratch vendor `jobs` (make_jobs) at 1.0.0,
+#              whose jobs file git-cicd's config includes, the workflows
+#              generated, committed. `.vendored/install jobs` updates it to
+#              1.1.0, whose jobs file differs, and says that git-cicd generated
+#              again and $REGEN_WORKFLOW changed. The update is committed: that
+#              workflow is in the commit, `git-cicd verify` passes and
+#              `.vendored/check` is clean on it as on chore/install-jobs.
 #   previous - the previous release hands over to this commit. git-vendored's
 #              newest release is bootstrapped with its own installer from its
 #              tag, and that release's own `.vendored/install all` runs with
@@ -208,16 +191,16 @@
 #
 # Names, each proved on the real path by the cases above:
 #   VENDORED_OVERRIDES honoured         - override, package-override (and
-#                                         upgrade, unreadable, regenerate)
+#                                         upgrade, unreadable)
 #   release-labels.json read            - package-labelled, labelled
 #
 # The cases run once with no token (GH_TOKEN, GITHUB_TOKEN, CICD_READ_TOKEN,
-# CICD_WRITE_TOKEN and VENDOR_PAT unset), then, when the job's declared
+# CICD_WRITE_TOKEN unset), then, when the job's declared
 # CICD_WRITE_TOKEN is non-empty, once more, each in a fresh scratch, with
 # GH_TOKEN set from it (the token update-vendored hands .vendored/install):
 # every case but those that read nothing the token changes (package, root,
-# package-labelled, package-override, package-bare, refused-header and
-# workspace: ANONYMOUS_ONLY, below, says why), which the token run names
+# package-labelled, package-override, package-bare, regenerate, refused-header
+# and workspace: ANONYMOUS_ONLY, below, says why), which the token run names
 # and leaves out. A pull request from a fork has no secret: then only the
 # anonymous run happens, and the step says so. Each case prints its seconds
 # in each run (`check-install: time: <run> run, case <case>: <N>s`), and
@@ -269,21 +252,10 @@ UNREADABLE_URL="https://github.com/mangimangi/git-cicd-check-install-no-such-rep
 FAKE_WRITE_TOKEN="check-install-fake-write-token"
 FAKE_PR_URL="https://check-install.invalid/o/r/pull/1"
 SCRATCH_ADDRESS="https://github.com/check-install/scratch.git"
-# regenerate: the newest git-vendored release whose shipped jobs.json differs
-# from this commit's (0.7.2 names no `source`; every one from 0.7.3 to 0.20.0
-# ships this commit's), and the git-cicd released beside it. Once a commit
-# changes jobs.json, a release from 0.16.0 on differs from it and is the one to
-# start from. Both are tags of $SOURCE_URL. The workflow is generated from that
-# jobs file. The update overrides both packages to the commit under test
-# (REGEN_OVERRIDES, below).
-REGEN_FROM="0.7.2"
-REGEN_CICD="0.8.2"
 CICD_SPEC="mangimangi/git-cicd"  # as a registry names this repository
-CICD_PACKAGE="git-cicd"
 CICD=".vendored/pkg/git-cicd/git-cicd"
-REGEN_WORKFLOW=".github/workflows/git-cicd-manual-update-vendored.yml"
-# update-vendored's include-line limit: the line docs/jobs.md gives.
-REGEN_LIMIT='["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]'
+# regenerate: the workflow of the job that the scratch vendor ships
+REGEN_WORKFLOW=".github/workflows/git-cicd-manual-scratch.yml"
 # refused-header: the placeholder a session's token variables hold, and the
 # credential its git proxy takes (git's credential helper gives it).
 PLACEHOLDER="check-install-placeholder-token"
@@ -295,10 +267,7 @@ PACKAGE_DIR="$CHECKOUT/$PACKAGE"
 CANDIDATE="$(cat "$PACKAGE_DIR/VERSION")"
 TOKEN="${CICD_WRITE_TOKEN:-}"
 CHECKOUT_HEAD="$(git -C "$CHECKOUT" rev-parse HEAD)"
-# The regenerate case's update: git-vendored and git-cicd of this repository
-# to the commit under test, together (gcd-d356).
-REGEN_OVERRIDES="$SOURCE_URL:$PACKAGE=$CHECKOUT_HEAD,$SOURCE_URL:$CICD_PACKAGE=$CHECKOUT_HEAD"
-unset GH_TOKEN GITHUB_TOKEN CICD_READ_TOKEN CICD_WRITE_TOKEN VENDOR_PAT
+unset GH_TOKEN GITHUB_TOKEN CICD_READ_TOKEN CICD_WRITE_TOKEN
 
 SCRATCHES=()
 cleanup() {
@@ -383,7 +352,7 @@ make_released() {
     git -C "$RELEASED" fetch -q "$CHECKOUT" "+HEAD:refs/heads/main" \
         || fail "cannot fetch the commit under test from the checkout"
     git -C "$RELEASED" symbolic-ref HEAD refs/heads/main
-    for package in "$PACKAGE" git-semver "$CICD_PACKAGE" git-docs; do
+    for package in "$PACKAGE" git-semver git-cicd git-docs; do
         git -C "$RELEASED" update-ref \
             "refs/tags/$package/v$(cat "$CHECKOUT/$package/VERSION")" "$CHECKOUT_HEAD"
     done
@@ -532,20 +501,14 @@ expected_latest() {
 
 # bootstrap_release <version>: git-vendored <version> as released from this
 # repository (its tag git-vendored/v<version>), installed with its own
-# installer, which registers it as the package. Up to 0.15.0 that is a script:
-# only the regenerate case starts there, at $REGEN_FROM, and the script's
-# branch goes when that case can start at 0.16.0 or later.
+# installer, which registers it as the package.
 bootstrap_release() {
     local version="$1" release=".git/gv-release"
     git init -q .
     copy_extraheaders "$PWD"
     git clone -q --depth 1 --branch "$PACKAGE/v$version" -c advice.detachedHead=false \
         "$SOURCE_URL" "$release" || fail "cannot clone $PACKAGE/v$version"
-    if [ -f "$release/$PACKAGE/install.sh" ]; then
-        VENDOR_CHECKOUT="$PWD/$release" bash "$release/$PACKAGE/install.sh" "$version"
-    else
-        python3 "$release/$PACKAGE/templates/install" "$CICD_SPEC:$PACKAGE" --version "$version"
-    fi
+    python3 "$release/$PACKAGE/templates/install" "$CICD_SPEC:$PACKAGE" --version "$version"
     rm -rf "$release"
     check_registry "$SOURCE_URL" "$PACKAGE"
     [ "$(cat "$GV_MANIFEST.version")" = "$version" ] \
@@ -835,79 +798,6 @@ case_unreadable() {
     echo "check-install: all went past the unreadable $UNREADABLE_NAME: $VENDOR_NAME $have and git-vendored $sha installed, the run failed naming it"
 }
 
-# regen_config: the scratch's git-cicd config, including git-vendored's
-# shipped jobs with the limit $REGEN_LIMIT on update-vendored.
-regen_config() {
-    cat > .vendored/configs/git-cicd.json <<JSON
-{
-  "jobs": {},
-  "needs_nothing": [],
-  "include": [{
-    "path": ".vendored/pkg/git-vendored/jobs.json",
-    "jobs": {
-      "update-vendored": {"secrets": $REGEN_LIMIT},
-      "remove-vendored": {"secrets": ["CICD_WRITE_TOKEN"]}
-    }
-  }]
-}
-JSON
-}
-
-# expect_cicd <sha>: git-cicd, updated with git-vendored, is the package at
-# the commit under test (its manifest's version and .commit), so the
-# generate and verify that follow are the candidate's.
-expect_cicd() {
-    local have
-    have="$(cat .vendored/manifests/git-cicd.version 2>/dev/null || true)"
-    [ "$have" = "$1" ] || fail "git-cicd is at '$have', expected the commit under test $1"
-    have="$(cat .vendored/manifests/git-cicd.commit 2>/dev/null || true)"
-    [ "$have" = "$1" ] || fail "git-cicd's .commit is '$have', expected $1"
-}
-
-# regen_setup: git-vendored $REGEN_FROM bootstrapped, git-cicd $REGEN_CICD
-# installed by it, with a config including git-vendored's shipped jobs (as
-# this repository's own includes them), its workflows generated, all
-# committed.
-regen_setup() {
-    bootstrap_release "$REGEN_FROM"
-    ! cmp -s .vendored/pkg/git-vendored/jobs.json "$PACKAGE_DIR/templates/jobs.json" \
-        || fail "git-vendored $REGEN_FROM ships the jobs.json of the commit under test: nothing to regenerate"
-    python3 .vendored/install "$CICD_SPEC:$CICD_PACKAGE" --version "$REGEN_CICD" \
-        || fail "install of the released git-cicd $REGEN_CICD failed"
-    [ -x "$CICD" ] || fail "the git-cicd install left no $CICD"
-    regen_config
-    "$CICD" generate || fail "git-cicd generate failed on the scratch's config"
-    [ -f "$REGEN_WORKFLOW" ] || fail "git-cicd generate wrote no $REGEN_WORKFLOW"
-    "$CICD" verify || fail "git-cicd verify failed right after generate"
-    commit "install git-cicd $REGEN_CICD, include git-vendored's jobs"
-}
-
-case_regenerate() {
-    local base sha log="$SCRATCH_LOG"
-    regen_setup
-    base="$(git rev-parse HEAD)"
-    sha="$CHECKOUT_HEAD"
-    VENDORED_OVERRIDES="$REGEN_OVERRIDES" run_logged "$log" \
-        python3 .vendored/install all \
-        || fail "all from git-vendored $REGEN_FROM to $sha failed"
-    expect_in "$log" "git-vendored: installing override $sha ($sha)"
-    expect_in "$log" "git-cicd: installing override $sha ($sha)"
-    expect_gv "$sha" "$sha" "$log"
-    expect_cicd "$sha"
-    expect_in "$log" "wrote $REGEN_WORKFLOW"
-    expect_in "$log" "git-cicd generate: not run again"
-    commit "update git-vendored to $sha"
-    git show --name-only --format= HEAD | grep -qxF -- "$REGEN_WORKFLOW" \
-        || fail "$REGEN_WORKFLOW is not in the update's commit"
-    run_logged "$log" "$CICD" verify \
-        || fail "git-cicd verify fails after the update"
-    CICD_SOURCE_BRANCH="chore/install-vendors" \
-        GITHUB_HEAD_REF="chore/install-vendors" \
-        run_logged "$log" python3 .vendored/check --base "$base" \
-        || fail "the vendor check fails on the update's commit"
-    echo "check-install: all from git-vendored $REGEN_FROM to $sha regenerated $REGEN_WORKFLOW in the update's commit; git-cicd verify and the vendor check pass"
-}
-
 case_previous() {
     local release sha="$CHECKOUT_HEAD" log="$SCRATCH_LOG"
     release="$(released_gv)"
@@ -1025,6 +915,64 @@ case_root() {
     make_suite root
     add_update_remove "$ROOT_VENDOR" "$SUITE_URL" root
     echo "check-install: root vendor $ROOT_VENDOR added, updated and removed through git"
+}
+
+# make_jobs: the scratch vendor repository at $SUITE with one package, jobs,
+# which ships a job for git-cicd to include; the job differs in its two
+# versions, 1.0.0 and 1.1.0.
+make_jobs() {
+    local version
+    SUITE="$PWD/.git/vendor-suite"
+    SUITE_URL="file://$SUITE"
+    git init -q -b main "$SUITE"
+    mkdir "$SUITE/jobs"
+    cat > "$SUITE/jobs/install.json" <<'JSON'
+{"files": [
+  {"from": "jobs.json", "to": ".vendored/pkg/{vendor}/jobs.json"},
+  {"from": "run.sh", "to": ".vendored/pkg/{vendor}/run.sh", "executable": true}
+]}
+JSON
+    echo '#!/bin/sh' > "$SUITE/jobs/run.sh"
+    for version in 1.0.0 1.1.0; do
+        cat > "$SUITE/jobs/jobs.json" <<JSON
+{"source": "jobs", "jobs": {"scratch": {
+  "on": [], "branches": ["main"], "steps": [".vendored/pkg/jobs/run.sh"],
+  "inputs": {"what": {"description": "asked by $version"}}
+}}}
+JSON
+        suite_git add -A
+        suite_git commit -q -m "$version"
+        suite_git tag "jobs/v$version"
+    done
+}
+
+case_regenerate() {
+    local base log="$SCRATCH_LOG"
+    bootstrap
+    make_jobs
+    released python3 .vendored/install "$CICD_SPEC:git-cicd" \
+        || fail ".vendored/install $CICD_SPEC:git-cicd failed"
+    python3 .vendored/install "$SUITE_URL:jobs" --version 1.0.0 \
+        || fail "install of the scratch vendor failed"
+    cat > .vendored/configs/git-cicd.json <<'JSON'
+{"jobs": {}, "include": [{"path": ".vendored/pkg/jobs/jobs.json", "jobs": {"scratch": {}}}]}
+JSON
+    git add -A      # git-cicd takes a tracked file for a step
+    "$CICD" generate || fail "git-cicd generate failed on the scratch's config"
+    [ -f "$REGEN_WORKFLOW" ] || fail "git-cicd generate wrote no $REGEN_WORKFLOW"
+    commit "install git-cicd and jobs 1.0.0"
+    base="$(git rev-parse HEAD)"
+    run_logged "$log" python3 .vendored/install jobs || fail "the update of jobs failed"
+    expect_in "$log" "git-cicd: generated again, files changed: $REGEN_WORKFLOW"
+    commit "update jobs to 1.1.0"
+    git show --name-only --format= HEAD | grep -qxF -- "$REGEN_WORKFLOW" \
+        || fail "$REGEN_WORKFLOW is not in the update's commit"
+    run_logged "$log" "$CICD" verify \
+        || fail "git-cicd verify fails after the update"
+    CICD_SOURCE_BRANCH="chore/install-jobs" GITHUB_HEAD_REF="chore/install-jobs" \
+        run_logged "$log" python3 .vendored/check --base "$base" \
+        || fail "the vendor check fails on the update's commit"
+    echo "check-install: an update of jobs wrote $REGEN_WORKFLOW again; git-cicd verify and the vendor check pass"
 }
 
 # add_update_remove <vendor> <address> [root]: what cases package and root
@@ -1470,7 +1418,7 @@ run_case() {
 # Shown on 2026-12-22 (gcd-d294.2): run with a bogus GH_TOKEN, each printed
 # the same as anonymously (scratch paths and ports aside), where any read of
 # GitHub with it would have failed.
-ANONYMOUS_ONLY=" package root package-labelled package-override package-bare refused-header workspace "
+ANONYMOUS_ONLY=" package root package-labelled package-override package-bare regenerate refused-header workspace "
 
 # run_once <label> [token]: every case, in the order of the header.
 # In the token run the cases of ANONYMOUS_ONLY are left out, each said in one

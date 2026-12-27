@@ -96,7 +96,7 @@ def test_the_tag_with_a_v_is_the_one_fetched(tags, version):
       "GITHUB_TOKEN": "github-tok", "GH_TOKEN": "gh-tok"}, "r"),
     ({"CICD_READ_TOKEN": "", "GITHUB_TOKEN": "", "GH_TOKEN": "gh-tok"},
      "gh-tok"),
-    ({"VENDOR_PAT": "o"}, ""), ({}, "")])
+    ({}, "")])
 def test_the_token(monkeypatch, env, expected):
     for name, value in env.items():
         monkeypatch.setenv(name, value)

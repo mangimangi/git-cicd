@@ -180,8 +180,7 @@ def test_the_host_is_the_one_in_the_address(hosts_as_they_are):
 
 
 def test_a_token_goes_to_no_host_but_its_own(hosts_as_they_are, monkeypatch):
-    """Until 0.17.1 the run's own token was sent to every vendor's host, in the
-    form of the first host known."""
+    """The run's own token is for the host of the run alone."""
     monkeypatch.setenv("GITHUB_TOKEN", "the-runs")
     assert inst.get_auth_token({"repo": "o/r"}) == "the-runs"
     assert inst.get_auth_token({"repo": UNKNOWN}) == ""
@@ -302,8 +301,8 @@ def test_a_public_vendor_of_a_host_without_an_adapter_is_read(
 
 
 def test_the_committer_is_the_one_configured(forge, monkeypatch):
-    """Until 0.17.1 --pr wrote the host's identity into the repository's
-    config whoever was there; remove and git-semver never did."""
+    """--pr writes no identity into the repository's config over one that is
+    there."""
     tool, _ = forge
     _git("config", "user.name", "Someone")
     _git("config", "user.email", "someone@example.com")

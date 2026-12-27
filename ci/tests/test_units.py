@@ -219,15 +219,14 @@ def test_the_scratch_environment(tmp_path):
     env = uc.scratch_env({
         "PATH": "/bin", "HOME": "/h", "CICD_HEAD": "x", "GITHUB_ACTIONS": "true",
         "GITHUB_TOKEN": "t1", "GH_TOKEN": "t2", "CICD_WRITE_TOKEN": "w",
-        "CICD_READ_TOKEN": "r", "VENDORED_VENDOR": "x",
-        "VENDORED_OVERRIDES": "a=b", "VENDOR_REF": "x",
+        "CICD_READ_TOKEN": "r", "VENDORED_OVERRIDES": "a=b",
         "GIT_DIR": "/x", "COVERAGE_PROCESS_START": "x"}, tmp_path)
     assert env["PATH"] == "/bin" and env["HOME"] == "/h"
     # No token reaches a scratch repository, the workflow's own included.
     for name in uc.TOKEN_NAMES:
         assert name not in env
     for name in ("CICD_HEAD", "GITHUB_ACTIONS", "CICD_WRITE_TOKEN", "CICD_READ_TOKEN",
-                 "VENDORED_VENDOR", "VENDORED_OVERRIDES", "VENDOR_REF",
+                 "VENDORED_OVERRIDES",
                  "GIT_DIR", "COVERAGE_PROCESS_START"):
         assert name not in env
     assert env["GIT_TERMINAL_PROMPT"] == "0"

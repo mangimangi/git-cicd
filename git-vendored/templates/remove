@@ -104,17 +104,12 @@ def get_files_to_remove(vendor_name):
         sys.exit(1)
 
     # Also include the manifest files themselves
-    extra = [
-        os.path.join(MANIFESTS_DIR, f"{vendor_name}.files"),
-        os.path.join(MANIFESTS_DIR, f"{vendor_name}.version"),
-        os.path.join(MANIFESTS_DIR, f"{vendor_name}.commit"),
-        # a copy an install up to 0.19 made, until the vendor's next update
-        os.path.join(MANIFESTS_DIR, f"{vendor_name}.schema"),
-        os.path.join(MANIFESTS_DIR, f"{vendor_name}.registry"),
-    ]
+    extra = [os.path.join(MANIFESTS_DIR, name)
+             for name in sorted(os.listdir(MANIFESTS_DIR))
+             if os.path.splitext(name)[0] == vendor_name]
     shared = get_shared_files(vendor_name)
     return ([f for f in manifest_files if f not in shared]
-            + [f for f in extra if os.path.isfile(f)])
+            + extra)
 
 
 def remove_files(files):
@@ -196,8 +191,8 @@ def prepare_pr(vendor):
         _refuse(f"--pr needs a write token: set {WRITE_TOKEN_ENV} (a token "
                 "that may push branches, open pull requests and write "
                 "workflow files), so that the pull request's checks run.",
-                f"In a git-cicd job, declare {WRITE_TOKEN_ENV} in its "
-                "\"secrets\" so the job is given it.")
+                f"In a job, declare {WRITE_TOKEN_ENV} in its \"secrets\" so "
+                "the job is given it.")
     status = git("status", "--porcelain")
     if status.returncode != 0:
         _refuse("--pr cannot read the working tree's status: "
@@ -307,7 +302,7 @@ def propose_removal(vendor, start, branch, token, version, commit, count,
     """Commit the removal on `branch`, push it, open its pull request.
 
     The removal is already in the working tree. `regen_failure` is why
-    `git-cicd generate` failed after it, for the body. Returns the pull request's
+    `regenerate` failed after it, for the body. Returns the pull request's
     URL, with `start` checked out again; on a failure after the branch was
     made, `start` is checked out again as it was, and it exits non-zero.
     """
@@ -385,9 +380,7 @@ HELP_FILES = {"remove": [
     (".vendored/manifests/<vendor>.*",
      "the vendor's manifests, removed; <vendor>.files names the files to "
      "delete (a file another vendor's manifest lists is kept)"),
-    (install.shown_workflows(),
-     "regenerated with git-cicd generate when "
-     ".vendored/configs/git-cicd.json is there"),
+    install.GENERATED_HELP,
 ]}
 HELP_EXIT = {"remove": [
     (0, "removed, or aborted at the prompt"),
@@ -464,8 +457,7 @@ def main():
     delete_vendor_config(args.vendor)
 
     print(f"\nRemoved vendor: {args.vendor} ({removed} files deleted)")
-    # The config may include a jobs file the vendor shipped (gv-5bd7).
-    regen_failure = install.regenerate_workflows()
+    regen_failure = install.regenerate([args.vendor])
     if args.pr:
         url = propose_removal(args.vendor, start, branch, token, version,
                               commit, removed, kept, regen_failure)

@@ -33,6 +33,7 @@ REGISTRY = {
     "package": PACKAGE,
     "install_branch": "chore/install-git-vendored",
     "allowed": [".vendored/configs/git-vendored.json"],
+    "generates": None,
 }
 
 
@@ -170,40 +171,6 @@ def test_update_hands_over_to_the_package_release_then_changes_nothing(
     again = _run(path, sys.executable, ".vendored/install", PACKAGE)
     assert "handing the update over" not in again.stdout
     assert _run(path, "git", "status", "--porcelain").stdout == ""
-
-
-def test_a_registry_that_still_holds_protected(suite, tmp_path):
-    """Up to 0.18 an install wrote the field: it is read by nothing, and the
-    next install writes the registry without it."""
-    path, _ = _bootstrap(suite, tmp_path)
-    registry = path / ".vendored/manifests/git-vendored.registry"
-    old = dict(_registry(path), protected=[".vendored/**", "own/**"])
-    registry.write_text(json.dumps(old, indent=2) + "\n")
-    _commit(path, "as 0.18 left it")
-
-    def checked(branch, change):
-        _run(path, "git", "switch", "-q", "-c", branch)
-        change()
-        _commit(path, branch)
-        return _run(path, sys.executable, ".vendored/check", "--base", "main",
-                    check=False)
-
-    def edit(name):
-        (path / name).parent.mkdir(exist_ok=True)
-        (path / name).write_text("ours\n")
-
-    said = checked("work", lambda: edit("own/file"))
-    assert said.returncode == 0, said.stdout
-    _run(path, "git", "checkout", "-q", "main")
-    said = checked("chore/install-git-vendored", lambda: _run(
-        path, sys.executable, ".vendored/install", "all"))
-    assert said.returncode == 0, said.stdout
-    assert _registry(path) == dict(REGISTRY, repo=suite.url)
-    _run(path, "git", "checkout", "-q", "-B", "main")
-    said = checked("later", lambda: edit("own/file"))
-    assert said.returncode == 0, said.stdout
-    said = checked("wrong", lambda: edit(".vendored/remove"))
-    assert said.returncode == 1 and ".vendored/remove" in said.stdout
 
 
 def test_all_updates_git_vendored_by_its_package(suite, tmp_path):

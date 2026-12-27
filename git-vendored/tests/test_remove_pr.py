@@ -234,22 +234,6 @@ class TestProposes:
         run_main(monkeypatch, "tool", "--pr")
         assert [c["cmd"][:3] for c in gh] == [["gh", "pr", "create"]]
 
-    def test_old_name_vendor_pat_is_ignored(self, repo, gh, monkeypatch,
-                                            capsys):
-        # VENDOR_PAT is retired (gcd-56ee.3): with only it set, --pr is
-        # refused for want of CICD_WRITE_TOKEN and nothing is said about it.
-        monkeypatch.delenv("CICD_WRITE_TOKEN")
-        monkeypatch.setenv("VENDOR_PAT", "old-pat-value")
-        assert rem.install.write_token() == ""
-        with pytest.raises(SystemExit) as exc:
-            run_main(monkeypatch, "tool", "--pr")
-        assert exc.value.code == 1
-        out = all_output(capsys)
-        assert "--pr needs a write token: set CICD_WRITE_TOKEN" in out
-        assert "old-pat-value" not in out
-        assert "VENDOR_PAT" not in out
-        assert not gh
-
     def test_configured_identity_is_used(self, repo, gh, monkeypatch):
         git(repo, "config", "user.email", "owner@example.invalid")
         git(repo, "config", "user.name", "Owner")

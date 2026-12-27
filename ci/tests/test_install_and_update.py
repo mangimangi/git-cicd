@@ -1,8 +1,8 @@
 """The real packages, installed as a repository installs them: a first install
-into an empty repository by the README's lines, an update from the release
-before install.json (git-vendored 0.15.0, whose own installer starts it), one
-from the release before shared/common.py (0.16.0), and an update of this
-repository with its four packages.
+into an empty repository by the README's lines, an update from git-vendored
+0.12.2 and the releases beside it, the oldest a repository of the workspace
+still has (pearls, madreperla, medici), one package updated alone by the newest
+release, and an update of this repository with its four packages.
 
 The packages' source is a clone of this checkout, with every tag, and the
 working tree's packages tagged 99.0.0 on top; git reaches it wherever
@@ -25,14 +25,11 @@ from tests.conftest import CI, GIT_ENV
 REPO_ROOT = CI.parent
 PACKAGES = ("git-vendored", "git-cicd", "git-docs", "git-semver")
 NEW = "99.0.0"
-BEFORE = "0.15.0"  # the last git-vendored installed by a script
-BESIDE = {"git-cicd": "0.28.0", "git-docs": "0.4.0", "git-semver": "0.14.0"}
-# the last releases without a copy of shared/common.py
-UNSHARED = {"git-vendored": "0.16.0", "git-cicd": "0.29.0",
-            "git-docs": "0.5.0", "git-semver": "0.15.0"}
-# the last releases with the host and the runner inside each program
-INLINE = {"git-vendored": "0.17.1", "git-cicd": "0.30.1",
-          "git-docs": "0.6.1", "git-semver": "0.16.1"}
+BEFORE = "0.12.2"  # installed by a script, as those beside it are
+BESIDE = {"git-cicd": "0.20.0", "git-docs": "0.1.0", "git-semver": "0.10.0"}
+# what they installed and nothing ships or reads now
+GONE = (".vendored/audit", ".vendored/lib/vendor-helpers.sh",
+        *(f".vendored/manifests/{package}.schema" for package in BESIDE))
 COMMON = (REPO_ROOT / "shared/common.py").read_bytes()
 # the adapters each package has of its own, and of shared/
 ADAPTERS = {
@@ -178,8 +175,8 @@ def test_a_first_install_into_an_empty_repository_as_the_readme_says(repo):
 
 @pytest.fixture
 def before(repo):
-    """The four packages at the releases before install.json, installed by
-    their own scripts, with the jobs they ship taken."""
+    """The four packages at the releases a repository updates from, installed
+    by their own scripts, with the jobs they ship taken."""
     clone = repo.path.parent / "clone"
     repo.ok("git", "clone", "--quiet", "--depth", "1", "--branch",
             f"git-vendored/v{BEFORE}",
@@ -196,16 +193,20 @@ def before(repo):
         for package, job in (("git-vendored", "update-vendored"),
                              ("git-semver", "check-version"))]}))
     repo.ok(CICD, "generate")
-    assert (repo.path / ".vendored/lib/vendor-helpers.sh").is_file()
-    repo.commit("before install.json")
+    for name in GONE:
+        assert (repo.path / name).is_file(), name
+    repo.commit("the releases before")
     return repo
 
 
-def test_an_update_from_the_release_before_install_json(before):
+def test_an_update_from_the_oldest_release_in_use(before):
+    """The registry it wrote does not say what git-cicd generates; the
+    workflows, which change, are git-cicd's all the same."""
     assert before.installed() == {"git-vendored": BEFORE, **BESIDE}
     registry = before.path / ".vendored/manifests/git-cicd.registry"
-    registry.write_text(json.dumps(dict(json.loads(registry.read_text()),
-                                        automerge=True)))
+    held = json.loads(registry.read_text())
+    assert "generates" not in held
+    registry.write_text(json.dumps(dict(held, automerge=True)))
     before.commit("automerge")
     base = before.ok("git", "rev-parse", "HEAD").strip()
     out = before.ok(*INSTALL, "all")
@@ -215,6 +216,9 @@ def test_an_update_from_the_release_before_install_json(before):
     assert (before.path / ".vendored/install").read_bytes() == \
         (REPO_ROOT / "git-vendored/templates/install").read_bytes()
     assert json.loads(registry.read_text())["automerge"] is True
+    assert "wrote .github/workflows/" in out
+    assert [name for name in GONE if (before.path / name).exists()] == []
+    assert before.shares() == list(PACKAGES)
     before.holds(base)
 
 
@@ -231,13 +235,44 @@ def test_git_vendored_alone_can_be_updated_first(before):
     before.holds(base)
 
 
-def released(repo, versions):
-    """The four packages at `versions`, releases, the first installed as its
+def test_a_manifest_with_workflows_is_read_after_the_handover(before, env):
+    """The old release would take {workflows} for text. In a run for `all` it
+    reads no manifest: the installer it hands over to does."""
+    source = Repository(before.path.parent / "placeholder", env)
+    before.ok("git", "clone", "--quiet",
+              "https://github.com/mangimangi/git-cicd.git", str(source.path))
+    manifest = source.path / "git-cicd/install.json"
+    text = manifest.read_text().replace(".github/workflows/", "{workflows}")
+    assert text.count("{workflows}git-cicd-*.yml") == 2
+    manifest.write_text(text)
+    source.commit("{workflows}")
+    source.ok("git", "push", "--quiet", "origin", "HEAD:refs/heads/placeholder")
+    before.ok(*INSTALL, "all", VENDORED_OVERRIDES="git-cicd=placeholder")
+    registry = json.loads((before.path / ".vendored/manifests/"
+                           "git-cicd.registry").read_text())
+    assert registry["allowed"] == [".vendored/configs/git-cicd.json",
+                                   ".github/workflows/git-cicd-*.yml"]
+    assert registry["generates"]["paths"] == [
+        ".github/workflows/git-cicd-*.yml"]
+    assert "workflows match config" in before.ok(CICD, "verify")
+
+
+def newest(package):
+    """The newest release of a package, by its tags in this checkout."""
+    tags = subprocess.run(
+        ["git", "-C", str(REPO_ROOT), "tag", "--list", f"{package}/v*",
+         "--sort=-version:refname"], capture_output=True, text=True).stdout
+    return tags.split()[0].rpartition("/v")[2]
+
+
+@pytest.fixture
+def released(repo):
+    """The four packages at their newest releases, the first installed as its
     README says and the others by it."""
+    versions = {package: newest(package) for package in PACKAGES}
     clone = repo.path.parent / "clone"
-    version = versions["git-vendored"]
     repo.ok("git", "clone", "--quiet", "--depth", "1", "--branch",
-            f"git-vendored/v{version}",
+            f"git-vendored/v{versions['git-vendored']}",
             "https://github.com/mangimangi/git-cicd.git", str(clone))
     for package, version in versions.items():
         installer = INSTALL if package != "git-vendored" else (
@@ -245,42 +280,24 @@ def released(repo, versions):
         repo.ok(*installer, f"mangimangi/git-cicd:{package}", "--version",
                 version)
     repo.commit("the releases")
-    assert (repo.installed(), repo.shares()) == (versions, [])
+    assert repo.installed() == versions
     return repo
-
-
-@pytest.fixture
-def unshared(repo):
-    """The releases before shared/common.py."""
-    return released(repo, UNSHARED)
-
-
-@pytest.mark.parametrize("versions", [UNSHARED, INLINE],
-                         ids=["no-shared-file", "inline-hosts"])
-def test_an_update_from_the_releases_before_the_shared_files(repo, versions):
-    """In one run, which the new installer makes from its checkout, where the
-    adapters are the source's; a second one changes nothing (holds)."""
-    released(repo, versions)
-    base = repo.ok("git", "rev-parse", "HEAD").strip()
-    out = repo.ok(*INSTALL, "all")
-    assert f"git-vendored {versions['git-vendored']} -> {NEW}: handing" in out
-    assert repo.installed() == dict.fromkeys(PACKAGES, NEW)
-    assert repo.shares() == list(PACKAGES)
-    repo.holds(base)
 
 
 @pytest.mark.parametrize("package,command", [
     ("git-semver", (".vendored/pkg/git-semver/git-semver", "--help")),
     ("git-docs", (".vendored/pkg/git-docs/git-docs", "--help")),
     ("git-cicd", (CICD, "verify"))])
-def test_the_released_installer_brings_one_package_its_copy(
-        unshared, package, command):
-    """git-vendored 0.16.0 itself installs the package, whose tool runs with
-    its copy beside three packages that have none."""
-    unshared.ok(*INSTALL, package)
-    assert unshared.installed() == {**UNSHARED, package: NEW}
-    assert unshared.shares() == [package]
-    unshared.ok(*command)
+def test_the_released_installer_updates_one_package(released, package,
+                                                    command):
+    """git-vendored's newest release itself reads the new install.json, since
+    it hands over only an update of git-vendored."""
+    versions = released.installed()
+    out = released.ok(*INSTALL, package)
+    assert "handing the update over" not in out
+    assert released.installed() == {**versions, package: NEW}
+    assert package in released.shares()
+    released.ok(*command)
 
 
 @pytest.mark.installed_tools

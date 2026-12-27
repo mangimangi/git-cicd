@@ -49,8 +49,7 @@ GIT = ["git", "-c", "user.name=t", "-c", "user.email=t@t",
 @pytest.fixture(autouse=True)
 def _fresh_run(monkeypatch):
     inst._LABELS_READ.clear()
-    for name in (inst.HANDOVER_ENV, "VENDORED_PRIVATE", "VENDORED_VENDOR",
-                 "VENDORED_VERSION", "CICD_WRITE_TOKEN", "VENDOR_PAT"):
+    for name in (inst.HANDOVER_ENV, "CICD_WRITE_TOKEN"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("GITHUB_TOKEN", "workflow-token")
 

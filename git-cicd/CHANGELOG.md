@@ -2,6 +2,11 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.34.1] - 2026-12-27
+
+### Changed
+- The program is that of 0.34.0. An install by git-vendored 0.22.0 records what git-cicd generates, and from then on git-vendored writes the workflows again when another vendor changed: this version makes the next `.vendored/install all` do it (gcd-5304)
+
 ## [0.34.0] - 2026-12-27
 
 ### Removed

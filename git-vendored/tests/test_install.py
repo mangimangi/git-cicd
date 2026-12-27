@@ -930,7 +930,6 @@ class TestPullRequestToken:
         note = inst.NO_CHECKS_NOTE.strip()
         assert "\n" not in note
         assert "no checks will run" in note and "`CICD_WRITE_TOKEN`" in note
-        assert "VENDOR_PAT" not in note
 
     @patch("vendored_install.subprocess.run")
     def test_no_token_leaves_callers_gh_token(self, mock_run, monkeypatch):
@@ -979,7 +978,6 @@ class TestPullRequestToken:
         out = capsys.readouterr().out
         assert "chore/install-tool-v2.0.0" in out
         assert "set a CICD_WRITE_TOKEN secret" in out
-        assert "VENDOR_PAT" not in out
 
     @patch("vendored_install.subprocess.run")
     def test_existing_pr_is_reused(self, mock_run, monkeypatch, capsys):
@@ -1198,6 +1196,8 @@ NEW_CICD_VENDOR = {
     "install_branch": "chore/install-git-cicd",
     "allowed": [".vendored/configs/git-cicd.json",
                 ".github/workflows/git-cicd-*.yml"],
+    "generates": {"paths": [".github/workflows/git-cicd-*.yml"],
+                  "command": [".vendored/pkg/git-cicd/git-cicd", "generate"]},
 }
 
 CICD_PROJECT_CONFIG = '{\n  "jobs": {"test": {"steps": ["ci/test.sh"]}},\n  "needs_nothing": ["*.md"]\n}\n'
@@ -1225,7 +1225,7 @@ def _upgrade(tmp_path_factory, registry, shipped):
     checkout = tmp_path_factory.mktemp("cicd")
     (checkout / "install.json").write_text(install_json(
         ("tool.sh", NEW_CICD_FILES[0]), registry={
-            k: v for k, v in shipped.items() if k != "repo"}))
+            k: shipped[k] for k in ("install_branch", "allowed")}))
     (checkout / "tool.sh").write_text("# git-cicd\n")
     with patch("vendored_install.resolve_version", return_value=res("0.0.4")), \
          patch("vendored_install.get_auth_token", return_value="token"), \
@@ -1595,11 +1595,6 @@ CICD_RESULT = {"vendor": "git-cicd", "old_version": "0.0.2",
 
 
 class TestVendorArgument:
-    @pytest.fixture(autouse=True)
-    def _env(self, monkeypatch):
-        for var in ("VENDORED_VENDOR", "VENDORED_VERSION", "VENDORED_PRIVATE"):
-            monkeypatch.delenv(var, raising=False)
-
     def _run(self, argv):
         with patch("sys.argv", ["install", *argv]), \
              patch("vendored_install.install_existing_vendor",
@@ -1634,7 +1629,7 @@ class TestVendorArgument:
         assert kwargs == {"allow_labelled": False}
 
     def test_owner_repo_registered_under_other_name_updates(self, make_config):
-        make_config({"vendors": {"cicd": NEW_CICD_VENDOR}})
+        make_config({"vendors": {"cicd": OLD_CICD_REGISTRY}})
         update, add, _ = self._run(["owner/git-cicd"])
         assert update.call_args[0][0] == "cicd"
         add.assert_not_called()
@@ -1661,22 +1656,6 @@ class TestVendorArgument:
             self._run(["owner/other", "--name", "tool"])
         out = printed(capsys)
         assert "owner/tool" in out and "owner/other" in out
-
-    @pytest.mark.parametrize("name", ["VENDORED_VENDOR", "VENDORED_VERSION",
-                                      "VENDORED_PRIVATE"])
-    def test_a_variable_that_stood_for_an_argument_is_refused(
-            self, make_config, monkeypatch, capsys, name):
-        """Without a word, another version than asked would be installed."""
-        make_config({"vendors": {"git-cicd": NEW_CICD_VENDOR}})
-        monkeypatch.setenv(name, "1.2.3")
-        with pytest.raises(SystemExit) as exc:
-            self._run(["git-cicd"])
-        assert exc.value.code == 2
-        assert (f"error: {name}: no longer read; give the vendor, --version "
-                "and --private as arguments") in capsys.readouterr().err
-        monkeypatch.setenv(name, "")
-        update, _, _ = self._run(["git-cicd"])
-        assert update.call_args[0][2] == "latest"
 
     def test_no_target_anywhere_errors(self, make_config, capsys):
         make_config({"vendors": {}})
@@ -1713,13 +1692,6 @@ class TestVendorArgument:
                 inst.main()
         run.assert_not_called()
 
-    def test_list_unaffected_by_env(self, make_config, monkeypatch, capsys):
-        make_config({"vendors": {}})
-        monkeypatch.setenv("VENDORED_VENDOR", "bad target")
-        with patch("sys.argv", ["install", "--list"]):
-            inst.main()
-        assert "no longer read" not in capsys.readouterr().err
-
     def test_unknown_vendor_lists_registered(self, make_config, capsys):
         make_config({"vendors": {"git-cicd": NEW_CICD_VENDOR}})
         with pytest.raises(SystemExit):
@@ -1733,7 +1705,7 @@ class TestVendorArgument:
 
 class TestTokenNames:
     """CICD_WRITE_TOKEN proposes changes, CICD_READ_TOKEN reads private
-    vendors; the retired VENDOR_PAT is never read (gcd-56ee.3)."""
+    vendors."""
 
     @pytest.mark.parametrize("env, expected", [
         ({"CICD_READ_TOKEN": "r", "CICD_WRITE_TOKEN": "w"}, "r"),
@@ -1769,7 +1741,6 @@ class TestTokenNames:
         assert exc.value.code == 1
         out = printed(capsys)
         assert "CICD_READ_TOKEN" in out and "CICD_WRITE_TOKEN" in out
-        assert "VENDOR_PAT" not in out
 
 
 class TestPullRequestWriteToken:
@@ -1849,7 +1820,6 @@ class TestPullRequestWriteToken:
         note = inst.workflow_files_note(
             [{"vendor": "git-cicd", "changed": True}], WF_FILES)
         assert "`CICD_WRITE_TOKEN`" in note
-        assert "VENDOR_PAT" not in note
 
 
 class TestRequireWriteTokenInCI:
@@ -1860,18 +1830,14 @@ class TestRequireWriteTokenInCI:
         monkeypatch.setenv("GITHUB_ACTIONS", "true")
         monkeypatch.setenv("GITHUB_TOKEN", "fake-gt-value-789")
         monkeypatch.setenv("CICD_READ_TOKEN", "fake-read-token")
-        # The retired old name is no write token either (gcd-56ee.3).
-        monkeypatch.setenv("VENDOR_PAT", "fake-old-pat")
         with pytest.raises(SystemExit) as exc:
             inst.require_write_token_in_ci()
         assert exc.value.code == 1
         out = capsys.readouterr().out
         assert "CICD_WRITE_TOKEN" in out
-        assert "declare it in the git-cicd job" in out
+        assert "declare it in the job that runs" in out
         assert "--allow-workflow-token" in out
-        assert "VENDOR_PAT" not in out
         assert "fake-gt-value-789" not in out and "fake-read-token" not in out
-        assert "fake-old-pat" not in out
 
     def test_ci_with_write_token_passes(self, monkeypatch):
         monkeypatch.setenv("GITHUB_ACTIONS", "true")
