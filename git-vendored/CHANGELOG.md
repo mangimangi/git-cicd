@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.21.1] - 2026-12-27
+
+### Changed
+- The README links the one place that says which Python and git the tools need (gcd-9b26)
+
 ## [0.21.0] - 2026-12-27
 
 ### Changed

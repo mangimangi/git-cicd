@@ -9,7 +9,7 @@ branch you release from.
 - **On the merge**, `git-semver release` tags the landed commit and creates its GitHub release.
 - **Several components** of one repository can each have a version, a changelog and tags of their own.
 
-It is one Python script that needs Python 3.11 or later and git.
+It is one Python script and needs [Python and git](https://github.com/mangimangi/git-cicd#requirements).
 
 ## Install
 
