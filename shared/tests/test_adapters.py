@@ -64,8 +64,7 @@ STAYS = {
         "ci/check-installed-tools.sh", "ci/check-upgrade",
         "ci/clean-environment.sh",
         "ci/check-upgrade.baselines.json", "ci/check-vendored.sh",
-        "ci/test.sh", "git-semver/ci/setup.sh", "git-vendored/ci/setup.sh",
-        "git-vendored/ci/check-install.sh"), OURS),
+        "ci/test.sh", "git-vendored/ci/check-install.sh"), OURS),
 }
 
 

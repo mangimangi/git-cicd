@@ -1,13 +1,5 @@
 """Suite-wide test setup.
 
-Coverage of subprocess runs: ci/test.sh exports COVERAGE_PROCESS_START and
-GIT_VENDORED_ROOT, and the .pth hook ci/setup.sh installs starts coverage in
-any Python process that inherits them. A test that passes its own ``env=``
-dict to subprocess would drop them, so that child's run would silently not be
-counted. This wraps ``subprocess.Popen`` (which ``run``, ``call`` and
-``check_output`` all use) to copy those variables into such an env when the
-test did not set them itself.
-
 The run and its tokens: ci/pytest-plugins/clean_environment.py, as for every
 suite.
 
@@ -32,13 +24,11 @@ from pathlib import Path
 
 import pytest
 
-# The marker installed_tools and its guard: a test that reads the tools
-# installed under this repository's .vendored/ unmarked fails.
+# What the suites share, the guards of every suite first.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ci" / "pytest-plugins"))
-import installed_tools  # noqa: E402, F401 - first, to see what is read below
-import clean_environment  # noqa: E402, F401 - and before the programs
+from suite import (  # noqa: E402, F401
+    GIT_ISOLATION_ENV, pytest_plugins, scratch_git)
 import adapter_cases  # noqa: E402
-pytest_plugins = ["installed_tools", "clean_environment"]
 
 # The scripts the tests load with SourceFileLoader (not in sys.modules), so
 # the per-test reset below reaches every loaded copy.
@@ -140,32 +130,6 @@ def printed(capsys):
     return captured.out + captured.err
 
 
-COVERAGE_ENV_VARS = ("COVERAGE_PROCESS_START", "GIT_VENDORED_ROOT", "COVERAGE_RCFILE")
-
-
-def with_coverage_env(env):
-    """Return ``env`` with the coverage variables from os.environ added."""
-    if env is None:
-        return None
-    merged = dict(env)
-    for name in COVERAGE_ENV_VARS:
-        if name in os.environ and name not in merged:
-            merged[name] = os.environ[name]
-    return merged
-
-
-_original_popen_init = subprocess.Popen.__init__
-
-
-def _popen_init(self, *args, **kwargs):
-    if kwargs.get("env") is not None:
-        kwargs["env"] = with_coverage_env(kwargs["env"])
-    _original_popen_init(self, *args, **kwargs)
-
-
-subprocess.Popen.__init__ = _popen_init
-
-
 def on_a_host(path, server=None):
     """State in the repository at `path` that its own host is an instance of
     github.com, for an installer that is run as a process: for the addresses
@@ -180,8 +144,6 @@ def on_a_host(path, server=None):
 
 
 # ── Local git repositories used as vendors ────────────────────────────────
-
-GIT_ISOLATION_ENV = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
 
 # git-vendored is the package git-vendored/ of mangimangi/git-cicd: PACKAGE is
 # its directory, REPO_ROOT the repository holding it (its .vendored/, its
@@ -203,14 +165,7 @@ class VendorRepo:
         self.git("init", "-q", "-b", "main")
 
     def git(self, *args):
-        env = dict(os.environ, **GIT_ISOLATION_ENV)
-        result = subprocess.run(
-            ["git", "-c", "user.name=t", "-c", "user.email=t@t",
-             "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", *args],
-            cwd=str(self.path), capture_output=True, text=True, env=env,
-        )
-        assert result.returncode == 0, result.stderr
-        return result.stdout.strip()
+        return scratch_git(self.path, *args)
 
     def write(self, relpath, content, mode=None):
         target = self.path / relpath

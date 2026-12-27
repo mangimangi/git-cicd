@@ -2,10 +2,11 @@
 # the ci/ scripts.
 #
 # Each test gets a temporary git repository ($REPO, the working directory)
-# laid out as this one: copies of the repository's ci/ scripts at its root
-# and the git-cicd package's pyproject.toml under git-cicd/ (beside an empty
-# git-cicd/tests/bats/), an
-# empty cache (XDG_CACHE_HOME) and a stub directory ($STUBS) first on PATH.
+# laid out as this one: copies of the repository's ci/ scripts, a directory
+# for each suite with a pyproject.toml (the packages' floor is 3.11) and, for
+# git-cicd and git-vendored, an empty tests/bats/; an empty cache
+# (XDG_CACHE_HOME), an empty runner's tool cache (RUNNER_TOOL_CACHE) and a
+# stub directory ($STUBS) first on PATH.
 # Fake tools log their argv (one `arg` line per element) and the environment
 # they were given (`env` lines) to $LOG. Nothing touches the network.
 
@@ -24,7 +25,8 @@ common_setup() {
     LOG="$BATS_TEST_TMPDIR/calls.log"
     export LOG
     export XDG_CACHE_HOME="$BATS_TEST_TMPDIR/cache"
-    mkdir -p "$REPO" "$STUBS" "$XDG_CACHE_HOME"
+    export RUNNER_TOOL_CACHE="$BATS_TEST_TMPDIR/toolcache"
+    mkdir -p "$REPO" "$STUBS" "$XDG_CACHE_HOME" "$RUNNER_TOOL_CACHE"
     PATH="$STUBS:$PATH"
 
     git init -q -b main "$REPO"
@@ -33,11 +35,23 @@ common_setup() {
     git -C "$REPO" config commit.gpgsign false
     mkdir -p "$REPO/ci"
     cp "$REPO_ROOT"/ci/*.sh "$REPO/ci/"
-    mkdir -p "$REPO/git-cicd/tests/bats"
-    cp "$ROOT/pyproject.toml" "$REPO/git-cicd/"
-    mkdir -p "$REPO/git-docs"
-    cp "$REPO_ROOT/git-docs/pyproject.toml" "$REPO/git-docs/"
+    local directory
+    for directory in git-cicd git-vendored git-semver git-docs ci shared; do
+        mkdir -p "$REPO/$directory"
+        touch "$REPO/$directory/pyproject.toml"
+    done
+    floor_of 3.11 git-cicd git-vendored git-semver git-docs
+    mkdir -p "$REPO/git-cicd/tests/bats" "$REPO/git-vendored/tests/bats"
     cd "$REPO"
+}
+
+# floor_of <version> <package>...: the packages' pyproject.toml ask for it.
+floor_of() {
+    local version="$1" package
+    shift
+    for package in "$@"; do
+        printf '[project]\nrequires-python = ">=%s"\n' "$version" > "$REPO/$package/pyproject.toml"
+    done
 }
 
 # commit <subject>: an empty commit; prints its sha.
@@ -117,20 +131,26 @@ only_tools() {
 
 # fake_python <path>: a python3 stand-in that logs `call python <args>` and
 # acts out what the ci/ scripts ask of it: `-m venv DIR` creates DIR/bin/python
-# (a copy of itself), `-m pip install` succeeds unless it installs uv,
-# `--version` prints Python 3.99.9, `-m pytest` exits $FAKE_PYTEST_EXIT (0)
-# and `-c "import M"` fails for each module in $FAKE_MISSING.
+# (a copy of itself), `-m pip install` succeeds, but installing uv takes
+# $FAKE_UV and fails without it, `--version` prints Python 3.99.9, the check
+# of the floor fails with $FAKE_TOO_OLD, `-m pytest` exits $FAKE_PYTEST_EXIT
+# (0), `-m coverage json` writes $FAKE_COVERAGE_JSON, a script on stdin runs
+# with the real python3, and `-c "import M"` fails for each module in
+# $FAKE_MISSING.
 fake_python() {
     mkdir -p "$(dirname "$1")"
+    export REAL_PYTHON3="${REAL_PYTHON3:-$(command -v python3)}"
     cat > "$1" <<'SH'
 #!/bin/bash
 echo "call python $*" >> "$LOG"
 case "$1" in
+    -) exec "$REAL_PYTHON3" "$@" ;;
     --version) echo "Python 3.99.9"; exit 0 ;;
     -c)
         for module in ${FAKE_MISSING:-}; do
             [ "$2" = "import $module" ] && exit 1
         done
+        [[ "$2" == *sys.version_info* ]] && exit "${FAKE_TOO_OLD:-0}"
         exit 0 ;;
     -m)
         case "$2" in
@@ -138,9 +158,14 @@ case "$1" in
                 dir="${!#}"; mkdir -p "$dir/bin"; cp "$0" "$dir/bin/python"
                 exit 0 ;;
             pip)
-                for arg in "$@"; do [ "$arg" = uv ] && exit 1; done
-                exit 0 ;;
+                if [ "${!#}" = uv ]; then
+                    cp "${FAKE_UV:-/none}" "$(dirname "$0")/uv" 2>/dev/null
+                    exit
+                fi
+                exit "${FAKE_PIP_EXIT:-0}" ;;
+            coverage) echo "$FAKE_COVERAGE_JSON" > "${!#}"; exit 0 ;;
             pytest)
+                echo "pytest-in $(basename "$PWD")" >> "$LOG"
                 [ -n "${COVERAGE_FILE:-}" ] && echo "coverage-file $COVERAGE_FILE" >> "$LOG"
                 exit "${FAKE_PYTEST_EXIT:-0}" ;;
         esac ;;

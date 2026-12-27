@@ -1,7 +1,5 @@
 """Shared fixtures for git-cicd tests."""
 
-import importlib.machinery
-import importlib.util
 import json
 import os
 import re
@@ -19,28 +17,15 @@ ROOT = Path(__file__).parent.parent
 REPO_ROOT = ROOT.parent
 SCRIPT = ROOT / "git-cicd"
 
-# The marker installed_tools and its guard: a test that reads the tools
-# installed under this repository's .vendored/ unmarked fails.
+# What the suites share, the guards of every suite first.
 sys.path.insert(0, str(REPO_ROOT / "ci" / "pytest-plugins"))
-import installed_tools  # noqa: E402, F401 - first, to see what is read below
-import clean_environment  # noqa: E402, F401 - and before the programs
+from suite import (  # noqa: E402, F401
+    ConnectionRefusedByTests, Repo as BaseRepo, git, load_script, no_network,
+    pytest_plugins, scratch_git)
 import adapter_cases  # noqa: E402
-pytest_plugins = ["installed_tools", "clean_environment"]
 
 
-def _import_extensionless(name, filename):
-    """Import a script without .py extension as a Python module."""
-    filepath = str(ROOT / filename)  # an absolute filename stays as it is
-    loader = importlib.machinery.SourceFileLoader(name, filepath)
-    spec = importlib.util.spec_from_loader(name, loader, origin=filepath)
-    module = importlib.util.module_from_spec(spec)
-    module.__file__ = filepath
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-git_cicd = _import_extensionless("git_cicd", "git-cicd")
+git_cicd = load_script("git_cicd", SCRIPT)
 
 
 def adapter_module(kind, name, **given):
@@ -54,7 +39,6 @@ github_actions = adapter_module("runner", "github-actions")
 github_host = adapter_module("host", "github.com")
 github_facts = adapter_module("facts", "github.com",
                               access=github_host.ADAPTER)
-
 
 
 def answering(transport):
@@ -111,8 +95,7 @@ def own_tool_path():
     otherwise. The path is that copy's own tool_path, so the tests follow
     git-cicd's rule instead of stating where the tool is."""
     if INSTALLED_SCRIPT.is_file():
-        installed = _import_extensionless("git_cicd_installed",
-                                          INSTALLED_SCRIPT)
+        installed = load_script("git_cicd_installed", INSTALLED_SCRIPT)
         return installed.tool_path(str(REPO_ROOT))
     return git_cicd.tool_path(str(REPO_ROOT))
 
@@ -125,60 +108,22 @@ def own_tool():
     to the package's templates reaches .github/workflows/ only once released
     and installed, as `verify` (run by the installed copy) checks."""
     if INSTALLED_SCRIPT.is_file():
-        return _import_extensionless("git_cicd_installed", INSTALLED_SCRIPT)
+        return load_script("git_cicd_installed", INSTALLED_SCRIPT)
     return git_cicd
-
-
-def git(repo, *args):
-    """Run git in repo, raise on failure, return stdout."""
-    result = subprocess.run(["git", *args], cwd=repo, capture_output=True,
-                            text=True)
-    if result.returncode != 0:
-        raise AssertionError(f"git {args} failed: {result.stderr}")
-    return result.stdout.strip()
 
 
 # gh or jq as a word of its own (not a path or part of a name)
 GH_OR_JQ = re.compile(r"(?<![\w./-])(?:gh|jq)(?![\w./-])")
 
 
-class Repo:
-    """A temporary git repository with helpers to write files and commit."""
+class Repo(BaseRepo):
+    """A repository that git-cicd runs in."""
+
+    CONFIG = ".vendored/configs/git-cicd.json"
 
     # Whether run() checks what `generate` wrote for gh and jq: False for a
     # test that generates with the templates of an earlier release.
     own_templates = True
-
-    def __init__(self, path):
-        self.path = path
-        git(path, "init", "-q", "-b", "main")
-        git(path, "config", "user.email", "test@example.com")
-        git(path, "config", "user.name", "Test")
-        git(path, "config", "commit.gpgsign", "false")
-
-    def write(self, rel, content="", executable=False):
-        p = self.path / rel
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(content)
-        if executable:
-            p.chmod(0o755)
-        return p
-
-    def script(self, rel, body="exit 0\n"):
-        """Write an executable shell script."""
-        return self.write(rel, "#!/bin/sh\n" + body, executable=True)
-
-    def config(self, data):
-        return self.write(".vendored/configs/git-cicd.json",
-                          json.dumps(data, indent=2) + "\n")
-
-    def commit(self, message="commit"):
-        git(self.path, "add", "-A")
-        git(self.path, "commit", "-q", "--allow-empty", "-m", message)
-        return git(self.path, "rev-parse", "HEAD")
-
-    def git(self, *args):
-        return git(self.path, *args)
 
     def install_tool(self, rel=".vendored/pkg/git-cicd"):
         """Copy the script, what it loads and its adapters into the
@@ -227,40 +172,15 @@ def copy_committed_vendored(dest):
                    check=True)
 
 
-class ConnectionRefusedByTests(AssertionError):
-    """A test tried to open a network connection."""
-
-
-@pytest.fixture(autouse=True)
-def no_network(monkeypatch):
-    """No test reaches the network: every IP connection made in the pytest
-    process fails the test (git-cicd start's request is replaced at its one
-    boundary, github_host.http_send). Local sockets (AF_UNIX) still work."""
-    import socket
-    real_connect = socket.socket.connect
-    real_connect_ex = socket.socket.connect_ex
-
-    def refuse(self, address, real):
-        if self.family in (socket.AF_INET, socket.AF_INET6):
-            raise ConnectionRefusedByTests(
-                f"a test tried to connect to {address!r}")
-        return real(self, address)
-
-    monkeypatch.setattr(socket.socket, "connect",
-                        lambda self, a: refuse(self, a, real_connect))
-    monkeypatch.setattr(socket.socket, "connect_ex",
-                        lambda self, a: refuse(self, a, real_connect_ex))
-
-
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
     path = tmp_path / "repo"
-    path.mkdir()
     for key in list(os.environ):
         if key.startswith(("GITHUB_", "CICD_")):
             monkeypatch.delenv(key)
+    made = Repo(path)
     monkeypatch.chdir(path)
-    return Repo(path)
+    return made
 
 
 def copy_working_tree(dest):
@@ -280,16 +200,6 @@ def copy_working_tree(dest):
 
 # ── Workspace check: covered repositories (moved from git-host 0.1.2) ───────
 
-def source_git(*args, cwd=None):
-    """git with no host config, for making covered repositories in tests."""
-    env = dict(os.environ, GIT_CONFIG_NOSYSTEM="1",
-               GIT_CONFIG_GLOBAL=os.devnull)
-    return subprocess.run(
-        ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
-         "-c", "commit.gpgsign=false", *args],
-        cwd=cwd, env=env, check=True, capture_output=True, text=True).stdout
-
-
 class Source:
     """A git repository in tmp_path standing in for a covered repository.
 
@@ -301,7 +211,7 @@ class Source:
         self.path = path
         self.url = str(path)
         path.mkdir(parents=True)
-        source_git("init", "--quiet", "--initial-branch=trunk", cwd=path)
+        scratch_git(path, "init", "--quiet", "--initial-branch=trunk")
 
     def write(self, relpath, content):
         target = self.path / relpath
@@ -312,9 +222,9 @@ class Source:
         return self
 
     def commit(self, message="commit"):
-        source_git("add", "-A", cwd=self.path)
-        source_git("commit", "--quiet", "--allow-empty", "-m", message,
-                   cwd=self.path)
+        scratch_git(self.path, "add", "-A")
+        scratch_git(self.path, "commit", "--quiet", "--allow-empty", "-m",
+                    message)
         return self
 
 

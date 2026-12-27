@@ -23,7 +23,7 @@ import json
 import pytest
 
 import git_cicd
-from tests.conftest import ROOT, answering, answering_query, github_facts, source_git
+from tests.conftest import ROOT, answering, answering_query, github_facts, scratch_git
 
 FIXTURES = ROOT / "tests" / "fixtures" / "workspace"
 
@@ -113,7 +113,7 @@ REPOSITORIES = {"repo-a": {"url": "https://github.com/acme/repo-a"},
 @pytest.fixture
 def ws(tmp_path, monkeypatch):
     """A workspace repository (cwd: its root) holding the file."""
-    source_git("init", "--quiet", cwd=tmp_path)
+    scratch_git(tmp_path, "init", "--quiet")
     (tmp_path / "git-cicd.workspace.json").write_text(json.dumps({
         "format": 1, "repositories": REPOSITORIES,
         "requirements": [], "policy": []}))
@@ -163,7 +163,7 @@ def test_list_from_a_subdirectory_reads_the_checkouts_root(ws, capsys,
 @pytest.mark.parametrize("command", ["check", "list"])
 def test_a_missing_file_is_a_named_error(command, tmp_path, monkeypatch,
                                          capsys):
-    source_git("init", "--quiet", cwd=tmp_path)
+    scratch_git(tmp_path, "init", "--quiet")
     monkeypatch.chdir(tmp_path)
     assert git_cicd.main(["workspace", command]) == 2
     assert capsys.readouterr().err == (

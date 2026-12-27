@@ -16,7 +16,7 @@ import pytest
 
 import git_cicd
 from tests.conftest import (github_facts, register_facts, register_host,
-                            source_git)
+                            scratch_git)
 
 HOST = "host.example"
 REQ_PATH = ".vendored/pkg/tool-a/git-host.requires.json"
@@ -69,7 +69,7 @@ def workspace(tmp_path, monkeypatch):
     the test writes git-cicd.workspace.json, read there by default."""
     ws = tmp_path / "workspace"
     ws.mkdir()
-    source_git("init", "--quiet", cwd=ws)
+    scratch_git(ws, "init", "--quiet")
     monkeypatch.chdir(ws)
 
     def write(repositories, statements=(), globs=(GLOB,)):
@@ -860,7 +860,7 @@ class TestPolicy:
 
     def test_a_missing_policy_file_exits_2(self, capsys, tmp_path,
                                            monkeypatch):
-        source_git("init", "--quiet", cwd=tmp_path)   # a checkout's root
+        scratch_git(tmp_path, "init", "--quiet")   # a checkout's root
         monkeypatch.chdir(tmp_path)
         code, out, err = run(capsys)
         assert code == 2

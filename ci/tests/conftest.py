@@ -1,7 +1,5 @@
 """Shared fixtures for the tests of ci/check-upgrade."""
 
-import importlib.machinery
-import importlib.util
 import os
 import subprocess
 import sys
@@ -12,43 +10,17 @@ import pytest
 CI = Path(__file__).parent.parent
 CHECK = CI / "check-upgrade"
 
-# The marker installed_tools and its guard: a test that reads the tools
-# installed under this repository's .vendored/ unmarked fails.
+# What the suites share, the guards of every suite first.
 sys.path.insert(0, str(CI / "pytest-plugins"))
-import installed_tools  # noqa: E402, F401 - first, to see what is read below
-import clean_environment  # noqa: E402, F401 - and before the programs
-pytest_plugins = ["installed_tools", "clean_environment"]
+from suite import (  # noqa: E402, F401
+    git_env, load_script, pytest_plugins, scratch_git as git)
 
 
-def _import_extensionless(name, path):
-    """Import a script without .py extension as a Python module."""
-    loader = importlib.machinery.SourceFileLoader(name, str(path))
-    spec = importlib.util.spec_from_loader(name, loader, origin=str(path))
-    module = importlib.util.module_from_spec(spec)
-    module.__file__ = str(path)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
+check_upgrade = load_script("check_upgrade", CHECK)
 
-
-check_upgrade = _import_extensionless("check_upgrade", CHECK)
-
-
-# ── git ─────────────────────────────────────────────────────────────────────
 
 # git run by the tests sees no global or system config of the machine.
-GIT_ENV = {k: v for k, v in os.environ.items()
-           if not k.startswith("GIT_")}
-GIT_ENV.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
-
-
-def git(cwd, *args):
-    """Run git in cwd with no host config and a test identity."""
-    result = subprocess.run(
-        ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
-         "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", *args],
-        cwd=cwd, capture_output=True, text=True, check=True, env=GIT_ENV)
-    return result.stdout.strip()
+GIT_ENV = git_env()
 
 
 def run_check(*args, cwd=None, env=None, timeout=600):

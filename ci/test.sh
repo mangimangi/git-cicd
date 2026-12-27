@@ -5,25 +5,35 @@
 #   ci/test.sh git-cicd      one suite: git-cicd, git-vendored, git-semver,
 #                            git-docs or ci (several names run those, in the order below)
 #
+# Every suite runs the same way: the pytest tests in its directory's tests/,
+# under coverage as its pyproject.toml says, then its bats tests (tests/bats/)
+# if it has any. The suite `ci` has two directories, ci/ and shared/. All that
+# is asked for runs; any failure fails the step. An unknown name runs nothing
+# and exits 2.
+#
+# The gate is `fail_under` of the pyproject.toml, for the total, and for each
+# measured file too where `per_file = true` stands under [tool.ci-test].
+#
+# ci/setup.sh installs what this uses. Without it a python3 that has pytest
+# runs the suites, and a line says what was not measured or not run; in CI (CI
+# set) a missing pytest-cov or bats fails the step instead.
+#
 # Each suite is the step of a job of its own, `test-<suite>` in
 # .vendored/configs/git-cicd.json, whose `paths` name what the suite reads: a
-# test that starts to read a file outside those paths adds it there. An
-# unknown name runs nothing and exits 2.
-#
-# What each suite reads outside its own directory, and so what its job's
-# `paths` name (found by running each under `strace -f -y -e trace=openat,execve`
-# and listing the files opened in the checkout, and by reading the tests for
-# what a trace does not show: `git show`/`git archive`, exists/access checks):
+# test that starts to read a file outside those paths adds it there. Outside
+# its own directory each reads (found by running each under
+# `strace -f -y -e trace=openat,execve` and by reading the tests for what a
+# trace does not show: `git show`/`git archive`, exists/access checks):
 #
 #   all five      shared/common.py, hosts/ and runners/, which the programs
 #                 load, and shared/tests/stand_ins/;
 #                 .vendored/configs/ and the installed jobs.json files of
 #                 git-vendored and git-semver with the scripts they name (the
-#                 config is loaded and validated), and ci/setup.sh, ci/test.sh
+#                 config is loaded and validated); ci/*.sh and ci/pytest-plugins/
 #   git-cicd      of the other packages: README.md, CHANGELOG.md, docs/, VERSION,
 #                 and what the documents link to (test_documents,
 #                 test_package_versions); git-vendored/templates/jobs.json
-#                 (test_include_on); ci/*.sh (its bats) and ci/check-upgrade
+#                 (test_include_on); ci/check-upgrade
 #                 (is executable); the root's README.md and AGENTS.md
 #                 (test_documents); all of .vendored/ (test_own_jobs archives
 #                 it, test_install installs with it); .github/workflows/ (the
@@ -45,79 +55,17 @@
 #                 test_install_and_update, test_shipped_jobs, test_own_site,
 #                 and shared/tests/) and all of shared/
 #
-# Every suite's conftest.py also loads ci/pytest-plugins/installed_tools.py:
-# the marker `installed_tools` of the tests that read what a release installs
-# under .vendored/, and the guard that fails one that is not marked. The job
-# `check-upgrade` runs the marked tests with the commit under test installed
-# (ci/check-installed-tools.sh).
-#
 # Two of git-cicd's tests (test_install, test_package_versions) also copy the
 # whole working tree into a scratch repository, but decide nothing by the
 # content of a file outside those paths, which are therefore left out.
 #
-# The suites: for each package of the repository (PACKAGES below; a package is
-# added by adding its name, its job and its ci/setup-<package>.sh), its pytest
-# suite with coverage from the package's directory, then its bats tests
-# (<package>/tests/bats/, when it has them); then `ci`, the tests of
-# ci/check-upgrade. Every suite asked for runs;
-# any failure fails the step.
-#
-# A package that has its own <package>/ci/test.sh (git-vendored: its gate is
-# a coverage run with a subprocess hook, pyyaml, GIT_VENDORED_ROOT and a
-# per-file 99% check besides the total; git-semver: coverage with subprocess
-# measurement, pyyaml, and a 99% check of git-semver) is handed to it instead: that script
-# runs from the package's directory, with the token sentinels below, and runs
-# the package's pytest and bats suites at the package's own gate; its exit
-# code counts like any other suite's. A package without one (git-cicd, git-docs) takes
-# the generic path described next.
-#
-# Uses the virtualenv ci/setup.sh creates for the Python floor, read from the
-# package's pyproject.toml. When setup was skipped (a local `git-cicd check`
-# without --setup), falls back to a python3 that already has pytest.
-#
-# pytest runs in parallel (pytest-xdist, `-n auto`: one worker per core) when
-# pytest-xdist is installed (ci/setup.sh installs it), and serially, with one
-# line saying so, when it is not; a missing pytest-xdist never fails the step.
-#
-# Coverage measures the package's lines in the pytest process (each xdist
-# worker) and in every
-# `python3 <script> ...` a test starts (the package's pyproject.toml
-# [tool.coverage]): each process writes its own data file into a fresh
-# temporary directory, pytest-cov combines them (mapping installed copies onto
-# the package's script) and prints one row with the missing lines. The
-# directory is removed afterwards, so no data carries over from one run to the
-# next and nothing lands in the checkout. The step fails below 99% (the
-# package's pyproject.toml fail_under), after the report.
-# In CI (CI set) a missing pytest-cov fails the step, so the gate is never
-# skipped; locally the suite still runs and says coverage was not checked.
-#
-# The suite `ci` runs after the packages: the tests of this repository's
-# own check under ci/,
-# ci/check-upgrade: ci/tests/, run the same way from ci/ (ci/pyproject.toml:
-# coverage of ci/check-upgrade, measured in the pytest process and in every
-# run of the check a test starts, failing below 99%), with the Python of
-# git-cicd/pyproject.toml's floor (the virtualenv `ci/setup.sh ci` creates,
-# else git-cicd's); then shared/tests/, the tests of shared/common.py, the same
-# way from shared/ (shared/pyproject.toml: at least 99% of that file). The
-# documentation site of the four packages is built by
-# git-docs's own suite, and here with this repository's config
-# (ci/tests/test_own_site.py), both with the source: a file the config names
-# that does not build fails them.
-#
 # No test reads a real token, nor the run it is part of: every conftest.py loads
 # ci/pytest-plugins/clean_environment.py and every bats helper
-# ci/clean-environment.sh, which remove them before each test.
-# This script sets each token to a sentinel value first, so a test that would
-# read one does not find a real one. ci/tests/test_clean_environment.py fails
-# for a suite without the guard.
+# ci/clean-environment.sh. This script sets each token to a sentinel value
+# first, so a test that would read one does not find a real one.
 set -euo pipefail
 
-# The packages whose tests run, each a directory of the repository holding
-# pyproject.toml and tests/.
-PACKAGES=(git-cicd git-vendored git-semver git-docs)
-
-# The suites asked for: every one without an argument.
-SUITES=("${PACKAGES[@]}" ci)
+SUITES=(git-cicd git-vendored git-semver git-docs ci)
 ASKED=("$@")
 [ "$#" -gt 0 ] || ASKED=("${SUITES[@]}")
 
@@ -143,7 +91,7 @@ for TOKEN in CICD_WRITE_TOKEN CICD_READ_TOKEN GH_TOKEN GITHUB_TOKEN; do
 done
 
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/git-cicd"
-TOP="$(pwd)"
+SETUP_HINT="run: git-cicd/git-cicd check --setup"
 DATA_DIRS=()
 trap 'rm -rf "${DATA_DIRS[@]}"' EXIT
 
@@ -158,11 +106,8 @@ STATUS=0
 # bats_jobs: the arguments that run the bats tests in parallel, one per core
 # (bats --jobs, which needs GNU parallel on PATH; setup does not install it,
 # it is a system package), the files at once and the tests of a file too:
-# every test of tests/bats/ has its own directories (BATS_TEST_TMPDIR: its
-# repository, stubs, HOME and XDG_CACHE_HOME) and only reads the checkout,
-# and three parallel runs were green (gcd-d294.2). Without GNU parallel, or
-# with one core, none: the tests run one after another, with one line saying
-# so, never a failure.
+# every test has its own directories and only reads the checkout. Without GNU
+# parallel, or with one core, none, with one line saying so.
 bats_jobs() {
     local cores
     cores="$(nproc 2>/dev/null || echo 1)"
@@ -175,108 +120,95 @@ bats_jobs() {
     fi
 }
 
-# suite_python VENV: set PYTHON to the Python of the setup virtualenv
-# $CACHE/VENV, or to a python3 that has pytest; with neither, end the step.
+# suite_python SUITE: set PYTHON to the virtualenv ci/setup.sh makes for the
+# suite's Python floor, or to a python3 that has pytest; with neither, end the
+# step. `ci` is no package: it has the floor of git-cicd.
 suite_python() {
-    local VENV="$CACHE/$1"
-
-    if [ -x "$VENV/bin/python" ]; then
-        PYTHON="$VENV/bin/python"
-    elif python3 -c "import pytest" 2>/dev/null; then
+    local package="$1" floor
+    [ "$package" != ci ] || package=git-cicd
+    floor="$(sed -n 's/^requires-python *= *">= *\([0-9][0-9.]*\)".*/\1/p' "$package/pyproject.toml" | head -n1)"
+    PYTHON="$CACHE/venv-$floor/bin/python"
+    if [ ! -x "$PYTHON" ]; then
+        if ! python3 -c "import pytest" 2>/dev/null; then
+            echo "ci/test.sh: pytest is not installed; $SETUP_HINT" >&2
+            exit 1
+        fi
         PYTHON=python3
-    else
-        echo "ci/test.sh: pytest is not installed; run: ./git-cicd check --setup" >&2
-        exit 1
     fi
-}
-
-# pytest_suite VENV: run tests/ of the current directory under pytest, in
-# parallel when pytest-xdist is installed, with
-# coverage by its pyproject.toml when pytest-cov is installed, with the
-# virtualenv VENV (or a python3 that has pytest).
-pytest_suite() {
-    local PYTHON DATA COV XDIST
-    suite_python "$1"
     "$PYTHON" --version
-    COV=()
+}
+
+# pytest_suite: the pytest tests of the current directory, one worker per core
+# with pytest-xdist, and the coverage gate with pytest-cov. Every process a
+# test starts is measured too (`patch` in each pyproject.toml) and writes into
+# a directory of this run's own; pytest-cov combines what is there.
+pytest_suite() {
+    local data cov=() xdist=()
     if "$PYTHON" -c "import pytest_cov" 2>/dev/null; then
-        DATA="$(mktemp -d)"
-        DATA_DIRS+=("$DATA")
-        export COVERAGE_FILE="$DATA/.coverage"
-        COV=(--cov --cov-report=term-missing --cov-config=pyproject.toml)
+        data="$(mktemp -d)"
+        DATA_DIRS+=("$data")
+        export COVERAGE_FILE="$data/.coverage"
+        cov=(--cov --cov-report=term-missing --cov-config=pyproject.toml)
     elif [ -n "${CI:-}" ]; then
-        echo "ci/test.sh: pytest-cov is not installed, so the 99% coverage gate cannot run; run: ./git-cicd check --setup" >&2
+        echo "ci/test.sh: pytest-cov is not installed, so the coverage gate cannot run; $SETUP_HINT" >&2
         exit 1
     else
-        echo "ci/test.sh: pytest-cov is not installed; coverage was not measured or checked (run: ./git-cicd check --setup)"
+        echo "ci/test.sh: pytest-cov is not installed; coverage was not measured or checked ($SETUP_HINT)"
     fi
-    # In parallel (pytest-xdist, one worker per core) when it is installed;
-    # pytest-cov combines the workers' data. Without it the suite runs
-    # serially: one line, never a failure.
-    XDIST=()
     if "$PYTHON" -c "import xdist" 2>/dev/null; then
-        XDIST=(-n auto)
+        xdist=(-n auto)
     else
-        echo "ci/test.sh: pytest-xdist is not installed; pytest runs serially (run: git-cicd/git-cicd check --setup)"
+        echo "ci/test.sh: pytest-xdist is not installed; pytest runs serially ($SETUP_HINT)"
     fi
-    "$PYTHON" -m pytest tests/ -v "${XDIST[@]}" "${COV[@]}" || STATUS=$?
+    "$PYTHON" -m pytest tests/ -v "${xdist[@]}" "${cov[@]}" || STATUS=$?
+    if [ "${#cov[@]}" -gt 0 ] && grep -q '^per_file *= *true' pyproject.toml; then
+        per_file_gate "$data/files.json" || STATUS=$?
+    fi
 }
 
-# floor PACKAGE: the Python floor of the package's pyproject.toml.
-floor() {
-    sed -n 's/^requires-python *= *">= *\([0-9][0-9.]*\)".*/\1/p' "$TOP/$1/pyproject.toml" | head -n1
+# per_file_gate JSON: fail when a measured file is below fail_under, which
+# coverage checks for the total only. The report above names the missing lines.
+per_file_gate() {
+    "$PYTHON" -m coverage json --quiet --fail-under=0 -o "$1" || return
+    "$PYTHON" - "$1" <<'PY'
+import json, sys, tomllib
+with open("pyproject.toml", "rb") as f:
+    floor = tomllib.load(f)["tool"]["coverage"]["report"]["fail_under"]
+with open(sys.argv[1]) as f:
+    files = json.load(f)["files"]
+low = {name: info["summary"]["percent_covered"] for name, info in files.items()
+       if info["summary"]["percent_covered"] < floor}
+for name, percent in low.items():
+    print(f"ci/test.sh: {name} is at {percent:.2f}% line coverage, below "
+          f"{floor}%", file=sys.stderr)
+sys.exit(bool(low))
+PY
 }
 
-for PACKAGE in "${PACKAGES[@]}"; do
-    listed "$PACKAGE" "${ASKED[@]}" || continue
-    cd "$TOP/$PACKAGE"
-    if [ -f ci/test.sh ]; then
-        echo "ci/test.sh: $PACKAGE has its own ci/test.sh; running $PACKAGE/ci/test.sh"
-        bash ci/test.sh || STATUS=$?
-        cd "$TOP"
-        continue
-    fi
-    VENV="venv-$(floor "$PACKAGE")"
-    # git-docs has a virtualenv of its own: markdown is its dependency alone.
-    [ "$PACKAGE" != git-docs ] || VENV="docs-$VENV"
-    pytest_suite "$VENV"
-
-    cd "$TOP"
-    if [ ! -d "$PACKAGE/tests/bats" ]; then
-        continue
-    fi
+# bats_suite DIRECTORY: its bats tests.
+bats_suite() {
     if [ -n "$BATS" ]; then
         # shellcheck disable=SC2046 # bats_jobs is words or nothing
-        "$BATS" $(bats_jobs) "$PACKAGE/tests/bats/" || STATUS=$?
+        "$BATS" $(bats_jobs) "$1/tests/bats/" || STATUS=$?
     elif [ -n "${CI:-}" ]; then
-        echo "ci/test.sh: bats is not installed, so the shell tests cannot run; run: ./git-cicd check --setup" >&2
+        echo "ci/test.sh: bats is not installed, so the shell tests cannot run; $SETUP_HINT" >&2
         STATUS=1
     else
-        echo "ci/test.sh: bats is not installed; the shell tests (tests/bats/) did not run (install it with: ./git-cicd check --setup)"
+        echo "ci/test.sh: bats is not installed; the shell tests ($1/tests/bats/) did not run ($SETUP_HINT)"
     fi
+}
+
+for SUITE in "${SUITES[@]}"; do
+    listed "$SUITE" "${ASKED[@]}" || continue
+    suite_python "$SUITE"
+    DIRECTORIES=("$SUITE")
+    [ "$SUITE" != ci ] || DIRECTORIES+=(shared)
+    for DIRECTORY in "${DIRECTORIES[@]}"; do
+        echo "ci/test.sh: $DIRECTORY/tests/"
+        pushd "$DIRECTORY" >/dev/null
+        pytest_suite
+        popd >/dev/null
+        [ ! -d "$DIRECTORY/tests/bats" ] || bats_suite "$DIRECTORY"
+    done
 done
-
-if listed ci "${ASKED[@]}"; then
-    # The virtualenv `ci/setup.sh ci` makes, else git-cicd's, which holds
-    # everything this suite uses (ci/setup.sh without a suite makes that one).
-    VENV_CI="ci-venv-$(floor git-cicd)"
-    [ -x "$CACHE/$VENV_CI/bin/python" ] || VENV_CI="venv-$(floor git-cicd)"
-
-    # This repository's own check, ci/check-upgrade: ci/tests/ from ci/ (when
-    # there is such a suite).
-    if [ -d "$TOP/ci/tests" ]; then
-        echo "ci/test.sh: the tests of ci/check-upgrade (ci/tests/)"
-        cd "$TOP/ci"
-        pytest_suite "$VENV_CI"
-        cd "$TOP"
-    fi
-
-    # What the packages' tools share, which is no package: shared/tests/.
-    if [ -d "$TOP/shared/tests" ]; then
-        echo "ci/test.sh: the tests of shared/common.py (shared/tests/)"
-        cd "$TOP/shared"
-        pytest_suite "$VENV_CI"
-        cd "$TOP"
-    fi
-fi
 exit "$STATUS"

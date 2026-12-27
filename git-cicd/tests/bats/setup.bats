@@ -5,8 +5,8 @@ load helper
 
 setup() {
     common_setup
-    # A floor no host has, so the runner's tool cache never answers.
-    sed -i 's/^requires-python = .*/requires-python = ">=3.99"/' git-cicd/pyproject.toml
+    # A floor no host has.
+    floor_of 3.99 git-cicd git-vendored git-semver git-docs
     fake_python "$STUBS/python3"
     stub uv 1         # uv cannot install the floor
     stub curl 1       # no network
@@ -16,7 +16,26 @@ echo "Bats 9.9.9"
 SH
     chmod +x "$STUBS/bats"
     VENV="$XDG_CACHE_HOME/git-cicd/venv-3.99"
-    DOCS_VENV="$XDG_CACHE_HOME/git-cicd/docs-venv-3.99"
+}
+
+# What every virtualenv gets.
+PACKAGES="pytest pytest-cov coverage>=7.10 pytest-xdist jsonschema pyyaml markdown"
+
+# installs: the package lists installed into the virtualenvs, one per line.
+installs() {
+    sed -n 's/^call python -m pip install --quiet \(pytest .*\)/\1/p' "$LOG"
+}
+
+# fake_uv <path>: a uv whose floor is the interpreter $FAKE_FOUND.
+fake_uv() {
+    export FAKE_FOUND="$BATS_TEST_TMPDIR/uv-python"
+    fake_python "$FAKE_FOUND"
+    cat > "$1" <<'SH'
+#!/bin/bash
+echo "call uv $*" >> "$LOG"
+[ "$2" != find ] || echo "$FAKE_FOUND"
+SH
+    chmod +x "$1"
 }
 
 @test "the floor comes from requires-python and is used when present" {
@@ -26,7 +45,7 @@ SH
     [[ "$output" == *"ci/setup.sh: using Python 3.99 at $STUBS/python3.99"* ]]
     [ -x "$VENV/bin/python" ]
     grep -qx "call python -m venv --clear $VENV" "$LOG"
-    grep -qx "call python -m pip install --quiet pytest pytest-cov coverage>=7.10 pytest-xdist jsonschema pyyaml" "$LOG"
+    [ "$(installs)" = "$PACKAGES" ]
 }
 
 @test "pytest-xdist is installed into the virtualenv as a test-only dependency" {
@@ -49,7 +68,7 @@ SH
     [ "$status" -eq 0 ]
     [[ "$output" == *"ci/setup.sh: Python 3.99 not found; using Python 3.99.9 locally (CI runs the floor)"* ]]
     [ -x "$VENV/bin/python" ]
-    grep -qx "call python -m pip install --quiet pytest pytest-cov coverage>=7.10 pytest-xdist jsonschema pyyaml" "$LOG"
+    [ "$(installs)" = "$PACKAGES" ]
 }
 
 @test "in CI, a missing floor fails and installs nothing" {
@@ -70,7 +89,7 @@ SH
 
 @test "without bats, a failed download fails setup" {
     rm "$STUBS/bats"
-    only_tools bash sed head mkdir mktemp rm cat dirname sha256sum tar mv cp
+    only_tools bash sed head sort mkdir mktemp rm cat dirname sha256sum tar mv cp
     PATH="$ONLY_PATH" run bash ci/setup.sh
     [ "$status" -eq 1 ]
     [[ "$output" == *"ci/setup.sh: cannot download bats 1.11.1"* ]]
@@ -89,129 +108,131 @@ while [ "\$1" != "-o" ]; do shift; done
 cp "$BATS_TEST_TMPDIR/bats.tgz" "\$2"
 SH
     chmod +x "$STUBS/curl"
-    only_tools bash sed head mkdir mktemp rm cat dirname sha256sum tar mv cp
+    only_tools bash sed head sort mkdir mktemp rm cat dirname sha256sum tar mv cp
     PATH="$ONLY_PATH" run bash ci/setup.sh
     [ "$status" -eq 1 ]
     [[ "$output" == *"ci/setup.sh: bats 1.11.1 does not match its pinned sha256"* ]]
     [ ! -e "$XDG_CACHE_HOME/git-cicd/bats" ]
 }
 
-# package_setup_sh <package> [exit code]: the package's own ci/setup.sh, which
-# logs the directory it ran in.
-package_setup_sh() {
-    mkdir -p "$1/ci"
-    cat > "$1/ci/setup.sh" <<SH
+@test "a bats download that matches the pin is kept in the cache, and used by the next setup" {
+    rm "$STUBS/bats"
+    mkdir -p "$BATS_TEST_TMPDIR/pkg/package/bin"
+    printf '#!/bin/bash\necho fake bats\n' > "$BATS_TEST_TMPDIR/pkg/package/bin/bats"
+    chmod +x "$BATS_TEST_TMPDIR/pkg/package/bin/bats"
+    tar -czf "$BATS_TEST_TMPDIR/bats.tgz" -C "$BATS_TEST_TMPDIR/pkg" package
+    sed -i "s/^BATS_SHA256=.*/BATS_SHA256=$(sha256sum "$BATS_TEST_TMPDIR/bats.tgz" | cut -c1-64)/" ci/setup.sh
+    cat > "$STUBS/curl" <<SH
 #!/bin/bash
-echo "call package-setup.sh \$(basename "\$PWD")/ci/setup.sh" >> "\$LOG"
-exit ${2:-0}
+echo "call curl" >> "\$LOG"
+while [ "\$1" != "-o" ]; do shift; done
+cp "$BATS_TEST_TMPDIR/bats.tgz" "\$2"
 SH
+    chmod +x "$STUBS/curl"
+    only_tools bash sed head sort mkdir mktemp rm cat dirname sha256sum tar gzip mv cp
+    PATH="$ONLY_PATH" run bash ci/setup.sh
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"ci/setup.sh: installed bats 1.11.1 at $XDG_CACHE_HOME/git-cicd/bats/bin/bats"* ]]
+    [ "$("$XDG_CACHE_HOME/git-cicd/bats/bin/bats")" = "fake bats" ]
+    PATH="$ONLY_PATH" run bash ci/setup.sh
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"ci/setup.sh: using bats 1.11.1 at $XDG_CACHE_HOME/git-cicd/bats/bin/bats"* ]]
+    [ "$(grep -cx "call curl" "$LOG")" -eq 1 ]
 }
 
-@test "a package's own ci/setup.sh runs from its directory after the generic setup" {
-    package_setup_sh git-vendored
+@test "the runner's tool cache has the floor when PATH does not, and another version there is not used" {
+    fake_python "$RUNNER_TOOL_CACHE/Python/3.98.1/x64/bin/python3"
+    CI=true run bash ci/setup.sh
+    [ "$status" -eq 1 ]
+    fake_python "$RUNNER_TOOL_CACHE/Python/3.99.7/x64/bin/python3"
+    CI=true run bash ci/setup.sh
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"ci/setup.sh: using Python 3.99 at $RUNNER_TOOL_CACHE/Python/3.99.7/x64/bin/python3"* ]]
+}
+
+@test "uv on PATH installs a missing floor" {
+    fake_uv "$STUBS/uv"
     run bash ci/setup.sh
     [ "$status" -eq 0 ]
-    [[ "$output" == *"ci/setup.sh: git-vendored has its own ci/setup.sh; running git-vendored/ci/setup.sh"* ]]
-    grep -qx "call package-setup.sh git-vendored/ci/setup.sh" "$LOG"
-    # after the generic setup's virtualenv
-    [ "$(grep -n -e "^call python -m venv" -e "^call package-setup.sh" "$LOG" | tail -n1 | cut -d: -f2-)" = "call package-setup.sh git-vendored/ci/setup.sh" ]
+    grep -qx "call uv python install 3.99" "$LOG"
+    [[ "$output" == *"ci/setup.sh: using Python 3.99 at $FAKE_FOUND"* ]]
 }
 
-@test "a package without its own ci/setup.sh only gets the generic setup" {
-    run bash ci/setup.sh
+@test "without uv, it is installed into a virtualenv of its own and used" {
+    export FAKE_UV="$BATS_TEST_TMPDIR/uv"
+    fake_uv "$FAKE_UV"
+    rm "$STUBS/uv"
+    only_tools bash sed head sort mkdir mktemp rm cat dirname cp
+    PATH="$ONLY_PATH" run bash ci/setup.sh
     [ "$status" -eq 0 ]
-    [ -z "$(grep "package-setup" "$LOG")" ]
-    [[ "$output" != *"has its own ci/setup.sh"* ]]
+    [ -x "$XDG_CACHE_HOME/git-cicd/tools/bin/uv" ]
+    [[ "$output" == *"ci/setup.sh: using Python 3.99 at $FAKE_FOUND"* ]]
 }
 
-@test "a failing package ci/setup.sh fails setup" {
-    package_setup_sh git-vendored 4
-    run bash ci/setup.sh
-    [ "$status" -eq 4 ]
-    grep -qx "call package-setup.sh git-vendored/ci/setup.sh" "$LOG"
+@test "locally, a python3 older than the floor is not used" {
+    FAKE_TOO_OLD=1 run bash ci/setup.sh
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"ci/setup.sh: Python 3.99 not found"* ]]
+    [ ! -e "$VENV" ]
+}
+
+@test "a failing pip install fails setup" {
+    FAKE_PIP_EXIT=1 run bash ci/setup.sh
+    [ "$status" -eq 1 ]
+}
+
+@test "the virtualenv goes under HOME/.cache when XDG_CACHE_HOME is unset" {
+    HOME="$BATS_TEST_TMPDIR/home" run env -u XDG_CACHE_HOME bash ci/setup.sh
+    [ "$status" -eq 0 ]
+    [ -x "$BATS_TEST_TMPDIR/home/.cache/git-cicd/venv-3.99/bin/python" ]
 }
 
 # ── One suite: ci/setup.sh <suite>, and the jobs' ci/setup-<suite>.sh ───────
 
-GENERIC="pytest pytest-cov coverage>=7.10 pytest-xdist"
-
-# installs: the package lists installed into the virtualenvs, one per line.
-installs() {
-    sed -n 's/^call python -m pip install --quiet \(pytest .*\)/\1/p' "$LOG"
-}
-
-@test "without a suite, setup makes git-cicd's virtualenv, which ci uses too, git-docs's, then the packages' own" {
-    package_setup_sh git-vendored
-    package_setup_sh git-semver
+@test "without a suite, setup makes one virtualenv, which every suite uses" {
     run bash ci/setup.sh
     [ "$status" -eq 0 ]
-    [ "$(installs)" = "$GENERIC jsonschema pyyaml
-$GENERIC jsonschema markdown" ]
-    [ -x "$VENV/bin/python" ]
-    [ -x "$DOCS_VENV/bin/python" ]
-    [ "$(grep -c "^call package-setup.sh" "$LOG")" -eq 2 ]
+    [ "$(installs)" = "$PACKAGES" ]
+    [ "$(ls "$XDG_CACHE_HOME/git-cicd")" = venv-3.99 ]
 }
 
-@test "the setup of git-cicd installs its virtualenv and bats, nothing of another suite" {
-    package_setup_sh git-vendored
-    package_setup_sh git-semver
-    run ci/setup-git-cicd.sh
+@test "a package with a floor of its own gets a virtualenv for it" {
+    floor_of 3.98 git-docs
+    run bash ci/setup.sh
     [ "$status" -eq 0 ]
-    [ "$(installs)" = "$GENERIC jsonschema pyyaml" ]
-    [ ! -e "$DOCS_VENV" ]
-    [ -x "$VENV/bin/python" ]
-    [ ! -e "$XDG_CACHE_HOME/git-cicd/ci-venv-3.99" ]
-    [[ "$output" == *"ci/setup.sh: using Bats 9.9.9"* ]]
-    [ -z "$(grep "package-setup" "$LOG")" ]
-}
-
-@test "the setup of ci installs its own virtualenv, without jsonschema and bats" {
-    package_setup_sh git-vendored
-    package_setup_sh git-semver
-    run ci/setup-ci.sh
-    [ "$status" -eq 0 ]
-    [ "$(installs)" = "$GENERIC" ]
-    [ -x "$XDG_CACHE_HOME/git-cicd/ci-venv-3.99/bin/python" ]
-    [ ! -e "$VENV" ]
-    [[ "$output" != *"Bats"* ]]
-    [ -z "$(grep "package-setup" "$LOG")" ]
-}
-
-@test "the setup of git-docs installs its own virtualenv, with markdown and without bats" {
-    package_setup_sh git-vendored
-    package_setup_sh git-semver
+    [ "$(ls "$XDG_CACHE_HOME/git-cicd")" = "venv-3.98
+venv-3.99" ]
+    rm -r "$XDG_CACHE_HOME/git-cicd"
     run ci/setup-git-docs.sh
     [ "$status" -eq 0 ]
-    [ "$(installs)" = "$GENERIC jsonschema markdown" ]
-    [ -x "$DOCS_VENV/bin/python" ]
-    [ ! -e "$VENV" ]
-    [[ "$output" != *"Bats"* ]]
-    [ -z "$(grep "package-setup" "$LOG")" ]
+    [ "$(ls "$XDG_CACHE_HOME/git-cicd")" = venv-3.98 ]
 }
 
-@test "the setup of git-vendored and of git-semver is the package's own alone" {
-    package_setup_sh git-vendored
-    package_setup_sh git-semver
-    local package
-    for package in git-vendored git-semver; do
-        : > "$LOG"
-        run "ci/setup-$package.sh"
+@test "the setup of every suite makes that virtualenv, with bats where the suite has bats tests" {
+    local suite
+    for suite in git-cicd git-vendored git-semver git-docs ci; do
+        rm -rf "$LOG" "$XDG_CACHE_HOME/git-cicd"
+        run "ci/setup-$suite.sh"
         [ "$status" -eq 0 ]
-        [ "$(logged)" = "call package-setup.sh $package/ci/setup.sh" ]
+        [ "$(installs)" = "$PACKAGES" ]
+        [ -x "$VENV/bin/python" ]
+        if [ -d "$suite/tests/bats" ]; then
+            [[ "$output" == *"ci/setup.sh: using Bats 9.9.9"* ]]
+        else
+            [[ "$output" != *"Bats"* ]]
+        fi
     done
-    [ ! -e "$XDG_CACHE_HOME/git-cicd" ]
 }
 
 @test "a failing setup of one suite fails its job's setup" {
-    package_setup_sh git-semver 4
-    run ci/setup-git-semver.sh
+    FAKE_PIP_EXIT=4 run ci/setup-git-semver.sh
     [ "$status" -eq 4 ]
 }
 
 @test "an unknown suite, or two, installs nothing and exits 2" {
     run bash ci/setup.sh git-cicdd
     [ "$status" -eq 2 ]
-    [ "$output" = "ci/setup.sh: expected no argument or one suite (git-cicd, git-vendored, git-semver, git-docs, ci), got: git-cicdd" ]
+    [ "$output" = "ci/setup.sh: expected no argument or one suite (git-cicd git-vendored git-semver git-docs ci), got: git-cicdd" ]
     run bash ci/setup.sh git-cicd ci
     [ "$status" -eq 2 ]
     [ -z "$(logged)" ]
