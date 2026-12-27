@@ -36,40 +36,24 @@ GENERATED_TRIGGERS = ("open", "merge", "cron", "manual")
 # The templates' directory: this file's name without its ending, beside it.
 TEMPLATE_DIR = os.path.splitext(os.path.realpath(__file__))[0]
 
-# `runner_jobs`: how the generated workflows spread the config's jobs over
-# runner jobs. single: the jobs that hold nothing in the runner job that
-# decides, the others in groups (runner_groups); per-job: each job in a runner
-# job of its own, on every trigger.
-RUNNER_JOBS = ("single", "per-job")
-DEFAULT_RUNNER_JOBS = "single"
-
-# `runner`: the label (or labels) the generated workflows write as runs-on of
-# every runner job. A plain label only, so no expression or YAML can reach
-# a workflow from the config.
+# `runner`: runs-on of every runner job, when the config names no label.
 DEFAULT_RUNNER = "ubuntu-latest"
-RUNNER_LABEL_RE = re.compile(r"[A-Za-z0-9._-]+")
 
-# Who may start a manual run (`manual_role`): the lowest role, in rank
-# order, of the person who started it. The Manual workflow supplies that
-# person's role and name; the core decides. A role that is empty or not one
-# of ACTOR_ROLES is below every required role (fail closed).
-MANUAL_ROLES = ("write", "admin")
-DEFAULT_MANUAL_ROLE = "admin"
-ACTOR_ROLES = ("read", "write", "admin")
-
-# The permissions of the workflow's own token (GITHUB_TOKEN) a job may
-# declare, in GitHub's syntax (scope -> level), and the levels. A job's
-# effective permissions on a trigger are the trigger's default merged with
-# its declaration, the higher level winning. No write is allowed on a job
-# with open in on: open runs a pull request's own code.
-PERMISSION_SCOPES = ("contents", "pull-requests", "issues", "packages")
-PERMISSION_LEVELS = ("read", "write")
-TRIGGER_PERMISSIONS = {
-    "open": {"contents": "read"},
-    "merge": {"contents": "write", "pull-requests": "write"},
-    "cron": {"contents": "write", "pull-requests": "write"},
-    "manual": {"contents": "write", "pull-requests": "write"},
-}
+# What the run's own token (GITHUB_TOKEN) may do: the least that the steps of
+# the templates need, and nothing for a job's scripts, whose rights are those of
+# the secrets they declare. A runner job has a right when the text of one of its
+# steps holds `step` (token_rights).
+#   (right, level, step, why)
+TOKEN_RIGHTS = (
+    ("contents", "read", "actions/checkout@",
+     "the checkout reads the repository, which may be private"),
+    ("pull-requests", "read", "post-status --trigger=(?!open)",
+     "post-status asks whether an open pull request owns the commit's status"),
+    ("statuses", "write", "post-status ",
+     "post-status sets the verdict"),
+    ("actions", "read", "wait-turn ",
+     "wait-turn lists the earlier runs of the branch"),
+)
 
 # The most inputs a workflow_dispatch workflow may have, so the most inputs
 # a job that allows manual runs may declare (each job's manual workflow has
@@ -85,106 +69,17 @@ MANUAL_FORM_LIMIT = 25
 EXPRESSION_MARK = "${{"
 
 
-def _validate_permissions(prefix, value, on_open):
-    """Return (errors, normalized permissions) for a job's `permissions`:
-    scope -> level, in PERMISSION_SCOPES order."""
-    allowed = ", ".join(PERMISSION_SCOPES)
-    if not isinstance(value, dict):
-        return [f"{prefix}: permissions must be an object (scope -> read or "
-                f"write; scopes: {allowed})"], {}
-    errors = []
-    for scope, level in value.items():
-        where = f"{prefix}: permission {scope}"
-        if scope not in PERMISSION_SCOPES:
-            errors.append(f"{prefix}: unknown permission {scope!r} in "
-                          f"permissions (allowed: {allowed})")
-        elif not isinstance(level, str):
-            errors.append(f"{where}: the level must be a string (read or "
-                          "write)")
-        elif level not in PERMISSION_LEVELS:
-            errors.append(f"{where}: level {level!r} is not allowed (read "
-                          "or write)")
-        elif level == "write" and on_open:
-            errors.append(f"{where}: write is not allowed on a job with "
-                          "open in on (open runs a pull request's own code; "
-                          "a job that must write on open declares the "
-                          "CICD_WRITE_TOKEN secret)")
-    if errors:
-        return errors, {}
-    return [], {s: value[s] for s in PERMISSION_SCOPES if s in value}
-
-
-def _validate_branches(prefix, branches, on):
-    """The errors of a job's `branches`: the patterns of a job on open or
-    merge are written into that workflow's trigger (trigger_branches)."""
-    return [f"{prefix}: branches pattern {b!r} contains {EXPRESSION_MARK} or "
-            "a control character, which cannot be written into the "
-            f"{WORKFLOWS[trigger][0]} workflow's trigger"
-            for b in branches
-            if EXPRESSION_MARK in b or not all(ch.isprintable() for ch in b)
-            for trigger in FILTERED_TRIGGERS if trigger in on]
-
-
-def _validate_runner(prefix, runner):
-    """(errors, the label or labels) for the config's `runner`."""
-    labels = runner if isinstance(runner, list) else [runner]
-    if labels and all(isinstance(lb, str) and RUNNER_LABEL_RE.fullmatch(lb)
-                      for lb in labels):
-        return [], list(runner) if isinstance(runner, list) else runner
-    return [f"{prefix}: runner must be a runner label (letters, "
-            "digits, ., _ and -; for example ubuntu-latest) or a "
-            "non-empty array of them; it is written as runs-on of "
-            "every generated job"], DEFAULT_RUNNER
-
-
-def github_check_field(field, given, prefix, triggers):
-    """The interface's check_field: (errors, value) of given[field]."""
-    if field == "branches":
-        return _validate_branches(prefix, given[field], triggers), given[field]
-    if field == "permissions":
-        return _validate_permissions(prefix, given.get(field, {}),
-                                     "open" in triggers)
-    if field == "runner":
-        return _validate_runner(prefix, given.get(field, DEFAULT_RUNNER))
-    if field == "runner_jobs":
-        value = given.get(field, DEFAULT_RUNNER_JOBS)
-        if value in RUNNER_JOBS:
-            return [], value
-        return [f"{prefix}: runner_jobs must be single (the jobs that "
-                "declare no secret and no permission run in the runner "
-                "job that decides) or per-job (a runner job for each "
-                f"job); default {DEFAULT_RUNNER_JOBS}"], DEFAULT_RUNNER_JOBS
-    value = given.get(field, DEFAULT_MANUAL_ROLE)
-    if value in MANUAL_ROLES:
-        return [], value
-    return [f"{prefix}: manual_role must be one of "
-            f"{', '.join(MANUAL_ROLES)} (the lowest role of whoever "
-            f"starts a manual run; default {DEFAULT_MANUAL_ROLE})"], \
-        DEFAULT_MANUAL_ROLE
-
-
-def effective_permissions(job, trigger):
-    """The trigger's default permissions merged with the job's declaration,
-    the higher level winning, in PERMISSION_SCOPES order."""
-    merged = dict(TRIGGER_PERMISSIONS[trigger])
-    for scope, level in (job.get("permissions") or {}).items():
-        if merged.get(scope) != "write":
-            merged[scope] = level
-    return {s: merged[s] for s in PERMISSION_SCOPES if s in merged}
-
-
 def runs_on(job, trigger):
     """True when the job can run on the trigger (manual: allows manual
     runs)."""
     return job["manual"] if trigger == "manual" else trigger in job["on"]
 
 
-def holds_nothing(job, trigger):
-    """True when a job declares no secret and no permission beyond its
-    trigger's default: it runs in the runner job that decides and reports,
-    one after another with the other jobs that hold nothing."""
-    return not job.get("secrets") and \
-        effective_permissions(job, trigger) == TRIGGER_PERMISSIONS[trigger]
+def holds_nothing(job):
+    """True when a job declares no secret: it runs in the runner job that
+    decides and reports, one after another with the other jobs that hold
+    nothing."""
+    return not job.get("secrets")
 
 
 def per_job(config):
@@ -195,20 +90,18 @@ def per_job(config):
 def own_runner_jobs(config, trigger):
     """The jobs that can run on the trigger and do not run in the runner job
     that decides, in config order. With `runner_jobs` single: those that
-    declare a secret or a permission beyond the trigger's default, each in a
-    runner job of its own or in one it shares with the jobs that declare
-    exactly the same (runner_groups), so the code of a job that holds nothing
+    declare a secret, each in a runner job of its own or in one it shares with
+    the jobs that declare exactly the same (runner_groups), so the code of a job that holds nothing
     never shares a machine with a token. With per-job: every one."""
     return [name for name, job in config["jobs"].items()
             if runs_on(job, trigger)
-            and (per_job(config) or not holds_nothing(job, trigger))]
+            and (per_job(config) or not holds_nothing(job))]
 
 
-def held_set(job, trigger):
-    """What a job holds on the trigger: its declared secrets (as a set) and
-    its effective permissions. Jobs that hold the same share a runner job."""
-    return (tuple(sorted(set(job.get("secrets") or []))),
-            tuple(effective_permissions(job, trigger).items()))
+def held_set(job):
+    """What a job holds: its declared secrets, as a set. Jobs that hold the
+    same share a runner job."""
+    return frozenset(job.get("secrets") or [])
 
 
 def runner_groups(config, trigger):
@@ -225,8 +118,7 @@ def runner_groups(config, trigger):
         if trigger == "manual" or per_job(config):
             groups[name] = [name]
             continue
-        groups.setdefault(held_set(config["jobs"][name], trigger),
-                          []).append(name)
+        groups.setdefault(held_set(config["jobs"][name]), []).append(name)
     return [(runner_job_id(members), members) for members in groups.values()]
 
 
@@ -238,23 +130,56 @@ def runner_job_id(members):
     return "run-" + "-".join(members)
 
 
-def _validate_manual_form(jobs):
-    """Each job that allows manual runs has a manual workflow of its own,
-    named by the job's row and with a form of the job's own inputs: none of
-    it may hold ${{, and the form must fit the platform's limit. Two jobs may
-    declare inputs of one name with different descriptions, defaults or
-    choices: each form has its own."""
+# ── The limits of this runner ───────────────────────────────────────────────
+#
+# What a config may ask and these workflows cannot hold: a function each, whose
+# docstring is what a reader is told (github_limits, printed by `git-cicd
+# docs`), from the config to its errors.
+
+def branch_limit(config):
+    """The `branches` of a job on `open` or `merge` hold no `${{` and no
+    control character: they are written into the workflow's trigger."""
+    return [f"job {name}: branches pattern {b!r} contains {EXPRESSION_MARK} "
+            "or a control character, which cannot be written into the "
+            f"{WORKFLOWS[trigger][0]} workflow's trigger"
+            for name, job in config["jobs"].items() for b in job["branches"]
+            if EXPRESSION_MARK in b or not all(ch.isprintable() for ch in b)
+            for trigger in FILTERED_TRIGGERS if trigger in job["on"]]
+
+
+def name_limit(config):
+    """The `name` of a job that can be started by hand, or that has a runner
+    job of its own, holds no `${{`, which GitHub would evaluate."""
     errors = []
-    manual = {n: j for n, j in jobs.items() if j["manual"]}
-    for name, job in manual.items():
-        if EXPRESSION_MARK in job["title"]:
+    for name, job in config["jobs"].items():
+        if EXPRESSION_MARK not in job["title"]:
+            continue
+        if job["manual"]:
             errors.append(f"job {name}: the name contains {EXPRESSION_MARK}, "
                           "which GitHub would evaluate in the name of the "
                           "job's manual workflow; remove "
                           f"{EXPRESSION_MARK}, or set \"manual\": false on "
                           "the job")
-        inputs = job.get("inputs") or {}
-        for key, decl in inputs.items():
+        elif any(name in own_runner_jobs(config, t)
+                 for t in GENERATED_TRIGGERS):
+            why = ("runner_jobs is per-job" if per_job(config)
+                   else "it declares secrets")
+            errors.append(f"job {name}: the name contains {EXPRESSION_MARK}, "
+                          "which GitHub would evaluate in the row name of "
+                          f"the job's own runner job ({why}); remove "
+                          f"{EXPRESSION_MARK}")
+    return errors
+
+
+def input_limit(config):
+    """A job that can be started by hand has at most 25 `inputs`, and no
+    description, default or choice of one holds `${{`: they are the form of
+    its workflow."""
+    errors = []
+    for name, job in config["jobs"].items():
+        if not job["manual"]:
+            continue
+        for key, decl in job["inputs"].items():
             texts = [("description", decl["description"]),
                      ("default", decl["default"] or "")]
             texts += [("choice", c) for c in decl["choices"] or []]
@@ -265,37 +190,43 @@ def _validate_manual_form(jobs):
                               "would evaluate in the form of the job's "
                               f"manual workflow; remove {EXPRESSION_MARK}, "
                               "or set \"manual\": false on the job")
-        if len(inputs) > MANUAL_FORM_LIMIT:
+        if len(job["inputs"]) > MANUAL_FORM_LIMIT:
             errors.append(f"job {name}: its manual workflow's form would have "
-                          f"{len(inputs)} fields (one per input); GitHub "
-                          f"allows at most {MANUAL_FORM_LIMIT} inputs in a "
-                          "manually started workflow: declare at most "
+                          f"{len(job['inputs'])} fields (one per input); "
+                          f"GitHub allows at most {MANUAL_FORM_LIMIT} inputs "
+                          "in a manually started workflow: declare at most "
                           f"{MANUAL_FORM_LIMIT} inputs, or set \"manual\": "
                           "false on the job")
     return errors
 
 
-def _validate_own_rows(config):
-    """A job outside the runner job that decides (own_runner_jobs) has its
-    row name written into the workflow: it must not hold ${{, which GitHub
-    would evaluate there."""
-    errors = []
-    why = ("runner_jobs is per-job" if per_job(config)
-           else "it declares secrets or permissions")
-    for name, job in config["jobs"].items():
-        own = any(name in own_runner_jobs(config, t) for t in GENERATED_TRIGGERS)
-        # a manual job's name is refused already (_validate_manual_form)
-        if own and EXPRESSION_MARK in job["title"] and not job["manual"]:
-            errors.append(f"job {name}: the name contains {EXPRESSION_MARK}, "
-                          "which GitHub would evaluate in the row name of "
-                          f"the job's own runner job ({why}); remove "
-                          f"{EXPRESSION_MARK}")
-    return errors
+# The names GitHub Actions keeps for itself, which it also refuses to store.
+RUNNER_NAME_RE = re.compile(r"CI|(GITHUB|RUNNER|ACTIONS)_.*")
+# A variable the step that runs a job (RUN_JOB_RE) has beside its secrets.
+STEP_NAME_RE = re.compile(r"^          ([A-Z_]+): ", re.M)
 
 
-def _validate_runner_ids(config):
-    """Two runner jobs of one workflow must not get the same id
-    (runner_job_id joins job names with `-`, which a job name may hold)."""
+def secret_limit(config):
+    """No secret is named `CI`, `GITHUB_...`, `RUNNER_...` or `ACTIONS_...`,
+    which GitHub sets itself, or `BASE`, `BRANCH`, `HEAD_SHA`, `SOURCE` or
+    `TARGET`, which the step that runs a job sets."""
+    declared = [(name, secret) for name, job in config["jobs"].items()
+                for secret in job["secrets"]]
+    taken = {n for t in GENERATED_TRIGGERS
+             for n in STEP_NAME_RE.findall(
+                 RUN_JOB_RE.search(template_text(t))[0])} \
+        if declared else ()
+    return [f"job {name}: secret {secret}: GitHub Actions or a step of the "
+            "generated workflows sets this name itself; store the secret "
+            "under another"
+            for name, secret in declared
+            if secret in taken or RUNNER_NAME_RE.fullmatch(secret)]
+
+
+def runner_id_limit(config):
+    """No two groups of jobs get the same runner job: its id is `run-` and the
+    names of its jobs joined by `-`, so `a-b` beside `a` and `b` that share one
+    is refused."""
     errors = []
     for trigger in GENERATED_TRIGGERS:
         seen = {}
@@ -309,10 +240,18 @@ def _validate_runner_ids(config):
     return errors
 
 
+LIMITS = (branch_limit, name_limit, input_limit, secret_limit,
+          runner_id_limit)
+
+
 def github_check_jobs(config):
     """The interface's check_jobs."""
-    return (_validate_manual_form(config["jobs"]) + _validate_own_rows(config)
-            + _validate_runner_ids(config))
+    return [error for limit in LIMITS for error in limit(config)]
+
+
+def github_limits():
+    """The interface's limits: the docstrings of LIMITS."""
+    return [" ".join(limit.__doc__.split()) for limit in LIMITS]
 
 
 def template_text(trigger):
@@ -537,8 +476,7 @@ def _member_steps(steps, trigger, name, grouped):
 def own_jobs_block(config, template, trigger, row):
     """The runner job of each group (runner_groups): the template's `run` job
     with the group's id, its row name (row(jobs), as a JSON string, which is a
-    YAML double-quoted scalar), its permissions (effective_permissions) and,
-    for each of its jobs, the job's steps (_member_steps) with one env line
+    YAML double-quoted scalar) and, for each of its jobs, the job's steps (_member_steps) with one env line
     per declared secret. Nothing when the template has no `run` job."""
     m = RUN_JOB_RE.search(template)
     if m is None:
@@ -548,13 +486,9 @@ def own_jobs_block(config, template, trigger, row):
     head, steps = proto[:cut], proto[cut:]
     blocks = []
     for rid, members in runner_groups(config, trigger):
-        first = config["jobs"][members[0]]
         key = rid[len("run-"):]
         text = head.replace("\n  run:\n", f"\n  {rid}:\n", 1)
         text = text.replace("__ROW__", json.dumps(row(members)))
-        text = text.replace("__PERMISSIONS__\n", "".join(
-            f"      {s}: {lv}\n"
-            for s, lv in effective_permissions(first, trigger).items()))
         if len(members) > 1:
             text = text.replace(f"    if: {_own_condition('__JOB__')}\n",
                                 "    if: " + " || ".join(
@@ -574,6 +508,19 @@ def own_jobs_block(config, template, trigger, row):
     return "".join(blocks)
 
 
+# One runner job of a workflow, from its id to the next one's.
+JOB_RE = re.compile(r"^  [\w-]+:\n.*?(?=^  [\w-]+:\n|\Z)", re.M | re.S)
+
+
+def token_rights(text):
+    """A workflow's text with the `permissions` of each runner job: the rights
+    of TOKEN_RIGHTS that its own steps need."""
+    return JOB_RE.sub(lambda job: job[0].replace("__PERMISSIONS__\n", "".join(
+        f"      {right}: {level}\n"
+        for right, level, step, _ in TOKEN_RIGHTS
+        if re.search(step, job[0]))), text)
+
+
 def render_workflow(config, tool, template, trigger, row, job=None):
     """One workflow file from its template, deterministic byte for byte. A
     template is fixed text but for these parts, each written from the
@@ -587,6 +534,7 @@ def render_workflow(config, tool, template, trigger, row, job=None):
       __FILE__, __KEY__, __NAME__  manual: the file's path, the job's key and
                                its row name as a JSON string
       __RUNNER__               runs-on (runner_text)
+      __PERMISSIONS__          a runner job's rights (token_rights)
       __TOOL__                 `tool`, the path the tool is installed at
       the `run` job            one runner job per group (own_jobs_block)
       the report job           with __OWN_NEEDS__, the runner jobs it waits
@@ -621,7 +569,7 @@ def render_workflow(config, tool, template, trigger, row, job=None):
     if "__FORM__\n" in template:
         text = text.replace("__FORM__\n", form_block(config, job) if job
                             else "")
-    return text.replace("__TOOL__", tool)
+    return token_rights(text).replace("__TOOL__", tool)
 
 
 def manual_workflow_path(name):
@@ -873,13 +821,12 @@ def github_words():
         "token": "GITHUB_TOKEN",
         "run": "GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID and "
                "GITHUB_JOB",
-        "roles": ACTOR_ROLES,
     }
 
 
 ADAPTER = {
-    "check_field": github_check_field,
     "check_jobs": github_check_jobs,
+    "limits": github_limits,
     "job_groups": runner_groups,
     "files": github_files,
     "stale_files": stale_paths,

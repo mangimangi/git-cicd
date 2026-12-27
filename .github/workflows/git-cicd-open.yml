@@ -19,8 +19,8 @@ on:
   pull_request:
     types: [opened, synchronize, reopened]
 
-permissions:
-  contents: read
+# Each runner job has the rights its own steps need, and no other.
+permissions: {}
 
 jobs:
   decide:

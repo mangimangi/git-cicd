@@ -214,6 +214,12 @@ GH_READS = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN",
             "GITHUB_ENTERPRISE_TOKEN", "GH_REPO", "GH_HOST")
 
 
+def github_own_names():
+    """own_names: given nothing, returns the names of the variables the host's
+    command line reads for itself."""
+    return GH_READS
+
+
 def _gh(token, *args):
     """Run gh with `token`: (exit code, stdout, stderr), the code None when it
     could not be run. With an empty one gh has only the login it keeps itself
@@ -439,7 +445,8 @@ def github_has_request(path, commit, token):
 
 def github_role(path, person, token):
     """role: given the repository's path, a person and a token, returns (their
-    permission there, None), or (None, why it is unknown)."""
+    role there, None), or (None, why it is unknown). GitHub's `permission` is
+    in git-cicd's words: read, write, admin, or none, which is no role."""
     who = urllib.parse.quote(person, safe="")
     answer, reason = github_read(path, f"collaborators/{who}/permission",
                                  token)
@@ -505,6 +512,7 @@ ADAPTER = {
     "read": github_read,
     "has_request": github_has_request,
     "role": github_role,
+    "own_names": github_own_names,
     "set_status": github_set_status,
     "status": github_status,
 }

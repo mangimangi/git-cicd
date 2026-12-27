@@ -18,16 +18,16 @@ name: "Release / git-semver:release"
 on:
   workflow_dispatch:
 
-permissions:
-  contents: read
+# Each runner job has the rights its own steps need, and no other.
+permissions: {}
 
 jobs:
   decide:
     name: Checks / git-cicd:run
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
+      pull-requests: read
       statuses: write
       actions: read
     outputs:
@@ -116,8 +116,7 @@ jobs:
     if: contains(needs.decide.outputs.own, '"release"')
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
     steps:
       - name: Check out the commit
         uses: actions/checkout@v4
@@ -131,6 +130,7 @@ jobs:
           BRANCH: ${{ github.ref_name }}
           HEAD_SHA: ${{ github.sha }}
           GITHUB_TOKEN: ${{ github.token }}
+          CICD_WRITE_TOKEN: ${{ secrets.CICD_WRITE_TOKEN }}
         run: |
           mkdir -p "$RUNNER_TEMP/git-cicd"
           python3 .vendored/pkg/git-cicd/git-cicd run-job release --trigger=manual --target="$BRANCH" \
@@ -152,8 +152,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      statuses: write
       pull-requests: read
+      statuses: write
     steps:
       - name: Check out the commit
         uses: actions/checkout@v4
