@@ -141,7 +141,7 @@ and the refusals of item 4 went. What is new, and what breaks without it:
 
 ## What was run
 
-- `ci/test.sh git-vendored` (1314 tests, and the bats tests; 100% of lines), `ci` (231 and 214), `git-cicd`, `git-semver`
+- `ci/test.sh git-vendored` (1313 tests, and the bats tests; 100% of lines), `ci` (223 and 214), `git-cicd`, `git-semver`
   and `git-docs`.
 - `ci/check-upgrade --local`: both baselines pass.
 - `git-vendored/ci/check-install.sh`, anonymous: all 18 cases pass, run in groups at the same time. `refused-header` passes

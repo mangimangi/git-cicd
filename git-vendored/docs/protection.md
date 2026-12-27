@@ -40,8 +40,10 @@ It is two things in one list of patterns:
 
 It gives a vendor no file of yours. An install or update writes a path there only when nothing is there, or when the
 vendor's previous install copied or generated it. Any other file stops the install by name, with nothing changed, also
-one that would be written with the same content. (Once, when a vendor that git-vendored 0.21.2 or older installed is
-updated, a file it generates counts as its own if its `allowed` matched it: what it generated was not recorded.) Remove or rename the file, or ask the vendor to put its own elsewhere.
+one that would be written with the same content
+(once, when a vendor that git-vendored 0.21.2 or older installed is updated, a file it generates counts as its own if its
+`allowed` matched it, since what it generated was not recorded). Remove or rename the file, or ask the vendor to put its
+own elsewhere.
 
 ## Removals
 
