@@ -57,8 +57,8 @@ With [git-cicd](../git-cicd/README.md), the [job it ships](docs/publishing.md#in
 |---|---|
 | [Composing a site](docs/site.md) | a worked config, what a command does, adding another tool's renderer |
 | [Publishing](docs/publishing.md) | to a branch, the job for git-cicd, delivering it elsewhere, what is particular to a host |
-| Commands | `--help` of each; `git-docs docs <directory>` writes them as a document, which the [documentation site](https://github.com/mangimangi/git-cicd/tree/docs) has |
+| Commands | `--help` of each; `git-docs docs <directory>` writes them as a document, which the [documentation site](https://github.com/mangimangi/git-cicd#documentation) has |
 
 The fields of the config are in one place, [config.schema](templates/config.schema); the
-[documentation site](https://github.com/mangimangi/git-cicd/tree/docs) shows them as tables. Releases are in [CHANGELOG.md](CHANGELOG.md). [AGENTS.md](../AGENTS.md) says how to work on git-docs itself. The license
+[documentation site](https://github.com/mangimangi/git-cicd#documentation) shows them as tables. Releases are in [CHANGELOG.md](CHANGELOG.md). [AGENTS.md](../AGENTS.md) says how to work on git-docs itself. The license
 is [MIT](../LICENSE); the fonts in a site have [their own](docs/site.md#the-fonts).

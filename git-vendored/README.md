@@ -76,8 +76,8 @@ The last line starts the update, which opens a pull request when a vendor has a 
 | [The registry](docs/registry.md) | where a vendor comes from, `private` and `automerge` |
 | [What is installed](docs/layout.md) | the files under `.vendored/` |
 | [Writing a vendor](docs/writing-a-vendor.md) | `install.json`, a version tag, and the check of both |
-| Commands | `--help` of each; `.vendored/install docs <directory>` writes them as a document, which the [documentation site](https://github.com/mangimangi/git-cicd/tree/docs) has |
+| Commands | `--help` of each; `.vendored/install docs <directory>` writes them as a document, which the [documentation site](https://github.com/mangimangi/git-cicd#documentation) has |
 
-The same pages are on the documentation site, on the branch [`docs`](https://github.com/mangimangi/git-cicd/tree/docs),
+The same pages are on the [documentation site](https://github.com/mangimangi/git-cicd#documentation),
 which [git-docs](../git-docs/README.md) makes.
 Releases are in [CHANGELOG.md](CHANGELOG.md). [AGENTS.md](../AGENTS.md) says how to work on git-vendored itself.

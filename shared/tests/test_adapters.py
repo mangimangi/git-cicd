@@ -56,10 +56,8 @@ STAYS = {
     "git-vendored/templates/config.schema": WORDS,
     "git-docs/git-docs": "see git-docs/tests/test_adapters.py",
     "git-docs/templates/setup-docs.sh": "see git-docs/tests/test_adapters.py",
-    **dict.fromkeys(("git-vendored/templates/install",
-                     "git-vendored/templates/update-vendored.sh",
-                     "git-vendored/templates/remove-vendored.sh"),
-                    "see git-vendored/tests/test_adapters.py"),
+    "git-vendored/templates/install":
+        "see git-vendored/tests/test_adapters.py",
     "git-cicd/pyproject.toml": "the names of the measured adapter files",
     "ci/pytest-plugins/adapter_cases.py": "the words that the scan looks for",
     **dict.fromkeys((
@@ -131,7 +129,6 @@ def test_what_a_tool_does_not_need_is_another_tools(hosts):
 
 
 A = "https://forge.example/team/r"
-HELD = ("NAME", "tok")
 
 
 @pytest.mark.parametrize("name, given, where", [
@@ -141,11 +138,11 @@ HELD = ("NAME", "tok")
     ("has_page", (A, "v1", "tok"), (0, 2)),
     ("make_page", (A, "v1", "tok"), (0, 2)),
     ("header_key", (A,), (0,)), ("credentials", ("tok",), (0,)),
-    ("start", ("team/r", "job", "file", "main", {}, HELD), (5,)),
-    ("read", ("team/r", "what", HELD), (2,)),
-    ("set_status", ("team/r", "c", "n", "s", "d", "l", HELD), (6,)),
-    ("has_request", ("team/r", "c", HELD), (2,)),
-    ("role", ("team/r", "me", HELD), (2,))])
+    ("start", (A, "job", "file", "main", {}, "tok"), (0, 5)),
+    ("read", (A, "what", "tok"), (0, 2)),
+    ("set_status", (A, "c", "n", "s", "d", "l", "tok"), (0, 6)),
+    ("has_request", (A, "c", "tok"), (0, 2)),
+    ("role", (A, "me", "tok"), (0, 2))])
 def test_the_stand_in_refuses_a_call_without_what_is_promised(
         hosts, name, given, where, monkeypatch, tmp_path):
     """Each token and each address, so that a tool's test proves it gives
@@ -154,12 +151,24 @@ def test_the_stand_in_refuses_a_call_without_what_is_promised(
     ask = hosts.load("forge.example")[name]
     ask(*given)
     for place in where:
-        empty = ("NAME", "") if given[place] is HELD else ""
-        for wrong in (empty, None):
+        for wrong in ("", None):
             with pytest.raises((AssertionError, TypeError)):
                 ask(*given[:place], wrong, *given[place + 1:])
     real = common.Adapters("host", (), str).load("github.com")[name]
     assert len(inspect.signature(real).parameters) == len(given)
+
+
+def test_an_address_comes_first_and_a_token_last():
+    """One rule for every function of the real file; `request` alone acts on
+    a path of the API, and says so."""
+    real = common.Adapters("host", (), str).load("github.com")
+    for name, function in real.items():
+        names = list(inspect.signature(function).parameters)
+        assert not {"path", "repository"} & set(names) or name == "request"
+        assert "address" not in names[1:], name
+        if name != "request" and "token" in names:
+            assert names[-1] == "token", name
+            assert names[0] == "address" or name == "credentials", name
 
 
 def test_no_file_and_no_directory(hosts, tmp_path):

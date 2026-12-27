@@ -104,5 +104,5 @@ git-vendored, git-semver and git-docs ship jobs too: [updates and removals](../.
 ## Reading a jobs file
 
 `git-cicd jobs-doc <jobs file> <directory>` writes a document of the jobs in a file: each with its triggers, branches, paths,
-secrets, inputs and steps. The [documentation site](https://github.com/mangimangi/git-cicd/tree/docs) has one for each of the four
+secrets, inputs and steps. The [documentation site](https://github.com/mangimangi/git-cicd#documentation) has one for each of the four
 packages.

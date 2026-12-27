@@ -29,7 +29,7 @@ workflows do not match the config, and CI cannot write them itself.
 
 **The reference is the schema, [config.schema](../templates/config.schema)**: each field with its type, default,
 allowed values and meaning, a [job's](../templates/config.schema#/$defs/job) among them. The
-[documentation site](https://github.com/mangimangi/git-cicd/tree/docs) shows it as tables, on git-cicd's page.
+[documentation site](https://github.com/mangimangi/git-cicd#documentation) shows it as tables, on git-cicd's page.
 
 What a schema does not say is on these pages: [when a job runs](when-a-job-runs.md),
 [taking jobs from a file](include.md), [inputs](inputs.md), [secrets](secrets.md),

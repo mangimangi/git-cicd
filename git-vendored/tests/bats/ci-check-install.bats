@@ -37,6 +37,7 @@ setup() {
 echo "bootstrap [$1] cwd=$PWD from=${GIT_CONFIG_KEY_0:-}" >> "$STUB_LOG"
 # The registry a bootstrap writes: the package of this repository.
 mkdir -p .vendored/manifests
+mkdir -p .vendored/pkg/git-vendored/hosts
 echo "$1" > .vendored/manifests/git-vendored.version
 [ -n "${STUB_NO_PKG_REGISTRY:-}" ] || \
     echo "{\"repo\": \"${STUB_PKG_REGISTRY_REPO:-mangimangi/git-cicd}\", \"package\": \"${STUB_PKG_REGISTRY_PACKAGE-git-vendored}\"}" \
@@ -467,14 +468,16 @@ CICD
         [ -n "${STUB_REMOVE_KEEPS:-}" ] || rm -f ".vendored/manifests/$2."*
         [ "$2" = a ] && [ -n "${STUB_PKG_REMOVE_KEEPS:-}" ] && echo x > .vendored/manifests/a.registry
         if [ "${3:-}" = "--pr" ]; then
-            # The pull request call, made through the gh first on PATH (the
-            # step's stub) with the write token, as templates/remove makes it.
+            # The request for the pull request, as the step's stub of the
+            # host's API records it.
             [ -n "${STUB_PR_FAIL:-}" ] && exit 7
             [ -n "${STUB_PR_PRINTS_TOKEN:-}" ] && echo "token: $CICD_WRITE_TOKEN"
             [ -n "${STUB_PR_NO_CALL:-}" ] && { echo "Created PR: https://check-install.invalid/o/r/pull/1"; exit 0; }
-            url="$(GH_TOKEN="${STUB_PR_TOKEN:-$CICD_WRITE_TOKEN}" gh pr create --title "chore: remove $2" \
-                --body "b" --head "chore/remove-$2" --base "${STUB_PR_BASE:-main}")"
-            echo "Created PR: $url"
+            held="another"
+            [ -n "${STUB_PR_TOKEN:-}" ] || held="the write token"
+            printf '%s\n' "POST /repos/o/r/pulls" "base=${STUB_PR_BASE:-main}" \
+                "head=chore/remove-$2" "token=$held" > .git/check-install-api.log
+            echo "Created PR: https://check-install.invalid/o/r/pull/1"
             exit 0
         fi
         [ -n "${STUB_REMOVE_SILENT:-}" ] || \
@@ -516,7 +519,7 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     [ "$(count 'python3 [.vendored/install]')" -eq 37 ]
     ! logged "gh_token=$SENTINEL"
     [ "$(count 'gh_token=<unset> others=')" -eq 114 ]
-    [ "$(count 'commit -q -m')" -eq 64 ]
+    [ "$(count 'commit -q -m')" -eq 65 ]
     # the candidate is bootstrapped in seventeen cases, all but previous
     # (upgrade and unreadable start from it)
     [ "$(count 'bootstrap [7.8.9]')" -eq 17 ]

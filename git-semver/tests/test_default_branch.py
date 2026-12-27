@@ -17,7 +17,7 @@ import clean_environment
 import pytest
 
 import git_semver as gs
-from tests.hosted import Pages, on_the_host
+from tests.hosted import on_the_host, run_release
 
 ROOT = Path(__file__).parent.parent
 GIT_SEMVER = str(ROOT / "git-semver")
@@ -274,14 +274,6 @@ class TestBuildName:
 
 # ── release ───────────────────────────────────────────────────────────────
 
-def run_release(cwd, *args, **env):
-    """`git-semver release` with the host's stand-in; `.pages` is it."""
-    pages = Pages(Path(cwd).parent)
-    result = semver(cwd, *args, "release", **{**pages.env, **env})
-    result.pages = pages
-    return result
-
-
 class TestRelease:
     def test_branch_refused_nothing_tagged_or_released(self, world):
         sha = on_branch(world)
@@ -289,7 +281,7 @@ class TestRelease:
         assert result.returncode == 1
         assert f"refusing to tag or release {sha[:12]}" in result.stderr
         assert tags(world.repo) == [] and remote_tags(world.origin) == []
-        assert result.pages.calls() == []
+        assert result.api.asked == []
 
     def test_release_job_checkout_tags(self, world):
         """As the Merge workflow checks out: detached at the landed commit."""
@@ -308,7 +300,7 @@ class TestRelease:
                              CICD_HEAD=landed)
         assert result.returncode == 0, result.stderr
         assert remote_tags(world.origin) == ["v1.1.0"]
-        assert result.pages.there() == ["v1.1.0"]
+        assert result.api.pages == ["v1.1.0"]
 
     def test_shallow_detached_checkout_tags(self, world):
         write(world.repo, "VERSION", "1.1.0\n")

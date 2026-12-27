@@ -119,6 +119,15 @@ def hosts_as_they_are(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def api(_as_a_new_process, monkeypatch):
+    """What github.com is asked, by every loaded copy of the installer: no
+    test's request leaves the process."""
+    return adapter_cases.GitHubApi(monkeypatch, *(
+        module.HOSTS for module in _loaded_scripts()
+        if getattr(module, "OWN_CONFIG", None)))
+
+
+@pytest.fixture(autouse=True)
 def _empty_cwd(monkeypatch, tmp_path_factory):
     """Each test starts in an empty current directory of its own."""
     monkeypatch.chdir(tmp_path_factory.mktemp("cwd"))

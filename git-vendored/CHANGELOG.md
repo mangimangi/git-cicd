@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.23.0] - 2026-12-27
+
+### Changed
+- **`--pr` of `.vendored/install` and `.vendored/remove` needs no `gh`**: the pull request, its update and its auto-merge are requests to the host's API. From a shell, set `CICD_WRITE_TOKEN`: the login that `gh auth login` stored is no longer used. Without any token the branch is pushed and the command says what to set. An install without `--pr` is the same as before (gcd-f3dc)
+- What is said when a pull request could not be opened or updated names the branches and the title, and no command to type (gcd-f3dc)
+- `update-vendored.sh` and `remove-vendored.sh` no longer copy `CICD_WRITE_TOKEN` to `GH_TOKEN` (gcd-f3dc)
+
 ## [0.22.1] - 2026-12-27
 
 ### Changed

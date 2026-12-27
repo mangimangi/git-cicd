@@ -19,22 +19,14 @@
 # .vendored/install reads each vendor's labels itself, so `latest` passes
 # over such versions and a run naming one (version=X.Y.Z) is refused.
 #
-# .vendored/install reads a public vendor with GITHUB_TOKEN, then GH_TOKEN,
-# a private one with CICD_READ_TOKEN, then CICD_WRITE_TOKEN, and opens the
-# pull request with CICD_WRITE_TOKEN (docs/tokens.md). The job declares
-# both secrets, so CICD_READ_TOKEN, when set, reaches .vendored/install
-# unchanged through the environment and reads private vendors
-# (no export is needed). A non-empty CICD_WRITE_TOKEN
-# becomes GH_TOKEN (the pull request); otherwise GH_TOKEN and GITHUB_TOKEN
-# are left as they are. No token is printed.
+# The job declares CICD_WRITE_TOKEN and CICD_READ_TOKEN, which reach
+# .vendored/install through the environment; docs/tokens.md says which token
+# is for what. No token is printed.
 set -euo pipefail
 
 ARGS=(.vendored/install "${CICD_INPUT_VENDOR:-all}"
       --version "${CICD_INPUT_VERSION:-latest}" --pr)
 if [ "${CICD_INPUT_PRIVATE:-}" = "true" ]; then
     ARGS+=(--private)
-fi
-if [ -n "${CICD_WRITE_TOKEN:-}" ]; then
-    export GH_TOKEN="$CICD_WRITE_TOKEN"
 fi
 exec python3 "${ARGS[@]}"

@@ -201,8 +201,8 @@ def test_other_tokens_are_not_read(this, sent, monkeypatch, capsys):
 
 @pytest.mark.parametrize("status,text,words", [
     (401, '{"message": "Bad credentials"}',
-     ["github.com did not accept the token in CICD_WRITE_TOKEN (wrong or "
-      "expired) (github.com said: Bad credentials)"]),
+     ["github.com did not accept the token (wrong or expired) (github.com "
+      "said: Bad credentials)"]),
     (403, '{"message": "Resource not accessible by personal access token"}',
      ["the token may not start runs in github.com/acme/other: it needs the "
       'repository permission "Actions: Read and write" (a fine-grained '
@@ -267,8 +267,8 @@ def test_not_a_repository_path_on_the_host(this, sent, token, capsys):
     code, _, err = start(capsys, "release", "--repo",
                          "https://github.com/acme", "--branch", "main")
     assert code == 1
-    assert ("github.com/acme is not a repository URL (expected "
-            "github.com/<owner>/<repo>)") in err
+    assert ("the address of the repository names no owner and "
+            "repository") in err
     assert sent == []
 
 

@@ -315,25 +315,12 @@ class TestValidateEndToEnd:
             repo.rev("v1.10.0^{commit}")
 
 
-class TestValidateNoGh:
-    def test_program_passes_with_gh_absent(self, vendor_repo, tmp_path):
+class TestValidateAsAProgram:
+    def test_it_passes(self, vendor_repo, tmp_path):
         repo = _vendor(vendor_repo)
-        bindir = tmp_path / "bin-no-gh"
-        bindir.mkdir()
-        for d in os.environ.get("PATH", "").split(os.pathsep):
-            if not os.path.isdir(d):
-                continue
-            for entry in os.listdir(d):
-                src = os.path.join(d, entry)
-                dst = bindir / entry
-                if entry != "gh" and not dst.exists() and os.path.isfile(src) \
-                        and os.access(src, os.X_OK):
-                    dst.symlink_to(src)
-        env = dict(os.environ, PATH=str(bindir))
         proc = _real_subprocess.run(
             [sys.executable, str(INSTALL), "check-vendor-contract", repo.url],
-            cwd=str(tmp_path), capture_output=True, text=True, env=env,
-            timeout=120)
+            cwd=str(tmp_path), capture_output=True, text=True, timeout=120)
         assert proc.returncode == 0, proc.stdout + proc.stderr
         assert "Result: PASS (7/7 checks passed)" in proc.stdout
 

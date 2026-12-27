@@ -52,7 +52,7 @@ one of your `files`, so labelling asks for no new version.
 }
 ```
 
-Its fields are in the schema, [labels.schema](../templates/labels.schema), which the [documentation site](https://github.com/mangimangi/git-cicd/tree/docs)
+Its fields are in the schema, [labels.schema](../templates/labels.schema), which the [documentation site](https://github.com/mangimangi/git-cicd#documentation)
 shows as tables, on git-semver's page.
 
 - A file that breaks these rules is refused, with what is wrong and where. No file means no labels.
