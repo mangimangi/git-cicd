@@ -80,6 +80,61 @@ def test_no_helper_is_written_twice():
     assert twice == {"load_common", "load_installer"}
 
 
+# A name that several programs define, each with a body of its own, and why
+# that is right. Any other is one helper written twice, and goes to common.py.
+SAME_NAME = {
+    "main": "each program's own start",
+    "build_parser": "each program's own command line",
+    "run": "each program's own work, after its command line is read",
+    "cmd_docs": "each tool's own reference, written with write_document",
+    "load_config": "each tool's own fields, read with read_config",
+    "hide": "redact with the tokens that this program may hold",
+    "host_adapter": "Adapters with this tool's config and its own error",
+    "say": "the workspace step's lines begin with its name, git-semver's and "
+           "the installer's differ in whose runner they ask",
+    "default_branch": "each asks its own config first, and with its own token",
+    "help_epilog": "the installer's names the options of its other commands",
+    "github_words": "a file of each of two interfaces, git-cicd's runner and "
+                    "the shared one",
+    "parse_labels": "git-semver writes the file and refuses more; check-upgrade "
+                    "never takes its expectation from the tool it checks",
+    "ruling_labels": "as parse_labels: check-upgrade reads labels itself",
+    "read_registry": "check reads the file at a commit too, and goes on when "
+                     "it is broken",
+    "read_manifest": "check reads the file at a commit too",
+    "read_text": "check reads at a commit too; git-semver raises its error",
+    "read_json": "git-docs says what is wrong, the installer only that it is",
+    "read_version": "each tool's own answer to a version that is not one",
+    "run_git": "check-upgrade joins the output and has a timeout, git-semver "
+               "raises its error",
+    "run_command": "git-docs runs a package's, the installer one of its own",
+    "refuse": "the installer refuses a vendor, remove a pull request",
+    "result_line": "of a baseline, and of a job",
+    "same": "of two statements, and of two files",
+    "tracked_files": "check reads them at a commit too, git-cicd in the index",
+}
+
+
+def test_one_name_is_one_helper():
+    """The same name with another body is how a second way to do one thing
+    stays unseen."""
+    bodies = {}
+    for path, tree in {**{path: tree for path, (_, tree) in PROGRAMS.items()},
+                       "shared/common.py": ast.parse(COMMON.read_text())
+                       }.items():
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef):
+                code = node.body[bool(ast.get_docstring(node)):]
+                bodies.setdefault(node.name.lstrip("_"), {}).setdefault(
+                    (ast.dump(node.args), *map(ast.dump, code)),
+                    []).append(path)
+    several = {name: sorted(sum(found.values(), []))
+               for name, found in bodies.items() if len(found) > 1}
+    assert {name: paths for name, paths in several.items()
+            if name not in SAME_NAME} == {}
+    assert set(SAME_NAME) == set(several) and all(SAME_NAME.values())
+
+
 @pytest.mark.parametrize("package", PACKAGES)
 def test_every_package_installs_its_copy(package):
     """And the adapters it loads: the directories, so that a new host or

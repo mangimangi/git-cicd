@@ -145,10 +145,10 @@ class TestFetchVendor:
         for key in list(os.environ):
             if key.startswith("GIT_CONFIG_"):
                 monkeypatch.delenv(key)
-        env = inst._git_env("tok", "https://git.example.com/t/tool.git")
+        env = inst.git_env("tok", "https://git.example.com/t/tool.git")
         key = "http.https://git.example.com/t/tool.git.extraHeader"
-        assert [env[f"GIT_CONFIG_KEY_{i}"] for i in (0, 1)] == [key, key]
-        assert env["GIT_CONFIG_VALUE_0"] == ""
+        assert [env[f"GIT_CONFIG_KEY_{i}"] for i in (1, 2)] == [key, key]
+        assert env["GIT_CONFIG_VALUE_1"] == ""
 
 
 # ── Add and upgrade from a file:// vendor (in-process) ────────────────────

@@ -35,7 +35,8 @@ with the other vendors, and an installed version stays as it is.
 ## Names
 
 A vendor's name is the last part of its URL without `.git`, or its package's name. `--name` gives another. The name is
-what the other commands take, and names its files under `.vendored/`.
+what the other commands take, and names its files under `.vendored/`: letters, digits, `.`, `_` and `-`, the first a
+letter or a digit. Any other is refused.
 
 Adding an address that is registered already updates that vendor. A name that is taken by another address is refused,
 naming both.

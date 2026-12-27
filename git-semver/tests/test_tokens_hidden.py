@@ -106,6 +106,23 @@ def test_a_release_page_that_cannot_be_made(monkeypatch, has_page):
     clean(e.value)
 
 
+@pytest.mark.parametrize("own, shell, given", [
+    ("runs", "", "runs"), ("runs", "shells", "shells"), ("", "", "")])
+def test_a_release_page_is_made_with_the_hosts_token(monkeypatch, own, shell,
+                                                     given):
+    """The shell's goes before the run's, as the host's command line had it
+    when it looked for them itself."""
+    monkeypatch.setattr(gs, "remote_address",
+                        lambda: "https://github.com/o/r")
+    host, asked = gs.HOSTS.load("github.com"), []
+    monkeypatch.setitem(host, "tokens", lambda: (own, shell))
+    monkeypatch.setitem(host, "has_page", lambda *args: (
+        asked.append(args), (False, None))[1])
+    monkeypatch.setitem(host, "make_page", lambda *args: asked.append(args))
+    assert gs.make_release_pages(["v1.0.0"], [], {}) == ["v1.0.0"]
+    assert asked == [("https://github.com/o/r", "v1.0.0", given)] * 2
+
+
 def test_the_callers_git_config_reaches_the_push(monkeypatch):
     """git-semver replaced it until 0.16.1: an address of the caller's
     GIT_CONFIG_COUNT was not followed by its push."""

@@ -3,7 +3,6 @@
 import importlib.machinery
 import importlib.util
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -19,7 +18,8 @@ ROOT = Path(__file__).parent.parent
 # installed under this repository's .vendored/ unmarked fails.
 sys.path.insert(0, str(ROOT.parent / "ci" / "pytest-plugins"))
 import installed_tools  # noqa: E402, F401 - first, to see what is read below
-pytest_plugins = ["installed_tools"]
+import clean_environment  # noqa: E402, F401 - and before the programs
+pytest_plugins = ["installed_tools", "clean_environment"]
 
 
 def _import_extensionless(name, filename):
@@ -35,33 +35,6 @@ def _import_extensionless(name, filename):
 
 
 _import_extensionless("git_semver", "git-semver")
-
-
-# ── Dependency overrides ────────────────────────────────────────────────────
-
-# No test inherits a dependency override from the environment the suite runs
-# in (cleared once, for every test and every subprocess a test starts); a
-# test of the refusal sets it itself.
-os.environ.pop("VENDORED_OVERRIDES", None)
-
-# Nor does one take itself for a run of the host's CI, where a problem is an
-# annotation on stdout; test_adapters.py tests that form.
-os.environ.pop("GITHUB_ACTIONS", None)
-
-
-# ── Token guard ─────────────────────────────────────────────────────────────
-
-# Tokens no test may read from the runner. A test that needs one sets a fake
-# value with monkeypatch; test_token_guard.py fails without this fixture.
-TOKENS = ("CICD_WRITE_TOKEN", "CICD_READ_TOKEN", "VENDOR_PAT", "GH_TOKEN",
-          "GITHUB_TOKEN")
-
-
-@pytest.fixture(autouse=True)
-def _no_real_tokens(monkeypatch):
-    """Remove every token from the environment before each test."""
-    for name in TOKENS:
-        monkeypatch.delenv(name, raising=False)
 
 
 # ── Fixtures ────────────────────────────────────────────────────────────────

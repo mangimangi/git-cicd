@@ -380,8 +380,8 @@ def test_a_stand_in_carries_an_update_the_check_and_a_removal(
     assert "Created PR: https://forge.example/team/r/7" in printed(capsys)
     branch = "chore/install-tool-v1.0.0"
     assert log.take() == [["output", "true"],
-                          ["open", "chore: install tool v1.0.0", branch,
-                           "main", "fake-forge-token"]]
+                          ["open", FORGE, "chore: install tool v1.0.0",
+                           branch, "main", "fake-forge-token"]]
     assert _git("log", "-1", "--format=%an <%ae>", f"origin/{branch}") == \
         "robot <robot@forge.example>"
     assert Path(".vendored/pkg/tool/run").is_file()
@@ -403,13 +403,37 @@ def test_a_stand_in_carries_an_update_the_check_and_a_removal(
         capsys.readouterr().out
 
     _main(monkeypatch, rem, "tool", "--pr")
-    assert log.take() == [["open", "chore: remove tool", "chore/remove-tool",
-                           branch, "fake-forge-token"]]
+    assert log.take() == [["open", FORGE, "chore: remove tool",
+                           "chore/remove-tool", branch, "fake-forge-token"]]
     assert "Created PR: https://forge.example/team/r/7" in printed(capsys)
 
 
-def test_a_stand_in_is_asked_to_merge_and_to_update(forge, monkeypatch,
-                                                    capsys):
+def test_a_stand_in_updates_the_request_that_is_open(forge, monkeypatch,
+                                                     capsys):
+    tool, log = forge
+    monkeypatch.setenv("STAND_IN_OPEN", "1")
+    _main(monkeypatch, inst, tool.url, "--pr")
+    title, branch = "chore: install tool v1.0.0", "chore/install-tool-v1.0.0"
+    assert log.take()[1:] == [
+        ["open", FORGE, title, branch, "main", "fake-forge-token"],
+        ["update", FORGE, branch, title, "fake-forge-token"]]
+    assert f"Updated PR for {branch}" in printed(capsys)
+
+
+@pytest.mark.parametrize("own, shell, given", [
+    ("runs", "shells", "runs"), ("", "shells", "shells")])
+def test_without_a_write_token_the_hosts_own_is_given(
+        forge, monkeypatch, own, shell, given):
+    """The run's, then the shell's: the adapter looks for none itself."""
+    tool, log = forge
+    monkeypatch.delenv("CICD_WRITE_TOKEN")
+    monkeypatch.setitem(inst.HOSTS.load("forge.example"), "tokens",
+                        lambda: (own, shell))
+    _main(monkeypatch, inst, tool.url, "--pr")
+    assert log.take()[1][-1] == given
+
+
+def test_a_stand_in_is_asked_to_merge(forge, monkeypatch, capsys):
     tool, log = forge
     registry = Path(".vendored/manifests/tool.registry")
     _main(monkeypatch, inst, tool.url)

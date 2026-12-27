@@ -104,12 +104,12 @@
 # (ci/tests/test_own_site.py), both with the source: a file the config names
 # that does not build fails them.
 #
-# The suite never reads a real token: git-cicd/tests/conftest.py (an autouse
-# fixture) and git-cicd/tests/bats/helper.bash remove CICD_WRITE_TOKEN,
-# CICD_READ_TOKEN, GH_TOKEN and GITHUB_TOKEN before every test, as
-# ci/tests/conftest.py does for the check's suite.
-# This script sets each of them to a sentinel value first, and a test in each
-# suite fails while one is set, so removing the guard fails the step.
+# No test reads a real token, nor the run it is part of: every conftest.py loads
+# ci/pytest-plugins/clean_environment.py and every bats helper
+# ci/clean-environment.sh, which remove them before each test.
+# This script sets each token to a sentinel value first, so a test that would
+# read one does not find a real one. ci/tests/test_clean_environment.py fails
+# for a suite without the guard.
 set -euo pipefail
 
 # The packages whose tests run, each a directory of the repository holding

@@ -237,9 +237,11 @@ def test_a_stand_in_carries_a_pushed_bump_and_a_release(
     g(repo, "merge", "-q", "feature")
     g(repo, "push", "-q", "origin", "main")
     monkeypatch.setenv("CICD_TRIGGER", "merge")
+    monkeypatch.setenv("FORGE_TOKEN", "the-runs")
     assert _main(monkeypatch, "release") == 0
     assert remote_tags(origin) == ["v1.0.1"]
-    assert json.loads(log.read_text()) == ["page", FORGE, "v1.0.1"]
+    assert json.loads(log.read_text()) == ["page", FORGE, "v1.0.1",
+                                           "the-runs"]
 
     monkeypatch.setenv("FORGE_RUN", "1")
     monkeypatch.setenv("CICD_TRIGGER", "cron")

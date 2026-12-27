@@ -40,10 +40,11 @@ command or document is named there.
 ## What the tools share
 
 A helper two programs need the same of is in `shared/common.py`, once; a test fails when a second program defines it.
-Every package's `install.json` copies the file, so a change to it raises the version of all four. A tool names what it
-takes from it at its top, below `load_common`, whose lines are the same in every tool. What names a host or a platform is
-not put there, nor in any program: it is in the host's file under `shared/hosts/`, or the runner's, and each program
-declares the functions it needs of it. A test in each package fails when a program names one.
+Two programs' functions of one name are one helper too: another body is a line with its reason in
+`shared/tests/test_loading.py`. Every package's `install.json` copies the file, so a change to it raises the version of
+all four. A tool names what it takes from it at its top, below `load_common`, whose lines are the same in every tool. What
+names a host or a platform is not put there, nor in any program: it is in the host's file under `shared/hosts/`, or the
+runner's, and each program declares the functions it needs of it. A test in each package fails when a program names one.
 
 ## Checking a change
 
@@ -75,6 +76,9 @@ ci/test.sh <suite>                                   # one suite: git-cicd, git-
   run alone says why beside its mark.
 - **A test of an installed tool** reads something under `.vendored/` other than `configs/`. It carries the pytest
   marker `installed_tools`, or it fails. A bats test may not read there.
+- **A test sees no token and nothing of the run it is part of** (`GITHUB_*`, `CICD_*` and the like):
+  `ci/pytest-plugins/clean_environment.py` removes them in every suite, and `ci/clean-environment.sh` for the bats tests. A
+  test that needs one sets it itself.
 - **A test does not pin a document's words.** One that runs a documented example is welcome.
 - **A config's field is described in its schema only** (`<package>/templates/*.schema`), never in a page: a page links to
   it. `tests/test_config_schema.py` of each package builds its cases from the schema and fails when tool and schema

@@ -74,6 +74,7 @@ def load_common(copy, source):
 
 common = load_common("common.py", "../shared/common.py")
 format_tag = common.format_tag
+format_version = common.format_version
 HelpFormatter = common.HelpFormatter
 command_helps = common.command_helps
 help_epilog = common.help_epilog
@@ -145,7 +146,8 @@ class SemverError(Exception):
 
 HOST_NEEDS = {
     "credentials": "the form of the token a bump is pushed with",
-    "tokens": "the host's own tokens, kept out of what is printed",
+    "tokens": "the host's own tokens: a release page is made with one, and "
+              "both are kept out of what is printed",
     "header_key": "the header a push's token replaces",
     "identity": "who commits and tags when git has nobody configured",
     "has_page": "whether a tag has its release page",
@@ -362,11 +364,6 @@ def compute_new_version(major, minor, patch, bump_type):
         return major, minor, patch + 1
 
 
-def format_version(major, minor, patch):
-    """Format version tuple as string."""
-    return f"{major}.{minor}.{patch}"
-
-
 # ── File pattern matching ───────────────────────────────────────────────────
 
 def check_files_changed(changed_files, patterns):
@@ -553,13 +550,13 @@ def bump_component(config, subdir=None, bump_type="patch", description=None):
     # version, or orphaned tags from reverted/force-pushed commits.
     latest_tag = get_latest_tag_version(subdir)
     if latest_tag and latest_tag > (major, minor, patch):
-        baseline = format_version(*latest_tag)
+        baseline = format_version(latest_tag)
         print(f"Note: tag {format_tag(baseline, subdir)} exists ahead of "
               f"VERSION file ({current}), using as baseline")
         major, minor, patch = latest_tag
 
     new_major, new_minor, new_patch = compute_new_version(major, minor, patch, bump_type)
-    new_version = format_version(new_major, new_minor, new_patch)
+    new_version = format_version((new_major, new_minor, new_patch))
 
     label = subdir or "root"
     print(f"Bumping {label} ({bump_type}): {current} -> {new_version}")
@@ -1285,9 +1282,12 @@ def make_release_pages(new, at_landed, config):
     if host is None:
         print(f"No release page: {PUSH_REMOTE} names no host")
         return []
+    # the run's own token, or the one a shell holds, which goes first
+    own, shell = host["tokens"]()
+    token = shell or own
     made = []
     for label, tag in [(None, tag) for tag in new] + at_landed:
-        has_page, why = host["has_page"](address, tag)
+        has_page, why = host["has_page"](address, tag, token)
         if why is not None:
             raise SemverError(f"cannot tell whether {tag} has a release page "
                               f"(the tag is pushed and stays): {hide(why)}")
@@ -1297,7 +1297,7 @@ def make_release_pages(new, at_landed, config):
             continue
         print(f"{label}: {tag} is already tagged, no release page: creating "
               "it" if label else f"Creating release for {tag}")
-        why = host["make_page"](address, tag)
+        why = host["make_page"](address, tag, token)
         if why is not None:
             raise SemverError(f"no release page for {tag} (the tag is pushed "
                               f"and stays; run release again at this commit "

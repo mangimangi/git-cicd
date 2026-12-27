@@ -9,8 +9,10 @@
 # every call to $STUB_LOG; nothing touches the network or the real cache.
 
 ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+source "$ROOT/../ci/clean-environment.sh"
 
 ci_setup() {
+    clean_environment
     WORK="$BATS_TEST_TMPDIR/work"
     BIN="$BATS_TEST_TMPDIR/bin"
     STUB_LOG="$BATS_TEST_TMPDIR/stub.log"
@@ -22,10 +24,7 @@ ci_setup() {
     export RUNNER_TOOL_CACHE="$BATS_TEST_TMPDIR/toolcache"
     mkdir -p "$RUNNER_TOOL_CACHE"
     export STUB_LOG REAL_PYTHON3
-    unset CI GITHUB_HEAD_REF CICD_SOURCE_BRANCH CICD_BASE COVERAGE_PROCESS_START GIT_VENDORED_ROOT
-    # No test reads a token from the ambient environment (CI holds real
-    # secrets); a test that needs one passes a fake value.
-    unset CICD_WRITE_TOKEN CICD_READ_TOKEN VENDOR_PAT GH_TOKEN GITHUB_TOKEN
+    unset COVERAGE_PROCESS_START GIT_VENDORED_ROOT
     local tool dir
     for tool in bash sh sed head mktemp rm mkdir cp chmod cat sha256sum tar gzip \
                 dirname basename env grep ln ls touch sort tr cmp tail sleep; do

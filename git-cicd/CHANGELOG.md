@@ -2,6 +2,11 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.33.2] - 2026-12-27
+
+### Changed
+- `common.py` and `hosts/github.com.py`, which the packages share, have what git-vendored 0.21.0 and git-semver 0.18.3 need. Nothing a repository calls or configures changes (gcd-f19f)
+
 ## [0.33.1] - 2026-12-26
 
 ### Fixed

@@ -258,30 +258,45 @@ def gh(monkeypatch):
             raise answer
         return subprocess.CompletedProcess(command, *answer)
     monkeypatch.setattr(subprocess, "run", run)
-    for name in ("GH_TOKEN", "GITHUB_TOKEN", "GH_HOST", "GH_ENTERPRISE_TOKEN"):
-        monkeypatch.delenv(name, raising=False)
+    # what gh would find in the environment, were it left there
+    for name in LOOKED_FOR:
+        monkeypatch.setenv(name, "the-environments")
     return answers
+
+
+LOOKED_FOR = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN",
+              "GITHUB_ENTERPRISE_TOKEN", "GH_REPO", "GH_HOST")
+
+
+def given(env):
+    """What gh is given of all it looks for."""
+    return {name: env[name] for name in LOOKED_FOR if name in env}
 
 
 def test_a_pull_request(gh):
     gh += [(0, "https://p/1\n", ""), (1, "", "a pull request already exists"),
            (1, "out ", "err"), (0, "", ""), (1, "", "no"), (0, "", ""),
            FileNotFoundError("gh")]
-    opening = ("title", "text", "b", "main", "tok")
+    address = "git@github.com:o/r.git"
+    opening = (address, "title", "text", "b", "main", "tok")
     assert [call["open_request"](*opening) for _ in range(3)] == [
         ("https://p/1", None), (None, None), (None, "out err")]
-    assert gh.ran[0][0] == ["pr", "create", "--title", "title", "--body",
-                            "text", "--head", "b", "--base", "main"]
-    assert gh.ran[0][1]["GH_TOKEN"] == "tok" and "GH_HOST" not in gh.ran[0][1]
-    update = ("b", "title", "text", "")
+    assert gh.ran[0][0] == ["pr", "create", "--repo", "o/r", "--title",
+                            "title", "--body", "text", "--head", "b",
+                            "--base", "main"]
+    assert given(gh.ran[0][1]) == {"GH_TOKEN": "tok"}
+    update = (address, "b", "title", "text", "")
     assert [call["update_request"](*update) for _ in range(2)] == [None, "no"]
-    assert gh.ran[3][0] == ["pr", "edit", "b", "--title", "title", "--body",
-                            "text"]
-    assert "GH_TOKEN" not in gh.ran[3][1]   # gh finds its own
+    assert gh.ran[3][0] == ["pr", "edit", "b", "--repo", "o/r", "--title",
+                            "title", "--body", "text"]
+    assert given(gh.ran[3][1]) == {}    # gh has the login it keeps, if any
     assert call["merge_request"]("https://p/1", "tok") is None
     assert gh.ran[5][0] == ["pr", "merge", "https://p/1", "--auto", "--squash"]
     assert call["merge_request"]("https://p/1", "tok") == \
         "gh could not be run: gh"
+    nowhere = "the address of the repository names no owner and repository"
+    assert call["open_request"]("/srv/r", *opening[1:]) == (None, nowhere)
+    assert call["update_request"]("/srv/r", *update[1:]) == nowhere
 
 
 def test_the_words_of_a_change_request():
@@ -297,14 +312,15 @@ def test_a_release_page(gh):
     gh += [(0, "", ""), (1, "", "release not found\n"), (1, "", "no\n"),
            FileNotFoundError("gh"), (0, "", "")]
     address = "https://github.com/o/r.git"
-    assert [call["has_page"](address, "v1") for _ in range(4)] == [
+    assert [call["has_page"](address, "v1", "tok") for _ in range(4)] == [
         (True, None), (False, None),
         (None, "`gh release view v1 --repo o/r` failed (exit 1): no"),
         (None, "gh could not be run: gh")]
-    assert call["make_page"](address, "v1") is None
+    assert call["make_page"](address, "v1", "tok") is None
+    assert all(given(env) == {"GH_TOKEN": "tok"} for _, env in gh.ran)
     assert gh.ran[-1][0] == ["release", "create", "v1", "--repo", "o/r",
                              "--title", "v1", "--generate-notes"]
-    assert call["has_page"]("https://github.com/o", "v1") == (
+    assert call["has_page"]("https://github.com/o", "v1", "tok") == (
         None, "the address of the repository names no owner and repository")
 
 
@@ -323,13 +339,13 @@ def test_another_instance_is_asked_itself(gh, monkeypatch):
     assert ask["header_key"]("git@x:o/r") == \
         "http.https://git.corp.example/.extraheader"
     gh += [(0, "", "")] * 2
-    ask["has_page"]("https://git.corp.example/o/r", "v1")
+    ask["has_page"]("https://git.corp.example/o/r", "v1", "")
     arguments, env = gh.ran[0]
     assert arguments[-1] == "git.corp.example/o/r"
-    assert (env["GH_HOST"], env["GH_ENTERPRISE_TOKEN"]) == (
-        "git.corp.example", "")
+    assert given(env) == {"GH_HOST": "git.corp.example"}
     ask["merge_request"]("p", "tok")
-    assert gh.ran[1][1]["GH_ENTERPRISE_TOKEN"] == "tok"
+    assert given(gh.ran[1][1]) == {"GH_HOST": "git.corp.example",
+                                   "GH_ENTERPRISE_TOKEN": "tok"}
 
 
 # ── The runner ─────────────────────────────────────────────────────────────
