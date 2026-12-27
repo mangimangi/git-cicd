@@ -5,11 +5,12 @@ whose default branch has another name, or a run started from another branch,
 gets its pull request there. With HEAD detached there is no such branch, and
 the run is refused before anything changes.
 
-The vendor is a local repository (a file:// URL) and git is real; `gh` is a
-program on PATH that records its arguments, one a line.
+The vendor is a local repository (a file:// URL) and git is real; the
+host's API is the stand-in of conftest.py.
 """
 
-import os
+import importlib.machinery
+import importlib.util
 import subprocess
 import sys
 from pathlib import Path
@@ -19,12 +20,11 @@ import pytest
 from conftest import on_a_host, install_json
 
 INSTALL = Path(__file__).resolve().parent.parent / "templates" / "install"
-
-GH = """#!/bin/bash
-printf '%s\\n' "$@" > "$GH_LOG"
-[ -z "${GH_REFUSES:-}" ] || { echo "no pull request" >&2; exit 1; }
-echo https://github.com/o/r/pull/1
-"""
+loader = importlib.machinery.SourceFileLoader("vendored_install_base",
+                                              str(INSTALL))
+inst = importlib.util.module_from_spec(importlib.util.spec_from_loader(
+    loader.name, loader))
+loader.exec_module(inst)
 
 
 def git(*args):
@@ -49,12 +49,6 @@ def adopter(tmp_path, monkeypatch):
     """cwd: a repository on the branch plan/x of a scratch origin."""
     for name in ("VENDORED_OVERRIDES", "GITHUB_ACTIONS", "GITHUB_OUTPUT"):
         monkeypatch.delenv(name, raising=False)
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    (bin_dir / "gh").write_text(GH)
-    (bin_dir / "gh").chmod(0o755)
-    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
-    monkeypatch.setenv("GH_LOG", str(tmp_path / "gh.log"))
     path = tmp_path / "adopter"
     path.mkdir()
     monkeypatch.chdir(path)
@@ -71,37 +65,46 @@ def adopter(tmp_path, monkeypatch):
     return path
 
 
-def install(*args):
-    return subprocess.run([sys.executable, str(INSTALL), *args],
-                          capture_output=True, text=True)
+@pytest.fixture
+def install(monkeypatch, capsys):
+    """Run the installer; returns (exit code, stdout, stderr)."""
+    def run(*args):
+        monkeypatch.setattr(sys, "argv", ["install", *args])
+        monkeypatch.setenv("CICD_WRITE_TOKEN", "made-up")
+        capsys.readouterr()
+        try:
+            inst.main()
+        except SystemExit as e:
+            return (e.code, *capsys.readouterr())
+        return (0, *capsys.readouterr())
+    return run
 
 
-def test_into_the_branch_the_run_started_from(tool, adopter, tmp_path):
-    result = install(tool.url, "--pr")
-    assert result.returncode == 0, result.stdout + result.stderr
-    call = (tmp_path / "gh.log").read_text().splitlines()
-    assert call[:4] == ["pr", "create", "--repo", "o/r"]
-    assert call[call.index("--base") + 1] == "plan/x"
-    assert call[call.index("--head") + 1] == "chore/install-tool-v1.0.0"
+def test_into_the_branch_the_run_started_from(tool, adopter, install, api):
+    code, out, err = install(tool.url, "--pr")
+    assert code == 0, out + err
+    (create, token), = api.opened()
+    assert (create["base"], create["head"], token) == (
+        "plan/x", "chore/install-tool-v1.0.0", "made-up")
 
 
-def test_a_refused_pull_request_names_that_branch(tool, adopter, monkeypatch):
-    monkeypatch.setenv("GH_REFUSES", "1")
-    result = install(tool.url, "--pr")
-    assert result.returncode == 1
-    assert ("gh pr create --head chore/install-tool-v1.0.0 --base plan/x "
-            "--fill") in result.stdout
+def test_a_refused_pull_request_names_that_branch(tool, adopter, install,
+                                                  api):
+    api.refuse("POST", "pulls", 403, "no")
+    code, out, _ = install(tool.url, "--pr")
+    assert code == 1
+    assert ("The branch chore/install-tool-v1.0.0 was pushed but has no pull "
+            "request. Open one by hand, into plan/x.") in out
 
 
 def test_a_detached_head_is_refused_with_nothing_changed(tool, adopter,
-                                                         tmp_path):
+                                                         install, api):
     git("checkout", "-q", "--detach")
-    result = install(tool.url, "--pr")
-    assert result.returncode == 1
-    assert result.stdout == ""
-    assert result.stderr.splitlines() == [
+    code, out, err = install(tool.url, "--pr")
+    assert (code, out) == (1, "")
+    assert err.splitlines() == [
         "error: --pr needs a checked-out branch (HEAD is detached): the "
         "pull request goes into the branch the command starts from. Nothing "
         "was changed."]
     assert git("status", "--porcelain") == ""
-    assert not (tmp_path / "gh.log").exists()
+    assert api.asked == []

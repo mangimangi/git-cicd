@@ -77,11 +77,11 @@ class TestRelease:
                              CICD_BASE=world.older, CICD_HEAD=main,
                              **{VAR: VALUE})
         assert_refused(result)
-        assert result.pages.calls() == []
+        assert result.api.asked == []
         assert_nothing_happened(world, main)
 
     def test_empty_value_releases(self, world):
         result = run_release(world.repo, CICD_TRIGGER="manual", **{VAR: ""})
         assert result.returncode == 0, result.stderr
         assert remote_tags(world.origin) == ["v1.0.0"]
-        assert result.pages.there() == ["v1.0.0"]
+        assert result.api.pages == ["v1.0.0"]

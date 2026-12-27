@@ -1,26 +1,26 @@
 """The shipped adapters: the host github.com and the runner GitHub Actions. No
-test reaches the network or runs gh: the one request function and
-subprocess.run are replaced. Every token is made up."""
+test reaches the network: the one request function is replaced. Every token is
+made up."""
 
 import ast
 import io
 import json
 import re
-import subprocess
 import urllib.error
 
 import pytest
 
 from tests.conftest import REPO_ROOT, common
 
-TOKEN = ("NAME", "made-up-token")
+TOKEN = "made-up-token"
+ADDRESS = "https://github.com/o/r.git"
 HOST_FILE = REPO_ROOT / "shared/hosts/github.com.py"
 RUNNER_FILE = REPO_ROOT / "shared/runners/github-actions.py"
 
 
 def host_file(host="github.com"):
     adapters = common.Adapters(
-        "host", (), lambda text: text.replace(TOKEN[1], "***"))
+        "host", (), lambda text: text.replace(TOKEN, "***"))
     adapters.load("github.com", host)
     return adapters.modules["github.com", host]
 
@@ -70,6 +70,9 @@ def api(monkeypatch):
     return answers
 
 
+NOWHERE = "the address of the repository names no owner and repository"
+
+
 def unreachable():
     return github.PlatformError("api.github.com", None, "refused")
 
@@ -108,7 +111,7 @@ def test_http_send(monkeypatch):
     assert send("GET", "https://h.example/p", {}, None) == (404, "no")
 
     def gone(request, timeout):
-        raise ValueError(f"bad header {TOKEN[1]}")
+        raise ValueError(f"bad header {TOKEN}")
     monkeypatch.setattr(github.urllib.request, "urlopen", gone)
     with pytest.raises(github.PlatformError) as e:
         send("GET", "https://h.example/p", {}, None)
@@ -116,17 +119,20 @@ def test_http_send(monkeypatch):
 
 
 @pytest.mark.parametrize("text, said", [
-    ('{"message": "No"}', "No"), (b'{"message": "No"}', "No"), ("[1]", ""),
-    ("x" * 195 + TOKEN[1], "x" * 195 + "***")])
+    ('{"message": "No"}', "No"),
+    ('{"message": "No", "errors": [{"message": "a"}, {"field": "b", "code": '
+     '"c"}, "d"]}', "No; a; b c; d"),
+    ('{"errors": "e"}', "e"), (b'{"message": "No"}', "No"), ("[1]", ""),
+    ("x" * 195 + TOKEN, "x" * 195 + "***")])
 def test_a_refusal(text, said):
     assert call["refusal"](403, text) == (
         said, "github.com answered HTTP 403"
         + (f" (github.com said: {said})" if said else ""))
 
 
-def start(api, *answer, path="o/r"):
+def start(api, *answer, address=ADDRESS):
     api += [answer] if len(answer) > 1 else answer
-    return call["start"](path, "test", ".github/workflows/m-test.yml", "main",
+    return call["start"](address, "test", ".github/workflows/m-test.yml", "main",
                          {"a": "b"}, TOKEN)
 
 
@@ -135,7 +141,7 @@ def test_starting_a_run(api):
     method, url, headers, body = api.asked[0]
     assert (method, url) == ("POST", "https://api.github.com/repos/o/r/actions"
                              "/workflows/m-test.yml/dispatches")
-    assert headers["Authorization"] == f"Bearer {TOKEN[1]}"
+    assert headers["Authorization"] == f"Bearer {TOKEN}"
     assert json.loads(body) == {"ref": "main", "inputs": {"a": "b"},
                                 "return_run_details": True}
     for answer in ((204, ""), (200, "not json"), (200, [1]),
@@ -143,11 +149,11 @@ def test_starting_a_run(api):
         assert start(api, *answer) == (None, None)
     assert start(api, unreachable()) == (
         None, "could not reach api.github.com: refused")
-    assert start(api, path="o")[1].startswith("github.com/o is not a repo")
+    assert start(api, address="https://github.com/o") == (None, NOWHERE)
 
 
 @pytest.mark.parametrize("status, words", [
-    (401, "did not accept the token in NAME"), (403, "may not start runs in"),
+    (401, "did not accept the token (wrong or expired)"), (403, "may not start runs in"),
     (404, "has no manual workflow for the job test"),
     (422, "refused to start test in github.com/o/r on main: No (an input"),
     (500, "answered HTTP 500 when asked to start test")])
@@ -158,15 +164,15 @@ def test_a_run_that_is_not_started(api, status, words):
 
 def test_reading_and_the_status(api):
     api += [(200, {"a": 1}), (404, {"message": "No"}), (200, "{"),
-            unreachable(), (201, ""), (422, {"message": "No"}), unreachable()]
-    read = [call["read"]("o/r", "x", TOKEN) for _ in range(4)]
+            unreachable(), (201, {}), (422, {"message": "No"}), unreachable()]
+    read = [call["read"](ADDRESS, "x", TOKEN) for _ in range(4)]
     assert read == [
         ({"a": 1}, None),
         (None, "github.com answered HTTP 404 (github.com said: No)"),
         (None, "github.com's answer is not JSON"),
         (None, "could not reach api.github.com: refused")]
     assert api.asked[0][1] == "https://api.github.com/repos/o/r/x"
-    given = ("o/r", "abc", "name", "success", "text", "https://l", TOKEN)
+    given = (ADDRESS, "abc", "name", "success", "text", "https://l", TOKEN)
     assert [call["set_status"](*given) for _ in range(3)] == [
         None, "github.com answered HTTP 422 (github.com said: No)",
         "could not reach api.github.com: refused"]
@@ -183,7 +189,7 @@ def test_whether_a_commit_has_a_request_is_not_opening_one(api):
         return {"state": state, "head": {"sha": sha}}
     api += [(200, [pull("closed", "abc"), pull("open", "def")]),
             (200, [pull("open", "abc")]), (200, {}), (403, "")]
-    assert [call["has_request"]("o/r", "abc", TOKEN) for _ in range(4)] == [
+    assert [call["has_request"](ADDRESS, "abc", TOKEN) for _ in range(4)] == [
         (False, None), (True, None),
         (None, "github.com's answer is not a list"),
         (None, "github.com answered HTTP 403")]
@@ -192,7 +198,7 @@ def test_whether_a_commit_has_a_request_is_not_opening_one(api):
 
 def test_a_role(api):
     api += [(200, {"permission": "write"}), (200, {}), (404, "")]
-    assert [call["role"]("o/r", "a b", TOKEN) for _ in range(3)] == [
+    assert [call["role"](ADDRESS, "a b", TOKEN) for _ in range(3)] == [
         ("write", None), (None, "github.com's answer names no permission"),
         (None, "github.com answered HTTP 404")]
     assert api.asked[0][1].endswith("/collaborators/a%20b/permission")
@@ -239,113 +245,143 @@ def test_the_header_key_follows_the_address(address, server):
     assert call["header_key"](address) == f"http.https://{server}/.extraheader"
 
 
-# ── gh ─────────────────────────────────────────────────────────────────────
+# ── Pull requests and release pages ────────────────────────────────────────
 
-@pytest.fixture
-def gh(monkeypatch):
-    """gh's answers (code, stdout, stderr), in order; `ran`: [(arguments,
-    environment)]."""
-    class Answers(list):
-        ran = []
-    answers = Answers()
-    answers.ran = []
-
-    def run(command, capture_output, text, env):
-        assert command[0] == "gh"
-        answers.ran.append((command[1:], env))
-        answer = answers.pop(0)
-        if isinstance(answer, OSError):
-            raise answer
-        return subprocess.CompletedProcess(command, *answer)
-    monkeypatch.setattr(subprocess, "run", run)
-    # what gh would find in the environment, were it left there
-    for name in LOOKED_FOR:
-        monkeypatch.setenv(name, "the-environments")
-    return answers
+def asked(api):
+    """[(method, what is asked below the API, the JSON sent)], and that each
+    had the token."""
+    assert all(headers["Authorization"] == f"Bearer {TOKEN}"
+               for _, _, headers, _ in api.asked)
+    return [(method, url.removeprefix("https://api.github.com/"),
+             body and json.loads(body)) for method, url, _, body in api.asked]
 
 
-LOOKED_FOR = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN",
-              "GITHUB_ENTERPRISE_TOKEN", "GH_REPO", "GH_HOST")
+THERE = {"message": "Validation Failed", "errors": [
+    {"message": "A pull request already exists for o:b/c."}]}
+OPENING = ("git@github.com:o/r.git", "title", "text", "b/c", "main", TOKEN)
+UPDATING = (ADDRESS, "b/c", "title", "text", TOKEN)
+LOOKING = ("GET", "repos/o/r/pulls?state=open&head=o%3Ab%2Fc", None)
 
 
-def given(env):
-    """What gh is given of all it looks for."""
-    return {name: env[name] for name in LOOKED_FOR if name in env}
+def into(branch, number=7):
+    return {"number": number, "base": {"ref": branch}}
 
 
-def test_a_pull_request(gh):
-    gh += [(0, "https://p/1\n", ""), (1, "", "a pull request already exists"),
-           (1, "out ", "err"), (0, "", ""), (1, "", "no"), (0, "", ""),
-           FileNotFoundError("gh")]
-    address = "git@github.com:o/r.git"
-    opening = (address, "title", "text", "b", "main", "tok")
-    assert [call["open_request"](*opening) for _ in range(3)] == [
-        ("https://p/1", None), (None, None), (None, "out err")]
-    assert gh.ran[0][0] == ["pr", "create", "--repo", "o/r", "--title",
-                            "title", "--body", "text", "--head", "b",
-                            "--base", "main"]
-    assert given(gh.ran[0][1]) == {"GH_TOKEN": "tok"}
-    update = (address, "b", "title", "text", "")
-    assert [call["update_request"](*update) for _ in range(2)] == [None, "no"]
-    assert gh.ran[3][0] == ["pr", "edit", "b", "--repo", "o/r", "--title",
-                            "title", "--body", "text"]
-    assert given(gh.ran[3][1]) == {}    # gh has the login it keeps, if any
-    assert call["merge_request"]("https://p/1", "tok") is None
-    assert gh.ran[5][0] == ["pr", "merge", "https://p/1", "--auto", "--squash"]
-    assert call["merge_request"]("https://p/1", "tok") == \
-        "gh could not be run: gh"
-    nowhere = "the address of the repository names no owner and repository"
-    assert call["open_request"]("/srv/r", *opening[1:]) == (None, nowhere)
-    assert call["update_request"]("/srv/r", *update[1:]) == nowhere
+def test_opening_a_pull_request(api):
+    api += [(201, {"html_url": "https://p/1"})]
+    assert call["open_request"](*OPENING) == ("https://p/1", None)
+    assert asked(api) == [("POST", "repos/o/r/pulls", {
+        "title": "title", "body": "text", "head": "b/c", "base": "main"})]
+
+
+@pytest.mark.parametrize("found, result", [
+    ((200, [into("x"), into("main")]), (None, None)),
+    ((200, [into("x")]), "HTTP 422"), ((200, []), "HTTP 422"),
+    ((500, ""), "HTTP 422")])
+def test_a_pull_request_that_is_there(api, found, result):
+    """GitHub answers 422 for it and for others: the open ones are looked at,
+    not the words."""
+    api += [(422, THERE), found]
+    opened, why = call["open_request"](*OPENING)
+    assert asked(api)[1] == LOOKING
+    assert (opened, why) == result if isinstance(result, tuple) else (
+        opened is None and result in why and "already exists for" in why)
+
+
+def test_a_pull_request_that_is_not_opened(api):
+    api += [(403, {"message": "No"}), unreachable()]
+    assert [call["open_request"](*OPENING) for _ in range(2)] == [
+        (None, "github.com answered HTTP 403 (github.com said: No)"),
+        (None, "could not reach api.github.com: refused")]
+
+
+def test_updating_a_pull_request(api):
+    api += [(200, [into("main")]), (200, {}), (200, []), (403, ""),
+            (200, [into("main")]), (422, {"message": "No"})]
+    assert [call["update_request"](*UPDATING) for _ in range(4)] == [
+        None, "b/c has no open pull request", "github.com answered HTTP 403",
+        "github.com answered HTTP 422 (github.com said: No)"]
+    assert asked(api)[:2] == [LOOKING, (
+        "PATCH", "repos/o/r/pulls/7", {"title": "title", "body": "text"})]
+
+
+def test_merging_once_the_checks_pass(api):
+    refusal = {"data": None, "errors": [{"message": "not allowed"}]}
+    api += [(200, {"node_id": "PR_x"}), (200, {"data": {}}),
+            (200, {"node_id": "PR_x"}), (200, refusal), (404, "")]
+    pull = "https://github.com/o/r/pull/7"
+    assert [call["merge_request"](pull, TOKEN) for _ in range(3)] == [
+        None, "github.com answered HTTP 200 (github.com said: not allowed)",
+        "github.com answered HTTP 404"]
+    look, (method, path, body) = asked(api)[:2]
+    assert look == ("GET", "repos/o/r/pulls/7", None)
+    assert (method, path) == ("POST", "graphql")
+    assert body["variables"] == {"id": "PR_x"}
+    assert "enablePullRequestAutoMerge" in body["query"]
+    assert "mergeMethod: SQUASH" in body["query"]
 
 
 def test_the_words_of_a_change_request():
-    words = call["request_words"]()
-    assert words["open_by_hand"].format(branch="b", into="main") == \
-        "gh pr create --head b --base main --fill"
-    assert words["update_by_hand"].format(branch="b", title="t") == \
-        "gh pr edit b --title t"
-    assert words["workflows_refused"] == "workflow"
+    assert call["request_words"]() == {"workflows_refused": "workflow"}
 
 
-def test_a_release_page(gh):
-    gh += [(0, "", ""), (1, "", "release not found\n"), (1, "", "no\n"),
-           FileNotFoundError("gh"), (0, "", "")]
-    address = "https://github.com/o/r.git"
-    assert [call["has_page"](address, "v1", "tok") for _ in range(4)] == [
-        (True, None), (False, None),
-        (None, "`gh release view v1 --repo o/r` failed (exit 1): no"),
-        (None, "gh could not be run: gh")]
-    assert call["make_page"](address, "v1", "tok") is None
-    assert all(given(env) == {"GH_TOKEN": "tok"} for _, env in gh.ran)
-    assert gh.ran[-1][0] == ["release", "create", "v1", "--repo", "o/r",
-                             "--title", "v1", "--generate-notes"]
-    assert call["has_page"]("https://github.com/o", "v1", "tok") == (
-        None, "the address of the repository names no owner and repository")
+def test_a_release_page(api):
+    def pages(*tags):
+        return 200, [{"tag_name": tag} for tag in tags]
+    api += [pages("v3", "v1"), pages("v3"), pages("v1"), pages("v11"),
+            pages(), (404, {"message": "Not Found"}), (201, {}), (422, "")]
+    assert [call["has_page"](ADDRESS, "v1", TOKEN) for _ in range(4)] == [
+        (True, None), (True, None), (False, None),
+        (None, "github.com answered HTTP 404 (github.com said: Not Found)")]
+    look = "repos/o/r/releases?per_page=100&page="
+    assert [path for _, path, _ in asked(api)] == [
+        look + page for page in "112121"]
+    assert [call["make_page"](ADDRESS, "a/v1", TOKEN) for _ in range(2)] == [
+        None, "github.com answered HTTP 422"]
+    assert asked(api)[-1] == ("POST", "repos/o/r/releases", {
+        "tag_name": "a/v1", "name": "a/v1", "generate_release_notes": True})
 
 
-def test_another_instance_is_asked_itself(gh, monkeypatch):
+CHANGES = {"open_request": OPENING, "update_request": UPDATING,
+           "merge_request": ("https://github.com/o/r/pull/7", TOKEN),
+           "has_page": (ADDRESS, "v1", TOKEN),
+           "make_page": (ADDRESS, "v1", TOKEN)}
+
+
+@pytest.mark.parametrize("name", CHANGES)
+def test_without_a_token_or_a_repository_nothing_is_asked(
+        api, name, monkeypatch):
+    """The reason says what to set; what the environment holds is not looked
+    at."""
+    monkeypatch.setenv("CICD_WRITE_TOKEN", "the-environments")
+    monkeypatch.setenv("GH_TOKEN", "the-environments")
+    _, *given, token = CHANGES[name]
+    for address, held, why in (
+            (CHANGES[name][0], "",
+             "it takes a token, and none was given: set CICD_WRITE_TOKEN"),
+            ("/srv/r", token, NOWHERE)):
+        answer = call[name](address, *given, held)
+        assert (answer[1] if isinstance(answer, tuple) else answer) == why
+    assert api.asked == []
+
+
+def test_another_instance_is_asked_itself(monkeypatch):
     """With its own API, names and form; no token goes to github.com."""
     corp = host_file("git.corp.example")
     ask = corp.ADAPTER
     sent = []
     monkeypatch.setattr(corp, "http_send", lambda method, url, *rest, **_: (
-        sent.append(url), (200, "{}"))[1])
+        sent.append(url), (200, '{"node_id": "x"}'))[1])
     ask["request"]("GET", "/repos/o/r", "t")
     ask["request"]("POST", "/graphql", "t", {})
+    ask["merge_request"]("https://git.corp.example/o/r/pull/7", "t")
     assert sent == ["https://git.corp.example/api/v3/repos/o/r",
+                    "https://git.corp.example/api/graphql",
+                    "https://git.corp.example/api/v3/repos/o/r/pulls/7",
                     "https://git.corp.example/api/graphql"]
     assert ask["repository_url"]("o/r") == "https://git.corp.example/o/r.git"
     assert ask["header_key"]("git@x:o/r") == \
         "http.https://git.corp.example/.extraheader"
-    gh += [(0, "", "")] * 2
-    ask["has_page"]("https://git.corp.example/o/r", "v1", "")
-    arguments, env = gh.ran[0]
-    assert arguments[-1] == "git.corp.example/o/r"
-    assert given(env) == {"GH_HOST": "git.corp.example"}
-    ask["merge_request"]("p", "tok")
-    assert given(gh.ran[1][1]) == {"GH_HOST": "git.corp.example",
-                                   "GH_ENTERPRISE_TOKEN": "tok"}
 
 
 # ── The runner ─────────────────────────────────────────────────────────────

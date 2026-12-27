@@ -87,11 +87,12 @@
 #              commit>` passes as on chore/remove-$VENDOR_NAME and fails as
 #              on any other branch. Then, back on the starting branch with
 #              $VENDOR_NAME installed, `.vendored/remove $VENDOR_NAME --pr`
-#              against a scratch bare origin, gh (the pull request call,
-#              the only part replaced) a stub: the pushed branch is one
-#              commit on the install commit and passes `.vendored/check`
-#              there, the call is gh pr create from the branch into the
-#              starting branch with the write token, the checkout is back
+#              against a scratch bare origin, the host's API (http_send of
+#              the installed host adapter, the only part replaced) a stub:
+#              the pushed branch is one commit on the starting branch and
+#              passes `.vendored/check` there, the one request opens a pull
+#              request from the branch into the starting branch with the
+#              write token, the checkout is back
 #              on the starting branch and clean, and the (fake) token is
 #              never printed.
 #   registry - a repository-owned registry field may change in an ordinary
@@ -206,8 +207,8 @@
 # in each run (`check-install: time: <run> run, case <case>: <N>s`), and
 # each run its total. No token is printed (no set -x; it is only
 # ever in the environment). No pull request is opened, nothing is pushed
-# (but to the remove case's scratch origin), no real gh (the remove case's
-# is a stub), no platform API call.
+# (but to the remove case's scratch origin), no platform API call (the
+# remove case's is a stub).
 set -euo pipefail
 
 # The vendor: the package git-semver of this repository, at two releases only
@@ -662,43 +663,48 @@ case_remove() {
 
 # remove_with_pr <start> <base> <branch>: back on <start> with the vendor
 # installed, `.vendored/remove $VENDOR_NAME --pr` against a scratch bare
-# origin, with gh (the pull request call) replaced by a stub that records
-# its arguments: nothing else is replaced. The pushed branch holds one
-# commit on <base>, the call is into <start>, the checkout is back on <start>
+# origin, with http_send of the installed host adapter (the one boundary to the
+# host's API) replaced by a stub that records what it is asked: nothing else is
+# replaced. The stub is committed on <base>. The pushed branch holds one
+# commit on that, the request is into <start>, the checkout is back on <start>
 # and clean, the fake write token is never printed, and the pushed branch
 # passes .vendored/check.
 remove_with_pr() {
     local start="$1" base="$2" branch="$3" log="$SCRATCH_LOG"
-    local origin="$PWD/.git/check-install-origin.git" bin="$PWD/.git/check-install-bin"
-    local gh_log="$PWD/.git/check-install-gh.log" now
+    local origin="$PWD/.git/check-install-origin.git"
+    local api_log="$PWD/.git/check-install-api.log" now
     git checkout -q -f "$start"
     git branch -q -D "$branch"
     git init -q --bare "$origin"
     # the address of a host, which a pull request needs; git sends it here
     git remote add origin "$SCRATCH_ADDRESS"
     git config "url.$origin.insteadOf" "$SCRATCH_ADDRESS"
+    cat >> .vendored/pkg/git-vendored/hosts/github.com.py <<API
+
+
+def http_send(method, url, headers, body, timeout=60):
+    sent = json.loads(body)
+    held = headers.get("Authorization") == "Bearer $FAKE_WRITE_TOKEN"
+    with open("$api_log", "a") as f:
+        f.write(f"{method} {urllib.parse.urlsplit(url).path}\\n"
+                f"base={sent['base']}\\nhead={sent['head']}\\n"
+                f"token={'the write token' if held else 'another'}\\n")
+    return 201, json.dumps({"html_url": "$FAKE_PR_URL"})
+API
+    commit "the host's API is a stub"
+    base="$(git rev-parse HEAD)"
     git push -q origin "$start"
-    mkdir -p "$bin"
-    cat > "$bin/gh" <<GH
-#!/bin/bash
-printf '%s\n' "\$@" > "$gh_log"
-[ "\${GH_TOKEN:-}" = "$FAKE_WRITE_TOKEN" ] && echo "GH_TOKEN=the write token" >> "$gh_log"
-echo "$FAKE_PR_URL"
-GH
-    chmod +x "$bin/gh"
-    PATH="$bin:$PATH" CICD_WRITE_TOKEN="$FAKE_WRITE_TOKEN" \
+    CICD_WRITE_TOKEN="$FAKE_WRITE_TOKEN" \
         run_logged "$log" python3 .vendored/remove "$VENDOR_NAME" --pr \
         || fail ".vendored/remove $VENDOR_NAME --pr failed"
     expect_in "$log" "Created PR: $FAKE_PR_URL"
     expect_not_in "$log" "$FAKE_WRITE_TOKEN"
-    [ -f "$gh_log" ] || fail ".vendored/remove --pr made no pull request call"
-    grep -qx -- "pr" "$gh_log" && grep -qx -- "create" "$gh_log" \
-        || fail "the pull request call was not gh pr create"
-    grep -A1 -x -- "--base" "$gh_log" | tail -n1 | grep -qx -- "$start" \
-        || fail "the pull request is not into $start"
-    grep -A1 -x -- "--head" "$gh_log" | tail -n1 | grep -qx -- "$branch" \
-        || fail "the pull request is not from $branch"
-    grep -qx "GH_TOKEN=the write token" "$gh_log" \
+    [ -f "$api_log" ] || fail ".vendored/remove --pr made no pull request call"
+    head -n 1 "$api_log" | grep -qE '^POST /repos/.*/pulls$' \
+        || fail "the request was not one that opens a pull request"
+    grep -qx "base=$start" "$api_log" || fail "the pull request is not into $start"
+    grep -qx "head=$branch" "$api_log" || fail "the pull request is not from $branch"
+    grep -qx "token=the write token" "$api_log" \
         || fail "the pull request call was not made with the write token"
     now="$(git symbolic-ref --short HEAD)"
     [ "$now" = "$start" ] || fail ".vendored/remove --pr left the checkout on '$now', not $start"

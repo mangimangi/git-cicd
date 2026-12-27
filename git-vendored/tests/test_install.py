@@ -600,23 +600,11 @@ class TestGetPrMetadata:
 # ── Tests: create_pull_request ────────────────────────────────────────────
 
 class TestCreatePullRequest:
-    def _mock_subprocess(self, pr_stdout="https://github.com/o/r/pull/1\n",
-                         pr_returncode=0, pr_stderr="",
-                         diff_returncode=1, edit_returncode=0,
-                         edit_stderr=""):
+    def _mock_subprocess(self, diff_returncode=1):
         def side_effect(cmd, **kwargs):
             if cmd[0] == "git" and cmd[1] == "diff":
                 return MagicMock(returncode=diff_returncode)
-            if cmd[0] == "gh" and cmd[1] == "pr" and cmd[2] == "edit":
-                return MagicMock(returncode=edit_returncode, stdout="",
-                                 stderr=edit_stderr)
-            if cmd[0] == "gh" and cmd[1] == "pr" and cmd[2] == "create":
-                return MagicMock(
-                    returncode=pr_returncode,
-                    stdout=pr_stdout, stderr=pr_stderr,
-                )
-            if cmd[0] == "gh" and cmd[1] == "pr" and cmd[2] == "merge":
-                return MagicMock(returncode=0, stdout="")
+            return MagicMock(returncode=0, stdout="")
             return MagicMock(returncode=0, stdout="")
         return side_effect
 
@@ -733,14 +721,12 @@ class TestCreatePullRequest:
         assert "No changes to commit" in out
 
     @patch("vendored_install.subprocess.run")
-    def test_pr_already_exists(self, mock_run, make_config, monkeypatch, capsys):
+    def test_pr_already_exists(self, mock_run, make_config, monkeypatch, capsys, api):
         monkeypatch.setenv("GITHUB_TOKEN", "gh-token")
         monkeypatch.delenv(inst.WRITE_TOKEN_ENV, raising=False)
         make_config({"vendors": {"tool": SAMPLE_VENDOR}})
-        mock_run.side_effect = self._mock_subprocess(
-            pr_returncode=1, pr_stderr="already exists for pull request",
-            pr_stdout="",
-        )
+        mock_run.side_effect = self._mock_subprocess()
+        api.open = True
 
         results = [{"vendor": "tool", "old_version": "1.0.0",
                      "new_version": "2.0.0", "changed": True}]
@@ -751,31 +737,24 @@ class TestCreatePullRequest:
         # the reused pull request gets the title and the full body this run
         # would have opened it with, notes included (no write token here, so
         # the no-checks note)
-        calls = [c[0][0] for c in mock_run.call_args_list]
-        create = next(c for c in calls if c[:3] == ["gh", "pr", "create"])
-        edits = [c for c in calls if c[:3] == ["gh", "pr", "edit"]]
-        assert len(edits) == 1
-        title = create[create.index("--title") + 1]
-        body = create[create.index("--body") + 1]
-        assert title == "chore: install tool v2.0.0"
-        assert inst.NO_CHECKS_NOTE in body
-        assert edits[0] == ["gh", "pr", "edit", "chore/install-tool-v2.0.0",
-                            "--repo", "o/r", "--title", title, "--body", body]
+        (create, _), = api.opened()
+        (edit, _), = api.edited()
+        assert create["title"] == "chore: install tool v2.0.0"
+        assert inst.NO_CHECKS_NOTE in create["body"]
+        assert edit == {"title": create["title"], "body": create["body"]}
         assert ("Updated PR for chore/install-tool-v2.0.0: title and "
                 "description") in out
 
     @patch("vendored_install.subprocess.run")
     def test_pr_already_exists_edit_failure_exits(self, mock_run, make_config,
-                                                  monkeypatch, capsys):
+                                                  monkeypatch, capsys, api):
         """A reused pull request whose title and body cannot be updated
         fails the run, naming the branch, the token scrubbed."""
         monkeypatch.setenv("GITHUB_TOKEN", "gh-secret-token")
         make_config({"vendors": {"tool": SAMPLE_VENDOR}})
-        mock_run.side_effect = self._mock_subprocess(
-            pr_returncode=1, pr_stderr="already exists for pull request",
-            pr_stdout="", edit_returncode=1,
-            edit_stderr="HTTP 403 for gh-secret-token",
-        )
+        mock_run.side_effect = self._mock_subprocess()
+        api.open = True
+        api.refuse("PATCH", "pulls", 403, "no for gh-secret-token")
 
         results = [{"vendor": "tool", "old_version": "1.0.0",
                      "new_version": "2.0.0", "changed": True}]
@@ -784,18 +763,19 @@ class TestCreatePullRequest:
         assert exc_info.value.code == 1
         out = printed(capsys)
         assert ("Failed to update the PR for chore/install-tool-v2.0.0: "
-                "HTTP 403 for ***") in out
+                "github.com answered HTTP 403 (github.com said: no for ***)"
+                ) in out
         assert "gh-secret-token" not in out
-        assert "gh pr edit chore/install-tool-v2.0.0 --title" in out
+        assert ("Update them by hand; the title is:\n"
+                "  chore: install tool v2.0.0") in out
         assert "Updated PR" not in out
 
     @patch("vendored_install.subprocess.run")
-    def test_pr_create_failure_exits(self, mock_run, make_config, monkeypatch):
+    def test_pr_create_failure_exits(self, mock_run, make_config, monkeypatch, api):
         monkeypatch.setenv("GITHUB_TOKEN", "gh-token")
         make_config({"vendors": {"tool": SAMPLE_VENDOR}})
-        mock_run.side_effect = self._mock_subprocess(
-            pr_returncode=1, pr_stderr="network error", pr_stdout="",
-        )
+        mock_run.side_effect = self._mock_subprocess()
+        api.refuse("POST", "pulls", 500, "")
 
         results = [{"vendor": "tool", "old_version": "1.0.0",
                      "new_version": "2.0.0", "changed": True}]
@@ -804,7 +784,7 @@ class TestCreatePullRequest:
         assert exc_info.value.code == 1
 
     @patch("vendored_install.subprocess.run")
-    def test_automerge_when_enabled(self, mock_run, make_config, monkeypatch):
+    def test_automerge_when_enabled(self, mock_run, make_config, monkeypatch, api):
         monkeypatch.setenv("GITHUB_TOKEN", "gh-token")
         vendor = dict(SAMPLE_VENDOR, automerge=True)
         make_config({"vendors": {"tool": vendor}})
@@ -814,12 +794,10 @@ class TestCreatePullRequest:
                      "new_version": "2.0.0", "changed": True}]
         inst.create_pull_request(results, "main")
 
-        merge_calls = [c for c in mock_run.call_args_list
-                       if c[0][0][0:3] == ["gh", "pr", "merge"]]
-        assert len(merge_calls) == 1
+        assert len(api.merged()) == 1
 
     @patch("vendored_install.subprocess.run")
-    def test_no_automerge_by_default(self, mock_run, make_config, monkeypatch):
+    def test_no_automerge_by_default(self, mock_run, make_config, monkeypatch, api):
         monkeypatch.setenv("GITHUB_TOKEN", "gh-token")
         make_config({"vendors": {"tool": SAMPLE_VENDOR}})
         mock_run.side_effect = self._mock_subprocess()
@@ -828,9 +806,7 @@ class TestCreatePullRequest:
                      "new_version": "2.0.0", "changed": True}]
         inst.create_pull_request(results, "main")
 
-        merge_calls = [c for c in mock_run.call_args_list
-                       if c[0][0][0:3] == ["gh", "pr", "merge"]]
-        assert len(merge_calls) == 0
+        assert len(api.merged()) == 0
 
     @pytest.mark.parametrize("write_token, expected", [
         ("fake-write-token", "fake-write-token"),
@@ -838,9 +814,10 @@ class TestCreatePullRequest:
     ], ids=["with-write-token", "without-write-token"])
     @patch("vendored_install.subprocess.run")
     def test_pr_token_is_write_token_else_github_token(
-            self, mock_run, make_config, monkeypatch, write_token, expected):
-        """gh pr create gets CICD_WRITE_TOKEN when set, otherwise
-        GITHUB_TOKEN; a caller's GH_TOKEN is overridden either way."""
+            self, mock_run, make_config, monkeypatch, write_token, expected,
+            api):
+        """The pull request is opened with CICD_WRITE_TOKEN when
+        set, otherwise with GITHUB_TOKEN; not with a shell's GH_TOKEN."""
         monkeypatch.setenv("GITHUB_TOKEN", "fake-repo-token")
         monkeypatch.setenv("GH_TOKEN", "fake-caller-token")
         if write_token:
@@ -852,11 +829,9 @@ class TestCreatePullRequest:
                      "new_version": "2.0.0", "changed": True}]
         inst.create_pull_request(results, "main")
 
-        pr_create_calls = [c for c in mock_run.call_args_list
-                           if c[0][0][0:3] == ["gh", "pr", "create"]]
-        assert len(pr_create_calls) == 1
-        env = pr_create_calls[0][1].get("env", {})
-        assert env.get("GH_TOKEN") == expected
+        (_, token), = api.opened()
+        assert token == expected
+
 
 
 class TestPullRequestToken:
@@ -873,80 +848,74 @@ class TestPullRequestToken:
         monkeypatch.setenv("GH_TOKEN", "caller-token")
         make_config({"vendors": {"tool": dict(SAMPLE_VENDOR, automerge=True)}})
 
-    def _mock(self, pr_returncode=0, pr_stdout="https://github.com/o/r/pull/3\n",
-              pr_stderr=""):
+    def _mock(self):
         def side_effect(cmd, **kwargs):
             if cmd[:2] == ["git", "diff"] and "--name-only" in cmd:
                 return MagicMock(returncode=0, stdout=b"")
             if cmd[:2] == ["git", "diff"]:
                 return MagicMock(returncode=1)
-            if cmd[:3] == ["gh", "pr", "create"]:
-                return MagicMock(returncode=pr_returncode, stdout=pr_stdout,
-                                 stderr=pr_stderr)
             return MagicMock(returncode=0, stdout="", stderr="")
         return side_effect
 
-    @staticmethod
-    def _gh(mock_run, sub):
-        return [c for c in mock_run.call_args_list
-                if c[0][0][:3] == ["gh", "pr", sub]]
-
-    @staticmethod
-    def _body(call):
-        cmd = call[0][0]
-        return cmd[cmd.index("--body") + 1]
-
     @patch("vendored_install.subprocess.run")
     def test_write_token_opens_pr_and_automerge(self, mock_run, monkeypatch,
-                                                capsys):
+                                                capsys, api):
         monkeypatch.setenv("CICD_WRITE_TOKEN", self.PAT)
         mock_run.side_effect = self._mock()
 
         assert inst.create_pull_request(self.RESULTS, "main") == \
-            "https://github.com/o/r/pull/3"
-        create = self._gh(mock_run, "create")
-        merge = self._gh(mock_run, "merge")
-        assert len(create) == 1 and len(merge) == 1
-        assert create[0][1]["env"]["GH_TOKEN"] == self.PAT
-        assert merge[0][1]["env"]["GH_TOKEN"] == self.PAT
-        assert merge[0][0][0][3:] == ["https://github.com/o/r/pull/3",
-                                      "--auto", "--squash"]
-        assert "no checks will run" not in self._body(create[0])
+            "https://github.com/o/r/pull/1"
+        (create, token), = api.opened()
+        (merge, merge_token), = api.merged()
+        assert token == merge_token == self.PAT
+        assert merge["variables"] == {"id": "PR_1"}
+        assert "no checks will run" not in create["body"]
         out = capsys.readouterr()
         assert self.PAT not in out.out + out.err
 
     @patch("vendored_install.subprocess.run")
     def test_without_write_token_uses_workflow_token_and_notes_it(
-            self, mock_run):
+            self, mock_run, api):
         mock_run.side_effect = self._mock()
 
         inst.create_pull_request(self.RESULTS, "main")
-        create = self._gh(mock_run, "create")
-        merge = self._gh(mock_run, "merge")
-        assert create[0][1]["env"]["GH_TOKEN"] == "workflow-token"
-        assert merge[0][1]["env"]["GH_TOKEN"] == "workflow-token"
-        body = self._body(create[0])
+        (create, token), = api.opened()
+        (_, merge_token), = api.merged()
+        assert token == merge_token == "workflow-token"
+        body = create["body"]
         assert body.endswith(inst.NO_CHECKS_NOTE)
         note = inst.NO_CHECKS_NOTE.strip()
         assert "\n" not in note
         assert "no checks will run" in note and "`CICD_WRITE_TOKEN`" in note
 
     @patch("vendored_install.subprocess.run")
-    def test_no_token_leaves_callers_gh_token(self, mock_run, monkeypatch):
+    def test_without_a_runs_token_a_shells_is_used(self, mock_run, monkeypatch, api):
         monkeypatch.delenv("GITHUB_TOKEN")
         mock_run.side_effect = self._mock()
 
         inst.create_pull_request(self.RESULTS, "main")
-        create = self._gh(mock_run, "create")
-        assert create[0][1]["env"]["GH_TOKEN"] == "caller-token"
+        (_, token), = api.opened()
+        assert token == "caller-token"
+
+    @patch("vendored_install.subprocess.run")
+    def test_without_any_token_the_branch_is_pushed_and_it_says_what_to_set(
+            self, mock_run, monkeypatch, capsys, api):
+        monkeypatch.delenv("GITHUB_TOKEN")
+        monkeypatch.delenv("GH_TOKEN")
+        mock_run.side_effect = self._mock()
+
+        with pytest.raises(SystemExit) as exc:
+            inst.create_pull_request(self.RESULTS, "main")
+        assert exc.value.code == 1 and api.asked == []
+        assert ("Failed to create PR: it takes a token, and none was given: "
+                "set CICD_WRITE_TOKEN") in capsys.readouterr().out
 
     @patch("vendored_install.subprocess.run")
     def test_failed_create_after_push_names_branch(self, mock_run, monkeypatch,
-                                                   capsys):
+                                                   capsys, api):
         monkeypatch.setenv("CICD_WRITE_TOKEN", self.PAT)
-        mock_run.side_effect = self._mock(
-            pr_returncode=1, pr_stdout="",
-            pr_stderr=f"GraphQL: not permitted (createPullRequest) {self.PAT}")
+        mock_run.side_effect = self._mock()
+        api.refuse("POST", "pulls", 403, f"not permitted {self.PAT}")
 
         with pytest.raises(SystemExit) as exc:
             inst.create_pull_request(self.RESULTS, "main")
@@ -954,23 +923,21 @@ class TestPullRequestToken:
         pushes = [c[0][0] for c in mock_run.call_args_list
                   if "push" in c[0][0]]
         assert len(pushes) == 1
-        assert not self._gh(mock_run, "merge")
+        assert not api.merged()
         out = capsys.readouterr()
         assert self.PAT not in out.out + out.err
-        assert "not permitted (createPullRequest) ***" in out.out
+        assert "not permitted ***" in out.out
         assert "chore/install-tool-v2.0.0 was pushed but has no pull request" \
             in out.out
-        assert "gh pr create --head chore/install-tool-v2.0.0 --base main" \
-            in out.out
+        assert "Open one by hand, into main." in out.out
         assert "set a CICD_WRITE_TOKEN" not in out.out
 
     @patch("vendored_install.subprocess.run")
     def test_failed_create_with_workflow_token_suggests_write_token(
-            self, mock_run, capsys):
-        mock_run.side_effect = self._mock(
-            pr_returncode=1, pr_stdout="",
-            pr_stderr="GitHub Actions is not permitted to create or approve "
-                      "pull requests (createPullRequest)")
+            self, mock_run, capsys, api):
+        mock_run.side_effect = self._mock()
+        api.refuse("POST", "pulls", 403, "GitHub Actions is not permitted to "
+                   "create or approve pull requests")
 
         with pytest.raises(SystemExit) as exc:
             inst.create_pull_request(self.RESULTS, "main")
@@ -980,11 +947,10 @@ class TestPullRequestToken:
         assert "set a CICD_WRITE_TOKEN secret" in out
 
     @patch("vendored_install.subprocess.run")
-    def test_existing_pr_is_reused(self, mock_run, monkeypatch, capsys):
+    def test_existing_pr_is_reused(self, mock_run, monkeypatch, capsys, api):
         monkeypatch.setenv("CICD_WRITE_TOKEN", self.PAT)
-        mock_run.side_effect = self._mock(
-            pr_returncode=1, pr_stdout="",
-            pr_stderr="a pull request for branch already exists")
+        mock_run.side_effect = self._mock()
+        api.open = True
 
         assert inst.create_pull_request(self.RESULTS, "main") is None
         assert "PR already exists for chore/install-tool-v2.0.0" in \
@@ -1119,7 +1085,7 @@ class TestListVendors:
 class TestCreatePullRequestPushFailure:
     @patch("vendored_install.subprocess.run")
     def test_push_failure_exits_without_creating_pr(self, mock_run, make_config,
-                                                    monkeypatch, capsys):
+                                                    monkeypatch, capsys, api):
         monkeypatch.setenv("GITHUB_TOKEN", "gh-token")
         make_config({"vendors": {"tool": SAMPLE_VENDOR}})
 
@@ -1140,7 +1106,7 @@ class TestCreatePullRequestPushFailure:
         out = capsys.readouterr().out
         assert "git push failed (exit 128):" in out
         assert "stderr: rejected" in out
-        assert not any(c[0][0][:2] == ["gh", "pr"] for c in mock_run.call_args_list)
+        assert api.asked == []
 
 
 # ── Tests: main() CLI paths ──────────────────────────────────────────────
@@ -1342,20 +1308,15 @@ class TestPullRequestWorkflowFiles:
                 if state["pushes"]:
                     return state["pushes"].pop(0)
                 return MagicMock(returncode=0, stdout="", stderr="")
-            if cmd[:3] == ["gh", "pr", "create"]:
-                return MagicMock(returncode=0,
-                                 stdout="https://github.com/o/r/pull/9\n",
-                                 stderr="")
             return MagicMock(returncode=0, stdout="", stderr="")
         return side_effect
 
     def _calls(self, mock_run):
         return [c[0][0] for c in mock_run.call_args_list]
 
-    def _body(self, mock_run):
-        create = [c for c in self._calls(mock_run) if c[:3] == ["gh", "pr", "create"]]
-        assert len(create) == 1
-        return create[0][create[0].index("--body") + 1]
+    def _body(self, api):
+        (create, _), = api.opened()
+        return create["body"]
 
     def _results(self, vendor="git-cicd"):
         return [{"vendor": vendor, "old_version": "0.0.2",
@@ -1363,13 +1324,13 @@ class TestPullRequestWorkflowFiles:
 
     @patch("vendored_install.subprocess.run")
     def test_write_token_keeps_workflow_files(self, mock_run, make_config,
-                                              monkeypatch, capsys):
+                                              monkeypatch, capsys, api):
         monkeypatch.setenv("CICD_WRITE_TOKEN", PAT)
         make_config({"vendors": {"git-cicd": NEW_CICD_VENDOR}})
         mock_run.side_effect = self._mock()
 
         assert inst.create_pull_request(self._results(), "main") == \
-            "https://github.com/o/r/pull/9"
+            "https://github.com/o/r/pull/1"
         calls = self._calls(mock_run)
         assert not [c for c in calls if c[:2] == ["git", "reset"]]
         push = [c for c in mock_run.call_args_list if "push" in c[0][0]
@@ -1383,7 +1344,7 @@ class TestPullRequestWorkflowFiles:
         assert [(env[f"GIT_CONFIG_KEY_{i}"], env[f"GIT_CONFIG_VALUE_{i}"])
                 for i in range(int(env["GIT_CONFIG_COUNT"]))][-2:] == \
             [(key, ""), (key, header)]
-        assert "Workflow files not included" not in self._body(mock_run)
+        assert "Workflow files not included" not in self._body(api)
         out = capsys.readouterr()
         assert PAT not in out.out + out.err
 
@@ -1427,7 +1388,7 @@ class TestPullRequestWorkflowFiles:
 
     @patch("vendored_install.subprocess.run")
     def test_without_write_token_unstages_and_lists_git_cicd(self, mock_run,
-                                                            make_config):
+                                                            make_config, api):
         make_config({"vendors": {"git-cicd": NEW_CICD_VENDOR}})
         mock_run.side_effect = self._mock()
 
@@ -1437,7 +1398,7 @@ class TestPullRequestWorkflowFiles:
         push = [c for c in calls if "push" in c]
         assert push == [["git", "push", "--force-with-lease", "-u", "origin",
                          "chore/install-git-cicd-v0.0.4"]]
-        body = self._body(mock_run)
+        body = self._body(api)
         assert "### Workflow files not included" in body
         for path in WF_FILES:
             assert f"- `{path}`" in body
@@ -1445,20 +1406,20 @@ class TestPullRequestWorkflowFiles:
 
     @patch("vendored_install.subprocess.run")
     def test_without_write_token_generic_instruction(self, mock_run,
-                                                     make_config):
+                                                     make_config, api):
         make_config({"vendors": {"tool": SAMPLE_VENDOR}})
         mock_run.side_effect = self._mock(
             workflow_files=[".github/workflows/tool.yml"])
 
         inst.create_pull_request(self._results("tool"), "main")
-        body = self._body(mock_run)
+        body = self._body(api)
         assert "- `.github/workflows/tool.yml`" in body
         assert "`python3 .vendored/install tool --force`" in body
         assert "git-cicd generate" not in body
 
     @patch("vendored_install.subprocess.run")
     def test_multi_vendor_note_names_the_owner(self, mock_run, make_config,
-                                               tmp_repo):
+                                               tmp_repo, api):
         make_config({"vendors": {
             "tool": SAMPLE_VENDOR,
             "other": dict(SAMPLE_VENDOR, install_branch="chore/install-other")}})
@@ -1468,14 +1429,14 @@ class TestPullRequestWorkflowFiles:
         results = self._results("tool") + self._results("other")
 
         inst.create_pull_request(results, "main")
-        body = self._body(mock_run)
+        body = self._body(api)
         assert "install tool --force" in body
         assert "install other --force" not in body
 
     @patch("vendored_install.subprocess.run")
     def test_refused_workflow_push_retries_without_them(self, mock_run,
                                                         make_config,
-                                                        monkeypatch, capsys):
+                                                        monkeypatch, capsys, api):
         monkeypatch.setenv("CICD_WRITE_TOKEN", PAT)
         make_config({"vendors": {"git-cicd": NEW_CICD_VENDOR}})
         refused = MagicMock(
@@ -1485,7 +1446,7 @@ class TestPullRequestWorkflowFiles:
         mock_run.side_effect = self._mock(push_results=[refused])
 
         assert inst.create_pull_request(self._results(), "main") == \
-            "https://github.com/o/r/pull/9"
+            "https://github.com/o/r/pull/1"
         calls = self._calls(mock_run)
         assert ["git", "reset", "--soft", "HEAD~1"] in calls
         assert ["git", "reset", "HEAD", "--", ".github/workflows/"] in calls
@@ -1501,7 +1462,7 @@ class TestPullRequestWorkflowFiles:
         env = retry[1]["env"]
         assert env[f"GIT_CONFIG_VALUE_{int(env['GIT_CONFIG_COUNT']) - 1}"] \
             == auth_header(PAT)
-        body = self._body(mock_run)
+        body = self._body(api)
         assert "### Workflow files not included" in body
         assert "git-cicd generate" in body
         out = capsys.readouterr()
@@ -1510,7 +1471,7 @@ class TestPullRequestWorkflowFiles:
 
     @patch("vendored_install.subprocess.run")
     def test_refused_with_only_workflow_changes_creates_no_pr(
-            self, mock_run, make_config, monkeypatch, capsys):
+            self, mock_run, make_config, monkeypatch, capsys, api):
         monkeypatch.setenv("CICD_WRITE_TOKEN", PAT)
         make_config({"vendors": {"git-cicd": NEW_CICD_VENDOR}})
         refused = MagicMock(returncode=1, stdout="",
@@ -1520,7 +1481,7 @@ class TestPullRequestWorkflowFiles:
 
         assert inst.create_pull_request(self._results(), "main") is None
         calls = self._calls(mock_run)
-        assert not [c for c in calls if c[:3] == ["gh", "pr", "create"]]
+        assert api.asked == []
         out = capsys.readouterr().out
         assert "Only workflow files changed" in out
         assert WF_FILES[0] in out
@@ -1553,7 +1514,7 @@ class TestPullRequestWorkflowFiles:
     @patch("vendored_install.subprocess.run")
     def test_other_push_failure_exits_and_scrubs_token(self, mock_run,
                                                        make_config,
-                                                       monkeypatch, capsys):
+                                                       monkeypatch, capsys, api):
         monkeypatch.setenv("CICD_WRITE_TOKEN", PAT)
         make_config({"vendors": {"git-cicd": NEW_CICD_VENDOR}})
         header = auth_header(PAT).split()[-1]
@@ -1566,7 +1527,7 @@ class TestPullRequestWorkflowFiles:
         assert exc.value.code == 1
         calls = self._calls(mock_run)
         assert len([c for c in calls if "push" in c]) == 1
-        assert not [c for c in calls if c[:3] == ["gh", "pr", "create"]]
+        assert api.asked == []
         out = capsys.readouterr()
         assert PAT not in out.out + out.err
         assert header not in out.out + out.err
@@ -1574,7 +1535,7 @@ class TestPullRequestWorkflowFiles:
 
     @patch("vendored_install.subprocess.run")
     def test_write_token_without_workflow_changes_pushes_as_before(
-            self, mock_run, make_config, monkeypatch):
+            self, mock_run, make_config, monkeypatch, api):
         """The write token is only used for the push when workflow files
         changed."""
         monkeypatch.setenv("CICD_WRITE_TOKEN", PAT)
@@ -1585,7 +1546,7 @@ class TestPullRequestWorkflowFiles:
         push = [c for c in self._calls(mock_run) if "push" in c]
         assert push == [["git", "push", "--force-with-lease", "-u", "origin",
                          "chore/install-git-cicd-v0.0.4"]]
-        assert "Workflow files" not in self._body(mock_run)
+        assert "Workflow files" not in self._body(api)
 
 
 # ── Tests: forgiving vendor argument (gv-05c2.4) ─────────────────────────
@@ -1765,33 +1726,28 @@ class TestPullRequestWriteToken:
             return MagicMock(returncode=0, stdout="\0".join(WF_FILES).encode())
         if cmd[:2] == ["git", "diff"]:
             return MagicMock(returncode=1)
-        if cmd[:3] == ["gh", "pr", "create"]:
-            return MagicMock(returncode=0,
-                             stdout="https://github.com/o/r/pull/5\n",
-                             stderr="")
         return MagicMock(returncode=0, stdout="", stderr="")
 
-    def _run(self, mock_run, capsys):
+    def _run(self, mock_run, capsys, api):
         mock_run.side_effect = self._mock
         results = [{"vendor": "git-cicd", "old_version": "0.0.2",
                     "new_version": "0.0.4", "changed": True}]
         assert inst.create_pull_request(results, "main") == \
-            "https://github.com/o/r/pull/5"
+            "https://github.com/o/r/pull/1"
         calls = mock_run.call_args_list
         push = [c for c in calls if "push" in c[0][0]
                 and "get-url" not in c[0][0]]
-        create = [c for c in calls if c[0][0][:3] == ["gh", "pr", "create"]]
-        merge = [c for c in calls if c[0][0][:3] == ["gh", "pr", "merge"]]
-        assert len(push) == 1 and len(create) == 1 and len(merge) == 1
+        (create,), (merge,) = api.opened(), api.merged()
+        assert len(push) == 1
         out = capsys.readouterr()
-        return push[0], create[0], merge[0], out.out + out.err
+        return push[0], create, merge, out.out + out.err
 
     @patch("vendored_install.subprocess.run")
     def test_push_pr_and_automerge_use_write_token(
-            self, mock_run, monkeypatch, capsys):
+            self, mock_run, monkeypatch, capsys, api):
         monkeypatch.setenv("CICD_WRITE_TOKEN", self.WRITE)
         expected = self.WRITE
-        push, create, merge, out = self._run(mock_run, capsys)
+        push, create, merge, out = self._run(mock_run, capsys, api)
         header = auth_header(expected)
         assert push[0][0] == ["git", "push", "--force-with-lease", "-u",
                               "origin", "chore/install-git-cicd-v0.0.4"]
@@ -1799,21 +1755,18 @@ class TestPullRequestWriteToken:
         last = int(env["GIT_CONFIG_COUNT"]) - 1
         assert env[f"GIT_CONFIG_VALUE_{last}"] == header
         assert env[f"GIT_CONFIG_VALUE_{last - 1}"] == ""
-        assert create[1]["env"]["GH_TOKEN"] == expected
-        assert merge[1]["env"]["GH_TOKEN"] == expected
-        cmd = create[0][0]
-        assert "no checks will run" not in cmd[cmd.index("--body") + 1]
+        assert create[1] == merge[1] == expected
+        assert "no checks will run" not in create[0]["body"]
         assert self.WRITE not in out
 
     @patch("vendored_install.subprocess.run")
     def test_read_token_does_not_open_the_pr(self, mock_run, monkeypatch,
-                                             capsys):
+                                             capsys, api):
         monkeypatch.setenv("CICD_READ_TOKEN", "fake-read-token")
-        push, create, merge, out = self._run(mock_run, capsys)
+        push, create, merge, out = self._run(mock_run, capsys, api)
         assert push[0][0][:2] == ["git", "push"]
         assert push[1]["env"] is None
-        assert create[1]["env"]["GH_TOKEN"] == "workflow-token"
-        assert merge[1]["env"]["GH_TOKEN"] == "workflow-token"
+        assert create[1] == merge[1] == "workflow-token"
         assert "fake-read-token" not in out
 
     def test_workflow_files_note_names_write_token(self):

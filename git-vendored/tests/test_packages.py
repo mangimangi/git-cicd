@@ -375,7 +375,7 @@ class TestPackageInstaller:
         assert check.returncode == 0, check.stdout + check.stderr
 
     def test_remove_pr_of_a_package(self, vendor_repo, adopter_main,
-                                    monkeypatch, tmp_path):
+                                    monkeypatch, tmp_path, api):
         adopter = adopter_main
         repo = make_suite(vendor_repo)
         _main(monkeypatch, f"{repo.url}:a")
@@ -386,19 +386,9 @@ class TestPackageInstaller:
         _git(adopter, "remote", "add", "origin", str(bare))
         _git(adopter, "push", "-q", "origin", "main")
         monkeypatch.setenv("CICD_WRITE_TOKEN", "fake-package-remove-token")
-        calls = []
-        real = rem.install.subprocess.run
-
-        def run(cmd, *args, **kwargs):
-            if cmd[0] == "gh":
-                calls.append(cmd)
-                return subprocess.CompletedProcess(
-                    cmd, 0, "https://github.com/o/r/pull/1\n", "")
-            return real(cmd, *args, **kwargs)
-        monkeypatch.setattr(rem.install.subprocess, "run", run)
         monkeypatch.setattr(sys, "argv", ["remove", "a", "--pr"])
         rem.main()
-        assert calls and calls[0][:3] == ["gh", "pr", "create"]
+        assert len(api.opened()) == 1
         _git(adopter, "checkout", "-q", "chore/remove-a")
         assert manifest(adopter, "a", "registry") is None
         assert json.loads(manifest(adopter, "b", "registry"))["package"] == "b"

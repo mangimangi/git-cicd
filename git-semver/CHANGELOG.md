@@ -2,6 +2,11 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.21.0] - 2026-12-27
+
+### Changed
+- **`git-semver release` needs no `gh`**: a release page is looked for and made with requests to the host's API. From a shell, set `CICD_WRITE_TOKEN`: the login that `gh auth login` stored is no longer used. Without any token the tags are pushed, no page is made, and the command says what to set (gcd-f3dc)
+
 ## [0.20.0] - 2026-12-27
 
 ### Changed

@@ -3,7 +3,7 @@
 Each vendor here is a local git repository (the ``vendor_repo`` fixture in
 conftest.py) addressed by a file:// URL, so nothing reaches the network and
 no platform is involved. The end-to-end tests run the installer as a
-program with ``gh`` absent from PATH.
+program.
 """
 
 import importlib.machinery
@@ -58,29 +58,9 @@ def adopter(tmp_path, monkeypatch):
     return path
 
 
-@pytest.fixture
-def no_gh_path(tmp_path):
-    """A PATH with every tool of the system's PATH but gh."""
-    bindir = tmp_path / "bin-no-gh"
-    bindir.mkdir()
-    for d in os.environ.get("PATH", "").split(os.pathsep):
-        if not os.path.isdir(d):
-            continue
-        for entry in os.listdir(d):
-            src = os.path.join(d, entry)
-            dst = bindir / entry
-            if entry == "gh" or dst.exists() or not os.access(src, os.X_OK):
-                continue
-            if os.path.isfile(src):
-                dst.symlink_to(src)
-    assert not (bindir / "gh").exists()
-    return str(bindir)
-
-
-def run_installer(args, cwd, path):
-    env = dict(os.environ, PATH=path)
+def run_installer(args, cwd):
     return subprocess.run([sys.executable, str(INSTALL), *args], cwd=str(cwd),
-                          capture_output=True, text=True, env=env, timeout=120)
+                          capture_output=True, text=True, timeout=120)
 
 
 def _mkdtemp_spy(monkeypatch):
@@ -250,12 +230,12 @@ class TestTargets:
         assert calls == []
 
 
-# ── End to end: the installer as a program, gh absent ─────────────────────
+# ── End to end: the installer as a program ────────────────────────────────
 
-class TestNoGh:
-    def test_add_and_upgrade_without_gh(self, vendor_repo, adopter, no_gh_path):
+class TestAsAProgram:
+    def test_add_and_upgrade(self, vendor_repo, adopter):
         repo, c1 = make_tool(vendor_repo)
-        result = run_installer([repo.url], adopter, no_gh_path)
+        result = run_installer([repo.url], adopter)
         assert result.returncode == 0, result.stdout + result.stderr
         manifests = adopter / ".vendored" / "manifests"
         assert (manifests / "tool.version").read_text() == "1.0.0\n"
@@ -264,7 +244,7 @@ class TestNoGh:
         repo.write("tool.sh", "echo two\n")
         repo.commit("v2")
         c2 = repo.tag("v2.0.0")
-        result = run_installer(["tool"], adopter, no_gh_path)
+        result = run_installer(["tool"], adopter)
         assert result.returncode == 0, result.stdout + result.stderr
         assert "tool: 1.0.0 -> 2.0.0" in result.stdout
         assert (manifests / "tool.version").read_text() == "2.0.0\n"
@@ -273,13 +253,13 @@ class TestNoGh:
             ".vendored/pkg/tool/tool.sh"]
         assert (adopter / ".vendored/pkg/tool/tool.sh").read_text() == "echo two\n"
 
-    def test_moved_tag_warns(self, vendor_repo, adopter, no_gh_path):
+    def test_moved_tag_warns(self, vendor_repo, adopter):
         repo, c1 = make_tool(vendor_repo)
-        assert run_installer([repo.url], adopter, no_gh_path).returncode == 0
+        assert run_installer([repo.url], adopter).returncode == 0
         repo.write("tool.sh", "echo retagged\n")
         c2 = repo.commit("retag")
         repo.move_tag("v1.0.0")
-        result = run_installer(["tool"], adopter, no_gh_path)
+        result = run_installer(["tool"], adopter)
         assert result.returncode == 0, result.stdout + result.stderr
         assert (f"warning: tool: tag v1.0.0 now points at {c2}, "
                 f"recorded {c1}") in result.stderr
@@ -288,7 +268,7 @@ class TestNoGh:
 
 
 class TestFilesAndDirectories:
-    def test_a_directory_and_modes(self, vendor_repo, adopter, no_gh_path):
+    def test_a_directory_and_modes(self, vendor_repo, adopter):
         repo = vendor_repo()
         repo.write("install.json", install_json(
             ("tool", ".vendored/pkg/tool/tool", True),
@@ -298,7 +278,7 @@ class TestFilesAndDirectories:
         repo.write("templates/a.txt", "a\n")
         repo.commit("v1")
         repo.tag("v1.0.0")
-        result = run_installer([repo.url], adopter, no_gh_path)
+        result = run_installer([repo.url], adopter)
         assert result.returncode == 0, result.stdout + result.stderr
         pkg = adopter / ".vendored" / "pkg" / "tool"
         assert (pkg / "tool").read_text() == "#!/bin/bash\necho tool\n"

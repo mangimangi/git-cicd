@@ -58,21 +58,16 @@ def semver(repo, *args):
                           capture_output=True, text=True, env=env)
 
 
-def release(repo, bin_dir):
+def release(repo):
     """The release job's step, as the installed git-semver ships it, started
-    by hand. git-semver before 0.9.0 asks gh for a page here too: a stand-in
-    says that there is one."""
-    bin_dir.mkdir(exist_ok=True)
-    (bin_dir / "gh").write_text("#!/bin/sh\nexit 0\n")
-    (bin_dir / "gh").chmod(0o755)
+    by hand. The origin is a path, so no page is asked for."""
     jobs = json.loads((repo.path / ".vendored/pkg/git-semver/jobs.json")
                       .read_text())["jobs"]
     (step,) = jobs["release"]["steps"]
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(("GITHUB_", "CICD_", "VENDORED_"))
            and k != "GH_TOKEN"}
-    env.update(CICD_TRIGGER="manual",
-               PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    env.update(CICD_TRIGGER="manual")
     return subprocess.run([step] if isinstance(step, str) else step,
                           cwd=repo.path, capture_output=True, text=True,
                           env=env)
@@ -99,7 +94,7 @@ def test_versions_are_read_per_component(scratch):
         assert package.stdout.strip() == read(scratch.path / f"{name}/VERSION")
 
 
-def test_release_creates_the_package_tags(scratch, tmp_path):
+def test_release_creates_the_package_tags(scratch):
     """On the merge into main the release tags each component whose version
     is untagged: exactly <package>/v<package/VERSION> of the four packages,
     and nothing else: no root tag (the root has no VERSION)."""
@@ -109,11 +104,11 @@ def test_release_creates_the_package_tags(scratch, tmp_path):
     for tag in expected & tags(scratch):  # made by a release already
         scratch.git("tag", "-d", tag)
     before = tags(scratch)
-    result = release(scratch, tmp_path / "bin")
+    result = release(scratch)
     assert result.returncode == 0, result.stdout + result.stderr
     assert tags(scratch) - before == expected
     assert tags(scratch) >= before
-    again = release(scratch, tmp_path / "bin")
+    again = release(scratch)
     assert again.returncode == 0, again.stdout + again.stderr
     assert "Nothing to release" in again.stdout
     assert tags(scratch) - before == expected

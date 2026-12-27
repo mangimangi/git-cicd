@@ -32,7 +32,7 @@ Each package's README gives its smallest config and its first run.
 ## Documentation
 
 The READMEs link every reference page. The same pages, with the config keys, jobs and commands of each package, are a
-static site on the branch [`docs`](https://github.com/mangimangi/git-cicd/tree/docs), which git-docs makes.
+static site, <https://mangimangi.github.io/git-cicd>, which git-docs makes.
 
 ## Working on this repository
 

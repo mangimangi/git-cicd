@@ -49,7 +49,7 @@ Environment:
     The host's own variables (its two tokens among them) are named in its
     adapter, a file of hosts/. A private vendor is read with CICD_READ_TOKEN, then
     CICD_WRITE_TOKEN; a public one with the run's own token, then the one of
-    the host's command line, both of the vendor's host: none is sent to
+    a person's shell, both of the vendor's host: none is sent to
     another. The run's own token opens the PR in --pr mode
     when no write token is set (such a PR gets no checks).
     VENDORED_OVERRIDES - Installs vendors at an unreleased ref, for one
@@ -190,26 +190,10 @@ REPO_OWNED_FIELDS = {"private", "automerge"}
 # the functions below; what each is given and returns is in its docstring
 # there. `why` is the host's own message: the token is taken out of it here.
 
-HOST_NEEDS = {
-    "repository_url": "the address owner/repo stands for",
-    "credentials": "the form of a token in git's basic authorization",
-    "tokens": "the run's own token and the shell's: a public vendor is read, "
-              "and a change without a write token proposed, with them",
-    "identity": "who commits an install or a removal when git has nobody "
-                "configured",
-    "open_request": "propose an install or a removal",
-    "update_request": "the title and text of one that is open already",
-    "merge_request": "merge it once its checks pass",
-    "request_words": "the commands to propose it by hand, and the word in a "
-                     "push refused for its workflow files",
-}
-RUNNER_NEEDS = {
-    "in_run": "whether this process is part of a run",
-    "change": "the branches of the change the run is for (check)",
-    "annotation": "a problem's line on the run's page",
-    "output": "the results, for the run's later steps",
-    "words": "the runner's name, and where its workflow files are",
-}
+HOST_NEEDS = ("repository_url", "credentials", "tokens", "identity",
+              "open_request", "update_request", "merge_request",
+              "request_words")
+RUNNER_NEEDS = ("in_run", "change", "annotation", "output", "words")
 HOSTS = common.Adapters("host", HOST_NEEDS, lambda text: hide(text))
 RUNNERS = common.Adapters("runner", RUNNER_NEEDS, lambda text: hide(text))
 
@@ -722,7 +706,7 @@ def read_token():
 
 def public_token(repo=""):
     """The token a public vendor is read with: that of a run on its host, then
-    the one of the host's command line. "" for a host without an adapter, or an
+    the one a shell holds for the host. "" for a host without an adapter, or an
     address without a host: git reads there as it can, and no token of another
     host is sent."""
     try:
@@ -3045,19 +3029,15 @@ def create_pull_request(results, base, skipped=None, regen_failure=None):
                   f"{hide(why, pr_token).strip()}")
             print(f"The branch {branch} was pushed but its pull request "
                   "still has the title and description of an earlier "
-                  "install. Update them by hand:")
-            by_hand = words["update_by_hand"].format(
-                branch=branch, title=shlex.quote(title))
-            print(f"  {by_hand}")
+                  "install. Update them by hand; the title is:")
+            print(f"  {title}")
             sys.exit(1)
         print(f"Updated PR for {branch}: title and description")
         return
     if why is not None:
         print(f"Failed to create PR: {hide(why, pr_token).strip()}")
         print(f"The branch {branch} was pushed but has no pull request. "
-              "Open it by hand:")
-        by_hand = words["open_by_hand"].format(branch=branch, into=base)
-        print(f"  {by_hand}")
+              f"Open one by hand, into {base}.")
         if not pat:
             runner = this_run()
             named = runner["words"]()["runner"] if runner else "the run"
