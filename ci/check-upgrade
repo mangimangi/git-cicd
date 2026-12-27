@@ -135,8 +135,8 @@ LOCAL_BRANCH = "check-upgrade-local"
 # (or, for a workspace's jobs, the package's docs) gives it: git-vendored's
 # update-vendored (CICD_WRITE_TOKEN and CICD_READ_TOKEN), remove-vendored
 # (CICD_WRITE_TOKEN) and update-vendored-workspace (CICD_READ_TOKEN and
-# CICD_WRITE_TOKEN), git-semver's check-version (CICD_WRITE_TOKEN) and
-# release (no secret), git-cicd's check-host (CICD_READ_TOKEN) and git-docs's
+# CICD_WRITE_TOKEN), git-semver's check-version and release
+# (CICD_WRITE_TOKEN), git-cicd's check-host (CICD_READ_TOKEN) and git-docs's
 # publish-docs (CICD_WRITE_TOKEN). So every
 # upgrade takes jobs from the job files of the packages it has, and generate and
 # verify prove them after each install all, whatever order the installer took
@@ -154,7 +154,7 @@ SHIPPED_JOBS = {
     },
     ".vendored/pkg/git-semver/jobs.json": {
         "check-version": {"secrets": ["CICD_WRITE_TOKEN"]},
-        "release": {},
+        "release": {"secrets": ["CICD_WRITE_TOKEN"]},
     },
     ".vendored/pkg/git-docs/jobs.json": {
         "publish-docs": {"secrets": ["CICD_WRITE_TOKEN"]},

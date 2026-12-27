@@ -34,6 +34,9 @@
           ".vendored/pkg/git-semver/git-semver",
           "release"
         ]
+      ],
+      "secrets": [
+        "CICD_WRITE_TOKEN"
       ]
     }
   }

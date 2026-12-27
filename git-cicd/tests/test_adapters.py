@@ -589,6 +589,55 @@ def test_a_stand_in_carries_a_run(stand_in, tmp_path_factory):
     assert "PASSED" in cicd("check", "--target=main", f"--base={base}")
 
 
+def test_validate_follows_the_runners_limits_both_ways(stand_in, repo,
+                                                       tmp_path_factory):
+    """What GitHub Actions cannot write another runner may, and the other way
+    round: the tool prints what the adapter in use says, and has no limit of a
+    runner's of its own."""
+    def config(steps=1, **fields):
+        return {"jobs": {"test": {"on": ["open"], "branches": ["main"],
+                                  "steps": ["ci/ok.sh"] * steps, **fields}}}
+
+    def actions():
+        """The errors with the adapter for GitHub Actions."""
+        try:
+            git_cicd.load_config(str(repo.path))
+        except git_cicd.ConfigError as e:
+            return "\n".join(e.errors)
+        return ""
+
+    for fields, said in (
+            ({"inputs": {f"in{n}": {} for n in range(26)}},
+             "job test: its manual workflow's form would have 26 fields"),
+            ({"name": "Run ${{ x }}"}, "job test: the name contains ${{"),
+            ({"branches": ["${{ x }}"]}, "job test: branches pattern"),
+            ({"secrets": ["RUNNER_KEY"]}, "job test: secret RUNNER_KEY:"),
+            ({"inputs": {"a": {"default": "${{ x }}"}}},
+             "job test: input a: the default contains ${{")):
+        repo.config(config(**fields))
+        assert stand_in.cicd("validate") == "config ok: 1 job\n", fields
+        assert actions().startswith(said), fields
+    repo.config(config(steps=3))
+    assert actions() == ""
+    result = repo.run("validate")
+    assert (result.returncode, result.stderr) == (
+        2, "job test: steps: at most 2 on this runner\n")
+    # and `docs` prints that runner's limits
+    out = tmp_path_factory.mktemp("docs")
+    stand_in.cicd("docs", str(out))
+    page = (out / "git-cicd-runner-limits.md").read_text()
+    assert "Stand-in" in page and "- A job has at most 2 `steps`.\n" in page
+
+
+def test_the_schema_names_no_runner_and_no_limit_of_one():
+    """Every description, default and example of the config's schema."""
+    schema = (ROOT / "templates" / "config.schema").read_text()
+    # `host` names an adapter by the host it is of
+    assert adapter_cases.named({"schema": schema}, {}) == [
+        ("schema", '"examples": ["github.com"]')]
+    assert not re.search(r"ubuntu|self-hosted|\b25\b|permissions", schema)
+
+
 def test_a_stand_ins_failure_and_its_secret(stand_in, tmp_path_factory):
     """A failed job: the host's state, and the runner's own secret kept out
     of the result."""

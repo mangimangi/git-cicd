@@ -36,7 +36,7 @@ branch protection.
 |---|---|
 | [Getting started](docs/getting-started.md) | the smallest config and a first run |
 | [The config](docs/config.md) | an example, where the reference of its fields is, and files that need no job |
-| [Secrets and permissions](docs/secrets-and-permissions.md) | what a job declares, and what its token needs |
+| [Secrets](docs/secrets.md) | what a job declares, and what its token needs |
 | [Inputs](docs/inputs.md) | the values a manual run takes |
 | [Taking jobs from a file](docs/include.md) | include lines, their limits, and the job git-cicd ships |
 | [Shipping a job](docs/shipping-a-job.md) | the rules for a job other repositories take, each with its reason |

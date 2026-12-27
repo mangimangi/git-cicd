@@ -125,11 +125,11 @@ def test_a_malformed_on_is_refused(shared, value):
 
 def test_the_limit_object_names_on_when_it_is_not_an_object(shared):
     lines = refused(shared, taking(nightly=[]))
-    assert any("the limit must be an object (secrets, permissions, on, "
-               "cron, branches, paths, setup)" in l for l in lines), lines
+    assert any("the limit must be an object (secrets, on, cron, "
+               "branches, paths, setup)" in l for l in lines), lines
     lines = refused(shared, taking(nightly={"schedule": "0 3 * * *"}))
     assert any(f"include {SHARED}: job nightly: unknown field schedule in "
-               "the limit (allowed: secrets, permissions, on, cron, "
+               "the limit (allowed: secrets, on, cron, "
                "branches, paths, setup)" in l for l in lines), lines
 
 
@@ -345,14 +345,14 @@ def test_a_glob_branch_on_a_cron_job_is_refused(shared):
 def test_an_expression_in_merge_branches_is_refused(shared):
     lines = refused(shared, taking(strict={"on": ["merge"],
                                            "branches": ["${{ x }}"]}))
-    assert any(f"{CONFIG_FILE}: include {SHARED}: job strict: branches "
+    assert any("job strict: branches "
                "pattern '${{ x }}' contains ${{ or a control character" in l
                for l in lines), lines
 
 
 def test_an_expression_in_open_branches_is_refused(shared):
     lines = refused(shared, taking(strict={"branches": ["${{ x }}"]}))
-    assert any(f"{CONFIG_FILE}: include {SHARED}: job strict: branches "
+    assert any("job strict: branches "
                "pattern '${{ x }}' contains ${{ or a control character, "
                "which cannot be written into the Open workflow's trigger"
                in l for l in lines), lines
@@ -376,19 +376,6 @@ def test_a_malformed_limit_cron_is_refused(shared, value):
     lines = refused(shared, taking(nightly={"cron": value}))
     assert any(f"include {SHARED}: job nightly: the limit's cron must be a "
                "five-field cron expression" in l for l in lines), lines
-
-
-def test_write_on_open_is_refused_for_the_resulting_job(shared):
-    shared.write(SHARED, json.dumps({"jobs": {"writer": {
-        "on": ["merge"], "branches": ["main"], "steps": ["ci/test.sh"],
-        "permissions": {"contents": "write"}}}}) + "\n")
-    limit = {"permissions": {"contents": "write"}}
-    shared.config(taking(writer=limit))
-    assert shared.run("validate").returncode == 0
-    lines = refused(shared, taking(writer=dict(limit, on=["open"])))
-    assert any(f"{CONFIG_FILE}: include {SHARED}: job writer: permission "
-               "contents: write is not allowed on a job with open in on" in l
-               for l in lines), lines
 
 
 # ── paths ───────────────────────────────────────────────────────────────────

@@ -28,7 +28,7 @@
     "runner_jobs": {
       "description": "How the jobs are spread over runner jobs, each a machine of its own. Changing it means running generate.",
       "oneOf": [
-        {"const": "single", "description": "Jobs that declare no secret and no added permission run one after another on the machine that decides; those that declare exactly the same share another."},
+        {"const": "single", "description": "Jobs that declare no secret run one after another on the machine that decides; those that declare exactly the same share another."},
         {"const": "per-job", "description": "Every job has a machine of its own."}
       ],
       "default": "single"
@@ -44,7 +44,7 @@
       "$ref": "#/$defs/source_name"
     },
     "manual_role": {
-      "description": "The lowest role on the repository of a person who may start a manual run.",
+      "description": "The lowest role on the repository of a person who may start a manual run. The words are git-cicd's own: the host's adapter says which of them a person has.",
       "oneOf": [
         {"const": "admin", "description": "Only who administers the repository."},
         {"const": "write", "description": "Anyone who can write to it."}
@@ -52,13 +52,12 @@
       "default": "admin"
     },
     "runner": {
-      "description": "The machine of every runner job, written as runs-on. Changing it means running generate.",
+      "description": "The machine of every runner job: a label, which the runner's adapter passes on as it is. Without it, the adapter's own choice. Changing it means running generate.",
       "anyOf": [
         {"$ref": "#/$defs/runner_label"},
         {"type": "array", "items": {"$ref": "#/$defs/runner_label"}, "minItems": 1, "description": "A machine that has all of these labels."}
       ],
-      "default": "ubuntu-latest",
-      "examples": [["self-hosted", "linux"]]
+      "examples": [["linux", "large"]]
     },
     "host": {
       "description": "The host this repository's own host is an instance of, by the name of its adapter: a file of hosts/ beside the tool, without .py. Without it, the adapter is the one named as the host in origin's address, and where that has none, what needs the host is refused.",
@@ -87,7 +86,7 @@
           "default": []
         },
         "branches": {
-          "description": "The target branches the job runs for. With cron in on, literal names only; with open or merge, no ${{ and no control character.",
+          "description": "The target branches the job runs for. With cron in on, literal names only.",
           "type": "array",
           "items": {"$ref": "#/$defs/pattern", "minLength": 1},
           "minItems": 1
@@ -122,7 +121,7 @@
           "default": true
         },
         "inputs": {
-          "description": "What a manual run takes, by input name. At most 25 on a job that allows manual runs, which is GitHub's limit.",
+          "description": "What a manual run takes, by input name.",
           "type": "object",
           "propertyNames": {"$ref": "#/$defs/input_name"},
           "additionalProperties": {"$ref": "#/$defs/input"},
@@ -146,17 +145,12 @@
           "description": "Whether a local check may run the job. false: it is the runner's, and check never runs it.",
           "type": "boolean",
           "default": true
-        },
-        "permissions": {
-          "description": "What the workflow's own token may do beyond the trigger's default. No write with open in on.",
-          "$ref": "#/$defs/permissions",
-          "default": {}
         }
       }
     },
     "input": {
       "title": "An input",
-      "description": "One value of a manual run. Every value is a string. On a job that allows manual runs no text of it may hold ${{, which GitHub would evaluate.",
+      "description": "One value of a manual run. Every value is a string.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -221,11 +215,6 @@
           "uniqueItems": true,
           "default": []
         },
-        "permissions": {
-          "description": "The permissions it may declare, each at most at this level.",
-          "$ref": "#/$defs/permissions",
-          "default": {}
-        },
         "on": {
           "description": "Its triggers, in place of the file's. Empty leaves it by hand only. Without cron the file's schedule goes too.",
           "type": "array",
@@ -249,26 +238,10 @@
           "minItems": 1
         },
         "setup": {
-          "description": "A setup script of this repository, run after the job's own setup and before its steps, with the same environment. It is tracked by git. A change to it makes the job needed. It widens nothing: the job's secrets and permissions stay within the limit.",
+          "description": "A setup script of this repository, run after the job's own setup and before its steps, with the same environment. It is tracked by git. A change to it makes the job needed. It widens nothing: the job's secrets stay within the limit.",
           "$ref": "#/$defs/script"
         }
       }
-    },
-    "permissions": {
-      "title": "Permissions",
-      "description": "Permissions of the workflow's own token, in GitHub's words. The higher of this and the trigger's default holds.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "contents": {"$ref": "#/$defs/level", "description": "The repository's files, tags and releases."},
-        "pull-requests": {"$ref": "#/$defs/level", "description": "Its pull requests."},
-        "issues": {"$ref": "#/$defs/level", "description": "Its issues."},
-        "packages": {"$ref": "#/$defs/level", "description": "Its packages and container images."}
-      }
-    },
-    "level": {
-      "title": "A permission's level",
-      "enum": ["read", "write"]
     },
     "trigger": {
       "title": "A trigger",
@@ -280,10 +253,10 @@
     },
     "secret": {
       "title": "A secret",
-      "oneOf": [
-        {"const": "CICD_WRITE_TOKEN", "description": "Proposes changes: pushes branches, opens pull requests, writes workflow files."},
-        {"const": "CICD_READ_TOKEN", "description": "Only reads: private repositories, and the host."}
-      ]
+      "description": "The name of a secret of the repository, and of the variable a script finds it in: an environment variable's name in capitals, of the repository's own choice. Two are what the tools themselves use: CICD_WRITE_TOKEN proposes changes (pushes branches and tags, opens pull requests, writes workflow files), and CICD_READ_TOKEN only reads private repositories and the host. Every other name that starts with CICD_ is refused, and so is one that the host, the runner or the machine's programs read for themselves, such as PATH.",
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]*$",
+      "examples": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN", "PACKAGES_WRITE_TOKEN"]
     },
     "step": {
       "title": "A step",
@@ -316,7 +289,7 @@
     },
     "shown_text": {
       "title": "A display name",
-      "description": "One line of printable characters that is not blank. No ${{ in the name of a job that a workflow is written for.",
+      "description": "One line of printable characters that is not blank.",
       "type": "string",
       "pattern": "\\S",
       "examples": ["Unit Tests"]
@@ -344,7 +317,7 @@
       "title": "A runner label",
       "type": "string",
       "pattern": "^[A-Za-z0-9._-]+$",
-      "examples": ["ubuntu-latest"]
+      "examples": ["linux"]
     }
   }
 }

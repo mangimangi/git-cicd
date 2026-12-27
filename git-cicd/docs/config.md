@@ -32,8 +32,12 @@ allowed values and meaning, a [job's](../templates/config.schema#/$defs/job) amo
 [documentation site](https://github.com/mangimangi/git-cicd/tree/docs) shows it as tables, on git-cicd's page.
 
 What a schema does not say is on these pages: [when a job runs](when-a-job-runs.md),
-[taking jobs from a file](include.md), [inputs](inputs.md), [secrets and permissions](secrets-and-permissions.md),
+[taking jobs from a file](include.md), [inputs](inputs.md), [secrets](secrets.md),
 [runner jobs](workflows.md#runner-jobs), [who may start a job](start.md#who-may-start-one).
+
+**Limits of this runner.** What the runner in use cannot write, though the schema allows it, is `validate`'s to refuse and
+the runner adapter's to say: `git-cicd docs` prints it as `git-cicd-runner-limits.md`, also a page of the documentation
+site.
 
 ## Files that need no job
 
