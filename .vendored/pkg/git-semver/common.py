@@ -47,6 +47,18 @@ def is_count(value):
         and value >= 0
 
 
+# The name of a vendor and of a package: a directory, the start of a file's
+# name and of a tag, and a word of a command line, so safe as each.
+_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+NAME_RULE = ("letters, digits, '.', '_', '-', starting with a letter or "
+             "digit")
+
+
+def is_name(value):
+    """Whether a value may name a vendor or a package (NAME_RULE)."""
+    return isinstance(value, str) and _NAME_RE.fullmatch(value) is not None
+
+
 def norm(path):
     return os.path.normpath(path).replace(os.sep, "/")
 
@@ -125,6 +137,11 @@ def parse_version(text):
     not part of it: who reads a tag takes it off."""
     match = _VERSION_RE.fullmatch(text or "")
     return tuple(map(int, match.groups())) if match else None
+
+
+def format_version(version):
+    """The text X.Y.Z of a version's three numbers."""
+    return ".".join(map(str, version))
 
 
 # ── Documents ───────────────────────────────────────────────────────────────

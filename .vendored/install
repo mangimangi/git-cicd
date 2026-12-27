@@ -148,7 +148,6 @@ def load_common(copy, source):
 
 common = load_common("pkg/git-vendored/common.py", "../../shared/common.py")
 matches_any = common.matches_any
-basic = common.basic
 token_forms = common.token_forms
 redact = common.redact
 parse_version = common.parse_version
@@ -484,11 +483,6 @@ def vendor_git_url(repo):
     return repo
 
 
-# A package's name: a tag prefix (<name>/vX.Y.Z), a directory
-# (<name>/install.json) and a vendor name, so safe in all three.
-PACKAGE_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
-
-
 class AddressError(ValueError):
     """An address whose package part is not a valid package name."""
 
@@ -505,7 +499,7 @@ def parse_address(text):
     `/` at all) is never read as one. The single place an address is split:
     a registry stores the two parts as `repo` and `package`. Raises
     AddressError when the part after that colon is not a package name
-    (`[A-Za-z0-9][A-Za-z0-9._-]*`).
+    (common.NAME_RULE).
     """
     slash = text.rfind("/")
     if slash < 0:
@@ -514,11 +508,10 @@ def parse_address(text):
     if colon < 0:
         return text, None
     repo, package = text[:colon], text[colon + 1:]
-    if not PACKAGE_NAME_RE.fullmatch(package):
+    if not common.is_name(package):
         raise AddressError(
             f"{package!r} after the ':' of {text!r} is not a package name "
-            "(letters, digits, '.', '_', '-', starting with a letter or "
-            "digit)")
+            f"({common.NAME_RULE})")
     return repo, package
 
 
@@ -539,6 +532,25 @@ def vendor_name_for(repo, package=None):
     name = repo.rstrip("/").split("/")[-1].split(":")[-1]
     if name.endswith(".git"):
         name = name[:-4]
+    return name
+
+
+def new_vendor_name(name, repo, package=None):
+    """The name a vendor is added under: `name` (--name, which `run` has
+    checked), else its address's (vendor_name_for)."""
+    return name or checked_name(vendor_name_for(repo, package),
+                                f"the name in {format_address(repo, package)}",
+                                "give another with --name")
+
+
+def checked_name(name, where, instead=""):
+    """`name`, when it may name a vendor: its files are in the directory
+    .vendored/pkg/<name>/ and in files that begin with it. UsageError when
+    not, with where it is from and what to do `instead`."""
+    if not common.is_name(name):
+        raise UsageError(f"{where}: {name!r} is not a vendor name "
+                         f"({common.NAME_RULE})"
+                         + (f"; {instead}" if instead else ""))
     return name
 
 
@@ -751,67 +763,37 @@ def get_auth_token(vendor_config=None, private=False, required=True):
 #
 # Every read of a source: the token in the environment only, never in argv.
 
-def _auth_header(token, address):
-    """The HTTP header git sends the host of `address` for `token`, or None
-    for an address without a host, which takes none."""
-    host = host_adapter(address)
-    return host and \
-        f"Authorization: Basic {basic(host['credentials'](token))}"
+def git_env(token, url, address=None):
+    """The environment of one git command that asks `url`, with `token` as the
+    host of `address` (by default `url` itself) takes it, or without one ("").
 
-
-def _auth_env(env, url, header=None):
-    """Add an http extra header for `url` to `env` through GIT_CONFIG_*.
-
-    `http.extraHeader` is multi-valued and git sends every value that
-    applies, so a header inherited from the working repository's local
-    config (a CI checkout leaves one for its host there) or from the
-    caller's GIT_CONFIG_* would be sent next to, or instead of, the
-    installer's own. An empty value resets the list: it is added first,
-    under the exact URL (the most specific match there is, and read after
-    every config file), then `header` when given. The caller's
-    GIT_CONFIG_PARAMETERS (the `-c` of a parent git) is read after
-    GIT_CONFIG_COUNT and would come after the reset, so it is dropped.
-    The header never goes in argv, a URL or a config file.
+    With a token git sends that alone, and no credential helper is asked
+    (common.token_git_env). Without one, and for an address without a host,
+    which takes none, git's own credentials answer. Either way no header it
+    would inherit is sent: http.extraHeader is multi-valued and git sends each
+    that applies, such as the one a CI checkout leaves in the repository's
+    config. An empty value under the exact URL, read after every config file,
+    drops them; GIT_CONFIG_PARAMETERS (the `-c` of a parent git) is read after
+    that one, so it is dropped here.
     """
+    key = f"http.{url}.extraHeader"
+    host = host_adapter(address or url) if token else None
+    if host:
+        return common.token_git_env(key, host["credentials"](token))
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
     env.pop("GIT_CONFIG_PARAMETERS", None)
-    # Appended after any GIT_CONFIG_* entries already in the environment.
-    try:
-        n = int(env.get("GIT_CONFIG_COUNT", "0"))
-    except ValueError:
-        n = 0
-    key = f"http.{url}.extraHeader" if url else "http.extraHeader"
-    values = [""] + ([header] if header else [])
-    for i, value in enumerate(values):
-        env[f"GIT_CONFIG_KEY_{n + i}"] = key
-        env[f"GIT_CONFIG_VALUE_{n + i}"] = value
-    env["GIT_CONFIG_COUNT"] = str(n + len(values))
-    return env
+    return common.git_config_env(env, [(key, "")])
 
 
 # URLs whose read with the token's Authorization header failed and worked
 # without it (git's own credentials): read without the header for the rest
-# of the run (_git_env).
+# of the run (_read_env).
 _HEADER_REFUSED = set()
 
 
-def _git_env(token, url=None):
-    """Environment that hands `token` to git for one command only.
-
-    The token goes in as an http.extraHeader through GIT_CONFIG_COUNT /
-    GIT_CONFIG_KEY_<n> / GIT_CONFIG_VALUE_<n>: never in argv or a URL, never
-    written to a git config file. With `url`, the header is scoped to that
-    URL (`http.<url>.extraHeader`), so it is sent to the vendor's host and
-    nowhere else. Every header that would otherwise apply is reset first
-    (see _auth_env), so git sends exactly the installer's one header, or
-    none and reads anonymously when there is no token.
-    GIT_TERMINAL_PROMPT=0 makes a missing credential fail instead of hang.
-    """
-    env = os.environ.copy()
-    env["GIT_TERMINAL_PROMPT"] = "0"
-    header = None
-    if token and url not in _HEADER_REFUSED:
-        header = _auth_header(token, url)
-    return _auth_env(env, url, header)
+def _read_env(token, url):
+    """git_env for a read of `url`: without the token where it was refused."""
+    return git_env("" if url in _HEADER_REFUSED else token, url)
 
 
 def read_git(url, token, run):
@@ -819,10 +801,11 @@ def read_git(url, token, run):
 
     `run` runs the read's git command(s) with the environment it is given
     and returns the CompletedProcess. First with the token's header
-    (_git_env). When that fails and there was a header, the same read
-    is tried once more without one: every inherited header still reset,
-    GIT_TERMINAL_PROMPT=0 kept, so git's own credentials (a credential
-    helper, a proxy) answer, as a plain `git ls-remote` would. Where a
+    (git_env), when no credential helper is asked. When that fails and there
+    was a header, the same read is tried once more without one: every
+    inherited header still reset, GIT_TERMINAL_PROMPT=0 kept, so git's own
+    credentials (a credential helper, a proxy) answer, as a plain
+    `git ls-remote` would. Where a
     proxy supplies the credential and refuses any other (the token
     variables holding a placeholder), only that read works. When it
     does, `url` is read that way for the rest of the run, said once
@@ -830,10 +813,10 @@ def read_git(url, token, run):
     result is returned, so the caller reports git's message to it. Without
     a token there is one read.
     """
-    result = run(_git_env(token, url))
+    result = run(_read_env(token, url))
     if result.returncode == 0 or not token or url in _HEADER_REFUSED:
         return result
-    retry = run(_git_env(None, url))
+    retry = run(git_env("", url))
     if retry.returncode != 0:
         return result
     _HEADER_REFUSED.add(url)
@@ -1033,11 +1016,11 @@ def read_labels(url, token):
         return _LABELS_READ[url], None
     scratch = tempfile.mkdtemp(prefix="gv-labels-")
     try:
-        common.git("init", "-q", scratch, env=_git_env(token, url))
+        common.git("init", "-q", scratch, env=_read_env(token, url))
         fetched = read_git(url, token, lambda env: common.git(
             "-C", scratch, "fetch", "--depth", "1", "--quiet", url, "HEAD",
             env=env))
-        env = _git_env(token, url)
+        env = _read_env(token, url)
         if fetched.returncode != 0:
             head = read_git(url, token, lambda env: common.git(
                 "ls-remote", url, "HEAD", env=env))
@@ -1631,7 +1614,7 @@ def registered_vendor_for_repo(repo, vendors, name=None, package=None):
                 print(f"Use .vendored/install {vname} to update it.")
                 sys.exit(1)
             return vname
-    key = name or vendor_name_for(repo, package)
+    key = new_vendor_name(name, repo, package)
     if key in vendors:
         other = format_address(vendors[key].get("repo", "(no repo recorded)"),
                                vendors[key].get("package"))
@@ -1655,7 +1638,7 @@ def _run_vendors(args, vendors, registered_name):
         vendor_config = {"repo": repo, "private": bool(args.private)}
         if package:
             vendor_config["package"] = package
-        return [(args.name or vendor_name_for(repo, package), vendor_config)]
+        return [(new_vendor_name(args.name, repo, package), vendor_config)]
     if target in vendors:
         return [(target, vendors[target])]
     return []
@@ -1873,7 +1856,7 @@ def package_names(tags):
     names = set()
     for tag in tags:
         name, sep, rest = tag.partition("/")
-        if (sep and PACKAGE_NAME_RE.fullmatch(name)
+        if (sep and common.is_name(name)
                 and version_tags({rest: ""}) != {}):
             names.add(name)
     return sorted(names)
@@ -2499,7 +2482,7 @@ def install_new_vendor(repo, version, token, name=None, private=False,
     `package` names a package of `repo` (owner/repo:package); None is the
     repository's root vendor.
     """
-    name = name or vendor_name_for(repo, package)
+    name = new_vendor_name(name, repo, package)
     # A root vendor's messages name its repo; a package's name the vendor
     # (one repo has several).
     resolved = resolve_version(name if package else repo, repo, version,
@@ -2897,16 +2880,17 @@ def push_branch(branch, token=None):
     (.vendored/remove --pr pushes only a branch origin does not have.)
 
     With a token (the write token), it is passed as an http.extraHeader for
-    origin's push URL through GIT_CONFIG_* (see _auth_env): never in argv,
+    origin's push URL through GIT_CONFIG_* (git_env): never in argv,
     never printed, never written to .git/config. A CI checkout may keep the
     header of the run's own token in the local config, so the headers are
-    reset first and git sends the token's header alone. Without a token, git
-    pushes with what the checkout configured.
+    reset first and git sends the token's header alone; one the host refuses
+    fails the push, and no credential helper is asked, since a push as anyone
+    else may start no checks. Without a token, git pushes with what the
+    checkout configured.
     """
     env, url = None, _push_url() if token else ""
     if url:     # without one no header could be kept to its host
-        env = _auth_env(os.environ.copy(), url,
-                        _auth_header(token, origin_address()))
+        env = git_env(token, url, origin_address())
     return subprocess.run(
         ["git", "push", "--force-with-lease", "-u", "origin", branch],
         capture_output=True, text=True, env=env,
@@ -2987,7 +2971,7 @@ def create_pull_request(results, base, skipped=None, regen_failure=None):
     host = request_host()
     words = host["request_words"]()
     pat = write_token()
-    pr_token = pat or host["tokens"]()[0]
+    pr_token = pat or next(filter(None, host["tokens"]()), "")
 
     # Who commits: the repository's own identity when git has one configured,
     # as .vendored/remove --pr; in a CI checkout, which has none, the host's.
@@ -3081,10 +3065,12 @@ def create_pull_request(results, base, skipped=None, regen_failure=None):
         body += NO_CHECKS_NOTE
     body = hide(body, pr_token)
 
-    pr_url, why = host["open_request"](title, body, branch, base, pr_token)
+    pr_url, why = host["open_request"](origin_address(), title, body, branch,
+                                    base, pr_token)
     if pr_url is None and why is None:
         print(f"PR already exists for {branch}")
-        why = host["update_request"](branch, title, body, pr_token)
+        why = host["update_request"](origin_address(), branch, title, body,
+                                     pr_token)
         if why is not None:
             print(f"Failed to update the PR for {branch}: "
                   f"{hide(why, pr_token).strip()}")
@@ -3332,7 +3318,11 @@ def check_steps(repo, package, version, check):
             check("install.json exists", f"no {path}")
             return
         check("install.json exists", held=path)
-        vendor = vendor_name_for(repo, package)
+        try:
+            vendor = new_vendor_name(None, repo, package)
+        except UsageError as e:
+            check("Its name can be a vendor's", str(e))
+            return
         shipped, errors = read_install_json(checkout, package, vendor)
         if not check("install.json matches its schema", *errors):
             return
@@ -3418,6 +3408,8 @@ def run(args):
         list_vendors()
         return
 
+    if args.name:
+        checked_name(args.name, "--name")
     raw_target = args.target
     args.target = args.target.strip()
     target_error = validate_target(args.target)
@@ -3436,6 +3428,11 @@ def run(args):
         base = starting_branch()
 
     vendors = registered_vendors()
+    for name, registry in vendors.items():
+        file = f"{MANIFESTS_DIR}/{name}.registry"
+        checked_name(name, file, f"remove it (.vendored/remove "
+                     f"{shlex.quote(name)}) and add it again with --name")
+        checked_name(registry.get("package") or name, f"{file}: package")
 
     registered_name = None
     repo, package = parse_address(args.target)
