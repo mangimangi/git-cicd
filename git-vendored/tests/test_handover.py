@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import copy_git_vendored, install_common, install_json, REPO_ROOT, labels_file, printed, released_commit
+from conftest import copy_git_vendored, install_common, install_json, labels_file, printed
 
 ROOT = Path(__file__).resolve().parent.parent
 INSTALL = ROOT / "templates" / "install"
@@ -68,8 +68,6 @@ def adopter(tmp_path, monkeypatch):
     monkeypatch.setattr(inst, "__file__", str(path / ".vendored" / "install"))
     monkeypatch.setenv("HANDOVER_TEST_LOG", str(tmp_path / "handover.json"))
     monkeypatch.delenv(inst.HANDOVER_ENV, raising=False)
-    monkeypatch.delenv("VENDORED_VENDOR", raising=False)
-    monkeypatch.delenv("VENDORED_VERSION", raising=False)
     return path
 
 
@@ -320,10 +318,7 @@ class TestFailure:
 # ── pieces ────────────────────────────────────────────────────────────────
 
 class TestPieces:
-    def test_parse(self, monkeypatch):
-        monkeypatch.delenv("VENDORED_VENDOR", raising=False)
-        monkeypatch.delenv("VENDORED_VERSION", raising=False)
-
+    def test_parse(self):
         def parsed(*argv):
             args, unknown = inst.parse_command_line(list(argv))
             return (args.target, args.version, args.force,
@@ -391,15 +386,6 @@ class TestPieces:
         else:
             with pytest.raises(inst.VendorUnreadable):
                 inst.get_auth_token(registry)
-
-    def test_old_name_vendor_pat_is_ignored(self, monkeypatch, capsys):
-        # VENDOR_PAT is retired (gcd-56ee.3): never read, nothing said.
-        monkeypatch.setenv("VENDOR_PAT", "vp")
-        assert inst.get_auth_token(private=True, required=False) == ""
-        monkeypatch.setenv("GITHUB_TOKEN", "gt")
-        assert inst.get_auth_token(private=True, required=False) == "gt"
-        assert inst.get_auth_token() == "gt"
-        assert capsys.readouterr().err == ""
 
     def test_private_registry_reads_with_read_token(self, gv, adopter,
                                                     monkeypatch):
@@ -552,71 +538,22 @@ class TestBrokenInstalledInstaller:
 
 # ── the protocol, between releases ────────────────────────────────────────
 
-# The release before this source; its own installer is read from this
-# repository's history.
-PREVIOUS = "0.15.0"
-
-
-def released_package(version, dest):
-    """git-vendored's package as released at `version`, below `dest`."""
-    commit = released_commit(version)
-    assert commit, (f"git-vendored's release {version} is not in this "
-                    "repository's history (a shallow checkout?)")
-    archive = subprocess.run(
-        ["git", "-C", str(REPO_ROOT), "archive", commit, "git-vendored"],
-        capture_output=True, check=True)
-    subprocess.run(["tar", "-x", "-C", str(dest)], input=archive.stdout,
-                   check=True)
-
-
 class TestBetweenReleases:
-    """Each side run as a program, as a repository runs it."""
+    """Each side run as a program, as a repository runs it. A release that
+    hands over to this source: ci/tests/test_install_and_update.py."""
 
     def _installed(self, tmp_path, monkeypatch, source, version):
-        """A repository with git-vendored `version` of `source` installed as
-        that version's README says."""
-        for name in (inst.HANDOVER_ENV, "VENDORED_OVERRIDES",
-                     "VENDORED_VENDOR", "VENDORED_VERSION"):
+        """A repository with git-vendored `version` of `source` installed."""
+        for name in (inst.HANDOVER_ENV, "VENDORED_OVERRIDES"):
             monkeypatch.delenv(name, raising=False)
         path = tmp_path / "repository"
         path.mkdir()
         subprocess.run(["git", "init", "-q", str(path)], check=True)
-        package = source.path / "git-vendored"
-        if version == PREVIOUS:  # the last with a script
-            command = ["bash", str(package / "install.sh"), version,
-                       source.url]
-        else:
-            command = [sys.executable, str(package / "templates/install"),
-                       f"{source.url}:git-vendored", "--version", version]
-        subprocess.run(command, cwd=path, check=True, capture_output=True,
-                       env=dict(os.environ, VENDOR_CHECKOUT=str(source.path)))
+        subprocess.run(
+            [sys.executable, str(source.path / "git-vendored/templates/install"),
+             f"{source.url}:git-vendored", "--version", version],
+            cwd=path, check=True, capture_output=True)
         return path
-
-    def test_the_previous_release_hands_over_to_this_source(
-            self, vendor_repo, tmp_path, monkeypatch):
-        source = vendor_repo("source")
-        released_package(PREVIOUS, source.path)
-        source.commit(PREVIOUS)
-        source.tag(f"git-vendored/v{PREVIOUS}")
-        path = self._installed(tmp_path, monkeypatch, source, PREVIOUS)
-        installed = (path / ".vendored/install").read_bytes()
-        assert installed != INSTALL.read_bytes()
-
-        copy_git_vendored(source.path / "git-vendored")
-        source.commit("this source")
-        source.tag("git-vendored/v99.0.0")
-
-        result = run_program(".vendored/install", ["all"], path)
-        out = result.stdout + result.stderr
-        assert result.returncode == 0, out
-        assert (f"git-vendored {PREVIOUS} -> 99.0.0: handing the update over "
-                "to git-vendored git-vendored/v99.0.0") in out
-        manifests = path / ".vendored/manifests"
-        assert (manifests / "git-vendored.version").read_text() == "99.0.0\n"
-        assert (path / ".vendored/install").read_bytes() == \
-            INSTALL.read_bytes()
-        again = run_program(".vendored/install", ["all"], path)
-        assert again.returncode == 0 and "handing" not in again.stdout
 
     def test_this_source_hands_over_to_a_later_release(
             self, vendor_repo, tmp_path, monkeypatch):

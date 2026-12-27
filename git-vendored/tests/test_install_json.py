@@ -132,7 +132,7 @@ def test_files_config_and_registry(vendor_repo, adopter, monkeypatch):
     assert not Path(f"{MANIFESTS}/tool.schema").exists()
     assert inst.read_registry("tool") == {
         "repo": repo.url, "install_branch": "chore/get-tool",
-        "allowed": ["docs/*.md"]}
+        "allowed": ["docs/*.md"], "generates": None}
     assert Path(f"{MANIFESTS}/tool.version").read_text() == "1.0.0\n"
     assert Path(f"{MANIFESTS}/tool.commit").read_text().strip() == \
         repo.rev("v1.0.0")
@@ -163,7 +163,7 @@ def test_an_update_keeps_what_is_the_repositorys(vendor_repo, adopter,
     # the vendor's fields are the new version's, by default the format's
     assert inst.read_registry("tool") == {
         "repo": repo.url, "install_branch": "chore/install-tool",
-        "allowed": [".vendored/configs/tool.json"],
+        "allowed": [".vendored/configs/tool.json"], "generates": None,
         "automerge": False, "private": True}
     # what it no longer ships is gone, with the directory and an old copy of
     # the schema
@@ -277,7 +277,7 @@ def test_registry_protected_is_ignored(vendor_repo, adopter, monkeypatch,
     assert inst.read_manifest_version("tool") == "1.0.0"
     assert inst.read_registry("tool") == {
         "repo": repo.url, "install_branch": "chore/install-tool",
-        "allowed": ["docs/*.md"]}
+        "allowed": ["docs/*.md"], "generates": None}
     out = printed(capsys)
     assert "protected" not in out and "warning" not in out.lower()
 
@@ -466,9 +466,10 @@ def test_what_it_generates_is_installed_with_it(vendor_repo, adopter,
                                                 monkeypatch, capsys):
     """It finds the vendor's new files, the repository's own, the list git
     has of them and origin's name; its arguments reach no shell."""
-    (adopter / "out").mkdir()
-    (adopter / "out/stale.txt").write_text("stale\n")
     repo = vendor_repo("tool")
+    generator(repo, "0.9.0", "mkdir out; echo stale > out/stale.txt")
+    main(monkeypatch, repo.url)
+    assert Path("out/stale.txt").read_text() == "stale\n"
     generator(repo, "1.0.0", f"""set -e
 cat {PKG}/tool.sh untracked link > out/a.txt
 printf '%s\\n' "$@" "$(basename "$PWD")" "$(git ls-files | xargs)" \\
@@ -478,7 +479,7 @@ rm out/stale.txt
 touch README
 echo made two
 """)
-    main(monkeypatch, repo.url)
+    main(monkeypatch, "tool")
     assert Path("out/a.txt").read_text() == \
         "echo 1.0.0\nmine\na repository\n"
     assert Path("out/b.txt").read_text().splitlines() == [
@@ -601,6 +602,120 @@ def test_no_copy_is_left_behind(vendor_repo, adopter, monkeypatch, tmp_path):
     assert list(scratch.iterdir()) == []
 
 
+# ── A file of the repository is not the vendor's ──────────────────────────
+
+ANY = {"allowed": ["**"]}
+REPLACES = "it would replace files of the repository that it did not install: "
+
+
+@pytest.mark.parametrize("name", ["README", "link", "untracked", "ignored"])
+def test_a_copied_file_that_is_there(vendor_repo, adopter, monkeypatch, capsys,
+                                     name):
+    """Whatever `allowed` says; at a first install and at an update."""
+    repo = vendor_repo("tool")
+    release(repo, "1.0.0", install_json(
+        ("tool.sh", f"{PKG}/tool.sh"), ("tool.sh", name), registry=ANY))
+    out = refused(monkeypatch, capsys, adopter, repo.url)
+    assert f"{REPLACES}{name}. Remove them" in out
+    release(repo, "0.9.0", install_json(registry=ANY))
+    main(monkeypatch, repo.url, "--version", "0.9.0")
+    assert f"{REPLACES}{name}. " in refused(monkeypatch, capsys, adopter,
+                                            "tool")
+
+
+def test_a_workflow_written_by_hand_and_a_new_one(vendor_repo, adopter,
+                                                  monkeypatch, capsys):
+    """The same content is no reason either: the file would be protected, and
+    removed with the vendor. Without the file it is installed, and an update
+    replaces what the install before it wrote."""
+    workflow = ".github/workflows/tool.yml"
+    shipped = install_json(("tool.sh", "{workflows}tool.yml"),
+                           registry={"allowed": ["{workflows}*"]})
+    repo = vendor_repo("tool")
+    release(repo, "1.0.0", shipped)
+    Path(workflow).parent.mkdir(parents=True)
+    Path(workflow).write_text("echo 1.0.0\n")
+    out = refused(monkeypatch, capsys, adopter, repo.url)
+    assert f"{REPLACES}{workflow}. " in out
+
+    Path(workflow).unlink()
+    main(monkeypatch, repo.url)
+    assert inst.read_manifest("tool") == [workflow]
+    release(repo, "1.1.0", shipped)
+    main(monkeypatch, "tool")
+    assert Path(workflow).read_text() == "echo 1.1.0\n"
+
+
+@pytest.mark.parametrize("body", ["echo x > out/a.txt", "rm out/a.txt"])
+def test_a_generated_file_that_is_there(vendor_repo, adopter, monkeypatch,
+                                        capsys, body):
+    """One that the command leaves as it is stops nothing. Once the vendor is
+    installed its `paths` are its own."""
+    Path("out").mkdir()
+    Path("out/a.txt").write_text("ours\n")
+    repo = vendor_repo("tool")
+    generator(repo, "1.0.0", body)
+    assert f"{REPLACES}out/a.txt. " in refused(monkeypatch, capsys, adopter,
+                                               repo.url)
+    generator(repo, "1.1.0", "echo b > out/b.txt")
+    main(monkeypatch, repo.url)
+    assert Path("out/a.txt").read_text() == "ours\n"
+    generator(repo, "1.2.0", "echo c > out/b.txt")
+    main(monkeypatch, "tool")
+    assert Path("out/b.txt").read_text() == "c\n"
+
+
+def test_an_update_that_begins_to_generate_a_file_that_is_there(
+        vendor_repo, adopter, monkeypatch, capsys):
+    """The version before could write it by `allowed`, and did not."""
+    repo = vendor_repo("tool")
+    release(repo, "1.0.0", install_json(registry=ANY))
+    main(monkeypatch, repo.url)
+    generator(repo, "1.1.0", "echo x > README", paths=["**"], allowed=["**"])
+    assert f"{REPLACES}README. " in refused(monkeypatch, capsys, adopter,
+                                            "tool")
+
+
+# ── {workflows} ───────────────────────────────────────────────────────────
+
+SHIPS_WORKFLOWS = json.loads(install_json(
+    ("tool.sh", "{workflows}{vendor}.yml"), ("tool.sh", f"{PKG}/tool.sh", True),
+    registry={"allowed": ["docs/*", "{workflows}{vendor}*"]},
+    generates={"paths": ["{workflows}{vendor}-*.yml"],
+               "command": [f"{PKG}/tool.sh", "generate"]}))
+
+
+@pytest.mark.parametrize("directories", [["ci/"], ["ci/", ".other/flows/"]])
+def test_workflows_is_each_runners_directory(tmp_path, monkeypatch,
+                                             directories):
+    monkeypatch.setattr(inst, "workflows_dirs", lambda: directories)
+    (tmp_path / "install.json").write_text(json.dumps(SHIPS_WORKFLOWS))
+    shipped, errors = inst.read_install_json(tmp_path, None, "tool")
+    assert errors == []
+    assert [f["to"] for f in shipped["files"]] == [
+        *(f"{d}tool.yml" for d in directories), f"{PKG}/tool.sh"]
+    assert shipped["registry"]["allowed"] == [
+        "docs/*", *(f"{d}tool*" for d in directories)]
+    assert shipped["generates"] == {
+        "paths": [f"{d}tool-*.yml" for d in directories],
+        "command": [f"{PKG}/tool.sh", "generate"]}
+
+
+def test_workflows_without_a_runner_is_refused(vendor_repo, adopter,
+                                               monkeypatch, capsys, tmp_path):
+    """Only a vendor that uses it."""
+    monkeypatch.setattr(inst.RUNNERS, "directory", str(tmp_path / "none"))
+    monkeypatch.setattr(inst.RUNNERS, "modules", {})
+    repo = vendor_repo("tool")
+    release(repo, "1.0.0", json.dumps(SHIPS_WORKFLOWS))
+    out = refused(monkeypatch, capsys, adopter, repo.url)
+    assert "install.json: {workflows} is the directory a runner keeps" in out
+    assert "git-vendored has no adapter of a runner here" in out
+    release(repo, "1.1.0", install_json())
+    main(monkeypatch, repo.url)
+    assert inst.read_manifest_version("tool") == "1.1.0"
+
+
 # ── The schema and the installer agree ────────────────────────────────────
 
 PLACES = schema_cases.places(SCHEMA)
@@ -663,29 +778,27 @@ def test_a_declared_default_is_the_installers(tmp_path, key):
     default = SCHEMA["$defs"]["registry"]["properties"][key]["default"]
     (tmp_path / "install.json").write_text(install_json())
     shipped, _ = inst.read_install_json(tmp_path, None, "tool")
-    assert shipped["registry"][key] == inst._named(default, "tool")
+    assert shipped["registry"][key] == inst._named(default, "tool", [""])
 
 
 def test_a_vendor_that_is_current_is_left_as_an_install_would(
         vendor_repo, adopter, monkeypatch, capsys):
-    """The copy of the schema that an install up to 0.19 made goes, also one
-    the manifest does not list (up to 0.8), and a listed file that is gone is
-    listed no longer."""
+    """The copy of the schema that git-vendored 0.12.2 made goes, and a listed
+    file that is gone is listed no longer."""
     repo = vendor_repo("tool")
     release(repo, "1.0.0", install_json())
     main(monkeypatch, repo.url)
     listed, schema = inst.read_manifest("tool"), f"{MANIFESTS}/tool.schema"
-    for more in ([schema, "gone.yml"], []):
-        Path(schema).write_text("{}")
-        inst.write_manifest("tool", [*listed, *more])
-        capsys.readouterr()
-        main(monkeypatch, "tool")
-        out = capsys.readouterr().out
-        assert f"tool: removed {schema} (no longer used)\n" in out
-        assert (f"tool: dropped from {MANIFESTS}/tool.files (not there): "
-                f"{schema}, gone.yml\n" in out) == bool(more)
-        assert not Path(schema).exists()
-        assert inst.read_manifest("tool") == listed
+    Path(schema).write_text("{}")
+    inst.write_manifest("tool", [*listed, "gone.yml"])
+    capsys.readouterr()
+    main(monkeypatch, "tool")
+    out = capsys.readouterr().out
+    assert f"tool: removed {schema} (no longer used)\n" in out
+    assert (f"tool: dropped from {MANIFESTS}/tool.files (not there): gone.yml\n"
+            in out)
+    assert not Path(schema).exists()
+    assert inst.read_manifest("tool") == listed
     main(monkeypatch, "tool")
     out = capsys.readouterr().out
     assert "removed" not in out and "dropped" not in out

@@ -10,8 +10,8 @@ Either commits the removal on `chore/remove-my-tool`, pushes it, opens the pull 
 merges it: auto-merge is never requested.
 
 It deletes the files the vendor's manifest lists, its files under `.vendored/manifests/` and its config. A file another
-vendor lists stays. With git-cicd installed the workflows are regenerated too; if that fails, because the config still
-takes the vendor's jobs, the pull request says so and the command fails.
+vendor lists stays. What the other vendors generate, such as git-cicd its workflows, is written again; if that
+fails, because git-cicd's config still takes the vendor's jobs, the pull request says so and the command fails.
 
 `--pr` refuses, with nothing changed, when:
 

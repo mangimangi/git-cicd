@@ -58,8 +58,7 @@ def adopter(tmp_path, monkeypatch):
     (path / ".vendored").mkdir(parents=True)
     subprocess.run(["git", "init", "-q", str(path)], check=True)
     monkeypatch.chdir(path)
-    for name in ("VENDORED_OVERRIDES", "VENDORED_VERSION",
-                 "VENDORED_VENDOR", "GITHUB_OUTPUT"):
+    for name in ("VENDORED_OVERRIDES", "GITHUB_OUTPUT"):
         monkeypatch.delenv(name, raising=False)
     return path
 
@@ -211,9 +210,7 @@ def consumer(vendor_repo, tmp_path, monkeypatch):
     """A repository with git-vendored 0.7.0 installed (this commit's code)
     whose registry names a git-vendored whose newest release is 0.4.1."""
     monkeypatch.delenv("GIT_VENDORED_HANDOVER", raising=False)
-    for name in ("VENDORED_OVERRIDES", "VENDORED_VERSION",
-                 "VENDORED_VENDOR"):
-        monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv("VENDORED_OVERRIDES", raising=False)
     gv = git_vendored_release(vendor_repo, "0.4.1")
     path = tmp_path / "consumer"
     manifests = path / ".vendored" / "manifests"
@@ -266,9 +263,7 @@ class TestHandoverInProcess:
     def gv(self, vendor_repo, tmp_path, monkeypatch):
         import test_handover as th
         monkeypatch.delenv("GIT_VENDORED_HANDOVER", raising=False)
-        for name in ("VENDORED_OVERRIDES", "VENDORED_VERSION",
-                     "VENDORED_VENDOR"):
-            monkeypatch.delenv(name, raising=False)
+        monkeypatch.delenv("VENDORED_OVERRIDES", raising=False)
         path = tmp_path / "adopter"
         (path / ".vendored" / "manifests").mkdir(parents=True)
         (path / ".vendored" / "install").write_text("# installed\n")

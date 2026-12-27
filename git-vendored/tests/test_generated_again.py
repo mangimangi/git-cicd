@@ -1,17 +1,16 @@
-"""An install, update or removal regenerates git-cicd's workflows (gv-5bd7).
+"""What installed vendors generate is written again when another vendor changed.
 
-When git-cicd is installed (`.vendored/pkg/git-cicd/git-cicd` and
-`.vendored/configs/git-cicd.json`), `.vendored/install` and
-`.vendored/remove` run `git-cicd generate` from the repository's root after
-the run's installs or the removal, before the commit `--pr` makes, and that
-commit carries what it wrote or removed. Without git-cicd nothing is run and
-nothing is said. A failing generate is printed, the pull request is still
-opened with a section saying why, and the run exits non-zero.
+After the installs or updates of a run, or a removal, `.vendored/install` and
+`.vendored/remove` run the `generates` command of each installed vendor that
+declares one, before the commit `--pr` makes, and that commit carries what it
+wrote or removed. Without such a vendor nothing is run and nothing is said. A
+failing command is printed, the pull request is still opened with a section
+saying why, and the run exits non-zero.
 
-Each test builds its own scratch repository with a fake git-cicd program
-that records its arguments and working directory and writes, removes or
-fails as the test says. Vendors are local repositories (file:// URLs), git
-is real; `gh` is replaced at the boundary the other tests replace.
+Each test builds its own scratch repository with a stand-in named git-cicd that
+records its arguments and working directory and writes, removes or fails as the
+test says. Vendors are local repositories (file:// URLs), git is real; `gh` is
+replaced at the boundary the other tests replace.
 """
 
 import importlib.machinery
@@ -20,12 +19,13 @@ import json
 import os
 import subprocess
 import sys
+import types
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 
-from conftest import install_json, printed  # noqa: E402
+from conftest import install_json, printed
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -84,8 +84,7 @@ def git(*args):
 @pytest.fixture(autouse=True)
 def _fresh_run(monkeypatch, tmp_path):
     inst._LABELS_READ.clear()
-    for name in (inst.HANDOVER_ENV, "VENDORED_PRIVATE", "VENDORED_VENDOR",
-                 "VENDORED_VERSION", "GITHUB_HEAD_REF", "CICD_SOURCE_BRANCH"):
+    for name in (inst.HANDOVER_ENV, "GITHUB_HEAD_REF", "CICD_SOURCE_BRANCH"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
     mode("write")
@@ -100,16 +99,27 @@ def adopter(tmp_path, monkeypatch, vendor_repo):
     return path
 
 
-def with_git_cicd(adopter, config=True):
-    """The fake program (and, when `config`, git-cicd's config) in place."""
-    program = adopter / inst.GIT_CICD_PROGRAM
-    program.parent.mkdir(parents=True, exist_ok=True)
-    program.write_text(FAKE_CICD)
-    program.chmod(0o755)
-    if config:
-        (adopter / inst.GIT_CICD_CONFIG).parent.mkdir(parents=True,
-                                                     exist_ok=True)
-        (adopter / inst.GIT_CICD_CONFIG).write_text('{"jobs": {}}\n')
+PROGRAM = ".vendored/pkg/git-cicd/git-cicd"
+WORKFLOWS = ".github/workflows/git-cicd-*.yml"
+COMMAND = f"{PROGRAM} generate"
+
+
+def with_git_cicd(adopter):
+    """The stand-in as an install leaves it, at a version of its own."""
+    (adopter / PROGRAM).parent.mkdir(parents=True)
+    (adopter / PROGRAM).write_text(FAKE_CICD)
+    (adopter / PROGRAM).chmod(0o755)
+    (adopter / ".vendored/configs").mkdir(exist_ok=True)
+    (adopter / ".vendored/configs/git-cicd.json").write_text("{}\n")
+    inst.write_manifest("git-cicd", [PROGRAM])
+    (adopter / ".vendored/manifests/git-cicd.version").write_text("1.0.0\n")
+    source = adopter.parent / "cicd-source"
+    git("init", "-q", str(source))
+    git("-C", str(source), "commit", "-q", "--allow-empty", "-m", "one")
+    git("-C", str(source), "tag", "v1.0.0")
+    inst.write_registry("git-cicd", {
+        "repo": source.as_uri(), "allowed": [WORKFLOWS],
+        "generates": {"paths": [WORKFLOWS], "command": [PROGRAM, "generate"]}})
 
 
 def calls(tmp_path):
@@ -129,13 +139,12 @@ def make_vendor(vendor_repo, name, versions=("1.0.0", "1.1.0")):
 
 def make_cicd_vendor(vendor_repo, versions=("1.0.0", "1.1.0")):
     repo = vendor_repo("git-cicd")
-    program = ".vendored/pkg/git-cicd/git-cicd"
-    workflows = ".github/workflows/git-cicd-*.yml"
     repo.write("install.json", install_json(
-        ("git-cicd", program, True),
+        ("git-cicd", PROGRAM, True),
         ("tool.sh", ".vendored/pkg/git-cicd/tool.sh"),
-        registry={"allowed": [workflows]},
-        generates={"paths": [workflows], "command": [program, "generate"]}))
+        registry={"allowed": ["{workflows}git-cicd-*.yml"]},
+        generates={"paths": ["{workflows}git-cicd-*.yml"],
+                   "command": [PROGRAM, "generate"]}))
     repo.write("git-cicd", FAKE_CICD)
     for v in versions:
         repo.write("tool.sh", f"echo git-cicd {v}\n")
@@ -198,7 +207,7 @@ class TestInstall:
         assert calls(tmp_path) == ["adopter|generate"]
         assert (adopter / WORKFLOW).read_text() == "echo tool 1.0.0\n"
         out = capsys.readouterr().out
-        assert f"git-cicd generate: workflows changed: {WORKFLOW}" in out
+        assert f"git-cicd: generated again, files changed: {WORKFLOW}" in out
 
     def test_an_unchanged_workflow_is_said(
             self, vendor_repo, adopter, monkeypatch, tmp_path, capsys):
@@ -207,7 +216,7 @@ class TestInstall:
         repo = make_vendor(vendor_repo, "tool")
         install(monkeypatch, repo.url)
         assert calls(tmp_path) == ["adopter|generate"]
-        assert "git-cicd generate: no workflow changed" in \
+        assert "git-cicd: generated again, no file changed" in \
             capsys.readouterr().out
 
     def test_a_removed_workflow_is_said(
@@ -220,7 +229,7 @@ class TestInstall:
         repo = make_vendor(vendor_repo, "tool")
         install(monkeypatch, repo.url)
         assert not (adopter / OLD_WORKFLOW).exists()
-        assert f"git-cicd generate: workflows changed: {OLD_WORKFLOW}" in \
+        assert f"git-cicd: generated again, files changed: {OLD_WORKFLOW}" in \
             capsys.readouterr().out
 
     def test_an_update_of_several_vendors_runs_it_once_into_the_commit(
@@ -241,7 +250,7 @@ class TestInstall:
             "echo alpha 1.1.0\necho beta 1.1.0\n"
         assert pushed(origin, branch, ".vendored/pkg/beta/tool.sh") == \
             "echo beta 1.1.0\n"
-        assert "Workflows not regenerated" not in body_of(recorded)
+        assert "Files not generated again" not in body_of(recorded)
 
     def test_without_git_cicd_nothing_is_run_or_said(
             self, vendor_repo, adopter, monkeypatch, tmp_path, capsys):
@@ -249,14 +258,6 @@ class TestInstall:
         install(monkeypatch, repo.url)
         assert calls(tmp_path) == []
         assert "git-cicd" not in capsys.readouterr().out
-
-    def test_without_git_cicds_config_nothing_is_run(
-            self, vendor_repo, adopter, monkeypatch, tmp_path, capsys):
-        with_git_cicd(adopter, config=False)
-        repo = make_vendor(vendor_repo, "tool")
-        install(monkeypatch, repo.url)
-        assert calls(tmp_path) == []
-        assert "git-cicd generate" not in capsys.readouterr().out
 
     def test_nothing_changed_nothing_is_run(
             self, vendor_repo, adopter, monkeypatch, tmp_path):
@@ -271,18 +272,14 @@ class TestInstall:
 class TestGitCicdItself:
     def test_git_cicd_installed_last_is_not_run_again(
             self, vendor_repo, adopter, monkeypatch, tmp_path, capsys):
-        (adopter / inst.GIT_CICD_CONFIG).parent.mkdir(parents=True)
-        (adopter / inst.GIT_CICD_CONFIG).write_text('{"jobs": {}}\n')
         repo = make_cicd_vendor(vendor_repo)
         install(monkeypatch, repo.url)
         # Once: by git-cicd's own installer.
         assert calls(tmp_path) == ["adopter|generate"]
-        assert "git-cicd generate: not run again" in capsys.readouterr().out
+        assert "git-cicd: not generated again" in capsys.readouterr().out
 
     def test_a_vendor_after_git_cicd_gets_it_run(
             self, vendor_repo, adopter, monkeypatch, tmp_path):
-        (adopter / inst.GIT_CICD_CONFIG).parent.mkdir(parents=True)
-        (adopter / inst.GIT_CICD_CONFIG).write_text('{"jobs": {}}\n')
         cicd = make_cicd_vendor(vendor_repo)
         zeta = make_vendor(vendor_repo, "zeta")
         install(monkeypatch, cicd.url, "--version", "1.0.0")
@@ -311,14 +308,13 @@ class TestInstallFailure:
         assert exc.value.code == 1
         err = capsys.readouterr().err
         assert FAIL_MESSAGE in err
-        assert ("error: The workflows could not be regenerated: "
-                f"{inst.GIT_CICD_PROGRAM} generate failed: {FAIL_MESSAGE}"
-                ) in err
+        assert ("error: What the vendors generate could not be written again: "
+                f"{COMMAND} failed: {FAIL_MESSAGE}") in err
         assert pushed(origin, "chore/install-tool-v1.1.0",
                       ".vendored/pkg/tool/tool.sh") == "echo tool 1.1.0\n"
         body = body_of(recorded)
-        assert "### Workflows not regenerated" in body
-        assert FAIL_MESSAGE in body
+        assert "### Files not generated again" in body
+        assert FAIL_MESSAGE in body and f"- `{COMMAND}`" in body
 
     def test_failing_generate_without_pr_exits_non_zero(
             self, vendor_repo, adopter, monkeypatch, tmp_path, capsys):
@@ -351,7 +347,7 @@ class TestInstallFailure:
         assert exc.value.code == 1
         body = body_of(recorded)
         assert "- beta: could not be read" in body
-        assert "### Workflows not regenerated" in body
+        assert "### Files not generated again" in body
 
 # ── removal ───────────────────────────────────────────────────────────────
 
@@ -380,7 +376,7 @@ class TestRemove:
         remove(monkeypatch, "tool", "--force")
         assert calls(tmp_path) == ["adopter|generate"]
         assert not (adopter / OLD_WORKFLOW).exists()
-        assert f"git-cicd generate: workflows changed: {OLD_WORKFLOW}" in \
+        assert f"git-cicd: generated again, files changed: {OLD_WORKFLOW}" in \
             capsys.readouterr().out
 
     def test_a_removal_pr_carries_the_change(
@@ -394,7 +390,7 @@ class TestRemove:
         assert pushed(installed, branch, OLD_WORKFLOW) is None
         assert pushed(installed, branch, ".vendored/pkg/tool/tool.sh") is None
         assert pushed(installed, "main", OLD_WORKFLOW) == "old\n"
-        assert "Workflows not regenerated" not in body_of(recorded)
+        assert "Files not generated again" not in body_of(recorded)
 
     def test_without_git_cicd_a_removal_runs_nothing(
             self, vendor_repo, adopter, monkeypatch, tmp_path, capsys):
@@ -415,11 +411,11 @@ class TestRemove:
         assert pushed(installed, "chore/remove-tool",
                       ".vendored/pkg/tool/tool.sh") is None
         body = body_of(recorded)
-        assert "### Workflows not regenerated" in body
+        assert "### Files not generated again" in body
         assert FAIL_MESSAGE in body
         err = capsys.readouterr().err
         assert FAIL_MESSAGE in err
-        assert "error: The workflows could not be regenerated" in err
+        assert "error: What the vendors generate could not be" in err
 
     def test_failing_generate_without_pr_exits_non_zero(
             self, installed, adopter, monkeypatch):
@@ -430,35 +426,132 @@ class TestRemove:
         assert not (adopter / ".vendored/pkg/tool/tool.sh").exists()
 
 
-# ── the shared helper, in each script's copy ──────────────────────────────
+# ── several vendors, and the limits of an install ─────────────────────────
 
-@pytest.mark.parametrize("module", [inst, rem.install], ids=["install", "remove"])
-class TestRegenerateWorkflows:
-    def test_without_git_cicd_nothing(self, module, adopter, tmp_path,
-                                      capsys):
-        assert module.regenerate_workflows() is None
-        assert calls(tmp_path) == []
-        assert printed(capsys) == ""
+def generator(repo, name, body, version="1.0.0"):
+    """A release of a vendor whose program (bash) may write out/<name>.txt."""
+    program = f".vendored/pkg/{name}/gen"
+    repo.write("install.json", install_json(
+        ("gen", program, True),
+        registry={"allowed": [f"out/{name}.txt"]},
+        generates={"paths": [f"out/{name}.txt"], "command": [program]}))
+    repo.write("gen", f"""#!/bin/bash
+echo {name} >> "$HOME/cicd.log"
+mkdir -p out
+{body}
+""")
+    repo.commit(version)
+    repo.tag(f"v{version}")
 
-    def test_no_change(self, module, adopter, monkeypatch, tmp_path, capsys):
+
+def files(path):
+    return {str(p.relative_to(path)): p.read_bytes()
+            for p in sorted(path.rglob("*"))
+            if p.is_file() and ".git" not in p.parts}
+
+
+@pytest.fixture
+def two(vendor_repo, adopter, monkeypatch, tmp_path):
+    """Vendors one and two that generate, and tool, which does not, at 1.0.0;
+    by $HOME/mode `two` writes what it may, or outside its `paths` too."""
+    repos = {}
+    writes = 'cat .vendored/pkg/tool/tool.sh > out/{}.txt 2>/dev/null\n'
+    for name in ("one", "two"):
+        repo = repos[name] = vendor_repo(name)
+        generator(repo, name, writes.format(name) + """
+[ "$(cat "$HOME/mode")" != env ] || env > out/%s.txt
+[ "$(cat "$HOME/mode")" != outside ] || [ %s = one ] || echo x > README
+true""" % (name, name))
+        install(monkeypatch, repo.url)
+    install(monkeypatch, make_vendor(vendor_repo, "tool").url,
+            "--version", "1.0.0")
+    (tmp_path / "cicd.log").unlink()
+    (adopter / "README").write_text("ours\n")
+    return types.SimpleNamespace(path=adopter, repos=repos)
+
+
+class TestEveryVendor:
+    def test_one_changed_both_are_run_again(self, two, monkeypatch, tmp_path,
+                                            capsys):
+        install(monkeypatch, "tool")
+        assert calls(tmp_path) == ["one", "two"]
+        out = capsys.readouterr().out
+        for name in ("one", "two"):
+            assert (two.path / f"out/{name}.txt").read_text() == "echo tool 1.1.0\n"
+            assert (f"{name}: generated again, files changed: out/{name}.txt\n"
+                    in out)
+
+    def test_the_one_that_changed_last_is_not_run_twice(
+            self, two, monkeypatch, tmp_path, capsys):
+        generator(two.repos["one"], "one", "true", "1.1.0")
+        install(monkeypatch, "one")
+        assert calls(tmp_path) == ["one", "two"]
+        assert "one: not generated again (its own install did" in \
+            capsys.readouterr().out
+
+    def test_a_removal_runs_the_others(self, two, monkeypatch, tmp_path):
+        remove(monkeypatch, "one", "--force")
+        assert calls(tmp_path) == ["two"]
+        remove(monkeypatch, "tool", "--force")
+        assert calls(tmp_path) == ["two", "two"]
+        assert (two.path / "out/two.txt").read_text() == ""
+
+    def test_one_that_writes_outside_its_paths_leaves_all_as_it_was(
+            self, two, monkeypatch, tmp_path, capsys):
+        """Also what `one`, run before it, wrote; the update of tool stays."""
+        before = files(two.path)
+        mode("outside")
+        with pytest.raises(SystemExit) as exc:
+            install(monkeypatch, "tool")
+        assert exc.value.code == 1
+        assert calls(tmp_path) == ["one", "two"]
+        after = files(two.path)
+        assert {path for path in before | after
+                if before.get(path) != after.get(path)} == {
+            ".vendored/pkg/tool/tool.sh", ".vendored/manifests/tool.version",
+            ".vendored/manifests/tool.commit"}
+        assert ("changed what it may not (`paths` of generates): README"
+                in capsys.readouterr().err)
+
+    def test_none_sees_a_token(self, two, monkeypatch):
+        tokens = ("CICD_WRITE_TOKEN", "CICD_READ_TOKEN", "GITHUB_TOKEN",
+                  "GH_TOKEN", "SOME_OTHER_SECRET")
+        for name in tokens:
+            monkeypatch.setenv(name, "s3cret-value")
+        mode("env")
+        install(monkeypatch, "tool")
+        for name in ("one", "two"):
+            seen = (two.path / f"out/{name}.txt").read_text()
+            assert "PATH=" in seen and "s3cret" not in seen
+            assert not [token for token in tokens if token in seen]
+
+
+class TestRegenerate:
+    def test_nothing_changed(self, adopter, tmp_path, capsys):
         with_git_cicd(adopter)
-        mode("same")
-        assert module.regenerate_workflows() is None
-        assert calls(tmp_path) == ["adopter|generate"]
-        assert "git-cicd generate: no workflow changed" in \
-            printed(capsys)
+        assert inst.regenerate([]) is None
+        assert calls(tmp_path) == [] and printed(capsys) == ""
 
-    def test_a_failure_without_output(self, module, adopter, monkeypatch,
-                                      capsys):
+    def test_a_program_that_cannot_run(self, adopter, capsys):
         with_git_cicd(adopter)
-        mode("silent")
-        assert module.regenerate_workflows() == \
-            f"{module.GIT_CICD_PROGRAM} generate failed: exit 3"
-        assert "generate failed: exit 3" in capsys.readouterr().err
-
-    def test_a_program_that_cannot_run(self, module, adopter, capsys):
-        with_git_cicd(adopter)
-        (adopter / module.GIT_CICD_PROGRAM).chmod(0o644)
-        assert "Permission denied" in module.regenerate_workflows()
-        assert "error: The workflows could not be regenerated" in \
+        (adopter / PROGRAM).chmod(0o644)
+        assert "Permission denied" in inst.regenerate(["tool"])
+        assert "error: What the vendors generate could not be" in \
             capsys.readouterr().err
+
+
+# ── the programs name no other vendor ─────────────────────────────────────
+
+# (file, line) -> why it stays. None does.
+NAMED = {}
+
+
+def test_no_command_names_another_vendor():
+    vendors = [path.parent.name for path in ROOT.parent.glob("*/install.json")
+               if path.parent != ROOT]
+    assert len(vendors) == 3
+    found = {(name, line.strip()) for name in ("install", "check", "remove")
+             for line in (ROOT / "templates" / name).read_text().splitlines()
+             if any(vendor in line.lower().replace("_", "-")
+                    for vendor in vendors)}
+    assert found == set(NAMED)

@@ -16,12 +16,12 @@ At the root of the repository:
 }
 ```
 
-git-vendored copies the files, makes the config when the repository has none, and records what it installed. Nothing of
-the vendor is run, and it is handed no token. [`install.schema`](../templates/install.schema) is the reference of every
+git-vendored copies the files, makes the config when the repository has none, and records what it installed. [`install.schema`](../templates/install.schema) is the reference of every
 field, also as a page of the [documentation site](https://github.com/mangimangi/git-cicd/tree/docs).
 
-- **A file that must be elsewhere**, such as a GitHub workflow, needs a pattern in `registry.allowed` that matches it.
-  The repository may then edit it ([Protection](protection.md)).
+- **A file that must be elsewhere**, such as a workflow, needs a pattern in `registry.allowed` that matches it
+  ([what `allowed` is for](protection.md#what-allowed-is-for)). Give it a name no repository has already: an install
+  that would replace a file of the repository is refused.
 - **Leave `registry` out** when its defaults do: an install branch `chore/install-<vendor>`, and a repository that may
   edit the config alone. [The registry](registry.md) says what each field does.
 - **A tool reads its settings** from `.vendored/configs/<vendor>.json`, and keeps its data outside `.vendored/`.
@@ -80,14 +80,17 @@ A tool that writes files from the repository's own, as git-cicd writes workflows
 command that writes them:
 
 ```json
-"registry": {"allowed": [".vendored/configs/my-tool.json", ".github/workflows/my-tool-*.yml"]},
+"registry": {"allowed": [".vendored/configs/my-tool.json", "{workflows}my-tool-*.yml"]},
 "generates": {
-  "paths": [".github/workflows/my-tool-*.yml"],
+  "paths": ["{workflows}my-tool-*.yml"],
   "command": [".vendored/pkg/my-tool/my-tool", "generate"]
 }
 ```
 
-It is the one program of a vendor that an install runs:
+`{workflows}` is the directory of the runner's workflows; [`install.schema`](../templates/install.schema) says what it
+stands for. git-vendored before 0.22.0 does not know it.
+
+The command is the one program of a vendor that an install runs:
 
 - in a copy of the repository, after the vendor's files are copied: every file git does not ignore, git's list of the
   tracked files and the address of `origin`, but no history;
@@ -96,6 +99,17 @@ It is the one program of a vendor that an install runs:
 
 The files it wrote are taken from the copy. When it fails, or changes a file outside `paths`, nothing is installed and
 the repository is as it was.
+
+It runs again, in the same way, after a run that installed, updated or removed another vendor, since what it generates
+may depend on that vendor's files. When that fails nothing it wrote is taken, the other vendor stays as the run left it,
+and the run fails.
+
+## What installing a vendor means
+
+Installing a vendor runs its code, with the rights of the user who runs the install: its `generates` command at the
+install and at later ones, its other programs when the repository's jobs call them. git-vendored guards the repository's
+files and the tokens, not the machine: the `generates` command cannot change a file of the repository outside its `paths`
+and is given no token, but it can read and write whatever else that user can. Install a vendor you would run.
 
 ## Jobs for git-cicd
 

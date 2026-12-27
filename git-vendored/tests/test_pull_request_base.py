@@ -47,8 +47,7 @@ def tool(vendor_repo):
 @pytest.fixture
 def adopter(tmp_path, monkeypatch):
     """cwd: a repository on the branch plan/x of a scratch origin."""
-    for name in ("VENDORED_OVERRIDES", "VENDORED_VENDOR", "VENDORED_VERSION",
-                 "VENDORED_PRIVATE", "GITHUB_ACTIONS", "GITHUB_OUTPUT"):
+    for name in ("VENDORED_OVERRIDES", "GITHUB_ACTIONS", "GITHUB_OUTPUT"):
         monkeypatch.delenv(name, raising=False)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()

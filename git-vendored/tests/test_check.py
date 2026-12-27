@@ -1707,7 +1707,7 @@ class TestRegistryChangeInProcess:
         vendor_owned = check.install.VENDOR_OWNED_FIELDS
         repo_owned = check.install.REPO_OWNED_FIELDS
         assert vendor_owned == {"repo", "package", "install_branch",
-                                "allowed"}
+                                "allowed", "generates"}
         assert repo_owned == {"private", "automerge"}
 
 

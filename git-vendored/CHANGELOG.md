@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.22.0] - 2026-12-27
+
+### Changed
+- **A vendor never replaces a file of the repository, where it did.** Outside `.vendored/` an install or update writes only a path where nothing is, or one the vendor's previous install copied or generated, whatever its `allowed` says. Any other file is named, and nothing is changed: remove or rename it, or ask the vendor to put its own elsewhere. A first install into a repository that has a file of that name, such as a workflow written by hand or one left of the vendor's removal, is refused until the file is gone ([Protection](docs/protection.md#what-allowed-is-for)) (gcd-5304)
+- What **every** installed vendor generates is written again when another vendor was installed, updated or removed. It was git-cicd's workflows alone; for them only the wording of the lines and of the pull request's section changes. A vendor's `.registry` has the field `generates` for it, which its next install writes. Until then the vendor's files are not written again: run `.vendored/install all`, which updates git-cicd to 0.34.1, and not git-vendored alone, or run `.vendored/install git-cicd --force` (gcd-5304)
+- `.vendored/remove` deletes every `.vendored/manifests/<vendor>.*` (gcd-5304)
+
+### Added
+- `{workflows}` in an `install.json` stands for the directory the runner keeps its workflows in ([install.schema](templates/install.schema)). An installer before this version takes it for text, so a vendor uses it once its consumers have this one (gcd-5304)
+- What installing a vendor means for the machine is said in [Writing a vendor](docs/writing-a-vendor.md#what-installing-a-vendor-means) (gcd-5304)
+
+### Removed
+- The refusal of `VENDORED_VENDOR`, `VENDORED_VERSION` and `VENDORED_PRIVATE`, which are read by nothing since 0.19.0 (gcd-5304)
+
 ## [0.21.2] - 2026-12-27
 
 ### Changed
