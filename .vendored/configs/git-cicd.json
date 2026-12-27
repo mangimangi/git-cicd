@@ -298,7 +298,11 @@
             "CICD_WRITE_TOKEN"
           ]
         },
-        "release": {}
+        "release": {
+          "secrets": [
+            "CICD_WRITE_TOKEN"
+          ]
+        }
       }
     },
     {

@@ -133,8 +133,7 @@ def test_a_declared_default_is_the_tools(files, place, key):
     """The key left out and the key at its default give the same, and some
     other value does not."""
     # a job that asks for all a limit can allow, so that a limit shows
-    include(files, secrets=["CICD_WRITE_TOKEN"],
-            permissions={"packages": "read"})
+    include(files, secrets=["CICD_WRITE_TOKEN"])
     spec = schema_cases.resolve(SCHEMA, place.node["properties"][key])
     least = schema_cases.minimal(SCHEMA, place.node)
     without = outcome(place.put(least))

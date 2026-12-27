@@ -19,7 +19,7 @@ when one is missing, differs or is left over. Every run does this, so a stale wo
 Which jobs a change needs is decided when a workflow runs, so most of the config never reaches the files. What does:
 
 - the schedules, and the branches the Open and Merge workflows start for;
-- the runner jobs: which jobs have one, their rows, secrets and permissions;
+- the runner jobs: which jobs have one, their rows and secrets;
 - the name and form of each manual workflow;
 - `runner`, `runner_jobs` and `max_parallel`, and the path git-cicd is installed at.
 
@@ -29,12 +29,10 @@ A *runner job* is one job of a workflow run: one machine. `Checks / git-cicd:run
 status to pending as soon as it has checked out git-cicd, and decides which jobs are needed. How the needed jobs are
 then spread is the config's [`runner_jobs`](../templates/config.schema#/properties/runner_jobs).
 
-A job *declares something* when it has `secrets`, or `permissions` above its trigger's default.
-
 | | `single` | `per-job` |
 |---|---|---|
-| Jobs that declare nothing | run one after another in `Checks / git-cicd:run` | one runner job each |
-| Jobs that declare something | one runner job for all that declare exactly the same | one runner job each |
+| Jobs that declare no secret | run one after another in `Checks / git-cicd:run` | one runner job each |
+| Jobs that declare one | one runner job for all that declare exactly the same | one runner job each |
 | What jobs share | the machine and checkout of their runner job, in the config's order | nothing |
 | Time | the sum of the jobs that share a machine | the longest job |
 | Cost | few runner jobs ([What a run costs](what-a-run-costs.md)) | one per needed job, and two more |
@@ -42,8 +40,8 @@ A job *declares something* when it has `secrets`, or `permissions` above its tri
 In both, a job that fails does not stop the others, a job that is not needed is skipped, and `Report / git-cicd:report`
 collects the results when jobs ran outside the first runner job. In a run without such jobs, the first one reports.
 
-**No job shares a machine with one that declares less.** Jobs share a runner job only when their secrets, as a set, and
-their resulting permissions are identical. Its row names them all: `Check Version + Check Install /
+**No job shares a machine with one that declares less.** Jobs share a runner job only when their secrets are the same,
+in any order. Its row names them all: `Check Version + Check Install /
 web:check-version+check-install`.
 
 **With `per-job`, a job finds nothing an earlier one left behind.** Give it a `setup` that makes what it needs. In
@@ -67,12 +65,10 @@ still decides each job against the branch, so such a run may find nothing to do;
 | | `Open` | `Merge` | by hand | `Cron` |
 |---|---|---|---|---|
 | Event | `pull_request` | `push`, no tags | `workflow_dispatch` | `schedule` |
-| Token of the scripts | read-only | may write contents and pull requests | as `Merge` | as `Merge` |
 | Checkout | the commit | full history and tags | full history and tags | full history and tags |
 | Overlap | a newer push cancels the older run | one at a time per branch, never cancelled | in `Merge`'s queue | no queue |
 
-A job's `permissions` come on top of its trigger's default. The runner jobs that post the status may also write
-statuses.
+Each runner job's own token has [the rights its steps need](secrets.md#the-runs-own-token).
 
 **The queue.** A Merge or manual run waits, in its first runner job, until no earlier Merge or manual run on the same
 branch is queued or running. A GitHub concurrency group would cancel a waiting run when a newer one joins, and a

@@ -82,6 +82,48 @@ def test_the_token_of_the_hosts_command_line_is_hidden(monkeypatch):
     assert git_cicd.hide("said a-made-up-shell-token") == "said ***"
 
 
+OWN_NAME = "PACKAGES_WRITE_TOKEN"
+
+
+@pytest.mark.parametrize("config", [
+    {"jobs": {"t": {"secrets": [OWN_NAME]}}},
+    {"jobs": {}, "include": [{"path": "x", "jobs": {
+        "t": {"secrets": [OWN_NAME]}}}]}], ids=["job", "limit"])
+@pytest.mark.parametrize("command", ["read-role", "validate"])
+def test_a_secret_of_the_repositorys_own_name_is_hidden(repo, config, command):
+    """Whatever the command: one that reads no config, and one that refuses
+    the config that declares it."""
+    repo.config(config)
+    repo.script("ci/x.sh")
+    said = repo.run(command, "--config", f"no-such/{TOKEN}") \
+        if command == "validate" else repo.run(command)
+    assert said.returncode    # neither gets far
+    env = {OWN_NAME: TOKEN, "GITHUB_SERVER_URL": f"nowhere/{TOKEN}",
+           "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "7",
+           "GITHUB_JOB": "j", "GITHUB_TOKEN": "another-token",
+           "CICD_ACTOR": "sam", "CICD_WRITE_TOKEN": READ}
+    args = ["--config", f"no-such/{TOKEN}"] if command == "validate" else []
+    result = repo.run(command, *args, env=env)
+    clean(result.stdout, result.stderr)
+
+
+def test_a_declared_secret_in_a_jobs_output_is_hidden(repo, tmp_path):
+    repo.write("said.txt", "\n".join(FORMS.values()) + "\n")
+    repo.script("ci/a.sh", "cat said.txt >&2\nexit 3\n")
+    repo.config({"jobs": {"t": {
+        "on": ["open"], "branches": ["**"], "secrets": [OWN_NAME],
+        "steps": ["ci/a.sh"]}}})
+    head = repo.commit("base")
+    out = tmp_path / "result.json"
+    result = repo.run(
+        "run-job", "t", "--trigger=open", "--target=main", "--source=main",
+        f"--base={head}", f"--head={head}", f"--result={out}",
+        env={OWN_NAME: TOKEN})
+    assert result.returncode == 1
+    clean(result.stdout, result.stderr)
+    clean(out.read_text())
+
+
 def test_an_adapter_that_cannot_be_loaded_leaves_the_others(monkeypatch):
     for kind in ("runner", "host"):
         adapters = git_cicd.ADAPTERS[kind]

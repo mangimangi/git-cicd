@@ -28,7 +28,8 @@ OWN_CONFIG = REPO_ROOT / ".vendored" / "configs" / "git-cicd.json"
 INSTALLED = ".vendored/pkg/git-semver/jobs.json"
 # The limit to copy into a repository's include line (docs/jobs.md, "The jobs
 # git-semver ships").
-LIMIT = {"check-version": {"secrets": ["CICD_WRITE_TOKEN"]}, "release": {}}
+LIMIT = {name: {"secrets": ["CICD_WRITE_TOKEN"]}
+         for name in ("check-version", "release")}
 INCLUDE = {"path": INSTALLED, "jobs": LIMIT}
 
 
@@ -124,9 +125,9 @@ def test_a_limit_without_the_write_token_is_refused(scratch):
         {"path": INSTALLED, "jobs": {"check-version": {}, "release": {}}}]})
     result = scratch.run("validate")
     assert result.returncode == 2
-    assert (f"include {INSTALLED}: job check-version: secret "
-            "CICD_WRITE_TOKEN is not in the include line's limit") \
-        in result.stderr
+    for job in ("check-version", "release"):
+        assert (f"include {INSTALLED}: job {job}: secret CICD_WRITE_TOKEN is "
+                "not in the include line's limit") in result.stderr
 
 
 def test_this_repository_takes_the_shipped_jobs_by_the_include_line():
@@ -163,7 +164,9 @@ def test_included_generates_the_same_workflows_as_hand_written(tmp_path):
         in hand_written["git-cicd-open.yml"]
     assert "CICD_WRITE_TOKEN: ${{ secrets.CICD_WRITE_TOKEN }}" \
         in taken["git-cicd-open.yml"]
-    assert "secrets." not in taken["git-cicd-merge.yml"]
+    # the run's own token only reads: the release has the one it declares
+    assert taken["git-cicd-merge.yml"].count("secrets.") == 1
+    assert "contents: write" not in taken["git-cicd-merge.yml"]
     _git(included.path, "add", "-A")
     _git(included.path, "commit", "-qm", "generate")
     verify = included.run("verify")

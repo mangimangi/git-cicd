@@ -238,10 +238,17 @@ def test_a_stand_in_carries_a_pushed_bump_and_a_release(
     g(repo, "push", "-q", "origin", "main")
     monkeypatch.setenv("CICD_TRIGGER", "merge")
     monkeypatch.setenv("FORGE_TOKEN", "the-runs")
+    pushed, run_git = [], gs.run_git
+    monkeypatch.setattr(gs, "run_git", lambda *args, **given: (
+        pushed.append(given.get("env")) if args[0] == "push" else None,
+        run_git(*args, **given))[1])
     assert _main(monkeypatch, "release") == 0
     assert remote_tags(origin) == ["v1.0.1"]
+    # the tag and the page with the token the job declares, not the run's own
+    assert [push["GIT_CONFIG_VALUE_2"] for push in pushed] == [
+        env["GIT_CONFIG_VALUE_2"]]
     assert json.loads(log.read_text()) == ["page", FORGE, "v1.0.1",
-                                           "the-runs"]
+                                           "fake-token"]
 
     monkeypatch.setenv("FORGE_RUN", "1")
     monkeypatch.setenv("CICD_TRIGGER", "cron")

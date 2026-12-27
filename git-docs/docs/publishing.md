@@ -72,9 +72,8 @@ SITE="$(mktemp -d)"
 rsync -a --delete "$SITE/" docs@docs.example.com:/srv/docs/
 ```
 
-The credential of the upload is between you and the machine: git-cicd hands a job [its two
-secrets](../../git-cicd/docs/secrets-and-permissions.md) and no other, so the machine of the job has it already, as a
-runner of your own can. Otherwise run the same script from a workflow you write yourself.
+The credential of the upload is a secret of your own that the job declares
+([Secrets](../../git-cicd/docs/secrets.md)), or one the machine has already, as a runner of your own can.
 
 ## What is particular to a host
 

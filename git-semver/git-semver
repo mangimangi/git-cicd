@@ -146,7 +146,7 @@ class SemverError(Exception):
 
 HOST_NEEDS = {
     "credentials": "the form of the token a bump is pushed with",
-    "tokens": "the host's own tokens: a release page is made with one, and "
+    "tokens": "the host's own tokens: a release page can be made with one, and "
               "both are kept out of what is printed",
     "header_key": "the header a push's token replaces",
     "identity": "who commits and tags when git has nobody configured",
@@ -172,7 +172,8 @@ def host_adapter(address, config):
                           "of the platform it is an instance of") from None
 
 
-# The tokens a job may hold. git-semver pushes with the first.
+# The tokens of the tools' own that a job may hold. git-semver pushes with the
+# first.
 TOKEN_ENVS = ("CICD_WRITE_TOKEN", "CICD_READ_TOKEN")
 
 
@@ -1282,9 +1283,9 @@ def make_release_pages(new, at_landed, config):
     if host is None:
         print(f"No release page: {PUSH_REMOTE} names no host")
         return []
-    # the run's own token, or the one a shell holds, which goes first
+    # the job's token, else the one a shell holds, else the run's own
     own, shell = host["tokens"]()
-    token = shell or own
+    token = os.environ.get("CICD_WRITE_TOKEN") or shell or own
     made = []
     for label, tag in [(None, tag) for tag in new] + at_landed:
         has_page, why = host["has_page"](address, tag, token)
@@ -1350,6 +1351,8 @@ def cmd_release(args):
     require_on_default_branch(config, landed)
     if with_page:   # a host nobody can ask for a page is found out first
         host_adapter(remote_address(), config)
+    token = os.environ.get("CICD_WRITE_TOKEN", "")
+    env = push_env(token, config) if token else None
 
     identity = identity_args(config) if new else []
     for tag in new:
@@ -1357,7 +1360,7 @@ def cmd_release(args):
     # By name, never forced: `git push --tags` would also push any other
     # local tag, such as a stale `latest`.
     for tag in new:
-        run_git("push", PUSH_REMOTE, tag)
+        run_git("push", PUSH_REMOTE, tag, env=env)
         print(f"Tagged {tag} at {landed[:12]} and pushed it")
     pages = make_release_pages(new, at_landed, config) if with_page else []
     released = new + [tag for tag in pages if tag not in new]

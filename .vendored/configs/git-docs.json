@@ -39,7 +39,7 @@
         "git-cicd/README.md",
         "git-cicd/docs/getting-started.md",
         "git-cicd/docs/config.md",
-        "git-cicd/docs/secrets-and-permissions.md",
+        "git-cicd/docs/secrets.md",
         "git-cicd/docs/inputs.md",
         "git-cicd/docs/include.md",
         "git-cicd/docs/shipping-a-job.md",

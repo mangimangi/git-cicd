@@ -39,7 +39,8 @@ def test_the_pages_are_the_same_every_time_and_on_every_terminal(
     first = pages(repo, tmp_path)
     assert list(first) == [
         "git-cicd-commands.md", "git-cicd-facts-github-com.md",
-        "git-cicd-report.md", "git-cicd-rules.md"]
+        "git-cicd-report.md", "git-cicd-rules.md",
+        "git-cicd-runner-limits.md"]
     assert pages(repo, tmp_path) == first   # written over
     assert pages(repo, tmp_path, "narrow", {
         "COLUMNS": "40", "FORCE_COLOR": "1"}) == first
@@ -282,7 +283,7 @@ def test_a_job_with_every_field(repo, tmp_path):
                 "setup": "ci/setup.sh", "steps": [["ci/a.sh", "x y"]],
                 "secrets": ["CICD_READ_TOKEN"], "local": False,
                 "secrets_optional_locally": ["CICD_READ_TOKEN"],
-                "permissions": {"packages": "write"}, "blocking": False,
+                "blocking": False,
                 "inputs": {"to": {"required": True, "description": "a <b> | *c*"},
                            "bare": {}}},
         "check-it": {"on": ["open"], "branches": ["main"],
@@ -291,7 +292,7 @@ def test_a_job_with_every_field(repo, tmp_path):
     assert name.endswith("-my-jobs-json-jobs.md")
     one, two = re.split(r"(?m)^## ", page)[1:]
     for row in ("| In a local check | no: the job is the runner's |",
-                "| Paths | `a\\|b/**` |", "| Permissions | `packages: write` |",
+                "| Paths | `a\\|b/**` |",
                 "| Secrets it can do without locally | `CICD_READ_TOKEN` |",
                 "| Setup | `ci/setup.sh` |", "| Step | `ci/a.sh 'x y'` |",
                 "| Input | `to`: a &lt;b> \\| \\*c\\*; required |", "| Input | `bare` |",

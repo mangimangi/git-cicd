@@ -117,6 +117,7 @@ ADAPTER = {
     "set_status": set_status,
     "has_request": has_request,
     "role": role,
+    "own_names": lambda: ("FORGE_TOKEN",),
     "request": lambda method, path, token, body=None: (200, "{}"),
     "refusal": lambda status, text: (text, f"{host} answered {status}"),
 }

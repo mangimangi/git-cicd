@@ -43,7 +43,7 @@ git-semver ships. Take them in `.vendored/configs/git-cicd.json`, beside the job
 {
   "include": [{
     "path": ".vendored/pkg/git-semver/jobs.json",
-    "jobs": {"check-version": {"secrets": ["CICD_WRITE_TOKEN"]}, "release": {}}
+    "jobs": {"check-version": {"secrets": ["CICD_WRITE_TOKEN"]}, "release": {"secrets": ["CICD_WRITE_TOKEN"]}}
   }],
   "jobs": {}
 }

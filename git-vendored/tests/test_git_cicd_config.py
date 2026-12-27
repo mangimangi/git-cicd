@@ -69,7 +69,8 @@ def test_job_set():
                             "check-vendor-contract", "check-upgrade"}
     assert set(_semver_jobs()) == {"check-version", "release"}
     assert _include_line(SEMVER_JOBS)["jobs"] == {
-        "check-version": {"secrets": ["CICD_WRITE_TOKEN"]}, "release": {}}
+        "check-version": {"secrets": ["CICD_WRITE_TOKEN"]},
+        "release": {"secrets": ["CICD_WRITE_TOKEN"]}}
 
 
 def test_update_and_remove_jobs_are_included_from_git_vendored():
@@ -92,7 +93,6 @@ def test_update_and_remove_jobs_are_included_from_git_vendored():
         # what the installed file asks for, within the line's limit
         assert "CICD_WRITE_TOKEN" in job["secrets"], name
         assert set(job["secrets"]) <= set(line["jobs"][name]["secrets"]), name
-        assert "permissions" not in job, name
         for step in job["steps"]:
             path = ROOT / (step if isinstance(step, str) else step[0])
             assert path.is_file(), f"job {name}: {path} is missing"
@@ -226,17 +226,15 @@ def test_declared_secrets():
     """git-cicd 0.2.0 hands a job only the secrets it declares (gv-a509):
     check-version needs the write token to push a missing bump and
     check-install for its token run (the included update-vendored and
-    remove-vendored declare only it too); no other job gets a secret, and
-    no job declares permissions."""
+    remove-vendored declare only it too), as release does since git-semver
+    0.19.0; no other job gets a secret."""
     jobs = {**_jobs(), **_semver_jobs()}
     assert jobs["check-version"]["secrets"] == ["CICD_WRITE_TOKEN"]
     assert jobs["check-install"]["secrets"] == ["CICD_WRITE_TOKEN"]
     for name in ("test-git-cicd", "test-git-vendored", "test-git-semver",
-                 "test-ci", "check-vendored", "release",
+                 "test-ci", "check-vendored",
                  "check-vendor-contract"):
         assert "secrets" not in jobs[name], name
-    for name, job in jobs.items():
-        assert "permissions" not in job, name
 
 
 def test_check_only_jobs_are_not_manual():

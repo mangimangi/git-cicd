@@ -2,6 +2,11 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.19.0] - 2026-12-27
+
+### Changed
+- **The job `release` declares `CICD_WRITE_TOKEN`**, and `release` pushes the tags and makes their pages with it: with git-cicd 0.34.0 the run's own token only reads. Write the include line as `"release": {"secrets": ["CICD_WRITE_TOKEN"]}`, which the version before takes too, and have the secret set with Contents: read and write; without the line `git-cicd validate` refuses the config. Where the variable is not set, as in a shell, nothing changes. A tag pushed with it starts the workflows that wait for a tag, which one pushed with the run's token did not (gcd-0c45)
+
 ## [0.18.4] - 2026-12-27
 
 ### Changed
