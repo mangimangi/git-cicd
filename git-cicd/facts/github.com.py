@@ -221,7 +221,9 @@ def github_read_fact(url, fact, scope, token, matches):
     """read_fact: given a repository's address, a fact of the workspace
     vocabulary, its scope, a token (name, value) and a function (pattern,
     name) -> bool, asks the fact's reader, with one client per repository;
-    returns (the fact's value, None), or (None, why it is unknown)."""
+    returns (the fact's value, None), or (None, why it is unknown). The token
+    has its variable's name with it, which a reason names when it is not
+    set."""
     if fact not in GITHUB_FACTS:
         return None, f"the host adapter cannot read {fact}"
     try:

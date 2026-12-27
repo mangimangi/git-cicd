@@ -19,25 +19,25 @@ gives it:
 
 There is one client of the API: every request goes through http_send (the one
 boundary tests replace), and every failed one is a PlatformError with the HTTP
-status (None: the host could not be reached) and the host's message. A
-function uses the token and the repository's address it is given, and looks
-for neither: only `tokens` reads a token, for a tool to choose from. Pull
-requests and release pages are made with GitHub's command line, gh: only here.
-Its tokens are
+status (None: the host could not be reached) and the host's message.
+
+A function that acts on a repository takes the repository's address first and
+a token's value last, and looks for neither; one that needs neither takes
+neither. Only `tokens` reads a token, for a tool to choose from:
 
   GITHUB_TOKEN   the workflow's own token. GitHub starts no workflow for a pull
                  request opened, or a branch pushed, with it, and it may not
                  push files under .github/workflows/
-  GH_TOKEN       the token gh uses
+  GH_TOKEN       the name a person's shell usually holds a token under
 
 actions/checkout leaves the workflow's token in the checkout's git config, as
 the header http.https://<host>/.extraheader.
 """
 
+import itertools
 import json
 import os
 import re
-import subprocess
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -92,16 +92,25 @@ def http_send(method, url, headers, body, timeout=60):
 
 
 def _github_message(text):
-    """The "message" of the host's answer: its JSON's "message", or the
-    start of a text that is not JSON (without a token before the cut, which
-    could leave a part)."""
+    """What the host's answer says is wrong: its JSON's "message" and what
+    its "errors" add (REST says there why a request is not valid, GraphQL
+    everything), or the start of a text that is not JSON (without a token
+    before the cut, which could leave a part)."""
     if isinstance(text, bytes):
         text = text.decode("utf-8", "replace")
     try:
         data = json.loads(text)
     except ValueError:
         return hide(text).strip()[:200]
-    return str(data.get("message", "")) if isinstance(data, dict) else ""
+    if not isinstance(data, dict):
+        return ""
+    errors = data.get("errors") or []
+    said = [data.get("message")]
+    for error in errors if isinstance(errors, list) else [errors]:
+        said.append(error.get("message") or " ".join(
+            str(error[key]) for key in ("field", "code") if key in error)
+            if isinstance(error, dict) else error)
+    return "; ".join(str(part) for part in said if part)
 
 
 def github_failure(status, text):
@@ -135,7 +144,8 @@ def github_request(method, path, token, body=None):
     """request: given a method, an API path (from its root; /graphql is the
     other API), a token's value or "" and what to send as JSON or None,
     returns the answer, (HTTP status, text), or (None, why the host could not
-    be reached)."""
+    be reached). It takes no address: what it acts on is the path, which need
+    not be a repository's."""
     try:
         return _ask(method, path, token, body)
     except PlatformError as e:
@@ -147,6 +157,48 @@ def github_refusal(status, text):
     message, the whole in words)."""
     failure = github_failure(status, text)
     return failure.message, str(failure)
+
+
+GITHUB_NO_REPOSITORY = \
+    "the address of the repository names no owner and repository"
+GITHUB_NO_TOKEN = "it takes a token, and none was given: set CICD_WRITE_TOKEN"
+
+
+def _answer(method, path, token, body=None):
+    """One request that needs a token: (HTTP status or None, the answer's
+    JSON, None), or (HTTP status or None, None, why it failed). GraphQL
+    answers 200 to a request that failed, with "errors"."""
+    if not token:
+        return None, None, GITHUB_NO_TOKEN
+    try:
+        status, text = _ask(method, path, token, body)
+    except PlatformError as e:
+        return None, None, str(e)
+    try:
+        data = json.loads(text)
+    except ValueError:
+        data = None
+    if status not in (200, 201) or (isinstance(data, dict)
+                                    and data.get("errors")):
+        return status, None, str(github_failure(status, text))
+    if data is None:
+        return status, None, f"{GITHUB_HOST}'s answer is not JSON"
+    return status, data, None
+
+
+def _repository_answer(method, address, what, token, body=None):
+    """_answer for `what`, a path below the repository of an address."""
+    path = github_repository_path(address)
+    if path is None:
+        return None, None, GITHUB_NO_REPOSITORY
+    return _answer(method, f"/repos/{path}/{what}", token, body)
+
+
+def github_read(address, what, token):
+    """read: given a repository's address, what to read of it (a path below
+    /repos/<owner>/<repo>/) and a token, returns (the answer, None), or (None,
+    why there is none)."""
+    return _repository_answer("GET", address, what, token)[1:]
 
 
 # ── Addresses, tokens and names ─────────────────────────────────────────────
@@ -177,7 +229,7 @@ def github_credentials(token):
 
 def github_tokens():
     """tokens: given nothing, returns (the token of the run itself, the token a
-    shell holds for the host's command line), "" for one not set."""
+    person's shell holds for the host), "" for one not set."""
     return os.environ.get("GITHUB_TOKEN", ""), os.environ.get("GH_TOKEN", "")
 
 
@@ -206,52 +258,15 @@ def github_branch_files():
     return [".nojekyll"]
 
 
-# ── GitHub's command line: pull requests and release pages ──────────────────
+# ── Pull requests and release pages ─────────────────────────────────────────
 
-# Where gh looks for a token, for a repository and for a host: none of what
-# the environment holds there reaches it.
-GH_READS = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN",
-            "GITHUB_ENTERPRISE_TOKEN", "GH_REPO", "GH_HOST")
-
-
-def github_own_names():
-    """own_names: given nothing, returns the names of the variables the host's
-    command line reads for itself."""
-    return GH_READS
-
-
-def _gh(token, *args):
-    """Run gh with `token`: (exit code, stdout, stderr), the code None when it
-    could not be run. With an empty one gh has only the login it keeps itself
-    (`gh auth login`, on a person's machine). For another instance gh has to
-    be told its name, and reads the token under another."""
-    env = {k: v for k, v in os.environ.items() if k not in GH_READS}
-    if not GITHUB_PUBLIC:
-        env["GH_HOST"] = GITHUB_HOST
-    if token:
-        env["GH_TOKEN" if GITHUB_PUBLIC else "GH_ENTERPRISE_TOKEN"] = token
-    try:
-        result = subprocess.run(["gh", *args], capture_output=True, text=True,
-                                env=env)
-    except OSError as e:
-        return None, "", f"gh could not be run: {e}"
-    return result.returncode, result.stdout or "", result.stderr or ""
-
-
-GITHUB_NO_REPOSITORY = \
-    "the address of the repository names no owner and repository"
-
-
-def _gh_repository(address):
-    """The repository of an address as gh's --repo takes it, or None."""
-    path = github_repository_path(address)
-    return path if path is None or GITHUB_PUBLIC else f"{GITHUB_HOST}/{path}"
-
-
-def _gh_pr(token, *args):
-    """`gh pr <args>`: (its stdout, None), or (None, all it printed)."""
-    code, out, err = _gh(token, "pr", *args)
-    return (out.strip(), None) if code == 0 else (None, out + err)
+def _open_requests(address, branch, token):
+    """(the open pull requests from a branch of the repository, None), or
+    (None, why they are unknown). GitHub's filter wants the owner before the
+    branch."""
+    owner = (github_repository_path(address) or "").partition("/")[0]
+    head = urllib.parse.quote(f"{owner}:{branch}", safe="")
+    return github_read(address, f"pulls?state=open&head={head}", token)
 
 
 def github_open_request(address, title, text, branch, into, token):
@@ -259,82 +274,79 @@ def github_open_request(address, title, text, branch, into, token):
     the branch it goes into and a token, opens a pull request there; returns
     (its address, None), (None, None) when the branch has one already, or
     (None, why)."""
-    repository = _gh_repository(address)
-    if repository is None:
-        return None, GITHUB_NO_REPOSITORY
-    opened, why = _gh_pr(token, "create", "--repo", repository, "--title",
-                         title, "--body", text, "--head", branch, "--base",
-                         into)
-    if why is not None and "already exists" in why:
-        return None, None
-    return opened, why
+    status, opened, why = _repository_answer(
+        "POST", address, "pulls", token,
+        {"title": title, "body": text, "head": branch, "base": into})
+    if status == 422:   # not valid: also when there is one
+        found, _ = _open_requests(address, branch, token)
+        if any(request["base"]["ref"] == into for request in found or ()):
+            return None, None
+    return (None, why) if why is not None else (opened["html_url"], None)
 
 
 def github_update_request(address, branch, title, text, token):
     """update_request: given a repository's address, a branch, a title, a text
     and a token, gives the branch's open pull request there that title and
     text; returns None, or why not."""
-    repository = _gh_repository(address)
-    if repository is None:
-        return GITHUB_NO_REPOSITORY
-    return _gh_pr(token, "edit", branch, "--repo", repository, "--title",
-                  title, "--body", text)[1]
+    found, why = _open_requests(address, branch, token)
+    if why is not None:
+        return why
+    if not found:
+        return f"{branch} has no open pull request"
+    return _repository_answer("PATCH", address, f"pulls/{found[0]['number']}",
+                              token, {"title": title, "body": text})[2]
+
+
+# REST has no call for it. GitHub refuses it for a repository that does not
+# allow auto-merge, and for a pull request that nothing keeps from merging.
+GITHUB_AUTO_MERGE = (
+    "mutation($id: ID!) { enablePullRequestAutoMerge(input: "
+    "{pullRequestId: $id, mergeMethod: SQUASH}) { clientMutationId } }")
 
 
 def github_merge_request(address, token):
     """merge_request: given a pull request's address and a token, asks the host
-    to merge it, squashed, once its checks pass; returns None, or why not."""
-    return _gh_pr(token, "merge", address, "--auto", "--squash")[1]
+    to merge it, squashed, once its checks pass; returns None, or why not. The
+    address is the pull request's, as open_request returned it: it holds the
+    repository's."""
+    repository, _, number = address.partition("/pull/")
+    found, why = github_read(repository, f"pulls/{number}", token)
+    if why is not None:
+        return why
+    return _answer("POST", "/graphql", token, {
+        "query": GITHUB_AUTO_MERGE, "variables": {"id": found["node_id"]}})[2]
 
 
 def github_request_words():
-    """request_words: given nothing, returns what messages about a change
-    request name: the word in the host's refusal of a push for the workflow
-    files in it (workflows_refused), and the commands that open and update one
-    by hand (open_by_hand, update_by_hand)."""
-    return {
-        "workflows_refused": "workflow",
-        "open_by_hand": "gh pr create --head {branch} --base {into} --fill",
-        "update_by_hand": "gh pr edit {branch} --title {title}",
-    }
-
-
-# gh's message when a release does not exist; it exits 1 for that as for any
-# other failure, so the message tells them apart.
-GITHUB_NO_RELEASE = "release not found"
-
-
-def _gh_release(action, address, tag, token, *options):
-    """Run `gh release <action> <tag>`: None, or why it failed."""
-    repository = _gh_repository(address)
-    if repository is None:
-        return GITHUB_NO_REPOSITORY
-    command = ["release", action, tag, "--repo", repository]
-    code, _, err = _gh(token, *command, *options)
-    if code == 0:
-        return None
-    return err if code is None else (
-        f"`gh {' '.join(command)}` failed (exit {code}): {err.strip()}")
+    """request_words: given nothing, returns what a tool needs to know of the
+    host's words: the one in its refusal of a push for the workflow files in it
+    (workflows_refused)."""
+    return {"workflows_refused": "workflow"}
 
 
 def github_has_page(address, tag, token):
     """has_page: given a repository's address, a tag and a token, returns
     (whether the tag has a release page, None), or (None, why it cannot
-    tell)."""
-    why = _gh_release("view", address, tag, token)
-    if why is None:
-        return True, None
-    if GITHUB_NO_RELEASE in why.lower():
-        return False, None
-    return None, why
+    tell). It looks through the list, where a draft is too: asked for the one
+    of a tag, GitHub answers 404 for no release and for a repository the token
+    may not see alike."""
+    for page in itertools.count(1):
+        listed, why = github_read(
+            address, f"releases?per_page=100&page={page}", token)
+        if why is not None:
+            return None, why
+        if any(release["tag_name"] == tag for release in listed):
+            return True, None
+        if not listed:
+            return False, None
 
 
 def github_make_page(address, tag, token):
     """make_page: given a repository's address, a tag and a token, makes the
     tag's release page, with the notes GitHub generates; returns None, or why
     not."""
-    return _gh_release("create", address, tag, token, "--title", tag,
-                       "--generate-notes")
+    return _repository_answer("POST", address, "releases", token, {
+        "tag_name": tag, "name": tag, "generate_release_notes": True})[2]
 
 
 # ── Starting a manual run ───────────────────────────────────────────────────
@@ -349,20 +361,19 @@ GITHUB_PERMISSION = ('the repository permission "Actions: Read and write" '
                      "token)")
 
 
-def github_start_run(path, job, file, branch, inputs, token):
-    """start: given the repository's path on the host, a job, the file its
-    manual run starts from, a branch, the inputs and a token (its variable's
-    name, its value), starts a manual run: dispatches the workflow `file` on
-    `branch` with `inputs` as its form. Returns (the address to watch or None,
-    None), or (None, why it did not start)."""
-    if path.count("/") != 1:
-        return None, (f"{GITHUB_HOST}/{path} is not a repository URL "
-                      f"(expected {GITHUB_HOST}/<owner>/<repo>)")
-    token_name, value = token
+def github_start_run(address, job, file, branch, inputs, token):
+    """start: given a repository's address, a job, the file its manual run
+    starts from, a branch, the inputs and a token, starts a manual run:
+    dispatches the workflow `file` on `branch` with `inputs` as its form.
+    Returns (the address to watch or None, None), or (None, why it did not
+    start)."""
+    path = github_repository_path(address)
+    if path is None:
+        return None, GITHUB_NO_REPOSITORY
     body = {"ref": branch, "inputs": inputs, "return_run_details": True}
     try:
         status, text = _ask("POST", GITHUB_DISPATCH_PATH.format(
-            path=path, workflow=os.path.basename(file)), value, body)
+            path=path, workflow=os.path.basename(file)), token, body)
     except PlatformError as e:
         return None, str(e)
     where = f"{GITHUB_HOST}/{path}"
@@ -376,8 +387,8 @@ def github_start_run(path, job, file, branch, inputs, token):
     message = github_failure(status, text).message
     said = f" ({GITHUB_HOST} said: {message})" if message else ""
     if status == 401:
-        return None, (f"{GITHUB_HOST} did not accept the token in "
-                      f"{token_name} (wrong or expired){said}")
+        return None, (f"{GITHUB_HOST} did not accept the token (wrong or "
+                      f"expired){said}")
     if status == 403:
         return None, (f"the token may not start runs in {where}: it needs "
                       f"{GITHUB_PERMISSION} on {where}{said}")
@@ -399,42 +410,22 @@ def github_start_run(path, job, file, branch, inputs, token):
 
 # ── What a run asks: the status, open pull requests, a role ─────────────────
 
-def github_read(path, what, token):
-    """read: given the repository's path on the host, what to read of it (a
-    path below /repos/<path>/) and a token (name, value), returns (the answer,
-    None), or (None, why there is none)."""
-    try:
-        status, text = _ask("GET", f"/repos/{path}/{what}", token[1])
-    except PlatformError as e:
-        return None, str(e)
-    if status != 200:
-        return None, str(github_failure(status, text))
-    try:
-        return json.loads(text), None
-    except ValueError:
-        return None, f"{GITHUB_HOST}'s answer is not JSON"
-
-
-def github_set_status(path, commit, name, state, description, link, token):
-    """set_status: given the repository's path, a commit, the status's name,
+def github_set_status(address, commit, name, state, description, link, token):
+    """set_status: given a repository's address, a commit, the status's name,
     state, description and link, and a token, sets it (a commit status, `name`
     its context); returns None, or why it was not set."""
-    try:
-        status, text = _ask(
-            "POST", f"/repos/{path}/statuses/{commit}", token[1],
-            {"state": state, "context": name, "description": description,
-             "target_url": link})
-    except PlatformError as e:
-        return str(e)
-    return None if status == 201 else str(github_failure(status, text))
+    return _repository_answer(
+        "POST", address, f"statuses/{commit}", token,
+        {"state": state, "context": name, "description": description,
+         "target_url": link})[2]
 
 
-def github_has_request(path, commit, token):
-    """has_request: given the repository's path, a commit and a token, returns
+def github_has_request(address, commit, token):
+    """has_request: given a repository's address, a commit and a token, returns
     (whether an open pull request has the commit as its head, None), or (None,
     why that is unknown). The listing also names closed pull requests, and
     open ones that only contain the commit."""
-    pulls, reason = github_read(path, f"commits/{commit}/pulls", token)
+    pulls, reason = github_read(address, f"commits/{commit}/pulls", token)
     if reason:
         return None, reason
     if not isinstance(pulls, list):
@@ -443,13 +434,13 @@ def github_has_request(path, commit, token):
                for p in pulls), None
 
 
-def github_role(path, person, token):
-    """role: given the repository's path, a person and a token, returns (their
+def github_role(address, person, token):
+    """role: given a repository's address, a person and a token, returns (their
     role there, None), or (None, why it is unknown). GitHub's `permission` is
     in git-cicd's words: read, write, admin, or none, which is no role."""
     who = urllib.parse.quote(person, safe="")
-    answer, reason = github_read(path, f"collaborators/{who}/permission",
-                                 token)
+    answer, reason = github_read(
+        address, f"collaborators/{who}/permission", token)
     if reason:
         return None, reason
     role = answer.get("permission") if isinstance(answer, dict) else None
@@ -512,7 +503,6 @@ ADAPTER = {
     "read": github_read,
     "has_request": github_has_request,
     "role": github_role,
-    "own_names": github_own_names,
     "set_status": github_set_status,
     "status": github_status,
 }

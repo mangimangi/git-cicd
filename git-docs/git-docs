@@ -102,11 +102,7 @@ TARGET_ENV = "CICD_TARGET_BRANCH"
 # none, and calls only the functions below; what each is given and returns is
 # in its docstring there.
 
-HOST_NEEDS = {
-    "credentials": "the form of the token the site is pushed with",
-    "tokens": "the host's own tokens, kept out of what is printed",
-    "branch_files": "the empty files a branch holds to be served as it is",
-}
+HOST_NEEDS = ("credentials", "tokens", "branch_files")
 HOSTS = common.Adapters("host", HOST_NEEDS, lambda text: hide(text))
 
 

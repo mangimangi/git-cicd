@@ -82,11 +82,8 @@ host's name, `hosts/github.com.py` beside the tool, which
 [the four packages share](../../git-cicd/docs/platforms.md#adding-a-runner-or-a-host); a test fails when GitHub is named
 in the tool.
 
-| Function | What it gives | On GitHub |
-|---|---|---|
-| `credentials` | the `user:password` git sends for a token | any token is the password of `x-access-token` |
-| `tokens` | the tokens the host's CI and command line keep in the environment, to keep them out of what is printed | `GITHUB_TOKEN`, `GH_TOKEN` |
-| `branch_files` | empty files the branch holds beside the site, for the host to serve it as it is | `.nojekyll` |
+git-docs asks it for the form a token takes in git, for the tokens to keep out of what is printed, and for the empty
+files the branch holds beside the site. The docstrings of that file say how each is given.
 
 `publish` in a repository on a host without such a file is refused, with the name of the file that is missing. When the
 host is an instance of a known platform, say so in [`host`](../templates/config.schema#/properties/host). An `origin` that

@@ -65,7 +65,8 @@ OWN = "PACKAGES_WRITE_TOKEN"
 
 
 @pytest.mark.parametrize("name", [OWN, "X", "NPM_TOKEN_2", "GIT_TOKEN",
-                                  "PYTHON_INDEX_TOKEN", "GITHUBTOKEN"])
+                                  "PYTHON_INDEX_TOKEN", "GITHUBTOKEN",
+                                  "GH_TOKEN"])
 def test_a_job_and_a_limit_take_a_name_of_the_repositorys_own(tool_repo, name):
     tool_repo.write("shared/jobs.json", json.dumps({"jobs": {
         "inc": job(secrets=[name])}}))
@@ -77,7 +78,6 @@ def test_a_job_and_a_limit_take_a_name_of_the_repositorys_own(tool_repo, name):
 
 
 TOOLS = "names that start with CICD_ are the tools' own"
-HOSTS = "the host's command line reads this variable for itself"
 MACHINES = "the machine's programs read this variable"
 
 
@@ -86,7 +86,6 @@ MACHINES = "the machine's programs read this variable"
     *((name, TOOLS) for name in (
         "CICD_JOB", "CICD_HEAD", "CICD_INPUT_CHANNEL", "CICD_MANUAL_FORM",
         "CICD_ACTOR_ROLE", "CICD_NEW")),
-    *((name, HOSTS) for name in ("GH_TOKEN", "GH_HOST")),
     *((name, MACHINES) for name in ("PATH", "HOME", "LD_PRELOAD",
                                     "PYTHONPATH", "BASH_ENV", "GIT_DIR")),
 ])
@@ -127,8 +126,7 @@ def test_a_name_of_the_runners_is_refused_by_its_adapter(tool_repo, name):
     tool_repo.config({"jobs": {}, "include": [
         {"path": "shared/jobs.json", "jobs": {"r": {"secrets": [name]}}}]})
     result = tool_repo.run("validate")
-    # the line's own refusal comes first for a name that the host reads too
-    assert (said if name != "GITHUB_TOKEN" else HOSTS) in result.stderr
+    assert said in result.stderr
 
 
 def test_the_limit_names_what_the_steps_set():

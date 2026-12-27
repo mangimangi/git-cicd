@@ -72,20 +72,19 @@ class Repository:
         return found
 
     def shares(self):
-        """The packages that have a copy of this source's shared/common.py,
-        recorded as the package's file, and its adapters with it."""
+        """The packages that have a copy of this source's shared/common.py
+        and of its adapters, each recorded as the package's file."""
         found = []
         for package, files in self.installed("files").items():
             path = f".vendored/pkg/{package}/common.py"
             assert (path in files.splitlines()) == (self.path / path).exists()
-            if path in files.splitlines() and \
-                    (self.path / path).read_bytes() == COMMON:
-                for source in ADAPTERS[package]:
-                    copy = f".vendored/pkg/{package}/" + \
-                        source.partition("/")[2]
-                    assert copy in files.splitlines()
-                    assert (self.path / copy).read_bytes() == \
-                        (REPO_ROOT / source).read_bytes()
+            sources = {path: COMMON, **{
+                f".vendored/pkg/{package}/" + source.partition("/")[2]:
+                    (REPO_ROOT / source).read_bytes()
+                for source in ADAPTERS[package]}}
+            if set(sources) <= set(files.splitlines()) and all(
+                    (self.path / copy).read_bytes() == held
+                    for copy, held in sources.items()):
                 found.append(package)
         return found
 

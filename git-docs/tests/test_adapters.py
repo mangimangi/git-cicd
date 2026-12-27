@@ -47,8 +47,7 @@ def test_the_scan_finds_each_word(line):
 
 
 def test_it_declares_what_it_calls_and_nothing_else():
-    assert git_docs.HOSTS.needs == tuple(git_docs.HOST_NEEDS)
-    assert all(git_docs.HOST_NEEDS.values())
+    assert git_docs.HOSTS.needs == git_docs.HOST_NEEDS
     assert set(re.findall(r'\bhost\["(\w+)"\]', SOURCE)) == \
         set(git_docs.HOST_NEEDS)
     assert git_docs.HOSTS.every()

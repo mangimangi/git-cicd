@@ -48,26 +48,11 @@ SCANNED = {name: (TEMPLATES / name).read_text()
 
 # ── The line: no command names either ─────────────────────────────────────
 
-TO_GH = ("the job's script hands the write token to the host's command line, "
-         "under the name that one reads: a job's environment, before any "
-         "program of git-vendored runs")
 # (file, line) -> why it stays.
 ALLOWED = {
     ("install", 'SHORTHAND_HOST = "github.com"'):
         "what owner/repo means, for good: installed registries hold it, and "
         "it must not name another source in a repository that moves",
-    **{(script, line): TO_GH for script, lines in {
-        "update-vendored.sh": (
-            "# .vendored/install reads a public vendor with GITHUB_TOKEN, "
-            "then GH_TOKEN,",
-            "# becomes GH_TOKEN (the pull request); otherwise GH_TOKEN and "
-            "GITHUB_TOKEN",
-            'export GH_TOKEN="$CICD_WRITE_TOKEN"'),
-        "remove-vendored.sh": (
-            "# also becomes GH_TOKEN; otherwise GH_TOKEN and GITHUB_TOKEN are "
-            "left as they",
-            'export GH_TOKEN="$CICD_WRITE_TOKEN"')}.items()
-       for line in lines},
 }
 
 
@@ -89,7 +74,7 @@ def test_the_scan_finds_each_word_in_each_file(name):
     (inst.HOSTS, inst.HOST_NEEDS), (inst.RUNNERS, inst.RUNNER_NEEDS)],
     ids=["host", "runner"])
 def test_it_declares_what_it_calls_and_nothing_else(adapters, needs):
-    assert adapters.needs == tuple(needs) and all(needs.values())
+    assert adapters.needs == needs
     called = set(re.findall(r'\[\s*"(\w+)"\]\(|\[\'(\w+)\'\]\(',
                             "".join(SCANNED.values())))
     called = {one or other for one, other in called}

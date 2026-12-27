@@ -13,10 +13,8 @@
 # part of a shell string, so a value is passed verbatim and never executed.
 # An empty value is refused before anything runs.
 #
-# .vendored/remove reads its write token from CICD_WRITE_TOKEN and runs gh
-# with it. A non-empty CICD_WRITE_TOKEN
-# also becomes GH_TOKEN; otherwise GH_TOKEN and GITHUB_TOKEN are left as they
-# are. No token is printed.
+# .vendored/remove pushes and opens the pull request with CICD_WRITE_TOKEN,
+# which the job declares. No token is printed.
 set -euo pipefail
 
 VENDOR="${CICD_INPUT_VENDOR:-}"
@@ -25,7 +23,4 @@ if [ -z "$VENDOR" ]; then
     exit 2
 fi
 ARGS=(.vendored/remove "$VENDOR" --pr)
-if [ -n "${CICD_WRITE_TOKEN:-}" ]; then
-    export GH_TOKEN="$CICD_WRITE_TOKEN"
-fi
 exec python3 "${ARGS[@]}"

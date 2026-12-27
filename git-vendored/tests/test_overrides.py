@@ -9,7 +9,6 @@ nothing reaches the network.
 import importlib.machinery
 import importlib.util
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -438,24 +437,12 @@ def remote(adopter, tmp_path):
     return refs
 
 
-@pytest.fixture
-def gh_log(tmp_path, monkeypatch):
-    """A gh on PATH that records each call; returns the log path."""
-    bindir = tmp_path / "gh-bin"
-    bindir.mkdir()
-    log = tmp_path / "gh.log"
-    (bindir / "gh").write_text(f'#!/bin/bash\necho "$*" >> {log}\n')
-    (bindir / "gh").chmod(0o755)
-    monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
-    return log
-
-
 class TestPr:
     @pytest.mark.parametrize("in_ci", [False, True], ids=["local", "ci"])
     @pytest.mark.parametrize("token", [None, "CICD_WRITE_TOKEN"],
                              ids=["no-token", "write-token"])
     def test_refused_early_while_set(self, vendor_repo, adopter, remote,
-                                     gh_log, monkeypatch, capsys, in_ci,
+                                     api, monkeypatch, capsys, in_ci,
                                      token):
         # The override refusal wins over the missing-token refusal (gv-1984).
         for name in ("GITHUB_ACTIONS", "CICD_WRITE_TOKEN", "VENDOR_PAT"):
@@ -476,7 +463,7 @@ class TestPr:
         assert "Nothing was changed." in out
         assert "needs a CICD_WRITE_TOKEN" not in out
         assert remote() == before_refs and porcelain(adopter) == before_tree
-        assert not gh_log.exists()
+        assert api.asked == []
 
     def test_not_refused_when_empty(self, vendor_repo, adopter, monkeypatch):
         monkeypatch.setenv(ENV, "")

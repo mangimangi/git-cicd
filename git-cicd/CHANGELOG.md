@@ -2,6 +2,12 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.35.0] - 2026-12-27
+
+### Changed
+- A job may declare a secret named `GH_TOKEN`, or another name that GitHub's command line reads: no tool runs it any more. Names that start with `GITHUB_` are refused as before (gcd-f3dc)
+- What `git-cicd start` says of a token that the host does not accept no longer names its variable, which is always `CICD_WRITE_TOKEN` (gcd-f3dc)
+
 ## [0.34.2] - 2026-12-27
 
 ### Changed

@@ -29,16 +29,9 @@ def held(token):
     return token
 
 
-def named(token):
-    """A token given as its variable's name and its value."""
-    name, value = token
-    assert name, "the token's variable is not named"
-    return held(value)
-
-
-def start(path, job, file, branch, inputs, token):
-    named(token)
-    log("start", path, job, file, branch, inputs)
+def start(address, job, file, branch, inputs, token):
+    held(token)
+    log("start", at(address), job, file, branch, inputs)
     return f"https://{host}/runs/1", None
 
 
@@ -72,23 +65,23 @@ def make_page(address, tag, token):
     log("page", at(address), tag, held(token))
 
 
-def read(path, what, token):
-    named(token)
+def read(address, what, token):
+    at(address), held(token)
     return [], None
 
 
-def set_status(path, commit, name, state, description, link, token):
-    named(token)
-    log(path, commit, name, state, description, link, token)
+def set_status(address, commit, name, state, description, link, token):
+    held(token)
+    log(at(address), commit, name, state, description, link, token)
 
 
-def has_request(path, commit, token):
-    named(token)
+def has_request(address, commit, token):
+    at(address), held(token)
     return False, None
 
 
-def role(path, person, token):
-    named(token)
+def role(address, person, token):
+    at(address), held(token)
     return "admin", None
 
 
@@ -105,9 +98,7 @@ ADAPTER = {
     "open_request": open_request,
     "update_request": update_request,
     "merge_request": merge_request,
-    "request_words": lambda: {"workflows_refused": "pipeline",
-                              "open_by_hand": "forge open",
-                              "update_by_hand": "forge update"},
+    "request_words": lambda: {"workflows_refused": "pipeline"},
     "has_page": has_page,
     "make_page": make_page,
     # what git-cicd asks; `request` may be given an empty token
@@ -117,7 +108,6 @@ ADAPTER = {
     "set_status": set_status,
     "has_request": has_request,
     "role": role,
-    "own_names": lambda: ("FORGE_TOKEN",),
     "request": lambda method, path, token, body=None: (200, "{}"),
     "refusal": lambda status, text: (text, f"{host} answered {status}"),
 }

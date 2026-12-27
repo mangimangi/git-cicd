@@ -1,7 +1,9 @@
 """What the packages' test_adapters.py have in common: the scan that no program
 names a host or a runner, and the stand-ins of shared/tests/stand_ins/ put in a
-tool's place of its adapters."""
+tool's place of its adapters, and what github.com answers in the place of its
+file's http_send."""
 
+import json
 import re
 import shutil
 from pathlib import Path
@@ -66,6 +68,76 @@ def stand_in(monkeypatch, tmp_path, *adapters, kinds=("host", "runner"),
                                 str(tmp_path / "adapters" / f"{each.kind}s"))
             monkeypatch.setattr(each, "modules", {})
     return files
+
+
+class GitHubApi:
+    """The pull requests and release pages of one repository on github.com: it
+    takes the place of http_send in the host's file, as each of `adapters`, a
+    tool's HOSTS, has it loaded. No request leaves the process.
+
+    `asked` is every request: (method, what of the repository, the JSON sent,
+    the token). `pages` are the tags with a page; `open` says whether the
+    branch has a pull request already, which is number `number`."""
+
+    def __init__(self, monkeypatch, *adapters):
+        self.asked, self.pages, self.refused = [], [], {}
+        self.open, self.number = False, 1
+        for hosts in adapters:
+            hosts.load("github.com")
+            monkeypatch.setattr(hosts.modules["github.com", "github.com"],
+                                "http_send", self.send)
+
+    def refuse(self, method, what, status, message):
+        """Answer so to each `method` of pulls, releases or graphql, which
+        answers 200 and has the message among its errors."""
+        self.refused[method, what] = status, message
+
+    def sent(self, method, what):
+        """[(the JSON sent, the token)] of the requests of one kind."""
+        return [(body, token) for verb, path, body, token in self.asked
+                if (verb, re.split("[/?]", path)[0]) == (method, what)]
+
+    def opened(self):
+        return self.sent("POST", "pulls")
+
+    def edited(self):
+        return self.sent("PATCH", "pulls")
+
+    def merged(self):
+        return self.sent("POST", "graphql")
+
+    def send(self, method, url, headers, body, timeout):
+        path = url.removeprefix("https://api.github.com/")
+        assert path != url, f"another host is asked: {url}"
+        path = re.sub("^repos/[^/]+/[^/]+/", "", path)
+        body = json.loads(body) if body else None
+        self.asked.append((method, path, body,
+                           headers["Authorization"].removeprefix("Bearer ")))
+        kind = method, re.split("[/?]", path)[0]
+        if kind in self.refused:
+            status, message = self.refused[kind]
+        elif kind == ("POST", "pulls") and self.open:
+            status, message = 422, "Validation Failed"
+        else:
+            return (201 if method == "POST" else 200,
+                    json.dumps(self.answer(kind, path, body)))
+        said = {"message": message}
+        return status, json.dumps(
+            {"errors": [said]} if status == 200 else said)
+
+    def answer(self, kind, path, body):
+        if kind == ("GET", "releases"):
+            return [{"tag_name": tag} for tag in self.pages] \
+                if path.endswith("&page=1") else []
+        if kind == ("POST", "releases"):
+            self.pages.append(body["tag_name"])
+        if kind == ("POST", "pulls"):
+            return {"html_url": "https://github.com/o/r/pull/"
+                    f"{self.number}"}
+        if path.startswith("pulls?"):
+            return [{"number": self.number, "base": {
+                "ref": self.opened()[-1][0]["base"]}}] if self.open else []
+        return {"node_id": f"PR_{self.number}"}
 
 
 def copy_shared(dest, *kinds):

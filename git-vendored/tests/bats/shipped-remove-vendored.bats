@@ -2,7 +2,7 @@
 # templates/remove-vendored.sh, as installed at
 # .vendored/pkg/git-vendored/remove-vendored.sh: hands the remove-vendored
 # job's CICD_INPUT_VENDOR to the repository's .vendored/remove (a stand-in)
-# as one argv element with --pr, GH_TOKEN from CICD_WRITE_TOKEN when set; an
+# as one argv element with --pr; an
 # empty vendor is refused.
 
 load shipped-helpers
@@ -44,11 +44,11 @@ setup() { shipped_setup remove-vendored.sh .vendored/remove; }
     [ "$(first_line)" = "stand-in .vendored/remove [--force --help] [--pr]" ]
 }
 
-@test "CICD_WRITE_TOKEN reaches remove, becomes GH_TOKEN, and is not printed" {
+@test "CICD_WRITE_TOKEN reaches remove under its own name only, and is not printed" {
     run_shipped CICD_INPUT_VENDOR=old-tool CICD_WRITE_TOKEN=secret-write-value \
         GITHUB_TOKEN=workflow-token
     [ "$status" -eq 0 ]
-    logged "gh_token=secret-write-value github_token=workflow-token cicd_write_token=secret-write-value"
+    logged "gh_token=<unset> github_token=workflow-token cicd_write_token=secret-write-value"
     [[ "$output" != *secret-write-value* ]]
 }
 
@@ -56,18 +56,6 @@ setup() { shipped_setup remove-vendored.sh .vendored/remove; }
     run_shipped CICD_INPUT_VENDOR= CICD_WRITE_TOKEN=secret-write-value
     [ "$status" -ne 0 ]
     [[ "$output" != *secret-write-value* ]]
-}
-
-@test "without a write token, GH_TOKEN and GITHUB_TOKEN are left as they are" {
-    run_shipped CICD_INPUT_VENDOR=old-tool GH_TOKEN=gh-token GITHUB_TOKEN=workflow-token
-    [ "$status" -eq 0 ]
-    logged "gh_token=gh-token github_token=workflow-token cicd_write_token=<unset>"
-}
-
-@test "an empty CICD_WRITE_TOKEN leaves GH_TOKEN unset" {
-    run_shipped CICD_INPUT_VENDOR=old-tool CICD_WRITE_TOKEN= GITHUB_TOKEN=workflow-token
-    [ "$status" -eq 0 ]
-    logged "gh_token=<unset> github_token=workflow-token"
 }
 
 @test "the command's exit code is the step's exit code" {

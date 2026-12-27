@@ -14,13 +14,18 @@ interface; a test of each package fails when a host or a runner is named in one 
 
 ## What each adapter owns
 
-| Runner adapter | Host adapter, and its facts file |
-|---|---|
-| the generated files: where they are, their language, their templates | the API: starting a run, reading settings |
-| the limits its syntax puts on a config, and their description | the commit status: its states, and 140 characters of text |
-| which jobs share a machine | what a run asks: open pull requests of a commit, a person's role, in git-cicd's words; the variables its command line reads, which no secret may be named; the user name a token goes with in git over https |
-| a step's outputs, the run's summary page, log groups, which run this is and which runs are before it | the form of a repository's address |
-| its own token: the name, kept out of reports, and what it may do | the facts file: how each fact of a host is read, and the permission a token needs for it: the docstrings of its readers and one table, which `git-cicd docs` prints. It has no client of its own, and asks through the host's adapter |
+The **runner adapter** owns
+
+- the generated files: where they are, their language, their templates;
+- the limits its syntax puts on a config, and their description;
+- which jobs share a machine;
+- a step's outputs, the run's summary page, log groups, which run this is and which runs are before it;
+- its own token: the name, kept out of reports, and what it may do.
+
+The **host adapter** owns the host's API, the form of an address and of a token, and the host's words. What it does is
+its functions, each described in its docstring: [`shared/hosts/github.com.py`](../../shared/hosts/github.com.py). Its
+**facts file** says how each fact of the host is read, and the permission a token needs for it: the docstrings of its
+readers and one table, which `git-cicd docs` prints. It has no client of its own, and asks through the host's adapter.
 
 ## How one is found
 
@@ -38,8 +43,8 @@ checkout the hosts are in `shared/hosts/`. An adapter's name is its file's name 
 - **An address without a host**, such as a path, needs none: `report --verdict-out` writes the verdict in plain words.
   `start` and the commands of a run are for a host only, and refuse it.
 
-The interface is written once, in the table `INTERFACE` of the file `git-cicd`: for each kind, every function with what it
-is given and returns. A file that lacks one is refused when it is loaded: one line that names it, and exit code 2. A host's
+The functions a kind must have are named in `INTERFACE` of the file `git-cicd`; what a runner's are given and return is
+said there too. A file that lacks one is refused when it is loaded: one line that names it, and exit code 2. A host's
 file may have more, for the other tools; a runner's and a facts file may not. A runner that is missing, or not the only one,
 ends every command so. A host without an adapter is no error of the tool: `start` and `post-status`, `wait-turn` and
 `read-role` end with 1, and `workspace check` reports the facts as unknown (3), as for a host without a facts file.
@@ -51,9 +56,9 @@ ends every command so. A host without an adapter is no error of the tool: `start
 are git-cicd's: `git-cicd/facts/<host>.py`, when `workspace check` is to read its settings, and a runner's file with its
 templates, when it runs jobs in its own way. No program and no `install.json` changes.
 
-1. Write the file. It defines `ADAPTER`, a mapping from names to functions. The functions are those that the tools declare:
-   `INTERFACE` in `git-cicd`, and `HOST_NEEDS` in `git-semver`, `git-docs` and git-vendored's `install`. What each is given
-   and returns is the first sentence of its docstring in `shared/hosts/github.com.py`. It uses the standard library and what
+1. Write the file. It defines `ADAPTER`, a mapping from names to functions. For a host they are those of `ADAPTER` in
+   `shared/hosts/github.com.py`, and the docstring of each says what it is given and returns. A function that acts on a
+   repository takes the repository's address first and a token's value last. The file uses the standard library and what
    the loader gives it: `host`, the host's name in the addresses it is asked about, and `hide(text)`, which returns a text
    without any token. What an adapter returns, the tool hides itself, so a file needs it only for a text it cuts short,
    before the cut: a part of a token would not be found. A facts file is also given `access`, the functions of its host's
@@ -94,17 +99,16 @@ A runner's machine needs [Python and git](https://github.com/mangimangi/git-cicd
 
 ## The other three packages
 
-Each installs the host's file, and says in its program which functions it needs:
+Each installs the host's file, and names in its program the functions it needs (`HOST_NEEDS`):
 
-| Package | What it asks of the host | Without an adapter for the host |
-|---|---|---|
-| git-vendored | what `owner/repo` stands for, the form of a token, the pull request and its auto-merge, who commits | `--pr` and a private vendor are refused; a public vendor is read by git without a token |
-| git-semver | the form of a token and its header, who tags and commits when git has nobody configured, release pages | `release` with a release page, and a bump that `check-bump` would push, are refused |
-| git-docs | the form of a token, the empty files a served branch needs | `publish` is refused |
+| Package | Without an adapter for the host |
+|---|---|
+| git-vendored | `--pr` and a private vendor are refused; a public vendor is read by git without a token |
+| git-semver | `release` with a release page, and a bump that `check-bump` would push, are refused |
+| git-docs | `publish` is refused |
 
 - `owner/repo` is short for a repository on github.com, whatever host the repository is on: installed registries hold
   it, and it must not name another source in a repository that moves.
-- `gh`, GitHub's command line, is needed for two things, both in the host's file: the pull request of
-  `.vendored/install --pr` and `.vendored/remove --pr` (so the jobs `update-vendored` and `remove-vendored`), and the
-  release page of `git-semver release`. The tag itself needs git alone.
+- No tool runs a host's command line: pull requests and release pages are requests to its API, with a token. A tag needs
+  git alone.
 - Installing a package takes git: git-vendored reads it at a tag and copies the files its `install.json` names.

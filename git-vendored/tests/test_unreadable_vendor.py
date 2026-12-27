@@ -20,7 +20,6 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from unittest.mock import MagicMock
 
 import pytest
 
@@ -295,7 +294,8 @@ class TestAllPastAnUnreadableVendor:
 
 class TestPullRequestNamesTheSkipped:
     def test_pr_for_the_updated_names_the_skipped(
-            self, vendor_repo, adopter, monkeypatch, capsys, tmp_path):
+            self, vendor_repo, adopter, monkeypatch, capsys, tmp_path, api):
+        monkeypatch.setenv("GITHUB_TOKEN", "workflow-token")
         three_vendors(vendor_repo, adopter, monkeypatch, "beta", tmp_path)
         origin = tmp_path / "origin.git"
         subprocess.run(["git", "init", "-q", "--bare", str(origin)],
@@ -306,27 +306,15 @@ class TestPullRequestNamesTheSkipped:
                        check=True)
         subprocess.run([*git, "add", "-A"], check=True)
         subprocess.run([*git, "commit", "-q", "-m", "base"], check=True)
-        # gh is the double the suite uses for pull requests; git is real.
-        gh = []
-        real = inst.subprocess.run
-
-        def run(cmd, *args, **kwargs):
-            if cmd[0] == "gh":
-                gh.append(cmd)
-                return MagicMock(returncode=0, stderr="",
-                                 stdout="https://github.com/o/r/pull/9\n")
-            return real(cmd, *args, **kwargs)
-        monkeypatch.setattr(inst.subprocess, "run", run)
         with pytest.raises(SystemExit) as exc:
             _main(monkeypatch, "all", "--pr")
         assert exc.value.code == 1
-        (create,) = [c for c in gh if c[:3] == ["gh", "pr", "create"]]
-        title = create[create.index("--title") + 1]
-        body = create[create.index("--body") + 1]
+        (create, _), = api.opened()
+        title, body = create["title"], create["body"]
         assert title == "chore: install alpha v1.1.0, gamma v1.1.0"
         assert "**Skipped** (not installed; the run failed for them):" in body
         assert "- beta: could not be read (cannot access repo " in body
-        assert "Created PR: https://github.com/o/r/pull/9" in \
+        assert "Created PR: https://github.com/o/r/pull/1" in \
             capsys.readouterr().out
         pushed = subprocess.run(
             ["git", "--git-dir", str(origin), "ls-tree", "-r", "--name-only",

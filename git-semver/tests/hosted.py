@@ -1,23 +1,18 @@
 """A repository on the host, with no network: its `origin` has the host's
 address, which git's own config sends to a local bare repository, and the
-host's command line is a stand-in that keeps release pages in a directory."""
+host's API is a stand-in that keeps the release pages."""
 
-import os
+import contextlib
+import io
 import subprocess
-from pathlib import Path
+
+import pytest
+
+import adapter_cases
+import git_semver as gs
 
 ADDRESS = "https://github.com/owner/repo.git"
-
-GH = """#!/bin/sh
-# gh release view|create <tag> ...: a page is a file named by the tag
-echo "gh $*" >> "$GH_DIR/log"
-page="$GH_DIR/pages/$3"
-if [ -e "$GH_DIR/$2-fails" ]; then cat "$GH_DIR/$2-fails" >&2; exit 1; fi
-case "$2" in
-    view) [ -e "$page" ] || { echo "release not found" >&2; exit 1; } ;;
-    create) mkdir -p "$(dirname "$page")"; : > "$page" ;;
-esac
-"""
+TOKEN = "a-made-up-token"
 
 
 def on_the_host(repo, origin):
@@ -28,35 +23,22 @@ def on_the_host(repo, origin):
         subprocess.run(["git", *args], cwd=repo, check=True)
 
 
-class Pages:
-    """The stand-in: `env` puts it on a command's PATH."""
-
-    def __init__(self, tmp):
-        self.dir = Path(tmp) / "gh"
-        (self.dir / "bin").mkdir(parents=True, exist_ok=True)
-        gh = self.dir / "bin" / "gh"
-        gh.write_text(GH)
-        gh.chmod(0o755)
-        self.env = {"GH_DIR": str(self.dir),
-                    "PATH": f"{gh.parent}{os.pathsep}{os.environ['PATH']}"}
-
-    def add(self, tag):
-        page = self.dir / "pages" / tag
-        page.parent.mkdir(parents=True, exist_ok=True)
-        page.touch()
-
-    def fail(self, action, message):
-        (self.dir / f"{action}-fails").write_text(message)
-
-    def heal(self, action):
-        (self.dir / f"{action}-fails").unlink()
-
-    def there(self):
-        """The tags that have a page."""
-        pages = self.dir / "pages"
-        return sorted(str(p.relative_to(pages)) for p in pages.rglob("*")
-                      if p.is_file())
-
-    def calls(self):
-        log = self.dir / "log"
-        return log.read_text().splitlines() if log.exists() else []
+def run_release(cwd, *args, **env):
+    """`git-semver release` in this process, with a token and the stand-in:
+    what subprocess.run would return, `.api` being the stand-in."""
+    out, err, code = io.StringIO(), io.StringIO(), 0
+    with pytest.MonkeyPatch.context() as patch, \
+            contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        api = adapter_cases.GitHubApi(patch, gs.HOSTS)
+        for name, value in {"CICD_WRITE_TOKEN": TOKEN, **env}.items():
+            patch.setenv(name, value)
+        patch.chdir(cwd)
+        patch.setattr("sys.argv", ["git-semver", *args, "release"])
+        try:
+            gs.main()
+        except SystemExit as e:
+            code = e.code
+    result = subprocess.CompletedProcess(args, code, out.getvalue(),
+                                         err.getvalue())
+    result.api = api
+    return result

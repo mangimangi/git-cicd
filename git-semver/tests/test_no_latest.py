@@ -3,20 +3,18 @@
 Real local repositories: a bare `origin` whose pre-receive hook refuses any
 change to an existing tag (what a forced tag push would be) and the creation
 of `latest`, logging every ref update it accepts; and a clone that releases
-into it. git-semver runs as a subprocess; `gh` is a stand-in on PATH
-that records its arguments. No token, no network.
+into it. The host's API is a stand-in that records what it is asked. No
+network.
 """
 
 import json
-import os
 import stat
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
-from tests.hosted import Pages, on_the_host
+from tests.hosted import on_the_host, run_release
 
 ROOT = Path(__file__).parent.parent
 GIT_SEMVER = str(ROOT / "git-semver")
@@ -65,11 +63,10 @@ def tag_sha(repo, tag):
 
 
 @pytest.fixture
-def world(tmp_path):
-    """(origin, clone, env, gh_log) for a repo at 1.0.0 tagged v1.0.0."""
+def world(tmp_path, monkeypatch):
+    """(origin, clone) for a repo at 1.0.0 tagged v1.0.0."""
     origin = tmp_path / "origin.git"
     clone = tmp_path / "clone"
-    pages = Pages(tmp_path)
     g(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
     g(tmp_path, "clone", "-q", str(origin), str(clone))
     g(clone, "checkout", "-q", "-b", "main")
@@ -86,14 +83,10 @@ def world(tmp_path):
     hook.write_text(PRE_RECEIVE)
     hook.chmod(hook.stat().st_mode | stat.S_IEXEC)
 
-    env = {k: v for k, v in os.environ.items()
-           if not k.startswith(("CICD_", "GITHUB_", "INPUT_"))}
-    env.update({
-        **pages.env,
-        "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
-        "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com",
-    })
-    return origin, clone, env, pages.dir / "log"
+    for name in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{name}_NAME", "t")
+        monkeypatch.setenv(f"GIT_{name}_EMAIL", "t@example.com")
+    return origin, clone
 
 
 def stale_latest(origin, clone):
@@ -114,12 +107,13 @@ def stale_latest(origin, clone):
     return old, local
 
 
-def run(cmd, clone, env, **extra):
-    result = subprocess.run([sys.executable, *cmd], cwd=clone,
-                            env={**env, **extra}, capture_output=True,
-                            text=True)
+def release(clone, base, landed):
+    """Release on the merge; all that the host was asked, as a text."""
+    result = run_release(clone, CICD_TRIGGER="merge", CICD_BASE=base,
+                         CICD_HEAD=landed, CICD_TARGET_BRANCH="main")
     assert result.returncode == 0, result.stdout + result.stderr
-    return result
+    assert result.api.pages == ["v1.1.0"]
+    return json.dumps(result.api.asked)
 
 
 def pushed_refs(origin):
@@ -127,38 +121,36 @@ def pushed_refs(origin):
     return [line.split()[2] for line in log.read_text().splitlines()] if log.exists() else []
 
 
-def assert_no_latest(origin, clone, gh_log):
+def assert_no_latest(origin, clone, asked):
     assert tag_sha(origin, "latest") is None
     assert tag_sha(clone, "latest") is None
-    assert "latest" not in (gh_log.read_text() if gh_log.exists() else "")
+    assert "latest" not in asked
 
 
 class TestTagOnMerge:
     def test_release_tags_landed_commit_no_latest(self, world):
-        origin, clone, env, gh_log = world
+        origin, clone = world
         before = g(clone, "rev-parse", "HEAD")
         write(clone, "VERSION", "1.1.0\n")
         landed = commit(clone, "feat: change (bumped)")
         g(clone, "push", "-q", "origin", "main")
-        run([GIT_SEMVER, "release"], clone, env, CICD_TRIGGER="merge", CICD_BASE=before,
-            CICD_HEAD=landed, CICD_TARGET_BRANCH="main")
+        asked = release(clone, before, landed)
         assert tag_sha(origin, "v1.1.0") == landed
         assert pushed_refs(origin)[-1] == "refs/tags/v1.1.0"
-        assert_no_latest(origin, clone, gh_log)
+        assert_no_latest(origin, clone, asked)
 
     def test_existing_latest_left_alone(self, world):
-        origin, clone, env, gh_log = world
+        origin, clone = world
         old, local = stale_latest(origin, clone)
         before = g(clone, "rev-parse", "HEAD")
         write(clone, "VERSION", "1.1.0\n")
         landed = commit(clone, "feat: change (bumped)")
         g(clone, "push", "-q", "origin", "main")
-        run([GIT_SEMVER, "release"], clone, env, CICD_TRIGGER="merge", CICD_BASE=before,
-            CICD_HEAD=landed, CICD_TARGET_BRANCH="main")
+        asked = release(clone, before, landed)
         assert tag_sha(origin, "v1.1.0") == landed
         assert tag_sha(origin, "latest") == old
         assert tag_sha(clone, "latest") == local
-        assert "latest" not in gh_log.read_text()
+        assert "latest" not in asked
 
 
 def test_the_script_never_force_or_move_latest():

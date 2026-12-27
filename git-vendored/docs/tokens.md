@@ -23,6 +23,9 @@ nothing before that. A push with `CICD_WRITE_TOKEN` is not tried again: made as 
 GitHub starts no workflow for a pull request opened with a workflow's own token, so an update opened that way gets no
 checks and cannot merge where a status is required. That token may not push workflow files either.
 
+From a shell, set it for `--pr` too: without a token the branch is pushed, and the command ends with an error that asks for
+it. An install without `--pr` needs none.
+
 No token is printed, and none is written to a git config file. For a read it reaches git through the environment, never
 on a command line.
 
@@ -30,7 +33,8 @@ on a command line.
 
 In two files under `.vendored/pkg/git-vendored/`, which `install`, `remove` and `check` load: `hosts/github.com.py`, the
 form a token takes in git, the pull request with its auto-merge and the author of its commits; and
-`runners/github-actions.py`, the variables of a run. Only the pull request needs `gh`; everything else is git.
+`runners/github-actions.py`, the variables of a run. The pull request is a request to the
+host's API; everything else is git.
 [How a host is added](../../git-cicd/docs/platforms.md#adding-a-runner-or-a-host) is the same for the four packages.
 
 - **A token goes to its own host.** A public vendor is read with a run's token on the run's host only; anywhere else git

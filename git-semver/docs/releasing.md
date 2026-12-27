@@ -28,9 +28,10 @@ shell, `CICD_TRIGGER=manual git-semver release` releases the current commit.
 ## The release page
 
 Tagging is git and works with any host. What is particular to one is in a file by its name, `hosts/github.com.py` beside
-the tool ([how a host is added](../../git-cicd/docs/platforms.md#adding-a-runner-or-a-host)). The page is the host's: it is made once every tag is pushed, with GitHub's
-command line `gh`. The tags are pushed and the pages made with `CICD_WRITE_TOKEN`, which the job declares. Where it is not
-set, as in a shell, git pushes with its own credentials, and `gh` has `GH_TOKEN`, else `GITHUB_TOKEN`, else its own login.
+the tool ([how a host is added](../../git-cicd/docs/platforms.md#adding-a-runner-or-a-host)). The page is the host's: it is made once every tag is pushed, with a
+request to its API. The tags are pushed and the pages made with `CICD_WRITE_TOKEN`, which the job declares. Where it is not
+set, as in a shell, git pushes with its own credentials, and a page needs `GH_TOKEN` or `GITHUB_TOKEN`; without any the
+tags are pushed and `release` ends with an error that asks for `CICD_WRITE_TOKEN`.
 
 | When | What happens |
 |---|---|

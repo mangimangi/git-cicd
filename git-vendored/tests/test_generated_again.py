@@ -9,8 +9,8 @@ saying why, and the run exits non-zero.
 
 Each test builds its own scratch repository with a stand-in named git-cicd that
 records its arguments and working directory and writes, removes or fails as the
-test says. Vendors are local repositories (file:// URLs), git is real; `gh` is
-replaced at the boundary the other tests replace.
+test says. Vendors are local repositories (file:// URLs), git is real; the
+host's API is the stand-in of conftest.py.
 """
 
 import importlib.machinery
@@ -21,7 +21,6 @@ import subprocess
 import sys
 import types
 from pathlib import Path
-from unittest.mock import MagicMock
 
 import pytest
 
@@ -177,23 +176,9 @@ def pushed(origin, branch, path):
     return result.stdout if result.returncode == 0 else None
 
 
-def gh_double(monkeypatch, module):
-    """Replace `gh`; returns the recorded calls."""
-    recorded = []
-    real = subprocess.run
-
-    def run(cmd, *args, **kwargs):
-        if cmd[0] == "gh":
-            recorded.append(cmd)
-            return MagicMock(returncode=0, stderr="", stdout=PR_URL + "\n")
-        return real(cmd, *args, **kwargs)
-    monkeypatch.setattr(subprocess, "run", run)
-    return recorded
-
-
-def body_of(recorded):
-    (create,) = [c for c in recorded if c[:3] == ["gh", "pr", "create"]]
-    return create[create.index("--body") + 1]
+def body_of(api):
+    (create, _), = api.opened()
+    return create["body"]
 
 
 # ── install and update ────────────────────────────────────────────────────
@@ -233,7 +218,7 @@ class TestInstall:
             capsys.readouterr().out
 
     def test_an_update_of_several_vendors_runs_it_once_into_the_commit(
-            self, vendor_repo, adopter, monkeypatch, tmp_path):
+            self, vendor_repo, adopter, monkeypatch, tmp_path, api):
         with_git_cicd(adopter)
         alpha = make_vendor(vendor_repo, "alpha")
         beta = make_vendor(vendor_repo, "beta")
@@ -242,7 +227,6 @@ class TestInstall:
         origin = base_commit(tmp_path)
         (tmp_path / "cicd.log").unlink()
         monkeypatch.setenv("CICD_WRITE_TOKEN", TOKEN)
-        recorded = gh_double(monkeypatch, inst)
         install(monkeypatch, "all", "--pr")
         assert calls(tmp_path) == ["adopter|generate"]
         branch = inst.MULTI_VENDOR_INSTALL_BRANCH
@@ -250,7 +234,7 @@ class TestInstall:
             "echo alpha 1.1.0\necho beta 1.1.0\n"
         assert pushed(origin, branch, ".vendored/pkg/beta/tool.sh") == \
             "echo beta 1.1.0\n"
-        assert "Files not generated again" not in body_of(recorded)
+        assert "Files not generated again" not in body_of(api)
 
     def test_without_git_cicd_nothing_is_run_or_said(
             self, vendor_repo, adopter, monkeypatch, tmp_path, capsys):
@@ -295,14 +279,13 @@ class TestGitCicdItself:
 
 class TestInstallFailure:
     def test_failing_generate_opens_the_pr_and_says_why(
-            self, vendor_repo, adopter, monkeypatch, tmp_path, capsys):
+            self, vendor_repo, adopter, monkeypatch, tmp_path, capsys, api):
         with_git_cicd(adopter)
         repo = make_vendor(vendor_repo, "tool")
         install(monkeypatch, repo.url, "--version", "1.0.0")
         origin = base_commit(tmp_path)
         mode("fail")
         monkeypatch.setenv("CICD_WRITE_TOKEN", TOKEN)
-        recorded = gh_double(monkeypatch, inst)
         with pytest.raises(SystemExit) as exc:
             install(monkeypatch, "tool", "--pr")
         assert exc.value.code == 1
@@ -312,7 +295,7 @@ class TestInstallFailure:
                 f"{COMMAND} failed: {FAIL_MESSAGE}") in err
         assert pushed(origin, "chore/install-tool-v1.1.0",
                       ".vendored/pkg/tool/tool.sh") == "echo tool 1.1.0\n"
-        body = body_of(recorded)
+        body = body_of(api)
         assert "### Files not generated again" in body
         assert FAIL_MESSAGE in body and f"- `{COMMAND}`" in body
 
@@ -328,7 +311,7 @@ class TestInstallFailure:
         assert "generate failed: exit 3" in capsys.readouterr().err
 
     def test_failing_generate_in_an_all_run_with_a_skipped_vendor(
-            self, vendor_repo, adopter, monkeypatch, tmp_path, capsys):
+            self, vendor_repo, adopter, monkeypatch, tmp_path, capsys, api):
         with_git_cicd(adopter)
         alpha = make_vendor(vendor_repo, "alpha")
         beta = make_vendor(vendor_repo, "beta")
@@ -341,11 +324,10 @@ class TestInstallFailure:
         base_commit(tmp_path)
         mode("fail")
         monkeypatch.setenv("CICD_WRITE_TOKEN", TOKEN)
-        recorded = gh_double(monkeypatch, inst)
         with pytest.raises(SystemExit) as exc:
             install(monkeypatch, "all", "--pr")
         assert exc.value.code == 1
-        body = body_of(recorded)
+        body = body_of(api)
         assert "- beta: could not be read" in body
         assert "### Files not generated again" in body
 
@@ -380,17 +362,16 @@ class TestRemove:
             capsys.readouterr().out
 
     def test_a_removal_pr_carries_the_change(
-            self, installed, adopter, monkeypatch, tmp_path):
+            self, installed, adopter, monkeypatch, tmp_path, api):
         mode("remove")
         monkeypatch.setenv("CICD_WRITE_TOKEN", TOKEN)
-        recorded = gh_double(monkeypatch, rem)
         remove(monkeypatch, "tool", "--pr")
         assert calls(tmp_path) == ["adopter|generate"]
         branch = "chore/remove-tool"
         assert pushed(installed, branch, OLD_WORKFLOW) is None
         assert pushed(installed, branch, ".vendored/pkg/tool/tool.sh") is None
         assert pushed(installed, "main", OLD_WORKFLOW) == "old\n"
-        assert "Files not generated again" not in body_of(recorded)
+        assert "Files not generated again" not in body_of(api)
 
     def test_without_git_cicd_a_removal_runs_nothing(
             self, vendor_repo, adopter, monkeypatch, tmp_path, capsys):
@@ -401,16 +382,15 @@ class TestRemove:
         assert "git-cicd" not in capsys.readouterr().out
 
     def test_failing_generate_still_opens_the_removal_pr(
-            self, installed, adopter, monkeypatch, tmp_path, capsys):
+            self, installed, adopter, monkeypatch, tmp_path, capsys, api):
         mode("fail")
         monkeypatch.setenv("CICD_WRITE_TOKEN", TOKEN)
-        recorded = gh_double(monkeypatch, rem)
         with pytest.raises(SystemExit) as exc:
             remove(monkeypatch, "tool", "--pr")
         assert exc.value.code == 1
         assert pushed(installed, "chore/remove-tool",
                       ".vendored/pkg/tool/tool.sh") is None
-        body = body_of(recorded)
+        body = body_of(api)
         assert "### Files not generated again" in body
         assert FAIL_MESSAGE in body
         err = capsys.readouterr().err

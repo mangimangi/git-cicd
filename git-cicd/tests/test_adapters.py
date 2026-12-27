@@ -61,19 +61,22 @@ def test_the_scan_finds_each_word(line):
 
 # ── The interface ───────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("kind", list(git_cicd.INTERFACE))
-def test_the_interface_says_what_each_function_takes_and_returns(kind):
-    for name, text in git_cicd.INTERFACE[kind].items():
+def test_the_interface_says_what_a_runners_function_takes_and_returns():
+    for name, text in git_cicd.INTERFACE["runner"].items():
         assert text.startswith("given "), name
-        # and there is none that nothing calls
+
+
+@pytest.mark.parametrize("kind", list(git_cicd.INTERFACE))
+def test_there_is_no_function_that_nothing_calls(kind):
+    assert git_cicd.ADAPTERS[kind].needs == tuple(git_cicd.INTERFACE[kind])
+    for name in git_cicd.INTERFACE[kind]:
         assert re.search(rf'\["{name}"\]', CORE + FACTS), name
-        assert name in git_cicd.ADAPTERS[kind].needs
 
 
-def test_what_only_the_facts_file_calls_is_said_to_be():
-    called = set(re.findall(r'access\["(\w+)"\]', FACTS))
-    assert called == {name for name, text in git_cicd.INTERFACE["host"].items()
-                      if text.endswith("for the facts file")}
+def test_the_facts_files_functions_say_what_they_take_and_return():
+    """In their docstrings, as the host's do (shared/tests/test_github.py)."""
+    for name, function in github_facts.ADAPTER.items():
+        assert function.__doc__.startswith(f"{name}: given "), name
 
 
 @pytest.mark.parametrize("path", [
@@ -410,11 +413,11 @@ def test_one_function_reads_a_token():
         r"START_TOKEN_ENV|READ_TOKEN_ENV)")
     assert not read.search(CORE + RUNNER + HOST + FACTS)
     assert "environ" not in FACTS
-    # the host's own tokens: to hide them, and for its command line
+    # the host's own tokens: to hide them, and for a tool to choose from
     places = {node.name for node in ast.parse(HOST).body
               if isinstance(node, ast.FunctionDef)
               and "environ" in ast.unparse(node)}
-    assert places == {"github_tokens", "_gh"}
+    assert places == {"github_tokens"}
     assert len(re.findall(r"(?m)^def platform_token\(", CORE)) == 1
 
 
@@ -437,12 +440,12 @@ def test_the_reader_only_reads():
     GraphQL query, which is no mutation."""
     assert re.findall(r'access\["request"\]\("(\w+)"', FACTS) == [
         "GET", "POST"]
-    # starting a run; reading for a run, and setting its status
-    assert re.findall(r'_ask\(\s*"(\w+)"', HOST) == ["POST", "GET", "POST"]
     assert github_facts.GITHUB_MERGE_QUERY.startswith("query(")
     assert "mutation" not in FACTS
     for verb in ("PUT", "PATCH", "DELETE"):
-        assert f'"{verb}"' not in FACTS + HOST
+        assert f'"{verb}"' not in FACTS
+        # the host's file changes a pull request's title and text
+        assert verb == "PATCH" or f'"{verb}"' not in HOST
 
 
 def test_the_failure_type():
@@ -580,10 +583,11 @@ def test_a_stand_in_carries_a_run(stand_in, tmp_path_factory):
          f"--verdict={verdict}")
     path, commit, name, state, description, link, token = stand_in.log[-1]
     assert (path, commit, name, state) == (
-        "team/thing", head, "Verdict / git-cicd:verdict", "green")
+        "https://forge.example/team/thing", head,
+        "Verdict / git-cicd:verdict", "green")
     assert description.startswith("PASSED - 2 of 2 jobs")
     assert (link, token) == ("https://forge.example/runs/7",
-                             ["STAND_IN_TOKEN", "hidden-value"])
+                             "hidden-value")
 
     assert "PASSED" in cicd("check", "--target=main", f"--base={base}")
 
@@ -669,9 +673,9 @@ def test_a_stand_in_is_asked_what_a_run_asks(stand_in):
     stand_in.cicd("wait-turn", "--branch=main")
     stand_in.cicd("read-role", CICD_ACTOR="sam")
     assert stand_in.log == [
-        ["team/thing", "abc", "Verdict / git-cicd:verdict", "grey",
+        ["https://forge.example/team/thing", "abc", "Verdict / git-cicd:verdict", "grey",
          "waiting for the verdict []", "https://forge.example/runs/7",
-         ["STAND_IN_TOKEN", "hidden-value"]],
+         "hidden-value"],
         ["role", "admin"]]
 
 
@@ -680,8 +684,9 @@ def test_a_stand_in_starts_a_run_and_reads_a_fact(stand_in, monkeypatch):
                          CICD_WRITE_TOKEN="t") == (
         "started test in forge.example/team/thing on main: "
         "https://forge.example/runs/1\n")
-    assert stand_in.log == [["start", "team/thing", "test", "ci/manual/test",
-                             "main", {"a": "b"}]]
+    assert stand_in.log == [[
+        "start", "https://forge.example/team/thing.git", "test",
+        "ci/manual/test", "main", {"a": "b"}]]
     assert "(no Stand-in needed)" in " ".join(
         stand_in.cicd("--help").split())
     # the same install as a module, for what no command shows alone

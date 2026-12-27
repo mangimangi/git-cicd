@@ -2,6 +2,11 @@
 
 Releases of git-docs. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.8.1] - 2026-12-27
+
+### Changed
+- The program does what 0.8.0 does. The host's file that it installs, which the four packages share, needs no `gh` (gcd-f3dc)
+
 ## [0.8.0] - 2026-12-27
 
 ### Added

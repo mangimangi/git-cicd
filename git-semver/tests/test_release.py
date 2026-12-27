@@ -1,19 +1,18 @@
 """`git-semver release`: the one place that creates and pushes a version tag.
 
 Real temporary repositories whose origin is a local bare one, reached by the
-host's address (tests/hosted.py), so tags really are pushed; the host's
-command line is a stand-in. No token, no network.
+host's address (tests/hosted.py), so tags really are pushed; the host's API is
+a stand-in. No network.
 """
 
 import json
 import os
-import subprocess
-from pathlib import Path
 
 import pytest
 
+import adapter_cases
 import git_semver as gs
-from tests.hosted import ADDRESS, Pages, on_the_host
+from tests.hosted import TOKEN, on_the_host
 from tests.test_default_branch import (
     CONFIG, commit, g, remote_tags, semver, tags, write)
 
@@ -30,10 +29,9 @@ class World:
     def __init__(self, tmp, monkeypatch):
         self.tmp, self.monkeypatch = tmp, monkeypatch
         self.origin, self.repo = tmp / "origin.git", tmp / "repo"
-        self.pages = Pages(tmp)
-        for key, value in self.pages.env.items():
-            monkeypatch.setenv(key, value)
-        self.pages.add("v1.0.0")
+        self.api = adapter_cases.GitHubApi(monkeypatch, gs.HOSTS)
+        self.api.pages.append("v1.0.0")
+        monkeypatch.setenv("CICD_WRITE_TOKEN", TOKEN)
         g(tmp, "init", "-q", "--bare", "-b", "main", str(self.origin))
         g(tmp, "init", "-q", "-b", "main", str(self.repo))
         g(self.repo, "remote", "add", "origin", str(self.origin))
@@ -143,7 +141,7 @@ def test_one_component_from_bump_to_release(world, release):
     assert f"Released v1.1.0 at {landed[:12]}" in out
     assert remote_tags(world.origin) == ["v1.0.0", "v1.1.0"]
     assert world.remote("v1.1.0") == landed
-    assert world.pages.there() == ["v1.0.0", "v1.1.0"]
+    assert sorted(world.api.pages) == ["v1.0.0", "v1.1.0"]
     # a second run finds nothing to do
     code, out, err = release()
     assert (code, err) == (0, "")
@@ -151,7 +149,7 @@ def test_one_component_from_bump_to_release(world, release):
     assert out.endswith("Nothing to release: every version is already "
                         "tagged\n")
     assert remote_tags(world.origin) == ["v1.0.0", "v1.1.0"]
-    assert world.pages.there() == ["v1.0.0", "v1.1.0"]
+    assert sorted(world.api.pages) == ["v1.0.0", "v1.1.0"]
 
 
 def test_several_components_from_bump_to_release(world, release):
@@ -172,7 +170,7 @@ def test_several_components_from_bump_to_release(world, release):
     everything = sorted([*first, "backend/v1.0.0", "v1.0.1"])
     assert remote_tags(world.origin) == everything
     assert world.remote("backend/v1.0.0") == world.remote("v1.0.1") == landed
-    assert world.pages.there() == everything
+    assert sorted(world.api.pages) == everything
     code, out, _ = release()
     assert code == 0 and "Nothing to release" in out
     assert remote_tags(world.origin) == everything
@@ -209,7 +207,7 @@ def test_a_merge_that_raised_nothing_releases_nothing(world, release):
     assert code == 0
     assert "root: v1.0.0 is already released" in out
     assert "Nothing to release" in out
-    assert world.pages.calls() == []
+    assert world.api.asked == []
 
 
 def test_a_version_tagged_elsewhere_that_the_merge_did_not_set(world, release):
@@ -246,7 +244,7 @@ def test_a_failure_in_one_component_tags_none(world, release):
                    "not a valid X.Y.Z version\n")
     assert "frontend: no frontend/VERSION at" in out
     assert remote_tags(world.origin) == ["v1.0.0"]
-    assert world.pages.calls() == []
+    assert world.api.asked == []
 
 
 def test_a_push_that_fails_is_said_and_makes_no_page(world, release):
@@ -258,7 +256,7 @@ def test_a_push_that_fails_is_said_and_makes_no_page(world, release):
     assert code == 1
     assert err.startswith("error: git push origin v1.1.0 failed: ")
     assert "no tags today" in err
-    assert world.pages.calls() == []
+    assert world.api.asked == []
 
 
 # ── The facts of the run ──────────────────────────────────────────────────
@@ -318,59 +316,55 @@ def test_a_key_the_tool_does_not_know_stops_a_release(world, release):
 def test_the_page_is_asked_for_and_made_after_the_push(world, release):
     world.land("1.1.0")
     assert release()[0] == 0
-    assert world.pages.calls() == [
-        "gh release view v1.1.0 --repo owner/repo",
-        "gh release create v1.1.0 --repo owner/repo --title v1.1.0 "
-        "--generate-notes"]
+    look = "releases?per_page=100&page="
+    assert world.api.asked == [
+        ("GET", f"{look}1", None, TOKEN), ("GET", f"{look}2", None, TOKEN),
+        ("POST", "releases", {"tag_name": "v1.1.0", "name": "v1.1.0",
+                              "generate_release_notes": True}, TOKEN)]
 
 
 def test_a_page_that_fails_leaves_the_tag_and_the_next_run_makes_it(
         world, release):
     landed = world.land("1.1.0")
-    world.pages.fail("create", "HTTP 500\n")
+    world.api.refuse("POST", "releases", 500, "No")
     code, _, err = release()
     assert code == 1
     assert err == (
         "error: no release page for v1.1.0 (the tag is pushed and stays; run "
-        "release again at this commit for the page): `gh release create "
-        "v1.1.0 --repo owner/repo` failed (exit 1): HTTP 500\n")
+        "release again at this commit for the page): github.com answered "
+        "HTTP 500 (github.com said: No)\n")
     assert world.remote("v1.1.0") == landed
-    assert world.pages.there() == ["v1.0.0"]
-    world.pages.heal("create")
+    assert sorted(world.api.pages) == ["v1.0.0"]
+    world.api.refused.clear()
     code, out, _ = release()
     assert code == 0
     assert "root: v1.1.0 is already tagged, no release page: creating it" in out
     assert f"Released v1.1.0 at {landed[:12]}" in out
-    assert world.pages.there() == ["v1.0.0", "v1.1.0"]
+    assert sorted(world.api.pages) == ["v1.0.0", "v1.1.0"]
 
 
 def test_a_host_that_cannot_say_whether_there_is_a_page(world, release):
     landed = world.land("1.1.0")
-    world.pages.fail("view", "HTTP 401: Bad credentials\n")
+    world.api.refuse("GET", "releases", 401, "Bad credentials")
     code, _, err = release()
     assert code == 1
     assert "cannot tell whether v1.1.0 has a release page" in err
-    assert "HTTP 401: Bad credentials" in err
+    assert "HTTP 401 (github.com said: Bad credentials)" in err
     assert world.remote("v1.1.0") == landed
-    assert world.pages.there() == ["v1.0.0"]
+    assert sorted(world.api.pages) == ["v1.0.0"]
 
 
-def test_without_the_hosts_command_line(world, release):
+def test_without_a_token_the_tag_is_made_and_the_page_is_not(world, release):
     landed = world.land("1.1.0")
-    only_git = world.tmp / "only-git"
-    only_git.mkdir()
-    git = subprocess.run(["sh", "-c", "command -v git"], check=True,
-                         capture_output=True, text=True).stdout.strip()
-    (only_git / "git").symlink_to(git)
-    world.monkeypatch.setenv("PATH", str(only_git))
+    world.monkeypatch.delenv("CICD_WRITE_TOKEN")
     code, _, err = release()
-    assert code == 1 and "gh could not be run" in err
-    assert world.remote("v1.1.0") == landed
+    assert code == 1 and "none was given: set CICD_WRITE_TOKEN" in err
+    assert world.remote("v1.1.0") == landed and world.api.asked == []
 
 
 def test_a_new_tag_that_has_a_page_already(world, release):
     world.land("1.1.0")
-    world.pages.add("v1.1.0")
+    world.api.pages.append("v1.1.0")
     code, out, _ = release()
     assert code == 0
     assert "v1.1.0 already has a release page" in out
@@ -383,7 +377,7 @@ def test_no_page_when_the_config_asks_for_none(world, release):
     code, out, _ = release()
     assert code == 0 and f"Released v1.1.0 at {landed[:12]}" in out
     assert world.remote("v1.1.0") == landed
-    assert world.pages.calls() == []
+    assert world.api.asked == []
     code, out, _ = release()
     assert code == 0 and "Nothing to release" in out
 
@@ -405,4 +399,4 @@ def test_a_repository_without_a_host_gets_the_tag(world, release):
     assert (code, err) == (0, "")
     assert "No release page: origin names no host" in out
     assert world.remote("v1.1.0") == landed
-    assert world.pages.calls() == []
+    assert world.api.asked == []

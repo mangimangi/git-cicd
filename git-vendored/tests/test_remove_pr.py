@@ -1,8 +1,7 @@
 """`.vendored/remove <vendor> --pr` (gv-bab6).
 
 Local repositories with a local bare origin; git is real. The pull request
-call (gh) is replaced at the boundary install's tests use: subprocess.run
-for a command starting with "gh" returns what the test says.
+call goes to the stand-in of conftest.py.
 """
 
 import ast
@@ -95,27 +94,6 @@ def repo(tmp_path, monkeypatch):
     return work
 
 
-@pytest.fixture
-def gh(monkeypatch):
-    """gh calls are recorded; each answers with gh.answer."""
-    calls = _Calls()
-    real = rem.install.subprocess.run
-
-    def run(cmd, *args, **kwargs):
-        if cmd[0] == "gh":
-            calls.append({"cmd": cmd, "env": kwargs.get("env")})
-            return calls.answer
-        return real(cmd, *args, **kwargs)
-    calls.answer = MagicMock(returncode=0, stderr="",
-                             stdout="https://github.com/o/r/pull/7\n")
-    monkeypatch.setattr(rem.install.subprocess, "run", run)
-    return calls
-
-
-class _Calls(list):
-    answer = None
-
-
 def run_main(monkeypatch, *args):
     monkeypatch.setattr(sys, "argv", ["remove", *args])
     monkeypatch.setattr("builtins.input", _no_prompt)
@@ -156,7 +134,7 @@ def all_output(capsys):
 # ── the removal is proposed ───────────────────────────────────────────────
 
 class TestProposes:
-    def test_branch_commit_push_and_call(self, repo, gh, monkeypatch,
+    def test_branch_commit_push_and_call(self, repo, api, monkeypatch,
                                          capsys):
         start = git(repo, "rev-parse", "HEAD")
         run_main(monkeypatch, "tool", "--pr")
@@ -180,14 +158,11 @@ class TestProposes:
         assert ".github/shared.yml" in files       # other's manifest lists it
         assert ".vendored/pkg/other/run" in files
         # The call: into the starting branch, with the write token.
-        (call,) = gh
-        cmd = call["cmd"]
-        assert cmd[:3] == ["gh", "pr", "create"]
-        assert cmd[cmd.index("--head") + 1] == BRANCH
-        assert cmd[cmd.index("--base") + 1] == "main"
-        assert cmd[cmd.index("--title") + 1] == "chore: remove tool"
-        assert call["env"]["GH_TOKEN"] == TOKEN
-        body = cmd[cmd.index("--body") + 1]
+        (create, token), = api.opened()
+        body = create.pop("body")
+        assert create == {"head": BRANCH, "base": "main",
+                          "title": "chore: remove tool"}
+        assert token == TOKEN
         assert "**tool**" in body
         assert "`1.2.3`" in body and COMMIT in body
         assert "**Files removed:** 6" in body
@@ -197,11 +172,11 @@ class TestProposes:
         assert "Workflow files not included" not in body
         # Back where it started, clean; the URL said.
         assert state(repo) == (start, "main", "")
-        assert "Created PR: https://github.com/o/r/pull/7" in out
+        assert "Created PR: https://github.com/o/r/pull/1" in out
         assert TOKEN not in out
         assert TOKEN not in (repo / ".git" / "config").read_text()
 
-    def test_pushed_branch_passes_the_vendor_check(self, repo, gh,
+    def test_pushed_branch_passes_the_vendor_check(self, repo, api,
                                                    monkeypatch, capsys):
         run_main(monkeypatch, "tool", "--pr")
         git(repo, "checkout", "-q", BRANCH)
@@ -217,14 +192,13 @@ class TestProposes:
             env={**env, "CICD_SOURCE_BRANCH": "chore/elsewhere"})
         assert result.returncode != 0
 
-    def test_base_is_the_starting_branch(self, repo, gh, monkeypatch):
+    def test_base_is_the_starting_branch(self, repo, api, monkeypatch):
         git(repo, "checkout", "-q", "-b", "plan/x")
         run_main(monkeypatch, "tool", "--pr")
-        cmd = gh[0]["cmd"]
-        assert cmd[cmd.index("--base") + 1] == "plan/x"
+        assert api.opened()[0][0]["base"] == "plan/x"
         assert git(repo, "symbolic-ref", "--short", "HEAD") == "plan/x"
 
-    def test_never_requests_auto_merge(self, repo, gh, monkeypatch):
+    def test_never_requests_auto_merge(self, repo, api, monkeypatch):
         write(repo, ".vendored/manifests/tool.registry", json.dumps(
             {"repo": "o/tool", "install_branch": "chore/install-tool",
              "automerge": True}))
@@ -232,32 +206,32 @@ class TestProposes:
         git(repo, "commit", "-q", "-m", "automerge")
         git(repo, "push", "-q", "origin", "main")
         run_main(monkeypatch, "tool", "--pr")
-        assert [c["cmd"][:3] for c in gh] == [["gh", "pr", "create"]]
+        assert [method for method, *_ in api.asked] == ["POST"]
+        assert len(api.opened()) == 1
 
-    def test_configured_identity_is_used(self, repo, gh, monkeypatch):
+    def test_configured_identity_is_used(self, repo, api, monkeypatch):
         git(repo, "config", "user.email", "owner@example.invalid")
         git(repo, "config", "user.name", "Owner")
         run_main(monkeypatch, "tool", "--pr")
         assert git(repo, "log", "-1", "--format=%ae", BRANCH) == \
             "owner@example.invalid"
 
-    def test_version_and_commit_unknown_when_not_recorded(self, repo, gh,
+    def test_version_and_commit_unknown_when_not_recorded(self, repo, api,
                                                           monkeypatch):
         (repo / ".vendored/manifests/tool.commit").unlink()
         git(repo, "commit", "-q", "-am", "no commit file")
         git(repo, "push", "-q", "origin", "main")
         run_main(monkeypatch, "tool", "--pr")
-        cmd = gh[0]["cmd"]
-        assert "(commit `unknown`)" in cmd[cmd.index("--body") + 1]
+        assert "(commit `unknown`)" in api.opened()[0][0]["body"]
 
-    def test_without_pr_nothing_is_committed(self, repo, gh, monkeypatch,
+    def test_without_pr_nothing_is_committed(self, repo, api, monkeypatch,
                                              capsys):
         start = git(repo, "rev-parse", "HEAD")
         monkeypatch.setattr(sys, "argv", ["remove", "tool", "--force"])
         rem.main()
         assert git(repo, "rev-parse", "HEAD") == start
         assert git(repo, "status", "--porcelain")
-        assert not gh
+        assert api.asked == []
         assert "Commit this on a branch named chore/remove-tool" in \
             capsys.readouterr().out
 
@@ -316,7 +290,7 @@ REFUSALS = {
 
 class TestRefusals:
     @pytest.mark.parametrize("name", sorted(REFUSALS))
-    def test_refused_with_nothing_changed(self, repo, gh, monkeypatch,
+    def test_refused_with_nothing_changed(self, repo, api, monkeypatch,
                                           capsys, name):
         make, message = REFUSALS[name]
         make(repo, monkeypatch)
@@ -328,10 +302,10 @@ class TestRefusals:
         assert message in out
         assert "Nothing was changed." in out
         assert state(repo) == before and origin_refs(repo) == refs
-        assert not gh
+        assert api.asked == []
         assert TOKEN not in out
 
-    def test_clean_tree_check_says_the_changes(self, repo, gh, monkeypatch,
+    def test_clean_tree_check_says_the_changes(self, repo, api, monkeypatch,
                                                capsys):
         _dirty(repo, monkeypatch)
         with pytest.raises(SystemExit):
@@ -339,15 +313,15 @@ class TestRefusals:
         assert " M README.md" in capsys.readouterr().out
         assert git(repo, "status", "--porcelain") == "M README.md"
 
-    def test_unknown_vendor(self, repo, gh, monkeypatch, capsys):
+    def test_unknown_vendor(self, repo, api, monkeypatch, capsys):
         before = state(repo)
         with pytest.raises(SystemExit) as exc:
             run_main(monkeypatch, "nope", "--pr")
         assert exc.value.code == 1
         assert "error: Unknown vendor: nope" in printed(capsys)
-        assert state(repo) == before and not gh
+        assert state(repo) == before and not api.asked
 
-    def test_no_manifest(self, repo, gh, monkeypatch, capsys):
+    def test_no_manifest(self, repo, api, monkeypatch, capsys):
         (repo / ".vendored/manifests/tool.files").unlink()
         git(repo, "commit", "-q", "-am", "drop manifest")
         before = state(repo)
@@ -356,9 +330,9 @@ class TestRefusals:
         assert exc.value.code == 1
         assert "No manifest found for vendor 'tool'" in \
             printed(capsys)
-        assert state(repo) == before and not gh
+        assert state(repo) == before and not api.asked
 
-    def test_status_unreadable(self, repo, gh, monkeypatch, capsys):
+    def test_status_unreadable(self, repo, api, monkeypatch, capsys):
         real = rem.install.subprocess.run
 
         def run(cmd, *args, **kwargs):
@@ -382,7 +356,7 @@ def _reject_pushes(repo, script):
 
 
 class TestFailuresRestore:
-    def test_failed_push(self, repo, gh, monkeypatch, capsys):
+    def test_failed_push(self, repo, api, monkeypatch, capsys):
         _reject_pushes(repo, f'echo "rejected {TOKEN} here" >&2\nexit 1\n')
         before, refs = state(repo), origin_refs(repo)
         with pytest.raises(SystemExit) as exc:
@@ -395,25 +369,26 @@ class TestFailuresRestore:
         assert state(repo) == before and origin_refs(repo) == refs
         assert git(repo, "branch", "--list", BRANCH) == ""
         assert (repo / ".vendored/pkg/tool/run").is_file()
-        assert not gh
+        assert api.asked == []
 
-    def test_failed_pull_request_call(self, repo, gh, monkeypatch, capsys):
-        gh.answer = MagicMock(returncode=1, stdout="",
-                              stderr=f"HTTP 403 for {TOKEN}")
+    def test_failed_pull_request_call(self, repo, api, monkeypatch, capsys):
+        api.refuse("POST", "pulls", 403, f"no for {TOKEN}")
         before = state(repo)
         with pytest.raises(SystemExit) as exc:
             run_main(monkeypatch, "tool", "--pr")
         assert exc.value.code == 1
         out = all_output(capsys)
-        assert "Failed to create PR: HTTP 403 for ***" in out
-        assert (f"gh pr create --head {BRANCH} --base main --fill") in out
+        assert ("Failed to create PR: github.com answered HTTP 403 (github.com "
+                "said: no for ***)") in out
+        assert (f"The branch {BRANCH} was pushed to origin. If it has no pull "
+                "request, open one by hand, into main.") in out
         assert TOKEN not in out
         assert state(repo) == before
         assert git(repo, "branch", "--list", BRANCH) == ""
         assert (repo / ".github/workflows/tool.yml").is_file()
 
     @pytest.mark.parametrize("step", ["checkout", "commit"])
-    def test_failed_git_step(self, repo, gh, monkeypatch, capsys, step):
+    def test_failed_git_step(self, repo, api, monkeypatch, capsys, step):
         real = rem.install.subprocess.run
 
         def run(cmd, *args, **kwargs):
@@ -429,7 +404,7 @@ class TestFailuresRestore:
         assert "error: Could not" in printed(capsys)
         assert state(repo) == before
 
-    def test_workflow_refusal_leaves_them_out(self, repo, gh, monkeypatch,
+    def test_workflow_refusal_leaves_them_out(self, repo, api, monkeypatch,
                                               capsys):
         # Refuses a push whose new commit removes a workflow file, as a
         # token without workflow permission is refused.
@@ -448,13 +423,13 @@ class TestFailuresRestore:
         files = pushed_files(repo)
         assert ".github/workflows/tool.yml" in files
         assert ".vendored/pkg/tool/run" not in files
-        body = gh[0]["cmd"][gh[0]["cmd"].index("--body") + 1]
+        body = api.opened()[0][0]["body"]
         assert "### Workflow files not included" in body
         assert "- `.github/workflows/tool.yml`" in body
         assert "`git rm .github/workflows/tool.yml`" in body
         assert state(repo) == before
 
-    def test_failed_second_commit_restores(self, repo, gh, monkeypatch,
+    def test_failed_second_commit_restores(self, repo, api, monkeypatch,
                                            capsys):
         _reject_pushes(repo, "echo 'workflow scope needed' >&2\nexit 1\n")
         real = rem.install.subprocess.run
@@ -512,10 +487,9 @@ class TestSharedWithInstall:
 
 
 class TestSharedHelpers:
-    def test_a_branch_that_has_a_pull_request(self, repo, gh, monkeypatch,
+    def test_a_branch_that_has_a_pull_request(self, repo, api, monkeypatch,
                                               capsys):
-        gh.answer = MagicMock(returncode=1, stdout="",
-                              stderr="a pull request already exists")
+        api.open = True
         with pytest.raises(SystemExit) as exc:
             run_main(monkeypatch, "tool", "--pr")
         assert exc.value.code == 1

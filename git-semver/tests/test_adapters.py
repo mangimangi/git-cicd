@@ -57,7 +57,7 @@ def test_the_scan_finds_each_word(line):
     (gs.HOSTS, gs.HOST_NEEDS), (gs.RUNNERS, gs.RUNNER_NEEDS)],
     ids=["host", "runner"])
 def test_it_declares_what_it_calls_and_nothing_else(adapters, needs):
-    assert adapters.needs == tuple(needs) and all(needs.values())
+    assert adapters.needs == needs
     called = set(re.findall(r'\b(?:host|runner)\["(\w+)"\]', SOURCE))
     assert set(needs) <= called <= {*gs.HOST_NEEDS, *gs.RUNNER_NEEDS}
     assert adapters.every()     # the shipped files have them
