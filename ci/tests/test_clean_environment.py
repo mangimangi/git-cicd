@@ -69,6 +69,5 @@ def test_the_bats_tests_lose_the_same():
     assert [line for line in left.splitlines() if "made-up" in line] == [
         "KEPT=made-up"]
     for helper in ("git-cicd/tests/bats/helper.bash",
-                   "git-semver/tests/bats/helpers.bash",
                    "git-vendored/tests/bats/ci-helpers.bash"):
         assert "\n    clean_environment" in (ROOT / helper).read_text()

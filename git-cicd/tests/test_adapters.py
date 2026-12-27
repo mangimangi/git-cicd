@@ -22,7 +22,7 @@ import adapter_cases
 import pytest
 
 import git_cicd
-from tests.conftest import (REPO_ROOT, ROOT, _import_extensionless,
+from tests.conftest import (REPO_ROOT, ROOT, load_script,
                             github_facts, github_host, register_host)
 
 CORE = (ROOT / "git-cicd").read_text()
@@ -317,7 +317,7 @@ def test_a_host_without_a_facts_file(installed):
     """Its adapter does all but the workspace check, whose facts are
     unknown."""
     shutil.copy2(FORGE_HOST, installed.hosts)
-    tool = _import_extensionless("git_cicd_no_facts", installed.tool)
+    tool = load_script("git_cicd_no_facts", installed.tool)
     assert tool.host_adapter("https://forge.example/o/r", None)[1] is None
     assert tool.facts_file("https://forge.example/o/r") == tool.Unknown(
         f"no facts adapter for forge.example: "
@@ -690,7 +690,7 @@ def test_a_stand_in_starts_a_run_and_reads_a_fact(stand_in, monkeypatch):
     assert "(no Stand-in needed)" in " ".join(
         stand_in.cicd("--help").split())
     # the same install as a module, for what no command shows alone
-    tool = _import_extensionless("git_cicd_stand_in", stand_in.repo.tool)
+    tool = load_script("git_cicd_stand_in", stand_in.repo.tool)
     repository = tool.Repository("thing", "https://forge.example/t/thing")
     assert tool.read_fact(tool.facts_file(repository.url), repository,
                           "ci.schedules_enabled", None) is True

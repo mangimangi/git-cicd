@@ -3,8 +3,8 @@
 The other test files load the scripts in-process with SourceFileLoader, so
 their ``if __name__ == "__main__":`` lines only run here. That makes this file
 the proof that coverage counts subprocess runs: those lines show as covered in
-the report only because these child processes were measured (ci/test.sh sets
-COVERAGE_PROCESS_START; ci/setup.sh installs the startup hook).
+the report only because these child processes were measured (`patch` in
+pyproject.toml).
 
 Every invocation is harmless and offline: ``--help`` for the argparse scripts,
 an empty temporary repo for the others.

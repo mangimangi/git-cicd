@@ -10,12 +10,10 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 COMMON = REPO_ROOT / "shared" / "common.py"
 
-# The marker installed_tools and its guard: a test that reads the tools
-# installed under this repository's .vendored/ unmarked fails.
+# What the suites share, the guards of every suite first.
 sys.path.insert(0, str(REPO_ROOT / "ci" / "pytest-plugins"))
-import installed_tools  # noqa: E402, F401 - first, to see what is read below
-import clean_environment  # noqa: E402, F401 - and before the programs
-pytest_plugins = ["installed_tools", "clean_environment"]
+from suite import (  # noqa: E402, F401
+    GIT_ISOLATION_ENV, pytest_plugins)
 
 common = types.ModuleType("common")
 common.__file__ = str(COMMON)
@@ -28,5 +26,5 @@ def git_alone(monkeypatch):
     for name in list(os.environ):
         if name.startswith("GIT_"):
             monkeypatch.delenv(name)
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    for name, value in GIT_ISOLATION_ENV.items():
+        monkeypatch.setenv(name, value)

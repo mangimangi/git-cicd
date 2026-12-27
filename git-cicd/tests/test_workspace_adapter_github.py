@@ -10,7 +10,7 @@ import pytest
 
 import git_cicd
 from tests.conftest import (ROOT, answering, answering_query, github_facts,
-                            github_host, source_git)
+                            github_host, scratch_git)
 
 FIXTURES = ROOT / "tests" / "fixtures" / "github"
 BASE = "https://api.github.com/repos/owner/repo-a"
@@ -885,7 +885,7 @@ class TestCheckEndToEnd:
         api.routes[f"/actions/permissions"] = (403, "forbidden")
         ws = tmp_path / "ws"
         ws.mkdir()
-        source_git("init", "--quiet", cwd=ws)   # the workspace's checkout
+        scratch_git(ws, "init", "--quiet")   # the workspace's checkout
         monkeypatch.chdir(ws)
         (ws / "git-cicd.workspace.json").write_text(json.dumps({
             "format": 1, "repositories": {"repo-a": {"url": URL}},
@@ -915,7 +915,7 @@ class TestCheckEndToEnd:
         url = git_urls("https://git.example/owner/repo-a", src)
         ws = tmp_path / "ws"
         ws.mkdir()
-        source_git("init", "--quiet", cwd=ws)   # the workspace's checkout
+        scratch_git(ws, "init", "--quiet")   # the workspace's checkout
         monkeypatch.chdir(ws)
         (ws / "git-cicd.workspace.json").write_text(json.dumps({
             "format": 1, "repositories": {"repo-a": {"url": url}},
