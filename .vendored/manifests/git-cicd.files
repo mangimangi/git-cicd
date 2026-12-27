@@ -9,3 +9,4 @@
 .vendored/pkg/git-cicd/runners/github-actions/manual.yml
 .vendored/pkg/git-cicd/runners/github-actions/merge.yml
 .vendored/pkg/git-cicd/runners/github-actions/open.yml
+.vendored/pkg/git-cicd/templates/config.schema

@@ -101,6 +101,238 @@ def matches_any(patterns, path):
     return any(matches(pattern, path) for pattern in patterns)
 
 
+# ── JSON Schema ─────────────────────────────────────────────────────────────
+#
+# The part of JSON Schema a config's schema may use. git-docs renders these
+# words and refuses a schema with any other; schema_findings reads the same.
+
+SCHEMA_TYPES = ("string", "integer", "number", "boolean", "array", "object",
+                "null")
+
+
+def json_type(value):
+    """The JSON type of a parsed value."""
+    if value is None or isinstance(value, bool):
+        return "null" if value is None else "boolean"
+    return {str: "string", int: "integer", float: "number", list: "array",
+            dict: "object"}[type(value)]
+
+
+def _is_types(value):
+    return value in SCHEMA_TYPES if isinstance(value, str) else (
+        is_str_list(value) and value != []
+        and all(t in SCHEMA_TYPES for t in value))
+
+
+def _schema_regex(pattern):
+    """A schema's pattern compiled. Its `$` is the end of the text, as JSON
+    Schema has it; Python's also matches before a newline there."""
+    return re.compile(re.sub(r"(\\.|\[\^?\]?(?:\\.|[^\]\\])*\])|\$",
+                             lambda m: m[1] or r"\Z", pattern, flags=re.S))
+
+
+def _is_pattern(value):
+    try:
+        return isinstance(value, str) and bool(_schema_regex(value))
+    except re.error:
+        return False
+
+
+# Each word, with what its value must be.
+SCHEMA_WORDS = {
+    **dict.fromkeys(("title", "description", "$ref"),
+                    lambda v: isinstance(v, str)),
+    "pattern": _is_pattern,
+    **dict.fromkeys(("default", "const"), lambda v: True),
+    **dict.fromkeys(("examples", "enum", "oneOf", "anyOf"),
+                    lambda v: isinstance(v, list) and v != []),
+    **dict.fromkeys(("minLength", "maxLength", "minItems", "maxItems",
+                     "minProperties", "maxProperties"), is_count),
+    **dict.fromkeys(("minimum", "maximum"),
+                    lambda v: json_type(v) in ("integer", "number")),
+    "type": _is_types,
+    "required": is_str_list,
+    "uniqueItems": lambda v: isinstance(v, bool),
+    "properties": lambda v: isinstance(v, dict),
+    # what these hold is a schema, checked as one
+    **dict.fromkeys(("items", "propertyNames", "additionalProperties"),
+                    lambda v: True),
+}
+SCHEMA_ROOT_WORDS = {"$schema": lambda v: isinstance(v, str),
+                     "$id": lambda v: isinstance(v, str),
+                     "$defs": lambda v: isinstance(v, dict)}
+SCHEMA_DEFS = "#/$defs/"
+# The limits of a size: the type they are for, and what they say for a count
+# of one and for more.
+SCHEMA_LIMITS = {
+    "minLength": ("string", "at least", "character", "characters"),
+    "maxLength": ("string", "at most", "character", "characters"),
+    "minItems": ("array", "at least", "item", "items"),
+    "maxItems": ("array", "at most", "item", "items"),
+    "minProperties": ("object", "at least", "entry", "entries"),
+    "maxProperties": ("object", "at most", "entry", "entries"),
+}
+
+
+def limit_text(word, n):
+    """What a limit of a size says: at least 1 character."""
+    _, bound, one, many = SCHEMA_LIMITS[word]
+    return f"{bound} {n} {one if n == 1 else many}"
+
+
+def _comparable(value):
+    """A parsed value to compare as JSON does: true is not 1."""
+    if isinstance(value, dict):
+        return {key: _comparable(held) for key, held in value.items()}
+    if isinstance(value, list):
+        return [_comparable(held) for held in value]
+    return (value, isinstance(value, bool))
+
+
+def schema_findings(value, schema, name, hide):
+    """What of a parsed value the schema does not allow, one line each: `name`,
+    the file's, then the path of the keys to the place, then what is wrong.
+
+        config: jobs.test.steps[0]: expected string or array, got 3
+
+    The schema is one git-docs can show: it has SCHEMA_WORDS only. `default`,
+    `examples`, `title` and `description` allow or refuse nothing. An integer
+    is written without a fraction: 3.0 is none. `hide` is the tool's function
+    from a text to it without a token; a value is hidden before it is cut
+    short, which could leave a part of a token. The keys are the caller's to
+    hide, with the whole line."""
+
+    def text(value):
+        return hide(json.dumps(value))[:60]
+
+    def got(value):
+        return f"got {text(value)}"
+
+    def shown(key):
+        return key if key and key.isprintable() else json.dumps(key)
+
+    def either(texts):
+        return " or ".join(texts)
+
+    def definition(node):
+        return schema["$defs"][node["$ref"].removeprefix(SCHEMA_DEFS)]
+
+    def whole(node):
+        while "$ref" in node:
+            node = {**definition(node),
+                    **{k: v for k, v in node.items() if k != "$ref"}}
+        return node
+
+    def kinds(node):
+        """The types a schema allows; none when it does not say."""
+        kind = whole(node).get("type", [])
+        return [kind] if isinstance(kind, str) else kind
+
+    def fits(value, node):
+        kind, allowed = json_type(value), kinds(node)
+        return not allowed or kind in allowed or (
+            kind == "integer" and "number" in allowed)
+
+    def called(node):
+        """Its title, else the first sentence of its description."""
+        words = (node.get("title") or node.get("description", "")).split()
+        sentence = " ".join(words).partition(". ")[0].rstrip(".")
+        return f" ({sentence})" if sentence else ""
+
+    def form(node):
+        """One of the forms of a oneOf or anyOf, in words."""
+        node = whole(node)
+        if "const" in node or "enum" in node:
+            return either(map(json.dumps, node.get("enum")
+                              or [node["const"]]))
+        keys = " and ".join(node.get("required", []))
+        return (either(kinds(node)) or ("object" if keys else "a value")) + (
+            f" with {keys}" if keys else "") + called(node)
+
+    def look_forms(value, forms, only_one, place):
+        found = [look(value, node, place) for node in forms]
+        fit = found.count([])
+        if fit == 1 or (fit and not only_one):
+            return []
+        # the one form it can be meant as says more than a list of them
+        meant = [errors for errors, node in zip(found, forms)
+                 if kinds(node) and fits(value, node)
+                 and not {"const", "enum"} & set(whole(node))]
+        if not fit and len(meant) == 1:
+            return meant[0]
+        return [f"{at(place)}: expected {'only one of ' if fit else ''}"
+                f"{either(map(form, forms))}, {got(value)}"]
+
+    def at(place):
+        return f"{name}: {place}" if place else name
+
+    def look(value, node, place):
+        if "type" in node and not fits(value, node):
+            return [f"{at(place)}: expected {either(kinds(node))}, "
+                    f"{got(value)}"]
+        found = look(value, definition(node), place) if "$ref" in node else []
+        kind = json_type(value)
+
+        def expected(what):
+            found.append(f"{at(place)}: expected {what}, {got(value)}")
+
+        for values in ([node["const"]] if "const" in node else None,
+                       node.get("enum")):
+            if values and _comparable(value) not in map(_comparable, values):
+                expected(either(map(json.dumps, values)))
+        for word in ("oneOf", "anyOf"):
+            if word in node:
+                found += look_forms(value, node[word], word == "oneOf", place)
+        for word, (sized, *_) in SCHEMA_LIMITS.items():
+            if word in node and kind == sized and (
+                    len(value) < node[word] if word.startswith("min")
+                    else len(value) > node[word]):
+                expected(limit_text(word, node[word]))
+        if kind in ("integer", "number"):
+            if value < node.get("minimum", value):
+                expected(f"at least {node['minimum']}")
+            if value > node.get("maximum", value):
+                expected(f"at most {node['maximum']}")
+        elif kind == "string":
+            if "pattern" in node and not _schema_regex(
+                    node["pattern"]).search(value):
+                expected(f"text that matches {node['pattern']}{called(node)}")
+        elif kind == "array":
+            same = [_comparable(held) for held in value]
+            for i, held in enumerate(value):
+                if node.get("uniqueItems") and same[i] in same[:i]:
+                    found.append(f"{at(f'{place}[{i}]')}: {text(held)} is "
+                                 f"there already, at [{same.index(same[i])}]")
+                found += look(held, node.get("items", {}), f"{place}[{i}]")
+        elif kind == "object":
+            found += look_keys(value, node, place)
+        return found
+
+    def look_keys(value, node, place):
+        found = [f"{at(place)}: {key} is missing"
+                 for key in node.get("required", []) if key not in value]
+        known = node.get("properties", {})
+        others = node.get("additionalProperties", True)
+        for key, held in value.items():
+            below = f"{place}.{shown(key)}" if place else shown(key)
+            found += look(key, node.get("propertyNames", {}),
+                          f"{place}: a key" if place else "a key")
+            if key in known:
+                found += look(held, known[key], below)
+            elif others is False or known and others is not True \
+                    and not fits(held, others):
+                # beside known keys, a value of another type is a slip in one
+                more = [] if others is False else [
+                    f"any other that holds {either(kinds(others))}"]
+                found.append(f"{at(place)}: unknown field {shown(key)} "
+                             f"(allowed: {', '.join([*known, *more])})")
+            elif others is not True:
+                found += look(held, others, below)
+        return found
+
+    return look(value, schema, "")
+
+
 # ── Files with one form ─────────────────────────────────────────────────────
 
 def read_config(path):
@@ -117,6 +349,14 @@ def read_config(path):
         return json.loads(text)
     except json.JSONDecodeError as e:
         raise ConfigError([f"config: {path} is not valid JSON: {e}"])
+
+
+def own_schema(program):
+    """The schema of a tool's config: templates/config.schema beside `program`,
+    the tool's file, in its source and in an install alike."""
+    return read_config(os.path.join(
+        os.path.dirname(os.path.realpath(program)), "templates",
+        "config.schema"))
 
 
 def version_text(text):
