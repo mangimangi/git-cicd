@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "install.schema",
   "title": "install.json",
-  "description": "What git-vendored installs of a vendor. The vendor ships it, at its repository's root or in its package's directory. In every text of it `{vendor}` stands for the name the vendor is installed under.",
+  "description": "What git-vendored installs of a vendor. The vendor ships it, at its repository's root or in its package's directory. In every text of it `{vendor}` stands for the name the vendor is installed under, and `{workflows}` for the directory the runner keeps its workflows in, with a `/` at its end (`.github/workflows/` with GitHub Actions). With several runners an entry of a list that holds `{workflows}` stands for one entry for each; with none that git-vendored knows the vendor is refused.",
   "type": "object",
   "required": ["files"],
   "additionalProperties": false,
@@ -32,7 +32,7 @@
           "examples": ["my-tool", "../shared/lib.py"]
         },
         "to": {
-          "description": "Where it goes: a path from the root of the repository installed into. It is under `.vendored/pkg/{vendor}/`, or it matches `allowed` and is outside `.vendored/`.",
+          "description": "Where it goes: a path from the root of the repository installed into. It is under `.vendored/pkg/{vendor}/`, or it matches `allowed` and is outside `.vendored/`. There an install is refused when the repository has a file of that name which the vendor did not install.",
           "type": "string",
           "minLength": 1,
           "examples": [".vendored/pkg/{vendor}/my-tool"]
@@ -77,7 +77,7 @@
           "default": "chore/install-{vendor}"
         },
         "allowed": {
-          "description": "Patterns of the files the repository may edit, its config among them.",
+          "description": "Patterns of the files the repository may edit, its config among them. Only what matches them may the vendor put outside `.vendored/`.",
           "type": "array",
           "items": {"$ref": "#/$defs/pattern"},
           "default": [".vendored/configs/{vendor}.json"]
@@ -86,7 +86,7 @@
     },
     "generates": {
       "title": "Generated files",
-      "description": "Files the vendor's own program writes from the repository. They belong to the repository and are not in the list of installed files. The command runs in a copy of the repository without what git ignores, after the vendor's files are copied. When it fails, or changes a file outside `paths`, nothing is installed.",
+      "description": "Files the vendor's own program writes from the repository. They belong to the repository and are not in the list of installed files. The command runs in a copy of the repository without what git ignores, after the vendor's files are copied. When it fails, or changes a file outside `paths` or one the repository had before the vendor, nothing is installed. It is run again after another vendor was installed, updated or removed.",
       "type": "object",
       "required": ["paths", "command"],
       "additionalProperties": false,
@@ -96,7 +96,7 @@
           "type": "array",
           "minItems": 1,
           "items": {"$ref": "#/$defs/pattern"},
-          "examples": [[".vendored/configs/{vendor}.json"]]
+          "examples": [["{workflows}{vendor}-*.yml"]]
         },
         "command": {
           "description": "The program, one of `files` with `executable`, and its arguments. It runs without a shell and sees no token in its environment.",
@@ -112,7 +112,7 @@
       "description": "A path from the repository's root. `*` is any characters but `/`, `?` one of them, `**` any number of directories.",
       "type": "string",
       "minLength": 1,
-      "examples": [".github/workflows/{vendor}-*.yml"]
+      "examples": ["{workflows}{vendor}-*.yml"]
     }
   }
 }

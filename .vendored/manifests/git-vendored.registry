@@ -5,5 +5,6 @@
   "allowed": [
     ".vendored/configs/git-vendored.json"
   ],
+  "generates": null,
   "automerge": true
 }
