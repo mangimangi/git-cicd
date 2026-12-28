@@ -20,9 +20,10 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from unittest.mock import MagicMock
 
 import pytest
+
+from conftest import copy_git_vendored, install_common, install_json, printed  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -41,13 +42,6 @@ def _load():
 
 inst = _load()
 
-INSTALL_SH = """#!/bin/bash
-set -euo pipefail
-mkdir -p "$VENDOR_INSTALL_DIR"
-cp "$VENDOR_CHECKOUT/tool.sh" "$VENDOR_INSTALL_DIR/tool.sh"
-printf '%s\\n' "$VENDOR_INSTALL_DIR/tool.sh" > "$VENDOR_MANIFEST"
-"""
-
 HINT = ('a "not found" answer usually means a private repository; mark it '
         'private by running the update for that vendor once with the '
         'private flag')
@@ -57,16 +51,12 @@ HINT = ('a "not found" answer usually means a private repository; mark it '
 def _fresh_run(monkeypatch):
     inst._LABELS_READ.clear()
     monkeypatch.delenv(inst.HANDOVER_ENV, raising=False)
-    monkeypatch.delenv("VENDORED_PRIVATE", raising=False)
-    monkeypatch.delenv("VENDORED_VENDOR", raising=False)
-    monkeypatch.delenv("VENDORED_VERSION", raising=False)
 
 
 @pytest.fixture
 def adopter(tmp_path, monkeypatch):
     path = tmp_path / "adopter"
     (path / ".vendored").mkdir(parents=True)
-    (path / ".vendored" / "config.json").write_text('{"vendors": {}}\n')
     subprocess.run(["git", "init", "-q", str(path)], check=True)
     monkeypatch.chdir(path)
     return path
@@ -74,7 +64,7 @@ def adopter(tmp_path, monkeypatch):
 
 def make_tool(vendor_repo, name, versions=("1.0.0", "1.1.0")):
     repo = vendor_repo(name)
-    repo.write("install.sh", INSTALL_SH)
+    repo.write("install.json", install_json())
     for v in versions:
         repo.write("tool.sh", f"echo {name} {v}\n")
         repo.commit(v)
@@ -111,15 +101,10 @@ class TestPrivateFlag:
     def _read_token(self, monkeypatch):
         monkeypatch.setenv("CICD_READ_TOKEN", "fake-read-token")
 
-    @pytest.mark.parametrize("how", ["argument", "env"])
     def test_add_with_the_flag_writes_private(self, vendor_repo, adopter,
-                                              monkeypatch, how):
+                                              monkeypatch):
         repo = make_tool(vendor_repo, "tool")
-        if how == "env":
-            monkeypatch.setenv("VENDORED_PRIVATE", "true")
-            _main(monkeypatch, repo.url)
-        else:
-            _main(monkeypatch, repo.url, "--private")
+        _main(monkeypatch, repo.url, "--private")
         assert registry(adopter, "tool")["private"] is True
 
     def test_add_without_the_flag_writes_none(self, vendor_repo, adopter,
@@ -208,15 +193,15 @@ class TestAllPastAnUnreadableVendor:
         for name in others:
             assert version(adopter, name) == "1.1.0"
         assert version(adopter, bad) == "1.0.0"
-        out = capsys.readouterr().out
+        out = printed(capsys)
         # What was printed before, then the hint, for the failed vendor.
-        assert f"::error::Cannot access repo: {missing}" in out
-        assert f"::error::{bad}: {HINT}: .vendored/install {bad} --private" \
+        assert f"error: Cannot access repo: {missing}" in out
+        assert f"error: {bad}: {HINT}: .vendored/install {bad} --private" \
             in out
         results = json.loads(out.split("results=", 1)[1].splitlines()[0])
         assert [r["vendor"] for r in results] == others
         assert out.rstrip().endswith(
-            f"::error::{bad} could not be read (cannot access repo "
+            f"error: {bad} could not be read (cannot access repo "
             f"{missing}); it was not installed")
 
     def test_unreadable_labels_are_skipped_too(self, vendor_repo, adopter,
@@ -234,11 +219,11 @@ class TestAllPastAnUnreadableVendor:
         assert exc.value.code == 1
         assert [version(adopter, n) for n in NAMES] == \
             ["1.1.0", "1.0.0", "1.1.0"]
-        out = capsys.readouterr().out
-        assert "::error::Cannot read the labels of" in out
+        out = printed(capsys)
+        assert "error: Cannot read the labels of" in out
         assert "release-labels.json is not valid JSON" in out
-        assert f"::error::beta: {HINT}" in out
-        assert "::error::beta could not be read (cannot read the labels of" \
+        assert f"error: beta: {HINT}" in out
+        assert "error: beta could not be read (cannot read the labels of" \
             in out
 
     def test_one_named_vendor_fails_as_before(self, vendor_repo, adopter,
@@ -248,8 +233,8 @@ class TestAllPastAnUnreadableVendor:
         with pytest.raises(SystemExit) as exc:
             _main(monkeypatch, "beta")
         assert exc.value.code == 1
-        out = capsys.readouterr().out
-        assert "::error::Cannot access repo:" in out
+        out = printed(capsys)
+        assert "error: Cannot access repo:" in out
         assert HINT not in out
         assert [version(adopter, n) for n in NAMES] == ["1.0.0"] * 3
 
@@ -265,9 +250,9 @@ class TestAllPastAnUnreadableVendor:
         with pytest.raises(SystemExit) as exc:
             _main(monkeypatch, "all", "--pr")
         assert exc.value.code == 1
-        out = capsys.readouterr().out
+        out = printed(capsys)
         for name in NAMES:
-            assert f"::error::{name} could not be read" in out
+            assert f"error: {name} could not be read" in out
         assert prs == [] and "results=" not in out
 
     def test_fetch_failure_is_skipped(self, vendor_repo, adopter,
@@ -290,8 +275,8 @@ class TestAllPastAnUnreadableVendor:
         assert exc.value.code == 1
         assert [version(adopter, n) for n in NAMES] == \
             ["1.1.0", "1.0.0", "1.1.0"]
-        out = capsys.readouterr().out
-        assert "::error::beta could not be read (failed to fetch" in out
+        out = printed(capsys)
+        assert "error: beta could not be read (failed to fetch" in out
 
     def test_private_vendor_without_a_token_is_skipped(
             self, vendor_repo, adopter, monkeypatch, capsys, tmp_path):
@@ -302,14 +287,15 @@ class TestAllPastAnUnreadableVendor:
         assert exc.value.code == 1
         assert version(adopter, "alpha") == "1.1.0"
         assert version(adopter, "gamma") == "1.1.0"
-        assert ("::error::beta could not be read (CICD_READ_TOKEN (or "
+        assert ("error: beta could not be read (CICD_READ_TOKEN (or "
                 "CICD_WRITE_TOKEN) is required for a private vendor)"
-                in capsys.readouterr().out)
+                in printed(capsys))
 
 
 class TestPullRequestNamesTheSkipped:
     def test_pr_for_the_updated_names_the_skipped(
-            self, vendor_repo, adopter, monkeypatch, capsys, tmp_path):
+            self, vendor_repo, adopter, monkeypatch, capsys, tmp_path, api):
+        monkeypatch.setenv("GITHUB_TOKEN", "workflow-token")
         three_vendors(vendor_repo, adopter, monkeypatch, "beta", tmp_path)
         origin = tmp_path / "origin.git"
         subprocess.run(["git", "init", "-q", "--bare", str(origin)],
@@ -320,27 +306,15 @@ class TestPullRequestNamesTheSkipped:
                        check=True)
         subprocess.run([*git, "add", "-A"], check=True)
         subprocess.run([*git, "commit", "-q", "-m", "base"], check=True)
-        # gh is the double the suite uses for pull requests; git is real.
-        gh = []
-        real = inst.subprocess.run
-
-        def run(cmd, *args, **kwargs):
-            if cmd[0] == "gh":
-                gh.append(cmd)
-                return MagicMock(returncode=0, stderr="",
-                                 stdout="https://github.com/o/r/pull/9\n")
-            return real(cmd, *args, **kwargs)
-        monkeypatch.setattr(inst.subprocess, "run", run)
         with pytest.raises(SystemExit) as exc:
             _main(monkeypatch, "all", "--pr")
         assert exc.value.code == 1
-        (create,) = [c for c in gh if c[:3] == ["gh", "pr", "create"]]
-        title = create[create.index("--title") + 1]
-        body = create[create.index("--body") + 1]
+        (create, _), = api.opened()
+        title, body = create["title"], create["body"]
         assert title == "chore: install alpha v1.1.0, gamma v1.1.0"
         assert "**Skipped** (not installed; the run failed for them):" in body
         assert "- beta: could not be read (cannot access repo " in body
-        assert "Created PR: https://github.com/o/r/pull/9" in \
+        assert "Created PR: https://github.com/o/r/pull/1" in \
             capsys.readouterr().out
         pushed = subprocess.run(
             ["git", "--git-dir", str(origin), "ls-tree", "-r", "--name-only",
@@ -372,13 +346,7 @@ GV_REGISTRY = {
 
 def git_vendored_release(vendor_repo, version):
     repo = vendor_repo("git-vendored")
-    package = repo.path / "git-vendored"
-    package.mkdir()
-    shutil.copy(ROOT / "install.sh", package / "install.sh")
-    shutil.copy(ROOT / "git-host.requires.json",
-                package / "git-host.requires.json")
-    shutil.copytree(ROOT / "templates", package / "templates",
-                    ignore=shutil.ignore_patterns("__pycache__"))
+    copy_git_vendored(repo.path / "git-vendored")
     repo.commit("release")
     repo.tag(f"git-vendored/v{version}")
     return repo
@@ -397,7 +365,6 @@ class TestThroughAHandover:
         gv = git_vendored_release(vendor_repo, "9.0.0")
         path = tmp_path / "consumer"
         (path / ".vendored").mkdir(parents=True)
-        (path / ".vendored" / "config.json").write_text('{"vendors": {}}\n')
         for name in NAMES:
             repo = make_tool(vendor_repo, name)
             added = run_program(INSTALL, [repo.url, "--version", "1.0.0"],
@@ -413,6 +380,7 @@ class TestThroughAHandover:
             "{}\n")
         (manifests / "git-vendored.version").write_text("0.0.1\n")
         shutil.copy(INSTALL, path / ".vendored" / "install")
+        install_common(path)
 
         result = run_program(".vendored/install", ["all"], path)
         out = result.stdout + result.stderr
@@ -425,8 +393,8 @@ class TestThroughAHandover:
             want = "1.0.0" if name == bad else "1.1.0"
             assert (manifests / f"{name}.version").read_text().strip() == \
                 want
-        assert f"::error::{bad}: {HINT}" in out
-        assert f"::error::{bad} could not be read (cannot access repo" in out
+        assert f"error: {bad}: {HINT}" in out
+        assert f"error: {bad} could not be read (cannot access repo" in out
         results = json.loads(out.split("results=", 1)[1].splitlines()[0])
         assert {r["vendor"] for r in results} == \
             {"git-vendored", *(n for n in NAMES if n != bad)}

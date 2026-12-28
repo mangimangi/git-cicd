@@ -10,7 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.conftest import REPO_ROOT, ROOT, git_cicd, own_tool, own_tool_path
+from tests.conftest import (REPO_ROOT, ROOT, WORKFLOW_TEMPLATES, git_cicd,
+                            github_actions, own_tool, own_tool_path)
 
 WORKFLOW = ".github/workflows/git-cicd-open.yml"
 MERGE = ".github/workflows/git-cicd-merge.yml"
@@ -20,8 +21,8 @@ MANUAL = ".github/workflows/git-cicd-manual-release.yml"
 MANUAL_TEST = ".github/workflows/git-cicd-manual-test.yml"
 MANUAL_DEPLOY = ".github/workflows/git-cicd-manual-deploy.yml"
 CRON = ".github/workflows/git-cicd-cron.yml"
-TEMPLATES = ROOT / "templates" / "workflows"
-TEMPLATE = ROOT / "templates" / "workflows" / "open.yml"
+TEMPLATES = WORKFLOW_TEMPLATES
+TEMPLATE = TEMPLATES / "open.yml"
 ROW = "+".join  # the row name of a list of jobs, as render_workflow asks it
 TOOL = ".vendored/pkg/git-cicd/git-cicd"
 # the tool path the package's script gives in this repository
@@ -60,17 +61,17 @@ def generate(repo, config):
 
 def bare(template, tool=TOOL, branches="['main']", open_branches="",
          config={}):
-    """A template as a config without a job that declares a secret or a
-    permission renders it: the `run` prototype and the report job left out,
+    """A template as a config without a job that declares a secret
+    renders it: the `run` prototype and the report job left out,
     the Merge trigger's branches, the Open trigger's branches line (none
     when its open jobs name `**`) and the tool path filled in; config's
     runner_jobs says which mode's text."""
-    template = git_cicd.mode_text(config, template)
+    template = github_actions.mode_text(config, template)
     template = template.replace("__BRANCHES__", branches)
     template = template.replace("__OPEN_BRANCHES__\n", open_branches)
     template = template.replace("__RUNNER__", "ubuntu-latest")
     template = re.sub(r"\n  run:\n.*\Z", "", template, flags=re.S)
-    return template.replace("__TOOL__", tool)
+    return github_actions.token_rights(template).replace("__TOOL__", tool)
 
 
 def run_blocks(text):
@@ -129,7 +130,7 @@ def secret_lines(names):
     return [f"          {n}: ${{{{ secrets.{n} }}}}" for n in names]
 
 
-@pytest.mark.parametrize("trigger", git_cicd.GENERATED_TRIGGERS)
+@pytest.mark.parametrize("trigger", github_actions.GENERATED_TRIGGERS)
 def test_run_step_selects_only_declared_secrets(trigger):
     """No template reads `secrets.`: the env lines of a job's own runner job
     are written by generate, one per secret the job declares, right after
@@ -144,7 +145,7 @@ def test_run_step_selects_only_declared_secrets(trigger):
 
 def test_template_run_blocks_have_no_expressions():
     templates = sorted(TEMPLATES.glob("*.yml"))
-    assert len(templates) == len(git_cicd.GENERATED_TRIGGERS)
+    assert len(templates) == len(github_actions.GENERATED_TRIGGERS)
     for template in templates:
         blocks = run_blocks(template.read_text())
         assert blocks, template
@@ -155,7 +156,7 @@ def test_template_run_blocks_have_no_expressions():
 def test_workflow_contract(tool_repo):
     text = generate(tool_repo, base_config())
     assert "  pull_request:\n    types: [opened, synchronize, reopened]\n" in text
-    assert "permissions:\n  contents: read\n" in text
+    assert "\npermissions: {}\n" in text
     # one runner job: decide runs the jobs and reports
     assert set(job_blocks(text)) == {"decide"}
     assert "Report / git-cicd:report" not in text.split("\njobs:\n", 1)[1]
@@ -210,11 +211,10 @@ STATUS_PERMISSIONS = ("    permissions:\n      contents: read\n"
 def test_permissions_status_write_only(tool_repo):
     """In the `open` workflow the token may write commit statuses, and
     nothing else: contents stay read-only, the jobs that post the status get
-    `statuses: write`, and a job of its own gets the read-only default plus
-    its read declaration."""
+    `statuses: write`, and a job of its own reads contents alone."""
     text = generate(tool_repo, base_config())
     top = text.split("\njobs:\n", 1)[0]
-    assert top.endswith("\npermissions:\n  contents: read\n")
+    assert top.endswith("\npermissions: {}\n")
     jobs = job_blocks(text)
     assert STATUS_PERMISSIONS in jobs["decide"]
     writes = re.findall(r"^\s*([a-z-]+):\s*write\s*$", text, re.M)
@@ -352,11 +352,11 @@ def test_schedule_block_fills_only_a_cron_template(tool_repo):
     tool_repo.config(config)
     loaded = git_cicd.load_config(str(tool_repo.path))
     cron = "name: Cron\non:\n__SCHEDULE__\njobs: {}\n"
-    assert git_cicd.render_workflow(loaded, TOOL, cron, "cron", ROW) == (
+    assert github_actions.render_workflow(loaded, TOOL, cron, "cron", ROW) == (
         'name: Cron\non:\n  schedule:\n    - cron: "0 3 * * *"\n'
         '    - cron: "0 9 * * 1"\njobs: {}\n')
     open_text = TEMPLATE.read_text()
-    assert git_cicd.render_workflow(loaded, TOOL, open_text, "open", ROW) == \
+    assert github_actions.render_workflow(loaded, TOOL, open_text, "open", ROW) == \
         bare(open_text)
 
 
@@ -390,25 +390,24 @@ def test_generated_files_are_named_for_their_triggers():
     """One workflow per trigger, its name the trigger's word and its file
     fixed for good; every trigger is generated (cron when a job has cron in
     on)."""
-    assert git_cicd.WORKFLOWS == {
+    assert github_actions.WORKFLOWS == {
         "open": ("Open", ".github/workflows/git-cicd-open.yml"),
         "merge": ("Merge", ".github/workflows/git-cicd-merge.yml"),
         "cron": ("Cron", ".github/workflows/git-cicd-cron.yml"),
     }
-    assert git_cicd.GENERATED_TRIGGERS == ("open", "merge", "cron", "manual")
-    templates = sorted(p.stem for p in (ROOT / "templates" / "workflows")
-                       .glob("*.yml"))
-    assert templates == sorted(git_cicd.GENERATED_TRIGGERS)
-    for trigger in git_cicd.WORKFLOWS:
-        name, path = git_cicd.WORKFLOWS[trigger]
-        text = (ROOT / "templates" / "workflows" / f"{trigger}.yml").read_text()
+    assert github_actions.GENERATED_TRIGGERS == ("open", "merge", "cron", "manual")
+    templates = sorted(p.stem for p in TEMPLATES.glob("*.yml"))
+    assert templates == sorted(github_actions.GENERATED_TRIGGERS)
+    for trigger in github_actions.WORKFLOWS:
+        name, path = github_actions.WORKFLOWS[trigger]
+        text = (TEMPLATES / f"{trigger}.yml").read_text()
         assert text.startswith(f"# {path} - GENERATED")
         assert f"\nname: {name}\n" in text
     # manual: one file per job, named by the job's row name
     text = (TEMPLATES / "manual.yml").read_text()
     assert text.startswith("# __FILE__ - GENERATED")
     assert "\nname: __NAME__\n" in text
-    assert git_cicd.manual_workflow_path("release") == manual_path("release")
+    assert github_actions.manual_workflow_path("release") == manual_path("release")
 
 
 @pytest.mark.installed_tools
@@ -443,11 +442,14 @@ def test_open_file_is_unchanged_from_the_committed_copy(tool_repo):
     fixed = first_run.split(committed, maxsplit=1)[0]
     assert fixed != committed
     per_job = {"runner_jobs": "per-job"}
-    installed = Path(own_tool().__file__).parent / "templates" / "workflows"
+    beside = Path(own_tool().__file__).parent
+    installed = beside / "runners" / "github-actions"
+    if not installed.is_dir():      # an installed release before 0.21.0
+        installed = beside / "templates" / "workflows"
     tool_repo.install_tool()
     tool_repo.own_templates = False  # the installed release's
     shutil.copy2(installed / "open.yml", tool_repo.path / ".vendored" / "pkg"
-                 / "git-cicd" / "templates" / "workflows" / "open.yml")
+                 / "git-cicd" / "runners" / "github-actions" / "open.yml")
     text = generate(tool_repo, {**base_config(), **per_job})
     text = first_run.split(text, maxsplit=1)[0]
     assert text == fixed.replace(f"python3 {own} ", f"python3 {TOOL} ") \
@@ -462,6 +464,16 @@ def test_verify_missing_file(tool_repo):
     assert result.returncode == 1
     assert f"{WORKFLOW} is missing" in result.stdout
     assert f"run: {TOOL} generate" in result.stdout
+
+
+def test_a_committed_workflow_that_is_not_utf_8_does_not_match(tool_repo):
+    tool_repo.config(base_config())
+    assert tool_repo.run("generate").returncode == 0
+    with open(tool_repo.path / WORKFLOW, "ab") as f:
+        f.write(b"# caf\xe9\n")
+    result = tool_repo.run("verify")
+    assert (result.returncode, result.stderr) == (1, "")
+    assert "-# caf\ufffd\n" in result.stdout
 
 
 def test_verify_function(tool_repo):
@@ -538,8 +550,8 @@ def test_merge_file_is_written_with_the_push_event(tool_repo):
     text = generate_merge(tool_repo)
     assert text.startswith(f"# {MERGE} - GENERATED")
     assert "\nname: Merge\n" in text
-    assert "\non:\n  push:\n    branches: ['main']\n\npermissions:" in text
-    assert "tags" not in text.split("\non:\n", 1)[1].split("permissions:")[0]
+    assert "\non:\n  push:\n    branches: ['main']\n\n# Each" in text
+    assert "tags" not in text.split("\non:\n", 1)[1].split("\n# Each")[0]
     assert f"python3 {TOOL} decide --trigger=merge" in text
     assert f"python3 {TOOL} run-jobs" in text
     assert f"python3 {TOOL} report --trigger=merge" in text
@@ -644,12 +656,12 @@ def test_filter_pattern_ok_agrees_with_the_config_matcher():
     names = ["main", "release/v1.2", "release/x", "release/x/y", "plan/a/b",
              "ab", "a/b", "x-1/y", "feature_1.final", "", "dev"]
     for pattern in PASSED_THROUGH:
-        assert git_cicd.filter_pattern_ok(pattern), pattern
+        assert github_actions.filter_pattern_ok(pattern), pattern
         for name in names:
-            assert git_cicd.match(pattern, name) == bool(
+            assert git_cicd.matches(pattern, name) == bool(
                 github(pattern).match(name)), (pattern, name)
     for pattern in FALLS_BACK:
-        assert not git_cicd.filter_pattern_ok(pattern), pattern
+        assert not github_actions.filter_pattern_ok(pattern), pattern
 
 
 def test_merge_trigger_quotes_a_single_quote(tool_repo):
@@ -701,6 +713,7 @@ def test_a_cron_or_manual_job_branch_is_not_written_so_not_refused(
     tool_repo.config({"jobs": {"t": {"on": [], "manual": True,
                                      "branches": ["a${{b"],
                                      "steps": ["ci/test.sh"]}}})
+    tool_repo.git("add", "-A")
     assert tool_repo.run("validate").returncode == 0
 
 
@@ -732,8 +745,8 @@ OPEN_EVENT = "  pull_request:\n    types: [opened, synchronize, reopened]\n"
 
 
 def open_on(text):
-    """The `on:` block of an Open workflow, up to `permissions:`."""
-    return text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+    """The `on:` block of an Open workflow, up to the token's rights."""
+    return text.split("\non:\n", 1)[1].split("\n# Each", 1)[0]
 
 
 def open_config(*branch_lists, extra=None):
@@ -948,7 +961,6 @@ def test_merge_rows_and_actions(tool_repo):
         for u in uses), uses
 
 
-# DELETE test_merge_write_permissions_only_on_the_run_job
 # DELETE test_merge_run_job_has_full_history_and_tags
 
 
@@ -981,7 +993,7 @@ def test_manual_file_is_written_with_the_dispatch_and_its_job(tool_repo):
     text = generate_manual(tool_repo)
     assert text.startswith(f"# {MANUAL} - GENERATED")
     assert '\nname: "Release / repo:release"\n' in text
-    on = text.split("\non:\n", 1)[1].split("\npermissions:")[0]
+    on = text.split("\non:\n", 1)[1].split("\n\n# Each")[0] + "\n"
     # a job without inputs: the dispatch has no form at all
     assert on == "  workflow_dispatch:\n"
     assert "push" not in on and "schedule" not in on
@@ -1006,15 +1018,14 @@ def test_manual_permissions_queue_and_checkout(tool_repo):
     jobs = job_blocks(text)
     assert set(jobs) == {"decide", "run-deploy", "verdict"}
     assert text.split("\njobs:\n", 1)[0].endswith(
-        "\npermissions:\n  contents: read\n")
-    assert ("    permissions:\n      contents: write\n"
-            "      pull-requests: write\n    steps:") in jobs["run-deploy"]
-    assert ("    permissions:\n      contents: write\n"
-            "      pull-requests: write\n      statuses: write\n"
-            "      actions: read\n") in jobs["decide"]
+        "\npermissions: {}\n")
+    assert ("    permissions:\n      contents: read\n    steps:"
+            ) in jobs["run-deploy"]
+    assert ("    permissions:\n      contents: read\n"
+            "      pull-requests: read\n      statuses: write\n"
+            "      actions: read\n    outputs:") in jobs["decide"]
     writes = re.findall(r"^\s*([a-z-]+):\s*write\s*$", text, re.M)
-    assert sorted(writes) == ["contents", "contents", "pull-requests",
-                              "pull-requests", "statuses", "statuses"]
+    assert writes == ["statuses", "statuses"]
     assert "concurrency" not in text.split(
         '\nname: "Deploy / repo:deploy"\n', 1)[1]
     merge = job_blocks((tool_repo.path / MERGE).read_text())
@@ -1093,7 +1104,7 @@ def form_fields(text):
     if not on.startswith("    inputs:\n"):
         return {}
     on = on[len("    inputs:\n"):]
-    block = on.split("\npermissions:")[0].rstrip("\n").split("\n")
+    block = on.split("\n\n")[0].split("\n")
     fields, field, key = {}, None, None
     for line in block:
         if not line:
@@ -1146,7 +1157,7 @@ def test_hostile_declarations_cannot_change_the_files(tool_repo):
             assert value not in manual
     # the rest of the file is the template's
     loaded = git_cicd.load_config(str(tool_repo.path))
-    form = git_cicd.form_block(loaded, "zz-hostile_job")
+    form = github_actions.form_block(loaded, "zz-hostile_job")
     template = (TEMPLATES / "manual.yml").read_text().replace(
         "__FILE__", manual_path("zz-hostile_job")).replace(
         "__KEY__", "zz-hostile_job").replace(
@@ -1268,10 +1279,10 @@ UPDATE_FORM = (
 def test_manual_form_lists_manual_jobs_and_their_inputs(tool_repo):
     generate(tool_repo, FORM_CONFIG)
     text = (tool_repo.path / MANUAL).read_text()
-    on = text.split("\non:\n", 1)[1].split("\npermissions:")[0]
+    on = text.split("\non:\n", 1)[1].split("\n\n# Each")[0] + "\n"
     assert on == "  workflow_dispatch:\n    inputs:\n" + FORM
     text = (tool_repo.path / manual_path("update")).read_text()
-    on = text.split("\non:\n", 1)[1].split("\npermissions:")[0]
+    on = text.split("\non:\n", 1)[1].split("\n\n# Each")[0] + "\n"
     assert on == "  workflow_dispatch:\n    inputs:\n" + UPDATE_FORM
     # test says "manual": false: no workflow of its own
     assert not (tool_repo.path / manual_path("test")).exists()
@@ -1315,7 +1326,7 @@ def test_form_is_the_declared_inputs_in_order(tool_repo):
                    "alpha": {"required": True, "description": "A"},
                    "mid": {"default": "m"},
                    "text": {}}}}})
-    form = git_cicd.form_block(git_cicd.load_config(str(tool_repo.path)), "j")
+    form = github_actions.form_block(git_cicd.load_config(str(tool_repo.path)), "j")
     assert form == (
         "    inputs:\n"
         "      zeta:\n        description: \"Z\"\n        required: false\n"
@@ -1367,7 +1378,7 @@ def test_verify_fails_until_the_form_is_regenerated(tool_repo, change):
         config["jobs"]["another"] = {"on": [], "branches": ["main"],
                                      "steps": ["ci/test.sh"]}
     else:
-        config["jobs"]["update"]["manual"] = False
+        config["jobs"]["update"].update(manual=False, on=["open"])
     tool_repo.config(config)
     result = tool_repo.run("verify")
     assert result.returncode == 1
@@ -1403,11 +1414,11 @@ def test_open_merge_cron_ignore_inputs_and_manual_flags(tool_repo):
     for trigger in ("open", "merge", "cron"):
         template = (TEMPLATES / f"{trigger}.yml").read_text()
         assert "__FORM__" not in template
-        assert git_cicd.render_workflow(loaded, TOOL, template, trigger,
-                                        ROW) == \
-            git_cicd.render_workflow(bare, TOOL, template,
-                                     trigger, ROW), trigger
-        path = git_cicd.WORKFLOWS[trigger][1]
+        assert github_actions.render_workflow(loaded, TOOL, template, trigger,
+                                              ROW) == \
+            github_actions.render_workflow(bare, TOOL, template,
+                                           trigger, ROW), trigger
+        path = github_actions.WORKFLOWS[trigger][1]
         if trigger == "cron":
             assert not (REPO_ROOT / path).exists()
             continue
@@ -1441,7 +1452,7 @@ def test_cron_file_has_one_schedule_entry_per_distinct_expression(tool_repo):
     assert text.startswith(f"# {CRON} - GENERATED")
     assert "\nname: Cron\n" in text
     assert ('\non:\n  schedule:\n    - cron: "0 3 * * *"\n'
-            '    - cron: "0 9 * * 1"\n\npermissions:') in text
+            '    - cron: "0 9 * * 1"\n\n# Each') in text
     assert "__SCHEDULE__" not in text and "__TOOL__" not in text
     assert "CRON: ${{ github.event.schedule }}" in text
     assert f'python3 {TOOL} decide --trigger=cron --cron="$CRON"' in text
@@ -1464,14 +1475,13 @@ def test_cron_permissions_and_no_queue(tool_repo):
     jobs = job_blocks(text)
     assert set(jobs) == {"decide", "run-deploy", "verdict"}
     assert text.split("\njobs:\n", 1)[0].endswith(
-        "\npermissions:\n  contents: read\n")
-    assert ("    permissions:\n      contents: write\n"
-            "      pull-requests: write\n    strategy:") in jobs["run-deploy"]
-    assert ("    permissions:\n      contents: write\n"
-            "      pull-requests: write\n      statuses: write\n"
-            "    outputs:") in jobs["decide"]
-    assert ("    permissions:\n      contents: read\n      statuses: write\n"
-            "      pull-requests: read\n") in jobs["verdict"]
+        "\npermissions: {}\n")
+    assert ("    permissions:\n      contents: read\n    strategy:"
+            ) in jobs["run-deploy"]
+    for name, after in (("decide", "outputs"), ("verdict", "steps")):
+        assert ("    permissions:\n      contents: read\n"
+                "      pull-requests: read\n      statuses: write\n"
+                f"    {after}:") in jobs[name]
     body = text.split("\nname: Cron\n", 1)[1]
     assert "concurrency" not in body and "actions/runs\"" not in body
     for job in ("decide", "run-deploy"):
@@ -1570,7 +1580,7 @@ def test_generate_without_templates_names_the_missing_template(repo):
     repo.script("ci/test.sh")
     repo.config(open_config(["**"]))
     repo.install_tool()
-    template = repo.tool.parent / "templates" / "workflows" / "open.yml"
+    template = repo.tool.parent / "runners" / "github-actions" / "open.yml"
     template.unlink()
     result = repo.run("generate")
     assert result.returncode == 2
@@ -1584,13 +1594,13 @@ def test_generate_without_templates_names_the_missing_template(repo):
 def test_form_block_is_empty_without_manual_jobs():
     config = {"jobs": {"t": {"manual": False, "inputs": {}, "on": ["open"],
                              "cron": None}}}
-    assert git_cicd.form_block(config, "t") == ""
-    assert git_cicd.rendered_triggers(config) == ["open"]
-    assert git_cicd.stale_triggers(config) == ["merge", "cron"]
-    assert git_cicd.generated_paths(config) == [WORKFLOW]
+    assert github_actions.form_block(config, "t") == ""
+    assert github_actions.rendered_triggers(config) == ["open"]
+    assert github_actions.stale_triggers(config) == ["merge", "cron"]
+    assert github_actions.generated_paths(config) == [WORKFLOW]
     # a job without inputs has a form with no fields (and no `inputs:`)
     config["jobs"]["t"]["manual"] = True
-    assert git_cicd.form_block(config, "t") == ""
+    assert github_actions.form_block(config, "t") == ""
 
 
 # ── the repository's name in the Manual form ────────────────────────────────
@@ -1676,7 +1686,7 @@ def test_committed_repo_reads_the_workflow_name():
 @pytest.mark.parametrize("name", ["${{ github.token }}", "a\nb"])
 def test_a_repository_name_that_cannot_be_written_is_refused(name):
     config = {"jobs": {"t": {"title": "T", "manual": True, "inputs": {},
-                             "on": [], "cron": None, "permissions": {}}},
+                             "on": [], "cron": None}},
               "repository": None}
     with pytest.raises(git_cicd.UsageError,
                        match="cannot be written into a workflow"):
@@ -1685,7 +1695,7 @@ def test_a_repository_name_that_cannot_be_written_is_refused(name):
 
 def test_render_without_a_repo_uses_the_config_or_a_placeholder():
     config = {"jobs": {"t": {"title": "T", "manual": True, "inputs": {},
-                             "on": [], "cron": None, "permissions": {}}}}
+                             "on": [], "cron": None}}}
     text = git_cicd.render_workflows(config, "git-cicd")[manual_path("t")]
     assert '\nname: "T / repository:t"\n' in text
     config["repository"] = "named"
@@ -1740,8 +1750,7 @@ def generated(repo, config):
 INCLUDED_JOBS = {
     "publish": {"name": "Publish", "on": ["merge"],
                 "branches": ["main", "release/*"], "steps": ["ci/other.sh"],
-                "secrets": ["CICD_WRITE_TOKEN"],
-                "permissions": {"packages": "write"},
+                "secrets": ["CICD_WRITE_TOKEN", "PACKAGES_WRITE_TOKEN"],
                 "inputs": {"channel": {"description": "Channel",
                                        "choices": ["stable", "beta"],
                                        "default": "stable"}}},
@@ -1749,8 +1758,7 @@ INCLUDED_JOBS = {
                 "steps": ["ci/other.sh"]},
 }
 INCLUDE_LINE = {"path": SHARED, "jobs": {
-    "publish": {"secrets": ["CICD_WRITE_TOKEN"],
-                "permissions": {"packages": "write"}},
+    "publish": {"secrets": ["CICD_WRITE_TOKEN", "PACKAGES_WRITE_TOKEN"]},
     "nightly": {}}}
 
 
@@ -1775,8 +1783,7 @@ def test_included_merge_job_makes_the_merge_workflow(tool_repo):
     assert MERGE not in generated(tool_repo, config)
     write_shared(tool_repo, INCLUDED_JOBS)
     config["include"] = [{"path": SHARED, "jobs": {"publish": {
-        "secrets": ["CICD_WRITE_TOKEN"],
-        "permissions": {"packages": "write"}}}}]
+        "secrets": ["CICD_WRITE_TOKEN", "PACKAGES_WRITE_TOKEN"]}}}]
     files = generated(tool_repo, config)
     assert merge_trigger(files[MERGE]) == "['main', 'release/*']"
     assert CRON not in files
@@ -1788,7 +1795,7 @@ def test_included_manual_job_has_its_manual_workflow(tool_repo):
                                              repository="repo"))
     text = files[manual_path("publish")]
     assert '\nname: "Publish / repo:publish"\n' in text
-    on = text.split("\non:\n", 1)[1].split("\npermissions:")[0]
+    on = text.split("\non:\n", 1)[1].split("\n\n# Each")[0] + "\n"
     assert "      channel:\n" in on
     assert '        description: "Channel"\n' in on
     assert '\nname: "Nightly / repo:nightly"\n' in \
@@ -1893,31 +1900,6 @@ def test_concurrency_on_the_jobs_of_a_pull_request(tool_repo):
     assert text.count("concurrency:") == 2
 
 
-def test_merge_write_permissions_on_the_jobs_that_run_scripts(tool_repo):
-    """The trigger's default (`contents: write`, `pull-requests: write`) on
-    every job that runs the config's scripts: decide, which runs the jobs
-    that hold nothing, and each job of its own; the report job writes
-    statuses only."""
-    text = generate_merge(tool_repo)
-    top = text.split("\njobs:\n", 1)[0]
-    assert top.endswith("\npermissions:\n  contents: read\n")
-    jobs = job_blocks(text)
-    assert set(jobs) == {"decide"}
-    assert ("    permissions:\n      contents: write\n"
-            "      pull-requests: write\n      statuses: write\n"
-            "      actions: read\n") in jobs["decide"]
-    generate(tool_repo, own_config())
-    jobs = job_blocks((tool_repo.path / MERGE).read_text())
-    assert set(jobs) == {"decide", "run-deploy", "verdict"}
-    assert ("    permissions:\n      contents: write\n"
-            "      pull-requests: write\n    steps:") in jobs["run-deploy"]
-    perms = re.findall(r"^      ([a-z-]+): (read|write)$",
-                       jobs["verdict"].split("    steps:")[0], re.M)
-    assert perms == [("contents", "read"), ("statuses", "write"),
-                     ("pull-requests", "read")]
-    assert "write-all" not in text
-
-
 def test_merge_jobs_have_full_history_and_tags(tool_repo):
     generate(tool_repo, own_config())
     jobs = job_blocks((tool_repo.path / MERGE).read_text())
@@ -1978,7 +1960,7 @@ def test_one_manual_workflow_per_manual_job(tool_repo, names):
     """Zero, one and three jobs that allow manual runs: one file each, in
     config order; a job with "manual": false has none."""
     jobs = {"test": dict(base_config()["jobs"]["test"], manual=False),
-            "off": manual_job(manual=False)}
+            "off": manual_job(manual=False, on=["open"])}
     jobs.update({n: manual_job(inputs={f"{n}_in": {}}) for n in names})
     tool_repo.config({"jobs": jobs})
     result = tool_repo.run("generate")
@@ -1986,11 +1968,11 @@ def test_one_manual_workflow_per_manual_job(tool_repo, names):
     assert manual_files(tool_repo) == sorted(
         f"git-cicd-manual-{n}.yml" for n in names)
     loaded = git_cicd.load_config(str(tool_repo.path))
-    assert git_cicd.generated_paths(loaded) == [WORKFLOW] + [
+    assert github_actions.generated_paths(loaded) == [WORKFLOW] + [
         manual_path(n) for n in names]
     wrote = [line for line in result.stdout.splitlines()
              if line.startswith("wrote ")]
-    assert wrote == [f"wrote {p}" for p in git_cicd.generated_paths(loaded)]
+    assert wrote == [f"wrote {p}" for p in github_actions.generated_paths(loaded)]
     for n in names:
         text = (tool_repo.path / manual_path(n)).read_text()
         assert text.startswith(f"# {manual_path(n)} - GENERATED")
@@ -2004,14 +1986,14 @@ def test_a_job_gains_and_a_job_loses_manual_runs(tool_repo):
     """Between two generate runs one job starts and one stops allowing
     manual runs: their files appear and disappear, and generate prints each file it wrote and removed."""
     config = {"jobs": {"keep": manual_job(), "lose": manual_job(),
-                       "gain": manual_job(manual=False),
+                       "gain": manual_job(manual=False, on=["open"]),
                        "test": dict(base_config()["jobs"]["test"],
                                     manual=False)}}
     tool_repo.config(config)
     assert tool_repo.run("generate").returncode == 0
     assert manual_files(tool_repo) == ["git-cicd-manual-keep.yml",
                                        "git-cicd-manual-lose.yml"]
-    config["jobs"]["lose"]["manual"] = False
+    config["jobs"]["lose"].update(manual=False, on=["open"])
     config["jobs"]["gain"]["manual"] = True
     tool_repo.config(config)
     result = tool_repo.run("verify")
@@ -2131,7 +2113,7 @@ def test_verify_names_a_stale_manual_workflow(tool_repo):
 def test_verify_names_a_left_over_manual_workflow(tool_repo):
     generate(tool_repo, manual_config())
     config = manual_config()
-    config["jobs"]["deploy"]["manual"] = False
+    config["jobs"]["deploy"].update(manual=False, on=["open"])
     tool_repo.config(config)
     out = verify_says(tool_repo)
     assert (f"{MANUAL_DEPLOY} is still there, but it is not generated (no "

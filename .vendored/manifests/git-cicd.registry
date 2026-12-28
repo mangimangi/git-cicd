@@ -2,12 +2,18 @@
   "repo": "mangimangi/git-cicd",
   "package": "git-cicd",
   "install_branch": "chore/install-git-cicd",
-  "protected": [
-    ".vendored/pkg/git-cicd/**"
-  ],
   "allowed": [
     ".vendored/configs/git-cicd.json",
     ".github/workflows/git-cicd-*.yml"
   ],
+  "generates": {
+    "paths": [
+      ".github/workflows/git-cicd-*.yml"
+    ],
+    "command": [
+      ".vendored/pkg/git-cicd/git-cicd",
+      "generate"
+    ]
+  },
   "automerge": true
 }

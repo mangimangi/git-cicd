@@ -29,6 +29,8 @@ from pathlib import Path
 
 import pytest
 
+from conftest import on_a_host, install_common, install_json
+
 ROOT = Path(__file__).resolve().parent.parent
 
 PLACEHOLDER = "placeholder-token-2354"
@@ -58,6 +60,7 @@ class _Proxy(http.server.BaseHTTPRequestHandler):
     root = None
     seen = None
     accept_helper = True
+    refusal = 403
 
     def _handle(self):
         headers = self.headers.get_all("Authorization") or []
@@ -65,7 +68,8 @@ class _Proxy(http.server.BaseHTTPRequestHandler):
         if any(h.startswith("Basic ") and base64.b64decode(
                 h[6:]).decode().startswith("x-access-token:")
                for h in headers):
-            return self._reply(403)
+            return self._reply(self.refusal, [
+                ("WWW-Authenticate", 'Basic realm="proxy"')])
         if not (self.accept_helper
                 and headers == [_basic(HELPER_USER, HELPER_PASSWORD)]):
             return self._reply(401, [("WWW-Authenticate",
@@ -153,9 +157,7 @@ def _fresh_state():
 def _served(vendor_repo, root, name="tool"):
     """A vendor with v1.0.0 and v1.1.0, served bare as <root>/<name>.git."""
     repo = vendor_repo(name)
-    repo.write("install.sh", "#!/bin/bash\nmkdir -p \"$VENDOR_INSTALL_DIR\"\n"
-               "cp \"$VENDOR_CHECKOUT/tool.sh\" \"$VENDOR_INSTALL_DIR/\"\n"
-               "echo \"$VENDOR_INSTALL_DIR/tool.sh\" > \"$VENDOR_MANIFEST\"\n")
+    repo.write("install.json", install_json())
     repo.write("tool.sh", "echo 1.0.0\n")
     repo.commit("one")
     repo.tag("v1.0.0")
@@ -179,12 +181,12 @@ class TestReproduction:
         base, root, seen, _ = proxy
         repo = _served(vendor_repo, root)
         url = f"{base}/tool.git"
-        tags = inst.list_tags(url, PLACEHOLDER)
+        tags, _ = inst.ls_remote(url, PLACEHOLDER)
         assert tags == {"v1.0.0": repo.rev("v1.0.0"),
                         "v1.1.0": repo.rev("v1.1.0")}
         err = capsys.readouterr().err
         assert _notices(err) == [
-            f"::notice::{url}: the token's Authorization header was refused "
+            f"notice: {url}: the token's Authorization header was refused "
             "and git's own credentials worked; reading it without the header "
             "for the rest of this run"]
         assert PLACEHOLDER not in err
@@ -199,6 +201,35 @@ class TestReproduction:
         assert all(h in ([], [_basic(HELPER_USER, HELPER_PASSWORD)])
                    for h in seen)
         assert _notices(capsys.readouterr().err) == []
+
+    def test_a_token_that_is_not_known_falls_back_and_says_so(
+            self, vendor_repo, proxy, helper, monkeypatch, capsys):
+        """The host asks for another credential (401) where it could refuse
+        (403). Until 0.21.0 git asked the helper in the same read, and nothing
+        said that the token was not the one that worked."""
+        base, root, seen, handler = proxy
+        repo = _served(vendor_repo, root)
+        monkeypatch.setattr(handler, "refusal", 401)
+        tags, _ = inst.ls_remote(f"{base}/tool.git", PLACEHOLDER)
+        assert tags["v1.0.0"] == repo.rev("v1.0.0")
+        assert len(_notices(capsys.readouterr().err)) == 1
+        # the first read asked the helper for nothing
+        assert seen[0] == [_basic("x-access-token", PLACEHOLDER)]
+        assert seen[1] == []
+
+    def test_a_push_does_not_fall_back(self, vendor_repo, proxy, helper,
+                                       monkeypatch):
+        """It is made with the write token or not at all: one made as anyone
+        else may start no checks."""
+        base, root, seen, handler = proxy
+        repo = _served(vendor_repo, root)
+        monkeypatch.setattr(handler, "refusal", 401)
+        monkeypatch.chdir(repo.path)
+        repo.git("remote", "add", "origin", f"{base}/tool.git")
+        assert inst.push_branch("main", PLACEHOLDER).returncode != 0
+        assert seen and all(
+            headers == [_basic("x-access-token", PLACEHOLDER)]
+            for headers in seen)
 
     def test_a_fetch_of_a_commit_falls_back_too(self, vendor_repo, proxy,
                                                 helper, tmp_path, capsys):
@@ -253,11 +284,11 @@ class TestBothFail:
         _served(vendor_repo, root)
         url = f"{base}/tool.git"
         with pytest.raises(inst.VendorUnreadable):
-            inst.list_tags(url, PLACEHOLDER)
+            inst.resolve_version("tool", url, "latest", PLACEHOLDER)
         captured = capsys.readouterr()
         lines = captured.out.splitlines()
-        assert lines[0] == f"::error::Cannot access repo: {url}"
-        assert "403" in lines[1]  # git's message from the read with the header
+        assert captured.err == f"error: Cannot access repo: {url}\n"
+        assert "403" in lines[0]  # git's message from the read with the header
         assert lines[-1] == ("Ensure the repo exists; a private vendor needs "
                              "CICD_READ_TOKEN (or CICD_WRITE_TOKEN).")
         assert _notices(captured.err) == []
@@ -295,7 +326,8 @@ class TestNoToken:
             calls.append(cmd)
             return real(cmd, *args, **kwargs)
         monkeypatch.setattr(inst.subprocess, "run", spy)
-        assert inst.ls_remote_tags(repo.url, PLACEHOLDER) == {"v1.0.0": commit}
+        assert inst.ls_remote(repo.url, PLACEHOLDER) == (
+            {"v1.0.0": commit}, None)
         assert len(calls) == 1
         assert repo.url not in inst._HEADER_REFUSED
 
@@ -311,10 +343,12 @@ class TestInstall:
         work = tmp_path / "work"
         work.mkdir()
         subprocess.run(["git", "init", "-q", str(work)], check=True)
-        (work / ".vendored").mkdir()
-        (work / ".vendored" / "config.json").write_text('{"vendors": {}}\n')
+        on_a_host(work, base)
         shutil.copy(ROOT / "templates" / "install",
                     work / ".vendored" / "install")
+        install_common(work)
+        shutil.copy(ROOT / "templates" / "install.schema",
+                    work / ".vendored/pkg/git-vendored")
         env = dict(os.environ, GH_TOKEN=PLACEHOLDER, GITHUB_TOKEN=PLACEHOLDER,
                    GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
                    **_git_helper_env())
@@ -347,9 +381,10 @@ class TestUpdateVendoredWorkspace:
                        capture_output=True)
         ws = Path.cwd()
         subprocess.run(["git", "init", "-q"], check=True)
-        (ws / ".vendored").mkdir()
+        on_a_host(ws, base)
         shutil.copy(ROOT / "templates" / "install",
                     ws / ".vendored" / "install")
+        install_common(ws)
         listing = tmp_path / "list.json"
         listing.write_text(json.dumps({"one": {"url": f"{base}/one.git"}}))
         starts = tmp_path / "starts.log"
@@ -370,7 +405,7 @@ class TestUpdateVendoredWorkspace:
         out = result.stdout + result.stderr
         assert result.returncode == 0, out
         assert _notices(result.stderr) == [
-            f"::notice::{base}/one.git: the token's Authorization header was "
+            f"notice: {base}/one.git: the token's Authorization header was "
             "refused and git's own credentials worked; reading it without "
             "the header for the rest of this run"]
         assert "one: behind: tool-a 0.1.0 < 0.2.0" in out

@@ -1,9 +1,7 @@
 """Shared fixtures for git-semver tests."""
 
-import importlib.machinery
-import importlib.util
 import json
-import os
+import subprocess
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -14,58 +12,22 @@ import pytest
 
 ROOT = Path(__file__).parent.parent
 
-# The marker installed_tools and its guard: a test that reads the tools
-# installed under this repository's .vendored/ unmarked fails.
+# What the suites share, the guards of every suite first.
 sys.path.insert(0, str(ROOT.parent / "ci" / "pytest-plugins"))
-import installed_tools  # noqa: E402, F401 - first, to see what is read below
-pytest_plugins = ["installed_tools"]
+from suite import (  # noqa: E402, F401
+    load_script, pytest_plugins)
 
 
-def _import_extensionless(name, filename):
-    """Import a script without .py extension as a Python module."""
-    filepath = str(ROOT / filename)
-    loader = importlib.machinery.SourceFileLoader(name, filepath)
-    spec = importlib.util.spec_from_loader(name, loader, origin=filepath)
-    module = importlib.util.module_from_spec(spec)
-    module.__file__ = filepath
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-_import_extensionless("git_semver", "git-semver")
-_import_extensionless("semver_script", "release")
-
-
-# ── Dependency overrides ────────────────────────────────────────────────────
-
-# No test inherits a dependency override from the environment the suite runs
-# in (cleared once, for every test and every subprocess a test starts); a
-# test of the refusal sets it itself.
-os.environ.pop("VENDORED_OVERRIDES", None)
-
-
-# ── Token guard ─────────────────────────────────────────────────────────────
-
-# Tokens no test may read from the runner. A test that needs one sets a fake
-# value with monkeypatch; test_token_guard.py fails without this fixture.
-TOKENS = ("CICD_WRITE_TOKEN", "CICD_READ_TOKEN", "VENDOR_PAT", "GH_TOKEN",
-          "GITHUB_TOKEN")
-
-
-@pytest.fixture(autouse=True)
-def _no_real_tokens(monkeypatch):
-    """Remove every token from the environment before each test."""
-    for name in TOKENS:
-        monkeypatch.delenv(name, raising=False)
+load_script("git_semver", ROOT / "git-semver")
 
 
 # ── Fixtures ────────────────────────────────────────────────────────────────
 
 @pytest.fixture
 def tmp_repo(tmp_path, monkeypatch):
-    """Create a temporary directory simulating a repo and chdir into it."""
+    """Create a repository and chdir into it."""
     monkeypatch.chdir(tmp_path)
+    subprocess.run(["git", "init", "-q", "-b", "main"], check=True)
     (tmp_path / ".semver").mkdir()
     return tmp_path
 
@@ -117,11 +79,9 @@ def mock_git(monkeypatch):
             return r
         return result
 
-    monkeypatch.setattr(git_semver, "git", _git)
+    monkeypatch.setattr(git_semver, "run_git", _git)
     # A mocked git has no default branch to ask: every commit counts as on
     # it (tests/test_default_branch.py tests the refusal with real repos).
     monkeypatch.setattr(git_semver, "require_on_default_branch",
                         lambda config, rev="HEAD": "main")
-    monkeypatch.setattr(git_semver, "require_bump_tags_default_branch",
-                        lambda config: "main")
     return calls, mock

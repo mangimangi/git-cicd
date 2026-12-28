@@ -1,15 +1,15 @@
 """One order for the public read token in every git-vendored reader
 (gcd-56ee.9): GITHUB_TOKEN, then GH_TOKEN, as the installer's
 get_auth_token reads a public vendor. The Python readers are checked here:
-the installer (get_auth_token), the handover (_hv_token) and
-check-vendor-contract (get_auth_token, which tries the private order first,
-then the public one). The shell readers (vendor-helpers.sh, install.sh) are
-checked by their bats tests. Every token value is a fake one the test sets.
+the installer (get_auth_token, which the handover reads with too) and
+its command check-vendor-contract (which tries the private order first, then
+the public one). Every token value is a fake one the test sets.
 """
 
 import importlib.machinery
 import importlib.util
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -26,13 +26,23 @@ def _load(name, rel):
 
 
 install = _load("vendored_install_token_order", "templates/install")
-contract = _load("vendored_contract_token_order", "check-vendor-contract")
+
+
+def contract_token():
+    """The token the contract check reads the vendor with."""
+    used = []
+
+    def ls_remote(repo, token):
+        used.append(token)
+        return None, "no such repository"
+    with patch.object(install, "ls_remote", ls_remote):
+        assert install.check_vendor_contract("owner/tool") == 1
+    return used[0]
 
 
 READERS = {
     "install get_auth_token": lambda: install.get_auth_token(),
-    "handover _hv_token": lambda: install._hv_token(False),
-    "check-vendor-contract": lambda: contract.get_auth_token(),
+    "install check-vendor-contract": contract_token,
 }
 
 

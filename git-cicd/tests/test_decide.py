@@ -55,7 +55,7 @@ def test_paths_match_needed(repo):
     data, jobs = decide(repo, base)
     assert data["changed_files"] == ["src/app.py"]
     assert jobs["test"]["needed"] is True
-    assert jobs["test"]["reason"] == "1 changed file match paths"
+    assert jobs["test"]["reason"] == "1 changed file matches paths"
     assert jobs["lint"]["needed"] is True
 
 
@@ -154,8 +154,8 @@ def test_script_forces_only_the_jobs_that_name_it(scripted, changed, forced):
             "its script changed: ci/lint.sh, ci/test.sh")
     # the ordinary rules, over the forcing file too
     assert jobs["scripts"]["reason"] == (
-        f"{len(changed)} changed file{'s' if len(changed) > 1 else ''} "
-        "match paths")
+        "1 changed file matches paths" if len(changed) == 1 else
+        f"{len(changed)} changed files match paths")
     # branches still bind
     _, jobs = decide(scripted, base, target="plan/x")
     assert jobs["lint"]["needed"] is False
@@ -263,19 +263,59 @@ def test_only_needs_nothing_files(repo):
         assert jobs[name]["reason"] == "only needs_nothing files changed"
 
 
-def test_needs_nothing_file_does_not_make_job_needed(repo):
-    base = setup_repo(repo, jobs={
-        "docs": {"on": ["open"], "branches": ["**"], "paths": ["docs/**"],
-                 "steps": ["ci/test.sh"]},
-        "test": {"on": ["open"], "branches": ["**"], "paths": ["src/**"],
-                 "steps": ["ci/lint.sh"]},
+PATHS_WIN = " also needs_nothing: the job's paths win"
+
+
+def both_lists(repo):
+    """docs/** is in needs_nothing and in the paths of the job docs."""
+    return setup_repo(repo, jobs={
+        "docs": {"on": ["open", "merge"], "branches": ["**"],
+                 "paths": ["docs/**", "site/**"], "steps": ["ci/test.sh"]},
+        "test": {"on": ["open", "merge"], "branches": ["**"],
+                 "paths": ["src/**"], "steps": ["ci/lint.sh"]},
+        "all": {"on": ["open", "merge"], "branches": ["**"],
+                "steps": ["ci/bump.sh"]},
     })
+
+
+@pytest.mark.parametrize("trigger", ["open", "merge"])
+def test_a_file_in_both_lists_makes_the_job_with_the_paths_needed(
+        repo, trigger):
+    """The job's paths win, for that job only."""
+    base = both_lists(repo)
     repo.write("docs/guide.md", "new\n")
-    repo.write("src/app.py", "x = 3\n")
-    repo.commit("both")
+    repo.commit("docs")
+    _, jobs = decide(repo, base, trigger=trigger)
+    assert jobs["docs"]["needed"] is True
+    assert jobs["docs"]["reason"] == \
+        "1 changed file matches paths and" + PATHS_WIN
+    for name in ("test", "all"):
+        assert jobs[name]["needed"] is False
+        assert jobs[name]["reason"] == "only needs_nothing files changed"
+
+
+def test_files_in_both_lists_are_counted_beside_the_others(repo):
+    base = both_lists(repo)
+    repo.write("docs/guide.md", "new\n")
+    repo.write("site/a.css", "a\n")
+    repo.write("site/b.css", "b\n")
+    repo.commit("docs and site")
     _, jobs = decide(repo, base)
-    assert jobs["docs"]["needed"] is False
-    assert jobs["test"]["needed"] is True
+    assert jobs["docs"]["reason"] == \
+        "3 changed files match paths, 1 of them" + PATHS_WIN
+    assert jobs["test"]["reason"] == "no changed file matches paths"
+    assert jobs["all"]["reason"] == \
+        "2 changed files outside needs_nothing (the job has no paths)"
+
+
+def test_a_file_in_both_lists_does_not_touch_the_uncovered_rule(repo):
+    base = both_lists(repo)
+    repo.write("docs/guide.md", "new\n")
+    repo.write("Makefile", "all:\n")
+    repo.commit("docs and an uncovered file")
+    _, jobs = decide(repo, base)
+    assert {j["reason"] for j in jobs.values()} == {
+        "Makefile is in no job's paths and not in needs_nothing"}
 
 
 def test_bad_base_forces_all(repo):
@@ -286,6 +326,28 @@ def test_bad_base_forces_all(repo):
     for name in ("test", "lint"):
         assert jobs[name]["needed"] is True
         assert jobs[name]["reason"].startswith("cannot compute the diff: base")
+
+
+@pytest.mark.parametrize("trigger, job", [("open", "test"),
+                                          ("merge", "release")])
+def test_an_unknown_diff_is_not_counted_as_no_files(repo, trigger, job):
+    """The reason is said once; the JSON has it too, and each job's own."""
+    setup_repo(repo)
+    args = ["decide", "--trigger", trigger, "--target", "main", "--source",
+            "feature", "--base", "1" * 40, "--head", "HEAD"]
+    result = repo.run(*args)
+    assert result.returncode == 0, result.stdout + result.stderr
+    why = f"base '{'1' * 40}' is not a commit in this repository"
+    lines = result.stdout.splitlines()
+    assert f"  changed files not known: {why}" in lines
+    assert f"  {job}: needed (cannot compute the diff)" in lines
+    assert result.stdout.count(why) == 1
+    assert "0 changed files" not in result.stdout
+    data = json.loads(repo.run(*args, "--json").stdout)
+    assert data["diff_error"] == why
+    assert data["changed_files"] == []
+    assert {j["name"]: j["reason"] for j in data["jobs"]}[job] == \
+        f"cannot compute the diff: {why}"
 
 
 def test_bad_head_forces_all(repo):
@@ -432,7 +494,7 @@ def test_merge_paths_and_open_jobs(repo):
     assert jobs["release"]["reason"] == ("1 changed file outside needs_nothing "
                                          "(the job has no paths)")
     assert jobs["docs"]["needed"] is True
-    assert jobs["docs"]["reason"] == "1 changed file match paths"
+    assert jobs["docs"]["reason"] == "1 changed file matches paths"
 
 
 def test_merge_no_path_match(repo):
@@ -544,16 +606,14 @@ def test_github_output_none_needed(repo, tmp_path):
 
 
 def test_github_output_names_the_needed_jobs_of_their_own(repo, tmp_path):
-    """`own` lists the needed jobs that declare a secret or a permission
-    beyond the default, in config order; a job that holds nothing, and one
+    """`own` lists the needed jobs that declare a secret, in config
+    order; a job that holds nothing, and one
     that is not needed, is not in it."""
     repo.script("ci/t.sh")
     repo.config({"jobs": {
         "plain": {"on": ["open"], "branches": ["**"], "steps": ["ci/t.sh"]},
         "pkg": {"on": ["open"], "branches": ["**"], "steps": ["ci/t.sh"],
-                "permissions": {"packages": "read"}},
-        "same": {"on": ["open"], "branches": ["**"], "steps": ["ci/t.sh"],
-                 "permissions": {"contents": "read"}},
+                "secrets": ["PACKAGES_WRITE_TOKEN"]},
         "tok": {"on": ["open"], "branches": ["**"], "steps": ["ci/t.sh"],
                 "secrets": ["CICD_READ_TOKEN"]},
         "later": {"on": ["merge"], "branches": ["**"],
@@ -570,18 +630,15 @@ def test_github_output_names_the_needed_jobs_of_their_own(repo, tmp_path):
                                             "own_any=true"]
 
 
-def test_changed_files_out_and_human_output(repo, tmp_path):
+def test_human_output(repo):
     base = setup_repo(repo)
     repo.write("src/app.py", "x = 2\n")
     repo.write("README.md", "x\n")
     head = repo.commit("two")
-    out = tmp_path / "changed.txt"
     result = repo.run("decide", "--trigger", "open", "--target", "main",
-                      "--source", "feature", "--base", base, "--head", head,
-                      "--changed-files-out", str(out))
+                      "--source", "feature", "--base", base, "--head", head)
     assert result.returncode == 0
-    assert out.read_text() == "README.md\nsrc/app.py\n"
-    assert "test: needed (1 changed file match paths)" in result.stdout
+    assert "test: needed (1 changed file matches paths)" in result.stdout
     assert "release: not needed (not an open job)" in result.stdout
     assert "2 changed files" in result.stdout
 
@@ -603,7 +660,7 @@ def test_invalid_config_refused(repo):
     result = repo.run("decide", "--trigger", "open", "--target", "main",
                       "--source", "f", "--base", base, "--head", base)
     assert result.returncode == 2
-    assert "job x: missing required field branches" in result.stderr
+    assert "config: jobs.x: branches is missing" in result.stderr
 
 
 def test_decide_function_with_given_files(repo):
@@ -722,7 +779,7 @@ INPUT_JOBS = {
                "inputs": {"vendor": {"default": "all"},
                           "private": {"choices": ["false", "true"]},
                           "free": {}}},
-    "hidden": {"branches": ["main"], "steps": ["ci/bump.sh"],
+    "hidden": {"on": ["open"], "branches": ["main"], "steps": ["ci/bump.sh"],
                "manual": False, "inputs": {"secret": {"default": "s"}}},
 }
 
@@ -1027,7 +1084,7 @@ def test_manual_workflows_are_named_for_their_jobs_and_map_both_ways(repo):
         assert f"\nname: {json.dumps(row)}\n" in text
         assert f"decide --trigger=manual --job={key} " in text
         # each form is the job's own field, with no names of jobs appended
-        form = text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+        form = text.split("\non:\n", 1)[1].split("\n# Each", 1)[0]
         assert "      vendor:\n" in form and "job:" not in form
         assert '        description: ""\n' in form
     assert not (repo.path / ".github/workflows/git-cicd-manual-lint.yml"
@@ -1225,7 +1282,7 @@ def test_included_open_job_needed_on_matching_paths(repo):
     repo.commit("change src")
     data, jobs = decide(repo, base)
     assert jobs["shared"]["needed"] is True
-    assert jobs["shared"]["reason"] == "1 changed file match paths"
+    assert jobs["shared"]["reason"] == "1 changed file matches paths"
     assert jobs["test"]["needed"] is False
     assert "unnamed" not in jobs
     assert [j["name"] for j in data["jobs"]] == ["test", "shared"]

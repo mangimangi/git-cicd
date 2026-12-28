@@ -2,8 +2,9 @@
   "repo": "mangimangi/git-cicd",
   "package": "git-vendored",
   "install_branch": "chore/install-git-vendored",
-  "protected": [
-    ".vendored/**"
+  "allowed": [
+    ".vendored/configs/git-vendored.json"
   ],
+  "generates": null,
   "automerge": true
 }

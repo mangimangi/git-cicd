@@ -20,6 +20,8 @@ from pathlib import Path
 
 import pytest
 
+from conftest import install_common, install_json, printed  # noqa: E402
+
 ROOT = Path(__file__).parent.parent
 
 
@@ -37,15 +39,6 @@ def _import_install():
 
 inst = _import_install()
 
-# Copies tool.sh (from <package>/ for a package) and writes its manifest.
-INSTALL_SH = """#!/bin/bash
-set -euo pipefail
-here="$VENDOR_CHECKOUT${VENDOR_PACKAGE:+/$VENDOR_PACKAGE}"
-mkdir -p "$VENDOR_INSTALL_DIR"
-cp "$here/tool.sh" "$VENDOR_INSTALL_DIR/tool.sh"
-printf '%s\\n' "$VENDOR_INSTALL_DIR/tool.sh" > "$VENDOR_MANIFEST"
-"""
-
 LINE = ("not installed: an update to latest never goes down a version "
         "(name it with --version to install it)")
 
@@ -53,7 +46,7 @@ LINE = ("not installed: an update to latest never goes down a version "
 def release(repo, version, package=None):
     """Commit and tag `version` of `repo` (in `package`'s series)."""
     where = f"{package}/" if package else ""
-    repo.write(f"{where}install.sh", INSTALL_SH)
+    repo.write(f"{where}install.json", install_json())
     repo.write(f"{where}tool.sh", f"echo {version}\n")
     repo.commit(version)
     return repo.tag(f"{where}v{version}")
@@ -63,11 +56,9 @@ def release(repo, version, package=None):
 def adopter(tmp_path, monkeypatch):
     path = tmp_path / "adopter"
     (path / ".vendored").mkdir(parents=True)
-    (path / ".vendored" / "config.json").write_text('{"vendors": {}}\n')
     subprocess.run(["git", "init", "-q", str(path)], check=True)
     monkeypatch.chdir(path)
-    for name in ("VENDORED_OVERRIDES", "VENDORED_VERSION",
-                 "VENDORED_VENDOR", "GITHUB_OUTPUT"):
+    for name in ("VENDORED_OVERRIDES", "GITHUB_OUTPUT"):
         monkeypatch.delenv(name, raising=False)
     return path
 
@@ -118,9 +109,9 @@ class TestInstallerProper:
         before = state(adopter, vendor)
         capsys.readouterr()
         _main(monkeypatch, vendor)
-        out = capsys.readouterr().out
+        out = printed(capsys)
         shown = "tool/v0.4.1 (0.4.1)" if package else "0.4.1"
-        assert (f"::warning::{vendor}: installed 0.7.0, latest of "
+        assert (f"warning: {vendor}: installed 0.7.0, latest of "
                 f"{repo.url} is {shown}; {LINE}") in out
         assert out.count(LINE) == 1
         assert state(adopter, vendor) == before
@@ -151,8 +142,8 @@ class TestInstallerProper:
         try:
             _main(monkeypatch, "all")
         except SystemExit as exc:  # pragma: no cover - a failure
-            assert not exc.code, capsys.readouterr().out
-        out = capsys.readouterr().out
+            assert not exc.code, printed(capsys)
+        out = printed(capsys)
         assert "atool: installed 0.7.0" in out and LINE in out
         assert state(adopter, "atool") == before
         assert version_of(adopter, "zed") == "1.1.0"
@@ -167,19 +158,12 @@ class TestInstallerProper:
         assert (adopter / ".vendored/pkg/tool/tool.sh").read_text() == \
             "echo 0.4.1\n"
 
-    def test_a_version_named_by_the_environment_is_installed_as_asked(
-            self, vendor_repo, adopter, monkeypatch):
-        installed_at_070(vendor_repo, adopter, monkeypatch)
-        monkeypatch.setenv("VENDORED_VERSION", "0.4.1")
-        _main(monkeypatch, "tool")
-        assert version_of(adopter) == "0.4.1"
-
     def test_force_does_not_lift_the_rule_for_latest(
             self, vendor_repo, adopter, monkeypatch, capsys):
         installed_at_070(vendor_repo, adopter, monkeypatch)
         before = state(adopter)
         _main(monkeypatch, "tool", "--force")
-        assert LINE in capsys.readouterr().out
+        assert LINE in printed(capsys)
         assert state(adopter) == before
 
     def test_an_override_is_not_compared(self, vendor_repo, adopter,
@@ -226,22 +210,20 @@ def consumer(vendor_repo, tmp_path, monkeypatch):
     """A repository with git-vendored 0.7.0 installed (this commit's code)
     whose registry names a git-vendored whose newest release is 0.4.1."""
     monkeypatch.delenv("GIT_VENDORED_HANDOVER", raising=False)
-    for name in ("VENDORED_OVERRIDES", "VENDORED_VERSION",
-                 "VENDORED_VENDOR"):
-        monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv("VENDORED_OVERRIDES", raising=False)
     gv = git_vendored_release(vendor_repo, "0.4.1")
     path = tmp_path / "consumer"
     manifests = path / ".vendored" / "manifests"
     manifests.mkdir(parents=True)
     (path / ".vendored" / "configs").mkdir()
-    (path / ".vendored" / "config.json").write_text('{"vendors": {}}\n')
     (manifests / "git-vendored.registry").write_text(
         json.dumps({"repo": gv.url, "package": "git-vendored",
-                    "protected": [".vendored/**"]}))
+                    "allowed": []}))
     (path / ".vendored" / "configs" / "git-vendored.json").write_text("{}\n")
     (manifests / "git-vendored.version").write_text("0.7.0\n")
     (manifests / "git-vendored.files").write_text(".vendored/install\n")
     (path / ".vendored" / "install").write_text(INSTALL.read_text())
+    install_common(path)
     return path, gv
 
 
@@ -255,7 +237,7 @@ class TestHandover:
         out = result.stdout + result.stderr
         assert result.returncode == 0, out
         assert "handing the update over" not in out
-        assert (f"::warning::git-vendored: installed 0.7.0, latest of "
+        assert (f"warning: git-vendored: installed 0.7.0, latest of "
                 f"{gv.url} is git-vendored/v0.4.1 (0.4.1); {LINE}") in out
         assert out.count(LINE) == 1
         assert (path / ".vendored/manifests/git-vendored.version") \
@@ -281,9 +263,7 @@ class TestHandoverInProcess:
     def gv(self, vendor_repo, tmp_path, monkeypatch):
         import test_handover as th
         monkeypatch.delenv("GIT_VENDORED_HANDOVER", raising=False)
-        for name in ("VENDORED_OVERRIDES", "VENDORED_VERSION",
-                     "VENDORED_VENDOR"):
-            monkeypatch.delenv(name, raising=False)
+        monkeypatch.delenv("VENDORED_OVERRIDES", raising=False)
         path = tmp_path / "adopter"
         (path / ".vendored" / "manifests").mkdir(parents=True)
         (path / ".vendored" / "install").write_text("# installed\n")

@@ -2,7 +2,7 @@
 read-role, through the two adapters.
 
 No test reaches the network: the requests are answered at their one boundary
-(git_cicd.http_send), and tests/conftest.py refuses every connection.
+(github_host.http_send), and tests/conftest.py refuses every connection.
 """
 
 import json
@@ -14,7 +14,8 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 import yaml
 
-from tests.conftest import GH_OR_JQ, ROOT, git_cicd
+from tests.conftest import (GH_OR_JQ, ROOT, WORKFLOW_TEMPLATES, git_cicd,
+                            github_host)
 
 TOKEN = "ghs_secret-token-value"
 API = "https://api.github.com/repos/acme/web/"
@@ -68,7 +69,7 @@ class Host:
 def host(monkeypatch, tmp_path):
     """A step of a run of acme/web, in a directory that is no repository."""
     host = Host()
-    monkeypatch.setattr(git_cicd, "http_send", host.send)
+    monkeypatch.setattr(github_host, "http_send", host.send)
     monkeypatch.setattr(git_cicd.time, "sleep", lambda s: host.asked.append(s))
     monkeypatch.chdir(tmp_path)
     for name, value in {
@@ -107,7 +108,7 @@ FAILURES = [
     ((403, '{"message": "Forbidden"}'),
      "github.com answered HTTP 403 (github.com said: Forbidden)"),
     ((500, "<html>\n<b>no</b>"), "github.com answered HTTP 500"),
-    (git_cicd.PlatformError("api.github.com", None, "timed out"),
+    (github_host.PlatformError("api.github.com", None, "timed out"),
      "could not reach api.github.com: timed out")]
 
 
@@ -151,8 +152,9 @@ def test_each_final_state(host, cicd, tmp_path, monkeypatch, trigger, job):
 
 def test_what_report_writes_is_what_is_posted(repo, host, cicd, tmp_path):
     file = tmp_path / "verdict.txt"
+    repo.git("remote", "add", "origin", "https://github.com/acme/web")
     git_cicd.write_verdict(str(repo.path), str(file), False,
-                           "FAILED - 1 of 1 jobs needed", ["web:test"])
+                           "FAILED - 1 of 1 job needed", ["web:test"])
     assert cicd("post-status", "--trigger=merge", f"--head={SHA}",
                 f"--verdict={file}")[0] == 0
     git_cicd.write_cron_verdicts(str(repo.path), str(file), [
@@ -160,7 +162,7 @@ def test_what_report_writes_is_what_is_posted(repo, host, cicd, tmp_path):
     assert cicd("post-status", "--trigger=cron", "--decisions=unread",
                 f"--verdict={file}")[0] == 0
     assert host.statuses() == [
-        (SHA, "failure", "FAILED - failed: web:test; 1 of 1 jobs needed"),
+        (SHA, "failure", "FAILED - failed: web:test; 1 of 1 job needed"),
         (SHA, "success", "PASSED - one"), (OTHER, "failure", "FAILED - two")]
 
 
@@ -369,8 +371,9 @@ def test_a_role_is_read_of_someone_and_handed_on_when_asked(
     ("GITHUB_REPOSITORY", "", "this is not a run (GITHUB_SERVER_URL, "),
     ("GITHUB_RUN_ID", "x", "this is not a run"),
     ("GITHUB_SERVER_URL", "https://forge.example",
-     "no host adapter for https://forge.example/acme/web"),
-    ("GITHUB_SERVER_URL", "nowhere", "no host adapter for nowhere/acme/web")])
+     "no host adapter for forge.example: "),
+    ("GITHUB_SERVER_URL", "nowhere",
+     "the run's repository nowhere/acme/web names no host (")])
 def test_outside_a_run_it_knows_nothing_is_asked(host, cicd, monkeypatch,
                                                  name, value, said):
     monkeypatch.setenv(name, value)
@@ -398,7 +401,7 @@ CONTEXTS = {"github.token": TOKEN, "github.sha": SHA,
 def test_no_template_runs_gh_or_jq():
     """Both texts of each template, comments included; tests/conftest.py says
     the same of every workflow the suite generates."""
-    templates = sorted((ROOT / "templates" / "workflows").glob("*"))
+    templates = sorted(WORKFLOW_TEMPLATES.glob("*"))
     assert len(templates) == 4
     for path in templates:
         assert not GH_OR_JQ.search(path.read_text()), path

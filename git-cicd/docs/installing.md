@@ -18,7 +18,7 @@ request. A fresh config has no jobs, so it is valid and needs nothing.
 
 ## Updates
 
-Take git-vendored's job `update-vendored` ([its page](../../git-vendored/docs/jobs.md)) and start it:
+Take git-vendored's job `update-vendored` ([how to take it](../../git-vendored/docs/jobs.md)) and start it:
 `git-cicd start update-vendored`, or its workflow in the *Actions* tab. It opens a pull request with the new release
 and the regenerated workflows. Merge it like any other.
 
@@ -32,15 +32,20 @@ Do not update by hand on an ordinary branch: the vendor check rejects the change
 | Path | What | On an update |
 |---|---|---|
 | `.vendored/pkg/git-cicd/git-cicd` | the tool | replaced |
-| `.vendored/pkg/git-cicd/templates/` | the workflow templates, and the fonts of `docs build` with their licences | replaced |
-| `.vendored/pkg/git-cicd/jobs.json`, `setup-docs.sh` | [the jobs it ships](include.md#the-jobs-git-cicd-ships); used only when taken | replaced |
+| `.vendored/pkg/git-cicd/templates/config.schema` | the schema the config is checked against | replaced |
+| `.vendored/pkg/git-cicd/common.py` | helpers it has in common with the other tools of its repository: its own copy | replaced |
+| `.vendored/pkg/git-cicd/runners/`, `hosts/`, `facts/` | [the adapters](platforms.md), with the workflow templates | replaced |
+| `.vendored/pkg/git-cicd/jobs.json` | [the job it ships](include.md#the-job-git-cicd-ships); used only when taken | replaced |
 | `.vendored/pkg/git-cicd/git-host.requires.json` | what it requires of the host | replaced |
-| `.vendored/manifests/git-cicd.schema` | the config's schema, for `.vendored/audit` | replaced |
 | `.vendored/configs/git-cicd.json` | your config | kept |
 | `.github/workflows/git-cicd-*.yml` | the generated workflows | regenerated |
 
 The last two are the repository's to edit or regenerate, on any branch. The others are protected: git-vendored's check
 fails a pull request that changes them.
+
+[`install.json`](../install.json) is what says so. An install writes the workflows with `git-cicd generate`; when that
+refuses the config, nothing is installed, or with `--pr` [the update is proposed for you to
+finish](../../git-vendored/docs/updating.md#config-edit).
 
 ## What the host must provide
 

@@ -2,7 +2,6 @@
 source (tests/standin.py): every baseline, the steps, the proofs, and the
 failures seen before, each named by baseline, step and tool."""
 
-import os
 
 import pytest
 
@@ -10,7 +9,7 @@ from tests.conftest import GIT_ENV, git, run_check
 from tests.standin import BASELINES, LATEST, PREVIOUS, TOOLS, World
 
 FAKE_TOKEN = "ghp_FAKEtoken0123456789abcdefABCDEF0123"
-ALL = "git-vendored, git-semver, git-cicd"
+ALL = "git-vendored, git-semver, git-cicd, git-docs"
 
 
 @pytest.fixture
@@ -98,8 +97,7 @@ def test_every_baseline_is_upgraded_to_the_releases(tmp_path, world,
     assert ("[previous] start: install git-vendored 0.1.0, git-semver 0.1.0, "
             "git-cicd 0.1.0\n") in out
     assert ("[previous] start: bootstrap git-vendored 0.1.0 (clone "
-            "git-vendored/v0.1.0, run its git-vendored/install.sh with "
-            "VENDOR_CHECKOUT)") in out
+            "git-vendored/v0.1.0, run its installer)") in out
     assert "git-cicd decide --trigger cron" in out
     assert "check-upgrade: every baseline passed (2)" in out
 
@@ -275,7 +273,7 @@ def test_an_override_that_installed_the_release_fails(tmp_path, tmpdir_env):
     out = result.stdout
     assert result.returncode == 1
     assert ('FAILED: baseline released, step "to the commit under test", tool '
-            "git-semver, git-cicd: 2 tool(s) left behind: git-semver's "
+            "git-semver, git-cicd, git-docs: 3 tool(s) left behind: git-semver's "
             "manifest holds commit") in out
     assert f"not the commit under test {sha}" in out
 
@@ -283,9 +281,9 @@ def test_an_override_that_installed_the_release_fails(tmp_path, tmpdir_env):
 def test_a_vendor_check_failure_on_an_install_commit_is_named(tmp_path,
                                                               tmpdir_env):
     world = World(tmp_path)
-    # git-semver 0.3.0's install.sh also rewrites git-cicd's installed script.
+    # git-semver 0.3.0's install also rewrites git-cicd's installed script.
     tool = world["git-semver"]
-    script = world.path / "git-semver" / "install.sh"
+    script = world.path / "git-semver" / "stand-in.sh"
     script.write_text(script.read_text()
                       + 'echo "# changed" >> .vendored/pkg/git-cicd/git-cicd\n')
     git(world.path, "commit", "--quiet", "-am", "breaks git-cicd")
@@ -295,7 +293,8 @@ def test_a_vendor_check_failure_on_an_install_commit_is_named(tmp_path,
     # so the install commit holds git-semver alone.
     world.write_baselines({"one": {"git-vendored": "latest",
                                    "git-semver": "previous",
-                                   "git-cicd": "latest"}})
+                                   "git-cicd": "latest",
+                                   "git-docs": "none"}})
     result = check(world, clone_caller(tmp_path, world), tmpdir_env)
     out = result.stdout
     assert result.returncode == 1, out
@@ -375,26 +374,21 @@ def test_a_failure_output_holding_a_token_is_redacted(tmp_path, tmpdir_env):
     assert "vendors" not in result.stdout
 
 
-def test_no_token_or_gh_reaches_a_scratch_repository(tmp_path, tmpdir_env):
-    # Every installer refuses to run when it is given a token, and a gh on
-    # PATH fails loudly: every baseline still passes, with every token set.
+def test_no_token_reaches_a_scratch_repository(tmp_path, tmpdir_env):
+    # Every installer refuses to run when it is given a token: every
+    # baseline still passes, with every token set.
     world = World(tmp_path, knobs={
         ("git-vendored", version): {"refuses_tokens": True}
         for version in ("0.1.0", "0.2.0")})
-    bindir = tmp_path / "bin"
-    bindir.mkdir()
-    (bindir / "gh").write_text("#!/bin/sh\necho gh was run >&2\nexit 1\n")
-    (bindir / "gh").chmod(0o755)
     sha = world["git-vendored"].unreleased(knobs={"refuses_tokens": True})
     result = check(world, clone_caller(tmp_path, world, sha), tmpdir_env, env={
         "GITHUB_TOKEN": FAKE_TOKEN, "GH_TOKEN": FAKE_TOKEN + "g",
         "CICD_WRITE_TOKEN": FAKE_TOKEN + "w",
-        "CICD_READ_TOKEN": FAKE_TOKEN + "r",
-        "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}"})
+        "CICD_READ_TOKEN": FAKE_TOKEN + "r"})
     out = result.stdout
     assert result.returncode == 0, out
     assert "check-upgrade: every baseline passed (2)" in out
-    assert "gh was run" not in out and "FAKE" not in out
+    assert "FAKE" not in out
 
 
 # ── Options ─────────────────────────────────────────────────────────────────

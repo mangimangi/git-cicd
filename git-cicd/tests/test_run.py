@@ -246,7 +246,8 @@ def test_manual_run_job_refusals(repo, log, job, branch, reason):
     repo.script("ci/a.sh", LOG_STEP)
     repo.config({"jobs": {
         "t": {"branches": ["main"], "steps": ["ci/a.sh"]},
-        "off": {"branches": ["**"], "steps": ["ci/a.sh"], "manual": False}}})
+        "off": {"on": ["open"], "branches": ["**"], "steps": ["ci/a.sh"],
+                "manual": False}}})
     sha = repo.commit("base")
     result = repo.run("run-job", job, "--trigger=manual", f"--target={branch}",
                       f"--source={branch}", f"--base={sha}", f"--head={sha}",
@@ -540,12 +541,14 @@ def test_manual_run_gets_only_its_own_fields(repo, log):
 
 # ── secrets ─────────────────────────────────────────────────────────────────
 
-SECRET_NAMES = git_cicd.DECLARABLE_SECRETS
+# The two of the tools, and one of the repository's own name.
+SECRET_NAMES = (*git_cicd.TOOL_SECRETS, "PACKAGES_WRITE_TOKEN")
 ECHO_SECRETS = "".join(
     f'echo "{n}=${{{n}-unset}}" >> "$LOG"\n'
     for n in ("GITHUB_TOKEN",) + SECRET_NAMES)
 ALL_SET = {"GITHUB_TOKEN": "gh-value", "CICD_WRITE_TOKEN": "write-value",
-           "CICD_READ_TOKEN": "read-value"}
+           "CICD_READ_TOKEN": "read-value",
+           "PACKAGES_WRITE_TOKEN": "packages-value"}
 
 
 def run_on(repo, trigger, base, head, *extra, env=None):
@@ -561,7 +564,9 @@ def secret_job(repo, log, secrets=None):
            "steps": ["ci/echo.sh"]}
     if secrets is not None:
         job["secrets"] = secrets
-    return setup_repo(repo, {"j": job}, log)
+    # a job beside it that declares all: what the config declares is known
+    return setup_repo(repo, {"j": job, "all": dict(
+        job, secrets=list(SECRET_NAMES))}, log)
 
 
 def seen(log):
@@ -575,17 +580,18 @@ def test_undeclared_secrets_never_reach_a_script(repo, log, trigger):
     assert result.returncode == 0, result.stdout + result.stderr
     assert seen(log) == {"GITHUB_TOKEN": "gh-value",
                          "CICD_WRITE_TOKEN": "unset",
-                         "CICD_READ_TOKEN": "unset"}
+                         "CICD_READ_TOKEN": "unset",
+                         "PACKAGES_WRITE_TOKEN": "unset"}
 
 
 @pytest.mark.parametrize("trigger", git_cicd.ALL_TRIGGERS)
-def test_a_declared_secret_and_nothing_else(repo, log, trigger):
-    base, head = secret_job(repo, log, ["CICD_READ_TOKEN"])
+@pytest.mark.parametrize("name", ["CICD_READ_TOKEN", "PACKAGES_WRITE_TOKEN"])
+def test_a_declared_secret_and_nothing_else(repo, log, trigger, name):
+    base, head = secret_job(repo, log, [name])
     result = run_on(repo, trigger, base, head, env=env_for(log, **ALL_SET))
     assert result.returncode == 0, result.stdout + result.stderr
-    assert seen(log) == {"GITHUB_TOKEN": "gh-value",
-                         "CICD_WRITE_TOKEN": "unset",
-                         "CICD_READ_TOKEN": "read-value"}
+    assert seen(log) == {**dict.fromkeys(SECRET_NAMES, "unset"),
+                         "GITHUB_TOKEN": "gh-value", name: ALL_SET[name]}
     assert "declared secret" not in result.stdout
 
 
@@ -600,20 +606,21 @@ def test_every_declared_secret_reaches_the_script(repo, log, trigger):
 @pytest.mark.parametrize("trigger", git_cicd.ALL_TRIGGERS)
 def test_declared_secret_empty_or_unset_reaches_the_script_unset(
         repo, log, tmp_path, trigger):
-    base, head = secret_job(repo, log, ["CICD_WRITE_TOKEN",
-                                        "CICD_READ_TOKEN"])
+    base, head = secret_job(repo, log, list(SECRET_NAMES))
     out = tmp_path / "result.json"
     # CICD_WRITE_TOKEN empty (as the workflow gives an unset secret),
     # CICD_READ_TOKEN unset, GITHUB_TOKEN set
     result = run_on(repo, trigger, base, head, "--result", str(out),
                     env=env_for(log, CICD_WRITE_TOKEN="",
+                                PACKAGES_WRITE_TOKEN="",
                                 GITHUB_TOKEN="gh-value"))
     assert result.returncode == 0, result.stdout + result.stderr
     assert seen(log)["CICD_WRITE_TOKEN"] == "unset"
     assert seen(log)["CICD_READ_TOKEN"] == "unset"
+    assert seen(log)["PACKAGES_WRITE_TOKEN"] == "unset"
     assert seen(log)["GITHUB_TOKEN"] == "gh-value"
     data = json.loads(out.read_text())
-    assert data["absent_secrets"] == ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]
+    assert data["absent_secrets"] == list(SECRET_NAMES)
     out_text = result.stdout
     assert "==> git-cicd: job j: declared secret CICD_WRITE_TOKEN is not " \
         "set" in out_text
@@ -626,7 +633,7 @@ def test_declared_secret_empty_or_unset_reaches_the_script_unset(
 
 # ── a declared secret that is not set, at a failure (gcd-2354.3) ────────────
 #
-# A job whose declared secret is unset goes on (docs/secrets-and-permissions.md: it reaches the
+# A job whose declared secret is unset goes on (docs/secrets.md: it reaches the
 # script unset; a fork's pull request is given none and a job such as
 # check-install reads anonymously without it), so a failure of that job
 # names the secret: medici-dev's clone failed with "could not read

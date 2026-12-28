@@ -13,7 +13,7 @@ import re
 
 import pytest
 
-from tests.conftest import git_cicd
+from tests.conftest import git_cicd, github_actions
 
 CONFIG_FILE = ".vendored/configs/git-cicd.json"
 SOURCED = "pkg/semver/jobs.json"     # names its source: git-semver
@@ -105,19 +105,8 @@ def test_an_invalid_source_is_refused_naming_the_include_line(world, source):
         "secrets": W}}}))
     result = world.run("validate")
     assert result.returncode == 2
-    assert (f"{CONFIG_FILE}: include {SOURCED}: source must be a name "
-            "(letters, digits, ., - and _; for example git-semver), as the "
-            "rows of its jobs show it in <name> / <source>:<job>"
-            ) in result.stderr
-
-
-def test_the_shape_message_names_source(world):
-    world.write(SOURCED, json.dumps({"source": "x", "jobs": {}, "y": 1}))
-    world.config(config_taking(**{SOURCED: {"check-version": {}}}))
-    result = world.run("validate")
-    assert result.returncode == 2
-    assert ('unknown field y in the file (an included file is {"source": '
-            'name (optional), "jobs": {job name -> job}})') in result.stderr
+    assert result.stderr.startswith(
+        f"{CONFIG_FILE}: include {SOURCED}: source: expected ")
 
 
 # ── the rows ────────────────────────────────────────────────────────────────
@@ -147,7 +136,7 @@ def test_runner_job_names_in_the_workflows(world, trigger):
 def test_a_group_of_one_source_shows_it(world):
     config = load(world, config_taking(**{SOURCED: {
         "check-version": {"secrets": W}, "release": {"secrets": W}}}))
-    assert git_cicd.runner_groups(config, "open") == [
+    assert github_actions.runner_groups(config, "open") == [
         ("run-check-version-release", ["check-version", "release"])]
     assert git_cicd.group_row(config, "medici",
                               ["check-version", "release"]) == \

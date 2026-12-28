@@ -6,12 +6,18 @@
 #
 # git-vendored is the package git-vendored/ of mangimangi/git-cicd
 # (gcd-ab12): the candidate is that package of this checkout
-# (git-vendored/install.sh, git-vendored/templates/install, the version in
+# (git-vendored/install.json, git-vendored/templates/install, the version in
 # git-vendored/VERSION). git-cicd runs the step from the checkout's root
-# (git-vendored/ci/check-install.sh). Every release it installs, of
-# git-vendored and of the real vendor git-semver, is a tag of this repository
-# ($SOURCE_URL), the only repository it reads through the network; what has no
-# release here (a root vendor, a labelled release) a case builds locally.
+# (git-vendored/ci/check-install.sh). It reads one repository through the
+# network, this one ($SOURCE_URL): its releases of git-vendored, and the commit
+# under test, which has to be pushed. What has no release here (a root vendor,
+# a labelled release) a case builds locally.
+#
+# The commit under test as a release: $RELEASED, made once, is a bare copy of
+# $SOURCE_URL with every tag, in which each package's version is tagged at the
+# commit under test, and the vendor git-semver has two releases more,
+# $INSTALL_VERSION and $UPDATE_VERSION. A command run by `released` reads it
+# wherever $SOURCE_URL is named; any other reads GitHub.
 #
 # Each case runs in its own scratch repository made with mktemp under the
 # checkout (removed on exit). Every case first:
@@ -20,9 +26,9 @@
 #      its local config, so the scratch carries the checkout's authorization
 #      header as a consumer's checkout does (v0.0.32 failed exactly there:
 #      `Cannot access repo`). The values are never printed.
-#   2. bootstraps the candidate, this commit's code:
-#      VENDOR_CHECKOUT=<checkout> bash <checkout>/git-vendored/install.sh \
-#          $(cat git-vendored/VERSION)
+#   2. bootstraps the candidate, this commit's code, as the README says
+#      (`released`): python3 <checkout>/git-vendored/templates/install \
+#          mangimangi/git-cicd:git-vendored --version $(cat git-vendored/VERSION)
 #      and checks the files it ships for git-cicd to include are installed
 #      and listed in its manifest: .vendored/pkg/git-vendored/jobs.json and
 #      the step scripts update-vendored.sh, remove-vendored.sh and
@@ -34,7 +40,7 @@
 # Labels and overrides are the candidate's own: no case installs another
 # tool to read them. The cases:
 #   install  - installs $VENDOR_SPEC (a package of this repository, as a
-#              consumer does) at $INSTALL_VERSION through git
+#              consumer does) at $INSTALL_VERSION through git (`released`)
 #              (`.vendored/install <spec> --version ...`), then updates it to
 #              $UPDATE_VERSION through the update path (`.vendored/install
 #              <name> --version ...`). After each: the manifest's version is
@@ -43,7 +49,8 @@
 #              --base <install commit>` passes on the update commit, run as
 #              on the vendor's install branch (CICD_SOURCE_BRANCH and
 #              GITHUB_HEAD_REF = chore/install-<name>). Nothing printed
-#              says labels were not consulted.
+#              says labels were not consulted. Then the commit under test is
+#              installed from GitHub itself, with VENDORED_OVERRIDES.
 #   labelled - every read of $SOURCE_URL goes to gv_labelled's copy of it:
 #              this repository's releases of git-vendored below the
 #              candidate, two of them ($LABELLED_VERSIONS) labelled `defect`
@@ -80,11 +87,12 @@
 #              commit>` passes as on chore/remove-$VENDOR_NAME and fails as
 #              on any other branch. Then, back on the starting branch with
 #              $VENDOR_NAME installed, `.vendored/remove $VENDOR_NAME --pr`
-#              against a scratch bare origin, gh (the pull request call,
-#              the only part replaced) a stub: the pushed branch is one
-#              commit on the install commit and passes `.vendored/check`
-#              there, the call is gh pr create from the branch into the
-#              starting branch with the write token, the checkout is back
+#              against a scratch bare origin, the host's API (http_send of
+#              the installed host adapter, the only part replaced) a stub:
+#              the pushed branch is one commit on the starting branch and
+#              passes `.vendored/check` there, the one request opens a pull
+#              request from the branch into the starting branch with the
+#              write token, the checkout is back
 #              on the starting branch and clean, and the (fake) token is
 #              never printed.
 #   registry - a repository-owned registry field may change in an ordinary
@@ -98,8 +106,7 @@
 #   upgrade  - the update job's path through the package's own handover
 #              (gv-27ec, gcd-ab12.3). The candidate is bootstrapped (its
 #              registry names $SOURCE_URL and the package git-vendored),
-#              $VENDOR_SPEC is installed at $INSTALL_VERSION (it sorts
-#              before git-vendored and has an update), and
+#              $VENDOR_SPEC is installed at $INSTALL_VERSION, and
 #              `.vendored/install all` runs with VENDORED_OVERRIDES setting
 #              the package git-vendored of this repository
 #              ($SOURCE_URL:git-vendored, so no other vendor of the
@@ -113,45 +120,36 @@
 #              for it must be the manifest's.
 #   unreadable - one unreadable vendor does not stop `all` (gv-b54a). The
 #              candidate, bootstrapped as in `upgrade`, with
-#              $VENDOR_SPEC at $INSTALL_VERSION (a real vendor with an
-#              update) and $UNREADABLE_NAME, registered with a URL that
+#              $VENDOR_SPEC at $INSTALL_VERSION (a vendor with an update,
+#              `released`) and $UNREADABLE_NAME, registered with a URL that
 #              cannot be read ($UNREADABLE_URL). `.vendored/install all`
 #              with the package overridden to the commit under test (as in
 #              `upgrade`) must
 #              exit non-zero, update git-vendored to that commit and
 #              $VENDOR_NAME past $INSTALL_VERSION, and name
 #              $UNREADABLE_NAME with the hint on marking a private vendor.
-#   regenerate - an update regenerates git-cicd's workflows (gv-5bd7).
-#              git-vendored $REGEN_FROM (the newest release whose jobs.json
-#              differs from this commit's; the case asserts they differ) is
-#              bootstrapped with its own install.sh from its tag, git-cicd
-#              $REGEN_CICD, the release beside it, installed by it
-#              (`.vendored/install $CICD_SPEC:git-cicd --version ...`) with a
-#              config that includes git-vendored's shipped jobs, and the
-#              workflows generated (by that release) and committed. The
-#              update takes git-cicd from the candidate together with
-#              git-vendored, as a repository updates the packages (gcd-d356:
-#              a new git-vendored beside an older git-cicd is not supported;
-#              from git-cicd 0.9.0 the shipped jobs.json names its `source`,
-#              which an older git-cicd refuses): `.vendored/install all`,
-#              with VENDORED_OVERRIDES ($REGEN_OVERRIDES) setting both
-#              packages installed, git-vendored and git-cicd of
-#              $SOURCE_URL, to the commit under test: the release hands over
-#              to that commit's installer, which installs git-vendored, then
-#              git-cicd, whose own installer generates the workflows from
-#              the new jobs.json and says it wrote $REGEN_WORKFLOW
-#              (.vendored/install says it does not generate again). The update is committed: that
-#              workflow is in the commit, `git-cicd verify` (the
-#              candidate's) passes and `.vendored/check` is clean on it as
-#              on chore/install-vendors (the branch of an update of more
-#              than one vendor).
-#              The scratch's include line limits update-vendored to
-#              $REGEN_LIMIT, the line git-vendored's docs/jobs.md gives.
+#   regenerate - an update of one vendor writes again what another generates
+#              (gv-5bd7). The candidate bootstrapped, git-cicd installed
+#              (`released`) and a scratch vendor `jobs` (make_jobs) at 1.0.0,
+#              whose jobs file git-cicd's config includes, the workflows
+#              generated, committed. `.vendored/install jobs` updates it to
+#              1.1.0, whose jobs file differs, and says that git-cicd generated
+#              again and $REGEN_WORKFLOW changed. The update is committed: that
+#              workflow is in the commit, `git-cicd verify` passes and
+#              `.vendored/check` is clean on it as on chore/install-jobs.
+#   previous - the previous release hands over to this commit. git-vendored's
+#              newest release is bootstrapped with its own installer from its
+#              tag, and that release's own `.vendored/install all` runs with
+#              the package overridden to the commit under test: it must say it
+#              hands over there, and git-vendored and .vendored/install must
+#              end as in `upgrade`. The other direction, this commit handing
+#              over to a later release, needs a release that does not exist
+#              yet: tests/test_handover.py runs a stand-in.
 #   package, root, package-labelled, package-override, package-bare - the
 #              vendors of a repository with packages (gv-38d8.5), each from a scratch vendor repository
 #              the case builds with `git init` inside its scratch and reads
 #              by its file:// URL (no network): packages a and b, each with
-#              <p>/install.sh (installing with the helpers' fetch_file) and
+#              <p>/install.json and
 #              tags <p>/v1.0.0, <p>/v1.1.0, and a root vendor beside them.
 #              package: add of a (`<url>:a`), update, remove, manifests and
 #              `.vendored/check` after each; root: the same for the root
@@ -194,31 +192,32 @@
 #
 # Names, each proved on the real path by the cases above:
 #   VENDORED_OVERRIDES honoured         - override, package-override (and
-#                                         upgrade, unreadable, regenerate)
+#                                         upgrade, unreadable)
 #   release-labels.json read            - package-labelled, labelled
 #
 # The cases run once with no token (GH_TOKEN, GITHUB_TOKEN, CICD_READ_TOKEN,
-# CICD_WRITE_TOKEN and VENDOR_PAT unset), then, when the job's declared
+# CICD_WRITE_TOKEN unset), then, when the job's declared
 # CICD_WRITE_TOKEN is non-empty, once more, each in a fresh scratch, with
 # GH_TOKEN set from it (the token update-vendored hands .vendored/install):
 # every case but those that read nothing the token changes (package, root,
-# package-labelled, package-override, package-bare, refused-header and
-# workspace: ANONYMOUS_ONLY, below, says why), which the token run names
+# package-labelled, package-override, package-bare, regenerate, refused-header
+# and workspace: ANONYMOUS_ONLY, below, says why), which the token run names
 # and leaves out. A pull request from a fork has no secret: then only the
 # anonymous run happens, and the step says so. Each case prints its seconds
 # in each run (`check-install: time: <run> run, case <case>: <N>s`), and
 # each run its total. No token is printed (no set -x; it is only
 # ever in the environment). No pull request is opened, nothing is pushed
-# (but to the remove case's scratch origin), no real gh (the remove case's
-# is a stub), no platform API call.
+# (but to the remove case's scratch origin), no platform API call (the
+# remove case's is a stub).
 set -euo pipefail
 
-# The real vendor: the package git-semver of this repository, at two of its
-# releases (the tags git-semver/v0.7.3 and git-semver/v0.7.4).
+# The vendor: the package git-semver of this repository, at two releases only
+# $RELEASED has, above every real one. (Its releases before 0.15.0 have no
+# install.json, so no installer from here on takes them.)
 VENDOR_SPEC="mangimangi/git-cicd:git-semver"
 VENDOR_NAME="git-semver"
-INSTALL_VERSION="0.7.3"
-UPDATE_VERSION="0.7.4"
+INSTALL_VERSION="98.0.0"
+UPDATE_VERSION="98.1.0"
 # This repository: the candidate is its package git-vendored, and its
 # releases (the tags git-vendored/vX.Y.Z) are the released git-vendored.
 SOURCE_URL="https://github.com/mangimangi/git-cicd.git"
@@ -234,8 +233,8 @@ BELOW_LABELLED="0.7.1"
 # Never printed by the candidate: it reads labels itself.
 NOT_CONSULTED="labels were not consulted"
 GV_MANIFEST=".vendored/manifests/git-vendored"
-# The workflows the bootstrap installs into a repository without git-cicd
-# jobs for them (manifest-drop deletes them).
+# The workflows the bootstrap of a release before 0.12.0 installed and listed
+# (manifest-drop lists them in the manifest, not there).
 GV_WORKFLOWS=(.github/workflows/install-vendored.yml
               .github/workflows/check-vendor.yml)
 # What the bootstrap installs for git-cicd to include (gv-2792): the three
@@ -253,19 +252,11 @@ UNREADABLE_URL="https://github.com/mangimangi/git-cicd-check-install-no-such-rep
 # bare origin, the pull request call to a stub) and the URL the stub answers.
 FAKE_WRITE_TOKEN="check-install-fake-write-token"
 FAKE_PR_URL="https://check-install.invalid/o/r/pull/1"
-# regenerate: the newest git-vendored release whose shipped jobs.json differs
-# from this commit's (0.7.2 names no `source`), and the git-cicd released
-# beside it. Both are tags of $SOURCE_URL. The workflow is generated from that
-# jobs file. The update overrides both packages to the commit under test
-# (REGEN_OVERRIDES, below).
-REGEN_FROM="0.7.2"
-REGEN_CICD="0.8.2"
-CICD_SPEC="mangimangi/git-cicd"
-CICD_PACKAGE="git-cicd"
+SCRATCH_ADDRESS="https://github.com/check-install/scratch.git"
+CICD_SPEC="mangimangi/git-cicd"  # as a registry names this repository
 CICD=".vendored/pkg/git-cicd/git-cicd"
-REGEN_WORKFLOW=".github/workflows/git-cicd-manual-update-vendored.yml"
-# update-vendored's include-line limit: the line docs/jobs.md gives.
-REGEN_LIMIT='["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"]'
+# regenerate: the workflow of the job that the scratch vendor ships
+REGEN_WORKFLOW=".github/workflows/git-cicd-manual-scratch.yml"
 # refused-header: the placeholder a session's token variables hold, and the
 # credential its git proxy takes (git's credential helper gives it).
 PLACEHOLDER="check-install-placeholder-token"
@@ -277,10 +268,7 @@ PACKAGE_DIR="$CHECKOUT/$PACKAGE"
 CANDIDATE="$(cat "$PACKAGE_DIR/VERSION")"
 TOKEN="${CICD_WRITE_TOKEN:-}"
 CHECKOUT_HEAD="$(git -C "$CHECKOUT" rev-parse HEAD)"
-# The regenerate case's update: git-vendored and git-cicd of this repository
-# to the commit under test, together (gcd-d356).
-REGEN_OVERRIDES="$SOURCE_URL:$PACKAGE=$CHECKOUT_HEAD,$SOURCE_URL:$CICD_PACKAGE=$CHECKOUT_HEAD"
-unset GH_TOKEN GITHUB_TOKEN CICD_READ_TOKEN CICD_WRITE_TOKEN VENDOR_PAT
+unset GH_TOKEN GITHUB_TOKEN CICD_READ_TOKEN CICD_WRITE_TOKEN
 
 SCRATCHES=()
 cleanup() {
@@ -353,10 +341,42 @@ expect_not_in() {
     ! grep -qF -- "$2" "$1" || fail "not expected in the output: $2"
 }
 
+# make_released: $RELEASED (the header says what it is).
+make_released() {
+    local package version commit
+    RELEASED="$(mktemp -d "$CHECKOUT/.check-install.XXXXXX")"
+    SCRATCHES+=("$RELEASED")
+    git init -q --bare "$RELEASED"
+    copy_extraheaders "$RELEASED"
+    git -C "$RELEASED" fetch -q "$SOURCE_URL" '+refs/tags/*:refs/tags/*' \
+        || fail "cannot fetch the tags of $SOURCE_URL"
+    git -C "$RELEASED" fetch -q "$CHECKOUT" "+HEAD:refs/heads/main" \
+        || fail "cannot fetch the commit under test from the checkout"
+    git -C "$RELEASED" symbolic-ref HEAD refs/heads/main
+    for package in "$PACKAGE" git-semver git-cicd git-docs; do
+        git -C "$RELEASED" update-ref \
+            "refs/tags/$package/v$(cat "$CHECKOUT/$package/VERSION")" "$CHECKOUT_HEAD"
+    done
+    for version in "$INSTALL_VERSION" "$UPDATE_VERSION"; do
+        commit="$(git -C "$RELEASED" -c user.name=check-install \
+            -c user.email=check-install@invalid commit-tree "$CHECKOUT_HEAD^{tree}" \
+            -p "$CHECKOUT_HEAD" -m "$VENDOR_NAME $version")"
+        git -C "$RELEASED" update-ref "refs/tags/$VENDOR_NAME/v$version" "$commit"
+    done
+}
+
+# released <cmd...>: run a command that reads $RELEASED in place of
+# $SOURCE_URL.
+released() {
+    GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$RELEASED.insteadOf" \
+        GIT_CONFIG_VALUE_0="$SOURCE_URL" "$@"
+}
+
 bootstrap() {
     git init -q .
     copy_extraheaders "$PWD"
-    VENDOR_CHECKOUT="$CHECKOUT" bash "$PACKAGE_DIR/install.sh" "$CANDIDATE"
+    released python3 "$PACKAGE_DIR/templates/install" "$CICD_SPEC:$PACKAGE" \
+        --version "$CANDIDATE" || fail "the bootstrap failed"
     check_shipped
     check_registry "$SOURCE_URL" "$PACKAGE"
     [ "$(cat "$GV_MANIFEST.commit" 2>/dev/null || true)" = "$CHECKOUT_HEAD" ] \
@@ -482,14 +502,14 @@ expected_latest() {
 
 # bootstrap_release <version>: git-vendored <version> as released from this
 # repository (its tag git-vendored/v<version>), installed with its own
-# install.sh, which registers it as the package.
+# installer, which registers it as the package.
 bootstrap_release() {
     local version="$1" release=".git/gv-release"
     git init -q .
     copy_extraheaders "$PWD"
     git clone -q --depth 1 --branch "$PACKAGE/v$version" -c advice.detachedHead=false \
         "$SOURCE_URL" "$release" || fail "cannot clone $PACKAGE/v$version"
-    VENDOR_CHECKOUT="$PWD/$release" bash "$release/$PACKAGE/install.sh" "$version"
+    python3 "$release/$PACKAGE/templates/install" "$CICD_SPEC:$PACKAGE" --version "$version"
     rm -rf "$release"
     check_registry "$SOURCE_URL" "$PACKAGE"
     [ "$(cat "$GV_MANIFEST.version")" = "$version" ] \
@@ -534,18 +554,21 @@ expect_gv() {
 case_install() {
     local base log="$SCRATCH_LOG"
     bootstrap
-    run_logged "$log" python3 .vendored/install "$VENDOR_SPEC" --version "$INSTALL_VERSION" \
+    released run_logged "$log" python3 .vendored/install "$VENDOR_SPEC" --version "$INSTALL_VERSION" \
         || fail "install of $VENDOR_SPEC $INSTALL_VERSION failed"
     expect_not_in "$log" "$NOT_CONSULTED"
     check_installed "$INSTALL_VERSION"
     commit "install $VENDOR_NAME $INSTALL_VERSION"
     base="$(git rev-parse HEAD)"
-    python3 .vendored/install "$VENDOR_NAME" --version "$UPDATE_VERSION"
+    released python3 .vendored/install "$VENDOR_NAME" --version "$UPDATE_VERSION"
     check_installed "$UPDATE_VERSION"
     commit "update $VENDOR_NAME $UPDATE_VERSION"
     CICD_SOURCE_BRANCH="chore/install-$VENDOR_NAME" \
         GITHUB_HEAD_REF="chore/install-$VENDOR_NAME" \
         python3 .vendored/check --base "$base"
+    VENDORED_OVERRIDES="$VENDOR_NAME=$CHECKOUT_HEAD" python3 .vendored/install "$VENDOR_NAME" \
+        || fail "install of $VENDOR_NAME at $CHECKOUT_HEAD from $SOURCE_URL failed"
+    check_installed "$CHECKOUT_HEAD"
 }
 
 case_labelled() {
@@ -566,7 +589,7 @@ case_labelled() {
     [ -n "$want" ] || fail "no release of $SOURCE_URL below $CANDIDATE is free of labels"
     run_logged "$log" python3 .vendored/install git-vendored \
         || fail "latest from the candidate $CANDIDATE failed"
-    expect_in "$log" "::warning::git-vendored: installed $CANDIDATE, latest of $SOURCE_URL is $PACKAGE/v$want ($want)"
+    expect_in "$log" "git-vendored: installed $CANDIDATE, latest of $SOURCE_URL is $PACKAGE/v$want ($want)"
     expect_in "$log" "an update to latest never goes down a version"
     have="$(cat .vendored/manifests/git-vendored.version)"
     [ "$have" = "$CANDIDATE" ] \
@@ -616,7 +639,7 @@ case_remove() {
     local base start log="$SCRATCH_LOG" branch="chore/remove-$VENDOR_NAME"
     bootstrap
     start="$(git symbolic-ref --short HEAD)"
-    python3 .vendored/install "$VENDOR_SPEC" --version "$INSTALL_VERSION"
+    released python3 .vendored/install "$VENDOR_SPEC" --version "$INSTALL_VERSION"
     check_installed "$INSTALL_VERSION"
     commit "install $VENDOR_NAME $INSTALL_VERSION"
     base="$(git rev-parse HEAD)"
@@ -640,41 +663,48 @@ case_remove() {
 
 # remove_with_pr <start> <base> <branch>: back on <start> with the vendor
 # installed, `.vendored/remove $VENDOR_NAME --pr` against a scratch bare
-# origin, with gh (the pull request call) replaced by a stub that records
-# its arguments: nothing else is replaced. The pushed branch holds one
-# commit on <base>, the call is into <start>, the checkout is back on <start>
+# origin, with http_send of the installed host adapter (the one boundary to the
+# host's API) replaced by a stub that records what it is asked: nothing else is
+# replaced. The stub is committed on <base>. The pushed branch holds one
+# commit on that, the request is into <start>, the checkout is back on <start>
 # and clean, the fake write token is never printed, and the pushed branch
 # passes .vendored/check.
 remove_with_pr() {
     local start="$1" base="$2" branch="$3" log="$SCRATCH_LOG"
-    local origin="$PWD/.git/check-install-origin.git" bin="$PWD/.git/check-install-bin"
-    local gh_log="$PWD/.git/check-install-gh.log" now
+    local origin="$PWD/.git/check-install-origin.git"
+    local api_log="$PWD/.git/check-install-api.log" now
     git checkout -q -f "$start"
     git branch -q -D "$branch"
     git init -q --bare "$origin"
-    git remote add origin "$origin"
+    # the address of a host, which a pull request needs; git sends it here
+    git remote add origin "$SCRATCH_ADDRESS"
+    git config "url.$origin.insteadOf" "$SCRATCH_ADDRESS"
+    cat >> .vendored/pkg/git-vendored/hosts/github.com.py <<API
+
+
+def http_send(method, url, headers, body, timeout=60):
+    sent = json.loads(body)
+    held = headers.get("Authorization") == "Bearer $FAKE_WRITE_TOKEN"
+    with open("$api_log", "a") as f:
+        f.write(f"{method} {urllib.parse.urlsplit(url).path}\\n"
+                f"base={sent['base']}\\nhead={sent['head']}\\n"
+                f"token={'the write token' if held else 'another'}\\n")
+    return 201, json.dumps({"html_url": "$FAKE_PR_URL"})
+API
+    commit "the host's API is a stub"
+    base="$(git rev-parse HEAD)"
     git push -q origin "$start"
-    mkdir -p "$bin"
-    cat > "$bin/gh" <<GH
-#!/bin/bash
-printf '%s\n' "\$@" > "$gh_log"
-[ "\${GH_TOKEN:-}" = "$FAKE_WRITE_TOKEN" ] && echo "GH_TOKEN=the write token" >> "$gh_log"
-echo "$FAKE_PR_URL"
-GH
-    chmod +x "$bin/gh"
-    PATH="$bin:$PATH" CICD_WRITE_TOKEN="$FAKE_WRITE_TOKEN" \
+    CICD_WRITE_TOKEN="$FAKE_WRITE_TOKEN" \
         run_logged "$log" python3 .vendored/remove "$VENDOR_NAME" --pr \
         || fail ".vendored/remove $VENDOR_NAME --pr failed"
     expect_in "$log" "Created PR: $FAKE_PR_URL"
     expect_not_in "$log" "$FAKE_WRITE_TOKEN"
-    [ -f "$gh_log" ] || fail ".vendored/remove --pr made no pull request call"
-    grep -qx -- "pr" "$gh_log" && grep -qx -- "create" "$gh_log" \
-        || fail "the pull request call was not gh pr create"
-    grep -A1 -x -- "--base" "$gh_log" | tail -n1 | grep -qx -- "$start" \
-        || fail "the pull request is not into $start"
-    grep -A1 -x -- "--head" "$gh_log" | tail -n1 | grep -qx -- "$branch" \
-        || fail "the pull request is not from $branch"
-    grep -qx "GH_TOKEN=the write token" "$gh_log" \
+    [ -f "$api_log" ] || fail ".vendored/remove --pr made no pull request call"
+    head -n 1 "$api_log" | grep -qE '^POST /repos/.*/pulls$' \
+        || fail "the request was not one that opens a pull request"
+    grep -qx "base=$start" "$api_log" || fail "the pull request is not into $start"
+    grep -qx "head=$branch" "$api_log" || fail "the pull request is not from $branch"
+    grep -qx "token=the write token" "$api_log" \
         || fail "the pull request call was not made with the write token"
     now="$(git symbolic-ref --short HEAD)"
     [ "$now" = "$start" ] || fail ".vendored/remove --pr left the checkout on '$now', not $start"
@@ -708,7 +738,7 @@ case_registry() {
     local base start log="$SCRATCH_LOG"
     bootstrap
     start="$(git symbolic-ref --short HEAD)"
-    python3 .vendored/install "$VENDOR_SPEC" --version "$INSTALL_VERSION" \
+    released python3 .vendored/install "$VENDOR_SPEC" --version "$INSTALL_VERSION" \
         || fail "install of $VENDOR_SPEC $INSTALL_VERSION failed"
     [ -f ".vendored/manifests/$VENDOR_NAME.registry" ] \
         || fail "$VENDOR_NAME has no .registry after its install"
@@ -735,7 +765,7 @@ case_registry() {
 case_upgrade() {
     local sha log="$SCRATCH_LOG"
     bootstrap
-    python3 .vendored/install "$VENDOR_SPEC" --version "$INSTALL_VERSION"
+    released python3 .vendored/install "$VENDOR_SPEC" --version "$INSTALL_VERSION"
     check_installed "$INSTALL_VERSION"
     commit "install $VENDOR_NAME $INSTALL_VERSION"
     sha="$CHECKOUT_HEAD"
@@ -752,19 +782,19 @@ case_upgrade() {
 case_unreadable() {
     local sha have log="$SCRATCH_LOG"
     bootstrap
-    python3 .vendored/install "$VENDOR_SPEC" --version "$INSTALL_VERSION"
+    released python3 .vendored/install "$VENDOR_SPEC" --version "$INSTALL_VERSION"
     check_installed "$INSTALL_VERSION"
     mkdir -p .vendored/configs .vendored/manifests
     echo '{}' > ".vendored/configs/$UNREADABLE_NAME.json"
-    printf '{"repo": "%s", "install_branch": "chore/install-%s", "protected": [".vendored/pkg/%s/**"]}\n' \
-        "$UNREADABLE_URL" "$UNREADABLE_NAME" "$UNREADABLE_NAME" \
+    printf '{"repo": "%s", "install_branch": "chore/install-%s"}\n' \
+        "$UNREADABLE_URL" "$UNREADABLE_NAME" \
         > ".vendored/manifests/$UNREADABLE_NAME.registry"
     commit "install $VENDOR_NAME $INSTALL_VERSION, register $UNREADABLE_NAME"
     sha="$CHECKOUT_HEAD"
-    if VENDORED_OVERRIDES="$SOURCE_URL:$PACKAGE=$sha" run_logged "$log" python3 .vendored/install all; then
+    if VENDORED_OVERRIDES="$SOURCE_URL:$PACKAGE=$sha" released run_logged "$log" python3 .vendored/install all; then
         fail "all with the unreadable $UNREADABLE_NAME exited 0"
     fi
-    expect_in "$log" "::error::$UNREADABLE_NAME could not be read"
+    expect_in "$log" "$UNREADABLE_NAME could not be read"
     expect_in "$log" "$UNREADABLE_NAME: a \"not found\" answer usually means a private repository"
     expect_gv "$sha" "$sha" "$log"
     have="$(cat ".vendored/manifests/$VENDOR_NAME.version" 2>/dev/null || true)"
@@ -774,100 +804,34 @@ case_unreadable() {
     echo "check-install: all went past the unreadable $UNREADABLE_NAME: $VENDOR_NAME $have and git-vendored $sha installed, the run failed naming it"
 }
 
-# regen_config: the scratch's git-cicd config, including git-vendored's
-# shipped jobs with the limit $REGEN_LIMIT on update-vendored.
-regen_config() {
-    cat > .vendored/configs/git-cicd.json <<JSON
-{
-  "jobs": {},
-  "needs_nothing": [],
-  "include": [{
-    "path": ".vendored/pkg/git-vendored/jobs.json",
-    "jobs": {
-      "update-vendored": {"secrets": $REGEN_LIMIT},
-      "remove-vendored": {"secrets": ["CICD_WRITE_TOKEN"]}
-    }
-  }]
-}
-JSON
-}
-
-# expect_cicd <sha>: git-cicd, updated with git-vendored, is the package at
-# the commit under test (its manifest's version and .commit), so the
-# generate and verify that follow are the candidate's.
-expect_cicd() {
-    local have
-    have="$(cat .vendored/manifests/git-cicd.version 2>/dev/null || true)"
-    [ "$have" = "$1" ] || fail "git-cicd is at '$have', expected the commit under test $1"
-    have="$(cat .vendored/manifests/git-cicd.commit 2>/dev/null || true)"
-    [ "$have" = "$1" ] || fail "git-cicd's .commit is '$have', expected $1"
-}
-
-# regen_setup: git-vendored $REGEN_FROM bootstrapped, git-cicd $REGEN_CICD
-# installed by it, with a config including git-vendored's shipped jobs (as
-# this repository's own includes them), its workflows generated, all
-# committed.
-regen_setup() {
-    bootstrap_release "$REGEN_FROM"
-    ! cmp -s .vendored/pkg/git-vendored/jobs.json "$PACKAGE_DIR/templates/jobs.json" \
-        || fail "git-vendored $REGEN_FROM ships the jobs.json of the commit under test: nothing to regenerate"
-    python3 .vendored/install "$CICD_SPEC:$CICD_PACKAGE" --version "$REGEN_CICD" \
-        || fail "install of the released git-cicd $REGEN_CICD failed"
-    [ -x "$CICD" ] || fail "the git-cicd install left no $CICD"
-    regen_config
-    "$CICD" generate || fail "git-cicd generate failed on the scratch's config"
-    [ -f "$REGEN_WORKFLOW" ] || fail "git-cicd generate wrote no $REGEN_WORKFLOW"
-    "$CICD" verify || fail "git-cicd verify failed right after generate"
-    commit "install git-cicd $REGEN_CICD, include git-vendored's jobs"
-}
-
-case_regenerate() {
-    local base sha log="$SCRATCH_LOG"
-    regen_setup
-    base="$(git rev-parse HEAD)"
-    sha="$CHECKOUT_HEAD"
-    VENDORED_OVERRIDES="$REGEN_OVERRIDES" run_logged "$log" \
-        python3 .vendored/install all \
-        || fail "all from git-vendored $REGEN_FROM to $sha failed"
-    expect_in "$log" "git-vendored: installing override $sha ($sha)"
-    expect_in "$log" "git-cicd: installing override $sha ($sha)"
+case_previous() {
+    local release sha="$CHECKOUT_HEAD" log="$SCRATCH_LOG"
+    release="$(released_gv)"
+    [ -n "$release" ] || fail "$SOURCE_URL has no release of $PACKAGE"
+    bootstrap_release "$release"
+    VENDORED_OVERRIDES="$SOURCE_URL:$PACKAGE=$sha" run_logged "$log" python3 .vendored/install all \
+        || fail "all from the release git-vendored $release to $sha failed"
+    expect_in "$log" "handing over to override $sha ($sha)"
     expect_gv "$sha" "$sha" "$log"
-    expect_cicd "$sha"
-    expect_in "$log" "wrote $REGEN_WORKFLOW"
-    expect_in "$log" "git-cicd generate: not run again"
-    commit "update git-vendored to $sha"
-    git show --name-only --format= HEAD | grep -qxF -- "$REGEN_WORKFLOW" \
-        || fail "$REGEN_WORKFLOW is not in the update's commit"
-    run_logged "$log" "$CICD" verify \
-        || fail "git-cicd verify fails after the update"
-    CICD_SOURCE_BRANCH="chore/install-vendors" \
-        GITHUB_HEAD_REF="chore/install-vendors" \
-        run_logged "$log" python3 .vendored/check --base "$base" \
-        || fail "the vendor check fails on the update's commit"
-    echo "check-install: all from git-vendored $REGEN_FROM to $sha regenerated $REGEN_WORKFLOW in the update's commit; git-cicd verify and the vendor check pass"
+    cmp -s .vendored/install "$PACKAGE_DIR/templates/install" \
+        || fail ".vendored/install is not the installer under test"
+    echo "check-install: the release git-vendored $release handed over to $sha"
 }
 
 # ── Package vendors (gv-38d8.5) ───────────────────────────────────────────
 #
 # The scratch vendor repository the package cases install from: built with
 # `git init` inside the scratch (under .git/, so out of `git status`) and
-# reached by its file:// URL. Packages a and b each have <p>/install.sh,
-# which installs <p>/tool.sh with the helper library's fetch_file (so a
-# relative path resolving under <p>/ is proved on the real path), and the
-# tag series <p>/vX.Y.Z; with "root", a root vendor (install.sh, tool.sh,
-# tags vX.Y.Z) too. Two commits: 1.0.0 and 1.1.0 of every series.
+# reached by its file:// URL. Packages a and b each have <p>/install.json,
+# which names <p>/tool.sh as tool.sh (so a path from the package's directory is
+# proved on the real path), and the tag series <p>/vX.Y.Z; with "root", a root
+# vendor (install.json, tool.sh, tags vX.Y.Z) too. Two commits: 1.0.0 and 1.1.0
+# of every series.
 
-# suite_installer: an install.sh as a vendor writes it, for the root or a
-# package alike (the helpers resolve tool.sh under <p>/ for a package).
-suite_installer() {
-    cat <<'SH'
-#!/bin/bash
-set -euo pipefail
-source "$VENDOR_LIB"
-fetch_file tool.sh "$VENDOR_INSTALL_DIR/tool.sh"
-printf '%s|%s\n' "$VENDOR_REF" "${VENDOR_PACKAGE-unset}" > "$VENDOR_INSTALL_DIR/env.txt"
-echo "$VENDOR_INSTALL_DIR/env.txt" >> "$VENDOR_MANIFEST"
-SH
+# suite_install_json: an install.json as a vendor writes it, for the root or a
+# package alike.
+suite_install_json() {
+    echo '{"files": [{"from": "tool.sh", "to": ".vendored/pkg/{vendor}/tool.sh"}]}'
 }
 
 # suite_git <args...>: git in the scratch vendor repository.
@@ -893,7 +857,7 @@ make_suite() {
                 where="$series/"
             fi
             mkdir -p "$SUITE/${where:-.}"
-            suite_installer > "$SUITE/${where}install.sh"
+            suite_install_json > "$SUITE/${where}install.json"
             echo "echo $series $version" > "$SUITE/${where}tool.sh"
         done
         suite_git add -A
@@ -907,14 +871,14 @@ make_suite() {
 }
 
 # check_package <vendor> <version> [root]: the package vendor's manifests
-# after an install: its version, commit, files (each present), registry (repo
-# and package) and what its installer was given (VENDOR_REF, VENDOR_PACKAGE).
+# after an install: its version, commit, files (each present) and registry
+# (repo and package).
 # With root, the root vendor's: no package anywhere, tags v<version>.
 check_package() {
     local name="$1" want="$2" manifest=".vendored/manifests/$1" have file
-    local package="$1" tag="$1/v$2" tool="$1" given="$1"
+    local package="$1" tag="$1/v$2" tool="$1"
     if [ "${3:-}" = root ]; then
-        package="" tag="v$want" tool=root given=unset
+        package="" tag="v$want" tool=root
     fi
     have="$(cat "$manifest.version" 2>/dev/null || true)"
     [ "$have" = "$want" ] || fail "$name is at '$have', expected $want"
@@ -932,8 +896,6 @@ sys.exit(0 if (reg.get("repo"), reg.get("package") or "") == (sys.argv[2], sys.a
 PY
     [ "$(cat ".vendored/pkg/$name/tool.sh")" = "echo $tool $want" ] \
         || fail "$name's tool.sh is not that of $tag"
-    [ "$(cat ".vendored/pkg/$name/env.txt")" = "$tag|$given" ] \
-        || fail "$name's installer was not given VENDOR_REF=$tag, VENDOR_PACKAGE $given"
     echo "check-install: ${package:+package }$name $want installed, manifests complete"
 }
 
@@ -959,6 +921,64 @@ case_root() {
     make_suite root
     add_update_remove "$ROOT_VENDOR" "$SUITE_URL" root
     echo "check-install: root vendor $ROOT_VENDOR added, updated and removed through git"
+}
+
+# make_jobs: the scratch vendor repository at $SUITE with one package, jobs,
+# which ships a job for git-cicd to include; the job differs in its two
+# versions, 1.0.0 and 1.1.0.
+make_jobs() {
+    local version
+    SUITE="$PWD/.git/vendor-suite"
+    SUITE_URL="file://$SUITE"
+    git init -q -b main "$SUITE"
+    mkdir "$SUITE/jobs"
+    cat > "$SUITE/jobs/install.json" <<'JSON'
+{"files": [
+  {"from": "jobs.json", "to": ".vendored/pkg/{vendor}/jobs.json"},
+  {"from": "run.sh", "to": ".vendored/pkg/{vendor}/run.sh", "executable": true}
+]}
+JSON
+    echo '#!/bin/sh' > "$SUITE/jobs/run.sh"
+    for version in 1.0.0 1.1.0; do
+        cat > "$SUITE/jobs/jobs.json" <<JSON
+{"source": "jobs", "jobs": {"scratch": {
+  "on": [], "branches": ["main"], "steps": [".vendored/pkg/jobs/run.sh"],
+  "inputs": {"what": {"description": "asked by $version"}}
+}}}
+JSON
+        suite_git add -A
+        suite_git commit -q -m "$version"
+        suite_git tag "jobs/v$version"
+    done
+}
+
+case_regenerate() {
+    local base log="$SCRATCH_LOG"
+    bootstrap
+    make_jobs
+    released python3 .vendored/install "$CICD_SPEC:git-cicd" \
+        || fail ".vendored/install $CICD_SPEC:git-cicd failed"
+    python3 .vendored/install "$SUITE_URL:jobs" --version 1.0.0 \
+        || fail "install of the scratch vendor failed"
+    cat > .vendored/configs/git-cicd.json <<'JSON'
+{"jobs": {}, "include": [{"path": ".vendored/pkg/jobs/jobs.json", "jobs": {"scratch": {}}}]}
+JSON
+    git add -A      # git-cicd takes a tracked file for a step
+    "$CICD" generate || fail "git-cicd generate failed on the scratch's config"
+    [ -f "$REGEN_WORKFLOW" ] || fail "git-cicd generate wrote no $REGEN_WORKFLOW"
+    commit "install git-cicd and jobs 1.0.0"
+    base="$(git rev-parse HEAD)"
+    run_logged "$log" python3 .vendored/install jobs || fail "the update of jobs failed"
+    expect_in "$log" "git-cicd: generated again, files changed: $REGEN_WORKFLOW"
+    commit "update jobs to 1.1.0"
+    git show --name-only --format= HEAD | grep -qxF -- "$REGEN_WORKFLOW" \
+        || fail "$REGEN_WORKFLOW is not in the update's commit"
+    run_logged "$log" "$CICD" verify \
+        || fail "git-cicd verify fails after the update"
+    CICD_SOURCE_BRANCH="chore/install-jobs" GITHUB_HEAD_REF="chore/install-jobs" \
+        run_logged "$log" python3 .vendored/check --base "$base" \
+        || fail "the vendor check fails on the update's commit"
+    echo "check-install: an update of jobs wrote $REGEN_WORKFLOW again; git-cicd verify and the vendor check pass"
 }
 
 # add_update_remove <vendor> <address> [root]: what cases package and root
@@ -1048,7 +1068,7 @@ case_package_override() {
 }
 
 #   package-bare - a vendor repository with packages only (no root
-#              install.sh, no root tags): `.vendored/install <url>` fails,
+#              install.json, no root tags): `.vendored/install <url>` fails,
 #              lists `<url>:a` and `<url>:b`, and changes nothing.
 case_package_bare() {
     local before log="$SCRATCH_LOG"
@@ -1137,7 +1157,8 @@ PY
 #              vendor repository (make_suite) is served over loopback HTTP
 #              by proxy_server, which refuses the installer's own
 #              Authorization header. With GH_TOKEN, GITHUB_TOKEN and
-#              CICD_READ_TOKEN set to $PLACEHOLDER and git's credential
+#              CICD_READ_TOKEN set to $PLACEHOLDER, the config saying what
+#              host the proxy stands for, and git's credential
 #              helper (through GIT_CONFIG_*) giving the proxy's credential,
 #              `.vendored/install <url>:a` exits 0, says in one line that
 #              it reads <url> without the header, installs a 1.1.0 (its
@@ -1159,6 +1180,12 @@ case_refused_header() {
     done
     [ -s .git/proxy.port ] || fail "the stand-in git proxy did not start"
     url="http://127.0.0.1:$(cat .git/proxy.port)/vendor-suite.git"
+    # A token is offered to a host whose adapter is known: the repository says
+    # that its own, which the proxy stands for, is an instance of github.com.
+    git remote add origin "${url%/*}/self.git"
+    mkdir -p .vendored/configs
+    echo '{"host": "github.com"}' > .vendored/configs/git-vendored.json
+    commit "the host the proxy stands for"
     helper="!f() { echo username=$PROXY_USER; echo password=$PROXY_PASSWORD; }; f"
     status=0
     GH_TOKEN="$PLACEHOLDER" GITHUB_TOKEN="$PLACEHOLDER" \
@@ -1167,7 +1194,7 @@ case_refused_header() {
         run_logged "$log" python3 .vendored/install "$url:a" || status=$?
     [ "$status" -eq 0 ] \
         || fail "the install with a placeholder token through the proxy failed (exit $status)"
-    expect_in "$log" "::notice::$url: the token's Authorization header was refused and git's own credentials worked"
+    expect_in "$log" "$url: the token's Authorization header was refused and git's own credentials worked"
     expect_not_in "$log" "$PLACEHOLDER"
     SUITE_URL="$url" check_package a 1.1.0
     echo "check-install: a placeholder token's header refused, a installed with git's own credentials"
@@ -1175,13 +1202,13 @@ case_refused_header() {
 
 #   manifest-drop - the manifest lists only files that are there after a
 #              plain install (gcd-2354.2), from madreperla's state: the
-#              candidate bootstrapped (it installs $GV_WORKFLOWS and lists
-#              them), both workflows deleted and committed, the manifest
-#              still listing them. `.vendored/install git-vendored` (no
+#              candidate bootstrapped, $GV_WORKFLOWS (which an earlier
+#              release installed and the repository deleted) listed in its
+#              manifest, committed. `.vendored/install git-vendored` (no
 #              --force, against the real $SOURCE_URL: git-vendored is
 #              already at the newest release, or above it until the
 #              candidate is released, and is not installed either way)
-#              exits 0, installs neither workflow again, leaves
+#              exits 0, installs neither workflow, leaves
 #              git-vendored at $CANDIDATE and its manifest without them,
 #              says so in one line; committed, `.vendored/check --base
 #              <deletion commit>` passes as on chore/install-git-vendored.
@@ -1189,17 +1216,15 @@ case_manifest_drop() {
     local base wf log="$SCRATCH_LOG"
     bootstrap
     for wf in "${GV_WORKFLOWS[@]}"; do
-        [ -f "$wf" ] || fail "the bootstrap installed no $wf"
-        grep -qxF -- "$wf" "$GV_MANIFEST.files" \
-            || fail "$wf is not listed in $GV_MANIFEST.files after the bootstrap"
-        rm -f "$wf"
+        [ ! -e "$wf" ] || fail "the bootstrap installed $wf"
+        echo "$wf" >> "$GV_MANIFEST.files"
     done
     commit "the repository no longer has git-vendored's two workflows"
     base="$(git rev-parse HEAD)"
     run_logged "$log" python3 .vendored/install git-vendored \
         || fail ".vendored/install git-vendored failed"
     for wf in "${GV_WORKFLOWS[@]}"; do
-        [ ! -e "$wf" ] || fail "$wf was installed again"
+        [ ! -e "$wf" ] || fail "$wf was installed"
         ! grep -qxF -- "$wf" "$GV_MANIFEST.files" \
             || fail "$wf is still listed in $GV_MANIFEST.files"
     done
@@ -1211,15 +1236,16 @@ case_manifest_drop() {
         GITHUB_HEAD_REF=chore/install-git-vendored \
         python3 .vendored/check --base "$base" \
         || fail ".vendored/check fails on the manifest the installer rewrote"
-    echo "check-install: deleted workflows dropped from git-vendored's manifest, not installed again"
+    echo "check-install: deleted workflows dropped from git-vendored's manifest, not installed"
 }
 
 #   current  - `all` in an up-to-date repository changes nothing: the
 #              candidate bootstrapped, the packages git-semver and git-cicd
-#              of $SOURCE_URL installed at latest, each at a version of its
-#              tag series with that tag's commit, committed. Then
-#              `.vendored/install all` against the real $SOURCE_URL (no
-#              stand-in): exits 0, changed_count=0, `git status --porcelain`
+#              installed at latest (`released`), each at a version of its tag
+#              series with that tag's commit, committed. Then
+#              `.vendored/install all`, `released` and against the real
+#              $SOURCE_URL, whose newest releases are the same or older: exits
+#              0, changed_count=0, `git status --porcelain`
 #              unchanged, git-vendored still at $CANDIDATE; while the newest
 #              released git-vendored/vX.Y.Z (git ls-remote) is below
 #              $CANDIDATE, it says latest never goes down a version
@@ -1231,10 +1257,10 @@ case_current() {
     local name version commit before newest log="$SCRATCH_LOG"
     bootstrap
     for name in git-semver git-cicd; do
-        python3 .vendored/install "$CICD_SPEC:$name" \
+        released python3 .vendored/install "$CICD_SPEC:$name" \
             || fail ".vendored/install $CICD_SPEC:$name failed"
         version="$(cat ".vendored/manifests/$name.version")"
-        commit="$(package_tag_commit "$name/v$version")"
+        commit="$(released package_tag_commit "$name/v$version")"
         [ -n "$commit" ] || fail "$name is at $version: no tag $name/v$version in $SOURCE_URL"
         [ "$(cat ".vendored/manifests/$name.commit")" = "$commit" ] \
             || fail "$name's commit is $(cat ".vendored/manifests/$name.commit"), its tag $name/v$version names $commit"
@@ -1242,6 +1268,8 @@ case_current() {
     commit "install git-semver and git-cicd"
     newest="$(released_gv)"
     before="$(git status --porcelain)"
+    released run_logged "$log" python3 .vendored/install all || fail "all in an up-to-date repository failed"
+    expect_in "$log" "changed_count=0"
     run_logged "$log" python3 .vendored/install all || fail "all in an up-to-date repository failed"
     expect_in "$log" "changed_count=0"
     [ "$(git status --porcelain)" = "$before" ] \
@@ -1253,7 +1281,7 @@ case_current() {
         expect_in "$log" "$DOWN_LINE"
     fi
     if [ "$newest" != "$CANDIDATE" ]; then
-        expect_not_in "$log" "::warning::git-vendored: tag "
+        expect_not_in "$log" "git-vendored: tag "
     fi
     "$CICD" verify || fail "git-cicd verify fails after all"
     echo "check-install: all in an up-to-date repository changed nothing; git-vendored stays at $CANDIDATE (newest released: ${newest:-none})"
@@ -1396,7 +1424,7 @@ run_case() {
 # Shown on 2026-12-22 (gcd-d294.2): run with a bogus GH_TOKEN, each printed
 # the same as anonymously (scratch paths and ports aside), where any read of
 # GitHub with it would have failed.
-ANONYMOUS_ONLY=" package root package-labelled package-override package-bare refused-header workspace "
+ANONYMOUS_ONLY=" package root package-labelled package-override package-bare regenerate refused-header workspace "
 
 # run_once <label> [token]: every case, in the order of the header.
 # In the token run the cases of ANONYMOUS_ONLY are left out, each said in one
@@ -1404,7 +1432,7 @@ ANONYMOUS_ONLY=" package root package-labelled package-override package-bare ref
 run_once() {
     local name start=$SECONDS
     for name in install labelled override remove registry upgrade unreadable \
-            regenerate \
+            regenerate previous \
             package root package-labelled package-override package-bare \
             refused-header manifest-drop current workspace; do
         if [ -n "${2:-}" ] && [[ "$ANONYMOUS_ONLY" == *" $name "* ]]; then
@@ -1417,6 +1445,7 @@ run_once() {
     echo "check-install: time: $1 run: $((SECONDS - start))s"
 }
 
+make_released
 run_once anonymous
 if [ -n "$TOKEN" ]; then
     run_once "token (CICD_WRITE_TOKEN)" "$TOKEN"

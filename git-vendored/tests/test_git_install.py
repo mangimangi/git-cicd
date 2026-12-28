@@ -3,7 +3,7 @@
 Each vendor here is a local git repository (the ``vendor_repo`` fixture in
 conftest.py) addressed by a file:// URL, so nothing reaches the network and
 no platform is involved. The end-to-end tests run the installer as a
-program with ``gh`` absent from PATH.
+program.
 """
 
 import importlib.machinery
@@ -16,6 +16,8 @@ import tempfile
 from pathlib import Path
 
 import pytest
+
+from conftest import install_json, printed  # noqa: E402
 
 ROOT = Path(__file__).parent.parent
 INSTALL = ROOT / "templates" / "install"
@@ -33,24 +35,16 @@ def _import_install():
 
 inst = _import_install()
 
-# install.sh of the fixture vendor: copies its files from the checkout itself
-# and writes the manifest; the schema sits next to it.
-VENDOR_INSTALL_SH = """#!/bin/bash
-set -euo pipefail
-mkdir -p "$VENDOR_INSTALL_DIR"
-cp "$VENDOR_CHECKOUT/tool.sh" "$VENDOR_INSTALL_DIR/tool.sh"
-echo "$VENDOR_REF" > "$VENDOR_INSTALL_DIR/ref.txt"
-printf '%s\\n' "$VENDOR_INSTALL_DIR/tool.sh" "$VENDOR_INSTALL_DIR/ref.txt" \\
-    > "$VENDOR_MANIFEST"
-"""
+
+TOOL = install_json(config={"schema": "templates/config.schema"})
 
 
 def make_tool(vendor_repo, name="tool"):
     """A vendor at v1.0.0 (lightweight tag); returns (repo, commit)."""
     repo = vendor_repo(name)
-    repo.write("install.sh", VENDOR_INSTALL_SH)
+    repo.write("install.json", TOOL)
     repo.write("tool.sh", "echo one\n")
-    repo.write("templates/config.schema", json.dumps({"vendor": "tool", "v": 1}))
+    repo.write("templates/config.schema", json.dumps({"$schema": "x", "v": 1}))
     repo.commit("v1")
     return repo, repo.tag("v1.0.0")
 
@@ -60,34 +54,13 @@ def adopter(tmp_path, monkeypatch):
     """An adopting repository (cwd) with an empty git-vendored setup."""
     path = tmp_path / "adopter"
     (path / ".vendored").mkdir(parents=True)
-    (path / ".vendored" / "config.json").write_text('{"vendors": {}}\n')
     monkeypatch.chdir(path)
     return path
 
 
-@pytest.fixture
-def no_gh_path(tmp_path):
-    """A PATH with every tool of the system's PATH but gh."""
-    bindir = tmp_path / "bin-no-gh"
-    bindir.mkdir()
-    for d in os.environ.get("PATH", "").split(os.pathsep):
-        if not os.path.isdir(d):
-            continue
-        for entry in os.listdir(d):
-            src = os.path.join(d, entry)
-            dst = bindir / entry
-            if entry == "gh" or dst.exists() or not os.access(src, os.X_OK):
-                continue
-            if os.path.isfile(src):
-                dst.symlink_to(src)
-    assert not (bindir / "gh").exists()
-    return str(bindir)
-
-
-def run_installer(args, cwd, path):
-    env = dict(os.environ, PATH=path)
+def run_installer(args, cwd):
     return subprocess.run([sys.executable, str(INSTALL), *args], cwd=str(cwd),
-                          capture_output=True, text=True, env=env, timeout=120)
+                          capture_output=True, text=True, timeout=120)
 
 
 def _mkdtemp_spy(monkeypatch):
@@ -132,8 +105,8 @@ class TestFetchVendor:
             with inst.fetch_vendor(repo.url, "v9.9.9", "s3cret"):
                 pass  # pragma: no cover - the fetch fails before this
         assert exc_info.value.code == 1
-        out = capsys.readouterr().out
-        assert f"::error::Failed to fetch {repo.url} at v9.9.9" in out
+        out = printed(capsys)
+        assert f"error: Failed to fetch {repo.url} at v9.9.9" in out
         assert "s3cret" not in out
         assert made and not os.path.exists(made[0])
 
@@ -144,7 +117,7 @@ class TestFetchVendor:
             with inst.fetch_vendor(repo.url, "v1.0.0", "", listed):
                 pass  # pragma: no cover - the check fails before this
         assert exc_info.value.code == 1
-        out = capsys.readouterr().out
+        out = printed(capsys)
         assert listed in out and commit in out
         assert "moved while fetching" in out
 
@@ -152,10 +125,10 @@ class TestFetchVendor:
         for key in list(os.environ):
             if key.startswith("GIT_CONFIG_"):
                 monkeypatch.delenv(key)
-        env = inst._git_env("tok", "https://git.example.com/t/tool.git")
+        env = inst.git_env("tok", "https://git.example.com/t/tool.git")
         key = "http.https://git.example.com/t/tool.git.extraHeader"
-        assert [env[f"GIT_CONFIG_KEY_{i}"] for i in (0, 1)] == [key, key]
-        assert env["GIT_CONFIG_VALUE_0"] == ""
+        assert [env[f"GIT_CONFIG_KEY_{i}"] for i in (1, 2)] == [key, key]
+        assert env["GIT_CONFIG_VALUE_1"] == ""
 
 
 # ── Add and upgrade from a file:// vendor (in-process) ────────────────────
@@ -174,62 +147,49 @@ class TestInstallFromGit:
         assert (manifests / "tool.version").read_text() == "1.0.0\n"
         assert (manifests / "tool.commit").read_text() == c1 + "\n"
         assert (manifests / "tool.files").read_text().split() == [
-            ".vendored/pkg/tool/ref.txt", ".vendored/pkg/tool/tool.sh"]
-        assert (adopter / ".vendored/pkg/tool/ref.txt").read_text() == "v1.0.0\n"
+            ".vendored/pkg/tool/tool.sh"]
         registry = json.loads((manifests / "tool.registry").read_text())
         assert registry["repo"] == repo.url
-        assert json.loads((manifests / "tool.schema").read_text())["v"] == 1
 
         repo.write("tool.sh", "echo two\n")
-        repo.write("templates/config.schema", json.dumps({"vendor": "tool", "v": 2}))
+        repo.write("templates/config.schema", json.dumps({"$schema": "x", "v": 2}))
         repo.commit("v2")
         c2 = repo.tag("v2.0.0", annotated=True)
         _main(monkeypatch, "tool")
         assert (manifests / "tool.version").read_text() == "2.0.0\n"
         assert (manifests / "tool.commit").read_text() == c2 + "\n"
         assert (adopter / ".vendored/pkg/tool/tool.sh").read_text() == "echo two\n"
-        assert json.loads((manifests / "tool.schema").read_text())["v"] == 2
         # Each run: one checkout of the vendor, one scratch to read its
         # labels file; every one removed.
         assert len(made) == 4
         assert not any(os.path.exists(p) for p in made)
 
-    def test_schema_read_at_the_tag(self, vendor_repo, adopter,
-                                    monkeypatch, capsys):
-        repo, _ = make_tool(vendor_repo)
-        # A change on the default branch after the tag is not seen
-        repo.write("templates/config.schema", "{broken")
-        repo.commit("after the tag")
-        _main(monkeypatch, repo.url)
-        manifests = adopter / ".vendored" / "manifests"
-        assert json.loads((manifests / "tool.schema").read_text())["v"] == 1
-
-    def test_no_install_sh_at_the_tag(self, vendor_repo, adopter, monkeypatch,
+    def test_no_install_json_at_the_tag(self, vendor_repo, adopter, monkeypatch,
                                       capsys):
         repo = vendor_repo()
         repo.write("README", "no installer\n")
         repo.commit("one")
         repo.tag("v1.0.0")
-        repo.write("install.sh", VENDOR_INSTALL_SH)
+        repo.write("install.json", install_json())
         repo.commit("installer only after the tag")
         made = _mkdtemp_spy(monkeypatch)
         with pytest.raises(SystemExit) as exc_info:
             _main(monkeypatch, repo.url)
         assert exc_info.value.code == 1
-        out = capsys.readouterr().out
-        assert f"::error::Repo does not implement git-vendored: {repo.url}" in out
+        out = printed(capsys)
+        assert f"error: {repo.url} has no install.json, the file" in out
         assert not any(os.path.exists(p) for p in made)
 
-    def test_failing_install_sh_removes_checkout(self, vendor_repo, adopter,
+    def test_a_refused_install_json_removes_the_checkout(self, vendor_repo, adopter,
                                                  monkeypatch, capsys):
         repo = vendor_repo()
-        repo.write("install.sh", "#!/bin/bash\nexit 4\n")
+        repo.write("install.json", "{}")
         repo.commit("one")
         repo.tag("v1.0.0")
         made = _mkdtemp_spy(monkeypatch)
         with pytest.raises(SystemExit):
             _main(monkeypatch, repo.url)
-        assert "install.sh failed" in capsys.readouterr().out
+        assert "install.json: files is missing" in printed(capsys)
         assert made and not any(os.path.exists(p) for p in made)
 
     def test_url_target_named_by_basename_without_git(self, vendor_repo,
@@ -266,16 +226,16 @@ class TestTargets:
                             lambda *a, **k: calls.append(a))
         with pytest.raises(SystemExit):
             _main(monkeypatch, "a/b/c")
-        assert "owner/repo must contain exactly one '/'" in capsys.readouterr().out
+        assert "owner/repo must contain exactly one '/'" in printed(capsys)
         assert calls == []
 
 
-# ── End to end: the installer as a program, gh absent ─────────────────────
+# ── End to end: the installer as a program ────────────────────────────────
 
-class TestNoGh:
-    def test_add_and_upgrade_without_gh(self, vendor_repo, adopter, no_gh_path):
+class TestAsAProgram:
+    def test_add_and_upgrade(self, vendor_repo, adopter):
         repo, c1 = make_tool(vendor_repo)
-        result = run_installer([repo.url], adopter, no_gh_path)
+        result = run_installer([repo.url], adopter)
         assert result.returncode == 0, result.stdout + result.stderr
         manifests = adopter / ".vendored" / "manifests"
         assert (manifests / "tool.version").read_text() == "1.0.0\n"
@@ -284,51 +244,41 @@ class TestNoGh:
         repo.write("tool.sh", "echo two\n")
         repo.commit("v2")
         c2 = repo.tag("v2.0.0")
-        result = run_installer(["tool"], adopter, no_gh_path)
+        result = run_installer(["tool"], adopter)
         assert result.returncode == 0, result.stdout + result.stderr
         assert "tool: 1.0.0 -> 2.0.0" in result.stdout
         assert (manifests / "tool.version").read_text() == "2.0.0\n"
         assert (manifests / "tool.commit").read_text() == c2 + "\n"
         assert (manifests / "tool.files").read_text().split() == [
-            ".vendored/pkg/tool/ref.txt", ".vendored/pkg/tool/tool.sh"]
+            ".vendored/pkg/tool/tool.sh"]
         assert (adopter / ".vendored/pkg/tool/tool.sh").read_text() == "echo two\n"
 
-    def test_moved_tag_warns(self, vendor_repo, adopter, no_gh_path):
+    def test_moved_tag_warns(self, vendor_repo, adopter):
         repo, c1 = make_tool(vendor_repo)
-        assert run_installer([repo.url], adopter, no_gh_path).returncode == 0
+        assert run_installer([repo.url], adopter).returncode == 0
         repo.write("tool.sh", "echo retagged\n")
         c2 = repo.commit("retag")
         repo.move_tag("v1.0.0")
-        result = run_installer(["tool"], adopter, no_gh_path)
+        result = run_installer(["tool"], adopter)
         assert result.returncode == 0, result.stdout + result.stderr
-        assert (f"::warning::tool: tag v1.0.0 now points at {c2}, "
-                f"recorded {c1}") in result.stdout
+        assert (f"warning: tool: tag v1.0.0 now points at {c2}, "
+                f"recorded {c1}") in result.stderr
         assert "already at v1.0.0, skipping" in result.stdout
 
 
-HELPER_INSTALL_SH = """#!/bin/bash
-set -euo pipefail
-source "$VENDOR_LIB"
-fetch_file tool "$VENDOR_INSTALL_DIR/tool" +x
-fetch_dir templates "$VENDOR_INSTALL_DIR/templates"
-"""
 
-
-class TestHelperVendorNoGh:
-    def test_helper_using_vendor_installs_from_checkout(self, vendor_repo,
-                                                        adopter, no_gh_path):
-        lib = adopter / ".vendored" / "lib"
-        lib.mkdir()
-        (lib / "vendor-helpers.sh").write_bytes(
-            (ROOT / "templates" / "lib" / "vendor-helpers.sh").read_bytes())
+class TestFilesAndDirectories:
+    def test_a_directory_and_modes(self, vendor_repo, adopter):
         repo = vendor_repo()
-        repo.write("install.sh", HELPER_INSTALL_SH)
+        repo.write("install.json", install_json(
+            ("tool", ".vendored/pkg/tool/tool", True),
+            ("templates", ".vendored/pkg/tool/templates")))
         repo.write("tool", "#!/bin/bash\necho tool\n", mode=0o755)
         repo.write("templates/hooks/pre.sh", "hook\n", mode=0o755)
         repo.write("templates/a.txt", "a\n")
         repo.commit("v1")
         repo.tag("v1.0.0")
-        result = run_installer([repo.url], adopter, no_gh_path)
+        result = run_installer([repo.url], adopter)
         assert result.returncode == 0, result.stdout + result.stderr
         pkg = adopter / ".vendored" / "pkg" / "tool"
         assert (pkg / "tool").read_text() == "#!/bin/bash\necho tool\n"

@@ -7,3 +7,7 @@ eval:
     no-secrets: "The diff holds no secrets, credentials or tokens."
     clean: "No dead code, debug output or commented-out code is left in the diff."
     no-artifacts: "The diff holds no build artifacts, generated files or large binary blobs."
+    one-way: "The diff adds no second helper, reader, validator or call path for something the repository already does; where it adds one, it removes the other."
+    said-once: "No setting, command, rule or adapter function is described in a second place; documents link to the schema, --help or docstring."
+    justified: "Every new function, option, setting, environment variable and public name is in the record with what breaks without it, and a public name is one the issue named; a program that grew says why."
+    host-neutral: "No program outside the adapter files names a host or a runner, and no entry is added to a scan test's list without the issue saying so."

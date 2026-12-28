@@ -5,27 +5,24 @@ The version is raised in the pull request that changes the release's files, and 
 ## git-semver bump
 
 ```bash
-git-semver bump patch --no-push                       # or minor, or major
-git-semver bump minor --no-push --subdir backend      # one component
-git-semver bump patch --no-push --description "Reads a config without files"
+git-semver bump patch                       # or minor, or major
+git-semver bump minor --subdir backend      # one component
+git-semver bump patch --description "Reads a config without files"
 ```
 
 It writes the new version to the version file and to the files in [`updates`](config.md#other-files-that-hold-the-version),
-adds a changelog entry, and commits. `git-semver` stands for `.vendored/pkg/git-semver/git-semver` here.
+and adds a changelog entry. It edits files and nothing else: commit them in the pull request, and
+[`release`](releasing.md) tags the version after the merge. `git-semver` stands for `.vendored/pkg/git-semver/git-semver`
+here.
 
-| Option | What is done |
-|---|---|
-| `--no-push` | files and commit; what a pull request needs |
-| `--no-commit` | files only |
-| neither | files, commit, tag, and a push of both. Refused off the [default branch](releasing.md#only-the-default-branch) |
-
-`git-semver bump-all --since <commit>` raises every component whose files changed since that commit, in one commit.
-`git-semver check --since <commit>` only says whether a bump is needed: exit 0 when it is, 1 when not.
+A version is `X.Y.Z`, three numbers without leading zeros, as [Semantic Versioning](https://semver.org/#spec-item-2)
+says: `01.2.3` is refused.
 
 ## git-semver check-bump
 
-The check of a pull request, the step of the shipped job [`check-version`](jobs.md). For every component it compares
-the files changed since the branch left its target with the component's `files`:
+The check of a pull request, the step of the shipped job [`check-version`](jobs.md), which only the runner runs. By
+hand: `git-semver check-bump --base origin/main --no-fix`. For every component it compares the files changed since the
+branch left its target with the component's `files`:
 
 | What changed | Result |
 |---|---|
@@ -51,12 +48,12 @@ fixed. By default nothing is written when the bump could not be pushed; the reas
 
 - `CICD_WRITE_TOKEN` is not set, as in a local run or a fork's pull request;
 - the source branch is unknown, not on `origin`, or has moved on;
-- the source branch is the target, `main` or `master`.
+- the source branch is the target or the default branch;
+- nobody says which branch is the default one: neither the config's
+  [`default_branch`](../templates/config.schema#/properties/default_branch) nor `origin`. The source branch may then be
+  it, so nothing is pushed.
 
-| To | Use |
-|---|---|
-| only check | `--no-fix`, or `"push_bump": false` in the config |
-| make the commit even where it cannot be pushed | `--fix` |
+`"push_bump": false` in the config turns it off for every run; `git-semver check-bump --help` has the options for one.
 
 ## Two pull requests, one version
 

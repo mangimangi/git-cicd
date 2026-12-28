@@ -3,7 +3,7 @@
 A setup or step script runs in the repository at the commit under test, with the repository's root as its working
 directory. Exit 0 passes; anything else fails the job and stops its remaining steps.
 
-Setup runs first, on the same machine. What it installs on disk is all that reaches the steps; nothing else is passed
+Setup runs first, on the same machine: the job's own, then the one an [include line](include.md#the-limit) adds. What it installs on disk is all that reaches the steps; nothing else is passed
 on. A failing setup is reported as *could not run*, apart from a failed step.
 
 ## The environment
@@ -23,8 +23,8 @@ The inherited environment, and:
 | `CICD_JOB` | the job's name in the config |
 | `CICD_CHANGED_FILES` | the path of a file listing the changed files, one per line; empty on `cron`, by hand, and when they cannot be computed |
 | `CICD_INPUT_<NAME>` | one per [declared input](inputs.md) |
-| `CICD_READ_TOKEN`, `CICD_WRITE_TOKEN` | only when the job [declares it](secrets-and-permissions.md) and it is set |
-| `GITHUB_TOKEN` | the workflow's own token, passed through |
+| each secret, by its name | only when the job [declares it](secrets.md) and it is set |
+| `GITHUB_TOKEN` | the [run's own token](secrets.md#the-runs-own-token), passed through |
 
 A local `check` gives a script the same environment.
 
@@ -34,4 +34,4 @@ A local `check` gives a script the same environment.
 - Branch names, commits, changed files and input values reach a script only as environment variables or a file.
 - The generated workflows follow the same rule: such a value is an `env:` entry, never `${{ }}` inside `run:`.
 - What a form shows from the config (names, descriptions, choices) is written as JSON strings under
-  `workflow_dispatch`, and `${{` in it is refused.
+  `workflow_dispatch`.

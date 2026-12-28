@@ -1,4 +1,4 @@
-"""Jobs that declare the same secrets and permissions share one runner job;
+"""Jobs that declare the same secrets share one runner job;
 nothing that holds less ever shares with something that holds more."""
 
 import json
@@ -8,8 +8,8 @@ import subprocess
 
 import pytest
 
-from tests.conftest import git_cicd
-from tests.test_permissions import job_block, permissions_of
+from tests.conftest import git_cicd, github_actions
+from tests.test_own_secrets import job_block, permissions_of
 from tests.test_workflow import TOOL
 
 PATHS = {"open": ".github/workflows/git-cicd-open.yml",
@@ -70,19 +70,13 @@ def secret_lines(block):
 
 
 def shape(text):
-    """{runner job id: (jobs, permissions, secrets per job)}."""
+    """{runner job id: (jobs, the token's rights, secrets per job)}."""
     return {i: (jobs_run(b), permissions_of(b), secret_lines(b))
             for i, b in runner_jobs(text).items()}
 
 
-DEFAULTS = {"open": {"contents": "read"},
-            "merge": {"contents": "write", "pull-requests": "write"},
-            "cron": {"contents": "write", "pull-requests": "write"},
-            "manual": {"contents": "write", "pull-requests": "write"}}
-
-
-def perms(trigger, **extra):
-    return dict(DEFAULTS[trigger], **extra)
+# What the run's own token may do where a job runs, on every trigger.
+RIGHTS = {"contents": "read"}
 
 
 # ── rendering ───────────────────────────────────────────────────────────────
@@ -95,7 +89,7 @@ def test_two_jobs_declaring_the_same_secret_share_one_runner_job(
         "ri": job(name="Check Install", secrets=["CICD_WRITE_TOKEN"]),
         "plain": job()})[trigger]
     assert shape(text) == {"run-vc-ri": (
-        ["vc", "ri"], perms(trigger),
+        ["vc", "ri"], RIGHTS,
         {"vc": ["CICD_WRITE_TOKEN"], "ri": ["CICD_WRITE_TOKEN"]})}
     block = runner_jobs(text)["run-vc-ri"]
     assert ('    name: "Check Version + Check Install / repo:vc+ri"\n'
@@ -122,16 +116,16 @@ def test_two_jobs_declaring_the_same_secret_share_one_runner_job(
 
 
 @pytest.mark.parametrize("trigger", TRIGGERS)
-def test_the_same_secret_with_different_permissions_stays_apart(
+def test_a_secret_more_stays_apart(
         tool_repo, trigger):
     text = generated(tool_repo, {
         "a": job(secrets=["CICD_WRITE_TOKEN"]),
-        "b": job(secrets=["CICD_WRITE_TOKEN"],
-                 permissions={"issues": "read"})})[trigger]
+        "b": job(secrets=["CICD_WRITE_TOKEN", "PACKAGES_WRITE_TOKEN"])
+        })[trigger]
     assert shape(text) == {
-        "run-a": (["a"], perms(trigger), {"a": ["CICD_WRITE_TOKEN"]}),
-        "run-b": (["b"], perms(trigger, issues="read"),
-                  {"b": ["CICD_WRITE_TOKEN"]})}
+        "run-a": (["a"], RIGHTS, {"a": ["CICD_WRITE_TOKEN"]}),
+        "run-b": (["b"], RIGHTS,
+                  {"b": ["CICD_WRITE_TOKEN", "PACKAGES_WRITE_TOKEN"]})}
     # a group of one is written exactly as a job of its own always was
     block = runner_jobs(text)["run-a"]
     assert '    name: "A / repo:a"\n' in block
@@ -141,30 +135,11 @@ def test_the_same_secret_with_different_permissions_stays_apart(
 
 
 @pytest.mark.parametrize("trigger", TRIGGERS)
-def test_the_same_permissions_with_different_secrets_stay_apart(
-        tool_repo, trigger):
-    text = generated(tool_repo, {
-        "a": job(secrets=["CICD_WRITE_TOKEN"],
-                 permissions={"issues": "read"}),
-        "b": job(secrets=["CICD_READ_TOKEN"],
-                 permissions={"issues": "read"}),
-        "c": job(secrets=["CICD_READ_TOKEN", "CICD_WRITE_TOKEN"],
-                 permissions={"issues": "read"})})[trigger]
-    assert shape(text) == {
-        "run-a": (["a"], perms(trigger, issues="read"),
-                  {"a": ["CICD_WRITE_TOKEN"]}),
-        "run-b": (["b"], perms(trigger, issues="read"),
-                  {"b": ["CICD_READ_TOKEN"]}),
-        "run-c": (["c"], perms(trigger, issues="read"),
-                  {"c": ["CICD_READ_TOKEN", "CICD_WRITE_TOKEN"]})}
-
-
-@pytest.mark.parametrize("trigger", TRIGGERS)
 def test_jobs_holding_nothing_stay_in_the_first_runner_job(tool_repo,
                                                            trigger):
     text = generated(tool_repo, {
         "x": job(), "s": job(secrets=["CICD_READ_TOKEN"]), "y": job()})[trigger]
-    assert shape(text) == {"run-s": (["s"], perms(trigger),
+    assert shape(text) == {"run-s": (["s"], RIGHTS,
                                      {"s": ["CICD_READ_TOKEN"]})}
     # x and y run in decide (run-jobs), which no runner job of a group is
     assert "run-jobs" in job_block(text, "decide")
@@ -177,9 +152,9 @@ def test_three_jobs_in_two_groups(tool_repo, trigger):
         "b": job(secrets=["CICD_READ_TOKEN"]),
         "c": job(secrets=["CICD_WRITE_TOKEN"])})[trigger]
     assert shape(text) == {
-        "run-a-c": (["a", "c"], perms(trigger),
+        "run-a-c": (["a", "c"], RIGHTS,
                     {"a": ["CICD_WRITE_TOKEN"], "c": ["CICD_WRITE_TOKEN"]}),
-        "run-b": (["b"], perms(trigger), {"b": ["CICD_READ_TOKEN"]})}
+        "run-b": (["b"], RIGHTS, {"b": ["CICD_READ_TOKEN"]})}
     assert list(runner_jobs(text)) == ["run-a-c", "run-b"]
     assert "    needs: [decide, run-a-c, run-b]\n" in text
 
@@ -187,21 +162,18 @@ def test_three_jobs_in_two_groups(tool_repo, trigger):
 @pytest.mark.parametrize("trigger", TRIGGERS)
 def test_an_included_job_is_grouped_by_what_it_declares(tool_repo, trigger):
     tool_repo.write("shared/jobs.json", json.dumps({"jobs": {
-        "inc": job(secrets=["CICD_WRITE_TOKEN"], permissions={
-            "issues": "read"}),
+        "inc": job(secrets=["PACKAGES_WRITE_TOKEN"]),
         "low": job(secrets=["CICD_WRITE_TOKEN"])}}))
     text = generated(tool_repo, {
-        "own": job(secrets=["CICD_WRITE_TOKEN"],
-                   permissions={"issues": "read"})},
+        "own": job(secrets=["PACKAGES_WRITE_TOKEN"])},
         include=[{"path": "shared/jobs.json", "jobs": {
-            "inc": {"secrets": ["CICD_WRITE_TOKEN"],
-                    "permissions": {"issues": "read"}},
+            "inc": {"secrets": ["PACKAGES_WRITE_TOKEN"]},
             "low": {"secrets": ["CICD_WRITE_TOKEN"]}}}])[trigger]
     assert shape(text) == {
-        "run-own-inc": (["own", "inc"], perms(trigger, issues="read"),
-                        {"own": ["CICD_WRITE_TOKEN"],
-                         "inc": ["CICD_WRITE_TOKEN"]}),
-        "run-low": (["low"], perms(trigger), {"low": ["CICD_WRITE_TOKEN"]})}
+        "run-own-inc": (["own", "inc"], RIGHTS,
+                        {"own": ["PACKAGES_WRITE_TOKEN"],
+                         "inc": ["PACKAGES_WRITE_TOKEN"]}),
+        "run-low": (["low"], RIGHTS, {"low": ["CICD_WRITE_TOKEN"]})}
 
 
 def test_each_manual_workflow_runs_its_one_job_alone(tool_repo):
@@ -216,25 +188,15 @@ def test_each_manual_workflow_runs_its_one_job_alone(tool_repo):
                  f".github/workflows/git-cicd-manual-{n}.yml").read_text()
              for n in ("vc", "ri", "plain")}
     assert shape(texts["vc"]) == {"run-vc": (
-        ["vc"], perms("manual"), {"vc": ["CICD_WRITE_TOKEN"]})}
+        ["vc"], RIGHTS, {"vc": ["CICD_WRITE_TOKEN"]})}
     assert shape(texts["ri"]) == {"run-ri": (
-        ["ri"], perms("manual"), {"ri": ["CICD_WRITE_TOKEN"]})}
+        ["ri"], RIGHTS, {"ri": ["CICD_WRITE_TOKEN"]})}
     assert '    name: "Check Install / repo:ri"\n' in texts["ri"]
     assert shape(texts["plain"]) == {}
     config = git_cicd.load_config(str(tool_repo.path))
-    assert git_cicd.runner_groups(config, "manual") == [
+    assert github_actions.runner_groups(config, "manual") == [
         ("run-vc", ["vc"]), ("run-ri", ["ri"])]
     assert git_cicd._runner_of(config, "r", "manual", "ri") == "own"
-
-
-def test_a_permission_the_trigger_already_grants_groups_with_none(tool_repo):
-    """Effective permissions decide: on merge `contents: write` is the
-    default, so declaring it holds the same as declaring nothing more."""
-    text = generated(tool_repo, {
-        "a": job(on=["merge"], secrets=["CICD_WRITE_TOKEN"]),
-        "b": job(on=["merge"], secrets=["CICD_WRITE_TOKEN"],
-                 permissions={"pull-requests": "read"})})["merge"]
-    assert list(runner_jobs(text)) == ["run-a-b"]
 
 
 def test_runner_groups_and_rows(tool_repo):
@@ -245,8 +207,8 @@ def test_runner_groups_and_rows(tool_repo):
         "c": job()}})
     config = git_cicd.load_config(str(tool_repo.path))
     # the secrets are a set: their order does not split a group
-    assert git_cicd.runner_groups(config, "merge") == [("run-a-b",
-                                                        ["a", "b"])]
+    assert github_actions.runner_groups(config, "merge") == [("run-a-b",
+                                                              ["a", "b"])]
     assert git_cicd.group_of(config, "merge", "b") == ["a", "b"]
     assert git_cicd.group_of(config, "merge", "c") is None
     assert git_cicd.group_row(config, "r", ["a", "b"]) == "Alpha + B / r:a+b"

@@ -4,7 +4,7 @@ import pytest
 
 from tests.conftest import git_cicd
 
-match = git_cicd.match
+match = git_cicd.matches
 
 
 @pytest.mark.parametrize("pattern,path,expected", [
@@ -49,6 +49,6 @@ def test_match(pattern, path, expected):
     assert match(pattern, path) is expected
 
 
-def test_match_any():
-    assert git_cicd.match_any(["x", "*.md"], "a.md")
-    assert not git_cicd.match_any([], "a.md")
+def test_matches_any():
+    assert git_cicd.matches_any(["x", "*.md"], "a.md")
+    assert not git_cicd.matches_any([], "a.md")

@@ -24,9 +24,8 @@ a branch's rules.
 
 ## Running the check
 
-Take the job `check-host` that git-cicd ships ([its include line](include.md#the-jobs-git-cicd-ships)); it runs weekly
-and by hand. Give the workspace the secret `CICD_READ_TOKEN`, a token that can read the repositories and
-[what each fact needs](host-facts.md#token-permissions). By hand, from the workspace's checkout:
+Take the job `check-host` that git-cicd ships ([its include line](include.md#the-job-git-cicd-ships)); it runs weekly
+and by hand. Give the workspace the secret `CICD_READ_TOKEN` ([what it needs](#the-token)). By hand, from the workspace's checkout:
 
 ```bash
 CICD_READ_TOKEN=... .vendored/pkg/git-cicd/git-cicd workspace check
@@ -34,15 +33,16 @@ CICD_READ_TOKEN=... .vendored/pkg/git-cicd/git-cicd workspace check
 
 ## The formats
 
-Two files, both JSON with `"format": 1`:
+Two files, each with a schema that is its reference: every key, and every fact with the value it takes. The
+[documentation site](https://github.com/mangimangi/git-cicd#documentation) shows both on git-cicd's page.
+`git-cicd requires-doc <file> <directory>` writes a tool's file as Markdown, for a site.
 
-- `git-host.requires.json`: what one tool needs of the place a repository using it is hosted. The tool ships it.
-- `git-cicd.workspace.json`: which repositories the workspace covers, where in each the installed tools' requirement
-  files are, and the owner's policy.
+- `git-host.requires.json`, which a tool ships: [requires.schema](../templates/requires.schema).
+- `git-cicd.workspace.json`, which the owner writes: [workspace.schema](../templates/workspace.schema).
 
-Both hold **statements**. A statement names a fact in neutral words, what it must be, and `why` in one sentence. An
-invalid file is an error (exit status 2) that names the file, the statement and the problem; an unknown key is one too.
-The schemas are `templates/requires.schema` and `templates/workspace.schema` of the package.
+Both hold **statements** ([in a tool's file](../templates/requires.schema#/$defs/statement),
+[in a workspace's](../templates/workspace.schema#/$defs/statement)). A statement names a fact in neutral words, what it
+must be, and why. An invalid file is an error (exit status 2) that names the file, the statement and the problem.
 
 ### git-host.requires.json
 
@@ -58,12 +58,6 @@ The schemas are `templates/requires.schema` and `templates/workspace.schema` of 
   ]
 }
 ```
-
-| Key | Value |
-|---|---|
-| `format` | `1` |
-| `tool` | the tool's name, a non-empty string |
-| `requires` | a list of statements |
 
 ### git-cicd.workspace.json
 
@@ -84,58 +78,9 @@ With something for `workspace check` to check:
 }
 ```
 
-| Key | Value |
-|---|---|
-| `format` | `1` |
-| `repositories` | an object: name → `{"url": "..."}`; the URL is any URL git can fetch, a local path and a `file://` URL included |
-| `requirements` | a list of path globs relative to a repository's root, where its installed tools' requirement files are found; `*` matches within one path segment. Optional: absent means `[]` |
-| `policy` | a list of statements, the owner's own. Optional: absent means `[]` |
-
-### Statements
-
-| Key | Value |
-|---|---|
-| `fact` | a fact of the vocabulary below |
-| `why` | required: one sentence, a non-empty string |
-| `pattern` | branch and tag facts only, and required for them: a glob on the branch or tag name |
-| `name` | `secret.present` only, required: the secret's name |
-| `is` | what the fact must be, in the fact's value form (every fact but `tag.protected`) |
-| `exactly` | `branch.required_statuses` only: `true` means no statuses other than those listed (default `false`) |
-| `create`, `move`, `delete` | `tag.protected` only, at least one: `true` or `false`, whether that is allowed; a key left out is not constrained |
-| `repositories` | policy statements only: a list of names from the top-level `repositories`; the statement applies only to them (without it, to every covered repository) |
-
-### The vocabulary of format 1
-
-| Fact | Scope | Value |
-|---|---|---|
-| `repository.visibility` | repository | `"public"` or `"private"` |
-| `merge.methods` | repository | the set allowed, a list of `"merge"`, `"squash"`, `"rebase"`, each at most once |
-| `merge.delete_source_branch` | repository | `true` or `false` |
-| `merge.auto_merge_allowed` | repository | `true` or `false` |
-| `branch.change_request_required` | a branch pattern | `true` or `false` (changes arrive only by a reviewed request, not a direct push) |
-| `branch.required_statuses` | a branch pattern | a list of status names; `"exactly": true` means no others |
-| `branch.up_to_date_before_merge` | a branch pattern | `true` or `false` |
-| `branch.required_approvals` | a branch pattern | a non-negative whole number |
-| `branch.force_push` | a branch pattern | `true` or `false` (allowed) |
-| `branch.deletion` | a branch pattern | `true` or `false` (allowed) |
-| `branch.bypass` | a branch pattern | a list of who may bypass the rules, each `<kind>:<name>` with kind `user`, `team`, `role` or `app` (e.g. `"role:admin"`), compared as a set; `[]` means nobody |
-| `tag.protected` | a tag pattern | `create`, `move`, `delete`: each `true` or `false` (allowed) |
-| `secret.present` | repository, and a `name` | `true` or `false`. A secret's value is never read, stored or printed |
-| `ci.may_open_change_requests` | repository | `true` or `false` (the CI runner's own token may open change requests) |
-| `ci.schedules_enabled` | repository | `true` or `false` |
-
-A repository-scoped fact must not carry `pattern`. An unknown fact makes a
-file invalid.
-
-Within one `format`, facts are only added: a fact never changes its meaning or value and is never removed.
-
 ## git-cicd workspace check
 
-```text
-git-cicd workspace check [--file PATH] [--json]
-```
-
-`--file` names another workspace file; the default is the one at the checkout's root. For each repository the check:
+For each repository of the workspace file the check:
 
 1. **Gathers** the requirement files on its default branch, with a shallow fetch into a temporary directory. A file is
    read when one of the workspace's `requirements` globs matches it.
@@ -153,21 +98,12 @@ git-cicd workspace check [--file PATH] [--json]
 
 - Two statements are about the same thing when they name the same fact with the same `pattern` text and `name`.
   Identical ones are compared once, with every source listed.
-- Lists are compared as sets. `branch.required_statuses` is met when every listed status is required; with
-  `"exactly": true`, no other may be. For `tag.protected`, each stated key must equal what was found.
+- `branch.required_statuses` is met when every listed status is required, in any order; for `tag.protected`, each stated
+  key must equal what was found.
 - Two different values conflict. Two status lists do not, unless one is exact and lacks a status the other asks for.
 - An invalid requirements file is an error for its repository; the rest is still checked. A repository that cannot be
   fetched has its statements unknown, with git's reason.
 - With no requirement files named and no policy there is nothing to check: it says so and exits 0.
-
-### Exit codes
-
-| Code | Meaning |
-|---|---|
-| 0 | everything met, or nothing to check |
-| 1 | a difference or a conflict, whatever else is unknown |
-| 2 | a file or the command line is wrong |
-| 3 | facts were unknown and nothing else was found |
 
 ### The JSON report
 
@@ -195,14 +131,13 @@ With `--json` it prints one object. Within one format, keys are only added.
 ### The token
 
 `CICD_READ_TOKEN`, when set, reads private repositories and the host. It is given to git through its environment, never
-on a command line or in a file, and replaced by `***` in anything printed. For `secret.present` only a secret's name is
-read, never its value.
+on a command line or in a file, and replaced by `***` in anything printed.
+
+What it needs differs by fact. `git-cicd docs <directory>` writes, for each host git-cicd has a reader for, what is read
+of every fact and the permission that takes: `git-cicd-facts-github-com.md` for GitHub, also a page of the
+[documentation site](https://github.com/mangimangi/git-cicd#documentation). A fact the token may not read is *unknown*, with the permission it
+lacks. It is never taken as met.
 
 ## git-cicd workspace list
 
-```text
-git-cicd workspace list [--file PATH] [--json]
-```
-
-Prints each repository's name and URL on a line, or with `--json` the file's `repositories` object. It reads only the
-file. It exits 0, or 2 when the file or the command line is wrong.
+It prints each repository's name and URL, for a script that goes over them. It reads only the file.

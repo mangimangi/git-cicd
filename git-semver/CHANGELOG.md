@@ -2,6 +2,211 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.21.0] - 2026-12-27
+
+### Changed
+- **`git-semver release` needs no `gh`**: a release page is looked for and made with requests to the host's API. From a shell, set `CICD_WRITE_TOKEN`: the login that `gh auth login` stored is no longer used. Without any token the tags are pushed, no page is made, and the command says what to set (gcd-f3dc)
+
+## [0.20.0] - 2026-12-27
+
+### Changed
+- **`default_branch` that is no branch's name alone (empty, with white space, or `refs/...`) is refused by every command that reads the config**, where only those that asked for the branch refused it (gcd-1417)
+- **What is said of a wrong config has another wording**, `<config>: web.files: expected array or null, got {}`: it is checked against its schema. A typing slip in a key is `unknown field <key> (allowed: ...)` (gcd-1417)
+- The schema says what `null` means at the five keys that take it; that they do is not new (gcd-1417)
+- An install has `templates/config.schema` beside the tool, which reads it (gcd-1417)
+
+## [0.19.0] - 2026-12-27
+
+### Changed
+- **The job `release` declares `CICD_WRITE_TOKEN`**, and `release` pushes the tags and makes their pages with it: with git-cicd 0.34.0 the run's own token only reads. Write the include line as `"release": {"secrets": ["CICD_WRITE_TOKEN"]}`, which the version before takes too, and have the secret set with Contents: read and write; without the line `git-cicd validate` refuses the config. Where the variable is not set, as in a shell, nothing changes. A tag pushed with it starts the workflows that wait for a tag, which one pushed with the run's token did not (gcd-0c45)
+
+## [0.18.4] - 2026-12-27
+
+### Changed
+- The README links the one place that says which Python and git the tools need (gcd-9b26)
+
+## [0.18.3] - 2026-12-27
+
+### Changed
+- The host's file is given the token a release page is made with, where GitHub's command line looked for one itself: `GH_TOKEN`, else `GITHUB_TOKEN`, as before. Nothing a repository calls or configures changes (gcd-f19f)
+
+## [0.18.2] - 2026-12-26
+
+### Fixed
+- `check-bump` did not see a changed file whose name git quotes, such as `docs/café.md` or one with a quote or a tab, though a pattern of `files` matches it. **It asks for a bump on a branch that it passed until now**, where that was wrong (gcd-a30a)
+- A config that is not UTF-8 ended in a Python traceback, and so did a version file, a changelog, a file of `updates` and `release-labels.json`. Each is an error that names the file, with exit code 1; in a commit that `check-bump` reads, such a version is no valid X.Y.Z (gcd-a30a)
+
+## [0.18.1] - 2026-12-26
+
+### Changed
+- The guide no longer names `.vendored/audit` and the installed copy of the config's schema, which git-vendored 0.20.0 removes. git-semver refuses a config that breaks the schema itself, as before (gcd-32ff)
+
+## [0.18.0] - 2026-12-26
+
+### Changed
+- `files` match as the `paths` of a git-cicd job do, and a pattern may have more than one `**`. Look through yours:
+  - `src/**/x/*.js` matches `src/q/x/a.js`, and `**/tests/**` matches `a/tests/b/c.py`; neither did
+  - `src/**/a*.py` no longer matches `src/a/b/c.py`
+  - `[ab]` is no set: `[ab].py` matches the file of that name only, not `a.py`. Write a pattern for each, or `?`
+  - `docs/**` no longer matches a file named `docs`. Add `docs` for one (gcd-3ae6)
+- A version is `X.Y.Z` without leading zeros, as Semantic Versioning says: `01.2.3` in a version file, a command or a label is an error, where it was read as `1.2.3`, and a tag `v01.2.3` is no version tag. Write `1.2.3` (gcd-3ae6)
+- Every command works from any directory of the repository and reads the config at its root. A relative path on the command line starts where the command is typed. Outside a repository a command ends with exit code 2, also `version` and `bump`, which needed none; `docs` still needs none (gcd-3ae6)
+- A component without `version_file` is a config error that names it. It used the root's `VERSION`: write `"version_file": "VERSION"` to keep that, or name its own file (gcd-3ae6)
+- `check-bump` pushes no bump to the default branch, `default_branch` of the config or else what `origin` says, where it had the names `main` and `master`. It pushes to a branch `master` in a repository whose default is `main`, and refuses `trunk` where that is the default. When nobody says which branch it is, it pushes nothing and says so: set `default_branch` (gcd-3ae6)
+
+### Removed
+- The command `check`, with `--since`. Use `check-bump --base <commit> --no-fix`, whose exit codes are the other way round: 0 when nothing is missing, 1 when a version has to go up (gcd-3ae6)
+- `true`, `false` and `null` for `changelog`. Delete `true` and `null`, and write `{"enabled": false}` for `false`; any of them is a config error that says so. In a component `true` and `null` turned the changelog on whatever the top level says: write `{}` there (gcd-3ae6)
+- `protected` in the package's `install.json` and so in its installed registry, with git-vendored 0.19.0. Nothing to do (gcd-3ae6)
+
+## [0.17.1] - 2026-12-26
+
+### Fixed
+- The values of the config were not checked for their type. `"push_bump": "false"` turned pushing on, an unknown word in `updates` left the file as it was without a message, and `"changelog": "x"` or `"version_file": 5` ended in a Python traceback. Each is an error that names the key, from every command that reads the config. `null` and a boolean `changelog` mean what they did (gcd-7d3e)
+- A newline at the end of a label's `commit` or `date` in `release-labels.json` was accepted (gcd-7d3e)
+
+## [0.17.0] - 2026-12-26
+
+### Changed
+- What is particular to a host and to a runner is in files of their own beside the tool, `hosts/github.com.py` and `runners/github-actions.py`, which the four packages share (gcd-7d65)
+- No host stands in for another. In a repository whose host has no adapter, `release` with a release page is refused before the first tag, where it tagged and made no page, and a bump that `check-bump` would push or commit without a configured identity is refused; the error names the file that is missing. `"release_page": false` and a configured `user.email` need no host (gcd-7d65)
+- Where `origin` names no host, and git has nobody configured, git-semver commits and tags as itself, not as GitHub's bot (gcd-7d65)
+- `host` at the top level of the config is a setting now, so no component can have that name (gcd-7d65)
+
+### Added
+- `host` in the config: what the repository's own host is an instance of, by the name of an adapter, for a repository on an instance of its own of a known platform ([config.schema](templates/config.schema#/properties/host)) (gcd-7d65)
+
+### Fixed
+- A bump that cannot be committed for want of an identity is refused before a file is written (gcd-7d65)
+
+## [0.16.1] - 2026-12-26
+
+### Fixed
+Places that could have printed a token, with the form it could have had:
+- A token is hidden in one way in every place below: its value, its basic and bearer header, each of these percent-encoded as in an address, and the credentials of any address in the text. A value shorter than three characters is not hidden, since it is in nearly every line (gcd-b400)
+- `check-bump`: git's reason why a bump cannot be pushed could hold the percent-encoded form of the token, the credentials of an address, and any form of `CICD_READ_TOKEN`, `GITHUB_TOKEN` or `GH_TOKEN` (gcd-b400)
+- Every command: the message of a git command that failed hid nothing, among them `release`'s push of a tag; it could hold a token in any form (gcd-b400)
+- `release`: the reason why a tag has no release page, which is what `gh` prints, hid nothing (gcd-b400)
+- Every error, warning and notice is printed without a token, in a run's log and elsewhere (gcd-b400)
+- An argument the command does not take was repeated by Python's argument parser with nothing hidden, such as an address with a token in it; so was the text of an error that ended in a Python traceback. All a command prints now goes through the hiding (gcd-b400)
+- `labels`, also with `--json`: the reason of a label hid nothing (gcd-b400)
+
+Another fix:
+- `check-bump` pushes with the git config the caller has in `GIT_CONFIG_COUNT`, such as an address written to another one; it replaced it. A `-c` of a git command around it no longer adds a header, and credential helpers are off, so a refused token does not make git forget a credential one holds. git-cicd and git-docs did so already (gcd-b400)
+
+## [0.16.0] - 2026-12-26
+
+### Added
+- An install brings one file more, `.vendored/pkg/git-semver/common.py`: helpers that the tool reads, which the tools of this repository had each written out. Nothing a repository calls or configures changes. A program without the file ends in one line and exit code 2; install the package again (gcd-b789)
+
+## [0.15.0] - 2026-12-26
+
+### Upgrading
+- Update with git-vendored 0.16.0 or later, as `.vendored/install all` does: an older one does not install this version.
+- **A `_vendor` key in the config is refused** as any unknown key. An install by git-vendored has always taken it out; delete one that is left.
+
+### Added
+- `install.json`, from which git-vendored installs the package (gcd-a4b8)
+
+### Removed
+- `install.sh`, and the `_vendor` block of the config template (gcd-a4b8)
+
+## [0.14.0] - 2026-12-26
+
+### Upgrading
+- `git-semver pages` is now `git-semver docs`. The old name is refused. Change it where you call it, in the `steps` of a git-docs config for example.
+
+### Changed
+- `git-semver pages <directory>` is `git-semver docs <directory>`; what it writes is the same but for the name (gcd-bfb5)
+
+### Removed
+- `contract.json`, which only git-docs read (gcd-bfb5)
+
+## [0.13.0] - 2026-12-26
+
+### Added
+- `git-semver pages <directory>` writes a page of its commands as Markdown, from the `--help` of each, in the form the `steps` of git-docs take (gcd-d162)
+
+### Removed
+- `docs/cli.md`, and the table of `docs/jobs.md` that repeated `jobs.json` (gcd-d162)
+
+## [0.12.0] - 2026-12-26
+
+### Upgrading
+- **A config with a key git-semver does not know is refused.** Delete such keys from `.vendored/configs/git-semver.json` in the update's pull request: the `_comment_*` keys that a first install wrote before this release, `bump_on`, which 0.9.0 to 0.11.0 ignored, and any misspelt one. The error names each.
+- Update git-vendored, git-cicd and git-docs with it, as `.vendored/install all` does. `.vendored/audit` before git-vendored 0.13.0 does not read the new `.vendored/manifests/git-semver.schema` and warns of every key.
+
+### Changed
+- An unknown key at the top level, in a component or in `changelog` ends every command that reads the config with an error naming it. It was ignored without a word, so a misspelt key did nothing. An object under any other name at the top level is a component as before, unless the name starts with `_` (gcd-6e6c)
+- `templates/config.schema`, the reference of the config, is a JSON Schema and has every key, those of a component, of `updates` and of `changelog` too. The pages link to it in place of their tables (gcd-6e6c)
+
+### Removed
+- The `_comment_*` keys of the config a first install writes (gcd-6e6c)
+
+## [0.11.0] - 2026-12-25
+
+### Upgrading
+- The shipped `check-version` uses the job field `local`, which git-cicd before 0.23.0 refuses. Update git-cicd with it.
+
+### Changed
+- A local `git-cicd check` never runs `check-version`, also where `CICD_WRITE_TOKEN` is set: the job has `"local": false`. With the token it ran, failed work that was right (a change into a branch below `main`, a fix after a raise checked with `--base`) and could push a version commit. The runner answers as before. To ask by hand: `git-semver check-bump --base origin/main --no-fix`. A check that names the job (`--job check-version`) fails, with the token too (gcd-1247)
+
+## [0.10.1] - 2026-12-25
+
+### Fixed
+- A local `git-cicd check` no longer runs `check-version` unless `CICD_WRITE_TOKEN` is set, as before 0.10.0: it reports the job as not run locally, and the verdict does not fail for it. Since 0.10.0 it ran without the token and failed work that was right: a change into a branch below `main` (`--any-target`), whose version is raised later, and a fix after a raise (`--base <commit that passed>`). The runner answers as before. To ask by hand: `git-semver check-bump --base origin/main`. A check that names the job (`--job check-version`) without the token now fails, since it was asked for and not run (gcd-2cdb)
+
+## [0.10.0] - 2026-12-24
+
+### Upgrading
+- The shipped `check-version` uses the job field `secrets_optional_locally`, which git-cicd before 0.16.0 refuses. Update git-cicd first where it is older.
+
+### Changed
+- A local `git-cicd check` runs `check-version` also where `CICD_WRITE_TOKEN` is not set: it then only checks. It was reported as not run. Nothing changes on the host (gcd-54f8)
+
+## [0.9.0] - 2026-12-24
+
+### Upgrading
+Update as usual (`.vendored/install git-semver`, or the job `update-vendored`). It deletes `.vendored/pkg/git-semver/release` and the shipped job runs the command instead; `git-cicd generate` has nothing to do for it. What is gone, and what to use:
+
+| Gone | Use |
+|---|---|
+| `git-semver bump --no-push`, and `--no-commit` | `git-semver bump`, which now only edits files; then commit them yourself |
+| `git-semver bump` that commits, tags and pushes | `git-semver bump` in a pull request; `git-semver release` tags after the merge |
+| `git-semver bump-all --since <commit>` | `git-semver bump --subdir <component>` for each, or `git-semver check-bump --base <commit> --fix`, which raises every component that needs it by a patch |
+| `git-semver tag`, `tag --push` | `CICD_TRIGGER=manual git-semver release`, or start the job `release` by hand |
+| the script `.vendored/pkg/git-semver/release` | `.vendored/pkg/git-semver/git-semver release`; in a job of your own: `"steps": [[".vendored/pkg/git-semver/git-semver", "release"]]` |
+| `GITHUB_EVENT_NAME`, `GITHUB_EVENT_BEFORE`, `GITHUB_SHA` | `CICD_TRIGGER` (`merge` or `manual`), `CICD_BASE`, `CICD_HEAD`, which git-cicd sets |
+| `GITHUB_REPOSITORY` | nothing: the repository is read from the address of `origin` |
+| `INPUT_BUMP_TYPE`, `INPUT_SUBDIRECTORY`, `INPUT_CHANGELOG_DESCRIPTION` | nothing: `release` takes no inputs |
+| the config key `bump_on` | nothing: delete it. One that is left is ignored, whatever its value |
+| the reserved config key `install` | nothing: delete an `install` object that is left, or it is read as a component named `install` |
+
+A script that looks for `Error: ` in the output finds `error: ` on stderr, or in a run of GitHub Actions an annotation on stdout.
+
+### Removed
+- `bump` no longer commits, tags or pushes, and its options `--no-push` and `--no-commit` are gone with that; `bump-all` and `tag` are removed. `release` is the only code that creates or pushes a tag (gcd-feb1)
+- The script `release`; it is the command `git-semver release`, and the config, the components and the tags are read in one place (gcd-feb1)
+- What GitHub Actions says of a run (`GITHUB_EVENT_NAME`, `GITHUB_EVENT_BEFORE`, `GITHUB_SHA`, `GITHUB_REPOSITORY`, `INPUT_*`) is no longer read in place of git-cicd's variables (gcd-feb1)
+- The config key `bump_on`, which had one accepted value, the reserved key `install`, and the messages about what 0.6.0 removed (gcd-feb1)
+
+### Added
+- The config key `release_page` (default `true`): `false` makes `release` tag without a release page (gcd-feb1)
+
+### Changed
+- What the tool knows of GitHub is in one marked section, a host adapter registered in `HOSTS`, and a test fails when GitHub is named outside it. The key under which `check-bump` hands its token to git follows the address of `origin` (gcd-feb1)
+- `release` makes the release page after every tag is pushed, as an act of its own. One that fails still fails the run, says that the tag stays, and is made by the next run at the commit. Where `origin` is on a host without release pages known to git-semver, `release` tags and says so (gcd-feb1)
+- The commit of `check-bump` and the tags of `release` are made in the same name where git has none configured, the host's own (`github-actions[bot]`); `check-bump` used a name of git-semver's. `release` no longer writes the name into the repository's git config, and leaves one that is configured (gcd-feb1)
+- An error or a warning is an annotation in a run of GitHub Actions, and a plain line on stderr anywhere else (gcd-feb1)
+
+## [0.8.0] - 2026-12-24
+
+### Upgrading
+- Nothing to do for a repository that installs through git-vendored. `install.sh` run by hand needs `VENDOR_CHECKOUT`, a checkout of `mangimangi/git-cicd` at the version.
+
+### Removed
+- `install.sh` downloads nothing: the fallbacks to `gh api` and `curl`, the tokens and `VENDOR_REPO` they read, and every host address are gone. Without `VENDOR_CHECKOUT` it stops in one line that says how it is run (gcd-e329)
+
 ## [0.7.8] - 2026-12-24
 
 ### Changed

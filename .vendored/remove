@@ -31,317 +31,43 @@ Options:
 Environment (--pr):
     CICD_WRITE_TOKEN - Required: pushes the branch (an http.extraHeader
                        through GIT_CONFIG_*, never in argv, output or
-                       .git/config) and opens the pull request (GH_TOKEN for
-                       gh), so that its checks run. As .vendored/install --pr.
+                       .git/config) and opens the pull request, so that its
+                       checks run. As .vendored/install --pr.
 """
 
 import argparse
-import base64
-import json
 import os
-import subprocess
 import sys
+import types
 
 
-CONFIG_PATH = ".vendored/config.json"
-CONFIGS_DIR = ".vendored/configs"
-MANIFESTS_DIR = ".vendored/manifests"
-
-# The branch on which .vendored/check accepts a vendor's removal is
-# chore/remove-<vendor>. Keep in sync with templates/check.
-REMOVE_BRANCH_PREFIX = "chore/remove-"
-
-
-# ── Shared with templates/install ─────────────────────────────────────────
-#
-# Both scripts are copied into a consumer's .vendored/ on their own, so
-# neither imports the other at run time. The definitions in this block are
-# copies of templates/install's, byte for byte: tests/test_remove_pr.py
-# (TestSharedWithInstall) fails when one drifts. Change them there and here
-# together.
-
-WRITE_TOKEN_ENV = "CICD_WRITE_TOKEN"
-OVERRIDES_ENV = "VENDORED_OVERRIDES"
-WORKFLOWS_DIR = ".github/workflows/"
-
-
-def write_token():
-    """Token that may propose changes: CICD_WRITE_TOKEN."""
-    return os.environ.get(WRITE_TOKEN_ENV, "")
-
-
-def overrides_value():
-    """(name, value) of the override variable: (VENDORED_OVERRIDES, its
-    value, "" when unset). An empty value is no value."""
-    return OVERRIDES_ENV, os.environ.get(OVERRIDES_ENV, "")
-
-
-def overrides_set():
-    """True when an override variable has a value (empty is no value)."""
-    return bool(overrides_value()[1].strip())
-
-
-def staged_workflow_files():
-    """Return the staged paths under .github/workflows/ (written or removed)."""
-    result = subprocess.run(
-        ["git", "diff", "--cached", "--name-only", "--no-renames", "--",
-         WORKFLOWS_DIR],
-        capture_output=True, text=True,
-    )
-    out = result.stdout if isinstance(result.stdout, str) else ""
-    return sorted(line.strip() for line in out.splitlines() if line.strip())
-
-
-def unstage_workflow_files():
-    """Unstage .github/workflows/ (the files stay on disk)."""
-    subprocess.run(
-        ["git", "reset", "HEAD", "--", WORKFLOWS_DIR],
-        capture_output=True,
-    )
-
-
-# git-cicd, when the repository has it installed: the program and the
-# config it generates the workflows from (gv-5bd7).
-GIT_CICD_PROGRAM = ".vendored/pkg/git-cicd/git-cicd"
-GIT_CICD_CONFIG = ".vendored/configs/git-cicd.json"
-
-
-def git_cicd_installed():
-    """True when git-cicd is installed: its program and its config exist."""
-    return (os.path.isfile(GIT_CICD_PROGRAM)
-            and os.path.isfile(GIT_CICD_CONFIG))
-
-
-def workflow_snapshot():
-    """{path: content} of the files directly under .github/workflows/."""
-    found = {}
-    if os.path.isdir(WORKFLOWS_DIR):
-        for name in os.listdir(WORKFLOWS_DIR):
-            path = WORKFLOWS_DIR + name
-            if os.path.isfile(path):
-                with open(path, "rb") as f:
-                    found[path] = f.read()
-    return found
-
-
-def regenerate_workflows():
-    """Run `git-cicd generate` when git-cicd is installed; None, or why not.
-
-    A vendor's install, update or removal may change a jobs file the
-    repository's git-cicd config includes, so the generated workflows are
-    written again from the config, from the repository's root, with the
-    git-cicd installed now. Says in one line which workflows changed, or
-    that none did. Without git-cicd nothing is run and nothing is said.
-    When generate fails, its output and the reason are printed on stderr
-    and the reason is returned (the caller still proposes the change and
-    exits non-zero).
-    """
-    if not git_cicd_installed():
-        return None
-    before = workflow_snapshot()
+def load_installer(path):
+    """The installer as a module, read from its text, so that no bytecode is
+    written beside it: what the commands have in common is there only. The
+    function is the same lines in each that loads it (a test compares them).
+    Without the installer nothing works: one line says so, and the exit code
+    is 2, as where a command cannot read its shared helpers."""
+    module = types.ModuleType("vendored_installer")
+    module.__file__ = path
     try:
-        result = subprocess.run([GIT_CICD_PROGRAM, "generate"],
-                                capture_output=True, text=True)
-        output = ((result.stdout or "") + (result.stderr or "")).strip()
-        code = result.returncode
-    except OSError as e:
-        output, code = str(e), None
-    if code != 0:
-        lines = [line for line in output.splitlines() if line.strip()]
-        why = lines[-1].strip() if lines else f"exit {code}"
-        if output:
-            print(output, file=sys.stderr)
-        print(f"::error::The workflows could not be regenerated: "
-              f"{GIT_CICD_PROGRAM} generate failed: {why}", file=sys.stderr)
-        return why
-    after = workflow_snapshot()
-    changed = sorted(path for path in set(before) | set(after)
-                     if before.get(path) != after.get(path))
-    if changed:
-        print("git-cicd generate: workflows changed: " + ", ".join(changed))
-    else:
-        print("git-cicd generate: no workflow changed")
-    return None
+        with open(path, encoding="utf-8") as f:
+            exec(compile(f.read(), path, "exec"), module.__dict__)
+    except (OSError, SyntaxError) as e:
+        print(f"error: {os.path.basename(__file__)} cannot read the "
+              f"installer {path}: {e}", file=sys.stderr)
+        sys.exit(2)
+    return module
 
 
-def regeneration_note(why):
-    """Pull request body section: the workflows could not be regenerated."""
-    return "\n".join([
-        "",
-        "",
-        "### Workflows not regenerated",
-        "",
-        f"`{GIT_CICD_PROGRAM} generate` failed after this change, so the "
-        "workflows under `.github/workflows/` were not regenerated from "
-        f"`{GIT_CICD_CONFIG}` and git-cicd's check fails here until they "
-        "are:",
-        "",
-        "```",
-        why,
-        "```",
-        "",
-        f"Fix the cause, then run `{GIT_CICD_PROGRAM} generate` on this "
-        "branch and commit `.github/workflows/`.",
-    ])
+install = load_installer(os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "install"))
+git = install.common.git    # shared/common.py, as the installer loaded it
 
-
-def _auth_env(env, url, header=None):
-    """Add an http extra header for `url` to `env` through GIT_CONFIG_*.
-
-    `http.extraHeader` is multi-valued and git sends every value that
-    applies, so a header inherited from the working repository's local
-    config (actions/checkout leaves one for github.com there) or from the
-    caller's GIT_CONFIG_* would be sent next to, or instead of, the
-    installer's own. An empty value resets the list: it is added first,
-    under the exact URL (the most specific match there is, and read after
-    every config file), then `header` when given. The caller's
-    GIT_CONFIG_PARAMETERS (the `-c` of a parent git) is read after
-    GIT_CONFIG_COUNT and would come after the reset, so it is dropped.
-    The header never goes in argv, a URL or a config file.
-    """
-    env.pop("GIT_CONFIG_PARAMETERS", None)
-    # Appended after any GIT_CONFIG_* entries already in the environment.
-    try:
-        n = int(env.get("GIT_CONFIG_COUNT", "0"))
-    except ValueError:
-        n = 0
-    key = f"http.{url}.extraHeader" if url else "http.extraHeader"
-    values = [""] + ([header] if header else [])
-    for i, value in enumerate(values):
-        env[f"GIT_CONFIG_KEY_{n + i}"] = key
-        env[f"GIT_CONFIG_VALUE_{n + i}"] = value
-    env["GIT_CONFIG_COUNT"] = str(n + len(values))
-    return env
-
-
-def _auth_header(token):
-    """The HTTP header value git sends to authenticate with `token`."""
-    basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-    return f"AUTHORIZATION: basic {basic}"
-
-
-def _scrub(text, token):
-    """Remove a token (and its header form) from text that is printed."""
-    text = (text or "").strip()
-    if token:
-        for secret in (token, _auth_header(token).split()[-1]):
-            text = text.replace(secret, "***")
-    return text
-
-
-def _push_url():
-    """origin's push URL, or github.com's root when it cannot be read."""
-    result = subprocess.run(
-        ["git", "remote", "get-url", "--push", "origin"],
-        capture_output=True, text=True,
-    )
-    url = (result.stdout or "").strip() if result.returncode == 0 else ""
-    return url or "https://github.com/"
-
-
-def push_branch(branch, token=None):
-    """Push `branch` to origin, with `token` when given.
-
-    --force-with-lease: install branches are ephemeral automation
-    artifacts; a stale remote ref from a prior run must not block the push.
-    (.vendored/remove --pr pushes only a branch origin does not have.)
-
-    With a token (the write token), it is passed as an http.extraHeader for
-    origin's push URL through GIT_CONFIG_* (see _auth_env): never in argv,
-    never printed, never written to .git/config. actions/checkout persists
-    its own GITHUB_TOKEN header in the local config, so the headers are reset
-    first and git sends the token's header alone. Without a token, git
-    pushes with what the checkout configured.
-    """
-    env = None
-    if token:
-        env = _auth_env(os.environ.copy(), _push_url(), _auth_header(token))
-    return subprocess.run(
-        ["git", "push", "--force-with-lease", "-u", "origin", branch],
-        capture_output=True, text=True, env=env,
-    )
-
-
-def _gh_env(token):
-    """The environment gh runs in: GH_TOKEN set to `token` when given."""
-    env = os.environ.copy()
-    if token:
-        env["GH_TOKEN"] = token
-    return env
-
-
-def open_pull_request(title, body, head, base, env):
-    """Open a pull request of `head` into `base` with gh (the host act)."""
-    return subprocess.run(
-        ["gh", "pr", "create", "--title", title, "--body", body,
-         "--head", head, "--base", base],
-        capture_output=True, text=True, env=env,
-    )
-
-
-def _read_registry(vendor_name):
-    """Read vendor registry from .vendored/manifests/<vendor>.registry.
-
-    Returns parsed dict or None if no .registry file exists.
-    """
-    registry_path = os.path.join(MANIFESTS_DIR, f"{vendor_name}.registry")
-    if not os.path.isfile(registry_path):
-        return None
-    with open(registry_path) as f:
-        return json.load(f)
-
-
-def _extract_vendor_registry(raw, vendor_name=None):
-    """Extract registry fields from a per-vendor config file's contents.
-
-    A file under .vendored/configs/ is a vendor only when a registry says
-    so: a .vendored/manifests/<vendor>.registry file, a _vendor block in
-    the file, or (the pre-_vendor form) top-level registry fields that
-    include `repo`. Returns None for any other file: it is the repository's
-    own configuration (for example a tool's job config in its own repo).
-    """
-    if vendor_name:
-        registry = _read_registry(vendor_name)
-        if registry is not None:
-            return registry
-    if "_vendor" in raw:
-        return dict(raw["_vendor"])
-    if "repo" in raw:
-        return dict(raw)
-    return None
-
-
-def load_config(config_path=CONFIG_PATH):
-    """Load and return the vendored config.
-
-    Scans .vendored/configs/ for per-vendor <vendor>.json files first.
-    Falls back to monolithic config.json if configs/ dir doesn't exist
-    or has no .json files.
-
-    Registry fields are read from .vendored/manifests/<vendor>.registry
-    when available, falling back to _vendor key in the config file.
-    """
-    # Try per-vendor configs first
-    if os.path.isdir(CONFIGS_DIR):
-        json_files = [f for f in os.listdir(CONFIGS_DIR) if f.endswith(".json")]
-        if json_files:
-            vendors = {}
-            for filename in sorted(json_files):
-                vendor_name = filename[:-5]  # strip .json
-                filepath = os.path.join(CONFIGS_DIR, filename)
-                with open(filepath) as f:
-                    raw = json.load(f)
-                registry = _extract_vendor_registry(raw, vendor_name)
-                if registry is not None:
-                    vendors[vendor_name] = registry
-            return {"vendors": vendors}
-
-    # Fallback to monolithic config.json
-    if not os.path.isfile(config_path):
-        print(f"::error::Config not found: {config_path}")
-        sys.exit(1)
-    with open(config_path) as f:
-        return json.load(f)
+CONFIGS_DIR = install.CONFIGS_DIR
+MANIFESTS_DIR = install.MANIFESTS_DIR
+WRITE_TOKEN_ENV = install.WRITE_TOKEN_ENV
+OVERRIDES_ENV = install.OVERRIDES_ENV
+REMOVE_BRANCH_PREFIX = install.REMOVE_BRANCH_PREFIX
 
 
 def delete_vendor_config(vendor_name):
@@ -351,36 +77,6 @@ def delete_vendor_config(vendor_name):
         os.remove(filepath)
 
 
-def save_config(config, removed=()):
-    """Write config back to disk.
-
-    If per-vendor configs/ is in use, deletes the config files of the
-    vendors in `removed` (remaining vendors are left as-is on disk to
-    preserve their _vendor structure and project config). Any other file
-    under configs/ (the repository's own config, with no registry) is never
-    touched. Otherwise writes monolithic config.json.
-    """
-    if os.path.isdir(CONFIGS_DIR):
-        json_files = [f for f in os.listdir(CONFIGS_DIR) if f.endswith(".json")]
-        if json_files:
-            for vendor_name in removed:
-                delete_vendor_config(vendor_name)
-            return
-
-    with open(CONFIG_PATH, "w") as f:
-        json.dump(config, f, indent=2)
-        f.write("\n")
-
-
-def read_manifest(vendor_name):
-    """Read a vendor's manifest file. Returns list of paths, or None if missing."""
-    manifest_path = os.path.join(MANIFESTS_DIR, f"{vendor_name}.files")
-    if not os.path.isfile(manifest_path):
-        return None
-    with open(manifest_path) as f:
-        return [line.strip() for line in f if line.strip()]
-
-
 def get_shared_files(vendor_name):
     """Files another vendor's manifest (.vendored/manifests/*.files) lists."""
     shared = set()
@@ -388,7 +84,7 @@ def get_shared_files(vendor_name):
         return shared
     for filename in os.listdir(MANIFESTS_DIR):
         if filename.endswith(".files") and filename[:-6] != vendor_name:
-            shared.update(read_manifest(filename[:-6]))
+            shared.update(install.read_manifest(filename[:-6]))
     return shared
 
 
@@ -399,25 +95,21 @@ def get_files_to_remove(vendor_name):
     vendor's manifest lists too is kept (see get_shared_files).
     Exits with error if no manifest exists.
     """
-    manifest_files = read_manifest(vendor_name)
+    manifest_files = install.read_manifest(vendor_name)
     if manifest_files is None:
-        print(f"::error::No manifest found for vendor '{vendor_name}'")
+        install.say("error", f"No manifest found for vendor '{vendor_name}'")
         print(f"Expected: {MANIFESTS_DIR}/{vendor_name}.files")
         print("Cannot safely remove without a manifest. "
               "Re-install the vendor first to generate a manifest, then remove.")
         sys.exit(1)
 
     # Also include the manifest files themselves
-    extra = [
-        os.path.join(MANIFESTS_DIR, f"{vendor_name}.files"),
-        os.path.join(MANIFESTS_DIR, f"{vendor_name}.version"),
-        os.path.join(MANIFESTS_DIR, f"{vendor_name}.commit"),
-        os.path.join(MANIFESTS_DIR, f"{vendor_name}.schema"),
-        os.path.join(MANIFESTS_DIR, f"{vendor_name}.registry"),
-    ]
+    extra = [os.path.join(MANIFESTS_DIR, name)
+             for name in sorted(os.listdir(MANIFESTS_DIR))
+             if os.path.splitext(name)[0] == vendor_name]
     shared = get_shared_files(vendor_name)
     return ([f for f in manifest_files if f not in shared]
-            + [f for f in extra if os.path.isfile(f)])
+            + extra)
 
 
 def remove_files(files):
@@ -447,22 +139,11 @@ def cleanup_empty_dirs(files):
 
 # ── --pr: propose the removal ─────────────────────────────────────────────
 
-# The commit's author when the repository has no user.email configured (as
-# in a CI checkout): the identity .vendored/install --pr commits with.
-BOT_NAME = "github-actions[bot]"
-BOT_EMAIL = "github-actions[bot]@users.noreply.github.com"
-
-
-def _git(*args, env=None):
-    return subprocess.run(["git", *args], capture_output=True, text=True,
-                          env=env)
-
-
 def _refuse(message, *more):
     """Refuse --pr before anything changed."""
-    print(f"::error::{message}")
+    install.say("error", message)
     for line in more:
-        print(line)
+        print(install.hide(line))
     print("Nothing was changed.")
     sys.exit(1)
 
@@ -470,16 +151,15 @@ def _refuse(message, *more):
 def origin_has_branch(branch, token):
     """True or False: origin has `branch`; None when origin cannot be read.
 
-    Read with the write token's header (see _auth_env) for origin's URL,
+    Read with the write token's header (install's git_env) for origin's URL,
     as the push sends it.
     """
-    result = _git("remote", "get-url", "origin")
+    result = git("remote", "get-url", "origin")
     url = result.stdout.strip() if result.returncode == 0 else ""
     if not url:
         return None
-    env = _auth_env(os.environ.copy(), url, _auth_header(token))
-    env["GIT_TERMINAL_PROMPT"] = "0"
-    result = _git("ls-remote", "--exit-code", "--heads", "origin",
+    env = install.git_env(token, url, install.origin_address())
+    result = git("ls-remote", "--exit-code", "--heads", "origin",
                   f"refs/heads/{branch}", env=env)
     if result.returncode == 0:
         return True
@@ -497,30 +177,34 @@ def prepare_pr(vendor):
     exists already (here or on origin).
     """
     branch = f"{REMOVE_BRANCH_PREFIX}{vendor}"
-    if overrides_set():
+    if install.overrides_set():
         _refuse(f"--pr is refused while {OVERRIDES_ENV} is set: an override "
                 "is for a test workspace, and nothing made under one is "
                 "proposed in a pull request.",
                 f"Unset {OVERRIDES_ENV} to open a pull request.")
-    token = write_token()
+    try:
+        install.request_host()
+    except install.UsageError as e:
+        install.stop(e)
+    token = install.write_token()
     if not token:
         _refuse(f"--pr needs a write token: set {WRITE_TOKEN_ENV} (a token "
                 "that may push branches, open pull requests and write "
                 "workflow files), so that the pull request's checks run.",
-                f"In a git-cicd job, declare {WRITE_TOKEN_ENV} in its "
-                "\"secrets\" so the job is given it.")
-    status = _git("status", "--porcelain")
+                f"In a job, declare {WRITE_TOKEN_ENV} in its \"secrets\" so "
+                "the job is given it.")
+    status = git("status", "--porcelain")
     if status.returncode != 0:
         _refuse("--pr cannot read the working tree's status: "
                 f"{status.stderr.strip()}")
     if status.stdout.strip():
         _refuse("--pr needs a clean working tree: commit or stash these "
                 "changes first.", status.stdout.rstrip())
-    start = _git("symbolic-ref", "--quiet", "--short", "HEAD").stdout.strip()
+    start = git("symbolic-ref", "--quiet", "--short", "HEAD").stdout.strip()
     if not start:
         _refuse("--pr needs a checked-out branch (HEAD is detached): the "
                 "pull request goes into the branch the command starts from.")
-    if _git("rev-parse", "--verify", "--quiet",
+    if git("rev-parse", "--verify", "--quiet",
             f"refs/heads/{branch}").returncode == 0:
         _refuse(f"The branch {branch} exists already in this repository.",
                 f"Delete it (git branch -D {branch}) or open its pull "
@@ -537,20 +221,10 @@ def prepare_pr(vendor):
     return start, branch, token
 
 
-def _read_text(path):
-    try:
-        with open(path) as f:
-            return f.read().strip()
-    except OSError:
-        return ""
-
-
 def recorded(vendor):
     """(version, commit) of the vendor as its manifests record them."""
-    return (_read_text(os.path.join(MANIFESTS_DIR, f"{vendor}.version"))
-            or "unknown",
-            _read_text(os.path.join(MANIFESTS_DIR, f"{vendor}.commit"))
-            or "unknown")
+    return (install.read_manifest_version(vendor) or "unknown",
+            install.read_manifest_commit(vendor) or "unknown")
 
 
 def removal_body(vendor, branch, version, commit, count, kept):
@@ -601,11 +275,13 @@ def removal_workflow_note(vendor, paths):
 
 def _restore(start, branch):
     """Check the starting branch out again, as it was; drop the branch."""
-    _git("checkout", "-q", "-f", start)
-    _git("branch", "-q", "-D", branch)
+    git("checkout", "-q", "-f", start)
+    git("branch", "-q", "-D", branch)
 
 
-def _fail_and_restore(start, branch, *lines):
+def _fail_and_restore(start, branch, *lines, error=None):
+    if error:
+        install.say("error", error)
     for line in lines:
         print(line)
     _restore(start, branch)
@@ -617,8 +293,8 @@ def _fail_and_restore(start, branch, *lines):
 def _commit_or_fail(result, start, branch):
     if result.returncode != 0:
         _fail_and_restore(start, branch,
-                           "::error::Could not commit the removal: "
-                           f"{(result.stdout + result.stderr).strip()}")
+                          error="Could not commit the removal: "
+                          f"{(result.stdout + result.stderr).strip()}")
 
 
 def propose_removal(vendor, start, branch, token, version, commit, count,
@@ -626,97 +302,99 @@ def propose_removal(vendor, start, branch, token, version, commit, count,
     """Commit the removal on `branch`, push it, open its pull request.
 
     The removal is already in the working tree. `regen_failure` is why
-    `git-cicd generate` failed after it, for the body. Returns the pull request's
+    `regenerate` failed after it, for the body. Returns the pull request's
     URL, with `start` checked out again; on a failure after the branch was
     made, `start` is checked out again as it was, and it exits non-zero.
     """
+    # The commit's author when the repository has no user.email configured (as
+    # in a CI checkout): the identity .vendored/install --pr commits with.
+    host = install.request_host()
+    words = host["request_words"]()
     identity = []
-    if not _git("config", "user.email").stdout.strip():
-        identity = ["-c", f"user.name={BOT_NAME}",
-                    "-c", f"user.email={BOT_EMAIL}"]
+    if not git("config", "user.email").stdout.strip():
+        name, email = host["identity"]()
+        identity = ["-c", f"user.name={name}", "-c", f"user.email={email}"]
     title = f"chore: remove {vendor}"
 
     def _commit():
         # Skip git hooks, as .vendored/install --pr does: this script is
         # the authorized mechanism for changing vendor files.
-        return _git(*identity, "commit", "-q", "--no-verify", "-m", title)
+        return git(*identity, "commit", "-q", "--no-verify", "-m", title)
 
-    if _git("checkout", "-q", "-b", branch).returncode != 0:
+    if git("checkout", "-q", "-b", branch).returncode != 0:
         _fail_and_restore(start, branch,
-                           f"::error::Could not create the branch {branch}.")
-    _git("add", "-A")
-    workflow_files = staged_workflow_files()
+                          error=f"Could not create the branch {branch}.")
+    git("add", "-A")
+    workflow_files = install.staged_workflow_files()
     _commit_or_fail(_commit(), start, branch)
     left_out = []
-    push_result = push_branch(branch, token)
+    push_result = install.push_branch(branch, token)
     if (push_result.returncode != 0 and workflow_files
-            and "workflow" in (push_result.stderr or "").lower()):
+            and words["workflows_refused"]
+            in (push_result.stderr or "").lower()):
         # The write token may not write workflow files: leave them out and
         # push the rest, as .vendored/install --pr does.
         print("Push with workflow files was refused (the token may not "
               "write workflows); retrying without them")
-        _git("reset", "-q", "--soft", "HEAD~1")
-        unstage_workflow_files()
+        git("reset", "-q", "--soft", "HEAD~1")
+        install.unstage_workflow_files()
         # The commit still holds the vendor's manifests, so it is never
         # empty.
         left_out = workflow_files
         _commit_or_fail(_commit(), start, branch)
-        push_result = push_branch(branch, token)
+        push_result = install.push_branch(branch, token)
     if push_result.returncode != 0:
         _fail_and_restore(
             start, branch,
             f"git push failed (exit {push_result.returncode}):",
-            f"  stdout: {_scrub(push_result.stdout, token)}",
-            f"  stderr: {_scrub(push_result.stderr, token)}")
+            f"  stdout: {install.hide(push_result.stdout, token).strip()}",
+            f"  stderr: {install.hide(push_result.stderr, token).strip()}")
 
     body = removal_body(vendor, branch, version, commit, count, kept)
     if left_out:
         body += removal_workflow_note(vendor, left_out)
     if regen_failure:
-        body += regeneration_note(regen_failure)
-    pr_result = open_pull_request(title, body, branch, start, _gh_env(token))
-    if pr_result.returncode != 0:
-        output = (pr_result.stdout or "") + (pr_result.stderr or "")
+        body += install.regeneration_note(regen_failure)
+    url, why = host["open_request"](install.origin_address(), title,
+                                    install.hide(body, token), branch, start,
+                                    token)
+    if url is None:
+        why = why or f"{branch} has a pull request already"
         _fail_and_restore(
             start, branch,
-            f"Failed to create PR: {_scrub(output, token)}",
-            f"The branch {branch} was pushed to origin but has no pull "
-            "request. Open it by hand:",
-            f"  gh pr create --head {branch} --base {start} --fill")
+            f"Failed to create PR: {install.hide(why, token).strip()}",
+            f"The branch {branch} was pushed to origin. If it has no pull "
+            f"request, open one by hand, into {start}.")
     # Auto-merge is never requested: the owner merges a removal. Back on
     # the starting branch, as it was (-f: a workflow file left out of the
     # commit is deleted in the working tree only).
-    _git("checkout", "-q", "-f", start)
-    return pr_result.stdout.strip()
+    git("checkout", "-q", "-f", start)
+    return url
 
 
 # The end of --help: what remove reads and writes, and its exit codes.
-HELP_EPILOG = """\
-FILES
-  .vendored/config.json
-      the vendor list; the vendor's entry is removed
-  .vendored/configs/<vendor>.json
-      the vendor's config, removed
-  .vendored/manifests/<vendor>.*
-      the vendor's manifests, removed; <vendor>.files names the files to
-      delete (a file another vendor's manifest lists is kept)
-  .github/workflows/
-      regenerated with git-cicd generate when .vendored/configs/git-cicd.json
-      is there
-
-EXIT STATUS
-  0  removed, or aborted at the prompt
-  1  an unknown vendor, or a failed removal, regeneration, push or pull
-     request
-  2  the command line is wrong
-"""
+HELP_FILES = {"remove": [
+    (".vendored/configs/<vendor>.json", "the vendor's config, removed"),
+    (".vendored/manifests/<vendor>.*",
+     "the vendor's manifests, removed; <vendor>.files names the files to "
+     "delete (a file another vendor's manifest lists is kept)"),
+    install.GENERATED_HELP,
+]}
+HELP_EXIT = {"remove": [
+    (0, "removed, or aborted at the prompt"),
+    (1, "an unknown vendor, or a failed removal, regeneration, push or pull "
+        "request"),
+    (2, "the command line is wrong, --pr is asked for in a repository whose "
+        "host has no adapter, or a file git-vendored is installed with is "
+        "missing or broken"),
+]}
 
 
 def main():
     parser = argparse.ArgumentParser(
         description="Remove a vendored tool",
-        epilog=HELP_EPILOG,
-        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=install.common.help_epilog("remove", HELP_FILES, HELP_EXIT),
+        formatter_class=install.common.HelpFormatter,
     )
     parser.add_argument("vendor", help="Vendor name to remove")
     parser.add_argument(
@@ -732,17 +410,17 @@ def main():
     if args.pr:
         args.force = True
 
-    config = load_config()
-    vendors = config.get("vendors", {})
+    vendors = install.registered_vendors()
 
     if (args.vendor not in vendors
             and os.path.isfile(os.path.join(CONFIGS_DIR, f"{args.vendor}.json"))):
         # The repository's own config (no registry): not a vendor
-        print(f"::error::'{args.vendor}' is not a registered vendor: "
-              f"{CONFIGS_DIR}/{args.vendor}.json has no registry")
+        install.say("error",
+            f"'{args.vendor}' is not a registered vendor: "
+            f"{CONFIGS_DIR}/{args.vendor}.json has no registry")
         sys.exit(1)
     if args.vendor not in vendors:
-        print(f"::error::Unknown vendor: {args.vendor}")
+        install.say("error", f"Unknown vendor: {args.vendor}")
         print(f"Registered vendors: {', '.join(sorted(vendors.keys()))}")
         sys.exit(1)
 
@@ -755,7 +433,8 @@ def main():
     for f in files:
         exists = os.path.isfile(f)
         print(f"  {'  ' if exists else '? '}{f}")
-    kept = sorted(set(read_manifest(args.vendor)) & get_shared_files(args.vendor))
+    kept = sorted(set(install.read_manifest(args.vendor))
+                  & get_shared_files(args.vendor))
     if kept:
         print("Kept (another vendor's manifest lists them):")
         for f in kept:
@@ -773,18 +452,14 @@ def main():
     removed = remove_files(files)
     cleanup_empty_dirs(files)
 
-    # Remove config entry
-    del vendors[args.vendor]
-    config["vendors"] = vendors
-    save_config(config, removed=[args.vendor])
+    delete_vendor_config(args.vendor)
 
     print(f"\nRemoved vendor: {args.vendor} ({removed} files deleted)")
-    # The config may include a jobs file the vendor shipped (gv-5bd7).
-    regen_failure = regenerate_workflows()
+    regen_failure = install.regenerate([args.vendor])
     if args.pr:
         url = propose_removal(args.vendor, start, branch, token, version,
                               commit, removed, kept, regen_failure)
-        print(f"Created PR: {url}")
+        print(install.hide(f"Created PR: {url}"))
         print(f"The removal is committed on {branch} and proposed into "
               f"{start}; auto-merge was not requested: the repository's "
               f"owner merges it. Checked out {start} again.")
@@ -799,4 +474,6 @@ def main():
 
 
 if __name__ == "__main__":
+    install.common.hide_output(install.hide)
+    install.require_adapters()
     main()

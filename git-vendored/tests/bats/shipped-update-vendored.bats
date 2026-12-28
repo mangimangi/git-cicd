@@ -2,8 +2,7 @@
 # templates/update-vendored.sh, as installed at
 # .vendored/pkg/git-vendored/update-vendored.sh: hands the update-vendored
 # job's CICD_INPUT_ values to the repository's .vendored/install (a stand-in)
-# as argv elements, with GH_TOKEN from CICD_WRITE_TOKEN. The retired old name
-# VENDOR_PAT is ignored, and nothing is said about it (gcd-56ee.3).
+# as argv elements.
 
 load shipped-helpers
 
@@ -70,24 +69,17 @@ setup() { shipped_setup update-vendored.sh .vendored/install; }
     done
 }
 
-@test "CICD_WRITE_TOKEN becomes GH_TOKEN, and no token is printed" {
+@test "CICD_WRITE_TOKEN reaches install under its own name only, and is not printed" {
     run_shipped CICD_WRITE_TOKEN=secret-write-value GITHUB_TOKEN=workflow-token
     [ "$status" -eq 0 ]
-    logged "gh_token=secret-write-value github_token=workflow-token cicd_write_token=secret-write-value"
+    logged "gh_token=<unset> github_token=workflow-token cicd_write_token=secret-write-value"
     [[ "$output" != *secret-write-value* ]]
-}
-
-@test "the retired VENDOR_PAT is ignored: not GH_TOKEN nor CICD_WRITE_TOKEN, and nothing is said" {
-    run_shipped VENDOR_PAT=secret-pat-value GITHUB_TOKEN=workflow-token
-    [ "$status" -eq 0 ]
-    logged "gh_token=<unset> github_token=workflow-token cicd_write_token=<unset>"
-    [ -z "$output" ]
 }
 
 @test "CICD_WRITE_TOKEN alone: nothing is said" {
     run_shipped CICD_WRITE_TOKEN=secret-write-value
     [ "$status" -eq 0 ]
-    logged "gh_token=secret-write-value github_token=<unset> cicd_write_token=secret-write-value"
+    logged "gh_token=<unset> github_token=<unset> cicd_write_token=secret-write-value"
     [ -z "$output" ]
 }
 
@@ -104,18 +96,6 @@ setup() { shipped_setup update-vendored.sh .vendored/install; }
     [[ "$output" != *secret-write-value* ]]
 }
 
-@test "without a write token, GH_TOKEN and GITHUB_TOKEN are left as they are" {
-    run_shipped GH_TOKEN=gh-token GITHUB_TOKEN=workflow-token
-    [ "$status" -eq 0 ]
-    logged "gh_token=gh-token github_token=workflow-token cicd_write_token=<unset>"
-}
-
-@test "an empty write token leaves GH_TOKEN unset" {
-    run_shipped CICD_WRITE_TOKEN= GITHUB_TOKEN=workflow-token
-    [ "$status" -eq 0 ]
-    logged "gh_token=<unset> github_token=workflow-token"
-}
-
 @test "the command's exit code is the step's exit code" {
     run_shipped STUB_STATUS=4
     [ "$status" -eq 4 ]
@@ -126,11 +106,11 @@ setup() { shipped_setup update-vendored.sh .vendored/install; }
     grep -q "jobs.json" "$ROOT/templates/update-vendored.sh"
 }
 
-@test "CICD_READ_TOKEN reaches .vendored/install unchanged, beside the write token as GH_TOKEN" {
+@test "CICD_READ_TOKEN reaches .vendored/install unchanged, beside the write token" {
     run_shipped CICD_WRITE_TOKEN=secret-write-value CICD_READ_TOKEN=secret-read-value
     [ "$status" -eq 0 ]
     logged "cicd_read_token=secret-read-value"
-    logged "gh_token=secret-write-value github_token=<unset> cicd_write_token=secret-write-value"
+    logged "gh_token=<unset> github_token=<unset> cicd_write_token=secret-write-value"
     [[ "$output" != *secret-read-value* ]]
 }
 

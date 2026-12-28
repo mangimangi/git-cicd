@@ -2,7 +2,7 @@
 # (templates/update-vendored.sh, templates/remove-vendored.sh; gv-2792).
 #
 # Each test makes a repository root in a temp dir, installs the script there
-# as install.sh does (.vendored/pkg/git-vendored/<script>), and puts a
+# as an install does (.vendored/pkg/git-vendored/<script>), and puts a
 # stand-in for the command it runs at .vendored/install or .vendored/remove:
 # a Python script that logs each argument in [brackets], the argument count,
 # and the token variables to $STUB_LOG (a file, never the output), then
@@ -13,7 +13,6 @@ load ci-helpers
 # shipped_setup <script> <command>: e.g. update-vendored.sh .vendored/install
 shipped_setup() {
     ci_setup
-    unset CICD_INPUT_VENDOR CICD_INPUT_VERSION CICD_INPUT_PRIVATE
     ln -s "$REAL_PYTHON3" "$BIN/python3"
     SHIPPED=".vendored/pkg/git-vendored/$1"
     mkdir -p "$WORK/.vendored/pkg/git-vendored"

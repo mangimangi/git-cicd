@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""check-upgrade: prove that a repository using the three packages of this
-repository (git-vendored, git-semver, git-cicd) can be upgraded to the commit
+"""check-upgrade: prove that a repository using the packages of this repository
+(git-vendored, git-semver, git-cicd, git-docs) can be upgraded to the commit
 under test.
 
 A scratch repository starts at each baseline of ci/check-upgrade.baselines.json
@@ -9,12 +9,12 @@ the newest releases, then to the release the commit under test would become,
 then to the commit under test; each upgrade is proved (--help lists how).
 
 This is the first step of this repository's own job `check-upgrade`: it tests
-the three packages together, so it belongs to no package. It uses the standard
+the four packages together, so it belongs to no package. It uses the standard
 library and the git command line only, and each package only through its
 documented command line and files, as a repository would. The second step,
 ci/check-installed-tools.sh, proves the same commit against this repository
 itself: its tests that use the tools installed under .vendored/ (the pytest
-marker `installed_tools`) pass in a scratch copy of it with the three packages
+marker `installed_tools`) pass in a scratch copy of it with the four packages
 installed from the commit under test. That step needs pytest; this one stays
 without dependencies.
 
@@ -32,27 +32,67 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import types
 import urllib.parse
 from pathlib import Path
 
+
+# ── Shared helpers ──────────────────────────────────────────────────────────
+#
+# What this tool does as others of its repository do is in shared/common.py
+# there, and the names below are all it takes from it. This check is run from
+# the source only. The loader is the same lines in each tool: a test beside
+# shared/common.py compares them.
+
+def load_common(copy, source):
+    """The shared helpers as a module, read once from their text, so that no
+    bytecode is written and `sys.path` stays as it is. Both paths are from
+    this file's directory: `copy` is what an install puts there, `source` the
+    file in the repository's source, which is not looked for from an install.
+    Without them nothing works: one line says so, and the exit code is 2, the
+    one no tool answers a question with (1 is a finding, or a "no")."""
+    here = os.path.dirname(os.path.realpath(__file__))
+    path = os.path.join(here, copy)
+    if not os.path.exists(path) and ".vendored" not in here.split(os.sep):
+        path = os.path.normpath(os.path.join(here, source))
+    module = types.ModuleType("common")
+    module.__file__ = path
+    try:
+        with open(path, encoding="utf-8") as f:
+            exec(compile(f.read(), path, "exec"), module.__dict__)
+    except (OSError, SyntaxError) as e:
+        print(f"error: {os.path.basename(__file__)} cannot read its shared "
+              f"helpers: {e}", file=sys.stderr)
+        sys.exit(2)
+    return module
+
+
+common = load_common("common.py", "../shared/common.py")
+UsageError = common.UsageError
+format_tag = common.format_tag
+format_version = common.format_version
+
 PROG = "check-upgrade"
-TOOLS = ("git-vendored", "git-semver", "git-cicd")
-# The three packages, as a message or a failure of all of them names them.
+TOOLS = ("git-vendored", "git-semver", "git-cicd", "git-docs")
+# The four packages, as a message or a failure of all of them names them.
 ALL = ", ".join(TOOLS)
 BASELINES_ENV = "CHECK_UPGRADE_BASELINES"
 LOCAL_ENV = "CHECK_UPGRADE_LOCAL"
 
 # The versions a baseline names, resolved at run time: the newest release no
 # defect or eol label rules out (Tags.released), and the release before that
-# one, also skipping labelled releases.
+# one, also skipping labelled releases. Or none: the baseline's repository does
+# not have the package, and adds it in steps 3 and 4 (a package not released
+# yet has nothing to start at). git-vendored installs the others, so it is
+# always there.
 LATEST = "latest"
 PREVIOUS = "previous"
-REQUESTS = (LATEST, PREVIOUS)
+NONE = "none"
+REQUESTS = (LATEST, PREVIOUS, NONE)
 # A tool's key, beside its source, naming the package it is released as: its
 # versions are the tags <package>/vX.Y.Z of the source, its labels the keys
 # <package>/vX.Y.Z, and it is installed as <source>:<package>.
 PACKAGE = "package"
-PACKAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 # A publisher's labels: release-labels.json at the root of its default
 # branch, format 1 ({"format": 1, "versions": {"<tag>": [{"name": ...}]}}),
@@ -71,7 +111,7 @@ STEP_RELEASES = "to the releases"
 STEP_RELEASED = "as released"
 STEP_COMMIT = "to the commit under test"
 
-# How git-semver's release (bump_on pull_request) finds what a commit would
+# How git-semver's release finds what a commit would
 # release: the components of the repository's git-semver config, the root
 # (its version_file, VERSION by default) and each subdirectory (a key that
 # is not reserved and does not start with _, whose value is an object; its
@@ -79,8 +119,8 @@ STEP_COMMIT = "to the commit under test"
 # vX.Y.Z at the root and <subdir>/vX.Y.Z for a subdirectory (format_tag).
 SEMVER_CONFIG = ".vendored/configs/git-semver.json"
 SEMVER_RESERVED_KEYS = frozenset({
-    "version_file", "files", "updates", "changelog", "install", "bump_on",
-    "push_bump", "default_branch",
+    "version_file", "files", "updates", "changelog", "push_bump",
+    "default_branch", "release_page",
 })
 SEMVER_VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
 # The branch of the stand-in release source its HEAD names (the commit
@@ -95,9 +135,10 @@ LOCAL_BRANCH = "check-upgrade-local"
 # (or, for a workspace's jobs, the package's docs) gives it: git-vendored's
 # update-vendored (CICD_WRITE_TOKEN and CICD_READ_TOKEN), remove-vendored
 # (CICD_WRITE_TOKEN) and update-vendored-workspace (CICD_READ_TOKEN and
-# CICD_WRITE_TOKEN), git-semver's check-version (CICD_WRITE_TOKEN) and
-# release (no secret), and git-cicd's check-host (CICD_READ_TOKEN). So every
-# upgrade takes jobs from the three packages' job files, and generate and
+# CICD_WRITE_TOKEN), git-semver's check-version and release
+# (CICD_WRITE_TOKEN), git-cicd's check-host (CICD_READ_TOKEN) and git-docs's
+# publish-docs (CICD_WRITE_TOKEN). So every
+# upgrade takes jobs from the job files of the packages it has, and generate and
 # verify prove them after each install all, whatever order the installer took
 # the packages in.
 SHIPPED_JOBS = {
@@ -113,9 +154,19 @@ SHIPPED_JOBS = {
     },
     ".vendored/pkg/git-semver/jobs.json": {
         "check-version": {"secrets": ["CICD_WRITE_TOKEN"]},
-        "release": {},
+        "release": {"secrets": ["CICD_WRITE_TOKEN"]},
+    },
+    ".vendored/pkg/git-docs/jobs.json": {
+        "publish-docs": {"secrets": ["CICD_WRITE_TOKEN"]},
     },
 }
+
+
+def jobs_of(tool):
+    """The include line that takes a package's shipped jobs."""
+    path = f".vendored/pkg/{tool}/jobs.json"
+    return {"path": path, "jobs": SHIPPED_JOBS[path]}
+
 
 # No token value is ever printed: each is removed from all output. No token
 # reaches a command in a scratch repository: nothing there pushes or opens a
@@ -125,7 +176,7 @@ TOKEN_NAMES = ("CICD_WRITE_TOKEN", "CICD_READ_TOKEN", "GH_TOKEN",
 # Variables of the caller's run that would change what a tool in the scratch
 # repository does (git-cicd's facts, GitHub's, git-vendored's inputs and
 # overrides, git's own repository variables, coverage of a caller's tests).
-DROPPED_PREFIXES = ("CICD_", "GITHUB_", "VENDORED_", "VENDOR_", "COVERAGE_")
+DROPPED_PREFIXES = ("CICD_", "GITHUB_", "VENDORED_", "COVERAGE_")
 DROPPED_NAMES = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE",
                  "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR",
                  "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE",
@@ -149,7 +200,7 @@ PR_BRANCH = "chore/check-upgrade"
 
 DESCRIPTION = """\
 Upgrade a scratch repository from each baseline to the releases of
-git-vendored, git-semver and git-cicd, then to the release the commit under
+git-vendored, git-semver, git-cicd and git-docs, then to the release the commit under
 test would become, then to the commit under test, and prove each upgrade.
 
 For each baseline in check-upgrade.baselines.json (beside this script, or
@@ -157,9 +208,10 @@ the file named by --baselines or $CHECK_UPGRADE_BASELINES), in a fresh
 scratch repository:
 
   1. start: bootstrap git-vendored at the baseline version (latest: the
-     newest release no label rules out, previous: the one before it), whose
-     install.sh registers it, install git-semver and git-cicd at theirs
-     (each from its series <package>/vX.Y.Z, as <source>:<package>), write
+     newest release no label rules out, previous: the one before it), which
+     registers it, install the other packages at theirs (none:
+     the package is left out here and added in steps 3 and 4),
+     each from its series <package>/vX.Y.Z, as <source>:<package>, write
      a git-cicd config including the jobs the packages ship and a
      git-semver config; commit
   2. to the releases: .vendored/install all, as the update job runs it;
@@ -172,11 +224,13 @@ scratch repository:
      (url.<copy>.insteadOf; nothing is tagged or pushed anywhere real), and
      runs .vendored/install all with no override: the installed packages
      choose the newest version themselves, as they would the day it is
-     tagged; commit. When it would release nothing, a line says so and the
+     tagged; add each package the repository does not have yet
+     (.vendored/install <source>:<package>); commit. When it would release nothing, a line says so and the
      step is not run. A stand-in that cannot be built fails the baseline.
-  4. to the commit under test: install the three packages at the commit
+  4. to the commit under test: install the four packages at the commit
      under test ($CICD_HEAD, else HEAD of the caller) with
-     VENDORED_OVERRIDES, which git-vendored reads itself; commit
+     VENDORED_OVERRIDES, which git-vendored reads itself, adding one that
+     is still missing; commit
 
 The caller, the current directory, must be a checkout of the packages'
 source.
@@ -207,10 +261,6 @@ a caller that is not a checkout of the packages' source.
 """
 
 
-class UsageError(Exception):
-    """A wrong command line, baselines file or caller (exit 2)."""
-
-
 class StepFailed(Exception):
     """A step of one baseline failed, or could not be checked."""
 
@@ -228,40 +278,36 @@ class StepFailed(Exception):
 # ── Output ──────────────────────────────────────────────────────────────────
 
 def secrets_of(environ):
-    """The token values in environ, longest first, to remove from output."""
-    values = {environ[name] for name in TOKEN_NAMES if environ.get(name)}
-    return sorted(values, key=len, reverse=True)
+    """The forms of the token values in environ, to remove from output: the
+    packages' source is on github.com, which takes any token as the password
+    of x-access-token."""
+    return common.token_forms(
+        [environ.get(name) for name in TOKEN_NAMES],
+        [lambda token: f"x-access-token:{token}"])
+
+
+def hide(text):
+    """`text` without a token of this process."""
+    return common.redact(text, secrets_of(os.environ))
 
 
 class Printer:
-    """Prints lines with every token value replaced by ***."""
+    """Prints lines without a token (`secrets`: secrets_of)."""
 
     def __init__(self, secrets, stream=None):
         self.secrets = secrets
         self.stream = stream or sys.stdout
 
-    def redact(self, text):
-        for value in self.secrets:
-            text = text.replace(value, "***")
-        return text
-
     def line(self, text=""):
-        print(self.redact(text), file=self.stream, flush=True)
+        print(common.redact(text, self.secrets), file=self.stream, flush=True)
 
 
 # ── Baselines ───────────────────────────────────────────────────────────────
 
-VERSION_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
-
-
-def parse_version(text):
+def read_v(text):
     """(X, Y, Z) of 'X.Y.Z' or 'vX.Y.Z', else None."""
-    match = VERSION_RE.match(text.strip()) if isinstance(text, str) else None
-    return tuple(int(part) for part in match.groups()) if match else None
-
-
-def format_version(version):
-    return ".".join(str(part) for part in version)
+    return common.parse_version(text.strip().removeprefix("v")) \
+        if isinstance(text, str) else None
 
 
 def default_baselines_path():
@@ -273,9 +319,9 @@ def load_baselines(path):
     """Read a baselines file: ({tool: source}, {baseline: {tool: version}},
     {tool: package}).
 
-    A version is 'latest' (the newest release) or 'previous' (the release
-    before the newest), resolved at run time. Every baseline names
-    git-vendored, git-semver and git-cicd, and every tool it names has a
+    A version is 'latest' (the newest release), 'previous' (the release
+    before the newest), both resolved at run time, or 'none' (not installed;
+    never git-vendored). Every baseline names all of TOOLS, and every tool it names has a
     source and the package it is released as.
     """
     try:
@@ -299,8 +345,7 @@ def load_baselines(path):
                 entry.get("source"), str) or not entry["source"].strip():
             errors.append(f"tools: {tool}: expected {{\"source\": <git URL>, "
                           "\"package\": <name>}")
-        elif not isinstance(entry.get(PACKAGE), str) \
-                or not PACKAGE_RE.match(entry[PACKAGE]):
+        elif not common.is_name(entry.get(PACKAGE)):
             errors.append(f"tools: {tool}: {PACKAGE}: expected a package name "
                           "(one path segment: letters, digits, . _ -)")
         else:
@@ -324,7 +369,11 @@ def load_baselines(path):
                               "under tools")
             elif version not in REQUESTS:
                 errors.append(f"baselines: {name}: {tool}: version "
-                              f"{version!r} is neither latest nor previous")
+                              f"{version!r} is neither latest, previous "
+                              "nor none")
+            elif version == NONE and tool == TOOLS[0]:
+                errors.append(f"baselines: {name}: {tool} installs the other "
+                              "packages: it cannot be none")
         baselines[name] = dict(versions)
     if errors:
         raise UsageError(f"baselines file {path}:\n  " + "\n  ".join(errors))
@@ -416,7 +465,7 @@ def run_git(args, cwd, env=None):
 
 def caller_origin(caller, sources, env):
     """The caller's origin, as it may be printed. UsageError when it is not
-    the source of the three packages."""
+    the source of the packages."""
     code, out = run_git(["remote", "get-url", "origin"], caller, env)
     origin = out.strip().splitlines()[0] if code == 0 and out.strip() else None
     if origin is None or any(normalize_url(source) != normalize_url(origin)
@@ -495,9 +544,9 @@ def tag_version(name, package=None):
     <package>/vX.Y.Z for a package; None for a tag of another series."""
     if package:
         prefix = f"{package}/v"
-        return parse_version(name[len(prefix):]) \
+        return read_v(name[len(prefix):]) \
             if name.startswith(prefix) else None
-    return parse_version(name)
+    return read_v(name)
 
 
 class Tags:
@@ -626,7 +675,10 @@ class Baseline:
 
     def __init__(self, name, requests, ctx):
         self.name = name
-        self.requests = requests
+        self.requests = {tool: request for tool, request in requests.items()
+                         if request != NONE}
+        # The packages the repository has, or is about to: add() adds one.
+        self.has = [tool for tool in TOOLS if tool in self.requests]
         self.ctx = ctx
         self.out = ctx.out
         # Where a step's expected versions come from: the sources, or in
@@ -699,7 +751,7 @@ class Baseline:
     def installed_version(self, tool):
         """The installed X.Y.Z, or None."""
         text = self.manifest(tool, "version")
-        return parse_version(text) if text else None
+        return read_v(text) if text else None
 
     def target(self, tool):
         """What .vendored/install is given to add a tool."""
@@ -750,8 +802,12 @@ class Baseline:
                          f"skipping {', '.join(skipped)}, ruled out by a "
                          f"label in {LABELS_FILE}")
         described = ", ".join(f"{tool} {format_version(versions[tool][0])}"
-                              for tool in TOOLS)
+                              for tool in self.has)
         self.say(f"install {described}")
+        for tool in TOOLS:
+            if tool not in self.has:
+                self.say(f"note: the baseline starts without {tool}, which a "
+                         "later step adds")
         self.repo.mkdir()
         self.git("init", "--quiet", "--initial-branch=main")
         self.git("config", "commit.gpgsign", "false")
@@ -762,9 +818,8 @@ class Baseline:
         source = self.ctx.sources["git-vendored"]
         package = self.ctx.packages["git-vendored"]
         checkout = self.home / "git-vendored-bootstrap"
-        script = f"{package}/install.sh"
         self.say(f"bootstrap git-vendored {format_version(version)} "
-                 f"(clone {tag}, run its {script} with VENDOR_CHECKOUT)")
+                 f"(clone {tag}, run its installer)")
         clone = ["git", "-c", "advice.detachedHead=false", "clone", "--quiet",
                  "--depth", "1", "--branch", tag, source, str(checkout)]
         code, output = self.run("git-vendored", clone, cwd=self.home,
@@ -773,14 +828,14 @@ class Baseline:
             raise StepFailed(self.step, "git-vendored",
                              f"{source} could not be read", clone, output,
                              unchecked=True)
-        env = {"VENDOR_CHECKOUT": str(checkout), "VENDOR_PACKAGE": package,
-               "VENDOR_REF": tag}
-        self.run("git-vendored",
-                 ["bash", str(checkout / script), format_version(version)],
-                 what="the bootstrap failed", env=env)
+        # As the README of that release says.
+        command = self.python(str(checkout / package / "templates/install")) \
+            + [self.target("git-vendored"), "--version",
+               format_version(version)]
+        self.run("git-vendored", command, what="the bootstrap failed")
         shutil.rmtree(checkout, ignore_errors=True)
 
-        for tool in TOOLS[1:]:
+        for tool in self.has[1:]:
             version = format_version(versions[tool][0])
             self.say(f"install {tool} {version} with .vendored/install")
             self.install([self.target(tool), "--version", version],
@@ -790,26 +845,24 @@ class Baseline:
 
     def write_configs(self):
         """A git-cicd config with a job of each trigger kind and the jobs
-        the packages ship, and a git-semver config with bump_on
-        pull_request."""
+        the packages ship, and a git-semver config."""
         script = self.repo / JOB_SCRIPT
         script.parent.mkdir(parents=True, exist_ok=True)
         script.write_text(f"#!/bin/sh\n# a job of {PROG}'s scratch git-cicd "
                           "config\nexit 0\n")
         script.chmod(0o755)
         triggers = ", ".join(job["on"][0] for job in GIT_CICD_JOBS.values())
-        shipped = "".join(f", including {', '.join(jobs)} of {path}"
-                          for path, jobs in SHIPPED_JOBS.items())
+        include = [jobs_of(tool) for tool in self.has]
+        shipped = "".join(f", including {', '.join(line['jobs'])} of "
+                          f"{line['path']}" for line in include)
         self.say(f"write a git-cicd config with a job on {triggers}"
                  f"{shipped}, and generate its workflows")
-        self.extend_config("git-cicd", jobs=GIT_CICD_JOBS, include=[
-            {"path": path, "jobs": jobs}
-            for path, jobs in SHIPPED_JOBS.items()])
+        self.extend_config("git-cicd", jobs=GIT_CICD_JOBS, include=include)
         self.run("git-cicd", self.python(self.tool_path("git-cicd"))
                  + ["generate"], what="git-cicd generate failed")
-        self.say("write a git-semver config with bump_on pull_request")
+        self.say("write a git-semver config")
         self.extend_config("git-semver", version_file="VERSION",
-                           files=["src/**"], bump_on="pull_request")
+                           files=["src/**"])
         (self.repo / "VERSION").write_text("0.1.0\n")
 
     def extend_config(self, tool, **fields):
@@ -819,6 +872,28 @@ class Baseline:
         config.update(fields)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(config, indent=2) + "\n")
+
+    def add_missing(self, env):
+        """Add each package the repository does not have, as `update-vendored`
+        adds a new vendor, and take the jobs it ships. The install commits."""
+        commits = []
+        for tool in TOOLS:
+            if tool in self.has:
+                continue
+            self.say(f"add {tool}, which the repository does not have, with "
+                     ".vendored/install, and take its jobs")
+            base = self.head()
+            self.install([self.target(tool)], what=f"adding {tool} failed",
+                         env=env)
+            commits.append((base, self.commit(f"{PROG}: add {tool}")))
+            self.has.append(tool)
+            path = self.repo / ".vendored/configs/git-cicd.json"
+            include = json_object(path.read_text())["include"]
+            self.extend_config("git-cicd", include=[*include, jobs_of(tool)])
+            self.run("git-cicd", self.python(self.tool_path("git-cicd"))
+                     + ["generate"], what="git-cicd generate failed")
+            self.commit(f"{PROG}: take the jobs of {tool}")
+        return commits
 
     def to_releases(self):
         """Step 2: .vendored/install all with no override, as the update job
@@ -863,6 +938,7 @@ class Baseline:
             commits = [(base, sha)] if sha else []
             maker = self.maker()
             self.hold_workflows(commits, maker)
+            commits += self.add_missing(env)
             self.prove(commits, chooser=chooser, maker=maker, env=env)
         finally:
             self.tags = self.ctx.tags
@@ -874,15 +950,10 @@ class Baseline:
         url.<url>.insteadOf, through GIT_CONFIG_COUNT after any
         configuration the environment already gives."""
         keys = self.source_keys(registry_repo=True)
-        try:
-            first = int(self.env.get("GIT_CONFIG_COUNT", "0"))
-        except ValueError:
-            first = 0
-        env = {"GIT_CONFIG_COUNT": str(first + len(keys))}
-        for index, key in enumerate(sorted(keys), start=first):
-            env[f"GIT_CONFIG_KEY_{index}"] = f"url.{url}.insteadOf"
-            env[f"GIT_CONFIG_VALUE_{index}"] = key
-        return env
+        count = self.env.get("GIT_CONFIG_COUNT", "0")
+        return common.git_config_env(
+            {"GIT_CONFIG_COUNT": count},
+            [(f"url.{url}.insteadOf", key) for key in sorted(keys)])
 
     def source_keys(self, registry_repo=False):
         """Every spelling of the caller's source: as given, as git-vendored
@@ -937,7 +1008,7 @@ class Baseline:
         return f"{vendor} {old} → {new} ({path})"
 
     def to_commit_under_test(self):
-        """Step 4: the three packages at the commit under test, installed
+        """Step 4: the four packages at the commit under test, installed
         through VENDORED_OVERRIDES naming their source, which git-vendored
         reads itself; then the proofs. With --local the source is the local
         copy of the caller (git's url.<copy>.insteadOf in the environment of
@@ -965,7 +1036,7 @@ class Baseline:
         base = self.head()
         output = self.install(["all"], what=".vendored/install all with the "
                               "override failed", env=env)
-        silent = [tool for tool in TOOLS
+        silent = [tool for tool in self.has
                   if f"{tool}: installing override" not in output]
         if silent:
             raise StepFailed(self.step, "git-vendored",
@@ -978,6 +1049,7 @@ class Baseline:
         commits = [(base, sha)] if sha else []
         # git-vendored at the commit under test makes this update itself.
         self.hold_workflows(commits, maker=None)
+        commits += self.add_missing(env)
         self.prove(commits, env=env, at_commit=True)
 
     def registry_repo(self, tool):
@@ -1027,12 +1099,12 @@ class Baseline:
                  f"by {installer_name(maker)}")
         expected = []
         behind = []
-        for tool in TOOLS:
+        for tool in self.has:
             want = self.expected(tool)
             have = self.manifest(tool, "version") or ""
             expected.append(f"{tool} {format_version(want)} "
                             f"({self.ctx.packages[tool]}/)")
-            if parse_version(have) != want:
+            if read_v(have) != want:
                 behind.append((tool, f"{tool} is at {have or 'no version'}, "
                                f"not the expected {format_version(want)}",
                                f"{tool}.version", have))
@@ -1201,12 +1273,6 @@ def semver_components(config):
     return components
 
 
-def format_tag(version, subdir=None):
-    """git-semver's tag of a version: vX.Y.Z at the root, <subdir>/vX.Y.Z
-    for a subdirectory."""
-    return f"{subdir}/v{version}" if subdir else f"v{version}"
-
-
 class Release:
     """The release the commit under test would become, standing in for it:
     a local bare copy of the caller's source (every tag, and the commit
@@ -1260,13 +1326,13 @@ class Release:
                     if tag_version(name, subdir)}
             newest = max(tags) if tags else None
             tag = format_tag(version, subdir)
-            if newest is None or parse_version(version) > newest:
+            if newest is None or read_v(version) > newest:
                 self.tags.append(tag)
                 self.components.append(
                     f"{path} {version}, newest tag "
                     + (tags[newest] if newest else "none")
                     + f": would release {tag}")
-            elif parse_version(version) == newest:
+            elif read_v(version) == newest:
                 self.components.append(f"{path} {version} is the newest tag "
                                        f"{tags[newest]}")
             else:
@@ -1507,4 +1573,5 @@ def result_line(name, failure):
 
 
 if __name__ == "__main__":
+    common.hide_output(hide)
     sys.exit(main())

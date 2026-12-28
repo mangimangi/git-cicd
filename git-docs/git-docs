@@ -1,0 +1,1754 @@
+#!/usr/bin/env python3
+"""git-docs - the documentation site of the packages in a repository.
+
+The config names, package by package, what the site shows: the schemas of its
+config files, the commands that write its reference and its hand-written
+documents. git-docs renders JSON Schema and Markdown, runs those commands, lays
+the result out and pushes it to a branch. It knows no other format: whoever
+owns one ships a command that writes it as Markdown. Its settings are
+.vendored/configs/git-docs.json.
+
+Python 3 standard library, the git CLI and the Python package markdown.
+
+Subcommands:
+  build         write the site to a directory
+  publish       build the site and push it to a branch of origin
+  check-config  check a config against its JSON Schema
+  docs          write git-docs's own reference, as Markdown
+"""
+
+import argparse
+import html
+import json
+import os
+import posixpath
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import types
+
+
+# ── Shared helpers ──────────────────────────────────────────────────────────
+#
+# What this tool does as others of its repository do is in shared/common.py
+# there, and the names below are all it takes from it. An install puts its copy
+# beside this file. The loader is the same lines in each tool: a test beside
+# shared/common.py compares them.
+
+def load_common(copy, source):
+    """The shared helpers as a module, read once from their text, so that no
+    bytecode is written and `sys.path` stays as it is. Both paths are from
+    this file's directory: `copy` is what an install puts there, `source` the
+    file in the repository's source, which is not looked for from an install.
+    Without them nothing works: one line says so, and the exit code is 2, the
+    one no tool answers a question with (1 is a finding, or a "no")."""
+    here = os.path.dirname(os.path.realpath(__file__))
+    path = os.path.join(here, copy)
+    if not os.path.exists(path) and ".vendored" not in here.split(os.sep):
+        path = os.path.normpath(os.path.join(here, source))
+    module = types.ModuleType("common")
+    module.__file__ = path
+    try:
+        with open(path, encoding="utf-8") as f:
+            exec(compile(f.read(), path, "exec"), module.__dict__)
+    except (OSError, SyntaxError) as e:
+        print(f"error: {os.path.basename(__file__)} cannot read its shared "
+              f"helpers: {e}", file=sys.stderr)
+        sys.exit(2)
+    return module
+
+
+common = load_common("common.py", "../shared/common.py")
+ConfigError = common.ConfigError
+UsageError = common.UsageError
+git = common.git
+repo_root = common.repo_root
+norm = common.norm
+is_str_list = common.is_str_list
+check_relpath = common.check_relpath
+git_out = common.git_out
+shown_url = common.shown_url
+git_config_env = common.git_config_env
+token_git_env = common.token_git_env
+token_forms = common.token_forms
+redact = common.redact
+json_type = common.json_type
+HelpFormatter = common.HelpFormatter
+command_helps = common.command_helps
+help_epilog = common.help_epilog
+
+CONFIG_PATH = ".vendored/configs/git-docs.json"
+FONT_DIR = os.path.join("templates", "fonts")
+DEFAULT_DOCS_OUT = "_site"
+DEFAULT_DOCS_BRANCH = "gh-pages"  # a config default, fixed for good
+# The token `publish` pushes with, and the branch a git-cicd job runs on:
+# git-cicd's variables, which it gives a job's step. From a shell, set the
+# first.
+START_TOKEN_ENV = "CICD_WRITE_TOKEN"
+# Documented too, and in the environment of a job that declares it: git-docs
+# only keeps it out of what it prints.
+READ_TOKEN_ENV = "CICD_READ_TOKEN"
+TARGET_ENV = "CICD_TARGET_BRANCH"
+
+
+# ── Adapters: the host ──────────────────────────────────────────────────────
+#
+# The host is where the repository lives and what serves the branch as pages.
+# All that is particular to one is in its adapter, a file of hosts/ beside
+# common.py, by the host's name in a repository's address. This file names
+# none, and calls only the functions below; what each is given and returns is
+# in its docstring there.
+
+HOST_NEEDS = ("credentials", "tokens", "branch_files")
+HOSTS = common.Adapters("host", HOST_NEEDS, lambda text: hide(text))
+
+
+# ── Config ──────────────────────────────────────────────────────────────────
+
+def _check_file(root, path, where):
+    """Errors for a file the site is made from: a repository path, relative,
+    without `..` segments, to a regular file."""
+    errors = check_relpath(path, where)
+    if not errors and not os.path.isfile(os.path.join(root, path)):
+        errors = [f"{where}: {path} is not a file in the repository"]
+    return errors
+
+
+def program_of(root, word):
+    """The program a command's first word names: with a slash, that file of the
+    repository; without one, the command of that name on the path. None when
+    there is no such command."""
+    if "/" in word:
+        return os.path.join(root, word)
+    found = shutil.which(word)
+    return os.path.abspath(found) if found else None
+
+
+def _check_command(root, command, where):
+    """Errors of the program of a command, which is run without a shell."""
+    word = command[0]
+    if "/" not in word:
+        return [] if program_of(root, word) else [
+            f"{where}: {word} is not a command on the path (a file of the "
+            "repository is named with a slash: ./name)"]
+    errors = _check_file(root, word, where)
+    if not errors and not os.access(program_of(root, word), os.X_OK):
+        errors = [f"{where}: {word} is not executable (chmod +x it)"]
+    return errors
+
+
+def _is_branch_name(value):
+    """True for a text git takes as a branch's name."""
+    if not value.isprintable() or value.startswith("-") or value == "HEAD":
+        return False
+    return git("check-ref-format", f"refs/heads/{value}").returncode == 0
+
+
+def _check_package(root, package, where):
+    """Errors of what one of packages names: files that are there, each once
+    however its path is written, and programs that can be run."""
+    errors = _check_file(root, package["version_file"], f"{where}.version_file"
+                         ) if "version_file" in package else []
+    for key in ("schemas", "documents"):
+        paths = package.get(key, [])
+        for i, path in enumerate(paths):
+            errors += _check_file(root, path, f"{where}.{key}[{i}]")
+            if norm(path) in map(norm, paths[:i]):
+                errors.append(f"{where}.{key}[{i}]: {path} is named twice")
+    for i, command in enumerate(package.get("commands", [])):
+        errors += _check_command(root, command, f"{where}.commands[{i}]")
+    return errors
+
+
+def _validate_docs(root, docs):
+    """(errors, normalized) for the config: what its schema does not allow,
+    else what no schema can say, of the repository, git and the adapters."""
+    errors = common.schema_findings(
+        docs, common.own_schema(__file__), "config", hide)
+    if errors:
+        return errors, None
+    names = [package["name"] for package in docs["packages"]]
+    for i, package in enumerate(docs["packages"]):
+        where = f"config: packages[{i}]"
+        errors += _check_package(root, package, where)
+        if names[i] in names[:i]:
+            errors.append(f"{where}: another package is named {names[i]}")
+    out = docs.get("out", DEFAULT_DOCS_OUT)
+    out_errors = check_relpath(out, "config: out")
+    if not out_errors and norm(out) == ".":
+        out_errors = ["config: out cannot be the repository's root"]
+    errors += out_errors
+    branch = docs.get("branch", DEFAULT_DOCS_BRANCH)
+    if not _is_branch_name(branch):
+        errors.append("config: branch must be a branch name git takes")
+    if "host" in docs and docs["host"] not in HOSTS.names():
+        errors.append(f"config: {HOSTS.no_such(docs['host'])}")
+    if errors:
+        return errors, None
+    return [], {"title": docs["title"], "intro": docs.get("intro"),
+                "flow": docs.get("flow", []),
+                "packages": [{"version_file": None, "schemas": [],
+                              "commands": [], "documents": [], **package}
+                             for package in docs["packages"]],
+                "out": out, "branch": branch, "host": docs.get("host")}
+
+
+def load_config(root, path=None):
+    """Read and validate the config. Raise ConfigError on any problem."""
+    path = path or os.path.join(root, CONFIG_PATH)
+    errors, docs = _validate_docs(root, common.read_config(path))
+    if errors:
+        raise ConfigError(errors)
+    return docs
+
+
+# ── git and the token ───────────────────────────────────────────────────────
+
+# A URL the token is offered to: never one that would carry it in the clear.
+TOKEN_SCHEMES = ("https://",)
+
+
+def hide(text):
+    """`text` without any token of this process, for what is printed or
+    raised of git's output, an address or a config."""
+    tokens = [os.environ.get(START_TOKEN_ENV), os.environ.get(READ_TOKEN_ENV)]
+    hosts = HOSTS.usable()
+    for host in hosts:
+        tokens += host["tokens"]()
+    return redact(text, token_forms(
+        tokens, [host["credentials"] for host in hosts]))
+
+
+# ── Build ───────────────────────────────────────────────────────────────────
+#
+# `build` writes a static site from what the config names: a front page, one
+# page per package, one per hand-written document and one per Markdown file a
+# package's commands write. The pages load nothing from another host. The same
+# inputs give the same bytes. Markdown is rendered with the Python package
+# markdown, imported only here.
+
+DOCS_MARKDOWN_MISSING = ("git-docs build: needs the Python package "
+                         "markdown (pip install markdown)")
+# Written into the output directory: a non-empty directory without it is
+# not a site this command wrote, and is not emptied.
+DOCS_MARKER = ".git-docs"
+DOCS_MARKER_TEXT = "a site written by git-docs build\n"
+GENERATED_RE = re.compile(r"[a-z0-9][a-z0-9-]*\.md")
+
+
+def _read_json(path, where):
+    """(data, errors) of a JSON file."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f), []
+    except OSError as e:
+        return None, [f"{where}: cannot read it: {e.strerror}"]
+    except ValueError as e:
+        return None, [f"{where}: not valid JSON: {e}"]
+
+
+DEFS = common.SCHEMA_DEFS.removeprefix("#")    # as a pointer
+
+
+def _is_requirement(branches):
+    """Whether the branches of an anyOf or oneOf only name required keys."""
+    return all(isinstance(b, dict) and set(b) == {"required"}
+               and is_str_list(b["required"]) for b in branches)
+
+
+def _branches(node):
+    """[(word, i, branch)]: the forms a schema's value may take."""
+    return [(word, i, branch) for word in ("oneOf", "anyOf")
+            if word in node and not _is_requirement(node[word])
+            for i, branch in enumerate(node[word])]
+
+
+def _is_object(node):
+    """Whether a schema has a section of its own: an object with keys of its
+    own, or one that takes one of several forms."""
+    return "properties" in node or (node.get("type") == "object"
+                                    and _branches(node) != [])
+
+
+def check_schema(schema, where):
+    """The errors of a schema the site cannot show whole, and check-config not
+    check: a word that is not of SCHEMA_WORDS, so that nothing a schema says is
+    left out unseen, a value of the wrong shape, a $ref to no definition, a
+    required key no property describes. $schema, $id and the title of the whole
+    name the schema itself: the page has the file's name."""
+    if not (isinstance(schema, dict) and "$schema" in schema):
+        return [f"{where}: not a JSON Schema (it has no \"$schema\")"]
+    errors = []
+    defs = schema.get("$defs")
+    defs = defs if isinstance(defs, dict) else {}
+
+    def check(node, at, titled=False):
+        said = f"{where}: {at or 'the top level'}"
+        if not isinstance(node, dict):
+            errors.append(f"{said}: a schema must be an object")
+            return
+        words = common.SCHEMA_WORDS if at else {
+            **common.SCHEMA_WORDS, **common.SCHEMA_ROOT_WORDS}
+        for word, value in node.items():
+            if word not in words:
+                errors.append(f"{said}: git-docs does not know {word}, so "
+                              "it would be neither shown nor checked")
+            elif not words[word](value):
+                errors.append(f"{said}: {word} is not valid: {_json(value)}")
+            elif word in ("$defs", "properties"):
+                for key, spec in value.items():
+                    check(spec, f"{at}/{word}/{key}", word == "$defs")
+            elif word in ("oneOf", "anyOf"):
+                for i, spec in enumerate(value):
+                    if _is_requirement(value):
+                        named(spec["required"], node, said)
+                    else:
+                        check(spec, f"{at}/{word}/{i}")
+            elif word in ("items", "propertyNames") or (
+                    word == "additionalProperties"
+                    and not isinstance(value, bool)):
+                check(value, f"{at}/{word}")
+            elif word == "$ref" and value not in [
+                    common.SCHEMA_DEFS + d for d in defs]:
+                errors.append(f"{said}: $ref {value} is no definition of the "
+                              "schema (#/$defs/<name>)")
+            elif word == "required":
+                named(value, node, said)
+            elif word == "title" and at and not titled:
+                errors.append(f"{said}: a title is shown only for a "
+                              "definition")
+
+    def named(keys, node, said):
+        errors.extend(f"{said}: required names {key}, which properties does "
+                      "not describe" for key in keys
+                      if key not in (node.get("properties") or {}))
+
+    check(schema, "")
+    return errors
+
+
+def _json(value):
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _value(value):
+    """A value as the site shows it: a string as it is, anything else (and an
+    empty string) as JSON."""
+    return "<code>" + _e(value if isinstance(value, str) and value
+                         else _json(value)) + "</code>"
+
+
+def _limits(node):
+    """What a schema says of a value beyond its type, as HTML phrases; what
+    it says of each item, name or value it holds among them."""
+    said = []
+    if "pattern" in node:
+        said.append(f"matches <code>{_e(node['pattern'])}</code>")
+    said += [common.limit_text(word, node[word])
+             for word in common.SCHEMA_LIMITS if word in node]
+    if "minimum" in node:
+        said.append(f"at least {_json(node['minimum'])}")
+    if "maximum" in node:
+        said.append(f"at most {_json(node['maximum'])}")
+    if node.get("uniqueItems"):
+        said.append("no two the same")
+    for word, each in (("items", "each item"), ("propertyNames", "each name"),
+                       ("additionalProperties", "each value")):
+        inner = node.get(word)
+        if isinstance(inner, dict) and not _is_object(inner) and not (
+                word == "additionalProperties" and "properties" in node):
+            said += [f"{each}: {text}" for text in
+                     ([_e(inner["description"].rstrip("."))]
+                      if "description" in inner else [])
+                     + _limits(inner) + _shown(inner)]
+    return said
+
+
+def _shown(node):
+    """A schema's default and examples, as phrases."""
+    said = [f"default {_value(node['default'])}"] if "default" in node else []
+    if "examples" in node:
+        said.append("for example "
+                    + ", ".join(map(_value, node["examples"])))
+    return said
+
+
+def _sentence(phrases):
+    """Phrases of HTML that start with a letter, as one sentence."""
+    text = "; ".join(phrases)
+    return text[:1].upper() + text[1:] + ("." if text else "")
+
+
+class SchemaReference:
+    """A checked schema as sections: one for the file, one for each object in
+    it and one for each definition, linked where they are used. `ids` maps the
+    JSON pointer of each section and field to its id on the page, which starts
+    with `prefix`."""
+
+    def __init__(self, schema, prefix):
+        self.schema = schema
+        self.ids = {"": prefix}
+        self.sections = []  # (pointer, title, node)
+        self.count = 0      # the fields, of every object
+        waiting = [("", "", schema)]
+        while waiting:
+            pointer, title, node = waiting.pop(0)
+            if pointer in [s[0] for s in self.sections]:
+                continue
+            self.sections.append((pointer, title, node))
+            self._name(pointer, "", pointer.removeprefix(DEFS)
+                       if pointer.startswith(DEFS) else title)
+            for key in node.get("properties", {}):
+                self.count += 1
+                self._name(f"{pointer}/properties/{key}", pointer, key)
+            waiting += self._inside(pointer, title, node)
+        # the file, the objects, then the values their fields hold
+        self.sections.sort(key=lambda s: (s[0] != "", not _is_object(s[2])))
+
+    def _name(self, pointer, parent, word):
+        """Give a pointer an id no other has: `.` is in no section's id of
+        the page."""
+        if pointer in self.ids:
+            return
+        base = f"{self.ids[parent]}." + re.sub(r"[^A-Za-z0-9._-]+", "-", word)
+        name, n = base, 1
+        while name in self.ids.values():
+            n += 1
+            name = f"{base}-{n}"
+        self.ids[pointer] = name
+
+    def _definition(self, node):
+        """(pointer, name, definition) of a schema's $ref."""
+        name = node["$ref"].removeprefix(common.SCHEMA_DEFS)
+        spec = self.schema["$defs"][name]
+        return DEFS + name, name if spec.get("title") == name \
+            else name.replace("_", " "), spec
+
+    def _inside(self, pointer, title, node):
+        """The sections a schema refers to or holds, not those in them."""
+        found = []
+        if "$ref" in node:
+            target, name, spec = self._definition(node)
+            found.append((target, spec.get("title", name), spec))
+        inner = [(f"{pointer}/properties/{key}",
+                  f"{title}: {key}" if title else key, spec)
+                 for key, spec in node.get("properties", {}).items()]
+        inner += [(f"{pointer}/{word}", title, node[word]) for word in (
+            "propertyNames", "items", "additionalProperties")
+            if isinstance(node.get(word), dict)]
+        inner += [(f"{pointer}/{word}/{i}", title, spec)
+                  for word, i, spec in _branches(node)]
+        for item in inner:
+            found += [item] if _is_object(item[2]) else self._inside(*item)
+        return found
+
+    def _link(self, pointer, text):
+        return f"<a href=\"#{self.ids[pointer]}\">{_e(text)}</a>"
+
+    def _type(self, pointer, node):
+        """A schema's type as HTML, each section it names linked."""
+        if "$ref" in node:
+            return self._link(*self._definition(node)[:2])
+        kinds = node.get("type") or (
+            "array" if "items" in node else "object"
+            if _is_object(node) or "additionalProperties" in node else [])
+        kinds = [kinds] if isinstance(kinds, str) else kinds
+        if _is_object(node):
+            return self._link(pointer, " or ".join(kinds))
+        if "const" in node:
+            return f"<code>{_e(_json(node['const']))}</code>"
+        if "enum" in node:
+            kinds = map(json_type, node["enum"])
+        elif not kinds:
+            forms = _branches(node)
+            only_values = all("const" in spec for _, _, spec in forms)
+            kinds = [json_type(spec["const"]) if only_values
+                     else self._type(f"{pointer}/{word}/{i}", spec)
+                     for word, i, spec in forms] or ["any value"]
+        out = []
+        for kind in dict.fromkeys(kinds):
+            held = node.get("additionalProperties")
+            if kind == "array" and "items" in node:
+                kind += " of " + self._type(f"{pointer}/items", node["items"])
+            elif kind == "object" and isinstance(held, dict):
+                names = node.get("propertyNames", {})
+                kind += (": " + (self._type("", names) if "$ref" in names
+                                 else "name") + " → " + self._type(
+                                     f"{pointer}/additionalProperties", held))
+            out.append(kind)
+        return " or ".join(out)
+
+    def _choices(self, pointer, node):
+        """The values and forms a schema allows, and those of what it holds:
+        (HTML, what it means as HTML) each."""
+        found = [(_value(value), "") for value in node.get("enum", [])]
+        for word, i, spec in _branches(node):
+            at = f"{pointer}/{word}/{i}"
+            text = _e(spec.get("description", self._definition(spec)[2].get(
+                "description", "") if "$ref" in spec else ""))
+            more = _sentence(_limits(spec) + _shown(spec))
+            text = " ".join(filter(None, [text, more]))
+            if "const" in spec:
+                found.append((_value(spec["const"]), text))
+            elif text:
+                found.append((self._type(at, spec), text))
+            if not _is_object(spec):
+                found += self._choices(at, spec)
+        for word in ("items", "additionalProperties"):
+            spec = node.get(word)
+            if isinstance(spec, dict) and not _is_object(spec) and not (
+                    word == "additionalProperties" and "properties" in node):
+                found += self._choices(f"{pointer}/{word}", spec)
+        return found
+
+    def _meaning(self, pointer, node):
+        """What a schema means: its description (else its definition's), its
+        limits, its examples and the values it allows."""
+        text = node.get("description", self._definition(node)[2].get(
+            "description", "") if "$ref" in node else "")
+        lines = [_e(text), _sentence(_limits(node)), _sentence(
+            _shown({"examples": node["examples"]})
+            if "examples" in node else [])]
+        out = "".join(f"<p>{line}</p>\n" for line in lines if line)
+        choices = "".join(
+            f"<li>{head}{': ' + said if said else ''}</li>\n"
+            for head, said in self._choices(pointer, node))
+        return out + (f"<ul class=\"values\">\n{choices}</ul>\n"
+                      if choices else "")
+
+    def _default(self, node):
+        """The default a schema states, else its definition's."""
+        for spec in [node] + ([self._definition(node)[2]]
+                              if "$ref" in node else []):
+            if "default" in spec:
+                return _value(spec["default"])
+        return ""
+
+    def _table(self, pointer, node):
+        """An object's fields, a row each."""
+        rows = [(key, f"{pointer}/properties/{key}", spec)
+                for key, spec in node.get("properties", {}).items()]
+        if "properties" in node and isinstance(
+                node.get("additionalProperties"), dict):
+            rows.append(("<any other key>", f"{pointer}/additionalProperties",
+                         node["additionalProperties"]))
+        sections = [s[0] for s in self.sections]
+        body = ""
+        for key, at, spec in rows:
+            # an object's own section has the id
+            anchor = f" id=\"{self.ids[at]}\"" \
+                if at in self.ids and at not in sections else ""
+            default = "required" if key in node.get("required", []) \
+                else self._default(spec)
+            meaning = self._meaning(at, spec) if at not in sections \
+                else f"<p>{_e(spec.get('description', ''))}</p>\n"
+            body += (f"<tr{anchor}><td><code class=\"name\">{_e(key)}</code>"
+                     f"</td><td>{self._type(at, spec)}</td><td>{default}</td>"
+                     f"<td>{meaning}</td></tr>\n")
+        return ("<table class=\"fields\">\n<thead><tr><td>Field</td>"
+                "<td>Type</td><td>Default</td><td>Meaning</td></tr></thead>\n"
+                f"<tbody>\n{body}</tbody>\n</table>\n") if body else ""
+
+    @staticmethod
+    def _notes(node):
+        """What an object says of its keys together."""
+        notes = [f"{how} of these is required: "
+                 + ", ".join(" and ".join(b["required"]) for b in node[word])
+                 + "." for word, how in (("anyOf", "At least one"),
+                                         ("oneOf", "Exactly one"))
+                 if word in node and _is_requirement(node[word])]
+        others = node.get("additionalProperties", True)
+        if others is False:
+            notes.append("Any other key is refused.")
+        elif others is True and _is_object(node) and not _branches(node):
+            notes.append("Other keys are allowed.")
+        return "".join(f"<p>{_e(note)}</p>\n" for note in notes)
+
+    def html(self):
+        """The whole reference: the links to its sections, then each."""
+        links = "".join(f"<li>{self._link(pointer, title)}</li>\n"
+                        for pointer, title, _ in self.sections if pointer)
+        out = f"<ul class=\"parts\">\n{links}</ul>\n" if links else ""
+        for pointer, title, node in self.sections:
+            if pointer:
+                out += f"<h3 id=\"{self.ids[pointer]}\">{_e(title)}</h3>\n"
+            out += self._meaning(pointer, node)
+            if not _is_object(node):
+                out += f"<p>Type: {self._type(pointer, node)}.</p>\n"
+            if "default" in node:
+                out += f"<p>Default: {_value(node['default'])}.</p>\n"
+            out += self._notes(node) + self._table(pointer, node)
+        return out
+
+
+def read_schema(schema, where, prefix):
+    """(SchemaReference or None, errors) of a parsed schema."""
+    errors = check_schema(schema, where)
+    if errors:
+        return None, errors
+    reference = SchemaReference(schema, prefix)
+    return reference, [
+        f"{where}: {DEFS}{name}: nothing refers to it, so the site would not "
+        "show it" for name in schema.get("$defs", {})
+        if DEFS + name not in reference.ids]
+
+
+class DocsSite:
+    """The pages of one site, by output path. Links are written relative to
+    the page that holds them, so the site opens from disk."""
+
+    def __init__(self, title, markdown, package_names=()):
+        self.title = title
+        self.markdown = markdown
+        self.package_names = list(package_names)
+        self.versions = {}  # package name -> its version, when it has one
+        self.pages = {}
+        # The source of each rendered Markdown document (a repository path,
+        # or the file a command wrote, under GENERATED and its package) -> its
+        # output path, so a link from one to another reaches its page.
+        self.md_pages = {}
+        # The source of each schema a page shows -> (the page, the id of each
+        # JSON pointer in it), so a document's link to a schema, or to a part
+        # of it (config.schema#/$defs/job), reaches the reference.
+        self.schemas = {}
+        self.errors = []  # a line per link to a part no schema has
+
+    def link(self, here, target):
+        """`target` (an output path) as a link from the page `here`."""
+        return posixpath.relpath(target, posixpath.dirname(here) or ".")
+
+    def page(self, path, title, body, package=None):
+        """Add a page: `body` between the top bar (the site's title, a link
+        to each package, the current one marked) and the footer. `package`
+        is the package whose page it is, None for a page of the site."""
+        css = self.link(path, "style.css")
+        home = self.link(path, "index.html")
+        nav = ""
+        for name in self.package_names:
+            current = " aria-current=\"page\"" if name == package else ""
+            nav += (f"<a href=\"{self.link(path, f'{name}/index.html')}\""
+                    f"{current}>{_e(name)}</a>\n")
+        whose = f"{package} {self.versions.get(package, '')}".rstrip() \
+            if package else self.title
+        self.pages[path] = (
+            "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n"
+            "<meta charset=\"utf-8\">\n"
+            "<meta name=\"viewport\" content=\"width=device-width, "
+            "initial-scale=1\">\n"
+            f"<title>{_e(title)}</title>\n"
+            f"<link rel=\"stylesheet\" href=\"{css}\">\n"
+            "</head>\n<body>\n"
+            f"<header class=\"bar\">\n<a class=\"mark\" href=\"{home}\">"
+            f"{_title(self.title)}</a>\n<nav aria-label=\"Packages\">\n{nav}"
+            "</nav>\n</header>\n"
+            f"<div class=\"wrap\">\n<main>\n{body}</main>\n"
+            "<footer><span>Built by git-docs build"
+            f"</span><span>{_e(whose)}</span></footer>\n"
+            "</div>\n</body>\n</html>\n")
+
+    def render_markdown(self, text, here, source):
+        """HTML of Markdown `text` for the page `here`, whose source is
+        `source`: a link to another rendered source becomes a link to its
+        page, one to a schema a link to its reference; any other link (a file of the repository, another host) and
+        any image become their text, so every link of the site resolves on
+        disk and the page fetches nothing. A table's header cells are
+        written as plain cells (no column labels)."""
+        site = self
+        md_module = self.markdown
+
+        class Links(md_module.treeprocessors.Treeprocessor):
+            def run(self, root):
+                for parent in list(root.iter()):
+                    for i, el in enumerate(list(parent)):
+                        if el.tag == "a":
+                            site.relink(el, here, source)
+                        elif el.tag == "img":
+                            text = el.get("alt", "")
+                            tail = el.tail
+                            el.clear()
+                            el.tag = "span"
+                            el.text = text
+                            el.tail = tail
+                        elif el.tag == "th":
+                            el.tag = "td"
+
+        class Extension(md_module.extensions.Extension):
+            def extendMarkdown(self, md):
+                md.treeprocessors.register(Links(md), "git-docs-links", 0)
+
+        return md_module.markdown(
+            text, extensions=["fenced_code", "tables", "toc", Extension()],
+            output_format="html") + "\n"
+
+    def relink(self, el, here, source):
+        href = el.get("href", "")
+        if href.startswith("#"):
+            return
+        target, _, frag = href.partition("#")
+        if target and ":" not in target and not target.startswith("/"):
+            src = posixpath.normpath(posixpath.join(
+                posixpath.dirname(source), target))
+            page = self.md_pages.get(src)
+            # A generated document links only to another one: its relative
+            # paths are not the repository's.
+            made = posixpath.join(GENERATED, "")
+            if src in self.schemas and not source.startswith(made):
+                page, ids = self.schemas[src]
+                if frag not in ids:
+                    self.errors.append(f"{source}: the link {href} names "
+                                       "nothing in the schema")
+                el.set("href", f"{self.link(here, page)}#{ids.get(frag)}")
+                return
+            if page is not None and (src.startswith(made)
+                                     == source.startswith(made)):
+                el.set("href", self.link(here, page)
+                       + (f"#{frag}" if frag else ""))
+                return
+        el.tag = "span"
+        for key in list(el.attrib):
+            del el.attrib[key]
+
+
+GENERATED = "<generated>"
+
+
+def _e(text):
+    return html.escape(str(text))
+
+
+def _title(title):
+    """The site's title: a hyphen that ends a word (`git- tools`) is drawn
+    as a heavy bar, its character kept in the text."""
+    return re.sub(r"(?<=\w)-(?=\s|$)", "<span class=\"dash\">-</span>",
+                  _e(title))
+
+
+def _head(crumbs, title, summary="", facts=()):
+    """The head of a page: where it is (HTML of each crumb), its title, one
+    line under it and its facts as pills."""
+    out = (f"<div class=\"pkg-head\">\n<p class=\"crumb\">"
+           f"{' / '.join(crumbs)}</p>\n<h1>{_e(title)}</h1>\n")
+    if summary:
+        out += f"<p class=\"sum\">{_e(summary)}</p>\n"
+    if facts:
+        out += f"<div class=\"facts\">{render_pills(facts)}</div>\n"
+    return out + "</div>\n"
+
+
+def section_ids(titles):
+    """An id for each title: its letters and digits, the rest dashes, with a
+    number when an earlier title took it."""
+    ids = []
+    for title in titles:
+        slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-") or "s"
+        name, n = slug, 1
+        while name in ids:
+            n += 1
+            name = f"{slug}-{n}"
+        ids.append(name)
+    return ids
+
+
+def render_sections(sections):
+    """(HTML, links): the sections (title, path it comes from, count, body)
+    under each other, and the list of links to them with their counts."""
+    out, links = "", ""
+    ids = section_ids([s[0] for s in sections])
+    for name, (title, path, count, body) in zip(ids, sections):
+        source = f"<span class=\"path\">{_e(path)}</span>" if path else ""
+        out += (f"<section class=\"file\" id=\"{name}\">\n<header>"
+                f"<h2>{_e(title)}</h2>{source}</header>\n{body}</section>\n")
+        links += (f"<li><a href=\"#{name}\">{_e(title)} "
+                  f"<span>{count}</span></a></li>\n")
+    return out, links
+
+
+# The form of each kind of pill: inverted (solid) or in the secondary tone
+# (quiet).
+PILL_FORMS = {"version": "solid", "count": "quiet"}
+
+
+def render_pills(pills):
+    """Pills: (kind, text) each, in the kind's form."""
+    return "".join(f"<span class=\"pill {PILL_FORMS[kind]}\" "
+                   f"title=\"{kind}\">{_e(text)}</span>"
+                   for kind, text in pills)
+
+
+def within_package(name, path):
+    """A document's path as its package shows it: without the directory of the
+    package's name that it may start with."""
+    return norm(path).removeprefix(f"{name}/")
+
+
+def document_page(name, path):
+    """The output path of a hand-written document: under its package's."""
+    return f"{name}/{within_package(name, path).removesuffix('.md')}.html"
+
+
+def _link_list(links):
+    """A list of links, each (href, text, a sentence about it or "")."""
+    items = "".join(
+        f"<li><a href=\"{href}\">{_e(text)}</a>"
+        + (f"<span>{_e(about)}</span>" if about else "") + "</li>\n"
+        for href, text, about in links)
+    return f"<ul class=\"links\">\n{items}</ul>\n"
+
+
+def _home_crumb(site, here):
+    return f"<a href=\"{site.link(here, 'index.html')}\">{_e(site.title)}</a>"
+
+
+def read_version(root, path):
+    """(version, errors): the one line of a version file, None without one."""
+    if path is None:
+        return None, []
+    with open(os.path.join(root, path), encoding="utf-8",
+              errors="replace") as f:
+        version, one = common.version_text(f.read())
+    if one:
+        return version, []
+    return None, [f"{norm(path)}: a version file must hold one non-empty "
+                  "line"]
+
+
+def read_schemas(root, paths):
+    """([(path, title, SchemaReference)], errors) of a package's schemas; the
+    title of each is its own, else its file's name."""
+    read, errors = [], []
+    for path in map(norm, paths):
+        data, read_errors = _read_json(os.path.join(root, path), path)
+        errors += read_errors
+        if not read_errors:
+            title = data.get("title") if isinstance(data, dict) else None
+            read.append((path, title if isinstance(title, str) else
+                         posixpath.basename(path), data))
+    schemas = []
+    ids = section_ids([title for _, title, _ in read])
+    for prefix, (path, title, data) in zip(ids, read):
+        reference, schema_errors = read_schema(data, path, prefix)
+        errors += schema_errors
+        schemas.append((path, title, reference))
+    return schemas, errors
+
+
+def package_counts(package, schemas, generated):
+    """What a package has, as texts (`2 schemas`); nothing for none."""
+    return [f"{n} {what}{'' if n == 1 else 's'}" for n, what in (
+        (len(schemas), "schema"), (len(generated), "reference"),
+        (len(package["documents"]), "guide")) if n]
+
+
+def package_page(site, package, schemas, generated, counts):
+    """Add a package's page: its schemas, then the documents its commands
+    wrote (as read_generated gives them) and its hand-written ones."""
+    name = package["name"]
+    here = f"{name}/index.html"
+    sections = [(title, path, reference.count, reference.html())
+                for path, title, reference in schemas]
+    if generated:
+        sections.append(("Reference", "", len(generated), _link_list(
+            [(f"{slug}.html", fields["name"], fields["description"])
+             for slug, fields, _ in generated])))
+    if package["documents"]:
+        sections.append(("Guides", "", len(package["documents"]), _link_list(
+            [(site.link(here, document_page(name, path)),
+              within_package(name, path), "")
+             for path in package["documents"]])))
+    body, links = render_sections(sections)
+    if links:
+        links = ("<aside class=\"toc\" aria-label=\"On this page\">\n<ol>\n"
+                 f"{links}</ol>\n</aside>\n")
+    version = site.versions.get(name)
+    facts = [("version", f"v{version}")] if version else []
+    facts += [("count", count) for count in counts]
+    site.page(here, f"{name} - {site.title}",
+              _head([_home_crumb(site, here), "package"], name,
+                    package["summary"], facts)
+              + f"<div class=\"cols\">\n{links}<div>\n{body}</div>\n</div>\n",
+              package=name)
+
+
+def _document(crumbs, summary, body):
+    """A rendered Markdown page: where it is, its description, its text."""
+    out = f"<p class=\"crumb\">{' / '.join(crumbs)}</p>\n"
+    if summary:
+        out += f"<p class=\"sum\">{_e(summary)}</p>\n"
+    return f"<article class=\"doc\">\n{out}{body}</article>\n"
+
+
+def parse_front_matter(text):
+    """(fields, body) of a document that starts with `---` lines holding
+    name: and description:, or (None, text) when it does not."""
+    lines = text.split("\n")
+    if not lines or lines[0].strip() != "---":
+        return None, text
+    fields = {}
+    for i, line in enumerate(lines[1:], 1):
+        if line.strip() == "---":
+            if fields.get("name") and fields.get("description"):
+                return fields, "\n".join(lines[i + 1:])
+            return None, text
+        key, sep, value = line.partition(":")
+        if sep:
+            fields[key.strip()] = value.strip()
+    return None, text
+
+
+def run_command(root, command, directory, label):
+    """Run a package's command from the repository's root, without a shell,
+    with the directory as its last argument; return the error line of one that
+    fails, else None. What it prints is printed when it has ended, without a
+    token: it has this process's environment."""
+    try:
+        result = subprocess.run(
+            [program_of(root, command[0]), *command[1:], directory],
+            cwd=root, capture_output=True, encoding="utf-8", errors="replace")
+    except OSError as e:
+        return f"{label} could not run: {e.strerror}"
+    for text, stream in ((result.stdout, sys.stdout),
+                         (result.stderr, sys.stderr)):
+        stream.write(hide(text))
+        stream.flush()
+    code = result.returncode
+    return f"{label} failed (exit {code})" if code != 0 else None
+
+
+def read_generated(directory, label):
+    """([(slug, fields, body)] sorted by file name, errors) of what a command
+    wrote."""
+    documents, errors = [], []
+    for entry in sorted(os.listdir(directory)):
+        path = os.path.join(directory, entry)
+        if not (GENERATED_RE.fullmatch(entry) and os.path.isfile(path)):
+            errors.append(f"{label}: {entry}: a command writes only "
+                          "Markdown files named <slug>.md (a-z, 0-9, -)")
+            continue
+        try:
+            with open(path, encoding="utf-8") as f:
+                fields, body = parse_front_matter(f.read())
+        except UnicodeDecodeError:
+            errors.append(f"{label}: {entry}: it is not UTF-8 text")
+            continue
+        if fields is None:
+            errors.append(f"{label}: {entry}: no front matter "
+                          "(--- / name: ... / description: ... / ---)")
+            continue
+        documents.append((entry[:-3], fields, body))
+    if not documents and not errors:
+        errors.append(f"{label}: it wrote no document")
+    return documents, errors
+
+
+def generate_documents(root, package):
+    """(documents, errors): what the package's commands write, in the order of
+    the commands. Each command has a directory of its own, so that none
+    replaces another's document unseen; the first that fails ends the build."""
+    documents = []
+    for i, command in enumerate(package["commands"], 1):
+        label = (f"git-docs build: package {package['name']}: command {i} "
+                 f"({shlex.join(command)})")
+        directory = tempfile.mkdtemp(prefix="git-docs-")
+        try:
+            failed = run_command(root, command, directory, label)
+            if failed:
+                return [], [failed]
+            made, errors = read_generated(directory, label)
+        finally:
+            shutil.rmtree(directory, ignore_errors=True)
+        if errors:
+            return [], errors
+        documents += made
+    return documents, []
+
+
+# The fonts of the site, shipped beside the tool (FONT_DIR, whose SOURCES.md
+# says where each comes from) and written to fonts/ of the site with their
+# licenses: (file, family, weights).
+DOCS_FONTS = (
+    ("bricolage-grotesque-latin-opsz-normal.woff2", "Bricolage Grotesque",
+     "200 800"),
+    ("ibm-plex-sans-latin-400-normal.woff2", "IBM Plex Sans", "400"),
+    ("ibm-plex-sans-latin-600-normal.woff2", "IBM Plex Sans", "600"),
+    ("ibm-plex-mono-latin-400-normal.woff2", "IBM Plex Mono", "400"),
+    ("ibm-plex-mono-latin-500-normal.woff2", "IBM Plex Mono", "500"),
+    ("ibm-plex-mono-latin-600-normal.woff2", "IBM Plex Mono", "600"),
+)
+DOCS_FONT_LICENSES = ("OFL-bricolage-grotesque.txt", "OFL-ibm-plex-sans.txt",
+                      "OFL-ibm-plex-mono.txt")
+
+
+def read_docs_fonts():
+    """{path in the site: bytes} of the fonts and their licenses, read
+    beside the tool; raise UsageError naming the first that is missing."""
+    here = os.path.join(os.path.dirname(os.path.realpath(
+        os.path.abspath(__file__))), FONT_DIR)
+    fonts = {}
+    for name in [f[0] for f in DOCS_FONTS] + list(DOCS_FONT_LICENSES):
+        path = os.path.join(here, name)
+        try:
+            with open(path, "rb") as f:
+                fonts[f"fonts/{name}"] = f.read()
+        except OSError as e:
+            raise UsageError(f"build: cannot read the font file {path}: "
+                             f"{e.strerror}")
+    return fonts
+
+
+def font_faces():
+    """The @font-face rules of the site's fonts, by relative path."""
+    return "".join(
+        f"@font-face {{ font-family: \"{family}\"; font-style: normal;\n"
+        f"  font-weight: {weight}; font-display: swap;\n"
+        f"  src: url(fonts/{name}) format(\"woff2\"); }}\n"
+        for name, family, weight in DOCS_FONTS)
+
+
+def front_page(site, docs, counts):
+    """The site's front page: its title, the config's intro and strip of
+    steps when it has them, and each package as a large linked row. `counts`
+    is each package's package_counts."""
+    here = "index.html"
+    body = f"<div class=\"hero\">\n<h1>{_title(docs['title'])}</h1>\n"
+    if docs["intro"]:
+        body += site.render_markdown(docs["intro"], here, "")
+    body += "</div>\n"
+    if docs["flow"]:
+        steps = "".join(f"<li><b>{_e(step['label'])}</b>"
+                        f"<span>{_e(step['text'])}</span></li>\n"
+                        for step in docs["flow"])
+        body += f"<ol class=\"flow\">\n{steps}</ol>\n"
+    rows = ""
+    for package in docs["packages"]:
+        name = package["name"]
+        version = f"<span class=\"ver\">{_e(site.versions[name])}</span>\n" \
+            if name in site.versions else ""
+        said = f"<span class=\"counts\">{' · '.join(counts[name])}</span>\n" \
+            if counts[name] else ""
+        rows += (f"<li><a href=\"{name}/index.html\">\n"
+                 f"<h3>{_e(name)}</h3>\n<p>{_e(package['summary'])}</p>\n"
+                 f"{version}{said}</a></li>\n")
+    body += ("<h2 class=\"label\">Packages</h2>\n"
+             f"<ul class=\"pkgs\">\n{rows}</ul>\n")
+    site.page(here, docs["title"], body)
+
+
+def _clear_out_dir(out):
+    """Empty the output directory, or raise UsageError when it holds
+    anything but an earlier site."""
+    if os.path.lexists(out) and not os.path.isdir(out):
+        raise UsageError(f"build: {out} is not a directory")
+    if os.path.isdir(out) and os.listdir(out) and not os.path.isfile(
+            os.path.join(out, DOCS_MARKER)):
+        raise UsageError(f"build: {out} is not empty and holds no "
+                         f"site of git-docs build ({DOCS_MARKER}); remove it "
+                         "or name another --out")
+    if os.path.isdir(out):
+        shutil.rmtree(out)
+
+
+def generated_source(name, slug):
+    """The name a generated document's links are resolved from."""
+    return posixpath.join(GENERATED, name, f"{slug}.md")
+
+
+def register_documents(site, package, generated):
+    """Name the page of each document of a package, for the links to it.
+    Return the errors: two documents, or one and the package's own page, that
+    would be one page."""
+    name = package["name"]
+    pages = [(f"{name}/{slug}.html", f"{slug}.md, which a command writes",
+              generated_source(name, slug)) for slug, _, _ in generated]
+    pages += [(document_page(name, path), norm(path), norm(path))
+              for path in package["documents"]]
+    taken = {f"{name}/index.html": "the package's own page"}
+    errors = []
+    for page, what, source in pages:
+        if page in taken:
+            errors.append(f"config: package {name}: {what} would be the page "
+                          f"{page}, as {taken[page]} is")
+        taken[page] = what
+        site.md_pages.setdefault(source, page)
+    return errors
+
+
+def document_pages(site, root, package, generated):
+    """Add the pages of a package's documents, hand-written and generated."""
+    name = package["name"]
+
+    def add(page, title, crumb, summary, text, source):
+        home = f"<a href=\"{site.link(page, f'{name}/index.html')}\">" \
+               f"{_e(name)}</a>"
+        site.page(page, f"{title} - {site.title}", _document(
+            [_home_crumb(site, page), home, _e(crumb)], summary,
+            site.render_markdown(text, page, source)), package=name)
+
+    for path in package["documents"]:
+        try:
+            with open(os.path.join(root, path), encoding="utf-8") as f:
+                text = f.read()
+        except UnicodeDecodeError:
+            site.errors.append(f"{norm(path)}: it is not UTF-8 text")
+            continue
+        add(document_page(name, path), norm(path),
+            within_package(name, path), "", text, norm(path))
+    for slug, fields, body in generated:
+        add(f"{name}/{slug}.html", fields["name"], fields["name"],
+            fields["description"], body, generated_source(name, slug))
+
+
+def build_docs(docs, root, out, markdown):
+    """Run the packages' commands and write the site to `out`. Return (exit
+    code, error lines)."""
+    fonts = read_docs_fonts()
+    packages = docs["packages"]
+    site = DocsSite(docs["title"], markdown, [p["name"] for p in packages])
+    errors, schemas, generated, counts = [], {}, {}, {}
+    for package in packages:
+        name = package["name"]
+        version, version_errors = read_version(root, package["version_file"])
+        if version:
+            site.versions[name] = version
+        schemas[name], schema_errors = read_schemas(root, package["schemas"])
+        errors += version_errors + schema_errors
+        for path, _, reference in schemas[name]:
+            if reference:
+                site.schemas.setdefault(
+                    path, (f"{name}/index.html", reference.ids))
+    if errors:
+        raise ConfigError(errors)
+    for package in packages:
+        name = package["name"]
+        generated[name], failed = generate_documents(root, package)
+        if failed:
+            return 1, failed
+        errors += register_documents(site, package, generated[name])
+    if errors:
+        raise ConfigError(errors)
+    for package in packages:
+        name = package["name"]
+        counts[name] = package_counts(package, schemas[name], generated[name])
+        package_page(site, package, schemas[name], generated[name],
+                     counts[name])
+        document_pages(site, root, package, generated[name])
+    front_page(site, docs, counts)
+    if site.errors:
+        raise ConfigError(site.errors)
+
+    _clear_out_dir(out)
+    texts = dict(site.pages)
+    texts["style.css"] = font_faces() + DOCS_CSS
+    texts[DOCS_MARKER] = DOCS_MARKER_TEXT
+    files = {rel: text.encode("utf-8") for rel, text in texts.items()}
+    files.update(fonts)
+    for rel in sorted(files):
+        path = os.path.join(out, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(files[rel])
+    return 0, []
+
+
+# The one stylesheet, a ledger: ink on paper only (light, and dark where the
+# reader's system asks for it), one heavy rule over hairlines, mono labels, in
+# the fonts the site carries (font_faces). Below 640px rows stack, and only a
+# code block or a table scrolls sideways.
+DOCS_CSS = """\
+:root {
+  --paper: #ffffff; --ink: #0a0a0a; --soft: #5c5c5c; --hair: #d9d9d9;
+  --wash: #f3f3f3;
+  --display: "Bricolage Grotesque", "Helvetica Neue", Arial, sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas,
+    monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #0a0a0a; --ink: #f5f5f5; --soft: #a3a3a3; --hair: #2e2e2e;
+    --wash: #161616;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  * { transition: none !important; }
+}
+body { margin: 0; background: var(--paper); color: var(--ink);
+  font: 400 16px/1.55 var(--body); -webkit-font-smoothing: antialiased;
+  overflow-wrap: anywhere; }
+a { color: inherit; text-underline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+code { font-family: var(--mono); font-size: .9em; }
+pre { overflow-x: auto; overflow-wrap: normal; }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 0 clamp(16px, 4vw, 48px); }
+
+/* top bar */
+.bar { position: sticky; top: 0; z-index: 5; background: var(--paper);
+  border-bottom: 1px solid var(--ink); display: flex; align-items: center;
+  justify-content: space-between; gap: 16px;
+  padding: 12px clamp(16px, 4vw, 48px); }
+.mark { font: 800 20px/1 var(--display); letter-spacing: -.02em;
+  text-decoration: none; }
+.bar nav { display: flex; gap: 4px; flex-wrap: wrap; }
+.bar nav a { font: 500 12px/1 var(--mono); text-transform: uppercase;
+  letter-spacing: .08em; text-decoration: none; padding: 8px 10px;
+  border: 1px solid transparent; }
+.bar nav a:hover { border-color: var(--ink); }
+.bar nav a[aria-current="page"] { background: var(--ink);
+  color: var(--paper); }
+
+.dash { display: inline-block; overflow: hidden; width: .5em; height: .16em;
+  background: var(--ink); color: transparent; vertical-align: .22em;
+  margin-left: .06em; }
+
+/* front page */
+.hero { padding: clamp(40px, 8vw, 96px) 0 clamp(28px, 5vw, 56px); }
+.hero h1 { font: 800 clamp(64px, 16vw, 190px)/.82 var(--display);
+  letter-spacing: -.055em; margin: 0; text-wrap: balance; }
+.hero .dash { width: .46em; height: .13em; vertical-align: .2em;
+  margin-left: .04em; }
+.hero p { max-width: 56ch; font-size: clamp(17px, 2vw, 21px);
+  line-height: 1.45; margin: 28px 0 0; }
+.flow { display: grid; grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr); list-style: none; margin: 0; padding: 0;
+  border-top: 3px solid var(--ink); border-bottom: 1px solid var(--ink); }
+.flow li { padding: 18px 16px 20px 0; }
+.flow li + li { padding-left: 20px; border-left: 1px solid var(--hair); }
+.flow b { display: block; font: 600 12px/1.2 var(--mono);
+  text-transform: uppercase; letter-spacing: .1em; margin-bottom: 8px; }
+.flow span { color: var(--soft); font-size: 14px; line-height: 1.4;
+  display: block; }
+.flow li:last-child { background: var(--ink); color: var(--paper);
+  padding-left: 20px; }
+.flow li:last-child span { color: inherit; opacity: .75; }
+.pkgs { list-style: none; margin: 0; padding: 0;
+  border-top: 3px solid var(--ink); }
+.pkgs a { display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr) auto; gap: 8px 32px;
+  align-items: baseline; padding: 26px 12px 28px 0;
+  border-bottom: 1px solid var(--ink); text-decoration: none;
+  transition: background .18s, color .18s, padding .18s; }
+.pkgs a:hover, .pkgs a:focus-visible { background: var(--ink);
+  color: var(--paper); padding-left: 16px; }
+.pkgs h3 { font: 800 clamp(32px, 5.4vw, 60px)/1 var(--display);
+  letter-spacing: -.04em; margin: 0; }
+.pkgs p { margin: 0; font-size: 17px; line-height: 1.45; }
+.ver { font: 500 13px/1 var(--mono); border: 1px solid currentColor;
+  padding: 6px 8px; }
+.counts { grid-column: 2 / -1; font: 400 12px/1.5 var(--mono);
+  opacity: .65; }
+
+/* head of a page */
+.pkg-head { padding: clamp(32px, 6vw, 72px) 0 28px;
+  border-bottom: 3px solid var(--ink); }
+.crumb { font: 500 12px/1.4 var(--mono); text-transform: uppercase;
+  letter-spacing: .1em; color: var(--soft); margin: 0 0 18px; }
+.crumb a { text-decoration: none; }
+.crumb a:hover { color: var(--ink); }
+.pkg-head h1 { font: 800 clamp(48px, 10vw, 112px)/.9 var(--display);
+  letter-spacing: -.05em; margin: 0 0 18px; }
+.sum { font-size: clamp(17px, 2vw, 21px); line-height: 1.45; max-width: 58ch;
+  margin: 0 0 20px; }
+.facts { display: flex; flex-wrap: wrap; gap: 6px; }
+.label { font: 500 12px/1 var(--mono); text-transform: uppercase;
+  letter-spacing: .1em; color: var(--soft);
+  margin: clamp(40px, 6vw, 72px) 0 12px; }
+.pill { display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
+  font: 500 11.5px/1.1 var(--mono); letter-spacing: .02em;
+  border: 1px solid var(--ink); padding: 5px 7px; }
+.pill.solid { background: var(--ink); color: var(--paper); }
+.pill.quiet { border-color: var(--hair); color: var(--soft); }
+
+/* the list of a page's sections, and the sections */
+.cols { display: grid; grid-template-columns: 200px minmax(0, 1fr);
+  gap: 56px; align-items: start; }
+.toc { position: sticky; top: 64px; padding-top: 32px; }
+.toc ol { list-style: none; margin: 0; padding: 0; }
+.toc a { display: flex; justify-content: space-between; gap: 8px;
+  font: 500 13px/1.3 var(--mono); text-decoration: none; padding: 9px 0;
+  border-bottom: 1px solid var(--hair); }
+.toc a:hover { border-bottom-color: var(--ink); }
+.toc a span { color: var(--soft); }
+.file { padding-top: 40px; scroll-margin-top: 56px; }
+.file > header { display: flex; flex-wrap: wrap; align-items: baseline;
+  justify-content: space-between; gap: 6px 16px; padding-bottom: 10px;
+  border-bottom: 1px solid var(--ink); }
+.file h2 { font: 800 28px/1.1 var(--display); letter-spacing: -.03em;
+  margin: 0; }
+.file h3 { font-size: 16px; margin: 24px 0 0; }
+.path { font: 400 12.5px/1.3 var(--mono); color: var(--soft); }
+.file > p { color: var(--soft); margin: 10px 0 0; }
+
+/* a schema: its parts, and the fields of each */
+.parts { list-style: none; margin: 14px 0 0; padding: 0; display: flex;
+  flex-wrap: wrap; gap: 4px 16px; font: 500 13px/1.5 var(--mono); }
+.file h3, .fields tr { scroll-margin-top: 64px; }
+.fields p { margin: 0 0 4px; max-width: 62ch; }
+.fields td:last-child { min-width: 18em; }
+.values { margin: 4px 0; padding-left: 18px; max-width: 66ch; }
+
+.name { font: 600 14.5px/1.5 var(--mono); }
+
+/* the documents of a package */
+.links { list-style: none; margin: 0; padding: 0; }
+.links li { padding: 12px 0; border-bottom: 1px solid var(--hair); }
+.links a { font-weight: 600; }
+.links span { display: block; color: var(--soft); font-size: 15px; }
+
+/* a Markdown page */
+.doc { max-width: 76ch; padding-top: clamp(32px, 6vw, 72px); }
+.doc h1 { font: 800 clamp(36px, 6vw, 64px)/1 var(--display);
+  letter-spacing: -.04em; margin: 0 0 24px; padding-bottom: 20px;
+  border-bottom: 3px solid var(--ink); }
+.doc h2 { font: 800 28px/1.1 var(--display); letter-spacing: -.03em;
+  margin: 48px 0 14px; padding-bottom: 10px;
+  border-bottom: 1px solid var(--ink); }
+.doc h3 { font: 600 20px/1.2 var(--display); margin: 32px 0 10px; }
+.doc h4, .doc h5, .doc h6 { font: 600 16px/1.3 var(--body);
+  margin: 24px 0 8px; }
+.doc :is(h1, h2, h3, h4, h5, h6) { scroll-margin-top: 72px; }
+.doc li { margin: 4px 0; }
+.doc pre { background: var(--wash); border: 1px solid var(--hair);
+  padding: 14px 16px; font: 400 13px/1.6 var(--mono); }
+.doc pre code { font-size: 1em; }
+.doc blockquote { margin: 20px 0; padding-left: 18px;
+  border-left: 3px solid var(--ink); color: var(--soft); }
+.doc hr { border: 0; border-top: 1px solid var(--ink); margin: 32px 0; }
+table { display: block; overflow-x: auto; overflow-wrap: normal;
+  border-collapse: collapse; border-top: 3px solid var(--ink);
+  margin: 20px 0; font-size: 15px; }
+td { border-bottom: 1px solid var(--hair); padding: 9px 20px 9px 0;
+  vertical-align: top; }
+thead td { font-weight: 600; border-bottom-color: var(--ink); }
+
+footer { margin-top: 96px; border-top: 1px solid var(--ink);
+  padding: 18px 0 40px; font: 400 12px/1.5 var(--mono); color: var(--soft);
+  display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+
+@media (max-width: 820px) {
+  .cols { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .toc { position: static; padding-top: 24px; }
+  .toc ol { display: flex; flex-wrap: wrap; gap: 6px; }
+  .toc a { border: 1px solid var(--hair); padding: 7px 9px; }
+}
+@media (max-width: 640px) {
+  .flow { grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .flow li:nth-child(odd) { border-left: 0; }
+  .flow li:nth-child(odd):not(:last-child) { padding-left: 0; }
+  .flow li:nth-child(n+3) { border-top: 1px solid var(--hair); }
+  .flow li:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .pkgs a { grid-template-columns: minmax(0, 1fr) auto; }
+  .pkgs p, .counts { grid-column: 1 / -1; }
+}
+"""
+
+
+def import_markdown():
+    """The Python package markdown, or None after the one line that says it
+    is missing."""
+    try:
+        import markdown
+        import markdown.extensions
+        import markdown.treeprocessors
+    except ImportError:
+        print(DOCS_MARKDOWN_MISSING, file=sys.stderr)
+        return None
+    return markdown
+
+
+def cmd_build(args, root):
+    """Write the site the config describes."""
+    docs = load_config(root, args.config)
+    markdown = import_markdown()
+    if markdown is None:
+        return 2
+    out = args.out if args.out else os.path.join(root, docs["out"])
+    code, errors = build_docs(docs, root, out, markdown)
+    for line in errors:
+        print(hide(line), file=sys.stderr)
+    if code == 0:
+        print(f"wrote the site to {out}")
+    return code
+
+
+# ── Publish ─────────────────────────────────────────────────────────────────
+#
+# `publish` builds the site into a temporary directory and pushes it to
+# a branch of origin as one commit on the branch's history. Everything is
+# git's plumbing with an index of its own, so the checkout's HEAD, index,
+# refs and files stay as they are, and nothing is written to a git config.
+
+# The commit's identity, through the environment: a runner has none.
+DOCS_AUTHOR = {"GIT_AUTHOR_NAME": "git-docs",
+               "GIT_AUTHOR_EMAIL": "git-docs@invalid",
+               "GIT_COMMITTER_NAME": "git-docs",
+               "GIT_COMMITTER_EMAIL": "git-docs@invalid"}
+
+
+class PublishError(Exception):
+    """The site could not be published; the message says why in one line."""
+
+
+def _git_reason(stderr):
+    """The one line of git's messages that says what failed: the refused
+    ref, else the first fatal or error line, else the last line."""
+    lines = [line.strip() for line in stderr.splitlines() if line.strip()]
+    for found in ([x for x in lines if "rejected]" in x],
+                  [x for x in lines if x.startswith(("fatal:", "error:"))],
+                  lines[-1:]):
+        if found:
+            return " ".join(found[0].split())
+    return "git gave no reason"
+
+
+def _publish_git(root, what, *args, env=None, data=None):
+    """git's output, stripped, or PublishError naming what failed."""
+    result = subprocess.run(["git", *args], cwd=root, capture_output=True,
+                            env=env, input=data)
+    if result.returncode != 0:
+        raise PublishError(f"{what}: " + _git_reason(
+            hide(result.stderr.decode("utf-8", "replace"))))
+    return result.stdout.decode("utf-8", "surrogateescape").strip()
+
+
+def default_branch(root, url):
+    """The repository's default branch: its origin/HEAD when the checkout
+    knows it, else what the remote's HEAD points at (`git ls-remote
+    --symref`, with git's own credentials)."""
+    local = common.origin_head(root)
+    if local:
+        return local
+    result = subprocess.run(["git", "ls-remote", "--symref", url, "HEAD"],
+                            cwd=root, capture_output=True, text=True,
+                            env=dict(os.environ, GIT_TERMINAL_PROMPT="0",
+                                     LC_ALL="C"))
+    found = common.listed_head(result.stdout)
+    if found:
+        return found
+    reason = result.stderr.strip().replace(url, shown_url(url)).splitlines()
+    raise PublishError(hide("could not read the default branch of "
+                            + shown_url(url)
+                            + (f" ({reason[-1]})" if reason else "")))
+
+
+def refuse_docs_branch(root, branch, url):
+    """Raise UsageError when the site must not go to `branch`: it is the
+    branch this runs on (checked out, or CICD_TARGET_BRANCH in a job, whose
+    checkout may be detached) or the default branch, or the default branch
+    cannot be read, so nobody knows that it is not."""
+    said = f"publish: refusing to publish to {branch}"
+    running = [git_out(root, "symbolic-ref", "--quiet", "--short", "HEAD"),
+               os.environ.get(TARGET_ENV)]
+    if branch in running:
+        raise UsageError(f"{said}: it is the branch this runs on (name "
+                         "another in the config's branch)")
+    try:
+        default = default_branch(root, url)
+    except PublishError as e:
+        raise UsageError(f"{said}: {e}, so it could be the default "
+                         "branch") from None
+    if branch == default:
+        raise UsageError(f"{said}: it is the repository's default branch "
+                         "(name another in the config's branch)")
+
+
+def site_tree(root, site, index):
+    """Write the files under `site` to git's object store as they are (no
+    ignore rule, attribute or filter applies) and return their tree's id.
+    `index` is the path of a temporary index."""
+    files = sorted(os.path.relpath(os.path.join(at, name), site)
+                   for at, _, names in os.walk(site) for name in names)
+    blobs = _publish_git(
+        root, "could not store the site", "hash-object", "-w", "--no-filters",
+        "--stdin-paths", data="".join(
+            os.path.join(site, rel) + "\n" for rel in files).encode()).split()
+    env = dict(os.environ, GIT_INDEX_FILE=index)
+    _publish_git(root, "could not store the site", "update-index", "-z",
+                 "--index-info", env=env, data="".join(
+                     f"100644 {blob}\t{norm(rel)}\0"
+                     for blob, rel in zip(blobs, files)).encode())
+    return _publish_git(root, "could not store the site", "write-tree",
+                        env=env)
+
+
+def publish_site(root, site, branch, url, credentials, index):
+    """Push the files under `site` to `branch` of `url`, as one commit on
+    top of its history (without a parent when there is no such branch).
+    Return the line that says what happened. The push is never forced: it
+    fails when the branch moved in between. `credentials`, the user:password of
+    the token, are offered to an https:// address only."""
+    if credentials and url.lower().startswith(TOKEN_SCHEMES):
+        env = token_git_env(f"http.{url}.extraHeader", credentials)
+    else:
+        env = dict(os.environ, GIT_TERMINAL_PROMPT="0", LC_ALL="C")
+    ref = f"refs/heads/{branch}"
+    tree = site_tree(root, site, index)
+    listed = _publish_git(root, f"could not read {branch}", "ls-remote", url,
+                          ref, env=env)
+    head = next((line.split("\t")[0] for line in listed.splitlines()
+                 if line.endswith("\t" + ref)), None)
+    parent = []
+    if head:
+        _publish_git(root, f"could not fetch {branch}", "fetch", "--quiet",
+                     "--no-tags", "--no-write-fetch-head", "--no-auto-gc",
+                     url, ref, env=env)
+        held = _publish_git(root, f"could not read {branch}", "rev-parse",
+                            "--verify", "--end-of-options",
+                            f"{head}^{{tree}}")
+        if held == tree:
+            return f"nothing to publish: {branch} already holds this site"
+        parent = ["-p", head]
+    source = git_out(root, "rev-parse", "--short", "HEAD")
+    commit = _publish_git(
+        root, "could not commit the site", "commit-tree", tree, *parent,
+        "-m", f"docs: the site of {source}",
+        env=dict(os.environ, **DOCS_AUTHOR))
+    # Pushed to a remote that only this command's environment defines, with a
+    # URL and no fetch refspec, so there is no tracking ref to update. Given
+    # the URL itself, a newer git (2.56) finds the configured remote with that
+    # URL and writes its refs/remotes/origin/<branch> into the checkout.
+    remote = f"git-docs-publish-{commit}"
+    _publish_git(root, f"could not push to {branch}", "push", "--quiet",
+                 remote, f"{commit}:{ref}",
+                 env=git_config_env(env, [(f"remote.{remote}.url", url)]))
+    return f"published the site of {source} to {branch} ({commit[:12]})"
+
+
+def cmd_publish(args, root):
+    """Build the site and push it to the config's branch."""
+    docs = load_config(root, args.config)
+    branch = docs["branch"]
+    url = git_out(root, "config", "--get", "remote.origin.url")
+    token = os.environ.get(START_TOKEN_ENV, "")
+    if url.lower().startswith(TOKEN_SCHEMES):
+        url = shown_url(url)  # the token is the one credential offered
+
+    if not url:
+        print("git-docs publish: this repository has no origin remote",
+              file=sys.stderr)
+        return 1
+    if not token:
+        print(f"git-docs publish: no token: {START_TOKEN_ENV} is not set "
+              "(a git-cicd job holds it only when it declares the secret)",
+              file=sys.stderr)
+        return 1
+    try:
+        host = HOSTS.serving(url, docs["host"])
+    except UsageError as e:
+        raise UsageError(f"publish: {e}; \"host\" in the config names the "
+                         "adapter of the platform it is an instance "
+                         "of") from None
+    refuse_docs_branch(root, branch, url)
+    markdown = import_markdown()
+    if markdown is None:
+        return 2
+    tmp = tempfile.mkdtemp(prefix="git-docs-publish-")
+    try:
+        site = os.path.join(tmp, "site")
+        code, errors = build_docs(docs, root, site, markdown)
+        for line in errors:
+            print(hide(line), file=sys.stderr)
+        if code != 0:
+            return code
+        # an address without a host is a repository nobody serves pages from
+        for name in host["branch_files"]() if host else []:
+            with open(os.path.join(site, name), "wb"):
+                pass
+        print(hide(publish_site(root, site, branch, url,
+                                host and host["credentials"](token),
+                                os.path.join(tmp, "index"))))
+    except PublishError as e:
+        print(hide(f"git-docs publish: {e}"), file=sys.stderr)
+        return 1
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return 0
+
+
+# ── Command line ────────────────────────────────────────────────────────────
+
+# Every command's --help ends in man-style FILES and EXIT STATUS sections
+# (HELP_FILES and HELP_EXIT below, by command), printed as written; the
+# description and options are wrapped by argparse as usual.
+HELP_READ = [
+    (CONFIG_PATH, "the config, read and validated as a whole "
+     "(--config names another)"),
+    ("<schemas>, <documents>, <version_file>", "the files each package of the "
+     "config names: JSON Schemas, Markdown and one line"),
+    ("<commands>", "each package's, run in order from the repository's root, "
+     "with a temporary directory of its own as the last argument, into which "
+     "it writes <slug>.md documents"),
+    ("templates/fonts/", "the fonts and their licenses "
+     "beside the tool, copied to fonts/ of the site")]
+HELP_OUT = ("<out>", "build: emptied and rewritten (default: the config's "
+            f"out, {DEFAULT_DOCS_OUT}); a non-empty "
+            f"directory without {DOCS_MARKER} is refused")
+HELP_BRANCH = ("<branch> of origin", "publish: replaced by the "
+               "site and the empty files the host needs to serve it as it "
+               "is, in one commit on its history (the config's branch, "
+               f"default {DEFAULT_DOCS_BRANCH}); the checkout is left as it "
+               "is")
+HELP_FILES = {
+    "git-docs": [*HELP_READ, HELP_OUT, HELP_BRANCH],
+    "build": [*HELP_READ, HELP_OUT],
+    "publish": [*HELP_READ, HELP_BRANCH],
+    "check-config": [
+        ("<schema>", "a JSON Schema of the words a site can show"),
+        ("<file>", "the config, as JSON; - is standard input")],
+    "docs": [("DIRECTORY", "written: <slug>.md for each document, made when "
+              "it is not there; a document of the same name is replaced")],
+}
+HELP_EXIT = {
+    "git-docs": [(0, "the site was written, or published (or nothing had "
+                  "changed)"),
+                 (1, "a command failed, or the site could not be published"),
+                 (2, "the config or a file it names is invalid, a branch "
+                  "is refused, origin's host has no adapter, markdown is not installed, or the command line "
+                  "is wrong")],
+    "publish": [(0, "the site was published, or the branch already "
+                 "holds it"),
+                (1, "a command failed or wrote a file that is not "
+                 f"<slug>.md with front matter, {START_TOKEN_ENV} is "
+                 "not set, or git could not read or push to origin"),
+                (2, "origin's host has no adapter, the branch is refused "
+                 "(the default branch, the branch this runs on, or the "
+                 "default branch cannot be read), the config or a file it names is invalid (one "
+                 "error per line), markdown is not installed, or the "
+                 "command line is wrong")],
+    "build": [(0, "the site was written"),
+              (1, "a command failed, or wrote a file that is not "
+               "<slug>.md with front matter"),
+              (2, "the config or a file it names is invalid (one error "
+               "per line), markdown is not installed, or the command line "
+               "is wrong")],
+    "check-config": [
+        (0, "the schema allows the config; nothing is printed"),
+        (1, "it does not: one line for each finding, on stdout"),
+        (2, "a file cannot be read or is not JSON, the schema has a word "
+         "git-docs does not know or is not valid, or the command line is "
+         "wrong")],
+    "docs": [(0, "the documents were written"),
+             (2, "they cannot be written, or the command line is wrong")],
+}
+
+
+# ── A config and its schema ─────────────────────────────────────────────────
+
+def cmd_check_config(args, root):
+    """Print what of a JSON file its JSON Schema does not allow."""
+    schema, errors = _read_json(args.schema, args.schema)
+    errors = errors or check_schema(schema, args.schema)
+    name = "standard input" if args.file == "-" else args.file
+    config, file_errors = _read_json(0 if args.file == "-" else args.file,
+                                     name)
+    if errors + file_errors:
+        raise ConfigError(errors + file_errors)
+    findings = common.schema_findings(config, schema, name, hide)
+    for line in findings:
+        print(line)
+    return 1 if findings else 0
+
+
+# ── The tool's own reference ────────────────────────────────────────────────
+
+def cmd_docs(args, root):
+    """Write the tool's reference: Markdown under the two lines of front matter
+    a site's `commands` give."""
+    body = "".join(f"\n## {command}\n\n```text\n{text.rstrip()}\n```\n"
+                   for command, text in command_helps(build_parser()))
+    slug = "git-docs-commands"
+    try:
+        common.write_document(
+            args.directory, slug, "git-docs commands",
+            "The --help of every command: options, files and exit status.",
+            body)
+    except OSError as e:
+        path = os.path.join(args.directory, f"{slug}.md")
+        raise UsageError(f"cannot write {path}: {e.strerror}") from None
+    return 0
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(
+        prog="git-docs", description="The documentation site of a "
+        "repository's packages: their schemas, the reference their commands "
+        "write and their documents.",
+        epilog=help_epilog("git-docs", HELP_FILES, HELP_EXIT),
+        formatter_class=HelpFormatter)
+    commands = parser.add_subparsers(dest="command", metavar="COMMAND")
+    commands.required = True
+    p = commands.add_parser(
+        "build", help="write the site", description="Run the commands of "
+        "the config's packages, then write the site of their schemas, what "
+        "the commands wrote and their documents: static HTML and one CSS file, relative links only, "
+        "nothing fetched from another host; the same inputs give the same "
+        "bytes. Needs the Python package markdown.",
+        epilog=help_epilog("build", HELP_FILES, HELP_EXIT),
+        formatter_class=HelpFormatter)
+    p.set_defaults(func=cmd_build)
+    p.add_argument("--out", metavar="DIR", default=None,
+                   help="the output directory (default: the config's out, "
+                        f"{DEFAULT_DOCS_OUT}, at the repository root)")
+    q = commands.add_parser(
+        "publish", help="build the site and push it to a branch of origin",
+        description="Build the site as build does, in a temporary "
+        "directory, and push it to the config's branch of origin as "
+        "one commit on top of its history, never forced; when the branch "
+        "already holds the site nothing is pushed. Pushes with the token in "
+        f"${START_TOKEN_ENV}, offered to an https:// origin only. Needs the "
+        "Python package markdown.",
+        epilog=help_epilog("publish", HELP_FILES, HELP_EXIT),
+        formatter_class=HelpFormatter)
+    q.set_defaults(func=cmd_publish)
+    for each in (p, q):
+        each.add_argument("--config", default=None,
+                          help=f"config file (default: {CONFIG_PATH} at the "
+                               "repository root)")
+    c = commands.add_parser(
+        "check-config", help="check a config against its schema",
+        description="Check a config against its JSON Schema, any tool's, and "
+        "print each finding with the path of the keys to its place. A schema "
+        "with a word the site could not show is refused, as build refuses it. "
+        "A tool whose config is YAML prints it as JSON and pipes it in. Reads "
+        "no config of git-docs and needs no repository.",
+        epilog=help_epilog("check-config", HELP_FILES, HELP_EXIT),
+        formatter_class=HelpFormatter)
+    c.set_defaults(func=cmd_check_config, outside_repo=True)
+    c.add_argument("schema", metavar="<schema>")
+    c.add_argument("file", metavar="<file>")
+    r = commands.add_parser(
+        "docs", help="write git-docs's reference",
+        description="Write a document of git-docs's commands. It is Markdown, "
+        "in the form the commands of a site's packages write. The same input "
+        "gives the same bytes.",
+        epilog=help_epilog("docs", HELP_FILES, HELP_EXIT),
+        formatter_class=HelpFormatter)
+    r.set_defaults(func=cmd_docs, outside_repo=True)
+    r.add_argument("directory", metavar="DIRECTORY")
+    return parser
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    try:
+        root = None if getattr(args, "outside_repo", False) else repo_root()
+        return args.func(args, root)
+    except ConfigError as e:
+        for line in e.errors:
+            print(hide(line), file=sys.stderr)
+        return 2
+    except UsageError as e:
+        print(hide(f"git-docs: {e}"), file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    common.hide_output(hide)
+    sys.exit(main())

@@ -13,14 +13,7 @@ A job may declare the inputs a manual run of it takes:
 }
 ```
 
-An input's name is lowercase letters, digits and `_`, starting with a letter. Its fields, all optional:
-
-| Field | Type | Meaning |
-|---|---|---|
-| `description` | one line of text | what the input is for |
-| `required` | boolean | a manual run must give a value; not together with `default` |
-| `default` | string | the value when none is given |
-| `choices` | distinct strings | the allowed values; `default` must be one of them |
+An input's fields, and what its name may be, are in [the schema](../templates/config.schema#/$defs/input).
 
 ## What the script sees
 
@@ -39,10 +32,3 @@ object of strings; it is the variable the form's values arrive in, too.
 
 The run is refused, with the reason in the report, when a required input is missing or empty, or a value is not one of
 the `choices`. A field the job does not declare is ignored, and the report names it when it has a value.
-
-## Limits of the form
-
-These hold for a job that allows manual runs, and `validate` checks them:
-
-- At most 25 inputs, which is what GitHub allows in a form.
-- No `${{` in the job's name or in an input's description, default or choices: GitHub would evaluate it.

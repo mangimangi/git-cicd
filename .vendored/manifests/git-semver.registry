@@ -2,11 +2,9 @@
   "repo": "mangimangi/git-cicd",
   "package": "git-semver",
   "install_branch": "chore/install-git-semver",
-  "protected": [
-    ".vendored/pkg/git-semver/**"
-  ],
   "allowed": [
     ".vendored/configs/git-semver.json"
   ],
+  "generates": null,
   "automerge": true
 }

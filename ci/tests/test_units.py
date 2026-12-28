@@ -1,7 +1,10 @@
 """The check's helpers, called directly."""
 
+import base64
 import json
 import subprocess
+import sys
+import urllib.parse
 
 import pytest
 
@@ -68,11 +71,12 @@ def test_registry_url_expands_the_shorthand(tmp_path):
     assert uc.registry_url(str(tmp_path / "o")) == str(tmp_path / "o")
 
 
-def test_parse_version():
-    assert uc.parse_version("v1.2.3") == (1, 2, 3)
-    assert uc.parse_version("0.0.31") == (0, 0, 31)
+def test_read_v():
+    assert uc.read_v(" v1.2.3\n") == (1, 2, 3)
+    assert uc.read_v("v1.2.3") == (1, 2, 3)
+    assert uc.read_v("0.0.31") == (0, 0, 31)
     for text in ("latest", "1.2", "v1.2.3-rc1", None, 3):
-        assert uc.parse_version(text) is None
+        assert uc.read_v(text) is None
 
 
 def write(tmp_path, data):
@@ -84,15 +88,16 @@ def write(tmp_path, data):
 SOURCES = {t: {"source": "https://example.invalid/r", "package": t}
            for t in uc.TOOLS}
 GOOD = {"git-vendored": "latest", "git-semver": "previous",
-        "git-cicd": "latest"}
+        "git-cicd": "latest", "git-docs": "none"}
 
 
 def test_the_shipped_baselines_file_loads():
     sources, baselines, packages = uc.load_baselines(
         uc.default_baselines_path())
     assert uc.default_baselines_path().name == "check-upgrade.baselines.json"
-    assert uc.TOOLS == ("git-vendored", "git-semver", "git-cicd")
-    # The three packages of this repository, nothing else.
+    assert uc.TOOLS == ("git-vendored", "git-semver", "git-cicd",
+                        "git-docs")
+    # The four packages of this repository, nothing else.
     assert sources == dict.fromkeys(uc.TOOLS,
                                     "https://github.com/mangimangi/git-cicd")
     assert packages == {tool: tool for tool in uc.TOOLS}
@@ -143,10 +148,13 @@ def test_a_good_file_loads(tmp_path):
     ({"tools": SOURCES, "baselines": {"b": dict(GOOD, **{"git-host": "0.2.0"})}},
      "baselines: b: unknown tool 'git-host'"),
     ({"tools": SOURCES, "baselines": {"b": dict(GOOD, **{"git-semver": "newest"})}},
-     "baselines: b: git-semver: version 'newest' is neither latest nor "
-     "previous"),
+     "baselines: b: git-semver: version 'newest' is neither latest, "
+     "previous nor none"),
+    ({"tools": SOURCES, "baselines": {"b": dict(GOOD, **{"git-vendored": "none"})}},
+     "baselines: b: git-vendored installs the other packages: it cannot be "
+     "none"),
     ({"tools": SOURCES, "baselines": {"b": dict(GOOD, **{"git-cicd": "0.1.0"})}},
-     "baselines: b: git-cicd: version '0.1.0' is neither latest nor previous"),
+     "baselines: b: git-cicd: version '0.1.0' is neither latest, previous nor none"),
     ({"tools": dict(SOURCES, **{"git-cicd": {"source": "u"}}),
       "baselines": {"b": GOOD}},
      "tools: git-cicd: package: expected a package name"),
@@ -188,20 +196,37 @@ def test_the_printer_redacts_every_token_value():
     printer.line("abcdef abc zzz")
     assert "".join(out) == "*** *** zzz\n"
 
+    # a report shows the whole output of what failed: every form git and a
+    # tool could print it in
+    token = "made/up+token=0123456789"
+    basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+    percent = urllib.parse.quote(token, safe="")
+    for name in uc.TOKEN_NAMES:
+        out.clear()
+        uc.report_failure(
+            uc.Printer(uc.secrets_of({name: token}), Stream()), "b",
+            uc.StepFailed("step", "git", token, ["git", basic, percent],
+                          f"Bearer {token}\nBasic {basic}\n"
+                          f"https://u:{token}@h/r https://u:{percent}@h/r\n"
+                          f"https://other@h/r {percent.lower()}"))
+        text = "".join(out)
+        assert "Basic ***" in text and "https://h/r" in text
+        for left in (token, basic, percent, "0123456789", "other@"):
+            assert left.lower() not in text.lower()
+
 
 def test_the_scratch_environment(tmp_path):
     env = uc.scratch_env({
         "PATH": "/bin", "HOME": "/h", "CICD_HEAD": "x", "GITHUB_ACTIONS": "true",
         "GITHUB_TOKEN": "t1", "GH_TOKEN": "t2", "CICD_WRITE_TOKEN": "w",
-        "CICD_READ_TOKEN": "r", "VENDORED_VENDOR": "x",
-        "VENDORED_OVERRIDES": "a=b", "VENDOR_REF": "x",
+        "CICD_READ_TOKEN": "r", "VENDORED_OVERRIDES": "a=b",
         "GIT_DIR": "/x", "COVERAGE_PROCESS_START": "x"}, tmp_path)
     assert env["PATH"] == "/bin" and env["HOME"] == "/h"
     # No token reaches a scratch repository, the workflow's own included.
     for name in uc.TOKEN_NAMES:
         assert name not in env
     for name in ("CICD_HEAD", "GITHUB_ACTIONS", "CICD_WRITE_TOKEN", "CICD_READ_TOKEN",
-                 "VENDORED_VENDOR", "VENDORED_OVERRIDES", "VENDOR_REF",
+                 "VENDORED_OVERRIDES",
                  "GIT_DIR", "COVERAGE_PROCESS_START"):
         assert name not in env
     assert env["GIT_TERMINAL_PROMPT"] == "0"
@@ -390,8 +415,25 @@ def test_semver_components_and_tags_as_git_semver_names_them():
     assert uc.semver_components({}) == [(None, "VERSION")]
     assert uc.semver_components({
         "version_file": "V", "files": ["x"], "changelog": {"enabled": True},
-        "_vendor": {}, "pkg": {"version_file": "pkg/VERSION"}, "other": {},
+        "_comment": {}, "pkg": {"version_file": "pkg/VERSION"}, "other": {},
         "note": "text"}) == [(None, "V"), ("pkg", "pkg/VERSION"),
                              ("other", "VERSION")]
     assert uc.format_tag("1.2.3") == "v1.2.3"
     assert uc.format_tag("1.2.3", "pkg") == "pkg/v1.2.3"
+
+
+def test_an_argument_that_is_not_known(monkeypatch):
+    """argparse's own line, which goes through no Printer."""
+    token = "made/up+token=0123456789"
+    monkeypatch.setenv("CICD_READ_TOKEN", token)
+    result = subprocess.run(
+        [sys.executable, uc.__file__, token,
+         urllib.parse.quote(token, safe=""),
+         f"Authorization: Bearer {token}",
+         base64.b64encode(f"x-access-token:{token}".encode()).decode(),
+         f"https://me:{token}@host.example/r", "https://alone@host.example/r"],
+        capture_output=True, text=True)
+    assert result.returncode == 2
+    assert result.stderr.endswith(
+        "unrecognized arguments: *** *** Authorization: Bearer *** *** "
+        "https://host.example/r https://host.example/r\n")

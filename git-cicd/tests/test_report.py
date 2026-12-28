@@ -6,7 +6,7 @@ import os
 
 import pytest
 
-from tests.conftest import git_cicd
+from tests.conftest import git_cicd, github_host
 
 MATCH = (True, "workflows match config")
 MISMATCH = (False, "diff")
@@ -14,6 +14,7 @@ MISMATCH = (False, "diff")
 
 @pytest.fixture
 def config(repo):
+    repo.git("remote", "add", "origin", "https://github.com/acme/repo")
     for name in ("ci/setup.sh", "ci/test.sh", "ci/cov.sh", "ci/lint.sh",
                  "ci/docs.sh"):
         repo.script(name)
@@ -64,8 +65,8 @@ def line_for(text, name):
 
 
 def test_all_passed(config, repo):
-    dec = decision(test=(True, "1 changed file match paths"),
-                   lint=(True, "1 changed file match paths"),
+    dec = decision(test=(True, "1 changed file matches paths"),
+                   lint=(True, "1 changed file matches paths"),
                    docs=(True, "x"))
     results = {"test": passed_result("test"),
                "lint": passed_result("lint", ("ci/lint.sh",), setup=False),
@@ -240,7 +241,7 @@ def test_report_command(config, repo, tmp_path):
     (artifacts / "git-cicd-decisions").mkdir(parents=True)
     (artifacts / "git-cicd-result-test").mkdir(parents=True)
     (artifacts / "git-cicd-decisions" / "decisions.json").write_text(
-        json.dumps(decision(test=(True, "1 changed file match paths"))))
+        json.dumps(decision(test=(True, "1 changed file matches paths"))))
     (artifacts / "git-cicd-result-test" / "result.json").write_text(
         json.dumps(passed_result("test")))
     summary = tmp_path / "summary.md"
@@ -277,7 +278,7 @@ def test_report_command_missing_decisions(config, repo, tmp_path):
 def test_report_command_merge(config, repo, tmp_path):
     repo.install_tool()
     assert repo.run("generate").returncode == 0
-    dec = decision(test=(True, "1 changed file match paths"))
+    dec = decision(test=(True, "1 changed file matches paths"))
     dec["trigger"] = "merge"
     (tmp_path / "d.json").write_text(json.dumps(dec))
     (tmp_path / "r").mkdir()
@@ -333,14 +334,15 @@ def test_report_manual_run_passes(config, repo, tmp_path):
         "PASSED - 1 of 3 jobs needed, 1 passed"
 
 
-def test_load_results_ignores_other_json(tmp_path):
+def test_load_result_list_ignores_other_json(tmp_path):
     (tmp_path / "a" / "b").mkdir(parents=True)
     (tmp_path / "a" / "b" / "r.json").write_text(json.dumps(
         {"job": "x", "state": "passed"}))
     (tmp_path / "a" / "junk.json").write_text("{nope")
     (tmp_path / "a" / "other.json").write_text("[1]")
     (tmp_path / "a" / "notes.txt").write_text("hi")
-    assert list(git_cicd.load_results(str(tmp_path))) == ["x"]
+    assert [r["job"] for r in git_cicd.load_result_list(
+        str(tmp_path))] == ["x"]
 
 
 # ── --verdict-out: what the workflow sets the `Verdict / git-cicd:verdict`
@@ -365,7 +367,7 @@ def test_verdict_out_failed_job(config, repo, tmp_path):
     repo.install_tool()
     assert repo.run("generate").returncode == 0
     (tmp_path / "d.json").write_text(json.dumps(
-        decision(test=(True, "1 changed file match paths"))))
+        decision(test=(True, "1 changed file matches paths"))))
     res = passed_result("test")
     res.update(state="failed", failed_step="ci/cov.sh", exit_code=1)
     (tmp_path / "r").mkdir()
@@ -404,9 +406,9 @@ def test_verdict_out_invalid_config(repo, tmp_path):
 
 
 def test_status_description_is_one_short_line():
-    assert git_cicd.status_description("PASSED - a\nb") == "PASSED - a b"
-    long = git_cicd.status_description("FAILED - " + "x" * 300)
-    assert len(long) == git_cicd.STATUS_DESCRIPTION_MAX
+    assert github_host.status_description("PASSED - a\nb") == "PASSED - a b"
+    long = github_host.status_description("FAILED - " + "x" * 300)
+    assert len(long) == github_host.STATUS_DESCRIPTION_MAX
     assert long.endswith("...")
 
 
@@ -524,8 +526,8 @@ def test_verdict_description_has_no_step_lines(owned, monkeypatch):
     config = git_cicd.load_config(str(owned.path))
     _, verdict, _ = run_report(config, owned, owned_decision(),
                                {"unit": owned_result()})
-    assert verdict == "PASSED - 1 of 1 jobs needed, 1 passed"
-    assert "@" not in git_cicd.status_description(verdict)
+    assert verdict == "PASSED - 1 of 1 job needed, 1 passed"
+    assert "@" not in github_host.status_description(verdict)
 
 
 def test_repo_name_sources(repo, monkeypatch):
@@ -604,6 +606,7 @@ def test_rows_and_step_lines_title_case_default_and_written_name(
 
 @pytest.fixture
 def cron_config(repo):
+    repo.git("remote", "add", "origin", "https://github.com/acme/repo")
     for name in ("ci/a.sh", "ci/b.sh"):
         repo.script(name)
     repo.config({"jobs": {
@@ -688,6 +691,14 @@ def test_cron_all_passed(cron_config, repo, tmp_path):
         "PASSED - schedule 0 3 * * * on 2 branches"
 
 
+def test_cron_on_one_branch_counts_one_branch(cron_config, repo, tmp_path):
+    result, _ = run_cron_report(repo, tmp_path,
+                                cron_decision({"main": MAIN_SHA}),
+                                [cron_result("main", MAIN_SHA)])
+    assert result.stdout.splitlines()[-1] == \
+        "PASSED - schedule 0 3 * * * on 1 branch"
+
+
 def test_cron_missing_result_fails_its_branch(cron_config, repo, tmp_path):
     result, lines = run_cron_report(repo, tmp_path, cron_decision(), [
         cron_result("main", MAIN_SHA)])
@@ -754,7 +765,14 @@ def test_version_file_outside_the_repository_is_never_read(owned, monkeypatch,
     assert "@" not in text
 
 
-@pytest.mark.parametrize("content", ["\n", "1.0\x07\n"])
+@pytest.mark.parametrize("content", ["1.2.3\n\n", "\n1.2.3", " 1.2.3 "])
+def test_a_version_is_the_file_without_the_space_around_it(
+        owned, monkeypatch, content):
+    owned.write("VERSION", content)
+    assert "@1.2.3" in owned_report(owned, monkeypatch)
+
+
+@pytest.mark.parametrize("content", ["\n", "1.0\x07\n", "1.2.3\n1.2.4\n"])
 def test_blank_or_unprintable_version_is_no_version(owned, monkeypatch,
                                                     content):
     owned.write("VERSION", content)
@@ -1002,7 +1020,7 @@ def test_summary_and_description_all_passed(config, repo, monkeypatch,
         assert (f"| `{name}` | passed{'' if 'lint' not in name else ' (non-blocking)'} "
                 f"| 6.2s | Checks / git-cicd:run |") in md
     assert "###" not in md
-    assert git_cicd.status_description(
+    assert github_host.status_description(
         verdict, git_cicd.failed_jobs(rows)) == \
         "PASSED - 3 of 3 jobs needed, 3 passed"
 
@@ -1031,7 +1049,7 @@ def test_summary_and_description_one_failed_among_several(
     assert "    the lines of its output that carry the failure, and its last " \
         "lines:\n    | collected 3 items\n" \
         "    | E   assert 1 == 2\n" in text
-    assert git_cicd.status_description(
+    assert github_host.status_description(
         verdict, git_cicd.failed_jobs(rows)) == \
         "FAILED - failed: test; 3 of 3 jobs needed, 2 passed, 1 failed"
 
@@ -1044,13 +1062,13 @@ def test_summary_and_description_nothing_needed(config, repo, monkeypatch,
     assert "| `Test / repo:test` | not needed |  |  | no changed file " \
         "matches paths |" in md
     assert git_cicd.failed_jobs(rows) == []
-    assert git_cicd.status_description(verdict, []) == verdict
+    assert github_host.status_description(verdict, []) == verdict
 
 
 def test_summary_and_description_mix_of_shared_and_own_runner_jobs(
         repo, monkeypatch, tmp_path):
-    """A job that holds nothing ran in decide; a job with a secret or a
-    permission in its own runner job, which the summary says."""
+    """A job that holds nothing ran in decide; a job with a secret in
+    its own runner job, which the summary says."""
     for name in ("ci/a.sh", "ci/b.sh"):
         repo.script(name)
     repo.config({"jobs": {
@@ -1058,7 +1076,7 @@ def test_summary_and_description_mix_of_shared_and_own_runner_jobs(
         "contract": {"on": ["open"], "branches": ["**"],
                      "steps": ["ci/b.sh"], "secrets": ["CICD_READ_TOKEN"]},
         "pkg": {"on": ["open"], "branches": ["**"], "steps": ["ci/b.sh"],
-                "permissions": {"packages": "read"}}}})
+                "secrets": ["PACKAGES_WRITE_TOKEN"]}}})
     config = git_cicd.load_config(str(repo.path))
     dec = {"trigger": "open", "target": "main", "source": "f", "base": "b",
            "head": "h", "changed_files": [],
@@ -1076,29 +1094,29 @@ def test_summary_and_description_mix_of_shared_and_own_runner_jobs(
             "job |") in md
     assert "| `Pkg / repo:pkg` | passed | 6.2s | its own runner job |" in md
     assert "### `Contract / repo:contract` failed" in md
-    assert git_cicd.status_description(
+    assert github_host.status_description(
         verdict, git_cicd.failed_jobs(rows)).startswith(
         "FAILED - failed: contract; 3 of 3 jobs needed")
 
 
 def test_description_names_the_failed_jobs_within_its_limit():
-    limit = git_cicd.STATUS_DESCRIPTION_MAX
+    limit = github_host.STATUS_DESCRIPTION_MAX
     verdict = "FAILED - 40 of 40 jobs needed, 0 passed, 40 failed"
     failed = [f"a-rather-long-job-name-{i}" for i in range(40)]
-    text = git_cicd.status_description(verdict, failed)
+    text = github_host.status_description(verdict, failed)
     assert len(text) <= limit
     assert text.startswith("FAILED - failed: a-rather-long-job-name-0, "
                            "a-rather-long-job-name-1, ")
     shown = text.split("failed: ", 1)[1].split(" +", 1)[0].split(", ")
     assert text.split(" +", 1)[1].startswith(f"{40 - len(shown)} more")
     # a few short names leave room for the verdict
-    assert git_cicd.status_description(verdict, ["a", "b"]) == \
+    assert github_host.status_description(verdict, ["a", "b"]) == \
         f"FAILED - failed: a, b; {verdict[9:]}"
     # one name too long for the limit is cut, never dropped
-    text = git_cicd.status_description(verdict, ["x" * 300])
+    text = github_host.status_description(verdict, ["x" * 300])
     assert len(text) == limit and text.startswith("FAILED - failed: xxx")
     # a verdict without a dash
-    assert git_cicd.status_description("FAILED", ["a"]) == \
+    assert github_host.status_description("FAILED", ["a"]) == \
         "FAILED - failed: a"
 
 
@@ -1162,3 +1180,40 @@ def test_a_failure_far_above_the_last_lines_is_in_both_reports(
     assert ("```text\nFAILED tests/x.py::t - AssertionError\n...\n"
             "ok 10 passes\n") in section
     assert "ok 29 passes\n```" in section
+
+
+# ── counts agree with their nouns ───────────────────────────────────────────
+
+@pytest.mark.parametrize("files, listed, matched, outside", [
+    (["src/a"], "1 changed file", "1 changed file matches paths",
+     "1 changed file outside needs_nothing (the job has no paths)"),
+    (["src/a", "src/b"], "2 changed files", "2 changed files match paths",
+     "2 changed files outside needs_nothing (the job has no paths)")])
+def test_counts_of_changed_files(repo, files, listed, matched, outside):
+    job = {"on": ["open"], "branches": ["main"], "steps": ["ci/a.sh"]}
+    repo.script("ci/a.sh", "true\n")
+    repo.config({"jobs": {"paths": dict(job, paths=["src/**"]),
+                          "none": job}})
+    config = git_cicd.load_config(str(repo.path))
+    dec = git_cicd.decide(config, str(repo.path), "open", "main", "feature",
+                          "b", "h", files=files)
+    assert [j["reason"] for j in dec["jobs"]] == [matched, outside]
+    assert f"  {listed}" in git_cicd.format_decision(dec).splitlines()
+
+
+@pytest.mark.parametrize("total, words", [(1, "1 job"), (2, "2 jobs")])
+def test_counts_of_jobs(repo, total, words):
+    repo.script("ci/a.sh", "true\n")
+    repo.config({"jobs": {
+        f"j{n}": {"on": ["open"], "branches": ["main"], "steps": ["ci/a.sh"]}
+        for n in range(total)}})
+    repo.git("add", "-A")
+    assert repo.run("validate").stdout == f"config ok: {words}\n"
+
+    def verdict(state):
+        rows = [{"name": f"j{n}", "state": state, "detail": "why",
+                 "blocking": True} for n in range(total)]
+        return git_cicd.verdict_line(rows, {"jobs": []}, True)[1]
+    assert verdict("not needed") == f"PASSED - 0 of {words} needed: why"
+    assert verdict("passed") == \
+        f"PASSED - {total} of {words} needed, {total} passed"

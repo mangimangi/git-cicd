@@ -9,12 +9,13 @@ nothing reaches the network.
 import importlib.machinery
 import importlib.util
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+
+from conftest import install_json, printed  # noqa: E402
 
 ROOT = Path(__file__).parent.parent
 INSTALL = ROOT / "templates" / "install"
@@ -35,15 +36,6 @@ def _import_install():
 
 inst = _import_install()
 
-VENDOR_INSTALL_SH = """#!/bin/bash
-set -euo pipefail
-mkdir -p "$VENDOR_INSTALL_DIR"
-cp "$VENDOR_CHECKOUT/tool.sh" "$VENDOR_INSTALL_DIR/tool.sh"
-echo "$VENDOR_REF $1" > "$VENDOR_INSTALL_DIR/ref.txt"
-printf '%s\\n' "$VENDOR_INSTALL_DIR/tool.sh" "$VENDOR_INSTALL_DIR/ref.txt" \\
-    > "$VENDOR_MANIFEST"
-"""
-
 
 @pytest.fixture(autouse=True)
 def _fresh_run(monkeypatch):
@@ -55,8 +47,8 @@ def _fresh_run(monkeypatch):
 @pytest.fixture
 def adopter(tmp_path, monkeypatch):
     path = tmp_path / "adopter"
-    (path / ".vendored").mkdir(parents=True)
-    (path / ".vendored" / "config.json").write_text('{"vendors": {}}\n')
+    path.mkdir()
+    (path / "README").write_text("a repository\n")
     subprocess.run(["git", "init", "-q", str(path)], check=True)
     monkeypatch.chdir(path)
     return path
@@ -65,7 +57,7 @@ def adopter(tmp_path, monkeypatch):
 def make_tool(vendor_repo, name="tool"):
     """tool at v1.0.0, a branch `next` one commit on; (repo, next sha)."""
     repo = vendor_repo(name)
-    repo.write("install.sh", VENDOR_INSTALL_SH)
+    repo.write("install.json", install_json())
     repo.write("tool.sh", "echo 1.0.0\n")
     repo.commit("1.0.0")
     repo.tag("v1.0.0")
@@ -159,7 +151,7 @@ class TestParse:
                                      "https://github.com/o/tool.git")
 
     @pytest.mark.parametrize("ref, recorded", [
-        ("v1.2.3", "1.2.3"), ("v1.2", "1.2"), ("next", "next"),
+        ("v1.2.3", "1.2.3"), ("v1.2", "v1.2"), ("next", "next"),
         ("vnext", "vnext"), ("a" * 40, "a" * 40)])
     def test_recorded_version(self, ref, recorded):
         assert inst.override_version(ref) == recorded
@@ -226,9 +218,8 @@ class TestInstall:
         assert manifest(adopter, kind="commit") == sha
         pkg = adopter / ".vendored" / "pkg" / "tool"
         assert (pkg / "tool.sh").read_text() == "echo next\n"
-        assert (pkg / "ref.txt").read_text() == "next next\n"
-        out = capsys.readouterr().out
-        assert (f"::warning::tool: installing override next ({sha}), "
+        out = printed(capsys)
+        assert (f"warning: tool: installing override next ({sha}), "
                 "not a release; labels not consulted") in out
         assert "passed over" not in out
         assert "new_version=next" in out
@@ -253,7 +244,6 @@ class TestInstall:
         assert manifest(adopter) == "1.1.0"
         assert manifest(adopter, kind="commit") == sha
         pkg = adopter / ".vendored" / "pkg" / "tool"
-        assert (pkg / "ref.txt").read_text() == "v1.1.0 1.1.0\n"
 
     def test_labels_not_consulted(self, vendor_repo, adopter, monkeypatch):
         repo, sha = make_tool(vendor_repo)
@@ -322,8 +312,8 @@ class TestInstall:
             with pytest.raises(SystemExit) as exc:
                 _main(monkeypatch, target)
             assert exc.value.code == 1
-            out = capsys.readouterr().out
-            assert f"::error::{ENV}: " in out
+            out = printed(capsys)
+            assert f"error: {ENV}: " in out
             assert "Nothing was changed." in out
         assert porcelain(adopter) == before
 
@@ -339,7 +329,7 @@ class TestInstall:
         with pytest.raises(SystemExit) as exc:
             _main(monkeypatch, repo.url)
         assert exc.value.code == 1
-        assert str(path) in capsys.readouterr().out
+        assert str(path) in printed(capsys)
         assert porcelain(adopter) == before
 
     @pytest.mark.parametrize("ref", ["gone", "1" * 40, "short"])
@@ -360,8 +350,8 @@ class TestInstall:
         with pytest.raises(SystemExit) as exc:
             _main(monkeypatch, "all")
         assert exc.value.code == 1
-        out = capsys.readouterr().out
-        assert f"::error::{ENV}: tool={ref}: " in out
+        out = printed(capsys)
+        assert f"error: {ENV}: tool={ref}: " in out
         assert porcelain(adopter) == before
         assert manifest(adopter, "other") == "1.0.0"
 
@@ -370,10 +360,10 @@ class TestInstall:
         repo, _ = make_tool(vendor_repo)
         monkeypatch.setenv(ENV, "tool=gone")
         with pytest.raises(SystemExit) as exc:
-            inst.vendor_override("tool", repo.url, "")
+            inst.resolve_version("tool", repo.url, "latest", "")
         assert exc.value.code == 1
-        out = capsys.readouterr().out
-        assert f"::error::{ENV}: tool=gone: " in out
+        out = printed(capsys)
+        assert f"error: {ENV}: tool=gone: " in out
         assert "Nothing was installed." in out
 
     def test_private_vendor_without_token_stops(self, vendor_repo, adopter,
@@ -388,7 +378,7 @@ class TestInstall:
         with pytest.raises(SystemExit) as exc:
             _main(monkeypatch, "tool")
         assert exc.value.code == 1
-        assert "required for private vendor repos" in capsys.readouterr().out
+        assert "required for private vendor repos" in printed(capsys)
 
     def test_run_vendors(self):
         class A:
@@ -447,24 +437,12 @@ def remote(adopter, tmp_path):
     return refs
 
 
-@pytest.fixture
-def gh_log(tmp_path, monkeypatch):
-    """A gh on PATH that records each call; returns the log path."""
-    bindir = tmp_path / "gh-bin"
-    bindir.mkdir()
-    log = tmp_path / "gh.log"
-    (bindir / "gh").write_text(f'#!/bin/bash\necho "$*" >> {log}\n')
-    (bindir / "gh").chmod(0o755)
-    monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
-    return log
-
-
 class TestPr:
     @pytest.mark.parametrize("in_ci", [False, True], ids=["local", "ci"])
     @pytest.mark.parametrize("token", [None, "CICD_WRITE_TOKEN"],
                              ids=["no-token", "write-token"])
     def test_refused_early_while_set(self, vendor_repo, adopter, remote,
-                                     gh_log, monkeypatch, capsys, in_ci,
+                                     api, monkeypatch, capsys, in_ci,
                                      token):
         # The override refusal wins over the missing-token refusal (gv-1984).
         for name in ("GITHUB_ACTIONS", "CICD_WRITE_TOKEN", "VENDOR_PAT"):
@@ -479,12 +457,13 @@ class TestPr:
         with pytest.raises(SystemExit) as exc:
             _main(monkeypatch, repo.url, "--pr")
         assert exc.value.code == 1
-        out = capsys.readouterr().out
-        assert f"::error::--pr is refused while {ENV} is set" in out
+        out = printed(capsys)
+        said = "::error::" if in_ci else "error: "
+        assert f"{said}--pr is refused while {ENV} is set" in out
         assert "Nothing was changed." in out
         assert "needs a CICD_WRITE_TOKEN" not in out
         assert remote() == before_refs and porcelain(adopter) == before_tree
-        assert not gh_log.exists()
+        assert api.asked == []
 
     def test_not_refused_when_empty(self, vendor_repo, adopter, monkeypatch):
         monkeypatch.setenv(ENV, "")
@@ -497,8 +476,8 @@ class TestPr:
             inst.create_pull_request([{"vendor": "tool", "changed": True,
                                        "overridden": True}], "main")
         assert exc.value.code == 1
-        assert ("::error::No pull request: tool installed at a "
-                f"{ENV} override") in capsys.readouterr().out
+        assert ("error: No pull request: tool installed at a "
+                f"{ENV} override") in printed(capsys)
 
 
 # ── the override line of the installer run as a program ───────────────────
@@ -511,5 +490,5 @@ class TestOverrideLine:
         result = subprocess.run([sys.executable, str(INSTALL), repo.url],
                                 capture_output=True, text=True)
         assert result.returncode == 0, result.stdout + result.stderr
-        out = result.stdout
+        out = result.stdout + result.stderr
         assert out.count(f"tool: installing override next ({sha})") == 1

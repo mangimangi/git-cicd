@@ -12,23 +12,26 @@
       ],
       "paths": [
         "git-cicd/**",
-        "git-vendored/check-vendor-contract",
         "git-vendored/README.md",
         "git-vendored/CHANGELOG.md",
         "git-vendored/VERSION",
-        "git-vendored/contract.json",
         "git-vendored/docs/**",
-        "git-vendored/git-host.requires.json",
         "git-vendored/templates/**",
-        "git-semver/git-semver",
-        "git-semver/release",
         "git-semver/README.md",
         "git-semver/CHANGELOG.md",
         "git-semver/VERSION",
-        "git-semver/contract.json",
         "git-semver/docs/**",
-        "git-semver/git-host.requires.json",
         "git-semver/templates/**",
+        "git-docs/README.md",
+        "git-docs/CHANGELOG.md",
+        "git-docs/VERSION",
+        "git-docs/docs/**",
+        "git-docs/templates/**",
+        "git-docs/tests/test_install.py",
+        "shared/common.py",
+        "shared/hosts/**",
+        "shared/runners/**",
+        "shared/tests/stand_ins/**",
         "ci/*.sh",
         "ci/pytest-plugins/**",
         "ci/check-upgrade",
@@ -57,7 +60,13 @@
       "paths": [
         "git-vendored/**",
         "git-cicd/git-cicd",
-        "git-cicd/templates/workflows/**",
+        "git-cicd/runners/**",
+        "git-cicd/facts/**",
+        "git-cicd/templates/config.schema",
+        "shared/common.py",
+        "shared/hosts/**",
+        "shared/runners/**",
+        "shared/tests/stand_ins/**",
         "ci/*.sh",
         "ci/pytest-plugins/**",
         "ci/check-upgrade",
@@ -83,11 +92,16 @@
       "paths": [
         "git-semver/**",
         "git-cicd/git-cicd",
-        "git-cicd/templates/workflows/**",
+        "git-cicd/runners/**",
+        "git-cicd/facts/**",
+        "git-cicd/templates/config.schema",
         "git-vendored/VERSION",
         "git-vendored/git-host.requires.json",
-        "git-vendored/install.sh",
         "git-vendored/templates/**",
+        "shared/common.py",
+        "shared/hosts/**",
+        "shared/runners/**",
+        "shared/tests/stand_ins/**",
         "ci/*.sh",
         "ci/pytest-plugins/**",
         ".vendored/configs/**"
@@ -97,6 +111,55 @@
         [
           "ci/test.sh",
           "git-semver"
+        ]
+      ],
+      "manual": false
+    },
+    "test-git-docs": {
+      "name": "Test git-docs",
+      "on": [
+        "open"
+      ],
+      "branches": [
+        "**"
+      ],
+      "paths": [
+        "git-docs/**",
+        "git-cicd/git-cicd",
+        "git-cicd/README.md",
+        "git-cicd/VERSION",
+        "git-cicd/docs/**",
+        "git-cicd/git-host.requires.json",
+        "git-cicd/install.json",
+        "git-cicd/runners/**",
+        "git-cicd/facts/**",
+        "git-cicd/templates/**",
+        "git-vendored/README.md",
+        "git-vendored/VERSION",
+        "git-vendored/docs/**",
+        "git-vendored/git-host.requires.json",
+        "git-vendored/install.json",
+        "git-vendored/templates/**",
+        "git-semver/git-semver",
+        "git-semver/README.md",
+        "git-semver/VERSION",
+        "git-semver/docs/**",
+        "git-semver/git-host.requires.json",
+        "git-semver/install.json",
+        "git-semver/templates/**",
+        "shared/common.py",
+        "shared/hosts/**",
+        "shared/runners/**",
+        "shared/tests/stand_ins/**",
+        "ci/*.sh",
+        "ci/pytest-plugins/**",
+        ".vendored/configs/**"
+      ],
+      "setup": "ci/setup-git-docs.sh",
+      "steps": [
+        [
+          "ci/test.sh",
+          "git-docs"
         ]
       ],
       "manual": false
@@ -111,9 +174,11 @@
       ],
       "paths": [
         "ci/**",
+        "shared/**",
         "git-cicd/**",
         "git-vendored/**",
         "git-semver/**",
+        "git-docs/**",
         ".vendored/configs/**"
       ],
       "setup": "ci/setup-ci.sh",
@@ -152,6 +217,9 @@
       ],
       "paths": [
         "git-vendored/**",
+        "shared/common.py",
+        "shared/hosts/**",
+        "shared/runners/**",
         "ci/**"
       ],
       "secrets": [
@@ -194,6 +262,10 @@
         "git-cicd/**",
         "git-vendored/**",
         "git-semver/**",
+        "git-docs/**",
+        "shared/common.py",
+        "shared/hosts/**",
+        "shared/runners/**",
         "ci/**"
       ],
       "setup": "ci/setup-check-upgrade.sh",
@@ -228,42 +300,38 @@
             "CICD_WRITE_TOKEN"
           ]
         },
-        "release": {}
+        "release": {
+          "secrets": [
+            "CICD_WRITE_TOKEN"
+          ]
+        }
       }
     },
     {
-      "path": ".vendored/pkg/git-cicd/jobs.json",
+      "path": ".vendored/pkg/git-docs/jobs.json",
       "jobs": {
         "publish-docs": {
           "secrets": [
             "CICD_WRITE_TOKEN"
           ],
           "paths": [
-            ".vendored/configs/git-cicd.json",
-            ".vendored/pkg/git-cicd/templates/fonts/**",
-            "git-cicd/contract.json",
-            "git-cicd/VERSION",
-            "git-cicd/README.md",
-            "git-cicd/CHANGELOG.md",
-            "git-cicd/docs/**",
-            "git-cicd/git-host.requires.json",
-            "git-cicd/templates/jobs.json",
-            "git-cicd/templates/*.schema",
-            "git-vendored/contract.json",
-            "git-vendored/VERSION",
-            "git-vendored/README.md",
-            "git-vendored/CHANGELOG.md",
-            "git-vendored/docs/**",
-            "git-vendored/git-host.requires.json",
-            "git-vendored/templates/jobs.json",
-            "git-semver/contract.json",
-            "git-semver/VERSION",
-            "git-semver/README.md",
-            "git-semver/CHANGELOG.md",
-            "git-semver/docs/**",
-            "git-semver/git-host.requires.json",
-            "git-semver/templates/jobs.json",
-            "git-semver/templates/*.schema"
+            ".vendored/configs/git-docs.json",
+            ".vendored/pkg/git-docs/**",
+            "git-*/VERSION",
+            "git-*/README.md",
+            "git-*/CHANGELOG.md",
+            "git-*/docs/**",
+            "git-*/git-host.requires.json",
+            "git-*/install.json",
+            "git-*/templates/**",
+            "shared/common.py",
+            "shared/hosts/**",
+            "shared/runners/**",
+            "git-cicd/git-cicd",
+            "git-cicd/runners/**",
+            "git-cicd/facts/**",
+            "git-semver/git-semver",
+            "git-docs/git-docs"
           ]
         }
       }
@@ -273,22 +341,5 @@
     ".pearls/**",
     ".madreperla/**",
     "LICENSE"
-  ],
-  "docs": {
-    "title": "git- tools",
-    "intro": "Three small programs that live in a repository under `.vendored/`. Together they decide which jobs a change needs, run them, report one verdict, and release what merges.",
-    "flow": [
-      {"label": "Change", "text": "A pull request opens against a branch a job names."},
-      {"label": "Needed", "text": "Each job's paths are matched against the changed files."},
-      {"label": "Run", "text": "Only the needed jobs run, in one runner job where they can."},
-      {"label": "Verdict", "text": "One required status: PASSED, 4 of 9 jobs needed, 4 passed."}
-    ],
-    "contracts": [
-      "git-cicd/contract.json",
-      "git-vendored/contract.json",
-      "git-semver/contract.json"
-    ],
-    "out": "_site",
-    "branch": "docs"
-  }
+  ]
 }

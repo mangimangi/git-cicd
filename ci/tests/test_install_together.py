@@ -1,28 +1,16 @@
-"""git-cicd, git-vendored and git-semver are updated together: one
-`.vendored/install all` from the released git-cicd 0.8.2, git-vendored 0.7.2
-and git-semver 0.7.2 to the commit under test ends with a valid config and a
-passing `git-cicd verify`, whatever order the installer takes the packages
-in (gcd-e73d.4).
+"""The jobs that git-cicd, git-vendored and git-semver ship, taken together in
+one config: it is valid and `git-cicd verify` passes, also when a scheduled job
+is taken by hand only and when git-docs is added.
 
-The commit under test's job files name their source (git-cicd 0.9.0's
-`source`), which git-cicd 0.8.2 refuses; so between two installs of one run
-the config may be invalid, and only the end matters. Each test builds its
-world in a scratch repository of its own (rule 13): the files each package's
-installer puts under `.vendored/pkg/<package>/`, read at the released tags
-from this checkout's git (`git show <tag>:<path>`; the workflows check out
-with every tag) and, for the commit under test, from this checkout's working
-tree; a config that takes the shipped jobs with the include lines
-ci/check-upgrade's scratch config uses (SHIPPED_JOBS). An install of
-git-cicd runs its `generate`, as its install.sh does, and after the run
-`generate` runs again unless git-cicd was the last package installed, as
-git-vendored's `regenerate_after_install` does. The real `.vendored/install
-all` is proved by `python3 ci/check-upgrade` (baseline `released`). No
-network.
+Each test builds its world in a scratch repository of its own (rule 13): the
+files each package's install.json names, from this checkout's working tree, and
+a config that takes the shipped jobs with the include lines ci/check-upgrade's
+scratch config uses (SHIPPED_JOBS). The real `.vendored/install` of the packages
+is test_install_and_update.py's. No network.
 """
 
-import itertools
 import json
-import re
+import shutil
 import subprocess
 import sys
 
@@ -31,52 +19,10 @@ import pytest
 from tests.conftest import CI, GIT_ENV, check_upgrade, git
 
 REPO_ROOT = CI.parent
-RELEASED = {"git-cicd": "0.8.2", "git-vendored": "0.7.2",
-            "git-semver": "0.7.2"}
+PACKAGES = ("git-cicd", "git-vendored", "git-semver")
 CONFIG = ".vendored/configs/git-cicd.json"
 TOOL = ".vendored/pkg/git-cicd/git-cicd"
 CRON = ".github/workflows/git-cicd-cron.yml"
-WORKFLOWS = ["open", "merge", "cron"]
-
-
-def installed_files(package, ref):
-    """{path in the repository: (bytes, executable)} that the package's
-    installer writes, at ref (a tag) or, with None, as the working tree
-    holds them."""
-    source = {
-        "git-cicd": {"git-cicd/git-cicd": "git-cicd",
-                     "git-cicd/templates/jobs.json": "jobs.json"},
-        "git-vendored": {
-            "git-vendored/templates/jobs.json": "jobs.json",
-            "git-vendored/templates/update-vendored.sh": "update-vendored.sh",
-            "git-vendored/templates/remove-vendored.sh": "remove-vendored.sh",
-            "git-vendored/templates/update-vendored-workspace":
-                "update-vendored-workspace"},
-        "git-semver": {"git-semver/git-semver": "git-semver",
-                       "git-semver/release": "release",
-                       "git-semver/templates/jobs.json": "jobs.json"},
-    }[package]
-    if package == "git-cicd":
-        if ref is None:  # shipped since 0.14.0
-            source["git-cicd/templates/setup-docs.sh"] = "setup-docs.sh"
-        for name in WORKFLOWS + ["manual"]:
-            source[f"git-cicd/templates/workflows/{name}.yml"] = \
-                f"templates/workflows/{name}.yml"
-    files = {}
-    for path, dest in source.items():
-        if ref is None:
-            data = (REPO_ROOT / path).read_bytes()
-        else:
-            shown = subprocess.run(["git", "show", f"{ref}:{path}"],
-                                   cwd=REPO_ROOT, capture_output=True,
-                                   env=GIT_ENV)
-            assert shown.returncode == 0, (
-                f"cannot read {path} at {ref} from this checkout (fetch the "
-                f"tags: git fetch --tags): {shown.stderr.decode()}")
-            data = shown.stdout
-        files[f".vendored/pkg/{package}/{dest}"] = (
-            data, not dest.endswith((".json", ".yml")))
-    return files
 
 
 class Scratch:
@@ -89,14 +35,17 @@ class Scratch:
         script.write_text("#!/bin/sh\nexit 0\n")
         script.chmod(0o755)
 
-    def install(self, package, ref):
-        """Write the package's files at ref (None: the commit under test)."""
-        for path, (data, executable) in installed_files(package,
-                                                        ref).items():
-            target = self.path / path
+    def install(self, package):
+        """Copy the files the package's install.json names."""
+        source = REPO_ROOT / package
+        for entry in json.loads((source / "install.json").read_text())["files"]:
+            target = self.path / entry["to"]
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(data)
-            target.chmod(0o755 if executable else 0o644)
+            if (source / entry["from"]).is_dir():
+                shutil.copytree(source / entry["from"], target)
+            else:
+                shutil.copyfile(source / entry["from"], target)
+                target.chmod(0o755 if entry.get("executable") else 0o644)
 
     def config(self, data):
         target = self.path / CONFIG
@@ -125,7 +74,8 @@ def scratch_config(limits=None):
     """A job of its own and the shipped jobs, with the include lines
     ci/check-upgrade's scratch config gives them (limits replaces some)."""
     include = []
-    for path, jobs in check_upgrade.SHIPPED_JOBS.items():
+    for package in PACKAGES:
+        path, jobs = check_upgrade.jobs_of(package).values()
         jobs = {name: dict(limit, **(limits or {}).get(name, {}))
                 for name, limit in jobs.items()}
         include.append({"path": path, "jobs": jobs})
@@ -136,109 +86,66 @@ def scratch_config(limits=None):
 
 
 @pytest.fixture
-def released(tmp_path):
-    """A scratch repository at the released versions, its workflows
-    generated by git-cicd 0.8.2 and committed: verify passes."""
+def repo(tmp_path):
+    """A scratch repository with the packages and their jobs, its workflows
+    generated and committed."""
     repo = Scratch(tmp_path / "scratch")
-    for package, version in RELEASED.items():
-        repo.install(package, f"{package}/v{version}")
+    for package in PACKAGES:
+        repo.install(package)
     repo.config(scratch_config())
-    assert "0.8.2" in subprocess.run(
-        ["git", "show", "git-cicd/v0.8.2:git-cicd/VERSION"], cwd=REPO_ROOT,
-        capture_output=True, text=True, env=GIT_ENV).stdout
+    git(repo.path, "add", "-A")   # validate asks git for a job's setup
     repo.ok("generate")
-    repo.commit("released")
-    repo.ok("verify")
-    # the released rows name the repository
-    assert "Check Version / medici:check-version" in repo.workflows()
+    repo.commit("the packages")
     return repo
 
 
-def version_numbers(text):
-    """X.Y.Z as three numbers."""
-    assert re.fullmatch(r"\d+\.\d+\.\d+", text), text
-    return tuple(int(part) for part in text.split("."))
-
-
-@pytest.mark.parametrize("package", RELEASED)
-def test_the_commit_under_test_is_later_than_the_released(package):
-    """Each package's VERSION is a later release than the one the scratch
-    repository starts from."""
-    version = (REPO_ROOT / package / "VERSION").read_text().strip()
-    assert version_numbers(version) > version_numbers(RELEASED[package])
-
-
-@pytest.mark.parametrize("order", list(itertools.permutations(RELEASED)),
-                         ids="-".join)
-def test_install_all_in_any_order_ends_valid(released, order):
-    for done, package in enumerate(order, 1):
-        released.install(package, None)
-        if package == "git-cicd":
-            released.ok("generate")      # git-cicd's install.sh
-        elif "git-cicd" not in order[:done]:
-            # a new job file beside git-cicd 0.8.2: not supported, refused
-            result = released.cicd("validate")
-            assert result.returncode == 2
-            assert "unknown field source in the file" in result.stderr
-    if order[-1] != "git-cicd":
-        released.ok("generate")          # regenerate_after_install
-    released.commit("install all")
-    assert released.ok("validate").stdout.strip() == "config ok: 7 jobs"
-    released.ok("verify")
-    text = released.workflows()
+def test_the_jobs_of_the_packages_together(repo):
+    assert repo.ok("validate").stdout.strip() == "config ok: 7 jobs"
+    repo.ok("verify")
+    text = repo.workflows()
     for row in ("Check Version / git-semver:check-version",
                 "Release / git-semver:release",
                 "Update Vendored / git-vendored:update-vendored",
                 "Remove Vendored / git-vendored:remove-vendored",
                 "Update Vendored Workspace / "
                 "git-vendored:update-vendored-workspace",
-                "Check Host / git-cicd:check-host"):
+                "Check Host / git-cicd:check-host",
+                "Verdict / git-cicd:verdict"):
         assert row in text, row
-    assert "Check Version / medici:check-version" not in text
-    assert "Verdict / git-cicd:verdict" in text
 
 
-def test_after_the_update_a_scheduled_job_can_be_taken_by_hand_only(
-        released):
-    for package in RELEASED:
-        released.install(package, None)
-    released.ok("generate")
-    released.commit("install all")
-    assert (released.path / CRON).is_file()
+def test_a_scheduled_job_can_be_taken_by_hand_only(repo):
+    assert (repo.path / CRON).is_file()
     # medici-dev's line, and check-host without its weekly schedule
-    released.config(scratch_config({
+    repo.config(scratch_config({
         "update-vendored-workspace": {"on": []},
         "check-host": {"on": []}}))
-    released.ok("validate")
-    result = released.ok("generate")
+    repo.ok("validate")
+    result = repo.ok("generate")
     assert f"removed {CRON}" in result.stdout
-    released.commit("by hand only")
-    released.ok("verify")
-    folder = released.path / ".github" / "workflows"
+    repo.commit("by hand only")
+    repo.ok("verify")
+    folder = repo.path / ".github" / "workflows"
     assert (folder / "git-cicd-manual-update-vendored-workspace.yml"
             ).is_file()
     assert (folder / "git-cicd-manual-check-host.yml").is_file()
 
 
-def test_after_the_update_publish_docs_can_be_taken(released):
-    """The job git-cicd ships since 0.14.0, which the released 0.8.2 does
-    not have, taken with the paths docs/site.md's include line gives."""
-    for package in RELEASED:
-        released.install(package, None)
-    released.ok("generate")
-    released.commit("install all")
+def test_git_docs_can_be_added(repo):
+    """With the include line its docs/publishing.md gives."""
+    repo.install("git-docs")
     config = scratch_config()
-    for line in config["include"]:
-        if line["path"] == ".vendored/pkg/git-cicd/jobs.json":
-            line["jobs"]["publish-docs"] = {
-                "secrets": ["CICD_WRITE_TOKEN"],
-                "paths": ["tool/contract.json", "tool/docs/**"]}
-    config["docs"] = {"title": "tools", "contracts": ["tool/contract.json"]}
-    released.config(config)
-    assert released.ok("validate").stdout.strip() == "config ok: 8 jobs"
-    released.ok("generate")
-    released.commit("take publish-docs")
-    released.ok("verify")
-    assert "Publish Docs / git-cicd:publish-docs" in released.workflows()
-    assert (released.path / ".github" / "workflows" /
+    config["include"].append({
+        "path": ".vendored/pkg/git-docs/jobs.json",
+        "jobs": {"publish-docs": {
+            "secrets": ["CICD_WRITE_TOKEN"],
+            "paths": ["tool/README.md", "tool/docs/**"]}}})
+    repo.config(config)
+    git(repo.path, "add", "-A")   # validate asks git for a job's setup
+    assert repo.ok("validate").stdout.strip() == "config ok: 8 jobs"
+    repo.ok("generate")
+    repo.commit("add git-docs")
+    repo.ok("verify")
+    assert "Publish Docs / git-docs:publish-docs" in repo.workflows()
+    assert (repo.path / ".github" / "workflows" /
             "git-cicd-manual-publish-docs.yml").is_file()

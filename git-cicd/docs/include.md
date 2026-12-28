@@ -1,22 +1,19 @@
 # Taking jobs from a file
 
 A check several repositories run is written once, as jobs in a file, and taken by each with an *include line* in its
-own config:
+own config. This page is for who takes a job; [Shipping a job](shipping-a-job.md) is for who writes one.
 
 ```json
 "include": [{
   "path": ".vendored/pkg/git-semver/jobs.json",
-  "jobs": {"check-version": {"secrets": ["CICD_WRITE_TOKEN"]}, "release": {}}
+  "jobs": {"check-version": {"secrets": ["CICD_WRITE_TOKEN"]}, "release": {"secrets": ["CICD_WRITE_TOKEN"]}}
 }]
 ```
 
-- `path` is a file of the repository, without `..`. git-cicd reads it from the working tree; how it got there
-  (vendored, committed by hand, a submodule) does not matter.
-- `jobs` names the jobs to take, each with its **limit**: the most the job may ask for, and optionally when it runs.
-  `{}` allows no secret and no added permission.
-
-A job the line does not name does not exist for the repository. A taken job is then a job like any other: every check
-of [a job](config.md#a-job) applies to it. Taken jobs follow the config's own, in the order of the lines.
+The fields of [a line](../templates/config.schema#/$defs/include_line) and of
+[a limit](../templates/config.schema#/$defs/limit) are in the schema. git-cicd reads the file from the working tree; how
+it got there (vendored, committed by hand, a submodule) does not matter. A taken job is then a job like any other: every
+check of [a job](../templates/config.schema#/$defs/job) applies to it.
 
 ## The file
 
@@ -29,7 +26,8 @@ of [a job](config.md#a-job) applies to it. Taken jobs follow the config's own, i
       "on": ["open"], "branches": ["main"],
       "steps": [[".vendored/pkg/git-semver/git-semver", "check-bump"]],
       "secrets": ["CICD_WRITE_TOKEN"],
-      "manual": false
+      "manual": false,
+      "local": false
     }
   }
 }
@@ -41,23 +39,19 @@ the repository's name. `--job`, artifacts and results use the job's name either 
 
 ## The limit
 
-| Field | Default | Meaning |
-|---|---|---|
-| `secrets` | none | the secrets the job may declare |
-| `permissions` | none | the permissions it may declare, each at most at this level |
-| `on` | the file's | the job's triggers, in place of the file's; `[]` leaves it by hand only |
-| `cron` | the file's | its schedule; only when the resulting `on` has `cron` |
-| `branches` | the file's | its branches, for all its triggers |
-| `paths` | the file's | the files that affect it |
+Each job a line takes has a [limit](../templates/config.schema#/$defs/limit). `{}` allows no secret, and leaves the job's triggers, schedule, branches and paths as the file has them.
 
 - **An update cannot widen anything.** A job that asks for more than its limit makes the config invalid, with the
-  secret or permission named; widening the limit is an edit to the repository's own config.
-- **A limit cannot change** a job's `steps`, `setup`, `inputs` or `name`. A repository that needs other steps declares
-  its own job, with the shipped script as a step.
+  secret named; widening the limit is an edit to the repository's own config.
+- **A limit cannot change** a job's `steps`, `setup`, `inputs`, `name` or `local`. A repository that needs other steps
+  declares its own job, with the shipped script as a step.
+- **`setup` in a limit adds a script of your repository**, run after the job's own setup and before its steps, in the same
+  environment. It is for what the job needs only here, such as a tool its step calls. It widens nothing the limit
+  guards: the script is yours, not the file's, and the job's secrets stay as limited. No workflow
+  changes with it, so there is nothing to regenerate.
 - `"on": []` is refused on a job with `"manual": false`, which could then never run.
-- Leaving `cron` out of `on` drops the file's schedule with it.
 
-Two limits, as examples. A job that ships without a schedule, run weekly and still by hand:
+Three limits, as examples. A job that ships without a schedule, run weekly and still by hand:
 
 ```json
 "update-vendored": {"secrets": ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN"], "on": ["cron"], "cron": "17 6 * * 1"}
@@ -69,10 +63,16 @@ A job that should run only when a schema changes, which the shipped file cannot 
 "check-schemas": {"paths": ["schemas/**", "tools/*.schema"]}
 ```
 
+A job that needs one more tool here ([what this one is for](../../git-docs/docs/site.md#adding-another-tools-renderer)):
+
+```json
+"publish-docs": {"secrets": ["CICD_WRITE_TOKEN"], "setup": "ci/setup-docs-tools.sh"}
+```
+
 ## When the file changes
 
 A change to an included file makes the jobs taken from it needed, and no other
-([When a job runs](when-a-job-runs.md#scripts-and-included-files)). An update can change what the workflows carry, such as a
+([When a job runs](when-a-job-runs.md)). An update can change what the workflows carry, such as a
 job's triggers or inputs; then [regenerate](config.md#regenerate) in the same pull request. git-vendored does it for
 the vendors it updates.
 
@@ -85,16 +85,10 @@ Each error is one line naming the config, the included file and the job, with ex
 - the job asks for more than its limit;
 - the job, with the limit's fields in place, fails a check any job must pass.
 
-## The jobs git-cicd ships
+## The job git-cicd ships
 
-`.vendored/pkg/git-cicd/jobs.json` holds two jobs. A repository that takes neither never sees them.
-
-| Job | When | Secret | What it runs |
-|---|---|---|---|
-| `check-host` | weekly, Mondays 06:00 UTC, on `main`; by hand | `CICD_READ_TOKEN` | [`git-cicd workspace check`](workspace.md) |
-| `publish-docs` | when a change lands on `main`; by hand | `CICD_WRITE_TOKEN` | [`git-cicd docs publish`](site.md#publishing-it) |
-
-A workspace takes `check-host` with:
+`.vendored/pkg/git-cicd/jobs.json` holds one job, `check-host`, which runs [`git-cicd workspace check`](workspace.md) on
+a schedule. A repository that does not take it never sees it. A workspace takes it with:
 
 ```json
 "include": [{"path": ".vendored/pkg/git-cicd/jobs.json",
@@ -102,4 +96,13 @@ A workspace takes `check-host` with:
 ```
 
 `{"secrets": ["CICD_READ_TOKEN"], "on": []}` keeps it without its schedule, for a workspace that pays for runner
-minutes. The line for `publish-docs` is under [Publishing it](site.md#publishing-it).
+minutes.
+
+git-vendored, git-semver and git-docs ship jobs too: [updates and removals](../../git-vendored/docs/jobs.md),
+[versions and releases](../../git-semver/docs/jobs.md), [the documentation site](../../git-docs/docs/publishing.md#in-ci).
+
+## Reading a jobs file
+
+`git-cicd jobs-doc <jobs file> <directory>` writes a document of the jobs in a file: each with its triggers, branches, paths,
+secrets, inputs and steps. The [documentation site](https://github.com/mangimangi/git-cicd#documentation) has one for each of the four
+packages.

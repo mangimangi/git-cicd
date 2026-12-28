@@ -1,105 +1,120 @@
 # Writing a vendor
 
-A vendor is a git repository, on any host, that has an installer and version tags. Nothing else is needed.
+A vendor is a git repository, on any host, with two things: an `install.json` and version tags.
 
-- **The installer** is `install.sh` at its root.
-- **Its versions** are the tags `vX.Y.Z` (or `X.Y.Z`). The newest is the highest number; other tags are ignored.
+## 1. Write `install.json`
 
-A repository can hold several vendors as **packages**. The package `<name>`, addressed `owner/repo:<name>`, has its
-installer at `<name>/install.sh` and its own versions, the tags `<name>/vX.Y.Z`.
-
-`git-vendored/check-vendor-contract <repo>[:<package>]`, in the repository of git-vendored, checks one without
-installing it.
-
-## An installer
-
-```bash
-#!/bin/bash
-set -euo pipefail
-source "$VENDOR_LIB"
-
-fetch_file src/my-tool.py "$VENDOR_INSTALL_DIR/my-tool.py" +x
-fetch_dir  src/templates  "$VENDOR_INSTALL_DIR/templates"
-
-if [ ! -f .vendored/configs/my-tool.json ]; then
-    mkdir -p .vendored/configs
-    cat "$VENDOR_CHECKOUT/config.json" > .vendored/configs/my-tool.json
-fi
-```
-
-It runs from the root of the repository it installs into.
-
-- **It lists every file it installs** in `$VENDOR_MANIFEST`, one path per line. The helpers do it. The list is what is
-  protected, updated and removed, so a file left out is none of these.
-- **It installs under `$VENDOR_INSTALL_DIR`**, except a file that must be elsewhere, such as a GitHub workflow. List
-  that one too.
-- **It never overwrites a config** and does not list it: the config belongs to the repository.
-- **It does not write** the version, commit or list under `.vendored/manifests/`; git-vendored does.
-
-When it fails, the vendor's config and registry are put back as they were.
-
-## The environment
-
-| Variable | Value |
-|---|---|
-| `VENDOR_CHECKOUT` | the vendor's repository, checked out at the version; the root, also for a package |
-| `VENDOR_REF` | the version's tag, `<name>/vX.Y.Z` for a package |
-| `VENDOR_INSTALL_DIR` | `.vendored/pkg/<vendor>` |
-| `VENDOR_MANIFEST` | where to write the list of files |
-| `VENDOR_LIB` | the helper library |
-| `VENDOR_REPO` | the repository's address, as registered |
-| `VENDOR_PACKAGE` | the package's name; unset without one |
-| `GH_TOKEN` | the token the vendor was read with, for an installer that downloads by itself |
-
-The version is also the first argument.
-
-## The helper library
-
-```text
-fetch_file <path in the vendor> <destination> [+x]
-fetch_dir  <path in the vendor> <destination>
-```
-
-They copy from the checkout, create directories and add each file to the manifest. A package's paths are read under
-`<name>/`. A file gets the default mode, whatever its mode in the vendor's repository; `+x` makes it executable.
-`fetch_dir` skips symlinks and submodules. A path that is not there is an error.
-
-Without `VENDOR_CHECKOUT`, when the installer is run by hand, they download from GitHub: with a token through `gh`, else
-with `curl`. `fetch_dir` then needs `gh`.
-
-## The registry
-
-The vendor says how it is updated and protected with a `_vendor` block in the config it writes:
+At the root of the repository:
 
 ```json
 {
-  "_vendor": {
-    "repo": "owner/suite",
-    "package": "my-tool",
-    "install_branch": "chore/install-my-tool",
-    "protected": [".vendored/pkg/my-tool/**"],
-    "allowed": [".vendored/configs/my-tool.json", ".github/workflows/my-tool-*.yml"]
-  }
+  "files": [
+    {"from": "src/my-tool.py", "to": ".vendored/pkg/my-tool/my-tool", "executable": true},
+    {"from": "src/templates", "to": ".vendored/pkg/my-tool/templates"}
+  ],
+  "config": {"template": "config.json", "schema": "config.schema"}
 }
 ```
 
-git-vendored moves it into [the registry](registry.md) and takes it out of the config. Leave `private` and `automerge`
-out: they are the repository's, and dropped. A vendor that ships no block keeps the registry it has.
+git-vendored copies the files, makes the config when the repository has none, and records what it installed. [`install.schema`](../templates/install.schema) is the reference of every
+field, also as a page of the [documentation site](https://github.com/mangimangi/git-cicd#documentation).
+
+- **A file that must be elsewhere**, such as a workflow, needs a pattern in `registry.allowed` that matches it
+  ([what `allowed` is for](protection.md#what-allowed-is-for)). Give it a name no repository has already: an install
+  that would replace a file of the repository is refused.
+- **Leave `registry` out** when its defaults do: an install branch `chore/install-<vendor>`, and a repository that may
+  edit the config alone. [The registry](registry.md) says what each field does.
+- **A tool reads its settings** from `.vendored/configs/<vendor>.json`, and keeps its data outside `.vendored/`.
+
+## 2. Tag a version
+
+The versions are the tags `vX.Y.Z`. The newest is the highest number. Other tags are ignored, also `v1.2`,
+`v1.2.3.4` and one with a leading zero, `v01.2.3`.
+
+## 3. Check it
+
+```bash
+.vendored/install check-vendor-contract owner/my-tool                    # the newest version
+.vendored/install check-vendor-contract owner/my-tool --version 1.2.0    # one version
+.vendored/install check-vendor-contract owner/suite:my-tool              # a package
+```
+
+It reads the vendor as an install does, any address an install takes, and stops before the first thing an install would
+write. No program of the vendor is run. Each line of its output is one check:
+
+| Check | What it asks |
+|---|---|
+| Repo exists | git can read the repository |
+| Version resolvable | it has a version tag, or one for the version named |
+| `install.json` exists | at that tag, at the root or in the package's directory |
+| `install.json` matches its schema | [`install.schema`](../templates/install.schema) allows all of it |
+| Every `from` exists | each is a file or a directory with files, not reached through a symlink |
+| Every `to` is permitted | the vendor may write there, and no two entries write one file |
+| Its config is valid | `template` and `schema` are JSON objects, `schema` a JSON Schema |
+| What it generates is within the limits | `command` is an executable of `files`, `paths` are within `allowed` |
+
+The last two are asked of a vendor that has the field. The exit code is 0 when every check passed, 1 when one failed and
+2 for a wrong command line.
+
+It works from anywhere, also before you have a repository with git-vendored: from a clone of git-vendored's, run
+`git-vendored/templates/install check-vendor-contract <address>`. In a job, run it after the tag is pushed, with
+`CICD_READ_TOKEN` for a private vendor ([Tokens](tokens.md)). It is not `.vendored/check`, which tells whether a branch
+of your repository changed an installed file ([Protection](protection.md)).
+
+## Several vendors in one repository
+
+Each is a **package**, addressed `owner/repo:<name>`. It has `<name>/install.json`, whose `from` paths start in
+`<name>/`, and its own versions, the tags `<name>/vX.Y.Z`. A `from` that starts with `../` takes a file the packages
+share: each installs a copy of its own, from the version installed, and none reads another's.
 
 ## The config's schema
 
-A `templates/config.schema` in the vendor (a package's own first) is installed for
-[`.vendored/audit`](layout.md#checking-the-configs). It describes the top level of the config:
+`config.schema` names a [JSON Schema](https://json-schema.org/), with `$schema`. An install does not copy it, and checks
+no config with it: that is your tool's to do, or [`git-docs check-config`](../../git-docs/docs/site.md#checking-a-config)'s. It is refused when it is no JSON Schema, and named in the document
+`.vendored/install install-doc <install.json> <directory>` writes of what you install.
+[git-docs](../../git-docs/docs/site.md#a-schema-on-the-site) shows the file as the reference of your config.
+
+## Files the tool generates
+
+A tool that writes files from the repository's own, as git-cicd writes workflows from its config, names them and the
+command that writes them:
 
 ```json
-{
-  "vendor": "my-tool",
-  "fields": {
-    "prefix": {"required": true, "type": "string", "description": "What an id starts with"}
-  }
+"registry": {"allowed": [".vendored/configs/my-tool.json", "{workflows}my-tool-*.yml"]},
+"generates": {
+  "paths": ["{workflows}my-tool-*.yml"],
+  "command": [".vendored/pkg/my-tool/my-tool", "generate"]
 }
 ```
 
-`type` is `string`, `number`, `boolean`, `array` or `object`.
+`{workflows}` is the directory of the runner's workflows; [`install.schema`](../templates/install.schema) says what it
+stands for. git-vendored before 0.22.0 does not know it.
 
-A tool reads its settings from `.vendored/configs/<vendor>.json`, and keeps its data outside `.vendored/`.
+The command is the one program of a vendor that an install runs:
+
+- in a copy of the repository, after the vendor's files are copied: every file git does not ignore, git's list of the
+  tracked files and the address of `origin`, but no history;
+- without a shell, and without the caller's environment but for the path, the home directory and the locale. A token is
+  not in it, under any name.
+
+The files it wrote are taken from the copy. When it changes a file outside `paths`, nothing is installed and the
+repository is as it was. The same when it fails, except with `--pr`: then the vendor is proposed [without
+them](updating.md#config-edit).
+
+It runs again, in the same way, after a run that installed, updated or removed another vendor, since what it generates
+may depend on that vendor's files. When that fails nothing it wrote is taken, the other vendor stays as the run left it,
+and the run fails.
+
+## What installing a vendor means
+
+Installing a vendor runs its code, with the rights of the user who runs the install: its `generates` command at the
+install and at later ones, its other programs when the repository's jobs call them. git-vendored guards the repository's
+files and the tokens, not the machine: the `generates` command is given a copy of the repository, from which nothing
+outside its `paths` is taken, and no token. It is no sandbox: a program that means harm reaches every file that user can.
+Install a vendor you would run.
+
+## Jobs for git-cicd
+
+A vendor can ship jobs a repository takes into [git-cicd](../../git-cicd/README.md) with an include line. Install them as
+`.vendored/pkg/<vendor>/jobs.json`, with the scripts they run beside it. [Shipping a
+job](../../git-cicd/docs/shipping-a-job.md) has the rules.

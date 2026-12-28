@@ -1,0 +1,57 @@
+{
+  "files": [
+    {
+      "from": "git-cicd",
+      "to": ".vendored/pkg/git-cicd/git-cicd",
+      "executable": true
+    },
+    {
+      "from": "../shared/common.py",
+      "to": ".vendored/pkg/git-cicd/common.py"
+    },
+    {
+      "from": "runners",
+      "to": ".vendored/pkg/git-cicd/runners"
+    },
+    {
+      "from": "../shared/hosts",
+      "to": ".vendored/pkg/git-cicd/hosts"
+    },
+    {
+      "from": "facts",
+      "to": ".vendored/pkg/git-cicd/facts"
+    },
+    {
+      "from": "templates/config.schema",
+      "to": ".vendored/pkg/git-cicd/templates/config.schema"
+    },
+    {
+      "from": "templates/jobs.json",
+      "to": ".vendored/pkg/git-cicd/jobs.json"
+    },
+    {
+      "from": "git-host.requires.json",
+      "to": ".vendored/pkg/git-cicd/git-host.requires.json"
+    }
+  ],
+  "config": {
+    "template": "templates/config.json",
+    "schema": "templates/config.schema"
+  },
+  "registry": {
+    "install_branch": "chore/install-git-cicd",
+    "allowed": [
+      ".vendored/configs/git-cicd.json",
+      ".github/workflows/git-cicd-*.yml"
+    ]
+  },
+  "generates": {
+    "paths": [
+      ".github/workflows/git-cicd-*.yml"
+    ],
+    "command": [
+      ".vendored/pkg/git-cicd/git-cicd",
+      "generate"
+    ]
+  }
+}

@@ -40,33 +40,49 @@ CICD_READ_TOKEN, handed to git as an http header in the environment scoped
 to the URL read (never argv, a URL or a config file); `git-cicd start`
 reads CICD_WRITE_TOKEN itself. Neither is ever printed: all output, git's
 and git-cicd's included, is scrubbed of both.
-
-FILES
-  git-cicd.workspace.json
-      the workspace's repositories, read by git-cicd workspace list
-  .vendored/install
-      the installed installer, loaded to choose the release to update to
-  .vendored/manifests/<vendor>.version, <vendor>.registry
-      read through git from each repository's default branch (mode
-      outdated)
-  release-labels.json
-      each vendor source's labels, read through git (mode outdated)
-
-EXIT STATUS
-  0  every needed start succeeded, or nothing needed one
-  1  a start failed (the repositories are named)
-  2  a usage error: an argument, a bad mode, or a failed workspace list
 """
 
-import base64
-import importlib.machinery
-import importlib.util
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import types
+
+
+# ── Shared helpers ──────────────────────────────────────────────────────────
+#
+# What this tool does as others of its repository do is in shared/common.py
+# there, and the names below are all it takes from it. An install puts its copy
+# beside this file. The loader is the same lines in each tool: a test beside
+# shared/common.py compares them.
+
+def load_common(copy, source):
+    """The shared helpers as a module, read once from their text, so that no
+    bytecode is written and `sys.path` stays as it is. Both paths are from
+    this file's directory: `copy` is what an install puts there, `source` the
+    file in the repository's source, which is not looked for from an install.
+    Without them nothing works: one line says so, and the exit code is 2, the
+    one no tool answers a question with (1 is a finding, or a "no")."""
+    here = os.path.dirname(os.path.realpath(__file__))
+    path = os.path.join(here, copy)
+    if not os.path.exists(path) and ".vendored" not in here.split(os.sep):
+        path = os.path.normpath(os.path.join(here, source))
+    module = types.ModuleType("common")
+    module.__file__ = path
+    try:
+        with open(path, encoding="utf-8") as f:
+            exec(compile(f.read(), path, "exec"), module.__dict__)
+    except (OSError, SyntaxError) as e:
+        print(f"error: {os.path.basename(__file__)} cannot read its shared "
+              f"helpers: {e}", file=sys.stderr)
+        sys.exit(2)
+    return module
+
+
+common = load_common("common.py", "../../shared/common.py")
+git = common.git
 
 PROG = "update-vendored-workspace"
 INSTALLER = ".vendored/install"
@@ -75,6 +91,7 @@ MANIFESTS = ".vendored/manifests"
 MODES = ("outdated", "everywhere")
 READ_TOKEN_ENV = "CICD_READ_TOKEN"
 WRITE_TOKEN_ENV = "CICD_WRITE_TOKEN"
+EXIT_OK = 0
 EXIT_FAILED = 1
 EXIT_USAGE = 2
 
@@ -83,58 +100,51 @@ class Usage(Exception):
     """A usage error: said on stderr, exit 2."""
 
 
-def secrets():
-    """The token values to keep out of the output, with their header form."""
-    found = []
-    for name in (READ_TOKEN_ENV, WRITE_TOKEN_ENV):
-        token = os.environ.get(name, "")
-        if token:
-            found.append(base64.b64encode(
-                f"x-access-token:{token}".encode()).decode())
-            found.append(token)
-    return found
+# What this needs of a host's adapter (hosts/, beside common.py): the form it
+# takes a token in, which is hidden too.
+HOSTS = common.Adapters("host", ("credentials",), lambda text: hide(text))
 
 
-def scrub(text):
-    """`text` with every token (and its header form) replaced by ***."""
-    text = text or ""
-    for secret in secrets():
-        text = text.replace(secret, "***")
-    return text
+def hide(text):
+    """`text` without either token: git-cicd's and git's output, an address
+    and an error go through here."""
+    return common.redact(text, common.token_forms(
+        [os.environ.get(READ_TOKEN_ENV), os.environ.get(WRITE_TOKEN_ENV)],
+        [host["credentials"] for host in HOSTS.usable()]))
 
 
 def say(text, err=False):
-    print(scrub(text), file=sys.stderr if err else sys.stdout, flush=True)
+    print(hide(text), file=sys.stderr if err else sys.stdout, flush=True)
 
 
 def reason(text):
-    """git's reason: the last non-empty line of its message, scrubbed."""
-    lines = [line for line in scrub(text).splitlines() if line.strip()]
+    """git's reason: the last non-empty line of its message, without a token."""
+    lines = [line for line in hide(text).splitlines() if line.strip()]
     return lines[-1].strip() if lines else "no reason given"
 
 
-def norm(url):
+def bare_address(url):
     """A URL compared without a trailing / and .git."""
     url = url[:-1] if url.endswith("/") else url
     return url[:-4] if url.endswith(".git") else url
 
 
-def load_installer(path=INSTALLER):
-    """The installed installer as a module (its __main__ is not run)."""
+def load_installer(path):
+    """The installer as a module, read from its text, so that no bytecode is
+    written beside it: what the commands have in common is there only. The
+    function is the same lines in each that loads it (a test compares them).
+    Without the installer nothing works: one line says so, and the exit code
+    is 2, as where a command cannot read its shared helpers."""
+    module = types.ModuleType("vendored_installer")
+    module.__file__ = path
     try:
-        loader = importlib.machinery.SourceFileLoader("vendored_install", path)
-        spec = importlib.util.spec_from_loader(loader.name, loader)
-        module = importlib.util.module_from_spec(spec)
-        loader.exec_module(module)
+        with open(path, encoding="utf-8") as f:
+            exec(compile(f.read(), path, "exec"), module.__dict__)
     except (OSError, SyntaxError) as e:
-        raise Usage(f"cannot load {path} ({e}); git-vendored must be "
-                    "installed to compare versions") from None
+        print(f"error: {os.path.basename(__file__)} cannot read the "
+              f"installer {path}: {e}", file=sys.stderr)
+        sys.exit(2)
     return module
-
-
-def git(*args, env=None):
-    return subprocess.run(["git", *args], capture_output=True, text=True,
-                          env=env)
 
 
 def workspace_repositories(git_cicd):
@@ -161,10 +171,11 @@ def workspace_repositories(git_cicd):
 def repositories_with_self(listed):
     """[(name, url, is_self)]: the listed ones, and the workspace itself."""
     origin = git("config", "--get", "remote.origin.url").stdout.strip()
-    found = [(name, url, bool(origin) and norm(url) == norm(origin))
+    own = bare_address(origin)
+    found = [(name, url, bool(origin) and bare_address(url) == own)
              for name, url in listed]
     if not any(is_self for _, _, is_self in found):
-        name = os.path.basename(norm(origin or os.getcwd()))
+        name = os.path.basename(bare_address(origin or os.getcwd()))
         found.append((name, origin, True))
     return found
 
@@ -177,13 +188,13 @@ class Look:
         self.vendor = vendor
         self.scratch = scratch
         self.token = os.environ.get(READ_TOKEN_ENV, "")
-        self.installer = load_installer()
+        self.installer = load_installer(INSTALLER)
         self.count = 0
 
     def fetch_head(self, tree, url):
         """Fetch `url`'s default branch into `tree` as the installer reads a
         vendor: the read token's header, else git's own credentials."""
-        return self.installer._hv_read_git(url, self.token, lambda env: git(
+        return self.installer.read_git(url, self.token, lambda env: git(
             "-C", tree, "fetch", "-q", "--depth", "1", url, "HEAD", env=env))
 
     def should_start(self, name, url):
@@ -191,15 +202,18 @@ class Look:
         self.count += 1
         tree = os.path.join(self.scratch, str(self.count))
         git("init", "-q", "--bare", tree)
-        fetched = self.fetch_head(tree, url) if url else None
-        if fetched is None or fetched.returncode != 0:
+        try:
+            fetched = self.fetch_head(tree, url) if url else None
             why = reason(fetched.stderr) if fetched else "no url"
+        except self.installer.UsageError as e:  # a host without an adapter
+            fetched, why = None, str(e)
+        if fetched is None or fetched.returncode != 0:
             say(f"{name}: cannot be read ({why}); starting the update")
             return True
         if self.vendor == "all":
-            listed = git("-C", tree, "ls-tree", "--name-only",
-                         f"FETCH_HEAD:{MANIFESTS}").stdout.split()
-            vendors = [f[:-len(".version")] for f in listed
+            listed, _ = common.git_names("ls-tree", "--name-only",
+                                         f"FETCH_HEAD:{MANIFESTS}", cwd=tree)
+            vendors = [f[:-len(".version")] for f in listed or []
                        if f.endswith(".version")]
         elif git("-C", tree, "cat-file", "-e",
                  f"FETCH_HEAD:{MANIFESTS}/{self.vendor}.version"
@@ -234,7 +248,10 @@ class Look:
             return [f"{vendor} has no registry repo"]
         package = package if isinstance(package, str) and package else None
         source = inst.format_address(repo, package)
-        tags, detail = inst.ls_remote(repo, self.token)
+        try:
+            tags, detail = inst.ls_remote(repo, self.token)
+        except inst.UsageError as e:    # a host without an adapter
+            tags, detail = None, str(e)
         if tags is None:
             return [f"{vendor}'s source {source} cannot be read "
                     f"({reason(detail)})"]
@@ -247,23 +264,48 @@ class Look:
         choice = inst.choose_version(tags, labels, "latest", prefix)
         if choice.problem:
             return []  # no release to update to
-        have = inst._parse_version(installed)
-        if have is not None and have >= inst._parse_version(choice.version):
+        have = inst.parse_version(installed)
+        if have is not None and have >= inst.parse_version(choice.version):
             return []
         return [f"behind: {vendor} {installed} < {choice.version}"]
+
+
+# The end of --help: what it reads, and its exit codes.
+HELP_FILES = {PROG: [
+    ("git-cicd.workspace.json",
+     "the workspace's repositories, read by git-cicd workspace list"),
+    (INSTALLER,
+     "the installed installer, loaded to choose the release to update to"),
+    (f"{MANIFESTS}/<vendor>.version, <vendor>.registry",
+     "read through git from each repository's default branch (mode outdated)"),
+    ("release-labels.json",
+     "each vendor source's labels, read through git (mode outdated)"),
+]}
+HELP_EXIT = {PROG: [
+    (EXIT_OK, "every needed start succeeded, or nothing needed one"),
+    (EXIT_FAILED, "a start failed (the repositories are named)"),
+    (EXIT_USAGE,
+     "a usage error: an argument, a bad mode, a failed workspace list, or a "
+     "file git-vendored is installed with is missing or broken"),
+]}
 
 
 def main(argv=None):
     sys.stdout.reconfigure(line_buffering=True)
     argv = sys.argv[1:] if argv is None else argv
     if argv in (["-h"], ["--help"]):
-        print(__doc__, end="")
+        print(__doc__ + "\n" + common.help_epilog(PROG, HELP_FILES, HELP_EXIT),
+              end="")
         return 0
     vendor = os.environ.get("CICD_INPUT_VENDOR") or "all"
     mode = os.environ.get("CICD_INPUT_MODE") or "outdated"
     git_cicd = os.environ.get("GIT_CICD") or GIT_CICD_DEFAULT
     scratch = tempfile.mkdtemp(prefix="gv-workspace-")
     try:
+        try:
+            HOSTS.every()
+        except common.UsageError as e:
+            raise Usage(str(e)) from None
         if argv:
             raise Usage("takes no arguments: the inputs are CICD_INPUT_VENDOR "
                         "and CICD_INPUT_MODE")
@@ -283,7 +325,7 @@ def main(argv=None):
             # git-cicd ran for `workspace list`, so it can be run here.
             run = subprocess.run(args, stdout=subprocess.PIPE,
                                  stderr=subprocess.STDOUT, text=True)
-            sys.stdout.write(scrub(run.stdout))
+            sys.stdout.write(hide(run.stdout))
             sys.stdout.flush()
             if run.returncode != 0:
                 failed.append(name)
@@ -302,4 +344,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    common.hide_output(hide)
     sys.exit(main())

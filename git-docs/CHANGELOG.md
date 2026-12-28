@@ -1,0 +1,154 @@
+# Changelog
+
+Releases of git-docs. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
+
+## [0.8.1] - 2026-12-27
+
+### Changed
+- The program does what 0.8.0 does. The host's file that it installs, which the four packages share, needs no `gh` (gcd-f3dc)
+
+## [0.8.0] - 2026-12-27
+
+### Added
+- **`git-docs check-config <schema> <file>`** checks a config, any tool's, against its JSON Schema, and prints a line for each finding (gcd-1417)
+
+### Changed
+- What is said of a wrong config has another wording, and names the place by its keys, counted from 0: `config: packages[0].documents[1]: ...`. The config is checked against its schema first; a file that is not there and the like is said once the schema allows the config (gcd-1417)
+- **A schema whose `pattern` is no regular expression that Python reads fails the build**: a config could not be checked with it (gcd-1417)
+- An install has `templates/config.schema` beside the tool, which reads it (gcd-1417)
+
+## [0.7.7] - 2026-12-27
+
+### Changed
+- The guide to publishing elsewhere says that the job may declare the upload's credential as a secret of its own name, which git-cicd 0.34.0 allows (gcd-0c45)
+- `hosts/github.com.py`, which the packages share, has what git-cicd 0.34.0 needs. Nothing a repository calls or configures changes (gcd-0c45)
+
+## [0.7.6] - 2026-12-27
+
+### Changed
+- The README links the one place that says which Python and git the tools need (gcd-9b26)
+
+## [0.7.5] - 2026-12-27
+
+### Changed
+- The error for a package's `name` that does not fit words the rule as git-vendored does. The rule is the same (gcd-f19f)
+
+## [0.7.4] - 2026-12-26
+
+### Fixed
+- A config that is not UTF-8 ended in a Python traceback, and so did a document, a package's own or one that a command writes. Each is an error that names the file: exit code 2, and 1 for what a command writes (gcd-a30a)
+
+## [0.7.3] - 2026-12-26
+
+### Changed
+- The guide names git-vendored's `.vendored/install docs`, which was `.vendored/audit docs`. Nothing a repository calls or configures changes (gcd-32ff)
+
+## [0.7.2] - 2026-12-26
+
+### Changed
+- `common.py`, which the packages share, has its helper for a version. Nothing a repository calls or configures changes (gcd-3ae6)
+
+### Removed
+- `protected` in the package's `install.json` and so in its installed registry, with git-vendored 0.19.0. Nothing to do (gcd-3ae6)
+
+## [0.7.1] - 2026-12-26
+
+### Fixed
+- A version file with a blank line before or after the version was refused. The version is the text without the white space around it, which must be one line (gcd-7d3e)
+- A file a command wrote whose name ends in a newline was taken for a document (gcd-7d3e)
+
+## [0.7.0] - 2026-12-26
+
+### Changed
+- What is particular to a host is in a file of its own beside the tool, `hosts/github.com.py`, which the four packages share (gcd-7d65)
+- No host stands in for another: `publish` in a repository whose host has no adapter took GitHub's form of a token. It is refused, with the file that is missing (exit code 2) (gcd-7d65)
+- Where `origin` is a path, the branch does not get the file `.nojekyll`: nobody serves pages from there (gcd-7d65)
+
+### Added
+- `host` in the config: what the repository's own host is an instance of, by the name of an adapter, for a repository on an instance of its own of a known platform ([config.schema](templates/config.schema#/properties/host)) (gcd-7d65)
+
+### Fixed
+- `publish` did not know the default branch that the checkout knows when a branch or tag is named `origin/<branch>` (gcd-7d65)
+
+## [0.6.1] - 2026-12-26
+
+### Fixed
+Places that could have printed a token, with the form it could have had:
+- A token is hidden in one way in every place below: its value, its basic and bearer header, each of these percent-encoded as in an address, and the credentials of any address in the text. A value shorter than three characters is not hidden, since it is in nearly every line (gcd-b400)
+- `publish`: git's reason, a refusal and the line that says what was published could hold the percent-encoded form of the token, and any form of `CICD_READ_TOKEN`, `GITHUB_TOKEN` or `GH_TOKEN` (gcd-b400)
+- `build` and `publish`: an error line of the build, and an error in the config or on the command line, hid nothing (gcd-b400)
+- `build` and `publish`: what a package's command prints was printed as it is, in any form. It is printed when the command has ended, its output and then its errors (gcd-b400)
+- An argument the command does not take was repeated by Python's argument parser with nothing hidden, such as an address with a token in it; so was the text of an error that ended in a Python traceback. All a command prints now goes through the hiding (gcd-b400)
+
+## [0.6.0] - 2026-12-26
+
+### Added
+- An install brings one file more, `.vendored/pkg/git-docs/common.py`: helpers that the tool reads, which the tools of this repository had each written out. Nothing a repository calls or configures changes. A program without the file ends in one line and exit code 2; install the package again (gcd-b789)
+
+## [0.5.0] - 2026-12-26
+
+### Upgrading
+- Update with git-vendored 0.16.0 or later, as `.vendored/install all` does: an older one does not install this version.
+- **A `_vendor` key in the config is refused** as any unknown key. An install by git-vendored has always taken it out; delete one that is left.
+
+### Added
+- `install.json`, from which git-vendored installs the package (gcd-a4b8)
+
+### Removed
+- `install.sh`, and the `_vendor` block of the config template (gcd-a4b8)
+
+## [0.4.0] - 2026-12-26
+
+### Upgrading
+- **The config has another shape**, and one of the old shape is refused. In `.vendored/configs/git-docs.json` replace `contracts` and `steps` by `packages`, with an entry for each package ([a worked config](docs/site.md#a-worked-config)):
+  - `name` and `summary` are those of its `contract.json`;
+  - `version_file` is the `VERSION` that was found beside the contract;
+  - `schemas` are the contract's `config` schemas, and `documents` its `docs`, now as paths from the repository's root;
+  - `commands` are the `steps` about this package, each an array: `"ci/pages.sh"` becomes `["ci/pages.sh"]`. A program without a slash is looked up on the path, so a script at the root is `./name`.
+- **`contract.json` is no longer read.** Its `jobs` and `requires` become commands of git-cicd 0.27.0: `["…/git-cicd", "jobs-doc", "<jobs file>"]` and `["…/git-cicd", "requires-doc", "<requirements file>"]`. For `commands`, name a command of the tool that writes its own `--help`. Its `files` and `env` have no replacement: say them in the tool's help or a document. Then delete the file, unless something of yours reads it.
+- `git-docs pages` is now `git-docs docs`; so it is in the other three tools (git-cicd 0.27.0, git-semver 0.14.0, git-vendored 0.15.0). The old names are refused.
+- What a command writes is at `<package>/<slug>.html`, no longer at `pages/<slug>.html`, and `shared.html` is gone. Links from elsewhere to those pages change.
+- In the `paths` of `publish-docs`, drop the contracts.
+
+### Added
+- A command can be a program on the path, so a tool installed another way than by git-vendored can write a part of the site ([how to add one](docs/site.md#adding-another-tools-renderer)) (gcd-bfb5)
+- How to deliver the site somewhere else than a branch ([Delivering it elsewhere](docs/publishing.md#delivering-it-elsewhere)) (gcd-bfb5)
+
+### Changed
+- The site is composed package by package: a package's schemas, what its commands write and its documents are together, under its page (gcd-bfb5)
+- Each command has a directory of its own. Two documents that would be one page fail the build, as does a command that writes nothing (gcd-bfb5)
+
+### Removed
+- `contract.json` with its schema, and git-docs's own reading of jobs files, host requirements files and help files (gcd-bfb5)
+
+## [0.3.0] - 2026-12-26
+
+### Added
+- `git-docs pages <directory>` writes a page of its commands as Markdown, from the `--help` of each, in the form its own `steps` take. [How a tool writes its own reference](docs/site.md#what-a-command-does) is described there. `build` and `publish` have not changed (gcd-d162)
+
+### Removed
+- `docs/cli.md`. A contract's `commands` works as before; the four packages here no longer use it (gcd-d162)
+
+## [0.2.0] - 2026-12-26
+
+### Upgrading
+- A schema a contract names must be a JSON Schema, with `$schema`. One in git-vendored's older format, `{"fields": {...}}`, fails the build: put each field under `properties` and the required ones in the list `required`.
+- A JSON Schema with a word git-docs does not know, or a definition nothing refers to, fails the build too, naming it.
+
+### Added
+- A package's page shows the whole schema of each config file: a table for the file and for each object in it, with the type, default, allowed values, limits, examples and meaning of every field, and a section for each definition, linked where it is used ([how](docs/site.md#a-schema-on-the-site)). It showed the top-level keys only (gcd-6e6c)
+- A document's link to a schema, or to a part of it (`config.schema#/$defs/job`), leads to that part of the reference; one that names nothing fails the build (gcd-6e6c)
+
+### Changed
+- `templates/config.schema` is a JSON Schema and has every setting. The pages link to it in place of their table (gcd-6e6c)
+
+### Removed
+- The older schema format (gcd-6e6c)
+
+## [0.1.0] - 2026-12-24
+
+### Upgrading
+- Coming from `git-cicd docs`, see "Upgrading" of git-cicd 0.20.0. A `_site/` that git-cicd wrote is refused by `build`: remove it once.
+
+### Added
+- The package git-docs: the documentation site, moved out of git-cicd. `git-docs build` and `git-docs publish` do what `git-cicd docs build` and `docs publish` did; the config is `.vendored/configs/git-docs.json`, and the job `publish-docs` ships in git-docs's `jobs.json` (gcd-54f8)

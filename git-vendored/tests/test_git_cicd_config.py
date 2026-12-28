@@ -65,11 +65,12 @@ def _semver_jobs():
 
 def test_job_set():
     assert set(_jobs()) == {"test-git-cicd", "test-git-vendored",
-                            "test-git-semver", "test-ci", "check-install", "check-vendored",
+                            "test-git-semver", "test-git-docs", "test-ci", "check-install", "check-vendored",
                             "check-vendor-contract", "check-upgrade"}
     assert set(_semver_jobs()) == {"check-version", "release"}
     assert _include_line(SEMVER_JOBS)["jobs"] == {
-        "check-version": {"secrets": ["CICD_WRITE_TOKEN"]}, "release": {}}
+        "check-version": {"secrets": ["CICD_WRITE_TOKEN"]},
+        "release": {"secrets": ["CICD_WRITE_TOKEN"]}}
 
 
 def test_update_and_remove_jobs_are_included_from_git_vendored():
@@ -92,7 +93,6 @@ def test_update_and_remove_jobs_are_included_from_git_vendored():
         # what the installed file asks for, within the line's limit
         assert "CICD_WRITE_TOKEN" in job["secrets"], name
         assert set(job["secrets"]) <= set(line["jobs"][name]["secrets"]), name
-        assert "permissions" not in job, name
         for step in job["steps"]:
             path = ROOT / (step if isinstance(step, str) else step[0])
             assert path.is_file(), f"job {name}: {path} is missing"
@@ -123,7 +123,8 @@ def test_check_install_job():
     assert job["name"] == "Check Install"
     assert job["on"] == ["open"]
     assert job["branches"] == ["**"]
-    assert job["paths"] == [f"{PACKAGE}/**", "ci/**"]
+    assert job["paths"] == [f"{PACKAGE}/**", "shared/common.py",
+                            "shared/hosts/**", "shared/runners/**", "ci/**"]
     assert f"{PACKAGE}/**" in jobs["test-git-vendored"]["paths"]
     assert "ci/**" in jobs["test-ci"]["paths"]
     assert job["manual"] is False
@@ -132,8 +133,7 @@ def test_check_install_job():
 
 
 def test_test_job_runs_on_a_change_to_the_package():
-    """`test-git-vendored` runs git-vendored's suite (ci/test.sh hands it to
-    git-vendored/ci/test.sh), so a change under git-vendored/ runs it."""
+    """`test-git-vendored` runs git-vendored's suite (ci/test.sh), so a change under git-vendored/ runs it."""
     job = _jobs()["test-git-vendored"]
     assert f"{PACKAGE}/**" in job["paths"]
     assert job["steps"] == [["ci/test.sh", PACKAGE]]
@@ -143,7 +143,7 @@ def test_test_job_runs_on_a_change_to_the_package():
 
 def test_check_version_job():
     """Pull requests into main must raise the version when they change a
-    file git-semver watches (bump_on: pull_request)."""
+    file git-semver watches."""
     job = _semver_jobs()["check-version"]
     assert job["on"] == ["open"]
     assert job["branches"] == ["main"]
@@ -153,13 +153,12 @@ def test_check_version_job():
 
 
 def test_release_job():
-    """release tags the landed commit: no subcommand, and none of the bump
-    inputs, which git-semver refuses in bump_on: pull_request mode."""
+    """release tags the landed commit and takes no inputs."""
     job = _semver_jobs()["release"]
     assert job["on"] == ["merge"]
     assert job["branches"] == ["main"]
     assert job.get("manual", True) is True
-    assert job["steps"] == [".vendored/pkg/git-semver/release"]
+    assert job["steps"] == [[".vendored/pkg/git-semver/git-semver", "release"]]
     assert "inputs" not in job
 
 
@@ -169,7 +168,6 @@ def test_semver_files_are_not_needs_nothing():
         needs_nothing = json.load(f)["needs_nothing"]
     with SEMVER_CONFIG_PATH.open() as f:
         semver = json.load(f)
-    assert semver["bump_on"] == "pull_request"
     for pattern in semver[PACKAGE]["files"]:
         assert pattern not in needs_nothing
     # The package's README and docs are among those files and its tests read
@@ -224,17 +222,15 @@ def test_declared_secrets():
     """git-cicd 0.2.0 hands a job only the secrets it declares (gv-a509):
     check-version needs the write token to push a missing bump and
     check-install for its token run (the included update-vendored and
-    remove-vendored declare only it too); no other job gets a secret, and
-    no job declares permissions."""
+    remove-vendored declare only it too), as release does; no
+    other job gets a secret."""
     jobs = {**_jobs(), **_semver_jobs()}
     assert jobs["check-version"]["secrets"] == ["CICD_WRITE_TOKEN"]
     assert jobs["check-install"]["secrets"] == ["CICD_WRITE_TOKEN"]
     for name in ("test-git-cicd", "test-git-vendored", "test-git-semver",
-                 "test-ci", "check-vendored", "release",
+                 "test-ci", "check-vendored",
                  "check-vendor-contract"):
         assert "secrets" not in jobs[name], name
-    for name, job in jobs.items():
-        assert "permissions" not in job, name
 
 
 def test_check_only_jobs_are_not_manual():

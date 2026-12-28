@@ -1,6 +1,7 @@
 """Tests for git-cicd check: decide, run and report locally."""
 
 import json
+import re
 
 import pytest
 
@@ -118,7 +119,7 @@ def test_single_job_force_ignores_paths(project):
 
 
 FORCE_NOTE = ("--force: branches and paths were not applied, so this "
-              "verdict is not the one the host would compute")
+              "verdict is not the one the runner would compute")
 
 
 def test_without_force_branches_and_paths_bind(project):
@@ -312,6 +313,51 @@ def test_explicit_base_and_head(project):
     assert logged(project) == ["first a.sh", "first b.sh", "second b.sh"]
 
 
+def test_base_checks_only_what_changed_since_that_commit(project):
+    """docs/check-locally.md, "Checking only what changed since a commit that
+    passed": the branch has a real change, then a commit that needs nothing,
+    then one in the paths of one job."""
+    passed = project.git("rev-parse", "HEAD")
+    project.write("notes.md", "x\n")
+    project.commit("only needs_nothing")
+    result = check(project, "--base", passed)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert logged(project) == []
+    assert result.stdout.splitlines()[-1] == (
+        "PASSED - nothing was run: only needs_nothing files changed (run "
+        "with --force to run them anyway)")
+
+    # No record is kept: without --base the same jobs run, each time.
+    for _ in range(2):
+        assert check(project).returncode == 0
+        assert logged(project) == ["first a.sh", "first b.sh", "second b.sh"]
+        project.log.unlink()
+
+    passed = project.git("rev-parse", "HEAD")
+    project.write("docs/x.txt", "x\n")
+    project.commit("one job's paths")
+    result = check(project, "--base", passed)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert logged(project) == ["docs a.sh"]
+    assert result.stdout.splitlines()[-1] == \
+        "PASSED - 1 of 4 jobs needed, 1 passed"
+
+
+def test_base_does_not_see_a_failure_from_before_it(project):
+    project.git("checkout", "-q", "main")
+    project.script("ci/b.sh", LOG + "test ! -e src/broken\n")
+    project.commit("b.sh fails on src/broken")
+    project.git("checkout", "-q", "-b", "broken")
+    project.write("src/broken", "x\n")
+    project.commit("breaks first and second")
+    assert check(project).returncode == 1
+    failed = project.git("rev-parse", "HEAD")
+    project.write("notes.md", "x\n")
+    project.commit("only needs_nothing")
+    assert check(project, "--base", failed).returncode == 0
+    assert check(project).returncode == 1
+
+
 def test_target_from_origin_head(project, tmp_path):
     # the remote's last path component names the repository (repo_name):
     # the one the workflows were generated for
@@ -350,7 +396,7 @@ def test_works_without_github_env(project):
 
 
 ANY_TARGET_NOTE = ("--any-target: branches were not applied, so this verdict "
-                   "is not the host's for target plan/x")
+                   "is not the runner's for target plan/x")
 PLAN = ["--target", "plan/x", "--base", "main"]
 
 
@@ -426,6 +472,191 @@ SECRETS_ECHO = ('echo "$GITHUB_TOKEN/${CICD_WRITE_TOKEN-unset}/'
                 '${CICD_READ_TOKEN-unset}" >> "$LOG"\n')
 ALL_SECRETS = {"GITHUB_TOKEN": "t", "CICD_WRITE_TOKEN": "w",
                "CICD_READ_TOKEN": "r"}
+
+
+# ── the note for an increment ───────────────────────────────────────────────
+
+def notes_of(output):
+    """The lines of the report between its rows and the workflows' line that
+    begin with a flag."""
+    report = output.split("git-cicd report:", 1)[1]
+    return [line.strip() for line in report.splitlines()
+            if line.startswith("  --")]
+
+
+def base_note(project, base, target="main"):
+    short = project.git("rev-parse", "--short", base)
+    return (f"--base: this verdict covers only the changes from {short}, so "
+            f"it is not the runner's for target {target}")
+
+
+@pytest.fixture
+def increment(project):
+    """A second commit on the branch; returns the first, which passed."""
+    passed = project.git("rev-parse", "HEAD")
+    project.write("docs/x.txt", "x\n")
+    project.commit("docs")
+    return passed
+
+
+def test_base_is_noted_in_decision_report_and_summary(project, increment,
+                                                      tmp_path):
+    summary = tmp_path / "summary.md"
+    result = check(project, "--base", increment,
+                   GITHUB_STEP_SUMMARY=str(summary))
+    note = base_note(project, increment)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert notes_of(result.stdout) == [note]
+    decision = result.stdout.split("git-cicd report:", 1)[0]
+    assert decision.splitlines().count(f"  {note}") == 1
+    assert summary.read_text().splitlines().count(f"- {note}") == 1
+
+
+@pytest.mark.parametrize("args", [
+    [], ["--base", "main"], ["--base", "main", "--head", "HEAD"],
+    ["--head", "feature"]])
+def test_no_note_at_the_default_base_and_head(project, args):
+    result = check(project, *args)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert notes_of(result.stdout) == []
+
+
+def test_no_note_when_the_commit_given_is_the_default_base(project):
+    result = check(project, "--base", project.git("rev-parse", "main"))
+    assert notes_of(result.stdout) == []
+
+
+@pytest.mark.parametrize("flags", [
+    ["--base"], ["--any-target"], ["--force"],
+    ["--base", "--any-target"], ["--base", "--force"],
+    ["--any-target", "--force"], ["--base", "--any-target", "--force"]])
+@pytest.mark.parametrize("backwards", [False, True])
+def test_the_notes_compose_in_a_fixed_order(project, increment, flags,
+                                            backwards):
+    project.git("branch", "plan/x", "main")
+    notes = {"--base": base_note(project, increment, "plan/x"),
+             "--any-target": ANY_TARGET_NOTE, "--force": FORCE_NOTE}
+    args = [["--base", increment] if f == "--base" else [f] for f in flags]
+    if backwards:
+        args.reverse()
+    result = check(project, "--target", "plan/x",
+                   *[word for arg in args for word in arg])
+    assert notes_of(result.stdout) == [notes[f] for f in flags]
+
+
+def test_a_base_that_is_not_an_ancestor_names_where_the_comparison_starts(
+        project):
+    """The commit that passed was dropped from the branch: what is compared
+    starts where the two parted, and what only that commit had is not seen."""
+    parted = project.git("rev-parse", "HEAD")
+    project.git("checkout", "-q", "-b", "dropped")
+    project.write("docs/y.txt", "y\n")
+    dropped = project.commit("passed, then dropped")
+    project.git("checkout", "-q", "feature")
+    project.write("docs/z.txt", "z\n")
+    head = project.commit("instead of it")
+    short = [project.git("rev-parse", "--short", c)
+             for c in (dropped, parted, head)]
+    result = check(project, "--base", dropped)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert notes_of(result.stdout) == [
+        f"--base: {short[0]} is not an ancestor of the head, so this verdict "
+        f"covers the changes from their common ancestor {short[1]} and is "
+        "not the runner's for target main"]
+    assert "  1 changed file\n" in result.stdout
+    project.commit("later")
+    result = check(project, "--base", dropped, "--head", head)
+    assert notes_of(result.stdout) == [
+        f"--base and --head: {short[0]} is not an ancestor of the head, so "
+        f"this verdict covers the changes from their common ancestor "
+        f"{short[1]} to {short[2]} and is not the runner's for target main"]
+
+
+def move_main_on(project):
+    """main gets a commit the branch does not have; returns where they
+    parted."""
+    parted = project.git("rev-parse", "main")
+    project.git("checkout", "-q", "main")
+    project.write("docs/main.txt", "x\n")
+    project.commit("main moved on")
+    project.git("checkout", "-q", "feature")
+    return parted
+
+
+def test_no_note_at_a_default_base_that_is_not_an_ancestor(project):
+    move_main_on(project)
+    for base in ([], ["--base", "main"],
+                 ["--base", project.git("rev-parse", "main")]):
+        result = check(project, *base)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert notes_of(result.stdout) == []
+
+
+def test_another_head_names_where_the_comparison_starts(project, increment):
+    parted = move_main_on(project)
+    short = [project.git("rev-parse", "--short", c)
+             for c in (parted, increment)]
+    result = check(project, "--head", increment)
+    assert notes_of(result.stdout) == [
+        f"--head: this verdict covers only the changes from {short[0]} to "
+        f"{short[1]}, so it is not the runner's for target main"]
+
+
+def no_diff_note(flag, why):
+    return (f"{flag}: {why}, so every job for target main was needed and "
+            "this verdict is not the runner's")
+
+
+@pytest.mark.parametrize("flag, revision, why", [
+    ("--base", "nope", "base 'nope' is not a commit in this repository"),
+    ("--base", "1" * 40,
+     f"base '{'1' * 40}' is not a commit in this repository"),
+    ("--head", "nope", "head 'nope' is not a commit in this repository")])
+def test_a_revision_that_is_not_a_commit_is_noted(project, flag, revision,
+                                                  why):
+    result = check(project, flag, revision)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert notes_of(result.stdout) == [no_diff_note(flag, why)]
+    decision = result.stdout.split("==> ", 1)[0].splitlines()
+    assert f"  changed files not known: {why}" in decision
+    for name in ("first", "second", "docs"):
+        assert f"  {name}: needed (cannot compute the diff)" in decision
+    assert "0 changed files" not in result.stdout
+    assert "PASSED - 3 of 4 jobs needed, 3 passed" in result.stdout
+
+
+def test_a_base_without_a_common_ancestor_is_noted(project):
+    """A commit, but nothing to compare from: git's own reason is given."""
+    project.git("checkout", "-q", "--orphan", "unrelated")
+    base = project.commit("unrelated")
+    project.git("checkout", "-q", "feature")
+    head = project.git("rev-parse", "HEAD")
+    result = check(project, "--base", base)
+    assert result.returncode == 0, result.stdout + result.stderr
+    why = f"git diff failed: fatal: {base}...{head}: no merge base"
+    assert notes_of(result.stdout) == [no_diff_note("--base", why)]
+    assert f"  changed files not known: {why}\n" in result.stdout
+
+
+def test_another_head_is_noted(project, increment):
+    short = [project.git("rev-parse", "--short", c)
+             for c in ("main", increment)]
+    result = check(project, "--head", increment)
+    assert notes_of(result.stdout) == [
+        f"--head: this verdict covers only the changes from {short[0]} to "
+        f"{short[1]}, so it is not the runner's for target main"]
+
+
+def test_another_base_and_head_share_one_note(project, increment):
+    project.write("docs/x.txt", "y\n")
+    project.commit("more docs")
+    short = [project.git("rev-parse", "--short", c)
+             for c in (increment, "HEAD~1")]
+    result = check(project, "--base", increment, "--head", "HEAD~1")
+    assert notes_of(result.stdout) == [
+        f"--base and --head: this verdict covers only the changes from "
+        f"{short[0]} to {short[1]}, so it is not the runner's for target "
+        "main"]
 
 
 def test_token_passthrough(project):
@@ -625,6 +856,103 @@ def test_an_unnamed_job_not_run_for_a_secret_does_not_fail(project):
         "PASSED - 3 of 4 jobs needed, 2 passed, 1 not run locally")
 
 
+def declare_runners(project, *names, **fields):
+    """Commit that the named jobs are the runner's."""
+    config = json.loads((project.path / git_cicd.CONFIG_PATH).read_text())
+    for name in names:
+        config["jobs"][name].update(local=False, **fields)
+    project.config(config)
+    assert project.run("generate").returncode == 0
+    project.commit("the runner's")
+
+
+@pytest.mark.parametrize("env", [{}, ALL_SECRETS])
+@pytest.mark.parametrize("fields", [
+    {}, {"secrets": ["CICD_READ_TOKEN"]},
+    {"secrets": ["CICD_READ_TOKEN"],
+     "secrets_optional_locally": ["CICD_READ_TOKEN"]}])
+@pytest.mark.parametrize("flags", [
+    [], ["--force"], ["--any-target", "--target", "plan/x", "--base",
+                      "main"]])
+def test_a_job_of_the_runner_is_never_run_locally(
+        project, tmp_path, flags, fields, env):
+    """gcd-1247: whatever the options and the secrets; the reason is that
+    the job is the runner's, never a secret, and the verdict passes."""
+    declare_runners(project, "second", **fields)
+    summary = tmp_path / "summary.md"
+    result = check(project, "--setup", *flags,
+                   GITHUB_STEP_SUMMARY=str(summary), **env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "first a.sh" in logged(project)
+    assert not [x for x in logged(project) if x.startswith("second")]
+    report = report_lines(result)
+    row = next(x for x in report if x.startswith("  Second / "))
+    assert row.endswith("  not run locally (the job is the runner's)")
+    note = "  not run locally, the job is the runner's: second"
+    assert result.stdout.splitlines().count(note) == 2  # decision and report
+    assert "secret" not in result.stdout
+    assert report[-1].startswith("PASSED - ")
+    assert report[-1].endswith(" passed, 1 not run locally")
+    assert "| not run locally |  |  | the job is the runner's |" in \
+        summary.read_text()
+
+
+@pytest.mark.parametrize("blocking", [True, False])
+@pytest.mark.parametrize("flags", [[], ["--force"]])
+def test_a_named_job_of_the_runner_fails_the_verdict(project, flags,
+                                                     blocking):
+    declare_runners(project, "second", blocking=blocking)
+    result = check(project, "--job", "first", "--job", "second", *flags)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert logged(project) == ["first a.sh", "first b.sh"]
+    assert result.stdout.splitlines()[-1] == (
+        "FAILED - 2 of 4 jobs needed, 1 passed, 1 not run locally; named "
+        "with --job and not run, the job is the runner's: second")
+
+
+def test_both_reasons_are_told_apart(project):
+    """A line for each reason, in the report and in the verdict."""
+    declare(project, first=["CICD_READ_TOKEN"])
+    declare_runners(project, "second", "docs")
+    names = ["--job", "first", "--job", "second", "--job", "docs"]
+    result = check(project, *names)
+    assert result.returncode == 1
+    assert logged(project) == []
+    report = report_lines(result)
+    assert "  not run locally, the job is the runner's: second, docs" \
+        in report
+    assert ("  not run locally, a declared secret is not set: first "
+            "(CICD_READ_TOKEN)") in report
+    assert report[-1] == (
+        "FAILED - nothing was run: 3 of 4 jobs needed, 3 not run locally; "
+        "named with --job and not run, the job is the runner's: second, "
+        "docs; named with --job and not run, a declared secret is not set: "
+        "first (CICD_READ_TOKEN)")
+
+
+def test_a_job_of_the_runner_that_is_not_needed_is_not_reported(project):
+    project.git("checkout", "-q", "main")
+    declare_runners(project, "docs")
+    project.git("checkout", "-q", "-b", "other")
+    project.write("src/app.py", "z\n")
+    project.commit("src")
+    result = check(project, "--job", "docs")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "docs: not needed (no changed file matches paths)" in result.stdout
+    assert "not run locally" not in result.stdout
+
+
+def test_the_runner_runs_its_job(project):
+    """run-job, which the workflows call, ignores the field."""
+    declare_runners(project, "second")
+    result = project.run("run-job", "second", "--trigger", "open",
+                         "--target", "main", "--source", "feature",
+                         "--base", "main", "--head", "HEAD",
+                         env={"LOG": str(project.log)})
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert logged(project) == ["second b.sh"]
+
+
 def test_a_named_job_the_change_does_not_need_does_not_fail(project):
     declare(project, docs=["CICD_READ_TOKEN"])
     project.git("checkout", "-q", "-b", "other")
@@ -637,8 +965,9 @@ def test_a_named_job_the_change_does_not_need_does_not_fail(project):
 
 def test_check_help_states_both_rules(project):
     text = " ".join(project.run("check", "--help").stdout.split())
-    assert ("A job named here that is needed and not run because a declared "
-            "secret is not set fails the verdict") in text
+    assert ("A job named here that is needed and not run, because it is the "
+            "runner's (\"local\": false) or a declared secret is not set, "
+            "fails the verdict") in text
     assert "lists the secret in secrets_optional_locally" in text
 
 
@@ -827,3 +1156,155 @@ def test_the_printed_line_names_the_guessed_source(project, tmp_path,
     project.git("checkout", "-q", "feature")
     assert git_cicd.check_target(root, "feature") == (
         "main", "the remote default branch (origin/HEAD)")
+
+
+# --result: the check's result as JSON, for a program (gcd-e266).
+
+def result_of(project, tmp_path, *args, **env):
+    """(the completed check, the JSON it wrote)."""
+    path = tmp_path / "result.json"
+    path.unlink(missing_ok=True)
+    result = check(project, "--result", str(path), *args, **env)
+    assert path.is_file(), result.stdout + result.stderr
+    return result, json.loads(path.read_text())
+
+
+def outcomes(data):
+    return {j["name"]: j["outcome"] for j in data["jobs"]}
+
+
+def test_result_of_a_pass(project, tmp_path):
+    result, data = result_of(project, tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    ran = data["jobs"][:2]
+    assert all(isinstance(j.pop("seconds"), float) for j in ran)
+    needed = {"needed": True, "reason": "1 changed file matches paths",
+              "outcome": "passed", "blocking": True}
+    left = {"needed": False, "outcome": "not needed", "blocking": True,
+            "seconds": None}
+    assert data == {
+        "verdict": "passed",
+        "line": "PASSED - 2 of 4 jobs needed, 2 passed",
+        "target": "main",
+        "base": project.git("rev-parse", "main"),
+        "head": project.git("rev-parse", "HEAD"),
+        "notes": [],
+        "jobs": [
+            {"name": "first", **needed},
+            {"name": "second", **needed},
+            {"name": "docs", "reason": "no changed file matches paths",
+             **left},
+            {"name": "release", "reason": "not an open job", **left}]}
+    assert result.stdout.splitlines()[-1] == data["line"]
+
+
+def test_result_changes_nothing_else(project, tmp_path):
+    def text(result):
+        return re.sub(r"\d+\.\d+s", "TIME", result.stdout)
+
+    before = check(project)
+    after, _ = result_of(project, tmp_path)
+    assert text(after) == text(before)
+    assert (after.returncode, after.stderr) == (before.returncode,
+                                                before.stderr)
+
+
+@pytest.mark.parametrize("blocking", [True, False])
+def test_result_of_a_failure(project, tmp_path, blocking):
+    """A job whose setup fails could not run: a failure to a program too."""
+    path = project.path / ".vendored/configs/git-cicd.json"
+    config = json.loads(path.read_text())
+    config["jobs"]["first"].update(setup="ci/fail.sh", blocking=blocking)
+    config["jobs"]["second"].update(steps=["ci/fail.sh"], blocking=blocking)
+    project.config(config)
+    project.run("generate")
+    project.commit("failing jobs")
+    result, data = result_of(project, tmp_path, "--setup")
+    assert result.returncode == (1 if blocking else 0), result.stdout
+    assert data["verdict"] == ("failed" if blocking else "passed")
+    assert data["line"] == result.stdout.splitlines()[-1]
+    assert "1 failed, 1 could not run" in data["line"]
+    assert outcomes(data) == {"first": "failed", "second": "failed",
+                              "docs": "passed", "release": "not needed"}
+    assert [j["blocking"] for j in data["jobs"]] == [blocking, blocking,
+                                                     True, True]
+
+
+def test_result_of_a_job_not_run_locally(project, tmp_path):
+    """It is told from a full pass; so is a job run without a secret."""
+    declare(project, second=["CICD_READ_TOKEN"])
+    result, data = result_of(project, tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert data["verdict"] == "passed"
+    assert data["notes"] == ["not run locally, a declared secret is not set: "
+                             "second (CICD_READ_TOKEN)"]
+    second = data["jobs"][1]
+    assert second["needed"] is True
+    assert second["outcome"] == "not run locally"
+    assert second["not_run_reason"] == \
+        "declared secret CICD_READ_TOKEN is not set"
+    assert second["seconds"] is None
+    assert not any("not_run_reason" in j for j in data["jobs"]
+                   if j["name"] != "second")
+    result, data = result_of(project, tmp_path, "--job", "second")
+    assert result.returncode == 1
+    assert data["verdict"] == "failed"
+    assert outcomes(data)["second"] == "not run locally"
+
+
+def test_result_of_a_job_of_the_runner(project, tmp_path):
+    declare_runners(project, "second")
+    result, data = result_of(project, tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert data["verdict"] == "passed"
+    assert data["notes"] == ["not run locally, the job is the runner's: "
+                             "second"]
+    second = data["jobs"][1]
+    assert second["needed"] is True
+    assert second["outcome"] == "not run locally"
+    assert second["not_run_reason"] == "the job is the runner's"
+    assert second["seconds"] is None
+
+
+def test_result_holds_the_note_of_a_base(project, increment, tmp_path):
+    result, data = result_of(project, tmp_path, "--base", increment)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert data["base"] == project.git("rev-parse", increment)
+    assert data["notes"] == notes_of(result.stdout)
+    assert data["notes"][0].startswith(
+        "--base: this verdict covers only the changes from ")
+
+
+def test_result_of_a_base_that_is_not_a_commit(project, tmp_path):
+    """base is a commit or null; the note says what was given."""
+    _, data = result_of(project, tmp_path, "--base", "nowhere")
+    assert data["base"] is None
+    assert data["head"] == project.git("rev-parse", "HEAD")
+    assert "base 'nowhere' is not a commit" in data["notes"][0]
+
+
+def test_result_when_nothing_was_run(project, tmp_path):
+    project.git("checkout", "-q", "-b", "notes", "main")
+    project.write("notes.md", "x\n")
+    project.commit("only needs_nothing")
+    result, data = result_of(project, tmp_path)
+    assert result.returncode == 0
+    assert logged(project) == []
+    assert data["verdict"] == "passed"
+    assert data["line"].startswith("PASSED - nothing was run: only ")
+    assert set(outcomes(data).values()) == {"not needed"}
+
+
+def test_no_result_without_a_verdict(project, tmp_path):
+    path = tmp_path / "result.json"
+    result = check(project, "--result", str(path), "--job", "nothing")
+    assert result.returncode == 2
+    assert not path.exists()
+
+
+def test_a_result_that_cannot_be_written_is_an_error(project, tmp_path):
+    path = tmp_path / "missing" / "result.json"
+    result = check(project, "--result", str(path))
+    assert result.returncode == 2
+    assert result.stderr == (f"git-cicd: cannot write the result to {path}: "
+                             "No such file or directory\n")

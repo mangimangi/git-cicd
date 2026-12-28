@@ -13,21 +13,21 @@
 # a job. git-cicd's docs/workflows.md says the rest: events, permissions,
 # queue and runner jobs.
 
-name: "Publish Docs / git-cicd:publish-docs"
+name: "Publish Docs / git-docs:publish-docs"
 
 on:
   workflow_dispatch:
 
-permissions:
-  contents: read
+# Each runner job has the rights its own steps need, and no other.
+permissions: {}
 
 jobs:
   decide:
     name: Checks / git-cicd:run
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
+      pull-requests: read
       statuses: write
       actions: read
     outputs:
@@ -111,13 +111,12 @@ jobs:
         run: python3 .vendored/pkg/git-cicd/git-cicd post-status --trigger=manual --head="$HEAD_SHA" --verdict="$RUNNER_TEMP/git-cicd/verdict.txt"
 
   run-publish-docs:
-    name: "Publish Docs / git-cicd:publish-docs"
+    name: "Publish Docs / git-docs:publish-docs"
     needs: decide
     if: contains(needs.decide.outputs.own, '"publish-docs"')
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
     steps:
       - name: Check out the commit
         uses: actions/checkout@v4
@@ -153,8 +152,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      statuses: write
       pull-requests: read
+      statuses: write
     steps:
       - name: Check out the commit
         uses: actions/checkout@v4

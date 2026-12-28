@@ -2,6 +2,258 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.35.0] - 2026-12-27
+
+### Changed
+- A job may declare a secret named `GH_TOKEN`, or another name that GitHub's command line reads: no tool runs it any more. Names that start with `GITHUB_` are refused as before (gcd-f3dc)
+- What `git-cicd start` says of a token that the host does not accept no longer names its variable, which is always `CICD_WRITE_TOKEN` (gcd-f3dc)
+
+## [0.34.2] - 2026-12-27
+
+### Changed
+- **What is said of a wrong config has another wording**, and names the place by its keys: `config: jobs.test.steps[0]: expected ...`. The config is checked against its schema first; what no schema can say, such as a script that is not there or a `cron` without its trigger, is said once the schema allows the config. What is accepted and the exit codes are the same (gcd-1417)
+- An install has `templates/config.schema` beside the tool, which reads it (gcd-1417)
+
+## [0.34.1] - 2026-12-27
+
+### Changed
+- The program is that of 0.34.0. An install by git-vendored 0.22.0 records what git-cicd generates, and from then on git-vendored writes the workflows again when another vendor changed: this version makes the next `.vendored/install all` do it (gcd-5304)
+
+## [0.34.0] - 2026-12-27
+
+### Removed
+- **`permissions`, of a job and of an include line's limit.** A config that has it is refused as one with any unknown field. Store a token with the right as a secret of the repository under a name of your own, such as `PACKAGES_WRITE_TOKEN`, declare it in the job's `secrets` (and in the limit, for a taken job), and use it in the script in place of `GITHUB_TOKEN` (gcd-0c45)
+
+### Changed
+- **The run's own token, `GITHUB_TOKEN`, only reads the repository in a job's script.** On `merge`, on `cron` and by hand it could write contents and pull requests. A job that pushed, tagged or released with it, or with the credentials the checkout leaves, declares a secret with that right. git-semver's job `release` is one: with git-semver 0.19.0 its include line needs `"release": {"secrets": ["CICD_WRITE_TOKEN"]}`, which this and every earlier version takes, so write it before the update (gcd-0c45)
+- Run `generate` and commit: every workflow changes (gcd-0c45)
+- `runner` has no default in the schema: without it the machine is the runner adapter's choice, `ubuntu-latest` as before (gcd-0c45)
+- An adapter of your own changes: a runner's has no `check_field` and no `roles` among its `words`, and has `limits`; a host's has `own_names` ([Platforms](docs/platforms.md)) (gcd-0c45)
+
+### Added
+- A job, and an include line's limit, may declare a secret under any name in capitals, not only `CICD_WRITE_TOKEN` and `CICD_READ_TOKEN`. All that holds for the two holds for it. A name that the tools, the host, the runner or the machine's programs give a meaning is refused ([config.schema](templates/config.schema#/$defs/secret)) (gcd-0c45)
+- `git-cicd docs` writes one document more, `git-cicd-runner-limits.md`: what a config cannot ask on the runner in use (gcd-0c45)
+
+## [0.33.2] - 2026-12-27
+
+### Changed
+- `common.py` and `hosts/github.com.py`, which the packages share, have what git-vendored 0.21.0 and git-semver 0.18.3 need. Nothing a repository calls or configures changes (gcd-f19f)
+
+## [0.33.1] - 2026-12-26
+
+### Fixed
+- `validate` did not say that the file of a job's step is not tracked by git, only a setup. A run would not have it. After an install, `git add` before `validate` (gcd-a30a)
+- A config, or a file of `workspace` or `requires-doc`, that is not UTF-8 is an error that names the file, with exit code 2, and a committed workflow that is not does not match in `verify`. Each but `requires-doc` ended in a Python traceback (gcd-a30a)
+- The name of a changed file that is not UTF-8 could end a command in a Python traceback where it was printed. It is printed escaped (gcd-a30a)
+
+## [0.33.0] - 2026-12-26
+
+### Changed
+- A workspace's `requirements` match as a job's `paths` do. A repository's workspace file may need an edit:
+  - `**` works: `tools/**/x.json` reads `tools/x.json` and `tools/a/b/x.json`; it stood for exactly one directory
+  - `[ab]` is no set: `tools/[ab]/x.json` reads the directory named `[ab]` only, not `tools/a/x.json`. Write a pattern for each, or `?`
+  - a `/` at the start or the end counts: `/tools/x.json` no longer reads `tools/x.json`. Delete it (gcd-3ae6)
+- `workspace check` reads the patterns of a host's rulesets and a statement's `pattern` in the same way: `refs/heads/**/x` takes in `a/b/x`. A ruleset for a set in brackets, such as `release/[0-9]*`, makes the facts of a branch or tag it could take in `unknown`, with the reason, unless another of the ruleset's patterns decides (gcd-3ae6)
+- `facts/<host>.py` is given the shared matcher as `matches`, whose patterns have no sets (gcd-3ae6)
+
+### Removed
+- `protected` in the package's `install.json` and so in its installed registry, with git-vendored 0.19.0. Nothing to do (gcd-3ae6)
+
+## [0.32.0] - 2026-12-26
+
+### Removed
+- `decide --changed-files-out`: no workflow, document or shipped job passed it. `decide --json` has the same list, `changed_files` (gcd-7d3e)
+
+### Fixed
+- A name with a newline at its end was accepted: `repository`, `runner`, a job's and an input's name, the `source` of an included file, and who starts a manual run (gcd-7d3e)
+- An empty pattern was accepted in a job's `paths` and in `needs_nothing`, where it matches nothing. It is refused, as in `branches` (gcd-7d3e)
+- A job that nothing can start, `"manual": false` without a trigger in `on`, was accepted unless an include line's limit made it one. It is refused, whatever its `local`: a local check runs `open` jobs only. Give it a trigger, or delete it (gcd-7d3e)
+- `validate` did not say that a job's own `setup` is not tracked by git, only the one an include line adds. A run would not have either. After an install, `git add` before `validate` (gcd-7d3e)
+- A version file with a blank line before the version was read as none, and the first of several lines as the version. The version is the text without the white space around it, which must be one line (gcd-7d3e)
+
+## [0.31.0] - 2026-12-26
+
+### Changed
+- What is particular to a host is in one file for the four packages, which an install copies to `.vendored/pkg/git-cicd/hosts/github.com.py`; how `workspace check` reads a host's settings is in a file of its own, `facts/github.com.py` ([Platforms](docs/platforms.md)). An adapter of your own needs both, and the function `open_request` of a host is now `has_request` (gcd-7d65)
+- No host stands in for another. `report --verdict-out` in a repository whose host has no adapter wrote the verdict in the form of the first host installed; it ends with 2 and names the file that is missing. Where `origin` names no host the verdict is written whole, in plain words (gcd-7d65)
+
+### Added
+- `host` in the config: what the repository's own host is an instance of, by the name of an adapter, for a repository on an instance of its own of a known platform ([config.schema](templates/config.schema#/properties/host)) (gcd-7d65)
+
+### Fixed
+- `GH_TOKEN` is kept out of what is printed too (gcd-7d65)
+- `start` did not know the default branch that the checkout knows when a branch or tag is named `origin/<branch>` (gcd-7d65)
+
+## [0.30.1] - 2026-12-26
+
+### Fixed
+Places that could have printed a token, with the form it could have had:
+- A token is hidden in one way in every place below: its value, its basic and bearer header, each of these percent-encoded as in an address, and the credentials of any address in the text. A value shorter than three characters is not hidden, since it is in nearly every line (gcd-b400)
+- `run-job`, `run-jobs` and `check`: what a setup or a step prints went to the log with a secret in it, in any form. It is written there as the report shows it, and the report and `--result` hide the header and the percent-encoded form too, where they hid the value only (gcd-b400)
+- `run-jobs`: why a job could not be started, in the log and in its result, git's message for the checkout of a cron run's branch included, hid nothing (gcd-b400)
+- `report --verdict-out` and `post-status`: the errors of a config that is not valid went into the verdict's commit status with nothing hidden, in any form, or the first part of one where the status is cut at 140 characters; `post-status` printed them too (gcd-b400)
+- `start`, with a token that has a line break at its end, as a secret is easily stored: it ended in a Python traceback that held the token's value. It says in one line that the token is no header, without it. `post-status`, `wait-turn`, `read-role` and `workspace check` used the same request (gcd-b400)
+- An answer of the host that is not JSON is cut at 200 characters: `start` and the commands of a run could show the first part of a token's value. It is hidden before the cut (gcd-b400)
+- `start`: a refusal names the address it was given, or origin's, when it names no host or one without an adapter. It could hold a token in any form: one with a `/` in the address's credentials, one before the `@` of `<user>@<host>:<path>`, or one in the path (gcd-b400)
+- `start`: git's reason why the default branch cannot be read and the host's message could hold the basic header or the percent-encoded form, the address its credentials, and the line that says what was started the value (gcd-b400)
+- `workspace check` hid the value of `CICD_READ_TOKEN` only: its header, its percent-encoded form, another token and the credentials of an address could be in a reason, in the report, with `--json` or without, and in an error; a note hid nothing (gcd-b400)
+- `workspace list` could print a token in an address. With `--json`, which other programs read the addresses from, only a token this process holds is hidden (gcd-b400)
+- `post-status`, `wait-turn` and `read-role`: an error hid values only (gcd-b400)
+- An error in the config or on the command line, git's reason why this is no repository, and git's message when it cannot diff, list the tracked files or check out a branch of a cron run, hid nothing (gcd-b400)
+- An argument the command does not take was repeated by Python's argument parser with nothing hidden, such as an address with a token in it; so was the text of an error that ended in a Python traceback. All a command prints now goes through the hiding (gcd-b400)
+- `report` and `check`: the summary on the run's page hid a token in a job's output only; a config's errors, a job's detail and a note could hold one in any form (gcd-b400)
+
+### Added
+- A host's or runner's adapter is given the function `hide(text)`, for a text it cuts short ([Platforms](docs/platforms.md#adding-a-runner-or-a-host)) (gcd-b400)
+
+## [0.30.0] - 2026-12-26
+
+### Added
+- An install brings one file more, `.vendored/pkg/git-cicd/common.py`: helpers that the tool reads, which the tools of this repository had each written out. Nothing a repository calls or configures changes. A program without the file ends in one line and exit code 2; install the package again (gcd-b789)
+
+## [0.29.0] - 2026-12-26
+
+### Upgrading
+- Update with git-vendored 0.16.0 or later, as `.vendored/install all` does: an older one does not install this version.
+- **A `_vendor` key in the config is refused** as any unknown key. An install by git-vendored has always taken it out; delete one that is left.
+
+### Added
+- `install.json`, from which git-vendored installs the package. The workflows are generated as its `generates` (gcd-a4b8)
+
+### Changed
+- An install generates the workflows in a copy of the repository. A config `generate` refuses fails the install and leaves the repository as it was, where before the new files stayed (gcd-a4b8)
+
+### Removed
+- `install.sh`, and the `_vendor` block of the config template (gcd-a4b8)
+
+## [0.28.0] - 2026-12-26
+
+### Added
+- The host facts `site.served` and `site.source_branch`, for a workspace's `policy` and a tool's `git-host.requires.json`: whether the host serves a site from the repository, and the branch it is served from (`none` when no site is served, `other` when it is not served from a branch). On GitHub they take `Pages: read`, which a token for `workspace check` needs only when a statement names them. Without it they are unknown, never "not served" (gcd-64dc)
+
+## [0.27.0] - 2026-12-26
+
+### Upgrading
+- `git-cicd pages` is now `git-cicd docs`, and `git-cicd jobs-page` is `git-cicd jobs-doc`. The old names are refused. Change them where you call them, in the `steps` of a git-docs config for example.
+
+### Added
+- An include line can add a setup script of your repository to a job it takes: `setup` in [the job's limit](docs/include.md#the-limit). It runs after the job's own setup, in the same environment, and a change to it makes the job needed. No workflow changes with it (gcd-bfb5)
+- `git-cicd requires-doc <file> <directory>` writes what a tool's `git-host.requires.json` requires of the host as Markdown, beside `jobs-doc` for a jobs file (gcd-bfb5)
+
+### Changed
+- The result file of `run-job` has one more field, `added_setup`, in the form of `setup` (gcd-bfb5)
+
+### Removed
+- `contract.json`, which only git-docs read. What it listed is in the schemas, the commands' `--help` and the documents (gcd-bfb5)
+
+## [0.26.0] - 2026-12-26
+
+### Added
+- The host fact `repository.license`, for a workspace's `policy` and a tool's `git-host.requires.json`: the license's SPDX identifier as the host reports it (`MIT`), `none` for a repository without a license, `other` for a license the host cannot name. On GitHub it takes `Metadata: read`, as `repository.visibility` does (gcd-be16)
+
+## [0.25.0] - 2026-12-26
+
+### Upgrading
+- A host adapter of your own (`hosts/<host>.py`) must provide one more function, `facts`: what `read_fact` reads of each fact and the permission it takes. A file without it is refused; the table `INTERFACE` in `git-cicd` says what it returns.
+
+### Added
+- `git-cicd pages <directory>` writes the tool's reference pages as Markdown, from its own source: every command's `--help`, the rules that decide a job in the order they are asked, the outcomes and notes of a report with the fields of `check --result`, and for each host how a fact is read and the permission it takes (gcd-d162)
+- `git-cicd jobs-page <jobs file> <directory>` writes one page of the jobs in a jobs file, a package's `jobs.json` for example (gcd-d162)
+
+### Changed
+- What decides a job is a list of small rules, `RULES`, that `decide` walks. No decision and no reason has changed (gcd-d162)
+- The pages no longer repeat what the tool prints: `docs/cli.md` and `docs/host-facts.md` are gone, and `when-a-job-runs.md`, `report.md`, `check-locally.md`, `workspace.md` and `start.md` keep why and how. A first run with what it prints is in [Getting started](docs/getting-started.md) (gcd-d162)
+
+## [0.24.0] - 2026-12-26
+
+### Upgrading
+- Update git-vendored, git-semver and git-docs with it, as `.vendored/install all` does. `.vendored/audit` before git-vendored 0.13.0 does not read the new `.vendored/manifests/git-cicd.schema` and warns of every field.
+
+### Changed
+- `templates/config.schema`, the reference of the config, is a JSON Schema and says everything the tool accepts: every field of a job, an input, an include line, its limit and the permissions, each with its type, default, allowed values and meaning, and the pattern syntax once. Nothing the tool accepts or does has changed (gcd-6e6c)
+- `templates/workspace.schema` and `templates/requires.schema` have a meaning for every key and fact. They accept what they accepted (gcd-6e6c)
+- The pages have no tables of fields any more and link to the schema, which the documentation site shows whole (gcd-6e6c)
+
+## [0.23.0] - 2026-12-25
+
+### Upgrading
+- A config or a shipped jobs file that uses `local` needs this release installed: 0.22.0 refuses the field. git-semver 0.11.0 ships such a job; update both together.
+
+### Added
+- The job field `local` (default `true`). A job with `"local": false` is the runner's: `git-cicd check` never runs it, whatever the options and the secrets that are set. When needed it is reported as `not run locally (the job is the runner's)`, also in `check --result`, and fails the verdict only when `--job` names it. The generated workflows do not change, and an include line cannot set it ([which jobs it is for](docs/check-locally.md#a-job-that-is-the-runners)) (gcd-1247)
+
+## [0.22.0] - 2026-12-25
+
+### Upgrading
+- `validate` refuses a config where a tracked file matches both `needs_nothing` and a job's `paths`. Run it after the update; for each job it names, narrow one of the two patterns. For `"paths": ["**"]` beside any `needs_nothing`, drop `paths` ([how](docs/config.md#files-that-need-no-job)). No other command refuses such a config
+
+### Changed
+- A changed file that matches `needs_nothing` and a job's `paths` makes that job needed, on `open` and `merge`, and the reason names both lists. The file was left out before the `paths` were looked at, so the job was silently not run. A job without `paths` decides as before (gcd-e266)
+
+### Added
+- `validate` refuses a config where a tracked file matches `needs_nothing` and a job's `paths`, included jobs too: one error per job, with the patterns and the files (gcd-e266)
+- `check --result PATH` writes the result as JSON: the verdict and its line, target, base and head, the notes, and each job's outcome, so that a program can tell a full pass from one where a job was not run locally or `--base` narrowed the comparison ([the file](docs/check-locally.md#the-result-for-a-program)) (gcd-e266)
+
+## [0.21.4] - 2026-12-25
+
+### Fixed
+- `check --base` with a commit that is not an ancestor of the head names the common ancestor the comparison starts from; with a base or head that cannot be compared it says why and that every job was needed. Both said that the verdict covers only the changes from that commit (gcd-892c)
+- `decide` and `check` say `changed files not known: <why>` when the diff cannot be computed, where they printed `0 changed files`; the reason is said there once, and a job it forces says `cannot compute the diff`. `decide --json` gives it as `diff_error`, a field only such a decision has; the jobs' reasons there are the same (gcd-892c)
+
+## [0.21.3] - 2026-12-25
+
+### Fixed
+- `check` with a `--base` or `--head` other than the default says in the decision, the report and the job summary that the verdict covers only the changes from that commit and is not the runner's, as it does for `--any-target` and `--force` (gcd-7943)
+- Counts agree with their words: `1 changed file`, `1 changed file matches paths`, `1 of 1 job needed`, `config ok: 1 job`. A script that compares one of these lines whole at a count of one has to be adjusted (gcd-7943)
+
+## [0.21.2] - 2026-12-25
+
+### Changed
+- Documents only: [Checking locally](docs/check-locally.md) says how `check --base` checks only what changed since a commit that passed, [What a run costs](docs/what-a-run-costs.md) what to set when a pull request is slow, and a few sentences that said "host" for the runner are corrected (gcd-9fc6)
+
+## [0.21.1] - 2026-12-25
+
+### Fixed
+- Without a host adapter for an address, `start`, `workspace check`, `post-status`, `wait-turn` and `read-role` say that it is the host's adapter that is missing, which file it would be, and which are installed; `start` called it a runner adapter and could end in an empty list. An address that names no host is said to be that (gcd-b0a4)
+- Messages that said "runner" for the host or the reverse: `start` without a link to the run, and the notes of `check --any-target` and `check --force` (gcd-b0a4)
+- `--help` says when a missing or broken adapter ends a command with exit code 2. The codes are the same (gcd-b0a4)
+
+## [0.21.0] - 2026-12-24
+
+### Changed
+- The runner and the host are files of their own beside the tool: `runners/github-actions.py`, with its workflow templates in `runners/github-actions/`, and `hosts/github.com.py`. The tool loads them by name and checks each against its interface, so another platform is another file ([how](docs/platforms.md)). Nothing changes for a repository: the commands, their exit codes and the generated workflows are the same (gcd-c12d)
+
+## [0.20.0] - 2026-12-24
+
+### Upgrading
+- Only a repository with a `docs` section, or that takes the job `publish-docs`, has something to do, and does it **before** the update: 0.20.0 refuses the `docs` key (`config: unknown field docs`), and an update that meets it fails. In this order:
+  1. Add the vendor `mangimangi/git-cicd:git-docs` (`.vendored/install mangimangi/git-cicd:git-docs`, or the job `update-vendored` with that address).
+  2. Move what is under `docs` in `.vendored/configs/git-cicd.json` to the top level of `.vendored/configs/git-docs.json`, and delete the key `docs`.
+  3. In the include line of `publish-docs`, change `path` to `.vendored/pkg/git-docs/jobs.json`, and in its `paths` name `.vendored/configs/git-docs.json` and `.vendored/pkg/git-docs/**`. Run `generate` and commit what it writes.
+- `git-cicd docs build` and `docs publish` are `git-docs build` and `git-docs publish`. The row of the job is now `Publish Docs / git-docs:publish-docs`.
+
+### Removed
+- The documentation site: the commands `docs build` and `docs publish`, the config section `docs`, the job `publish-docs` with `setup-docs.sh`, the fonts, and the schema of `contract.json`. They are the package git-docs. git-cicd has no dependency left: Python and git are enough (gcd-54f8)
+
+### Added
+- The page "Shipping a job" (`docs/shipping-a-job.md`): the rules for a job other repositories take, each with its reason (gcd-54f8)
+
+## [0.19.1] - 2026-12-24
+
+### Changed
+- `contract.json` defines `GITHUB_REPOSITORY`, which git-semver 0.9.0 no longer reads and so no longer defines. No behaviour changes (gcd-feb1)
+
+## [0.19.0] - 2026-12-24
+
+### Upgrading
+- Nothing to do for a repository that installs through git-vendored. `install.sh` run by hand needs `VENDOR_CHECKOUT`, a checkout of `mangimangi/git-cicd` at the version.
+
+### Removed
+- `install.sh` downloads nothing: the fallbacks to `gh api` and `curl`, the tokens and `VENDOR_REPO` they read, and every host address are gone. Without `VENDOR_CHECKOUT` it stops in one line that says how it is run (gcd-e329)
+
+### Changed
+- `install.sh` says the version it was given, no longer the one in the checkout's `VERSION`; for an override that is the commit. A `VENDOR_PACKAGE` naming another package is refused (gcd-e329)
+
 ## [0.18.0] - 2026-12-24
 
 ### Upgrading
@@ -109,7 +361,7 @@ Releases of git-cicd. Each entry is written by `git-semver bump` in the pull req
 - Nothing to do: existing configs need no change, an existing `docs` section builds as it is and its pages keep their paths. A config that adds `docs.intro` or `docs.flow` needs this release installed first: 0.12.1 refuses the fields (`config: docs: unknown field intro`).
 
 ### Added
-- The fonts of the documentation site ship with git-cicd: Bricolage Grotesque, IBM Plex Sans and IBM Plex Mono (Latin subset, six woff2 files, about 170 KB), with their licences (SIL OFL 1.1) and `SOURCES.md` (npm package, version and sha256 of each) in `templates/fonts/`, installed under `.vendored/pkg/git-cicd/templates/fonts/`. `docs build` writes them and the licences to `fonts/` of the site and refers to them by relative path; one missing beside the tool ends the build with one line and exit 2, before the output is emptied (gcd-8199.1)
+- The fonts of the documentation site ship with git-cicd: Bricolage Grotesque, IBM Plex Sans and IBM Plex Mono (Latin subset, six woff2 files, about 170 KB), with their licenses (SIL OFL 1.1) and `SOURCES.md` (npm package, version and sha256 of each) in `templates/fonts/`, installed under `.vendored/pkg/git-cicd/templates/fonts/`. `docs build` writes them and the licenses to `fonts/` of the site and refers to them by relative path; one missing beside the tool ends the build with one line and exit 2, before the output is emptied (gcd-8199.1)
 - `docs.intro` (one line of Markdown) and `docs.flow` (a strip of steps, each a `label` and a `text`, the last drawn inverted), both optional: the front page's own text (gcd-8199.4)
 - The front page shows each package as a large row with its version, read from the `VERSION` file beside its `contract.json` (none is shown without the file), and its numbers of config files, jobs and commands, counted from its contract; the package's page shows the same (gcd-8199.4)
 - A package's commands are a table: each subcommand with its description, taken from the program's own `--help` in `docs/cli.md`; a test compares the rows of the three packages with what the programs print (gcd-8199.3)

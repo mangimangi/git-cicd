@@ -174,10 +174,10 @@ def install_vendor(name, source, request, force, package):
         if name != "git-vendored":
             env["VENDOR_INSTALL_DIR"] = f".vendored/pkg/{name}"
         env["VENDOR_PACKAGE"] = package
-        script = checkout / package / "install.sh"
+        script = checkout / package / "stand-in.sh"
         r = subprocess.run(["bash", str(script), version], env=env)
         if r.returncode != 0:
-            print(f"::error::{name}: install.sh failed")
+            print(f"::error::{name}: its install failed")
             sys.exit(1)
         M.mkdir(parents=True, exist_ok=True)
         (M / f"{name}.files").write_text(manifest.read_text())
@@ -242,6 +242,10 @@ def run():
         print("::error::the stand-in opens no pull request")
         return 1
     vendors = registered()
+    if not vendors:  # the bootstrap, from a clone
+        source, name = split_address(args.target)
+        install_vendor(name, source, args.version, args.force, name)
+        return 0
     gv_source = vendors["git-vendored"]
     gv_package = package_of("git-vendored")
     if KNOBS.get("handover") and args.target == "all" and \
@@ -272,7 +276,7 @@ def run():
                   f"({sha}), not a release; labels not consulted")
         with tempfile.TemporaryDirectory() as tmp:
             manifest = Path(tmp) / "manifest"
-            subprocess.run(["bash", str(HERE.parent / "install.sh"), version],
+            subprocess.run(["bash", str(HERE.parent / "stand-in.sh"), version],
                            env=dict(os.environ, VENDOR_CHECKOUT=str(checkout),
                                     VENDOR_PACKAGE=gv_package,
                                     VENDOR_MANIFEST=str(manifest)), check=True)

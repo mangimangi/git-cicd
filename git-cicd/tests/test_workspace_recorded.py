@@ -10,7 +10,8 @@ world here for git-cicd: the covered repositories as local git repositories
 their URLs are rewritten to, and the stand-in host as the GitHub reader's
 transport serving the answers of world.json. Only the tool's name
 (git-host -> git-cicd) and the workspace file's name (git-host.json ->
-git-cicd.workspace.json) are replaced in the recording before comparing.
+git-cicd.workspace.json) are replaced in the recording before comparing, and
+the reason for a host without an adapter, which here names its file.
 
 Also `workspace list`: it round-trips the file's repositories.
 """
@@ -22,7 +23,7 @@ import json
 import pytest
 
 import git_cicd
-from tests.conftest import ROOT, source_git
+from tests.conftest import ROOT, answering, answering_query, github_facts, scratch_git
 
 FIXTURES = ROOT / "tests" / "fixtures" / "workspace"
 
@@ -43,23 +44,36 @@ def recorded(key):
     text = (FIXTURES / f"git-host-0.1.2.{key}.out").read_text()
     for old, new in world.NAMES.values():
         text = text.replace(old, new)
-    return text
+    host = "git.example.org"
+    return text.replace(f"no host adapter for {host}",
+                        git_cicd.ADAPTERS["host"].missing(host))
+
+
+class Reader:
+    """github_facts as world.build sees a reader: it puts its two functions, of
+    an address and headers, in place."""
+    _GITHUB_CLIENTS = github_facts._GITHUB_CLIENTS
+
+    def __setattr__(self, name, value):
+        setattr(github_facts, name, {
+            "github_transport": answering, "github_query": answering_query,
+        }[name](value))
 
 
 @pytest.fixture(scope="module")
 def outputs(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("recorded")
-    real_transport = git_cicd.github_transport
-    real_query = git_cicd.github_query
+    real_transport = github_facts.github_transport
+    real_query = github_facts.github_query
     try:
         return world.build(
             git_cicd, tmp,
             ["workspace", "check", "--file", world.NAMES["file"][1]],
-            "CICD_READ_TOKEN", world.NAMES["file"][1])
+            "CICD_READ_TOKEN", world.NAMES["file"][1], Reader())
     finally:
-        git_cicd.github_transport = real_transport
-        git_cicd.github_query = real_query
-        git_cicd._GITHUB_CLIENTS.clear()
+        github_facts.github_transport = real_transport
+        github_facts.github_query = real_query
+        github_facts._GITHUB_CLIENTS.clear()
 
 
 @pytest.mark.parametrize("key", ["text", "json", "error", "error.json"])
@@ -99,7 +113,7 @@ REPOSITORIES = {"repo-a": {"url": "https://github.com/acme/repo-a"},
 @pytest.fixture
 def ws(tmp_path, monkeypatch):
     """A workspace repository (cwd: its root) holding the file."""
-    source_git("init", "--quiet", cwd=tmp_path)
+    scratch_git(tmp_path, "init", "--quiet")
     (tmp_path / "git-cicd.workspace.json").write_text(json.dumps({
         "format": 1, "repositories": REPOSITORIES,
         "requirements": [], "policy": []}))
@@ -149,7 +163,7 @@ def test_list_from_a_subdirectory_reads_the_checkouts_root(ws, capsys,
 @pytest.mark.parametrize("command", ["check", "list"])
 def test_a_missing_file_is_a_named_error(command, tmp_path, monkeypatch,
                                          capsys):
-    source_git("init", "--quiet", cwd=tmp_path)
+    scratch_git(tmp_path, "init", "--quiet")
     monkeypatch.chdir(tmp_path)
     assert git_cicd.main(["workspace", command]) == 2
     assert capsys.readouterr().err == (

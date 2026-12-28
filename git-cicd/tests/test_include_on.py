@@ -1,5 +1,6 @@
 """An include line's limit states a taken job's triggers (`on`), schedule
-(`cron`), branches (`branches`) and paths (`paths`).
+(`cron`), branches (`branches`) and paths (`paths`), and may add a setup script
+(`setup`).
 
 A limit's `on` replaces the job's own triggers (any distinct ones, or
 none), its `cron` the schedule, its `branches` the branches and its `paths`
@@ -41,6 +42,7 @@ def shared(repo):
     repo.install_tool()
     repo.write(SHARED, json.dumps({"jobs": {
         "nightly": NIGHTLY, "weekly": WEEKLY, "strict": STRICT}}) + "\n")
+    repo.git("add", "-A")   # validate asks git for a job's steps
     return repo
 
 
@@ -112,23 +114,29 @@ def test_empty_on_a_job_without_manual_runs_is_refused(shared):
     assert shared.run("validate").returncode == 0
 
 
-@pytest.mark.parametrize("value", ["cron", {"cron": 1}, [1], ["manual"],
-                                   ["nightly"], ["open", "open"], None])
-def test_a_malformed_on_is_refused(shared, value):
-    lines = refused(shared, taking(nightly={"on": value}))
-    assert any(f"include {SHARED}: job nightly: the limit's on must be an "
-               "array of distinct triggers (open, merge, cron)" in l
-               for l in lines), lines
-
-
-def test_the_limit_object_names_on_when_it_is_not_an_object(shared):
-    lines = refused(shared, taking(nightly=[]))
-    assert any("the limit must be an object (secrets, permissions, on, "
-               "cron, branches, paths)" in l for l in lines), lines
-    lines = refused(shared, taking(nightly={"schedule": "0 3 * * *"}))
-    assert any(f"include {SHARED}: job nightly: unknown field schedule in "
-               "the limit (allowed: secrets, permissions, on, cron, "
-               "branches, paths)" in l for l in lines), lines
+@pytest.mark.parametrize("key,value,said", [
+    *(("on", value, said) for value, said in [
+        ("cron", ': expected array, got "cron"'),
+        ({"cron": 1}, ': expected array, got {"cron": 1}'),
+        (["manual"], '[0]: expected "open" or "merge" or "cron", got '
+         '"manual"'),
+        (["open", "open"], '[1]: "open" is there already, at [0]'),
+        (None, ": expected array, got null")]),
+    *((key, value, said) for key in ("branches", "paths")
+      for value, said in [
+        ([], ": expected at least 1 item, got []"),
+        ("main", ': expected array, got "main"'),
+        ([1], "[0]: expected string, got 1"),
+        ([""], '[0]: expected at least 1 character, got ""')]),
+    ("cron", 5, ": expected string, got 5"),
+    ("cron", "0 3 * *", ": expected text that matches "
+     '^\\s*\\S+(\\s+\\S+){4}\\s*$ (A schedule), got "0 3 * *"'),
+    ("setup", ["ci/more.sh"], ': expected string, got ["ci/more.sh"]'),
+    ("setup", "ci/more.sh --x", ": expected text that matches ^\\S+$ "
+     '(A script), got "ci/more.sh --x"')])
+def test_a_malformed_field_of_a_limit_is_refused(shared, key, value, said):
+    assert refused(shared, taking(nightly={key: value})) == [
+        f"config: include[0].jobs.nightly.{key}{said}"]
 
 
 def test_medici_dev_line_validates_against_git_vendoreds_jobs(repo):
@@ -147,6 +155,7 @@ def test_medici_dev_line_validates_against_git_vendoreds_jobs(repo):
         "update-vendored-workspace": {
             "secrets": ["CICD_READ_TOKEN", "CICD_WRITE_TOKEN"],
             "on": []}}}]})
+    repo.git("add", "-A")
     result = repo.run("validate")
     assert result.returncode == 0, result.stderr
     narrowed = git_cicd.load_config(str(repo.path))["jobs"][
@@ -263,6 +272,7 @@ def test_weekly_update_vendored_line_against_git_vendoreds_jobs(repo):
     repo.install_tool()
     repo.config({"jobs": {}, "include": [{"path": installed, "jobs": {
         "update-vendored": WEEKLY_LINE}}]})
+    repo.git("add", "-A")
     result = repo.run("validate")
     assert result.returncode == 0, result.stderr
     taken = git_cicd.load_config(str(repo.path))["jobs"]["update-vendored"]
@@ -341,50 +351,17 @@ def test_a_glob_branch_on_a_cron_job_is_refused(shared):
 def test_an_expression_in_merge_branches_is_refused(shared):
     lines = refused(shared, taking(strict={"on": ["merge"],
                                            "branches": ["${{ x }}"]}))
-    assert any(f"{CONFIG_FILE}: include {SHARED}: job strict: branches "
+    assert any("job strict: branches "
                "pattern '${{ x }}' contains ${{ or a control character" in l
                for l in lines), lines
 
 
 def test_an_expression_in_open_branches_is_refused(shared):
     lines = refused(shared, taking(strict={"branches": ["${{ x }}"]}))
-    assert any(f"{CONFIG_FILE}: include {SHARED}: job strict: branches "
+    assert any("job strict: branches "
                "pattern '${{ x }}' contains ${{ or a control character, "
                "which cannot be written into the Open workflow's trigger"
                in l for l in lines), lines
-
-
-@pytest.mark.parametrize("value", [[], "main", [1], None])
-def test_malformed_limit_branches_are_refused(shared, value):
-    lines = refused(shared, taking(strict={"branches": value}))
-    assert any(f"include {SHARED}: job strict: the limit's branches must be "
-               "a non-empty array of patterns" in l for l in lines), lines
-
-
-def test_an_empty_pattern_in_limit_branches_is_refused(shared):
-    lines = refused(shared, taking(strict={"branches": [""]}))
-    assert any(f"{CONFIG_FILE}: include {SHARED}: job strict: branches "
-               "contains an empty pattern" in l for l in lines), lines
-
-
-@pytest.mark.parametrize("value", ["0 3 * *", 5, "", None, ["0 3 * * *"]])
-def test_a_malformed_limit_cron_is_refused(shared, value):
-    lines = refused(shared, taking(nightly={"cron": value}))
-    assert any(f"include {SHARED}: job nightly: the limit's cron must be a "
-               "five-field cron expression" in l for l in lines), lines
-
-
-def test_write_on_open_is_refused_for_the_resulting_job(shared):
-    shared.write(SHARED, json.dumps({"jobs": {"writer": {
-        "on": ["merge"], "branches": ["main"], "steps": ["ci/test.sh"],
-        "permissions": {"contents": "write"}}}}) + "\n")
-    limit = {"permissions": {"contents": "write"}}
-    shared.config(taking(writer=limit))
-    assert shared.run("validate").returncode == 0
-    lines = refused(shared, taking(writer=dict(limit, on=["open"])))
-    assert any(f"{CONFIG_FILE}: include {SHARED}: job writer: permission "
-               "contents: write is not allowed on a job with open in on" in l
-               for l in lines), lines
 
 
 # ── paths ───────────────────────────────────────────────────────────────────
@@ -415,7 +392,7 @@ def test_limit_paths_replace_the_jobs(shared):
     match is in no other job's paths and is covered all the same."""
     needed, jobs = decide_paths(shared, {"paths": ["site/**"]}, ["site/a"])
     assert needed == {"own": False, "sited": True, "strict": True}
-    assert jobs["strict"]["reason"] == "1 changed file match paths"
+    assert jobs["strict"]["reason"] == "1 changed file matches paths"
     assert jobs["own"]["reason"] == "no changed file matches paths"
 
 
@@ -436,27 +413,169 @@ def test_without_limit_paths_the_files_stay(shared):
     assert needed == {"own": True, "sited": False, "strict": True}
 
 
-@pytest.mark.parametrize("value", [[], "docs/**", [1], None, {}, [""]])
-def test_malformed_limit_paths_are_refused(shared, value):
-    lines = refused(shared, taking(strict={"paths": value}))
-    assert any(f"{CONFIG_FILE}: include {SHARED}: job strict: the limit's "
-               "paths must be a non-empty array of patterns" in l
-               for l in lines), lines
-
-
 @pytest.mark.parametrize("field,value", [
-    ("steps", ["ci/test.sh"]), ("setup", "ci/test.sh"), ("inputs", {}),
-    ("name", "Other")])
+    ("steps", ["ci/test.sh"]), ("inputs", {}), ("name", "Other"),
+    ("local", True)])
 def test_what_a_limit_still_cannot_change(shared, field, value):
-    lines = refused(shared, taking(strict={"paths": ["a"], field: value}))
-    assert any(f"include {SHARED}: job strict: unknown field {field} in the "
-               "limit" in l for l in lines), lines
+    assert refused(shared, taking(strict={"paths": ["a"], field: value})) == [
+        f"config: include[0].jobs.strict: unknown field {field} (allowed: "
+        "secrets, on, cron, branches, paths, setup)"]
 
 
 def test_limit_paths_widen_nothing(shared):
     lines = refused(shared, taking(weekly={"paths": ["docs/**"]}))
     assert any("job weekly: secret CICD_READ_TOKEN is not in the include "
                "line's limit (allowed: none)" in l for l in lines), lines
+
+
+# ── setup ───────────────────────────────────────────────────────────────────
+
+ADDED = "ci/more.sh"
+
+
+@pytest.fixture
+def adding(shared):
+    """The included file has `both`, with a setup of its own, beside `strict`,
+    without one; every script writes its name, and the variables it is given,
+    to the file `ran`."""
+    for name in ("own", "more", "test"):
+        shared.script(f"ci/{name}.sh", f'echo "{name} $CICD_JOB '
+                      '${CICD_READ_TOKEN-none}" >> "$RAN"\n')
+    shared.write(SHARED, json.dumps({"jobs": {
+        "both": dict(STRICT, setup="ci/own.sh", manual=True,
+                     secrets=["CICD_READ_TOKEN"]),
+        "strict": STRICT}}) + "\n")
+    return shared
+
+
+BOTH = {"secrets": ["CICD_READ_TOKEN"], "setup": ADDED}
+
+
+def run_job(repo, tmp_path, job, *args):
+    """(the record of a run, what its scripts wrote)."""
+    out, ran = tmp_path / "result.json", tmp_path / "ran"
+    ran.unlink(missing_ok=True)
+    head = repo.commit("run")
+    repo.run("run-job", job, "--trigger=open", "--target=main",
+             "--source=x", f"--base={head}", f"--head={head}",
+             f"--result={out}", *args,
+             env={"RAN": str(ran), "CICD_READ_TOKEN": "t"})
+    return json.loads(out.read_text()), \
+        ran.read_text().splitlines() if ran.exists() else []
+
+
+def test_an_added_setup_is_kept_beside_the_jobs_own(adding):
+    jobs = jobs_of(adding, taking(both=BOTH, strict={"setup": ADDED}))
+    assert [(j["setup"], j["added_setup"]) for j in jobs.values()] == [
+        ("ci/own.sh", ADDED), (None, ADDED)]
+    jobs = jobs_of(adding, taking(strict={}))
+    assert jobs["strict"]["added_setup"] is None
+
+
+@pytest.mark.parametrize("value,said", [
+    ("ci/none.sh", ": ci/none.sh is not a file in the repository"),
+    ("../x.sh", ": ../x.sh contains a '..' segment"),
+    ("notes.txt", ": notes.txt is not executable (chmod +x it)")])
+def test_an_added_setup_is_checked_as_a_jobs_own(adding, value, said):
+    adding.write("notes.txt")
+    lines = refused(adding, taking(strict={"setup": value}))
+    start = f"{CONFIG_FILE}: include {SHARED}: job strict: the limit's setup"
+    assert len(lines) == 1 and lines[0].startswith(start)
+    assert lines[0].removeprefix(start).strip().startswith(said)
+
+
+def test_validate_refuses_an_added_setup_git_does_not_track(adding):
+    adding.config(taking(strict={"setup": ADDED}))
+    adding.git("add", "-A")
+    assert adding.run("validate").returncode == 0
+    adding.git("rm", "-q", "--cached", ADDED)
+    assert refused(adding, taking(strict={"setup": ADDED})) == [
+        f"job strict: the setup {ADDED} its include line adds is not tracked "
+        "by git (git add it)"]
+
+
+def test_an_added_setup_runs_after_the_jobs_own_with_its_environment(
+        adding, tmp_path):
+    adding.config(taking(both=BOTH, strict={"setup": ADDED}))
+    record, ran = run_job(adding, tmp_path, "both", "--setup")
+    assert ran == ["own both t", "more both t", "test both t"]
+    assert record["state"] == git_cicd.PASSED
+    assert record["setup"]["script"] == "ci/own.sh"
+    assert record["added_setup"]["script"] == ADDED
+    # it widens nothing: a job that declares no secret has none in it either
+    record, ran = run_job(adding, tmp_path, "strict", "--setup")
+    assert ran == ["more strict none", "test strict none"]
+    assert record["setup"] is None
+
+
+def test_an_added_setup_is_left_out_with_the_jobs_own(adding, tmp_path):
+    adding.config(taking(strict={"setup": ADDED}))
+    record, ran = run_job(adding, tmp_path, "strict")
+    assert ran == ["test strict none"]
+    assert record["setup_skipped"] is True and record["added_setup"] is None
+
+
+@pytest.mark.parametrize("broken,ran", [
+    ("own", []), ("more", ["own both t"])])
+def test_a_setup_that_fails_ends_the_job(adding, tmp_path, broken, ran):
+    adding.script(f"ci/{broken}.sh", "echo no luck\nexit 4\n")
+    adding.config(taking(both=BOTH))
+    record, wrote = run_job(adding, tmp_path, "both", "--setup")
+    assert wrote == ran
+    assert (record["state"], record["exit_code"]) == (
+        git_cicd.COULD_NOT_RUN, 4)
+    key = "setup" if broken == "own" else "added_setup"
+    assert record[key]["output"] == ["no luck"] and record["steps"] == []
+
+
+def test_the_report_has_a_line_for_each_setup(adding, tmp_path):
+    adding.config(taking(both=BOTH))
+    assert adding.run("generate").returncode == 0
+    adding.commit("base")
+    adding.git("switch", "-q", "-c", "topic")
+    adding.write("src/a", "x")
+    adding.commit("change")
+    result = adding.run("check", "--target", "main", "--setup", env={
+        "RAN": str(tmp_path / "ran"), "CICD_READ_TOKEN": "t"})
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert [line.split()[2] for line in result.stdout.splitlines()
+            if line.startswith("    Both / ")] == [
+        f"repo:both:{name}.sh" for name in ("own", "more", "test")]
+
+
+def test_a_change_to_an_added_setup_makes_its_job_needed(adding):
+    """And no other, though the file is in no job's paths of theirs."""
+    adding.config({**taking(both=dict(BOTH, paths=["a/**"]),
+                            strict={"paths": ["ci/**"]}),
+                   "jobs": {"own": {"on": ["open"], "branches": ["**"],
+                                    "paths": ["src/**"],
+                                    "steps": ["ci/test.sh"]}}})
+    base = adding.commit("base")
+    adding.script(ADDED, "exit 0\n")
+    head = adding.commit("change")
+    _, jobs = decide(adding, "--trigger=open", "--target=main",
+                     "--source=x", f"--base={base}", f"--head={head}")
+    assert (jobs["both"]["needed"], jobs["both"]["reason"]) == (
+        True, f"its script changed: {ADDED}")
+    assert jobs["own"]["needed"] is False
+
+
+@pytest.mark.parametrize("runner_jobs", ["single", "per-job"])
+def test_an_added_setup_changes_no_workflow(adding, runner_jobs):
+    """Each runs the job with --setup, and the scripts are read from the
+    config of the commit; so an edit of the line needs no generate."""
+    def generated(limit):
+        adding.config({**taking(both=limit), "runner_jobs": runner_jobs})
+        result = adding.run("generate")
+        assert result.returncode == 0, result.stdout + result.stderr
+        return {p.name: p.read_text() for p in
+                (adding.path / ".github/workflows").iterdir()}
+    without = generated({"secrets": ["CICD_READ_TOKEN"]})
+    assert generated(BOTH) == without and len(without) == 2
+    for text in without.values():
+        assert text.count(" run-job ") == text.count(
+            '--setup --log-groups --result=') >= 1
+        assert ADDED not in text
 
 
 # ── secrets_optional_locally ────────────────────────────────────────────────
@@ -492,9 +611,16 @@ def test_an_undeclared_secret_optional_locally_is_refused_in_a_file(shared):
             "secrets") in "\n".join(errors)
 
 
+def test_local_comes_with_the_file(shared):
+    share(shared, local=False)
+    jobs = jobs_of(shared, taking(weekly={"secrets": ["CICD_READ_TOKEN"]}))
+    assert jobs["weekly"]["local"] is False
+
+
+@pytest.mark.parametrize("fields", [OPTIONAL, {"local": False}])
 @pytest.mark.parametrize("runner_jobs", ["single", "per-job"])
-def test_optional_locally_leaves_every_workflow_byte_identical(
-        shared, runner_jobs):
+def test_a_field_of_the_local_check_leaves_every_workflow_byte_identical(
+        shared, runner_jobs, fields):
     """An included and an own job, on every trigger, with and without."""
     def generated(fields):
         share(shared, on=["open", "merge", "cron"], **fields)
@@ -510,4 +636,4 @@ def test_optional_locally_leaves_every_workflow_byte_identical(
                 (shared.path / ".github/workflows").iterdir()}
     without = generated({})
     assert len(without) == 5  # open, merge, cron and two manual ones
-    assert generated(OPTIONAL) == without
+    assert generated(fields) == without

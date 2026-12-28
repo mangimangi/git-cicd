@@ -3,8 +3,9 @@ nothing run in the runner job that decides) or `per-job` (a runner job for
 each job).
 
 `single` must generate what git-cicd RECORDED generates for the same config:
-the same events, permissions, runner jobs and steps, read as YAML. Only the
-steps that ask something of the host differ (ASKS): since 0.18.0 each is one
+the same events, runner jobs and steps, read as YAML. The rights of the run's
+token differ since 0.34.0, where a job's `permissions` went (`now`), and so do
+the steps that ask something of the host (ASKS): since 0.18.0 each is one
 call of the tool, after a checkout, where it was shell with gh and jq. That
 output is recorded in tests/fixtures/, with the configs it came from and the
 files they include, so the test needs neither tags nor network. When a later
@@ -33,7 +34,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tests.conftest import REPO_ROOT, git_cicd
+from tests.conftest import REPO_ROOT, git_cicd, github_actions
 
 RECORDED = "0.13.2"
 ADAPTERS_FROM = "0.17.1"
@@ -57,13 +58,13 @@ def job(**fields):
     return base
 
 
-# plain, secret, extra-permission, cron and manual jobs; two of them in one
+# plain, secret, cron and manual jobs, and one with a secret of its own; two of them in one
 # group
 MIXED = {"jobs": {
     "plain": job(setup="ci/setup.sh"),
     "secret": job(name="With a Secret", secrets=["CICD_WRITE_TOKEN"]),
     "same": job(secrets=["CICD_WRITE_TOKEN"], manual=False),
-    "allowed": job(permissions={"packages": "read"}),
+    "allowed": job(secrets=["PACKAGES_WRITE_TOKEN"]),
     "nightly": job(on=["cron"], cron=CRON, branches=["main", "next"]),
     "nightly-read": job(on=["cron"], cron=CRON, secrets=["CICD_READ_TOKEN"]),
     "by-hand": job(on=[], inputs={"level": {"choices": ["a", "b"],
@@ -139,6 +140,19 @@ ASKS = {PENDING, "Wait for earlier runs on this branch to finish",
         "Read the starter's role", "Post the verdict"}
 
 
+OWN_NAME = "PACKAGES_WRITE_TOKEN"
+
+
+def now(config):
+    """A recorded config as it is written since 0.34.0: a job's `permissions`
+    is a secret that has the right."""
+    config = json.loads(json.dumps(config))
+    for job in config["jobs"].values():
+        if job.pop("permissions", None):
+            job["secrets"] = [OWN_NAME]
+    return config
+
+
 def recorded_shape(text):
     """A recorded workflow without how ASKS were written, and with the
     pending mark after the checkout where it was the step before it (open)."""
@@ -151,9 +165,14 @@ def recorded_shape(text):
 
 def shape(text):
     """A workflow without how ASKS are written, and without the checkout that
-    gives those before the queue the tool."""
+    gives those before the queue the tool, without the token's rights
+    (test_own_secrets.py) and the secret of `now`."""
     data = yaml.safe_load(text)
+    del data["permissions"]
     for runner_job in data["jobs"].values():
+        del runner_job["permissions"]
+        for step in runner_job["steps"]:
+            step.get("env", {}).pop(OWN_NAME, None)
         runner_job["steps"] = [
             {k: v for k, v in step.items() if step["name"] not in ASKS
              or k not in ("env", "run", "continue-on-error")}
@@ -164,7 +183,9 @@ def shape(text):
 
 def generates_the_recorded_workflows(repo, case, config):
     repo.install_tool()
-    lay_out(repo, case, config)
+    # recorded when the site's settings were a key here; they are git-docs's
+    # since 0.20.0, and no workflow depended on them
+    lay_out(repo, case, now({k: v for k, v in config.items() if k != "docs"}))
     result = repo.run("generate")
     assert result.returncode == 0, result.stderr
     made = workflows(repo)
@@ -189,7 +210,7 @@ def test_single_generates_the_recorded_workflows(repo, name, setting):
 
 def test_the_recorded_cases_cover_every_workflow():
     cases = json.loads(FIXTURE.read_text())
-    assert cases["mixed"]["config"] == MIXED
+    assert now(cases["mixed"]["config"]) == MIXED
     assert cases["template"]["workflows"] == {}   # it declares no job
     assert {"git-cicd-open.yml", "git-cicd-merge.yml", "git-cicd-cron.yml",
             "git-cicd-manual-by-hand.yml", "git-cicd-manual-plain.yml",
@@ -218,7 +239,7 @@ def test_the_adapters_generate_what_0_17_1_did(repo, name):
             n: {"config": c, "included": {}} if c else own_case(ADAPTERS_FROM)
             for n, c in UNCHANGED.items()})
     case = json.loads(path.read_text())[name]
-    assert case["config"] == (UNCHANGED[name] or case["config"])
+    assert now(case["config"]) == (UNCHANGED[name] or now(case["config"]))
     assert case["workflows"]
     generates_the_recorded_workflows(repo, case, case["config"])
 
@@ -230,6 +251,7 @@ def scratch(repo):
     repo.script("ci/a.sh")
     repo.script("ci/setup.sh")
     repo.install_tool()
+    repo.git("add", "-A")
     return repo
 
 
@@ -252,17 +274,8 @@ def test_another_value_is_refused(scratch, value):
     scratch.config(dict(MIXED, runner_jobs=value))
     result = scratch.run("validate")
     assert result.returncode == 2
-    assert result.stderr.startswith("config: runner_jobs must be single (")
-    assert " or per-job (" in result.stderr
-
-
-def test_the_schema_describes_the_setting():
-    schema = json.loads((Path(git_cicd.__file__).parent / "templates" /
-                         "config.schema").read_text())["fields"]
-    field = schema["runner_jobs"]
-    assert field["enum"] == list(git_cicd.RUNNER_JOBS)
-    assert field["default"] == git_cicd.DEFAULT_RUNNER_JOBS
-    assert field["required"] is False
+    assert result.stderr == ('config: runner_jobs: expected "single" or '
+                             f'"per-job", got {json.dumps(value)}\n')
 
 
 def test_an_expression_in_any_name_is_refused_in_per_job(scratch):
@@ -338,9 +351,7 @@ def test_each_job_has_its_own_runner_job(scratch):
         for name, body in runner_jobs(parsed[workflow]).items():
             declared = MIXED["jobs"][name]
             assert body["name"] == f"{ROWS[name]} / repo:{name}"
-            assert body["permissions"] == {
-                **git_cicd.TRIGGER_PERMISSIONS[trigger],
-                **declared.get("permissions", {})}
+            assert body["permissions"] == {"contents": "read"}
             assert [s["name"] for s in body["steps"]] == [
                 "Check out the commit", f"Run {name} (its own log group)",
                 "Upload its result"]
@@ -489,6 +500,8 @@ def test_the_report_joins_the_separate_results(scratch, run, tmp_path):
     change, outputs, decisions = run
     results = tmp_path / "results"
     results_of(scratch, change, json.loads(outputs["own"]), results)
+    # the host whose status the verdict's text is for
+    scratch.git("remote", "add", "origin", "https://github.com/acme/repo")
     summary, verdict = tmp_path / "summary.md", tmp_path / "verdict"
     result = scratch.run(
         "report", f"--decisions={decisions}", f"--results={results}",

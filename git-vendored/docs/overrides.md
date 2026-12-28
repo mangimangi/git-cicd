@@ -16,7 +16,3 @@ The value is a comma-separated list of `<vendor or address>=<ref>`, or the path 
 - The ref and the commit are recorded as the installed version, so a branch that moved is installed again.
 - **`--pr` is refused while it is set**, and [git-semver](../../git-semver/docs/releasing.md#no-release-under-an-override)
   refuses to release: an unreleased commit is for a test.
-
-The vendor's `install.sh` must install from the checkout it is given
-([`VENDOR_CHECKOUT`](writing-a-vendor.md#the-environment)). For a package at a branch it receives the commit as its
-version.

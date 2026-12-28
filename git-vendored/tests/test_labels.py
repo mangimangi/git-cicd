@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import labels_file
+from conftest import install_json, labels_file, printed
 
 ROOT = Path(__file__).parent.parent
 INSTALL = ROOT / "templates" / "install"
@@ -39,13 +39,6 @@ inst = _import_install()
 
 TOKEN = "s3cret-labels-token"
 
-VENDOR_INSTALL_SH = """#!/bin/bash
-set -euo pipefail
-mkdir -p "$VENDOR_INSTALL_DIR"
-cp "$VENDOR_CHECKOUT/tool.sh" "$VENDOR_INSTALL_DIR/tool.sh"
-printf '%s\\n' "$VENDOR_INSTALL_DIR/tool.sh" > "$VENDOR_MANIFEST"
-"""
-
 
 @pytest.fixture(autouse=True)
 def _fresh_run():
@@ -57,7 +50,6 @@ def _fresh_run():
 def adopter(tmp_path, monkeypatch):
     path = tmp_path / "adopter"
     (path / ".vendored").mkdir(parents=True)
-    (path / ".vendored" / "config.json").write_text('{"vendors": {}}\n')
     subprocess.run(["git", "init", "-q", str(path)], check=True)
     monkeypatch.chdir(path)
     return path
@@ -67,7 +59,7 @@ def make_tool(vendor_repo, name="tool", versions=("1.0.0", "1.1.0", "1.2.0"),
               prefix=""):
     """A vendor with one tagged commit per version; returns (repo, {v: sha})."""
     repo = vendor_repo(name)
-    repo.write("install.sh", VENDOR_INSTALL_SH)
+    repo.write("install.json", install_json())
     shas = {}
     for v in versions:
         repo.write("tool.sh", f"echo {v}\n")
@@ -300,8 +292,8 @@ class TestLatest:
             with pytest.raises(SystemExit) as exc:
                 _main(monkeypatch, repo.url, *extra)
             assert exc.value.code == 1
-            out = capsys.readouterr().out
-            assert (f"::error::Every version of {repo.url} is ruled out by a "
+            out = printed(capsys)
+            assert (f"error: Every version of {repo.url} is ruled out by a "
                     "label") in out
             assert "  1.0.0: defect: bad 1.0.0" in out
             assert ("--allow-labelled does not apply to latest" in out) == \
@@ -315,14 +307,15 @@ class TestLatest:
         label(repo, {"comp/v1.1.0": [("defect", "bad", None)],
                      "v1.0.0": [("defect", "root series, not this", None)]})
         resolved = inst.resolve_version("tool", repo.url, "latest", "",
-                                        prefix="comp/")
+                                        package="comp")
         assert (resolved.version, resolved.tag) == ("1.0.0", "comp/v1.0.0")
         out = capsys.readouterr().out
-        assert "passed over 1.1.0 (newer than 1.0.0): defect: bad" in out
+        assert ("passed over comp/v1.1.0 (newer than comp/v1.0.0): "
+                "defect: bad") in out
         assert "not consulted" not in out
         with pytest.raises(inst.LabelledVersionRefused):
             inst.resolve_version("tool", repo.url, "1.1.0", "",
-                                 prefix="comp/")
+                                 package="comp")
 
 
 class TestNamed:
@@ -341,23 +334,14 @@ class TestNamed:
         with pytest.raises(SystemExit) as exc:
             _main(monkeypatch, repo.url, "--version", "1.1.0")
         assert exc.value.code == 1
-        out = capsys.readouterr().out
-        assert (f"::error::{repo.url} 1.1.0 is ruled out by a label "
+        out = printed(capsys)
+        assert (f"error: {repo.url} 1.1.0 is ruled out by a label "
                 f"(release-labels.json of {repo.url}):") in out
         assert "  defect: no install works (fixed in 1.2.0)" in out
         assert ("To install it anyway, name it with --version 1.1.0 "
                 "--allow-labelled. Nothing was changed.") in out
         assert porcelain(adopter) == before
         assert fetched == []
-
-    def test_env_version_is_a_named_version(self, vendor_repo, adopter,
-                                            monkeypatch, capsys):
-        repo, _ = self._tool(vendor_repo)
-        monkeypatch.setenv("VENDORED_VERSION", "1.1.0")
-        with pytest.raises(SystemExit) as exc:
-            _main(monkeypatch, repo.url)
-        assert exc.value.code == 1
-        assert "ruled out by a label" in capsys.readouterr().out
 
     def test_update_refused_by_name(self, vendor_repo, adopter, monkeypatch):
         repo, _ = self._tool(vendor_repo)
@@ -376,10 +360,10 @@ class TestNamed:
         assert version(adopter) == "1.1.0"
         commit = adopter / ".vendored" / "manifests" / "tool.commit"
         assert commit.read_text() == shas["1.1.0"] + "\n"
-        out = capsys.readouterr().out
-        assert (f"::warning::{repo.url} 1.1.0 is ruled out by a label; "
+        out = printed(capsys)
+        assert (f"warning: {repo.url} 1.1.0 is ruled out by a label; "
                 "installing it because --allow-labelled was given:") in out
-        assert ("::warning::  defect: no install works (fixed in 1.2.0)"
+        assert ("warning:   defect: no install works (fixed in 1.2.0)"
                 in out)
 
     def test_unlabelled_named_version_installs(self, vendor_repo, adopter,
@@ -401,7 +385,7 @@ class TestNamed:
         repo.commit()
         with pytest.raises(inst.VendorUnreadable):
             inst.resolve_version("bare", repo.url, "latest", "")
-        assert "has no version tags" in capsys.readouterr().out
+        assert "has no version tags" in printed(capsys)
 
     def test_labels_text_scrubbed_of_the_token(self, vendor_repo, adopter,
                                                capsys):
@@ -431,8 +415,8 @@ class TestUnreadableLabels:
         with pytest.raises(SystemExit) as exc:
             _main(monkeypatch, repo.url)
         assert exc.value.code == 1
-        out = capsys.readouterr().out
-        assert (f"::error::Cannot read the labels of {repo.url} "
+        out = printed(capsys)
+        assert (f"error: Cannot read the labels of {repo.url} "
                 f"({name}), so") in out
         assert why.format(name=name) in out
         assert porcelain(adopter) == before
@@ -440,10 +424,10 @@ class TestUnreadableLabels:
     def test_unfetchable_names_the_file(self, tmp_path, monkeypatch,
                                         capsys):
         url = (tmp_path / "missing").as_uri()
-        monkeypatch.setattr(inst, "list_tags", lambda *a: {})
+        monkeypatch.setattr(inst, "ls_remote", lambda *a: ({}, None))
         with pytest.raises(inst.VendorUnreadable):
             inst.resolve_version(url, url, "latest", "")
-        assert "(release-labels.json)" in capsys.readouterr().out
+        assert "(release-labels.json)" in printed(capsys)
 
 
 class TestAll:
@@ -464,8 +448,8 @@ class TestAll:
         assert exc.value.code == 1
         assert version(adopter, "other") == "1.1.0"
         assert version(adopter, "tool") == "1.0.0"
-        out = capsys.readouterr().out
-        assert ("::error::tool 1.1.0 was refused: a label rules it out "
+        out = printed(capsys)
+        assert ("error: tool 1.1.0 was refused: a label rules it out "
                 "(see above); it was not installed") in out
 
     def test_pr_names_the_refused(self, vendor_repo, adopter, monkeypatch):

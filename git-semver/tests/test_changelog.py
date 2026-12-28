@@ -57,7 +57,7 @@ class TestUpdateChangelog:
     def test_missing_file_skipped(self, tmp_repo, capsys):
         git_semver.update_changelog("NONEXISTENT.md", "0.1.0")
         captured = capsys.readouterr()
-        assert "not found, skipping changelog" in captured.out
+        assert "not found, skipping changelog" in captured.err
 
     def test_subdir_changelog(self, tmp_repo):
         (tmp_repo / "frontend").mkdir()

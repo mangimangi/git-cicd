@@ -24,6 +24,8 @@ from pathlib import Path
 
 import pytest
 
+from conftest import on_a_host, install_common
+
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "templates" / "update-vendored-workspace"
 PROG = "update-vendored-workspace"
@@ -76,6 +78,7 @@ class World:
         (self.ws / ".vendored").mkdir()
         shutil.copy(ROOT / "templates" / "install",
                     self.ws / ".vendored" / "install")
+        install_common(self.ws)
         self.wsgit("init", "-q")
         self.source("tool-a", "0.1.0", "0.2.0", "0.10.0")
         self.source("tool-b", "1.0.0")
@@ -129,6 +132,7 @@ class World:
         repo = self.repo(name, vendors)
         if origin:
             self.wsgit("remote", "add", "origin", repo.url)
+        on_a_host(self.ws)
         return repo
 
     def listed(self, *names, urls=None):
@@ -362,8 +366,8 @@ def test_no_installer_is_a_usage_error_in_mode_outdated(world):
     os.remove(world.ws / ".vendored" / "install")
     result = world.run()
     assert result.returncode == 2
-    assert f"{PROG}: cannot load .vendored/install" in result.stderr
-    assert "git-vendored must be installed" in result.stderr
+    assert result.stderr.startswith(
+        f"error: {PROG} cannot read the installer .vendored/install: ")
     assert world.starts() == []
 
 
@@ -643,3 +647,13 @@ def test_the_script_is_executable_python_with_no_old_names():
     for old in ("git-host.json", "roll-out"):
         assert old not in text
     assert "jobs.json" in text
+
+
+def test_a_vendor_whose_name_git_quotes_is_looked_at(world):
+    world.source("caf\u00e9", "1.0.0", "1.1.0")
+    world.repo("one", {"caf\u00e9": "1.0.0"})
+    world.listed("one")
+    world.workspace()
+    result = world.run()
+    assert "one: behind: caf\u00e9 1.0.0 < 1.1.0; starting" in result.stdout
+    assert world.starts() == [world.start_line("one")]

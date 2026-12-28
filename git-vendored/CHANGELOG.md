@@ -1,5 +1,243 @@
 # Changelog
 
+## [0.24.0] - 2026-12-28
+
+### Changed
+- **An update that needs a config edit gets its pull request.** With `--pr`, as in the job `update-vendored`, a vendor whose own generating command fails was refused and left out. Its files are now proposed, with what it generates left as it was; the pull request gives the reason and the commands to run after the edit, and the run fails as before ([Updating](docs/updating.md#config-edit)). Without `--pr` the vendor is refused as before (gcd-7b3b)
+- Auto-merge is not requested for a pull request whose generated files could not be written again, whichever vendor's they are (gcd-7b3b)
+- `--pr` started on the install branch itself, which failed before, commits to that branch and updates its pull request (gcd-7b3b)
+
+## [0.23.0] - 2026-12-27
+
+### Changed
+- **`--pr` of `.vendored/install` and `.vendored/remove` needs no `gh`**: the pull request, its update and its auto-merge are requests to the host's API. From a shell, set `CICD_WRITE_TOKEN`: the login that `gh auth login` stored is no longer used. Without any token the branch is pushed and the command says what to set. An install without `--pr` is the same as before (gcd-f3dc)
+- What is said when a pull request could not be opened or updated names the branches and the title, and no command to type (gcd-f3dc)
+- `update-vendored.sh` and `remove-vendored.sh` no longer copy `CICD_WRITE_TOKEN` to `GH_TOKEN` (gcd-f3dc)
+
+## [0.22.1] - 2026-12-27
+
+### Changed
+- What is said of an `install.json` that its schema does not allow has another wording: `install.json: files[0].to: expected at least 1 character, got ""`. What is allowed is the same (gcd-1417)
+
+## [0.22.0] - 2026-12-27
+
+### Changed
+- **A vendor never replaces a file of the repository, where it did.** Outside `.vendored/` an install or update writes only a path where nothing is, or one the vendor's previous install copied or generated, whatever its `allowed` says. Any other file is named, and nothing is changed: remove or rename it, or ask the vendor to put its own elsewhere. A first install into a repository that has a file of that name, such as a workflow written by hand or one left of the vendor's removal, is refused until the file is gone. One exception, once: at the first update of a vendor that 0.21.2 or older installed, a file the vendor **generates** and its `allowed` matched counts as its own, since nothing recorded what it generated ([Protection](docs/protection.md#what-allowed-is-for)) (gcd-5304)
+- What **every** installed vendor generates is written again when another vendor was installed, updated or removed. It was git-cicd's workflows alone; for them only the wording of the lines and of the pull request's section changes. A vendor's `.registry` has the field `generates` for it, which its next install writes. Until then the vendor's files are not written again: run `.vendored/install all`, which updates git-cicd to 0.34.1, and not git-vendored alone, or run `.vendored/install git-cicd --force` (gcd-5304)
+- `.vendored/remove` deletes every `.vendored/manifests/<vendor>.*` (gcd-5304)
+
+### Added
+- `{workflows}` in an `install.json` stands for the directory the runner keeps its workflows in ([install.schema](templates/install.schema)). An installer before this version takes it for text, so a vendor uses it once its consumers have this one (gcd-5304)
+- What installing a vendor means for the machine is said in [Writing a vendor](docs/writing-a-vendor.md#what-installing-a-vendor-means) (gcd-5304)
+
+### Removed
+- The refusal of `VENDORED_VENDOR`, `VENDORED_VERSION` and `VENDORED_PRIVATE`, which are read by nothing since 0.19.0 (gcd-5304)
+
+## [0.21.2] - 2026-12-27
+
+### Changed
+- `hosts/github.com.py`, which the packages share, has what git-cicd 0.34.0 needs. Nothing a repository calls or configures changes (gcd-0c45)
+
+## [0.21.1] - 2026-12-27
+
+### Changed
+- The README links the one place that says which Python and git the tools need (gcd-9b26)
+
+## [0.21.0] - 2026-12-27
+
+### Changed
+- **A vendor's name that is not safe as a directory's and a file's is refused, where it was accepted**: letters, digits, `.`, `_`, `-`, starting with a letter or digit. `--name a/b` ended with exit code 0 and a vendor that was in no list and no update. The run ends with exit code 2, the rule, and nothing changed. It is asked of `--name`, of the name in an address (a repository named `.github` needs `--name`), and of each vendor that is registered, whichever the run is for: remove one that does not fit with `.vendored/remove '<name>'`, which takes it, and add it again with `--name` (gcd-f19f)
+- With a token, git asks no credential helper and no askpass program in the same command:
+  - a read whose token the host does not know (401) is tried again with git's own credentials, as one it refuses (403) was already, and a line says so. Git asked the helper by itself, and nothing said that the token did not work
+  - `--pr` with a `CICD_WRITE_TOKEN` the host does not know fails, where a helper could push in its place. Renew the token, or unset it to push with git's own credentials (gcd-f19f)
+- A pull request is opened, and its text updated, in the repository of `origin`'s address, where GitHub's command line chose one from the directory's remotes. In a fork whose checkout has a remote for the original too, that could be the original (gcd-f19f)
+
+## [0.20.1] - 2026-12-26
+
+### Changed
+- A vendor whose `install.json` holds `registry.protected` is installed, and the field is ignored: nothing reads it, and the installed registry does not have it. 0.19.0 and 0.20.0 refuse such a manifest, and with it every release of git-cicd before 0.33.0, git-semver before 0.18.0 and git-docs before 0.7.2; this version goes back to those that have an `install.json`, with `--version`. Any other unknown field is refused as before, and a new `install.json` leaves this one out: `install.schema` does not have it (gcd-73fa)
+
+### Fixed
+- `.vendored/check` did not see a change to a protected file whose name git quotes, such as one with a letter outside ASCII, a quote or a tab. **It refuses a branch, or with `--staged` a commit, that it passed until now**, where that was wrong. Its note on files it does not check counts them, and a vendor of such a name is found (gcd-a30a)
+- `--pr` of `.vendored/install` and `.vendored/remove`, and the job `update-vendored-workspace`, read such names as they are too: a workflow file in the pull request's text, a vendor's name (gcd-a30a)
+- A file under `.vendored/manifests/` that is not UTF-8 ended `.vendored/check` and `.vendored/install` in a Python traceback (gcd-a30a)
+
+## [0.20.0] - 2026-12-26
+
+### Added
+- `.vendored/install check-vendor-contract <address> [--version <version>]`: checks whether a vendor can be installed, without installing it. It was the program `git-vendored/check-vendor-contract` of git-vendored's repository, with the same checks and exit codes ([Writing a vendor](docs/writing-a-vendor.md#3-check-it)) (gcd-32ff)
+
+### Changed
+- `.vendored/audit docs <directory>` is `.vendored/install docs <directory>`, and `.vendored/audit install-doc <install.json> <directory>` is `.vendored/install install-doc <install.json> <directory>`. The documents are the same; change the command where you call it, such as in `.vendored/configs/git-docs.json` (gcd-32ff)
+- `.vendored/check` and `.vendored/remove` without `.vendored/install` beside them, or with one that cannot be read, end with exit code 2, where it was 1, and one line that begins as every such line does: `error: check cannot read the installer`. 1 is left for what `check` finds. The job `update-vendored-workspace` says it in the same words (gcd-32ff)
+
+### Removed
+- `.vendored/audit`, with its check of the top level of each config. Each tool checks its own config, and in full: delete a call of `.vendored/audit` (gcd-32ff)
+- `.vendored/manifests/<vendor>.schema`, the installed copy of a config's schema, which only `.vendored/audit` read. There is nothing to do:
+  - the update to this version deletes `.vendored/audit`, and the copy of every vendor the run names, also of one that is at its newest version already. After an update of git-vendored alone, the next run for `all` deletes the others
+  - `config.schema` in a vendor's `install.json` stays, and is checked to be a JSON Schema
+- An installer of this version, run from a checkout, does not install git-vendored 0.19.0 or older: that ships `.vendored/audit`, which a vendor may no longer write. An installed one still goes back with `--version`, since the older version then does the run (gcd-32ff)
+
+## [0.19.0] - 2026-12-26
+
+### Changed
+- A version is `X.Y.Z` without leading zeros, as Semantic Versioning says. A vendor's tag `v1.2`, `v1.2.3.4` or `v01.2.3` was one, and is skipped as any other text is: `latest` and `all` do not install it. A vendor with such tags only has no version; its publisher tags `v1.2.0` (gcd-3ae6)
+
+### Removed
+- `VENDORED_VENDOR`, `VENDORED_VERSION` and `VENDORED_PRIVATE`. While one has a value `.vendored/install` ends with exit code 2 and names it. Give the vendor, `--version` and `--private` as arguments. The shipped job always did (gcd-3ae6)
+- The registry field `protected`. `.vendored/check` protects the files a vendor's manifest lists, as it did, and read the field only of a vendor without a manifest, which no install leaves.
+  - In a repository there is nothing to do: the field in an installed `.vendored/manifests/<vendor>.registry` is not read, and the next install of the vendor writes the registry without it
+  - **A vendor deletes `registry.protected` from its `install.json`**: with the key it is refused, by name, and what is installed stays. An older version of a vendor that has it, such as git-semver 0.17.1, cannot be installed any more (gcd-3ae6)
+
+## [0.18.1] - 2026-12-26
+
+### Fixed
+- `.vendored/install` ended in a Python traceback when a vendor had a tag such as `v1.².0`, whose digit is no number to Python. The tag is no version and is skipped (gcd-7d3e)
+- `.vendored/install` and `.vendored/remove` ended in a Python traceback when a `.vendored/manifests/<vendor>.registry` was not a JSON object. They say which file it is, with exit code 1 (gcd-7d3e)
+- `.vendored/check`, on a removal's branch: a file whose name git quotes, such as one with a newline or a letter outside ASCII, was not found when the removal had left it, and a git that could not list the files was read as an empty repository. The second is an error (exit code 1) (gcd-7d3e)
+- `.vendored/audit install-doc`: a bar in a table's cell, a line break or two backticks in a value of `install.json` broke the page (gcd-7d3e)
+
+## [0.18.0] - 2026-12-26
+
+### Changed
+- What is particular to a host and to a runner is in files of their own, `hosts/github.com.py` and `runners/github-actions.py` under `.vendored/pkg/git-vendored/`, which `install`, `remove`, `check` and the job `update-vendored-workspace` load. A command that misses one ends with one line that names it and exit code 2; an installer from a checkout of its repository repairs it. An update from 0.17.1 brings them in one run (gcd-7d65)
+- No host stands in for another. `install --pr` and `remove --pr` in a repository whose host has no adapter, or whose `origin` names no host, are refused before anything changes (exit code 2), and a private vendor on such a host is not read, since the form of a token there is not known; each names the file that is missing (gcd-7d65)
+- `install --pr` commits as whoever git has configured in the repository, as `remove --pr` does. It wrote the host's bot into the repository's config whoever was there (gcd-7d65)
+
+### Added
+- `host` in the config: what the repository's own host is an instance of, by the name of an adapter, for a repository on an instance of its own of a known platform ([config.schema](templates/config.schema#/properties/host)) (gcd-7d65)
+
+### Fixed
+- The run's own token, or `GH_TOKEN`, was sent to the host of every public vendor, whichever it was. It goes to its own host only (gcd-7d65)
+- Without `gh` on the machine, `install --pr` ended in a Python traceback after it had pushed its branch. It says so, and how to open the pull request by hand (gcd-7d65)
+
+## [0.17.1] - 2026-12-26
+
+### Fixed
+Places that could have printed a token, with the form it could have had:
+- A token is hidden in one way in every place below: its value, its basic and bearer header, each of these percent-encoded as in an address, and the credentials of any address in the text. A value shorter than three characters is not hidden, since it is in nearly every line (gcd-b400)
+- `.vendored/install`: git's reason why a source, its labels or an override cannot be read, a label, a push that failed and the host's reason for a pull request that is not opened, updated or merged could hold the percent-encoded form of the token used, the credentials of an address, and any form of another one the run holds (gcd-b400)
+- `.vendored/install`: a vendor's address with credentials in it was printed with them: when it is added, updated by its address, cannot be read or has only packages, and in the "Skipped" list of a pull request. So was one in `VENDORED_OVERRIDES` that no vendor of the run uses (gcd-b400)
+- `.vendored/install`: the lines that say what is wrong with a refused vendor's `install.json` hid nothing: a value or a name in it could be a token in any form, also the first part of one, where a value is cut at 60 characters (gcd-b400)
+- `.vendored/install` and `.vendored/remove`: the address of the pull request, in "Created PR", "Auto-merge requested" and "could not be requested", hid nothing, nor did the pull request's text (gcd-b400)
+- `.vendored/install`: the lines of a handover that failed could hold the percent-encoded form of the token, and the credentials of an address (gcd-b400)
+- `.vendored/install` and `.vendored/remove`: what a vendor's `generates` command or `git-cicd generate` prints, its reason in the pull request, every error, warning and notice, and an argument that is not known hid nothing (gcd-b400)
+- `.vendored/install` and `.vendored/remove`: git's message when the repository's files cannot be listed for such a command hid nothing (gcd-b400)
+- `.vendored/remove --pr`: a push that failed and the host's reason for a pull request that is not opened could hold the percent-encoded form of the token, the credentials of an address, and any form of another token the run holds (gcd-b400)
+- `.vendored/remove --pr`: git's message when the working tree cannot be read or the removal cannot be committed hid nothing (gcd-b400)
+- `.vendored/check`: git's message when it cannot list the changed or staged files hid nothing (gcd-b400)
+- `check-vendor-contract`: the address it checks and what it says of the vendor hid nothing but the token used (gcd-b400)
+- The job `update-vendored-workspace`: what git and git-cicd say could hold the percent-encoded form of a token or the credentials of an address (gcd-b400)
+- `.vendored/remove`, `.vendored/check` and `check-vendor-contract`: an argument the command does not take was repeated by Python's argument parser with nothing hidden, such as an address with a token in it; so was, in every program of the package, the text of an error that ended in a Python traceback. All a program prints now goes through the hiding (gcd-b400)
+- `.vendored/audit`: a path it cannot read or write, and the name of a config's field, hid nothing (gcd-b400)
+
+## [0.17.0] - 2026-12-26
+
+### Added
+- An install brings one file more, `.vendored/pkg/git-vendored/common.py`: helpers that `install` and `update-vendored-workspace` read, and `remove` through `install`, which the tools of this repository had each written out. Nothing a repository calls or configures changes. A program without the file ends in one line and exit code 2; install the package again (gcd-b789)
+
+## [0.16.0] - 2026-12-26
+
+### Upgrading
+- **`.vendored/install all` from 0.15.0 is enough** for a repository whose vendors all ship an `install.json`: update git-vendored alone or everything, not another vendor first. git-cicd 0.29.0, git-semver 0.15.0 and git-docs 0.5.0 are the first of their packages that this version installs, and the ones before them the last that 0.15.0 installs.
+- **Breaking for a vendor: `install.sh` is no longer run.** A vendor without an `install.json` is refused; the version installed stays, and `all` goes on with the others and fails at the end. Its publisher:
+  - writes `install.json` in the place of `install.sh` ([Writing a vendor](docs/writing-a-vendor.md)): each `fetch_file` and `fetch_dir` is an entry of `files`, with `executable` for `+x`; the config it made is `config.template`, and `templates/config.schema`, which was found by its name, is named as `config.schema`;
+  - takes the `_vendor` block out of the config template: its `install_branch`, `protected` and `allowed` are `registry` in `install.json`, its `repo` and `package` go;
+  - names what a script generated in `generates`. Nothing else a script did has a replacement;
+  - then tags a version.
+- A file a vendor installs outside `.vendored/` has to match its `allowed`, so the repository may edit it.
+- The first install is another command ([Install](README.md#install)).
+- An install from before the packages is no longer recognised: its `_vendor` blocks and `.vendored/config.json` are not read. Move it with 0.15.0 first.
+
+### Added
+- `install.json`, and its schema `templates/install.schema`: what a vendor's install copies, its config, its registry and what it generates. No program of a vendor is run to install it, and none is handed a token (gcd-a4b8)
+- `generates`: a vendor's own program writes files, in a copy of the repository, without a token in its environment. When it fails, or changes a file it did not name, nothing is installed. `git-cicd generate` runs the same way after another vendor's install or a removal (gcd-a4b8)
+- `.vendored/audit install-doc <install.json> <directory>` writes what one `install.json` installs as Markdown (gcd-a4b8)
+
+### Changed
+- An install changes all it has to or nothing (gcd-a4b8)
+- An update makes the vendor's whole registry that of the new version, git-vendored's own included; `private` and `automerge` are kept (gcd-a4b8)
+- `check-vendor-contract` checks a vendor's `install.json` against its schema, that each file is there and each destination is permitted. It runs nothing (gcd-a4b8)
+
+### Removed
+- `install.sh`, the helper library `.vendored/lib/vendor-helpers.sh` and the `VENDOR_*` variables (gcd-a4b8)
+- The refusals of installs from before the packages and of the retired repositories, with their page (gcd-a4b8)
+- What `check`, `remove` and `audit` read of older registries: `_vendor` blocks and `.vendored/config.json` (gcd-a4b8)
+
+## [0.15.0] - 2026-12-26
+
+### Upgrading
+- `.vendored/audit pages` is now `.vendored/audit docs`. The old name is refused, as is any other argument, which `audit` ignored. Change it where you call it, in the `steps` of a git-docs config for example.
+
+### Changed
+- `audit pages <directory>` is `audit docs <directory>`; what it writes is the same but for the name (gcd-bfb5)
+
+### Removed
+- `contract.json`, which only git-docs read (gcd-bfb5)
+
+## [0.14.0] - 2026-12-26
+
+### Added
+- `.vendored/audit pages <directory>` writes a page of git-vendored's commands as Markdown, from the `--help` of each, in the form the `steps` of git-docs take. `audit` without `pages` does what it did (gcd-d162)
+
+### Removed
+- `docs/cli.md`, and the tables of `docs/jobs.md` that repeated `jobs.json` (gcd-d162)
+
+## [0.13.0] - 2026-12-26
+
+### Upgrading
+- **Breaking for a vendor whose `templates/config.schema` is in the format `{"fields": {...}}`**: it is no longer read. Installing such a vendor works, with a warning that its schema was not installed, and `.vendored/audit` fails for a schema of that format an earlier install left. Its publisher writes the schema as a JSON Schema ([the format](docs/writing-a-vendor.md#the-configs-schema)): each field under `properties`, the required ones in the list `required`, and `$schema`.
+- Update git-cicd, git-semver and git-docs with it, as `.vendored/install all` does: their schemas have changed to the new format.
+
+### Changed
+- `.vendored/audit` and the installer read a config's schema as a JSON Schema. The checks are the same: required fields, unknown and misplaced ones, and types, of the top level (gcd-6e6c)
+
+### Added
+- `.vendored/audit` knows the types `integer` and `null` and a list of types, on which it ended with a traceback, and does not warn of a key that the schema's `additionalProperties` allows, such as a component of git-semver (gcd-6e6c)
+
+## [0.12.2] - 2026-12-24
+
+### Changed
+- Documents only: "Writing a vendor" links the rules for shipping a git-cicd job, and the README names git-docs, which makes the documentation site (gcd-54f8)
+
+## [0.12.1] - 2026-12-24
+
+### Changed
+- Nothing changes for a repository: the same commands, options and exit codes, and an update hands over as before (gcd-7dec)
+- The handover of `.vendored/install` uses the installer's own functions for the command line, the registry, the token, git and the choice of a version, instead of a second copy of each. What two releases rely on when one hands over to the other is stated in one place, above the handover (gcd-7dec)
+- `.vendored/install` reads top to bottom, in the order of a run, and is about 180 lines shorter (gcd-7dec)
+- A wrong command line, and `--version git-vendored/vX.Y.Z` (not a form `--version` takes), now fail before the handover instead of after it, with the same exit code (gcd-7dec)
+
+## [0.12.0] - 2026-12-24
+
+### Upgrading
+- A repository that has `.github/workflows/install-vendored.yml` or `check-vendor.yml` keeps the files; nothing updates them any more. Delete them and use the shipped job `update-vendored` and a `check-vendored` job (README, `docs/protection.md`). The update takes them out of git-vendored's manifest and out of its registry's `protected`, which one line says.
+- A script that looks for `::error::`, `::warning::` or `::notice::` in the output of `.vendored/install`, `check` or `remove` outside GitHub Actions finds `error: `, `warning: ` or `notice: ` on stderr instead.
+
+### Removed
+- The two hand-written workflows `install-vendored.yml` and `check-vendor.yml`, and all of `install.sh` that installed and upgraded them. A first install writes nothing outside `.vendored/` (gcd-bdaf)
+
+### Changed
+- What `.vendored/install` knows of GitHub is in one marked section, a host adapter registered in `HOSTS`; `check` and `remove` use the same one, and a test fails when GitHub is named outside it (gcd-bdaf)
+- `.vendored/remove` imports the installer beside it, as `check` does, instead of holding copies of its functions. Neither leaves a `__pycache__` in `.vendored/` (gcd-bdaf)
+- An error, a warning or a notice is printed in GitHub's annotation form in a run of GitHub Actions only, and plainly on stderr anywhere else (gcd-bdaf)
+- `.vendored/check` points to the job `update-vendored` and to `.vendored/install`, no longer to the removed workflow (gcd-bdaf)
+
+## [0.11.0] - 2026-12-24
+
+### Upgrading
+- Nothing to do for a repository that installs through git-vendored. The bootstrap in the README is unchanged.
+- A vendor's `install.sh` that calls `fetch_file` or `fetch_dir` works as before under `.vendored/install`, which always hands it a checkout. Run by hand it needs `VENDOR_CHECKOUT`, a clone of the vendor at the version.
+
+### Removed
+- `install.sh` downloads nothing: the fallbacks to `gh api` and `curl`, their tokens, and every host address are gone. Without `VENDOR_CHECKOUT` it stops in one line that says how it is run. `VENDOR_REPO` (or the second argument) only names the repository a first install registers (gcd-e329)
+- The helper library's downloads: `fetch_file` and `fetch_dir` copy from the checkout, or fail in one line (gcd-e329)
+- `install.sh` no longer asks the remote for a tag's commit: `.commit` is the checkout's HEAD, else a commit id given as the version, else it is not recorded, which one line says (gcd-e329)
+
+### Changed
+- `install.sh` fails when the checkout lacks a workflow template it is to install, as for every other file; before, it left the workflow out silently (gcd-e329)
+- `install.sh` refuses a retired repository by its name on any host, no longer on GitHub only (gcd-e329)
+
 ## [0.10.1] - 2026-12-24
 
 ### Changed

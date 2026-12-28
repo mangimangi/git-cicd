@@ -15,7 +15,8 @@ import subprocess
 import pytest
 
 import git_cicd
-from tests.conftest import source_git
+from tests.conftest import (github_facts, register_facts, register_host,
+                            scratch_git)
 
 HOST = "host.example"
 REQ_PATH = ".vendored/pkg/tool-a/git-host.requires.json"
@@ -58,7 +59,7 @@ class FakeHost:
 def host(monkeypatch):
     """Register a fake adapter for HOST; returns a setter for its table."""
     fake = FakeHost({})
-    monkeypatch.setitem(git_cicd.HOSTS, HOST, fake.adapter())
+    register_facts(monkeypatch, HOST, fake.adapter())
     return fake
 
 
@@ -68,7 +69,7 @@ def workspace(tmp_path, monkeypatch):
     the test writes git-cicd.workspace.json, read there by default."""
     ws = tmp_path / "workspace"
     ws.mkdir()
-    source_git("init", "--quiet", cwd=ws)
+    scratch_git(ws, "init", "--quiet")
     monkeypatch.chdir(ws)
 
     def write(repositories, statements=(), globs=(GLOB,)):
@@ -266,9 +267,8 @@ class TestOutcomes:
 
     def test_an_adapter_without_the_fact_is_unknown(
             self, capsys, workspace, repo, monkeypatch):
-        monkeypatch.setitem(git_cicd.HOSTS, HOST,
-                            git_cicd.HOSTS["github.com"])
-        monkeypatch.setattr(git_cicd, "GITHUB_FACTS", {})
+        register_facts(monkeypatch, HOST, github_facts.ADAPTER)
+        monkeypatch.setattr(github_facts, "GITHUB_FACTS", {})
         url = repo("repo-a", {})
         workspace({"repo-a": url}, [st("ci.schedules_enabled",
                                        **{"is": True})])
@@ -276,6 +276,134 @@ class TestOutcomes:
         assert code == 3
         assert results(data)[0]["reason"] == \
             "the host adapter cannot read ci.schedules_enabled"
+
+
+# ── A license, from the host's answer to the report ─────────────────────────
+
+class TestLicense:
+    """A policy of MIT, through the reader of github.com with a stand-in
+    transport: what the host answers, and the report's lines."""
+
+    @pytest.fixture
+    def check(self, capsys, workspace, make_source, git_urls, monkeypatch):
+        def run_check(answer):
+            src = make_source("repo-a")
+            src.write("README", "x").commit()
+            url = git_urls("https://github.com/owner/repo-a", src)
+            workspace({"repo-a": url, "repo-b": url}, [
+                st("repository.license", **{"is": "MIT"},
+                   repositories=["repo-a"], why="public code is MIT")])
+            monkeypatch.setattr(github_facts, "_GITHUB_CLIENTS", {})
+            monkeypatch.setattr(
+                github_facts, "github_transport",
+                lambda path, token: (200, json.dumps(answer).encode()))
+            code, out, _ = run(capsys)
+            assert out.count("repository.license") == 1  # repo-a's only
+            return code, out
+        return run_check
+
+    def test_met(self, check):
+        code, out = check({"license": {"key": "mit", "spdx_id": "MIT"}})
+        assert code == 0
+        assert '  met       repository.license: "MIT"\n' in out
+
+    @pytest.mark.parametrize("answer,found", [
+        (None, "none"),
+        ({"key": "other", "spdx_id": "NOASSERTION"}, "other"),
+        ({"key": "apache-2.0", "spdx_id": "Apache-2.0"}, "Apache-2.0"),
+    ])
+    def test_not_met(self, check, answer, found):
+        code, out = check({"license": answer})
+        assert code == 1
+        assert ("  differs   repository.license\n"
+                '      expected: "MIT"\n'
+                f'      found:    "{found}"\n'
+                "      source:   git-cicd.workspace.json\n"
+                "      why:      public code is MIT\n") in out
+
+    def test_unknown_when_it_cannot_be_read(self, check):
+        code, out = check({})
+        assert code == 3
+        assert ("  unknown   repository.license: the repository's license is "
+                "not in the host's answer\n") in out
+
+
+# ── A site, from the host's answers to the report ───────────────────────────
+
+class TestSite:
+    """A site from the branch docs, and none from a private repository,
+    through the reader of github.com with a stand-in transport."""
+
+    BUILT = {"status": "built", "build_type": "legacy",
+             "source": {"branch": "docs", "path": "/"}, "public": True}
+    NOT_FOUND = (404, {"message": "Not Found"})
+
+    @pytest.fixture
+    def check(self, capsys, workspace, make_source, git_urls, monkeypatch):
+        def run_check(fact, expected, site, has_pages):
+            src = make_source("repo-a")
+            src.write("README", "x").commit()
+            url = git_urls("https://github.com/owner/repo-a", src)
+            workspace({"repo-a": url},
+                      [st(fact, **{"is": expected}, why="as decided")])
+            answers = {"/pages": site,
+                       "/repo-a": (200, {"has_pages": has_pages})}
+
+            def transport(url, token):
+                status, body = answers[url[url.rindex("/"):]]
+                return status, json.dumps(body).encode()
+
+            monkeypatch.setattr(github_facts, "_GITHUB_CLIENTS", {})
+            monkeypatch.setattr(github_facts, "github_transport", transport)
+            code, out, _ = run(capsys)
+            return code, out
+        return run_check
+
+    @pytest.mark.parametrize("fact,expected,site,has_pages", [
+        ("site.served", True, (200, BUILT), True),
+        ("site.served", False, NOT_FOUND, False),
+        ("site.source_branch", "docs", (200, BUILT), True),
+        ("site.source_branch", "none", NOT_FOUND, False),
+        ("site.source_branch", "other",
+         (200, {**BUILT, "build_type": "workflow"}), True),
+    ])
+    def test_met(self, check, fact, expected, site, has_pages):
+        code, out = check(fact, expected, site, has_pages)
+        assert code == 0
+        assert f"  met       {fact}: {json.dumps(expected)}\n" in out
+
+    @pytest.mark.parametrize("fact,expected,site,has_pages,found", [
+        ("site.served", False, (200, BUILT), True, True),
+        ("site.served", True, NOT_FOUND, False, False),
+        ("site.source_branch", "main", (200, BUILT), True, "docs"),
+        ("site.source_branch", "docs", NOT_FOUND, False, "none"),
+        ("site.source_branch", "docs",
+         (200, {**BUILT, "build_type": "workflow"}), True, "other"),
+    ])
+    def test_not_met(self, check, fact, expected, site, has_pages, found):
+        code, out = check(fact, expected, site, has_pages)
+        assert code == 1
+        assert (f"  differs   {fact}\n"
+                f"      expected: {json.dumps(expected)}\n"
+                f"      found:    {json.dumps(found)}\n"
+                "      source:   git-cicd.workspace.json\n"
+                "      why:      as decided\n") in out
+
+    @pytest.mark.parametrize("fact,expected", [
+        ("site.served", False), ("site.source_branch", "none")])
+    @pytest.mark.parametrize("site,has_pages,reason", [
+        (NOT_FOUND, True, "(HTTP 404): it needs Pages: read; the "
+         "repository's own answer says there is a site"),
+        ((403, {"message": "Resource not accessible by personal access "
+                           "token"}), False,
+         "(HTTP 403): it needs Pages: read"),
+    ])
+    def test_a_refusal_is_never_not_served(self, check, fact, expected, site,
+                                           has_pages, reason):
+        code, out = check(fact, expected, site, has_pages)
+        assert code == 3
+        assert (f"  unknown   {fact}: the token may not read the site served "
+                f"from the repository {reason}\n") in out
 
 
 # ── Comparison rules ────────────────────────────────────────────────────────
@@ -292,6 +420,10 @@ class TestMet:
         ("ci.schedules_enabled", False, 0, False),
         ("repository.visibility", "private", "private", True),
         ("repository.visibility", "private", "public", False),
+        ("repository.license", "MIT", "MIT", True),
+        ("repository.license", "MIT", "none", False),
+        ("site.source_branch", "docs", "docs", True),
+        ("site.source_branch", "docs", "none", False),
         ("branch.required_approvals", 0, 0, True),
         ("branch.required_approvals", 0, 1, False),
         ("branch.required_approvals", 1, True, False),
@@ -325,6 +457,10 @@ class TestConflicts:
     @pytest.mark.parametrize("statements,conflict", [
         ([S("ci.schedules_enabled", True), S("ci.schedules_enabled", False)],
          True),
+        ([S("repository.license", "MIT"),
+          S("repository.license", "Apache-2.0")], True),
+        ([S("site.source_branch", "docs"),
+          S("site.source_branch", "main")], True),
         ([S("branch.required_approvals", 0), S("branch.required_approvals", 1)],
          True),
         ([S("tag.protected", {"move": False}),
@@ -373,14 +509,36 @@ class TestConflicts:
 # ── Gathering ───────────────────────────────────────────────────────────────
 
 class TestGathering:
-    def test_glob_star_matches_within_one_segment(self):
-        assert git_cicd.glob_match(GLOB, REQ_PATH)
-        assert not git_cicd.glob_match(
-            GLOB, ".vendored/pkg/a/b/git-host.requires.json")
-        assert not git_cicd.glob_match(GLOB, "git-host.requires.json")
-        assert git_cicd.glob_match("git-host.requires.json",
-                                   "git-host.requires.json")
-        assert git_cicd.glob_match("/tools/?/x.json", "tools/a/x.json")
+    @pytest.mark.parametrize("glob,path,read", [
+        (GLOB, REQ_PATH, True),
+        (GLOB, ".vendored/pkg/a/b/git-host.requires.json", False),
+        (GLOB, "git-host.requires.json", False),
+        ("tools/?/x.json", "tools/a/x.json", True),
+        # other than up to 0.32
+        ("tools/**/x.json", "tools/a/b/x.json", True),
+        ("tools/**/x.json", "tools/x.json", True),
+        ("**", "tools/a/x.json", True),
+        ("tools/[ab]/x.json", "tools/a/x.json", False),
+        ("tools/[ab]/x.json", "tools/[ab]/x.json", True),
+        ("/tools/x.json", "tools/x.json", False),
+        ("tools/x.json/", "tools/x.json", False)])
+    def test_the_files_a_requirement_glob_reads(self, monkeypatch, glob, path,
+                                                read):
+        class Fetched:
+            def __init__(self, url):
+                pass
+
+            def paths(self):
+                return [path]
+
+            def read(self, path):
+                return json.dumps({"format": 1, "requirements": []})
+
+            def close(self):
+                pass
+        monkeypatch.setattr(git_cicd, "Fetched", Fetched)
+        found, errors = git_cicd.gather(git_cicd.Repository("r", "u"), [glob])
+        assert len(found) + len(errors) == read
 
     def test_gathers_matching_files_only_from_the_default_branch(
             self, capsys, workspace, repo, host, make_source):
@@ -618,9 +776,9 @@ class TestUnreachable:
 
     def test_scrub(self, monkeypatch):
         monkeypatch.delenv("CICD_READ_TOKEN", raising=False)
-        assert git_cicd.scrub("a tok b") == "a tok b"
+        assert git_cicd.hide("a tok b") == "a tok b"
         monkeypatch.setenv("CICD_READ_TOKEN", "tok")
-        assert git_cicd.scrub("a tok b") == "a *** b"
+        assert git_cicd.hide("a tok b") == "a *** b"
 
 
 # ── Hosts and adapters ──────────────────────────────────────────────────────
@@ -639,24 +797,28 @@ class TestHosts:
         ("file:///srv/git/r", None),
         ("file://localhost/srv/git/r", None),
     ])
-    def test_url_host(self, url, host):
-        assert git_cicd.url_host(url) == host
+    def test_whose_host_an_address_names(self, url, host):
+        reason = git_cicd.facts_file(url).reason
+        assert (f"no host adapter for {host}: " in reason) if host else (
+            "names no host" in reason)
 
     def test_an_existing_local_path_with_a_colon_has_no_host(self, tmp_path,
                                                              monkeypatch):
         monkeypatch.chdir(tmp_path)
         (tmp_path / "a:b").mkdir()
-        assert git_cicd.url_host("a:b") is None
+        assert git_cicd.facts_file("a:b").reason.startswith(
+            "a:b names no host")
 
     def test_no_adapter_for_an_unregistered_host(self, capsys, workspace,
                                                  repo, monkeypatch):
-        monkeypatch.setitem(git_cicd.HOSTS, "other.example", {})
+        register_host(monkeypatch, "other.example", {})
         url = repo("repo-a", {})
         workspace({"repo-a": url}, [st("ci.schedules_enabled",
                                        **{"is": True})])
         code, data = run_json(capsys)
         assert code == 3
-        assert results(data)[0]["reason"] == f"no host adapter for {HOST}"
+        assert results(data)[0]["reason"] == \
+            git_cicd.ADAPTERS["host"].missing(HOST)
 
     def test_no_adapter_for_a_url_without_a_host(self, capsys, workspace,
                                                  make_source):
@@ -666,7 +828,7 @@ class TestHosts:
         code, data = run_json(capsys)
         assert code == 3
         assert results(data)[0]["reason"] == \
-            f"no host adapter for {src.url}"
+            f"{src.url} names no host, so no host adapter can read its facts"
 
 
 # ── The policy's statements, files and exit codes ──────────────────────────
@@ -698,7 +860,7 @@ class TestPolicy:
 
     def test_a_missing_policy_file_exits_2(self, capsys, tmp_path,
                                            monkeypatch):
-        source_git("init", "--quiet", cwd=tmp_path)   # a checkout's root
+        scratch_git(tmp_path, "init", "--quiet")   # a checkout's root
         monkeypatch.chdir(tmp_path)
         code, out, err = run(capsys)
         assert code == 2

@@ -8,49 +8,56 @@ The jobs CI runs on a pull request run on your machine with one command, without
 ```
 
 `check` decides which jobs of the `open` trigger the change needs, runs them one after another, and prints the
-[report](report.md) and verdict CI would give. Commit first: the change is what the branch's commits hold.
-
-## What it compares
-
-| Option | Default |
-|---|---|
-| `--target` | `CICD_TARGET_BRANCH` when set, else the upstream's branch (unless it is the branch's own copy), else the remote's default branch, else `main` |
-| `--source` | the current branch |
-| `--base` | `origin/<target>`, else `<target>` |
-| `--head` | `HEAD` |
+[report](report.md) and verdict CI would give. Commit first: the change is what the branch's commits hold. `--setup` is off
+by default because setup installs things for real. `git-cicd check --help` has every option and exit status.
 
 The first line it prints is the target and where it came from. **Name the target when the pull request does not go
 into the default branch** (`--target plan/x`), or jobs meant for the default branch run.
 
-## Options
+## Checking only what changed since a commit that passed
 
-| Option | What it does |
-|---|---|
-| `--setup` | runs each job's setup first; off by default, because setup installs things for real |
-| `--job NAME` | considers only this job; may repeat. It still runs only when the change needs it |
-| `--any-target` | does not apply the jobs' `branches`; everything else is decided as usual |
-| `--force` | runs the `open` jobs (or those named with `--job`) whatever their `branches` and `paths` say |
+By default every check compares with the target, so once a branch changed one job's files, each later check runs that job
+again. After a commit that passed, name it as the base:
 
-`--any-target` and `--force` say in the report that the verdict is not the host's. When no job runs, the last line says
-why and which option would run them.
+```bash
+.vendored/pkg/git-cicd/git-cicd check --base <commit that passed>
+```
 
-**A pull request into a branch no job names** gets no verdict from the host. This checks it as if it went into a branch
+Each job is then decided from the diff from that commit to the head, [by the same rules as ever](when-a-job-runs.md). The
+report says that the verdict covers only those changes, so it is not the runner's.
+
+- **The base must be an ancestor of the head.** Otherwise, as after a rebase, the comparison starts at their common
+  ancestor, so more may run than you meant and a change only the base had is not seen. With a base that is not a commit
+  here every job for the target is needed. A note says which.
+- **The base must be a commit whose own check ran and passed for the same target**; a failure from before it is not seen.
+  Which commits passed is the caller's to record.
+
+git-cicd keeps no record of results. Which jobs it finds needed depends only on the tree, the base and the target, never
+on what ran on this machine before. That is what makes it, with the pull request's own base, the answer the runner gives.
+
+These jobs still run one after another here. To run a pull request's jobs side by side in CI, see
+[When a pull request is slow](what-a-run-costs.md#when-a-pull-request-is-slow).
+
+## A branch no job names
+
+A pull request into a branch no job names gets no verdict from the runner. This checks it as if it went into a branch
 the jobs name:
 
 ```bash
 .vendored/pkg/git-cicd/git-cicd check --target plan/x --any-target --setup
 ```
 
+When no job runs, the last line says why and which option would run them.
+
 ## A secret that is not set
 
-A needed job that declares a secret which is not set here is **not run**, whatever the options. Its row and a line of
-the report name the secret, and the verdict does not fail for it, so a `PASSED` with such a line says nothing about
-that job: the host runs it. Set the secret in the environment to run it here.
+A needed job that declares a secret which is not set here is **not run**, whatever the options. The report names the
+secret, and the verdict does not fail for it, so a `PASSED` with such a line says nothing about that job: the runner runs
+it. Set the secret in the environment to run it here. A job named with `--job` does fail the verdict then: it was asked
+for, and nothing was checked.
 
-A job named with `--job` that is not run for this reason does fail the verdict: it was asked for, and nothing was
-checked.
-
-A job that can do its work here without the secret says so in its config:
+A job that can do its work here without the secret says so in its config. This one clones a private repository: the
+runner needs the token for that, and your machine has its own access to git:
 
 ```json
 "contract": {
@@ -60,13 +67,24 @@ A job that can do its work here without the secret says so in its config:
 }
 ```
 
-`check` then runs it without the variable and says so. It must not lack any other secret it declares. The host ignores
-the field.
+`check` then runs it without the variable and says so. It must not lack any other secret it declares. The runner
+ignores the field.
 
-## Exit status
+## A job that is the runner's
 
-| Code | Meaning |
-|---|---|
-| 0 | the verdict is `PASSED` |
-| 1 | the verdict is `FAILED` |
-| 2 | the config or the command line is wrong |
+Some jobs ask about the pull request itself, not about the files: was the version raised against the branch that
+releases? A local check has no pull request, so such a job says that it is the runner's, with `"local": false`.
+git-semver's `check-version` is one.
+
+`check` **never runs it**, whatever the options and the secrets that are set. When the change needs it the report says so,
+and the verdict does not fail for it, unless `--job` named it. The runner ignores the field.
+
+## The result for a program
+
+`--result PATH` writes what the check found as JSON, whenever it reaches a verdict: passed, failed or nothing run. What
+it prints and its exit status stay the same. A `PASSED` that is less than a full pass can be told from the file, by its
+notes and each job's outcome. `git-cicd docs <directory>` writes what each field holds, and which a caller may rely on,
+to `git-cicd-report.md`, a page of the [documentation site](https://github.com/mangimangi/git-cicd#documentation).
+
+An exit status of 2 means there is no verdict: nothing is written, and a file from an earlier check is left as it was.
+`PATH`'s directory must exist.

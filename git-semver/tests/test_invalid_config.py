@@ -1,7 +1,7 @@
 """A config that is not valid JSON is one named error, never a traceback.
 
 Every command of git-semver that reads .vendored/configs/git-semver.json,
-and release, run as a subprocess the way CI runs them against a config with
+release among them, run as a subprocess the way CI runs them against a config with
 a typo: each exits non-zero with one line naming the file and the parse
 error (gcd-86ca.3).
 """
@@ -15,7 +15,6 @@ import pytest
 
 ROOT = Path(__file__).parent.parent
 GIT_SEMVER = str(ROOT / "git-semver")
-RELEASE = str(ROOT / "release")
 CONFIG = ".vendored/configs/git-semver.json"
 PARSE_ERROR = "Expecting value: line 2 column 1 (char 12)"
 
@@ -45,11 +44,8 @@ def _run(cwd, *cmd, **env):
 
 @pytest.mark.parametrize("command", [
     ["version"],
-    ["check"],
     ["check-bump", "--base", "HEAD"],
-    ["bump", "patch", "--no-push"],
-    ["bump-all", "--since", "HEAD", "--no-push"],
-    ["tag"],
+    ["bump", "patch"],
     ["releasable"],
 ])
 def test_git_semver_names_the_file_and_the_error(repo, command):
@@ -57,20 +53,65 @@ def test_git_semver_names_the_file_and_the_error(repo, command):
     assert result.returncode == 1
     assert "Traceback" not in result.stderr
     assert result.stderr == (
-        f"Error: {CONFIG}: invalid JSON: {PARSE_ERROR}\n")
+        f"error: config: {CONFIG} is not valid JSON: {PARSE_ERROR}\n")
 
 
 def test_git_semver_names_a_config_given_with_config(repo):
     (repo / "other.json").write_text('{"files": [\n')
     result = _run(repo, GIT_SEMVER, "--config", "other.json", "version")
     assert result.returncode == 1
-    assert result.stderr == f"Error: other.json: invalid JSON: {PARSE_ERROR}\n"
+    assert result.stderr == (
+        f"error: config: other.json is not valid JSON: {PARSE_ERROR}\n")
 
 
 @pytest.mark.parametrize("trigger", ["merge", "manual"])
 def test_release_names_the_file_and_the_error(repo, trigger):
-    result = _run(repo, RELEASE, CICD_TRIGGER=trigger)
+    result = _run(repo, GIT_SEMVER, "release", CICD_TRIGGER=trigger)
     assert result.returncode == 1
     assert "Traceback" not in result.stderr
     assert result.stderr == (
-        f"Error: {CONFIG} is not valid JSON: {PARSE_ERROR}\n")
+        f"error: config: {CONFIG} is not valid JSON: {PARSE_ERROR}\n")
+
+
+NOT_TEXT = b'{"version_file": "caf\xe9"}\n'
+
+
+@pytest.mark.parametrize("command", [
+    ["version"], ["bump", "patch"], ["check-bump", "--base", "HEAD"]])
+def test_a_config_that_is_not_utf_8_is_named(repo, command):
+    (repo / CONFIG).write_bytes(NOT_TEXT)
+    result = _run(repo, GIT_SEMVER, *command)
+    assert (result.returncode, result.stderr) == (
+        1, f"error: config: {CONFIG} is not UTF-8 text\n")
+
+
+@pytest.mark.parametrize("file,command", [
+    ("VERSION", ["version"]), ("CHANGELOG.md", ["bump", "patch"]),
+    ("setup.cfg", ["bump", "patch"]), ("release-labels.json", ["labels"])])
+def test_a_file_that_is_not_utf_8_is_named(repo, file, command):
+    (repo / CONFIG).write_text(
+        '{"changelog": {}, "updates": {"setup.cfg": ["version = "]}}\n')
+    for name, text in (("VERSION", "1.2.3\n"), ("CHANGELOG.md", "# C\n"),
+                       ("setup.cfg", "version = 1.2.3\n")):
+        (repo / name).write_text(text)
+    (repo / file).write_bytes(NOT_TEXT)
+    result = _run(repo, GIT_SEMVER, *command)
+    assert result.returncode == 1
+    assert result.stderr.startswith("error: ")
+    assert result.stderr.endswith(f"{file} is not UTF-8 text\n")
+    assert len(result.stderr.splitlines()) == 1
+
+
+def test_a_bump_keeps_the_text_of_a_file_whatever_the_locale(repo):
+    (repo / CONFIG).write_text(
+        '{"changelog": {}, "updates": {"setup.cfg": ["version = "]}}\n')
+    for name, text in (("CHANGELOG.md", "# Caf\u00e9\n"),
+                       ("setup.cfg", "# caf\u00e9\nversion = 1.0.0\n")):
+        (repo / name).write_text(text, encoding="utf-8")
+    result = _run(repo, "-X", "utf8=0", GIT_SEMVER, "bump", "patch",
+                  LC_ALL="C", PYTHONCOERCECLOCALE="0")
+    assert result.returncode == 0, result.stderr
+    assert (repo / "setup.cfg").read_text(encoding="utf-8") == \
+        "# caf\u00e9\nversion = 1.0.1\n"
+    assert (repo / "CHANGELOG.md").read_text(encoding="utf-8").startswith(
+        "# Caf\u00e9\n")

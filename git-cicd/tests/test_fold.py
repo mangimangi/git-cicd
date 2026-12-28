@@ -1,7 +1,7 @@
-"""Tests for the fold: the needed jobs that hold nothing (no secret, no
-permission beyond the trigger's default) run in the runner job that decides
-and reports, one after another; a job that declares a secret or a
-permission keeps a runner job of its own, and then a last job reports."""
+"""Tests for the fold: the needed jobs that hold nothing (no secret)
+run in the runner job that decides and reports, one after another; a job that
+declares a secret, one of the tools' or of the repository's own names, keeps a
+runner job of its own, and then a last job reports."""
 
 import json
 
@@ -44,11 +44,11 @@ CONFIGS = {
     "nothing": {"lint": job(), "unit": job(steps=["ci/b.sh"])},
     # (b) one job with a secret
     "secret": {"lint": job(), "deploy": job(secrets=["CICD_WRITE_TOKEN"])},
-    # (c) one job with a permission
-    "permission": {"lint": job(),
-                   "pkg": job(permissions={"packages": "read"})},
+    # (c) one job with a secret of the repository's own name
+    "own-name": {"lint": job(),
+                 "pkg": job(secrets=["PACKAGES_WRITE_TOKEN"])},
 }
-OWN = {"nothing": [], "secret": ["deploy"], "permission": ["pkg"]}
+OWN = {"nothing": [], "secret": ["deploy"], "own-name": ["pkg"]}
 
 
 def generated(repo, jobs):
@@ -65,7 +65,7 @@ def generated(repo, jobs):
 def test_runner_jobs_of_each_kind_of_config(tool_repo, trigger, kind):
     """The runner jobs each workflow holds and the config jobs each runs:
     decide runs every job that holds nothing (`run-jobs`); a job with a
-    secret or a permission is the one job of `run-<job>`, and then the
+    secret is the one job of `run-<job>`, and then the
     report job needs decide and each of them."""
     text = generated(tool_repo, CONFIGS[kind])[trigger]
     jobs = job_blocks(text)
@@ -97,7 +97,7 @@ def test_runner_jobs_of_each_kind_of_config(tool_repo, trigger, kind):
 @pytest.mark.parametrize("kind", list(CONFIGS))
 def test_each_manual_workflow_holds_its_own_jobs_runner(tool_repo, kind):
     """A manual workflow is one job's: a job that holds nothing is decide
-    alone, one that declares a secret or permission gets `run-<job>` and
+    alone, one that declares a secret gets `run-<job>` and
     the report job; no workflow has a runner job of another job."""
     generated(tool_repo, CONFIGS[kind])
     for name in CONFIGS[kind]:
@@ -335,10 +335,11 @@ def test_a_job_of_its_own_name_must_not_hold_an_expression(tool_repo):
     result = tool_repo.run("validate")
     assert result.returncode == 2
     assert ("job d: the name contains ${{, which GitHub would evaluate in "
-            "the row name of the job's own runner job (it declares secrets "
-            "or permissions); remove ${{") in result.stderr
+            "the row name of the job's own runner job (it declares "
+            "secrets); remove ${{") in result.stderr
     # a job that holds nothing is never written: its name may hold it
     tool_repo.config({"jobs": {"d": job(name="D ${{ x }}", manual=False)}})
+    tool_repo.git("add", "-A")
     assert tool_repo.run("validate").returncode == 0
 
 

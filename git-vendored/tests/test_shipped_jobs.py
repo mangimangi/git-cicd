@@ -20,9 +20,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+import adapter_cases
 import pytest
 
-from conftest import GIT_ISOLATION_ENV, REPO_ROOT, with_coverage_env
+from conftest import GIT_ISOLATION_ENV, REPO_ROOT
 
 ROOT = Path(__file__).resolve().parent.parent
 GIT_CICD = REPO_ROOT / "git-cicd" / "git-cicd"
@@ -49,8 +50,8 @@ def _jobs():
 
 
 def _scratch(tmp_path, jobs, include=INCLUDE):
-    """A git repository with the shipped files installed as install.sh
-    installs them and a config that includes jobs.json."""
+    """A git repository with the shipped files installed as an install
+    leaves them, tracked, and a config that includes jobs.json."""
     repo = tmp_path / "repo"
     (repo / PKG).mkdir(parents=True)
     (repo / ".vendored" / "configs").mkdir(parents=True)
@@ -60,13 +61,14 @@ def _scratch(tmp_path, jobs, include=INCLUDE):
     (repo / PKG / "jobs.json").write_text(json.dumps(jobs))
     (repo / ".vendored" / "configs" / "git-cicd.json").write_text(json.dumps(
         {"jobs": {}, "include": include}))
-    env = with_coverage_env({**os.environ, **GIT_ISOLATION_ENV})
-    subprocess.run(["git", "init", "-q", str(repo)], check=True, env=env)
+    env = {**os.environ, **GIT_ISOLATION_ENV}
+    for args in (["init", "-q"], ["add", "-A"]):
+        subprocess.run(["git", *args], cwd=repo, check=True, env=env)
     return repo
 
 
 def _validate(repo):
-    env = with_coverage_env({**os.environ, **GIT_ISOLATION_ENV})
+    env = {**os.environ, **GIT_ISOLATION_ENV}
     return subprocess.run([sys.executable, str(GIT_CICD), "validate"],
                           cwd=repo, capture_output=True, text=True, env=env)
 
@@ -90,16 +92,6 @@ def test_a_job_asking_for_another_secret_fails(tmp_path, job):
     assert result.returncode != 0
     assert f"job {job}: secret CICD_READ_TOKEN is not in the include " \
         "line's limit" in result.stderr
-
-
-@pytest.mark.parametrize("job", sorted(LIMIT))
-def test_a_job_asking_for_a_permission_fails(tmp_path, job):
-    jobs = _jobs()
-    jobs["jobs"][job]["permissions"] = {"contents": "write"}
-    result = _validate(_scratch(tmp_path, jobs))
-    assert result.returncode != 0
-    assert f"job {job}: permission contents is not in the include line's " \
-        "limit" in result.stderr
 
 
 def test_a_narrower_limit_than_the_readme_gives_fails(tmp_path):
@@ -132,7 +124,7 @@ def test_a_workspace_takes_only_the_workspace_job(tmp_path):
         "update-vendored-workspace": LIMIT["update-vendored-workspace"]}}]
     result = _validate(_scratch(tmp_path, _jobs(), include))
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "config ok: 1 jobs"
+    assert result.stdout.strip() == "config ok: 1 job"
 
 
 def test_the_workspace_job():
@@ -145,7 +137,6 @@ def test_the_workspace_job():
     assert job["branches"] == ["main"]
     assert job["secrets"] == ["CICD_READ_TOKEN", "CICD_WRITE_TOKEN"]
     assert job["steps"] == [f"{PKG}/update-vendored-workspace"]
-    assert "permissions" not in job
     assert job["inputs"] == {
         "vendor": {
             "description": "Vendor to update in each repository, or all",
@@ -188,7 +179,6 @@ def test_the_two_jobs():
     assert remove["inputs"]["vendor"]["required"] is True
 
     for job in (update, remove):
-        assert "permissions" not in job
         assert "cron" not in job
 
 
@@ -200,7 +190,7 @@ def test_the_scripts_are_executable(script):
 def test_no_git_vendored_command_reads_them():
     """The tools are not married: nothing in the commands git-vendored
     installs names the shipped jobs or their scripts."""
-    for name in ("install", "remove", "check", "audit"):
+    for name in ("install", "remove", "check"):
         text = (ROOT / "templates" / name).read_text()
         for shipped in ("jobs.json",) + SCRIPTS:
             assert shipped not in text, f"templates/{name} names {shipped}"
@@ -218,12 +208,15 @@ def _generated(tmp_path, include=INCLUDE):
     installer puts it (generate writes the copy's own path)."""
     repo = _scratch(tmp_path, _jobs(), include)
     tool = repo / ".vendored" / "pkg" / "git-cicd"
-    shutil.copytree(GIT_CICD.parent / "templates" / "workflows",
-                    tool / "templates" / "workflows")
-    shutil.copy2(GIT_CICD, tool / "git-cicd")
+    for adapters in ("runners", "facts"):
+        shutil.copytree(GIT_CICD.parent / adapters, tool / adapters)
+    (tool / "templates").mkdir()
+    for rel in ("git-cicd", "templates/config.schema"):
+        shutil.copy2(GIT_CICD.parent / rel, tool / rel)
+    adapter_cases.copy_shared(tool, "hosts")
     (repo / ".vendored" / "configs" / "git-cicd.json").write_text(json.dumps(
         {"repository": "medici", "jobs": {}, "include": include}))
-    env = with_coverage_env({**os.environ, **GIT_ISOLATION_ENV})
+    env = {**os.environ, **GIT_ISOLATION_ENV}
     result = subprocess.run([sys.executable, str(tool / "git-cicd"),
                              "generate"], cwd=repo, capture_output=True,
                             text=True, env=env)

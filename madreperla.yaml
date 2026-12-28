@@ -1,3 +1,3 @@
-description: 'git platform hooks for managing cicd'
-docs: [AGENTS.md, README.md, docs/]
+description: 'four small programs, vendored into a repository, that decide which jobs a change needs, run them, release what merges, and publish its documentation'
+docs: [AGENTS.md, README.md]
 providers: {issues: pearls, docs: pearls}

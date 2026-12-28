@@ -1,0 +1,44 @@
+{
+  "files": [
+    {
+      "from": "git-docs",
+      "to": ".vendored/pkg/git-docs/git-docs",
+      "executable": true
+    },
+    {
+      "from": "../shared/common.py",
+      "to": ".vendored/pkg/git-docs/common.py"
+    },
+    {
+      "from": "../shared/hosts",
+      "to": ".vendored/pkg/git-docs/hosts"
+    },
+    {
+      "from": "templates/fonts",
+      "to": ".vendored/pkg/git-docs/templates/fonts"
+    },
+    {
+      "from": "templates/config.schema",
+      "to": ".vendored/pkg/git-docs/templates/config.schema"
+    },
+    {
+      "from": "templates/jobs.json",
+      "to": ".vendored/pkg/git-docs/jobs.json"
+    },
+    {
+      "from": "templates/setup-docs.sh",
+      "to": ".vendored/pkg/git-docs/setup-docs.sh",
+      "executable": true
+    }
+  ],
+  "config": {
+    "template": "templates/config.json",
+    "schema": "templates/config.schema"
+  },
+  "registry": {
+    "install_branch": "chore/install-git-docs",
+    "allowed": [
+      ".vendored/configs/git-docs.json"
+    ]
+  }
+}

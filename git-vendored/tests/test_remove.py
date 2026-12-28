@@ -10,6 +10,8 @@ from unittest.mock import patch
 
 import pytest
 
+from conftest import printed  # noqa: E402
+
 # Reload module for each test run to pick up code changes
 
 # ── Import remove script as module ────────────────────────────────────────
@@ -42,60 +44,22 @@ def tmp_repo(tmp_path, monkeypatch):
 
 @pytest.fixture
 def make_config(tmp_repo):
-    """Write a .vendored/config.json."""
+    """Register vendors: each one's config and its registry file."""
     def _make(config_dict):
-        config_path = tmp_repo / ".vendored" / "config.json"
-        config_path.write_text(json.dumps(config_dict, indent=2) + "\n")
-        return str(config_path)
+        for name, registry in config_dict["vendors"].items():
+            for path, held in ((f"configs/{name}.json", {}),
+                               (f"manifests/{name}.registry", registry)):
+                path = tmp_repo / ".vendored" / path
+                path.parent.mkdir(exist_ok=True)
+                path.write_text(json.dumps(held) + "\n")
     return _make
 
 
 SAMPLE_VENDOR = {
     "repo": "owner/tool",
     "install_branch": "chore/install-tool",
-    "protected": [".tool/**"],
     "allowed": [".tool/config.json", ".tool/.version"]
 }
-
-
-# ── Tests: load_config ────────────────────────────────────────────────────
-
-class TestLoadConfig:
-    def test_loads_valid_config(self, make_config):
-        make_config({"vendors": {"tool": SAMPLE_VENDOR}})
-        config = rem.load_config()
-        assert "vendors" in config
-
-    def test_missing_config_exits(self, tmp_repo):
-        with pytest.raises(SystemExit) as exc_info:
-            rem.load_config("/nonexistent/config.json")
-        assert exc_info.value.code == 1
-
-    def test_loads_per_vendor_configs(self, tmp_repo):
-        """load_config() scans configs/ for per-vendor .json files (flat format)."""
-        configs_dir = tmp_repo / ".vendored" / "configs"
-        configs_dir.mkdir(parents=True)
-        (configs_dir / "tool.json").write_text(json.dumps(SAMPLE_VENDOR))
-        config = rem.load_config()
-        assert "vendors" in config
-        assert "tool" in config["vendors"]
-
-    def test_loads_per_vendor_configs_with_vendor_key(self, tmp_repo):
-        """load_config() extracts registry from _vendor key."""
-        configs_dir = tmp_repo / ".vendored" / "configs"
-        configs_dir.mkdir(parents=True)
-        vendor_file = {"_vendor": SAMPLE_VENDOR, "custom": "data"}
-        (configs_dir / "tool.json").write_text(json.dumps(vendor_file))
-        config = rem.load_config()
-        assert config["vendors"]["tool"]["repo"] == "owner/tool"
-        assert "custom" not in config["vendors"]["tool"]
-
-    def test_empty_configs_dir_falls_back(self, tmp_repo, make_config):
-        """Empty configs/ dir falls back to monolithic config.json."""
-        make_config({"vendors": {"tool": SAMPLE_VENDOR}})
-        (tmp_repo / ".vendored" / "configs").mkdir(parents=True)
-        config = rem.load_config()
-        assert "tool" in config["vendors"]
 
 
 # ── Tests: read_manifest ─────────────────────────────────────────────────
@@ -103,13 +67,13 @@ class TestLoadConfig:
 class TestReadManifest:
     def test_reads_manifest(self, tmp_repo):
         manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True)
+        manifests_dir.mkdir(parents=True, exist_ok=True)
         (manifests_dir / "tool.files").write_text(".tool/script.sh\n.tool/lib.py\n")
-        result = rem.read_manifest("tool")
+        result = rem.install.read_manifest("tool")
         assert result == [".tool/script.sh", ".tool/lib.py"]
 
     def test_returns_none_when_missing(self, tmp_repo):
-        assert rem.read_manifest("nonexistent") is None
+        assert rem.install.read_manifest("nonexistent") is None
 
 
 # ── Tests: get_files_to_remove ────────────────────────────────────────────
@@ -117,7 +81,7 @@ class TestReadManifest:
 class TestGetFilesToRemove:
     def test_manifest_source(self, tmp_repo):
         manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True)
+        manifests_dir.mkdir(parents=True, exist_ok=True)
         (manifests_dir / "tool.files").write_text(".tool/script.sh\n")
         (manifests_dir / "tool.version").write_text("1.0.0\n")
 
@@ -128,37 +92,28 @@ class TestGetFilesToRemove:
 
     def test_includes_commit_file(self, tmp_repo):
         manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True)
+        manifests_dir.mkdir(parents=True, exist_ok=True)
         (manifests_dir / "tool.files").write_text(".tool/script.sh\n")
         (manifests_dir / "tool.commit").write_text("a" * 40 + "\n")
 
         files = rem.get_files_to_remove("tool")
         assert ".vendored/manifests/tool.commit" in files
 
-    def test_includes_schema_file(self, tmp_repo):
-        """get_files_to_remove includes .schema file when it exists."""
+    def test_includes_whatever_the_manifests_hold_of_it(self, tmp_repo):
+        """And nothing of a vendor whose name begins with its own."""
         manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True)
+        manifests_dir.mkdir(parents=True, exist_ok=True)
         (manifests_dir / "tool.files").write_text(".tool/script.sh\n")
-        (manifests_dir / "tool.version").write_text("1.0.0\n")
-        (manifests_dir / "tool.schema").write_text('{"vendor": "tool"}\n')
-
-        files = rem.get_files_to_remove("tool")
-        assert ".vendored/manifests/tool.schema" in files
-
-    def test_skips_missing_schema_file(self, tmp_repo):
-        """get_files_to_remove does not include .schema when it doesn't exist."""
-        manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True)
-        (manifests_dir / "tool.files").write_text(".tool/script.sh\n")
-
-        files = rem.get_files_to_remove("tool")
-        assert ".vendored/manifests/tool.schema" not in files
+        for name in ("tool.other", "tool.b.files", "toolbox.files"):
+            (manifests_dir / name).write_text("")
+        assert rem.get_files_to_remove("tool") == [
+            ".tool/script.sh", ".vendored/manifests/tool.files",
+            ".vendored/manifests/tool.other"]
 
     def test_includes_registry_file(self, tmp_repo):
         """get_files_to_remove includes .registry file when it exists."""
         manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True)
+        manifests_dir.mkdir(parents=True, exist_ok=True)
         (manifests_dir / "tool.files").write_text(".tool/script.sh\n")
         (manifests_dir / "tool.registry").write_text('{"repo": "owner/tool"}\n')
 
@@ -222,7 +177,7 @@ class TestMain:
         (tmp_repo / ".tool").mkdir()
         (tmp_repo / ".tool" / "script.sh").write_text("#!/bin/bash")
         manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True)
+        manifests_dir.mkdir(parents=True, exist_ok=True)
         (manifests_dir / "tool.files").write_text(".tool/script.sh\n")
         (manifests_dir / "tool.version").write_text("1.0.0\n")
         (manifests_dir / "tool.commit").write_text("a" * 40 + "\n")
@@ -237,8 +192,8 @@ class TestMain:
         assert not (manifests_dir / "tool.commit").exists()
 
         # Verify config updated
-        config = json.loads((tmp_repo / ".vendored" / "config.json").read_text())
-        assert "tool" not in config["vendors"]
+        vendors = rem.install.registered_vendors()
+        assert "tool" not in vendors
 
         out = capsys.readouterr().out
         assert "Removed" in out
@@ -258,8 +213,8 @@ class TestMain:
         # Files should NOT have been deleted (no manifest = no removal)
         assert (tmp_repo / ".tool" / "script.sh").exists()
         # Config should NOT have been modified
-        config = json.loads((tmp_repo / ".vendored" / "config.json").read_text())
-        assert "tool" in config["vendors"]
+        vendors = rem.install.registered_vendors()
+        assert "tool" in vendors
 
     def test_remove_unknown_vendor_exits(self, make_config):
         make_config({"vendors": {"tool": SAMPLE_VENDOR}})
@@ -271,7 +226,7 @@ class TestMain:
 
     def test_remove_no_manifest_errors(self, make_config, tmp_repo, capsys):
         """Even if vendor exists in config, no manifest = error."""
-        vendor_config = {"repo": "owner/empty", "protected": []}
+        vendor_config = {"repo": "owner/empty"}
         make_config({"vendors": {"empty": vendor_config}})
 
         with patch("sys.argv", ["remove", "empty", "--force"]):
@@ -280,15 +235,15 @@ class TestMain:
             assert exc_info.value.code == 1
 
         # Config should NOT have been modified
-        config = json.loads((tmp_repo / ".vendored" / "config.json").read_text())
-        assert "empty" in config["vendors"]
+        vendors = rem.install.registered_vendors()
+        assert "empty" in vendors
 
     def test_abort_without_force(self, make_config, tmp_repo, capsys):
         make_config({"vendors": {"tool": SAMPLE_VENDOR}})
         (tmp_repo / ".tool").mkdir()
         (tmp_repo / ".tool" / "script.sh").write_text("#!/bin/bash")
         manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True)
+        manifests_dir.mkdir(parents=True, exist_ok=True)
         (manifests_dir / "tool.files").write_text(".tool/script.sh\n")
 
         with patch("sys.argv", ["remove", "tool"]):
@@ -305,7 +260,7 @@ class TestMain:
         (tmp_repo / ".tool").mkdir()
         (tmp_repo / ".tool" / "script.sh").write_text("#!/bin/bash")
         manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True)
+        manifests_dir.mkdir(parents=True, exist_ok=True)
         (manifests_dir / "tool.files").write_text(".tool/script.sh\n")
 
         with patch("sys.argv", ["remove", "tool"]):
@@ -318,15 +273,16 @@ class TestMain:
         """Remove deletes the per-vendor config file from configs/."""
         configs_dir = tmp_repo / ".vendored" / "configs"
         configs_dir.mkdir(parents=True)
-        (configs_dir / "tool.json").write_text(json.dumps(SAMPLE_VENDOR))
-        (configs_dir / "other.json").write_text(json.dumps({"repo": "owner/other"}))
+        (configs_dir / "tool.json").write_text("{}\n")
+        (configs_dir / "other.json").write_text("{}\n")
 
         (tmp_repo / ".tool").mkdir()
         (tmp_repo / ".tool" / "script.sh").write_text("#!/bin/bash")
         manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True)
+        manifests_dir.mkdir(parents=True, exist_ok=True)
         (manifests_dir / "tool.files").write_text(".tool/script.sh\n")
         (manifests_dir / "tool.version").write_text("1.0.0\n")
+        (manifests_dir / "tool.registry").write_text(json.dumps(SAMPLE_VENDOR))
 
         with patch("sys.argv", ["remove", "tool", "--force"]):
             rem.main()
@@ -347,7 +303,7 @@ class TestMain:
         pkg_dir.mkdir(parents=True)
         (pkg_dir / "script.sh").write_text("#!/bin/bash")
         manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True)
+        manifests_dir.mkdir(parents=True, exist_ok=True)
         (manifests_dir / "tool.files").write_text(".vendored/pkg/tool/script.sh\n")
         (manifests_dir / "tool.version").write_text("1.0.0\n")
 
@@ -365,7 +321,7 @@ class TestMain:
         (tmp_repo / ".tool" / "sub").mkdir(parents=True)
         (tmp_repo / ".tool" / "sub" / "deep.sh").write_text("#!/bin/bash")
         manifests_dir = tmp_repo / ".vendored" / "manifests"
-        manifests_dir.mkdir(parents=True)
+        manifests_dir.mkdir(parents=True, exist_ok=True)
         (manifests_dir / "tool.files").write_text(".tool/sub/deep.sh\n")
         (manifests_dir / "tool.version").write_text("1.0.0\n")
 
@@ -394,16 +350,6 @@ def _write_file(tmp_repo, rel, content="x"):
 
 
 class TestRegistryFile:
-    def test_load_config_prefers_registry_file(self, tmp_repo):
-        """The .registry manifest wins over the config's _vendor block."""
-        configs_dir = tmp_repo / ".vendored" / "configs"
-        configs_dir.mkdir(parents=True)
-        (configs_dir / "tool.json").write_text(json.dumps(
-            {"_vendor": {"repo": "owner/old"}, "custom": 1}))
-        _write_manifests(tmp_repo, "tool", [],
-                         registry=json.dumps({"repo": "owner/new"}))
-        config = rem.load_config()
-        assert config["vendors"]["tool"] == {"repo": "owner/new"}
 
     def test_vendor_known_only_via_registry_is_removable(self, tmp_repo, capsys):
         configs_dir = tmp_repo / ".vendored" / "configs"
@@ -454,8 +400,8 @@ class TestPrompts:
         assert exc_info.value.code == 0
         assert "Aborted." in capsys.readouterr().out
         assert (tmp_repo / ".tool" / "script.sh").exists()
-        config = json.loads((tmp_repo / ".vendored" / "config.json").read_text())
-        assert "tool" in config["vendors"]
+        vendors = rem.install.registered_vendors()
+        assert "tool" in vendors
 
     def test_yes_to_the_prompt_removes(self, make_config, tmp_repo, capsys):
         self._setup(make_config, tmp_repo)
@@ -464,8 +410,8 @@ class TestPrompts:
                 rem.main()
         assert mock_input.call_count == 1
         assert not (tmp_repo / ".tool" / "script.sh").exists()
-        config = json.loads((tmp_repo / ".vendored" / "config.json").read_text())
-        assert config["vendors"] == {"other": SAMPLE_VENDOR}
+        vendors = rem.install.registered_vendors()
+        assert vendors == {"other": SAMPLE_VENDOR}
 
     def test_listing_marks_missing_files(self, make_config, tmp_repo, capsys):
         make_config({"vendors": {"tool": SAMPLE_VENDOR}})
@@ -476,7 +422,7 @@ class TestPrompts:
         out = capsys.readouterr().out
         assert "    .tool/present.sh" in out
         assert "  ? .tool/gone.sh" in out
-        assert "(2 files deleted)" in out  # present.sh + tool.files
+        assert "(3 files deleted)" in out  # present.sh + tool.files
 
 
 class TestUnknownVendorMessage:
@@ -486,8 +432,8 @@ class TestUnknownVendorMessage:
             with pytest.raises(SystemExit) as exc_info:
                 rem.main()
         assert exc_info.value.code == 1
-        out = capsys.readouterr().out
-        assert "::error::Unknown vendor: nope" in out
+        out = printed(capsys)
+        assert "error: Unknown vendor: nope" in out
         assert "Registered vendors: alpha, zeta" in out
 
     def test_missing_manifest_message(self, make_config, capsys):
@@ -496,8 +442,8 @@ class TestUnknownVendorMessage:
             with pytest.raises(SystemExit) as exc_info:
                 rem.main()
         assert exc_info.value.code == 1
-        out = capsys.readouterr().out
-        assert "::error::No manifest found for vendor 'tool'" in out
+        out = printed(capsys)
+        assert "error: No manifest found for vendor 'tool'" in out
         assert "Expected: .vendored/manifests/tool.files" in out
 
     def test_no_config_at_all(self, tmp_repo, capsys):
@@ -505,7 +451,7 @@ class TestUnknownVendorMessage:
             with pytest.raises(SystemExit) as exc_info:
                 rem.main()
         assert exc_info.value.code == 1
-        assert "::error::Config not found: .vendored/config.json" in capsys.readouterr().out
+        assert "error: Unknown vendor: tool" in printed(capsys)
 
 
 class TestWhatRemovalLeaves:
@@ -513,8 +459,8 @@ class TestWhatRemovalLeaves:
         """Deletes manifest-listed files, its manifests and config; keeps the rest."""
         configs_dir = tmp_repo / ".vendored" / "configs"
         configs_dir.mkdir(parents=True)
-        (configs_dir / "tool.json").write_text(json.dumps({"_vendor": SAMPLE_VENDOR}))
-        (configs_dir / "other.json").write_text(json.dumps({"_vendor": {"repo": "o/other"}}))
+        (configs_dir / "tool.json").write_text("{}\n")
+        (configs_dir / "other.json").write_text("{}\n")
 
         listed = [
             ".vendored/pkg/tool/bin/tool",
@@ -569,10 +515,6 @@ class TestUnregisteredConfig:
                          version="1.0.0\n")
         return configs_dir, own
 
-    def test_load_config_skips_own_config(self, tmp_repo):
-        self._setup(tmp_repo)
-        assert list(rem.load_config()["vendors"]) == ["tool"]
-
     def test_removing_a_vendor_keeps_own_config(self, tmp_repo):
         configs_dir, own = self._setup(tmp_repo)
         before = own.read_bytes()
@@ -588,8 +530,8 @@ class TestUnregisteredConfig:
             with pytest.raises(SystemExit) as exc_info:
                 rem.main()
         assert exc_info.value.code == 1
-        assert capsys.readouterr().out.splitlines() == [
-            "::error::'git-cicd' is not a registered vendor: "
+        assert printed(capsys).splitlines() == [
+            "error: 'git-cicd' is not a registered vendor: "
             ".vendored/configs/git-cicd.json has no registry"]
         assert own.read_bytes() == before
 
@@ -600,11 +542,10 @@ class TestRemovalBranchAndPullRequest:
     def _setup(self, tmp_repo):
         configs_dir = tmp_repo / ".vendored" / "configs"
         configs_dir.mkdir(parents=True)
-        (configs_dir / "old-tool.json").write_text(
-            json.dumps({"_vendor": {"repo": "o/old-tool"}}))
+        (configs_dir / "old-tool.json").write_text("{}\n")
         _write_file(tmp_repo, ".vendored/pkg/old-tool/old-tool")
         _write_manifests(tmp_repo, "old-tool", [".vendored/pkg/old-tool/old-tool"],
-                         version="0.2.0\n")
+                         version="0.2.0\n", registry='{"repo": "o/old-tool"}')
 
     def test_prints_branch_and_pull_request_after_removed_line(
             self, tmp_repo, capsys):
@@ -612,7 +553,7 @@ class TestRemovalBranchAndPullRequest:
         with patch("sys.argv", ["remove", "old-tool", "--force"]):
             rem.main()
         lines = capsys.readouterr().out.splitlines()
-        i = lines.index("Removed vendor: old-tool (3 files deleted)")
+        i = lines.index("Removed vendor: old-tool (4 files deleted)")
         assert lines[i + 1:] == [
             "Commit this on a branch named chore/remove-old-tool: "
             "the vendor check accepts the removal there.",
@@ -635,12 +576,12 @@ class TestSharedFiles:
         configs_dir = tmp_repo / ".vendored" / "configs"
         configs_dir.mkdir(parents=True)
         for vendor in ("tool", "other"):
-            (configs_dir / f"{vendor}.json").write_text(
-                json.dumps({"_vendor": {"repo": f"o/{vendor}"}}))
+            (configs_dir / f"{vendor}.json").write_text("{}\n")
         shared = _write_file(tmp_repo, ".github/shared.yml")
         own = _write_file(tmp_repo, ".vendored/pkg/tool/run")
         _write_manifests(tmp_repo, "tool",
-                         [".vendored/pkg/tool/run", ".github/shared.yml"])
+                         [".vendored/pkg/tool/run", ".github/shared.yml"],
+                         registry='{"repo": "o/tool"}')
         _write_manifests(tmp_repo, "other", [".github/shared.yml"])
         return shared, own
 

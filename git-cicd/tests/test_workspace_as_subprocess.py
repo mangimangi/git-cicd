@@ -14,7 +14,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from tests.conftest import source_git
+from tests.conftest import scratch_git
 
 ROOT = Path(__file__).parent.parent
 GIT_CICD = str(ROOT / "git-cicd")
@@ -55,7 +55,7 @@ class TestWorkspaceProcess:
     def test_list_from_a_workspace(self, tmp_path):
         ws = tmp_path / "ws"
         ws.mkdir()
-        source_git("init", "--quiet", cwd=ws)
+        scratch_git(ws, "init", "--quiet")
         (ws / "git-cicd.workspace.json").write_text(json.dumps({
             "format": 1, "repositories": {
                 "repo-a": {"url": "https://example.org/o/repo-a"}},
@@ -73,7 +73,7 @@ class TestWorkspaceProcess:
                  "why": "the tool runs on a schedule"}]}).commit()
         ws = tmp_path / "ws"
         ws.mkdir()
-        source_git("init", "--quiet", cwd=ws)
+        scratch_git(ws, "init", "--quiet")
         (ws / "git-cicd.workspace.json").write_text(json.dumps({
             "format": 1, "repositories": {"repo-a": {"url": src.url}},
             "requirements": [".vendored/pkg/*/git-host.requires.json"],
@@ -83,5 +83,6 @@ class TestWorkspaceProcess:
         data = json.loads(result.stdout)
         [r] = data["repositories"][0]["results"]
         assert r["outcome"] == "unknown"
-        assert r["reason"] == f"no host adapter for {src.url}"
+        assert r["reason"] == (f"{src.url} names no host, so no host "
+                               "adapter can read its facts")
         assert "tok_SECRET_x" not in result.stdout + result.stderr
