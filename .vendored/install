@@ -27,7 +27,8 @@ Usage:
 
     A vendor says in its install.json what is installed (install.schema is
     the format): one without it is refused. An install changes all it has to
-    or nothing.
+    or nothing; with --pr, one whose generating command fails is proposed
+    without the files that command writes.
 
 Output (key=value lines for workflow consumption):
     vendor=<name>
@@ -2136,6 +2137,11 @@ class GenerateFailed(Exception):
         self.output = output
 
 
+class CommandFailed(GenerateFailed):
+    """The command itself failed, which an edit of the repository's config may
+    cure; any other GenerateFailed is not the config's."""
+
+
 def _entry(path):
     """What is at `path`: (content, mode), a symlink's content being its
     target as text; None when there is nothing."""
@@ -2252,12 +2258,12 @@ def generated(vendor, generates, allowed, changes):
                                     stderr=subprocess.STDOUT,
                                     stdin=subprocess.DEVNULL)
         except OSError as e:
-            raise GenerateFailed(f"{shown} failed: {e}")
+            raise CommandFailed(f"{shown} failed: {e}")
         output = hide(result.stdout).strip()
         if result.returncode != 0:
             last = output.splitlines()[-1].strip() if output else \
                 f"exit {result.returncode}"
-            raise GenerateFailed(f"{shown} failed: {last}", output)
+            raise CommandFailed(f"{shown} failed: {last}", output)
         after = _stamps(copy)
         made = {}
         for path in sorted({p for p in before.keys() | after.keys()
@@ -2335,7 +2341,8 @@ def no_longer_shipped(vendor_name, shipped):
             and (os.path.isfile(path) or os.path.islink(path))]
 
 
-def install_from(checkout, vendor_name, registry, resolved, token):
+def install_from(checkout, vendor_name, registry, resolved, token,
+                 failed=None):
     """Install a fetched vendor: its files, config, registry, what is recorded
     of it and what it generates, all or nothing.
 
@@ -2343,6 +2350,11 @@ def install_from(checkout, vendor_name, registry, resolved, token):
     fields, which are kept; the others become those install.json gives.
     Returns the registry now in force. VendorRefused when it cannot be
     installed; the repository is then as it was.
+
+    `failed` is the list a run with --pr gives. When the generating command
+    fails, the reason is added to it and the rest is installed: `regenerate`
+    then treats it as any failure to generate. Without the list the vendor is
+    refused.
     """
     repo, package = registry["repo"], registry.get("package")
     shipped, files = read_vendor(checkout, repo, package, vendor_name, token)
@@ -2371,10 +2383,18 @@ def install_from(checkout, vendor_name, registry, resolved, token):
                                                      mode)
     gone = no_longer_shipped(vendor_name, files)
     changes.update(dict.fromkeys(gone))
+    made, why = {}, None
     try:
-        made = generated(vendor_name, shipped["generates"],
-                         in_force["allowed"], changes) \
-            if "generates" in shipped else {}
+        try:
+            if "generates" in shipped:
+                made = generated(vendor_name, shipped["generates"],
+                                 in_force["allowed"], changes)
+        except CommandFailed as e:
+            if failed is None:
+                raise
+            why = str(e)
+            if e.output:
+                print(e.output, file=sys.stderr)
         taken = not_its_own(vendor_name, registry, files, made)
         if taken:
             refuse(f"{vendor_name} was not installed: it would replace files "
@@ -2388,7 +2408,11 @@ def install_from(checkout, vendor_name, registry, resolved, token):
         if output:
             print(output, file=sys.stderr)
         refuse(f"{vendor_name} was not installed: {e}. The repository is as "
-               "it was.")
+               "it was." + (" The update job, or --pr, proposes it on a branch "
+                            "where the config can be edited."
+                            if isinstance(e, CommandFailed) else ""))
+    if why:
+        failed.append(why)
     if new_config:
         print(f"Created {config}")
     if gone:
@@ -2464,12 +2488,12 @@ def _result(vendor_name, old_version, resolved, changed,
 
 
 def install_new_vendor(repo, version, token, name=None, private=False,
-                       allow_labelled=False, package=None):
+                       allow_labelled=False, package=None, failed=None):
     """First-time add of a vendor nothing is registered for (run() has
     checked): resolve the version, fetch it, install it.
 
     `package` names a package of `repo` (owner/repo:package); None is the
-    repository's root vendor.
+    repository's root vendor. `failed` is install_from's.
     """
     name = new_vendor_name(name, repo, package)
     # A root vendor's messages name its repo; a package's name the vendor
@@ -2484,7 +2508,8 @@ def install_new_vendor(repo, version, token, name=None, private=False,
                       by_commit=bool(resolved.override)) as checkout:
         print(hide(f"Adding {format_address(repo, package)} "
                    f"{resolved.tag if package else shown_tag(resolved)}..."))
-        in_force = install_from(checkout, name, registry, resolved, token)
+        in_force = install_from(checkout, name, registry, resolved, token,
+                                failed)
     print(f"\nAdded vendor: {name}")
     for key in ("repo", "package"):
         if in_force.get(key):
@@ -2524,8 +2549,9 @@ def _marked(vendor_name, vendor_config, private):
 
 
 def install_existing_vendor(vendor_name, vendor_config, requested_version,
-                            force=False, allow_labelled=False):
-    """Update path: resolve the version, skip if current, else install it."""
+                            force=False, allow_labelled=False, failed=None):
+    """Update path: resolve the version, skip if current, else install it.
+    `failed` is install_from's."""
     repo = vendor_config.get("repo")
     if not repo:
         say("error",
@@ -2580,7 +2606,7 @@ def install_existing_vendor(vendor_name, vendor_config, requested_version,
                       by_commit=bool(resolved.override)) as checkout:
         print(f"{vendor_name}: {current_version or 'none'} -> {target_version}")
         in_force = install_from(checkout, vendor_name, vendor_config, resolved,
-                                token)
+                                token, failed)
     print_rules(in_force)
     return _result(vendor_name, current_version or "none", resolved, True,
                    vendor_config.get("install_branch"))
@@ -2590,18 +2616,21 @@ def install_existing_vendor(vendor_name, vendor_config, requested_version,
 #
 # What a vendor generates may depend on another vendor's files.
 
-def regenerate(changed):
+def regenerate(changed, failed=()):
     """Run the `generates` of each installed vendor again, after a run that
     installed, updated or removed the vendors `changed`, in that order. None, or
     why it failed: then nothing of it is written, its output and the reason are
     printed, and the caller still proposes the change and exits non-zero.
 
     Each runs once, as at its install (generated). The last vendor that changed
-    does not: its own install has just run it.
+    does not: its own install has just run it. `failed` are the reasons of the
+    commands that failed at their vendors' installs: with any, none is run.
     """
     vendors = registered_vendors() if changed else {}
     changes, said = {}, []
     try:
+        if failed:
+            raise GenerateFailed("\n".join(failed))
         for name in install_order(vendors):
             generates = vendors[name].get("generates")
             if not generates:
@@ -2713,13 +2742,15 @@ def output_results(results):
 #
 # With --pr: the changes on a branch, pushed and proposed.
 
-def get_pr_metadata(results, skipped=None):
+def get_pr_metadata(results, skipped=None, regen_failure=None, base=None):
     """Determine PR branch, title, and body from install results.
 
     `skipped` (one line per vendor an `all` run did not install, with why)
-    is listed at the end of the body.
+    is listed at the end of the body. Auto-merge is not requested after a
+    `regen_failure`, nor by a run started from the install branch, `base`: it
+    opens no pull request.
     """
-    meta = _pr_metadata(results)
+    meta = _pr_metadata(results, regen_failure, base)
     if meta is not None and skipped:
         meta["body"] += ("\n\n**Skipped** (not installed; the run failed "
                          "for them):\n"
@@ -2747,19 +2778,27 @@ def _automerge_decision(changed, vendors):
                    f"{verb} not allow it (`automerge` is not `true`).")
 
 
-def _pr_metadata(results):
+def _pr_metadata(results, regen_failure, base):
     changed = [r for r in results if r["changed"]]
     if not changed:
         return None
 
     vendors = registered_vendors()
-    automerge, automerge_line = _automerge_decision(changed, vendors)
+    r = changed[0]
+    branch = (f"{install_branch_for(r, vendors)}-v{r['new_version']}"
+              if len(results) == 1 else MULTI_VENDOR_INSTALL_BRANCH)
+    why_not = None
+    if regen_failure:
+        why_not = "files that vendors generate could not be written again"
+    elif branch == base:
+        why_not = "the last run was started on this branch"
+    automerge, automerge_line = (
+        (False, f"**Auto-merge:** not requested: {why_not}.") if why_not
+        else _automerge_decision(changed, vendors))
 
     if len(results) == 1:
-        r = changed[0]
-        install_branch = install_branch_for(r, vendors)
         return {
-            "branch": f"{install_branch}-v{r['new_version']}",
+            "branch": branch,
             "title": f"chore: install {r['vendor']} v{r['new_version']}",
             "body": (
                 f"Automated vendor update for **{r['vendor']}**.\n\n"
@@ -2773,7 +2812,7 @@ def _pr_metadata(results):
             f"{r['vendor']} v{r['new_version']}" for r in changed
         )
         return {
-            "branch": MULTI_VENDOR_INSTALL_BRANCH,
+            "branch": branch,
             "title": f"chore: install {vendor_versions}",
             "body": (f"Automated vendor updates.\n\n**Updated:** "
                      f"{vendor_versions}\n\n{automerge_line}"),
@@ -2892,7 +2931,8 @@ NO_CHECKS_NOTE = (
 
 def create_pull_request(results, base, skipped=None, regen_failure=None):
     """Create a PR with vendor install changes into the branch `base`, the
-    one the run started from (starting_branch).
+    one the run started from (starting_branch). A run started from the install
+    branch itself commits to it and updates its pull request.
 
     `skipped` names the vendors an `all` run could not install, for the body.
     `regen_failure` is why `regenerate` failed after the install, for the
@@ -2909,7 +2949,7 @@ def create_pull_request(results, base, skipped=None, regen_failure=None):
             "ref, for a "
             "test); nothing was pushed.")
         sys.exit(1)
-    meta = get_pr_metadata(results, skipped)
+    meta = get_pr_metadata(results, skipped, regen_failure, base)
     if meta is None:
         print("No vendor changes to create PR for")
         return
@@ -2934,10 +2974,11 @@ def create_pull_request(results, base, skipped=None, regen_failure=None):
             subprocess.run(["git", "config", key, value],
                            check=True, capture_output=True)
 
-    subprocess.run(
-        ["git", "checkout", "-b", branch],
-        check=True, capture_output=True,
-    )
+    if branch != base:
+        subprocess.run(
+            ["git", "checkout", "-b", branch],
+            check=True, capture_output=True,
+        )
     subprocess.run(["git", "add", "-A"], check=True, capture_output=True)
 
     # Workflow files this install wrote or removed. The run's own token may
@@ -3018,8 +3059,8 @@ def create_pull_request(results, base, skipped=None, regen_failure=None):
         body += NO_CHECKS_NOTE
     body = hide(body, pr_token)
 
-    pr_url, why = host["open_request"](origin_address(), title, body, branch,
-                                    base, pr_token)
+    pr_url, why = (None, None) if branch == base else host["open_request"](
+        origin_address(), title, body, branch, base, pr_token)
     if pr_url is None and why is None:
         print(f"PR already exists for {branch}")
         why = host["update_request"](origin_address(), branch, title, body,
@@ -3376,6 +3417,8 @@ def run(args):
         request_host()
         base = starting_branch()
 
+    failed = [] if args.pr else None    # install_from's
+
     vendors = registered_vendors()
     for name, registry in vendors.items():
         file = f"{MANIFESTS_DIR}/{name}.registry"
@@ -3405,7 +3448,7 @@ def run(args):
                 results.append(
                     install_existing_vendor(
                         name, vcfg, args.version, args.force,
-                        allow_labelled=args.allow_labelled))
+                        allow_labelled=args.allow_labelled, failed=failed))
             except LabelledVersionRefused as e:
                 refused.append(e)
             except VendorRefused as e:
@@ -3416,7 +3459,7 @@ def run(args):
         if results:
             output_results(results)
         regen_failure = regenerate(
-            [r["vendor"] for r in results if r["changed"]])
+            [r["vendor"] for r in results if r["changed"]], failed)
         if refused or left_out:
             # The vendors that updated still get their pull request, which
             # names the ones skipped; the run then fails, naming each.
@@ -3441,7 +3484,7 @@ def run(args):
         result = install_existing_vendor(
             name, _marked(name, vendors[name], args.private), args.version,
             args.force,
-            allow_labelled=args.allow_labelled
+            allow_labelled=args.allow_labelled, failed=failed
         )
         output_result(result)
         results = [result]
@@ -3451,7 +3494,7 @@ def run(args):
         result = install_new_vendor(repo, args.version, token, args.name,
                                     private=args.private,
                                     allow_labelled=args.allow_labelled,
-                                    package=package)
+                                    package=package, failed=failed)
         output_result(result)
         results = [result]
     elif args.target in vendors:
@@ -3460,7 +3503,7 @@ def run(args):
             args.target, _marked(args.target, vendors[args.target],
                                  args.private),
             args.version, args.force,
-            allow_labelled=args.allow_labelled
+            allow_labelled=args.allow_labelled, failed=failed
         )
         output_result(result)
         results = [result]
@@ -3478,7 +3521,7 @@ def run(args):
 
     if args.target != "all":
         regen_failure = regenerate(
-            [r["vendor"] for r in results if r["changed"]])
+            [r["vendor"] for r in results if r["changed"]], failed)
     if args.pr:
         create_pull_request(results, base, regen_failure=regen_failure)
     if regen_failure:
