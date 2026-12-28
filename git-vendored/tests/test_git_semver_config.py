@@ -58,7 +58,7 @@ def _patterns():
         "git-vendored/templates/install",
         "git-vendored/templates/check",
         "git-vendored/templates/remove",
-        "git-vendored/templates/config.json",
+        "git-vendored/templates/config.schema",
         "git-vendored/templates/install.schema",
         # User-facing docs
         "git-vendored/docs/jobs.md",
@@ -67,6 +67,7 @@ def _patterns():
     ],
 )
 def test_user_facing_file_is_covered(filepath):
+    assert (ROOT / filepath).is_file(), f"{filepath} is gone: name a file that exists"
     patterns = _patterns()
     assert any(matches_pattern(filepath, p) for p in patterns), (
         f"{filepath} is user-facing but no pattern in git-semver.json matches it"
@@ -79,8 +80,8 @@ def test_user_facing_file_is_covered(filepath):
         # Repo-internal config / metadata
         "LICENSE",
         "git-vendored/VERSION",
-        "pearls.yaml",
-        "madreperla.yaml",
+        ".pearls/config.yaml",
+        ".madreperla/config.yaml",
         # The repository's agent context, no longer the package's (the
         # component's files leave it out)
         "AGENTS.md",
@@ -101,6 +102,8 @@ def test_user_facing_file_is_covered(filepath):
     ],
 )
 def test_internal_file_is_not_covered(filepath):
+    # Whether the file exists is not checked: most are outside the `paths` of
+    # test-git-vendored, so the change that removes one would not run this.
     patterns = _patterns()
     assert not any(matches_pattern(filepath, p) for p in patterns), (
         f"{filepath} is repo-internal — matching it would trigger spurious version bumps"
