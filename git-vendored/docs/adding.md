@@ -19,8 +19,9 @@ The install:
 5. writes again what the other vendors [generate](writing-a-vendor.md#files-the-tool-generates), such as git-cicd its
    workflows, since the vendor may ship jobs.
 
-An install changes all it has to or nothing: when a step fails, the repository is as it was. No program of the vendor is
-run, except the command of its [generated files](writing-a-vendor.md#files-the-tool-generates), if it has any.
+An install changes all it has to or nothing: when a step fails, the repository is as it was. The one exception is
+[an update that needs a config edit](updating.md#config-edit). No program of the vendor is run, except the command of its
+[generated files](writing-a-vendor.md#files-the-tool-generates), if it has any.
 
 A vendor without an `install.json` is refused. Its publisher [writes one](writing-a-vendor.md); a run for `all` goes on
 with the other vendors, and an installed version stays as it is.

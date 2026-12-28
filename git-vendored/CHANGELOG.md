@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.0] - 2026-12-28
+
+### Changed
+- **An update that needs a config edit gets its pull request.** With `--pr`, as in the job `update-vendored`, a vendor whose own generating command fails was refused and left out. Its files are now proposed, with what it generates left as it was; the pull request gives the reason and the commands to run after the edit, and the run fails as before ([Updating](docs/updating.md#config-edit)). Without `--pr` the vendor is refused as before (gcd-7b3b)
+- Auto-merge is not requested for a pull request whose generated files could not be written again, whichever vendor's they are (gcd-7b3b)
+- `--pr` started on the install branch itself, which failed before, commits to that branch and updates its pull request (gcd-7b3b)
+
 ## [0.23.0] - 2026-12-27
 
 ### Changed

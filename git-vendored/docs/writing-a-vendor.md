@@ -97,8 +97,9 @@ The command is the one program of a vendor that an install runs:
 - without a shell, and without the caller's environment but for the path, the home directory and the locale. A token is
   not in it, under any name.
 
-The files it wrote are taken from the copy. When it fails, or changes a file outside `paths`, nothing is installed and
-the repository is as it was.
+The files it wrote are taken from the copy. When it changes a file outside `paths`, nothing is installed and the
+repository is as it was. The same when it fails, except with `--pr`: then the vendor is proposed [without
+them](updating.md#config-edit).
 
 It runs again, in the same way, after a run that installed, updated or removed another vendor, since what it generates
 may depend on that vendor's files. When that fails nothing it wrote is taken, the other vendor stays as the run left it,
