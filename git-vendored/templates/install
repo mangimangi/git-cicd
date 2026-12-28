@@ -2758,17 +2758,14 @@ def get_pr_metadata(results, skipped=None, regen_failure=None, base=None):
     return meta
 
 
-def _automerge_decision(changed, vendors, why_not):
+def _automerge_decision(changed, vendors):
     """Whether to request auto-merge, and the body line saying so.
 
     One rule for one vendor and for several: requested when every vendor
     the pull request changes has `"automerge": true` in its config, not
     when any one of them has it false or unset. Only the changed vendors
     decide (one an `all` run skipped, or found current, does not count).
-    Never with a `why_not`, a reason that rules it out for them all.
     """
-    if why_not:
-        return False, f"**Auto-merge:** not requested: {why_not}."
     names = [r["vendor"] for r in changed]
     refusing = [n for n in names
                 if vendors.get(n, {}).get("automerge") is not True]
@@ -2795,7 +2792,9 @@ def _pr_metadata(results, regen_failure, base):
         why_not = "files that vendors generate could not be written again"
     elif branch == base:
         why_not = "the last run was started on this branch"
-    automerge, automerge_line = _automerge_decision(changed, vendors, why_not)
+    automerge, automerge_line = (
+        (False, f"**Auto-merge:** not requested: {why_not}.") if why_not
+        else _automerge_decision(changed, vendors))
 
     if len(results) == 1:
         return {

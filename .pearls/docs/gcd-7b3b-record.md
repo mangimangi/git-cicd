@@ -13,8 +13,9 @@
   tried again after the other vendors of an `all` run: `not_its_own` can be asked only at the vendor's own install, before
   its new manifest is written, so a second try could replace a repository's file unseen. If another vendor's update was
   the cure, the named command succeeds on the branch.
-- Auto-merge: `_automerge_decision` refuses with a reason. This also holds for another vendor's failure, where it was
-  requested before.
+- Auto-merge: `_pr_metadata` does not ask `_automerge_decision`, which is as it was, when the update is not complete.
+  This also holds for another vendor's failure, where it was requested before. The function keeps its parameters because
+  `test_owner_tools_automerge.py` calls it in the installed release and, in `check-upgrade`, in this source.
 
 **One text or two.** The refusal and the error share their variable part, the reason ("<command> failed: <last line>"),
 which is made once, in `generated`. The sentences around it stay two: one says that nothing was changed, the other that
@@ -34,7 +35,7 @@ the change is there without its generated files. The refusal has one more senten
 
 No option, setting, variable or file name is new.
 
-`git-vendored/templates/install`: 3516 lines before, 3560 after.
+`git-vendored/templates/install`: 3516 lines before, 3559 after.
 
 ## 2. The real case
 
