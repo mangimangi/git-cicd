@@ -37,8 +37,9 @@ as its <code>vendor</code>.</p>
 <li>writes again what the other vendors <a href="writing-a-vendor.html#files-the-tool-generates">generate</a>, such as git-cicd its
    workflows, since the vendor may ship jobs.</li>
 </ol>
-<p>An install changes all it has to or nothing: when a step fails, the repository is as it was. No program of the vendor is
-run, except the command of its <a href="writing-a-vendor.html#files-the-tool-generates">generated files</a>, if it has any.</p>
+<p>An install changes all it has to or nothing: when a step fails, the repository is as it was. The one exception is
+<a href="updating.html#config-edit">an update that needs a config edit</a>. No program of the vendor is run, except the command of its
+<a href="writing-a-vendor.html#files-the-tool-generates">generated files</a>, if it has any.</p>
 <p>A vendor without an <code>install.json</code> is refused. Its publisher <a href="writing-a-vendor.html">writes one</a>; a run for <code>all</code> goes on
 with the other vendors, and an installed version stays as it is.</p>
 <h2 id="addresses">Addresses</h2>
@@ -63,7 +64,7 @@ naming both.</p>
 recorded, the install warns, naming both; <code>--force</code> installs the new commit.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-vendored 0.23.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.24.0</span></footer>
 </div>
 </body>
 </html>

@@ -127,8 +127,9 @@ stands for. git-vendored before 0.22.0 does not know it.</p>
 <li>without a shell, and without the caller's environment but for the path, the home directory and the locale. A token is
   not in it, under any name.</li>
 </ul>
-<p>The files it wrote are taken from the copy. When it fails, or changes a file outside <code>paths</code>, nothing is installed and
-the repository is as it was.</p>
+<p>The files it wrote are taken from the copy. When it changes a file outside <code>paths</code>, nothing is installed and the
+repository is as it was. The same when it fails, except with <code>--pr</code>: then the vendor is proposed <a href="updating.html#config-edit">without
+them</a>.</p>
 <p>It runs again, in the same way, after a run that installed, updated or removed another vendor, since what it generates
 may depend on that vendor's files. When that fails nothing it wrote is taken, the other vendor stays as the run left it,
 and the run fails.</p>
@@ -144,7 +145,7 @@ Install a vendor you would run.</p>
 job</a> has the rules.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-vendored 0.23.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.24.0</span></footer>
 </div>
 </body>
 </html>

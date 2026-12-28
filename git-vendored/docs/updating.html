@@ -40,7 +40,7 @@ python3 .vendored/install my-tool --version 2.0.0   # one, to a version
   for</a>).</li>
 <li><strong>What vendors generate is written again</strong>, such as git-cicd's workflows, when a vendor changed, with the version
   installed now. If that fails, for example because a job asks for a secret its include line does not allow, the vendors
-  stay updated, the pull request says what to do, and the run fails.</li>
+  stay updated, the pull request <a href="#config-edit">says what to do</a>, and the run fails.</li>
 <li><strong>Other vendors go on</strong> when one is refused or cannot be read. The run then fails at the end, naming each.</li>
 </ul>
 <h2 id="the-pull-request">The pull request</h2>
@@ -55,11 +55,30 @@ python3 .vendored/install my-tool --version 2.0.0   # one, to a version
 </ul>
 <p><a id="auto-merge"></a><strong>Auto-merge</strong> (squash, once the checks pass) is requested when every vendor the pull request
 changes has <code>"automerge": true</code> in <a href="registry.html">its registry</a>. One that has not is enough to leave it to a person. The
-description says which. Where the host does not allow auto-merge, the pull request stays open.</p>
+description says which. It is asked of the host, which merges once the required checks of the branch the pull request goes
+into have passed, so that branch needs a required check. Without one, or where the host does not allow auto-merge, the
+host refuses the request and the pull request stays open.</p>
 <p><code>GIT_VENDORED_HANDOVER</code> is not one to set: git-vendored sets it for the version that does the rest of the run.</p>
+<p><a id="config-edit"></a></p>
+<h2 id="an-update-that-needs-a-config-edit">An update that needs a config edit</h2>
+<p>A release can need a config that the installed release refuses. The command that generates the vendor's files then fails
+on the config as it is. The job <code>update-vendored</code>, or <code>--pr</code>, proposes the update all the same: the pull request has the
+vendor's new files and the generated files as they were, and its section "Files not generated again" gives the reason and
+the commands to run. Auto-merge is not requested, and the run fails.</p>
+<p>On the pull request's branch:</p>
+<ol>
+<li>edit the config as the reason and the vendor's changelog say;</li>
+<li>run the commands the pull request names;</li>
+<li>commit what changed, and push.</li>
+</ol>
+<p>Instead of the last two, start the same update on that branch with <code>--force</code>, such as <code>.vendored/install all --force
+--pr</code>: it commits, pushes and writes the description anew. Do not start the update again from the base branch before the
+merge: it replaces the branch, and your edit with it.</p>
+<p>By hand, without a failed run first: make the branch <code>chore/install-vendors</code>, edit the config, run <code>.vendored/install
+all</code>, and propose the result. Without <code>--pr</code>, an install whose command fails changes nothing.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-vendored 0.23.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.24.0</span></footer>
 </div>
 </body>
 </html>

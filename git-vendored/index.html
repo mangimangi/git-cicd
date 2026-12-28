@@ -22,7 +22,7 @@
 <p class="crumb"><a href="../index.html">git- tools</a> / package</p>
 <h1>git-vendored</h1>
 <p class="sum">Installs, updates, removes and protects the vendored tools under .vendored/.</p>
-<div class="facts"><span class="pill solid" title="version">v0.23.0</span><span class="pill quiet" title="count">2 schemas</span><span class="pill quiet" title="count">4 references</span><span class="pill quiet" title="count">12 guides</span></div>
+<div class="facts"><span class="pill solid" title="version">v0.24.0</span><span class="pill quiet" title="count">2 schemas</span><span class="pill quiet" title="count">4 references</span><span class="pill quiet" title="count">12 guides</span></div>
 </div>
 <div class="cols">
 <aside class="toc" aria-label="On this page">
@@ -69,7 +69,7 @@
 </td></tr>
 <tr id="install-json.registry"><td><code class="name">registry</code></td><td><a href="#install-json.registry-2">registry</a></td><td></td><td><p>What an install puts in `.vendored/manifests/{vendor}.registry`, beside the repository and the package it was installed from. Every update replaces it.</p>
 </td></tr>
-<tr id="install-json.generates"><td><code class="name">generates</code></td><td><a href="#install-json.generates-2">generates</a></td><td></td><td><p>Files the vendor&#x27;s own program writes from the repository. They belong to the repository and are not in the list of installed files. The command runs in a copy of the repository without what git ignores, after the vendor&#x27;s files are copied. When it fails, or changes a file outside `paths` or one the repository had before the vendor, nothing is installed. It is run again after another vendor was installed, updated or removed.</p>
+<tr id="install-json.generates"><td><code class="name">generates</code></td><td><a href="#install-json.generates-2">generates</a></td><td></td><td><p>Files the vendor&#x27;s own program writes from the repository. They belong to the repository and are not in the list of installed files. The command runs in a copy of the repository without what git ignores, after the vendor&#x27;s files are copied. When it changes a file outside `paths` or one the repository had before the vendor, nothing is installed. The same when it fails, except with `--pr`: then the vendor is proposed without these files written. It is run again after another vendor was installed, updated or removed.</p>
 </td></tr>
 </tbody>
 </table>
@@ -121,7 +121,7 @@
 </tbody>
 </table>
 <h3 id="install-json.generates-2">Generated files</h3>
-<p>Files the vendor&#x27;s own program writes from the repository. They belong to the repository and are not in the list of installed files. The command runs in a copy of the repository without what git ignores, after the vendor&#x27;s files are copied. When it fails, or changes a file outside `paths` or one the repository had before the vendor, nothing is installed. It is run again after another vendor was installed, updated or removed.</p>
+<p>Files the vendor&#x27;s own program writes from the repository. They belong to the repository and are not in the list of installed files. The command runs in a copy of the repository without what git ignores, after the vendor&#x27;s files are copied. When it changes a file outside `paths` or one the repository had before the vendor, nothing is installed. The same when it fails, except with `--pr`: then the vendor is proposed without these files written. It is run again after another vendor was installed, updated or removed.</p>
 <p>Any other key is refused.</p>
 <table class="fields">
 <thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
@@ -171,7 +171,7 @@
 </div>
 </div>
 </main>
-<footer><span>Built by git-docs build</span><span>git-vendored 0.23.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.24.0</span></footer>
 </div>
 </body>
 </html>

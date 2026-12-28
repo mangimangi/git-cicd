@@ -93,7 +93,8 @@ on its branch and commit the result.</p>
 <p>The last two are the repository's to edit or regenerate, on any branch. The others are protected: git-vendored's check
 fails a pull request that changes them.</p>
 <p><span><code>install.json</code></span> is what says so. An install writes the workflows with <code>git-cicd generate</code>; when that
-refuses the config, nothing is installed.</p>
+refuses the config, nothing is installed, or with <code>--pr</code> <a href="../../git-vendored/docs/updating.html#config-edit">the update is proposed for you to
+finish</a>.</p>
 <h2 id="what-the-host-must-provide">What the host must provide</h2>
 <ul>
 <li><strong><code>main</code> requires the status <code>Verdict / git-cicd:verdict</code>.</strong> Without it a failed verdict holds nothing back.</li>
