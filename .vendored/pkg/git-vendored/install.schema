@@ -86,7 +86,7 @@
     },
     "generates": {
       "title": "Generated files",
-      "description": "Files the vendor's own program writes from the repository. They belong to the repository and are not in the list of installed files. The command runs in a copy of the repository without what git ignores, after the vendor's files are copied. When it fails, or changes a file outside `paths` or one the repository had before the vendor, nothing is installed. It is run again after another vendor was installed, updated or removed.",
+      "description": "Files the vendor's own program writes from the repository. They belong to the repository and are not in the list of installed files. The command runs in a copy of the repository without what git ignores, after the vendor's files are copied. When it changes a file outside `paths` or one the repository had before the vendor, nothing is installed. The same when it fails, except with `--pr`: then the vendor is proposed without these files written. It is run again after another vendor was installed, updated or removed.",
       "type": "object",
       "required": ["paths", "command"],
       "additionalProperties": false,
