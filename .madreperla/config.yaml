@@ -1,4 +1,9 @@
-prefix: gcd
+description: 'four small programs, vendored into a repository, that decide which jobs a change needs, run them, release what merges, and publish its documentation'
+context: [AGENTS.md, README.md]
+providers:
+  issues: pearls@v0.4.2
+  docs: repo
+repo_docs: {root: .pearls/docs, archive: .pearls/archive/docs}
 eval:
   threshold: 80
   rules:
