@@ -331,6 +331,159 @@ class TestInstallFailure:
         assert "- beta: could not be read" in body
         assert "### Files not generated again" in body
 
+# ── an update that needs a config edit ────────────────────────────────────
+
+CONFIG = ".vendored/configs/one.json"
+OUT = "out/one.txt"
+NO_FIELD = "old is not a field"
+FAILED = f".vendored/pkg/one/gen failed: {NO_FIELD}"
+WRITES = "echo {} > out/one.txt"
+# Release 1.1.0 refuses the config that 1.0.0 needs.
+REFUSES = f"""if grep -q old {CONFIG}; then echo "{NO_FIELD}" >&2; exit 2; fi
+{WRITES.format("1.1.0")}"""
+
+
+@pytest.fixture
+def needs_edit(vendor_repo, adopter, monkeypatch, tmp_path, capsys):
+    """Vendors one, which generates, and tool, both at 1.0.0 with a 1.1.0 to
+    go to; `one` with auto-merge, and a config its 1.1.0 refuses."""
+    one = vendor_repo("one")
+    generator(one, "one", WRITES.format("1.0.0"))
+    install(monkeypatch, one.url)
+    tool = make_vendor(vendor_repo, "tool")
+    install(monkeypatch, tool.url, "--version", "1.0.0")
+    for name in ("one", "tool"):
+        registry = json.loads(
+            (adopter / f".vendored/manifests/{name}.registry").read_text())
+        inst.write_registry(name, {**registry, "automerge": True})
+    (adopter / CONFIG).write_text('{"old": 1}\n')
+    generator(one, "one", REFUSES, "1.1.0")
+    origin = base_commit(tmp_path)
+    monkeypatch.setenv("CICD_WRITE_TOKEN", TOKEN)
+    capsys.readouterr()
+    return types.SimpleNamespace(path=adopter, origin=origin, repo=one)
+
+
+def fails(monkeypatch, *args):
+    with pytest.raises(SystemExit) as exc:
+        install(monkeypatch, *args)
+    assert exc.value.code == 1
+
+
+class TestConfigEdit:
+    @pytest.mark.parametrize("target,branch", [
+        ("one", "chore/install-one-v1.1.0"),
+        ("all", inst.MULTI_VENDOR_INSTALL_BRANCH)])
+    def test_the_update_is_proposed_and_completed_on_its_branch(
+            self, needs_edit, monkeypatch, capsys, api, target, branch):
+        origin = needs_edit.origin
+        fails(monkeypatch, target, "--pr")
+        out = printed(capsys)
+        assert "Created PR: " in out
+        assert ("error: What the vendors generate could not be written again: "
+                f"{FAILED}") in out
+        assert "was not installed" not in out
+        assert "1.1.0" in pushed(origin, branch, ".vendored/pkg/one/gen")
+        assert pushed(origin, branch,
+                      ".vendored/manifests/one.version") == "1.1.0\n"
+        assert pushed(origin, branch, OUT) == "1.0.0\n"
+        if target == "all":
+            assert pushed(origin, branch, ".vendored/pkg/tool/tool.sh") == \
+                "echo tool 1.1.0\n"
+        body = body_of(api)
+        assert inst.regeneration_note(FAILED) in body
+        assert "**Auto-merge:** not requested" in body
+        assert "**Skipped**" not in body
+        assert api.merged() == []
+
+        # On the branch, which is checked out: the edit, then the update again.
+        api.open = True
+        (needs_edit.path / CONFIG).write_text("{}\n")
+        install(monkeypatch, target, "--force", "--pr")
+        assert pushed(origin, branch, OUT) == "1.1.0\n"
+        assert pushed(origin, branch, CONFIG) == "{}\n"
+        assert len(api.opened()) == 1
+        (edit, _), = api.edited()
+        assert "Files not generated again" not in edit["body"]
+        assert "**Auto-merge:** not requested" in edit["body"]
+        assert api.merged() == []
+
+    def test_the_named_command_completes_it_too(
+            self, needs_edit, monkeypatch):
+        fails(monkeypatch, "one", "--pr")
+        (needs_edit.path / CONFIG).write_text("{}\n")
+        subprocess.run([".vendored/pkg/one/gen"], check=True)
+        assert (needs_edit.path / OUT).read_text() == "1.1.0\n"
+
+    def test_only_the_vendors_really_left_out_are_listed(
+            self, needs_edit, monkeypatch, tmp_path, api):
+        registry = json.loads((needs_edit.path / ".vendored/manifests/"
+                               "tool.registry").read_text())
+        inst.write_registry("tool", {
+            **registry, "repo": (tmp_path / "no-such-tool").as_uri()})
+        git("commit", "-q", "-am", "tool is gone")
+        fails(monkeypatch, "all", "--pr")
+        body = body_of(api)
+        assert "- tool: could not be read" in body and "- one:" not in body
+        assert inst.regeneration_note(FAILED) in body
+
+    @pytest.mark.parametrize("target", ["one", "all"])
+    def test_without_pr_the_vendor_is_refused(
+            self, needs_edit, monkeypatch, capsys, target):
+        fails(monkeypatch, target)
+        assert (f"error: one was not installed: {FAILED}. The repository is as "
+                "it was. The update job, or --pr, proposes it on a branch "
+                "where the config can be edited.") in printed(capsys)
+        assert "one" not in git("status", "--porcelain")
+
+    def test_a_first_install_is_proposed_too(
+            self, needs_edit, vendor_repo, monkeypatch, api):
+        new = vendor_repo("new")
+        generator(new, "new", "exit 3")
+        fails(monkeypatch, new.url, "--pr")
+        assert pushed(needs_edit.origin, "chore/install-new-v1.0.0",
+                      ".vendored/pkg/new/gen")
+        assert ".vendored/pkg/new/gen failed: exit 3" in body_of(api)
+
+    @pytest.mark.parametrize("body,said", [
+        ("echo x > README", "changed what it may not"),
+        ("exit 3", "it would replace files of the repository")])
+    def test_what_is_not_the_configs_still_refuses(
+            self, needs_edit, monkeypatch, capsys, api, body, said):
+        """Written outside `paths`; and a file of the repository in the way,
+        also when the command fails."""
+        repo, program = needs_edit.repo, ".vendored/pkg/one/gen"
+        repo.write("install.json", install_json(
+            ("gen", program, True), ("gen", "mine.txt"),
+            registry={"allowed": [OUT, "mine.txt"]},
+            generates={"paths": [OUT], "command": [program]}))
+        repo.write("gen", f"#!/bin/bash\n{body}\n")
+        repo.commit("1.2.0")
+        repo.tag("v1.2.0")
+        if body == "exit 3":
+            (needs_edit.path / "mine.txt").write_text("ours\n")
+            git("add", "-A")
+            git("commit", "-q", "-m", "ours")
+        fails(monkeypatch, "one", "--pr")
+        out = printed(capsys)
+        assert "error: one was not installed: " in out and said in out
+        assert "where the config can be edited" not in out
+        assert git("status", "--porcelain") == "" and api.opened() == []
+
+    def test_another_vendors_failure_asks_no_auto_merge(
+            self, needs_edit, monkeypatch, api):
+        """`one` is at its version; the failure is found after tool's update."""
+        generator(needs_edit.repo, "one", REFUSES, "1.2.0")
+        (needs_edit.path / CONFIG).write_text("{}\n")
+        install(monkeypatch, "one")
+        (needs_edit.path / CONFIG).write_text('{"old": 1}\n')
+        git("add", "-A")
+        git("commit", "-q", "-m", "one is updated")
+        fails(monkeypatch, "tool", "--pr")
+        assert inst.regeneration_note(FAILED) in body_of(api)
+        assert api.merged() == []
+
+
 # ── removal ───────────────────────────────────────────────────────────────
 
 @pytest.fixture

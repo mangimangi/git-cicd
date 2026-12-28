@@ -44,7 +44,8 @@ The last two are the repository's to edit or regenerate, on any branch. The othe
 fails a pull request that changes them.
 
 [`install.json`](../install.json) is what says so. An install writes the workflows with `git-cicd generate`; when that
-refuses the config, nothing is installed.
+refuses the config, nothing is installed, or with `--pr` [the update is proposed for you to
+finish](../../git-vendored/docs/updating.md#config-edit).
 
 ## What the host must provide
 
