@@ -22,7 +22,7 @@ With `--pr` the result is committed on a branch and proposed as a pull request. 
   for](protection.md#what-allowed-is-for)).
 - **What vendors generate is written again**, such as git-cicd's workflows, when a vendor changed, with the version
   installed now. If that fails, for example because a job asks for a secret its include line does not allow, the vendors
-  stay updated, the pull request says what to do, and the run fails.
+  stay updated, the pull request [says what to do](#config-edit), and the run fails.
 - **Other vendors go on** when one is refused or cannot be read. The run then fails at the end, naming each.
 
 ## The pull request
@@ -37,6 +37,29 @@ With `--pr` the result is committed on a branch and proposed as a pull request. 
 
 <a id="auto-merge"></a>**Auto-merge** (squash, once the checks pass) is requested when every vendor the pull request
 changes has `"automerge": true` in [its registry](registry.md). One that has not is enough to leave it to a person. The
-description says which. Where the host does not allow auto-merge, the pull request stays open.
+description says which. It is asked of the host, which merges once the required checks of the branch the pull request goes
+into have passed, so that branch needs a required check. Without one, or where the host does not allow auto-merge, the
+host refuses the request and the pull request stays open.
 
 `GIT_VENDORED_HANDOVER` is not one to set: git-vendored sets it for the version that does the rest of the run.
+
+<a id="config-edit"></a>
+## An update that needs a config edit
+
+A release can need a config that the installed release refuses. The command that generates the vendor's files then fails
+on the config as it is. The job `update-vendored`, or `--pr`, proposes the update all the same: the pull request has the
+vendor's new files and the generated files as they were, and its section "Files not generated again" gives the reason and
+the commands to run. Auto-merge is not requested, and the run fails.
+
+On the pull request's branch:
+
+1. edit the config as the reason and the vendor's changelog say;
+2. run the commands the pull request names;
+3. commit what changed, and push.
+
+Instead of the last two, start the same update on that branch with `--force`, such as `.vendored/install all --force
+--pr`: it commits, pushes and writes the description anew. Do not start the update again from the base branch before the
+merge: it replaces the branch, and your edit with it.
+
+By hand, without a failed run first: make the branch `chore/install-vendors`, edit the config, run `.vendored/install
+all`, and propose the result. Without `--pr`, an install whose command fails changes nothing.

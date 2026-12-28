@@ -127,6 +127,7 @@ ci/test.sh <suite>                                   # one suite: git-cicd, git-
 
 - A pull request that changes a package's files, as `.vendored/configs/git-semver.json` lists them, raises its version:
   `.vendored/pkg/git-semver/git-semver bump patch --subdir <package>`, then commit. `check-version` fails without it.
+- The changelog entry of a release that needs an edit of a consumer's config says so, with the edit.
 - The merge tags `<package>/vX.Y.Z`.
 - Units of one plan are released together unless a consumer waits for one. A release found to break an install or an
   update is labelled `defect` in the pull request that fixes it.
