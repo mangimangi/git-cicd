@@ -24,10 +24,6 @@ SCANNED = {"git-docs": SOURCE, SETUP: (ROOT / SETUP).read_text()}
 
 # (file, line) -> why it stays.
 ALLOWED = {
-    ("git-docs", 'DEFAULT_DOCS_BRANCH = "gh-pages"  # a config default, fixed '
-     "for good"):
-        "the default of the config's branch, as its schema has it: sites are "
-        "on that branch",
     (SETUP, r"env -u CICD_WRITE_TOKEN -u CICD_READ_TOKEN -u GITHUB_TOKEN "
      "-u GH_TOKEN \\"):
         "takes every token out of the environment pip runs in, before "
@@ -107,7 +103,7 @@ def test_the_config_says_what_the_host_is_an_instance_of(published, capsys):
     assert published(UNKNOWN, host="github.com") == 0
     assert capsys.readouterr().out.startswith("published the site of ")
     assert ".nojekyll" in git(published.remote, "ls-tree", "--name-only",
-                              "gh-pages").splitlines()
+                              "docs").splitlines()
 
 
 def test_a_config_that_names_no_adapter_is_refused(published, capsys):
@@ -121,7 +117,7 @@ def test_an_origin_without_a_host_is_published_to_as_it_is(published):
     """A path: no token has a form there, and no page is served."""
     assert published(str(published.remote)) == 0
     assert ".nojekyll" not in git(published.remote, "ls-tree", "--name-only",
-                                  "gh-pages").splitlines()
+                                  "docs").splitlines()
 
 
 def test_a_stand_in_carries_a_publish(published, tmp_path, monkeypatch, capsys):
@@ -138,5 +134,5 @@ def test_a_stand_in_carries_a_publish(published, tmp_path, monkeypatch, capsys):
         b"me:hidden").decode() in real(*sent[0]).values()
     assert capsys.readouterr().out.startswith("published the site of ")
     listed = git(published.remote, "ls-tree", "--name-only",
-                 "gh-pages").splitlines()
+                 "docs").splitlines()
     assert ".serve-as-is" in listed and ".nojekyll" not in listed

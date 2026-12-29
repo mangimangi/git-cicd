@@ -14,6 +14,7 @@ STAND_INS = SHARED / "tests" / "stand_ins"
 FORGE = "forge.example"
 
 # A host's or a runner's name, its command line, tokens, addresses and forms.
+# gh-pages is GitHub's own name for the branch it serves a site from.
 NAMES = re.compile(
     r"github|gh-pages|gitlab|bitbucket|gitea|forgejo|jekyll|circleci|jenkins|"
     r"\bGH_[A-Z]+|\bgh (?:pr|api|auth|run|release|repo)\b|[\"']gh[\"' ]|"

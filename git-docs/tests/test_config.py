@@ -52,7 +52,7 @@ def test_the_defaults(repo):
         "title": "My tools", "intro": None, "flow": [],
         "packages": [package(version_file=None, schemas=[], commands=[],
                              documents=[])],
-        "out": "_site", "branch": "gh-pages", "host": None}
+        "out": "_site", "branch": "docs", "host": None}
 
 
 @pytest.mark.parametrize("branch", [

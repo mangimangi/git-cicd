@@ -411,7 +411,7 @@ def test_no_template_runs_gh_or_jq():
                                   "if ! gh api x; then", "`jq`"])
 def test_the_scan_finds_a_command(line):
     assert GH_OR_JQ.search(line)
-    assert not GH_OR_JQ.search("gh-pages high docs/gh.md")
+    assert not GH_OR_JQ.search("gh-docs high docs/gh.md")
 
 
 @pytest.mark.parametrize("mode", ["single", "per-job"])
