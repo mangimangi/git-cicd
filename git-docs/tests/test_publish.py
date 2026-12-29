@@ -62,7 +62,7 @@ def refs(site):
     return git(site.remote, "for-each-ref", "--format=%(refname) %(objectname)")
 
 
-def tree(site, rev="gh-pages"):
+def tree(site, rev="docs"):
     """{path: bytes} of a commit of the remote."""
     out = {}
     listed = git(site.remote, "ls-tree", "-r", "-z", rev)
@@ -94,28 +94,28 @@ def test_the_first_publish_makes_the_branch(site):
     site.repo.commit("rules")
     result = publish(site)
     assert result.returncode == 0, result.stderr
-    head = git(site.remote, "rev-parse", "gh-pages")
+    head = git(site.remote, "rev-parse", "docs")
     source = site.repo.git("rev-parse", "--short", "HEAD")
-    assert result.stdout == (f"published the site of {source} to gh-pages "
+    assert result.stdout == (f"published the site of {source} to docs "
                              f"({head[:12]})\n")
-    assert git(site.remote, "rev-list", "--count", "gh-pages") == "1"
+    assert git(site.remote, "rev-list", "--count", "docs") == "1"
     assert tree(site) == {**built(site), ".nojekyll": b""}
     assert ".git-docs" in tree(site)
     assert git(site.remote, "log", "-1", "--format=%an <%ae> %cn <%ce>",
-               "gh-pages") == ("git-docs <git-docs@invalid> "
-                               "git-docs <git-docs@invalid>")
+               "docs") == ("git-docs <git-docs@invalid> "
+                           "git-docs <git-docs@invalid>")
 
 
 def test_a_second_publish_adds_one_commit(site):
     assert publish(site).returncode == 0
-    first = git(site.remote, "rev-parse", "gh-pages")
+    first = git(site.remote, "rev-parse", "docs")
     assert "tool/docs/guide.html" in tree(site)
     write_config(site.repo, packages=[package(
         summary="Does more.", documents=["tool/README.md"])])
     site.repo.commit("change")
     assert publish(site).returncode == 0
-    assert git(site.remote, "rev-parse", "gh-pages^") == first
-    assert git(site.remote, "rev-list", "--count", "gh-pages") == "2"
+    assert git(site.remote, "rev-parse", "docs^") == first
+    assert git(site.remote, "rev-list", "--count", "docs") == "2"
     assert "tool/docs/guide.html" not in tree(site)
     assert b"Does more." in tree(site)["index.html"]
 
@@ -126,7 +126,7 @@ def test_an_unchanged_site_is_not_pushed(site):
     site.repo.commit("a commit the site does not show")
     result = publish(site)
     assert (result.returncode, result.stderr) == (0, "")
-    assert result.stdout == ("nothing to publish: gh-pages already holds "
+    assert result.stdout == ("nothing to publish: docs already holds "
                              "this site\n")
     assert refs(site) == before
 
@@ -202,7 +202,7 @@ def test_an_unreadable_default_branch_is_refused(site):
     result = publish(site)
     assert result.returncode == 2
     assert result.stderr == (
-        "git-docs: publish: refusing to publish to gh-pages: could not "
+        "git-docs: publish: refusing to publish to docs: could not "
         f"read the default branch of {URL}, so it could be the default "
         "branch\n")
     assert refs(site) == before
@@ -300,16 +300,16 @@ def test_a_refused_push_is_not_forced(site):
     wrapper.parent.mkdir()
     wrapper.write_text(
         '#!/bin/sh\nif [ "$1" = commit-tree ]; then\n'
-        f"    '{real}' -C '{site.remote}' update-ref refs/heads/gh-pages "
+        f"    '{real}' -C '{site.remote}' update-ref refs/heads/docs "
         f"refs/heads/trunk\nfi\nexec '{real}' \"$@\"\n")
     wrapper.chmod(0o755)
     result = publish(site, PATH=f"{wrapper.parent}{os.pathsep}"
                      f"{os.environ['PATH']}")
     assert (result.returncode, result.stdout) == (1, "")
     assert result.stderr.startswith(
-        "git-docs publish: could not push to gh-pages: ! [rejected]")
+        "git-docs publish: could not push to docs: ! [rejected]")
     assert result.stderr.count("\n") == 1
-    assert git(site.remote, "rev-parse", "gh-pages") == git(
+    assert git(site.remote, "rev-parse", "docs") == git(
         site.remote, "rev-parse", "trunk")
 
 
@@ -334,7 +334,7 @@ def test_an_origin_that_cannot_be_read(site):
     result = publish(site)
     assert result.returncode == 1
     assert result.stderr.startswith(
-        "git-docs publish: could not read gh-pages: fatal: ")
+        "git-docs publish: could not read docs: fatal: ")
     assert result.stderr.count("\n") == 1
 
 

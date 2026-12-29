@@ -51,10 +51,9 @@ STAYS = {
     "git-cicd/install.json": "where the generated workflows are",
     "git-vendored/templates/install.schema": "what {workflows} stands for, by an example",
     "git-cicd/templates/config.schema": WORDS,
-    "git-docs/templates/config.schema": f"{WORDS}; the default of `branch`",
+    "git-docs/templates/config.schema": WORDS,
     "git-semver/templates/config.schema": WORDS,
     "git-vendored/templates/config.schema": WORDS,
-    "git-docs/git-docs": "see git-docs/tests/test_adapters.py",
     "git-docs/templates/setup-docs.sh": "see git-docs/tests/test_adapters.py",
     "git-vendored/templates/install":
         "see git-vendored/tests/test_adapters.py",
