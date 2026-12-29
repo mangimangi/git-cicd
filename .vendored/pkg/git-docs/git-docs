@@ -83,7 +83,7 @@ help_epilog = common.help_epilog
 CONFIG_PATH = ".vendored/configs/git-docs.json"
 FONT_DIR = os.path.join("templates", "fonts")
 DEFAULT_DOCS_OUT = "_site"
-DEFAULT_DOCS_BRANCH = "gh-pages"  # a config default, fixed for good
+DEFAULT_DOCS_BRANCH = "docs"
 # The token `publish` pushes with, and the branch a git-cicd job runs on:
 # git-cicd's variables, which it gives a job's step. From a shell, set the
 # first.
