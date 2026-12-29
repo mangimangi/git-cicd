@@ -2,6 +2,15 @@
 
 Releases of git-docs. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.9.0] - 2026-12-29
+
+### Changed
+- **`publish` pushes to the branch `docs` when the config sets no `branch`**; it was `gh-pages`. A repository that publishes with no `branch` set does one of two things (gcd-b22e):
+  - to keep publishing where it did, it adds `"branch": "gh-pages"` to `.vendored/configs/git-docs.json`;
+  - to take the new default, it sets what serves its site to the branch `docs`. A branch `docs` that holds something else is replaced by the site, and git makes no branch `docs` beside one named `docs/...`: such a repository sets `branch`.
+
+  A repository whose config sets `branch` does nothing.
+
 ## [0.8.1] - 2026-12-27
 
 ### Changed

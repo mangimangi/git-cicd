@@ -120,7 +120,7 @@ def test_build_and_publish_run_without_git_cicd(project, tmp_path):
 
     result = tool(project, "publish", CICD_WRITE_TOKEN="t")
     assert result.returncode == 0, result.stderr
-    assert "Does a thing." in git(remote, "show", "gh-pages:index.html")
+    assert "Does a thing." in git(remote, "show", "docs:index.html")
 
 
 # ── The job, taken by git-cicd ──────────────────────────────────────────────
@@ -244,5 +244,5 @@ chmod +x '{there}/openapi-doc'
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.index("setup-docs.sh") < result.stdout.index(
         "setup-docs-tools.sh")
-    page = git(remote, "show", "gh-pages:tool/api.html")
+    page = git(remote, "show", "docs:tool/api.html")
     assert "The API" in page and "/words" in page

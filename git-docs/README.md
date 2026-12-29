@@ -46,7 +46,7 @@ In `.vendored/configs/git-docs.json`:
 
 ```bash
 .vendored/pkg/git-docs/git-docs build             # writes _site/; open _site/index.html
-CICD_WRITE_TOKEN=<token> .vendored/pkg/git-docs/git-docs publish    # pushes it to gh-pages
+CICD_WRITE_TOKEN=<token> .vendored/pkg/git-docs/git-docs publish    # pushes it to the branch docs
 ```
 
 With [git-cicd](../git-cicd/README.md), the [job it ships](docs/publishing.md#in-ci) publishes the site on each merge.
