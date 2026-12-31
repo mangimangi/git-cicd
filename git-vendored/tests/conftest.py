@@ -252,6 +252,7 @@ def copy_git_vendored(dest):
                             ignore=shutil.ignore_patterns("__pycache__"))
         else:
             shutil.copy(PACKAGE / name, dest / name)
+    adapter_cases.forget_the_move(dest)
 
 
 def labels_file(**versions):

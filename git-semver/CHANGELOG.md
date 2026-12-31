@@ -2,6 +2,11 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.21.2] - 2026-12-31
+
+### Changed
+- **The package has moved to `mangimangi/git-tools`** (`moved_to` in its `install.json`) and is updated from there from now on. The update that records the new address does not merge itself: a person merges it. git-vendored 0.25.0 has to be installed first; an update of `all` does that by itself, an update of this package by its name does not (gcd-fc70)
+
 ## [0.21.1] - 2026-12-31
 
 ### Changed

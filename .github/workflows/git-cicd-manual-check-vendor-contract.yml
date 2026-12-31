@@ -13,7 +13,7 @@
 # a job. git-cicd's docs/workflows.md says the rest: events, permissions,
 # queue and runner jobs.
 
-name: "Check Vendor Contract / git-cicd:check-vendor-contract"
+name: "Check Vendor Contract / git-tools:check-vendor-contract"
 
 on:
   workflow_dispatch:
@@ -121,7 +121,7 @@ jobs:
         run: python3 .vendored/pkg/git-cicd/git-cicd post-status --trigger=manual --head="$HEAD_SHA" --verdict="$RUNNER_TEMP/git-cicd/verdict.txt"
 
   run-check-vendor-contract:
-    name: "Check Vendor Contract / git-cicd:check-vendor-contract"
+    name: "Check Vendor Contract / git-tools:check-vendor-contract"
     needs: decide
     if: contains(needs.decide.outputs.own, '"check-vendor-contract"')
     runs-on: ubuntu-latest

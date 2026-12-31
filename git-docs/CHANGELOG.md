@@ -2,6 +2,12 @@
 
 Releases of git-docs. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.10.0] - 2026-12-31
+
+### Changed
+- **Every hyphen of the site's `title` is drawn as the heavy bar**, where only one that ends a word was. The text is the same. A title such as `my-tools` looks different; there is nothing to edit (gcd-fc70)
+- **The package has moved to `mangimangi/git-tools`** (`moved_to` in its `install.json`) and is updated from there from now on. The update that records the new address does not merge itself: a person merges it. git-vendored 0.25.0 has to be installed first; an update of `all` does that by itself, an update of this package by its name does not (gcd-fc70)
+
 ## [0.9.1] - 2026-12-31
 
 ### Changed

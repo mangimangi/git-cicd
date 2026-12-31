@@ -414,7 +414,7 @@ def test_generated_files_are_named_for_their_triggers():
 def test_this_repository_is_migrated():
     config = git_cicd.load_config(str(REPO_ROOT))
     rendered = own_tool().render_workflows(config, own_tool_path())
-    assert config["repository"] == "git-cicd"
+    assert config["repository"] == "git-tools"
     # no job here is scheduled (the workspace's roll-out starts
     # update-vendored), so there is no cron workflow
     assert list(rendered) == [WORKFLOW, MERGE,

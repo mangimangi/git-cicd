@@ -333,7 +333,7 @@ def test_each_manual_job_has_its_own_workflow_and_form():
         assert texts[name] == rendered[path]
         assert ("          CICD_ACTOR_ROLE: ${{ steps.role.outputs.role }}\n"
                 in texts[name])
-        row = git_cicd.job_row(config, "git-cicd", name)
+        row = git_cicd.job_row(config, config["repository"], name)
         assert f"\nname: {json.dumps(row)}\n" in texts[name]
     assert form_fields(texts["release"]) == {}
     assert form_fields(texts["publish-docs"]) == {}

@@ -1,5 +1,5 @@
 {
-  "title": "git- tools",
+  "title": "git-tools",
   "intro": "Four small programs that live in a repository under `.vendored/`. Together they decide which jobs a change needs, run them, report one verdict, release what merges, and publish the documentation.",
   "flow": [
     {

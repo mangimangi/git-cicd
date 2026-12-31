@@ -698,7 +698,7 @@ def pill(kind, text, form):
     return f'<span class="pill {form}" title="{kind}">{text}</span>'
 
 
-FRONT = {"title": "my- tools",
+FRONT = {"title": "my-tools",
          "intro": "Tools under `.vendored/` & [more](tool-a/README.md), "
                   "[a host](https://example.com/).",
          "flow": [{"label": "Change", "text": "A <pull> request opens."},
@@ -724,12 +724,12 @@ def full_site(site_repo, tmp_path):
 def test_every_page_has_the_top_bar_and_the_footer(full_site):
     pages = {p: t for p, t in full_site.items() if p.endswith(".html")}
     assert set(pages) == set(KINDS)
-    whose = {None: "my- tools", "tool-a": "tool-a 1.2.3", "tool-b": "tool-b"}
+    whose = {None: "my-tools", "tool-a": "tool-a 1.2.3", "tool-b": "tool-b"}
     for path, package in KINDS.items():
         bar = re.search(r'<header class="bar">\n(.*?)</header>', pages[path],
                         re.S).group(1)
         assert ('<a class="mark" href="' + "../" * path.count("/")
-                + 'index.html">my<span class="dash">-</span> tools</a>') in bar
+                + 'index.html">my<span class="dash">-</span>tools</a>') in bar
         links = re.findall(r'<a href="([^"]*)"'
                            r'( aria-current="page")?>([^<]*)</a>', bar)
         at = Path(path).parent
@@ -748,7 +748,7 @@ def test_a_package_page_has_a_head_and_lists_its_sections(full_site):
     page = full_site["tool-a/index.html"]
     head = page[page.index('<div class="pkg-head">'):
                 page.index('<div class="cols">')]
-    assert ('<p class="crumb"><a href="../index.html">my- tools</a> / package'
+    assert ('<p class="crumb"><a href="../index.html">my-tools</a> / package'
             "</p>\n<h1>tool-a</h1>\n<p class=\"sum\">Does a thing.</p>\n"
             '<div class="facts">') in head
     assert ('<div class="facts">' + pill("version", "v1.2.3", "solid")
@@ -817,7 +817,7 @@ def package_rows(index):
 
 def test_the_front_page_has_the_intro_and_the_steps(full_site):
     index = full_site["index.html"]
-    assert ('<div class="hero">\n<h1>my<span class="dash">-</span> tools</h1>'
+    assert ('<div class="hero">\n<h1>my<span class="dash">-</span>tools</h1>'
             "\n<p>Tools under <code>.vendored/</code> &amp; "
             '<a href="tool-a/README.html">more</a>, <span>a host</span>.</p>'
             "\n</div>\n"
@@ -882,12 +882,13 @@ def test_a_version_file_that_is_not_one_line(site_repo, tmp_path, content):
 
 
 @pytest.mark.parametrize("title,expected", [
-    ("git- tools", 'git<span class="dash">-</span> tools'),
+    ("git-tools", 'git<span class="dash">-</span>tools'),
     ("tools of git-", 'tools of git<span class="dash">-</span>'),
-    ("git-cicd", "git-cicd"),
-    ("a - b & c", "a - b &amp; c"),
+    ("a - b & c-d", 'a <span class="dash">-</span> b &amp; '
+                    'c<span class="dash">-</span>d'),
+    ("tools", "tools"),
 ])
-def test_a_hyphen_that_ends_a_word_of_the_title_is_a_bar(
+def test_every_hyphen_of_the_title_is_a_bar(
         site_repo, tmp_path, title, expected):
     docs_config(site_repo, title=title)
     _, index = built_page(site_repo, tmp_path, "index.html")
