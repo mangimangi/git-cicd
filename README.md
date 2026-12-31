@@ -1,4 +1,4 @@
-# git-cicd
+# git-tools
 
 Four small programs that live in a repository under `.vendored/`. Together they decide which jobs a change needs, run
 them, report one verdict, release what merges, and publish its documentation. Each works without the others.
@@ -22,9 +22,9 @@ Python package [markdown](https://pypi.org/project/Markdown/).
 [Install git-vendored](git-vendored/README.md#install) in your repository, then add the others:
 
 ```bash
-.vendored/install mangimangi/git-cicd:git-cicd
-.vendored/install mangimangi/git-cicd:git-semver
-.vendored/install mangimangi/git-cicd:git-docs
+.vendored/install mangimangi/git-tools:git-cicd
+.vendored/install mangimangi/git-tools:git-semver
+.vendored/install mangimangi/git-tools:git-docs
 ```
 
 Each package's README gives its smallest config and its first run.
@@ -32,7 +32,7 @@ Each package's README gives its smallest config and its first run.
 ## Documentation
 
 The READMEs link every reference page. The same pages, with the config keys, jobs and commands of each package, are a
-static site, <https://mangimangi.github.io/git-cicd>, which git-docs makes.
+static site, <https://mangimangi.github.io/git-tools>, which git-docs makes.
 
 ## Working on this repository
 

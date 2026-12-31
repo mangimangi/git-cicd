@@ -7,18 +7,18 @@ which jobs a change needs, runs them and reports every decision, so "nothing ran
 It runs jobs when a pull request opens, when a change lands on a branch, on a schedule, by hand, and locally with one
 command. A run gives one verdict, the commit status `Verdict / git-cicd:verdict`: the one thing to require and wait on.
 
-It is one Python file and needs [Python and git](https://github.com/mangimangi/git-cicd#requirements). It has no
+It is one Python file and needs [Python and git](https://github.com/mangimangi/git-tools#requirements). It has no
 dependency: the standard library is enough. It ships no checks of its own.
 
 ## Install
 
 git-cicd is installed and updated by [git-vendored](../git-vendored/README.md), from the address
-`mangimangi/git-cicd:git-cicd`. In a repository that has git-vendored
+`mangimangi/git-tools:git-cicd`. In a repository that has git-vendored
 ([its README](../git-vendored/README.md#install) has the five lines), from the root:
 
 ```bash
 git switch -c chore/install-git-cicd
-.vendored/install mangimangi/git-cicd:git-cicd
+.vendored/install mangimangi/git-tools:git-cicd
 ```
 
 This adds the tool under `.vendored/pkg/git-cicd/` and, when there is none, the config
@@ -54,5 +54,5 @@ branch protection.
 The config's fields are in one place, [its schema](templates/config.schema). What the tool does is in the tool: `--help`
 for a command, and `git-cicd docs <directory>` for documents of its commands, the rules that decide a job, a report's
 outcomes and notes, and how each host fact is read. All of it is on the
-[documentation site](https://github.com/mangimangi/git-cicd#documentation), which [git-docs](../git-docs/README.md) makes. Releases are in [CHANGELOG.md](CHANGELOG.md).
+[documentation site](https://github.com/mangimangi/git-tools#documentation), which [git-docs](../git-docs/README.md) makes. Releases are in [CHANGELOG.md](CHANGELOG.md).
 [AGENTS.md](../AGENTS.md) says how to work on git-cicd itself.

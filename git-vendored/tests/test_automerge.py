@@ -3,7 +3,8 @@
 gv-f46b. One rule for one vendor and for several: auto-merge is requested
 when every vendor the pull request changes has `"automerge": true`, and not
 when any one of them has it false or unset. A vendor an `all` run skipped
-does not count. The body says which, in one line; a refused request (the host
+does not count. An update that moves a vendor is never merged by itself
+(gcd-1a84). The body says which, in one line; a refused request (the host
 does not allow auto-merge) leaves the pull request open and the run
 successful, with a line saying so.
 
@@ -196,6 +197,26 @@ class TestOneVendor:
         else:
             assert ("**Auto-merge:** not requested: alpha does not allow it"
                     in opened(api)["body"])
+
+
+class TestAVendorThatMoved:
+    @pytest.mark.parametrize("target", ["alpha", "all"])
+    def test_it_is_left_to_a_person(self, vendor_repo, adopter, monkeypatch,
+                                    tmp_path, api, target):
+        """Although every vendor allows auto-merge."""
+        vendors(vendor_repo, adopter, monkeypatch, tmp_path,
+                {"alpha": True, "beta": True})
+        old = json.loads((adopter / ".vendored/manifests/alpha.registry")
+                         .read_text())["repo"]
+        source, new = Path(old.removeprefix("file://")), vendor_repo("new")
+        (source / "install.json").write_text(install_json(moved_to=new.url))
+        for args in (["commit", "-qam", "1.2.0"], ["tag", "v1.2.0"],
+                     ["push", "-q", new.url, "v1.2.0"]):
+            subprocess.run([*GIT, "-C", str(source), *args], check=True)
+        _main(monkeypatch, target, "--pr")
+        assert not requested(api)
+        assert (f"**Auto-merge:** not requested: alpha has moved from `{old}` "
+                f"to `{new.url}`." in opened(api)["body"])
 
 
 class TestHostRefuses:

@@ -1627,7 +1627,7 @@ class TestVendorArgument:
 
     @pytest.mark.parametrize("target, problem", [
         ("   ", "it is empty"),
-        ("mangimangi/ git-cicd", "it contains whitespace"),
+        ("mangimangi/ git-tools", "it contains whitespace"),
         ("git cicd", "it contains whitespace"),
         ("a/b/c", "exactly one '/'"),
         ("/repo", "owner part"),

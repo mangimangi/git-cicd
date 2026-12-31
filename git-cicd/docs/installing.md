@@ -1,6 +1,6 @@
 # Installing
 
-git-cicd is the package `git-cicd` of `mangimangi/git-cicd`, released as the tags `git-cicd/vX.Y.Z`.
+git-cicd is the package `git-cicd` of `mangimangi/git-tools`, released as the tags `git-cicd/vX.Y.Z`.
 [git-vendored](../../git-vendored/README.md) installs and updates it.
 
 ## The first install
@@ -9,7 +9,7 @@ From the root of a repository that has git-vendored:
 
 ```bash
 git switch -c chore/install-git-cicd
-.vendored/install mangimangi/git-cicd:git-cicd
+.vendored/install mangimangi/git-tools:git-cicd
 ```
 
 Keep the branch name: `.vendored/check` lets a vendor's files change only on its own install branch

@@ -225,12 +225,23 @@ class TestValidateEndToEnd:
         assert "  [PASS] install.json matches its schema\n" in out
         assert "protected" not in out
 
+    @pytest.mark.parametrize("address", [
+        "new-owner/tool", "https://git.example/new/tool.git",
+        "git@git.example:new/tool.git"])
+    def test_a_vendor_that_has_moved_passes(self, vendor_repo, address):
+        repo = _vendor(vendor_repo, shipped=install_json(
+            *FILES, moved_to=address))
+        assert validate(repo.url) == 0
+
     @pytest.mark.parametrize("shipped,said", [
         ("{", ["install.json matches its schema -- install.json cannot be "
                "read"]),
         (install_json(*FILES, hooks=["x"]),
          ["install.json matches its schema -- install.json: unknown field "
           "hooks"]),
+        (install_json(*FILES, moved_to="o/suite:tool"),
+         ["install.json matches its schema -- install.json: moved_to: "
+          "'o/suite:tool' names the package tool"]),
         (install_json(("gone", ".vendored/pkg/tool/gone"),
                       ("tool", "bin/tool"),
                       config={"schema": "config.json"},

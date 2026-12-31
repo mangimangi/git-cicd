@@ -40,7 +40,7 @@ mkdir -p .vendored/manifests
 mkdir -p .vendored/pkg/git-vendored/hosts
 echo "$1" > .vendored/manifests/git-vendored.version
 [ -n "${STUB_NO_PKG_REGISTRY:-}" ] || \
-    echo "{\"repo\": \"${STUB_PKG_REGISTRY_REPO:-mangimangi/git-cicd}\", \"package\": \"${STUB_PKG_REGISTRY_PACKAGE-git-vendored}\"}" \
+    echo "{\"repo\": \"${STUB_PKG_REGISTRY_REPO:-mangimangi/git-tools}\", \"package\": \"${STUB_PKG_REGISTRY_PACKAGE-git-vendored}\"}" \
     > .vendored/manifests/git-vendored.registry
 # The commit installed: the checkout's HEAD (gcd-dd2d.3).
 echo "${STUB_BOOTSTRAP_COMMIT:-$CHECKOUT_SHA}" > .vendored/manifests/git-vendored.commit
@@ -77,18 +77,19 @@ if [ "$1" = "-C" ] && [ "$3 $4 $5" = "config --local --add" ]; then
 fi
 echo "git $*" >> "$STUB_LOG"
 case "$*" in
-    "-C .git/gv-labels fetch -q --depth 1 https://github.com/mangimangi/git-cicd.git HEAD")
+    "-C .git/gv-labels fetch -q --depth 1 https://github.com/mangimangi/git-tools.git HEAD")
         exit "${STUB_LABELS_FETCH_STATUS:-0}" ;;
     "-C .git/gv-labels show FETCH_HEAD:release-labels.json")
         [ -n "${STUB_NO_LABELS_FILE:-}" ] && exit 128
         printf '%s\n' "$STUB_LABELS"
         exit 0 ;;
-    "-C .git/gv-labelled.git fetch -q https://github.com/mangimangi/git-cicd.git "*)
+    "-C .git/gv-labelled.git fetch -q https://github.com/mangimangi/git-tools.git "*)
         # labelled: the copy of this repository it builds.
         exit "${STUB_GV_LABELLED_STATUS:-0}" ;;
     "-C .git/gv-labelled.git tag -l git-vendored/v*")
         # one release below the candidate, the candidate's own, one above
         printf 'git-vendored/v%s\n' 0.1.0 7.8.9 7.10.0 ;;
+    "remote get-url origin") echo "https://github.com/mangimangi/git-tools" ;;
     "init -q .") mkdir -p .git ;;
     "init -q -b main "*) mkdir -p "$5" ;;
     "-C "*"/vendor-suite "*" rev-parse "*) echo "suite-${!#}" ;;
@@ -99,16 +100,16 @@ case "$*" in
     "status --porcelain") [ -e .changed ] && echo " M changed" ;;
     "show --name-only --format= HEAD")
         echo "${STUB_COMMITTED-.github/workflows/git-cicd-manual-scratch.yml}" ;;
-    "ls-remote https://github.com/mangimangi/git-cicd.git refs/heads/main")
+    "ls-remote https://github.com/mangimangi/git-tools.git refs/heads/main")
         [ -n "${STUB_NO_HEAD:-}" ] || printf '%s\trefs/heads/main\n' "$HEAD_SHA" ;;
-    "ls-remote --tags --refs https://github.com/mangimangi/git-cicd.git")
+    "ls-remote --tags --refs https://github.com/mangimangi/git-tools.git")
         # This repository's tags: git-vendored's releases, among others'.
         printf 'x\trefs/tags/git-semver/v9.9.8\nx\trefs/tags/v9.9.9\n'
         [ -n "${STUB_NO_TAGS:-}" ] && exit 0
         for v in 0.0.9 0.1.0 0.10.0-rc1 ${STUB_NEWEST:-0.2.0}; do
             printf 'sha-tag-%s\trefs/tags/git-vendored/v%s\n' "$v" "$v"
         done ;;
-    "ls-remote --tags https://github.com/mangimangi/git-cicd.git refs/tags/"*)
+    "ls-remote --tags https://github.com/mangimangi/git-tools.git refs/tags/"*)
         # A package's tag of this repository.
         t="${4#refs/tags/}"; t="${t%^\{\}}"
         [ "$t" = "${STUB_NO_PACKAGE_TAG:-}" ] && exit 0
@@ -126,7 +127,7 @@ echo "release install [$*]" >> "$STUB_LOG"
 mkdir -p .vendored/manifests
 echo "$1" > .vendored/manifests/git-vendored.version
 [ -n "${STUB_NO_REGISTER:-}" ] || \
-    echo '{"repo": "mangimangi/git-cicd", "package": "git-vendored"}' > .vendored/manifests/git-vendored.registry
+    echo '{"repo": "mangimangi/git-tools", "package": "git-vendored"}' > .vendored/manifests/git-vendored.registry
 echo "# git-vendored $1" > .vendored/install
 echo .vendored/install > .vendored/manifests/git-vendored.files
 REL
@@ -166,11 +167,11 @@ stub_package() {
 case "$1" in
     -c|-) exec "$REAL_PYTHON3" "$@" ;;
     "$CHECKOUT_DIR/templates/install")
-        [ "$2 $3" = "mangimangi/git-cicd:git-vendored --version" ] || exit 9
+        [ "$2 $3" = "mangimangi/git-tools:git-vendored --version" ] || exit 9
         bash "$STUB_BOOTSTRAP" "$4"
         exit ;;
     .git/gv-release/git-vendored/templates/install)
-        [ "$2 $3" = "mangimangi/git-cicd:git-vendored --version" ] || exit 9
+        [ "$2 $3" = "mangimangi/git-tools:git-vendored --version" ] || exit 9
         bash "${1%install}stub.sh" "$4"
         exit ;;
     .vendored/install)
@@ -311,7 +312,7 @@ case "$1" in
                 if [ "$(cat .vendored/manifests/git-vendored.version 2>/dev/null)" != 0.7.1 ]; then
                     [ -n "${STUB_LATEST_CHANGES:-}" ] && touch .changed
                     [ -n "${STUB_NO_DOWN_WARNING:-}" ] || \
-                        echo "::warning::git-vendored: installed $(cat .vendored/manifests/git-vendored.version), latest of https://github.com/mangimangi/git-cicd.git is git-vendored/v${STUB_LATEST_RESOLVES:-${STUB_GV_INSTALLS:-0.1.0}} (${STUB_LATEST_RESOLVES:-${STUB_GV_INSTALLS:-0.1.0}}); not installed: an update to latest never goes down a version (name it with --version to install it)"
+                        echo "::warning::git-vendored: installed $(cat .vendored/manifests/git-vendored.version), latest of https://github.com/mangimangi/git-tools.git is git-vendored/v${STUB_LATEST_RESOLVES:-${STUB_GV_INSTALLS:-0.1.0}} (${STUB_LATEST_RESOLVES:-${STUB_GV_INSTALLS:-0.1.0}}); not installed: an update to latest never goes down a version (name it with --version to install it)"
                     # An installer that says it keeps the version and goes
                     # down all the same.
                     [ -z "${STUB_LATEST_GOES_DOWN:-}" ] \
@@ -323,14 +324,14 @@ case "$1" in
                 echo "${STUB_LATEST_COMMIT:-sha-commit-git-vendored/v$version}" > .vendored/manifests/git-vendored.commit
                 printf 'vendor=git-vendored\nold_version=0.7.1\nnew_version=%s\nchanged=true\n' "${STUB_LATEST_REPORTED:-$version}"
                 exit 0 ;;
-            "mangimangi/git-cicd:git-cicd "*)
+            "mangimangi/git-tools:git-cicd "*)
                 # git-cicd: a program that generates the workflow from the
                 # jobs file of the scratch vendor and verifies it.
                 version="${4:-0.9.0}"
                 m=.vendored/manifests/git-cicd
                 mkdir -p .vendored/pkg/git-cicd .vendored/configs .vendored/manifests
                 echo '{"jobs": {}}' > .vendored/configs/git-cicd.json
-                echo '{"repo": "mangimangi/git-cicd", "package": "git-cicd"}' > "$m.registry"
+                echo '{"repo": "mangimangi/git-tools", "package": "git-cicd"}' > "$m.registry"
                 echo "$version" > "$m.version"
                 echo "${STUB_CICD_COMMIT:-sha-commit-git-cicd/v$version}" > "$m.commit"
                 cat > .vendored/pkg/git-cicd/git-cicd <<'CICD'
@@ -364,7 +365,7 @@ CICD
                     # The newest release is below the candidate: not
                     # installed (gcd-dd2d.2).
                     [ -n "${STUB_NO_DOWN_LINE:-}" ] || \
-                        echo "::warning::git-vendored: installed 7.8.9, latest of https://github.com/mangimangi/git-cicd.git is git-vendored/v0.2.0 (0.2.0); not installed: an update to latest never goes down a version (name it with --version to install it)"
+                        echo "::warning::git-vendored: installed 7.8.9, latest of https://github.com/mangimangi/git-tools.git is git-vendored/v0.2.0 (0.2.0); not installed: an update to latest never goes down a version (name it with --version to install it)"
                     [ -z "${STUB_POINTS_AT:-}" ] || \
                         echo "::warning::git-vendored: tag git-vendored/v7.8.9 now points at x, recorded y"
                     echo "results=[]"
@@ -412,7 +413,7 @@ CICD
         echo "${STUB_WRITE_VERSION:-$version}" > .vendored/manifests/git-semver.version
         echo "${STUB_SEMVER_COMMIT:-sha-commit-git-semver/v$version}" > .vendored/manifests/git-semver.commit
         [ -n "${STUB_NO_REGISTRY:-}" ] || \
-            echo '{"repo": "mangimangi/git-cicd", "package": "git-semver", "allowed": ["a"]}' \
+            echo '{"repo": "mangimangi/git-tools", "package": "git-semver", "allowed": ["a"]}' \
             > .vendored/manifests/git-semver.registry
         printf '%s\n' .vendored/pkg/git-semver/git-semver ${STUB_EXTRA_FILE:-} \
             > .vendored/manifests/git-semver.files
@@ -511,7 +512,7 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     [[ "$output" == *"check-install: passed"* ]]
     logged "bootstrap [7.8.9] cwd=$WORK/.check-install."
     grep "^bootstrap" "$STUB_LOG" | grep -vq "from=url.file://$WORK/.check-install..*insteadOf" && false
-    logged "python3 [.vendored/install] [mangimangi/git-cicd:git-semver] [--version] [98.0.0] cwd=$WORK/.check-install."
+    logged "python3 [.vendored/install] [mangimangi/git-tools:git-semver] [--version] [98.0.0] cwd=$WORK/.check-install."
     logged "python3 [.vendored/install] [git-semver] [--version] [98.1.0]"
     logged "python3 [.vendored/check] [--base] [install-commit-sha]"
     logged "check branch=chore/install-git-semver head=chore/install-git-semver"
@@ -608,7 +609,7 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
 @test "a failing install fails the step and removes the scratch" {
     run_step STUB_FAIL_VERSION=98.0.0 CICD_WRITE_TOKEN="$SENTINEL"
     [ "$status" -eq 1 ]
-    [[ "$output" == *"::error::check-install: install of mangimangi/git-cicd:git-semver 98.0.0 failed"* ]]
+    [[ "$output" == *"::error::check-install: install of mangimangi/git-tools:git-semver 98.0.0 failed"* ]]
     [[ "$output" == *"::error::check-install: anonymous run, case install, failed (exit 1)"* ]]
     ! logged "[git-semver] [--version] [98.1.0]"
     [ "$(count 'bootstrap [7.8.9]')" -eq 1 ]
@@ -697,15 +698,15 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     logged "python3 [.vendored/install] [git-vendored] cwd="
     # the labelled copy of git-vendored's source it builds, and reads
     logged "git init -q --bare .git/gv-labelled.git"
-    logged "git -C .git/gv-labelled.git fetch -q https://github.com/mangimangi/git-cicd.git +refs/tags/*:refs/tags/* +HEAD:refs/heads/main"
+    logged "git -C .git/gv-labelled.git fetch -q https://github.com/mangimangi/git-tools.git +refs/tags/*:refs/tags/* +HEAD:refs/heads/main"
     logged "git -C .git/gv-labelled.git hash-object -w --stdin"
     logged " commit-tree  -p main -m release-labels.json"
     logged "git -C .git/gv-labelled.git mktree"
     logged "git -C .git/gv-labelled.git update-ref refs/heads/main"
     logged "labelled reads url.file://$WORK/.check-install."
-    logged "/.git/gv-labelled.git.insteadOf=https://github.com/mangimangi/git-cicd.git"
+    logged "/.git/gv-labelled.git.insteadOf=https://github.com/mangimangi/git-tools.git"
     logged "git init -q .git/gv-labels"
-    logged "git -C .git/gv-labels fetch -q --depth 1 https://github.com/mangimangi/git-cicd.git HEAD"
+    logged "git -C .git/gv-labels fetch -q --depth 1 https://github.com/mangimangi/git-tools.git HEAD"
     logged "git -C .git/gv-labels show FETCH_HEAD:release-labels.json"
     [[ "$output" == *"git-vendored 0.7.3 refused, nothing changed"* ]]
     [[ "$output" == *"latest git-vendored is 0.1.0, past the labelled releases"* ]]
@@ -715,7 +716,7 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
 @test "labelled: latest from the candidate installs nothing and says so" {
     run_step
     [ "$status" -eq 0 ]
-    [[ "$output" == *"::warning::git-vendored: installed 7.8.9, latest of https://github.com/mangimangi/git-cicd.git is git-vendored/v0.1.0 (0.1.0)"* ]]
+    [[ "$output" == *"::warning::git-vendored: installed 7.8.9, latest of https://github.com/mangimangi/git-tools.git is git-vendored/v0.1.0 (0.1.0)"* ]]
     [[ "$output" == *"latest (0.1.0) below the candidate 7.8.9 installed nothing"* ]]
     [[ "$output" == *"latest git-vendored is 0.1.0, past the labelled releases"* ]]
     [[ "$output" != *"case labelled, failed"* ]]
@@ -772,7 +773,7 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
 @test "labelled: with no labels file on the copy the step fails" {
     run_step STUB_NO_LABELS_FILE=1
     [ "$status" -eq 1 ]
-    [[ "$output" == *"no release-labels.json on the default branch of https://github.com/mangimangi/git-cicd.git"* ]]
+    [[ "$output" == *"no release-labels.json on the default branch of https://github.com/mangimangi/git-tools.git"* ]]
 }
 
 @test "labelled: the copy drops the tags not below the candidate, and only those" {
@@ -795,7 +796,7 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
 @test "labelled: the labelled copy that cannot be built fails the step" {
     run_step STUB_GV_LABELLED_STATUS=128
     [ "$status" -eq 1 ]
-    [[ "$output" == *"cannot fetch https://github.com/mangimangi/git-cicd.git"* ]]
+    [[ "$output" == *"cannot fetch https://github.com/mangimangi/git-tools.git"* ]]
     [[ "$output" == *"anonymous run, case labelled, failed"* ]]
     no_scratch_left
 }
@@ -803,23 +804,23 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
 @test "labelled: every release labelled fails the step" {
     run_step STUB_LABELS='{"format": 1, "versions": {"git-vendored/v0.2.0": [{"name": "eol"}], "git-vendored/v0.1.0": [{"name": "defect"}], "git-vendored/v0.0.9": [{"name": "defect"}]}}'
     [ "$status" -eq 1 ]
-    [[ "$output" == *"no release of https://github.com/mangimangi/git-cicd.git below 7.8.9 is free of labels"* ]]
+    [[ "$output" == *"no release of https://github.com/mangimangi/git-tools.git below 7.8.9 is free of labels"* ]]
 }
 
 @test "labelled: the labels cannot be fetched fails the step" {
     run_step STUB_LABELS_FETCH_STATUS=128
     [ "$status" -eq 1 ]
-    [[ "$output" == *"cannot fetch the default branch of https://github.com/mangimangi/git-cicd.git"* ]]
+    [[ "$output" == *"cannot fetch the default branch of https://github.com/mangimangi/git-tools.git"* ]]
     no_scratch_left
 }
 
 @test "override: --pr refused, then installed at the head of main's sha" {
     run_step
     [ "$status" -eq 0 ]
-    logged "git ls-remote https://github.com/mangimangi/git-cicd.git refs/heads/main"
+    logged "git ls-remote https://github.com/mangimangi/git-tools.git refs/heads/main"
     logged "python3 [.vendored/install] [git-vendored] [--pr]"
     logged "python3 [.vendored/install] [git-vendored] cwd="
-    logged "overrides=https://github.com/mangimangi/git-cicd.git:git-vendored=$HEAD_SHA"
+    logged "overrides=https://github.com/mangimangi/git-tools.git:git-vendored=$HEAD_SHA"
     [[ "$output" == *"git-vendored installed at override $HEAD_SHA"* ]]
     [[ "$output" == *"anonymous run, case override, passed"* ]]
 }
@@ -987,8 +988,8 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     run_step
     [ "$status" -eq 0 ]
     logged "git -C $WORK rev-parse HEAD"
-    logged "all overrides=https://github.com/mangimangi/git-cicd.git:git-vendored=$CHECKOUT_SHA"
-    [[ "$output" == *"all from the bootstrapped package git-vendored 7.8.9 handed over within https://github.com/mangimangi/git-cicd.git and ended at $CHECKOUT_SHA"* ]]
+    logged "all overrides=https://github.com/mangimangi/git-tools.git:git-vendored=$CHECKOUT_SHA"
+    [[ "$output" == *"all from the bootstrapped package git-vendored 7.8.9 handed over within https://github.com/mangimangi/git-tools.git and ended at $CHECKOUT_SHA"* ]]
     [[ "$output" == *"anonymous run, case upgrade, passed"* ]]
     # No release is cloned for it: only the previous case starts from one.
     [ "$(grep -c "^release install" "$STUB_LOG")" -eq 1 ]
@@ -999,7 +1000,7 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     # case's), git-semver is installed: a vendor beside it, as the update job
     # meets one.
     run awk '/^bootstrap \[7.8.9\]/ { sem = "missing" }
-             /python3 \[.vendored\/install\] \[mangimangi\/git-cicd:git-semver\] \[--version\] \[98.0.0\]/ && sem { sem = "ordered" }
+             /python3 \[.vendored\/install\] \[mangimangi\/git-tools:git-semver\] \[--version\] \[98.0.0\]/ && sem { sem = "ordered" }
              /^all overrides=https/ { print sem; exit }' "$STUB_LOG"
     [ "$output" = ordered ]
     ! grep -qx "all overrides=" "$STUB_LOG" || false
@@ -1008,13 +1009,13 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
 @test "upgrade: a registry that does not name the package fails the step" {
     run_step STUB_PKG_REGISTRY_PACKAGE=
     [ "$status" -eq 1 ]
-    [[ "$output" == *"git-vendored.registry does not name https://github.com/mangimangi/git-cicd.git and the package git-vendored"* ]]
+    [[ "$output" == *"git-vendored.registry does not name https://github.com/mangimangi/git-tools.git and the package git-vendored"* ]]
 }
 
 @test "no release tags fails the step (labelled, the first case to read them)" {
     run_step STUB_NO_TAGS=1
     [ "$status" -eq 1 ]
-    [[ "$output" == *"no release of https://github.com/mangimangi/git-cicd.git below 7.8.9 is free of labels"* ]]
+    [[ "$output" == *"no release of https://github.com/mangimangi/git-tools.git below 7.8.9 is free of labels"* ]]
     no_scratch_left
 }
 
@@ -1028,7 +1029,7 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
 @test "a release that does not register itself fails the step" {
     run_step STUB_NO_REGISTER=1
     [ "$status" -eq 1 ]
-    [[ "$output" == *"git-vendored.registry does not name https://github.com/mangimangi/git-cicd.git and the package git-vendored"* ]]
+    [[ "$output" == *"git-vendored.registry does not name https://github.com/mangimangi/git-tools.git and the package git-vendored"* ]]
     [[ "$output" == *"case previous, failed"* ]]
 }
 
@@ -1059,8 +1060,8 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
 @test "previous: the newest release, bootstrapped, hands over to the commit under test" {
     run_step
     [ "$status" -eq 0 ]
-    logged "git clone -q --depth 1 --branch git-vendored/v0.2.0 -c advice.detachedHead=false https://github.com/mangimangi/git-cicd.git .git/gv-release"
-    logged "python3 [.git/gv-release/git-vendored/templates/install] [mangimangi/git-cicd:git-vendored] [--version] [0.2.0]"
+    logged "git clone -q --depth 1 --branch git-vendored/v0.2.0 -c advice.detachedHead=false https://github.com/mangimangi/git-tools.git .git/gv-release"
+    logged "python3 [.git/gv-release/git-vendored/templates/install] [mangimangi/git-tools:git-vendored] [--version] [0.2.0]"
     logged "release install [0.2.0]"
     [[ "$output" == *"check-install: the release git-vendored 0.2.0 handed over to $CHECKOUT_SHA"* ]]
 }
@@ -1068,7 +1069,7 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
 @test "unreadable: all goes past the unreadable vendor, updates the others, fails naming it" {
     run_step
     [ "$status" -eq 0 ]
-    logged "python3 [.vendored/install] [mangimangi/git-cicd:git-semver] [--version] [98.0.0]"
+    logged "python3 [.vendored/install] [mangimangi/git-tools:git-semver] [--version] [98.0.0]"
     [[ "$output" == *"all went past the unreadable no-such-vendor: git-semver 99.0.0 and git-vendored $CHECKOUT_SHA installed"* ]]
     [[ "$output" == *"anonymous run, case unreadable, passed"* ]]
     [ "$(grep -c "^all overrides=https" "$STUB_LOG")" -eq 3 ]
@@ -1359,8 +1360,8 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
 @test "no retired repository is named by any command" {
     run_step CICD_WRITE_TOKEN="$SENTINEL"
     [ "$status" -eq 0 ]
-    ! grep -E 'mangimangi/git-(vendored|semver|host)([^a-z-]|$)' "$STUB_LOG" || false
-    ! grep -vE '^ *#' "$ROOT/ci/check-install.sh" | grep -E 'mangimangi/git-(vendored|semver|host)([^a-z-]|$)' || false
+    ! grep -E 'mangimangi/git-(cicd|vendored|semver|host)([^a-z-]|$)' "$STUB_LOG" || false
+    ! grep -vE '^ *#' "$ROOT/ci/check-install.sh" | grep -E 'mangimangi/git-(cicd|vendored|semver|host)([^a-z-]|$)' || false
 }
 
 @test "a bootstrap that records another commit than the checkout's HEAD fails the step" {
@@ -1373,7 +1374,7 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
 @test "a bootstrap that registers no package fails the step" {
     run_step STUB_NO_PKG_REGISTRY=1
     [ "$status" -eq 1 ]
-    [[ "$output" == *"does not name https://github.com/mangimangi/git-cicd.git and the package git-vendored"* ]]
+    [[ "$output" == *"does not name https://github.com/mangimangi/git-tools.git and the package git-vendored"* ]]
     [[ "$output" == *"case install, failed"* ]]
     no_scratch_left
 }
@@ -1384,9 +1385,9 @@ no_scratch_left() { ! ls -d "$WORK"/.check-install.* >/dev/null 2>&1; }
     run_step
     [ "$status" -eq 0 ]
     [[ "$output" == *"check-install: anonymous run, case current, passed"* ]]
-    logged "python3 [.vendored/install] [mangimangi/git-cicd:git-semver] cwd="
-    logged "python3 [.vendored/install] [mangimangi/git-cicd:git-cicd] cwd="
-    logged "git ls-remote --tags --refs https://github.com/mangimangi/git-cicd.git"
+    logged "python3 [.vendored/install] [mangimangi/git-tools:git-semver] cwd="
+    logged "python3 [.vendored/install] [mangimangi/git-tools:git-cicd] cwd="
+    logged "git ls-remote --tags --refs https://github.com/mangimangi/git-tools.git"
     # once from the copy of the source, once from the source itself
     [ "$(count "all with everything current")" -eq 2 ]
     [ "$(grep "^all with everything current" "$STUB_LOG" | grep -c insteadOf)" -eq 1 ]
@@ -1404,7 +1405,7 @@ current_fails() {
     current_fails STUB_SEMVER_COMMIT=other
     [[ "$output" == *"git-semver's commit is other, its tag git-semver/v98.1.0 names sha-commit-git-semver/v98.1.0"* ]]
     current_fails STUB_NO_PACKAGE_TAG=git-cicd/v0.9.0
-    [[ "$output" == *"git-cicd is at 0.9.0: no tag git-cicd/v0.9.0 in https://github.com/mangimangi/git-cicd.git"* ]]
+    [[ "$output" == *"git-cicd is at 0.9.0: no tag git-cicd/v0.9.0 in https://github.com/mangimangi/git-tools.git"* ]]
 }
 
 @test "current: an all that changes something fails the case" {

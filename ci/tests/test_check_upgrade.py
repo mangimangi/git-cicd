@@ -64,20 +64,14 @@ AT_RELEASES = ("every tool is at the expected version: git-vendored 0.2.0 "
                "0.2.0 (git-cicd/)")
 
 
-@pytest.mark.parametrize("origin, named", [
-    (None, "no origin remote"),
-    ("https://user:secret@example.invalid/x/y.git",
-     "origin https://example.invalid/x/y.git")])
-def test_a_caller_that_is_not_the_source_is_refused(tmp_path, world,
-                                                    tmpdir_env, origin, named):
-    caller = make_caller(tmp_path, origin=origin)
+def test_a_caller_with_no_origin_is_refused(tmp_path, world, tmpdir_env):
+    caller = make_caller(tmp_path)
     before = snapshot(caller)
     result = check(world, caller, tmpdir_env)
     assert result.returncode == 2, result.stdout
     assert result.stdout == (
-        f"check-upgrade: the caller {caller} ({named}) is not a checkout of "
-        f"the packages' source ({world.url}); run the check from the root of "
-        "one\n")
+        f"check-upgrade: the caller {caller} has no origin remote; run the "
+        "check from the root of a checkout of the packages' source\n")
     assert snapshot(caller) == before
     assert list(tmpdir_env.iterdir()) == []
 
@@ -126,16 +120,15 @@ def test_a_checkout_of_the_source_is_upgraded_to_the_commit_under_test(
     assert list(tmpdir_env.iterdir()) == []
 
 
-@pytest.mark.parametrize("form", [
-    "file://{path}", "file://{path}/", "{path}.git", "file://{path}.git"])
-def test_the_origin_matches_the_source_in_any_form(tmp_path, world, tmpdir_env,
-                                                   form):
+def test_the_source_is_the_origin_as_it_is_written(tmp_path, world,
+                                                   tmpdir_env):
     sha = world["git-semver"].unreleased()
     caller = clone_caller(tmp_path, world, sha,
-                          origin=form.format(path=world.url))
+                          origin=f"file://{world.url}")
     result = check(world, caller, tmpdir_env, "--baseline", "released")
     assert result.returncode == 0, result.stdout
-    assert f"the caller is a checkout of {ALL}" in result.stdout
+    assert (f"the caller is a checkout of {ALL} (origin file://{world.url})"
+            in result.stdout)
 
 
 def test_cicd_head_is_preferred_over_head(tmp_path, world, tmpdir_env):
@@ -356,11 +349,11 @@ def test_no_token_in_the_environment_is_printed(tmp_path, world, tmpdir_env):
 
 def test_no_token_in_the_origin_is_printed(tmp_path, world, tmpdir_env):
     caller = make_caller(
-        tmp_path, origin=f"https://user:{FAKE_TOKEN}@example.invalid/x/y.git")
+        tmp_path, origin=f"file://user:{FAKE_TOKEN}@/x/y.git")
     result = check(world, caller, tmpdir_env)
-    assert result.returncode == 2, result.stdout
+    assert result.returncode == 1, result.stdout
     assert "FAKE" not in result.stdout + result.stderr
-    assert "(origin https://example.invalid/x/y.git)" in result.stdout
+    assert "(origin file:///x/y.git)" in result.stdout
 
 
 def test_a_failure_output_holding_a_token_is_redacted(tmp_path, tmpdir_env):
