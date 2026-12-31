@@ -38,6 +38,7 @@
     "template": "templates/config.json",
     "schema": "templates/config.schema"
   },
+  "moved_to": "mangimangi/git-tools",
   "registry": {
     "install_branch": "chore/install-git-cicd",
     "allowed": [

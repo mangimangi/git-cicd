@@ -30,6 +30,9 @@ Consumers update all four tools together, so no tool supports an older version o
 manifest is refused. A test asks the installer under change to follow each released manifest. What an old release left in
 a repository is removed by the next update without a branch of its own where the update's ordinary clean-up does it.
 
+The four `install.json` carry `moved_to` until the known consumers have updated from `mangimangi/git-tools`: then a
+release drops it from all four.
+
 ## Where things are
 
 | Path | What |
