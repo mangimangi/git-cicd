@@ -29,18 +29,18 @@ request that changes an installed file.</p>
 git-vendored reads it with git, so any host works. It is itself a vendor, and updates itself like the others.
 It needs <span>Python and git</span>.</p>
 <h2 id="install">Install</h2>
-<p>It is the package <code>git-vendored</code> of <code>mangimangi/git-cicd</code>, and its installer installs it like any vendor. From the root of
+<p>It is the package <code>git-vendored</code> of <code>mangimangi/git-tools</code>, and its installer installs it like any vendor. From the root of
 your repository, on a branch, the last of these lines installs the newest release:</p>
 <pre><code class="language-bash">git switch -c chore/install-vendors
 tmp=&quot;$(mktemp -d)&quot;
-git clone --quiet --depth 1 https://github.com/mangimangi/git-cicd.git &quot;$tmp&quot;
-python3 &quot;$tmp/git-vendored/templates/install&quot; mangimangi/git-cicd:git-vendored
+git clone --quiet --depth 1 https://github.com/mangimangi/git-tools.git &quot;$tmp&quot;
+python3 &quot;$tmp/git-vendored/templates/install&quot; mangimangi/git-tools:git-vendored
 </code></pre>
 <p>This is needed once; from then on git-vendored updates itself.</p>
 <h2 id="the-smallest-config">The smallest config</h2>
 <p>There is none to write: each vendor's origin is recorded when you add it. To have updates arrive as pull requests, take
 the job <code>update-vendored</code> that git-vendored ships. It runs through <a href="../git-cicd/README.html">git-cicd</a>, a vendor too:</p>
-<pre><code class="language-bash">.vendored/install mangimangi/git-cicd:git-cicd
+<pre><code class="language-bash">.vendored/install mangimangi/git-tools:git-cicd
 </code></pre>
 <p>with this in <code>.vendored/configs/git-cicd.json</code>:</p>
 <pre><code class="language-json">{
@@ -127,7 +127,7 @@ which <a href="../git-docs/README.html">git-docs</a> makes.
 Releases are in <span>CHANGELOG.md</span>. <span>AGENTS.md</span> says how to work on git-vendored itself.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-vendored 0.24.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.25.0</span></footer>
 </div>
 </body>
 </html>

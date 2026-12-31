@@ -55,9 +55,11 @@ python3 .vendored/install my-tool --version 2.0.0   # one, to a version
 </ul>
 <p><a id="auto-merge"></a><strong>Auto-merge</strong> (squash, once the checks pass) is requested when every vendor the pull request
 changes has <code>"automerge": true</code> in <a href="registry.html">its registry</a>. One that has not is enough to leave it to a person. The
-description says which. It is asked of the host, which merges once the required checks of the branch the pull request goes
-into have passed, so that branch needs a required check. Without one, or where the host does not allow auto-merge, the
-host refuses the request and the pull request stays open.</p>
+description says which. An update that changes where a vendor is updated from (<a href="writing-a-vendor.html#when-the-vendor-moves">it
+moved</a>) is always left to a person. Auto-merge is asked of the host, which
+merges once the required checks of the branch the pull request goes into have passed, so that branch needs a required
+check. Without one, or where the host does not allow auto-merge, the host refuses the request and the pull request stays
+open.</p>
 <p><code>GIT_VENDORED_HANDOVER</code> is not one to set: git-vendored sets it for the version that does the rest of the run.</p>
 <p><a id="config-edit"></a></p>
 <h2 id="an-update-that-needs-a-config-edit">An update that needs a config edit</h2>
@@ -78,7 +80,7 @@ merge: it replaces the branch, and your edit with it.</p>
 all</code>, and propose the result. Without <code>--pr</code>, an install whose command fails changes nothing.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-vendored 0.24.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.25.0</span></footer>
 </div>
 </body>
 </html>

@@ -30,10 +30,10 @@ command. A run gives one verdict, the commit status <code>Verdict / git-cicd:ver
 dependency: the standard library is enough. It ships no checks of its own.</p>
 <h2 id="install">Install</h2>
 <p>git-cicd is installed and updated by <a href="../git-vendored/README.html">git-vendored</a>, from the address
-<code>mangimangi/git-cicd:git-cicd</code>. In a repository that has git-vendored
+<code>mangimangi/git-tools:git-cicd</code>. In a repository that has git-vendored
 (<a href="../git-vendored/README.html#install">its README</a> has the five lines), from the root:</p>
 <pre><code class="language-bash">git switch -c chore/install-git-cicd
-.vendored/install mangimangi/git-cicd:git-cicd
+.vendored/install mangimangi/git-tools:git-cicd
 </code></pre>
 <p>This adds the tool under <code>.vendored/pkg/git-cicd/</code> and, when there is none, the config
 <code>.vendored/configs/git-cicd.json</code>. <a href="docs/installing.html">Installing</a> says what lands where and how updates arrive.</p>
@@ -123,7 +123,7 @@ outcomes and notes, and how each host fact is read. All of it is on the
 <span>AGENTS.md</span> says how to work on git-cicd itself.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-cicd 0.35.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-cicd 0.35.1</span></footer>
 </div>
 </body>
 </html>

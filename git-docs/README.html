@@ -34,10 +34,10 @@ git-docs renders them, runs the commands, and lays it all out as one static site
 It works without git-cicd.</p>
 <h2 id="install">Install</h2>
 <p>git-docs is installed and updated by <a href="../git-vendored/README.html">git-vendored</a>, from the address
-<code>mangimangi/git-cicd:git-docs</code>. In a repository that has git-vendored
+<code>mangimangi/git-tools:git-docs</code>. In a repository that has git-vendored
 (<a href="../git-vendored/README.html#install">its README</a> has the lines), from the root:</p>
 <pre><code class="language-bash">git switch -c chore/install-git-docs
-.vendored/install mangimangi/git-cicd:git-docs
+.vendored/install mangimangi/git-tools:git-docs
 python3 -m pip install markdown
 </code></pre>
 <p>This adds the tool, with what it loads (<code>common.py</code>, <code>hosts/</code>, <code>templates/</code>), under <code>.vendored/pkg/git-docs/</code> and, when there is none, the config
@@ -86,7 +86,7 @@ CICD_WRITE_TOKEN=&lt;token&gt; .vendored/pkg/git-docs/git-docs publish    # push
 is <span>MIT</span>; the fonts in a site have <a href="docs/site.html#the-fonts">their own</a>.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-docs 0.9.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-docs 0.9.1</span></footer>
 </div>
 </body>
 </html>

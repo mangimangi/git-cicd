@@ -74,7 +74,7 @@ write. No program of the vendor is run. Each line of its output is one check:</p
 </tr>
 <tr>
 <td><code>install.json</code> matches its schema</td>
-<td><a href="../index.html#install-json"><code>install.schema</code></a> allows all of it</td>
+<td><a href="../index.html#install-json"><code>install.schema</code></a> allows all of it, and <code>moved_to</code> is an address without a package</td>
 </tr>
 <tr>
 <td>Every <code>from</code> exists</td>
@@ -104,6 +104,19 @@ of your repository changed an installed file (<a href="protection.html">Protecti
 <p>Each is a <strong>package</strong>, addressed <code>owner/repo:&lt;name&gt;</code>. It has <code>&lt;name&gt;/install.json</code>, whose <code>from</code> paths start in
 <code>&lt;name&gt;/</code>, and its own versions, the tags <code>&lt;name&gt;/vX.Y.Z</code>. A <code>from</code> that starts with <code>../</code> takes a file the packages
 share: each installs a copy of its own, from the version installed, and none reads another's.</p>
+<h2 id="when-the-vendor-moves">When the vendor moves</h2>
+<p>A repository updates a vendor from the address it was installed from. When yours is renamed, transferred or moved to
+another host, release a version whose <code>install.json</code> has <code>moved_to</code>, the new address
+(<a href="../index.html#install-json"><code>install.schema</code></a>):</p>
+<ol>
+<li>Move the repository, with its tags. The version that carries <code>moved_to</code> must be at both addresses under the same tag:
+   consumers find it at the old one, and an install refuses it when it is not at the new one.</li>
+<li>Keep the field in every release while consumers still update from the old address.</li>
+<li>Drop it afterwards. A registry keeps the address it last recorded. A mirror or fork that ships the field sends its
+   consumers to the address in it.</li>
+</ol>
+<p>An update that moves a vendor <a href="updating.html#auto-merge">waits for a person</a>. Consumers need git-vendored 0.25.0
+first: most older versions refuse an <code>install.json</code> with <code>moved_to</code>.</p>
 <h2 id="the-configs-schema">The config's schema</h2>
 <p><code>config.schema</code> names a <span>JSON Schema</span>, with <code>$schema</code>. An install does not copy it, and checks
 no config with it: that is your tool's to do, or <a href="../../git-docs/docs/site.html#checking-a-config"><code>git-docs check-config</code></a>'s. It is refused when it is no JSON Schema, and named in the document
@@ -145,7 +158,7 @@ Install a vendor you would run.</p>
 job</a> has the rules.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-vendored 0.24.0</span></footer>
+<footer><span>Built by git-docs build</span><span>git-vendored 0.25.0</span></footer>
 </div>
 </body>
 </html>
