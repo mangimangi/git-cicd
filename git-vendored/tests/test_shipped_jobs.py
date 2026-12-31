@@ -6,7 +6,7 @@ templates/remove-vendored.sh and templates/update-vendored-workspace
 (gcd-f993.1). A repository takes the jobs with an include
 line in its own git-cicd config. These tests run git-cicd's own validation
 (`git-cicd validate`, the command of the git-cicd package beside this one in
-mangimangi/git-cicd, which runs this repository's checks) on a scratch
+mangimangi/git-tools, which runs this repository's checks) on a scratch
 repository that does so, so git-vendored's file and git-cicd's format cannot
 drift unnoticed.
 git-vendored itself never runs git-cicd.

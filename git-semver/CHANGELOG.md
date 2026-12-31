@@ -2,6 +2,11 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.21.1] - 2026-12-31
+
+### Changed
+- The repository of the four packages was renamed from `mangimangi/git-cicd` to `mangimangi/git-tools`, and the documents name it so. The old name redirects: a consumer has nothing to do (gcd-073e)
+
 ## [0.21.0] - 2026-12-27
 
 ### Changed

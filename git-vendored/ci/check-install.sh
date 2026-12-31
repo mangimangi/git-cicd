@@ -4,7 +4,7 @@
 # request, before anything is released. It is the only check that reaches
 # the network; the unit tests read local repositories only.
 #
-# git-vendored is the package git-vendored/ of mangimangi/git-cicd
+# git-vendored is the package git-vendored/ of mangimangi/git-tools
 # (gcd-ab12): the candidate is that package of this checkout
 # (git-vendored/install.json, git-vendored/templates/install, the version in
 # git-vendored/VERSION). git-cicd runs the step from the checkout's root
@@ -28,7 +28,7 @@
 #      `Cannot access repo`). The values are never printed.
 #   2. bootstraps the candidate, this commit's code, as the README says
 #      (`released`): python3 <checkout>/git-vendored/templates/install \
-#          mangimangi/git-cicd:git-vendored --version $(cat git-vendored/VERSION)
+#          mangimangi/git-tools:git-vendored --version $(cat git-vendored/VERSION)
 #      and checks the files it ships for git-cicd to include are installed
 #      and listed in its manifest: .vendored/pkg/git-vendored/jobs.json and
 #      the step scripts update-vendored.sh, remove-vendored.sh and
@@ -211,16 +211,18 @@
 # remove case's is a stub).
 set -euo pipefail
 
+# This repository, owner/repo as a registry names it: the checkout's origin.
+CICD_SPEC="$(git remote get-url origin | sed -E 's#^.*[/:]([^/:]+/[^/:]+)$#\1#; s#\.git$##')"
 # The vendor: the package git-semver of this repository, at two releases only
 # $RELEASED has, above every real one. (Its releases before 0.15.0 have no
 # install.json, so no installer from here on takes them.)
-VENDOR_SPEC="mangimangi/git-cicd:git-semver"
+VENDOR_SPEC="$CICD_SPEC:git-semver"
 VENDOR_NAME="git-semver"
 INSTALL_VERSION="98.0.0"
 UPDATE_VERSION="98.1.0"
 # This repository: the candidate is its package git-vendored, and its
 # releases (the tags git-vendored/vX.Y.Z) are the released git-vendored.
-SOURCE_URL="https://github.com/mangimangi/git-cicd.git"
+SOURCE_URL="https://github.com/$CICD_SPEC.git"
 PACKAGE="git-vendored"
 # labelled: the releases $GV_LABELS labels `defect`, the one asked for by
 # version, and the release below them, the installed version latest is
@@ -247,13 +249,12 @@ SHIPPED=(.vendored/pkg/git-vendored/update-vendored.sh
 # A vendor whose repository does not exist: reading it fails as reading a
 # private one without its token does ("not found").
 UNREADABLE_NAME="no-such-vendor"
-UNREADABLE_URL="https://github.com/mangimangi/git-cicd-check-install-no-such-repo.git"
+UNREADABLE_URL="https://github.com/$CICD_SPEC-check-install-no-such-repo.git"
 # remove --pr: the write token it is given (fake: the push goes to a scratch
 # bare origin, the pull request call to a stub) and the URL the stub answers.
 FAKE_WRITE_TOKEN="check-install-fake-write-token"
 FAKE_PR_URL="https://check-install.invalid/o/r/pull/1"
 SCRATCH_ADDRESS="https://github.com/check-install/scratch.git"
-CICD_SPEC="mangimangi/git-cicd"  # as a registry names this repository
 CICD=".vendored/pkg/git-cicd/git-cicd"
 # regenerate: the workflow of the job that the scratch vendor ships
 REGEN_WORKFLOW=".github/workflows/git-cicd-manual-scratch.yml"

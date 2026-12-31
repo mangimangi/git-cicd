@@ -1,6 +1,6 @@
 """A local git repository standing in for the packages' source.
 
-`World(root)` makes one repository (as mangimangi/git-cicd is) holding the
+`World(root)` makes one repository (as mangimangi/git-tools is) holding the
 four packages, each in its own directory from the files in
 tests/standins/<package>/, with a tagged commit per version
 (`<package>/vX.Y.Z`) and the git-semver config naming each package's
@@ -106,7 +106,7 @@ class World:
 
     def __init__(self, root, knobs=None, versions=None, baselines=None):
         self.root = root
-        self.path = root / "sources" / "git-cicd"
+        self.path = root / "sources" / "git-tools"
         self.url = str(self.path)
         self.path.mkdir(parents=True)
         git(self.path, "init", "--quiet", "--initial-branch=main")
@@ -133,8 +133,7 @@ class World:
         released as its own name (or the packages given)."""
         packages = dict({tool: tool for tool in TOOLS}, **(packages or {}))
         self.baselines.write_text(json.dumps({
-            "tools": {n: {"source": self.url, "package": packages[n]}
-                      for n in TOOLS},
+            "tools": {n: {"package": packages[n]} for n in TOOLS},
             "baselines": baselines,
         }, indent=2) + "\n")
         return self.baselines

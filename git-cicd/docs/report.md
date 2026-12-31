@@ -41,7 +41,7 @@ It is in the job summary of the runner job that reported (open the run, then the
 check` prints the same table locally. It has a line per job, a line per setup and step that ran with its time, the notes,
 whether the generated workflows match the config, and the verdict. What a job's outcomes mean and every note there is are
 the tool's to say: `git-cicd docs <directory>` writes them to `git-cicd-report.md`, a page of the
-[documentation site](https://github.com/mangimangi/git-cicd#documentation).
+[documentation site](https://github.com/mangimangi/git-tools#documentation).
 
 - **The version in a step's row**, as in `Unit Tests / web@1.4.0:unit-tests:test.sh`, is the last release of whoever owns
   the file: a vendor's recorded version, else the repository's version file. It is left out when there is none.

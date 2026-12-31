@@ -145,7 +145,7 @@ def on_a_host(path, server=None):
 
 # ── Local git repositories used as vendors ────────────────────────────────
 
-# git-vendored is the package git-vendored/ of mangimangi/git-cicd: PACKAGE is
+# git-vendored is the package git-vendored/ of mangimangi/git-tools: PACKAGE is
 # its directory, REPO_ROOT the repository holding it (its .vendored/, its
 # configs, the git-cicd package beside it).
 PACKAGE = Path(__file__).resolve().parent.parent

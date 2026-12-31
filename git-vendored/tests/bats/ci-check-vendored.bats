@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # ci/check-vendored.sh: hands git-cicd's CICD_ facts to .vendored/check.
 # The script is the repository's (ci/check-vendored.sh at the root of
-# mangimangi/git-cicd), not the package's: git-vendored's own copy stayed with
+# mangimangi/git-tools), not the package's: git-vendored's own copy stayed with
 # mangimangi/git-vendored, and these tests prove the root one keeps its
 # behaviour.
 

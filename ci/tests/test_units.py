@@ -10,50 +10,6 @@ import pytest
 
 from tests.conftest import check_upgrade as uc, git
 
-GH = "github.com/mangimangi/git-semver"
-
-
-@pytest.mark.parametrize("url", [
-    "https://github.com/mangimangi/git-semver",
-    "https://github.com/mangimangi/git-semver.git",
-    "https://github.com/mangimangi/git-semver/",
-    "https://x-access-token:secret@github.com/mangimangi/git-semver.git",
-    "http://GitHub.com/mangimangi/git-semver",
-    "ssh://git@github.com/mangimangi/git-semver.git",
-    "ssh://git@github.com:22/mangimangi/git-semver",
-    "git@github.com:mangimangi/git-semver.git",
-    "github.com:mangimangi/git-semver",
-    "git://github.com/mangimangi/git-semver",
-])
-def test_one_repository_in_any_url_form_normalizes_the_same(url):
-    assert uc.normalize_url(url) == GH
-
-
-@pytest.mark.parametrize("url", [
-    "https://github.com/mangimangi/git-cicd",
-    "https://github.com/other/git-semver",
-    "https://gitlab.com/mangimangi/git-semver",
-])
-def test_another_repository_does_not(url):
-    assert uc.normalize_url(url) != GH
-
-
-def test_local_paths_and_file_urls_normalize_to_the_real_path(tmp_path):
-    (tmp_path / "repo").mkdir()
-    link = tmp_path / "link"
-    link.symlink_to(tmp_path / "repo")
-    real = str((tmp_path / "repo").resolve())
-    for url in (str(tmp_path / "repo"), f"{tmp_path}/repo/", f"{tmp_path}/repo.git",
-                f"file://{tmp_path}/repo", f"file://{tmp_path}/repo.git", str(link)):
-        assert uc.normalize_url(url) == real
-
-
-def test_display_url_drops_credentials_only():
-    assert uc.display_url("https://u:p@host.example/a/b.git") == "https://host.example/a/b.git"
-    assert uc.display_url("https://tok@host.example:8443/a") == "https://host.example:8443/a"
-    assert uc.display_url("https://host.example/a") == "https://host.example/a"
-    assert uc.display_url("git@github.com:o/r.git") == "git@github.com:o/r.git"
-
 
 def test_install_target_is_the_shorthand_for_github_https_only():
     assert uc.install_target("https://github.com/o/r") == "o/r"
@@ -85,21 +41,18 @@ def write(tmp_path, data):
     return path
 
 
-SOURCES = {t: {"source": "https://example.invalid/r", "package": t}
-           for t in uc.TOOLS}
+PACKAGES = {t: {"package": t} for t in uc.TOOLS}
 GOOD = {"git-vendored": "latest", "git-semver": "previous",
         "git-cicd": "latest", "git-docs": "none"}
 
 
 def test_the_shipped_baselines_file_loads():
-    sources, baselines, packages = uc.load_baselines(
+    baselines, packages = uc.load_baselines(
         uc.default_baselines_path())
     assert uc.default_baselines_path().name == "check-upgrade.baselines.json"
     assert uc.TOOLS == ("git-vendored", "git-semver", "git-cicd",
                         "git-docs")
     # The four packages of this repository, nothing else.
-    assert sources == dict.fromkeys(uc.TOOLS,
-                                    "https://github.com/mangimangi/git-cicd")
     assert packages == {tool: tool for tool in uc.TOOLS}
     assert baselines == {
         "released": dict.fromkeys(uc.TOOLS, "latest"),
@@ -117,9 +70,8 @@ def test_a_tag_belongs_to_one_series():
 
 
 def test_a_good_file_loads(tmp_path):
-    sources, baselines, packages = uc.load_baselines(write(tmp_path, {
-        "tools": SOURCES, "baselines": {"b": GOOD}}))
-    assert sources["git-cicd"] == "https://example.invalid/r"
+    baselines, packages = uc.load_baselines(write(tmp_path, {
+        "tools": PACKAGES, "baselines": {"b": GOOD}}))
     assert packages["git-cicd"] == "git-cicd"
     assert baselines == {"b": GOOD}
 
@@ -128,40 +80,38 @@ def test_a_good_file_loads(tmp_path):
     ("{", "is not valid JSON"),
     ([], "expected an object with 'tools' and 'baselines' objects"),
     ({"tools": {}, "baselines": []}, "expected an object with"),
-    ({"tools": {"git-x": {"source": "u"}}, "baselines": {"b": GOOD}},
+    ({"tools": {"git-x": {}}, "baselines": {"b": GOOD}},
      "tools: unknown tool 'git-x'"),
-    ({"tools": dict(SOURCES, **{"git-cicd": {"source": " "}}), "baselines": {"b": GOOD}},
-     "tools: git-cicd: expected {\"source\": <git URL>, \"package\": <name>}"),
-    ({"tools": dict(SOURCES, **{"git-cicd": "u"}), "baselines": {"b": GOOD}},
-     "tools: git-cicd: expected"),
-    ({"tools": SOURCES, "baselines": {}}, "baselines: no baseline"),
-    ({"tools": SOURCES, "baselines": {"b": []}}, "baselines: b: expected an object of versions"),
-    ({"tools": SOURCES, "baselines": {"b": {"git-vendored": "latest", "git-cicd": "latest"}}},
+    ({"tools": dict(PACKAGES, **{"git-cicd": "u"}), "baselines": {"b": GOOD}},
+     "tools: git-cicd: expected {\"package\": <name>}"),
+    ({"tools": PACKAGES, "baselines": {}}, "baselines: no baseline"),
+    ({"tools": PACKAGES, "baselines": {"b": []}}, "baselines: b: expected an object of versions"),
+    ({"tools": PACKAGES, "baselines": {"b": {"git-vendored": "latest", "git-cicd": "latest"}}},
      "baselines: b: no version for git-semver"),
-    ({"tools": SOURCES, "baselines": {"b": dict(GOOD, **{"git-x": "1.0.0"})}},
+    ({"tools": PACKAGES, "baselines": {"b": dict(GOOD, **{"git-x": "1.0.0"})}},
      "baselines: b: unknown tool 'git-x'"),
-    ({"tools": {k: v for k, v in SOURCES.items() if k != "git-cicd"},
+    ({"tools": {k: v for k, v in PACKAGES.items() if k != "git-cicd"},
       "baselines": {"b": GOOD}},
-     "baselines: b: git-cicd has no source under tools"),
-    ({"tools": dict(SOURCES, **{"git-host": {"source": "u"}}), "baselines": {"b": GOOD}},
+     "baselines: b: git-cicd has no package under tools"),
+    ({"tools": dict(PACKAGES, **{"git-host": {}}), "baselines": {"b": GOOD}},
      "tools: unknown tool 'git-host'"),
-    ({"tools": SOURCES, "baselines": {"b": dict(GOOD, **{"git-host": "0.2.0"})}},
+    ({"tools": PACKAGES, "baselines": {"b": dict(GOOD, **{"git-host": "0.2.0"})}},
      "baselines: b: unknown tool 'git-host'"),
-    ({"tools": SOURCES, "baselines": {"b": dict(GOOD, **{"git-semver": "newest"})}},
+    ({"tools": PACKAGES, "baselines": {"b": dict(GOOD, **{"git-semver": "newest"})}},
      "baselines: b: git-semver: version 'newest' is neither latest, "
      "previous nor none"),
-    ({"tools": SOURCES, "baselines": {"b": dict(GOOD, **{"git-vendored": "none"})}},
+    ({"tools": PACKAGES, "baselines": {"b": dict(GOOD, **{"git-vendored": "none"})}},
      "baselines: b: git-vendored installs the other packages: it cannot be "
      "none"),
-    ({"tools": SOURCES, "baselines": {"b": dict(GOOD, **{"git-cicd": "0.1.0"})}},
+    ({"tools": PACKAGES, "baselines": {"b": dict(GOOD, **{"git-cicd": "0.1.0"})}},
      "baselines: b: git-cicd: version '0.1.0' is neither latest, previous nor none"),
-    ({"tools": dict(SOURCES, **{"git-cicd": {"source": "u"}}),
+    ({"tools": dict(PACKAGES, **{"git-cicd": {}}),
       "baselines": {"b": GOOD}},
      "tools: git-cicd: package: expected a package name"),
-    ({"tools": dict(SOURCES, **{"git-cicd": {"source": "u", "package": "a/b"}}),
+    ({"tools": dict(PACKAGES, **{"git-cicd": {"package": "a/b"}}),
       "baselines": {"b": GOOD}},
      "tools: git-cicd: package: expected a package name"),
-    ({"tools": dict(SOURCES, **{"git-cicd": {"source": "u", "package": 1}}),
+    ({"tools": dict(PACKAGES, **{"git-cicd": {"package": 1}}),
       "baselines": {"b": GOOD}},
      "tools: git-cicd: package: expected a package name"),
 ])
@@ -254,7 +204,7 @@ def test_a_git_that_times_out_fails(monkeypatch, tmp_path):
 
 
 def test_a_command_that_times_out_or_cannot_start_fails_the_step(monkeypatch, tmp_path):
-    ctx = uc.Context({}, {}, {"PATH": "/bin"}, uc.Printer([]), tmp_path,
+    ctx = uc.Context("", {}, {"PATH": "/bin"}, uc.Printer([]), tmp_path,
                      tmp_path, "1" * 40)
     baseline = uc.Baseline("b", {}, ctx)
     baseline.repo = tmp_path
@@ -300,7 +250,7 @@ def tags_of(tmp_path, source):
     env = uc.scratch_env({"PATH": "/usr/bin:/bin"}, tmp_path)
     work = tmp_path / "work"
     work.mkdir(exist_ok=True)
-    return uc.Tags({"git-semver": source}, {"git-semver": "git-semver"},
+    return uc.Tags(source, {"git-semver": "git-semver"},
                    env, work)
 
 
@@ -400,11 +350,11 @@ def test_the_redirect_adds_to_the_git_configuration_given(tmp_path, count, first
     environ = {"PATH": "/bin"}
     if count is not None:
         environ["GIT_CONFIG_COUNT"] = count
-    ctx = uc.Context(dict.fromkeys(uc.TOOLS, "https://github.com/o/git-cicd"),
+    ctx = uc.Context("https://github.com/o/git-tools",
                      {}, environ, uc.Printer([]), tmp_path, tmp_path, "1" * 40)
     baseline = uc.Baseline("b", {}, ctx)
     env = baseline.redirect("file:///copy.git")
-    keys = ["https://github.com/o/git-cicd", "https://github.com/o/git-cicd.git"]
+    keys = ["https://github.com/o/git-tools", "https://github.com/o/git-tools.git"]
     assert env["GIT_CONFIG_COUNT"] == str(first + len(keys))
     assert [env[f"GIT_CONFIG_VALUE_{first + i}"] for i in range(len(keys))] == keys
     assert {env[f"GIT_CONFIG_KEY_{first + i}"] for i in range(len(keys))} == {

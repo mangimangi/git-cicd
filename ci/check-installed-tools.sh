@@ -23,7 +23,6 @@
 # test is marked.
 set -euo pipefail
 
-SOURCE=mangimangi/git-cicd   # the packages' source, as their registries name it
 PACKAGES=(git-vendored git-semver git-cicd git-docs)
 MARKER=installed_tools
 
@@ -57,8 +56,11 @@ case "$SCRATCH/" in "$TOP"/*)
     die "the temporary directory $SCRATCH is inside the checkout; set TMPDIR to one outside it" ;;
 esac
 
-# The source: every branch and tag of the caller, and the commit under test as
-# the default branch.
+# The packages' source, as the registries at the commit under test name it.
+SOURCE="$(git -C "$TOP" show "$SHA:.vendored/manifests/git-vendored.registry" \
+    | "$PYTHON" -c 'import json, sys; print(json.load(sys.stdin)["repo"])')"
+# Git reaches it as this copy: every branch and tag of the caller, and the
+# commit under test as the default branch.
 git clone --quiet --bare --no-hardlinks "$TOP" "$SCRATCH/source"
 git -C "$SCRATCH/source" update-ref refs/heads/check-installed-tools "$SHA"
 git -C "$SCRATCH/source" symbolic-ref HEAD refs/heads/check-installed-tools

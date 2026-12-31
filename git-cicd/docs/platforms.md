@@ -89,7 +89,7 @@ adapter describes these limits itself (`limits`), and `git-cicd docs` prints the
 
 ## What the generated workflows depend on
 
-A runner's machine needs [Python and git](https://github.com/mangimangi/git-cicd#requirements). The rest is in the workflow templates:
+A runner's machine needs [Python and git](https://github.com/mangimangi/git-tools#requirements). The rest is in the workflow templates:
 
 | Dependency | Used for |
 |---|---|
