@@ -15,7 +15,13 @@
     },
     "config": {"$ref": "#/$defs/config"},
     "registry": {"$ref": "#/$defs/registry"},
-    "generates": {"$ref": "#/$defs/generates"}
+    "generates": {"$ref": "#/$defs/generates"},
+    "moved_to": {
+      "description": "The address the vendor is updated from, from this version on, when it has moved: `owner/repo` or a git URL, as it is typed for an install, without a package. An install that finds this version there records it as the registry's `repo`; one that does not is refused. Without the field a vendor stays where it was installed from.",
+      "type": "string",
+      "minLength": 1,
+      "examples": ["new-owner/my-tool", "https://git.example/team/my-tool.git"]
+    }
   },
   "$defs": {
     "file": {

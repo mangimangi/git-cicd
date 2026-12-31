@@ -1150,7 +1150,8 @@ def override_ref(overrides, name, url, package=None):
 
 
 def resolve_override_ref(url, ref, token):
-    """The commit `ref` names in `url`: (sha, None) or (None, why).
+    """The commit `ref` names in `url`: (sha, None) or (None, why). For an
+    override, and for a vendor's version at the address it has moved to.
 
     A 40-character lowercase hex ref is a commit: it is fetched
     (_fetch_commit, into a temporary directory) to confirm the source has
@@ -1965,6 +1966,9 @@ def read_install_json(checkout, package, vendor):
         shipped["registry"].pop("protected", None)
     schema = install_schema()
     errors = common.schema_findings(shipped, schema, INSTALL_JSON, hide)
+    if not errors and "moved_to" in shipped:
+        why = moved_to_problem(shipped["moved_to"])
+        errors += [f"{path}: moved_to: {why}"] if why else []
     directories = workflows_dirs()
     if "{workflows}" in json.dumps(shipped) and not directories:
         errors.append(f"{path}: {{workflows}} is the directory a runner keeps "
@@ -1977,6 +1981,16 @@ def read_install_json(checkout, package, vendor):
     shipped["registry"] = {key: given.get(key, spec["default"])
                            for key, spec in fields.items()}
     return _named(shipped, vendor, directories or [""]), []
+
+
+def moved_to_problem(address):
+    """Why a vendor cannot say that it has moved to `address`, or None."""
+    why = validate_target(address)
+    if why or not _is_repo_spec(address):
+        return why or f"{address!r} is neither owner/repo nor a git URL"
+    package = parse_address(address)[1]
+    return package and (f"{address!r} names the package {package}; a package "
+                        "keeps its name, so give the repository alone")
 
 
 def _is_plain_path(path):
@@ -2341,6 +2355,24 @@ def no_longer_shipped(vendor_name, shipped):
             and (os.path.isfile(path) or os.path.islink(path))]
 
 
+def address_from_now_on(vendor_name, registry, shipped, resolved):
+    """The `repo` an install records: the registry's, or the `moved_to` of the
+    version being installed. That version must be there too, or the vendor is
+    refused: the next update could not read it from its registry."""
+    repo = registry["repo"]
+    moved_to = shipped.get("moved_to", repo)
+    if moved_to != repo:
+        found, why = resolve_override_ref(
+            vendor_git_url(moved_to), resolved.tag,
+            get_auth_token({**registry, "repo": moved_to}))
+        if not found:
+            refuse(f"{vendor_name} was not installed: it says that it has "
+                   f"moved from {repo} to {moved_to}, and {resolved.tag} "
+                   f"cannot be found there: {why}. The repository is as it "
+                   "was.")
+    return moved_to
+
+
 def install_from(checkout, vendor_name, registry, resolved, token,
                  failed=None):
     """Install a fetched vendor: its files, config, registry, what is recorded
@@ -2358,6 +2390,7 @@ def install_from(checkout, vendor_name, registry, resolved, token,
     """
     repo, package = registry["repo"], registry.get("package")
     shipped, files = read_vendor(checkout, repo, package, vendor_name, token)
+    address = address_from_now_on(vendor_name, registry, shipped, resolved)
     changes, mode = dict(files), file_mode(False)
 
     config = f"{CONFIGS_DIR}/{vendor_name}.json"
@@ -2369,8 +2402,9 @@ def install_from(checkout, vendor_name, registry, resolved, token,
     # An install up to 0.19 made it: goes when no repository updates from
     # there (pearls, madreperla and medici have 0.12.2). tidy_manifest's too.
     changes[manifest_path(vendor_name, "schema")] = None
-    in_force = {key: registry[key] for key in ("repo", "package")
-                if registry.get(key)}
+    in_force = {"repo": address}
+    if package:
+        in_force["package"] = package
     in_force.update(shipped["registry"], generates=shipped.get("generates"))
     in_force.update((key, registry[key]) for key in sorted(REPO_OWNED_FIELDS)
                     if key in registry)
@@ -2413,6 +2447,8 @@ def install_from(checkout, vendor_name, registry, resolved, token,
                             if isinstance(e, CommandFailed) else ""))
     if why:
         failed.append(why)
+    if address != repo:
+        print(hide(f"{vendor_name} has moved from {repo} to {address}"))
     if new_config:
         print(f"Created {config}")
     if gone:
@@ -2468,11 +2504,12 @@ def tidy_manifest(vendor_name):
 # The two paths: a vendor added, and a registered one updated.
 
 def _result(vendor_name, old_version, resolved, changed,
-            install_branch=None):
+            install_branch=None, moved=None):
     """One vendor's result; `overridden` marks an install at an override.
 
     `install_branch` is the registry's install_branch as it was before an
-    update (see install_branch_for).
+    update (see install_branch_for). `moved` is the vendor's repo before and
+    after the install; it is in the result when they differ.
     """
     result = {
         "vendor": vendor_name,
@@ -2482,6 +2519,8 @@ def _result(vendor_name, old_version, resolved, changed,
     }
     if install_branch:
         result["install_branch"] = install_branch
+    if moved and moved[0] != moved[1]:
+        result["moved"] = moved
     if resolved.override:
         result["overridden"] = True
     return result
@@ -2517,7 +2556,8 @@ def install_new_vendor(repo, version, token, name=None, private=False,
     print(f"  version: {recorded_version(resolved)}")
     print(f"  manifest: {len(read_manifest(name))} files")
     print_rules(in_force)
-    return _result(name, "none", resolved, True)
+    return _result(name, "none", resolved, True,
+                   moved=(repo, in_force["repo"]))
 
 
 def shown_tag(resolved):
@@ -2609,7 +2649,8 @@ def install_existing_vendor(vendor_name, vendor_config, requested_version,
                                 token, failed)
     print_rules(in_force)
     return _result(vendor_name, current_version or "none", resolved, True,
-                   vendor_config.get("install_branch"))
+                   vendor_config.get("install_branch"),
+                   (repo, in_force["repo"]))
 
 
 # ── Generated again ───────────────────────────────────────────────────────
@@ -2748,7 +2789,8 @@ def get_pr_metadata(results, skipped=None, regen_failure=None, base=None):
     `skipped` (one line per vendor an `all` run did not install, with why)
     is listed at the end of the body. Auto-merge is not requested after a
     `regen_failure`, nor by a run started from the install branch, `base`: it
-    opens no pull request.
+    opens no pull request. Nor for a vendor that moved: where a repository's
+    updates come from is for a person to see.
     """
     meta = _pr_metadata(results, regen_failure, base)
     if meta is not None and skipped:
@@ -2787,13 +2829,16 @@ def _pr_metadata(results, regen_failure, base):
     r = changed[0]
     branch = (f"{install_branch_for(r, vendors)}-v{r['new_version']}"
               if len(results) == 1 else MULTI_VENDOR_INSTALL_BRANCH)
-    why_not = None
+    why_not = []
     if regen_failure:
-        why_not = "files that vendors generate could not be written again"
+        why_not.append("files that vendors generate could not be written again")
     elif branch == base:
-        why_not = "the last run was started on this branch"
+        why_not.append("the last run was started on this branch")
+    why_not += ["{} has moved from `{}` to `{}`".format(r["vendor"], *r["moved"])
+                for r in changed if "moved" in r]
     automerge, automerge_line = (
-        (False, f"**Auto-merge:** not requested: {why_not}.") if why_not
+        (False, f"**Auto-merge:** not requested: {'; '.join(why_not)}.")
+        if why_not
         else _automerge_decision(changed, vendors))
 
     if len(results) == 1:

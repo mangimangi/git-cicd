@@ -31,4 +31,5 @@ protected is not among them: it is [the files the vendor's manifest lists](prote
 values.
 
 The vendor's fields are the `registry` and the `generates` of its `install.json` ([Writing a
-vendor](writing-a-vendor.md)), but for `repo` and `package`, which are what the vendor was installed from.
+vendor](writing-a-vendor.md)), but for `repo` and `package`, which are what the vendor was installed from. A vendor that
+[has moved](writing-a-vendor.md#when-the-vendor-moves) changes `repo`.

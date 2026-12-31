@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.25.0] - 2026-12-31
+
+### Added
+- **`moved_to` in an `install.json`**: the address a vendor that has moved is updated from, from that version on. An install or update that finds the version there records the address as the registry's `repo` and says so; one that does not find it refuses the vendor and changes nothing. With `--pr` the description names the move, and auto-merge is never requested for it ([When the vendor moves](docs/writing-a-vendor.md#when-the-vendor-moves)). Without the field nothing changes (gcd-1a84)
+
+### For vendors
+- **Consumers need git-vendored 0.25.0 before a vendor's `install.json` carries `moved_to`.** 0.16.0 to 0.24.0 refuse the vendor, and older ones ignore the field and keep the old address. An update of `all` takes git-vendored first, so it needs no step of its own; an update of the one vendor by its name does (gcd-1a84)
+
 ## [0.24.0] - 2026-12-28
 
 ### Changed

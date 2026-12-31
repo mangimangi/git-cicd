@@ -47,7 +47,7 @@ write. No program of the vendor is run. Each line of its output is one check:
 | Repo exists | git can read the repository |
 | Version resolvable | it has a version tag, or one for the version named |
 | `install.json` exists | at that tag, at the root or in the package's directory |
-| `install.json` matches its schema | [`install.schema`](../templates/install.schema) allows all of it |
+| `install.json` matches its schema | [`install.schema`](../templates/install.schema) allows all of it, and `moved_to` is an address without a package |
 | Every `from` exists | each is a file or a directory with files, not reached through a symlink |
 | Every `to` is permitted | the vendor may write there, and no two entries write one file |
 | Its config is valid | `template` and `schema` are JSON objects, `schema` a JSON Schema |
@@ -66,6 +66,21 @@ of your repository changed an installed file ([Protection](protection.md)).
 Each is a **package**, addressed `owner/repo:<name>`. It has `<name>/install.json`, whose `from` paths start in
 `<name>/`, and its own versions, the tags `<name>/vX.Y.Z`. A `from` that starts with `../` takes a file the packages
 share: each installs a copy of its own, from the version installed, and none reads another's.
+
+## When the vendor moves
+
+A repository updates a vendor from the address it was installed from. When yours is renamed, transferred or moved to
+another host, release a version whose `install.json` has `moved_to`, the new address
+([`install.schema`](../templates/install.schema)):
+
+1. Move the repository, with its tags. The version that carries `moved_to` must be at both addresses under the same tag:
+   consumers find it at the old one, and an install refuses it when it is not at the new one.
+2. Keep the field in every release while consumers still update from the old address.
+3. Drop it afterwards. A registry keeps the address it last recorded. A mirror or fork that ships the field sends its
+   consumers to the address in it.
+
+An update that moves a vendor [waits for a person](updating.md#auto-merge). Consumers need git-vendored 0.25.0
+first: most older versions refuse an `install.json` with `moved_to`.
 
 ## The config's schema
 
