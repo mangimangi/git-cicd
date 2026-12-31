@@ -349,6 +349,13 @@ def test_without_install_json_one_plain_message(vendor_repo, adopter,
                   registry={"allowed": ["**"]}), "under .git/ a vendor has"),
     (install_json(("tool.sh", f"{PKG}/x"), ("tool.sh", f"{PKG}/x")),
      f"to: {PKG}/x: two entries write it"),
+    (install_json(moved_to="tool"),
+     "install.json: moved_to: 'tool' is neither owner/repo nor a git URL"),
+    (install_json(moved_to="a/b/c"), "moved_to: owner/repo must contain"),
+    (install_json(moved_to="new/suite:tool"),
+     "moved_to: 'new/suite:tool' names the package tool"),
+    (install_json(moved_to="https://git.example/new/suite.git:tool"),
+     "names the package tool"),
     (install_json(config={"template": "tool.sh"}), "config: template tool.sh"),
     (install_json(config={"schema": "gone"}), "config: schema gone: no such"),
     (install_json(config={"schema": "old.schema"}),
@@ -734,6 +741,89 @@ def test_workflows_without_a_runner_is_refused(vendor_repo, adopter,
     release(repo, "1.1.0", install_json())
     main(monkeypatch, repo.url)
     assert inst.read_manifest_version("tool") == "1.1.0"
+
+
+# ── A vendor that has moved ───────────────────────────────────────────────
+
+@pytest.fixture
+def moves(vendor_repo, adopter, monkeypatch, capsys):
+    """tool, installed at 1.0.0 from `old`, whose 1.1.0 has moved to `new`;
+    `new` has no tag yet."""
+    old, new = vendor_repo("tool"), vendor_repo("elsewhere")
+    release(old, "1.0.0", install_json())
+    main(monkeypatch, old.url)
+    release(old, "1.1.0", install_json(moved_to=new.url))
+    new.commit("not released")
+    capsys.readouterr()
+    return old, new
+
+
+def test_an_update_follows_a_vendor_that_moved(moves, monkeypatch, capsys):
+    old, new = moves
+    said = f"tool has moved from {old.url} to {new.url}\n"
+    new.tag("v1.1.0")
+    registry = {**inst.read_registry("tool"), "automerge": True}
+    inst.write_registry("tool", registry)
+    main(monkeypatch, "tool")
+    assert capsys.readouterr().out.count(said) == 1
+    assert inst.read_registry("tool") == {**registry, "repo": new.url}
+
+    # From there on it is read at the new address, which says nothing new, and
+    # stays there when the field is dropped.
+    for version, fields in (("1.2.0", {"moved_to": new.url}), ("1.3.0", {})):
+        release(new, version, install_json(**fields))
+        main(monkeypatch, "tool")
+        assert "moved" not in capsys.readouterr().out
+        assert inst.read_manifest_version("tool") == version
+        assert inst.read_registry("tool")["repo"] == new.url
+
+
+def test_a_vendor_added_from_its_old_address(moves, adopter, monkeypatch,
+                                             capsys):
+    old, new = moves
+    args = (old.url, "--name", "again")
+    inst.write_registry("tool", {**inst.read_registry("tool"),
+                                 "repo": "o/other"})
+    refused(monkeypatch, capsys, adopter, *args)
+    new.tag("v1.1.0")
+    main(monkeypatch, *args)
+    out = capsys.readouterr().out
+    assert f"again has moved from {old.url} to {new.url}\n" in out
+    assert f"  repo: {new.url}\n" in out
+    assert inst.read_registry("again")["repo"] == new.url
+
+
+@pytest.mark.parametrize("args", [("tool",), ("all",)])
+def test_a_version_that_is_not_at_the_new_address(moves, adopter, monkeypatch,
+                                                  capsys, args):
+    old, new = moves
+    out = refused(monkeypatch, capsys, adopter, *args)
+    assert (f"error: tool was not installed: it says that it has moved from "
+            f"{old.url} to {new.url}, and v1.1.0 cannot be found there: "
+            ) in out
+    assert "The repository is as it was." in out
+
+
+def test_a_new_address_that_cannot_be_read(moves, adopter, monkeypatch,
+                                           capsys):
+    old, new = moves
+    new.path.rename(new.path.with_name("gone"))
+    assert "cannot be found there: cannot list the refs of" in refused(
+        monkeypatch, capsys, adopter, "tool")
+
+
+def test_a_package_that_moved_keeps_its_name(vendor_repo, adopter,
+                                             monkeypatch):
+    old, new = vendor_repo("suite"), vendor_repo("renamed")
+    old.write("a/install.json", install_json(moved_to=new.url))
+    old.write("a/tool.sh", "echo a\n")
+    new.commit("a")
+    old.commit("a")
+    for repo in (old, new):
+        repo.tag("a/v1.0.0")
+    main(monkeypatch, f"{old.url}:a")
+    registry = inst.read_registry("a")
+    assert (registry["repo"], registry["package"]) == (new.url, "a")
 
 
 # ── The schema and the installer agree ────────────────────────────────────

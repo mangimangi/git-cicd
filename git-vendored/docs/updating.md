@@ -37,9 +37,11 @@ With `--pr` the result is committed on a branch and proposed as a pull request. 
 
 <a id="auto-merge"></a>**Auto-merge** (squash, once the checks pass) is requested when every vendor the pull request
 changes has `"automerge": true` in [its registry](registry.md). One that has not is enough to leave it to a person. The
-description says which. It is asked of the host, which merges once the required checks of the branch the pull request goes
-into have passed, so that branch needs a required check. Without one, or where the host does not allow auto-merge, the
-host refuses the request and the pull request stays open.
+description says which. An update that changes where a vendor is updated from ([it
+moved](writing-a-vendor.md#when-the-vendor-moves)) is always left to a person. Auto-merge is asked of the host, which
+merges once the required checks of the branch the pull request goes into have passed, so that branch needs a required
+check. Without one, or where the host does not allow auto-merge, the host refuses the request and the pull request stays
+open.
 
 `GIT_VENDORED_HANDOVER` is not one to set: git-vendored sets it for the version that does the rest of the run.
 
