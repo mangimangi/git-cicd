@@ -172,17 +172,15 @@ def test_no_bats_test_reads_the_installed_tools():
 # ── The step ────────────────────────────────────────────────────────────────
 
 # A stand-in for .vendored/install: installs the source's tool, fetched with
-# git from the address the registries name, at the commit the override names,
-# which has to be at the address the packages have moved to as well.
+# git from the address the registries name, at the commit the override names.
 INSTALLER = """\
 import os, subprocess, sys
 from pathlib import Path
 assert sys.argv[1:] in (["all"], ["mangimangi/git-tools:git-docs"])
 assert not [k for k in os.environ if k.startswith(("CICD_", "GITHUB_"))]
 source, sha = os.environ["VENDORED_OVERRIDES"].split("=")
-moved = os.environ.get("MOVED_TO", source)
-for address in (source, source + ".git", moved, moved + ".git"):
-    subprocess.run(["git", "fetch", "-q", f"https://github.com/{address}",
+for end in ("", ".git"):
+    subprocess.run(["git", "fetch", "-q", f"https://github.com/{source}{end}",
                     sha], check=True)
 Path(".vendored/tool").write_bytes(subprocess.run(
     ["git", "show", "FETCH_HEAD:tool"], check=True, capture_output=True).stdout)
@@ -212,7 +210,6 @@ def step(project, tmp_path, tmpdir_env):
     for name in ("git-vendored", "git-semver", "git-cicd"):  # not git-docs
         write(project / f".vendored/manifests/{name}.registry",
               '{"repo": "mangimangi/git-tools"}\n')
-    write(project / "git-vendored/install.json", "{}\n")
     write(project / "suite/tests/test_tool.py", USES_TOOL)
     write(project / "git-cicd/pyproject.toml",
           "[project]\nrequires-python = \">=3.11\"\n")
@@ -244,13 +241,6 @@ def test_the_step_runs_the_marked_tests_only(step, project):
     assert result.returncode == 0, result.said
     assert "1 passed" in result.said
     assert git(project, "rev-parse", "HEAD") in result.said
-
-
-def test_the_commit_under_test_is_at_the_address_it_moved_to(step, project):
-    write(project / "git-vendored/install.json",
-          '{"moved_to": "elsewhere/git-tools"}\n')
-    result = step(MOVED_TO="elsewhere/git-tools")
-    assert result.returncode == 0, result.said
 
 
 def test_the_step_fails_a_test_the_commit_under_test_breaks(step, project):

@@ -2,6 +2,11 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.21.3] - 2026-12-31
+
+### Changed
+- **The package no longer says that it moved**: `moved_to` is gone from its `install.json`. A registry keeps the address it has, and the next update is an ordinary one that merges as the registry's `automerge` says. A consumer that has not updated since before git-vendored 0.25.1 still follows the host's redirect from the old name (gcd-3124)
+
 ## [0.21.2] - 2026-12-31
 
 ### Changed
