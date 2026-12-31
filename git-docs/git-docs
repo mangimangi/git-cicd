@@ -720,10 +720,9 @@ def _e(text):
 
 
 def _title(title):
-    """The site's title: a hyphen that ends a word (`git- tools`) is drawn
-    as a heavy bar, its character kept in the text."""
-    return re.sub(r"(?<=\w)-(?=\s|$)", "<span class=\"dash\">-</span>",
-                  _e(title))
+    """The site's title: every hyphen is drawn as a heavy bar, its character
+    kept in the text."""
+    return _e(title).replace("-", "<span class=\"dash\">-</span>")
 
 
 def _head(crumbs, title, summary="", facts=()):

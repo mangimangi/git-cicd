@@ -27,6 +27,7 @@ def project(repo, tmp_path):
     source = tmp_path / "source"
     shutil.copytree(ROOT, source / "git-docs", ignore=shutil.ignore_patterns(
         "tests", "__pycache__", ".coverage*"))
+    adapter_cases.forget_the_move(source / "git-docs")
     adapter_cases.copy_shared(source / "shared")
     git(source, "init", "-q", "-b", "main")
     git(source, "add", "-A")

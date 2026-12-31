@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.25.1] - 2026-12-31
+
+### Changed
+- **The package has moved to `mangimangi/git-tools`** (`moved_to` in its `install.json`) and is updated from there from now on. The update that records the new address does not merge itself: a person merges it. It takes git-vendored 0.25.0 or later to read the field; an update of `all`, or of git-vendored, hands over to this version by itself, so there is no step before it (gcd-fc70)
+
 ## [0.25.0] - 2026-12-31
 
 ### Added

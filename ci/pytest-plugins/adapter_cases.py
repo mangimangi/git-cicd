@@ -150,3 +150,13 @@ def copy_shared(dest, *kinds):
     for kind in kinds or ("hosts", "runners"):
         shutil.copytree(SHARED / kind, dest / kind, dirs_exist_ok=True,
                         ignore=shutil.ignore_patterns("__pycache__"))
+
+
+def forget_the_move(package):
+    """Take `moved_to` out of the install.json of a package copied to
+    `package`: the source a test makes is at a scratch address, and an install
+    would look for its version at the real one."""
+    path = package / "install.json"
+    shipped = json.loads(path.read_text())
+    shipped.pop("moved_to", None)
+    path.write_text(json.dumps(shipped, indent=2) + "\n")

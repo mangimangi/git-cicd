@@ -1,5 +1,5 @@
 {
-  "repository": "git-cicd",
+  "repository": "git-tools",
   "runner_jobs": "per-job",
   "jobs": {
     "test-git-cicd": {

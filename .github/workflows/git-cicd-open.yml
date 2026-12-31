@@ -104,7 +104,7 @@ jobs:
         run: python3 .vendored/pkg/git-cicd/git-cicd post-status --trigger=open --head="$HEAD_SHA" --verdict="$RUNNER_TEMP/git-cicd/verdict.txt"
 
   run-test-git-cicd:
-    name: "Test git-cicd / git-cicd:test-git-cicd"
+    name: "Test git-cicd / git-tools:test-git-cicd"
     needs: decide
     if: contains(needs.decide.outputs.own, '"test-git-cicd"')
     runs-on: ubuntu-latest
@@ -142,7 +142,7 @@ jobs:
           if-no-files-found: ignore
 
   run-test-git-vendored:
-    name: "Test git-vendored / git-cicd:test-git-vendored"
+    name: "Test git-vendored / git-tools:test-git-vendored"
     needs: decide
     if: contains(needs.decide.outputs.own, '"test-git-vendored"')
     runs-on: ubuntu-latest
@@ -180,7 +180,7 @@ jobs:
           if-no-files-found: ignore
 
   run-test-git-semver:
-    name: "Test git-semver / git-cicd:test-git-semver"
+    name: "Test git-semver / git-tools:test-git-semver"
     needs: decide
     if: contains(needs.decide.outputs.own, '"test-git-semver"')
     runs-on: ubuntu-latest
@@ -218,7 +218,7 @@ jobs:
           if-no-files-found: ignore
 
   run-test-git-docs:
-    name: "Test git-docs / git-cicd:test-git-docs"
+    name: "Test git-docs / git-tools:test-git-docs"
     needs: decide
     if: contains(needs.decide.outputs.own, '"test-git-docs"')
     runs-on: ubuntu-latest
@@ -256,7 +256,7 @@ jobs:
           if-no-files-found: ignore
 
   run-test-ci:
-    name: "Test CI Scripts / git-cicd:test-ci"
+    name: "Test CI Scripts / git-tools:test-ci"
     needs: decide
     if: contains(needs.decide.outputs.own, '"test-ci"')
     runs-on: ubuntu-latest
@@ -294,7 +294,7 @@ jobs:
           if-no-files-found: ignore
 
   run-check-vendored:
-    name: "Check Vendored / git-cicd:check-vendored"
+    name: "Check Vendored / git-tools:check-vendored"
     needs: decide
     if: contains(needs.decide.outputs.own, '"check-vendored"')
     runs-on: ubuntu-latest
@@ -332,7 +332,7 @@ jobs:
           if-no-files-found: ignore
 
   run-check-install:
-    name: "Check Install / git-cicd:check-install"
+    name: "Check Install / git-tools:check-install"
     needs: decide
     if: contains(needs.decide.outputs.own, '"check-install"')
     runs-on: ubuntu-latest
@@ -371,7 +371,7 @@ jobs:
           if-no-files-found: ignore
 
   run-check-upgrade:
-    name: "Check Upgrade / git-cicd:check-upgrade"
+    name: "Check Upgrade / git-tools:check-upgrade"
     needs: decide
     if: contains(needs.decide.outputs.own, '"check-upgrade"')
     runs-on: ubuntu-latest

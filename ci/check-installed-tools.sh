@@ -59,6 +59,10 @@ esac
 # The packages' source, as the registries at the commit under test name it.
 SOURCE="$(git -C "$TOP" show "$SHA:.vendored/manifests/git-vendored.registry" \
     | "$PYTHON" -c 'import json, sys; print(json.load(sys.stdin)["repo"])')"
+# The address the commit under test says the packages have moved to, if any:
+# its install looks for the commit there too.
+MOVED_TO="$(git -C "$TOP" show "$SHA:git-vendored/install.json" \
+    | "$PYTHON" -c 'import json, sys; print(json.load(sys.stdin).get("moved_to", sys.argv[1]))' "$SOURCE")"
 # Git reaches it as this copy: every branch and tag of the caller, and the
 # commit under test as the default branch.
 git clone --quiet --bare --no-hardlinks "$TOP" "$SCRATCH/source"
@@ -71,6 +75,8 @@ cat > "$SCRATCH/gitconfig" <<CONFIG
 [url "file://$SCRATCH/source"]
 	insteadOf = https://github.com/$SOURCE
 	insteadOf = https://github.com/$SOURCE.git
+	insteadOf = https://github.com/$MOVED_TO
+	insteadOf = https://github.com/$MOVED_TO.git
 CONFIG
 export GIT_CONFIG_GLOBAL="$SCRATCH/gitconfig" GIT_CONFIG_NOSYSTEM=1
 export GIT_TERMINAL_PROMPT=0 GIT_ALLOW_PROTOCOL=file PYTHONDONTWRITEBYTECODE=1

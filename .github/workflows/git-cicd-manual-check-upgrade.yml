@@ -13,7 +13,7 @@
 # a job. git-cicd's docs/workflows.md says the rest: events, permissions,
 # queue and runner jobs.
 
-name: "Check Upgrade / git-cicd:check-upgrade"
+name: "Check Upgrade / git-tools:check-upgrade"
 
 on:
   workflow_dispatch:
@@ -111,7 +111,7 @@ jobs:
         run: python3 .vendored/pkg/git-cicd/git-cicd post-status --trigger=manual --head="$HEAD_SHA" --verdict="$RUNNER_TEMP/git-cicd/verdict.txt"
 
   run-check-upgrade:
-    name: "Check Upgrade / git-cicd:check-upgrade"
+    name: "Check Upgrade / git-tools:check-upgrade"
     needs: decide
     if: contains(needs.decide.outputs.own, '"check-upgrade"')
     runs-on: ubuntu-latest
