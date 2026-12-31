@@ -1,5 +1,5 @@
 {
-  "repo": "mangimangi/git-cicd",
+  "repo": "mangimangi/git-tools",
   "package": "git-semver",
   "install_branch": "chore/install-git-semver",
   "allowed": [
