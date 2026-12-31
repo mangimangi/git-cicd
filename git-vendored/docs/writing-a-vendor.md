@@ -17,7 +17,7 @@ At the root of the repository:
 ```
 
 git-vendored copies the files, makes the config when the repository has none, and records what it installed. [`install.schema`](../templates/install.schema) is the reference of every
-field, also as a page of the [documentation site](https://github.com/mangimangi/git-cicd#documentation).
+field, also as a page of the [documentation site](https://github.com/mangimangi/git-tools#documentation).
 
 - **A file that must be elsewhere**, such as a workflow, needs a pattern in `registry.allowed` that matches it
   ([what `allowed` is for](protection.md#what-allowed-is-for)). Give it a name no repository has already: an install

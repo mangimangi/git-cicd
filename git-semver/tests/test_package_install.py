@@ -1,4 +1,4 @@
-"""git-semver installs as the package git-semver of mangimangi/git-cicd
+"""git-semver installs as the package git-semver of mangimangi/git-tools
 (gcd-86ca.4), from its install.json.
 
 The world is built here, with no network (rule 13):
@@ -7,9 +7,9 @@ The world is built here, with no network (rule 13):
   package under git-semver/ and its shared/common.py, committed and tagged git-semver/v0.6.0, then
   git-semver/v0.6.1 (VERSION raised), beside a root release of its own
   (another tag series);
-- git config that sends https://github.com/mangimangi/git-cicd to it
+- git config that sends https://github.com/mangimangi/git-tools to it
   (url.<file://...>.insteadOf, in a global config of the test's own), so
-  the address is the real one, mangimangi/git-cicd:git-semver;
+  the address is the real one, mangimangi/git-tools:git-semver;
 - an empty repository, into which this checkout's git-vendored installs.
 """
 
@@ -27,8 +27,8 @@ PACKAGE = "git-semver"
 ROOT = Path(__file__).resolve().parent.parent      # git-semver/
 REPO_ROOT = ROOT.parent                             # the repository
 INSTALL = REPO_ROOT / "git-vendored" / "templates" / "install"
-ADDRESS = "mangimangi/git-cicd:git-semver"
-GITHUB = "https://github.com/mangimangi/git-cicd.git"  # git-vendored's URL for it
+ADDRESS = "mangimangi/git-tools:git-semver"
+GITHUB = "https://github.com/mangimangi/git-tools.git"  # git-vendored's URL for it
 PKG = ".vendored/pkg/git-semver"
 CONFIG = ".vendored/configs/git-semver.json"
 FILES = {f"{PKG}/git-semver": "git-semver",
@@ -110,7 +110,7 @@ def test_install_update_and_nothing_to_do(world):
         assert os.access(world / rel, os.X_OK) is (source == "git-semver"), rel
     assert read(world, f"{manifests}.version") == "0.6.0\n"
     assert json.loads(read(world, f"{manifests}.registry")) == {
-        "repo": "mangimangi/git-cicd", "package": PACKAGE,
+        "repo": "mangimangi/git-tools", "package": PACKAGE,
         "install_branch": "chore/install-git-semver",
         "allowed": [CONFIG], "generates": None}
     assert read(world, CONFIG) == (ROOT / "templates/config.json").read_text()

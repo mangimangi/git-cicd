@@ -61,8 +61,7 @@ STAYS = {
     "ci/pytest-plugins/adapter_cases.py": "the words that the scan looks for",
     **dict.fromkeys((
         "ci/check-installed-tools.sh", "ci/check-upgrade",
-        "ci/clean-environment.sh",
-        "ci/check-upgrade.baselines.json", "ci/check-vendored.sh",
+        "ci/clean-environment.sh", "ci/check-vendored.sh",
         "ci/test.sh", "git-vendored/ci/check-install.sh"), OURS),
 }
 

@@ -12,7 +12,7 @@
 ```
 
 **The reference is the schema, [config.schema](../templates/config.schema)**: each key with its type, default and
-meaning. The [documentation site](https://github.com/mangimangi/git-cicd#documentation) shows it as tables, on
+meaning. The [documentation site](https://github.com/mangimangi/git-tools#documentation) shows it as tables, on
 git-semver's page. A key the schema does not have is refused.
 
 Every command works from any directory of the repository. It reads the config at the root, and the paths in the config

@@ -5,7 +5,7 @@ the result out as a static site. It knows no tool's format: **whoever owns a for
 Markdown**. It looks for nothing: what is on the site is what `.vendored/configs/git-docs.json` says, package by package.
 
 **The reference of the config is the schema, [config.schema](../templates/config.schema)**: each field with its type,
-default and meaning. The [documentation site](https://github.com/mangimangi/git-cicd#documentation) shows it as tables, on
+default and meaning. The [documentation site](https://github.com/mangimangi/git-tools#documentation) shows it as tables, on
 git-docs's page.
 
 ## A worked config

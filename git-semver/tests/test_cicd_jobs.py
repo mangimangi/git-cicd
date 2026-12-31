@@ -1,5 +1,5 @@
 """The update-vendored and remove-vendored jobs of the repository holding
-this package (mangimangi/git-cicd, whose root is the package's parent).
+this package (mangimangi/git-tools, whose root is the package's parent).
 
 Both are taken from git-vendored's jobs.json with an include line in
 .vendored/configs/git-cicd.json (git-vendored tests the shipped scripts);

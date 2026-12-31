@@ -208,7 +208,7 @@ class TestVersionTags:
 
     def test_schema_listed_in_files(self):
         # The package's component in the config of the repository holding
-        # it (mangimangi/git-cicd, the package's parent directory).
+        # it (mangimangi/git-tools, the package's parent directory).
         config = json.loads(
             (ROOT.parent / ".vendored/configs/git-semver.json").read_text())
         assert any(fnmatch.fnmatchcase("git-semver/templates/labels.schema",

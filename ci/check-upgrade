@@ -89,9 +89,9 @@ LATEST = "latest"
 PREVIOUS = "previous"
 NONE = "none"
 REQUESTS = (LATEST, PREVIOUS, NONE)
-# A tool's key, beside its source, naming the package it is released as: its
-# versions are the tags <package>/vX.Y.Z of the source, its labels the keys
-# <package>/vX.Y.Z, and it is installed as <source>:<package>.
+# A tool's key naming the package it is released as: its versions are the tags
+# <package>/vX.Y.Z of the source, its labels the keys <package>/vX.Y.Z, and it
+# is installed as <source>:<package>.
 PACKAGE = "package"
 
 # A publisher's labels: release-labels.json at the root of its default
@@ -233,7 +233,7 @@ scratch repository:
      is still missing; commit
 
 The caller, the current directory, must be a checkout of the packages'
-source.
+source: the source is what its origin names.
 
 Steps 3 and 4 fetch the commit under test from the source, so without
 --local they pass only once it is pushed. With --local (or
@@ -257,7 +257,7 @@ all changing nothing, and a clean git status.
 
 Exit codes: 0 every baseline passed; 1 a baseline failed or could not be
 checked (every baseline still runs); 2 a usage or baselines-file error, or
-a caller that is not a checkout of the packages' source.
+a caller with no origin.
 """
 
 
@@ -316,13 +316,12 @@ def default_baselines_path():
 
 
 def load_baselines(path):
-    """Read a baselines file: ({tool: source}, {baseline: {tool: version}},
-    {tool: package}).
+    """Read a baselines file: ({baseline: {tool: version}}, {tool: package}).
 
     A version is 'latest' (the newest release), 'previous' (the release
     before the newest), both resolved at run time, or 'none' (not installed;
-    never git-vendored). Every baseline names all of TOOLS, and every tool it names has a
-    source and the package it is released as.
+    never git-vendored). Every baseline names all of TOOLS, and every tool it
+    names has the package it is released as.
     """
     try:
         data = json.loads(Path(path).read_text())
@@ -335,21 +334,17 @@ def load_baselines(path):
         raise UsageError(f"baselines file {path}: expected an object with "
                          "'tools' and 'baselines' objects")
     errors = []
-    sources = {}
     packages = {}
     for tool, entry in data["tools"].items():
         if tool not in TOOLS:
             errors.append(f"tools: unknown tool {tool!r} "
                           f"(known: {', '.join(TOOLS)})")
-        elif not isinstance(entry, dict) or not isinstance(
-                entry.get("source"), str) or not entry["source"].strip():
-            errors.append(f"tools: {tool}: expected {{\"source\": <git URL>, "
-                          "\"package\": <name>}")
+        elif not isinstance(entry, dict):
+            errors.append(f"tools: {tool}: expected {{\"package\": <name>}}")
         elif not common.is_name(entry.get(PACKAGE)):
             errors.append(f"tools: {tool}: {PACKAGE}: expected a package name "
                           "(one path segment: letters, digits, . _ -)")
         else:
-            sources[tool] = entry["source"].strip()
             packages[tool] = entry[PACKAGE]
     baselines = {}
     if not data["baselines"]:
@@ -364,8 +359,8 @@ def load_baselines(path):
         for tool, version in versions.items():
             if tool not in TOOLS:
                 errors.append(f"baselines: {name}: unknown tool {tool!r}")
-            elif tool not in sources:
-                errors.append(f"baselines: {name}: {tool} has no source "
+            elif tool not in packages:
+                errors.append(f"baselines: {name}: {tool} has no package "
                               "under tools")
             elif version not in REQUESTS:
                 errors.append(f"baselines: {name}: {tool}: version "
@@ -377,7 +372,7 @@ def load_baselines(path):
         baselines[name] = dict(versions)
     if errors:
         raise UsageError(f"baselines file {path}:\n  " + "\n  ".join(errors))
-    return sources, baselines, packages
+    return baselines, packages
 
 
 def json_object(text):
@@ -390,43 +385,7 @@ def json_object(text):
     return value if isinstance(value, dict) else {}
 
 
-# ── Sources and the caller ──────────────────────────────────────────────────
-
-def normalize_url(url):
-    """A git URL reduced to host/path, for comparing two URLs of one
-    repository: no scheme, no credentials, no port, no trailing / or .git.
-    A local path or file:// URL is its real absolute path."""
-    def bare(path):
-        path = path.rstrip("/")
-        return path[:-len(".git")] if path.endswith(".git") else path
-
-    url = url.strip()
-    if "://" in url:
-        parts = urllib.parse.urlsplit(url)
-        if parts.scheme == "file":
-            return os.path.realpath(bare(urllib.parse.unquote(parts.path)))
-        host = (parts.hostname or "").lower()
-        path = parts.path
-    else:
-        scp = re.match(r"^(?:[^@/]+@)?([^:/]+):(.*)$", url)
-        if scp and not os.path.exists(url):
-            host, path = scp.group(1).lower(), scp.group(2)
-        else:
-            return os.path.realpath(bare(url))
-    return f"{host}/{bare(path.strip('/')).strip('/')}"
-
-
-def display_url(url):
-    """A URL as it may be printed: without the credentials it may carry."""
-    if "://" in url:
-        parts = urllib.parse.urlsplit(url)
-        if parts.username is not None or parts.password is not None:
-            netloc = parts.hostname or ""
-            if parts.port:
-                netloc += f":{parts.port}"
-            return urllib.parse.urlunsplit(parts._replace(netloc=netloc))
-    return url
-
+# ── The source and the caller ───────────────────────────────────────────────
 
 def install_target(source):
     """What .vendored/install is given for a source: owner/repo for a
@@ -463,21 +422,15 @@ def run_git(args, cwd, env=None):
     return result.returncode, result.stdout
 
 
-def caller_origin(caller, sources, env):
-    """The caller's origin, as it may be printed. UsageError when it is not
-    the source of the packages."""
+def caller_source(caller, env):
+    """The packages' source: the caller's origin, without the credentials it
+    may carry. UsageError when it has none."""
     code, out = run_git(["remote", "get-url", "origin"], caller, env)
-    origin = out.strip().splitlines()[0] if code == 0 and out.strip() else None
-    if origin is None or any(normalize_url(source) != normalize_url(origin)
-                             for source in sources.values()):
-        named = f"origin {display_url(origin)}" if origin else \
-            "no origin remote"
-        raise UsageError(f"the caller {caller} ({named}) is not a checkout of "
-                         "the packages' source ("
-                         + ", ".join(sorted(map(display_url,
-                                                set(sources.values()))))
-                         + "); run the check from the root of one")
-    return display_url(origin)
+    if code != 0:
+        raise UsageError(f"the caller {caller} has no origin remote; run the "
+                         "check from the root of a checkout of the packages' "
+                         "source")
+    return common.redact(out.strip(), ())
 
 
 def commit_under_test(caller, environ, env):
@@ -551,11 +504,11 @@ def tag_version(name, package=None):
 
 class Tags:
     """Each tool's version tags (git ls-remote), of its package's series
-    <package>/vX.Y.Z, and labels (its source's release-labels.json), each
+    <package>/vX.Y.Z, and labels (the source's release-labels.json), each
     read once per run."""
 
-    def __init__(self, sources, packages, env, cwd):
-        self.sources = sources
+    def __init__(self, source, packages, env, cwd):
+        self.source = source
         self.packages = packages
         self.env = env
         self.cwd = cwd
@@ -563,14 +516,14 @@ class Tags:
         self.labels_cache = {}
 
     def names(self, tool, step):
-        """Every tag of the tool's source; StepFailed (could not be checked)
+        """Every tag of the source; StepFailed (could not be checked)
         when it cannot be read."""
         if tool not in self.listed:
-            source = self.sources[tool]
-            command = ["git", "ls-remote", "--tags", source]
+            command = ["git", "ls-remote", "--tags", self.source]
             code, out = run_git(command[1:], self.cwd, self.env)
             if code != 0:
-                raise StepFailed(step, tool, f"{source} could not be read",
+                raise StepFailed(step, tool,
+                                 f"{self.source} could not be read",
                                  command, out, unchecked=True)
             self.listed[tool] = [
                 line.split("\t")[-1][len("refs/tags/"):]
@@ -592,17 +545,16 @@ class Tags:
         tags = self.of(tool, step)
         package = self.packages[tool]
         if not tags:
-            raise StepFailed(step, tool, f"{self.sources[tool]} has no "
+            raise StepFailed(step, tool, f"{self.source} has no "
                              f"version tag in the series {package}/vX.Y.Z",
-                             ["git", "ls-remote", "--tags",
-                              self.sources[tool]])
+                             ["git", "ls-remote", "--tags", self.source])
         labels = self.labels(tool, step)
         found = [version for version in sorted(tags, reverse=True)
                  if not ruling_labels(labels, tags[version])]
         if not found:
             raise StepFailed(step, tool, f"every release of {tool} "
                              f"({package}/…) is ruled out by a label in "
-                             f"{LABELS_FILE} of {self.sources[tool]}: an "
+                             f"{LABELS_FILE} of {self.source}: an "
                              "update installs nothing")
         return found
 
@@ -621,22 +573,21 @@ class Tags:
         return version, self.of(tool, step)[version]
 
     def labels(self, tool, step):
-        """{tag: [label, ...]} of the tool's source: its release-labels.json
+        """{tag: [label, ...]} of the source: its release-labels.json
         at the root of its default branch, fetched with git into a
         temporary repository. No such file (or no default branch) is no
         labels; a file or branch that cannot be read is StepFailed (could not
         be checked), naming the source."""
         if tool not in self.labels_cache:
-            source = self.sources[tool]
             work = tempfile.mkdtemp(prefix="labels-", dir=self.cwd)
             try:
-                self.labels_cache[tool] = self._read_labels(tool, source,
-                                                            work, step)
+                self.labels_cache[tool] = self._read_labels(tool, work, step)
             finally:
                 shutil.rmtree(work, ignore_errors=True)
         return self.labels_cache[tool]
 
-    def _read_labels(self, tool, source, work, step):
+    def _read_labels(self, tool, work, step):
+        source = self.source
         fetch = ["git", "fetch", "--quiet", "--depth", "1", source, "HEAD"]
         run_git(["init", "--quiet"], work, self.env)
         code, out = run_git(fetch[1:], work, self.env)
@@ -681,7 +632,7 @@ class Baseline:
         self.has = [tool for tool in TOOLS if tool in self.requests]
         self.ctx = ctx
         self.out = ctx.out
-        # Where a step's expected versions come from: the sources, or in
+        # Where a step's expected versions come from: the source, or in
         # "as released" the stand-in release source.
         self.tags = ctx.tags
         self.home = Path(tempfile.mkdtemp(prefix=f"{name}-", dir=ctx.scratch))
@@ -755,7 +706,7 @@ class Baseline:
 
     def target(self, tool):
         """What .vendored/install is given to add a tool."""
-        return (f"{install_target(self.ctx.sources[tool])}:"
+        return (f"{install_target(self.ctx.source)}:"
                 f"{self.ctx.packages[tool]}")
 
     def head(self):
@@ -815,7 +766,7 @@ class Baseline:
                  f"{PROG}: empty")
 
         version, tag = versions["git-vendored"]
-        source = self.ctx.sources["git-vendored"]
+        source = self.ctx.source
         package = self.ctx.packages["git-vendored"]
         checkout = self.home / "git-vendored-bootstrap"
         self.say(f"bootstrap git-vendored {format_version(version)} "
@@ -920,7 +871,7 @@ class Baseline:
         source = self.ctx.source
         self.say(f"the commit under test would release {named} ("
                  + "; ".join(release.components) + f"): a local copy of "
-                 f"{display_url(source)} at {self.ctx.sha} carries "
+                 f"{source} at {self.ctx.sha} carries "
                  + ("them" if len(release.tags) > 1 else "it")
                  + ", reached by git in place of the source; nothing is "
                  "tagged or pushed anywhere real")
@@ -1345,8 +1296,7 @@ class Release:
         for tag in self.tags:
             self.git(step, f"the tag {tag} could not be made", "tag", "-a",
                      "-m", f"{PROG}: the release {tag} would be", tag, sha)
-        self.reader = Tags(dict.fromkeys(TOOLS, self.url), ctx.packages, env,
-                           ctx.scratch)
+        self.reader = Tags(self.url, ctx.packages, env, ctx.scratch)
         return self
 
     def git(self, step, what, *args):
@@ -1365,7 +1315,7 @@ class Release:
         self.path.mkdir()
         self.git(step, "no local copy could be made", "init", "--quiet",
                  "--bare")
-        self.git(step, f"{display_url(source)} or the commit under test {sha} "
+        self.git(step, f"{source} or the commit under test {sha} "
                  "could not be fetched", "fetch", "--quiet", where,
                  "+refs/tags/*:refs/tags/*", sha)
         self.git(step, "the commit under test is not in the copy",
@@ -1394,7 +1344,7 @@ class LocalCopy:
         self.path.mkdir()
         for what, args in (
                 ("no local copy could be made", ["init", "--quiet", "--bare"]),
-                (f"the tags of {display_url(source)} could not be fetched",
+                (f"the tags of {source} could not be fetched",
                  ["fetch", "--quiet", source, "+refs/tags/*:refs/tags/*"]),
                 (f"the commit under test {sha} could not be fetched from the "
                  f"caller {ctx.caller}",
@@ -1414,9 +1364,9 @@ class LocalCopy:
 class Context:
     """What every baseline of one run shares."""
 
-    def __init__(self, sources, packages, environ, out, scratch, caller,
+    def __init__(self, source, packages, environ, out, scratch, caller,
                  sha, local=False):
-        self.sources = sources
+        self.source = source
         self.packages = packages
         self.environ = environ
         self.out = out
@@ -1428,13 +1378,9 @@ class Context:
         # (--local).
         self.local = local
         self.local_built = None  # the LocalCopy, or the StepFailed building it
-        self.tags = Tags(sources, packages, scratch_env(environ, scratch),
+        self.tags = Tags(source, packages, scratch_env(environ, scratch),
                          scratch)
         self.released = None  # the Release, or the StepFailed building it
-
-    @property
-    def source(self):
-        return self.sources[TOOLS[0]]
 
     def local_copy(self, step):
         """The local copy of the caller (--local), built at the first call;
@@ -1506,7 +1452,7 @@ def main(argv=None, environ=None):
 def run(args, environ, out):
     path = args.baselines or environ.get(BASELINES_ENV) or \
         str(default_baselines_path())
-    sources, baselines, packages = load_baselines(path)
+    baselines, packages = load_baselines(path)
     if args.baseline is not None:
         if args.baseline not in baselines:
             raise UsageError(f"unknown baseline {args.baseline!r} (known: "
@@ -1523,16 +1469,16 @@ def run(args, environ, out):
         local = args.local or environ.get(LOCAL_ENV, "").strip().lower() in (
             "1", "true", "yes")
         git_env = scratch_env(environ, scratch)
-        origin = caller_origin(caller, sources, git_env)
+        source = caller_source(caller, git_env)
         sha = commit_under_test(caller, environ, git_env)
-        ctx = Context(sources, packages, environ, out, scratch, caller, sha,
+        ctx = Context(source, packages, environ, out, scratch, caller, sha,
                       local)
         out.line(f"{PROG}: the caller is a checkout of {ALL} (origin "
-                 f"{origin}); the commit under test is {sha}")
+                 f"{source}); the commit under test is {sha}")
         if local:
             out.line(f"{PROG}: --local: steps 3 and 4 read the commit "
                      "under test from the local checkout (a bare copy of "
-                     f"it with the tags of {display_url(ctx.source)}, "
+                     f"it with the tags of {source}, "
                      "reached by git in place of the source); steps 1 "
                      "and 2 read the source")
         out.line(f"baselines: {', '.join(baselines)} (from {path})")

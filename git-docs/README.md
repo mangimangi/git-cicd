@@ -9,18 +9,18 @@ git-docs renders them, runs the commands, and lays it all out as one static site
 - **`git-docs publish`** builds it and pushes it to a branch, which your host can serve.
 - **`git-docs check-config`** [checks a config](docs/site.md#checking-a-config) against its schema.
 
-It is one Python script and needs [Python, git and the package markdown](https://github.com/mangimangi/git-cicd#requirements).
+It is one Python script and needs [Python, git and the package markdown](https://github.com/mangimangi/git-tools#requirements).
 It works without git-cicd.
 
 ## Install
 
 git-docs is installed and updated by [git-vendored](../git-vendored/README.md), from the address
-`mangimangi/git-cicd:git-docs`. In a repository that has git-vendored
+`mangimangi/git-tools:git-docs`. In a repository that has git-vendored
 ([its README](../git-vendored/README.md#install) has the lines), from the root:
 
 ```bash
 git switch -c chore/install-git-docs
-.vendored/install mangimangi/git-cicd:git-docs
+.vendored/install mangimangi/git-tools:git-docs
 python3 -m pip install markdown
 ```
 
@@ -57,8 +57,8 @@ With [git-cicd](../git-cicd/README.md), the [job it ships](docs/publishing.md#in
 |---|---|
 | [Composing a site](docs/site.md) | a worked config, what a command does, adding another tool's renderer |
 | [Publishing](docs/publishing.md) | to a branch, the job for git-cicd, delivering it elsewhere, what is particular to a host |
-| Commands | `--help` of each; `git-docs docs <directory>` writes them as a document, which the [documentation site](https://github.com/mangimangi/git-cicd#documentation) has |
+| Commands | `--help` of each; `git-docs docs <directory>` writes them as a document, which the [documentation site](https://github.com/mangimangi/git-tools#documentation) has |
 
 The fields of the config are in one place, [config.schema](templates/config.schema); the
-[documentation site](https://github.com/mangimangi/git-cicd#documentation) shows them as tables. Releases are in [CHANGELOG.md](CHANGELOG.md). [AGENTS.md](../AGENTS.md) says how to work on git-docs itself. The license
+[documentation site](https://github.com/mangimangi/git-tools#documentation) shows them as tables. Releases are in [CHANGELOG.md](CHANGELOG.md). [AGENTS.md](../AGENTS.md) says how to work on git-docs itself. The license
 is [MIT](../LICENSE); the fonts in a site have [their own](docs/site.md#the-fonts).

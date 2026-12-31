@@ -1,4 +1,4 @@
-"""git-vendored as the package git-vendored of mangimangi/git-cicd (gcd-ab12.3).
+"""git-vendored as the package git-vendored of mangimangi/git-tools (gcd-ab12.3).
 
 git-vendored's bootstrap is its installer, git-vendored/templates/install, run
 from a clone of the repository that holds the package and given its address

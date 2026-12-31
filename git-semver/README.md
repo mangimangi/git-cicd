@@ -9,17 +9,17 @@ branch you release from.
 - **On the merge**, `git-semver release` tags the landed commit and creates its GitHub release.
 - **Several components** of one repository can each have a version, a changelog and tags of their own.
 
-It is one Python script and needs [Python and git](https://github.com/mangimangi/git-cicd#requirements).
+It is one Python script and needs [Python and git](https://github.com/mangimangi/git-tools#requirements).
 
 ## Install
 
 git-semver is installed and updated by [git-vendored](../git-vendored/README.md), from the address
-`mangimangi/git-cicd:git-semver`. In a repository that has git-vendored
+`mangimangi/git-tools:git-semver`. In a repository that has git-vendored
 ([its README](../git-vendored/README.md#install) has the lines), from the root:
 
 ```bash
 git switch -c chore/install-git-semver
-.vendored/install mangimangi/git-cicd:git-semver
+.vendored/install mangimangi/git-tools:git-semver
 ```
 
 This adds `git-semver`, what it loads (`common.py`, `hosts/`, `runners/`, `templates/`) and its jobs file under `.vendored/pkg/git-semver/` and, when
@@ -78,10 +78,10 @@ exists.
 | [Publishing](docs/publishing.md) | your own step after a release, and builds before it |
 | [Labels](docs/labels.md) | saying that a released version should not be used |
 | [Comparison](docs/comparison.md) | beside semantic-release and release-please |
-| Commands | `--help` of each; `git-semver docs <directory>` writes them as a document, which the [documentation site](https://github.com/mangimangi/git-cicd#documentation) has |
+| Commands | `--help` of each; `git-semver docs <directory>` writes them as a document, which the [documentation site](https://github.com/mangimangi/git-tools#documentation) has |
 
 The config's keys are in one place, [its schema](templates/config.schema). It is shown as tables, with the same pages,
-on the [documentation site](https://github.com/mangimangi/git-cicd#documentation),
+on the [documentation site](https://github.com/mangimangi/git-tools#documentation),
 which [git-docs](../git-docs/README.md) makes.
 Releases are in [CHANGELOG.md](CHANGELOG.md). [AGENTS.md](../AGENTS.md) says how to work on git-semver itself. The
 license is [MIT](../LICENSE).

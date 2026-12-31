@@ -373,7 +373,7 @@ def test_semver_files_list_every_template():
     version file, changelog and tags git-cicd/vX.Y.Z); its files are what
     the package ships, every template among them. The root has no
     component: no version file, files or changelog of its own (gcd-478d.3:
-    mangimangi/git-cicd is installed only by package)."""
+    mangimangi/git-tools is installed only by package)."""
     config = json.loads((REPO_ROOT / ".vendored/configs/git-semver.json")
                         .read_text())
     component = config["git-cicd"]
