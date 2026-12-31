@@ -3,7 +3,7 @@
 git-cicd/VERSION, git-cicd/CHANGELOG.md, tags git-cicd/vX.Y.Z). The root
 has no component any more (gcd-478d.3): its series ended at v0.6.1, the
 last root install.sh (the handover of root installs to the package), which
-the tag keeps; mangimangi/git-cicd is installed only by package.
+the tag keeps; mangimangi/git-tools is installed only by package.
 
 Each test works in a scratch copy of this repository's working tree, run
 with the installed git-semver (.vendored/pkg/git-semver/git-semver, copied

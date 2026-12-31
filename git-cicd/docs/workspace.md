@@ -34,7 +34,7 @@ CICD_READ_TOKEN=... .vendored/pkg/git-cicd/git-cicd workspace check
 ## The formats
 
 Two files, each with a schema that is its reference: every key, and every fact with the value it takes. The
-[documentation site](https://github.com/mangimangi/git-cicd#documentation) shows both on git-cicd's page.
+[documentation site](https://github.com/mangimangi/git-tools#documentation) shows both on git-cicd's page.
 `git-cicd requires-doc <file> <directory>` writes a tool's file as Markdown, for a site.
 
 - `git-host.requires.json`, which a tool ships: [requires.schema](../templates/requires.schema).
@@ -135,7 +135,7 @@ on a command line or in a file, and replaced by `***` in anything printed.
 
 What it needs differs by fact. `git-cicd docs <directory>` writes, for each host git-cicd has a reader for, what is read
 of every fact and the permission that takes: `git-cicd-facts-github-com.md` for GitHub, also a page of the
-[documentation site](https://github.com/mangimangi/git-cicd#documentation). A fact the token may not read is *unknown*, with the permission it
+[documentation site](https://github.com/mangimangi/git-tools#documentation). A fact the token may not read is *unknown*, with the permission it
 lacks. It is never taken as met.
 
 ## git-cicd workspace list

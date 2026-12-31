@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.24.1] - 2026-12-31
+
+### Changed
+- The repository of the four packages was renamed from `mangimangi/git-cicd` to `mangimangi/git-tools`, and the documents name it so. The old name redirects: a consumer has nothing to do (gcd-073e)
+
 ## [0.24.0] - 2026-12-28
 
 ### Changed

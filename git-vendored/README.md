@@ -7,18 +7,18 @@ request that changes an installed file.
 A tool installed this way is a *vendor*: a git repository, or a package of one, with version tags and an
 `install.json` that says what is installed.
 git-vendored reads it with git, so any host works. It is itself a vendor, and updates itself like the others.
-It needs [Python and git](https://github.com/mangimangi/git-cicd#requirements).
+It needs [Python and git](https://github.com/mangimangi/git-tools#requirements).
 
 ## Install
 
-It is the package `git-vendored` of `mangimangi/git-cicd`, and its installer installs it like any vendor. From the root of
+It is the package `git-vendored` of `mangimangi/git-tools`, and its installer installs it like any vendor. From the root of
 your repository, on a branch, the last of these lines installs the newest release:
 
 ```bash
 git switch -c chore/install-vendors
 tmp="$(mktemp -d)"
-git clone --quiet --depth 1 https://github.com/mangimangi/git-cicd.git "$tmp"
-python3 "$tmp/git-vendored/templates/install" mangimangi/git-cicd:git-vendored
+git clone --quiet --depth 1 https://github.com/mangimangi/git-tools.git "$tmp"
+python3 "$tmp/git-vendored/templates/install" mangimangi/git-tools:git-vendored
 ```
 
 This is needed once; from then on git-vendored updates itself.
@@ -29,7 +29,7 @@ There is none to write: each vendor's origin is recorded when you add it. To hav
 the job `update-vendored` that git-vendored ships. It runs through [git-cicd](../git-cicd/README.md), a vendor too:
 
 ```bash
-.vendored/install mangimangi/git-cicd:git-cicd
+.vendored/install mangimangi/git-tools:git-cicd
 ```
 
 with this in `.vendored/configs/git-cicd.json`:
@@ -76,8 +76,8 @@ The last line starts the update, which opens a pull request when a vendor has a 
 | [The registry](docs/registry.md) | where a vendor comes from, `private` and `automerge` |
 | [What is installed](docs/layout.md) | the files under `.vendored/` |
 | [Writing a vendor](docs/writing-a-vendor.md) | `install.json`, a version tag, and the check of both |
-| Commands | `--help` of each; `.vendored/install docs <directory>` writes them as a document, which the [documentation site](https://github.com/mangimangi/git-cicd#documentation) has |
+| Commands | `--help` of each; `.vendored/install docs <directory>` writes them as a document, which the [documentation site](https://github.com/mangimangi/git-tools#documentation) has |
 
-The same pages are on the [documentation site](https://github.com/mangimangi/git-cicd#documentation),
+The same pages are on the [documentation site](https://github.com/mangimangi/git-tools#documentation),
 which [git-docs](../git-docs/README.md) makes.
 Releases are in [CHANGELOG.md](CHANGELOG.md). [AGENTS.md](../AGENTS.md) says how to work on git-vendored itself.

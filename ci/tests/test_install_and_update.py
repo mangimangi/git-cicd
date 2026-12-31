@@ -6,7 +6,7 @@ release, and an update of this repository with its four packages.
 
 The packages' source is a clone of this checkout, with every tag, and the
 working tree's packages tagged 99.0.0 on top; git reaches it wherever
-mangimangi/git-cicd is named (url.<copy>.insteadOf in a global config of the
+mangimangi/git-tools is named (url.<copy>.insteadOf in a global config of the
 test's own). No network, no token.
 """
 
@@ -106,7 +106,7 @@ class Repository:
 
 @pytest.fixture(scope="module")
 def env(tmp_path_factory):
-    """The environment in which mangimangi/git-cicd is the clone."""
+    """The environment in which mangimangi/git-tools is the clone."""
     base = tmp_path_factory.mktemp("source")
     config = base / "gitconfig"
     env = dict(GIT_ENV, GIT_CONFIG_GLOBAL=str(config), HOME=str(base),
@@ -117,7 +117,7 @@ def env(tmp_path_factory):
         "[user]\n\tname = Test\n\temail = test@example.invalid\n"
         "[commit]\n\tgpgsign = false\n[tag]\n\tgpgsign = false\n"
         "[init]\n\tdefaultBranch = main\n")
-    source = Repository(base / "git-cicd", env)
+    source = Repository(base / "git-tools", env)
     subprocess.run(["git", "clone", "--quiet", "--shared", str(REPO_ROOT),
                     str(source.path)], check=True, env=env)
     for package in PACKAGES:
@@ -131,6 +131,10 @@ def env(tmp_path_factory):
         source.ok("git", "tag", f"{package}/v{NEW}")
     with config.open("a") as f:
         f.write(f'[url "file://{source.path}"]\n'
+                "\tinsteadOf = https://github.com/mangimangi/git-tools.git\n"
+                # The source's name before its rename, which the host
+                # redirects: git-vendored 0.12.2 writes it in the registry,
+                # and this repository's own registries have it.
                 "\tinsteadOf = https://github.com/mangimangi/git-cicd.git\n")
     return env
 
@@ -179,11 +183,11 @@ def before(repo):
     clone = repo.path.parent / "clone"
     repo.ok("git", "clone", "--quiet", "--depth", "1", "--branch",
             f"git-vendored/v{BEFORE}",
-            "https://github.com/mangimangi/git-cicd.git", str(clone))
+            "https://github.com/mangimangi/git-tools.git", str(clone))
     repo.ok("bash", str(clone / "git-vendored/install.sh"), BEFORE,
             VENDOR_CHECKOUT=str(clone))
     for package, version in BESIDE.items():
-        repo.ok(*INSTALL, f"mangimangi/git-cicd:{package}", "--version",
+        repo.ok(*INSTALL, f"mangimangi/git-tools:{package}", "--version",
                 version)
     config = repo.path / ".vendored/configs/git-cicd.json"
     config.write_text(json.dumps({"jobs": {}, "include": [
@@ -239,7 +243,7 @@ def test_a_manifest_with_workflows_is_read_after_the_handover(before, env):
     reads no manifest: the installer it hands over to does."""
     source = Repository(before.path.parent / "placeholder", env)
     before.ok("git", "clone", "--quiet",
-              "https://github.com/mangimangi/git-cicd.git", str(source.path))
+              "https://github.com/mangimangi/git-tools.git", str(source.path))
     manifest = source.path / "git-cicd/install.json"
     text = manifest.read_text().replace(".github/workflows/", "{workflows}")
     assert text.count("{workflows}git-cicd-*.yml") == 2
@@ -272,11 +276,11 @@ def released(repo):
     clone = repo.path.parent / "clone"
     repo.ok("git", "clone", "--quiet", "--depth", "1", "--branch",
             f"git-vendored/v{versions['git-vendored']}",
-            "https://github.com/mangimangi/git-cicd.git", str(clone))
+            "https://github.com/mangimangi/git-tools.git", str(clone))
     for package, version in versions.items():
         installer = INSTALL if package != "git-vendored" else (
             sys.executable, str(clone / "git-vendored/templates/install"))
-        repo.ok(*installer, f"mangimangi/git-cicd:{package}", "--version",
+        repo.ok(*installer, f"mangimangi/git-tools:{package}", "--version",
                 version)
     repo.commit("the releases")
     assert repo.installed() == versions

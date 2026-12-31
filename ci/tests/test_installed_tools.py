@@ -176,7 +176,7 @@ def test_no_bats_test_reads_the_installed_tools():
 INSTALLER = """\
 import os, subprocess, sys
 from pathlib import Path
-assert sys.argv[1:] in (["all"], ["mangimangi/git-cicd:git-docs"])
+assert sys.argv[1:] in (["all"], ["mangimangi/git-tools:git-docs"])
 assert not [k for k in os.environ if k.startswith(("CICD_", "GITHUB_"))]
 source, sha = os.environ["VENDORED_OVERRIDES"].split("=")
 for end in ("", ".git"):
@@ -208,7 +208,8 @@ def test_unmarked():
 def step(project, tmp_path, tmpdir_env):
     write(project / ".vendored/install", INSTALLER)
     for name in ("git-vendored", "git-semver", "git-cicd"):  # not git-docs
-        write(project / f".vendored/manifests/{name}.registry", "{}\n")
+        write(project / f".vendored/manifests/{name}.registry",
+              '{"repo": "mangimangi/git-tools"}\n')
     write(project / "suite/tests/test_tool.py", USES_TOOL)
     write(project / "git-cicd/pyproject.toml",
           "[project]\nrequires-python = \">=3.11\"\n")

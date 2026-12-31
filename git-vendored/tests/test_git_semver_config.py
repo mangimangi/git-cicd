@@ -4,7 +4,7 @@ Asserts that user-facing shipped files are covered by the file patterns and
 that internal/repo-only files are not — so a future edit cannot silently
 drop coverage of the install payload, check-vendor-contract CLI, or docs.
 
-git-vendored is the package git-vendored/ of mangimangi/git-cicd: the
+git-vendored is the package git-vendored/ of mangimangi/git-tools: the
 patterns are the `files` of the component `git-vendored` in that
 repository's .vendored/configs/git-semver.json, read with the repository's
 installed git-semver, and the paths are the repository's.

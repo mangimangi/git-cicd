@@ -1,6 +1,6 @@
 """Guard the jobs in .vendored/configs/git-cicd.json (gv-05c2.5).
 
-git-vendored is the package git-vendored/ of mangimangi/git-cicd: the config
+git-vendored is the package git-vendored/ of mangimangi/git-tools: the config
 read is that repository's, which holds git-vendored's own jobs (`test-git-vendored`
 runs its suite; `check-install` and `check-vendor-contract` run its scripts
 under git-vendored/ci/) beside the repository's.
