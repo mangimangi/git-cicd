@@ -2,6 +2,11 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.35.4] - 2027-01-01
+
+### Changed
+- `install.json` says `{workflows}` for the directory of the runner's workflows; the paths in a registry stay the same. **The installed git-vendored has to be 0.22.0 or newer.** An update of `all` brings it first. An update of git-cicd by its name does not: with an older git-vendored, run `.vendored/install git-vendored` before it (gcd-72c6)
+
 ## [0.35.3] - 2026-12-31
 
 ### Changed
