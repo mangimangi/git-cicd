@@ -11,9 +11,13 @@ git-semver bump patch --description "Reads a config without files"
 ```
 
 It writes the new version to the version file and to the files in [`updates`](config.md#other-files-that-hold-the-version),
-and adds a changelog entry. It edits files and nothing else: commit them in the pull request, and
-[`release`](releasing.md) tags the version after the merge. `git-semver` stands for `.vendored/pkg/git-semver/git-semver`
-here.
+and adds a [changelog entry](config.md#the-changelog). It edits files and nothing else: commit them in the pull request,
+and [`release`](releasing.md) tags the version after the merge. `git-semver` stands for
+`.vendored/pkg/git-semver/git-semver` here.
+
+To write the entries yourself, keep a `## Unreleased` section in the changelog: a bump
+[moves it into the new version](../templates/config.schema#/$defs/changelog). A `--description` is then one more entry,
+placed first and under no subheading, and the written ones stay.
 
 A version is `X.Y.Z`, three numbers without leading zeros, as [Semantic Versioning](https://semver.org/#spec-item-2)
 says: `01.2.3` is refused.

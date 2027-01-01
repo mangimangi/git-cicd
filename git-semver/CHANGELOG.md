@@ -2,6 +2,11 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.22.0] - 2027-01-01
+
+### Changed
+- **A bump takes the changelog's Unreleased section**: where the file has `## Unreleased` or `## [Unreleased]`, in any letter case, what is under it moves into the new version's section, and the heading stays, empty, on top. No commit messages are added then, also when the section was empty; a `--description` is one more entry, before the moved ones. Before the first bump with this version, tidy what earlier releases left under that heading, wherever in the file it stands: all of it moves into the next version. A changelog without such a section is written as before (gt-b4c8)
+
 ## [0.21.3] - 2026-12-31
 
 ### Changed

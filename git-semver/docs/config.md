@@ -32,8 +32,8 @@ The second text ends with a quote because the version in a `package.json` is in 
 
 ## The changelog
 
-An entry is headed `## [X.Y.Z] - <date>` and lists the commit messages since the last tag, or the text given with
-`--description`. [Its settings](../templates/config.schema#/$defs/changelog) can leave messages out.
+An entry is headed `## [X.Y.Z] - <date>`. What is in it, and what an "Unreleased" section changes, is said
+[with its settings](../templates/config.schema#/$defs/changelog), which can also leave commit messages out.
 `"changelog": {"enabled": false}` turns it off.
 
 ## Several components
