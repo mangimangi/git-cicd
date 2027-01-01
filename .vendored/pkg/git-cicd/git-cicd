@@ -2849,9 +2849,15 @@ METHODS = "methods"         # a set of merge, squash, rebase
 STATUSES = "statuses"       # a list of status names (+ "exactly")
 COUNT = "count"             # a non-negative integer
 WHO = "who"                 # a list of <kind>:<name>
+WRITERS = "writers"         # a list of <kind>:<name> (+ "exactly")
+RUN_APPROVAL = "run-approval"   # external, new or none
 TAG_RULE = "tag-rule"       # create, move, delete: each a boolean
 
-VISIBILITIES = ("public", "private")
+# The forms that hold one of a few words.
+CHOICES = {VISIBILITY: ("public", "private"),
+           RUN_APPROVAL: ("external", "new", "none")}
+# The forms whose list says what must be there, and with "exactly" nothing else.
+AT_LEAST_FORMS = (STATUSES, WRITERS)
 # What a license is when it has no identifier: there is none, or the host
 # cannot name it. Neither is an SPDX identifier.
 NO_IDENTIFIER = ("none", "other")
@@ -2860,7 +2866,8 @@ NO_IDENTIFIER = ("none", "other")
 # these names as unknown: "none" must never be a site that is served.
 NO_SITE_BRANCH = ("none", "other")
 MERGE_METHODS = ("merge", "squash", "rebase")
-WHO_KINDS = ("user", "team", "role", "app")
+WHO_KINDS = {WHO: ("user", "team", "role", "app"),
+             WRITERS: ("user", "team", "key")}
 TAG_ACTIONS = ("create", "move", "delete")
 
 
@@ -2880,6 +2887,9 @@ FACTS = {f.name: f for f in (
     Fact("repository.license", REPOSITORY, LICENSE,
          "the license's SPDX identifier; none without a license, other for "
          "one the host cannot name"),
+    Fact("access.write", REPOSITORY, WRITERS,
+         "every user, team and deploy key that can push to the repository or "
+         "merge"),
     Fact("site.served", REPOSITORY, BOOLEAN,
          "the host serves a site from the repository"),
     Fact("site.source_branch", REPOSITORY, SITE_BRANCH,
@@ -2911,6 +2921,10 @@ FACTS = {f.name: f for f in (
          "the CI runner's own token may open change requests"),
     Fact("ci.schedules_enabled", REPOSITORY, BOOLEAN,
          "scheduled CI runs are enabled"),
+    Fact("ci.contributors_requiring_run_approval", REPOSITORY, RUN_APPROVAL,
+         "whose change requests from outside run only after a person approves: "
+         "external, everyone without write access; new, who has not "
+         "contributed to the repository before; none, nobody"),
 )}
 
 
@@ -2938,9 +2952,10 @@ class Statement:
     `scope` is the pattern (branch and tag facts), the secret's name
     (secret.present) or None (repository facts). `expected` is the value
     stated, in the vocabulary's neutral form: a boolean, a string, an
-    integer, a sorted list (merge.methods, branch.bypass), a list in the
-    file's order (branch.required_statuses, with `exactly` beside it), or a
-    dict of the create/move/delete keys stated (tag.protected).
+    integer, a sorted list (merge.methods, branch.bypass, access.write), a
+    list in the file's order (branch.required_statuses), or a dict of the
+    create/move/delete keys stated (tag.protected). `exactly` is beside a
+    list of AT_LEAST_FORMS.
     """
     fact: str
     scope: object
@@ -3004,9 +3019,9 @@ def _check_value(fact, key, value, fail):
         if not _is_bool(value):
             fail(f'"{key}" must be true or false, not {_describe(value)}')
         return value
-    if form == VISIBILITY:
-        if value not in VISIBILITIES or not isinstance(value, str):
-            fail(f'"{key}" must be one of {", ".join(VISIBILITIES)}, '
+    if form in CHOICES:
+        if value not in CHOICES[form] or not isinstance(value, str):
+            fail(f'"{key}" must be one of {", ".join(CHOICES[form])}, '
                  f"not {json.dumps(value)}")
         return value
     if form == LICENSE:
@@ -3040,13 +3055,13 @@ def _check_value(fact, key, value, fail):
                 fail(f'"{key}" must be a list of status names (non-empty '
                      f"strings), not one holding {json.dumps(item)}")
         return list(value)
-    # WHO
+    # WHO, WRITERS
     for item in value:
         kind, sep, name = item.partition(":") if isinstance(item, str) \
             else ("", "", "")
-        if not sep or kind not in WHO_KINDS or not name:
+        if not sep or kind not in WHO_KINDS[form] or not name:
             fail(f'"{key}" must be a list of <kind>:<name> with kind one of '
-                 f'{", ".join(WHO_KINDS)}, not one holding {json.dumps(item)}')
+                 f'{", ".join(WHO_KINDS[form])}, not one holding {json.dumps(item)}')
     return sorted(set(value))
 
 
@@ -3083,7 +3098,7 @@ def _statement(raw, index, list_key, source, policy_names):
         allowed.extend(TAG_ACTIONS)
     else:
         allowed.append("is")
-    if fact.value == STATUSES:
+    if fact.value in AT_LEAST_FORMS:
         allowed.append("exactly")
     if policy_names is not None:
         allowed.append("repositories")
@@ -3422,8 +3437,7 @@ DIFFERS = "differs"
 UNKNOWN = "unknown"
 CONFLICT = "conflict"
 
-EQUALITY_FORMS = (BOOLEAN, VISIBILITY, LICENSE, SITE_BRANCH, COUNT, METHODS,
-                  WHO)
+EQUALITY_FORMS = (BOOLEAN, *CHOICES, LICENSE, SITE_BRANCH, COUNT, METHODS, WHO)
 
 
 @dataclass
@@ -3457,7 +3471,7 @@ class Result:
 
 
 def _json_expected(statement):
-    if statement.fact == "branch.required_statuses":
+    if FACTS[statement.fact].value in AT_LEAST_FORMS:
         return {"is": statement.expected, "exactly": statement.exactly}
     return statement.expected
 
@@ -3478,7 +3492,7 @@ def conflicts(statements):
                 if seen.setdefault(key, value) != value:
                     return True
         return False
-    # STATUSES: an exact list lacking a status another statement requires.
+    # AT_LEAST_FORMS: an exact list lacking what another statement requires.
     for exact in (s for s in statements if s.exactly):
         for other in statements:
             if set(other.expected) - set(exact.expected):
@@ -3491,7 +3505,7 @@ def met(statement, found):
     if form in (METHODS, WHO):
         return isinstance(found, (list, set, tuple)) and \
             set(found) == set(statement.expected)
-    if form == STATUSES:
+    if form in AT_LEAST_FORMS:
         if not isinstance(found, (list, set, tuple)):
             return False
         if statement.exactly:
