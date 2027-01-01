@@ -11,6 +11,7 @@ REQUIRES = ROOT / "git-host.requires.json"
 REPOSITORY_FACTS = {
     "repository.visibility",
     "repository.license",
+    "access.write",
     "site.served",
     "site.source_branch",
     "merge.methods",
@@ -19,6 +20,7 @@ REPOSITORY_FACTS = {
     "secret.present",
     "ci.may_open_change_requests",
     "ci.schedules_enabled",
+    "ci.contributors_requiring_run_approval",
 }
 BRANCH_FACTS = {
     "branch.change_request_required",
@@ -44,8 +46,8 @@ def _load() -> dict:
     return json.loads(REQUIRES.read_text())
 
 
-def test_vocabulary_has_eighteen_facts():
-    assert len(VOCABULARY) == 18
+def test_vocabulary_has_twenty_facts():
+    assert len(VOCABULARY) == 20
 
 
 def test_top_level_shape():

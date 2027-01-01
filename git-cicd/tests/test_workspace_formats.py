@@ -44,6 +44,8 @@ WHY = "a reason in one sentence"
 VALID = {
     "repository.visibility": {"is": "private"},
     "repository.license": {"is": "MIT"},
+    "access.write": {"is": ["user:someone", "team:core", "app:ci-bot"],
+                     "exactly": True},
     "site.served": {"is": False},
     "site.source_branch": {"is": "docs"},
     "merge.methods": {"is": ["squash", "merge"]},
@@ -62,6 +64,7 @@ VALID = {
     "secret.present": {"name": "CICD_WRITE_TOKEN", "is": True},
     "ci.may_open_change_requests": {"is": True},
     "ci.schedules_enabled": {"is": True},
+    "ci.contributors_requiring_run_approval": {"is": "external"},
 }
 
 
@@ -124,6 +127,8 @@ class TestValid:
         assert got["branch.required_statuses"] == ("main", ["Test"], True)
         assert got["branch.bypass"] == ("main", ["app:ci-bot", "role:admin"],
                                         False)
+        assert got["access.write"] == (
+            None, ["app:ci-bot", "team:core", "user:someone"], True)
         assert got["tag.protected"] == (
             "v*", {"create": True, "move": False, "delete": False}, False)
         assert got["secret.present"] == ("CICD_WRITE_TOKEN", True, False)
@@ -266,6 +271,15 @@ INVALID = [
     ("bypass holding a number", "requires",
      requirements(stmt("branch.bypass", **{"is": [7]})),
      "requires[0] (branch.bypass)", "not one holding 7", True),
+    ("writers with a role", "requires",
+     requirements(stmt("access.write", **{"is": ["role:admin"]})),
+     "requires[0] (access.write)",
+     "<kind>:<name> with kind one of user, team, app, not", True),
+    ("run approval of another word", "requires",
+     requirements(stmt("ci.contributors_requiring_run_approval",
+                       **{"is": "new-to-host"})),
+     "requires[0] (ci.contributors_requiring_run_approval)",
+     'must be one of external, new, none, not "new-to-host"', True),
     ("tag with no action stated", "requires",
      requirements(stmt("tag.protected", create=DROP, move=DROP,
                        delete=DROP)),
@@ -517,9 +531,10 @@ def _words():
     """Every fact name, key and documented enum value of the formats."""
     words = list(git_cicd.FACTS)
     words += [f.meaning for f in git_cicd.FACTS.values()]
-    words += list(git_cicd.VISIBILITIES + git_cicd.NO_IDENTIFIER +
-                  git_cicd.NO_SITE_BRANCH + git_cicd.MERGE_METHODS +
-                  git_cicd.WHO_KINDS + git_cicd.TAG_ACTIONS)
+    words += list(git_cicd.NO_IDENTIFIER + git_cicd.NO_SITE_BRANCH +
+                  git_cicd.MERGE_METHODS + git_cicd.TAG_ACTIONS)
+    for some in (git_cicd.CHOICES, git_cicd.WHO_KINDS):
+        words += sum(some.values(), ())
     words += ["format", "tool", "requires", "repositories", "requirements",
               "policy", "url", "fact", "why", "pattern", "name", "is",
               "exactly"]
