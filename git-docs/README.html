@@ -40,7 +40,7 @@ It works without git-cicd.</p>
 .vendored/install mangimangi/git-tools:git-docs
 python3 -m pip install markdown
 </code></pre>
-<p>This adds the tool, with what it loads (<code>common.py</code>, <code>hosts/</code>, <code>templates/</code>), under <code>.vendored/pkg/git-docs/</code> and, when there is none, the config
+<p>This adds the tool, with what it loads (<code>common.py</code>, <code>hosts/</code>, <code>templates/</code>) and its license, under <code>.vendored/pkg/git-docs/</code> and, when there is none, the config
 <code>.vendored/configs/git-docs.json</code>.</p>
 <h2 id="the-smallest-config">The smallest config</h2>
 <p>In <code>.vendored/configs/git-docs.json</code>:</p>
@@ -83,10 +83,10 @@ CICD_WRITE_TOKEN=&lt;token&gt; .vendored/pkg/git-docs/git-docs publish    # push
 </table>
 <p>The fields of the config are in one place, <a href="index.html#git-docs-json">config.schema</a>; the
 <span>documentation site</span> shows them as tables. Releases are in <span>CHANGELOG.md</span>. <span>AGENTS.md</span> says how to work on git-docs itself. The license
-is <span>MIT</span>; the fonts in a site have <a href="docs/site.html#the-fonts">their own</a>.</p>
+is <a href="../license.html">MIT</a>; the fonts in a site have <a href="docs/site.html#the-fonts">their own</a>.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-docs 0.10.1</span></footer>
+<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span>git-docs 0.11.0</span></footer>
 </div>
 </body>
 </html>
