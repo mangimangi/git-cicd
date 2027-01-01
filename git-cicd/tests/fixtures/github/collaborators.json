@@ -1,0 +1,7 @@
+[
+  {"login": "the-admin", "id": 1, "type": "User", "site_admin": false, "permissions": {"pull": true, "triage": true, "push": true, "maintain": true, "admin": true}, "role_name": "admin"},
+  {"login": "a-maintainer", "id": 2, "type": "User", "site_admin": false, "permissions": {"pull": true, "triage": true, "push": true, "maintain": true, "admin": false}, "role_name": "maintain"},
+  {"login": "a-writer", "id": 3, "type": "User", "site_admin": false, "permissions": {"pull": true, "triage": true, "push": true, "maintain": false, "admin": false}, "role_name": "write"},
+  {"login": "a-triager", "id": 4, "type": "User", "site_admin": false, "permissions": {"pull": true, "triage": true, "push": false, "maintain": false, "admin": false}, "role_name": "triage"},
+  {"login": "a-reader", "id": 5, "type": "User", "site_admin": false, "permissions": {"pull": true, "triage": false, "push": false, "maintain": false, "admin": false}, "role_name": "read"}
+]

@@ -473,6 +473,10 @@ class TestConflicts:
           S("branch.required_statuses", ["B"])], False),
         ([S("branch.required_statuses", ["A"], exactly=True),
           S("branch.required_statuses", ["B"])], True),
+        ([S("access.write", ["user:a"], exactly=True),
+          S("access.write", ["user:b"])], True),
+        ([S("access.write", ["user:a"]), S("access.write", ["user:b"])],
+         False),
         ([S("branch.required_statuses", ["A"], exactly=True),
           S("branch.required_statuses", ["A", "B"], exactly=True)], True),
     ])

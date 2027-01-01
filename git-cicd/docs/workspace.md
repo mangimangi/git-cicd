@@ -19,8 +19,8 @@ The smallest file names the repositories, which is all `workspace list` needs:
 }
 ```
 
-**Keep a workspace private**, and the output of the check with it: the report names missing secrets and who may bypass
-a branch's rules.
+**Keep a workspace private**, and the output of the check with it: the report names missing secrets, who can write
+and who may bypass a branch's rules.
 
 ## Running the check
 
@@ -98,9 +98,10 @@ For each repository of the workspace file the check:
 
 - Two statements are about the same thing when they name the same fact with the same `pattern` text and `name`.
   Identical ones are compared once, with every source listed.
-- `branch.required_statuses` is met when every listed status is required, in any order; for `tag.protected`, each stated
-  key must equal what was found.
-- Two different values conflict. Two status lists do not, unless one is exact and lacks a status the other asks for.
+- `branch.required_statuses` and `access.write` are met when everything listed is found, in any order, and with
+  `exactly` nothing else; for `tag.protected`, each stated key must equal what was found.
+- Two different values conflict. Two lists of those two facts do not, unless one is exact and lacks what the other asks
+  for.
 - An invalid requirements file is an error for its repository; the rest is still checked. A repository that cannot be
   fetched has its statements unknown, with git's reason.
 - With no requirement files named and no policy there is nothing to check: it says so and exits 0.

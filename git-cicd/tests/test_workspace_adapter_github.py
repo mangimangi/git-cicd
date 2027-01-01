@@ -34,6 +34,13 @@ DEFAULT_ROUTES = {
     "/rulesets/43?includes_parents=true": "ruleset_43",
     "/rulesets/44?includes_parents=true": "ruleset_44",
     "/rulesets/45?includes_parents=true": "ruleset_45",
+    f"/collaborators?{P1}": "collaborators",
+    f"/teams?{P1}": "teams",
+    f"/keys?{P1}": "keys",
+    "/actions/permissions/fork-pr-contributor-approval":
+        "fork_contributor_approval",
+    "/actions/permissions/fork-pr-workflows-private-repos":
+        "fork_private_repos",
     "/actions/permissions": "actions_permissions",
     "/actions/permissions/workflow": "workflow_permissions",
     f"/actions/workflows?{P1}": "workflows",
@@ -339,6 +346,91 @@ class TestCIAndSecrets:
             "enabled is not in the host's answer")
 
 
+WRITERS = ["team:core", "user:a-maintainer", "user:a-writer",
+           "user:the-admin"]
+
+
+def personal(*others):
+    """The answers for a personal account's public repository where `others`
+    were added as collaborators who can write."""
+    return {"": {"visibility": "public",
+                 "owner": {"type": "User", "login": "owner"}},
+            f"/collaborators?{P1}": [
+                {"login": name, "permissions": {"push": True}}
+                for name in others],
+            f"/teams?{P1}": []}
+
+
+class TestAccessWrite:
+    def test_users_and_teams_that_can_write(self, api):
+        assert read("access.write") == WRITERS
+
+    def test_a_deploy_key_that_can_write(self, api):
+        api.routes[f"/keys?{P1}"] = [{"id": 2, "read_only": False}]
+        assert read("access.write") == ["key:deploy-key", *WRITERS]
+
+    @pytest.mark.parametrize("others,found", [
+        ((), ["user:owner"]),
+        (("owner",), ["user:owner"]),
+        (("added",), ["user:added", "user:owner"])])
+    def test_a_personal_account(self, api, others, found):
+        """The owner is named whether or not it is among the collaborators."""
+        api.routes.update(personal(*others))
+        assert read("access.write") == found
+
+    @pytest.mark.parametrize("path", ["/teams", "/keys"])
+    def test_every_listing_has_to_be_readable(self, api, path):
+        api.routes[f"{path}?{P1}"] = (403, "forbidden")
+        assert read("access.write").reason.endswith(
+            f"(HTTP 403): it needs {github_facts.GITHUB_NEEDS['access.write']}")
+
+    @pytest.mark.parametrize("path", ["collaborators", "teams"])
+    def test_an_entry_without_its_access(self, api, path):
+        api.routes[f"/{path}?{P1}"] = [{"login": "x", "slug": "x"}]
+        assert read("access.write") == git_cicd.Unknown(
+            f"the host's answer reading the repository's {path} does not say "
+            "who can write")
+
+
+class TestRunApproval:
+    FACT = "ci.contributors_requiring_run_approval"
+
+    @pytest.mark.parametrize("policy,value", [
+        ("all_external_contributors", "external"),
+        ("first_time_contributors", "new"),
+        ("first_time_contributors_new_to_github", "new-to-host"),
+    ])
+    def test_a_public_repository(self, api, policy, value):
+        api.routes["/actions/permissions/fork-pr-contributor-approval"] = {
+            "approval_policy": policy}
+        assert read(self.FACT) == value
+
+    @pytest.mark.parametrize("answer", [{}, {"approval_policy": "other"}])
+    def test_a_setting_that_is_not_known(self, api, answer):
+        api.routes["/actions/permissions/fork-pr-contributor-approval"] = \
+            answer
+        assert read(self.FACT) == git_cicd.Unknown(
+            "approval_policy in the host's answer is no setting that is known")
+
+    @pytest.mark.parametrize("runs,asks,value", [
+        (True, True, "external"), (True, False, "none"),
+        (False, False, "external"), (False, True, "external")])
+    def test_a_private_repository(self, api, runs, asks, value):
+        api.routes[""] = {"visibility": "private"}
+        api.routes["/actions/permissions/fork-pr-workflows-private-repos"] = {
+            **fixture("fork_private_repos"),
+            "run_workflows_from_fork_pull_requests": runs,
+            "require_approval_for_fork_pr_workflows": asks}
+        assert read(self.FACT) == value
+
+    def test_a_private_repository_without_the_settings(self, api):
+        api.routes[""] = {"visibility": "private"}
+        api.routes["/actions/permissions/fork-pr-workflows-private-repos"] = {}
+        assert read(self.FACT) == git_cicd.Unknown(
+            "the settings for pull requests from forks are not in the host's "
+            "answer")
+
+
 ALL_BRANCH = {
     "branch.change_request_required": True,
     "branch.required_statuses": ["Lint", "Test"],
@@ -569,6 +661,7 @@ class TestTagFacts:
 SETTINGS = {
     "repository.visibility": ("", None),
     "repository.license": ("", None),
+    "access.write": (f"/collaborators?{P1}", None),
     "site.served": ("/pages", None),
     "site.source_branch": ("/pages", None),
     "merge.methods": ("", None),
@@ -585,6 +678,8 @@ SETTINGS = {
     "secret.present": (f"/actions/secrets?{P1}", "CICD_WRITE_TOKEN"),
     "ci.may_open_change_requests": ("/actions/permissions/workflow", None),
     "ci.schedules_enabled": ("/actions/permissions", None),
+    "ci.contributors_requiring_run_approval": (
+        "/actions/permissions/fork-pr-contributor-approval", None),
 }
 
 
@@ -908,6 +1003,44 @@ class TestCheckEndToEnd:
         assert results[3]["reason"] == (
             "the token may not read the repository's workflow settings "
             "(HTTP 403): it needs Administration: read and Actions: read")
+
+    @pytest.mark.parametrize("routes,write,exactly,approval,outcomes,code", [
+        ({}, WRITERS, True, "external", ["met", "met"], 0),
+        ({}, WRITERS[1:], True, "external", ["differs", "met"], 1),
+        ({}, WRITERS[1:], False, "external", ["met", "met"], 0),
+        ({"/actions/permissions/fork-pr-contributor-approval": {
+            "approval_policy": "first_time_contributors_new_to_github"}},
+         WRITERS, True, "new", ["met", "differs"], 1),
+        ({f"/collaborators?{P1}": (403, "forbidden"),
+          "/actions/permissions/fork-pr-contributor-approval":
+              (403, "forbidden")},
+         WRITERS, True, "external", ["unknown", "unknown"], 3),
+        (personal(), ["user:owner"], True, "external", ["met", "met"], 0),
+        (personal("added"), ["user:owner"], True, "external",
+         ["differs", "met"], 1),
+        ({**personal(), f"/collaborators?{P1}": (403, "forbidden")},
+         ["user:owner"], True, "external", ["unknown", "met"], 3),
+    ])
+    def test_who_can_write_and_whose_runs_need_approval(
+            self, api, capsys, tmp_path, make_source, git_urls, routes, write,
+            exactly, approval, outcomes, code):
+        git_urls(URL, make_source("repo-a").write("a", "x").commit())
+        api.routes.update(routes)
+        file = tmp_path / "git-cicd.workspace.json"
+        file.write_text(json.dumps({
+            "format": 1, "repositories": {"repo-a": {"url": URL}},
+            "policy": [
+                {"fact": "access.write", "is": write, "exactly": exactly,
+                 "why": "w"},
+                {"fact": "ci.contributors_requiring_run_approval",
+                 "is": approval, "why": "w"}]}))
+        assert git_cicd.main(["workspace", "check", "--json", "--file",
+                              str(file)]) == code
+        results = json.loads(capsys.readouterr().out)["repositories"][0][
+            "results"]
+        assert [r["outcome"] for r in results] == outcomes
+        assert results[0]["expected"] == {"is": sorted(write),
+                                          "exactly": exactly}
 
     def test_another_host_has_no_adapter(self, capsys, tmp_path, monkeypatch,
                                          make_source, git_urls):

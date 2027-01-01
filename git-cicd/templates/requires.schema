@@ -31,6 +31,7 @@
           "enum": [
             "repository.visibility",
             "repository.license",
+            "access.write",
             "site.served",
             "site.source_branch",
             "merge.methods",
@@ -46,13 +47,15 @@
             "tag.protected",
             "secret.present",
             "ci.may_open_change_requests",
-            "ci.schedules_enabled"
+            "ci.schedules_enabled",
+            "ci.contributors_requiring_run_approval"
           ]
         }
       },
       "oneOf": [
         {"$ref": "#/$defs/repository.visibility"},
         {"$ref": "#/$defs/repository.license"},
+        {"$ref": "#/$defs/access.write"},
         {"$ref": "#/$defs/site.served"},
         {"$ref": "#/$defs/site.source_branch"},
         {"$ref": "#/$defs/merge.methods"},
@@ -68,7 +71,8 @@
         {"$ref": "#/$defs/tag.protected"},
         {"$ref": "#/$defs/secret.present"},
         {"$ref": "#/$defs/ci.may_open_change_requests"},
-        {"$ref": "#/$defs/ci.schedules_enabled"}
+        {"$ref": "#/$defs/ci.schedules_enabled"},
+        {"$ref": "#/$defs/ci.contributors_requiring_run_approval"}
       ]
     },
     "repository.visibility": {
@@ -96,6 +100,19 @@
           "minLength": 1,
           "examples": ["MIT", "Apache-2.0", "none", "other"]
         }
+      },
+      "required": ["fact", "why", "is"],
+      "additionalProperties": false
+    },
+    "access.write": {
+      "title": "access.write",
+      "description": "The users, teams and deploy keys that can push to the repository or merge, its owner included. A person who can through a team is listed beside the team. A token acts as its owner and is not listed.",
+      "type": "object",
+      "properties": {
+        "fact": {"const": "access.write"},
+        "why": {"$ref": "#/$defs/why"},
+        "is": {"description": "Who must be able to.", "type": "array", "items": {"$ref": "#/$defs/writer"}},
+        "exactly": {"description": "Whether no other may be able to.", "type": "boolean", "default": false}
       },
       "required": ["fact", "why", "is"],
       "additionalProperties": false
@@ -319,6 +336,21 @@
       "required": ["fact", "why", "is"],
       "additionalProperties": false
     },
+    "ci.contributors_requiring_run_approval": {
+      "title": "ci.contributors_requiring_run_approval",
+      "description": "Whose change requests from outside CI runs only after a person approves. A host's setting that is none of the three values is reported in a word of its own, and meets no statement.",
+      "type": "object",
+      "properties": {
+        "fact": {"const": "ci.contributors_requiring_run_approval"},
+        "why": {"$ref": "#/$defs/why"},
+        "is": {
+          "description": "What it must be: external, every contributor without write access; new, one who has not contributed to this repository before; none, nobody.",
+          "enum": ["external", "new", "none"]
+        }
+      },
+      "required": ["fact", "why", "is"],
+      "additionalProperties": false
+    },
     "why": {
       "title": "The reason",
       "description": "Why it must be so, in one sentence.",
@@ -338,6 +370,13 @@
       "type": "string",
       "pattern": "^(user|team|role|app):.+$",
       "examples": ["role:admin"]
+    },
+    "writer": {
+      "title": "Who can write",
+      "description": "A kind (user, team or key), a colon and a name.",
+      "type": "string",
+      "pattern": "^(user|team|key):.+$",
+      "examples": ["user:someone"]
     }
   }
 }

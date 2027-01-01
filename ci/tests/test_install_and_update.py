@@ -41,6 +41,7 @@ ADAPTERS = {
     "git-semver": ["shared/hosts/github.com.py",
                    "shared/runners/github-actions.py"]}
 CICD = ".vendored/pkg/git-cicd/git-cicd"
+WORKFLOWS = ".github/workflows/git-cicd-*.yml"
 INSTALL = (sys.executable, ".vendored/install")
 BRANCH = "chore/install-vendors"
 
@@ -204,7 +205,9 @@ def before(repo):
 
 def test_an_update_from_the_oldest_release_in_use(before):
     """The registry it wrote does not say what git-cicd generates; the
-    workflows, which change, are git-cicd's all the same."""
+    workflows, which change, are git-cicd's all the same. The old release
+    would take {workflows} for text, but in a run for `all` it reads no
+    manifest: the installer it hands over to does."""
     assert before.installed() == {"git-vendored": BEFORE, **BESIDE}
     registry = before.path / ".vendored/manifests/git-cicd.registry"
     held = json.loads(registry.read_text())
@@ -218,7 +221,11 @@ def test_an_update_from_the_oldest_release_in_use(before):
     assert before.installed() == dict.fromkeys(PACKAGES, NEW)
     assert (before.path / ".vendored/install").read_bytes() == \
         (REPO_ROOT / "git-vendored/templates/install").read_bytes()
-    assert json.loads(registry.read_text())["automerge"] is True
+    now = json.loads(registry.read_text())
+    assert now["automerge"] is True
+    assert now["allowed"] == held["allowed"] == [
+        ".vendored/configs/git-cicd.json", WORKFLOWS]
+    assert now["generates"]["paths"] == [WORKFLOWS]
     assert "wrote .github/workflows/" in out
     assert [name for name in GONE if (before.path / name).exists()] == []
     assert before.shares() == list(PACKAGES)
@@ -236,28 +243,6 @@ def test_git_vendored_alone_can_be_updated_first(before):
     before.ok(*INSTALL, "all")
     assert before.installed() == dict.fromkeys(PACKAGES, NEW)
     before.holds(base)
-
-
-def test_a_manifest_with_workflows_is_read_after_the_handover(before, env):
-    """The old release would take {workflows} for text. In a run for `all` it
-    reads no manifest: the installer it hands over to does."""
-    source = Repository(before.path.parent / "placeholder", env)
-    before.ok("git", "clone", "--quiet",
-              "https://github.com/mangimangi/git-tools.git", str(source.path))
-    manifest = source.path / "git-cicd/install.json"
-    text = manifest.read_text().replace(".github/workflows/", "{workflows}")
-    assert text.count("{workflows}git-cicd-*.yml") == 2
-    manifest.write_text(text)
-    source.commit("{workflows}")
-    source.ok("git", "push", "--quiet", "origin", "HEAD:refs/heads/placeholder")
-    before.ok(*INSTALL, "all", VENDORED_OVERRIDES="git-cicd=placeholder")
-    registry = json.loads((before.path / ".vendored/manifests/"
-                           "git-cicd.registry").read_text())
-    assert registry["allowed"] == [".vendored/configs/git-cicd.json",
-                                   ".github/workflows/git-cicd-*.yml"]
-    assert registry["generates"]["paths"] == [
-        ".github/workflows/git-cicd-*.yml"]
-    assert "workflows match config" in before.ok(CICD, "verify")
 
 
 def newest(package):
@@ -295,9 +280,10 @@ def test_the_released_installer_updates_one_package(released, package,
                                                     command):
     """git-vendored's newest release itself reads the new install.json, since
     it hands over only an update of git-vendored."""
-    versions = released.installed()
+    versions, registries = released.installed(), released.installed("registry")
     out = released.ok(*INSTALL, package)
     assert "handing the update over" not in out
+    assert released.installed("registry") == registries
     assert released.installed() == {**versions, package: NEW}
     assert package in released.shares()
     released.ok(*command)

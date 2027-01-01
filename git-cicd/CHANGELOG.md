@@ -2,6 +2,16 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.36.0] - 2027-01-01
+
+### Added
+- `workspace check` reads two more facts. `access.write` is the users, teams and deploy keys that can push to the repository or merge, as a list that may say `exactly`; `ci.contributors_requiring_run_approval` is whose change requests from outside run only after a person approves: `external`, `new` or `none`. Nothing changes for a workspace that states neither. `CICD_READ_TOKEN` needs the permissions that `git-cicd docs` lists for a fact that is stated (gcd-c131, gcd-91eb)
+
+## [0.35.4] - 2027-01-01
+
+### Changed
+- `install.json` says `{workflows}` for the directory of the runner's workflows; the paths in a registry stay the same. **The installed git-vendored has to be 0.22.0 or newer.** An update of `all` brings it first. An update of git-cicd by its name does not: with an older git-vendored, run `.vendored/install git-vendored` before it (gcd-72c6)
+
 ## [0.35.3] - 2026-12-31
 
 ### Changed

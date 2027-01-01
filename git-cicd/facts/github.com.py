@@ -32,6 +32,7 @@ GITHUB_MAX_PAGES = 20       # a listing longer than this is cut short
 GITHUB_NEEDS = {
     "repository.visibility": "Metadata: read",
     "repository.license": "Metadata: read",
+    "access.write": "Metadata: read and Administration: read",
     "site.served": "Pages: read",
     "site.source_branch": "Pages: read",
     "merge.methods": "Metadata: read",
@@ -48,6 +49,7 @@ GITHUB_NEEDS = {
     "secret.present": "Secrets: read",
     "ci.may_open_change_requests": "Administration: read",
     "ci.schedules_enabled": "Administration: read and Actions: read",
+    "ci.contributors_requiring_run_approval": "Administration: read",
 }
 
 # The merge settings: the REST answer's name -> GraphQL's.
@@ -62,6 +64,15 @@ GITHUB_MERGE_QUERY = (
     "query($owner: String!, $name: String!) { "
     "repository(owner: $owner, name: $name) { "
     + " ".join(GITHUB_MERGE_SETTINGS.values()) + " } }")
+
+# Whose workflow runs wait for approval in a public repository, as GitHub names
+# its settings -> the fact's value. The first asks only for accounts that are
+# new to GitHub too: less than `new`, so it has a word of its own.
+GITHUB_RUN_APPROVAL = {
+    "first_time_contributors_new_to_github": "new-to-host",
+    "first_time_contributors": "new",
+    "all_external_contributors": "external",
+}
 
 # Repository roles a ruleset's bypass actor may name, by the platform's ids.
 GITHUB_ROLES = {2: "maintain", 4: "write", 5: "admin"}
@@ -294,6 +305,41 @@ def github_license(client, scope, fact):
         raise _GitHubUnknown("the license's SPDX identifier in the host's "
                              "answer is not a name")
     return identifier
+
+
+def _can_push(entry, what):
+    """Whether an entry of the collaborators or the teams has write access or
+    more: `push` is true for maintain and admin too."""
+    push = (entry.get("permissions") or {}).get("push")
+    if not isinstance(push, bool):
+        raise _GitHubUnknown(f"the host's answer reading {what} does not say "
+                             "who can write")
+    return push
+
+
+@_github_fact("access.write")
+def github_access_write(client, scope, fact):
+    """The owner when it is a user, and the collaborators and teams with write,
+    maintain or admin access: `user:<login>`, `team:<slug>`. GitHub lists the
+    collaborators only to a token whose owner can write. Any number of deploy
+    keys that can write is one `key:deploy-key`. An installed app with write
+    permission is not covered: a person sees the installed apps in the
+    repository's Settings, under Integrations, "GitHub Apps"."""
+    owner = client.repo(fact).get("owner") or {}
+    who = set()
+    if owner.get("type") == "User":
+        who.add(f"user:{owner.get('login')}")
+    for path, what, kind, name in (
+            ("/collaborators", "the repository's collaborators", "user",
+             "login"),
+            ("/teams", "the repository's teams", "team", "slug")):
+        who |= {f"{kind}:{entry.get(name)}"
+                for entry in client.pages(path, what, fact)
+                if _can_push(entry, what)}
+    if any(not key.get("read_only") for key in client.pages(
+            "/keys", "the repository's deploy keys", fact)):
+        who.add("key:deploy-key")
+    return sorted(who)
 
 
 def _site(client, fact):
@@ -659,6 +705,34 @@ def github_schedules_enabled(client, scope, fact):
                              key="workflows")
     return not any(w.get("state") == "disabled_inactivity"
                    for w in workflows)
+
+
+@_github_fact("ci.contributors_requiring_run_approval")
+def github_run_approval(client, scope, fact):
+    """The Actions settings for pull requests from forks. Public repository,
+    "Approval for running fork pull request workflows from contributors": all
+    external contributors is `external`, first-time contributors is `new`, and
+    first-time contributors who are new to GitHub, which is less than `new`, is
+    reported as `new-to-host`. GitHub has no `none` there. Private repository:
+    `external` when approval is required or no workflow runs for a fork's pull
+    request, else `none`. Workflows on `pull_request_target` run the base
+    branch's own files and never wait."""
+    what = "whose workflow runs need approval"
+    path = "/actions/permissions/fork-pr-"
+    if github_visibility(client, scope, fact) == "public":
+        policy = client.get(path + "contributor-approval", what,
+                            fact).get("approval_policy")
+        if policy not in GITHUB_RUN_APPROVAL:
+            raise _GitHubUnknown("approval_policy in the host's answer is no "
+                                 "setting that is known")
+        return GITHUB_RUN_APPROVAL[policy]
+    data = client.get(path + "workflows-private-repos", what, fact)
+    runs, asks = (data.get("run_workflows_from_fork_pull_requests"),
+                  data.get("require_approval_for_fork_pr_workflows"))
+    if not isinstance(runs, bool) or not isinstance(asks, bool):
+        raise _GitHubUnknown("the settings for pull requests from forks are "
+                             "not in the host's answer")
+    return "external" if asks or not runs else "none"
 
 
 GITHUB_FACTS_ABOUT = """\

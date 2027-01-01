@@ -42,12 +42,12 @@
     "install_branch": "chore/install-git-cicd",
     "allowed": [
       ".vendored/configs/git-cicd.json",
-      ".github/workflows/git-cicd-*.yml"
+      "{workflows}git-cicd-*.yml"
     ]
   },
   "generates": {
     "paths": [
-      ".github/workflows/git-cicd-*.yml"
+      "{workflows}git-cicd-*.yml"
     ],
     "command": [
       ".vendored/pkg/git-cicd/git-cicd",

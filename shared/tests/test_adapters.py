@@ -48,7 +48,6 @@ WORDS = "a description or an example of what the runner decides, or of `host`"
 OURS = "this repository's own: where its releases, its runner's cache or " \
     "its runs' variables are"
 STAYS = {
-    "git-cicd/install.json": "where the generated workflows are",
     "git-vendored/templates/install.schema": "what {workflows} stands for, by an example",
     "git-cicd/templates/config.schema": WORDS,
     "git-docs/templates/config.schema": WORDS,
