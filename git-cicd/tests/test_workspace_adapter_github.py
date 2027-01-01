@@ -13,8 +13,7 @@ from tests.conftest import (ROOT, answering, answering_query, github_facts,
                             github_host, scratch_git)
 
 FIXTURES = ROOT / "tests" / "fixtures" / "github"
-API = "https://api.github.com"
-BASE = f"{API}/repos/owner/repo-a"
+BASE = "https://api.github.com/repos/owner/repo-a"
 URL = "https://github.com/owner/repo-a"
 REPO = git_cicd.Repository("repo-a", URL)
 P1 = "per_page=100&page=1"
@@ -38,7 +37,6 @@ DEFAULT_ROUTES = {
     f"/collaborators?{P1}": "collaborators",
     f"/teams?{P1}": "teams",
     f"/keys?{P1}": "keys",
-    f"/orgs/owner/installations?{P1}": "installations",
     "/actions/permissions/fork-pr-contributor-approval":
         "fork_contributor_approval",
     "/actions/permissions/fork-pr-workflows-private-repos":
@@ -53,7 +51,7 @@ DEFAULT_ROUTES = {
 
 class FakeAPI:
     """A transport answering from fixtures. routes: path (relative to the
-    repository's API address, or from the API's root) -> fixture name, a JSON value, or (status,
+    repository's API address) -> fixture name, a JSON value, or (status,
     fixture name or value or bytes). Unrouted paths answer 404.
     graphql: the answer to the merge settings' query, in the same forms;
     None fails the test that asks it."""
@@ -66,8 +64,8 @@ class FakeAPI:
 
     def __call__(self, url, headers):
         self.requests.append((url, dict(headers)))
-        assert url.startswith((BASE, f"{API}/orgs/")), url
-        path = url.removeprefix(BASE).removeprefix(API)
+        assert url.startswith(BASE), url
+        path = url[len(BASE):]
         return self.answer(self.routes.get(path, (404, "not_found")))
 
     def query(self, headers, variables):
@@ -348,41 +346,39 @@ class TestCIAndSecrets:
             "enabled is not in the host's answer")
 
 
-WRITERS = ["app:release-bot", "team:core", "user:a-maintainer",
-           "user:a-writer", "user:the-admin"]
-PERSONAL = {"type": "User", "login": "owner"}
+WRITERS = ["team:core", "user:a-maintainer", "user:a-writer",
+           "user:the-admin"]
+
+
+def personal(*others):
+    """The answers for a personal account's public repository where `others`
+    were added as collaborators who can write."""
+    return {"": {"visibility": "public",
+                 "owner": {"type": "User", "login": "owner"}},
+            f"/collaborators?{P1}": [
+                {"login": name, "permissions": {"push": True}}
+                for name in others],
+            f"/teams?{P1}": []}
 
 
 class TestAccessWrite:
-    def test_users_teams_and_apps_that_can_write(self, api):
+    def test_users_and_teams_that_can_write(self, api):
         assert read("access.write") == WRITERS
 
     def test_a_deploy_key_that_can_write(self, api):
         api.routes[f"/keys?{P1}"] = [{"id": 2, "read_only": False}]
-        assert read("access.write") == ["app:deploy-key", *WRITERS]
+        assert read("access.write") == ["key:deploy-key", *WRITERS]
 
-    def test_an_app_on_selected_repositories_is_not_known_to_write(self, api):
-        apps = fixture("installations")
-        apps["installations"][0]["repository_selection"] = "selected"
-        api.routes[f"/orgs/owner/installations?{P1}"] = apps
-        assert read("access.write") == git_cicd.Unknown(
-            "not every app that can write is known: the host shows no token "
-            "which repositories these apps were given: app:release-bot; known "
-            f"to write: {', '.join(WRITERS[1:])}")
-
-    def test_the_apps_of_a_personal_account_are_not_shown(self, api):
+    @pytest.mark.parametrize("others,found", [
+        ((), ["user:owner"]),
+        (("owner",), ["user:owner"]),
+        (("added",), ["user:added", "user:owner"])])
+    def test_a_personal_account(self, api, others, found):
         """The owner is named whether or not it is among the collaborators."""
-        api.routes[""] = {**fixture("repo"), "owner": PERSONAL}
-        api.routes[f"/collaborators?{P1}"] = []
-        api.routes[f"/teams?{P1}"] = []
-        assert read("access.write") == git_cicd.Unknown(
-            "not every app that can write is known: the host shows no token "
-            "which apps are installed on a personal account's repository; "
-            "known to write: user:owner")
-        assert not any("/orgs/" in url for url, _ in api.requests)
+        api.routes.update(personal(*others))
+        assert read("access.write") == found
 
-    @pytest.mark.parametrize("path", ["/teams", "/keys",
-                                      "/orgs/owner/installations"])
+    @pytest.mark.parametrize("path", ["/teams", "/keys"])
     def test_every_listing_has_to_be_readable(self, api, path):
         api.routes[f"{path}?{P1}"] = (403, "forbidden")
         assert read("access.write").reason.endswith(
@@ -1019,8 +1015,11 @@ class TestCheckEndToEnd:
           "/actions/permissions/fork-pr-contributor-approval":
               (403, "forbidden")},
          WRITERS, True, "external", ["unknown", "unknown"], 3),
-        ({"": {"visibility": "public", "owner": PERSONAL}},
-         WRITERS[2:], True, "external", ["unknown", "met"], 3),
+        (personal(), ["user:owner"], True, "external", ["met", "met"], 0),
+        (personal("added"), ["user:owner"], True, "external",
+         ["differs", "met"], 1),
+        ({**personal(), f"/collaborators?{P1}": (403, "forbidden")},
+         ["user:owner"], True, "external", ["unknown", "met"], 3),
     ])
     def test_who_can_write_and_whose_runs_need_approval(
             self, api, capsys, tmp_path, make_source, git_urls, routes, write,

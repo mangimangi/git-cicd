@@ -119,7 +119,7 @@
     },
     "access.write": {
       "title": "access.write",
-      "description": "Everyone who can push to the repository or merge, its owner included. A person who can through a team is listed beside the team. A token acts as its owner and is not listed.",
+      "description": "The users, teams and deploy keys that can push to the repository or merge, its owner included. A person who can through a team is listed beside the team. A token acts as its owner and is not listed.",
       "type": "object",
       "properties": {
         "fact": {"const": "access.write"},
@@ -404,9 +404,9 @@
     },
     "writer": {
       "title": "Who can write",
-      "description": "A kind (user, team or app), a colon and a name.",
+      "description": "A kind (user, team or key), a colon and a name.",
       "type": "string",
-      "pattern": "^(user|team|app):.+$",
+      "pattern": "^(user|team|key):.+$",
       "examples": ["user:someone"]
     },
     "repository": {

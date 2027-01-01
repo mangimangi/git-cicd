@@ -5,7 +5,7 @@ Releases of git-cicd. Each entry is written by `git-semver bump` in the pull req
 ## [0.36.0] - 2027-01-01
 
 ### Added
-- `workspace check` reads two more facts. `access.write` is everyone who can push to the repository or merge, as a list that may say `exactly`; `ci.contributors_requiring_run_approval` is whose change requests from outside run only after a person approves: `external`, `new` or `none`. Nothing changes for a workspace that states neither. `CICD_READ_TOKEN` needs the permissions that `git-cicd docs` lists for a fact that is stated. On GitHub `access.write` is always unknown for a repository of a personal account, because no token is shown the apps installed there; the reason names the others who can write (gcd-c131)
+- `workspace check` reads two more facts. `access.write` is the users, teams and deploy keys that can push to the repository or merge, as a list that may say `exactly`; `ci.contributors_requiring_run_approval` is whose change requests from outside run only after a person approves: `external`, `new` or `none`. Nothing changes for a workspace that states neither. `CICD_READ_TOKEN` needs the permissions that `git-cicd docs` lists for a fact that is stated (gcd-c131, gcd-91eb)
 
 ## [0.35.4] - 2027-01-01
 

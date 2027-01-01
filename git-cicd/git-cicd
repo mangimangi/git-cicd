@@ -2867,7 +2867,7 @@ NO_IDENTIFIER = ("none", "other")
 NO_SITE_BRANCH = ("none", "other")
 MERGE_METHODS = ("merge", "squash", "rebase")
 WHO_KINDS = {WHO: ("user", "team", "role", "app"),
-             WRITERS: ("user", "team", "app")}
+             WRITERS: ("user", "team", "key")}
 TAG_ACTIONS = ("create", "move", "delete")
 
 
@@ -2888,7 +2888,8 @@ FACTS = {f.name: f for f in (
          "the license's SPDX identifier; none without a license, other for "
          "one the host cannot name"),
     Fact("access.write", REPOSITORY, WRITERS,
-         "every user, team and app that can push to the repository or merge"),
+         "every user, team and deploy key that can push to the repository or "
+         "merge"),
     Fact("site.served", REPOSITORY, BOOLEAN,
          "the host serves a site from the repository"),
     Fact("site.source_branch", REPOSITORY, SITE_BRANCH,
