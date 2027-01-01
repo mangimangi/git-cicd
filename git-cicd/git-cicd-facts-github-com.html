@@ -56,6 +56,12 @@ a plain name, and do not exclude it. The strictest rule is reported.</p>
 <td>Metadata: read</td>
 </tr>
 <tr>
+<td><code>access.write</code></td>
+<td>every user, team and deploy key that can push to the repository or merge</td>
+<td>The owner when it is a user, and the collaborators and teams with write, maintain or admin access: <code>user:&lt;login&gt;</code>, <code>team:&lt;slug&gt;</code>. GitHub lists the collaborators only to a token whose owner can write. Any number of deploy keys that can write is one <code>key:deploy-key</code>. An installed app with write permission is not covered: a person sees the installed apps in the repository's Settings, under Integrations, "GitHub Apps".</td>
+<td>Metadata: read and Administration: read</td>
+</tr>
+<tr>
 <td><code>site.served</code></td>
 <td>the host serves a site from the repository</td>
 <td>The repository's GitHub Pages site: true when there is one, built or not, whoever may see it. False only when GitHub answers 404 for the site and the repository's <code>has_pages</code> is false; a 404 alone may be a token without the permission, and is unknown.</td>
@@ -151,11 +157,17 @@ a plain name, and do not exclude it. The strictest rule is reported.</p>
 <td>The Actions settings and the workflows' states: Actions is enabled, and no workflow is disabled for inactivity, as GitHub does to a scheduled one after a long time without activity.</td>
 <td>Administration: read and Actions: read</td>
 </tr>
+<tr>
+<td><code>ci.contributors_requiring_run_approval</code></td>
+<td>whose change requests from outside run only after a person approves: external, everyone without write access; new, who has not contributed to the repository before; none, nobody</td>
+<td>The Actions settings for pull requests from forks. Public repository, "Approval for running fork pull request workflows from contributors": all external contributors is <code>external</code>, first-time contributors is <code>new</code>, and first-time contributors who are new to GitHub, which is less than <code>new</code>, is reported as <code>new-to-host</code>. GitHub has no <code>none</code> there. Private repository: <code>external</code> when approval is required or no workflow runs for a fork's pull request, else <code>none</code>. Workflows on <code>pull_request_target</code> run the base branch's own files and never wait.</td>
+<td>Administration: read</td>
+</tr>
 </tbody>
 </table>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-cicd 0.35.3</span></footer>
+<footer><span>Built by git-docs build</span><span>git-cicd 0.36.0</span></footer>
 </div>
 </body>
 </html>

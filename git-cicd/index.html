@@ -22,14 +22,14 @@
 <p class="crumb"><a href="../index.html">git-tools</a> / package</p>
 <h1>git-cicd</h1>
 <p class="sum">Decides which of a repository&#x27;s jobs a change needs, runs them and reports one verdict.</p>
-<div class="facts"><span class="pill solid" title="version">v0.35.3</span><span class="pill quiet" title="count">3 schemas</span><span class="pill quiet" title="count">8 references</span><span class="pill quiet" title="count">17 guides</span></div>
+<div class="facts"><span class="pill solid" title="version">v0.36.0</span><span class="pill quiet" title="count">3 schemas</span><span class="pill quiet" title="count">8 references</span><span class="pill quiet" title="count">17 guides</span></div>
 </div>
 <div class="cols">
 <aside class="toc" aria-label="On this page">
 <ol>
 <li><a href="#git-cicd-json">git-cicd.json <span>34</span></a></li>
-<li><a href="#git-cicd-workspace-json">git-cicd.workspace.json <span>90</span></a></li>
-<li><a href="#git-host-requires-json">git-host.requires.json <span>70</span></a></li>
+<li><a href="#git-cicd-workspace-json">git-cicd.workspace.json <span>99</span></a></li>
+<li><a href="#git-host-requires-json">git-host.requires.json <span>77</span></a></li>
 <li><a href="#reference">Reference <span>8</span></a></li>
 <li><a href="#guides">Guides <span>17</span></a></li>
 </ol>
@@ -258,6 +258,7 @@
 <li><a href="#git-cicd-workspace-json.statement">A statement</a></li>
 <li><a href="#git-cicd-workspace-json.repository.visibility">repository.visibility</a></li>
 <li><a href="#git-cicd-workspace-json.repository.license">repository.license</a></li>
+<li><a href="#git-cicd-workspace-json.access.write">access.write</a></li>
 <li><a href="#git-cicd-workspace-json.site.served">site.served</a></li>
 <li><a href="#git-cicd-workspace-json.site.source_branch">site.source_branch</a></li>
 <li><a href="#git-cicd-workspace-json.merge.methods">merge.methods</a></li>
@@ -274,9 +275,11 @@
 <li><a href="#git-cicd-workspace-json.secret.present">secret.present</a></li>
 <li><a href="#git-cicd-workspace-json.ci.may_open_change_requests">ci.may_open_change_requests</a></li>
 <li><a href="#git-cicd-workspace-json.ci.schedules_enabled">ci.schedules_enabled</a></li>
+<li><a href="#git-cicd-workspace-json.ci.contributors_requiring_run_approval">ci.contributors_requiring_run_approval</a></li>
 <li><a href="#git-cicd-workspace-json.path_glob">A path glob</a></li>
 <li><a href="#git-cicd-workspace-json.why">The reason</a></li>
 <li><a href="#git-cicd-workspace-json.limited_to">The repositories it is limited to</a></li>
+<li><a href="#git-cicd-workspace-json.writer">Who can write</a></li>
 <li><a href="#git-cicd-workspace-json.name_pattern">A branch or tag pattern</a></li>
 <li><a href="#git-cicd-workspace-json.who">Who may bypass</a></li>
 </ul>
@@ -311,6 +314,7 @@
 <ul class="values">
 <li><a href="#git-cicd-workspace-json.repository.visibility">repository.visibility</a>: Who can see the repository.</li>
 <li><a href="#git-cicd-workspace-json.repository.license">repository.license</a>: The license the host finds in the repository.</li>
+<li><a href="#git-cicd-workspace-json.access.write">access.write</a>: The users, teams and deploy keys that can push to the repository or merge, its owner included. A person who can through a team is listed beside the team. A token acts as its owner and is not listed.</li>
 <li><a href="#git-cicd-workspace-json.site.served">site.served</a>: Whether the host serves a site from the repository. A site served from a private repository may be public.</li>
 <li><a href="#git-cicd-workspace-json.site.source_branch">site.source_branch</a>: The branch the host serves the repository&#x27;s site from.</li>
 <li><a href="#git-cicd-workspace-json.merge.methods">merge.methods</a>: The merge methods allowed, compared as a set.</li>
@@ -327,6 +331,7 @@
 <li><a href="#git-cicd-workspace-json.secret.present">secret.present</a>: Whether a secret of that name is available to the repository&#x27;s CI. Its value is never read.</li>
 <li><a href="#git-cicd-workspace-json.ci.may_open_change_requests">ci.may_open_change_requests</a>: Whether the CI runner&#x27;s own token may open change requests.</li>
 <li><a href="#git-cicd-workspace-json.ci.schedules_enabled">ci.schedules_enabled</a>: Whether scheduled CI runs are enabled.</li>
+<li><a href="#git-cicd-workspace-json.ci.contributors_requiring_run_approval">ci.contributors_requiring_run_approval</a>: Whose change requests from outside CI runs only after a person approves. A host&#x27;s setting that is none of the three values is reported in a word of its own, and meets no statement.</li>
 </ul>
 <table class="fields">
 <thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
@@ -335,6 +340,7 @@
 <ul class="values">
 <li><code>repository.visibility</code></li>
 <li><code>repository.license</code></li>
+<li><code>access.write</code></li>
 <li><code>site.served</code></li>
 <li><code>site.source_branch</code></li>
 <li><code>merge.methods</code></li>
@@ -351,6 +357,7 @@
 <li><code>secret.present</code></li>
 <li><code>ci.may_open_change_requests</code></li>
 <li><code>ci.schedules_enabled</code></li>
+<li><code>ci.contributors_requiring_run_approval</code></li>
 </ul>
 </td></tr>
 </tbody>
@@ -388,6 +395,23 @@
 <p>For example <code>MIT</code>, <code>Apache-2.0</code>, <code>none</code>, <code>other</code>.</p>
 </td></tr>
 <tr id="git-cicd-workspace-json.repository.license.repositories"><td><code class="name">repositories</code></td><td><a href="#git-cicd-workspace-json.limited_to">limited to</a></td><td></td><td><p>The statement applies only to these, each a name in the top-level repositories. Without it, to every one.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-cicd-workspace-json.access.write">access.write</h3>
+<p>The users, teams and deploy keys that can push to the repository or merge, its owner included. A person who can through a team is listed beside the team. A token acts as its owner and is not listed.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-cicd-workspace-json.access.write.fact"><td><code class="name">fact</code></td><td><code>&quot;access.write&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-cicd-workspace-json.access.write.why"><td><code class="name">why</code></td><td><a href="#git-cicd-workspace-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.access.write.is"><td><code class="name">is</code></td><td>array of <a href="#git-cicd-workspace-json.writer">writer</a></td><td>required</td><td><p>Who must be able to.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.access.write.exactly"><td><code class="name">exactly</code></td><td>boolean</td><td><code>false</code></td><td><p>Whether no other may be able to.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.access.write.repositories"><td><code class="name">repositories</code></td><td><a href="#git-cicd-workspace-json.limited_to">limited to</a></td><td></td><td><p>The statement applies only to these, each a name in the top-level repositories. Without it, to every one.</p>
 </td></tr>
 </tbody>
 </table>
@@ -667,6 +691,26 @@
 </td></tr>
 </tbody>
 </table>
+<h3 id="git-cicd-workspace-json.ci.contributors_requiring_run_approval">ci.contributors_requiring_run_approval</h3>
+<p>Whose change requests from outside CI runs only after a person approves. A host&#x27;s setting that is none of the three values is reported in a word of its own, and meets no statement.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-cicd-workspace-json.ci.contributors_requiring_run_approval.fact"><td><code class="name">fact</code></td><td><code>&quot;ci.contributors_requiring_run_approval&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-cicd-workspace-json.ci.contributors_requiring_run_approval.why"><td><code class="name">why</code></td><td><a href="#git-cicd-workspace-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-cicd-workspace-json.ci.contributors_requiring_run_approval.is"><td><code class="name">is</code></td><td>string</td><td>required</td><td><p>What it must be: external, every contributor without write access; new, one who has not contributed to this repository before; none, nobody.</p>
+<ul class="values">
+<li><code>external</code></li>
+<li><code>new</code></li>
+<li><code>none</code></li>
+</ul>
+</td></tr>
+<tr id="git-cicd-workspace-json.ci.contributors_requiring_run_approval.repositories"><td><code class="name">repositories</code></td><td><a href="#git-cicd-workspace-json.limited_to">limited to</a></td><td></td><td><p>The statement applies only to these, each a name in the top-level repositories. Without it, to every one.</p>
+</td></tr>
+</tbody>
+</table>
 <h3 id="git-cicd-workspace-json.path_glob">A path glob</h3>
 <p>Matches a whole path from a repository&#x27;s root, as a pattern of a job&#x27;s paths does. * is any characters but /, ? is one character but /, ** is any characters, and **/ is any directories or none. Everything else is literal.</p>
 <p>At least 1 character.</p>
@@ -679,6 +723,11 @@
 <h3 id="git-cicd-workspace-json.limited_to">The repositories it is limited to</h3>
 <p>The statement applies only to these, each a name in the top-level repositories. Without it, to every one.</p>
 <p>Type: array of string.</p>
+<h3 id="git-cicd-workspace-json.writer">Who can write</h3>
+<p>A kind (user, team or key), a colon and a name.</p>
+<p>Matches <code>^(user|team|key):.+$</code>.</p>
+<p>For example <code>user:someone</code>.</p>
+<p>Type: string.</p>
 <h3 id="git-cicd-workspace-json.name_pattern">A branch or tag pattern</h3>
 <p>A glob on the branch&#x27;s or tag&#x27;s name.</p>
 <p>At least 1 character.</p>
@@ -696,6 +745,7 @@
 <li><a href="#git-host-requires-json.statement">A statement</a></li>
 <li><a href="#git-host-requires-json.repository.visibility">repository.visibility</a></li>
 <li><a href="#git-host-requires-json.repository.license">repository.license</a></li>
+<li><a href="#git-host-requires-json.access.write">access.write</a></li>
 <li><a href="#git-host-requires-json.site.served">site.served</a></li>
 <li><a href="#git-host-requires-json.site.source_branch">site.source_branch</a></li>
 <li><a href="#git-host-requires-json.merge.methods">merge.methods</a></li>
@@ -712,7 +762,9 @@
 <li><a href="#git-host-requires-json.secret.present">secret.present</a></li>
 <li><a href="#git-host-requires-json.ci.may_open_change_requests">ci.may_open_change_requests</a></li>
 <li><a href="#git-host-requires-json.ci.schedules_enabled">ci.schedules_enabled</a></li>
+<li><a href="#git-host-requires-json.ci.contributors_requiring_run_approval">ci.contributors_requiring_run_approval</a></li>
 <li><a href="#git-host-requires-json.why">The reason</a></li>
+<li><a href="#git-host-requires-json.writer">Who can write</a></li>
 <li><a href="#git-host-requires-json.name_pattern">A branch or tag pattern</a></li>
 <li><a href="#git-host-requires-json.who">Who may bypass</a></li>
 </ul>
@@ -736,6 +788,7 @@
 <ul class="values">
 <li><a href="#git-host-requires-json.repository.visibility">repository.visibility</a>: Who can see the repository.</li>
 <li><a href="#git-host-requires-json.repository.license">repository.license</a>: The license the host finds in the repository.</li>
+<li><a href="#git-host-requires-json.access.write">access.write</a>: The users, teams and deploy keys that can push to the repository or merge, its owner included. A person who can through a team is listed beside the team. A token acts as its owner and is not listed.</li>
 <li><a href="#git-host-requires-json.site.served">site.served</a>: Whether the host serves a site from the repository. A site served from a private repository may be public.</li>
 <li><a href="#git-host-requires-json.site.source_branch">site.source_branch</a>: The branch the host serves the repository&#x27;s site from.</li>
 <li><a href="#git-host-requires-json.merge.methods">merge.methods</a>: The merge methods allowed, compared as a set.</li>
@@ -752,6 +805,7 @@
 <li><a href="#git-host-requires-json.secret.present">secret.present</a>: Whether a secret of that name is available to the repository&#x27;s CI. Its value is never read.</li>
 <li><a href="#git-host-requires-json.ci.may_open_change_requests">ci.may_open_change_requests</a>: Whether the CI runner&#x27;s own token may open change requests.</li>
 <li><a href="#git-host-requires-json.ci.schedules_enabled">ci.schedules_enabled</a>: Whether scheduled CI runs are enabled.</li>
+<li><a href="#git-host-requires-json.ci.contributors_requiring_run_approval">ci.contributors_requiring_run_approval</a>: Whose change requests from outside CI runs only after a person approves. A host&#x27;s setting that is none of the three values is reported in a word of its own, and meets no statement.</li>
 </ul>
 <table class="fields">
 <thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
@@ -760,6 +814,7 @@
 <ul class="values">
 <li><code>repository.visibility</code></li>
 <li><code>repository.license</code></li>
+<li><code>access.write</code></li>
 <li><code>site.served</code></li>
 <li><code>site.source_branch</code></li>
 <li><code>merge.methods</code></li>
@@ -776,6 +831,7 @@
 <li><code>secret.present</code></li>
 <li><code>ci.may_open_change_requests</code></li>
 <li><code>ci.schedules_enabled</code></li>
+<li><code>ci.contributors_requiring_run_approval</code></li>
 </ul>
 </td></tr>
 </tbody>
@@ -809,6 +865,21 @@
 <tr id="git-host-requires-json.repository.license.is"><td><code class="name">is</code></td><td>string</td><td>required</td><td><p>What it must be: the license&#x27;s SPDX identifier, spelled as the host reports it. A repository without a license has the value none, one whose license the host cannot name the value other.</p>
 <p>At least 1 character.</p>
 <p>For example <code>MIT</code>, <code>Apache-2.0</code>, <code>none</code>, <code>other</code>.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="git-host-requires-json.access.write">access.write</h3>
+<p>The users, teams and deploy keys that can push to the repository or merge, its owner included. A person who can through a team is listed beside the team. A token acts as its owner and is not listed.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-host-requires-json.access.write.fact"><td><code class="name">fact</code></td><td><code>&quot;access.write&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-host-requires-json.access.write.why"><td><code class="name">why</code></td><td><a href="#git-host-requires-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-host-requires-json.access.write.is"><td><code class="name">is</code></td><td>array of <a href="#git-host-requires-json.writer">writer</a></td><td>required</td><td><p>Who must be able to.</p>
+</td></tr>
+<tr id="git-host-requires-json.access.write.exactly"><td><code class="name">exactly</code></td><td>boolean</td><td><code>false</code></td><td><p>Whether no other may be able to.</p>
 </td></tr>
 </tbody>
 </table>
@@ -1056,9 +1127,32 @@
 </td></tr>
 </tbody>
 </table>
+<h3 id="git-host-requires-json.ci.contributors_requiring_run_approval">ci.contributors_requiring_run_approval</h3>
+<p>Whose change requests from outside CI runs only after a person approves. A host&#x27;s setting that is none of the three values is reported in a word of its own, and meets no statement.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="git-host-requires-json.ci.contributors_requiring_run_approval.fact"><td><code class="name">fact</code></td><td><code>&quot;ci.contributors_requiring_run_approval&quot;</code></td><td>required</td><td></td></tr>
+<tr id="git-host-requires-json.ci.contributors_requiring_run_approval.why"><td><code class="name">why</code></td><td><a href="#git-host-requires-json.why">why</a></td><td>required</td><td><p>Why it must be so, in one sentence.</p>
+</td></tr>
+<tr id="git-host-requires-json.ci.contributors_requiring_run_approval.is"><td><code class="name">is</code></td><td>string</td><td>required</td><td><p>What it must be: external, every contributor without write access; new, one who has not contributed to this repository before; none, nobody.</p>
+<ul class="values">
+<li><code>external</code></li>
+<li><code>new</code></li>
+<li><code>none</code></li>
+</ul>
+</td></tr>
+</tbody>
+</table>
 <h3 id="git-host-requires-json.why">The reason</h3>
 <p>Why it must be so, in one sentence.</p>
 <p>At least 1 character.</p>
+<p>Type: string.</p>
+<h3 id="git-host-requires-json.writer">Who can write</h3>
+<p>A kind (user, team or key), a colon and a name.</p>
+<p>Matches <code>^(user|team|key):.+$</code>.</p>
+<p>For example <code>user:someone</code>.</p>
 <p>Type: string.</p>
 <h3 id="git-host-requires-json.name_pattern">A branch or tag pattern</h3>
 <p>A glob on the branch&#x27;s or tag&#x27;s name.</p>
@@ -1109,7 +1203,7 @@
 </div>
 </div>
 </main>
-<footer><span>Built by git-docs build</span><span>git-cicd 0.35.3</span></footer>
+<footer><span>Built by git-docs build</span><span>git-cicd 0.36.0</span></footer>
 </div>
 </body>
 </html>

@@ -35,8 +35,8 @@ reports what is met and what differs. It only reads: changing a setting is left 
   }
 }
 </code></pre>
-<p><strong>Keep a workspace private</strong>, and the output of the check with it: the report names missing secrets and who may bypass
-a branch's rules.</p>
+<p><strong>Keep a workspace private</strong>, and the output of the check with it: the report names missing secrets, who can write
+and who may bypass a branch's rules.</p>
 <h2 id="running-the-check">Running the check</h2>
 <p>Take the job <code>check-host</code> that git-cicd ships (<a href="include.html#the-job-git-cicd-ships">its include line</a>); it runs weekly
 and by hand. Give the workspace the secret <code>CICD_READ_TOKEN</code> (<a href="#the-token">what it needs</a>). By hand, from the workspace's checkout:</p>
@@ -119,9 +119,10 @@ must be, and why. An invalid file is an error (exit status 2) that names the fil
 <ul>
 <li>Two statements are about the same thing when they name the same fact with the same <code>pattern</code> text and <code>name</code>.
   Identical ones are compared once, with every source listed.</li>
-<li><code>branch.required_statuses</code> is met when every listed status is required, in any order; for <code>tag.protected</code>, each stated
-  key must equal what was found.</li>
-<li>Two different values conflict. Two status lists do not, unless one is exact and lacks a status the other asks for.</li>
+<li><code>branch.required_statuses</code> and <code>access.write</code> are met when everything listed is found, in any order, and with
+  <code>exactly</code> nothing else; for <code>tag.protected</code>, each stated key must equal what was found.</li>
+<li>Two different values conflict. Two lists of those two facts do not, unless one is exact and lacks what the other asks
+  for.</li>
 <li>An invalid requirements file is an error for its repository; the rest is still checked. A repository that cannot be
   fetched has its statements unknown, with git's reason.</li>
 <li>With no requirement files named and no policy there is nothing to check: it says so and exits 0.</li>
@@ -157,7 +158,7 @@ lacks. It is never taken as met.</p>
 <p>It prints each repository's name and URL, for a script that goes over them. It reads only the file.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-cicd 0.35.3</span></footer>
+<footer><span>Built by git-docs build</span><span>git-cicd 0.36.0</span></footer>
 </div>
 </body>
 </html>
