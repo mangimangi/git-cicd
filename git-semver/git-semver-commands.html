@@ -99,9 +99,9 @@ EXIT STATUS
 <pre><code class="language-text">usage: git-semver bump [-h] [--subdir SUBDIR] [--description DESCRIPTION]
                        [{patch,minor,major}]
 
-Raise the version in the files that hold it and add a changelog entry. Files
-only: commit them in the pull request; release tags the version after the
-merge.
+Raise the version in the files that hold it and add a changelog entry, from
+the changelog's Unreleased section where it has one. Files only: commit them
+in the pull request; release tags the version after the merge.
 
 positional arguments:
   {patch,minor,major}   Bump type (default: patch)
@@ -110,7 +110,9 @@ options:
   -h, --help            show this help message and exit
   --subdir SUBDIR       Subdirectory name
   --description DESCRIPTION
-                        Changelog description override
+                        The changelog entry, in place of the commit subjects;
+                        with an Unreleased section, one more entry, before
+                        those moved from it
 
 FILES
   .vendored/configs/git-semver.json
@@ -370,7 +372,7 @@ EXIT STATUS
 </code></pre>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-semver 0.21.3</span></footer>
+<footer><span>Built by git-docs build</span><span>git-semver 0.22.0</span></footer>
 </div>
 </body>
 </html>

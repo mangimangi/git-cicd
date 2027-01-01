@@ -28,9 +28,12 @@ git-semver bump minor --subdir backend      # one component
 git-semver bump patch --description &quot;Reads a config without files&quot;
 </code></pre>
 <p>It writes the new version to the version file and to the files in <a href="config.html#other-files-that-hold-the-version"><code>updates</code></a>,
-and adds a changelog entry. It edits files and nothing else: commit them in the pull request, and
-<a href="releasing.html"><code>release</code></a> tags the version after the merge. <code>git-semver</code> stands for <code>.vendored/pkg/git-semver/git-semver</code>
-here.</p>
+and adds a <a href="config.html#the-changelog">changelog entry</a>. It edits files and nothing else: commit them in the pull request,
+and <a href="releasing.html"><code>release</code></a> tags the version after the merge. <code>git-semver</code> stands for
+<code>.vendored/pkg/git-semver/git-semver</code> here.</p>
+<p>To write the entries yourself, keep a <code>## Unreleased</code> section in the changelog: a bump
+<a href="../index.html#git-semver-json.changelog-2">moves it into the new version</a>. A <code>--description</code> is then one more entry,
+placed first and under no subheading, and the written ones stay.</p>
 <p>A version is <code>X.Y.Z</code>, three numbers without leading zeros, as <span>Semantic Versioning</span>
 says: <code>01.2.3</code> is refused.</p>
 <h2 id="git-semver-check-bump">git-semver check-bump</h2>
@@ -88,7 +91,7 @@ branches to be up to date before merging (<a href="releasing.html#what-the-host-
 the second one is checked again against the first.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span>git-semver 0.21.3</span></footer>
+<footer><span>Built by git-docs build</span><span>git-semver 0.22.0</span></footer>
 </div>
 </body>
 </html>
