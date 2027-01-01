@@ -44,7 +44,7 @@ WHY = "a reason in one sentence"
 VALID = {
     "repository.visibility": {"is": "private"},
     "repository.license": {"is": "MIT"},
-    "access.write": {"is": ["user:someone", "team:core", "app:ci-bot"],
+    "access.write": {"is": ["user:someone", "team:core", "key:deploy-key"],
                      "exactly": True},
     "site.served": {"is": False},
     "site.source_branch": {"is": "docs"},
@@ -128,7 +128,7 @@ class TestValid:
         assert got["branch.bypass"] == ("main", ["app:ci-bot", "role:admin"],
                                         False)
         assert got["access.write"] == (
-            None, ["app:ci-bot", "team:core", "user:someone"], True)
+            None, ["key:deploy-key", "team:core", "user:someone"], True)
         assert got["tag.protected"] == (
             "v*", {"create": True, "move": False, "delete": False}, False)
         assert got["secret.present"] == ("CICD_WRITE_TOKEN", True, False)
@@ -271,10 +271,10 @@ INVALID = [
     ("bypass holding a number", "requires",
      requirements(stmt("branch.bypass", **{"is": [7]})),
      "requires[0] (branch.bypass)", "not one holding 7", True),
-    ("writers with a role", "requires",
-     requirements(stmt("access.write", **{"is": ["role:admin"]})),
+    ("writers with an app", "requires",
+     requirements(stmt("access.write", **{"is": ["app:ci-bot"]})),
      "requires[0] (access.write)",
-     "<kind>:<name> with kind one of user, team, app, not", True),
+     "<kind>:<name> with kind one of user, team, key, not", True),
     ("run approval of another word", "requires",
      requirements(stmt("ci.contributors_requiring_run_approval",
                        **{"is": "new-to-host"})),

@@ -32,9 +32,7 @@ GITHUB_MAX_PAGES = 20       # a listing longer than this is cut short
 GITHUB_NEEDS = {
     "repository.visibility": "Metadata: read",
     "repository.license": "Metadata: read",
-    "access.write": "Metadata: read and Administration: read, and for an "
-                    "organization's repository the organization permission "
-                    "Administration: read",
+    "access.write": "Metadata: read and Administration: read",
     "site.served": "Pages: read",
     "site.source_branch": "Pages: read",
     "merge.methods": "Metadata: read",
@@ -120,8 +118,7 @@ class GitHub:
         return " ".join(hide(str(text), self.token).split())[:200]
 
     def get(self, path, what, fact, ok_404=False):
-        """GET one API path (relative to the repository, but for one below
-        /orgs/); the parsed JSON.
+        """GET one API path (relative to the repository); the parsed JSON.
 
         A 401, 403 or 404 means the token may not read it (unless `ok_404`:
         a 404 is then a GitHubNotFound carrying the answer's message); any
@@ -129,8 +126,7 @@ class GitHub:
         is what the host answered, naming no permission.
         """
         if path not in self.cache:
-            base = "" if path.startswith("/orgs/") else self.base
-            self.cache[path] = github_transport(base + path, self.token)
+            self.cache[path] = github_transport(self.base + path, self.token)
         status, body = self.cache[path]
         if status is None:
             raise _GitHubUnknown(f"the host could not be reached reading "
@@ -325,12 +321,10 @@ def _can_push(entry, what):
 def github_access_write(client, scope, fact):
     """The owner when it is a user, and the collaborators and teams with write,
     maintain or admin access: `user:<login>`, `team:<slug>`. GitHub lists the
-    collaborators only to a token whose owner can write. A deploy key that can
-    write is `app:deploy-key`. The GitHub Apps installed in the organization
-    with Contents: write are `app:<slug>`. Unknown, with the others named in
-    the reason, when GitHub does not show the apps: for a repository of a
-    personal account always, and for an organization's when such an app is
-    installed on selected repositories only."""
+    collaborators only to a token whose owner can write. Any number of deploy
+    keys that can write is one `key:deploy-key`. An installed app with write
+    permission is not covered: a person sees the installed apps in the
+    repository's Settings, under Integrations, "GitHub Apps"."""
     owner = client.repo(fact).get("owner") or {}
     who = set()
     if owner.get("type") == "User":
@@ -344,28 +338,7 @@ def github_access_write(client, scope, fact):
                 if _can_push(entry, what)}
     if any(not key.get("read_only") for key in client.pages(
             "/keys", "the repository's deploy keys", fact)):
-        who.add("app:deploy-key")
-    unread = None
-    if owner.get("type") != "Organization":
-        unread = ("the host shows no token which apps are installed on a "
-                  "personal account's repository")
-    else:
-        apps = [app for app in client.pages(
-                    f"/orgs/{urllib.parse.quote(client.owner)}/installations",
-                    "the organization's installed apps", fact,
-                    key="installations")
-                if (app.get("permissions") or {}).get("contents") == "write"
-                and not app.get("suspended_at")]
-        who |= {f"app:{app.get('app_slug')}" for app in apps
-                if app.get("repository_selection") == "all"}
-        some = sorted(f"app:{app.get('app_slug')}" for app in apps
-                      if app.get("repository_selection") != "all")
-        if some:
-            unread = ("the host shows no token which repositories these apps "
-                      f"were given: {', '.join(some)}")
-    if unread:
-        raise _GitHubUnknown(f"not every app that can write is known: {unread}"
-                             f"; known to write: {', '.join(sorted(who))}")
+        who.add("key:deploy-key")
     return sorted(who)
 
 
@@ -767,10 +740,8 @@ Each fact is read with requests to the REST API, and one fixed GraphQL query for
 the merge settings, which REST leaves out for a read-only token. Nothing is
 changed. The merge settings need a token even for a public repository.
 
-The permissions are a fine-grained token's repository permissions, but for one
-that is called an organization permission. A classic token needs `repo`, for
-`access.write` `read:org` too, and an administrator's for the facts marked
-Administration.
+The permissions are a fine-grained token's repository permissions. A classic
+token needs `repo`, and an administrator's for the facts marked Administration.
 A fact the token may not read, or that GitHub does not answer, is *unknown*, with
 the reason and the permission needed.
 
