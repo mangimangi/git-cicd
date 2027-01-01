@@ -25,7 +25,6 @@ INSTALL = REPO_ROOT / "git-vendored" / "templates" / "install"
 ADDRESS = "mangimangi/git-tools:git-cicd"
 INSTALL_DIR = ".vendored/pkg/git-cicd"
 MANIFEST = ".vendored/manifests/git-cicd"
-SHIPPED = json.loads((ROOT / "install.json").read_text())
 # what an install lists -> its source
 MANIFEST_FILES = {
     f"{INSTALL_DIR}/git-cicd": "git-cicd",
@@ -131,7 +130,8 @@ def test_a_first_install(project, env):
         "repo": "mangimangi/git-tools", "package": "git-cicd",
         "install_branch": "chore/install-git-cicd",
         "allowed": [CONFIG, WORKFLOWS_ALLOWED],
-        "generates": SHIPPED["generates"]}
+        "generates": {"paths": [WORKFLOWS_ALLOWED],
+                      "command": [f"{INSTALL_DIR}/git-cicd", "generate"]}}
     # the new config has no job, so there is no workflow, not even Open
     assert not (project / ".github").exists()
     assert tool(project, env, "validate").stdout == "config ok: 0 jobs\n"
@@ -185,10 +185,9 @@ def test_allowed_covers_every_per_trigger_workflow(tmp_path):
     """The editable list covers the generated files, those still to come
     included, and nothing else under .github/workflows: in a scratch
     repository where a vendor's manifest protects each of them and its
-    `allowed` is install.json's, the installed `.vendored/check` command
+    `allowed` is what an install records, the installed `.vendored/check` command
     passes a change to the per-trigger files and fails a change to any
     other."""
-    allowed = SHIPPED["registry"]["allowed"]
     path = tmp_path / "scratch"
     path.mkdir()
     repo = Repo(path)
@@ -203,7 +202,7 @@ def test_allowed_covers_every_per_trigger_workflow(tmp_path):
     repo.write(f"{MANIFEST}.registry", json.dumps({
         "repo": "mangimangi/git-tools",
         "install_branch": "chore/install-git-cicd",
-        "allowed": allowed}) + "\n")
+        "allowed": [CONFIG, WORKFLOWS_ALLOWED]}) + "\n")
     repo.write(".vendored/manifests/git-cicd.files",
                "".join(f"{w}\n" for w in workflows))
     for workflow in workflows:
