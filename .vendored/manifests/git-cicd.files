@@ -1,3 +1,4 @@
+.vendored/pkg/git-cicd/LICENSE
 .vendored/pkg/git-cicd/common.py
 .vendored/pkg/git-cicd/facts/github.com.py
 .vendored/pkg/git-cicd/git-cicd

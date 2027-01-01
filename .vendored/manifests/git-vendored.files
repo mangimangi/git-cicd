@@ -1,5 +1,6 @@
 .vendored/check
 .vendored/install
+.vendored/pkg/git-vendored/LICENSE
 .vendored/pkg/git-vendored/common.py
 .vendored/pkg/git-vendored/git-host.requires.json
 .vendored/pkg/git-vendored/hosts/github.com.py

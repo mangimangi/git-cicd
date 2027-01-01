@@ -176,6 +176,8 @@ def _validate_docs(root, docs):
         errors += _check_package(root, package, where)
         if names[i] in names[:i]:
             errors.append(f"{where}: another package is named {names[i]}")
+    if "license" in docs:
+        errors += _check_file(root, docs["license"], "config: license")
     out = docs.get("out", DEFAULT_DOCS_OUT)
     out_errors = check_relpath(out, "config: out")
     if not out_errors and norm(out) == ".":
@@ -193,7 +195,8 @@ def _validate_docs(root, docs):
                 "packages": [{"version_file": None, "schemas": [],
                               "commands": [], "documents": [], **package}
                              for package in docs["packages"]],
-                "out": out, "branch": branch, "host": docs.get("host")}
+                "license": docs.get("license"), "out": out, "branch": branch,
+                "host": docs.get("host")}
 
 
 def load_config(root, path=None):
@@ -225,8 +228,8 @@ def hide(text):
 # ── Build ───────────────────────────────────────────────────────────────────
 #
 # `build` writes a static site from what the config names: a front page, one
-# page per package, one per hand-written document and one per Markdown file a
-# package's commands write. The pages load nothing from another host. The same
+# page per package, one per hand-written document, one per Markdown file a
+# package's commands write and one for the license. The pages load nothing from another host. The same
 # inputs give the same bytes. Markdown is rendered with the Python package
 # markdown, imported only here.
 
@@ -235,6 +238,7 @@ DOCS_MARKDOWN_MISSING = ("git-docs build: needs the Python package "
 # Written into the output directory: a non-empty directory without it is
 # not a site this command wrote, and is not emptied.
 DOCS_MARKER = ".git-docs"
+LICENSE_PAGE = "license.html"
 DOCS_MARKER_TEXT = "a site written by git-docs build\n"
 GENERATED_RE = re.compile(r"[a-z0-9][a-z0-9-]*\.md")
 
@@ -605,6 +609,7 @@ class DocsSite:
         self.markdown = markdown
         self.package_names = list(package_names)
         self.versions = {}  # package name -> its version, when it has one
+        self.license = None  # its name, when the config names its file
         self.pages = {}
         # The source of each rendered Markdown document (a repository path,
         # or the file a command wrote, under GENERATED and its package) -> its
@@ -633,6 +638,8 @@ class DocsSite:
                     f"{current}>{_e(name)}</a>\n")
         whose = f"{package} {self.versions.get(package, '')}".rstrip() \
             if package else self.title
+        named = f"<span><a href=\"{self.link(path, LICENSE_PAGE)}\">" \
+                f"{_e(self.license)}</a></span>" if self.license else ""
         self.pages[path] = (
             "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n"
             "<meta charset=\"utf-8\">\n"
@@ -646,7 +653,7 @@ class DocsSite:
             "</nav>\n</header>\n"
             f"<div class=\"wrap\">\n<main>\n{body}</main>\n"
             "<footer><span>Built by git-docs build"
-            f"</span><span>{_e(whose)}</span></footer>\n"
+            f"</span>{named}<span>{_e(whose)}</span></footer>\n"
             "</div>\n</body>\n</html>\n")
 
     def render_markdown(self, text, here, source):
@@ -812,6 +819,27 @@ def read_version(root, path):
         return version, []
     return None, [f"{norm(path)}: a version file must hold one non-empty "
                   "line"]
+
+
+def read_license(root, path):
+    """(name, text, errors) of the license file: its name is its first line
+    that is not blank."""
+    try:
+        with open(os.path.join(root, path), encoding="utf-8") as f:
+            text = f.read()
+    except UnicodeDecodeError:
+        return None, "", [f"{norm(path)}: it is not UTF-8 text"]
+    if not text.strip():
+        return None, "", [f"{norm(path)}: a license file must hold text"]
+    return text.strip().splitlines()[0].rstrip(), text, []
+
+
+def license_page(site, text):
+    """Add the page of the license: the file's text as it is."""
+    # a parser drops the line break after <pre>, and only that one
+    site.page(LICENSE_PAGE, f"{site.license} - {site.title}", _document(
+        [_home_crumb(site, LICENSE_PAGE), "license"], "",
+        f"<pre>\n{_e(text)}</pre>\n"))
 
 
 def read_schemas(root, paths):
@@ -1106,6 +1134,11 @@ def build_docs(docs, root, out, markdown):
     packages = docs["packages"]
     site = DocsSite(docs["title"], markdown, [p["name"] for p in packages])
     errors, schemas, generated, counts = [], {}, {}, {}
+    if docs["license"]:
+        site.license, license_text, errors = read_license(
+            root, docs["license"])
+        # before the documents, so that a link to the file leads here
+        site.md_pages[norm(docs["license"])] = LICENSE_PAGE
     for package in packages:
         name = package["name"]
         version, version_errors = read_version(root, package["version_file"])
@@ -1134,6 +1167,8 @@ def build_docs(docs, root, out, markdown):
                      counts[name])
         document_pages(site, root, package, generated[name])
     front_page(site, docs, counts)
+    if site.license:
+        license_page(site, license_text)
     if site.errors:
         raise ConfigError(site.errors)
 
@@ -1581,6 +1616,7 @@ HELP_READ = [
      "(--config names another)"),
     ("<schemas>, <documents>, <version_file>", "the files each package of the "
      "config names: JSON Schemas, Markdown and one line"),
+    ("<license>", "the license file, when the config names one"),
     ("<commands>", "each package's, run in order from the repository's root, "
      "with a temporary directory of its own as the last argument, into which "
      "it writes <slug>.md documents"),
