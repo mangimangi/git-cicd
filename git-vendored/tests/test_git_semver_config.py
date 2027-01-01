@@ -55,6 +55,7 @@ def _patterns():
         "git-vendored/install.json",
         "git-vendored/git-host.requires.json",
         # Install-payload (installed into consumer .vendored/)
+        "LICENSE",
         "git-vendored/templates/install",
         "git-vendored/templates/check",
         "git-vendored/templates/remove",
@@ -78,7 +79,6 @@ def test_user_facing_file_is_covered(filepath):
     "filepath",
     [
         # Repo-internal config / metadata
-        "LICENSE",
         "git-vendored/VERSION",
         ".pearls/config.yaml",
         ".madreperla/config.yaml",

@@ -27,7 +27,7 @@ def project(repo, tmp_path):
     source = tmp_path / "source"
     shutil.copytree(ROOT, source / "git-docs", ignore=shutil.ignore_patterns(
         "tests", "__pycache__", ".coverage*"))
-    adapter_cases.copy_shared(source / "shared")
+    adapter_cases.copy_beside(source)
     git(source, "init", "-q", "-b", "main")
     git(source, "add", "-A")
     git(source, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q",
@@ -59,11 +59,13 @@ def test_what_is_installed(project):
     files = project.install()
     assert sorted(files) == sorted([
         f"{INSTALL_DIR}/git-docs", f"{INSTALL_DIR}/jobs.json",
-        f"{INSTALL_DIR}/common.py", f"{INSTALL_DIR}/hosts/github.com.py",
+        f"{INSTALL_DIR}/common.py", f"{INSTALL_DIR}/LICENSE",
+        f"{INSTALL_DIR}/hosts/github.com.py",
         f"{INSTALL_DIR}/setup-docs.sh",
         f"{INSTALL_DIR}/templates/config.schema",
         *(f"{INSTALL_DIR}/templates/fonts/{name}" for name in FONTS)])
     for rel, source in (("git-docs", "git-docs"),
+                        ("LICENSE", "../LICENSE"),
                         ("jobs.json", "templates/jobs.json"),
                         ("setup-docs.sh", "templates/setup-docs.sh"),
                         ("templates/config.schema",) * 2,

@@ -416,7 +416,7 @@ def real_site(repo, tmp_path):
         shutil.copytree(REPO_ROOT / package, repo.path / package,
                         ignore=shutil.ignore_patterns("tests", "__pycache__",
                                                       ".coverage*"))
-    adapter_cases.copy_shared(repo.path / "shared")
+    adapter_cases.copy_beside(repo.path)
     repo.config(OWN)
     out = tmp_path / "site"
     result = build(repo, out)
@@ -455,6 +455,9 @@ def test_this_repositorys_site_has_each_package_together(repo, tmp_path):
             re.findall(r"<h2 ", commands)), name
     assert {p.name for p in out.iterdir() if p.is_dir()} == {
         "fonts", *PACKAGES}
+    for name in ("git-docs", "git-semver"):     # their READMEs link to it
+        assert '<a href="../license.html">MIT</a>' in (
+            out / name / "README.html").read_text()
 
 
 def test_every_link_of_the_real_site_resolves(repo, tmp_path):
@@ -470,6 +473,57 @@ def test_every_link_of_the_real_site_resolves(repo, tmp_path):
                 assert f' id="{part}"' in pages[page], (path, link)
                 parts += ".html#" in link
     assert parts > 10
+
+
+# ── The license ─────────────────────────────────────────────────────────────
+
+MIT = "\n  MIT <License> \n\nCopyright (c) 2027 A & B\n\n* not *a list*\n"
+
+
+@pytest.mark.parametrize("path", ["LICENSE", "./tool-a/COPYING.md"])
+def test_the_license_has_a_page_and_every_footer_links_to_it(
+        site_repo, tmp_path, path):
+    """Also where a package has the file among its documents."""
+    site_repo.write(path, MIT)
+    site_repo.write("tool-b/README.md", f"[MIT](../{path}) [no](../AGENTS.md)\n")
+    docs_config(site_repo, tool_a(documents=[path]), tool_b(),
+                intro=f"Under [a license]({path}).", license=path)
+    out, page = built_page(site_repo, tmp_path, "license.html")
+    # a parser drops the first line break of a <pre>
+    assert html.unescape(re.search(r"<pre>\n(.*?)</pre>", page, re.S)[1]) == MIT
+    assert "<title>MIT &lt;License&gt; - My tools</title>" in page
+    for path in out.rglob("*.html"):
+        up = "../" * (len(path.relative_to(out).parts) - 1)
+        footer = re.search(r"<footer>(.*?)</footer>", path.read_text())[1]
+        assert (f'</span><span><a href="{up}license.html">MIT &lt;License&gt;'
+                "</a></span><span>") in footer, path
+    assert ('<a href="../license.html">MIT</a> <span>no</span>'
+            in (out / "tool-b/README.html").read_text())
+    assert ('<a href="license.html">a license</a>'
+            in (out / "index.html").read_text())
+
+
+def test_a_license_the_config_does_not_name_is_not_shown(site_repo, tmp_path):
+    site_repo.write("LICENSE", MIT)
+    site_repo.write("tool-b/README.md", "[MIT](../LICENSE)\n")
+    out, page = built_page(site_repo, tmp_path, "tool-b/README.html")
+    assert "<span>MIT</span>" in page
+    assert not (out / "license.html").exists()
+    for path in out.rglob("*.html"):
+        assert "license" not in path.read_text().lower(), path
+
+
+@pytest.mark.parametrize("content,expected", [
+    (b"", "a license file must hold text"),
+    (b" \n\n", "a license file must hold text"),
+    (b"MIT \xe9\n", "it is not UTF-8 text")])
+def test_a_license_that_cannot_be_shown(site_repo, tmp_path, content,
+                                        expected):
+    (site_repo.path / "LICENSE").write_bytes(content)
+    docs_config(site_repo, license="LICENSE")
+    result = build(site_repo, tmp_path / "site")
+    assert (result.returncode, result.stderr) == (2, f"LICENSE: {expected}\n")
+    assert not (tmp_path / "site").exists()
 
 
 # ── Commands ────────────────────────────────────────────────────────────────

@@ -143,7 +143,7 @@ def test_this_repository_declares_its_own_jobs():
     assert real["title"] == "Check Install"
     assert real["on"] == ["open"] and real["branches"] == ["**"]
     assert real["paths"] == [
-        "git-vendored/**", "shared/common.py", "shared/hosts/**",
+        "git-vendored/**", "shared/common.py", "LICENSE", "shared/hosts/**",
         "shared/runners/**", "ci/**"]
     assert real["manual"] is False
     assert real["secrets"] == ["CICD_WRITE_TOKEN"]
@@ -233,7 +233,8 @@ def test_check_upgrade_is_an_own_job_with_no_secret():
     assert upgrade["on"] == ["open"] and upgrade["branches"] == ["**"]
     assert upgrade["paths"] == ["git-cicd/**", "git-vendored/**",
                                 "git-semver/**", "git-docs/**",
-                                "shared/common.py", "shared/hosts/**",
+                                "shared/common.py", "LICENSE",
+                                "shared/hosts/**",
                                 "shared/runners/**", "ci/**"]
     assert upgrade["setup"] == "ci/setup-check-upgrade.sh"
     # then the tests that use the installed tools, with the commit under
@@ -479,6 +480,8 @@ def test_an_install_pull_request_needs_only_cheap_jobs(files):
     ("git-semver/tests/test_labels.py", [SEMVER, CI]),
     # what the tools of all four load, and its own tests
     ("shared/common.py", list(TEST_JOBS)),
+    # what each package installs with itself
+    ("LICENSE", list(TEST_JOBS)),
     ("shared/hosts/github.com.py", list(TEST_JOBS)),
     ("shared/runners/github-actions.py", list(TEST_JOBS)),
     ("shared/tests/stand_ins/hosts/forge.example.py", list(TEST_JOBS)),

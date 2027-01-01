@@ -31,6 +31,7 @@ BESIDE = {"git-cicd": "0.20.0", "git-docs": "0.1.0", "git-semver": "0.10.0"}
 GONE = (".vendored/audit", ".vendored/lib/vendor-helpers.sh",
         *(f".vendored/manifests/{package}.schema" for package in BESIDE))
 COMMON = (REPO_ROOT / "shared/common.py").read_bytes()
+LICENSE = (REPO_ROOT / "LICENSE").read_bytes()
 # the adapters each package has of its own, and of shared/
 ADAPTERS = {
     "git-vendored": ["shared/hosts/github.com.py",
@@ -73,13 +74,14 @@ class Repository:
         return found
 
     def shares(self):
-        """The packages that have a copy of this source's shared/common.py
-        and of its adapters, each recorded as the package's file."""
+        """The packages that have a copy of this source's shared/common.py,
+        of its LICENSE and of its adapters, each recorded as the package's file."""
         found = []
         for package, files in self.installed("files").items():
             path = f".vendored/pkg/{package}/common.py"
             assert (path in files.splitlines()) == (self.path / path).exists()
-            sources = {path: COMMON, **{
+            license = f".vendored/pkg/{package}/LICENSE"
+            sources = {path: COMMON, license: LICENSE, **{
                 f".vendored/pkg/{package}/" + source.partition("/")[2]:
                     (REPO_ROOT / source).read_bytes()
                 for source in ADAPTERS[package]}}
@@ -126,7 +128,7 @@ def env(tmp_path_factory):
         shutil.copytree(REPO_ROOT / package, source.path / package,
                         ignore=shutil.ignore_patterns("__pycache__",
                                                       ".coverage*"))
-    adapter_cases.copy_shared(source.path / "shared")
+    adapter_cases.copy_beside(source.path)
     source.commit("the packages of the working tree")
     for package in PACKAGES:
         source.ok("git", "tag", f"{package}/v{NEW}")
