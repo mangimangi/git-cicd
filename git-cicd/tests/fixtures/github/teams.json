@@ -1,0 +1,4 @@
+[
+  {"id": 1, "name": "Core", "slug": "core", "privacy": "closed", "permission": "push", "permissions": {"pull": true, "triage": true, "push": true, "maintain": false, "admin": false}, "parent": null},
+  {"id": 2, "name": "Readers", "slug": "readers", "privacy": "closed", "permission": "pull", "permissions": {"pull": true, "triage": false, "push": false, "maintain": false, "admin": false}, "parent": null}
+]

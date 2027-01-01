@@ -21,6 +21,7 @@ REQUIRES = ROOT / "git-host.requires.json"
 VOCABULARY = {
     "repository.visibility": "repository",
     "repository.license": "repository",
+    "access.write": "repository",
     "site.served": "repository",
     "site.source_branch": "repository",
     "merge.methods": "repository",
@@ -37,6 +38,7 @@ VOCABULARY = {
     "secret.present": "secret",
     "ci.may_open_change_requests": "repository",
     "ci.schedules_enabled": "repository",
+    "ci.contributors_requiring_run_approval": "repository",
 }
 STATEMENT_KEYS = {"fact", "why", "pattern", "name", "is", "exactly",
                   "create", "move", "delete"}
