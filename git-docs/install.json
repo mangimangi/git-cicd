@@ -10,6 +10,10 @@
       "to": ".vendored/pkg/git-docs/common.py"
     },
     {
+      "from": "../LICENSE",
+      "to": ".vendored/pkg/git-docs/LICENSE"
+    },
+    {
       "from": "../shared/hosts",
       "to": ".vendored/pkg/git-docs/hosts"
     },

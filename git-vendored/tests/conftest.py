@@ -242,8 +242,8 @@ def install_common(repository):
 
 def copy_git_vendored(dest):
     """This checkout's git-vendored, as a repository holds it, at `dest`,
-    with shared/ beside it."""
-    adapter_cases.copy_shared(dest.parent / "shared")
+    with what it installs from beside it."""
+    adapter_cases.copy_beside(dest.parent)
     shutil.rmtree(dest, ignore_errors=True)
     dest.mkdir(parents=True)
     for name in GIT_VENDORED_FILES:

@@ -27,6 +27,10 @@
       "items": {"$ref": "#/$defs/package"},
       "minItems": 1
     },
+    "license": {
+      "description": "The repository's license file. With it, the site has a page with the file's text as it is, and the footer of every page links to that page by the file's first line that is not blank. Without it, the site shows no license.",
+      "$ref": "#/$defs/file"
+    },
     "out": {
       "description": "The directory build writes to; --out names another. It cannot be the root, and is emptied on each build.",
       "$ref": "#/$defs/path",

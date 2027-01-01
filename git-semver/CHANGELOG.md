@@ -2,6 +2,11 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.22.1] - 2027-01-01
+
+### Changed
+- **The license is installed with the package**, as `.vendored/pkg/git-semver/LICENSE`: its one condition is that the notice goes with every copy. There is nothing to do (gt-3fa0)
+
 ## [0.22.0] - 2027-01-01
 
 ### Changed

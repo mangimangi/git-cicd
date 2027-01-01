@@ -26,7 +26,8 @@
 # trace does not show: `git show`/`git archive`, exists/access checks):
 #
 #   all five      shared/common.py, hosts/ and runners/, which the programs
-#                 load, and shared/tests/stand_ins/;
+#                 load, and shared/tests/stand_ins/; LICENSE, which each
+#                 package installs;
 #                 .vendored/configs/ and the installed jobs.json files of
 #                 git-vendored and git-semver with the scripts they name (the
 #                 config is loaded and validated); ci/*.sh and ci/pytest-plugins/
