@@ -88,6 +88,7 @@
     },
     "changelog": {
       "title": "The changelog",
+      "description": "Where the file has a section ## Unreleased or ## [Unreleased], in any letter case, a bump moves what is under it into the new version's section and leaves the heading, empty, on top. It then adds no commit messages, also when the section was empty. Without such a section, the entry is the commit messages since the last tag.",
       "type": "object",
       "additionalProperties": false,
       "properties": {

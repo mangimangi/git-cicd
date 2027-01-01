@@ -364,12 +364,43 @@ def apply_updates(updates, new_version):
 
 # ── Changelog ───────────────────────────────────────────────────────────────
 
+# The heading of an Unreleased section, and its content up to the next
+# level-two heading.
+UNRELEASED = re.compile(
+    r"^(##[ \t]+(?:\[unreleased\]|unreleased))[ \t]*$(.*?)(?=^##[ \t]|\Z)",
+    re.IGNORECASE | re.MULTILINE | re.DOTALL)
+
+
 def update_changelog(changelog_file, new_version, description=None,
                      ignore_prefixes=None, subdir=None):
-    """Update changelog with a new version entry."""
+    """Write the new version's section into the changelog.
+
+    With an Unreleased section, its content becomes the new section's, with a
+    description as one more item before it, and its heading stays, empty,
+    above. Without one, the new section has the description or the commit
+    subjects.
+    """
     path = Path(changelog_file)
     if not path.exists():
         say("warning", f"{changelog_file} not found, skipping changelog")
+        return
+
+    date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    heading = f"## [{new_version}] - {date}"
+    content = read_text(path)
+    idx = content.find("\n## [")
+    unreleased = UNRELEASED.search(content)
+
+    if unreleased:
+        start, end = unreleased.span()
+        # An older bump may have left the section below released versions.
+        top = min(start, idx + 1) if idx >= 0 else start
+        parts = [unreleased[1], heading, description and f"- {description}",
+                 unreleased[2].strip("\n")]
+        entry = "\n\n".join(filter(None, parts)) + "\n\n"
+        path.write_text(content[:top] + entry + content[top:start]
+                        + content[end:], encoding="utf-8")
+        print(f"Updated {changelog_file}")
         return
 
     if description:
@@ -383,11 +414,7 @@ def update_changelog(changelog_file, new_version, description=None,
             ]
         commits_text = "\n".join(f"- {c}" for c in commits) if commits else "- No notable changes"
 
-    date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    entry = f"## [{new_version}] - {date}\n\n### Changed\n{commits_text}\n\n"
-
-    content = read_text(path)
-    idx = content.find("\n## [")
+    entry = f"{heading}\n\n### Changed\n{commits_text}\n\n"
     if idx >= 0:
         content = content[: idx + 1] + entry + content[idx + 1 :]
     else:
@@ -1584,7 +1611,8 @@ def build_parser():
     bump_parser = add(
         "bump", help="Raise the version, in files only",
         description="Raise the version in the files that hold it and add a "
-        "changelog entry. Files only: commit them in the pull request; "
+        "changelog entry, from the changelog's Unreleased section where it "
+        "has one. Files only: commit them in the pull request; "
         "release tags the version after the merge.")
     bump_parser.add_argument(
         "bump_type", nargs="?", default="patch",
@@ -1592,7 +1620,9 @@ def build_parser():
         help="Bump type (default: patch)",
     )
     bump_parser.add_argument("--subdir", default=None, help="Subdirectory name")
-    bump_parser.add_argument("--description", default=None, help="Changelog description override")
+    bump_parser.add_argument("--description", default=None, help="The changelog entry, in place of the "
+                             "commit subjects; with an Unreleased section, one "
+                             "more entry, before those moved from it")
 
     # release
     add("release", help="Tag and release what the landed commit raised",
