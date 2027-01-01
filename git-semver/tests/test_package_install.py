@@ -4,7 +4,7 @@
 The world is built here, with no network (rule 13):
 
 - a vendor repository reached by file://, holding a copy of this checkout's
-  package under git-semver/ and its shared/common.py, committed and tagged git-semver/v0.6.0, then
+  package under git-semver/, its shared/ and its LICENSE, committed and tagged git-semver/v0.6.0, then
   git-semver/v0.6.1 (VERSION raised), beside a root release of its own
   (another tag series);
 - git config that sends https://github.com/mangimangi/git-tools to it
@@ -36,6 +36,7 @@ FILES = {f"{PKG}/git-semver": "git-semver",
          f"{PKG}/jobs.json": "templates/jobs.json",
          f"{PKG}/templates/config.schema": "templates/config.schema",
          f"{PKG}/common.py": "../shared/common.py",
+         f"{PKG}/LICENSE": "../LICENSE",
          f"{PKG}/hosts/github.com.py": "../shared/hosts/github.com.py",
          f"{PKG}/runners/github-actions.py":
              "../shared/runners/github-actions.py"}
@@ -63,7 +64,7 @@ def world(tmp_path, monkeypatch):
     suite.mkdir()
     _git(suite, "init", "-q", "-b", "main")
     listed = _git(REPO_ROOT, "ls-files", "-z", "-co", "--exclude-standard",
-                  "--", PACKAGE, "shared/")
+                  "--", PACKAGE, "shared/", "LICENSE")
     for rel in filter(None, listed.split("\0")):
         source = REPO_ROOT / rel
         if source.is_file():

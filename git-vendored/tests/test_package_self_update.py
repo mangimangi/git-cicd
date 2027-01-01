@@ -135,6 +135,7 @@ def test_the_bootstrap_installs_what_install_json_names(suite, tmp_path):
     shipped = json.loads((ROOT / "install.json").read_text())
     files = [entry["to"] for entry in shipped["files"]
              if not entry["from"].startswith("../shared/")]
+    assert ".vendored/pkg/git-vendored/LICENSE" in files
     package = ".vendored/pkg/git-vendored"
     files = sorted([*files, f"{package}/common.py",
                     f"{package}/hosts/github.com.py",

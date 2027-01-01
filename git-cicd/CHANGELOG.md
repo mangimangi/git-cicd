@@ -2,6 +2,11 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.36.1] - 2027-01-01
+
+### Changed
+- **The license is installed with the package**, as `.vendored/pkg/git-cicd/LICENSE`: its one condition is that the notice goes with every copy. There is nothing to do (gt-3fa0)
+
 ## [0.36.0] - 2027-01-01
 
 ### Added

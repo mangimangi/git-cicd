@@ -143,10 +143,16 @@ class GitHubApi:
 
 def copy_shared(dest, *kinds):
     """What an install copies of shared/ into a package's directory, `dest`:
-    common.py, and hosts/ and runners/ or the ones of `kinds`; the same for the
-    shared/ of a source that a test makes."""
+    common.py, and hosts/ and runners/ or the ones of `kinds`."""
     dest.mkdir(parents=True, exist_ok=True)
     shutil.copy(SHARED / "common.py", dest)
     for kind in kinds or ("hosts", "runners"):
         shutil.copytree(SHARED / kind, dest / kind, dirs_exist_ok=True,
                         ignore=shutil.ignore_patterns("__pycache__"))
+
+
+def copy_beside(source):
+    """What the packages install from beside their own directories, put in the
+    repository `source` that a test makes: shared/ and LICENSE."""
+    copy_shared(source / "shared")
+    shutil.copy(REPO_ROOT / "LICENSE", source)

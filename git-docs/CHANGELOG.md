@@ -2,6 +2,14 @@
 
 Releases of git-docs. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.11.0] - 2027-01-01
+
+### Added
+- **`license`, an optional setting**: the path of the repository's license file. The site then has a page with the file's text, the footer of every page names the license by the file's first line and links to that page, and a document's link to the file leads there. Without it the site is as before. An older git-docs refuses a config that has it: update git-docs first, then add `"license": "LICENSE"` to `.vendored/configs/git-docs.json` (gt-3fa0)
+
+### Changed
+- **The license is installed with the package**, as `.vendored/pkg/git-docs/LICENSE`: its one condition is that the notice goes with every copy. There is nothing to do (gt-3fa0)
+
 ## [0.10.1] - 2026-12-31
 
 ### Changed

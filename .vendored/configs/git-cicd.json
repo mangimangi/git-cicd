@@ -29,6 +29,7 @@
         "git-docs/templates/**",
         "git-docs/tests/test_install.py",
         "shared/common.py",
+        "LICENSE",
         "shared/hosts/**",
         "shared/runners/**",
         "shared/tests/stand_ins/**",
@@ -64,6 +65,7 @@
         "git-cicd/facts/**",
         "git-cicd/templates/config.schema",
         "shared/common.py",
+        "LICENSE",
         "shared/hosts/**",
         "shared/runners/**",
         "shared/tests/stand_ins/**",
@@ -99,6 +101,7 @@
         "git-vendored/git-host.requires.json",
         "git-vendored/templates/**",
         "shared/common.py",
+        "LICENSE",
         "shared/hosts/**",
         "shared/runners/**",
         "shared/tests/stand_ins/**",
@@ -148,6 +151,7 @@
         "git-semver/install.json",
         "git-semver/templates/**",
         "shared/common.py",
+        "LICENSE",
         "shared/hosts/**",
         "shared/runners/**",
         "shared/tests/stand_ins/**",
@@ -175,6 +179,7 @@
       "paths": [
         "ci/**",
         "shared/**",
+        "LICENSE",
         "git-cicd/**",
         "git-vendored/**",
         "git-semver/**",
@@ -218,6 +223,7 @@
       "paths": [
         "git-vendored/**",
         "shared/common.py",
+        "LICENSE",
         "shared/hosts/**",
         "shared/runners/**",
         "ci/**"
@@ -264,6 +270,7 @@
         "git-semver/**",
         "git-docs/**",
         "shared/common.py",
+        "LICENSE",
         "shared/hosts/**",
         "shared/runners/**",
         "ci/**"
@@ -325,6 +332,7 @@
             "git-*/install.json",
             "git-*/templates/**",
             "shared/common.py",
+            "LICENSE",
             "shared/hosts/**",
             "shared/runners/**",
             "git-cicd/git-cicd",
@@ -339,7 +347,6 @@
   ],
   "needs_nothing": [
     ".pearls/**",
-    ".madreperla/**",
-    "LICENSE"
+    ".madreperla/**"
   ]
 }

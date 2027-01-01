@@ -39,7 +39,7 @@ def refusal(package, version, directory):
         return ""
     directory.mkdir()
     archive = subprocess.run(["git", "archive", tag, "--", package, *git(
-        ROOT, "ls-tree", "--name-only", tag, "shared").split()], cwd=ROOT,
+        ROOT, "ls-tree", "--name-only", tag, "shared", "LICENSE").split()], cwd=ROOT,
         capture_output=True, check=True)
     subprocess.run(["tar", "-x", "-C", str(directory)], input=archive.stdout,
                    check=True)

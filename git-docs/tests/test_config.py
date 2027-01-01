@@ -38,11 +38,13 @@ def test_a_full_config(repo):
                    commands=[["ci/reference.sh", "--x"], ["sh"]],
                    documents=["tool/README.md"])
     repo.config(docs(out="build/site", intro="Tools under `.vendored/`.",
-                     flow=flow, branch="site/v1.x", host="github.com",
+                     flow=flow, license="tool/README.md", branch="site/v1.x",
+                     host="github.com",
                      packages=[full]))
     assert git_docs.load_config(str(repo.path)) == {
         "title": "My tools", "intro": "Tools under `.vendored/`.",
-        "flow": flow, "packages": [full], "out": "build/site",
+        "flow": flow, "packages": [full], "license": "tool/README.md",
+        "out": "build/site",
         "branch": "site/v1.x", "host": "github.com"}
 
 
@@ -52,7 +54,7 @@ def test_the_defaults(repo):
         "title": "My tools", "intro": None, "flow": [],
         "packages": [package(version_file=None, schemas=[], commands=[],
                              documents=[])],
-        "out": "_site", "branch": "docs", "host": None}
+        "license": None, "out": "_site", "branch": "docs", "host": None}
 
 
 @pytest.mark.parametrize("branch", [
@@ -70,7 +72,7 @@ STEP = {"label": "Change", "text": "It opens."}
 @pytest.mark.parametrize("config,expected", [
     ([], "config: expected object, got []"),
     (docs(extra=1), "config: unknown field extra (allowed: title, "
-     "intro, flow, packages, out, branch, host)"),
+     "intro, flow, packages, license, out, branch, host)"),
     (without("title"), "config: title is missing"),
     (docs(title=""), f'config: title: {LINE}, got ""'),
     (docs(title=3), "config: title: expected string, got 3"),
@@ -83,6 +85,14 @@ STEP = {"label": "Change", "text": "It opens."}
      "config: flow[0]: unknown field icon (allowed: label, text)"),
     (without("packages"), "config: packages is missing"),
     (docs(packages=[]), "config: packages: expected at least 1 item, got []"),
+    (docs(license=""),
+     'config: license: expected at least 1 character, got ""'),
+    (docs(license="none"), "config: license: none is not a file in the "
+     "repository"),
+    (docs(license="../LICENSE"), "config: license: ../LICENSE contains a "
+     "'..' segment"),
+    (docs(license="/LICENSE"), "config: license: /LICENSE is an absolute "
+     "path; use a path relative to the repository root"),
     (docs(out=1), "config: out: expected string, got 1"),
     (docs(branch=""), 'config: branch: expected at least 1 character, got ""'),
     (docs(out="."), "config: out cannot be the repository's root"),

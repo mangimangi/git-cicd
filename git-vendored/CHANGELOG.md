@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.25.3] - 2027-01-01
+
+### Changed
+- **The license is installed with the package**, as `.vendored/pkg/git-vendored/LICENSE`: its one condition is that the notice goes with every copy. There is nothing to do (gt-3fa0)
+
 ## [0.25.2] - 2026-12-31
 
 ### Changed
