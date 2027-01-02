@@ -8,7 +8,7 @@ anywhere: any web server, any path of one, or a disk. **`git-docs publish` is on
 
 `git-docs publish` builds the site and pushes it to the config's `branch` on `origin`, as one commit on that branch's
 history. It pushes nothing when the branch already holds this site, and it never forces. Your checkout and `out` stay
-as they are.
+as they are. `git-docs publish-state` does the same with [the state site](state.md), to the `branch` in `state`.
 
 It needs `CICD_WRITE_TOKEN`, which must be able to write the repository's contents. The token is offered to an
 `https://` origin only. It refuses to publish to the default branch or to the branch it runs on, which `CICD_TARGET_BRANCH`
@@ -18,10 +18,31 @@ After the first publish, set the host to serve the branch. On GitHub: *Settings*
 
 **On GitHub's free plans a site published from a private repository is public.** Publish only what anyone may read.
 
+### Two sites in one branch
+
+A host serves one branch, so both sites can live in one, each in its
+[`directory`](../templates/config.schema#/properties/directory):
+
+```json
+"links": [{"label": "Repository state", "url": "state/index.html"}],
+"state": {
+  "tools": [{"name": "my-tool", "command": ["my-tool/state.sh"]}],
+  "branch": "docs",
+  "directory": "state",
+  "links": [{"label": "Documentation", "url": "../index.html"}]
+}
+```
+
+A publish touches only the files of its own site. It knows them by the list in `.git-docs`, a file at the top of each
+site: what is listed there and is no longer written goes, and all else in the branch stays. That list belongs to the
+place, so a site that is given another `directory` or `branch` leaves its files at the old place. Remove them by hand,
+`.git-docs` too.
+
 ## In CI
 
-git-docs ships one [git-cicd](../../git-cicd/README.md) job in `.vendored/pkg/git-docs/jobs.json`, `publish-docs`. It runs
-`git-docs publish` when a change lands on `main`, after a setup that installs `markdown`.
+git-docs ships two [git-cicd](../../git-cicd/README.md) jobs in `.vendored/pkg/git-docs/jobs.json`. `publish-docs` runs
+`git-docs publish` when a change lands on `main`, after a setup that installs `markdown`; `publish-state` does the same
+with `git-docs publish-state`. Both may push to one branch at the same time: the later one adds its commit to the other's.
 
 Take it in `.vendored/configs/git-cicd.json`:
 
@@ -42,7 +63,8 @@ Take it in `.vendored/configs/git-cicd.json`:
 and [regenerate the workflows](../../git-cicd/docs/config.md#regenerate).
 
 1. **`paths`** is what the site is built from: the config, git-docs itself, the files the config names, and what the
-   commands are and read. Without it any change needs the job, which does no harm.
+   commands are and read. Without it any change needs the job, which does no harm. `publish-state` is best without it:
+   its pages name the commit they were built from.
 2. Where the default branch is not `main`, name it in the line's `branches`.
 3. **`setup`** names a script of yours that installs what your commands need, when they need more than git-docs does
    ([an example from end to end](site.md#adding-another-tools-renderer)).

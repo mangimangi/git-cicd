@@ -175,6 +175,23 @@ def test_the_include_line_is_all_it_takes(cicd):
     assert cicd.cicd("verify").returncode == 0
 
 
+def test_the_state_is_published_by_a_job_of_its_own(cicd):
+    """publish-state is publish-docs but for its name and its command."""
+    shipped = json.loads((cicd.path / INSTALL_DIR / "jobs.json").read_text())
+    docs, state = (shipped["jobs"][name]
+                   for name in ("publish-docs", "publish-state"))
+    assert state == {**docs, "name": "Publish State", "steps": [
+        [f"{INSTALL_DIR}/git-docs", "publish-state"]]}
+    both = taking()
+    limits = both["include"][0]["jobs"]
+    limits["publish-state"] = limits["publish-docs"]
+    cicd.take(both)
+    cicd.git("add", "-A")
+    result = cicd.cicd("validate")
+    assert (result.returncode, result.stdout) == (0, "config ok: 2 jobs\n"), \
+        result.stderr
+
+
 def test_a_line_without_the_secret_is_refused(cicd):
     cicd.take(taking(secrets=[]))
     result = cicd.cicd("validate")

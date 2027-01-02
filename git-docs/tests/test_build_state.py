@@ -179,8 +179,8 @@ def test_a_config_that_does_not_fit_its_schema(repo, state):
     refused(state(t=writes(config__json={"level": 3, "extra": "x"},
                            config__schema=SCHEMA)),
             *[label("t") + line for line in findings],
-            f"git-docs build-state: wrote the site to {repo.path}/_state, "
-            "which shows these settings as wrong")
+            "git-docs build-state: the site is written all the same, and "
+            "shows these settings as wrong")
     page = (repo.path / "_state/t/config.json.html").read_text()
     for line in findings:
         assert f"<li>{git_docs._e(line)}</li>" in page
@@ -294,3 +294,43 @@ def test_the_documented_example(repo):
     assert (result.returncode, result.stderr) == (0, "")
     section = (repo.path / "_state/my-tool/index.html").read_text()
     assert section.index("Settings") < section.index("Last changes")
+
+
+def test_links_in_the_footer_of_every_page(repo):
+    """Each site has its own, as written, a relative one from the site's
+    top."""
+    repo.script("ci/t.sh", writes(a__md=PAGE % (("A",) * 3)))
+    repo.write("README.md", "# R\n")
+    links = [{"label": "State & more", "url": "state/?a=1&b=2"},
+             {"label": "Home", "url": "https://example.com/x/"},
+             {"label": "Root", "url": "/up"}]
+    config = {"title": "T", "packages": [
+        {"name": "p", "summary": "P.", "documents": ["README.md"]}],
+        "state": {"tools": [{"name": "t", "command": ["ci/t.sh"]}]}}
+    repo.config(config)
+    repo.commit()
+    assert repo.run("build").returncode == 0
+    assert "State &amp; more" not in (repo.path / "_site/index.html").read_text()
+    config["links"] = links
+    config["state"]["links"] = [{"label": "Docs", "url": "../index.html"}]
+    repo.config(config)
+    for command in ("build", "build-state"):
+        result = repo.run(command)
+        assert result.returncode == 0, result.stderr
+
+    def footers(site):
+        out = repo.path / site
+        return {str(p.relative_to(out)): re.search(
+            "<footer>.*</footer>", p.read_text())[0] for p in out.rglob("*.html")}
+    pages = footers("_site")
+    assert set(pages) == {"index.html", "p/index.html", "p/README.html"}
+    for path, footer in pages.items():
+        up = "../" * path.count("/")
+        assert (f'<span><a href="{up}state/?a=1&amp;b=2">State &amp; more</a> · '
+                '<a href="https://example.com/x/">Home</a> · '
+                '<a href="/up">Root</a></span>') in footer, path
+    pages = footers("_state")
+    assert '<a href="../index.html">Docs</a>' in pages["index.html"]
+    for path in ("t/index.html", "t/a.html"):
+        assert '<a href="../../index.html">Docs</a>' in pages[path]
+        assert "Home" not in pages[path]

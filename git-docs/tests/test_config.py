@@ -38,16 +38,21 @@ def test_a_full_config(repo):
                    commands=[["ci/reference.sh", "--x"], ["sh"]],
                    documents=["tool/README.md"])
     state = {"tools": [{"name": "tool", "command": ["sh", "-c"]}],
-             "out": "build/state"}
+             "out": "build/state", "branch": "site/v1.x",
+             "directory": "on/state", "links": [
+                 {"label": "Docs", "url": "../../"}]}
+    links = [{"label": "State", "url": "on/state/"}]
     repo.config(docs(out="build/site", intro="Tools under `.vendored/`.",
                      flow=flow, license="tool/README.md", branch="site/v1.x",
-                     host="github.com", state=state,
+                     host="github.com", state=state, directory="on",
+                     links=links,
                      packages=[full]))
     assert git_docs.load_config(str(repo.path)) == {
         "title": "My tools", "intro": "Tools under `.vendored/`.",
         "flow": flow, "packages": [full], "license": "tool/README.md",
         "out": "build/site",
-        "branch": "site/v1.x", "host": "github.com", "state": state}
+        "branch": "site/v1.x", "directory": "on", "links": links,
+        "host": "github.com", "state": state}
 
 
 def test_the_defaults(repo):
@@ -56,8 +61,10 @@ def test_the_defaults(repo):
         "title": "My tools", "intro": None, "flow": [],
         "packages": [package(version_file=None, schemas=[], commands=[],
                              documents=[])],
-        "license": None, "out": "_site", "branch": "docs", "host": None,
-        "state": {"tools": [], "out": "_state"}}
+        "license": None, "out": "_site", "branch": "docs",
+        "directory": ".", "links": [], "host": None,
+        "state": {"tools": [], "out": "_state", "branch": None,
+                  "directory": ".", "links": []}}
 
 
 @pytest.mark.parametrize("branch", [
@@ -66,6 +73,43 @@ def test_the_defaults(repo):
 def test_branch_refused(repo, branch):
     refused(repo, docs(branch=branch), "config: branch must be a "
             "branch name git takes")
+    refused(repo, docs(state={"branch": branch}), "config: state.branch must "
+            "be a branch name git takes")
+
+
+@pytest.mark.parametrize("directory,state,inner,outer", [
+    (".", {"branch": "docs"}, "the top", "the top"),
+    ("./a", {"branch": "docs", "directory": "a/"}, "a", "a"),
+    *[(".", {"branch": "docs", "directory": name}, name, "the top")
+      for name in ("tool", "tool/state", "fonts", "index.html", "style.css",
+                   "license.html", ".git-docs")],
+    ("a", {"branch": "docs", "directory": "a/tool"}, "a/tool", "a"),
+    ("t", {"branch": "docs"}, "t", "the top"),
+    ("a/t/x", {"branch": "docs", "directory": "a"}, "a/t/x", "a"),
+])
+def test_two_sites_in_one_place_are_refused(repo, directory, state, inner,
+                                            outer):
+    """One in the directory of the other, or below a name the other writes,
+    whichever of the two is further down."""
+    repo.config(docs(directory=directory, state={
+        "tools": [{"name": "t", "command": ["sh"]}], **state}))
+    result = repo.run("build")
+    assert (result.returncode, result.stdout, result.stderr) == (
+        2, "", f"config: state.directory: in the branch docs, {inner} is "
+        f"where the site in {outer} has its own files\n")
+
+
+@pytest.mark.parametrize("directory,state", [
+    (".", {"branch": "docs", "directory": "state"}),
+    (".", {"branch": "docs", "directory": "tools/tool"}),
+    ("tool", {"branch": "docs"}),
+    ("a", {"branch": "docs", "directory": "ab"}),
+    (".", {"branch": "other"}),
+    (".", {"directory": "tool"}),
+])
+def test_two_sites_beside_each_other(repo, directory, state):
+    repo.config(docs(directory=directory, state=state))
+    assert git_docs.load_config(str(repo.path))["directory"] == directory
 
 
 LINE = "expected text that matches ^[^\\n\\r]*[^\\s][^\\n\\r]*$ (A line of text)"
@@ -75,7 +119,8 @@ STEP = {"label": "Change", "text": "It opens."}
 @pytest.mark.parametrize("config,expected", [
     ([], "config: expected object, got []"),
     (docs(extra=1), "config: unknown field extra (allowed: title, "
-     "intro, flow, packages, license, out, branch, host, state)"),
+     "intro, flow, packages, license, out, branch, directory, links, host, "
+     "state)"),
     (without("title"), "config: title is missing"),
     (docs(title=""), f'config: title: {LINE}, got ""'),
     (docs(title=3), "config: title: expected string, got 3"),
@@ -101,8 +146,17 @@ STEP = {"label": "Change", "text": "It opens."}
     (docs(out="."), "config: out cannot be the repository's root"),
     (docs(out="../site"), "config: out: ../site contains a '..' segment"),
     (docs(state=[]), "config: state: expected object, got []"),
-    (docs(state={"branch": "x"}), "config: state: unknown field branch "
-     "(allowed: tools, out)"),
+    (docs(state={"host": "x"}), "config: state: unknown field host "
+     "(allowed: tools, out, branch, directory, links)"),
+    (docs(directory="../x"), "config: directory: ../x contains a '..' "
+     "segment"),
+    (docs(state={"directory": "/x"}), "config: state.directory: /x is an "
+     "absolute path"),
+    (docs(directory="a/.git"), "config: directory: git keeps no file below "
+     ".git"),
+    (docs(links=[{"label": "a"}]), "config: links[0]: url is missing"),
+    (docs(state={"links": [{"label": "a", "url": "a b"}]}),
+     "config: state.links[0].url: expected text that matches"),
     (docs(state={"tools": [{"name": "a"}]}),
      "config: state.tools[0]: command is missing"),
     (docs(state={"tools": [{"name": "a", "command": ["ci/none.sh"]}]}),
