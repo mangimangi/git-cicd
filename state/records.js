@@ -19,6 +19,42 @@ function compare(a, b) {
   return text(a) < text(b) ? -1 : Number(text(a) > text(b));
 }
 
+function isObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+// What a value holds at the steps of a path, as [last key, value] of each
+// place. A step is a key, or null for every key there is; the build makes the
+// steps of a view's paths.
+function ends(value, [step, ...rest]) {
+  if (!isObject(value)) return [];
+  return Object.entries(value)
+    .filter(([key]) => step === null || key === step)
+    .flatMap(([key, held]) => (rest.length ? ends(held, rest)
+      : [[key, held]]));
+}
+
+// The sum of the numbers among the values; without one, nothing.
+function sum(values) {
+  const numbers = values.filter((value) => typeof value === "number");
+  return numbers.length ? numbers.reduce((a, b) => a + b) : undefined;
+}
+
+// A record's value at steps that end in a key: summed when they lead to many.
+function valueAt(record, steps) {
+  const values = ends(record, steps).map(([, value]) => value);
+  return steps.includes(null) ? sum(values) : values[0];
+}
+
+// Steps that end in every key, as steps for each key a record has there, by
+// name; any other as they are.
+function expanded(records, steps) {
+  if (steps[steps.length - 1] !== null) return [steps];
+  const keys = records.flatMap((record) => ends(record, steps))
+    .map(([key]) => key);
+  return [...new Set(keys)].sort().map((key) => [...steps.slice(0, -1), key]);
+}
+
 // The records whose fields have the filters' values, in order. One without
 // the field it is ordered by comes last either way.
 function listed(records, filters, sort) {
@@ -26,9 +62,9 @@ function listed(records, filters, sort) {
     ([field, value]) => text(record[field]) === value));
   if (!sort) return kept;
   const sign = sort.direction === "descending" ? -1 : 1;
-  const empty = (record) => Number(text(record[sort.field]) === "");
+  const empty = (record) => Number(text(valueAt(record, sort.steps)) === "");
   return kept.sort((a, b) => empty(a) - empty(b)
-    || sign * compare(a[sort.field], b[sort.field]));
+    || sign * compare(valueAt(a, sort.steps), valueAt(b, sort.steps)));
 }
 
 // [[value, its records]], in the order of the records.
@@ -40,10 +76,6 @@ function grouped(records, field) {
     groups.get(value).push(record);
   }
   return [...groups];
-}
-
-function total(records, field) {
-  return records.reduce((sum, record) => sum + (record[field] || 0), 0);
 }
 
 // ── How it is drawn ──
@@ -64,8 +96,6 @@ function table(head, rows) {
 
 // An object, or a list of objects, as a small table; anything else as text.
 function nested(value) {
-  const isObject = (held) => held !== null && typeof held === "object"
-    && !Array.isArray(held);
   if (isObject(value)) {
     return table(null, Object.entries(value).map(
       ([key, held]) => [key, nested(held)]));
@@ -88,39 +118,46 @@ function linked(page, field, value) {
 }
 
 function drawList(page, records, state) {
-  const { columns, title, id, filters, group, totals } = page.view;
+  const { title, id, filters, group } = page.view;
+  const [columns, totals] = [page.view.columns, page.view.totals].map(
+    (paths) => paths.flatMap((steps) => expanded(records, steps)));
   const labels = new Map(page.fields);
+  const label = ([field, ...rest]) => [labels.get(field),
+    ...rest.filter((step) => step !== null)].join(" ");
+  const sortedBy = (steps) => state.sort
+    && JSON.stringify(state.sort.steps) === JSON.stringify(steps);
   const sums = element("p", {});
   const body = element("tbody", {});
 
-  const heads = columns.map((field) => element("button", {
+  const heads = columns.map((steps) => element("button", {
     type: "button",
     onclick() {
-      const again = state.sort && state.sort.field === field
-        && state.sort.direction !== "descending";
-      state.sort = { field, direction: again ? "descending" : "ascending" };
+      const again = sortedBy(steps) && state.sort.direction !== "descending";
+      state.sort = { steps, direction: again ? "descending" : "ascending" };
       draw();
     },
   }));
 
   function row(record) {
-    return element("tr", {}, ...columns.map((field) => element("td", {},
-      field === title
-        ? element("a", { href: `#${encodeURIComponent(record[id])}` },
-          text(record[field]) || text(record[id]))
-        : linked(page, field, record[field]))));
+    return element("tr", {}, ...columns.map((steps) => {
+      const [field, ...rest] = steps;
+      return element("td", {}, rest.length ? nested(valueAt(record, steps))
+        : field !== title ? linked(page, field, record[field])
+          : element("a", { href: `#${encodeURIComponent(record[id])}` },
+            text(record[field]) || text(record[id])));
+    }));
   }
 
   function draw() {
     heads.forEach((head, i) => {
-      const sorted = state.sort && state.sort.field === columns[i];
-      head.textContent = labels.get(columns[i]) + (!sorted ? ""
+      head.textContent = label(columns[i]) + (!sortedBy(columns[i]) ? ""
         : state.sort.direction === "descending" ? " ↓" : " ↑");
     });
     const shown = listed(records, state.filters, state.sort);
     sums.textContent = [`${shown.length} of ${records.length}`, ...totals.map(
-      (field) => `${labels.get(field)}: ${
-        total(shown, field).toLocaleString("en")}`)].join(" · ");
+      (steps) => `${label(steps)}: ${(sum(shown.map(
+        (record) => valueAt(record, steps))) || 0).toLocaleString("en")}`),
+    ].join(" · ");
     body.replaceChildren(...!group ? shown.map(row)
       : grouped(shown, group).flatMap(([value, held]) => [
         element("tr", { className: "group" }, element("td",
@@ -150,14 +187,16 @@ function drawList(page, records, state) {
       ...heads.map((head) => element("td", {}, head)))), body)];
 }
 
-// Every field the schema describes, then what else the record has. `texts`
-// has the HTML of its Markdown, which the build made.
+// The title, then every other field the schema describes, then what else the
+// record has. `texts` has the HTML of its Markdown, which the build made.
 function drawRecord(page, record, texts) {
   const labels = new Map(page.fields);
   const fields = new Set([...labels.keys(), ...Object.keys(record)]);
   const { id, title } = page.view;
+  fields.delete(title);
   return [element("p", {}, element("a", { href: "#" }, "The list")),
-    element("h2", {}, text(record[title]) || text(record[id])),
+    element("h2", {}, text(record[title])
+      ? linked(page, title, record[title]) : text(record[id])),
     table(null, [...fields].map((field) => [labels.get(field) || field,
       field in texts
         ? element("div", { className: "doc", innerHTML: texts[field] })
@@ -175,7 +214,8 @@ async function read(file) {
 async function start() {
   const page = JSON.parse(document.getElementById("view").textContent);
   const place = document.getElementById("records");
-  const state = { filters: {}, sort: page.view.sort };
+  const { sort } = page.view;
+  const state = { filters: {}, sort: sort && { ...sort, steps: [sort.field] } };
   const files = await Promise.all(page.files.map(read));
   const records = files.flatMap((file) => file.split("\n"))
     .filter((line) => line).map((line) => JSON.parse(line));
