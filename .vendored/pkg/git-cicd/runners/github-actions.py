@@ -137,14 +137,15 @@ def runner_job_id(members):
 # docs`), from the config to its errors.
 
 def branch_limit(config):
-    """The `branches` of a job on `open` or `merge` hold no `${{` and no
-    control character: they are written into the workflow's trigger."""
-    return [f"job {name}: branches pattern {b!r} contains {EXPRESSION_MARK} "
+    """`runner_branches`, and the `branches` of a job on `open` or `merge`,
+    hold no `${{` and no control character: they are written into the
+    workflow's trigger."""
+    return [f"{where}: branches pattern {b!r} contains {EXPRESSION_MARK} "
             "or a control character, which cannot be written into the "
             f"{WORKFLOWS[trigger][0]} workflow's trigger"
-            for name, job in config["jobs"].items() for b in job["branches"]
-            if EXPRESSION_MARK in b or not all(ch.isprintable() for ch in b)
-            for trigger in FILTERED_TRIGGERS if trigger in job["on"]]
+            for trigger in FILTERED_TRIGGERS
+            for named in named_branches(config, trigger) for where, b in named
+            if EXPRESSION_MARK in b or not b.isprintable()]
 
 
 def name_limit(config):
@@ -291,7 +292,7 @@ def filter_pattern_ok(pattern):
     return not re.search(r"(?:^|/)\*\*/", pattern)
 
 
-# The workflows whose event carries a branch filter from the jobs' branches:
+# The workflows whose event carries a branch filter (trigger_branches):
 # trigger -> what its workflow does when the filter falls back to any branch
 # (branches_note).
 FILTERED_TRIGGERS = {
@@ -300,25 +301,32 @@ FILTERED_TRIGGERS = {
 }
 
 
+def named_branches(config, trigger):
+    """The patterns a trigger's filter is made from, each as (where it is
+    named, pattern): those of every job whose on includes the trigger
+    (config["jobs"], with the include lines applied), and those of
+    runner_branches, none when it is not set."""
+    return ([(f"job {name}", b) for name, job in config["jobs"].items()
+             if trigger in job["on"] for b in job["branches"]],
+            [("runner_branches", b)
+             for b in config.get("runner_branches") or []])
+
+
 def trigger_branches(config, trigger):
     """The branch filter of the trigger's workflow (open: the pull request's
-    target, merge: the pushed branch): the union, in config order and
-    without duplicates, of the branches of every job whose on includes the
-    trigger (config["jobs"], with the include lines applied). Return
-    (patterns, refused): when a pattern cannot be passed through
-    (filter_pattern_ok), patterns is [ANY_BRANCH] and refused is
-    (job, pattern) for the first such one, else refused is None. The filter
-    falls back wider, never narrower."""
-    patterns = []
-    for name, job in config["jobs"].items():
-        if trigger not in job["on"]:
-            continue
-        for b in job["branches"]:
-            if not filter_pattern_ok(b):
-                return [ANY_BRANCH], (name, b)
-            if b not in patterns:
-                patterns.append(b)
-    return patterns, None
+    target, merge: the pushed branch): the jobs' branches, in config order and
+    without duplicates; or runner_branches, when it is set and does not list
+    every one of them. Return (patterns, refused): when a pattern cannot be
+    passed through (filter_pattern_ok), patterns is [ANY_BRANCH] and refused
+    is (where, pattern) for the first such one, else refused is None. The
+    filter falls back wider, never narrower."""
+    named, limit = named_branches(config, trigger)
+    if limit and not {b for _, b in named} <= {b for _, b in limit}:
+        named = limit
+    for where, b in named:
+        if not filter_pattern_ok(b):
+            return [ANY_BRANCH], (where, b)
+    return list(dict.fromkeys(b for _, b in named)), None
 
 
 def _yaml_single(text):
@@ -353,10 +361,10 @@ def branches_note(config, trigger="merge"):
     _, refused = trigger_branches(config, trigger)
     if refused is None:
         return None
-    name, pattern = refused
+    where, pattern = refused
     return (f"note: the {WORKFLOWS[trigger][0]} workflow "
-            f"{FILTERED_TRIGGERS[trigger]}: pattern {pattern!r} of job "
-            f"{name} means something else in a GitHub branch filter; the "
+            f"{FILTERED_TRIGGERS[trigger]}: pattern {pattern!r} of "
+            f"{where} means something else in a GitHub branch filter; the "
             "tool still decides each job against the branch")
 
 
