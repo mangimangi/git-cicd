@@ -22,7 +22,7 @@
 <p class="crumb"><a href="../index.html">git-tools</a> / package</p>
 <h1>git-docs</h1>
 <p class="sum">Composes and publishes a documentation site from schemas, commands and documents; needs the Python package markdown.</p>
-<div class="facts"><span class="pill solid" title="version">v0.17.0</span><span class="pill quiet" title="count">2 schemas</span><span class="pill quiet" title="count">3 references</span><span class="pill quiet" title="count">4 guides</span></div>
+<div class="facts"><span class="pill solid" title="version">v0.18.0</span><span class="pill quiet" title="count">2 schemas</span><span class="pill quiet" title="count">3 references</span><span class="pill quiet" title="count">4 guides</span></div>
 </div>
 <div class="cols">
 <aside class="toc" aria-label="On this page">
@@ -216,18 +216,20 @@
 <li><a href="#the-view-of-records.sort-2">An order</a></li>
 <li><a href="#the-view-of-records.link">A link</a></li>
 <li><a href="#the-view-of-records.field">A field</a></li>
+<li><a href="#the-view-of-records.paths">Fields or paths</a></li>
 <li><a href="#the-view-of-records.fields">Fields</a></li>
+<li><a href="#the-view-of-records.path">A field or a path</a></li>
 </ul>
-<p>The file &lt;kind&gt;.view.json: how the state site shows a kind of record. Every field it names is one at the top level of a record, which the kind&#x27;s schema describes.</p>
+<p>The file &lt;kind&gt;.view.json: how the state site shows a kind of record. Every field it names is one the kind&#x27;s schema describes. `columns` and `totals` take a path into an object too; every other key takes a field at the top level of a record only.</p>
 <p>Any other key is refused.</p>
 <table class="fields">
 <thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
 <tbody>
 <tr id="the-view-of-records.id"><td><code class="name">id</code></td><td><a href="#the-view-of-records.field">field</a></td><td>required</td><td><p>The field that identifies a record: text or a whole number, which no other record of the kind has. It is the record&#x27;s address on the kind&#x27;s page.</p>
 </td></tr>
-<tr id="the-view-of-records.title"><td><code class="name">title</code></td><td><a href="#the-view-of-records.field">field</a></td><td></td><td><p>The field shown as a record&#x27;s name, in the list and above the record. Without it, the id.</p>
+<tr id="the-view-of-records.title"><td><code class="name">title</code></td><td><a href="#the-view-of-records.field">field</a></td><td></td><td><p>The field shown as a record&#x27;s name, in the list and above the record, where it is not repeated among the fields. Without it, the id.</p>
 </td></tr>
-<tr id="the-view-of-records.columns"><td><code class="name">columns</code></td><td><a href="#the-view-of-records.fields">fields</a></td><td><code>[]</code></td><td><p>The fields shown in the list, in this order. The title comes first when it is not among them.</p>
+<tr id="the-view-of-records.columns"><td><code class="name">columns</code></td><td><a href="#the-view-of-records.paths">paths</a></td><td><code>[]</code></td><td><p>The fields shown in the list, in this order, each one or a path. The title comes first when it is not among them. A path with a * before its end must lead to numbers, since it is summed.</p>
 </td></tr>
 <tr id="the-view-of-records.filters"><td><code class="name">filters</code></td><td><a href="#the-view-of-records.fields">fields</a></td><td><code>[]</code></td><td><p>The fields a reader can filter the list by, each one with few distinct values.</p>
 </td></tr>
@@ -235,7 +237,7 @@
 </td></tr>
 <tr id="the-view-of-records.group"><td><code class="name">group</code></td><td><a href="#the-view-of-records.field">field</a></td><td></td><td><p>The field the list is grouped by. Without it, the list is one.</p>
 </td></tr>
-<tr id="the-view-of-records.totals"><td><code class="name">totals</code></td><td><a href="#the-view-of-records.fields">fields</a></td><td><code>[]</code></td><td><p>The fields, each a number by the schema, summed over the records the filters leave.</p>
+<tr id="the-view-of-records.totals"><td><code class="name">totals</code></td><td><a href="#the-view-of-records.paths">paths</a></td><td><code>[]</code></td><td><p>The fields or paths, each a number by the schema, summed over the records the filters leave.</p>
 </td></tr>
 <tr id="the-view-of-records.links"><td><code class="name">links</code></td><td>array of <a href="#the-view-of-records.link">link</a></td><td><code>[]</code></td><td><p>The fields that hold the id of a record, of this kind or another. Of two entries for one field, the first whose kind is on the site counts.</p>
 </td></tr>
@@ -269,12 +271,19 @@
 </tbody>
 </table>
 <h3 id="the-view-of-records.field">A field</h3>
-<p>The name of a field of the record.</p>
+<p>The name of a field at the top level of the record.</p>
 <p>For example <code>status</code>.</p>
 <p>Type: string.</p>
+<h3 id="the-view-of-records.paths">Fields or paths</h3>
+<p>No two the same.</p>
+<p>Type: array of <a href="#the-view-of-records.path">path</a>.</p>
 <h3 id="the-view-of-records.fields">Fields</h3>
 <p>No two the same.</p>
 <p>Type: array of <a href="#the-view-of-records.field">field</a>.</p>
+<h3 id="the-view-of-records.path">A field or a path</h3>
+<p>The name of a field at the top level of the record, or a path into an object there: keys joined by a dot, the first of them such a field. a.b is the key b of the object in a. After the first, * stands for every key of the object at that place, and what is found over it is summed: cost.*.output is the sum of output over every key of cost. A path that ends in * gives a value for each key the records have there, in the order of their names, so cost.*.* gives one for output and one for each other key beside it. A record without the object or the key counts as nothing. What is the name of a field is that field, also with a dot in it or when it is *; the name of a key further in cannot be given when it has a dot or is *.</p>
+<p>For example <code>status</code>, <code>cost.*.output</code>.</p>
+<p>Type: string.</p>
 </section>
 <section class="file" id="reference">
 <header><h2>Reference</h2></header>
@@ -296,7 +305,7 @@
 </div>
 </div>
 </main>
-<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span><a href="../state/">Repository state</a></span><span>git-docs 0.17.0</span></footer>
+<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span><a href="../state/">Repository state</a></span><span>git-docs 0.18.0</span></footer>
 </div>
 </body>
 </html>

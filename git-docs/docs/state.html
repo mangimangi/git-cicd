@@ -72,7 +72,7 @@ cp my-tool/config.json my-tool/config.schema &quot;$1/&quot;
 <p><code>git-docs build-state</code> then writes <code>_state/</code>: open <code>_state/index.html</code>. Add <code>/_state/</code> to <code>.gitignore</code>.</p>
 <h2 id="records-an-example">Records: an example</h2>
 <p>The tool above also keeps a list of its runs, one JSON object per line, in <code>my-tool/runs.jsonl</code>:</p>
-<pre><code class="language-jsonl">{&quot;id&quot;: &quot;1&quot;, &quot;job&quot;: &quot;test&quot;, &quot;result&quot;: &quot;passed&quot;, &quot;seconds&quot;: 41}
+<pre><code class="language-jsonl">{&quot;id&quot;: &quot;1&quot;, &quot;job&quot;: &quot;test&quot;, &quot;result&quot;: &quot;passed&quot;, &quot;seconds&quot;: 41, &quot;tests&quot;: {&quot;unit&quot;: {&quot;passed&quot;: 90, &quot;skipped&quot;: 2}, &quot;web&quot;: {&quot;passed&quot;: 12}}}
 {&quot;id&quot;: &quot;2&quot;, &quot;job&quot;: &quot;test&quot;, &quot;result&quot;: &quot;failed&quot;, &quot;seconds&quot;: 12, &quot;again&quot;: &quot;1&quot;, &quot;log&quot;: &quot;`make test` ended with **2**.&quot;}
 </code></pre>
 <p>What each field is, in <code>my-tool/runs.schema</code>:</p>
@@ -85,6 +85,12 @@ cp my-tool/config.json my-tool/config.schema &quot;$1/&quot;
     &quot;job&quot;: {&quot;title&quot;: &quot;Job&quot;, &quot;type&quot;: &quot;string&quot;},
     &quot;result&quot;: {&quot;title&quot;: &quot;Result&quot;, &quot;enum&quot;: [&quot;passed&quot;, &quot;failed&quot;]},
     &quot;seconds&quot;: {&quot;title&quot;: &quot;Seconds&quot;, &quot;type&quot;: &quot;number&quot;, &quot;description&quot;: &quot;How long it took.&quot;},
+    &quot;tests&quot;: {
+      &quot;title&quot;: &quot;Tests&quot;,
+      &quot;description&quot;: &quot;How many tests ended in each way, by suite.&quot;,
+      &quot;type&quot;: &quot;object&quot;,
+      &quot;additionalProperties&quot;: {&quot;type&quot;: &quot;object&quot;, &quot;additionalProperties&quot;: {&quot;type&quot;: &quot;integer&quot;}}
+    },
     &quot;again&quot;: {&quot;title&quot;: &quot;Repeats&quot;, &quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;The run it repeats.&quot;},
     &quot;log&quot;: {&quot;title&quot;: &quot;Log&quot;, &quot;type&quot;: &quot;string&quot;, &quot;contentMediaType&quot;: &quot;text/markdown&quot;}
   }
@@ -93,13 +99,17 @@ cp my-tool/config.json my-tool/config.schema &quot;$1/&quot;
 <p>How they are shown, in <code>my-tool/runs.view.json</code>; <a href="../index.html#the-view-of-records">its schema</a> says what each key is:</p>
 <pre><code class="language-json">{
   &quot;id&quot;: &quot;id&quot;,
-  &quot;columns&quot;: [&quot;id&quot;, &quot;job&quot;, &quot;result&quot;, &quot;seconds&quot;],
+  &quot;columns&quot;: [&quot;id&quot;, &quot;job&quot;, &quot;result&quot;, &quot;seconds&quot;, &quot;tests.*.passed&quot;],
   &quot;filters&quot;: [&quot;result&quot;],
   &quot;sort&quot;: {&quot;field&quot;: &quot;seconds&quot;, &quot;direction&quot;: &quot;descending&quot;},
-  &quot;totals&quot;: [&quot;seconds&quot;],
+  &quot;totals&quot;: [&quot;seconds&quot;, &quot;tests.*.*&quot;],
   &quot;links&quot;: [{&quot;field&quot;: &quot;again&quot;, &quot;to&quot;: &quot;runs&quot;}]
 }
 </code></pre>
+<p><code>tests.*.passed</code> is a path into the object <code>tests</code>: the sum of <code>passed</code> over every suite. <code>tests.*.*</code> gives a total for
+each way a test ended, here <code>passed</code> and <code>skipped</code>, by name. When a run first has a test that <code>failed</code>, its total is there
+without a change to the view. Only <code>columns</code> and <code>totals</code> take a path; <code>id</code>, <code>title</code>, <code>filters</code>, <code>sort</code>, <code>group</code> and
+<code>links</code> take a field at the top level. <a href="../index.html#the-view-of-records">The view's schema</a> has the whole form.</p>
 <p>And these lines at the end of <code>my-tool/state.sh</code> hand them over:</p>
 <pre><code class="language-bash">mkdir &quot;$1/runs.records&quot;
 cp my-tool/runs.jsonl &quot;$1/runs.records/&quot;
@@ -108,6 +118,8 @@ cp my-tool/runs.schema my-tool/runs.view.json &quot;$1/&quot;
 <p>The section now has a page <code>runs</code>: the list, and each run in full at an address of its own, <code>runs.records.html#2</code>. The
 page reads its data from the site, which a browser does not do from disk: run <code>python3 -m http.server -d _state</code> and
 open the address it prints.</p>
+<p>A record's title is above it and is not said again: the title's field is not among the others, and a Markdown text that
+begins with the title as a heading is shown without that heading.</p>
 <h2 id="what-a-command-writes">What a command writes</h2>
 <p>It is run as <a href="site.html#what-a-command-does">the commands of a package</a> are, with an empty directory of its own as its
 last argument. It may write there:</p>
@@ -181,11 +193,14 @@ and marks each such setting. A key the schema does not describe is wrong unless 
 <li>a schema git-docs cannot show whole;</li>
 <li>one or two of the three of a kind of record, or a kind that another tool writes too;</li>
 <li>a record that is not JSON or does not fit its schema, with its file and line, and two records with one id;</li>
-<li>a view that names a field the schema does not describe, or a total of one that is no number.</li>
+<li>a view that names a field or a path the schema does not describe;</li>
+<li>a total that is no number by the schema, or a column of such a path with a <code>*</code> before its end. A <code>*</code> is
+  every key the schema allows, so each object it stands for the keys of needs <code>additionalProperties</code>: <code>false</code>, or a schema
+  by which the path ends in a number.</li>
 </ul>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span><a href="../../license.html">MIT License</a></span><span><a href="../../state/">Repository state</a></span><span>git-docs 0.17.0</span></footer>
+<footer><span>Built by git-docs build</span><span><a href="../../license.html">MIT License</a></span><span><a href="../../state/">Repository state</a></span><span>git-docs 0.18.0</span></footer>
 </div>
 </body>
 </html>
