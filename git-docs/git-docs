@@ -937,6 +937,21 @@ class DocsSite:
                               *([] if source is None else ["toc"])],
             output_format="html") + "\n"
 
+    def render_text(self, text, title, here):
+        """HTML of the Markdown `text` of a record for the page `here`, without
+        a first heading that says the record's `title`: the page has that above
+        the record. The two are one when the heading is written as the title
+        is, or reads as the title does: `# Run `x`` is the title "Run x"."""
+        def words(marked):
+            return html.unescape(re.sub(r"<.*?>", "", marked)).strip()
+
+        rendered = self.render_markdown(text, here, None)
+        first = re.match(r"<h([1-6])>(.*?)</h\1>\n", rendered, re.DOTALL)
+        if first and words(first[2]) in (title, words(
+                self.render_markdown(f"# {title}", here, None))):
+            return rendered[first.end():]
+        return rendered
+
     def relink(self, el, here, source):
         href = el.get("href", "")
         if href.startswith("#") and source is not None:
@@ -1525,9 +1540,8 @@ class Records:
             if "default" in spec}, **view}
         named = [(key, self.view[key]) for key in ("id", "title", "group")
                  if key in self.view]
-        named += [(f"{key}[{i}]", field)
-                  for key in ("columns", "filters", "totals")
-                  for i, field in enumerate(self.view[key])]
+        named += [(f"filters[{i}]", field)
+                  for i, field in enumerate(self.view["filters"])]
         named += [(f"links[{i}].field", link["field"])
                   for i, link in enumerate(self.view["links"])]
         if "sort" in self.view:
@@ -1535,14 +1549,49 @@ class Records:
         self.errors = [f"{self.label}{view_end}: {place}: the schema describes "
                        f"no field {field}" for place, field in named
                        if field not in self.fields]
-        self.errors += [
-            f"{self.label}{view_end}: totals[{i}]: the schema does not say "
-            f"that {field} is a number"
-            for i, field in enumerate(self.view["totals"])
-            if field in self.fields and not {"integer", "number"} & {
-                kind for stated in self.reference.stated(
-                    self.fields[field], "type")
-                for kind in ([stated] if isinstance(stated, str) else stated)}]
+        for key in ("columns", "totals"):
+            for i, path in enumerate(self.view[key]):
+                place = f"{self.label}{view_end}: {key}[{i}]"
+                steps = self.steps(path)
+                found = self._schemas_at(steps)
+                if all(node is None for node in found):
+                    self.errors.append(
+                        f"{place}: the schema describes no field {path}")
+                # a * before the end is summed over
+                elif (key == "totals" or None in steps[:-1]) \
+                        and not all(map(self._is_number, found)):
+                    self.errors.append(f"{place}: the schema does not say "
+                                       f"that {path} is a number")
+
+    def steps(self, path):
+        """The keys a path of the view goes through, None for each `*`. A path
+        that is a field's name is that field."""
+        return [path] if path in self.fields else [
+            None if step == "*" else step for step in path.split(".")]
+
+    def _schemas_at(self, steps):
+        """The schema of each value the steps can lead to, None for one the
+        schema allows and does not describe."""
+        found = [self.fields.get(steps[0])]
+        for step in steps[1:]:
+            held = []
+            for node in found:
+                known, others = ([*self.reference.stated(node or {}, word),
+                                  default][0] for word, default in (
+                    ("properties", {}), ("additionalProperties", True)))
+                if step in known:
+                    held.append(known[step])
+                    continue
+                held += known.values() if step is None else []
+                if others is not False:
+                    held.append(None if others is True else others)
+            found = held
+        return found
+
+    def _is_number(self, node):
+        return node is not None and bool({"integer", "number"} & {
+            kind for stated in self.reference.stated(node, "type")
+            for kind in ([stated] if isinstance(stated, str) else stated)})
 
     def _read_files(self, directory):
         """Read the data files: a record a line, each of the schema and with
@@ -1666,14 +1715,17 @@ def record_pages(site, name, records, tools):
     files = {f"{kind}.records/{file}": data
              for file, data in records.files.items()}
     shown = {"files": list(files), "view": {
-        **view, "links": links, "columns": view["columns"]
-        if title in view["columns"] else [title, *view["columns"]]},
+        **view, "links": links,
+        "columns": [*([] if title in view["columns"] else [[title]]),
+                    *map(records.steps, view["columns"])],
+        "totals": [*map(records.steps, view["totals"])]},
         "fields": [[field, spec.get("title", field)]
                    for field, spec in records.fields.items()]}
     if marked:
         shown["texts"] = f"{kind}.texts.json"
         files[shown["texts"]] = json.dumps({key: {
-            field: site.render_markdown(record[field], here, None)
+            field: site.render_text(
+                record[field], str(record.get(title) or key), here)
             for field in marked if isinstance(record.get(field), str)}
             for key, record in records.records.items()}).encode("utf-8")
     data = _link_list([(schema, "Schema", "What each field is.")] + [
