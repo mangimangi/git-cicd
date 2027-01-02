@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "The record of a component",
+  "description": "A part of the repository that has a version of its own, or the repository itself, as `git-semver state` hands it over.",
+  "type": "object",
+  "required": ["name", "version", "version_file"],
+  "additionalProperties": false,
+  "properties": {
+    "name": {"type": "string", "description": "Its name in the config. The repository's own version has the name _root, which no component can have."},
+    "version": {"type": "string", "description": "Its current version, as git-semver version prints it. Whether it is released, the repository's tags say."},
+    "version_file": {"type": "string", "description": "The file that holds the version."}
+  }
+}

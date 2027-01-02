@@ -110,3 +110,11 @@ def test_git_vendored(repo):
         write(repo, f".vendored/manifests/{name}.commit", "0" * 40 + "\n")
     pages = built(repo, *program("git-vendored/templates/install"), "state")
     assert ">2 records</p>" in pages["vendors.records.html"]
+
+
+def test_git_semver(repo):
+    write(repo, ".vendored/configs/git-semver.json", {
+        "a": {"version_file": "a/VERSION"}})
+    write(repo, "a/VERSION", "1.0.0\n")    # beside the root's, which built has
+    pages = built(repo, *program("git-semver/git-semver"), "state")
+    assert ">2 records</p>" in pages["components.records.html"]

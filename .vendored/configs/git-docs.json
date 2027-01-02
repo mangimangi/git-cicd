@@ -93,6 +93,7 @@
       "version_file": "git-semver/VERSION",
       "schemas": [
         "git-semver/templates/config.schema",
+        "git-semver/templates/components.schema",
         "git-semver/templates/labels.schema"
       ],
       "commands": [

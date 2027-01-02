@@ -4,8 +4,8 @@ All notable changes to git-semver are recorded here.
 
 ## [0.23.0] - 2027-01-02
 
-### Changed
-- The shared helpers have a part that writes what a tool says of a repository for `git-docs build-state` (gt-7ba1.1)
+### Added
+- **`git-semver state <directory>`** hands the state site of git-docs this repository's settings and a list of its components, each with its current version and the file that is read from. With git-docs 0.16.0 or newer, list it under `state.tools` to have the section: `{"name": "git-semver", "command": [".vendored/pkg/git-semver/git-semver", "state"]}`. There is nothing else to do (gt-7ba1.4)
 
 ## [0.22.1] - 2027-01-01
 
