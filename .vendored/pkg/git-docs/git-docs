@@ -359,6 +359,9 @@ def _read_json(path, where):
 
 
 DEFS = common.SCHEMA_DEFS.removeprefix("#")    # as a pointer
+# What the schema of a record may say of one of its fields, beside SCHEMA_WORDS:
+# how the viewer shows it, so it allows or refuses nothing.
+FIELD_WORDS = {"contentMediaType": lambda v: v == "text/markdown"}
 
 
 def _is_requirement(branches):
@@ -381,25 +384,26 @@ def _is_object(node):
                                     and _branches(node) != [])
 
 
-def check_schema(schema, where):
+def check_schema(schema, where, record=False):
     """The errors of a schema the site cannot show whole, and check-config not
     check: a word that is not of SCHEMA_WORDS, so that nothing a schema says is
     left out unseen, a value of the wrong shape, a $ref to no definition, a
     required key no property describes. $schema, $id and the title of the whole
-    name the schema itself: the page has the file's name."""
+    name the schema itself: the page has the file's name. The schema of a
+    `record` may give each field of it a title, and FIELD_WORDS."""
     if not (isinstance(schema, dict) and "$schema" in schema):
         return [f"{where}: not a JSON Schema (it has no \"$schema\")"]
     errors = []
     defs = schema.get("$defs")
     defs = defs if isinstance(defs, dict) else {}
 
-    def check(node, at, titled=False):
+    def check(node, at, titled=False, field=False):
         said = f"{where}: {at or 'the top level'}"
         if not isinstance(node, dict):
             errors.append(f"{said}: a schema must be an object")
             return
-        words = common.SCHEMA_WORDS if at else {
-            **common.SCHEMA_WORDS, **common.SCHEMA_ROOT_WORDS}
+        words = {**common.SCHEMA_WORDS, **(FIELD_WORDS if field else {}),
+                 **({} if at else common.SCHEMA_ROOT_WORDS)}
         for word, value in node.items():
             if word not in words:
                 errors.append(f"{said}: git-docs does not know {word}, so "
@@ -407,8 +411,10 @@ def check_schema(schema, where):
             elif not words[word](value):
                 errors.append(f"{said}: {word} is not valid: {_json(value)}")
             elif word in ("$defs", "properties"):
+                field = record and not at and word == "properties"
                 for key, spec in value.items():
-                    check(spec, f"{at}/{word}/{key}", word == "$defs")
+                    check(spec, f"{at}/{word}/{key}",
+                          field or word == "$defs", field)
             elif word in ("oneOf", "anyOf"):
                 for i, spec in enumerate(value):
                     if _is_requirement(value):
@@ -452,7 +458,7 @@ def _value(value):
 def _limits(node):
     """What a schema says of a value beyond its type, as HTML phrases; what
     it says of each item, name or value it holds among them."""
-    said = []
+    said = ["Markdown"] if "contentMediaType" in node else []
     if "pattern" in node:
         said.append(f"matches <code>{_e(node['pattern'])}</code>")
     said += [common.limit_text(word, node[word])
@@ -657,6 +663,8 @@ class SchemaReference:
                 else self._default(spec)
             meaning = self._meaning(at, spec) if at not in sections \
                 else f"<p>{_e(spec.get('description', ''))}</p>\n"
+            if "title" in spec:
+                meaning = f"<p><b>{_e(spec['title'])}</b></p>\n{meaning}"
             body += (f"<tr{anchor}><td><code class=\"name\">{_e(key)}</code>"
                      f"</td><td>{self._type(at, spec)}</td><td>{default}</td>"
                      f"<td>{meaning}</td></tr>\n")
@@ -696,9 +704,10 @@ class SchemaReference:
         return out
 
 
-def read_schema(schema, where, prefix):
-    """(SchemaReference or None, errors) of a parsed schema."""
-    errors = check_schema(schema, where)
+def read_schema(schema, where, prefix, record=False):
+    """(SchemaReference or None, errors) of a parsed schema, of a `record` or
+    of a config."""
+    errors = check_schema(schema, where, record)
     if errors:
         return None, errors
     reference = SchemaReference(schema, prefix)
@@ -846,10 +855,11 @@ class DocsSite:
         """`target` (an output path) as a link from the page `here`."""
         return posixpath.relpath(target, posixpath.dirname(here) or ".")
 
-    def page(self, path, title, body, package=None):
+    def page(self, path, title, body, package=None, head=""):
         """Add a page: `body` between the top bar (the site's title, a link
         to each package, the current one marked) and the footer. `package`
-        is the package whose page it is, None for a page of the site."""
+        is the package whose page it is, None for a page of the site; `head`
+        is HTML for the page's head."""
         css = self.link(path, "style.css")
         home = self.link(path, "index.html")
         nav = ""
@@ -874,7 +884,7 @@ class DocsSite:
             "<meta name=\"viewport\" content=\"width=device-width, "
             "initial-scale=1\">\n"
             f"<title>{_e(title)}</title>\n"
-            f"<link rel=\"stylesheet\" href=\"{css}\">\n"
+            f"{head}<link rel=\"stylesheet\" href=\"{css}\">\n"
             "</head>\n<body>\n"
             f"<header class=\"bar\">\n<a class=\"mark\" href=\"{home}\">"
             f"{_title(self.title)}</a>\n<nav aria-label=\"{self.kind.capitalize()}s\">"
@@ -891,7 +901,10 @@ class DocsSite:
         page, one to a schema a link to its reference; any other link (a file of the repository, another host) and
         any image become their text, so every link of the site resolves on
         disk and the page fetches nothing. A table's header cells are
-        written as plain cells (no column labels)."""
+        written as plain cells (no column labels). A `source` of None is the
+        text of a record, which comes from anyone: its HTML is shown as text,
+        each link is its text, and a heading has no id, since the address of a
+        record is a fragment."""
         site = self
         md_module = self.markdown
 
@@ -913,18 +926,23 @@ class DocsSite:
 
         class Extension(md_module.extensions.Extension):
             def extendMarkdown(self, md):
+                if source is None:
+                    md.preprocessors.deregister("html_block")
+                    md.inlinePatterns.deregister("html")
                 md.treeprocessors.register(Links(md), "git-docs-links", 0)
 
         return md_module.markdown(
-            text, extensions=["fenced_code", "tables", "toc", Extension()],
+            text, extensions=["fenced_code", "tables", Extension(),
+                              *([] if source is None else ["toc"])],
             output_format="html") + "\n"
 
     def relink(self, el, here, source):
         href = el.get("href", "")
-        if href.startswith("#"):
+        if href.startswith("#") and source is not None:
             return
         target, _, frag = href.partition("#")
-        if target and ":" not in target and not target.startswith("/"):
+        if source is not None and target and ":" not in target \
+                and not target.startswith("/"):
             src = posixpath.normpath(posixpath.join(
                 posixpath.dirname(source), target))
             page = self.md_pages.get(src)
@@ -1180,20 +1198,20 @@ def run_command(root, command, directory, label):
     return f"{label} failed (exit {code})" if code != 0 else None
 
 
-def read_generated(directory, label, also=()):
+def read_generated(directory, label, also=None, more=""):
     """([(slug, fields, body)] sorted by file name, errors) of what a command
-    wrote. This is where any other file is refused; those named in `also` are
-    the caller's to read."""
+    wrote. This is where any other file is refused; those whose names the
+    pattern `also` matches are the caller's to read, and `more` names them."""
     documents, errors = [], []
-    entries = sorted(os.listdir(directory))
-    for entry in entries:
-        if entry in also:
+    others = False
+    for entry in sorted(os.listdir(directory)):
+        if also and also.fullmatch(entry):
+            others = True
             continue
         path = os.path.join(directory, entry)
         if not (GENERATED_RE.fullmatch(entry) and os.path.isfile(path)):
             errors.append(f"{label}: {entry}: a command writes only "
-                          "Markdown files named <slug>.md (a-z, 0-9, -)"
-                          + "".join(f", {name}" for name in also))
+                          f"Markdown files named <slug>.md (a-z, 0-9, -){more}")
             continue
         try:
             with open(path, encoding="utf-8") as f:
@@ -1206,7 +1224,7 @@ def read_generated(directory, label, also=()):
                           "(--- / name: ... / description: ... / ---)")
             continue
         documents.append((entry[:-3], fields, body))
-    if not documents and not errors and not set(also) & set(entries):
+    if not documents and not errors and not others:
         errors.append(f"{label}: it wrote no document")
     return documents, errors
 
@@ -1252,21 +1270,21 @@ DOCS_FONT_LICENSES = ("OFL-bricolage-grotesque.txt", "OFL-ibm-plex-sans.txt",
                       "OFL-ibm-plex-mono.txt")
 
 
+def read_shipped(*path):
+    """The bytes of a file of git-docs's own, by its path beside the tool."""
+    path = os.path.join(os.path.dirname(os.path.realpath(__file__)), *path)
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    except OSError as e:
+        raise UsageError(f"build: cannot read {path}, which git-docs brings: "
+                         f"{e.strerror}")
+
+
 def read_docs_fonts():
-    """{path in the site: bytes} of the fonts and their licenses, read
-    beside the tool; raise UsageError naming the first that is missing."""
-    here = os.path.join(os.path.dirname(os.path.realpath(
-        os.path.abspath(__file__))), FONT_DIR)
-    fonts = {}
-    for name in [f[0] for f in DOCS_FONTS] + list(DOCS_FONT_LICENSES):
-        path = os.path.join(here, name)
-        try:
-            with open(path, "rb") as f:
-                fonts[f"fonts/{name}"] = f.read()
-        except OSError as e:
-            raise UsageError(f"build: cannot read the font file {path}: "
-                             f"{e.strerror}")
-    return fonts
+    """{path in the site: bytes} of the fonts and their licenses."""
+    return {f"fonts/{name}": read_shipped(FONT_DIR, name)
+            for name in [f[0] for f in DOCS_FONTS] + list(DOCS_FONT_LICENSES)}
 
 
 def font_faces():
@@ -1420,15 +1438,16 @@ def build_docs(docs, root, out, markdown):
     return 0, []
 
 
-def write_site(site, out, fonts):
-    """Write the pages, the stylesheet and the fonts to `out`, emptied first."""
+def write_site(site, out, others):
+    """Write the pages, the stylesheet and the `others`, {path: bytes}, to
+    `out`, emptied first."""
     _clear_out_dir(out)
     texts = dict(site.pages)
     texts["style.css"] = font_faces() + DOCS_CSS
     texts[DOCS_MARKER] = DOCS_MARKER_TEXT + "".join(
-        f"{rel}\n" for rel in sorted([DOCS_MARKER, *texts, *fonts]))
+        f"{rel}\n" for rel in sorted([DOCS_MARKER, *texts, *others]))
     files = {rel: text.encode("utf-8") for rel, text in texts.items()}
-    files.update(fonts)
+    files.update(others)
     for rel in sorted(files):
         path = os.path.join(out, rel)
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -1449,10 +1468,143 @@ SETTINGS_FIELDS = {"name": "Settings", "description": "Each setting, its value "
                    "in this repository and where that is from."}
 
 
+# The files of a kind of record are <kind> with each of these after it.
+RECORD_FILES = (".records", ".schema", ".view.json")
+# What a state command may write beside documents. config.schema is the
+# settings', so no kind is named config.
+STATE_RE = re.compile(r"config\.(?:json|schema)|(?!config\.)([a-z0-9][a-z0-9-]*)"
+                      r"\.(?:records|schema|view\.json)")
+STATE_MORE = (f", {' with '.join(STATE_CONFIG)}, and "
+              + ", ".join(f"<kind>{end}" for end in RECORD_FILES)
+              + " together")
+# What a page with the viewer may load: files of the site, and nothing else.
+VIEWER = "records.js"
+VIEWER_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self'; "
+                 "font-src 'self'; connect-src 'self'; base-uri 'none'; "
+                 "form-action 'none'")
+
+
+class Records:
+    """A kind of record that a tool's command wrote into `directory`. When
+    `errors` is not empty, the rest may not be there."""
+
+    def __init__(self, directory, kind, label):
+        self.kind = kind
+        self.label = f"{label}: {kind}"
+        self.files = {}    # the name of each data file -> its bytes
+        self.records = {}  # the id of each record, as text -> the record
+        paths = [os.path.join(directory, kind + end) for end in RECORD_FILES]
+        self.errors = [
+            f"{self.label}{end}: it is missing; a command writes all of "
+            f"{', '.join(kind + each for each in RECORD_FILES)}, or none"
+            for end, path in zip(RECORD_FILES, paths)
+            if not os.path.lexists(path)]
+        if not self.errors:
+            self._read_schema(*paths[1:])
+        if not self.errors:
+            self._read_files(paths[0])
+
+    def _read_schema(self, schema_path, view_path):
+        """Read the schema and the view, which names fields of it."""
+        _, schema_end, view_end = RECORD_FILES
+        schema, unread = _read_json(schema_path, self.label + schema_end)
+        view, self.errors = _read_json(view_path, self.label + view_end)
+        if not unread:
+            self.reference, unread = read_schema(
+                schema, self.label + schema_end, self.kind, record=True)
+        allowed = json.loads(read_shipped("templates", "view.schema"))
+        self.errors = unread + (self.errors or common.schema_findings(
+            view, allowed, self.label + view_end, hide))
+        if self.errors:
+            return
+        self.fields = schema.get("properties", {})
+        # the defaults are the schema's of a view, but for the title's
+        self.view = {"title": view["id"], **{
+            key: spec["default"] for key, spec in allowed["properties"].items()
+            if "default" in spec}, **view}
+        named = [(key, self.view[key]) for key in ("id", "title", "group")
+                 if key in self.view]
+        named += [(f"{key}[{i}]", field)
+                  for key in ("columns", "filters", "totals")
+                  for i, field in enumerate(self.view[key])]
+        named += [(f"links[{i}].field", link["field"])
+                  for i, link in enumerate(self.view["links"])]
+        if "sort" in self.view:
+            named.append(("sort.field", self.view["sort"]["field"]))
+        self.errors = [f"{self.label}{view_end}: {place}: the schema describes "
+                       f"no field {field}" for place, field in named
+                       if field not in self.fields]
+        self.errors += [
+            f"{self.label}{view_end}: totals[{i}]: the schema does not say "
+            f"that {field} is a number"
+            for i, field in enumerate(self.view["totals"])
+            if field in self.fields and not {"integer", "number"} & {
+                kind for stated in self.reference.stated(
+                    self.fields[field], "type")
+                for kind in ([stated] if isinstance(stated, str) else stated)}]
+
+    def _read_files(self, directory):
+        """Read the data files: a record a line, each of the schema and with
+        an id no other has."""
+        where = self.label + RECORD_FILES[0]
+        names = sorted(os.listdir(directory)) if os.path.isdir(directory) \
+            else []
+        if not names:
+            self.errors.append(f"{where}: it is no directory with a file")
+        places = {}  # id -> where it is
+        for name in names:
+            path = os.path.join(directory, name)
+            if not (common.is_name(name) and name.endswith(".jsonl")
+                    and os.path.isfile(path)):
+                self.errors.append(f"{where}/{name}: only files named "
+                                   f"<name>.jsonl go there ({common.NAME_RULE})")
+                continue
+            with open(path, "rb") as f:
+                self.files[name] = f.read()
+            lines = self.files[name].removesuffix(b"\n").split(b"\n")
+            for n, line in enumerate(lines if self.files[name] else [], 1):
+                self._read_record(line, f"{where}/{name}:{n}", places)
+
+    def _read_record(self, line, place, places):
+        try:
+            record = json.loads(line.decode("utf-8"),
+                                parse_constant=_no_constant)
+        except ValueError as e:
+            self.errors.append(f"{place}: not valid JSON: {e}")
+            return
+        findings = common.schema_findings(record, self.reference.schema,
+                                          place, hide)
+        field = self.view["id"]
+        held = record.get(field) if isinstance(record, dict) else None
+        if json_type(held) not in ("string", "integer") or held == "":
+            findings.append(f"{place}: {field}, the id, must be text or a "
+                            "whole number")
+        elif str(held) in places:
+            findings.append(f"{place}: the id {held} is there already, at "
+                            f"{places[str(held)]}")
+        else:
+            places[str(held)] = place.removeprefix(f"{self.label}.")
+            self.records[str(held)] = record
+        self.errors += findings
+
+    def count(self):
+        n = len(self.records)
+        return f"{n} record{'' if n == 1 else 's'}"
+
+
+def _no_constant(name):
+    """NaN and the infinities, which Python reads and a browser does not."""
+    raise ValueError(f"{name} is no JSON")
+
+
 def read_state(directory, label):
-    """((Settings or None, documents), errors) of what a tool's command
-    wrote."""
-    documents, errors = read_generated(directory, label, STATE_CONFIG)
+    """((Settings or None, [Records], documents), errors) of what a tool's
+    command wrote."""
+    documents, errors = read_generated(directory, label, STATE_RE, STATE_MORE)
+    found = [STATE_RE.fullmatch(name) for name in os.listdir(directory)]
+    records = [Records(directory, kind, label)
+               for kind in sorted({m[1] for m in found if m and m[1]})]
+    errors += [error for each in records for error in each.errors]
     paths = [os.path.join(directory, name) for name in STATE_CONFIG]
     there = [name for name, path in zip(STATE_CONFIG, paths)
              if os.path.lexists(path)]
@@ -1471,7 +1623,7 @@ def read_state(directory, label):
         if not wrong:
             settings = Settings(reference, config)
         errors += wrong
-    return (settings, documents), errors
+    return (settings, records, documents), errors
 
 
 def settings_page(site, name, settings):
@@ -1483,6 +1635,61 @@ def settings_page(site, name, settings):
                      _e(title)], title, SETTINGS_FIELDS["description"])
               + f"<section class=\"file\">\n{settings.html}</section>\n",
               package=name)
+
+
+def records_page(kind):
+    """The name of a kind's page, without .html: with a dot, as the settings'."""
+    return f"{kind}.records"
+
+
+def record_pages(site, name, records, tools):
+    """Add the page of a kind of record and that of its schema, and return the
+    files the viewer reads, {path: bytes}. `tools` is which tool handed over
+    each kind: a link to any other is left out, so its value stays text."""
+    kind, view = records.kind, records.view
+    here, schema = f"{name}/{records_page(kind)}.html", f"{kind}.schema.html"
+    crumbs = [_home_crumb(site, here), _package_crumb(site, here, name)]
+    site.page(f"{name}/{schema}", f"{name}: {kind} schema - {site.title}",
+              _head([*crumbs, f"<a href=\"{records_page(kind)}.html\">"
+                     f"{_e(kind)}</a>", "schema"], f"{kind} schema")
+              + f"<section class=\"file\">\n{records.reference.html()}"
+              "</section>\n", package=name)
+    links = {}
+    for link in view["links"]:
+        if link["to"] in tools:
+            links.setdefault(link["field"], site.link(
+                here, f"{tools[link['to']]}/{records_page(link['to'])}.html"))
+    title = view["title"]
+    marked = [field for field, spec in records.fields.items()
+              if "contentMediaType" in spec]
+    files = {f"{kind}.records/{file}": data
+             for file, data in records.files.items()}
+    shown = {"files": list(files), "view": {
+        **view, "links": links, "columns": view["columns"]
+        if title in view["columns"] else [title, *view["columns"]]},
+        "fields": [[field, spec.get("title", field)]
+                   for field, spec in records.fields.items()]}
+    if marked:
+        shown["texts"] = f"{kind}.texts.json"
+        files[shown["texts"]] = json.dumps({key: {
+            field: site.render_markdown(record[field], here, None)
+            for field in marked if isinstance(record.get(field), str)}
+            for key, record in records.records.items()}).encode("utf-8")
+    data = _link_list([(schema, "Schema", "What each field is.")] + [
+        (f"{kind}.records/{file}", file, "") for file in records.files])
+    # < is escaped, so that no value ends the element
+    settings = json.dumps(shown).replace("<", "\\u003c")
+    site.page(here, f"{name}: {kind} - {site.title}",
+              _head([*crumbs, _e(kind)], kind, records.count())
+              + "<section class=\"file\" id=\"records\">\n<noscript><p>The list "
+              "needs a script. Its data is below.</p></noscript>\n</section>\n"
+              "<section class=\"file\">\n<header><h2>Data</h2></header>\n"
+              f"{data}</section>\n<script type=\"application/json\" "
+              f"id=\"view\">{settings}</script>\n", package=name,
+              head="<meta http-equiv=\"Content-Security-Policy\" "
+              f"content=\"{VIEWER_POLICY}\">\n<script "
+              f"src=\"{site.link(here, VIEWER)}\" defer></script>\n")
+    return {f"{name}/{path}": data for path, data in files.items()}
 
 
 def build_state(docs, root, out, markdown):
@@ -1497,7 +1704,7 @@ def build_state(docs, root, out, markdown):
         raise UsageError("build-state: the repository has no commit, which "
                          "every page names")
     when = datetime.datetime.now(datetime.timezone.utc)
-    fonts = read_docs_fonts()
+    files = read_docs_fonts()
     tools = [{"name": tool["name"], "documents": [], "command": tool["command"],
               "summary": f"Written by {shlex.join(tool['command'])}"}
              for tool in docs["state"]["tools"]]
@@ -1506,7 +1713,7 @@ def build_state(docs, root, out, markdown):
         f"git-docs build-state from commit {commit} on {when:%Y-%m-%d %H:%M} "
         "UTC")
     site.links = docs["state"]["links"]
-    counts, findings = {}, []
+    counts, findings, state, kinds = {}, [], {}, {}
     for tool in tools:
         name = tool["name"]
         label = (f"git-docs build-state: tool {name} "
@@ -1514,21 +1721,34 @@ def build_state(docs, root, out, markdown):
         made, errors = command_output(root, tool["command"], label, read_state)
         if errors:
             return 1, errors
-        settings, documents = made
-        errors = register_documents(site, tool, documents)
+        errors = register_documents(site, tool, made[-1]) + [
+            f"{label}: {each.kind}.records: tool {kinds[each.kind]} writes "
+            "this kind too; a kind is of one tool"
+            for each in made[1] if each.kind in kinds]
         if errors:
             return 1, errors
+        state[name] = label, *made
+        kinds.update({each.kind: name for each in made[1]})
+    for tool in tools:
+        name = tool["name"]
+        label, settings, records, documents = state[name]
         pages = [(SETTINGS_PAGE, SETTINGS_FIELDS, "")] if settings else []
+        pages += [(records_page(each.kind), {
+            "name": each.kind, "description": f"{each.count()}."}, "")
+            for each in records]
         pages += documents
         counts[name] = [f"{len(pages)} page{'' if len(pages) == 1 else 's'}"]
         package_page(site, tool, [], pages, counts[name], "Pages")
         if settings:
             settings_page(site, name, settings)
             findings += [f"{label}: {line}" for line in settings.findings]
+        for each in records:
+            files[VIEWER] = read_shipped("templates", VIEWER)
+            files.update(record_pages(site, name, each, kinds))
         document_pages(site, root, tool, documents)
     front_page(site, {"title": STATE_TITLE, "intro": None, "flow": [],
                       "packages": tools}, counts)
-    write_site(site, out, fonts)
+    write_site(site, out, files)
     if findings:
         return 1, [*findings, "git-docs build-state: the site is written all "
                    "the same, and shows these settings as wrong"]
@@ -1675,6 +1895,19 @@ pre { overflow-x: auto; overflow-wrap: normal; }
 .fields p { margin: 0 0 4px; max-width: 62ch; }
 .fields td:last-child { min-width: 18em; }
 .values { margin: 4px 0; padding-left: 18px; max-width: 66ch; }
+
+/* records: the filters, the list and one record */
+.filters { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-top: 14px;
+  font: 500 13px/1.5 var(--mono); }
+.filters select { display: block; font: inherit; color: inherit;
+  background: var(--paper); border: 1px solid var(--ink); padding: 5px 7px;
+  max-width: 100%; }
+thead button { font: inherit; color: inherit; background: none; border: 0;
+  padding: 0; cursor: pointer; text-align: left; }
+.group td { background: var(--wash); font-weight: 600; }
+#records .doc { padding-top: 0; }
+#records .doc h1 { font-size: 28px; }
+#records td table { margin: 0; border-top-width: 1px; }
 
 .name { font: 600 14.5px/1.5 var(--mono); }
 
@@ -2002,9 +2235,11 @@ def branch_destination(root, docs, where, site):
 # What every store but a regional one takes, wherever the bucket is.
 BUCKET_REGION = "us-east-1"
 # The standard library's own table and not the machine's, so that a file has
-# one type everywhere; an older Python's lacks the fonts'.
+# one type everywhere; an older Python's lacks the fonts' and has another for
+# a script.
 CONTENT_TYPES = mimetypes.MimeTypes()
 CONTENT_TYPES.add_type("font/woff2", ".woff2")
+CONTENT_TYPES.add_type("text/javascript", ".js")
 
 
 def content_type(path):
@@ -2211,10 +2446,12 @@ HELP_STATE = [
     ("<state.tools>", "build-state, publish-state: each tool's "
      "command, run in order from the "
      "repository's root, with a temporary directory of its own as the last "
-     "argument, into which it writes <slug>.md documents, "
-     f"{' with '.join(STATE_CONFIG)}, or both"),
+     "argument, into which it writes <slug>.md documents"
+     f"{STATE_MORE}"),
     ("<state.out>", "build-state: emptied and rewritten, as <out> is (default: "
-     f"the config's state.out, {DEFAULT_STATE_OUT})")]
+     f"the config's state.out, {DEFAULT_STATE_OUT})"),
+    (f"templates/view.schema, templates/{VIEWER}", "what a view may say, and "
+     "the script that shows records")]
 HELP_FILES = {
     "git-docs": [*HELP_READ, HELP_OUT, HELP_BRANCH, HELP_BUCKET,
                  *HELP_STATE],
@@ -2256,16 +2493,17 @@ HELP_EXIT = {
                "is wrong")],
     "build-state": [
         (0, "the site was written"),
-        (1, "a tool's command failed, wrote nothing or wrote a file that is "
-         "refused, and no site was written; or a config.json does not fit its "
-         "config.schema, and the site was written and shows it"),
+        (1, "a tool's command failed, wrote nothing or wrote a file or a "
+         "record that is refused, and no site was written; or a config.json "
+         "does not fit its config.schema, and the site was written and shows it"),
         (2, "the config is invalid or names no tool in state.tools, the "
          "repository has no commit, markdown is not installed, or the command "
          "line is wrong")],
     "publish-state": [
         (0, "the site was published"),
-        (1, "a tool's command failed, wrote nothing or wrote a file that is "
-         "refused, a config.json does not fit its config.schema, "
+        (1, "a tool's command failed, wrote nothing or wrote a file or a "
+         "record that is refused, a config.json does not fit its "
+         "config.schema, "
          f"and nothing was published; or {START_TOKEN_ENV} or the bucket's "
          "key is not set, git could not read or push to origin, or the store "
          "did not take a request, and of a branch and a bucket the other was "
@@ -2362,7 +2600,8 @@ def build_parser():
         "build-state", help="write the site of how the repository is set up",
         description="Run the command of each tool in the config's state, then "
         "write a site with a section for each: its settings in this "
-        "repository beside their meaning, and the documents it wrote. Every "
+        "repository beside their meaning, its records as a list, and the "
+        "documents it wrote. Every "
         "page names the commit it was built from and when. Needs the Python "
         "package markdown.",
         epilog=help_epilog("build-state", HELP_FILES, HELP_EXIT),
