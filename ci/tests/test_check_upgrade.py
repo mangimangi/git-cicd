@@ -528,14 +528,14 @@ def test_a_step_with_no_install_commit_says_so(tmp_path, tmpdir_env):
             "check (nothing changed)") in result.stdout
 
 
-def test_a_package_with_one_release_starts_previous_at_it(tmp_path,
-                                                          tmpdir_env):
+def test_a_package_first_released_at_the_newest_moment_starts_at_it(
+        tmp_path, tmpdir_env):
     world = World(tmp_path, versions={"git-cicd": ["0.1.0"]})
     result = check(world, clone_caller(tmp_path, world), tmpdir_env,
                    "--baseline", "previous")
     out = result.stdout
     assert result.returncode == 0, out
-    assert ("[previous] start: note: git-cicd has only one release no label "
-            "rules out (0.1.0), so there is no release before the newest: the "
-            "baseline starts it at that one") in out
-    assert "note: git-semver has only one release" not in out
+    assert ("[previous] start: note: git-cicd has no release from before "
+            "the newest release of the packages (one a label rules out does "
+            "not count): the baseline starts it at its oldest one, 0.1.0") in out
+    assert "note: git-semver has no release" not in out

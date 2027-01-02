@@ -127,6 +127,25 @@ def test_previous_skips_a_labelled_second_newest(tmp_path, tmpdir_env):
     assert "baseline previous: passed" in out
 
 
+# ── Releases at different paces ─────────────────────────────────────────────
+
+def test_previous_is_the_packages_that_stood_together(tmp_path, tmpdir_env):
+    # git-cicd 0.2.0 and git-semver 0.2.0 were released together, then
+    # git-semver alone: nobody had git-semver 0.2.0 with git-cicd 0.1.0.
+    world = World(tmp_path)
+    world["git-semver"].release("0.3.0")
+    world.write_baselines({"previous": PREVIOUS})
+    result = check(world, clone_caller(tmp_path, world), tmpdir_env)
+    out = result.stdout
+    assert result.returncode == 0, out
+    assert ("[previous] start: install git-vendored 0.2.0, git-semver 0.2.0, "
+            "git-cicd 0.2.0\n") in out
+    assert "start: note: git-" not in out
+    assert ("[previous] to the releases: every tool is at the expected "
+            "version: git-vendored 0.2.0 (git-vendored/), git-semver 0.3.0 "
+            "(git-semver/), git-cicd 0.2.0 (git-cicd/)") in out
+
+
 def test_a_package_entirely_labelled_fails(tmp_path, tmpdir_env):
     world = World(tmp_path)
     world.label({"git-semver/v0.1.0": ["eol"],

@@ -8,7 +8,7 @@ import urllib.parse
 
 import pytest
 
-from tests.conftest import check_upgrade as uc, git
+from tests.conftest import GIT_ENV, check_upgrade as uc, git
 
 
 def test_install_target_is_the_shorthand_for_github_https_only():
@@ -341,6 +341,78 @@ def test_labels_are_read_once_per_source(tmp_path, monkeypatch):
     assert tags.labels("git-semver", "s") == {}
     monkeypatch.setattr(uc, "run_git", None)  # a second read would crash
     assert tags.labels("git-semver", "s") == {}
+
+
+# ── The moment before the newest release ────────────────────────────────────
+
+def paced_source(tmp_path, moments, labels):
+    """A source with a commit for each list of tags in moments, oldest first,
+    and the labels; its Tags, for git-cicd and git-docs."""
+    source = labelled_source(tmp_path, labels_text(labels), tags=())
+    for tags in moments:
+        git(source, "commit", "--quiet", "--allow-empty", "-m", "release")
+        for tag in tags:
+            git(source, "tag", "-a", "-m", tag, tag)
+    return uc.Tags(source, {"git-cicd": "git-cicd", "git-docs": "git-docs"},
+                   uc.scratch_env(GIT_ENV, tmp_path), tmp_path)
+
+
+@pytest.mark.parametrize("moments, labels, cicd, docs", [
+    # Two released together, then one of them alone.
+    ([["git-cicd/v0.1.0", "git-docs/v0.1.0"],
+      ["git-cicd/v0.2.0", "git-docs/v0.2.0"], ["git-docs/v0.3.0"]], {},
+     ((0, 2, 0), False), ((0, 2, 0), False)),
+    # A tag of another series is not a release of the tools.
+    ([["git-cicd/v0.1.0", "git-docs/v0.1.0"], ["git-docs/v0.2.0"],
+      ["v9.0.0"]], {}, ((0, 1, 0), False), ((0, 1, 0), False)),
+    # A labelled release is skipped.
+    ([["git-cicd/v0.1.0", "git-docs/v0.1.0"], ["git-cicd/v0.2.0"],
+      ["git-docs/v0.2.0"]], {"git-cicd/v0.2.0": ["defect"]},
+     ((0, 1, 0), False), ((0, 1, 0), False)),
+    # A labelled release is still the newest moment.
+    ([["git-cicd/v0.1.0", "git-docs/v0.1.0"], ["git-cicd/v0.2.0"],
+      ["git-docs/v0.2.0"]], {"git-docs/v0.2.0": ["defect"]},
+     ((0, 2, 0), False), ((0, 1, 0), False)),
+    # First released at the newest moment.
+    ([["git-cicd/v0.1.0"], ["git-cicd/v0.2.0", "git-docs/v0.1.0"]], {},
+     ((0, 1, 0), False), ((0, 1, 0), True)),
+    # Every release before the newest moment is labelled: the oldest of the
+    # others, not the labelled one.
+    ([["git-cicd/v0.1.0", "git-docs/v0.1.0"],
+      ["git-docs/v0.2.0", "git-docs/v0.3.0"]],
+     {"git-docs/v0.1.0": ["eol"]}, ((0, 1, 0), False), ((0, 2, 0), True)),
+])
+def test_previous_is_the_moment_before_the_newest_release(
+        tmp_path, moments, labels, cicd, docs):
+    tags = paced_source(tmp_path, moments, labels)
+    assert tags.previous("git-cicd", "s") == cicd
+    assert tags.previous("git-docs", "s") == docs
+
+
+def test_the_order_of_releases_is_the_history_not_the_dates(tmp_path):
+    tags = paced_source(tmp_path, [["git-cicd/v0.1.0"]], {})
+    subprocess.run(["git", "-c", "user.name=T", "-c", "user.email=t@invalid",
+                    "commit", "--quiet", "--allow-empty", "-m", "later"],
+                   cwd=tags.source, check=True, env=dict(
+                       GIT_ENV, GIT_COMMITTER_DATE="2001-01-01T00:00:00Z"))
+    git(tags.source, "tag", "git-docs/v0.1.0")
+    assert tags.before_newest("git-cicd", "s") == {"git-cicd/v0.1.0"}
+
+
+def test_a_history_that_cannot_be_read_could_not_be_checked(tmp_path):
+    tags = tags_of(tmp_path, str(tmp_path / "no-such-source"))
+    with pytest.raises(uc.StepFailed, match="the history of .* could not be "
+                                            "read") as failure:
+        tags.before_newest("git-semver", "s")
+    assert failure.value.unchecked
+
+
+def test_the_history_is_read_once(tmp_path, monkeypatch):
+    tags = paced_source(tmp_path, [["git-cicd/v0.1.0"], ["git-docs/v0.1.0"]],
+                        {})
+    assert tags.before_newest("git-cicd", "s") == {"git-cicd/v0.1.0"}
+    monkeypatch.setattr(uc, "run_git", None)  # a second read would crash
+    assert tags.before_newest("git-docs", "s") == {"git-cicd/v0.1.0"}
 
 
 # ── The stand-in release source ─────────────────────────────────────────────

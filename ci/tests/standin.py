@@ -2,8 +2,8 @@
 
 `World(root)` makes one repository (as mangimangi/git-tools is) holding the
 four packages, each in its own directory from the files in
-tests/standins/<package>/, with a tagged commit per version
-(`<package>/vX.Y.Z`) and the git-semver config naming each package's
+tests/standins/<package>/, with a commit and a tag per
+version (`<package>/vX.Y.Z`) and the git-semver config naming each package's
 VERSION file, as the real source has. Each version's knobs are written into
 its standin.json (see tests/standins/README.md), so one version can break an
 upgrade the way a real release once did.
@@ -75,11 +75,15 @@ class Tool:
     def release(self, version, knobs=None):
         """Release version: commit it and tag <package>/vX.Y.Z."""
         sha = self.commit(version, knobs)
+        self.tag(version)
+        return sha
+
+    def tag(self, version):
+        """Tag the newest commit <package>/vX.Y.Z."""
         # git-semver's releases are annotated tags (ls-remote lists them
         # twice, the tag and its commit), the others lightweight.
         annotated = ["-a", "-m", version] if self.name == "git-semver" else []
         git(self.path, "tag", *annotated, f"{self.name}/v{version}")
-        return sha
 
     def newest(self):
         tags = git(self.path, "tag", "--list", f"{self.name}/v*").split()
@@ -102,7 +106,8 @@ class Tool:
 class World:
     """The stand-in source with the four packages released at their
     default versions (or the versions and knobs given), and a baselines
-    file naming them."""
+    file naming them. They are released together: the newest versions of all
+    on one commit, the ones before those on an earlier one, and so on."""
 
     def __init__(self, root, knobs=None, versions=None, baselines=None):
         self.root = root
@@ -119,12 +124,14 @@ class World:
         git(self.path, "commit", "--quiet", "-m", "the git-semver config")
         knobs = knobs or {}
         versions = dict(DEFAULT_VERSIONS, **(versions or {}))
-        self.tools = {}
-        for name in TOOLS:
-            tool = Tool(self.path, name)
-            for version in versions[name]:
-                tool.release(version, knobs.get((name, version)))
-            self.tools[name] = tool
+        self.tools = {name: Tool(self.path, name) for name in TOOLS}
+        for back in range(max(map(len, versions.values())), 0, -1):
+            together = {name: versions[name][-back] for name in TOOLS
+                        if len(versions[name]) >= back}
+            for name, version in together.items():
+                self.tools[name].commit(version, knobs.get((name, version)))
+            for name, version in together.items():
+                self.tools[name].tag(version)
         self.baselines = root / "baselines.json"
         self.write_baselines(baselines or BASELINES)
 
