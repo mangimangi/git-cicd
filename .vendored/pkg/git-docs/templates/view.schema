@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "git-docs.view.schema",
   "title": "The view of records",
-  "description": "The file <kind>.view.json: how the state site shows a kind of record. Every field it names is one at the top level of a record, which the kind's schema describes.",
+  "description": "The file <kind>.view.json: how the state site shows a kind of record. Every field it names is one the kind's schema describes. `columns` and `totals` take a path into an object too; every other key takes a field at the top level of a record only.",
   "type": "object",
   "required": ["id"],
   "additionalProperties": false,
@@ -12,12 +12,12 @@
       "$ref": "#/$defs/field"
     },
     "title": {
-      "description": "The field shown as a record's name, in the list and above the record. Without it, the id.",
+      "description": "The field shown as a record's name, in the list and above the record, where it is not repeated among the fields. Without it, the id.",
       "$ref": "#/$defs/field"
     },
     "columns": {
-      "description": "The fields shown in the list, in this order. The title comes first when it is not among them.",
-      "$ref": "#/$defs/fields",
+      "description": "The fields shown in the list, in this order, each one or a path. The title comes first when it is not among them. A path with a * before its end must lead to numbers, since it is summed.",
+      "$ref": "#/$defs/paths",
       "default": []
     },
     "filters": {
@@ -34,8 +34,8 @@
       "$ref": "#/$defs/field"
     },
     "totals": {
-      "description": "The fields, each a number by the schema, summed over the records the filters leave.",
-      "$ref": "#/$defs/fields",
+      "description": "The fields or paths, each a number by the schema, summed over the records the filters leave.",
+      "$ref": "#/$defs/paths",
       "default": []
     },
     "links": {
@@ -48,7 +48,7 @@
   "$defs": {
     "field": {
       "title": "A field",
-      "description": "The name of a field of the record.",
+      "description": "The name of a field at the top level of the record.",
       "type": "string",
       "examples": ["status"]
     },
@@ -56,6 +56,18 @@
       "title": "Fields",
       "type": "array",
       "items": {"$ref": "#/$defs/field"},
+      "uniqueItems": true
+    },
+    "path": {
+      "title": "A field or a path",
+      "description": "The name of a field at the top level of the record, or a path into an object there: keys joined by a dot, the first of them such a field. a.b is the key b of the object in a. After the first, * stands for every key of the object at that place, and what is found over it is summed: cost.*.output is the sum of output over every key of cost. A path that ends in * gives a value for each key the records have there, in the order of their names, so cost.*.* gives one for output and one for each other key beside it. A record without the object or the key counts as nothing. What is the name of a field is that field, also with a dot in it or when it is *; the name of a key further in cannot be given when it has a dot or is *.",
+      "type": "string",
+      "examples": ["status", "cost.*.output"]
+    },
+    "paths": {
+      "title": "Fields or paths",
+      "type": "array",
+      "items": {"$ref": "#/$defs/path"},
       "uniqueItems": true
     },
     "sort": {
