@@ -26,6 +26,14 @@
       "to": ".vendored/pkg/git-docs/templates/config.schema"
     },
     {
+      "from": "templates/view.schema",
+      "to": ".vendored/pkg/git-docs/templates/view.schema"
+    },
+    {
+      "from": "templates/records.js",
+      "to": ".vendored/pkg/git-docs/templates/records.js"
+    },
+    {
       "from": "templates/jobs.json",
       "to": ".vendored/pkg/git-docs/jobs.json"
     },

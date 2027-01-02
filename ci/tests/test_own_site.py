@@ -46,6 +46,9 @@ def test_the_source_git_docs_builds_this_repositorys_site(tmp_path):
                             "tests", "__pycache__", ".coverage*"))
     adapter_cases.copy_beside(repo)
     config = repo / CONFIG.relative_to(REPO_ROOT)
+    # a command of the other site, which has to be there
+    (repo / "ci").mkdir()
+    shutil.copy(CI / "state.sh", repo / "ci")
     config.parent.mkdir(parents=True)
     shutil.copy(CONFIG, config)
     git(repo, "init", "-q")

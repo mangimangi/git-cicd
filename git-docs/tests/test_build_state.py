@@ -202,7 +202,8 @@ def test_a_config_that_is_no_object(repo, state):
 
 
 KINDS = ("a command writes only Markdown files named <slug>.md (a-z, 0-9, -), "
-         "config.json, config.schema")
+         "config.json with config.schema, and <kind>.records, <kind>.schema, "
+         "<kind>.view.json together")
 
 
 @pytest.mark.parametrize("script,said", [
@@ -280,12 +281,16 @@ def test_out(repo, state, tmp_path):
 
 def test_the_documented_example(repo):
     """The files of docs/state.md, as it shows them, build."""
-    config, schema, script, setting = re.findall(
-        r"(?ms)^```(?:json|bash)\n(.*?)^```$",
+    (config, schema, script, setting, runs, runs_schema, runs_view,
+     more) = re.findall(
+        r"(?ms)^```(?:jsonl?|bash)\n(.*?)^```$",
         (ROOT / "docs/state.md").read_text())
     repo.write("my-tool/config.json", config)
     repo.write("my-tool/config.schema", schema)
-    repo.write("my-tool/state.sh", script)
+    repo.write("my-tool/state.sh", script + more)
+    repo.write("my-tool/runs.jsonl", runs)
+    repo.write("my-tool/runs.schema", runs_schema)
+    repo.write("my-tool/runs.view.json", runs_view)
     (repo.path / "my-tool/state.sh").chmod(0o755)
     repo.config({"title": "T", "packages": [{"name": "p", "summary": "P."}],
                  **json.loads("{" + setting + "}")})
@@ -293,7 +298,8 @@ def test_the_documented_example(repo):
     result = repo.run("build-state")
     assert (result.returncode, result.stderr) == (0, "")
     section = (repo.path / "_state/my-tool/index.html").read_text()
-    assert section.index("Settings") < section.index("Last changes")
+    assert section.index("Settings") < section.index(
+        'href="runs.records.html"') < section.index("Last changes")
 
 
 def test_links_in_the_footer_of_every_page(repo):

@@ -9,5 +9,7 @@ __pycache__/
 /.medici/
 # The site `git-docs build` writes (out in .vendored/configs/git-docs.json)
 /_site/
+# and the one `git-docs build-state` writes
+/_state/
 # Scratch repositories git-vendored/ci/check-install.sh makes under the checkout
 .check-install.*/

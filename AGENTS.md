@@ -41,9 +41,9 @@ a repository is removed by the next update without a branch of its own where the
 | `git-vendored/templates/` | what it ships: the commands, the schema of `install.json`, the jobs and their scripts |
 | `git-semver/git-semver` | the tool |
 | `git-docs/git-docs` | the tool: the site's build and publish |
-| `git-docs/templates/` | the config's schema, the shipped job with its setup, and the site's fonts |
+| `git-docs/templates/` | the schemas of the config and of a view of records, the viewer of records, the shipped job with its setup, and the site's fonts |
 | `shared/` | what several of the tools have in common, and its tests: `common.py`, the helpers and the loader of adapters; `hosts/`, a file for each host; `runners/`, what a tool needs to know of a run |
-| `ci/`, `<package>/ci/` | the job scripts, the upgrade check and its tests, the pytest plugin every suite loads |
+| `ci/`, `<package>/ci/` | the job scripts, the upgrade check and its tests, the pytest plugin every suite loads; `state.sh` with `state/`, what this repository shows of its issues and sessions |
 | `.vendored/` | the installed releases; in `configs/`, this repository's jobs (`git-cicd.json`), versions (`git-semver.json`) and site (`git-docs.json`) |
 | `.pearls/` | issues (`prl list`, `prl show <id>`), records and planning |
 

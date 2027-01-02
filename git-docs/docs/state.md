@@ -2,7 +2,7 @@
 
 The site of `git-docs build` says what each tool is. `git-docs build-state` writes a second one, "Repository state": how
 **this** repository uses its tools. It has a section for each tool, with the values in the tool's config beside their
-meaning, and whatever else the tool knows about the repository.
+meaning, its records as a list, and whatever else the tool knows about the repository.
 
 It is a site of its own, because it tells more than the other: publish it only where everything on it may be read.
 [`git-docs publish-state`](publishing.md) does that, to a branch, [a bucket](publishing.md#to-a-bucket) or both, and `publish` does not touch it. git-docs knows no tool: each one has a command that writes its state, and your own software
@@ -65,6 +65,58 @@ cp my-tool/config.json my-tool/config.schema "$1/"
 
 `git-docs build-state` then writes `_state/`: open `_state/index.html`. Add `/_state/` to `.gitignore`.
 
+## Records: an example
+
+The tool above also keeps a list of its runs, one JSON object per line, in `my-tool/runs.jsonl`:
+
+```jsonl
+{"id": "1", "job": "test", "result": "passed", "seconds": 41}
+{"id": "2", "job": "test", "result": "failed", "seconds": 12, "again": "1", "log": "`make test` ended with **2**."}
+```
+
+What each field is, in `my-tool/runs.schema`:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["id", "job", "result"],
+  "properties": {
+    "id": {"type": "string"},
+    "job": {"title": "Job", "type": "string"},
+    "result": {"title": "Result", "enum": ["passed", "failed"]},
+    "seconds": {"title": "Seconds", "type": "number", "description": "How long it took."},
+    "again": {"title": "Repeats", "type": "string", "description": "The run it repeats."},
+    "log": {"title": "Log", "type": "string", "contentMediaType": "text/markdown"}
+  }
+}
+```
+
+How they are shown, in `my-tool/runs.view.json`; [its schema](../templates/view.schema) says what each key is:
+
+```json
+{
+  "id": "id",
+  "columns": ["id", "job", "result", "seconds"],
+  "filters": ["result"],
+  "sort": {"field": "seconds", "direction": "descending"},
+  "totals": ["seconds"],
+  "links": [{"field": "again", "to": "runs"}]
+}
+```
+
+And these lines at the end of `my-tool/state.sh` hand them over:
+
+```bash
+mkdir "$1/runs.records"
+cp my-tool/runs.jsonl "$1/runs.records/"
+cp my-tool/runs.schema my-tool/runs.view.json "$1/"
+```
+
+The section now has a page `runs`: the list, and each run in full at an address of its own, `runs.records.html#2`. The
+page reads its data from the site, which a browser does not do from disk: run `python3 -m http.server -d _state` and
+open the address it prints.
+
 ## What a command writes
 
 It is run as [the commands of a package](site.md#what-a-command-does) are, with an empty directory of its own as its
@@ -75,6 +127,15 @@ last argument. It may write there:
 - **`config.json` and `config.schema`**: the tool's settings in this repository, as JSON, and their JSON Schema, of
   [the words git-docs knows](site.md#a-schema-on-the-site). Both or neither. They become the section's first page. A
   tool whose config is YAML writes it as JSON.
+- **Records of a kind**, named by their files, where `<kind>` is a slug other than `config`. All three, or none:
+  - **`<kind>.records/`**: files `*.jsonl`, each line a record. Together they are one list, and they are published as
+    they are.
+  - **`<kind>.schema`**: the JSON Schema of one record, of the same words. Each field at its top level may also have a
+    `title`, its name on the page, and `"contentMediaType": "text/markdown"`, by which its text is shown as Markdown.
+  - **`<kind>.view.json`**: [how they are shown](../templates/view.schema).
+
+  A view links to the records of any tool of the site by their kind, so neither tool names the other. Without that kind
+  on the site, the value is plain text.
 
 **Values are shown as they are, and git-docs looks for no secret in them.** A command must not write one: it leaves the
 value out, or puts a word in its place.
@@ -101,7 +162,10 @@ and marks each such setting. A key the schema does not describe is wrong unless 
 Each fails the build, with a line that names the tool, and nothing is written:
 
 - a command that fails or writes nothing; what it printed is shown;
-- any other file: HTML, a stylesheet, a script, an image, a directory. All sections have one look, which is git-docs's;
+- any other file: HTML, a stylesheet, a script, an image, another directory. All sections have one look, which is git-docs's;
 - a document without `name` and `description`, or one named `index.md`, which is the section's own page;
 - one of `config.json` and `config.schema` without the other, or one that is not JSON;
-- a schema git-docs cannot show whole.
+- a schema git-docs cannot show whole;
+- one or two of the three of a kind of record, or a kind that another tool writes too;
+- a record that is not JSON or does not fit its schema, with its file and line, and two records with one id;
+- a view that names a field the schema does not describe, or a total of one that is no number.
