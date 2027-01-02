@@ -24,7 +24,7 @@
 <h1 id="limits-of-this-runner">Limits of this runner</h1>
 <p><code>git-cicd validate</code> refuses a config that goes past one:</p>
 <ul>
-<li>The <code>branches</code> of a job on <code>open</code> or <code>merge</code> hold no <code>${{</code> and no control character: they are written into the workflow's trigger.</li>
+<li><code>runner_branches</code>, and the <code>branches</code> of a job on <code>open</code> or <code>merge</code>, hold no <code>${{</code> and no control character: they are written into the workflow's trigger.</li>
 <li>The <code>name</code> of a job that can be started by hand, or that has a runner job of its own, holds no <code>${{</code>, which GitHub would evaluate.</li>
 <li>A job that can be started by hand has at most 25 <code>inputs</code>, and no description, default or choice of one holds <code>${{</code>: they are the form of its workflow.</li>
 <li>No secret is named <code>CI</code>, <code>GITHUB_...</code>, <code>RUNNER_...</code> or <code>ACTIONS_...</code>, which GitHub sets itself, or <code>BASE</code>, <code>BRANCH</code>, <code>HEAD_SHA</code>, <code>SOURCE</code> or <code>TARGET</code>, which the step that runs a job sets.</li>
@@ -32,7 +32,7 @@
 </ul>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span>git-cicd 0.36.1</span></footer>
+<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span>git-cicd 0.37.0</span></footer>
 </div>
 </body>
 </html>

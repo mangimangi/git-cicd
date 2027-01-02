@@ -31,7 +31,8 @@ positional arguments:
   COMMAND
     validate      load and validate the config, and refuse one where a tracked
                   file matches both needs_nothing and a job's paths, or where
-                  git does not track a job's setup or step
+                  git does not track a job's setup or step; says when the
+                  generated workflows do not match it
     decide        decide which jobs a change needs
     run-job       run one job: setup when asked, then its steps, without a
                   shell; exits 0 when it passed or is non-blocking (the report
@@ -96,7 +97,7 @@ EXIT STATUS
 
 load and validate the config, and refuse one where a tracked file matches both
 needs_nothing and a job's paths, or where git does not track a job's setup or
-step
+step; says when the generated workflows do not match it
 
 options:
   -h, --help       show this help message and exit
@@ -111,6 +112,9 @@ FILES
       tree
   &lt;tracked files&gt;
       their names, as git ls-files lists them
+  .github/workflows/git-cicd-*.yml
+      the generated workflows, one per trigger and git-cicd-manual-&lt;job&gt;.yml
+      per job with manual runs
 
 EXIT STATUS
   0  the config is valid
@@ -432,8 +436,7 @@ EXIT STATUS
 <h2 id="git-cicd-check">git-cicd check</h2>
 <pre><code class="language-text">usage: git-cicd check [-h] [--config CONFIG] [--target TARGET]
                       [--source SOURCE] [--base BASE] [--head HEAD]
-                      [--job NAME] [--any-target] [--force] [--setup]
-                      [--result PATH]
+                      [--job NAME] [--force] [--setup] [--result PATH]
 
 decide, run the needed jobs one after another and report, locally (no GitHub
 needed)
@@ -454,15 +457,9 @@ options:
                    commit as it does for --base
   --job NAME       consider only this job; give it more than once for several
                    (each is still bound by its branches and paths, unless
-                   --any-target or --force says otherwise). A job named here
-                   that is needed and not run, because it is the runner's
-                   (&quot;local&quot;: false) or a declared secret is not set, fails the
-                   verdict
-  --any-target     do not apply the jobs' branches, and decide the rest as the
-                   runner does (trigger, paths, needs_nothing, what forces a
-                   job); the report says so. With --job: only those jobs,
-                   decided so. With --force: --force decides, it sets paths
-                   aside too
+                   --force says otherwise). A job named here that is needed
+                   and not run, because it is the runner's (&quot;local&quot;: false) or
+                   a declared secret is not set, fails the verdict
   --force          run the jobs (with --job: those jobs) whatever their
                    branches and paths say; the report says they were not
                    applied. No flag runs a job that is the runner's (&quot;local&quot;:
@@ -715,7 +712,7 @@ EXIT STATUS
 </code></pre>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span>git-cicd 0.36.1</span></footer>
+<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span>git-cicd 0.37.0</span></footer>
 </div>
 </body>
 </html>

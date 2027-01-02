@@ -27,7 +27,8 @@
 <h2 id="on-open-and-merge">On <code>open</code> and <code>merge</code></h2>
 <ol>
 <li><strong>Not needed</strong> when its <code>on</code> does not name the trigger.</li>
-<li><strong>Not needed</strong> when none of its <code>branches</code> matches the branch the change goes into. <code>check --any-target</code> leaves this rule out.</li>
+<li><strong>Not needed</strong> when the config has <code>runner_branches</code> and none of them matches the branch the change goes into. A local <code>check</code> does not ask this: it is not the runner.</li>
+<li><strong>Not needed</strong> when none of its <code>branches</code> matches the branch the change goes into.</li>
 <li><strong>Needed</strong> when the config changed.</li>
 <li><strong>Needed</strong> when its <code>setup</code>, the <code>setup</code> its <code>include</code> line adds or the file of one of its <code>steps</code> changed.</li>
 <li><strong>Needed</strong> when an <code>include</code> line takes it from a file, and that file changed.</li>
@@ -52,7 +53,7 @@
 </ol>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span>git-cicd 0.36.1</span></footer>
+<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span>git-cicd 0.37.0</span></footer>
 </div>
 </body>
 </html>

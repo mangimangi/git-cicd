@@ -48,12 +48,22 @@ report says that the verdict covers only those changes, so it is not the runner'
 on what ran on this machine before. That is what makes it, with the pull request's own base, the answer the runner gives.</p>
 <p>These jobs still run one after another here. To run a pull request's jobs side by side in CI, see
 <a href="what-a-run-costs.html#when-a-pull-request-is-slow">When a pull request is slow</a>.</p>
-<h2 id="a-branch-no-job-names">A branch no job names</h2>
-<p>A pull request into a branch no job names gets no verdict from the runner. This checks it as if it went into a branch
-the jobs name:</p>
-<pre><code class="language-bash">.vendored/pkg/git-cicd/git-cicd check --target plan/x --any-target --setup
+<h2 id="a-branch-the-runner-does-not-act-for">A branch the runner does not act for</h2>
+<p>A job's <code>branches</code> say what it is for, here and on the runner.
+<a href="../index.html#git-cicd-json.runner_branches"><code>runner_branches</code></a> says when the runner acts, and a local check
+does not ask it. With this config the tests run here for a pull request into <code>plan/x</code>, where the runner never starts:</p>
+<pre><code class="language-json">{
+  &quot;runner_branches&quot;: [&quot;main&quot;],
+  &quot;jobs&quot;: {
+    &quot;test&quot;: {&quot;on&quot;: [&quot;open&quot;], &quot;branches&quot;: [&quot;**&quot;], &quot;steps&quot;: [&quot;ci/test.sh&quot;]},
+    &quot;contract&quot;: {&quot;on&quot;: [&quot;open&quot;], &quot;branches&quot;: [&quot;main&quot;], &quot;steps&quot;: [&quot;ci/contract.sh&quot;]}
+  }
+}
 </code></pre>
-<p>When no job runs, the last line says why and which option would run them.</p>
+<pre><code class="language-bash">.vendored/pkg/git-cicd/git-cicd check --target plan/x --setup
+</code></pre>
+<p><code>contract</code> is for <code>main</code> only, so it is not needed, and its reason names its branches: it still has to run when the work
+goes to <code>main</code>. When no job runs, the last line says why, and how to run them anyway.</p>
 <h2 id="a-secret-that-is-not-set">A secret that is not set</h2>
 <p>A needed job that declares a secret which is not set here is <strong>not run</strong>, whatever the options. The report names the
 secret, and the verdict does not fail for it, so a <code>PASSED</code> with such a line says nothing about that job: the runner runs
@@ -84,7 +94,7 @@ to <code>git-cicd-report.md</code>, a page of the <span>documentation site</span
 <code>PATH</code>'s directory must exist.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span><a href="../../license.html">MIT License</a></span><span>git-cicd 0.36.1</span></footer>
+<footer><span>Built by git-docs build</span><span><a href="../../license.html">MIT License</a></span><span>git-cicd 0.37.0</span></footer>
 </div>
 </body>
 </html>

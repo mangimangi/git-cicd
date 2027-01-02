@@ -22,12 +22,12 @@
 <p class="crumb"><a href="../index.html">git-tools</a> / package</p>
 <h1>git-cicd</h1>
 <p class="sum">Decides which of a repository&#x27;s jobs a change needs, runs them and reports one verdict.</p>
-<div class="facts"><span class="pill solid" title="version">v0.36.1</span><span class="pill quiet" title="count">3 schemas</span><span class="pill quiet" title="count">8 references</span><span class="pill quiet" title="count">17 guides</span></div>
+<div class="facts"><span class="pill solid" title="version">v0.37.0</span><span class="pill quiet" title="count">3 schemas</span><span class="pill quiet" title="count">8 references</span><span class="pill quiet" title="count">17 guides</span></div>
 </div>
 <div class="cols">
 <aside class="toc" aria-label="On this page">
 <ol>
-<li><a href="#git-cicd-json">git-cicd.json <span>34</span></a></li>
+<li><a href="#git-cicd-json">git-cicd.json <span>35</span></a></li>
 <li><a href="#git-cicd-workspace-json">git-cicd.workspace.json <span>99</span></a></li>
 <li><a href="#git-host-requires-json">git-host.requires.json <span>77</span></a></li>
 <li><a href="#reference">Reference <span>8</span></a></li>
@@ -72,6 +72,10 @@
 <li><code>per-job</code>: Every job has a machine of its own.</li>
 </ul>
 </td></tr>
+<tr id="git-cicd-json.runner_branches"><td><code class="name">runner_branches</code></td><td>array of <a href="#git-cicd-json.pattern">pattern</a></td><td></td><td><p>The target branches the runner acts for, on open and merge: the branch a change request goes into, or the one that was pushed. Without it, every one. It only narrows: a job runs for a target that its own branches match too. A job on cron or started by hand names its own branch, so it is not asked there, and neither is it by a local check, which is not the runner. Changing it means running generate.</p>
+<p>At least 1 item; each item: at least 1 character.</p>
+<p>For example <code>[&quot;main&quot;, &quot;release/*&quot;]</code>.</p>
+</td></tr>
 <tr id="git-cicd-json.max_parallel"><td><code class="name">max_parallel</code></td><td>integer</td><td><code>3</code></td><td><p>On cron only: how many branches of one runner job run at once.</p>
 <p>At least 1.</p>
 </td></tr>
@@ -106,7 +110,7 @@
 <tr id="git-cicd-json.job.on"><td><code class="name">on</code></td><td>array of <a href="#git-cicd-json.trigger">trigger</a></td><td><code>[]</code></td><td><p>What starts the job. None means by hand only, so a job without any is refused when manual is false: nothing could start it, a local check included.</p>
 <p>No two the same.</p>
 </td></tr>
-<tr id="git-cicd-json.job.branches"><td><code class="name">branches</code></td><td>array of <a href="#git-cicd-json.pattern">pattern</a></td><td>required</td><td><p>The target branches the job runs for. With cron in on, literal names only.</p>
+<tr id="git-cicd-json.job.branches"><td><code class="name">branches</code></td><td>array of <a href="#git-cicd-json.pattern">pattern</a></td><td>required</td><td><p>The target branches the job is for, here and on the runner. With cron in on, literal names only. Where the runner should act for fewer, runner_branches says so.</p>
 <p>At least 1 item; each item: at least 1 character.</p>
 </td></tr>
 <tr id="git-cicd-json.job.paths"><td><code class="name">paths</code></td><td>array of <a href="#git-cicd-json.pattern">pattern</a></td><td></td><td><p>The files that affect the job. Without it, any change outside needs_nothing does.</p>
@@ -1203,7 +1207,7 @@
 </div>
 </div>
 </main>
-<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span>git-cicd 0.36.1</span></footer>
+<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span>git-cicd 0.37.0</span></footer>
 </div>
 </body>
 </html>

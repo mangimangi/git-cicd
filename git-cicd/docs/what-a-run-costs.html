@@ -79,8 +79,9 @@ one machine: see <a href="workflows.html#runner-jobs">Runner jobs</a> for how <c
   since no further machine has to start.</li>
 <li><strong>The queue is cheap.</strong> Merge and manual runs on one branch wait for each other, in a billed step. On a branch that
   takes one merge at a time the wait is one or two seconds.</li>
-<li><strong>A run that need not start is the cheapest.</strong> The Open and Merge workflows start only for branches a job names, so
-  name the branches you mean rather than <code>**</code>.</li>
+<li><strong>A run that need not start is the cheapest.</strong> The Open and Merge workflows start only for
+  <a href="workflows.html#branch-filters">the branches the config names</a>. Give a job the branches it is for, and name the ones worth
+  the minutes in <code>runner_branches</code>; the others are <a href="check-locally.html#a-branch-the-runner-does-not-act-for">checked locally</a>.</li>
 </ul>
 <h2 id="which-to-choose">Which to choose</h2>
 <ul>
@@ -90,7 +91,7 @@ one machine: see <a href="workflows.html#runner-jobs">Runner jobs</a> for how <c
 </ul>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span><a href="../../license.html">MIT License</a></span><span>git-cicd 0.36.1</span></footer>
+<footer><span>Built by git-docs build</span><span><a href="../../license.html">MIT License</a></span><span>git-cicd 0.37.0</span></footer>
 </div>
 </body>
 </html>

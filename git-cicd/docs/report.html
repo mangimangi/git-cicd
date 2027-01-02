@@ -30,8 +30,8 @@ no job's own check is a thing to require: a job that is not needed, or that shar
   verdict line as its description, failed jobs first.</li>
 <li>It is never green for a run that was cancelled, replaced or died. It stays pending, or fails.</li>
 <li>Before the runner has created the run there is no status yet: treat an absent one like a pending one.</li>
-<li><strong>A pull request into a branch no <code>open</code> job names gets no run and no status.</strong> A tool that waits must first know
-  whether a job names the target; <code>git-cicd decide</code> answers that offline.</li>
+<li><strong>A pull request into a branch the <a href="workflows.html#branch-filters">Open workflow does not start for</a> gets no run and no
+  status.</strong> A tool that waits must first know whether it does; <code>git-cicd decide</code> answers that offline.</li>
 </ul>
 <p>On <code>merge</code>, <code>cron</code> and manual runs the status is on the commit the run is for; on <code>cron</code>, on the head of each branch.
 One exception: when that commit is the head of an open pull request, the pull request's own run owns the status, and
@@ -86,7 +86,7 @@ the tool's to say: <code>git-cicd docs &lt;directory&gt;</code> writes them to <
 <code>cron</code> there is a section and a verdict for each branch, then the run's.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span><a href="../../license.html">MIT License</a></span><span>git-cicd 0.36.1</span></footer>
+<footer><span>Built by git-docs build</span><span><a href="../../license.html">MIT License</a></span><span>git-cicd 0.37.0</span></footer>
 </div>
 </body>
 </html>
