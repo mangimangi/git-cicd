@@ -37,15 +37,17 @@ def test_a_full_config(repo):
     full = package(version_file="tool/VERSION", schemas=["tool/a.schema"],
                    commands=[["ci/reference.sh", "--x"], ["sh"]],
                    documents=["tool/README.md"])
+    state = {"tools": [{"name": "tool", "command": ["sh", "-c"]}],
+             "out": "build/state"}
     repo.config(docs(out="build/site", intro="Tools under `.vendored/`.",
                      flow=flow, license="tool/README.md", branch="site/v1.x",
-                     host="github.com",
+                     host="github.com", state=state,
                      packages=[full]))
     assert git_docs.load_config(str(repo.path)) == {
         "title": "My tools", "intro": "Tools under `.vendored/`.",
         "flow": flow, "packages": [full], "license": "tool/README.md",
         "out": "build/site",
-        "branch": "site/v1.x", "host": "github.com"}
+        "branch": "site/v1.x", "host": "github.com", "state": state}
 
 
 def test_the_defaults(repo):
@@ -54,7 +56,8 @@ def test_the_defaults(repo):
         "title": "My tools", "intro": None, "flow": [],
         "packages": [package(version_file=None, schemas=[], commands=[],
                              documents=[])],
-        "license": None, "out": "_site", "branch": "docs", "host": None}
+        "license": None, "out": "_site", "branch": "docs", "host": None,
+        "state": {"tools": [], "out": "_state"}}
 
 
 @pytest.mark.parametrize("branch", [
@@ -72,7 +75,7 @@ STEP = {"label": "Change", "text": "It opens."}
 @pytest.mark.parametrize("config,expected", [
     ([], "config: expected object, got []"),
     (docs(extra=1), "config: unknown field extra (allowed: title, "
-     "intro, flow, packages, license, out, branch, host)"),
+     "intro, flow, packages, license, out, branch, host, state)"),
     (without("title"), "config: title is missing"),
     (docs(title=""), f'config: title: {LINE}, got ""'),
     (docs(title=3), "config: title: expected string, got 3"),
@@ -97,6 +100,24 @@ STEP = {"label": "Change", "text": "It opens."}
     (docs(branch=""), 'config: branch: expected at least 1 character, got ""'),
     (docs(out="."), "config: out cannot be the repository's root"),
     (docs(out="../site"), "config: out: ../site contains a '..' segment"),
+    (docs(state=[]), "config: state: expected object, got []"),
+    (docs(state={"branch": "x"}), "config: state: unknown field branch "
+     "(allowed: tools, out)"),
+    (docs(state={"tools": [{"name": "a"}]}),
+     "config: state.tools[0]: command is missing"),
+    (docs(state={"tools": [{"name": "a", "command": ["ci/none.sh"]}]}),
+     "config: state.tools[0].command: ci/none.sh is not a file in the "
+     "repository"),
+    (docs(state={"tools": [{"name": "a", "command": ["sh"]}] * 2}),
+     "config: state.tools[1]: another tool is named a"),
+    (docs(state={"out": "."}),
+     "config: state.out cannot be the repository's root"),
+    (docs(state={"out": "../x"}),
+     "config: state.out: ../x contains a '..' segment"),
+    (docs(state={"out": "./_site"}),
+     "config: state.out cannot be _site, which is out"),
+    (docs(out="_state", state={}),
+     "config: state.out cannot be _state, which is out"),
 ])
 def test_refused(repo, config, expected):
     refused(repo, config, expected)
@@ -106,8 +127,7 @@ def test_refused(repo, config, expected):
     ({"jobs": "a"}, ": unknown field jobs (allowed: name, summary, "
      "version_file, schemas, commands, documents)"),
     *[({"name": value}, ".name: expected text that matches "
-       "^[A-Za-z0-9][A-Za-z0-9._-]*$ (Its name, which is also its directory on "
-       f"the site), got {json.dumps(value)}")
+       f"^[A-Za-z0-9][A-Za-z0-9._-]*$ (A name), got {json.dumps(value)}")
       for value in ("", "a b", "../a", ".a", "a\n")],
     ({"version_file": 3}, ".version_file: expected string, got 3"),
     ({"schemas": "a"}, '.schemas: expected array, got "a"'),

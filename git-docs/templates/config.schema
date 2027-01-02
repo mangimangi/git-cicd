@@ -47,6 +47,10 @@
       "type": "string",
       "minLength": 1,
       "examples": ["github.com"]
+    },
+    "state": {
+      "description": "A second site, which build-state writes: how this repository is set up, as its tools tell it.",
+      "$ref": "#/$defs/state"
     }
   },
   "$defs": {
@@ -83,9 +87,7 @@
       "properties": {
         "name": {
           "description": "Its name, which is also its directory on the site. No two packages have the same.",
-          "type": "string",
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
-          "examples": ["my-tool"]
+          "$ref": "#/$defs/name"
         },
         "summary": {"description": "What it does.", "$ref": "#/$defs/line"},
         "version_file": {
@@ -101,7 +103,7 @@
           "examples": [["my-tool/config.schema"]]
         },
         "commands": {
-          "description": "The commands that write its reference, run in order before rendering.",
+          "description": "The commands that write its reference, as Markdown files <slug>.md, run in order before rendering.",
           "type": "array",
           "items": {"$ref": "#/$defs/command"},
           "default": []
@@ -115,6 +117,47 @@
         }
       }
     },
+    "name": {
+      "title": "A name",
+      "description": "Letters, digits, dots, dashes and underscores, the first a letter or a digit.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+      "examples": ["my-tool"]
+    },
+    "state": {
+      "title": "The state site",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tools": {
+          "description": "The tools the site has a section for, in this order, in which their commands run. Without one there is nothing to build.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/state_tool"},
+          "default": []
+        },
+        "out": {
+          "description": "The directory build-state writes to; --out names another. It cannot be the root or the out of the other site, and is emptied on each build.",
+          "$ref": "#/$defs/path",
+          "default": "_state"
+        }
+      }
+    },
+    "state_tool": {
+      "title": "A tool of the state site",
+      "type": "object",
+      "required": ["name", "command"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "The name of its section, which is also its directory on the site. No two tools have the same.",
+          "$ref": "#/$defs/name"
+        },
+        "command": {
+          "description": "The command that writes its state: Markdown files <slug>.md, config.json with config.schema, or both.",
+          "$ref": "#/$defs/command"
+        }
+      }
+    },
     "file": {
       "title": "A file",
       "description": "A file of the repository, as a path from its root without a .. segment.",
@@ -124,7 +167,7 @@
     },
     "command": {
       "title": "A command",
-      "description": "A program and its fixed arguments, run from the repository's root and never through a shell. It is given a directory of its own as the last argument, and writes Markdown files <slug>.md there. A program with a slash is an executable file of the repository; one without is looked up on the path.",
+      "description": "A program and its fixed arguments, run from the repository's root and never through a shell. It is given a directory of its own as the last argument, and writes its files there. A program with a slash is an executable file of the repository; one without is looked up on the path.",
       "type": "array",
       "items": {"type": "string"},
       "minItems": 1,
