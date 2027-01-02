@@ -2,8 +2,9 @@
 
 ## [0.26.0] - 2027-01-02
 
-### Changed
-- The shared helpers have a part that writes what a tool says of a repository for `git-docs build-state` (gt-7ba1.1)
+### Added
+- **`.vendored/install state <directory>`** hands the state site of git-docs this repository's settings of git-vendored and a list of what is installed: each vendor with its version, where it is from and what it may write. With git-docs 0.16.0 or newer, list it under `state.tools` to have the section: `{"name": "git-vendored", "command": [".vendored/install", "state"]}`. There is nothing else to do (gt-7ba1.3)
+- `config.schema`, the schema of git-vendored's own config, is installed in `.vendored/pkg/git-vendored/` (gt-7ba1.3)
 
 ## [0.25.3] - 2027-01-01
 

@@ -36,6 +36,18 @@
       "to": ".vendored/pkg/git-vendored/install.schema"
     },
     {
+      "from": "templates/config.schema",
+      "to": ".vendored/pkg/git-vendored/config.schema"
+    },
+    {
+      "from": "templates/vendors.schema",
+      "to": ".vendored/pkg/git-vendored/vendors.schema"
+    },
+    {
+      "from": "templates/vendors.view.json",
+      "to": ".vendored/pkg/git-vendored/vendors.view.json"
+    },
+    {
       "from": "templates/jobs.json",
       "to": ".vendored/pkg/git-vendored/jobs.json"
     },

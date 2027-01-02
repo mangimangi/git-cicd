@@ -98,3 +98,15 @@ def test_git_cicd(repo, workspace):
     assert ("policy.records.html" in pages) is workspace
     if workspace:
         assert ">5 records</p>" in pages["policy.records.html"]
+
+
+def test_git_vendored(repo):
+    for name in ("one", "two"):
+        write(repo, f".vendored/configs/{name}.json", {})
+        write(repo, f".vendored/manifests/{name}.registry", {
+            "repo": "o/suite", "package": name, "allowed": ["docs/*"],
+            "generates": {"paths": ["made/*"], "command": ["x"]}})
+        write(repo, f".vendored/manifests/{name}.version", "1.0.0\n")
+        write(repo, f".vendored/manifests/{name}.commit", "0" * 40 + "\n")
+    pages = built(repo, *program("git-vendored/templates/install"), "state")
+    assert ">2 records</p>" in pages["vendors.records.html"]

@@ -63,7 +63,8 @@
       "version_file": "git-vendored/VERSION",
       "schemas": [
         "git-vendored/templates/config.schema",
-        "git-vendored/templates/install.schema"
+        "git-vendored/templates/install.schema",
+        "git-vendored/templates/vendors.schema"
       ],
       "commands": [
         ["git-vendored/templates/install", "docs"],
