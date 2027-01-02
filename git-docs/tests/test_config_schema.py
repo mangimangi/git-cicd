@@ -3,6 +3,7 @@ the schema it reads: the code refuses nothing the schema allows, and a default
 the schema declares is the tool's. The cases are made from the schema
 (ci/pytest-plugins/schema_cases.py)."""
 
+import copy
 import json
 import os
 
@@ -37,7 +38,14 @@ def files(repo, monkeypatch):
 
 def outcome(config):
     """What the tool makes of a config: the config as it runs with it, or the
-    errors it refuses it with."""
+    errors it refuses it with. bucket and endpoint need each other, which no
+    schema of ours can say, so the other is added."""
+    config = copy.deepcopy(config)
+    for site in (config, config.get("state", {})):
+        for key, other in (("bucket", "endpoint"), ("endpoint", "bucket")):
+            if key in site:
+                site.setdefault(other, schema_cases.minimal(
+                    SCHEMA, {"$ref": f"#/$defs/{other}"}))
     errors, docs = git_docs._validate_docs(".", config)
     return errors or docs
 

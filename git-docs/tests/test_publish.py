@@ -333,7 +333,7 @@ def test_the_default_branch_is_refused(site):
     result = publish(site)
     assert result.returncode == 2
     assert result.stderr == (
-        "git-docs: publish: refusing to publish to trunk: it is the "
+        "git-docs publish: the branch trunk: refused: it is the "
         "repository's default branch (name another in the config's "
         "branch)\n")
     assert refs(site) == before
@@ -351,7 +351,7 @@ def test_the_branch_it_runs_on_is_refused(site, env):
     before = refs(site)
     result = publish(site, **env)
     assert result.returncode == 2
-    assert ("refusing to publish to work: it is the branch this runs on"
+    assert ("the branch work: refused: it is the branch this runs on"
             in result.stderr)
     assert refs(site) == before
     assert not (site.repo.path / "ran").exists()
@@ -363,7 +363,7 @@ def test_an_unreadable_default_branch_is_refused(site):
     result = publish(site)
     assert result.returncode == 2
     assert result.stderr == (
-        "git-docs: publish: refusing to publish to docs: could not "
+        "git-docs publish: the branch docs: refused: could not "
         f"read the default branch of {URL}, so it could be the default "
         "branch\n")
     assert refs(site) == before
@@ -378,7 +378,7 @@ def test_publish_state_refuses_them_too(site, branch, why):
     result = publish_state(site)
     assert (result.returncode, result.stdout) == (2, "")
     assert result.stderr == (
-        f"git-docs: publish-state: refusing to publish to {branch}: {why} "
+        f"git-docs publish-state: the branch {branch}: refused: {why} "
         "(name another in the config's state.branch)\n")
     assert refs(site) == before
 
@@ -389,8 +389,8 @@ def test_publish_state_without_a_branch(site):
     configure(site, state={"directory": "state"})
     result = publish_state(site)
     assert (result.returncode, result.stdout, result.stderr) == (
-        2, "", "git-docs: publish-state: the config names no branch in "
-        "state.branch, so there is nowhere to publish\n")
+        2, "", "git-docs: publish-state: the config names no state.branch "
+        "and no state.bucket, so there is nowhere to publish\n")
     assert refs(site) == before
 
 
@@ -478,8 +478,8 @@ def test_without_the_token_nothing_is_pushed(site):
     result = publish(site, token=None)
     assert (result.returncode, result.stdout) == (1, "")
     assert result.stderr == (
-        "git-docs publish: no token: CICD_WRITE_TOKEN is not set (a "
-        "git-cicd job holds it only when it declares the secret)\n")
+        "git-docs publish: the branch docs: no token: CICD_WRITE_TOKEN is "
+        "not set (a git-cicd job holds it only when it declares the secret)\n")
     assert refs(site) == before
 
 
@@ -530,7 +530,7 @@ def test_an_origin_that_cannot_be_read(site):
     result = publish(site)
     assert result.returncode == 1
     assert result.stderr.startswith(
-        "git-docs publish: could not read docs: fatal: ")
+        "git-docs publish: the branch docs: could not read docs: fatal: ")
     assert result.stderr.count("\n") == 1
 
 
@@ -538,8 +538,8 @@ def test_no_origin(site):
     site.repo.git("remote", "remove", "origin")
     result = publish(site)
     assert result.returncode == 1
-    assert result.stderr == ("git-docs publish: this repository has no "
-                             "origin remote\n")
+    assert result.stderr == ("git-docs publish: the branch docs: this "
+                             "repository has no origin remote\n")
 
 
 def test_a_failing_command_publishes_nothing(site):

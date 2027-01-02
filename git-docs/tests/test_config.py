@@ -39,19 +39,23 @@ def test_a_full_config(repo):
                    documents=["tool/README.md"])
     state = {"tools": [{"name": "tool", "command": ["sh", "-c"]}],
              "out": "build/state", "branch": "site/v1.x",
+             "bucket": "s3://sites/state",
+             "endpoint": "https://store.example",
              "directory": "on/state", "links": [
                  {"label": "Docs", "url": "../../"}]}
     links = [{"label": "State", "url": "on/state/"}]
     repo.config(docs(out="build/site", intro="Tools under `.vendored/`.",
                      flow=flow, license="tool/README.md", branch="site/v1.x",
                      host="github.com", state=state, directory="on",
-                     links=links,
+                     links=links, bucket="s3://sites/docs",
+                     endpoint="https://store.example",
                      packages=[full]))
     assert git_docs.load_config(str(repo.path)) == {
         "title": "My tools", "intro": "Tools under `.vendored/`.",
         "flow": flow, "packages": [full], "license": "tool/README.md",
         "out": "build/site",
-        "branch": "site/v1.x", "directory": "on", "links": links,
+        "branch": "site/v1.x", "bucket": "s3://sites/docs",
+        "endpoint": "https://store.example", "directory": "on", "links": links,
         "host": "github.com", "state": state}
 
 
@@ -62,8 +66,10 @@ def test_the_defaults(repo):
         "packages": [package(version_file=None, schemas=[], commands=[],
                              documents=[])],
         "license": None, "out": "_site", "branch": "docs",
+        "bucket": None, "endpoint": None,
         "directory": ".", "links": [], "host": None,
         "state": {"tools": [], "out": "_state", "branch": None,
+                  "bucket": None, "endpoint": None,
                   "directory": ".", "links": []}}
 
 
@@ -112,6 +118,67 @@ def test_two_sites_beside_each_other(repo, directory, state):
     assert git_docs.load_config(str(repo.path))["directory"] == directory
 
 
+STORE = {"endpoint": "https://store.example"}
+
+
+@pytest.mark.parametrize("site,state,inner,outer", [
+    ({"bucket": "s3://bb"}, {"bucket": "s3://bb"}, "the top", "the top"),
+    ({"bucket": "s3://bb/x"}, {"bucket": "s3://bb", "directory": "x/tool"},
+     "x/tool", "x"),
+    ({"bucket": "s3://bb/t"}, {"bucket": "s3://bb"}, "t", "the top"),
+    ({"bucket": "s3://bb", "branch": "docs"},
+     {"bucket": "s3://bb/fonts", "branch": "other"}, "fonts", "the top"),
+])
+def test_two_sites_in_one_place_of_a_bucket_are_refused(repo, site, state,
+                                                        inner, outer):
+    repo.config(docs(**site, **STORE, state={
+        "tools": [{"name": "t", "command": ["sh"]}], **state, **STORE}))
+    result = repo.run("build")
+    assert (result.returncode, result.stdout, result.stderr) == (
+        2, "", "config: state.directory: in the bucket bb of "
+        f"https://store.example, {inner} is where the site in {outer} has its "
+        "own files\n")
+
+
+@pytest.mark.parametrize("state", [
+    {"bucket": "s3://bb/state", **STORE},
+    {"bucket": "s3://bb", "directory": "state", **STORE},
+    {"bucket": "s3://other", **STORE},
+    {"bucket": "s3://bb", "endpoint": "https://other.example"},
+    {"branch": "docs"},
+    {},
+])
+def test_two_sites_beside_each_other_and_a_bucket(repo, state):
+    repo.config(docs(bucket="s3://bb", **STORE, state=state))
+    assert git_docs.load_config(str(repo.path))["branch"] is None
+
+
+def test_a_branch_is_kept_beside_a_bucket_when_it_is_written(repo):
+    repo.config(docs(bucket="s3://bb", branch="docs", **STORE))
+    assert git_docs.load_config(str(repo.path))["branch"] == "docs"
+
+
+@pytest.mark.parametrize("site,said", [
+    ({"bucket": "s3://bb"}, "endpoint is missing: bucket needs it"),
+    (STORE, "bucket is missing: endpoint needs it")])
+def test_a_bucket_and_its_endpoint_go_together(repo, site, said):
+    refused(repo, docs(**site), f"config: {said}")
+    refused(repo, docs(state=site), f"config: state.{said}")
+
+
+@pytest.mark.parametrize("site", [
+    *[{"bucket": bucket, **STORE} for bucket in (
+        "b", "https://b", "s3://", "s3://B", "s3://bb/", "s3://bb//x",
+        "s3://bb/../x", "s3://bb/.", "s3://bb/a b", "s3://bb?x")],
+    *[{"bucket": "s3://bb", "endpoint": endpoint} for endpoint in (
+        "http://store.example", "http://127.0.0.1:9000", "store.example",
+        "https://store.example/", "https://me:pw@store.example")]])
+def test_a_bucket_and_an_endpoint_of_another_form_are_refused(site):
+    for config in (docs(**site), docs(state=site)):
+        errors, _ = git_docs._validate_docs(".", config)
+        assert len(errors) == 1 and "expected text that matches ^" in errors[0]
+
+
 LINE = "expected text that matches ^[^\\n\\r]*[^\\s][^\\n\\r]*$ (A line of text)"
 STEP = {"label": "Change", "text": "It opens."}
 
@@ -119,7 +186,8 @@ STEP = {"label": "Change", "text": "It opens."}
 @pytest.mark.parametrize("config,expected", [
     ([], "config: expected object, got []"),
     (docs(extra=1), "config: unknown field extra (allowed: title, "
-     "intro, flow, packages, license, out, branch, directory, links, host, "
+     "intro, flow, packages, license, out, branch, bucket, endpoint, "
+     "directory, links, host, "
      "state)"),
     (without("title"), "config: title is missing"),
     (docs(title=""), f'config: title: {LINE}, got ""'),
@@ -147,7 +215,8 @@ STEP = {"label": "Change", "text": "It opens."}
     (docs(out="../site"), "config: out: ../site contains a '..' segment"),
     (docs(state=[]), "config: state: expected object, got []"),
     (docs(state={"host": "x"}), "config: state: unknown field host "
-     "(allowed: tools, out, branch, directory, links)"),
+     "(allowed: tools, out, branch, bucket, "
+     "endpoint, directory, links)"),
     (docs(directory="../x"), "config: directory: ../x contains a '..' "
      "segment"),
     (docs(state={"directory": "/x"}), "config: state.directory: /x is an "
