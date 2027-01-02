@@ -5,7 +5,7 @@ The site of `git-docs build` says what each tool is. `git-docs build-state` writ
 meaning, and whatever else the tool knows about the repository.
 
 It is a site of its own, because it tells more than the other: publish it only where everything on it may be read.
-`publish` does not touch it. git-docs knows no tool: each one has a command that writes its state, and your own software
+[`git-docs publish-state`](publishing.md#two-sites-in-one-branch) does that, and `publish` does not touch it. git-docs knows no tool: each one has a command that writes its state, and your own software
 can have one too.
 
 ## A complete example

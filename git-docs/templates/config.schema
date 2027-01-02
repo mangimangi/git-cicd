@@ -42,6 +42,17 @@
       "minLength": 1,
       "default": "docs"
     },
+    "directory": {
+      "description": "Where in the branch the site sits. publish replaces only the files it put there. Two sites in one branch need places where neither has files of the other: the state site in state/ beside this one at the top, when no package is named state.",
+      "$ref": "#/$defs/directory",
+      "default": "."
+    },
+    "links": {
+      "description": "Links in the footer of every page of the site, in this order.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/link"},
+      "default": []
+    },
     "host": {
       "description": "The host this repository's own host is an instance of, by the name of its adapter: a file of hosts/ beside the tool, without .py. Without it, the adapter is the one named as the host in origin's address, and where that has none, what needs the host is refused.",
       "type": "string",
@@ -49,7 +60,7 @@
       "examples": ["github.com"]
     },
     "state": {
-      "description": "A second site, which build-state writes: how this repository is set up, as its tools tell it.",
+      "description": "A second site, which build-state writes and publish-state publishes: how this repository is set up, as its tools tell it.",
       "$ref": "#/$defs/state"
     }
   },
@@ -77,6 +88,28 @@
       "type": "string",
       "minLength": 1,
       "examples": ["build/site"]
+    },
+    "directory": {
+      "title": "A place in a branch",
+      "description": "A path from the top of the branch, without a .. segment; . is the top. A site that is given another place leaves its files at the old one.",
+      "type": "string",
+      "minLength": 1,
+      "examples": ["state"]
+    },
+    "link": {
+      "title": "A link of the footer",
+      "type": "object",
+      "required": ["label", "url"],
+      "additionalProperties": false,
+      "properties": {
+        "label": {"description": "Its text.", "$ref": "#/$defs/line"},
+        "url": {
+          "description": "Where it leads, written as given. A relative one is relative to the site's top, from every page.",
+          "type": "string",
+          "pattern": "^[^\\s]+$",
+          "examples": ["state/index.html", "https://example.com/"]
+        }
+      }
     },
     "package": {
       "title": "A package",
@@ -139,6 +172,22 @@
           "description": "The directory build-state writes to; --out names another. It cannot be the root or the out of the other site, and is emptied on each build.",
           "$ref": "#/$defs/path",
           "default": "_state"
+        },
+        "branch": {
+          "description": "The branch of origin publish-state pushes the site to, by the rules of the other site's branch, which it may be. Without it, publish-state is refused.",
+          "type": "string",
+          "minLength": 1
+        },
+        "directory": {
+          "description": "Where in its branch the state site sits. publish-state replaces only the files it put there.",
+          "$ref": "#/$defs/directory",
+          "default": "."
+        },
+        "links": {
+          "description": "Links in the footer of every page of the state site, in this order.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/link"},
+          "default": []
         }
       }
     },

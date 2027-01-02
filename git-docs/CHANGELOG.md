@@ -2,6 +2,21 @@
 
 Releases of git-docs. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.13.0] - 2027-01-02
+
+### Added
+- **Two sites can live in one branch.** `directory`, an optional setting at the top level and inside `state`, is where in its branch a site sits; without it, the top, as before. Two sites whose files would meet are refused when the config is read (gt-258c)
+- **`git-docs publish-state`** builds the state site and pushes it as `publish` does, to the new setting `branch` inside `state`. Without that setting it is refused. The job **`publish-state`** is shipped beside `publish-docs` and is taken with a line of its own in the same include (gt-258c)
+- **`links`**, an optional setting at the top level and inside `state`: links, each a `label` and a `url`, in the footer of every page of that site (gt-258c)
+
+An older git-docs refuses a config that has one of these settings: update git-docs first.
+
+### Changed
+- **A publish removes only what its own site put in the branch before.** It was the whole branch that was replaced. `.git-docs`, which `build` writes at the top of a site, now lists the site's files; the next publish removes those the site has no longer and leaves everything else. There is nothing to do (gt-258c)
+- **The first publish to a branch of an older version**, whose `.git-docs` has no list: all in the site's directory is taken for the old site and replaced, except what belongs to a site further down, which a `.git-docs` of its own marks. A branch with no `.git-docs` loses nothing: what a site does not write over stays (gt-258c)
+- **A publish that another one overtakes is made again on top of it**, where it failed. It is still never forced (gt-258c)
+- The last line of a `build-state` whose settings are wrong no longer names the directory (gt-258c)
+
 ## [0.12.0] - 2027-01-02
 
 ### Added
