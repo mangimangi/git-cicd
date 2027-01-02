@@ -1,6 +1,6 @@
 #!/bin/bash
-# setup-docs.sh - the setup of the job publish-docs: the Python package
-# markdown, which `git-docs publish` renders with.
+# setup-docs.sh - the setup of the jobs publish-docs and publish-state: the
+# Python package markdown, which git-docs renders with.
 #
 # Installed as .vendored/pkg/git-docs/setup-docs.sh, beside the tool. Does
 # nothing when python3 already imports markdown. Otherwise it installs the
