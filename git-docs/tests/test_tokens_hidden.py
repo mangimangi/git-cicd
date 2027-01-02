@@ -43,7 +43,9 @@ def tokens(monkeypatch):
 
 
 @pytest.mark.parametrize("variable", ["CICD_WRITE_TOKEN", "CICD_READ_TOKEN",
-                                      "GITHUB_TOKEN", "GH_TOKEN"])
+                                      "GITHUB_TOKEN", "GH_TOKEN",
+                                      "DOCS_BUCKET_KEY_ID",
+                                      "DOCS_BUCKET_SECRET"])
 def test_every_token_a_run_holds_is_hidden(variable, monkeypatch):
     monkeypatch.delenv("CICD_WRITE_TOKEN")
     monkeypatch.setenv(variable, TOKEN)
@@ -68,7 +70,7 @@ def test_gits_reason(git_says, tmp_path, form):
     for call in (lambda: git_docs._publish_git(tmp_path, "could not", "push"),
                  lambda: git_docs.default_branch(tmp_path, URL),
                  lambda: git_docs.refuse_docs_branch(
-                     tmp_path, "publish", "branch", "site", URL)):
+                     tmp_path, "branch", "site", URL)):
         with pytest.raises((git_docs.PublishError, git_docs.UsageError)) as e:
             call()
         said = str(e.value)

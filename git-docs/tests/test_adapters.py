@@ -93,7 +93,8 @@ def test_a_host_without_an_adapter_is_an_error_that_names_the_file(
     assert published(UNKNOWN) == 2
     path = Path(git_docs.common.__file__).parent / "hosts/nowhere.example.py"
     assert capsys.readouterr() == ("", (
-        f"git-docs: publish: no host adapter for nowhere.example: {path} does "
+        f"git-docs publish: the branch docs: no host adapter for "
+        f"nowhere.example: {path} does "
         'not exist (installed: github.com); "host" in the config names the '
         "adapter of the platform it is an instance of\n"))
     assert git(published.remote, "branch", "--list") == "* main"

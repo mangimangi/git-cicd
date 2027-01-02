@@ -4,25 +4,29 @@
 The config names, package by package, what the site shows: the schemas of its
 config files, the commands that write its reference and its hand-written
 documents. git-docs renders JSON Schema and Markdown, runs those commands, lays
-the result out and pushes it to a branch. It knows no other format: whoever
-owns one ships a command that writes it as Markdown. Its settings are
+the result out and puts it in a branch or a bucket. It knows no other format:
+whoever owns one ships a command that writes it as Markdown. Its settings are
 .vendored/configs/git-docs.json.
 
 Python 3 standard library, the git CLI and the Python package markdown.
 
 Subcommands:
   build         write the site to a directory
-  publish       build the site and push it to a branch of origin
+  publish       build the site and put it in a branch of origin or a bucket
   build-state   write the site of how the repository is set up
-  publish-state build that site and push it to a branch of origin
+  publish-state build that site and put it in a branch of origin or a bucket
   check-config  check a config against its JSON Schema
   docs          write git-docs's own reference, as Markdown
 """
 
 import argparse
 import datetime
+import hashlib
+import hmac
 import html
+import http.client
 import json
+import mimetypes
 import os
 import posixpath
 import re
@@ -32,7 +36,9 @@ import subprocess
 import sys
 import tempfile
 import types
+import urllib.error
 import urllib.parse
+import urllib.request
 
 
 # ── Shared helpers ──────────────────────────────────────────────────────────
@@ -97,6 +103,9 @@ START_TOKEN_ENV = "CICD_WRITE_TOKEN"
 # only keeps it out of what it prints.
 READ_TOKEN_ENV = "CICD_READ_TOKEN"
 TARGET_ENV = "CICD_TARGET_BRANCH"
+# The access key of the store that has the config's bucket.
+BUCKET_KEY_ID_ENV = "DOCS_BUCKET_KEY_ID"
+BUCKET_SECRET_ENV = "DOCS_BUCKET_SECRET"
 
 
 # ── Adapters: the host ──────────────────────────────────────────────────────
@@ -177,32 +186,54 @@ def _check_out(path, where):
 
 
 def _check_place(site, where):
-    """Errors of where a site is published: its `branch`, when it has one,
-    and its `directory`."""
+    """Errors of where a site is published: its `branch` and its `bucket`,
+    when it has them, and its `directory`."""
     errors = check_relpath(site["directory"], f"{where}directory")
     if ".git" in site["directory"].split("/"):  # git leaves it out unsaid
         errors.append(f"{where}directory: git keeps no file below .git")
     if site["branch"] is not None and not _is_branch_name(site["branch"]):
         errors.append(f"{where}branch must be a branch name git takes")
+    for key, other in (("bucket", "endpoint"), ("endpoint", "bucket")):
+        if site[key] is None and site[other] is not None:
+            errors.append(f"{where}{key} is missing: {other} needs it")
     return errors
+
+
+def bucket_place(site):
+    """(name, path) of a site's bucket and where in it the site sits: its
+    directory, below the prefix."""
+    name, _, prefix = site["bucket"].removeprefix("s3://").partition("/")
+    return name, norm(posixpath.join(prefix, site["directory"]))
+
+
+def _places(site):
+    """{store: path}: what a site is published to, as an error names it, and
+    where in it the site sits."""
+    places = {}
+    if site["branch"] is not None:
+        places[f"the branch {site['branch']}"] = norm(site["directory"])
+    if site["bucket"] is not None:
+        name, path = bucket_place(site)
+        places[f"the bucket {name} of {site['endpoint']}"] = path
+    return places
 
 
 def _check_overlap(docs, state):
     """Errors when one site would be published among the files of the other:
     in its directory, or below a name that one has at its top: a section's or
     one that every site has."""
-    sites = [(norm(site["directory"]), [section["name"] for section in held])
-             for site, held in ((docs, docs["packages"]),
-                                (state, state["tools"]))]
-    for (outer, names), (inner, _) in (sites, sites[::-1]):
-        first = posixpath.relpath(inner, outer).split("/")[0]
-        if docs["branch"] == state["branch"] and first in (
-                ".", "index.html", "style.css", "fonts", LICENSE_PAGE,
-                DOCS_MARKER, *names):
-            inner, outer = ("the top" if at == "." else at
-                            for at in (inner, outer))
-            return [f"config: state.directory: in the branch {docs['branch']},"
-                    f" {inner} is where the site in {outer} has its own files"]
+    docs_at, state_at = _places(docs), _places(state)
+    for store in docs_at.keys() & state_at.keys():
+        sites = [(docs_at[store], [p["name"] for p in docs["packages"]]),
+                 (state_at[store], [tool["name"] for tool in state["tools"]])]
+        for (outer, names), (inner, _) in (sites, sites[::-1]):
+            first = posixpath.relpath(inner, outer).split("/")[0]
+            if first in (".", "index.html", "style.css", "fonts",
+                         LICENSE_PAGE, DOCS_MARKER, *names):
+                inner, outer = ("the top" if at == "." else at
+                                for at in (inner, outer))
+                return [f"config: state.directory: in {store}, {inner} is "
+                        f"where the site in {outer} has its own files"]
     return []
 
 
@@ -238,10 +269,13 @@ def _validate_docs(root, docs):
         errors += _check_file(root, docs["license"], "config: license")
     out = docs.get("out", DEFAULT_DOCS_OUT)
     errors += _check_out(out, "config: out")
-    docs = {"branch": DEFAULT_DOCS_BRANCH, "directory": ".", "links": [],
-            **docs}
-    state = {"tools": [], "out": DEFAULT_STATE_OUT, "branch": None,
-             "directory": ".", "links": [], **docs.get("state", {})}
+    place = {"branch": None, "bucket": None, "endpoint": None,
+             "directory": ".", "links": []}
+    state = {"tools": [], "out": DEFAULT_STATE_OUT, **place,
+             **docs.get("state", {})}
+    if "bucket" not in docs:
+        place["branch"] = DEFAULT_DOCS_BRANCH
+    docs = {**place, **docs}
     if "state" in docs:
         errors += _check_state(root, state, out)
     errors += _check_place(docs, "config: ")
@@ -256,9 +290,8 @@ def _validate_docs(root, docs):
                               "commands": [], "documents": [], **package}
                              for package in docs["packages"]],
                 "license": docs.get("license"), "out": out,
-                "branch": docs["branch"], "directory": docs["directory"],
-                "links": docs["links"], "host": docs.get("host"),
-                "state": state}
+                **{key: docs[key] for key in place},
+                "host": docs.get("host"), "state": state}
 
 
 def load_config(root, path=None):
@@ -279,7 +312,9 @@ TOKEN_SCHEMES = ("https://",)
 def hide(text):
     """`text` without any token of this process, for what is printed or
     raised of git's output, an address or a config."""
-    tokens = [os.environ.get(START_TOKEN_ENV), os.environ.get(READ_TOKEN_ENV)]
+    tokens = [os.environ.get(name) for name in (
+        START_TOKEN_ENV, READ_TOKEN_ENV, BUCKET_KEY_ID_ENV,
+        BUCKET_SECRET_ENV)]
     hosts = HOSTS.usable()
     for host in hosts:
         tokens += host["tokens"]()
@@ -1737,10 +1772,12 @@ def _write_build(args, root, docs, out, build):
 # ── Publish ─────────────────────────────────────────────────────────────────
 #
 # `publish` and `publish-state` build their site into a temporary directory and
-# push it to a branch of origin as one commit on the branch's history, beside
-# what the branch holds of others. Everything is git's plumbing with an index
-# of its own, so the checkout's HEAD, index, refs and files stay as they are,
-# and nothing is written to a git config.
+# put it where the config says: a branch of origin, a bucket, or both.
+#
+# In a branch it is one commit on the branch's history, beside what the branch
+# holds of others. Everything is git's plumbing with an index of its own, so
+# the checkout's HEAD, index, refs and files stay as they are, and nothing is
+# written to a git config.
 
 # The commit's identity, through the environment: a runner has none.
 DOCS_AUTHOR = {"GIT_AUTHOR_NAME": "git-docs",
@@ -1795,25 +1832,24 @@ def default_branch(root, url):
                             + (f" ({reason[-1]})" if reason else "")))
 
 
-def refuse_docs_branch(root, command, setting, branch, url):
+def refuse_docs_branch(root, setting, branch, url):
     """Raise UsageError when the site must not go to `branch`: it is the
     branch this runs on (checked out, or CICD_TARGET_BRANCH in a job, whose
     checkout may be detached) or the default branch, or the default branch
     cannot be read, so nobody knows that it is not. `setting` is the config's
     that names it."""
-    said = f"{command}: refusing to publish to {branch}"
     running = [git_out(root, "symbolic-ref", "--quiet", "--short", "HEAD"),
                os.environ.get(TARGET_ENV)]
     if branch in running:
-        raise UsageError(f"{said}: it is the branch this runs on (name "
+        raise UsageError("refused: it is the branch this runs on (name "
                          f"another in the config's {setting})")
     try:
         default = default_branch(root, url)
     except PublishError as e:
-        raise UsageError(f"{said}: {e}, so it could be the default "
+        raise UsageError(f"refused: {e}, so it could be the default "
                          "branch") from None
     if branch == default:
-        raise UsageError(f"{said}: it is the repository's default branch "
+        raise UsageError("refused: it is the repository's default branch "
                          f"(name another in the config's {setting})")
 
 
@@ -1924,11 +1960,12 @@ def publish_site(root, top, directory, branch, url, credentials, tmp):
         return f"published the site of {source} to {branch} ({commit[:12]})"
 
 
-def branch_destination(root, docs, command, setting, site):
+def branch_destination(root, docs, where, site):
     """The function that publishes to the `branch` of `site`, the part of the
-    config a site's place is in, or the refusal, before anything is built. It is
-    given the directory that holds the built site in its `directory`, and a
-    temporary one, and returns the line that says what happened."""
+    config a site's place is in (`where` is what its settings' names begin
+    with), or the refusal, before anything is built. It is given the directory
+    that holds the built site in its `directory`, and a temporary one, and
+    returns the line that says what happened."""
     url = git_out(root, "config", "--get", "remote.origin.url")
     token = os.environ.get(START_TOKEN_ENV, "")
     if url.lower().startswith(TOKEN_SCHEMES):
@@ -1942,10 +1979,9 @@ def branch_destination(root, docs, command, setting, site):
     try:
         host = HOSTS.serving(url, docs["host"])
     except UsageError as e:
-        raise UsageError(f"{command}: {e}; \"host\" in the config names the "
-                         "adapter of the platform it is an instance "
-                         "of") from None
-    refuse_docs_branch(root, command, setting, site["branch"], url)
+        raise UsageError(f"{e}; \"host\" in the config names the adapter of "
+                         "the platform it is an instance of") from None
+    refuse_docs_branch(root, f"{where}branch", site["branch"], url)
 
     def publish(top, tmp):
         # Of the branch, not of a site: at its top and on no site's list. An
@@ -1958,31 +1994,170 @@ def branch_destination(root, docs, command, setting, site):
     return publish
 
 
+# A bucket is a place of a store that speaks the S3 protocol. Its requests are
+# signed with Signature Version 4 and name the bucket in the path.
+
+# What every store but a regional one takes, wherever the bucket is.
+BUCKET_REGION = "us-east-1"
+# The standard library's own table and not the machine's, so that a file has
+# one type everywhere; an older Python's lacks the fonts'.
+CONTENT_TYPES = mimetypes.MimeTypes()
+CONTENT_TYPES.add_type("font/woff2", ".woff2")
+
+
+def content_type(path):
+    """The content type of a file of a site, whose texts are all UTF-8."""
+    kind = CONTENT_TYPES.guess_type(path)[0] or "text/plain"
+    return f"{kind}; charset=utf-8" if kind.startswith("text/") else kind
+
+
+def bucket_authorization(method, path, headers, key_id, secret):
+    """The Authorization header of a request without a query: Signature
+    Version 4 over its method, its path, percent-encoded, and all of
+    `headers`. Their names are in lower case; x-amz-date and
+    x-amz-content-sha256, the hash of the body, are among them."""
+    names = ";".join(sorted(headers))
+    request = "\n".join([
+        method, path, "", *(f"{name}:{headers[name]}"
+                            for name in sorted(headers)),
+        "", names, headers["x-amz-content-sha256"]])
+    at = headers["x-amz-date"]
+    scope = f"{at[:8]}/{BUCKET_REGION}/s3/aws4_request"
+    text = "\n".join(["AWS4-HMAC-SHA256", at, scope,
+                      hashlib.sha256(request.encode()).hexdigest()])
+    key = f"AWS4{secret}".encode(errors="surrogateescape")
+    for part in (*scope.split("/"), text):
+        key = hmac.digest(key, part.encode(), "sha256")
+    return (f"AWS4-HMAC-SHA256 Credential={key_id}/{scope},"
+            f"SignedHeaders={names},Signature={key.hex()}")
+
+
+def bucket_request(method, endpoint, path, body=b""):
+    """Send a signed request for the object at `path`, /bucket/key. Return
+    what the store answered, None when it has no such object to read or
+    delete, or raise PublishError."""
+    path = urllib.parse.quote(path)
+    headers = {
+        "host": urllib.parse.urlsplit(endpoint).netloc,
+        "x-amz-content-sha256": hashlib.sha256(body).hexdigest(),
+        "x-amz-date": datetime.datetime.now(datetime.timezone.utc).strftime(
+            "%Y%m%dT%H%M%SZ")}
+    if method == "PUT":
+        headers["content-type"] = content_type(path)
+    headers["authorization"] = bucket_authorization(
+        method, path, headers, os.environ[BUCKET_KEY_ID_ENV],
+        os.environ[BUCKET_SECRET_ENV])
+    request = urllib.request.Request(
+        endpoint + path, data=body if method == "PUT" else None,
+        headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=60) as answer:
+            return answer.read()
+    except urllib.error.HTTPError as e:
+        if e.code == 404 and method != "PUT":
+            return None
+        code = re.search(rb"<Code>(\w+)</Code>", e.read())
+        reason = f"HTTP {e.code}" + (f" {code[1].decode()}" if code else "")
+    except (OSError, ValueError, http.client.HTTPException) as e:
+        # ValueError: a key that is no header, which the message quotes
+        reason = getattr(e, "reason", e)
+    raise PublishError(f"{method} {path}: {reason}")
+
+
+def bucket_destination(root, docs, where, site):
+    """As branch_destination, for the `bucket` of `site`."""
+    unset = [name for name in (BUCKET_KEY_ID_ENV, BUCKET_SECRET_ENV)
+             if not os.environ.get(name)]
+    if unset:
+        raise PublishError(f"no access key: not set: {', '.join(unset)} (a "
+                           "git-cicd job holds only the secrets it declares)")
+    bucket, place = bucket_place(site)
+    at_top = f"/{bucket}/" + ("" if place == "." else f"{place}/")
+
+    def send(method, rel, body=b""):
+        return bucket_request(method, site["endpoint"], at_top + rel, body)
+
+    def listed(at=""):
+        """What the list in the directory `at` of the site names there."""
+        text = (send("GET", at + DOCS_MARKER) or b"").decode(errors="replace")
+        return {at + rel for rel in text.split("\n")[1:] if rel}
+
+    def publish(top, tmp):
+        """Put the files, then the list, then delete what only the old list
+        named. Until that is done the list names those too, so that the next
+        publish deletes what a failed one left."""
+        built = os.path.join(top, site["directory"])
+        files = {}
+        with open(os.path.join(built, DOCS_MARKER), encoding="utf-8") as f:
+            for rel in f.read().split("\n")[1:-1]:
+                with open(os.path.join(built, rel), "rb") as file:
+                    files[rel] = file.read()
+        marker = files.pop(DOCS_MARKER)
+        gone = listed() - {DOCS_MARKER, *files}
+        # what the list of a site further down names is that site's
+        for at in {rel[:end.end()] for rel in gone
+                   for end in re.finditer("/", rel)}:
+            gone -= listed(at)
+        for rel, body in files.items():
+            send("PUT", rel, body)
+        send("PUT", DOCS_MARKER, marker + "".join(
+            f"{rel}\n" for rel in sorted(gone)).encode())
+        for rel in sorted(gone):
+            send("DELETE", rel)
+        if gone:
+            send("PUT", DOCS_MARKER, marker)
+        return (f"published the site of "
+                f"{git_out(root, 'rev-parse', '--short', 'HEAD')} to "
+                f"{site['bucket']}")
+    return publish
+
+
 def cmd_publish(args, root):
     """Build the site and publish it."""
     docs = load_config(root, args.config)
-    return _publish(args, root, docs, "branch", docs, build_docs)
+    return _publish(args, root, docs, "", docs, build_docs)
 
 
 def cmd_publish_state(args, root):
     """Build the site of how the repository is set up and publish it."""
     docs = load_config(root, args.config)
-    if docs["state"]["branch"] is None:
-        raise UsageError("publish-state: the config names no branch in "
-                         "state.branch, so there is nowhere to publish")
-    return _publish(args, root, docs, "state.branch", docs["state"],
-                    build_state)
+    if not _places(docs["state"]):
+        raise UsageError("publish-state: the config names no state.branch and "
+                         "no state.bucket, so there is nowhere to publish")
+    return _publish(args, root, docs, "state.", docs["state"], build_state)
 
 
-def _publish(args, root, docs, setting, site, build):
-    """Run `build` into a temporary directory and publish what it wrote where
-    `site`, a part of the config, says; `setting` is the one of its branch."""
+def _publish(args, root, docs, where, site, build):
+    """Run `build` into a temporary directory and publish what it wrote to
+    each place that `site`, a part of the config, names; `where` is what the
+    names of its settings begin with. One that fails does not keep the other
+    from being tried, and the command fails."""
+    codes = [0]
+
+    def attempt(name, do, *given):
+        """What `do` returns, or None after the line that says why not."""
+        try:
+            return do(*given)
+        except (PublishError, UsageError) as e:
+            print(hide(f"git-docs {args.command}: the {name}: {e}"),
+                  file=sys.stderr)
+            codes.append(2 if isinstance(e, UsageError) else 1)
+
+    ready = []
+    for kind, destination in (("branch", branch_destination),
+                              ("bucket", bucket_destination)):
+        if site[kind] is not None:
+            name = f"{kind} {site[kind]}"
+            publish = attempt(name, destination, root, docs, where, site)
+            if publish:
+                ready.append((name, publish))
+    if not ready:
+        return max(codes)
+    markdown = import_markdown()
+    if markdown is None:
+        return 2
     tmp = tempfile.mkdtemp(prefix="git-docs-publish-")
     try:
-        publish = branch_destination(root, docs, args.command, setting, site)
-        markdown = import_markdown()
-        if markdown is None:
-            return 2
         top = os.path.join(tmp, "site")
         code, errors = build(docs, root, os.path.normpath(
             os.path.join(top, site["directory"])), markdown)
@@ -1990,13 +2165,13 @@ def _publish(args, root, docs, setting, site, build):
             print(hide(line), file=sys.stderr)
         if code != 0:
             return code
-        print(hide(publish(top, tmp)))
-    except PublishError as e:
-        print(hide(f"git-docs {args.command}: {e}"), file=sys.stderr)
-        return 1
+        for name, publish in ready:
+            said = attempt(name, publish, top, tmp)
+            if said:
+                print(hide(said))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    return 0
+    return max(codes)
 
 
 # ── Command line ────────────────────────────────────────────────────────────
@@ -2020,11 +2195,16 @@ HELP_OUT = ("<out>", "build: emptied and rewritten (default: the config's "
             f"directory without {DOCS_MARKER} is refused")
 HELP_BRANCH = ("<branch> of origin", "publish, publish-state: the site is put "
                "in its directory of the config's branch (default "
-               f"{DEFAULT_DOCS_BRANCH}) or state.branch, in one commit on its "
+               f"{DEFAULT_DOCS_BRANCH}, or none beside a bucket) or "
+               "state.branch, in one commit on its "
                f"history. {DOCS_MARKER} there lists the site's files: those "
                "it has no longer are removed, and nothing else. At the top "
                "are the empty files the host needs to serve the branch as it "
                "is. The checkout is left as it is")
+HELP_BUCKET = ("<bucket> of <endpoint>", "publish, publish-state: the site is "
+               "put in its directory below the prefix of the config's bucket "
+               "or state.bucket, when there is one, by the same rule of "
+               f"{DOCS_MARKER}")
 HELP_STATE = [
     ("<state.tools>", "build-state, publish-state: each tool's "
      "command, run in order from the "
@@ -2034,11 +2214,13 @@ HELP_STATE = [
     ("<state.out>", "build-state: emptied and rewritten, as <out> is (default: "
      f"the config's state.out, {DEFAULT_STATE_OUT})")]
 HELP_FILES = {
-    "git-docs": [*HELP_READ, HELP_OUT, HELP_BRANCH, *HELP_STATE],
+    "git-docs": [*HELP_READ, HELP_OUT, HELP_BRANCH, HELP_BUCKET,
+                 *HELP_STATE],
     "build-state": [HELP_READ[0], HELP_READ[-1], *HELP_STATE],
     "build": [*HELP_READ, HELP_OUT],
-    "publish": [*HELP_READ, HELP_BRANCH],
-    "publish-state": [HELP_READ[0], HELP_READ[-1], HELP_STATE[0], HELP_BRANCH],
+    "publish": [*HELP_READ, HELP_BRANCH, HELP_BUCKET],
+    "publish-state": [HELP_READ[0], HELP_READ[-1], HELP_STATE[0], HELP_BRANCH,
+                      HELP_BUCKET],
     "check-config": [
         ("<schema>", "a JSON Schema of the words a site can show"),
         ("<file>", "the config, as JSON; - is standard input")],
@@ -2055,8 +2237,10 @@ HELP_EXIT = {
     "publish": [(0, "the site was published, or the branch already "
                  "holds it"),
                 (1, "a command failed or wrote a file that is not "
-                 f"<slug>.md with front matter, {START_TOKEN_ENV} is "
-                 "not set, or git could not read or push to origin"),
+                 f"<slug>.md with front matter, {START_TOKEN_ENV} or the "
+                 "bucket's key is not set, git could not read or push to "
+                 "origin, or the store did not take a request. Of a branch "
+                 "and a bucket, the other is tried all the same"),
                 (2, "origin's host has no adapter, the branch is refused "
                  "(the default branch, the branch this runs on, or the "
                  "default branch cannot be read), the config or a file it names is invalid (one "
@@ -2080,9 +2264,12 @@ HELP_EXIT = {
         (0, "the site was published"),
         (1, "a tool's command failed, wrote nothing or wrote a file that is "
          "refused, a config.json does not fit its config.schema, "
-         f"{START_TOKEN_ENV} is not set, or git could not read or push to "
-         "origin; nothing was published"),
-        (2, "the config is invalid or names no state.branch or no tool in "
+         f"and nothing was published; or {START_TOKEN_ENV} or the bucket's "
+         "key is not set, git could not read or push to origin, or the store "
+         "did not take a request, and of a branch and a bucket the other was "
+         "tried all the same"),
+        (2, "the config is invalid or names no state.branch and no "
+         "state.bucket or no tool in "
          "state.tools, the branch is refused as publish refuses it, origin's "
          "host has no adapter, the repository has no commit, markdown is not "
          "installed, or the command line is wrong")],
@@ -2155,14 +2342,17 @@ def build_parser():
                    help="the output directory (default: the config's out, "
                         f"{DEFAULT_DOCS_OUT}, at the repository root)")
     q = commands.add_parser(
-        "publish", help="build the site and push it to a branch of origin",
+        "publish", help="build the site and put it in a branch of origin or "
+        "a bucket",
         description="Build the site as build does, in a temporary "
         "directory, and push it to its directory of the config's branch of "
         "origin as one commit on top of its history, never forced; what else "
         "the branch holds stays, and when it already holds the site nothing "
         "is pushed. Pushes with the token in "
-        f"${START_TOKEN_ENV}, offered to an https:// origin only. Needs the "
-        "Python package markdown.",
+        f"${START_TOKEN_ENV}, offered to an https:// origin only. With a "
+        "bucket in the config, put it there, with the access key in "
+        f"${BUCKET_KEY_ID_ENV} and ${BUCKET_SECRET_ENV}; with a branch too, "
+        "to both. Needs the Python package markdown.",
         epilog=help_epilog("publish", HELP_FILES, HELP_EXIT),
         formatter_class=HelpFormatter)
     q.set_defaults(func=cmd_publish)
@@ -2181,10 +2371,11 @@ def build_parser():
                         f"state.out, {DEFAULT_STATE_OUT}, at the repository "
                         "root)")
     t = commands.add_parser(
-        "publish-state", help="build that site and push it to a branch of "
-        "origin", description="Build the site as build-state does and push it "
-        "as publish does, to the directory and branch the config's state "
-        "names. Needs the Python package markdown.",
+        "publish-state", help="build that site and put it in a branch of "
+        "origin or a bucket", description="Build the site as build-state does "
+        "and publish it as publish does, to the directory of the branch, the "
+        "bucket or both that the config's state names. Needs the Python "
+        "package markdown.",
         epilog=help_epilog("publish-state", HELP_FILES, HELP_EXIT),
         formatter_class=HelpFormatter)
     t.set_defaults(func=cmd_publish_state)

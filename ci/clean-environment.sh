@@ -10,7 +10,7 @@ clean_environment() {
     for name in $(compgen -e); do
         case "$name" in
             CI|GITHUB_*|GH_*|RUNNER_*|ACTIONS_*|INPUT_*) unset "$name" ;;
-            CICD_*|VENDOR_*|VENDORED_*|CHECK_UPGRADE_*) unset "$name" ;;
+            CICD_*|VENDOR_*|VENDORED_*|CHECK_UPGRADE_*|DOCS_BUCKET_*) unset "$name" ;;
         esac
     done
 }

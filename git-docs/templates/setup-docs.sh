@@ -28,6 +28,7 @@ if have_markdown; then
 fi
 echo "setup-docs.sh: installing $MARKDOWN into the user site"
 env -u CICD_WRITE_TOKEN -u CICD_READ_TOKEN -u GITHUB_TOKEN -u GH_TOKEN \
+    -u DOCS_BUCKET_KEY_ID -u DOCS_BUCKET_SECRET \
     PIP_BREAK_SYSTEM_PACKAGES=1 \
     python3 -m pip install --user --quiet --disable-pip-version-check "$MARKDOWN"
 if ! have_markdown; then
