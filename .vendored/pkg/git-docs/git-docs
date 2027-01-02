@@ -13,11 +13,13 @@ Python 3 standard library, the git CLI and the Python package markdown.
 Subcommands:
   build         write the site to a directory
   publish       build the site and push it to a branch of origin
+  build-state   write the site of how the repository is set up
   check-config  check a config against its JSON Schema
   docs          write git-docs's own reference, as Markdown
 """
 
 import argparse
+import datetime
 import html
 import json
 import os
@@ -29,6 +31,7 @@ import subprocess
 import sys
 import tempfile
 import types
+import urllib.parse
 
 
 # ── Shared helpers ──────────────────────────────────────────────────────────
@@ -83,6 +86,7 @@ help_epilog = common.help_epilog
 CONFIG_PATH = ".vendored/configs/git-docs.json"
 FONT_DIR = os.path.join("templates", "fonts")
 DEFAULT_DOCS_OUT = "_site"
+DEFAULT_STATE_OUT = "_state"
 DEFAULT_DOCS_BRANCH = "docs"
 # The token `publish` pushes with, and the branch a git-cicd job runs on:
 # git-cicd's variables, which it gives a job's step. From a shell, set the
@@ -163,6 +167,29 @@ def _check_package(root, package, where):
     return errors
 
 
+def _check_out(path, where):
+    """Errors of a directory a site is written to, and emptied for."""
+    errors = check_relpath(path, where)
+    if not errors and norm(path) == ".":
+        errors = [f"{where} cannot be the repository's root"]
+    return errors
+
+
+def _check_state(root, state, out):
+    """Errors of the normalized `state`; `out` is where the other site goes."""
+    errors = []
+    names = [tool["name"] for tool in state["tools"]]
+    for i, tool in enumerate(state["tools"]):
+        where = f"config: state.tools[{i}]"
+        errors += _check_command(root, tool["command"], f"{where}.command")
+        if names[i] in names[:i]:
+            errors.append(f"{where}: another tool is named {names[i]}")
+    errors += _check_out(state["out"], "config: state.out")
+    if norm(state["out"]) == norm(out):
+        errors.append(f"config: state.out cannot be {out}, which is out")
+    return errors
+
+
 def _validate_docs(root, docs):
     """(errors, normalized) for the config: what its schema does not allow,
     else what no schema can say, of the repository, git and the adapters."""
@@ -179,10 +206,10 @@ def _validate_docs(root, docs):
     if "license" in docs:
         errors += _check_file(root, docs["license"], "config: license")
     out = docs.get("out", DEFAULT_DOCS_OUT)
-    out_errors = check_relpath(out, "config: out")
-    if not out_errors and norm(out) == ".":
-        out_errors = ["config: out cannot be the repository's root"]
-    errors += out_errors
+    errors += _check_out(out, "config: out")
+    state = {"tools": [], "out": DEFAULT_STATE_OUT, **docs.get("state", {})}
+    if "state" in docs:
+        errors += _check_state(root, state, out)
     branch = docs.get("branch", DEFAULT_DOCS_BRANCH)
     if not _is_branch_name(branch):
         errors.append("config: branch must be a branch name git takes")
@@ -196,7 +223,7 @@ def _validate_docs(root, docs):
                               "commands": [], "documents": [], **package}
                              for package in docs["packages"]],
                 "license": docs.get("license"), "out": out, "branch": branch,
-                "host": docs.get("host")}
+                "host": docs.get("host"), "state": state}
 
 
 def load_config(root, path=None):
@@ -508,11 +535,19 @@ class SchemaReference:
                 found += self._choices(f"{pointer}/{word}", spec)
         return found
 
+    def stated(self, node, word):
+        """[what a schema says with `word`], else what its definition says, or
+        nothing."""
+        for spec in [node] + ([self._definition(node)[2]]
+                              if "$ref" in node else []):
+            if word in spec:
+                return [spec[word]]
+        return []
+
     def _meaning(self, pointer, node):
         """What a schema means: its description (else its definition's), its
         limits, its examples and the values it allows."""
-        text = node.get("description", self._definition(node)[2].get(
-            "description", "") if "$ref" in node else "")
+        text = "".join(self.stated(node, "description"))
         lines = [_e(text), _sentence(_limits(node)), _sentence(
             _shown({"examples": node["examples"]})
             if "examples" in node else [])]
@@ -525,11 +560,7 @@ class SchemaReference:
 
     def _default(self, node):
         """The default a schema states, else its definition's."""
-        for spec in [node] + ([self._definition(node)[2]]
-                              if "$ref" in node else []):
-            if "default" in spec:
-                return _value(spec["default"])
-        return ""
+        return "".join(map(_value, self.stated(node, "default")))
 
     def _table(self, pointer, node):
         """An object's fields, a row each."""
@@ -600,11 +631,123 @@ def read_schema(schema, where, prefix):
         if DEFS + name not in reference.ids]
 
 
+class Settings:
+    """A config against its checked schema, as HTML: a section for each object
+    it holds whose keys the schema describes, with a row for each setting,
+    written or not. `findings` is what check-config would say of it."""
+
+    def __init__(self, reference, config):
+        self.reference = reference
+        self.findings = self._check(config, reference.schema, "config.json")
+        self.sections = []  # the HTML of each, an object before those in it
+        whole = self._held(config, reference.schema, "")
+        wrong = "".join(f"<li>{_e(line)}</li>\n" for line in self.findings)
+        self.html = (f"<p><strong>Wrong</strong>, by the schema:</p>\n"
+                     f"<ul class=\"values\">\n{wrong}</ul>\n"
+                     if wrong else "") + (
+            "".join(self.sections) or f"<p>{whole}</p>\n")
+
+    def _check(self, value, node, name):
+        defs = {"$defs": self.reference.schema.get("$defs", {})}
+        return common.schema_findings(value, {**node, **defs}, name, hide)
+
+    def _node(self, value, node):
+        """A schema with what it refers to put in: its definition and, of its
+        forms, the one `value` has."""
+        if "$ref" in node:
+            defs = self.reference.schema["$defs"]
+            spec = defs[node["$ref"].removeprefix(common.SCHEMA_DEFS)]
+            node = {**spec, **{k: v for k, v in node.items() if k != "$ref"}}
+            return self._node(value, node)
+        for _, _, form in _branches(node):
+            if not self._check(value, form, ""):
+                form = self._node(value, form)
+                return {**form, **node, "properties": {
+                    **form.get("properties", {}),
+                    **node.get("properties", {})}}
+        return node
+
+    def _held(self, value, node, place):
+        """A value as HTML: a link to its section when it has one, a list when
+        something in it has one, else the value itself."""
+        node = self._node(value, node)
+        if isinstance(value, dict) and node.get("properties"):
+            self._section(value, node, place)
+            return f"<a href=\"#{_place_id(place)}\">{_e(place)}</a>"
+        held = []
+        if isinstance(value, dict):
+            others = node.get("additionalProperties")
+            others = others if isinstance(others, dict) else {}
+            held = [(f"{_value(key)}: ", _below(place, key), item, others)
+                    for key, item in value.items()]
+        elif isinstance(value, list):
+            held = [("", f"{place}[{i}]", item, node.get("items", {}))
+                    for i, item in enumerate(value)]
+        before = len(self.sections)
+        items = "".join(f"<li>{label}{self._held(item, spec, at)}</li>\n"
+                        for label, at, item, spec in held)
+        return _value(value) if len(self.sections) == before \
+            else f"<ul class=\"values\">\n{items}</ul>\n"
+
+    def _section(self, value, node, place):
+        """Add the section of an object: its settings as the schema orders
+        them, then any other key it has."""
+        at = len(self.sections)
+        self.sections.append("")
+        known = node["properties"]
+        others = node.get("additionalProperties", True)
+        # what the schema says of a key by itself
+        keys = {word: node[word] for word in (
+            "properties", "propertyNames", "additionalProperties")
+            if word in node}
+        rows = ""
+        for key in [*known, *(key for key in value if key not in known)]:
+            spec = known.get(key, others if isinstance(others, dict) else {})
+            default = self.reference.stated(spec, "default")
+            about = _e("".join(self.reference.stated(spec, "description")))
+            if key in value:
+                shown = self._held(value[key], spec, _below(place, key))
+                origin = "set here" + (", as the default" if default and
+                                       _json(default[0]) == _json(value[key])
+                                       else "")
+                if self._check({key: value[key]}, keys, ""):
+                    origin += ", <strong>wrong</strong>"
+                if key not in known and not isinstance(others, dict):
+                    about = "The schema does not describe it."
+            else:
+                shown = "".join(map(_value, default))
+                origin = "<strong>missing</strong>" \
+                    if key in node.get("required", []) \
+                    else "default" if default else "not set"
+            rows += (f"<tr><td><code class=\"name\">{_e(key)}</code></td>"
+                     f"<td>{shown}</td><td>{origin}</td><td>{about}</td>"
+                     "</tr>\n")
+        title = f"<h3 id=\"{_place_id(place)}\">{_e(place)}</h3>\n" \
+            if place else ""
+        self.sections[at] = (
+            f"{title}<table class=\"fields\">\n<thead><tr><td>Setting</td>"
+            "<td>Value</td><td>From</td><td>Meaning</td></tr></thead>\n"
+            f"<tbody>\n{rows}</tbody>\n</table>\n")
+
+
+def _below(place, key):
+    """The place of a key in a config, as check-config writes one."""
+    return f"{place}.{key}" if place else key
+
+
+def _place_id(place):
+    return urllib.parse.quote(place)
+
+
 class DocsSite:
     """The pages of one site, by output path. Links are written relative to
-    the page that holds them, so the site opens from disk."""
+    the page that holds them, so the site opens from disk. `kind` is what its sections are, `built`
+    what the footer says it was built by."""
 
-    def __init__(self, title, markdown, package_names=()):
+    def __init__(self, title, markdown, package_names=(), kind="package",
+                 built="git-docs build"):
+        self.kind = kind
+        self.built = built
         self.title = title
         self.markdown = markdown
         self.package_names = list(package_names)
@@ -649,10 +792,11 @@ class DocsSite:
             f"<link rel=\"stylesheet\" href=\"{css}\">\n"
             "</head>\n<body>\n"
             f"<header class=\"bar\">\n<a class=\"mark\" href=\"{home}\">"
-            f"{_title(self.title)}</a>\n<nav aria-label=\"Packages\">\n{nav}"
+            f"{_title(self.title)}</a>\n<nav aria-label=\"{self.kind.capitalize()}s\">"
+            f"\n{nav}"
             "</nav>\n</header>\n"
             f"<div class=\"wrap\">\n<main>\n{body}</main>\n"
-            "<footer><span>Built by git-docs build"
+            f"<footer><span>Built by {_e(self.built)}"
             f"</span>{named}<span>{_e(whose)}</span></footer>\n"
             "</div>\n</body>\n</html>\n")
 
@@ -808,6 +952,11 @@ def _home_crumb(site, here):
     return f"<a href=\"{site.link(here, 'index.html')}\">{_e(site.title)}</a>"
 
 
+def _package_crumb(site, here, name):
+    return f"<a href=\"{site.link(here, f'{name}/index.html')}\">" \
+           f"{_e(name)}</a>"
+
+
 def read_version(root, path):
     """(version, errors): the one line of a version file, None without one."""
     if path is None:
@@ -869,15 +1018,17 @@ def package_counts(package, schemas, generated):
         (len(package["documents"]), "guide")) if n]
 
 
-def package_page(site, package, schemas, generated, counts):
+def package_page(site, package, schemas, generated, counts,
+                 heading="Reference"):
     """Add a package's page: its schemas, then the documents its commands
-    wrote (as read_generated gives them) and its hand-written ones."""
+    wrote (as read_generated gives them), under `heading`, and its
+    hand-written ones."""
     name = package["name"]
     here = f"{name}/index.html"
     sections = [(title, path, reference.count, reference.html())
                 for path, title, reference in schemas]
     if generated:
-        sections.append(("Reference", "", len(generated), _link_list(
+        sections.append((heading, "", len(generated), _link_list(
             [(f"{slug}.html", fields["name"], fields["description"])
              for slug, fields, _ in generated])))
     if package["documents"]:
@@ -893,7 +1044,7 @@ def package_page(site, package, schemas, generated, counts):
     facts = [("version", f"v{version}")] if version else []
     facts += [("count", count) for count in counts]
     site.page(here, f"{name} - {site.title}",
-              _head([_home_crumb(site, here), "package"], name,
+              _head([_home_crumb(site, here), site.kind], name,
                     package["summary"], facts)
               + f"<div class=\"cols\">\n{links}<div>\n{body}</div>\n</div>\n",
               package=name)
@@ -944,15 +1095,20 @@ def run_command(root, command, directory, label):
     return f"{label} failed (exit {code})" if code != 0 else None
 
 
-def read_generated(directory, label):
+def read_generated(directory, label, also=()):
     """([(slug, fields, body)] sorted by file name, errors) of what a command
-    wrote."""
+    wrote. This is where any other file is refused; those named in `also` are
+    the caller's to read."""
     documents, errors = [], []
-    for entry in sorted(os.listdir(directory)):
+    entries = sorted(os.listdir(directory))
+    for entry in entries:
+        if entry in also:
+            continue
         path = os.path.join(directory, entry)
         if not (GENERATED_RE.fullmatch(entry) and os.path.isfile(path)):
             errors.append(f"{label}: {entry}: a command writes only "
-                          "Markdown files named <slug>.md (a-z, 0-9, -)")
+                          "Markdown files named <slug>.md (a-z, 0-9, -)"
+                          + "".join(f", {name}" for name in also))
             continue
         try:
             with open(path, encoding="utf-8") as f:
@@ -965,27 +1121,30 @@ def read_generated(directory, label):
                           "(--- / name: ... / description: ... / ---)")
             continue
         documents.append((entry[:-3], fields, body))
-    if not documents and not errors:
+    if not documents and not errors and not set(also) & set(entries):
         errors.append(f"{label}: it wrote no document")
     return documents, errors
 
 
+def command_output(root, command, label, read):
+    """(what, errors): what a command writes into a directory of its own, as
+    `read` gives it, so that none replaces another's document unseen."""
+    directory = tempfile.mkdtemp(prefix="git-docs-")
+    try:
+        failed = run_command(root, command, directory, label)
+        return ([], [failed]) if failed else read(directory, label)
+    finally:
+        shutil.rmtree(directory, ignore_errors=True)
+
+
 def generate_documents(root, package):
     """(documents, errors): what the package's commands write, in the order of
-    the commands. Each command has a directory of its own, so that none
-    replaces another's document unseen; the first that fails ends the build."""
+    the commands; the first that fails ends the build."""
     documents = []
     for i, command in enumerate(package["commands"], 1):
         label = (f"git-docs build: package {package['name']}: command {i} "
                  f"({shlex.join(command)})")
-        directory = tempfile.mkdtemp(prefix="git-docs-")
-        try:
-            failed = run_command(root, command, directory, label)
-            if failed:
-                return [], [failed]
-            made, errors = read_generated(directory, label)
-        finally:
-            shutil.rmtree(directory, ignore_errors=True)
+        made, errors = command_output(root, command, label, read_generated)
         if errors:
             return [], errors
         documents += made
@@ -1058,7 +1217,7 @@ def front_page(site, docs, counts):
         rows += (f"<li><a href=\"{name}/index.html\">\n"
                  f"<h3>{_e(name)}</h3>\n<p>{_e(package['summary'])}</p>\n"
                  f"{version}{said}</a></li>\n")
-    body += ("<h2 class=\"label\">Packages</h2>\n"
+    body += (f"<h2 class=\"label\">{site.kind.capitalize()}s</h2>\n"
              f"<ul class=\"pkgs\">\n{rows}</ul>\n")
     site.page(here, docs["title"], body)
 
@@ -1091,11 +1250,11 @@ def register_documents(site, package, generated):
               generated_source(name, slug)) for slug, _, _ in generated]
     pages += [(document_page(name, path), norm(path), norm(path))
               for path in package["documents"]]
-    taken = {f"{name}/index.html": "the package's own page"}
+    taken = {f"{name}/index.html": f"the {site.kind}'s own page"}
     errors = []
     for page, what, source in pages:
         if page in taken:
-            errors.append(f"config: package {name}: {what} would be the page "
+            errors.append(f"config: {site.kind} {name}: {what} would be the page "
                           f"{page}, as {taken[page]} is")
         taken[page] = what
         site.md_pages.setdefault(source, page)
@@ -1107,10 +1266,9 @@ def document_pages(site, root, package, generated):
     name = package["name"]
 
     def add(page, title, crumb, summary, text, source):
-        home = f"<a href=\"{site.link(page, f'{name}/index.html')}\">" \
-               f"{_e(name)}</a>"
         site.page(page, f"{title} - {site.title}", _document(
-            [_home_crumb(site, page), home, _e(crumb)], summary,
+            [_home_crumb(site, page), _package_crumb(site, page, name),
+             _e(crumb)], summary,
             site.render_markdown(text, page, source)), package=name)
 
     for path in package["documents"]:
@@ -1172,6 +1330,12 @@ def build_docs(docs, root, out, markdown):
     if site.errors:
         raise ConfigError(site.errors)
 
+    write_site(site, out, fonts)
+    return 0, []
+
+
+def write_site(site, out, fonts):
+    """Write the pages, the stylesheet and the fonts to `out`, emptied first."""
     _clear_out_dir(out)
     texts = dict(site.pages)
     texts["style.css"] = font_faces() + DOCS_CSS
@@ -1183,6 +1347,100 @@ def build_docs(docs, root, out, markdown):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "wb") as f:
             f.write(files[rel])
+
+
+# ── The state of a repository ───────────────────────────────────────────────
+#
+# `build-state` writes a second site: how this repository is set up, a section
+# for each tool of the config's `state`, from what the tool's command writes.
+
+STATE_TITLE = "Repository state"
+STATE_CONFIG = ("config.json", "config.schema")
+# Its name has a dot, so it is the page of no <slug>.md.
+SETTINGS_PAGE = "config.json"
+SETTINGS_FIELDS = {"name": "Settings", "description": "Each setting, its value "
+                   "in this repository and where that is from."}
+
+
+def read_state(directory, label):
+    """((Settings or None, documents), errors) of what a tool's command
+    wrote."""
+    documents, errors = read_generated(directory, label, STATE_CONFIG)
+    paths = [os.path.join(directory, name) for name in STATE_CONFIG]
+    there = [name for name, path in zip(STATE_CONFIG, paths)
+             if os.path.lexists(path)]
+    settings = None
+    if len(there) == 1:
+        errors.append(f"{label}: {there[0]}: a command writes both "
+                      f"{' and '.join(STATE_CONFIG)}, or neither")
+    elif there:
+        (config, unread), (schema, unread_schema) = (
+            _read_json(path, f"{label}: {name}")
+            for name, path in zip(STATE_CONFIG, paths))
+        wrong = unread + unread_schema
+        if not wrong:
+            reference, wrong = read_schema(
+                schema, f"{label}: {STATE_CONFIG[1]}", "settings")
+        if not wrong:
+            settings = Settings(reference, config)
+        errors += wrong
+    return (settings, documents), errors
+
+
+def settings_page(site, name, settings):
+    """Add the page of a tool's settings."""
+    here = f"{name}/{SETTINGS_PAGE}.html"
+    title = SETTINGS_FIELDS["name"]
+    site.page(here, f"{name}: {title} - {site.title}",
+              _head([_home_crumb(site, here), _package_crumb(site, here, name),
+                     _e(title)], title, SETTINGS_FIELDS["description"])
+              + f"<section class=\"file\">\n{settings.html}</section>\n",
+              package=name)
+
+
+def build_state(docs, root, out, markdown):
+    """Run the tools' commands and write the site to `out`. Return (exit code,
+    error lines). A config its schema does not allow is shown, and is an
+    error."""
+    commit = git_out(root, "rev-parse", "--short", "HEAD")
+    if not commit:
+        raise UsageError("build-state: the repository has no commit, which "
+                         "every page names")
+    when = datetime.datetime.now(datetime.timezone.utc)
+    fonts = read_docs_fonts()
+    tools = [{"name": tool["name"], "documents": [], "command": tool["command"],
+              "summary": f"Written by {shlex.join(tool['command'])}"}
+             for tool in docs["state"]["tools"]]
+    site = DocsSite(
+        docs["title"], markdown, [tool["name"] for tool in tools], "tool",
+        f"git-docs build-state from commit {commit} on {when:%Y-%m-%d %H:%M} "
+        "UTC")
+    counts, findings = {}, []
+    for tool in tools:
+        name = tool["name"]
+        label = (f"git-docs build-state: tool {name} "
+                 f"({shlex.join(tool['command'])})")
+        made, errors = command_output(root, tool["command"], label, read_state)
+        if errors:
+            return 1, errors
+        settings, documents = made
+        errors = register_documents(site, tool, documents)
+        if errors:
+            return 1, errors
+        pages = [(SETTINGS_PAGE, SETTINGS_FIELDS, "")] if settings else []
+        pages += documents
+        counts[name] = [f"{len(pages)} page{'' if len(pages) == 1 else 's'}"]
+        package_page(site, tool, [], pages, counts[name], "Pages")
+        if settings:
+            settings_page(site, name, settings)
+            findings += [f"{label}: {line}" for line in settings.findings]
+        document_pages(site, root, tool, documents)
+    front_page(site, {"title": STATE_TITLE, "intro": None, "flow": [],
+                      "packages": tools}, counts)
+    write_site(site, out, fonts)
+    if findings:
+        return 1, [*findings, f"git-docs build-state: wrote the site to {out}, "
+                   "which shows these settings as wrong"]
     return 0, []
 
 
@@ -1400,11 +1658,25 @@ def import_markdown():
 def cmd_build(args, root):
     """Write the site the config describes."""
     docs = load_config(root, args.config)
+    return _write_build(args, root, docs, docs["out"], build_docs)
+
+
+def cmd_build_state(args, root):
+    """Write the site of how the repository is set up."""
+    docs = load_config(root, args.config)
+    if not docs["state"]["tools"]:
+        raise UsageError("build-state: the config names no tool in "
+                         "state.tools, so there is nothing to build")
+    return _write_build(args, root, docs, docs["state"]["out"], build_state)
+
+
+def _write_build(args, root, docs, out, build):
+    """Run `build` to --out, else to the config's `out`, and say how it went."""
     markdown = import_markdown()
     if markdown is None:
         return 2
-    out = args.out if args.out else os.path.join(root, docs["out"])
-    code, errors = build_docs(docs, root, out, markdown)
+    out = args.out if args.out else os.path.join(root, out)
+    code, errors = build(docs, root, out, markdown)
     for line in errors:
         print(hide(line), file=sys.stderr)
     if code == 0:
@@ -1630,8 +1902,16 @@ HELP_BRANCH = ("<branch> of origin", "publish: replaced by the "
                "is, in one commit on its history (the config's branch, "
                f"default {DEFAULT_DOCS_BRANCH}); the checkout is left as it "
                "is")
+HELP_STATE = [
+    ("<state.tools>", "build-state: each tool's command, run in order from the "
+     "repository's root, with a temporary directory of its own as the last "
+     "argument, into which it writes <slug>.md documents, "
+     f"{' with '.join(STATE_CONFIG)}, or both"),
+    ("<state.out>", "build-state: emptied and rewritten, as <out> is (default: "
+     f"the config's state.out, {DEFAULT_STATE_OUT})")]
 HELP_FILES = {
-    "git-docs": [*HELP_READ, HELP_OUT, HELP_BRANCH],
+    "git-docs": [*HELP_READ, HELP_OUT, HELP_BRANCH, *HELP_STATE],
+    "build-state": [HELP_READ[0], HELP_READ[-1], *HELP_STATE],
     "build": [*HELP_READ, HELP_OUT],
     "publish": [*HELP_READ, HELP_BRANCH],
     "check-config": [
@@ -1663,6 +1943,14 @@ HELP_EXIT = {
               (2, "the config or a file it names is invalid (one error "
                "per line), markdown is not installed, or the command line "
                "is wrong")],
+    "build-state": [
+        (0, "the site was written"),
+        (1, "a tool's command failed, wrote nothing or wrote a file that is "
+         "refused, and no site was written; or a config.json does not fit its "
+         "config.schema, and the site was written and shows it"),
+        (2, "the config is invalid or names no tool in state.tools, the "
+         "repository has no commit, markdown is not installed, or the command "
+         "line is wrong")],
     "check-config": [
         (0, "the schema allows the config; nothing is printed"),
         (1, "it does not: one line for each finding, on stdout"),
@@ -1742,7 +2030,21 @@ def build_parser():
         epilog=help_epilog("publish", HELP_FILES, HELP_EXIT),
         formatter_class=HelpFormatter)
     q.set_defaults(func=cmd_publish)
-    for each in (p, q):
+    s = commands.add_parser(
+        "build-state", help="write the site of how the repository is set up",
+        description="Run the command of each tool in the config's state, then "
+        "write a site with a section for each: its settings in this "
+        "repository beside their meaning, and the documents it wrote. Every "
+        "page names the commit it was built from and when. Needs the Python "
+        "package markdown.",
+        epilog=help_epilog("build-state", HELP_FILES, HELP_EXIT),
+        formatter_class=HelpFormatter)
+    s.set_defaults(func=cmd_build_state)
+    s.add_argument("--out", metavar="DIR", default=None,
+                   help="the output directory (default: the config's "
+                        f"state.out, {DEFAULT_STATE_OUT}, at the repository "
+                        "root)")
+    for each in (p, q, s):
         each.add_argument("--config", default=None,
                           help=f"config file (default: {CONFIG_PATH} at the "
                                "repository root)")
