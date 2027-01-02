@@ -64,12 +64,16 @@ def test_what_is_installed(project):
         f"{INSTALL_DIR}/hosts/github.com.py",
         f"{INSTALL_DIR}/setup-docs.sh",
         f"{INSTALL_DIR}/templates/config.schema",
+        f"{INSTALL_DIR}/templates/view.schema",
+        f"{INSTALL_DIR}/templates/records.js",
         *(f"{INSTALL_DIR}/templates/fonts/{name}" for name in FONTS)])
     for rel, source in (("git-docs", "git-docs"),
                         ("LICENSE", "../LICENSE"),
                         ("jobs.json", "templates/jobs.json"),
                         ("setup-docs.sh", "templates/setup-docs.sh"),
                         ("templates/config.schema",) * 2,
+                        ("templates/view.schema",) * 2,
+                        ("templates/records.js",) * 2,
                         *((f"templates/fonts/{n}",) * 2 for n in FONTS)):
         assert (project.path / INSTALL_DIR / rel).read_bytes() == \
             (ROOT / source).read_bytes(), rel

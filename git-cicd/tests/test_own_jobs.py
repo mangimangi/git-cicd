@@ -523,8 +523,12 @@ def test_an_install_pull_request_needs_only_cheap_jobs(files):
     # test_documents.py follows the links of every document
     ("README.md", [CICD]),
     ("AGENTS.md", [CICD]),
+    # ci's test_own_state.py builds the site of these
+    (".pearls/issues.jsonl", [CI]),
+    (".pearls/archive/gcd-0297.jsonl", [CI]),
+    (".madreperla/sessions.jsonl", [CI]),
     # read by no suite
-    (".pearls/issues.jsonl", []),
+    (".pearls/docs/gt-9947-record.md", []),
 ])
 def test_a_change_needs_the_suites_that_read_it(path, expected):
     assert needed_tests(path) == expected

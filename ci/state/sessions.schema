@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "A session",
+  "description": "A stand-in, with its view, until madreperla describes its own records. A session that worked on this repository, as madreperla keeps it.",
+  "type": "object",
+  "required": ["id", "mode", "created_at"],
+  "properties": {
+    "id": {"title": "Id", "type": "string"},
+    "mode": {"title": "Mode", "type": "string", "description": "What it was started to do.", "examples": ["solo", "implement", "eval"]},
+    "unit": {"title": "Issue", "type": "string", "description": "The issue it worked on."},
+    "epic": {"title": "Epic", "type": "string", "description": "The epic it worked on."},
+    "branch": {"title": "Branch", "type": "string"},
+    "pr": {"title": "Pull request", "type": ["integer", "string"], "description": "Its number."},
+    "created_at": {"title": "Started", "type": "string"},
+    "updated_at": {"title": "Ended", "type": ["string", "null"], "description": "Empty while it runs."},
+    "exit_code": {"title": "Exit code", "type": ["integer", "null"], "description": "Empty while it runs."},
+    "requested_model": {"title": "Requested model", "type": "string"},
+    "cost": {"title": "Cost", "type": ["object", "null"], "additionalProperties": {"$ref": "#/$defs/tokens"}, "description": "The tokens it used, by model. Empty while it runs."},
+    "estimate": {"title": "Estimate", "type": ["object", "null"], "description": "The tokens it was expected to use, by model, each between a low and a high count."},
+    "local_check": {"title": "Local check", "type": ["object", "null"], "description": "What the repository's declared check said."},
+    "tool_versions": {"title": "Tools", "type": "object", "description": "The version of each tool it ran with."}
+  },
+  "$defs": {
+    "tokens": {
+      "title": "Tokens",
+      "type": "object",
+      "additionalProperties": {"type": "integer"},
+      "properties": {
+        "input": {"type": "integer", "description": "Read, and not from the cache."},
+        "output": {"type": "integer", "description": "Written."},
+        "cache_read": {"type": "integer", "description": "Read from the cache."},
+        "cache_create_5m": {"type": "integer", "description": "Put in the cache for five minutes."},
+        "cache_create_1h": {"type": "integer", "description": "Put in the cache for an hour."}
+      }
+    }
+  }
+}

@@ -114,7 +114,8 @@
       "summary": "Composes and publishes a documentation site from schemas, commands and documents; needs the Python package markdown.",
       "version_file": "git-docs/VERSION",
       "schemas": [
-        "git-docs/templates/config.schema"
+        "git-docs/templates/config.schema",
+        "git-docs/templates/view.schema"
       ],
       "commands": [
         ["git-docs/git-docs", "docs"],
@@ -131,5 +132,8 @@
   ],
   "license": "LICENSE",
   "out": "_site",
-  "branch": "docs"
+  "branch": "docs",
+  "state": {
+    "tools": [{"name": "tracker", "command": ["ci/state.sh"]}]
+  }
 }

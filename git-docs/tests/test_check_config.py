@@ -111,7 +111,7 @@ def test_a_word_is_known_to_the_site_and_the_check_or_to_neither():
     root = set(common.SCHEMA_ROOT_WORDS)
     assert asked(read) - root == words - {"default", "examples"}
     assert asked(lambda schema: git_docs.SchemaReference(schema, "t").html()
-                 ) - root == words
+                 ) - root == words | set(git_docs.FIELD_WORDS)
 
 
 @pytest.mark.parametrize("word", [*CASES, *sorted(SILENT)])
