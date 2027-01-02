@@ -133,7 +133,11 @@
   "license": "LICENSE",
   "out": "_site",
   "branch": "docs",
+  "links": [{"label": "Repository state", "url": "state/"}],
   "state": {
-    "tools": [{"name": "tracker", "command": ["ci/state.sh"]}]
+    "tools": [{"name": "tracker", "command": ["ci/state.sh"]}],
+    "branch": "docs",
+    "directory": "state",
+    "links": [{"label": "Reference", "url": "../"}]
   }
 }

@@ -320,6 +320,11 @@
     {
       "path": ".vendored/pkg/git-docs/jobs.json",
       "jobs": {
+        "publish-state": {
+          "secrets": [
+            "CICD_WRITE_TOKEN"
+          ]
+        },
         "publish-docs": {
           "secrets": [
             "CICD_WRITE_TOKEN"
