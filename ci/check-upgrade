@@ -5,8 +5,9 @@ under test.
 
 A scratch repository starts at each baseline of ci/check-upgrade.baselines.json
 (the newest releases, and the packages as they stood together just before the
-newest release) and is upgraded to the newest releases, then to the release the commit under test would become,
-then to the commit under test; each upgrade is proved (--help lists how).
+newest release) and is upgraded to the newest releases, then to the release
+the commit under test would become, then to the commit under test; each upgrade
+is proved (--help lists how).
 
 This is the first step of this repository's own job `check-upgrade`: it tests
 the four packages together, so it belongs to no package. It uses the standard
@@ -321,8 +322,9 @@ def load_baselines(path):
     """Read a baselines file: ({baseline: {tool: version}}, {tool: package}).
 
     A version is 'latest' or 'previous' (Tags.released and Tags.previous, at
-    run time), or 'none' (not installed; never git-vendored). Every baseline names all of TOOLS, and every tool it
-    names has the package it is released as.
+    run time), or 'none' (not installed; never git-vendored). Every baseline
+    names all of TOOLS, and every tool it names has the package it is
+    released as.
     """
     try:
         data = json.loads(Path(path).read_text())
@@ -779,8 +781,7 @@ class Baseline:
                 self.say(f"note: {tool} has no release from before the "
                          "newest release of the packages (one a label rules "
                          "out does not count): the baseline starts it at its "
-                         "oldest one, "
-                         f"{format_version(versions[tool][0])}")
+                         f"oldest one, {format_version(versions[tool][0])}")
             labels = tags.labels(tool, self.step)
             skipped = sorted(
                 tag for version, tag in tags.of(tool, self.step).items()
