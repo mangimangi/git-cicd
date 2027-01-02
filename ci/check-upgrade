@@ -4,9 +4,10 @@
 under test.
 
 A scratch repository starts at each baseline of ci/check-upgrade.baselines.json
-(the newest releases, and the release before each of them) and is upgraded to
-the newest releases, then to the release the commit under test would become,
-then to the commit under test; each upgrade is proved (--help lists how).
+(the newest releases, and the packages as they stood together just before the
+newest release) and is upgraded to the newest releases, then to the release
+the commit under test would become, then to the commit under test; each upgrade
+is proved (--help lists how).
 
 This is the first step of this repository's own job `check-upgrade`: it tests
 the four packages together, so it belongs to no package. It uses the standard
@@ -80,11 +81,11 @@ BASELINES_ENV = "CHECK_UPGRADE_BASELINES"
 LOCAL_ENV = "CHECK_UPGRADE_LOCAL"
 
 # The versions a baseline names, resolved at run time: the newest release no
-# defect or eol label rules out (Tags.released), and the release before that
-# one, also skipping labelled releases. Or none: the baseline's repository does
-# not have the package, and adds it in steps 3 and 4 (a package not released
-# yet has nothing to start at). git-vendored installs the others, so it is
-# always there.
+# defect or eol label rules out (Tags.released), and the one that stood just
+# before the source's newest release (Tags.previous). Or none: the baseline's
+# repository does not have the package, and adds it in steps 3 and 4 (a package
+# not released yet has nothing to start at). git-vendored installs the others,
+# so it is always there.
 LATEST = "latest"
 PREVIOUS = "previous"
 NONE = "none"
@@ -208,9 +209,11 @@ the file named by --baselines or $CHECK_UPGRADE_BASELINES), in a fresh
 scratch repository:
 
   1. start: bootstrap git-vendored at the baseline version (latest: the
-     newest release no label rules out, previous: the one before it), which
-     registers it, install the other packages at theirs (none:
-     the package is left out here and added in steps 3 and 4),
+     newest release no label rules out; previous: the newest such release
+     made before the newest release of any of the packages, so that they
+     start as they stood together), which registers it, install the other
+     packages at theirs (none: the package is left out here and added in
+     steps 3 and 4),
      each from its series <package>/vX.Y.Z, as <source>:<package>, write
      a git-cicd config including the jobs the packages ship and a
      git-semver config; commit
@@ -318,10 +321,10 @@ def default_baselines_path():
 def load_baselines(path):
     """Read a baselines file: ({baseline: {tool: version}}, {tool: package}).
 
-    A version is 'latest' (the newest release), 'previous' (the release
-    before the newest), both resolved at run time, or 'none' (not installed;
-    never git-vendored). Every baseline names all of TOOLS, and every tool it
-    names has the package it is released as.
+    A version is 'latest' or 'previous' (Tags.released and Tags.previous, at
+    run time), or 'none' (not installed; never git-vendored). Every baseline
+    names all of TOOLS, and every tool it names has the package it is
+    released as.
     """
     try:
         data = json.loads(Path(path).read_text())
@@ -504,8 +507,8 @@ def tag_version(name, package=None):
 
 class Tags:
     """Each tool's version tags (git ls-remote), of its package's series
-    <package>/vX.Y.Z, and labels (the source's release-labels.json), each
-    read once per run."""
+    <package>/vX.Y.Z, labels (the source's release-labels.json), and which
+    release came before which (its history), each read once per run."""
 
     def __init__(self, source, packages, env, cwd):
         self.source = source
@@ -514,6 +517,7 @@ class Tags:
         self.cwd = cwd
         self.listed = {}
         self.labels_cache = {}
+        self.earlier = None  # what before_newest answers
 
     def names(self, tool, step):
         """Every tag of the source; StepFailed (could not be checked)
@@ -559,12 +563,46 @@ class Tags:
         return found
 
     def previous(self, tool, step):
-        """The release before the newest no label rules out, also skipping
-        labelled releases, and whether there is only one such release (then
-        it is that one)."""
-        versions = self.unlabelled(tool, step)
-        return (versions[1], False) if len(versions) > 1 else (versions[0],
-                                                                True)
+        """The tool's newest release no label rules out of those made before
+        the source's newest release, and whether there is none (then it is
+        the oldest one no label rules out). Asked for every tool, this is the
+        packages as they stood together at one moment."""
+        versions, tags = self.unlabelled(tool, step), self.of(tool, step)
+        earlier = self.before_newest(tool, step)
+        before = [version for version in versions if tags[version] in earlier]
+        return (before[0], False) if before else (versions[-1], True)
+
+    def before_newest(self, tool, step):
+        """The release tags on the commits of the default branch before the
+        newest one that has a release tag of any of the tools, labelled or
+        not. The order is that of the branch's own commits (first parents),
+        read from a clone that has the commits and tags but no files.
+        StepFailed (could not be checked) when it cannot be read."""
+        if self.earlier is None:
+            work = tempfile.mkdtemp(prefix="history-", dir=self.cwd)
+            try:
+                for command in (
+                        ["git", "clone", "--quiet", "--bare",
+                         "--single-branch", "--filter=tree:0", self.source,
+                         work],
+                        ["git", "-C", work, "log", "--first-parent",
+                         "--decorate-refs=refs/tags/*", "--format=%D"]):
+                    code, out = run_git(command[1:], self.cwd, self.env)
+                    if code != 0:
+                        raise StepFailed(step, tool, "the history of "
+                                         f"{self.source} could not be read",
+                                         command, out, unchecked=True)
+            finally:
+                shutil.rmtree(work, ignore_errors=True)
+            # A line for each commit, newest first: "tag: <name>, tag: <name>".
+            commits = [[name for name in
+                        line.replace("tag: ", "").split(", ")
+                        if any(tag_version(name, package)
+                               for package in self.packages.values())]
+                       for line in out.splitlines()]
+            released = [names for names in commits if names]
+            self.earlier = {name for names in released[1:] for name in names}
+        return self.earlier
 
     def resolve(self, tool, request, step):
         """The version and tag a baseline's request names."""
@@ -740,10 +778,10 @@ class Baseline:
                     for tool, request in self.requests.items()}
         for tool, request in self.requests.items():
             if request == PREVIOUS and tags.previous(tool, self.step)[1]:
-                self.say(f"note: {tool} has only one release no label rules "
-                         f"out ({format_version(versions[tool][0])}), so there "
-                         "is no release before the newest: the baseline "
-                         "starts it at that one")
+                self.say(f"note: {tool} has no release from before the "
+                         "newest release of the packages (one a label rules "
+                         "out does not count): the baseline starts it at its "
+                         f"oldest one, {format_version(versions[tool][0])}")
             labels = tags.labels(tool, self.step)
             skipped = sorted(
                 tag for version, tag in tags.of(tool, self.step).items()
