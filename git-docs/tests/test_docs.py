@@ -1,6 +1,7 @@
 """`git-docs docs`: the document of the tool's commands, from the --help they print,
-in the form a site takes."""
+in the form a site takes; and `git-docs state`: its config, for the state site."""
 
+import json
 import os
 import re
 import subprocess
@@ -57,6 +58,31 @@ def test_a_directory_that_cannot_be_written_is_an_error(tmp_path):
     result = run("docs", "file", cwd=tmp_path)
     assert result.returncode == EXIT_ERROR
     assert "cannot write file/git-docs-commands.md" in result.stderr
+
+
+def test_state_hands_over_the_config_as_it_is(tmp_path):
+    repo, out = tmp_path / "repo", tmp_path / "out"
+    config = repo / ".vendored/configs/git-docs.json"
+    config.parent.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", repo], check=True)
+    result = run("state", str(out), cwd=repo)
+    assert result.returncode == EXIT_ERROR and not out.exists()
+    assert "config: cannot read" in result.stderr
+    # a setting the schema refuses is shown by build-state, not hidden here
+    config.write_text('{"title": 5, "unknown": true}')
+    (repo / "below").mkdir()
+    for _ in range(2):
+        result = run("state", str(out), cwd=repo / "below")
+        assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
+        assert sorted(p.name for p in out.iterdir()) == [
+            "config.json", "config.schema"]
+    assert json.loads((out / "config.json").read_text()) == {
+        "title": 5, "unknown": True}
+    assert (out / "config.schema").read_bytes() == (
+        ROOT / "templates/config.schema").read_bytes()
+    result = run("state", str(config), cwd=repo)
+    assert result.returncode == EXIT_ERROR
+    assert f"cannot write the state: {config}: File exists" in result.stderr
 
 
 def test_the_page_is_not_committed():

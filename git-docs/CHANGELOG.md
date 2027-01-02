@@ -2,6 +2,11 @@
 
 Releases of git-docs. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.17.0] - 2027-01-02
+
+### Added
+- **`git-docs state <directory>`** hands git-docs's own settings to the state site. List it under `state.tools` to have the section: `{"name": "git-docs", "command": [".vendored/pkg/git-docs/git-docs", "state"]}`. There is nothing else to do (gt-7ba1.1)
+
 ## [0.16.0] - 2027-01-02
 
 ### Added

@@ -2,6 +2,11 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.39.0] - 2027-01-02
+
+### Changed
+- The shared helpers have a part that writes what a tool says of a repository for `git-docs build-state` (gt-7ba1.1)
+
 ## [0.38.0] - 2027-01-02
 
 ### Added

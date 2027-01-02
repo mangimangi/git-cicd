@@ -2,6 +2,11 @@
 
 All notable changes to git-semver are recorded here.
 
+## [0.23.0] - 2027-01-02
+
+### Changed
+- The shared helpers have a part that writes what a tool says of a repository for `git-docs build-state` (gt-7ba1.1)
+
 ## [0.22.1] - 2027-01-01
 
 ### Changed

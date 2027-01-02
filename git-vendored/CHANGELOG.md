@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.26.0] - 2027-01-02
+
+### Changed
+- The shared helpers have a part that writes what a tool says of a repository for `git-docs build-state` (gt-7ba1.1)
+
 ## [0.25.3] - 2027-01-01
 
 ### Changed
