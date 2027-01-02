@@ -160,10 +160,10 @@ def cicd(project):
 def test_the_include_line_is_all_it_takes(cicd):
     cicd.take(taking())
     cicd.git("add", "-A")   # validate asks git for the setup
+    assert cicd.cicd("generate").returncode == 0
     result = cicd.cicd("validate")
     assert (result.returncode, result.stdout) == (0, "config ok: 1 job\n"), \
         result.stderr
-    assert cicd.cicd("generate").returncode == 0
     workflows = cicd.path / ".github/workflows"
     assert sorted(p.name for p in workflows.iterdir()) == [
         "git-cicd-manual-publish-docs.yml", "git-cicd-merge.yml"]
@@ -187,6 +187,7 @@ def test_the_state_is_published_by_a_job_of_its_own(cicd):
     limits["publish-state"] = limits["publish-docs"]
     cicd.take(both)
     cicd.git("add", "-A")
+    assert cicd.cicd("generate").returncode == 0
     result = cicd.cicd("validate")
     assert (result.returncode, result.stdout) == (0, "config ok: 2 jobs\n"), \
         result.stderr

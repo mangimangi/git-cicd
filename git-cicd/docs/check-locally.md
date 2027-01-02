@@ -38,16 +38,28 @@ on what ran on this machine before. That is what makes it, with the pull request
 These jobs still run one after another here. To run a pull request's jobs side by side in CI, see
 [When a pull request is slow](what-a-run-costs.md#when-a-pull-request-is-slow).
 
-## A branch no job names
+## A branch the runner does not act for
 
-A pull request into a branch no job names gets no verdict from the runner. This checks it as if it went into a branch
-the jobs name:
+A job's `branches` say what it is for, here and on the runner.
+[`runner_branches`](../templates/config.schema#/properties/runner_branches) says when the runner acts, and a local check
+does not ask it. With this config the tests run here for a pull request into `plan/x`, where the runner never starts:
 
-```bash
-.vendored/pkg/git-cicd/git-cicd check --target plan/x --any-target --setup
+```json
+{
+  "runner_branches": ["main"],
+  "jobs": {
+    "test": {"on": ["open"], "branches": ["**"], "steps": ["ci/test.sh"]},
+    "contract": {"on": ["open"], "branches": ["main"], "steps": ["ci/contract.sh"]}
+  }
+}
 ```
 
-When no job runs, the last line says why and which option would run them.
+```bash
+.vendored/pkg/git-cicd/git-cicd check --target plan/x --setup
+```
+
+`contract` is for `main` only, so it is not needed, and its reason names its branches: it still has to run when the work
+goes to `main`. When no job runs, the last line says why, and how to run them anyway.
 
 ## A secret that is not set
 

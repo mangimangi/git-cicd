@@ -2,6 +2,22 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.37.0] - 2027-01-02
+
+### Removed
+- **`check --any-target`. A local check that passes it fails with this version until you make these edits**, in the update's pull request (gt-77bd):
+  1. Drop `--any-target` from the command of the local check: `git-cicd check --target plan/x --setup`.
+  2. Give the repository's own jobs the branches they are for, in `.vendored/configs/git-cicd.json`. For tests that is every branch: `"branches": ["**"]`. A job that is for `main` only keeps `"branches": ["main"]`, and a check against another branch leaves it out.
+  3. Where the runner should act for some targets only, say so at the top of the same file: `"runner_branches": ["main"]`. Without it the runner also starts for the branches of step 2.
+  4. Run `.vendored/pkg/git-cicd/git-cicd generate` and commit what it writes.
+
+### Added
+- `runner_branches`, an optional setting: the target branches the runner acts for, on `open` and `merge`. The Open and Merge workflows start for them only, and a run that starts all the same finds each job not needed, for that setting. A local `check` does not apply it. Without it nothing changes (gt-77bd)
+- `validate` says when the generated workflows do not match the config. Its exit status stays 0 for it; `verify` is the one that fails (gt-77bd)
+
+### Changed
+- The reason of a job left out by its branches names them, in the report and in `--result`: `target plan/x does not match branches (main)` (gt-77bd)
+
 ## [0.36.1] - 2027-01-01
 
 ### Changed

@@ -711,7 +711,8 @@ def validate_config(data, root, path=None):
     jobs.update(included)
     runner_jobs = data.get("runner_jobs", DEFAULT_RUNNER_JOBS)
     errors += runner_adapter()["check_jobs"](
-        {"jobs": jobs, "runner_jobs": runner_jobs})
+        {"jobs": jobs, "runner_jobs": runner_jobs,
+         "runner_branches": data.get("runner_branches")})
     if errors:
         raise ConfigError(errors)
     return {
@@ -721,6 +722,7 @@ def validate_config(data, root, path=None):
         "needs_nothing": data.get("needs_nothing", []),
         "max_parallel": data.get("max_parallel", DEFAULT_MAX_PARALLEL),
         "runner_jobs": runner_jobs,
+        "runner_branches": data.get("runner_branches"),
         "repository": data.get("repository"),
         "manual_role": data.get("manual_role", DEFAULT_MANUAL_ROLE),
         "runner": data.get("runner"),
@@ -997,7 +999,7 @@ class Run:
     trigger: str
     # open and merge
     target: str = None
-    any_target: bool = False    # a local check's --any-target
+    runner_branches: list = None   # None: every target
     files: list = None          # the changed files; None: not known
     diff_error: str = None      # and why
     config_paths: frozenset = frozenset()
@@ -1026,12 +1028,22 @@ def rule_other_trigger(run, job):
         return False, f"not {article} {run.trigger} job"
 
 
+def rule_not_the_runners_branch(run, job):
+    """**Not needed** when the config has `runner_branches` and none of them
+    matches the branch the change goes into. A local `check` does not ask
+    this: it is not the runner."""
+    if run.runner_branches and not matches_any(run.runner_branches,
+                                               run.target or ""):
+        return False, (f"target {run.target} does not match runner_branches "
+                       f"({', '.join(run.runner_branches)})")
+
+
 def rule_other_branch(run, job):
     """**Not needed** when none of its `branches` matches the branch the
-    change goes into. `check --any-target` leaves this rule out."""
-    if not run.any_target and not matches_any(job["branches"],
-                                            run.target or ""):
-        return False, f"target {run.target} does not match branches"
+    change goes into."""
+    if not matches_any(job["branches"], run.target or ""):
+        return False, (f"target {run.target} does not match branches "
+                       f"({', '.join(job['branches'])})")
 
 
 def rule_config_changed(run, job):
@@ -1155,6 +1167,7 @@ def rule_started(run, job):
 ON_CHANGE = ("open", "merge")
 RULES = (
     (ON_CHANGE, rule_other_trigger),
+    (ON_CHANGE, rule_not_the_runners_branch),
     (ON_CHANGE, rule_other_branch),
     (ON_CHANGE, rule_config_changed),
     (ON_CHANGE, rule_script_changed),
@@ -1189,13 +1202,11 @@ def decide_jobs(config, run):
 
 
 def decide(config, root, trigger, target, source, base, head, files=None,
-           diff_error=None, job=None, cron=None, any_target=False):
+           diff_error=None, job=None, cron=None):
     """Decide every declared job for the trigger, one decision each, with a
     reason. Return the decision record (what `decide --json` prints).
-    any_target (a local check's --any-target) leaves the jobs' branches
-    unapplied on open and merge and changes nothing else. RULES says what
-    decides a job. When the diff cannot be computed the record says why in
-    diff_error, which it otherwise lacks."""
+    RULES says what decides a job. When the diff cannot be computed the record
+    says why in diff_error, which it otherwise lacks."""
     check_trigger(trigger)
     if trigger == "manual":
         return decide_manual(config, target, source, base, head, job)
@@ -1206,7 +1217,8 @@ def decide(config, root, trigger, target, source, base, head, files=None,
 
     covering = [j["paths"] for j in config["jobs"].values()
                 if j["paths"] is not None]
-    run = Run(trigger, target=target, any_target=any_target, files=files,
+    run = Run(trigger, target=target,
+              runner_branches=config["runner_branches"], files=files,
               diff_error=diff_error, needs_nothing=config["needs_nothing"],
               config_paths={config_relpath(config, root), CONFIG_PATH})
     run.uncovered = [f for f in run.relevant()
@@ -1339,10 +1351,6 @@ NOTES = {
         "{option}: this verdict covers only the changes from "
         "{base}{to_head}, so it is not the runner's for target {target}",
         "`check` was given another `--base` or `--head` than the default."),
-    "any_target": Note(
-        "--any-target: branches were not applied, so this verdict is not the "
-        "runner's for target {target}",
-        "`check --any-target`."),
     "force": Note(
         "--force: branches and paths were not applied, so this verdict is "
         "not the one the runner would compute",
@@ -2493,19 +2501,18 @@ def increment_note(root, target, base, head, diff_error):
 
 
 def check(config, root, target=None, source=None, base=None, head=None,
-          job=None, force=False, setup=False, any_target=False,
-          result_path=None):
+          job=None, force=False, setup=False, result_path=None):
     """Decide, run the needed jobs one after another, report. Return the
     exit code (0 passed, 1 failed). result_path names a file the result is
     written to as JSON (check_result).
 
     job is None (every job) or a list of job names (exactly those are
     considered). With force, every considered job of the open trigger runs
-    whatever its branches and its paths say; with any_target only the
-    branches are not applied. The decision and the report say either on a
-    line of its own, after the one for a base or head that is not the default
-    (increment_note). A needed job that is the runner's ("local": false) is
-    not run. One with a declared secret that is not set runs without it when
+    whatever its branches and its paths say. The decision and the report say
+    so on a line of its own, after the one for a base or head that is not the
+    default (increment_note). The config's runner_branches is not applied:
+    this is not the runner. A needed job that is the runner's ("local":
+    false) is not run. One with a declared secret that is not set runs without it when
     the job says it can (secrets_optional_locally), else it is not run
     either. A job not run fails the verdict only when job names it."""
     selected = list(dict.fromkeys(job or []))
@@ -2526,9 +2533,9 @@ def check(config, root, target=None, source=None, base=None, head=None,
     head_sha = head_commit or head
 
     files, diff_error = changed_files(root, base_sha, head_sha)
-    decision = decide(config, root, "open", target, source, base_sha,
-                      head_sha, files=files, diff_error=diff_error,
-                      any_target=any_target)
+    decision = decide(dict(config, runner_branches=None), root, "open",
+                      target, source, base_sha, head_sha, files=files,
+                      diff_error=diff_error)
     picked = ", ".join(f"--job {n}" for n in selected)
     for d in decision["jobs"]:
         if selected and d["name"] not in selected:
@@ -2541,8 +2548,6 @@ def check(config, root, target=None, source=None, base=None, head=None,
     increment = increment_note(root, target, base, head, diff_error)
     if increment:
         notes.append(increment)
-    if any_target:
-        notes.append(note("any_target", target=target))
     if force:
         notes.append(note("force"))
     left_out, without = {}, {}
@@ -2638,8 +2643,7 @@ def check_result(passed, verdict, target, base, head, decision, rows):
 
 def nothing_run_reason(decision):
     """Why a local check ran no job, in plain words, naming the flag that
-    runs a job of the trigger left out by its branches (--any-target,
-    --force) or by its paths (--force)."""
+    runs a job of the trigger left out by its branches or its paths."""
     target = decision.get("target")
     considered = [d for d in decision["jobs"]
                   if not d["reason"].startswith(("not selected (",
@@ -2648,22 +2652,17 @@ def nothing_run_reason(decision):
         some = any(d["reason"].startswith("not selected (")
                    for d in decision["jobs"])
         return f"no {'selected ' if some else ''}job runs on open"
-    hint = " (run with --force to run them anyway)"
-    branch_reason = f"target {target} does not match branches"
-    if all(d["reason"] == branch_reason for d in considered):
-        return (f"no job is for target {target} (run with --any-target to "
-                "leave only branches unapplied, or with --force to run them "
-                "anyway)")
     reasons = []
     for d in considered:
-        if d["reason"] == branch_reason:
+        if d["reason"].startswith(f"target {target} does not match branches"):
             continue
         text = {"no changed file matches paths":
                 "no changed file matches a job's paths"}.get(d["reason"],
                                                             d["reason"])
         if text not in reasons:
             reasons.append(text)
-    return "; ".join(reasons) + hint
+    return ("; ".join(reasons or [f"no job is for target {target}"])
+            + " (run with --force to run them anyway)")
 
 
 # ── Start (a manual run, in this repository or another) ─────────────────────
@@ -3782,13 +3781,19 @@ def _workspace_fail(args, message):
 def cmd_validate(args, root):
     """Load the config and hold it against the tracked files. Only here: a
     run is never refused because a file was added (decide has a rule for a
-    file in both lists)."""
+    file in both lists). Stale workflows are said and refuse nothing, since
+    the config comes before what is generated from it."""
     config = load_config(root, args.config)
     files = tracked_files(root)
     errors = contradictions(config, files) + untracked_scripts(config, files)
     if errors:
         raise ConfigError(errors)
     print("config ok: " + counted(len(config["jobs"]), "job", "jobs"))
+    try:
+        if not verify_workflow(config, root)[0]:
+            print(_workflow_text(root, False))
+    except UsageError:
+        pass    # a copy outside the repository: its workflows name another
     return 0
 
 
@@ -4135,7 +4140,7 @@ def cmd_check(args, root):
     return check(config, root, target=args.target, source=args.source,
                  base=args.base, head=args.head, job=args.job,
                  force=args.force, setup=args.setup,
-                 any_target=args.any_target, result_path=args.result)
+                 result_path=args.result)
 
 
 # ── Reference documents ─────────────────────────────────────────────────────
@@ -4414,7 +4419,7 @@ def help_files():
                       "and workspace list")],
         "validate": [HELP_CONFIG, HELP_INCLUDES,
                      ("<tracked files>", "their names, as git ls-files lists "
-                      "them")],
+                      "them"), workflows],
         "decide": [HELP_CONFIG, HELP_INCLUDES,
                    (words["outputs"], "appended to when set: the decision as "
                     "step outputs")],
@@ -4541,7 +4546,8 @@ def build_parser():
 
     add("validate", cmd_validate, "load and validate the config, and refuse "
         "one where a tracked file matches both needs_nothing and a job's "
-        "paths, or where git does not track a job's setup or step")
+        "paths, or where git does not track a job's setup or step; says "
+        "when the generated workflows do not match it")
 
     p = add("decide", cmd_decide, "decide which jobs a change needs")
     add_change_args(p, required=False)
@@ -4661,17 +4667,10 @@ def build_parser():
     p.add_argument("--job", metavar="NAME", action="append",
                    help="consider only this job; give it more than once for "
                         "several (each is still bound by its branches and "
-                        "paths, unless --any-target or --force says "
-                        "otherwise). A job named here that is needed and "
-                        "not run, because it is the runner's (\"local\": "
-                        "false) or a declared secret is not set, fails the "
-                        "verdict")
-    p.add_argument("--any-target", action="store_true",
-                   help="do not apply the jobs' branches, and decide the "
-                        "rest as the runner does (trigger, paths, "
-                        "needs_nothing, what forces a job); the report says "
-                        "so. With --job: only those jobs, decided so. With "
-                        "--force: --force decides, it sets paths aside too")
+                        "paths, unless --force says otherwise). A job named "
+                        "here that is needed and not run, because it is the "
+                        "runner's (\"local\": false) or a declared secret is "
+                        "not set, fails the verdict")
     p.add_argument("--force", action="store_true",
                    help="run the jobs (with --job: those jobs) whatever "
                         "their branches and paths say; the report says "
