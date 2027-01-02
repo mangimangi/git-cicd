@@ -33,6 +33,13 @@
       ],
       "default": "single"
     },
+    "runner_branches": {
+      "description": "The target branches the runner acts for, on open and merge: the branch a change request goes into, or the one that was pushed. Without it, every one. It only narrows: a job runs for a target that its own branches match too. A job on cron or started by hand names its own branch, so it is not asked there, and neither is it by a local check, which is not the runner. Changing it means running generate.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/pattern", "minLength": 1},
+      "minItems": 1,
+      "examples": [["main", "release/*"]]
+    },
     "max_parallel": {
       "description": "On cron only: how many branches of one runner job run at once.",
       "type": "integer",
@@ -86,7 +93,7 @@
           "default": []
         },
         "branches": {
-          "description": "The target branches the job runs for. With cron in on, literal names only.",
+          "description": "The target branches the job is for, here and on the runner. With cron in on, literal names only. Where the runner should act for fewer, runner_branches says so.",
           "type": "array",
           "items": {"$ref": "#/$defs/pattern", "minLength": 1},
           "minItems": 1
