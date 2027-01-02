@@ -142,8 +142,8 @@ def test_git_docs_can_be_added(repo):
             "paths": ["tool/README.md", "tool/docs/**"]}}})
     repo.config(config)
     git(repo.path, "add", "-A")   # validate asks git for a job's setup
-    assert repo.ok("validate").stdout.strip() == "config ok: 8 jobs"
     repo.ok("generate")
+    assert repo.ok("validate").stdout.strip() == "config ok: 8 jobs"
     repo.commit("add git-docs")
     repo.ok("verify")
     assert "Publish Docs / git-docs:publish-docs" in repo.workflows()

@@ -128,7 +128,7 @@ def test_without_force_branches_and_paths_bind(project):
     result = check(project, "--target", "plan/x", "--base", "main")
     assert result.returncode == 0
     assert logged(project) == []
-    assert "first: not needed (target plan/x does not match branches)" \
+    assert "first: not needed (target plan/x does not match branches (main))" \
         in result.stdout
     assert FORCE_NOTE not in result.stdout
     result = check(project)
@@ -182,12 +182,11 @@ def test_job_without_force_is_bound_by_branches(project):
                    "--base", "main")
     assert result.returncode == 0
     assert logged(project) == []
-    assert "docs: not needed (target dev does not match branches)" \
+    assert "docs: not needed (target dev does not match branches (main))" \
         in result.stdout
     assert result.stdout.strip().splitlines()[-1] == (
         "PASSED - nothing was run: no job is for target dev (run with "
-        "--any-target to leave only branches unapplied, or with --force to "
-        "run them anyway)")
+        "--force to run them anyway)")
 
 
 def test_job_with_force_runs_whatever_its_branches(project):
@@ -202,8 +201,7 @@ def test_nothing_run_because_of_branches_names_the_flag(project):
     assert result.returncode == 0
     assert result.stdout.strip().splitlines()[-1] == (
         "PASSED - nothing was run: no job is for target plan/x (run with "
-        "--any-target to leave only branches unapplied, or with --force to "
-        "run them anyway)")
+        "--force to run them anyway)")
 
 
 def test_nothing_run_because_of_paths_says_so(project):
@@ -272,7 +270,7 @@ def test_mixed_reasons_name_the_paths_reason(project):
     project.commit("notes")
     result = check(project, "--base", "feature", "--job", "first",
                    "--job", "docs")
-    assert "first: not needed (target main does not match branches)" \
+    assert "first: not needed (target main does not match branches (plan/*))" \
         in result.stdout
     assert result.stdout.strip().splitlines()[-1] == (
         "PASSED - nothing was run: only needs_nothing files changed (run "
@@ -395,77 +393,57 @@ def test_works_without_github_env(project):
     assert not list(project.path.glob("*summary*"))
 
 
-ANY_TARGET_NOTE = ("--any-target: branches were not applied, so this verdict "
-                   "is not the runner's for target plan/x")
 PLAN = ["--target", "plan/x", "--base", "main"]
 
 
-def test_any_target_leaves_only_branches_unapplied(project):
-    """gcd-1396: jobs limited to main run for a plan target with the switch
-    when their paths match, and not without it; the trigger and paths
-    bind."""
-    result = check(project, *PLAN)
-    assert logged(project) == []
-    assert ANY_TARGET_NOTE not in result.stdout
-
-    result = check(project, "--any-target", *PLAN)
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert logged(project) == ["first a.sh", "first b.sh", "second b.sh"]
-    assert "docs: not needed (no changed file matches paths)" in result.stdout
-    assert "release: not needed (not an open job)" in result.stdout
-    # on a line of its own, in the decision and in the report
-    assert result.stdout.splitlines().count(f"  {ANY_TARGET_NOTE}") == 2
-    assert f"  {ANY_TARGET_NOTE}" in report_lines(result)
-
-
-def test_any_target_applies_paths_and_force_does_not(project):
-    result = check(project, "--any-target", "--job", "docs", *PLAN)
-    assert logged(project) == []
-    assert result.stdout.splitlines()[-1] == (
-        "PASSED - nothing was run: no changed file matches a job's paths "
-        "(run with --force to run them anyway)")
-    check(project, "--force", "--job", "docs", *PLAN)
-    assert logged(project) == ["docs a.sh"]
-
-
-def test_any_target_with_force_and_job(project):
-    """--force decides beside --any-target; --job narrows either."""
-    result = check(project, "--any-target", "--force", "--job", "docs", *PLAN)
-    assert logged(project) == ["docs a.sh"]
-    assert ANY_TARGET_NOTE in result.stdout
-    assert FORCE_NOTE in result.stdout
-    project.log.unlink()
-    check(project, "--any-target", "--job", "second", *PLAN)
-    assert logged(project) == ["second b.sh"]
-
-
-def test_any_target_applies_needs_nothing(project):
-    project.git("checkout", "-q", "-b", "notes", "main")
-    project.write("notes.md", "x\n")
-    project.commit("only needs_nothing")
-    result = check(project, "--any-target", *PLAN)
-    assert logged(project) == []
-    assert "first: not needed (only needs_nothing files changed)" \
-        in result.stdout
-
-
-def test_any_target_a_changed_job_script_forces_only_its_job(project):
-    """ci/** is covered by needs_nothing, so only the forcing rule can make
-    a job needed: ci/setup.sh is the setup of `first` alone."""
-    config = json.loads((project.path / git_cicd.CONFIG_PATH).read_text())
-    config["needs_nothing"].append("ci/**")
+@pytest.fixture
+def scoped(project):
+    """A job for every branch, one for main, and a runner that acts for main
+    only."""
+    cfg = json.loads((project.path / git_cicd.CONFIG_PATH).read_text())
+    cfg["jobs"]["first"]["branches"] = ["**"]
+    cfg["runner_branches"] = ["main"]
     project.git("checkout", "-q", "main")
-    project.config(config)
-    project.commit("cover ci")
-    project.git("checkout", "-q", "-b", "script")
-    project.script("ci/setup.sh", LOG + "true\n")
-    project.commit("setup changed")
-    result = check(project, "--any-target", *PLAN)
+    project.config(cfg)
+    assert project.run("generate").returncode == 0
+    project.commit("the runner acts for main")
+    project.git("branch", "plan/x")
+    project.git("checkout", "-q", "-b", "unit")
+    project.write("src/app.py", "z\n")
+    project.commit("unit change")
+    return project
+
+
+def test_a_job_for_every_branch_runs_locally_for_a_plans_branch(scoped,
+                                                                 tmp_path):
+    """runner_branches is the runner's: it leaves no job out here and no note
+    says a word of it. A job for main is left out by its own branches, which
+    the reason names, in the decision, the row and the result."""
+    path = tmp_path / "result.json"
+    result = check(scoped, "--result", str(path), "--target", "plan/x")
     assert result.returncode == 0, result.stdout + result.stderr
-    assert logged(project) == ["first a.sh", "first b.sh"]
-    assert "first: needed (its script changed: ci/setup.sh)" in result.stdout
-    assert "second: not needed (only needs_nothing files changed)" \
-        in result.stdout
+    assert logged(scoped) == ["first a.sh", "first b.sh"]
+    why = "target plan/x does not match branches (main)"
+    assert f"  second: not needed ({why})" in result.stdout
+    row = next(x for x in report_lines(result) if x.startswith("  Second / "))
+    assert row.endswith(f"not needed ({why})")
+    written = json.loads(path.read_text())
+    assert {j["name"]: j["reason"] for j in written["jobs"]}["second"] == why
+    assert written["notes"] == [] == notes_of(result.stdout)
+    assert "runner_branches" not in result.stdout
+
+
+def test_both_jobs_run_locally_for_main(scoped):
+    result = check(scoped)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert logged(scoped) == ["first a.sh", "first b.sh", "second b.sh"]
+
+
+def test_any_target_is_an_unknown_option(project):
+    result = check(project, "--any-target")
+    assert result.returncode == 2
+    assert "unrecognized arguments: --any-target" in result.stderr
+    assert logged(project) == []
 
 
 SECRETS_ECHO = ('echo "$GITHUB_TOKEN/${CICD_WRITE_TOKEN-unset}/'
@@ -527,15 +505,13 @@ def test_no_note_when_the_commit_given_is_the_default_base(project):
 
 
 @pytest.mark.parametrize("flags", [
-    ["--base"], ["--any-target"], ["--force"],
-    ["--base", "--any-target"], ["--base", "--force"],
-    ["--any-target", "--force"], ["--base", "--any-target", "--force"]])
+    ["--base"], ["--force"], ["--base", "--force"]])
 @pytest.mark.parametrize("backwards", [False, True])
 def test_the_notes_compose_in_a_fixed_order(project, increment, flags,
                                             backwards):
     project.git("branch", "plan/x", "main")
     notes = {"--base": base_note(project, increment, "plan/x"),
-             "--any-target": ANY_TARGET_NOTE, "--force": FORCE_NOTE}
+             "--force": FORCE_NOTE}
     args = [["--base", increment] if f == "--base" else [f] for f in flags]
     if backwards:
         args.reverse()
@@ -699,9 +675,7 @@ def report_lines(result):
 
 
 @pytest.mark.parametrize("env", [{}, {"CICD_READ_TOKEN": ""}])
-@pytest.mark.parametrize("flags", [
-    [], ["--any-target", "--target", "plan/x", "--base", "main"],
-    ["--force"]])
+@pytest.mark.parametrize("flags", [[], ["--force"]])
 def test_a_needed_job_without_its_secret_is_not_run_locally(
         project, tmp_path, flags, env):
     """gcd-1396: with a declared secret unset or empty the job is not run,
@@ -731,8 +705,7 @@ def test_a_needed_job_without_its_secret_is_not_run_locally(
 
 def test_a_needed_job_with_its_secrets_set_runs_locally(project):
     declare(project, second=["CICD_READ_TOKEN", "CICD_WRITE_TOKEN"])
-    for flags in ([], ["--any-target", "--target", "plan/x", "--base",
-                       "main"]):
+    for flags in ([], ["--force", *PLAN]):
         project.log.unlink(missing_ok=True)
         result = check(project, *flags, **ALL_SECRETS)
         assert result.returncode == 0, result.stdout + result.stderr
@@ -829,7 +802,7 @@ def test_a_failure_without_an_optional_secret_names_it(project):
 
 
 @pytest.mark.parametrize("blocking", [True, False])
-@pytest.mark.parametrize("flags", [[], ["--force"], ["--any-target"]])
+@pytest.mark.parametrize("flags", [[], ["--force"]])
 def test_a_named_job_not_run_for_a_secret_fails_the_verdict(
         project, flags, blocking):
     """gcd-711a: asked for by name and left out is no pass, whatever else
@@ -849,8 +822,7 @@ def test_a_named_job_not_run_for_a_secret_fails_the_verdict(
 
 def test_an_unnamed_job_not_run_for_a_secret_does_not_fail(project):
     declare(project, second=["CICD_READ_TOKEN"])
-    result = check(project, "--any-target", "--target", "plan/x", "--base",
-                   "main")
+    result = check(project)
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.splitlines()[-1] == (
         "PASSED - 3 of 4 jobs needed, 2 passed, 1 not run locally")
@@ -871,9 +843,7 @@ def declare_runners(project, *names, **fields):
     {}, {"secrets": ["CICD_READ_TOKEN"]},
     {"secrets": ["CICD_READ_TOKEN"],
      "secrets_optional_locally": ["CICD_READ_TOKEN"]}])
-@pytest.mark.parametrize("flags", [
-    [], ["--force"], ["--any-target", "--target", "plan/x", "--base",
-                      "main"]])
+@pytest.mark.parametrize("flags", [[], ["--force", *PLAN]])
 def test_a_job_of_the_runner_is_never_run_locally(
         project, tmp_path, flags, fields, env):
     """gcd-1247: whatever the options and the secrets; the reason is that

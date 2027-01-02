@@ -34,8 +34,9 @@ On git-cicd's own runs, by adding up the billed minutes of every runner job:
   since no further machine has to start.
 - **The queue is cheap.** Merge and manual runs on one branch wait for each other, in a billed step. On a branch that
   takes one merge at a time the wait is one or two seconds.
-- **A run that need not start is the cheapest.** The Open and Merge workflows start only for branches a job names, so
-  name the branches you mean rather than `**`.
+- **A run that need not start is the cheapest.** The Open and Merge workflows start only for
+  [the branches the config names](workflows.md#branch-filters). Give a job the branches it is for, and name the ones worth
+  the minutes in `runner_branches`; the others are [checked locally](check-locally.md#a-branch-the-runner-does-not-act-for).
 
 ## Which to choose
 

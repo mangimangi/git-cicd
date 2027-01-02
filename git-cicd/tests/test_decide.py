@@ -77,7 +77,7 @@ def test_target_not_matching_branches(repo):
     _, jobs = decide(repo, base, target="plan/x")
     assert jobs["test"]["needed"] is True
     assert jobs["lint"]["needed"] is False
-    assert jobs["lint"]["reason"] == "target plan/x does not match branches"
+    assert jobs["lint"]["reason"] == "target plan/x does not match branches (main)"
 
 
 def test_target_matches_no_job(repo):
@@ -93,7 +93,35 @@ def test_target_matches_no_job(repo):
     _, jobs = decide(repo, base, target="plan/x")
     for name in ("a", "b"):
         assert jobs[name]["needed"] is False
-        assert "does not match branches" in jobs[name]["reason"]
+    assert jobs["a"]["reason"] == "target plan/x does not match branches (main)"
+    assert jobs["b"]["reason"] == (
+        "target plan/x does not match branches (release/*)")
+
+
+@pytest.mark.parametrize("branches, target, acts", [
+    (["main"], "main", True), (["main"], "plan/x", False),
+    (["main", "plan/*"], "plan/x", True), (["plan/*"], "plan/x/y", False),
+    (["**"], "plan/x", True)])
+def test_the_runner_acts_for_runner_branches_only(repo, branches, target,
+                                                  acts):
+    """For another target every job of the trigger is left out, for the
+    setting; for one of them the jobs' own branches still bind."""
+    base = setup_repo(repo, runner_branches=branches)
+    repo.write("src/app.py", "x = 2\n")
+    repo.commit("change")
+    _, jobs = decide(repo, base, target=target)
+    _, merged = decide(repo, base, target=target, trigger="merge")
+    if acts:
+        assert jobs["test"]["needed"] is True
+        for job in (jobs["lint"], merged["release"]):
+            assert job["needed"] is (target == "main")
+            assert target == "main" or job["reason"] == (
+                f"target {target} does not match branches (main)")
+        return
+    for job in (jobs["test"], jobs["lint"], merged["release"]):
+        assert (job["needed"], job["reason"]) == (
+            False, f"target {target} does not match runner_branches "
+                   f"({', '.join(branches)})")
 
 
 def test_config_changed_forces_all(repo):
@@ -513,7 +541,7 @@ def test_merge_branches_bind(repo):
     repo.commit("docs")
     _, jobs = decide_merge(repo, before, branch="plan/x")
     assert jobs["release"]["needed"] is False
-    assert jobs["release"]["reason"] == "target plan/x does not match branches"
+    assert jobs["release"]["reason"] == "target plan/x does not match branches (main)"
     assert jobs["docs"]["needed"] is True
 
 
@@ -1296,7 +1324,7 @@ def test_included_open_job_not_needed_for_other_paths(repo):
     assert jobs["shared"]["needed"] is False
     assert jobs["shared"]["reason"] == "no changed file matches paths"
     _, jobs = decide(repo, base, target="plan/x")
-    assert jobs["shared"]["reason"] == "target plan/x does not match branches"
+    assert jobs["shared"]["reason"] == "target plan/x does not match branches (main)"
 
 
 def test_included_file_changed_forces_only_its_jobs(repo):

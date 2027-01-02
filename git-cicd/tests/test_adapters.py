@@ -536,7 +536,8 @@ def stand_in(repo, tmp_path_factory):
 def test_a_stand_in_carries_a_run(stand_in, tmp_path_factory):
     cicd, repo = stand_in.cicd, stand_in.repo
     out = tmp_path_factory.mktemp("run")
-    assert cicd("validate") == "config ok: 2 jobs\n"
+    stale = "workflows do not match config: run tools/cicd/git-cicd generate\n"
+    assert cicd("validate") == "config ok: 2 jobs\n" + stale
     assert cicd("generate") == (
         "wrote ci/pipeline\nnote: one pipeline\n"
         "removed ci/pipeline.old (old; commit the removal)\n")
@@ -618,7 +619,8 @@ def test_validate_follows_the_runners_limits_both_ways(stand_in, repo,
             ({"inputs": {"a": {"default": "${{ x }}"}}},
              "job test: input a: the default contains ${{")):
         repo.config(config(**fields))
-        assert stand_in.cicd("validate") == "config ok: 1 job\n", fields
+        assert stand_in.cicd("validate").startswith("config ok: 1 job\n"), \
+            fields
         assert actions().startswith(said), fields
     repo.config(config(steps=3))
     assert actions() == ""

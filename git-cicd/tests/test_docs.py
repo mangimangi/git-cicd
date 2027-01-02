@@ -78,10 +78,12 @@ ALL = [CONFIG, "ci/a.sh", "shared.json", "stray", "src/a"]
 # later rules would decide it too: (rule, trigger, job, what decide is given,
 # the decision).
 CASES = [
-    ("other_trigger", "merge", "a", {"target": "x", "files": ALL},
+    ("other_trigger", "merge", "a", {"target": "y", "files": ALL},
      (False, "not a merge job")),
+    ("not_the_runners_branch", "open", "a", {"target": "y", "files": ALL},
+     (False, "target y does not match runner_branches (main, x)")),
     ("other_branch", "open", "a", {"target": "x", "files": ALL},
-     (False, "target x does not match branches")),
+     (False, "target x does not match branches (main)")),
     ("config_changed", "open", "a", {"files": ALL},
      (True, "the config changed")),
     ("script_changed", "open", "a", {"files": ALL[1:]},
@@ -128,6 +130,7 @@ def decided(repo, monkeypatch):
         "on": ["open"], "branches": ["main"], "paths": ["src/**"],
         "steps": ["ci/a.sh"]}}}))
     repo.config({
+        "runner_branches": ["main", "x"],
         "include": [{"path": "shared.json", "jobs": {"a": {}}}],
         "needs_nothing": ["**/*.md"],
         "jobs": {

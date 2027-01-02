@@ -127,8 +127,8 @@ def without(key):
     ({}, "jobs is missing"),
     ({"jobs": []}, "jobs: expected object, got []"),
     ({"jobs": {}, "_comment": "x"}, "unknown field _comment (allowed: jobs, "
-     "include, needs_nothing, runner_jobs, max_parallel, repository, "
-     "manual_role, runner, host)"),
+     "include, needs_nothing, runner_jobs, runner_branches, max_parallel, "
+     "repository, manual_role, runner, host)"),
     ({"jobs": {"my job": job()}}, "jobs: a key: expected text that matches "
      '^[A-Za-z0-9_-]+$ (A job\'s name), got "my job"'),
     ({"jobs": {"test\n": job()}}, "jobs: a key: expected text that matches "
@@ -168,6 +168,7 @@ def without(key):
         ("max_parallel", 1.5, ": expected integer, got 1.5"),
         ("max_parallel", True, ": expected integer, got true"),
         ("needs_nothing", "docs/**", ': expected array, got "docs/**"'),
+        ("runner_branches", [], ": expected at least 1 item, got []"),
         ("needs_nothing", [""],
          '[0]: expected at least 1 character, got ""'),
         ("runner", "a\n", ": expected text that matches ^[A-Za-z0-9._-]+$ "
