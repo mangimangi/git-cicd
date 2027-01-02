@@ -70,3 +70,31 @@ def test_a_kind_the_shared_part_wrote(repo, tmp_path, records):
     common.write_state(repo / "handed", {}, repo / "templates", things=records)
     pages = built(repo, "cp", "-R", "handed/.")
     assert f">{len(records)} records</p>" in pages["things.records.html"]
+
+
+@pytest.mark.parametrize("workspace", [False, True])
+def test_git_cicd(repo, workspace):
+    write(repo, "ci/own.sh", "")
+    (repo / "ci/own.sh").chmod(0o755)
+    write(repo, "jobs.json", {"source": "tool", "jobs": {"taken": {
+        "on": ["open"], "branches": ["**"], "steps": ["ci/own.sh"]}}})
+    write(repo, ".vendored/configs/git-cicd.json", {
+        "runner_branches": ["main"], "jobs": {"own": {
+            "on": ["cron"], "cron": "0 4 * * *", "branches": ["main"],
+            "steps": ["ci/own.sh"]}},
+        "include": [{"path": "jobs.json", "jobs": {"taken": {}}}]})
+    if workspace:    # a statement for each form of a value
+        write(repo, "git-cicd.workspace.json", {
+            "format": 1, "repositories": {}, "policy": [
+                {"fact": fact, "why": "W.", **held} for fact, held in (
+                    ("repository.visibility", {"is": "public"}),
+                    ("access.write", {"is": ["user:x"], "exactly": True}),
+                    ("branch.required_approvals",
+                     {"pattern": "main", "is": 1}),
+                    ("tag.protected", {"pattern": "v*", "move": False}),
+                    ("secret.present", {"name": "A", "is": True}))]})
+    pages = built(repo, *program("git-cicd/git-cicd"), "state")
+    assert ">2 records</p>" in pages["jobs.records.html"]
+    assert ("policy.records.html" in pages) is workspace
+    if workspace:
+        assert ">5 records</p>" in pages["policy.records.html"]

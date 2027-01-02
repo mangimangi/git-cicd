@@ -27,6 +27,8 @@ Subcommands:
   docs, jobs-doc, requires-doc
              write reference documents as Markdown: what this tool does, the
              jobs of a jobs file, and what a tool requires of its host
+  state      write this repository's settings, jobs and policy, for the site
+             of `git-docs build-state`
 """
 
 import argparse
@@ -4274,6 +4276,71 @@ def cmd_docs(args, root):
     return 0
 
 
+def job_record(config, job):
+    """A job as the kind `jobs` has it (templates/jobs.schema), with what else
+    of the config decides whether a change needs it. What the job does not
+    have is left out."""
+    on_change = {"open", "merge"} & set(job["on"])
+    record = {
+        **{key: job[key] for key in (
+            "name", "title", "source", "included_from", "on", "cron",
+            "branches")},
+        "runner_branches": config["runner_branches"] if on_change else None,
+        "paths": job["paths"],
+        "needs_nothing": config["needs_nothing"]
+        if on_change and job["paths"] is None else None,
+        "scripts": sorted(job_scripts(job)),
+        **{key: job[key] for key in (
+            "secrets", "manual", "blocking", "local")}}
+    return {key: value for key, value in record.items() if value is not None}
+
+
+def policy_records(root):
+    """The statements of the workspace file and of the requirement files among
+    this checkout's tracked files, as the kind `policy` has them
+    (templates/policy.schema). Another repository's files would have to be
+    fetched. A statement has no name, so its id is its file and its place
+    there, as an error of the file gives it."""
+    policy = load_policy(os.path.join(root, WORKSPACE_FILE))
+    found = [(WORKSPACE_FILE, "policy", {}, policy.statements)]
+    for path in tracked_files(root):
+        if matches_any(policy.requirements, path):
+            required = load_requirements(_read(os.path.join(root, path)), path)
+            found.append((path, "requires", {"tool": required.tool},
+                          required.statements))
+    records = []
+    for path, key, tool, statements in found:
+        for i, held in enumerate(statements):
+            record = {"id": f"{path}: {key}[{i}]", "file": path, **tool,
+                      "fact": held.fact, "scope": held.scope,
+                      "expected": held.expected, "why": held.why,
+                      "repositories": held.repositories}
+            if FACTS[held.fact].value in AT_LEAST_FORMS:
+                record["exactly"] = held.exactly
+            records.append({name: value for name, value in record.items()
+                            if value is not None})
+    return records
+
+
+def cmd_state(args, root):
+    """Hand over the config, the jobs it resolves to and, in a workspace, what
+    is asked of the hosts; whether a host meets it is `workspace check`'s."""
+    config = load_config(root)
+    kinds = {"jobs": [job_record(config, job)
+                      for job in config["jobs"].values()]}
+    try:
+        if os.path.lexists(os.path.join(root, WORKSPACE_FILE)):
+            kinds["policy"] = policy_records(root)
+        common.write_state(args.directory, common.read_config(config["path"]),
+                           common.own_templates(__file__), **kinds)
+    except FormatError as e:
+        raise UsageError(str(e)) from None
+    except OSError as e:
+        raise UsageError("cannot write the state: "
+                         f"{e.filename}: {e.strerror}") from None
+    return 0
+
+
 def _job_input(name, declared):
     """One input of a job, in words."""
     words = [md_text(declared["description"])] \
@@ -4479,6 +4546,14 @@ def help_files():
         "requires-doc": [("FILE", f"the requirements file, as a tool ships it "
                           f"({REQUIREMENTS_FILE}); nothing else is read"),
                          HELP_DIRECTORY],
+        "state": [
+            (CONFIG_PATH, "the config, read and validated as a whole"),
+            HELP_INCLUDES,
+            (WORKSPACE_FILE, "read when it is there, with the requirement "
+             "files it names among the tracked files of this checkout"),
+            ("DIRECTORY", "written: config.json and config.schema, the files "
+             "of the kind jobs and, with a workspace file, of policy; made "
+             "when it is not there, and a file of the same name is replaced")],
     }
 
 
@@ -4533,6 +4608,10 @@ HELP_EXIT = {
     "requires-doc": [(0, "the document was written"),
                      (2, "it cannot be written, the file is no requirements "
                       f"file, the command line is wrong, or {NO_RUNNER}")],
+    "state": [(0, "the files were written"),
+              (2, "they cannot be written, the config or the workspace file "
+               "with its requirement files is invalid, the command line is "
+               f"wrong, or {NO_RUNNER}")],
 }
 
 
@@ -4747,6 +4826,17 @@ def build_parser():
         p = add_docs(name, func, help_text, description)
         p.add_argument("file", metavar="FILE")
         p.add_argument("directory", metavar="DIRECTORY")
+    p = sub.add_parser(
+        "state", help="write this repository's settings, jobs and policy",
+        description="Write how this repository uses git-cicd, as `git-docs "
+        "build-state` takes it from a tool's command: the config with its "
+        "schema, the jobs with each include line's limit applied and, where "
+        f"{WORKSPACE_FILE} is, the statements about the hosts. Reads files of "
+        "the repository only.",
+        epilog=help_epilog("state", help_files(), HELP_EXIT),
+        formatter_class=HelpFormatter)
+    p.set_defaults(func=cmd_state)
+    p.add_argument("directory", metavar="DIRECTORY")
     return parser
 
 

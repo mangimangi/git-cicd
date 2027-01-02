@@ -1,0 +1,6 @@
+{
+  "id": "id",
+  "title": "fact",
+  "columns": ["fact", "scope", "expected", "why", "file"],
+  "filters": ["fact", "file"]
+}

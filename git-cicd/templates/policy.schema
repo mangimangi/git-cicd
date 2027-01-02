@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "The record of a policy statement",
+  "description": "One thing that must be true of a repository where it is hosted, as `git-cicd state` hands it over from the workspace file and from the requirement files in the same checkout. The requirement files of the other repositories are not in it, and neither is whether a host meets a statement: `git-cicd workspace check` reads both.",
+  "type": "object",
+  "required": ["id", "file", "fact", "expected", "why"],
+  "additionalProperties": false,
+  "properties": {
+    "id": {"type": "string", "description": "The file and the statement's place in it, counted from 0."},
+    "file": {"type": "string", "description": "The file that states it: git-cicd.workspace.json for the owner's own statements, else a tool's requirement file."},
+    "tool": {"type": "string", "description": "The tool that requires it. Without it, the owner does."},
+    "fact": {"type": "string", "description": "What it is about."},
+    "scope": {"type": "string", "description": "The branches or tags it is about, as a pattern, or the name of the secret. Without it, the repository."},
+    "expected": {"type": ["boolean", "integer", "string", "array", "object"], "description": "What must be true of it."},
+    "exactly": {"type": "boolean", "description": "Whether nothing beside the values listed may be there."},
+    "why": {"type": "string", "description": "The reason, as the file gives it."},
+    "repositories": {"type": "array", "items": {"type": "string"}, "description": "The repositories of the workspace it is limited to. Without it, all of them for an owner's statement, and those that have the tool for a tool's."}
+  }
+}

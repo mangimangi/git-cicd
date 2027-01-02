@@ -384,8 +384,12 @@ def test_semver_files_list_every_template():
     files = component["files"]
     for adapters in ("git-cicd/runners", "git-cicd/facts", "shared/hosts"):
         assert f"{adapters}/**" in files
-    for rel in ("git-cicd", "install.json", "templates/config.json",
-                "templates/config.schema"):
+    shipped_files = [entry["from"] for entry in json.loads(
+        (REPO_ROOT / "git-cicd/install.json").read_text())["files"]]
+    for rel in ("install.json", "templates/config.json", *(
+            rel for rel in shipped_files
+            if (REPO_ROOT / "git-cicd" / rel).is_file()
+            and not rel.startswith("../"))):
         assert f"git-cicd/{rel}" in files
     for key in ("version_file", "files", "changelog"):
         assert key not in config, key

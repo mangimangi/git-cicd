@@ -26,6 +26,8 @@
       "version_file": "git-cicd/VERSION",
       "schemas": [
         "git-cicd/templates/config.schema",
+        "git-cicd/templates/jobs.schema",
+        "git-cicd/templates/policy.schema",
         "git-cicd/templates/workspace.schema",
         "git-cicd/templates/requires.schema"
       ],

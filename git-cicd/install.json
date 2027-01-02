@@ -30,6 +30,22 @@
       "to": ".vendored/pkg/git-cicd/templates/config.schema"
     },
     {
+      "from": "templates/jobs.schema",
+      "to": ".vendored/pkg/git-cicd/templates/jobs.schema"
+    },
+    {
+      "from": "templates/jobs.view.json",
+      "to": ".vendored/pkg/git-cicd/templates/jobs.view.json"
+    },
+    {
+      "from": "templates/policy.schema",
+      "to": ".vendored/pkg/git-cicd/templates/policy.schema"
+    },
+    {
+      "from": "templates/policy.view.json",
+      "to": ".vendored/pkg/git-cicd/templates/policy.view.json"
+    },
+    {
       "from": "templates/jobs.json",
       "to": ".vendored/pkg/git-cicd/jobs.json"
     },
