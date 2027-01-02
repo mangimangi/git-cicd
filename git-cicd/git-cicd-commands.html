@@ -68,6 +68,7 @@ positional arguments:
     docs          write git-cicd's reference
     jobs-doc      write a document of the jobs in a jobs file
     requires-doc  write a document of what a tool requires of its host
+    state         write this repository's settings, jobs and policy
 
 options:
   -h, --help      show this help message and exit
@@ -710,9 +711,43 @@ EXIT STATUS
      line is wrong, or the runner adapter is missing, broken or not the only
      one
 </code></pre>
+<h2 id="git-cicd-state">git-cicd state</h2>
+<pre><code class="language-text">usage: git-cicd state [-h] DIRECTORY
+
+Write how this repository uses git-cicd, as `git-docs build-state` takes it
+from a tool's command: the config with its schema, the jobs with each include
+line's limit applied and, where git-cicd.workspace.json is, the statements
+about the hosts. Reads files of the repository only.
+
+positional arguments:
+  DIRECTORY
+
+options:
+  -h, --help  show this help message and exit
+
+FILES
+  .vendored/configs/git-cicd.json
+      the config, read and validated as a whole
+  &lt;include path&gt;
+      each file an include line of the config names, read from the working
+      tree
+  git-cicd.workspace.json
+      read when it is there, with the requirement files it names among the
+      tracked files of this checkout
+  DIRECTORY
+      written: config.json and config.schema, the files of the kind jobs
+      and, with a workspace file, of policy; made when it is not there, and
+      a file of the same name is replaced
+
+EXIT STATUS
+  0  the files were written
+  2  they cannot be written, the config or the workspace file with its
+     requirement files is invalid, the command line is wrong, or the runner
+     adapter is missing, broken or not the only one
+</code></pre>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span>git-cicd 0.38.0</span></footer>
+<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span><a href="../state/">Repository state</a></span><span>git-cicd 0.39.0</span></footer>
 </div>
 </body>
 </html>

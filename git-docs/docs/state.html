@@ -128,6 +128,17 @@ last argument. It may write there:</p>
   on the site, the value is plain text.</p>
 <p><strong>Values are shown as they are, and git-docs looks for no secret in them.</strong> A command must not write one: it leaves the
 value out, or puts a word in its place.</p>
+<h2 id="the-command-of-a-package-of-this-repository">The command of a package of this repository</h2>
+<p>git-cicd, git-vendored, git-semver and git-docs each have the command <code>state &lt;directory&gt;</code>, and none writes the files
+itself: <code>write_state</code> in <span>shared/common.py</span> does, from the config, the directory with the
+package's schemas and views, and a list of records for each kind. A new kind takes three things:</p>
+<ol>
+<li><code>templates/&lt;kind&gt;.schema</code> and <code>templates/&lt;kind&gt;.view.json</code> in the package, which its <code>install.json</code> installs beside
+   <code>config.schema</code>;</li>
+<li>a function that makes the records, as a list of objects, from what the tool has already read;</li>
+<li>its name in the call: <code>common.write_state(directory, config, templates, &lt;kind&gt;=records)</code>.</li>
+</ol>
+<p>The command reads files of the repository only, without a token or the network.</p>
 <h2 id="what-the-settings-page-shows">What the settings page shows</h2>
 <p>A row for each setting: its value, its description, and where the value is from.</p>
 <table>
@@ -174,7 +185,7 @@ and marks each such setting. A key the schema does not describe is wrong unless 
 </ul>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span><a href="../../license.html">MIT License</a></span><span>git-docs 0.16.0</span></footer>
+<footer><span>Built by git-docs build</span><span><a href="../../license.html">MIT License</a></span><span><a href="../../state/">Repository state</a></span><span>git-docs 0.17.0</span></footer>
 </div>
 </body>
 </html>

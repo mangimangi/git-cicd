@@ -22,13 +22,14 @@
 <p class="crumb"><a href="../index.html">git-tools</a> / package</p>
 <h1>git-vendored</h1>
 <p class="sum">Installs, updates, removes and protects the vendored tools under .vendored/.</p>
-<div class="facts"><span class="pill solid" title="version">v0.25.3</span><span class="pill quiet" title="count">2 schemas</span><span class="pill quiet" title="count">4 references</span><span class="pill quiet" title="count">12 guides</span></div>
+<div class="facts"><span class="pill solid" title="version">v0.26.0</span><span class="pill quiet" title="count">3 schemas</span><span class="pill quiet" title="count">4 references</span><span class="pill quiet" title="count">12 guides</span></div>
 </div>
 <div class="cols">
 <aside class="toc" aria-label="On this page">
 <ol>
 <li><a href="#git-vendored-json">git-vendored.json <span>1</span></a></li>
 <li><a href="#install-json">install.json <span>14</span></a></li>
+<li><a href="#the-record-of-a-vendor">The record of a vendor <span>7</span></a></li>
 <li><a href="#reference">Reference <span>4</span></a></li>
 <li><a href="#guides">Guides <span>12</span></a></li>
 </ol>
@@ -146,6 +147,30 @@
 <p>For example <code>{workflows}{vendor}-*.yml</code>.</p>
 <p>Type: string.</p>
 </section>
+<section class="file" id="the-record-of-a-vendor">
+<header><h2>The record of a vendor</h2><span class="path">git-vendored/templates/vendors.schema</span></header>
+<p>A tool that git-vendored has installed in the repository, as `.vendored/install state` hands it over from .vendored/manifests/.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="the-record-of-a-vendor.name"><td><code class="name">name</code></td><td>string</td><td>required</td><td><p>The name it is registered under.</p>
+</td></tr>
+<tr id="the-record-of-a-vendor.version"><td><code class="name">version</code></td><td>string</td><td></td><td><p>The version that is installed. An install of an unreleased commit has the name of what was asked for.</p>
+</td></tr>
+<tr id="the-record-of-a-vendor.repo"><td><code class="name">repo</code></td><td>string</td><td>required</td><td><p>The repository it is installed from: owner/name, or an address git can fetch, shown without its credentials.</p>
+</td></tr>
+<tr id="the-record-of-a-vendor.package"><td><code class="name">package</code></td><td>string</td><td></td><td><p>Its package, when that repository holds several.</p>
+</td></tr>
+<tr id="the-record-of-a-vendor.commit"><td><code class="name">commit</code></td><td>string</td><td></td><td><p>The commit of the installed version.</p>
+</td></tr>
+<tr id="the-record-of-a-vendor.allowed"><td><code class="name">allowed</code></td><td>array of string</td><td>required</td><td><p>Patterns of the files outside its own directory that the vendor may write. The repository may edit them too.</p>
+</td></tr>
+<tr id="the-record-of-a-vendor.generates"><td><code class="name">generates</code></td><td>array of string</td><td>required</td><td><p>Patterns of the files its own command writes, again after each install, update and removal.</p>
+</td></tr>
+</tbody>
+</table>
+</section>
 <section class="file" id="reference">
 <header><h2>Reference</h2></header>
 <ul class="links">
@@ -175,7 +200,7 @@
 </div>
 </div>
 </main>
-<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span>git-vendored 0.25.3</span></footer>
+<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span><a href="../state/">Repository state</a></span><span>git-vendored 0.26.0</span></footer>
 </div>
 </body>
 </html>

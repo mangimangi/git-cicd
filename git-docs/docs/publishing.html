@@ -44,6 +44,8 @@ names in a job.</p>
   &quot;links&quot;: [{&quot;label&quot;: &quot;Documentation&quot;, &quot;url&quot;: &quot;../index.html&quot;}]
 }
 </code></pre>
+<p><strong>An entry of <code>links</code> is yours to keep right.</strong> It may lead anywhere, as here to a site that another command builds, so
+the build does not check that anything is there. A link git-docs makes itself leads to a page or a file of the site.</p>
 <p>A publish touches only the files of its own site. It knows them by the list in <code>.git-docs</code>, a file at the top of each
 site: what is listed there and is no longer written goes, and all else in the branch stays. That list belongs to the
 place, so a site that is given another <code>directory</code> or <code>branch</code> leaves its files at the old place. Remove them by hand,
@@ -218,7 +220,7 @@ host is an instance of a known platform, say so in <a href="../index.html#git-do
 is a path has no host: the site is pushed there as it is, without a token.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span><a href="../../license.html">MIT License</a></span><span>git-docs 0.16.0</span></footer>
+<footer><span>Built by git-docs build</span><span><a href="../../license.html">MIT License</a></span><span><a href="../../state/">Repository state</a></span><span>git-docs 0.17.0</span></footer>
 </div>
 </body>
 </html>

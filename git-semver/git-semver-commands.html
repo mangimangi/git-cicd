@@ -24,12 +24,12 @@
 <h1 id="git-semver-commands">git-semver commands</h1>
 <h2 id="git-semver">git-semver</h2>
 <pre><code class="language-text">usage: git-semver [-h] [--config CONFIG]
-                  {version,bump,release,released,releasable,build-name,label,unlabel,labels,check-bump,docs} ...
+                  {version,bump,release,released,releasable,build-name,label,unlabel,labels,check-bump,docs,state} ...
 
 Config-driven semantic versioning for git repos
 
 positional arguments:
-  {version,bump,release,released,releasable,build-name,label,unlabel,labels,check-bump,docs}
+  {version,bump,release,released,releasable,build-name,label,unlabel,labels,check-bump,docs,state}
     version             Print current version
     bump                Raise the version, in files only
     release             Tag and release what the landed commit raised
@@ -43,6 +43,7 @@ positional arguments:
     check-bump          Fail when configured files changed but the version was
                         not raised
     docs                Write git-semver's reference
+    state               Write this repository's settings and versions
 
 options:
   -h, --help            show this help message and exit
@@ -370,9 +371,40 @@ EXIT STATUS
   2  the command line is wrong, it is run outside a git repository, or a
      file git-semver is installed with is missing or broken
 </code></pre>
+<h2 id="git-semver-state">git-semver state</h2>
+<pre><code class="language-text">usage: git-semver state [-h] DIRECTORY
+
+Write how this repository uses git-semver, as `git-docs build-state` takes it
+from a tool's command: the config with its schema, and each component with its
+current version. Reads files of the repository only.
+
+positional arguments:
+  DIRECTORY
+
+options:
+  -h, --help  show this help message and exit
+
+FILES
+  .vendored/configs/git-semver.json
+      the config: the root component and one per subdirectory (--config
+      names another)
+  &lt;version_file&gt;
+      a component's version, X.Y.Z (default VERSION, &lt;subdir&gt;/VERSION for a
+      subdirectory)
+  DIRECTORY
+      written: config.json and config.schema, and the files of the kind
+      components; made when it is not there, and a file of the same name is
+      replaced
+
+EXIT STATUS
+  0  the files were written
+  1  an error, said on stderr as error: ... (in a CI run, as an annotation)
+  2  the command line is wrong, it is run outside a git repository, or a
+     file git-semver is installed with is missing or broken
+</code></pre>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span>git-semver 0.22.1</span></footer>
+<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span><a href="../state/">Repository state</a></span><span>git-semver 0.23.0</span></footer>
 </div>
 </body>
 </html>

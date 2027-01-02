@@ -37,6 +37,7 @@ positional arguments:
                    bucket
     check-config   check a config against its schema
     docs           write git-docs's reference
+    state          write git-docs's settings in this repository
 
 options:
   -h, --help       show this help message and exit
@@ -322,9 +323,33 @@ EXIT STATUS
   0  the documents were written
   2  they cannot be written, or the command line is wrong
 </code></pre>
+<h2 id="git-docs-state">git-docs state</h2>
+<pre><code class="language-text">usage: git-docs state [-h] DIRECTORY
+
+Write git-docs's config in this repository and its schema, as build-state
+takes them from a tool's command. Reads files of the repository only.
+
+positional arguments:
+  DIRECTORY
+
+options:
+  -h, --help  show this help message and exit
+
+FILES
+  .vendored/configs/git-docs.json
+      the config, read
+  DIRECTORY
+      written: config.json and config.schema, made when it is not there; a
+      file of the same name is replaced
+
+EXIT STATUS
+  0  the files were written
+  2  the config cannot be read or is not JSON, the files cannot be written,
+     or the command line is wrong
+</code></pre>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span>git-docs 0.16.0</span></footer>
+<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span><a href="../state/">Repository state</a></span><span>git-docs 0.17.0</span></footer>
 </div>
 </body>
 </html>

@@ -28,9 +28,10 @@
                [--allow-labelled]
                [target]
 
-Install or update vendored tools. Three more commands install nothing and have
+Install or update vendored tools. Four more commands install nothing and have
 a --help of their own: `install docs` and `install install-doc` write
-documents, `install check-vendor-contract` checks a vendor.
+documents, `install state` writes what is installed, `install check-vendor-
+contract` checks a vendor.
 
 positional arguments:
   target                git URL or owner/repo, either optionally :package (new
@@ -132,6 +133,36 @@ EXIT STATUS
   0  the document was written
   2  the command line is wrong, FILE is no install.json, or the document
      cannot be written
+</code></pre>
+<h2 id="install-state">install state</h2>
+<pre><code class="language-text">usage: install state [-h] DIRECTORY
+
+Write what git-vendored has installed in this repository, for a site of how
+the repository is set up: its config with the schema, and each vendor with its
+version, where it is from and what it may write. Reads files of the repository
+only.
+
+positional arguments:
+  DIRECTORY   where the files are written
+
+options:
+  -h, --help  show this help message and exit
+
+FILES
+  .vendored/configs/git-vendored.json
+      git-vendored's config, read when it is there
+  .vendored/manifests/&lt;vendor&gt;.{registry,version,commit}
+      where each vendor is from, and what is installed of it: read
+  DIRECTORY
+      written: config.json and config.schema, and the files of the kind
+      vendors; made when it is not there, and a file of the same name is
+      replaced
+
+EXIT STATUS
+  0  the files were written
+  1  a registry cannot be read
+  2  the command line is wrong, it is run outside a git repository,
+     git-vendored's config cannot be read, or the files cannot be written
 </code></pre>
 <h2 id="install-check-vendor-contract">install check-vendor-contract</h2>
 <pre><code class="language-text">usage: install check-vendor-contract [-h] [--version VERSION] address
@@ -279,7 +310,7 @@ EXIT STATUS
 </code></pre>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span>git-vendored 0.25.3</span></footer>
+<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span><a href="../state/">Repository state</a></span><span>git-vendored 0.26.0</span></footer>
 </div>
 </body>
 </html>

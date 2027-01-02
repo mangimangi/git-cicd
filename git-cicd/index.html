@@ -22,12 +22,14 @@
 <p class="crumb"><a href="../index.html">git-tools</a> / package</p>
 <h1>git-cicd</h1>
 <p class="sum">Decides which of a repository&#x27;s jobs a change needs, runs them and reports one verdict.</p>
-<div class="facts"><span class="pill solid" title="version">v0.38.0</span><span class="pill quiet" title="count">3 schemas</span><span class="pill quiet" title="count">8 references</span><span class="pill quiet" title="count">17 guides</span></div>
+<div class="facts"><span class="pill solid" title="version">v0.39.0</span><span class="pill quiet" title="count">5 schemas</span><span class="pill quiet" title="count">8 references</span><span class="pill quiet" title="count">17 guides</span></div>
 </div>
 <div class="cols">
 <aside class="toc" aria-label="On this page">
 <ol>
 <li><a href="#git-cicd-json">git-cicd.json <span>36</span></a></li>
+<li><a href="#the-record-of-a-job">The record of a job <span>15</span></a></li>
+<li><a href="#the-record-of-a-policy-statement">The record of a policy statement <span>9</span></a></li>
 <li><a href="#git-cicd-workspace-json">git-cicd.workspace.json <span>99</span></a></li>
 <li><a href="#git-host-requires-json">git-host.requires.json <span>77</span></a></li>
 <li><a href="#reference">Reference <span>8</span></a></li>
@@ -257,6 +259,74 @@
 <p>Matches <code>^[A-Z][A-Z0-9_]*$</code>.</p>
 <p>For example <code>CICD_WRITE_TOKEN</code>, <code>CICD_READ_TOKEN</code>, <code>PACKAGES_WRITE_TOKEN</code>.</p>
 <p>Type: string.</p>
+</section>
+<section class="file" id="the-record-of-a-job">
+<header><h2>The record of a job</h2><span class="path">git-cicd/templates/jobs.schema</span></header>
+<p>A job the repository runs, its own or taken by an include line of the config, as `git-cicd state` hands it over: what decides when and for what it runs.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="the-record-of-a-job.name"><td><code class="name">name</code></td><td>string</td><td>required</td><td><p>Its name in the config, which no other job has.</p>
+</td></tr>
+<tr id="the-record-of-a-job.title"><td><code class="name">title</code></td><td>string</td><td>required</td><td><p>The name its rows show.</p>
+</td></tr>
+<tr id="the-record-of-a-job.source"><td><code class="name">source</code></td><td>string</td><td></td><td><p>The package that ships the job. Without it, the job is the repository&#x27;s own, or its file names no source.</p>
+</td></tr>
+<tr id="the-record-of-a-job.included_from"><td><code class="name">included_from</code></td><td>string</td><td></td><td><p>The jobs file an include line takes it from. A change to that file makes the job needed.</p>
+</td></tr>
+<tr id="the-record-of-a-job.on"><td><code class="name">on</code></td><td>array of string</td><td>required</td><td><p>What starts it: open, a change request; merge, a push to a branch; cron, its schedule. None means by hand only. For a taken job, as the include line limits it, like the schedule, the branches and the paths.</p>
+</td></tr>
+<tr id="the-record-of-a-job.cron"><td><code class="name">cron</code></td><td>string</td><td></td><td><p>When it runs on cron, in UTC.</p>
+</td></tr>
+<tr id="the-record-of-a-job.branches"><td><code class="name">branches</code></td><td>array of string</td><td>required</td><td><p>The target branches it is for. For another target it is not needed.</p>
+</td></tr>
+<tr id="the-record-of-a-job.runner_branches"><td><code class="name">runner_branches</code></td><td>array of string</td><td></td><td><p>The target branches the runner acts for at all, a setting of every job. For another target the job runs in a local check only.</p>
+</td></tr>
+<tr id="the-record-of-a-job.paths"><td><code class="name">paths</code></td><td>array of string</td><td></td><td><p>The files that affect it. A change to others does not make it needed, unless one of them is in no job&#x27;s paths and not in needs_nothing: that makes every job needed. Without paths, any change outside needs_nothing does.</p>
+</td></tr>
+<tr id="the-record-of-a-job.needs_nothing"><td><code class="name">needs_nothing</code></td><td>array of string</td><td></td><td><p>For a job without paths: the files whose change alone does not make it needed, a setting of every job.</p>
+</td></tr>
+<tr id="the-record-of-a-job.scripts"><td><code class="name">scripts</code></td><td>array of string</td><td>required</td><td><p>The files of its setup and steps. A change to one makes the job needed.</p>
+</td></tr>
+<tr id="the-record-of-a-job.secrets"><td><code class="name">secrets</code></td><td>array of string</td><td>required</td><td><p>The names of the secrets it receives. A taken job has those its include line grants.</p>
+</td></tr>
+<tr id="the-record-of-a-job.manual"><td><code class="name">manual</code></td><td>boolean</td><td>required</td><td><p>Whether it can be started by hand.</p>
+</td></tr>
+<tr id="the-record-of-a-job.blocking"><td><code class="name">blocking</code></td><td>boolean</td><td>required</td><td><p>Whether its failure fails the verdict.</p>
+</td></tr>
+<tr id="the-record-of-a-job.local"><td><code class="name">local</code></td><td>boolean</td><td>required</td><td><p>Whether git-cicd check may run it, which runs jobs on open only.</p>
+</td></tr>
+</tbody>
+</table>
+</section>
+<section class="file" id="the-record-of-a-policy-statement">
+<header><h2>The record of a policy statement</h2><span class="path">git-cicd/templates/policy.schema</span></header>
+<p>One thing that must be true of a repository where it is hosted, as `git-cicd state` hands it over from the workspace file and from the requirement files in the same checkout. The requirement files of the other repositories are not in it, and neither is whether a host meets a statement: `git-cicd workspace check` reads both.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="the-record-of-a-policy-statement.id"><td><code class="name">id</code></td><td>string</td><td>required</td><td><p>The file and the statement&#x27;s place in it, counted from 0.</p>
+</td></tr>
+<tr id="the-record-of-a-policy-statement.file"><td><code class="name">file</code></td><td>string</td><td>required</td><td><p>The file that states it: git-cicd.workspace.json for the owner&#x27;s own statements, else a tool&#x27;s requirement file.</p>
+</td></tr>
+<tr id="the-record-of-a-policy-statement.tool"><td><code class="name">tool</code></td><td>string</td><td></td><td><p>The tool that requires it. Without it, the owner does.</p>
+</td></tr>
+<tr id="the-record-of-a-policy-statement.fact"><td><code class="name">fact</code></td><td>string</td><td>required</td><td><p>What it is about.</p>
+</td></tr>
+<tr id="the-record-of-a-policy-statement.scope"><td><code class="name">scope</code></td><td>string</td><td></td><td><p>The branches or tags it is about, as a pattern, or the name of the secret. Without it, the repository.</p>
+</td></tr>
+<tr id="the-record-of-a-policy-statement.expected"><td><code class="name">expected</code></td><td>boolean or integer or string or array or object</td><td>required</td><td><p>What must be true of it.</p>
+</td></tr>
+<tr id="the-record-of-a-policy-statement.exactly"><td><code class="name">exactly</code></td><td>boolean</td><td></td><td><p>Whether nothing beside the values listed may be there.</p>
+</td></tr>
+<tr id="the-record-of-a-policy-statement.why"><td><code class="name">why</code></td><td>string</td><td>required</td><td><p>The reason, as the file gives it.</p>
+</td></tr>
+<tr id="the-record-of-a-policy-statement.repositories"><td><code class="name">repositories</code></td><td>array of string</td><td></td><td><p>The repositories of the workspace it is limited to. Without it, all of them for an owner&#x27;s statement, and those that have the tool for a tool&#x27;s.</p>
+</td></tr>
+</tbody>
+</table>
 </section>
 <section class="file" id="git-cicd-workspace-json">
 <header><h2>git-cicd.workspace.json</h2><span class="path">git-cicd/templates/workspace.schema</span></header>
@@ -1210,7 +1280,7 @@
 </div>
 </div>
 </main>
-<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span>git-cicd 0.38.0</span></footer>
+<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span><a href="../state/">Repository state</a></span><span>git-cicd 0.39.0</span></footer>
 </div>
 </body>
 </html>
