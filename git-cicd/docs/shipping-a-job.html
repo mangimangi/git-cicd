@@ -35,6 +35,8 @@ one, each with its reason.</p>
 <li><strong>Ask for the least.</strong> A job that asks for more than an include line allows makes the config invalid. So a release that
   adds a secret breaks every consumer until each widens its line: it is a breaking change, and its
   changelog says so.</li>
+<li><strong>A secret that only some repositories need is in <code>secrets_optional</code></strong>
+  (<a href="include.html#the-limit">what a line then does</a>). The step says which one is missing when it needs it after all.</li>
 <li><strong>A secret the job can do without locally is in <code>secrets_optional_locally</code>.</strong> Otherwise
   <a href="check-locally.html#a-secret-that-is-not-set">a local check</a> does not run the job where the secret is not set.</li>
 <li><strong>A job whose question is about the pull request itself has <code>"local": false</code></strong>, such as whether the version was raised
@@ -79,7 +81,7 @@ one, each with its reason.</p>
 </ol>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span><a href="../../license.html">MIT License</a></span><span>git-cicd 0.37.0</span></footer>
+<footer><span>Built by git-docs build</span><span><a href="../../license.html">MIT License</a></span><span>git-cicd 0.38.0</span></footer>
 </div>
 </body>
 </html>

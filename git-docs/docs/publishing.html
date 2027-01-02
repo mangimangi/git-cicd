@@ -75,7 +75,7 @@ the site's <code>directory</code>.</p>
 delete, then, from a shell:</p>
 <pre><code class="language-bash">DOCS_BUCKET_KEY_ID=&lt;key&gt; DOCS_BUCKET_SECRET=&lt;secret&gt; .vendored/pkg/git-docs/git-docs publish-state
 </code></pre>
-<p>The front page is then the object <code>my-tool/index.html</code> of the Space. On each merge <a href="#a-job-for-a-bucket">a job</a> does it.</p>
+<p>The front page is then the object <code>my-tool/index.html</code> of the Space. On each merge <a href="#in-ci">a job</a> does it.</p>
 <p>Two sites can share a bucket as they share <a href="#two-sites-in-one-branch">a branch</a>: each in its own prefix or <code>directory</code>,
 where neither has files of the other.</p>
 <h3 id="who-may-read-it">Who may read it</h3>
@@ -158,51 +158,36 @@ with <code>git-docs publish-state</code>. Both may push to one branch at the sam
 <li><strong><code>paths</code></strong> is what the site is built from: the config, git-docs itself, the files the config names, and what the
    commands are and read. Without it any change needs the job, which does no harm. <code>publish-state</code> is best without it:
    its pages name the commit they were built from.</li>
-<li>Where the default branch is not <code>main</code>, name it in the line's <code>branches</code>.</li>
-<li><strong><code>setup</code></strong> names a script of yours that installs what your commands need, when they need more than git-docs does
-   (<a href="site.html#adding-another-tools-renderer">an example from end to end</a>).</li>
+<li><strong><code>secrets</code></strong> is what the site's destinations need; the jobs call all three optional:</li>
 </ol>
-<p>Any other CI can run the same command, with <code>markdown</code> installed and the secrets in its environment.</p>
-<h3 id="a-job-for-a-bucket">A job for a bucket</h3>
 <table>
 <thead>
 <tr>
 <td>The site goes to</td>
-<td>The job</td>
-<td>Its secrets</td>
+<td>The line</td>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td>a branch</td>
-<td>the shipped one, as above</td>
-<td><code>CICD_WRITE_TOKEN</code></td>
+<td><code>"publish-docs": {"secrets": ["CICD_WRITE_TOKEN"]}</code></td>
 </tr>
 <tr>
 <td>a bucket</td>
-<td>one of your own</td>
-<td><code>DOCS_BUCKET_KEY_ID</code>, <code>DOCS_BUCKET_SECRET</code></td>
+<td><code>"publish-docs": {"secrets": ["DOCS_BUCKET_KEY_ID", "DOCS_BUCKET_SECRET"]}</code></td>
 </tr>
 <tr>
 <td>both</td>
-<td>one of your own</td>
-<td>all three</td>
+<td><code>"publish-docs": {"secrets": ["CICD_WRITE_TOKEN", "DOCS_BUCKET_KEY_ID", "DOCS_BUCKET_SECRET"]}</code></td>
 </tr>
 </tbody>
 </table>
-<p>The shipped jobs declare the write token alone. An include line must grant all that a job declares, so with the bucket's
-key in them every repository would have to grant it, also one without a bucket. A job of your own in
-<code>.vendored/configs/git-cicd.json</code> takes the place of the include line and declares what it needs:</p>
-<pre><code class="language-json">&quot;publish-state&quot;: {
-  &quot;name&quot;: &quot;Publish State&quot;,
-  &quot;on&quot;: [&quot;merge&quot;], &quot;branches&quot;: [&quot;main&quot;],
-  &quot;secrets&quot;: [&quot;DOCS_BUCKET_KEY_ID&quot;, &quot;DOCS_BUCKET_SECRET&quot;],
-  &quot;setup&quot;: &quot;.vendored/pkg/git-docs/setup-docs.sh&quot;,
-  &quot;steps&quot;: [[&quot;.vendored/pkg/git-docs/git-docs&quot;, &quot;publish-state&quot;]]
-}
-</code></pre>
-<p>For both destinations add <code>CICD_WRITE_TOKEN</code> to its <code>secrets</code>; for the reference site the step is <code>publish</code>. Add the
-secrets <a href="../../git-cicd/docs/secrets.html">in the repository's settings</a>.</p>
+<p>It is the same for <code>publish-state</code>. Add the secrets <a href="../../git-cicd/docs/secrets.html">in the repository's settings</a>.
+   When the line leaves out one that a destination needs, the job fails and names it.
+3. Where the default branch is not <code>main</code>, name it in the line's <code>branches</code>.
+4. <strong><code>setup</code></strong> names a script of yours that installs what your commands need, when they need more than git-docs does
+   (<a href="site.html#adding-another-tools-renderer">an example from end to end</a>).</p>
+<p>Any other CI can run the same command, with <code>markdown</code> installed and the secrets in its environment.</p>
 <h2 id="delivering-it-elsewhere">Delivering it elsewhere</h2>
 <p>A server and a hosting service each have their own tool and credential. A job
 of your own builds the site and hands the directory to that tool. In <code>.vendored/configs/git-cicd.json</code>:</p>
@@ -233,7 +218,7 @@ host is an instance of a known platform, say so in <a href="../index.html#git-do
 is a path has no host: the site is pushed there as it is, without a token.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span><a href="../../license.html">MIT License</a></span><span>git-docs 0.14.0</span></footer>
+<footer><span>Built by git-docs build</span><span><a href="../../license.html">MIT License</a></span><span>git-docs 0.15.0</span></footer>
 </div>
 </body>
 </html>

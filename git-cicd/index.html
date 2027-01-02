@@ -22,12 +22,12 @@
 <p class="crumb"><a href="../index.html">git-tools</a> / package</p>
 <h1>git-cicd</h1>
 <p class="sum">Decides which of a repository&#x27;s jobs a change needs, runs them and reports one verdict.</p>
-<div class="facts"><span class="pill solid" title="version">v0.37.0</span><span class="pill quiet" title="count">3 schemas</span><span class="pill quiet" title="count">8 references</span><span class="pill quiet" title="count">17 guides</span></div>
+<div class="facts"><span class="pill solid" title="version">v0.38.0</span><span class="pill quiet" title="count">3 schemas</span><span class="pill quiet" title="count">8 references</span><span class="pill quiet" title="count">17 guides</span></div>
 </div>
 <div class="cols">
 <aside class="toc" aria-label="On this page">
 <ol>
-<li><a href="#git-cicd-json">git-cicd.json <span>35</span></a></li>
+<li><a href="#git-cicd-json">git-cicd.json <span>36</span></a></li>
 <li><a href="#git-cicd-workspace-json">git-cicd.workspace.json <span>99</span></a></li>
 <li><a href="#git-host-requires-json">git-host.requires.json <span>77</span></a></li>
 <li><a href="#reference">Reference <span>8</span></a></li>
@@ -132,6 +132,9 @@
 <tr id="git-cicd-json.job.secrets"><td><code class="name">secrets</code></td><td>array of <a href="#git-cicd-json.secret">secret</a></td><td><code>[]</code></td><td><p>The secrets its scripts receive, as environment variables. An undeclared one is removed.</p>
 <p>No two the same.</p>
 </td></tr>
+<tr id="git-cicd-json.job.secrets_optional"><td><code class="name">secrets_optional</code></td><td>array of <a href="#git-cicd-json.secret">secret</a></td><td><code>[]</code></td><td><p>Those of its secrets an include line may leave out. Each must be in secrets. It is for a job that a file ships to other repositories: one taken without such a secret runs as if it did not declare it. In a repository&#x27;s own job it changes nothing.</p>
+<p>No two the same.</p>
+</td></tr>
 <tr id="git-cicd-json.job.secrets_optional_locally"><td><code class="name">secrets_optional_locally</code></td><td>array of <a href="#git-cicd-json.secret">secret</a></td><td><code>[]</code></td><td><p>Those of its secrets it can do without in a local check. Each must be in secrets.</p>
 <p>No two the same.</p>
 </td></tr>
@@ -175,7 +178,7 @@
 </tbody>
 </table>
 <h3 id="git-cicd-json.limit">The limit of a taken job</h3>
-<p>The most a taken job may ask for, and optionally when it runs and what this repository sets up for it. A job that asks for more is refused.</p>
+<p>The most a taken job may ask for, and optionally when it runs and what this repository sets up for it. A job that asks for more is refused, but for a secret in its secrets_optional, which it then does not receive.</p>
 <p>Any other key is refused.</p>
 <table class="fields">
 <thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
@@ -1207,7 +1210,7 @@
 </div>
 </div>
 </main>
-<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span>git-cicd 0.37.0</span></footer>
+<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span>git-cicd 0.38.0</span></footer>
 </div>
 </body>
 </html>
