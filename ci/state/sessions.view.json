@@ -1,0 +1,10 @@
+{
+  "id": "id",
+  "columns": ["created_at", "id", "mode", "unit", "branch", "exit_code"],
+  "filters": ["mode"],
+  "sort": {"field": "created_at", "direction": "descending"},
+  "links": [
+    {"field": "unit", "to": "issues"},
+    {"field": "epic", "to": "issues"}
+  ]
+}

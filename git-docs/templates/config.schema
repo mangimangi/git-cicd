@@ -232,7 +232,7 @@
           "$ref": "#/$defs/name"
         },
         "command": {
-          "description": "The command that writes its state: Markdown files <slug>.md, config.json with config.schema, or both.",
+          "description": "The command that writes its state: Markdown files <slug>.md, config.json with config.schema, and records with their schema and view.",
           "$ref": "#/$defs/command"
         }
       }

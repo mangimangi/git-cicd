@@ -2,6 +2,14 @@
 
 Releases of git-docs. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.16.0] - 2027-01-02
+
+### Added
+- **The state site shows records**: a tool's data files as they are, as a list that can be filtered, sorted, grouped and summed, and each record in full at an address of its own. A state command hands over `<kind>.records/`, `<kind>.schema` and `<kind>.view.json`, and git-docs brings the one viewer: [an example](docs/state.md#records-an-example) (gt-9947)
+- **The schema of a view**, `templates/view.schema`, is installed beside the config's. In the schema of a record a field may have a `title`, and `contentMediaType` for a text in Markdown (gt-9947)
+
+An older git-docs refuses the files of a record: update git-docs before a tool whose state command writes them. A repository without such a tool has nothing to do.
+
 ## [0.15.0] - 2027-01-02
 
 ### Changed

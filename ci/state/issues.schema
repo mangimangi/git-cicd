@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "An issue",
+  "description": "A stand-in, with its view, until pearls describes its own records. An issue of this repository, as pearls keeps it.",
+  "type": "object",
+  "required": ["id", "title", "status", "issue_type", "created_at"],
+  "properties": {
+    "id": {"title": "Id", "type": "string", "description": "What the issue is called everywhere."},
+    "title": {"title": "Title", "type": "string", "description": "The issue in one line."},
+    "status": {"title": "Status", "type": "string", "description": "How far it is.", "examples": ["open", "in_progress", "implemented", "closed"]},
+    "issue_type": {"title": "Type", "type": "string", "description": "What kind of work it is.", "examples": ["task", "bug", "feature", "chore", "epic"]},
+    "priority": {"title": "Priority", "type": "integer", "description": "A lower number comes first."},
+    "parent": {"title": "Parent", "type": "string", "description": "The issue it is a part of."},
+    "labels": {"title": "Labels", "type": "array", "items": {"type": "string"}},
+    "body": {"title": "Text", "type": "string", "contentMediaType": "text/markdown", "description": "What is asked for."},
+    "criteria": {"title": "Criteria", "type": "array", "items": {"$ref": "#/$defs/criterion"}, "description": "What must hold for it to be done."},
+    "expected_files": {"title": "Expected files", "type": "array", "items": {"type": "object"}, "description": "The files it is expected to touch."},
+    "deps": {"title": "Dependencies", "type": "array", "items": {"$ref": "#/$defs/dependency"}, "description": "The issues it is tied to."},
+    "references": {"title": "References", "type": "array", "items": {"type": "object"}, "description": "The commits it points at."},
+    "estimates": {"title": "Estimates", "type": "array", "items": {"type": "object"}, "description": "What it was expected to cost, in tokens."},
+    "created_at": {"title": "Created", "type": "string"},
+    "started_at": {"title": "Started", "type": "string"},
+    "implemented_at": {"title": "Implemented", "type": "string"},
+    "commit": {"title": "Commit", "type": "string", "description": "The commit that implemented it."},
+    "impl_session": {"title": "Session", "type": "string", "description": "The session that implemented it."},
+    "evaluation": {"title": "Evaluation", "type": "object", "description": "The last judgement: its verdicts or its scores, and who gave them."},
+    "evaluation_history": {"title": "Earlier evaluations", "type": "array", "items": {"type": "object"}},
+    "closed_at": {"title": "Closed", "type": "string"},
+    "closed_unevaluated": {"title": "Closed without an evaluation", "type": "string", "description": "Why there was none."},
+    "close_message": {"title": "Closing message", "type": "string"},
+    "archived_at": {"title": "Archived", "type": "string"}
+  },
+  "$defs": {
+    "criterion": {
+      "title": "A criterion",
+      "type": "object",
+      "properties": {
+        "id": {"type": "string"},
+        "text": {"type": "string"}
+      }
+    },
+    "dependency": {
+      "title": "A dependency",
+      "type": "object",
+      "properties": {
+        "id": {"type": "string", "description": "The other issue."},
+        "type": {"type": "string", "description": "What it is to this one.", "examples": ["blocked_by", "blocks"]}
+      }
+    }
+  }
+}

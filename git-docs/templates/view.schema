@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "git-docs.view.schema",
+  "title": "The view of records",
+  "description": "The file <kind>.view.json: how the state site shows a kind of record. Every field it names is one at the top level of a record, which the kind's schema describes.",
+  "type": "object",
+  "required": ["id"],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The field that identifies a record: text or a whole number, which no other record of the kind has. It is the record's address on the kind's page.",
+      "$ref": "#/$defs/field"
+    },
+    "title": {
+      "description": "The field shown as a record's name, in the list and above the record. Without it, the id.",
+      "$ref": "#/$defs/field"
+    },
+    "columns": {
+      "description": "The fields shown in the list, in this order. The title comes first when it is not among them.",
+      "$ref": "#/$defs/fields",
+      "default": []
+    },
+    "filters": {
+      "description": "The fields a reader can filter the list by, each one with few distinct values.",
+      "$ref": "#/$defs/fields",
+      "default": []
+    },
+    "sort": {
+      "description": "How the list is ordered at first. Without it, as the files are, by their names.",
+      "$ref": "#/$defs/sort"
+    },
+    "group": {
+      "description": "The field the list is grouped by. Without it, the list is one.",
+      "$ref": "#/$defs/field"
+    },
+    "totals": {
+      "description": "The fields, each a number by the schema, summed over the records the filters leave.",
+      "$ref": "#/$defs/fields",
+      "default": []
+    },
+    "links": {
+      "description": "The fields that hold the id of a record, of this kind or another. Of two entries for one field, the first whose kind is on the site counts.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/link"},
+      "default": []
+    }
+  },
+  "$defs": {
+    "field": {
+      "title": "A field",
+      "description": "The name of a field of the record.",
+      "type": "string",
+      "examples": ["status"]
+    },
+    "fields": {
+      "title": "Fields",
+      "type": "array",
+      "items": {"$ref": "#/$defs/field"},
+      "uniqueItems": true
+    },
+    "sort": {
+      "title": "An order",
+      "type": "object",
+      "required": ["field"],
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "description": "The field to order by. A record without it comes last.",
+          "$ref": "#/$defs/field"
+        },
+        "direction": {
+          "description": "Which end comes first.",
+          "enum": ["ascending", "descending"],
+          "default": "ascending"
+        }
+      }
+    },
+    "link": {
+      "title": "A link",
+      "type": "object",
+      "required": ["field", "to"],
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "description": "The field of this record that holds the other's id.",
+          "$ref": "#/$defs/field"
+        },
+        "to": {
+          "description": "The kind of the other record. When no tool of the site has that kind, the value is shown as plain text.",
+          "type": "string",
+          "examples": ["issues"]
+        }
+      }
+    }
+  }
+}

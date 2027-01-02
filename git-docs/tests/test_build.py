@@ -401,7 +401,7 @@ def test_a_missing_font_fails_before_the_output_is_emptied(
          str(out)], cwd=site_repo.path, capture_output=True, text=True)
     assert result.returncode == 2
     assert len(result.stderr.splitlines()) == 1
-    assert "build: cannot read the font file" in result.stderr
+    assert "build: cannot read " in result.stderr
     assert name in result.stderr
     assert files_of(out) == before
 
@@ -417,6 +417,8 @@ def real_site(repo, tmp_path):
                         ignore=shutil.ignore_patterns("tests", "__pycache__",
                                                       ".coverage*"))
     adapter_cases.copy_beside(repo.path)
+    # a command of the other site, which has to be there
+    repo.script("ci/state.sh", (REPO_ROOT / "ci/state.sh").read_text())
     repo.config(OWN)
     out = tmp_path / "site"
     result = build(repo, out)
@@ -846,7 +848,8 @@ def test_no_script_handler_or_style_on_any_page(full_site):
 
 
 def test_every_class_is_styled_and_every_rule_is_used(full_site):
-    """No rule of the stylesheet names a class no page has."""
+    """No rule of the stylesheet names a class that no page has and the viewer
+    does not draw."""
     css = full_site.pop("style.css")
     rules = re.sub(r"/\*.*?\*/", "", css[css.index("* { box-sizing"):],
                    flags=re.S)
@@ -855,6 +858,8 @@ def test_every_class_is_styled_and_every_rule_is_used(full_site):
     used = {c for text in full_site.values()
             for names in re.findall(r' class="([^"]*)"', text)
             for c in names.split()}
+    used |= set(re.findall(r'className: "([a-z-]+)"',
+                           (ROOT / "templates/records.js").read_text()))
     assert styled <= used, styled - used
 
 

@@ -60,6 +60,7 @@ def test_the_signature_of_the_published_examples(name):
     ("style.css", "text/css; charset=utf-8"),
     ("fonts/OFL-ibm-plex-sans.txt", "text/plain; charset=utf-8"),
     ("fonts/ibm-plex-sans-latin-400-normal.woff2", "font/woff2"),
+    ("records.js", "text/javascript; charset=utf-8"),
     (".git-docs", "text/plain; charset=utf-8")])
 def test_the_content_type_of_each_kind_of_file(path, kind):
     assert git_docs.content_type(path) == kind

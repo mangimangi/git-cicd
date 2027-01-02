@@ -184,6 +184,9 @@
         "git-vendored/**",
         "git-semver/**",
         "git-docs/**",
+        ".pearls/issues.jsonl",
+        ".pearls/archive/*.jsonl",
+        ".madreperla/sessions.jsonl",
         ".vendored/configs/**"
       ],
       "setup": "ci/setup-ci.sh",
@@ -346,7 +349,13 @@
     }
   ],
   "needs_nothing": [
-    ".pearls/**",
-    ".madreperla/**"
+    ".pearls/docs/**",
+    ".pearls/archive/docs/**",
+    ".pearls/.gitattributes",
+    ".pearls/config.yaml",
+    ".pearls/merge-driver.py",
+    ".madreperla/.gitattributes",
+    ".madreperla/config.yaml",
+    ".madreperla/merge-driver.py"
   ]
 }
