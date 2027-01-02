@@ -15,3 +15,5 @@
 .vendored/pkg/git-docs/templates/fonts/ibm-plex-mono-latin-600-normal.woff2
 .vendored/pkg/git-docs/templates/fonts/ibm-plex-sans-latin-400-normal.woff2
 .vendored/pkg/git-docs/templates/fonts/ibm-plex-sans-latin-600-normal.woff2
+.vendored/pkg/git-docs/templates/records.js
+.vendored/pkg/git-docs/templates/view.schema
