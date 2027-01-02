@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-docs/docs/state.md - git-tools</title>
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../../index.html">git<span class="dash">-</span>tools</a>
+<nav aria-label="Packages">
+<a href="../../git-cicd/index.html">git-cicd</a>
+<a href="../../git-vendored/index.html">git-vendored</a>
+<a href="../../git-semver/index.html">git-semver</a>
+<a href="../index.html" aria-current="page">git-docs</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<article class="doc">
+<p class="crumb"><a href="../../index.html">git-tools</a> / <a href="../index.html">git-docs</a> / docs/state.md</p>
+<h1 id="the-state-of-a-repository">The state of a repository</h1>
+<p>The site of <code>git-docs build</code> says what each tool is. <code>git-docs build-state</code> writes a second one, "Repository state": how
+<strong>this</strong> repository uses its tools. It has a section for each tool, with the values in the tool's config beside their
+meaning, and whatever else the tool knows about the repository.</p>
+<p>It is a site of its own, because it tells more than the other: publish it only where everything on it may be read.
+<code>publish</code> does not touch it. git-docs knows no tool: each one has a command that writes its state, and your own software
+can have one too.</p>
+<h2 id="a-complete-example">A complete example</h2>
+<p>A tool has its config in <code>my-tool/config.json</code>:</p>
+<pre><code class="language-json">{&quot;level&quot;: &quot;high&quot;, &quot;jobs&quot;: {&quot;test&quot;: {&quot;steps&quot;: [&quot;make test&quot;]}}}
+</code></pre>
+<p>and the schema of it in <code>my-tool/config.schema</code>:</p>
+<pre><code class="language-json">{
+  &quot;$schema&quot;: &quot;https://json-schema.org/draft/2020-12/schema&quot;,
+  &quot;title&quot;: &quot;my-tool&quot;,
+  &quot;type&quot;: &quot;object&quot;,
+  &quot;additionalProperties&quot;: false,
+  &quot;properties&quot;: {
+    &quot;level&quot;: {&quot;description&quot;: &quot;How much it prints.&quot;, &quot;enum&quot;: [&quot;low&quot;, &quot;high&quot;], &quot;default&quot;: &quot;low&quot;},
+    &quot;color&quot;: {&quot;description&quot;: &quot;Whether it prints in color.&quot;, &quot;type&quot;: &quot;boolean&quot;, &quot;default&quot;: true},
+    &quot;jobs&quot;: {
+      &quot;description&quot;: &quot;What it runs, by name.&quot;,
+      &quot;type&quot;: &quot;object&quot;,
+      &quot;additionalProperties&quot;: {&quot;$ref&quot;: &quot;#/$defs/job&quot;}
+    }
+  },
+  &quot;$defs&quot;: {
+    &quot;job&quot;: {
+      &quot;type&quot;: &quot;object&quot;,
+      &quot;properties&quot;: {
+        &quot;steps&quot;: {&quot;description&quot;: &quot;The commands of the job.&quot;, &quot;type&quot;: &quot;array&quot;, &quot;items&quot;: {&quot;type&quot;: &quot;string&quot;}}
+      }
+    }
+  }
+}
+</code></pre>
+<p>Its state command is the executable file <code>my-tool/state.sh</code>:</p>
+<pre><code class="language-bash">#!/bin/bash
+# my-tool/state.sh &lt;directory&gt;
+set -euo pipefail
+cp my-tool/config.json my-tool/config.schema &quot;$1/&quot;
+{ printf -- '---\nname: Last changes\ndescription: The newest commits.\n---\n\n'
+  git log -5 --format='- %h, %as'; } &gt; &quot;$1/changes.md&quot;
+</code></pre>
+<p><code>.vendored/configs/git-docs.json</code> names it, beside the <code>title</code> and <code>packages</code> it has:</p>
+<pre><code class="language-json">&quot;state&quot;: {
+  &quot;tools&quot;: [{&quot;name&quot;: &quot;my-tool&quot;, &quot;command&quot;: [&quot;my-tool/state.sh&quot;]}]
+}
+</code></pre>
+<p><code>git-docs build-state</code> then writes <code>_state/</code>: open <code>_state/index.html</code>. Add <code>/_state/</code> to <code>.gitignore</code>.</p>
+<h2 id="what-a-command-writes">What a command writes</h2>
+<p>It is run as <a href="site.html#what-a-command-does">the commands of a package</a> are, with an empty directory of its own as its
+last argument. It may write there:</p>
+<ul>
+<li><strong>Documents</strong>, <code>&lt;slug&gt;.md</code>, each in the form those commands write, with its <code>name</code> and <code>description</code> on top. Each is a
+  page.</li>
+<li><strong><code>config.json</code> and <code>config.schema</code></strong>: the tool's settings in this repository, as JSON, and their JSON Schema, of
+  <a href="site.html#a-schema-on-the-site">the words git-docs knows</a>. Both or neither. They become the section's first page. A
+  tool whose config is YAML writes it as JSON.</li>
+</ul>
+<p><strong>Values are shown as they are, and git-docs looks for no secret in them.</strong> A command must not write one: it leaves the
+value out, or puts a word in its place.</p>
+<h2 id="what-the-settings-page-shows">What the settings page shows</h2>
+<p>A row for each setting: its value, its description, and where the value is from.</p>
+<table>
+<thead>
+<tr>
+<td>From</td>
+<td>Meaning</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>set here</td>
+<td>the config has it; "as the default" when the value is the same</td>
+</tr>
+<tr>
+<td>default</td>
+<td>the config does not have it, and the schema has a default</td>
+</tr>
+<tr>
+<td>not set</td>
+<td>neither has a value</td>
+</tr>
+<tr>
+<td>missing</td>
+<td>the schema requires it and the config does not have it</td>
+</tr>
+</tbody>
+</table>
+<p>An object has a table of its own, linked from its row. The settings in an object the config does not have are not
+listed: only the tool knows whether their defaults hold without it.</p>
+<p><strong>A config that does not fit its schema fails the build, and the site is still written</strong>: the page lists what is wrong
+and marks each such setting. A key the schema does not describe is wrong unless the schema allows other keys.</p>
+<h2 id="what-the-build-refuses">What the build refuses</h2>
+<p>Each fails the build, with a line that names the tool, and nothing is written:</p>
+<ul>
+<li>a command that fails or writes nothing; what it printed is shown;</li>
+<li>any other file: HTML, a stylesheet, a script, an image, a directory. All sections have one look, which is git-docs's;</li>
+<li>a document without <code>name</code> and <code>description</code>, or one named <code>index.md</code>, which is the section's own page;</li>
+<li>one of <code>config.json</code> and <code>config.schema</code> without the other, or one that is not JSON;</li>
+<li>a schema git-docs cannot show whole.</li>
+</ul>
+</article>
+</main>
+<footer><span>Built by git-docs build</span><span><a href="../../license.html">MIT License</a></span><span>git-docs 0.12.0</span></footer>
+</div>
+</body>
+</html>
