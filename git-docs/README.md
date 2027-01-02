@@ -8,6 +8,7 @@ git-docs renders them, runs the commands, and lays it all out as one static site
   host, so it can be served from anywhere. The same inputs give the same bytes.
 - **`git-docs publish`** builds it and pushes it to a branch, which your host can serve.
 - **`git-docs build-state`** writes a second site: [how this repository is set up](docs/state.md), as its tools tell it.
+- **`git-docs publish-state`** builds that one and pushes it, to the same branch or another.
 - **`git-docs check-config`** [checks a config](docs/site.md#checking-a-config) against its schema.
 
 It is one Python script and needs [Python, git and the package markdown](https://github.com/mangimangi/git-tools#requirements).
@@ -57,7 +58,7 @@ With [git-cicd](../git-cicd/README.md), the [job it ships](docs/publishing.md#in
 | Page | What it says |
 |---|---|
 | [Composing a site](docs/site.md) | a worked config, what a command does, adding another tool's renderer |
-| [Publishing](docs/publishing.md) | to a branch, the job for git-cicd, delivering it elsewhere, what is particular to a host |
+| [Publishing](docs/publishing.md) | to a branch, two sites in one branch, the jobs for git-cicd, delivering it elsewhere, what is particular to a host |
 | [The state of a repository](docs/state.md) | the second site: how to write a tool's state command, and what the build refuses |
 | Commands | `--help` of each; `git-docs docs <directory>` writes them as a document, which the [documentation site](https://github.com/mangimangi/git-tools#documentation) has |
 

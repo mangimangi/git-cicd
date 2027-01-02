@@ -67,7 +67,8 @@ def test_gits_reason(git_says, tmp_path, form):
     git_says[0] = f"fatal: {FORMS[form]}\n"
     for call in (lambda: git_docs._publish_git(tmp_path, "could not", "push"),
                  lambda: git_docs.default_branch(tmp_path, URL),
-                 lambda: git_docs.refuse_docs_branch(tmp_path, "site", URL)):
+                 lambda: git_docs.refuse_docs_branch(
+                     tmp_path, "publish", "branch", "site", URL)):
         with pytest.raises((git_docs.PublishError, git_docs.UsageError)) as e:
             call()
         said = str(e.value)

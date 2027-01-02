@@ -14,6 +14,7 @@ Subcommands:
   build         write the site to a directory
   publish       build the site and push it to a branch of origin
   build-state   write the site of how the repository is set up
+  publish-state build that site and push it to a branch of origin
   check-config  check a config against its JSON Schema
   docs          write git-docs's own reference, as Markdown
 """
@@ -175,9 +176,39 @@ def _check_out(path, where):
     return errors
 
 
+def _check_place(site, where):
+    """Errors of where a site is published: its `branch`, when it has one,
+    and its `directory`."""
+    errors = check_relpath(site["directory"], f"{where}directory")
+    if ".git" in site["directory"].split("/"):  # git leaves it out unsaid
+        errors.append(f"{where}directory: git keeps no file below .git")
+    if site["branch"] is not None and not _is_branch_name(site["branch"]):
+        errors.append(f"{where}branch must be a branch name git takes")
+    return errors
+
+
+def _check_overlap(docs, state):
+    """Errors when one site would be published among the files of the other:
+    in its directory, or below a name that one has at its top: a section's or
+    one that every site has."""
+    sites = [(norm(site["directory"]), [section["name"] for section in held])
+             for site, held in ((docs, docs["packages"]),
+                                (state, state["tools"]))]
+    for (outer, names), (inner, _) in (sites, sites[::-1]):
+        first = posixpath.relpath(inner, outer).split("/")[0]
+        if docs["branch"] == state["branch"] and first in (
+                ".", "index.html", "style.css", "fonts", LICENSE_PAGE,
+                DOCS_MARKER, *names):
+            inner, outer = ("the top" if at == "." else at
+                            for at in (inner, outer))
+            return [f"config: state.directory: in the branch {docs['branch']},"
+                    f" {inner} is where the site in {outer} has its own files"]
+    return []
+
+
 def _check_state(root, state, out):
     """Errors of the normalized `state`; `out` is where the other site goes."""
-    errors = []
+    errors = _check_place(state, "config: state.")
     names = [tool["name"] for tool in state["tools"]]
     for i, tool in enumerate(state["tools"]):
         where = f"config: state.tools[{i}]"
@@ -207,14 +238,16 @@ def _validate_docs(root, docs):
         errors += _check_file(root, docs["license"], "config: license")
     out = docs.get("out", DEFAULT_DOCS_OUT)
     errors += _check_out(out, "config: out")
-    state = {"tools": [], "out": DEFAULT_STATE_OUT, **docs.get("state", {})}
+    docs = {"branch": DEFAULT_DOCS_BRANCH, "directory": ".", "links": [],
+            **docs}
+    state = {"tools": [], "out": DEFAULT_STATE_OUT, "branch": None,
+             "directory": ".", "links": [], **docs.get("state", {})}
     if "state" in docs:
         errors += _check_state(root, state, out)
-    branch = docs.get("branch", DEFAULT_DOCS_BRANCH)
-    if not _is_branch_name(branch):
-        errors.append("config: branch must be a branch name git takes")
+    errors += _check_place(docs, "config: ")
     if "host" in docs and docs["host"] not in HOSTS.names():
         errors.append(f"config: {HOSTS.no_such(docs['host'])}")
+    errors = errors or _check_overlap(docs, state)
     if errors:
         return errors, None
     return [], {"title": docs["title"], "intro": docs.get("intro"),
@@ -222,8 +255,10 @@ def _validate_docs(root, docs):
                 "packages": [{"version_file": None, "schemas": [],
                               "commands": [], "documents": [], **package}
                              for package in docs["packages"]],
-                "license": docs.get("license"), "out": out, "branch": branch,
-                "host": docs.get("host"), "state": state}
+                "license": docs.get("license"), "out": out,
+                "branch": docs["branch"], "directory": docs["directory"],
+                "links": docs["links"], "host": docs.get("host"),
+                "state": state}
 
 
 def load_config(root, path=None):
@@ -263,10 +298,14 @@ def hide(text):
 DOCS_MARKDOWN_MISSING = ("git-docs build: needs the Python package "
                          "markdown (pip install markdown)")
 # Written into the output directory: a non-empty directory without it is
-# not a site this command wrote, and is not emptied.
+# not a site this command wrote, and is not emptied. Below its first line it
+# lists the site's files, itself among them: what the next publish of the site
+# may remove. An older git-docs wrote the first line alone.
 DOCS_MARKER = ".git-docs"
 LICENSE_PAGE = "license.html"
 DOCS_MARKER_TEXT = "a site written by git-docs build\n"
+# A url that is the same from every page: with a scheme, or from the host.
+ABSOLUTE_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:|/")
 GENERATED_RE = re.compile(r"[a-z0-9][a-z0-9-]*\.md")
 
 
@@ -753,6 +792,7 @@ class DocsSite:
         self.package_names = list(package_names)
         self.versions = {}  # package name -> its version, when it has one
         self.license = None  # its name, when the config names its file
+        self.links = []  # the config's links, for the footer
         self.pages = {}
         # The source of each rendered Markdown document (a repository path,
         # or the file a command wrote, under GENERATED and its package) -> its
@@ -783,6 +823,13 @@ class DocsSite:
             if package else self.title
         named = f"<span><a href=\"{self.link(path, LICENSE_PAGE)}\">" \
                 f"{_e(self.license)}</a></span>" if self.license else ""
+        if self.links:
+            # a relative url is from the site's top, and is not normalized
+            up = "../" * path.count("/")
+            named += "<span>" + " · ".join(
+                f"<a href=\"{'' if ABSOLUTE_RE.match(link['url']) else up}"
+                f"{_e(link['url'])}\">{_e(link['label'])}</a>"
+                for link in self.links) + "</span>"
         self.pages[path] = (
             "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n"
             "<meta charset=\"utf-8\">\n"
@@ -1291,6 +1338,7 @@ def build_docs(docs, root, out, markdown):
     fonts = read_docs_fonts()
     packages = docs["packages"]
     site = DocsSite(docs["title"], markdown, [p["name"] for p in packages])
+    site.links = docs["links"]
     errors, schemas, generated, counts = [], {}, {}, {}
     if docs["license"]:
         site.license, license_text, errors = read_license(
@@ -1339,7 +1387,8 @@ def write_site(site, out, fonts):
     _clear_out_dir(out)
     texts = dict(site.pages)
     texts["style.css"] = font_faces() + DOCS_CSS
-    texts[DOCS_MARKER] = DOCS_MARKER_TEXT
+    texts[DOCS_MARKER] = DOCS_MARKER_TEXT + "".join(
+        f"{rel}\n" for rel in sorted([DOCS_MARKER, *texts, *fonts]))
     files = {rel: text.encode("utf-8") for rel, text in texts.items()}
     files.update(fonts)
     for rel in sorted(files):
@@ -1402,6 +1451,9 @@ def build_state(docs, root, out, markdown):
     """Run the tools' commands and write the site to `out`. Return (exit code,
     error lines). A config its schema does not allow is shown, and is an
     error."""
+    if not docs["state"]["tools"]:
+        raise UsageError("build-state: the config names no tool in "
+                         "state.tools, so there is nothing to build")
     commit = git_out(root, "rev-parse", "--short", "HEAD")
     if not commit:
         raise UsageError("build-state: the repository has no commit, which "
@@ -1415,6 +1467,7 @@ def build_state(docs, root, out, markdown):
         docs["title"], markdown, [tool["name"] for tool in tools], "tool",
         f"git-docs build-state from commit {commit} on {when:%Y-%m-%d %H:%M} "
         "UTC")
+    site.links = docs["state"]["links"]
     counts, findings = {}, []
     for tool in tools:
         name = tool["name"]
@@ -1439,8 +1492,8 @@ def build_state(docs, root, out, markdown):
                       "packages": tools}, counts)
     write_site(site, out, fonts)
     if findings:
-        return 1, [*findings, f"git-docs build-state: wrote the site to {out}, "
-                   "which shows these settings as wrong"]
+        return 1, [*findings, "git-docs build-state: the site is written all "
+                   "the same, and shows these settings as wrong"]
     return 0, []
 
 
@@ -1664,9 +1717,6 @@ def cmd_build(args, root):
 def cmd_build_state(args, root):
     """Write the site of how the repository is set up."""
     docs = load_config(root, args.config)
-    if not docs["state"]["tools"]:
-        raise UsageError("build-state: the config names no tool in "
-                         "state.tools, so there is nothing to build")
     return _write_build(args, root, docs, docs["state"]["out"], build_state)
 
 
@@ -1686,10 +1736,11 @@ def _write_build(args, root, docs, out, build):
 
 # ── Publish ─────────────────────────────────────────────────────────────────
 #
-# `publish` builds the site into a temporary directory and pushes it to
-# a branch of origin as one commit on the branch's history. Everything is
-# git's plumbing with an index of its own, so the checkout's HEAD, index,
-# refs and files stay as they are, and nothing is written to a git config.
+# `publish` and `publish-state` build their site into a temporary directory and
+# push it to a branch of origin as one commit on the branch's history, beside
+# what the branch holds of others. Everything is git's plumbing with an index
+# of its own, so the checkout's HEAD, index, refs and files stay as they are,
+# and nothing is written to a git config.
 
 # The commit's identity, through the environment: a runner has none.
 DOCS_AUTHOR = {"GIT_AUTHOR_NAME": "git-docs",
@@ -1744,17 +1795,18 @@ def default_branch(root, url):
                             + (f" ({reason[-1]})" if reason else "")))
 
 
-def refuse_docs_branch(root, branch, url):
+def refuse_docs_branch(root, command, setting, branch, url):
     """Raise UsageError when the site must not go to `branch`: it is the
     branch this runs on (checked out, or CICD_TARGET_BRANCH in a job, whose
     checkout may be detached) or the default branch, or the default branch
-    cannot be read, so nobody knows that it is not."""
-    said = f"publish: refusing to publish to {branch}"
+    cannot be read, so nobody knows that it is not. `setting` is the config's
+    that names it."""
+    said = f"{command}: refusing to publish to {branch}"
     running = [git_out(root, "symbolic-ref", "--quiet", "--short", "HEAD"),
                os.environ.get(TARGET_ENV)]
     if branch in running:
         raise UsageError(f"{said}: it is the branch this runs on (name "
-                         "another in the config's branch)")
+                         f"another in the config's {setting})")
     try:
         default = default_branch(root, url)
     except PublishError as e:
@@ -1762,116 +1814,185 @@ def refuse_docs_branch(root, branch, url):
                          "branch") from None
     if branch == default:
         raise UsageError(f"{said}: it is the repository's default branch "
-                         "(name another in the config's branch)")
+                         f"(name another in the config's {setting})")
 
 
-def site_tree(root, site, index):
-    """Write the files under `site` to git's object store as they are (no
-    ignore rule, attribute or filter applies) and return their tree's id.
-    `index` is the path of a temporary index."""
-    files = sorted(os.path.relpath(os.path.join(at, name), site)
-                   for at, _, names in os.walk(site) for name in names)
+def kept_entries(root, head, directory, written):
+    """What a publish of the site in `directory` leaves of the commit `head`,
+    as entries of ls-tree: all but the files it writes and those that the
+    site's list there names. Where an older git-docs left no list, that is
+    everything in the directory. What the list of a site further down names
+    is that site's, and stays."""
+    entries = {entry.partition("\t")[2]: entry for entry in _publish_git(
+        root, "could not read the branch", "ls-tree", "-r", "-z",
+        head).split("\0") if entry}
+
+    def listed(marker):
+        at = marker.removesuffix(DOCS_MARKER)
+        names = _publish_git(root, "could not read the branch", "cat-file",
+                             "blob", f"{head}:{marker}").split("\n")[1:]
+        return {at + name for name in names} or {
+            path for path in entries if path.startswith(at)}
+
+    own = norm(os.path.join(directory, DOCS_MARKER))
+    gone = listed(own) if own in entries else set()
+    for path in entries:
+        if path != own and posixpath.basename(path) == DOCS_MARKER and \
+                path.startswith(own.removesuffix(DOCS_MARKER)):
+            gone -= listed(path)
+    return [entry for path, entry in entries.items()
+            if path not in gone and path not in written]
+
+
+def site_tree(root, top, directory, head, index):
+    """Write the files under `top` to git's object store as they are (no
+    ignore rule, attribute or filter applies) and return the id of the tree
+    that has them and what is kept of the commit `head`, if there is one.
+    `index` is the path of a temporary index, not there yet."""
+    files = sorted(os.path.relpath(os.path.join(at, name), top)
+                   for at, _, names in os.walk(top) for name in names)
     blobs = _publish_git(
         root, "could not store the site", "hash-object", "-w", "--no-filters",
         "--stdin-paths", data="".join(
-            os.path.join(site, rel) + "\n" for rel in files).encode()).split()
+            os.path.join(top, rel) + "\n" for rel in files).encode()).split()
+    written = {norm(rel): blob for blob, rel in zip(blobs, files)}
+    entries = kept_entries(root, head, directory, written) if head else []
+    entries += [f"100644 {blob}\t{rel}" for rel, blob in written.items()]
     env = dict(os.environ, GIT_INDEX_FILE=index)
     _publish_git(root, "could not store the site", "update-index", "-z",
                  "--index-info", env=env, data="".join(
-                     f"100644 {blob}\t{norm(rel)}\0"
-                     for blob, rel in zip(blobs, files)).encode())
+                     f"{entry}\0" for entry in entries).encode(
+                         "utf-8", "surrogateescape"))
     return _publish_git(root, "could not store the site", "write-tree",
                         env=env)
 
 
-def publish_site(root, site, branch, url, credentials, index):
-    """Push the files under `site` to `branch` of `url`, as one commit on
-    top of its history (without a parent when there is no such branch).
-    Return the line that says what happened. The push is never forced: it
-    fails when the branch moved in between. `credentials`, the user:password of
-    the token, are offered to an https:// address only."""
+def publish_site(root, top, directory, branch, url, credentials, tmp):
+    """Push the files under `top`, a site in its `directory`, to `branch` of
+    `url`, as one commit on top of its history (without a parent when there is
+    no such branch). Return the line that says what happened. The push is never
+    forced: when the branch moved in between, as it does when the jobs of two
+    sites run at once, the commit is made again on what it holds now.
+    `credentials`, the user:password of the token, are offered to an https://
+    address only."""
     if credentials and url.lower().startswith(TOKEN_SCHEMES):
         env = token_git_env(f"http.{url}.extraHeader", credentials)
     else:
         env = dict(os.environ, GIT_TERMINAL_PROMPT="0", LC_ALL="C")
     ref = f"refs/heads/{branch}"
-    tree = site_tree(root, site, index)
-    listed = _publish_git(root, f"could not read {branch}", "ls-remote", url,
-                          ref, env=env)
-    head = next((line.split("\t")[0] for line in listed.splitlines()
-                 if line.endswith("\t" + ref)), None)
-    parent = []
-    if head:
-        _publish_git(root, f"could not fetch {branch}", "fetch", "--quiet",
-                     "--no-tags", "--no-write-fetch-head", "--no-auto-gc",
-                     url, ref, env=env)
-        held = _publish_git(root, f"could not read {branch}", "rev-parse",
-                            "--verify", "--end-of-options",
-                            f"{head}^{{tree}}")
-        if held == tree:
-            return f"nothing to publish: {branch} already holds this site"
-        parent = ["-p", head]
     source = git_out(root, "rev-parse", "--short", "HEAD")
-    commit = _publish_git(
-        root, "could not commit the site", "commit-tree", tree, *parent,
-        "-m", f"docs: the site of {source}",
-        env=dict(os.environ, **DOCS_AUTHOR))
-    # Pushed to a remote that only this command's environment defines, with a
-    # URL and no fetch refspec, so there is no tracking ref to update. Given
-    # the URL itself, a newer git (2.56) finds the configured remote with that
-    # URL and writes its refs/remotes/origin/<branch> into the checkout.
-    remote = f"git-docs-publish-{commit}"
-    _publish_git(root, f"could not push to {branch}", "push", "--quiet",
-                 remote, f"{commit}:{ref}",
-                 env=git_config_env(env, [(f"remote.{remote}.url", url)]))
-    return f"published the site of {source} to {branch} ({commit[:12]})"
+
+    def read_head():
+        listed = _publish_git(root, f"could not read {branch}", "ls-remote",
+                              url, ref, env=env)
+        return next((line.split("\t")[0] for line in listed.splitlines()
+                     if line.endswith("\t" + ref)), None)
+
+    head = read_head()
+    while True:
+        if head:
+            _publish_git(root, f"could not fetch {branch}", "fetch", "--quiet",
+                         "--no-tags", "--no-write-fetch-head", "--no-auto-gc",
+                         url, ref, env=env)
+        tree = site_tree(root, top, directory, head,
+                         os.path.join(tmp, f"index-{head}"))
+        if head and tree == _publish_git(
+                root, f"could not read {branch}", "rev-parse", "--verify",
+                "--end-of-options", f"{head}^{{tree}}"):
+            return f"nothing to publish: {branch} already holds this site"
+        commit = _publish_git(
+            root, "could not commit the site", "commit-tree", tree,
+            *(["-p", head] if head else []),
+            "-m", f"docs: the site of {source}",
+            env=dict(os.environ, **DOCS_AUTHOR))
+        # Pushed to a remote that only this command's environment defines, with
+        # a URL and no fetch refspec, so there is no tracking ref to update.
+        # Given the URL itself, a newer git (2.56) finds the configured remote
+        # with that URL and writes its refs/remotes/origin/<branch> into the
+        # checkout.
+        remote = f"git-docs-publish-{commit}"
+        try:
+            _publish_git(root, f"could not push to {branch}", "push",
+                         "--quiet", remote, f"{commit}:{ref}",
+                         env=git_config_env(
+                             env, [(f"remote.{remote}.url", url)]))
+        except PublishError:
+            was, head = head, read_head()
+            if head == was:
+                raise
+            continue
+        return f"published the site of {source} to {branch} ({commit[:12]})"
 
 
-def cmd_publish(args, root):
-    """Build the site and push it to the config's branch."""
-    docs = load_config(root, args.config)
-    branch = docs["branch"]
+def branch_destination(root, docs, command, setting, site):
+    """The function that publishes to the `branch` of `site`, the part of the
+    config a site's place is in, or the refusal, before anything is built. It is
+    given the directory that holds the built site in its `directory`, and a
+    temporary one, and returns the line that says what happened."""
     url = git_out(root, "config", "--get", "remote.origin.url")
     token = os.environ.get(START_TOKEN_ENV, "")
     if url.lower().startswith(TOKEN_SCHEMES):
         url = shown_url(url)  # the token is the one credential offered
-
     if not url:
-        print("git-docs publish: this repository has no origin remote",
-              file=sys.stderr)
-        return 1
+        raise PublishError("this repository has no origin remote")
     if not token:
-        print(f"git-docs publish: no token: {START_TOKEN_ENV} is not set "
-              "(a git-cicd job holds it only when it declares the secret)",
-              file=sys.stderr)
-        return 1
+        raise PublishError(f"no token: {START_TOKEN_ENV} is not set (a "
+                           "git-cicd job holds it only when it declares the "
+                           "secret)")
     try:
         host = HOSTS.serving(url, docs["host"])
     except UsageError as e:
-        raise UsageError(f"publish: {e}; \"host\" in the config names the "
+        raise UsageError(f"{command}: {e}; \"host\" in the config names the "
                          "adapter of the platform it is an instance "
                          "of") from None
-    refuse_docs_branch(root, branch, url)
-    markdown = import_markdown()
-    if markdown is None:
-        return 2
+    refuse_docs_branch(root, command, setting, site["branch"], url)
+
+    def publish(top, tmp):
+        # Of the branch, not of a site: at its top and on no site's list. An
+        # address without a host is a repository nobody serves pages from.
+        for name in host["branch_files"]() if host else []:
+            with open(os.path.join(top, name), "wb"):
+                pass
+        return publish_site(root, top, site["directory"], site["branch"], url,
+                         host and host["credentials"](token), tmp)
+    return publish
+
+
+def cmd_publish(args, root):
+    """Build the site and publish it."""
+    docs = load_config(root, args.config)
+    return _publish(args, root, docs, "branch", docs, build_docs)
+
+
+def cmd_publish_state(args, root):
+    """Build the site of how the repository is set up and publish it."""
+    docs = load_config(root, args.config)
+    if docs["state"]["branch"] is None:
+        raise UsageError("publish-state: the config names no branch in "
+                         "state.branch, so there is nowhere to publish")
+    return _publish(args, root, docs, "state.branch", docs["state"],
+                    build_state)
+
+
+def _publish(args, root, docs, setting, site, build):
+    """Run `build` into a temporary directory and publish what it wrote where
+    `site`, a part of the config, says; `setting` is the one of its branch."""
     tmp = tempfile.mkdtemp(prefix="git-docs-publish-")
     try:
-        site = os.path.join(tmp, "site")
-        code, errors = build_docs(docs, root, site, markdown)
+        publish = branch_destination(root, docs, args.command, setting, site)
+        markdown = import_markdown()
+        if markdown is None:
+            return 2
+        top = os.path.join(tmp, "site")
+        code, errors = build(docs, root, os.path.normpath(
+            os.path.join(top, site["directory"])), markdown)
         for line in errors:
             print(hide(line), file=sys.stderr)
         if code != 0:
             return code
-        # an address without a host is a repository nobody serves pages from
-        for name in host["branch_files"]() if host else []:
-            with open(os.path.join(site, name), "wb"):
-                pass
-        print(hide(publish_site(root, site, branch, url,
-                                host and host["credentials"](token),
-                                os.path.join(tmp, "index"))))
+        print(hide(publish(top, tmp)))
     except PublishError as e:
-        print(hide(f"git-docs publish: {e}"), file=sys.stderr)
+        print(hide(f"git-docs {args.command}: {e}"), file=sys.stderr)
         return 1
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -1897,13 +2018,16 @@ HELP_READ = [
 HELP_OUT = ("<out>", "build: emptied and rewritten (default: the config's "
             f"out, {DEFAULT_DOCS_OUT}); a non-empty "
             f"directory without {DOCS_MARKER} is refused")
-HELP_BRANCH = ("<branch> of origin", "publish: replaced by the "
-               "site and the empty files the host needs to serve it as it "
-               "is, in one commit on its history (the config's branch, "
-               f"default {DEFAULT_DOCS_BRANCH}); the checkout is left as it "
-               "is")
+HELP_BRANCH = ("<branch> of origin", "publish, publish-state: the site is put "
+               "in its directory of the config's branch (default "
+               f"{DEFAULT_DOCS_BRANCH}) or state.branch, in one commit on its "
+               f"history. {DOCS_MARKER} there lists the site's files: those "
+               "it has no longer are removed, and nothing else. At the top "
+               "are the empty files the host needs to serve the branch as it "
+               "is. The checkout is left as it is")
 HELP_STATE = [
-    ("<state.tools>", "build-state: each tool's command, run in order from the "
+    ("<state.tools>", "build-state, publish-state: each tool's "
+     "command, run in order from the "
      "repository's root, with a temporary directory of its own as the last "
      "argument, into which it writes <slug>.md documents, "
      f"{' with '.join(STATE_CONFIG)}, or both"),
@@ -1914,6 +2038,7 @@ HELP_FILES = {
     "build-state": [HELP_READ[0], HELP_READ[-1], *HELP_STATE],
     "build": [*HELP_READ, HELP_OUT],
     "publish": [*HELP_READ, HELP_BRANCH],
+    "publish-state": [HELP_READ[0], HELP_READ[-1], HELP_STATE[0], HELP_BRANCH],
     "check-config": [
         ("<schema>", "a JSON Schema of the words a site can show"),
         ("<file>", "the config, as JSON; - is standard input")],
@@ -1951,6 +2076,16 @@ HELP_EXIT = {
         (2, "the config is invalid or names no tool in state.tools, the "
          "repository has no commit, markdown is not installed, or the command "
          "line is wrong")],
+    "publish-state": [
+        (0, "the site was published"),
+        (1, "a tool's command failed, wrote nothing or wrote a file that is "
+         "refused, a config.json does not fit its config.schema, "
+         f"{START_TOKEN_ENV} is not set, or git could not read or push to "
+         "origin; nothing was published"),
+        (2, "the config is invalid or names no state.branch or no tool in "
+         "state.tools, the branch is refused as publish refuses it, origin's "
+         "host has no adapter, the repository has no commit, markdown is not "
+         "installed, or the command line is wrong")],
     "check-config": [
         (0, "the schema allows the config; nothing is printed"),
         (1, "it does not: one line for each finding, on stdout"),
@@ -2022,9 +2157,10 @@ def build_parser():
     q = commands.add_parser(
         "publish", help="build the site and push it to a branch of origin",
         description="Build the site as build does, in a temporary "
-        "directory, and push it to the config's branch of origin as "
-        "one commit on top of its history, never forced; when the branch "
-        "already holds the site nothing is pushed. Pushes with the token in "
+        "directory, and push it to its directory of the config's branch of "
+        "origin as one commit on top of its history, never forced; what else "
+        "the branch holds stays, and when it already holds the site nothing "
+        "is pushed. Pushes with the token in "
         f"${START_TOKEN_ENV}, offered to an https:// origin only. Needs the "
         "Python package markdown.",
         epilog=help_epilog("publish", HELP_FILES, HELP_EXIT),
@@ -2044,7 +2180,15 @@ def build_parser():
                    help="the output directory (default: the config's "
                         f"state.out, {DEFAULT_STATE_OUT}, at the repository "
                         "root)")
-    for each in (p, q, s):
+    t = commands.add_parser(
+        "publish-state", help="build that site and push it to a branch of "
+        "origin", description="Build the site as build-state does and push it "
+        "as publish does, to the directory and branch the config's state "
+        "names. Needs the Python package markdown.",
+        epilog=help_epilog("publish-state", HELP_FILES, HELP_EXIT),
+        formatter_class=HelpFormatter)
+    t.set_defaults(func=cmd_publish_state)
+    for each in (p, q, s, t):
         each.add_argument("--config", default=None,
                           help=f"config file (default: {CONFIG_PATH} at the "
                                "repository root)")
