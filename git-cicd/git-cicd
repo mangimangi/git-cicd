@@ -498,10 +498,12 @@ def _load_job(root, name, job, missing_cron_hint="", whose_on="on",
         errors += _check_input(f"{prefix}: input {key}", declared)
     secrets = job.get("secrets", [])
     errors += _check_secrets(secrets, f"{prefix}: secrets")
-    optional = job.get("secrets_optional_locally", [])
-    errors += [f"{prefix}: secret {secret!r} in secrets_optional_locally is "
+    optional = {key: job.get(key, []) for key in (
+        "secrets_optional", "secrets_optional_locally")}
+    errors += [f"{prefix}: secret {secret!r} in {key} is "
                "not one the job declares in secrets"
-               for secret in optional if secret not in secrets]
+               for key, names in optional.items()
+               for secret in names if secret not in secrets]
     # `local` does not help such a job: a local check runs `open` jobs only
     if not on and not job.get("manual", True):
         errors.append(f"{prefix}: {whose_on} is empty and the job allows no "
@@ -524,7 +526,7 @@ def _load_job(root, name, job, missing_cron_hint="", whose_on="on",
                          "default": None, "choices": None, **declared}
                    for key, declared in inputs.items()},
         "secrets": secrets,
-        "secrets_optional_locally": optional,
+        **optional,
         "local": job.get("local", True),
         # where the job comes from, shown in its rows in place of the
         # repository: the `source` of the included file it is taken from,
@@ -579,12 +581,12 @@ def _overlay_limit(job, limit):
 
 def _limit_errors(prefix, job, limit):
     """Errors for a job taken from an included file that asks for more than
-    its include line's limit."""
+    its include line's limit: a secret it calls optional is no such error."""
     errors = []
     secrets = limit.get("secrets", [])
     allowed = ", ".join(secrets) or "none"
     for secret in job["secrets"]:
-        if secret not in secrets:
+        if secret not in (*secrets, *job["secrets_optional"]):
             errors.append(f"{prefix}: secret {secret} is not in the include "
                           f"line's limit (allowed: {allowed}); widening it "
                           "is an edit to the include line")
@@ -622,7 +624,8 @@ def _load_includes(lines, root, config_where, own_names):
     `include`, which is as the schema has it. The jobs are normalized as the
     repository's own and come in include-line order, within a line in the order
     of its `jobs` keys; only the jobs a line names are read, and each asks for
-    at most its limit."""
+    at most its limit: an optional secret the limit does not grant is not in
+    the job's `secrets`, and stays in its `secrets_optional`."""
     errors, jobs, paths, taken_by = [], {}, [], {}
     a_job = {"$defs": common.own_schema(__file__)["$defs"],
              "$ref": f"{common.SCHEMA_DEFS}job"}
@@ -678,6 +681,8 @@ def _load_includes(lines, root, config_where, own_names):
                 else "name one in the include line's limit")
             errors += [f"{where}: {e}" for e in job_errors]
             errors += _limit_errors(job_where, job, limit)
+            job["secrets"] = [secret for secret in job["secrets"]
+                              if secret in limit.get("secrets", [])]
             job["source"] = source
             job["included_from"] = norm(path)
             job["added_setup"] = limit.get("setup")
@@ -709,6 +714,10 @@ def validate_config(data, root, path=None):
         data.get("include", []), root, config_where, data["jobs"])
     errors += include_errors
     jobs.update(included)
+    # those no line grants too: a script is not to find one in a shell either
+    secrets = sorted({*secrets, *(name for job in included.values()
+                                  for name in job["secrets_optional"])})
+    HIDDEN_NAMES.update(secrets)
     runner_jobs = data.get("runner_jobs", DEFAULT_RUNNER_JOBS)
     errors += runner_adapter()["check_jobs"](
         {"jobs": jobs, "runner_jobs": runner_jobs,
@@ -4299,6 +4308,9 @@ def _job_section(name, job):
         ("Paths", codes(job.get("paths"), "none: any change outside "
                         "`needs_nothing` affects it")),
         ("Secrets", codes(job.get("secrets"), "none")),
+        *([("Secrets an include line may leave out",
+            codes(job["secrets_optional"], "none"))]
+          if job.get("secrets_optional") else []),
         *([("Secrets it can do without locally",
             codes(job["secrets_optional_locally"], "none"))]
           if job.get("secrets_optional_locally") else []),

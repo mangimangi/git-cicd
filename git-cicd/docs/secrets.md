@@ -25,7 +25,7 @@ pushes a branch and opens a pull request. None of them gets what another declare
 settings (on GitHub: *Settings*, *Secrets and variables*, *Actions*) under exactly that name.
 
 - **Undeclared secrets are removed**, also in a local `check`: every name that a job or an include line of the config
-  declares, but for the job's own.
+  declares, but for the job's own. So is an [optional secret](include.md#the-limit) that the include line does not grant.
 - **A declared secret that is not set** (absent or empty) is unset for the script, and the report says so by name. The
   job goes on, because a fork's pull request is given no secret and a job may do its work without. When a step then
   fails, its report row names the missing secret. A local check [does not run such a

@@ -141,6 +141,15 @@
           "uniqueItems": true,
           "default": []
         },
+        "secrets_optional": {
+          "description": "Those of its secrets an include line may leave out. Each must be in secrets. It is for a job that a file ships to other repositories: one taken without such a secret runs as if it did not declare it. In a repository's own job it changes nothing.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/secret"
+          },
+          "uniqueItems": true,
+          "default": []
+        },
         "secrets_optional_locally": {
           "description": "Those of its secrets it can do without in a local check. Each must be in secrets.",
           "type": "array",
@@ -211,7 +220,7 @@
     },
     "limit": {
       "title": "The limit of a taken job",
-      "description": "The most a taken job may ask for, and optionally when it runs and what this repository sets up for it. A job that asks for more is refused.",
+      "description": "The most a taken job may ask for, and optionally when it runs and what this repository sets up for it. A job that asks for more is refused, but for a secret in its secrets_optional, which it then does not receive.",
       "type": "object",
       "additionalProperties": false,
       "properties": {

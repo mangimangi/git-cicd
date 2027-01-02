@@ -325,7 +325,8 @@ def test_without_the_access_key(site, store, unset):  # noqa: F811
     result = publish(site, store, **dict.fromkeys(unset, ""))
     assert (result.returncode, result.stdout, result.stderr) == (
         1, "", "git-docs publish: the bucket s3://sites: no access key: not "
-        f"set: {', '.join(unset)} (a git-cicd job holds only the secrets it "
+        f"set: {', '.join(unset)} (a git-cicd job gets only the secrets that "
+        "its include line grants in \"secrets\", or that a job of your own "
         "declares)\n")
     assert store.requests == []
 
